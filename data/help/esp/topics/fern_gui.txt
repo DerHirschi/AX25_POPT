@@ -69,3 +69,20 @@ Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
 Este interruptor nunca libera la consola Linux por admin PRP: solo se
 activa en el ordenador del núcleo (HELP PRP SHELL).
+@sub START
+Inicio: local o sesión remota. Con una conexión remota guardada, PoPT
+pregunta al iniciar con GUI: "Conectar …" (guardada), "Nueva conexión …" o
+"Iniciar en local". Sin elección, la estación arranca en local tras 20 s
+(ajustable, 0 = espera sin límite; una estación con arranque automático
+solo arranca entonces tras un clic). Cualquier tecla o clic detiene la
+cuenta atrás. Cerrar termina PoPT, no se inicia nada.
+Nunca pregunta: sin GUI, como servicio, en un reinicio, con
+--start-blocked o con PoPT.py --start-local (recomendado para arranque
+automático y accesos directos). La casilla "Mostrar esta elección al
+iniciar" y el menú Conecxiones › "Elección al iniciar" la apagan y
+encienden.
+Menú Conecxiones › "Terminar la estación e iniciar una sesión remota …":
+tras un aviso la estación queda fuera de línea (puertos, conexiones, digi,
+forward, balizas) y PoPT se reinicia con la elección. En la ventana remota
+"Terminar la sesión remota e iniciar en local" devuelve la estación. La
+contraseña nunca se guarda.

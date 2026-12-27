@@ -12,7 +12,7 @@ from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui import gui_modules
 from gui.guiMain.frames import text_font
-from gui.guiMain.ui_access import core_call, core_query, mirror_of, snapshot
+from gui.guiMain.ui_access import core_call, core_query, mirror_of, remote, snapshot
 
 
 
@@ -174,7 +174,9 @@ class GuiUtilities:
         view_mode = getattr(self._root_cl, 'view_mode', None)
         admin_idx = {}
         cfg = self.modules_cfg()
-        for head, items in mb.shown_menubar(lambda action: gui_modules.is_on('menu', action, cfg)):
+        far = remote(self._root_cl)
+        for head, items in mb.shown_menubar(lambda action: gui_modules.is_on('menu', action, cfg)
+                                            and mb.for_window(action, far)):
             menu = tk.Menu(menubar, tearoff=False)
             for item in items:
                 if item is mb.SEP:
@@ -192,11 +194,18 @@ class GuiUtilities:
                     key, action = item[0], item[1]
                     if not mb.available(action):
                         continue
+                    if action in mb.CHECK_ACTIONS:
+                        menu.add_checkbutton(label=mb.label(key, self._getTabStr), command=actions[action],
+                                             variable=self._check_var(action))
+                        continue
                     menu.add_command(label=mb.label(key, self._getTabStr), command=actions[action],
                                      accelerator=item[2] if len(item) > 2 else '')
-                    if action == mb.RESTART:
+                    if action in (mb.RESTART, mb.REMOTE_SWITCH):
                         index = menu.index('end')
-                        menu.configure(postcommand=lambda m=menu, i=index: self._restart_entry_state(m, i))
+                        self._chain_postcommand(menu, lambda m=menu, i=index: self._restart_entry_state(m, i))
+                    elif action == mb.REMOTE_BACK:
+                        index = menu.index('end')
+                        self._chain_postcommand(menu, lambda m=menu, i=index: self._back_entry_label(m, i))
                     elif action in mb.ADMIN_ONLY:
                         admin_idx.setdefault(menu, []).append(menu.index('end'))
             if menu in admin_idx:
@@ -267,6 +276,73 @@ class GuiUtilities:
                              parent=self._root_cl.main_win)
         return False
 
+    # ------------------------------------------------------------------ N200: local station / remote session
+    def _check_var(self, action):
+        """ the BooleanVar of a checkbutton entry (mb.CHECK_ACTIONS), kept over a rebuild of the menu bar """
+        held = self.__dict__.setdefault('_menu_check_vars', {})
+        if action not in held:
+            held[action] = tk.BooleanVar(self._main_win, value=bool(self._start_store().setting('start_choice')))
+        return held[action]
+
+    @staticmethod
+    def _start_store():
+        from gui.remote_connect.connect_model import ProfileStore
+        store = ProfileStore()
+        store.load()
+        return store
+
+    def _start_show_toggled(self):
+        """ menu checkbutton: the start choice at a start of PoPT on this computer (remote_gui.json) """
+        var = self._check_var(mb.START_SHOW)
+        store = self._start_store()
+        store.set_setting('start_choice', bool(var.get()))
+        try:
+            store.save()
+        except OSError as ex:
+            logger.warning(f'Start choice: setting not kept ({type(ex).__name__})')
+            var.set(bool(store.setting('start_choice')))
+
+    def _remote_switch(self):
+        """ end this station (as Quit: data saved, ports and links closed) and start PoPT again with the start
+        choice on the remote login. Asks first with a warning (default Cancel); as a service only says why not """
+        from gui.remote_connect.start_choice import under_service
+        title = self._getTabStr('rcon_switch_title')
+        if under_service():
+            messagebox.showinfo(title, self._getTabStr('rcon_switch_service'), parent=self._main_win)
+            return False
+        if not self._core_can_restart():
+            return False
+        from gui.guiMain.quit_ask import active_connections
+        text = self._getTabStr('rcon_switch_ask').format(active_connections(self._root_cl))
+        if not messagebox.askokcancel(title, text, icon='warning', default='cancel', parent=self._main_win):
+            return False
+        if not core_call(self._root_cl, 'core.restart', remote=True):
+            messagebox.showerror(title, self._getTabStr('restart_failed'), parent=self._main_win)
+            return False
+        return True
+
+    @staticmethod
+    def _local_runs() -> bool:
+        from gui.remote_connect.remote_start import local_runs
+        return local_runs()
+
+    def _back_entry_label(self, menu, index):
+        """ a local station runs already (this window came from its menu): the entry only ends the session """
+        key = 'rcon_back_close' if self._local_runs() else 'rcon_back_local'
+        try:
+            menu.entryconfigure(index, label=self._getTabStr(key))
+        except tk.TclError:
+            pass                        # menu gone (window closing)
+
+    def _remote_back_local(self):
+        """ remote window: log out and close (nothing to lose, no question); without a local station PoPT then
+        starts this station (remote_start.back_local -> RESTART_RC -> --start-local) """
+        if not self._local_runs():
+            from gui.remote_connect.remote_start import back_local
+            back_local()
+        self._root_cl._destroy_win()
+        return True
+
     def _restart_popt(self):
         """ ask (default No), then the core ends PoPT normally and starts it again; the window closes on the
         usual way (check_stop_request). The audit entry is written by the core. """
@@ -297,6 +373,9 @@ class GuiUtilities:
             mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
             'uds_partners':          self._open_uds_partners,                   # R65 DEV-UserDB, admin only
             'remote_connect':        self._open_remote_gui,                     # R71 GUI-437: PoPT --remote
+            mb.REMOTE_SWITCH:        self._remote_switch,                       # N200
+            mb.REMOTE_BACK:          self._remote_back_local,                   # N200
+            mb.START_SHOW:           self._start_show_toggled,                  # N200
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,

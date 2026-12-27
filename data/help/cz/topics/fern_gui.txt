@@ -61,3 +61,18 @@ Každá role mění na dálku své heslo se starým heslem; ostatní přihláše
 téhož účtu pak skončí.
 Tento přepínač nikdy neuvolní linuxovou konzoli přes PRP admin: zapíná
 se jen na počítači jádra (HELP PRP SHELL).
+@sub START
+Start: místně nebo vzdálená relace. S uloženým vzdáleným spojením se PoPT
+při startu s GUI zeptá: „Připojit …“ (uložené), „Nové spojení …“ nebo
+„Spustit místně“. Bez volby se stanice po 20 s spustí místně (nastavitelné,
+0 = čeká bez limitu; stanice s automatickým spuštěním se pak spustí až po
+kliknutí). Každá klávesa nebo klik odpočet zastaví. Zavření ukončí PoPT,
+nic se nespustí.
+Nikdy se neptá: bez GUI, jako služba, při restartu, s --start-blocked nebo
+s PoPT.py --start-local (doporučeno pro automatické spuštění a zástupce).
+Políčko „Zobrazit tento výběr při spuštění“ a menu Spojení › „Výběr při
+spuštění“ ho vypínají a zapínají.
+Menu Spojení › „Ukončit stanici a spustit vzdálenou relaci …“: po varování
+přejde stanice do offline (porty, spojení, digi, forward, majáky) a PoPT
+se znovu spustí s výběrem. Ve vzdáleném okně vrátí stanici „Ukončit
+vzdálenou relaci a spustit místně“. Heslo se nikdy neukládá.

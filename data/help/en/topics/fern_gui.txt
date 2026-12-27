@@ -67,3 +67,19 @@ Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
 This switch never releases the Linux console over PRP admin: it is
 switched on only at the core's computer (HELP PRP SHELL).
+@sub START
+Start: local or remote session. With a stored remote connection PoPT asks
+at a start with GUI: "Connect …" (stored), "New connection …" or "Start
+locally". Without a choice the station starts locally after 20 s (can be
+set, 0 = waits without a time limit; a station with autostart then only
+starts after a click). Any key or click stops the countdown. Closing ends
+PoPT, nothing is started.
+Never asked: without GUI, as a service, at a restart, with --start-blocked
+or with PoPT.py --start-local (recommended for autostart and shortcuts).
+The box "Show this choice at start" and menu Connections › "Start choice
+at start" switch it off and on.
+Menu Connections › "End the station and start a remote session …": after
+a warning the station goes offline (ports, connections, digi, forward,
+beacons) and PoPT starts again with the start choice. In the remote window
+"End the remote session and start locally" brings the station back. The
+password is never stored.

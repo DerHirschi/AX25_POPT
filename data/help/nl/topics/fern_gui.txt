@@ -71,3 +71,19 @@ Elke rol wijzigt het eigen wachtwoord op afstand met het oude wachtwoord; de
 andere logins van hetzelfde account eindigen dan.
 Deze schakelaar geeft de Linux-console via PRP-admin nooit vrij: die gaat
 alleen op de kerncomputer aan (HELP PRP SHELL).
+@sub START
+Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
+afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),
+"Nieuwe verbinding …" of "Lokaal starten". Zonder keuze start het station
+na 20 s lokaal (instelbaar, 0 = wacht zonder tijdslimiet; een station met
+autostart start dan pas na een klik). Elke toets of klik stopt het
+aftellen. Sluiten beëindigt PoPT, er wordt niets gestart.
+Nooit gevraagd: zonder GUI, als dienst, bij een herstart, met
+--start-blocked of met PoPT.py --start-local (aanbevolen voor autostart en
+snelkoppelingen). Het vakje "Deze keuze bij het starten tonen" en menu
+Koppelingen › "Startkeuze bij het starten" zetten het uit en aan.
+Menu Koppelingen › "Station beëindigen en sessie op afstand starten …":
+na een waarschuwing gaat het station offline (poorten, verbindingen, digi,
+forward, bakens) en PoPT start opnieuw met de startkeuze. In het venster
+op afstand brengt "Sessie op afstand beëindigen en lokaal starten" het
+station terug. Het wachtwoord wordt nooit opgeslagen.

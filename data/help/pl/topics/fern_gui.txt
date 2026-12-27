@@ -64,3 +64,19 @@ Każda rola zmienia zdalnie własne hasło starym hasłem; pozostałe logowania
 tego samego konta wtedy się kończą.
 Ten przełącznik nigdy nie zwalnia konsoli Linux przez admina PRP:
 włącza się ją tylko na komputerze rdzenia (HELP PRP SHELL).
+@sub START
+Start: lokalnie lub sesja zdalna. Gdy jest zapisane połączenie zdalne,
+PoPT pyta przy starcie z GUI: „Połącz …” (zapisane), „Nowe połączenie …”
+lub „Uruchom lokalnie”. Bez wyboru stacja uruchamia się lokalnie po 20 s
+(do ustawienia, 0 = czeka bez limitu; stacja z autostartem uruchomi się
+wtedy dopiero po kliknięciu). Każdy klawisz lub klik zatrzymuje
+odliczanie. Zamknięcie kończy PoPT, nic nie jest uruchamiane.
+Nigdy nie pyta: bez GUI, jako usługa, przy restarcie, z --start-blocked
+lub z PoPT.py --start-local (zalecane dla autostartu i skrótów). Pole
+„Pokazuj ten wybór przy starcie” i menu Połączenia › „Wybór przy starcie”
+wyłączają go i włączają.
+Menu Połączenia › „Zakończ stację i uruchom sesję zdalną …”: po
+ostrzeżeniu stacja przechodzi w offline (porty, połączenia, digi, forward,
+beacony), a PoPT uruchamia się ponownie z wyborem. W oknie zdalnym
+„Zakończ sesję zdalną i uruchom lokalnie” przywraca stację. Hasło nigdy
+nie jest zapisywane.

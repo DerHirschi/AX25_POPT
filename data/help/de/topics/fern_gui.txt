@@ -70,3 +70,19 @@ Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
 anderen Anmeldungen desselben Kontos enden dann.
 Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie
 wird nur am Kernrechner eingeschaltet (HELP PRP SHELL).
+@sub START
+Start: lokal oder Fernsitzung. Gibt es eine gespeicherte Fernverbindung,
+fragt PoPT beim Start mit GUI: „Verbinden …“ (gespeichert), „Neue
+Verbindung …“ oder „Lokal starten“. Ohne Wahl startet die Station nach
+20 s lokal (einstellbar, 0 = wartet ohne Zeitlimit; eine Station mit
+Autostart startet dann erst nach einem Klick). Jede Taste oder jeder Klick
+hält den Countdown an. Schließen beendet PoPT, nichts wird gestartet.
+Nie gefragt: ohne GUI, als Dienst, bei einem Neustart, mit --start-blocked
+oder mit PoPT.py --start-local (für Autostart und Verknüpfungen
+empfohlen). Der Haken „Diese Auswahl beim Start zeigen“ und Menü
+Verbindungen › „Startauswahl beim Start“ schalten sie ab und an.
+Menü Verbindungen › „Station beenden und Fernsitzung starten …“: Nach einer
+Warnung geht die Station offline (Ports, Verbindungen, Digi, Forward,
+Baken) und PoPT startet mit der Startauswahl neu. Im Fernfenster bringt
+„Fernsitzung beenden und lokal starten“ die Station zurück. Das Passwort
+wird nie gespeichert.

@@ -69,3 +69,19 @@ Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
 Questo interruttore non abilita mai la console Linux via admin PRP: si
 attiva solo sul computer del nucleo (HELP PRP SHELL).
+@sub START
+Avvio: locale o sessione remota. Con una connessione remota salvata PoPT
+chiede all'avvio con GUI: "Connetti …" (salvata), "Nuova connessione …" o
+"Avvia in locale". Senza scelta la stazione parte in locale dopo 20 s
+(regolabile, 0 = attende senza limite; una stazione con avvio automatico
+parte allora solo dopo un clic). Ogni tasto o clic ferma il conto alla
+rovescia. Chiudere termina PoPT, non parte nulla.
+Mai chiesto: senza GUI, come servizio, a un riavvio, con --start-blocked o
+con PoPT.py --start-local (consigliato per avvio automatico e
+collegamenti). La casella "Mostra questa scelta all'avvio" e il menu
+Connessioni › "Scelta all'avvio" la spengono e accendono.
+Menu Connessioni › "Termina la stazione e avvia una sessione remota …":
+dopo un avviso la stazione va offline (porte, connessioni, digi, forward,
+beacon) e PoPT riparte con la scelta. Nella finestra remota "Termina la
+sessione remota e avvia in locale" riporta la stazione. La password non
+viene mai salvata.

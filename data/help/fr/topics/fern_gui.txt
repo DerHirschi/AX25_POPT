@@ -75,3 +75,20 @@ Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
 autres connexions du même compte se terminent alors.
 Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle
 ne s'active que sur l'ordinateur du noyau (HELP PRP SHELL).
+@sub START
+Démarrage : local ou session distante. Avec une connexion distante
+enregistrée, PoPT demande au démarrage avec GUI : « Se connecter … »
+(enregistrée), « Nouvelle connexion … » ou « Démarrer en local ». Sans
+choix, la station démarre en local après 20 s (réglable, 0 = attend sans
+limite ; une station en démarrage automatique ne démarre alors qu'après un
+clic). Toute touche ou tout clic arrête le compte à rebours. Fermer
+termine PoPT, rien n'est démarré.
+Jamais demandé : sans GUI, comme service, lors d'un redémarrage, avec
+--start-blocked ou avec PoPT.py --start-local (conseillé pour le démarrage
+automatique et les raccourcis). La case « Afficher ce choix au démarrage »
+et le menu Connexions › « Choix au démarrage » l'activent ou non.
+Menu Connexions › « Arrêter la station et démarrer une session distante
+… » : après un avertissement, la station passe hors ligne (ports,
+connexions, digi, forward, balises) et PoPT redémarre avec le choix. Dans
+la fenêtre distante, « Terminer la session distante et démarrer en local »
+ramène la station. Le mot de passe n'est jamais enregistré.

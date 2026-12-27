@@ -256,10 +256,13 @@ def _core_quit(core):
     stop.request('quit by the user interface')
 
 
-@command('core.restart', role='admin', local_only=True, args={})
-def _core_restart(core):
-    """ the normal end and a new start of PoPT """
-    if not core.request_restart(by='ui'):
+@command('core.restart', role='admin', local_only=True, args={'remote': (bool, False)})
+def _core_restart(core, remote=False):
+    """ the normal end and a new start of PoPT; remote (N200): the new start asks for the remote login """
+    from core import restart
+    restart.next_start(remote=remote)
+    if not core.request_restart(by='ui_remote' if remote else 'ui'):
+        restart.next_start(remote=False)
         raise JobFailed('no restart now (PoPT is ending or cannot end on its own)')
 
 

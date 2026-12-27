@@ -30,6 +30,23 @@ def under_service(env=None) -> bool:
 # Console tools never reach a running PoPT, so nothing of theirs is lost.
 RESTART_KEEP = {'--nogui': 0, '--start-blocked': 0, '--heartbeat': 1}
 
+# N200 (user, KOORDINATION): a restart never asks for the start choice (local or remote session, gui/remote_connect/
+# start_choice.py) - the new start gets START_LOCAL; the menu "end the station and start a remote session" asks
+# for REMOTE_START instead (core.restart remote=True). Only the intention, never a profile or a password.
+START_LOCAL = '--start-local'
+REMOTE_START = '--remote-start'
+_NEXT = [START_LOCAL]
+
+
+def next_start(remote: bool = False):
+    """ what the next restart of this process starts with: the start choice on the remote login, else local """
+    _NEXT[:] = [REMOTE_START if remote else START_LOCAL]
+
+
+def next_args() -> list:
+    """ the argument for the new start after restart_argv() (PoPT.restart_if_requested) """
+    return list(_NEXT)
+
 
 def run_options(args) -> list:
     """ the options of RESTART_KEEP from a command line (argparse abbreviations written out), in their order """

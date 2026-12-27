@@ -70,3 +70,19 @@ Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
 Este interruptor nunca liberta a consola Linux via admin PRP: ela só se
 liga no computador do núcleo (HELP PRP SHELL).
+@sub START
+Início: local ou sessão remota. Com uma ligação remota guardada, o PoPT
+pergunta ao iniciar com GUI: "Ligar …" (guardada), "Nova ligação …" ou
+"Iniciar localmente". Sem escolha, a estação inicia localmente após 20 s
+(ajustável, 0 = espera sem limite; uma estação com arranque automático só
+inicia então após um clique). Qualquer tecla ou clique para a contagem.
+Fechar termina o PoPT, nada é iniciado.
+Nunca pergunta: sem GUI, como serviço, num reinício, com --start-blocked
+ou com PoPT.py --start-local (recomendado para arranque automático e
+atalhos). A caixa "Mostrar esta escolha ao iniciar" e o menu Ligações ›
+"Escolha ao iniciar" desligam-na e ligam-na.
+Menu Ligações › "Terminar a estação e iniciar uma sessão remota …": após
+um aviso a estação fica offline (portas, ligações, digi, forward, balizas)
+e o PoPT reinicia com a escolha. Na janela remota, "Terminar a sessão
+remota e iniciar localmente" traz a estação de volta. A palavra-passe
+nunca é guardada.

@@ -19,6 +19,8 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'planner',                                          # menu 'Network': planner (PRIO 69 S4)
                'restart',                                          # menu 'Connections': restart PoPT (R43)
                'remote_connect',                                   # menu 'Connections': remote GUI process (R71)
+               'remote_switch', 'remote_back_local',               # menu 'Connections': N200 local <-> remote
+               'remote_start_show',                                # menu 'Connections': N200 start choice switch
                'bbs_signatures',                                   # menu 'PMS/BBS': signatures (PRIO 86 M5)
                'bbs_files',                                        # menu 'PMS/BBS': received files (GUI-201)
                'uds_partners',                                     # menu 'Tools': UserDB sync partners (R65, admin)
@@ -143,7 +145,9 @@ class TestBuild(unittest.TestCase):
         self.assertNotIn('Block List', [lab for items in menus.values() for _k, lab, _a in items])
         self.assertNotIn('Dual-Port', [lab for items in menus.values() for _k, lab, _a in items])
         commands = sum(1 for items in menus.values() for kind, _l, _a in items if kind == 'command')
-        self.assertEqual(commands, len([a for a in mb.actions() if mb.available(a)]))
+        # N200: the start choice switch is a checkbutton; the way back to local only in a remote window
+        self.assertEqual(commands, len([a for a in mb.actions() if mb.available(a) and a not in mb.CHECK_ACTIONS
+                                        and mb.for_window(a, False)]))
 
     def test_bar_without_view_mode(self):
         u = self._utils()

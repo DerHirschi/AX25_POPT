@@ -180,9 +180,31 @@ def read_only(state: str) -> bool:
     return state not in WORKING
 
 
+def _start_choice_on(value) -> bool:
+    """ N200 F3: on unless switched off (a broken value: on) """
+    return value is not False
+
+
+START_COUNTDOWN_S = 20          # N200 F2: the start choice starts the station locally after this
+START_COUNTDOWN_MAX_S = 600
+
+
+def _countdown_s(value) -> int:
+    """ N200 F2: seconds until the start choice starts locally, 0 = off (waits); a broken value: the default """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return START_COUNTDOWN_S
+    return min(max(value, 0), START_COUNTDOWN_MAX_S)
+
+
+# N200: settings of this computer as client in remote_gui.json (not the station config: a client-only computer
+# may have no station, and a remote admin never changes them over cfg.set). name -> normaliser (value or None)
+SETTINGS = {'start_choice': _start_choice_on, 'start_countdown_s': _countdown_s}
+
+
 class ProfileStore:
     """ the remote GUI's own file (fern_gui 11): {'profiles': {key: profile}, 'pins': {key: fingerprint},
-        'last': key}. load() never raises (a broken file: empty, logged by the caller); save() writes it whole.
+        'last': key, 'settings': {name: value} (N200, SETTINGS)}. load() never raises (a broken file: empty, logged by
+        the caller); save() writes it whole.
         Two --remote windows may run at once (KOORDINATION GUI-437 A): save() reads the file again and lays only this
         window's own changes over it (put, set_pin, drop_pin, remove) - a pin the other window took is never lost """
 
@@ -194,6 +216,15 @@ class ProfileStore:
         self.profiles, self.pins, self.last = {}, {}, ''
         self._put, self._pinned, self._dropped = set(), set(), set()     # this window's changes since load()
         self._removed = set()           # profiles deleted in this window (KOORDINATION D8)
+        self.settings, self._set = {}, set()    # N200: settings of this computer as client (SETTINGS), changed here
+
+    def setting(self, name: str):
+        """ N200: a setting of SETTINGS, its default when missing or broken """
+        return SETTINGS[name](self.settings.get(name))
+
+    def set_setting(self, name: str, value):
+        self.settings[name] = SETTINGS[name](value)
+        self._set.add(name)
 
     def load(self) -> bool:
         try:
@@ -214,6 +245,8 @@ class ProfileStore:
         pins = data.get('pins') if isinstance(data.get('pins'), dict) else {}
         self.pins = {str(k): norm_fingerprint(v) for k, v in pins.items() if norm_fingerprint(v)}
         self.last = str(data.get('last') or '') if data.get('last') in self.profiles else ''
+        raw = data.get('settings') if isinstance(data.get('settings'), dict) else {}
+        self.settings = {k: SETTINGS[k](raw[k]) for k in SETTINGS if k in raw}
         return True
 
     def put(self, profile) -> str:
@@ -283,6 +316,7 @@ class ProfileStore:
         for key in self._dropped:
             pins.pop(key, None)
         self.profiles, self.pins = profiles, pins
+        self.settings = dict(disk.settings, **{k: self.settings[k] for k in self._set})
         if self.last not in self._put:
             self.last = disk.last or self.last
         if self.last not in self.profiles:
@@ -335,7 +369,7 @@ class ProfileStore:
     def _write(self):
         self._merge_disk()
         data = {'profiles': {k: clean(p) for k, p in self.profiles.items()}, 'pins': dict(self.pins),
-                'last': self.last}
+                'last': self.last, 'settings': {k: self.settings[k] for k in sorted(self.settings)}}
         folder = os.path.dirname(os.path.abspath(self.path))
         fd, tmp = tempfile.mkstemp(prefix='.remote_gui.', dir=folder)
         try:

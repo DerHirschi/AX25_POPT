@@ -44,6 +44,10 @@ def expected_all(tr):
                 out.append(('separator', '', ''))
             elif it == mb.CHECK_VIEW:
                 continue
+            elif not mb.for_window(it[1], False):
+                continue                    # N200: an entry of the remote window only
+            elif it[1] in mb.CHECK_ACTIONS:
+                out.append(('checkbutton', mb.label(it[0], tr), ''))
             elif mb.available(it[1]):
                 out.append(('command', mb.label(it[0], tr), it[2] if len(it) > 2 else ''))
     return out
