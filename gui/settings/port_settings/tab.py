@@ -33,7 +33,7 @@ from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns
 from gui.gui_classes.guiCL_info import info_icon, elide
-from gui.settings.port_settings.common import show_state, text_colors
+from gui.settings.port_settings.common import show_state, state_color, text_colors
 from gui.settings.port_settings import tnc2emu_model
 from core.ext_process.direwolf_setup import instance_in_use, release_port_instance
 from gui.settings import core_link
@@ -1089,7 +1089,39 @@ class PortSetTab:
                                     fg=fg, bg=bg, insertbackground=cursor)
         self._banner_text.grid(row=0, column=0, sticky='nsew')
         self._banner_text.insert('1.0', self._form['telnet']['banner'])
+        # N203: the core cuts at 2000 characters - a counter (red above), counted only: the text is never
+        # rewritten, the cursor stays (unlike the old beacon text, 1cd8582aa)
+        self._banner_count = ttk.Label(frame)
+        self._banner_count.grid(row=1, column=0, sticky='e')
+        self._banner_text.edit_modified(False)
+        self._banner_text.bind('<<Modified>>', self._banner_changed, add='+')
+        self._show_banner_count()
         return frame
+
+    def _banner_changed(self, _event=None):
+        try:
+            self._banner_text.edit_modified(False)      # <<Modified>> comes again on the next change
+            self._show_banner_count()
+        except tk.TclError:
+            pass
+
+    def _show_banner_count(self):
+        n, over = model.banner_count(self._banner_text.get('1.0', 'end-1c'))
+        self._banner_count.configure(text=self._get('tn_banner_count').format(n, model.BANNER_MAX),
+                                     foreground=state_color(self._banner_count, 'down') if over else '')
+
+    def _banner_cut_hint(self):
+        """ N203: saving a longer greeting - the core keeps the first 2000 characters, say so """
+        text = getattr(self, '_banner_text', None)
+        if text is None or 'tn_station' not in self._vars:
+            return
+        try:
+            n, over = model.banner_count(text.get('1.0', 'end-1c'))
+        except tk.TclError:
+            return
+        if over:
+            messagebox.showwarning(self._get('tn_grp_banner'),
+                                   self._get('tn_banner_cut').format(n, model.BANNER_MAX), parent=text)
 
     def _build_telnet_limits(self, parent):
         tn = self._form['telnet']
@@ -1316,6 +1348,7 @@ class PortSetTab:
         new_cfg, errors = self.collect_remote()
         if errors:
             return {}, errors
+        self._banner_cut_hint()         # N203: the remote core cuts too
         from gui.settings.port_settings.model import mask_changes
         return mask_changes(self._remote_base or {}, new_cfg), []
 
@@ -1324,6 +1357,7 @@ class PortSetTab:
         With errors nothing is changed (self.errors). """
         if self._remote:
             return False            # P1b: a remote tab never writes the local config
+        self._banner_cut_hint()
         with cfg_tx(self) as tx:
             return self._set_vars_to_cfg(tx)
 

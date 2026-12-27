@@ -546,6 +546,15 @@ LIMIT_KEYS = tuple(TELNET_LIMITS)
 LIMIT_UNITS = dict(login_timeout='tn_unit_s', idle_timeout='tn_unit_s', fail_lock_window='tn_unit_s',
                    fail_lock_time='tn_unit_s', log_retention='tn_unit_days')
 TELNET_FLAGS = ('echo_off', 'guest_login', 'takeover_same_ip', 'show_monitor')
+# N203: the core cuts the greeting here (ax25/ax25_ports/telnet/config.normalize_telnet_cfg, banner[:2000]);
+# the page counts against it, tests/test_gui_telnet_banner_count_n203 checks both stay the same
+BANNER_MAX = 2000
+
+
+def banner_count(text: str) -> tuple:
+    """ (characters, over the core's limit?) of the greeting before the login """
+    n = len(str(text or ''))
+    return n, n > BANNER_MAX
 
 
 def telnet_form(parm_telnet) -> dict:
