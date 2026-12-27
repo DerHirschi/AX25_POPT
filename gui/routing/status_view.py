@@ -17,7 +17,7 @@ from fnc.str_fnc import get_strTab
 from gui.routing import status_model as sm
 from gui.routing.common import palette, STATE_SYMBOL, peer_tag, fmt_ms, fmt_age, node_name, fmt_bytes
 
-TYPE_SHORT = {'I': 'I ', 'N+': 'N+', 'N': 'N ', 'N-': 'N-', 'F': 'F ', 'L': 'L ', 'L+': 'L+'}
+TYPE_SHORT = {'I': 'I ', 'N+': 'N+', 'N': 'N ', 'N-': 'N-', 'F': 'F ', 'L': 'L ', 'L+': 'L+', 'L-': 'L-'}
 
 
 class RoutingStatusView(ttk.Frame):

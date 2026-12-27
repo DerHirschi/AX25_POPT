@@ -28,7 +28,7 @@ class NetFilter:
     link: str = ''                  # only destinations whose best route runs over this link
     reachable: str = 'all'          # 'all' | 'yes' | 'no'
     max_hops: int = 0               # 0 = any
-    protocol: str = ''              # '' | type code of the link (I, N+, N, N-, F, L, L+)
+    protocol: str = ''              # '' | type code of the link (I, N+, N, N-, F, L, L+, L-)
     ip_only: bool = False           # only destinations with an IP address
     text: str = ''                  # call/alias contains
     alternatives: bool = True       # show alternative ways
@@ -184,17 +184,18 @@ def normalize_view_cfg(raw) -> dict:
     return out
 
 
-MEASURED_TYPES = ('I', 'N+', 'N', 'F')     # L3RTT / FlexNet run time -> peer my_quality (DEV-NetRom, NETROM>GUI-15)
+MEASURED_TYPES = ('I', 'N+', 'N', 'F')
+LOCAL_MEASURED = ('L+', 'L-')                # local measurement (last_rtt); L- with data probe (PRIO 112)     # L3RTT / FlexNet run time -> peer my_quality (DEV-NetRom, NETROM>GUI-15)
 ROUTE_LEARN = 59999                         # route_quality of a quickly learnt route, not yet reported
 
 
 def link_measured(peer: dict) -> bool:
-    """the run time of this link is measured: I, N+, N, F by L3RTT / FlexNet (my_quality > 0), L+ by the local
-    measurement (last_rtt > 0). Never N- and L (fixed quality)."""
+    """the run time of this link is measured: I, N+, N, F by L3RTT / FlexNet (my_quality > 0), L+ and L- (PRIO 112,
+    quiet measurement with data probe) by the local measurement (last_rtt > 0). Never N- and L (fixed quality)."""
     typ = peer.get('typ', '')
     if typ in MEASURED_TYPES:
         return bool(peer.get('my_quality'))
-    return typ == 'L+' and bool(peer.get('last_rtt'))
+    return typ in LOCAL_MEASURED and bool(peer.get('last_rtt'))
 
 
 def measured_routes(snap: dict) -> dict:

@@ -405,6 +405,17 @@ class RoutingWindow:
                                            lambda ticket: core_query_cancel(self, ticket))
         return self._ports_cache
 
+    def query_async(self, name: str, done, **args) -> int:
+        """ a query without waiting for the tabs (PRIO 112: linkprobe.requests of the link list); done(ok, error,
+            value) in the Tk thread, 0 if not sent """
+        if self._quit:
+            return 0
+        return core_query_async(self, name, done, **args)
+
+    def open_linkprobe(self, requests: bool = False):
+        """ PRIO 112: the window of the quiet link probe (requests, known measurers, blocked calls) """
+        self._gui_root.toplevel_manager.open_linkprobe_win(requests=requests)
+
     # ---- actions ----------------------------------------------------------------------------
     def command(self, name: str, done_text: str = '', on_done=None, **args) -> int:
         """A command routing.* (S2 facade); on_done(result, error) in the Tk thread, the error text also in the

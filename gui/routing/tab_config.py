@@ -42,6 +42,7 @@ WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU wit
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
+LOCAL_TYP_NEXT = {'L': 'L+', 'L+': 'L-', 'L-': 'L'}    # button 'Type L / L+ / L-' of the local stations
 WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
 TELNET_DENSE_FROM = 3      # PRIO 105 (d): from this many TELNET ports their own denser rows
 TELNET_PER_ROW = 4
@@ -229,6 +230,8 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_hidden_toggle'), command=self._toggle_local_hidden).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text=s('rt_btn_type_toggle'), command=self._toggle_local_typ).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text='Alias…', command=self._set_local_alias).pack(side=tk.LEFT, padx=2)
+        # PRIO 112: requests, known measurers and blocked calls of the quiet link probe (L-), a window of its own
+        ttk.Button(bar, text=s('lp_btn_open'), command=self._open_linkprobe).pack(side=tk.LEFT, padx=(12, 2))
         self._local = SortableTree(local, LOCAL_COLUMNS, height=3)
         self._local.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._local, pt.LOCAL_COLUMN_KEYS)
@@ -1074,10 +1077,15 @@ class ConfigTab(ttk.Frame):
             self._fill_local()
             self._mark()
 
+    def _open_linkprobe(self):
+        opener = getattr(self._win, 'open_linkprobe', None)
+        if callable(opener):
+            opener()
+
     def _toggle_local_typ(self):
         item = self._local_item(create=True)
         if item:
-            item['typ'] = 'L+' if item['typ'] == 'L' else 'L'
+            item['typ'] = LOCAL_TYP_NEXT.get(item['typ'], 'L')      # L -> L+ -> L- (PRIO 112) -> L
             self._fill_local()
             self._mark()
 

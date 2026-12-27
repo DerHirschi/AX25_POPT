@@ -1,0 +1,24 @@
+# PoPT CLI-Hilfe (linkprobe, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Leise Linkmessung (L-): Anfragen, bekannte Messende, Sperren
+@see LINKS, ROUTES, ROUTING
+Ein Link vom Typ L- misst wie L+ mit einem Test-Connect, schickt aber eine
+kurze Datenprobe, statt auf den C-Text zu warten. Kennt die Gegenseite uns als
+Messenden, hält sie ihren C-Text zurück und bestätigt die Probe. Die Linkliste
+zeigt dann „Datenprobe bestätigt“, die Laufzeit der Daten und den Status der
+Gegenseite. Ohne Bestätigung gilt der Link als erreichbar mit halber Qualität:
+„Daten nicht bestätigt“.
+Eine PoPT-Gegenseite, die uns noch nicht kennt, schickt eine Anfrage. In der
+Linkliste erscheint dann der Knopf „Anfragen (n)“, er öffnet das Fenster Leise
+Linkmessung. Annehmen trägt das genaue Rufzeichen mit SSID und den Port als
+bekannten Messenden ein, seine Mess-Connects bekommen keinen C-Text mehr. Das
+öffnet keine Nachbarschaft und gibt keine Rechte. Danach lässt sich eine
+Gegenmessung eintragen: ein Link L- zur Gegenstation mit MESSTIME, das Häkchen
+ist anfangs aus. Das geht nur an der lokalen Oberfläche.
+Ablehnen entfernt die Anfrage, eine neue kommt frühestens nach 24 Stunden.
+Sperren entfernt sie und nimmt von diesem Rufzeichen 90 Tage lang keine
+Anfragen an, Entsperren hebt das auf. Bekannte Messende lassen sich auch von
+Hand eintragen, etwa ein TNN, der uns mit L+ misst.
+„Status an bekannte Messende senden“ (Standard an) legt Version, Laufzeit,
+Ports, NET/ROM-Qualität und Frame-Zähler in die Bestätigung, nie Rufzeichen
+Dritter, Nutzer oder Adressen. Das Fenster öffnet auch Konfiguration › Lokale
+Stationen › „Leise Messung …“.

@@ -16,6 +16,7 @@ from gui.routing.param_tips import link_key
 TYPE_CHOICES = [
     ('L', 'rt_type_L'),
     ('L+', 'rt_type_Lplus'),
+    ('L-', 'rt_type_Lminus'),     # PRIO 112: quiet measurement with data probe
     ('N-', 'rt_type_Nminus'),
     ('N', 'rt_type_N'),
     ('N+', 'rt_type_Nplus'),
@@ -44,7 +45,7 @@ class LinkDialog(tk.Toplevel):
     def __init__(self, master, ports: dict, link: dict | None, on_save, existing: list, add_win_gc=None,
                  local_only=False, new=False, link_calls=None):
         """local_only: dialog for a local station without NET/ROM (TNN: LINKS + L/L+), only
-        the types L and L+ are offered. new: `link` only pre-fills a new link.
+        the types L, L+ and L- are offered. new: `link` only pre-fills a new link.
         link_calls: calls of the configured links (choices of the export filter)."""
         super().__init__(master)
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())

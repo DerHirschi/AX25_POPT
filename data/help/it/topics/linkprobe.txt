@@ -1,0 +1,25 @@
+# PoPT aiuto CLI (linkprobe, it) - righe <= 79, vedi data/help/README.txt
+@short Misura silenziosa dei collegamenti (L-): richieste, misuratori, blocchi
+@see LINKS, ROUTES, ROUTING
+Un collegamento di tipo L- misura come L+ con una connessione di prova, ma
+invia una breve sonda dati invece di aspettare il testo C. Se l'altro lato ci
+conosce come misuratore, trattiene il suo testo C e conferma la sonda. L'elenco
+dei collegamenti mostra allora «sonda dati confermata», il tempo dei dati e lo
+stato dell'altro lato. Senza conferma il collegamento conta come raggiungibile
+con metà qualità: «dati non confermati».
+Una stazione PoPT che non ci conosce ancora invia una richiesta. Nell'elenco
+dei collegamenti compare allora il pulsante «Richieste (n)», che apre la
+finestra Misura silenziosa dei collegamenti. Accetta registra il nominativo
+esatto con SSID e la porta come misuratore noto, le sue connessioni di misura
+non ricevono più il testo C. Questo non apre alcun vicinato e non dà diritti.
+Poi si può aggiungere una contromisura: un collegamento L- verso quella
+stazione con MESSTIME, la spunta all'inizio è spenta. Funziona solo
+dall'interfaccia locale.
+Rifiuta rimuove la richiesta, una nuova può arrivare non prima di 24 ore.
+Blocca la rimuove e per 90 giorni non accetta richieste da quel nominativo,
+Sblocca lo annulla. I misuratori noti si possono aggiungere anche a mano, per
+esempio un TNN che ci misura con L+.
+«Invia lo stato ai misuratori noti» (attivo di default) mette versione, tempo
+di attività, porte, qualità NET/ROM e contatori di frame nella conferma, mai
+nominativi di terzi, utenti o indirizzi. La finestra si apre anche da
+Configurazione › stazioni locali › «Misura silenziosa …».

@@ -1,0 +1,23 @@
+# PoPT pomoc CLI (linkprobe, pl) - wiersze <= 79, zob. data/help/README.txt
+@short Cichy pomiar łączy (L-): prośby, znani mierzący, blokady
+@see LINKS, ROUTES, ROUTING
+Łącze typu L- mierzy jak L+ połączeniem testowym, ale zamiast czekać na tekst C
+wysyła krótką sondę danych. Jeśli druga strona zna nas jako mierzącego,
+wstrzymuje swój tekst C i potwierdza sondę. Lista łączy pokazuje wtedy „sonda
+danych potwierdzona“, czas przebiegu danych i stan drugiej strony. Bez
+potwierdzenia łącze uchodzi za osiągalne z połową jakości: „dane
+niepotwierdzone“.
+Stacja PoPT, która jeszcze nas nie zna, wysyła prośbę. Na liście łączy pojawia
+się wtedy przycisk „Prośby (n)“, który otwiera okno Cichy pomiar łączy.
+Przyjmij wpisuje dokładny znak z SSID i port jako znanego mierzącego, jego
+połączenia pomiarowe nie dostają już tekstu C. Nie otwiera to sąsiedztwa i nie
+daje praw. Potem można dodać pomiar zwrotny: łącze L- do tej stacji z MESSTIME,
+znacznik jest początkowo wyłączony. Działa to tylko w lokalnym interfejsie.
+Odrzuć usuwa prośbę, nowa może przyjść najwcześniej po 24 godzinach. Zablokuj
+usuwa ją i przez 90 dni nie przyjmuje próśb od tego znaku, Odblokuj to znosi.
+Znanych mierzących można też dodać ręcznie, na przykład TNN, który mierzy nas
+przez L+.
+„Wysyłaj stan znanym mierzącym“ (domyślnie wł.) dodaje do potwierdzenia wersję,
+czas pracy, porty, jakość NET/ROM i liczniki ramek, nigdy znaków osób trzecich,
+użytkowników ani adresów. Okno otwiera też Konfiguracja › stacje lokalne ›
+„Cichy pomiar …“.

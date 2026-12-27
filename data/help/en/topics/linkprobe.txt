@@ -1,0 +1,24 @@
+# PoPT CLI help (linkprobe, en) - lines <= 79 chars, see data/help/README.txt
+@short Quiet link probe (L-): requests, known measurers, blocks
+@see LINKS, ROUTES, ROUTING
+A link of type L- measures like L+ with a test connect, but sends a short data
+probe instead of waiting for the C text. If the other side knows us as a
+measurer, it holds its C text back and confirms the probe. The link list then
+shows "data probe confirmed", the run time of the data and the status of the
+other side. Without a confirmation the link counts as reachable with half the
+quality: "data not acknowledged".
+A PoPT station that does not know us yet sends a request. The link list then
+shows the button "Requests (n)", which opens the window Quiet link probe.
+Accept adds the exact callsign with SSID and the port as a known measurer, its
+measurement connects get no C text any more. That opens no neighbourhood and
+gives no rights. Then a counter measurement can be added: a link L- to that
+station with MESSTIME, the tick is off at first. This works at the local user
+interface only.
+Reject removes the request, a new one can come after 24 hours at the earliest.
+Block removes it and takes no requests of that callsign for 90 days, Unblock
+lifts that. Known measurers can also be added by hand, for instance a TNN that
+measures us with L+.
+"Send status to known measurers" (on by default) puts version, uptime, ports,
+NET/ROM quality and frame counters into the confirmation, never third-party
+callsigns, users or addresses. The window also opens from Configuration › local
+stations › "Quiet probe …".

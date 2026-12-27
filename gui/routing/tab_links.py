@@ -1,4 +1,5 @@
 """Tab 'Links': TNN-like state of every configured link (TNN commands L + R) and link actions."""
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -15,7 +16,9 @@ from gui.routing.link_dialog import LinkDialog
 from gui.routing import locks_model
 from gui.routing import share_model
 from gui.routing import stab_model
-from gui.gui_classes.guiCL_tooltip import CellTip
+from gui.routing import linkprobe_model as lpm
+from gui.guiMain.ask_again import AskAgain
+from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.gui_classes.guiCL_info import info_icon
 
 COLUMNS = [
@@ -60,6 +63,13 @@ class LinksTab(ttk.Frame):
         # NETROM-107: release a link locked for a shared AXIP address (with a question)
         self._unlock_btn = ttk.Button(bar, text=s('rt_btn_share_unlock'), command=self._share_unlock)
         self._unlock_btn.pack(side=tk.LEFT, padx=2)
+        # PRIO 112: open link requests of the quiet probe (L-) - shown only while there are some
+        self._req_btn = ttk.Button(bar, text=s('lp_btn_requests').format(n=0), command=self._open_requests)
+        Tooltip(self._req_btn, s('lp_btn_requests_tip'))
+        self._req_n = 0
+        self._req_ticket = 0
+        self._req_next = 0.0
+        self._req_again = AskAgain()
         self._count = ttk.Label(bar, text='')
         self._count.pack(side=tk.RIGHT, padx=4)
         # the hint behind ⓘ: with 'Release' (NETROM-107) the row was up to 55 px too wide at 1280x720 (vps)
@@ -116,7 +126,7 @@ class LinksTab(ttk.Frame):
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
             full = self._addr.get(f"{peer['call']}|{peer['port_id']}", {})
-            last_error = full.get('last_error', peer['last_error'])
+            last_error = lpm.error_text(full.get('last_error', peer['last_error']), s)    # PRIO 112: noack
             info = last_error or full.get('info', peer['info'])
             if not last_error and peer.get('inp_hint'):
                 # R69 B3 (KOORDINATION>GUI-208): the neighbour speaks INP on a link that is no type I
@@ -205,6 +215,11 @@ class LinksTab(ttk.Frame):
             s('rt_link_detail_3').format(state=s(STATE_KEYS.get(link_state(peer), 'rt_state_down')), since=fmt_age(peer['last_change']),
                                          q=fmt_ms(peer['quality']), mine=fmt_ms(peer['my_quality']),
                                          his=fmt_ms(peer['his_quality']), last=fmt_ms(peer['last_rtt'])),
+        ]
+        probe = lpm.detail_line(peer, s)            # PRIO 112: L- - probe state, RTT of the data, the other side
+        if probe:
+            lines.append(probe)
+        lines += [
             s('rt_link_detail_4').format(soft=peer['version'] or '-', maxt=peer['maxtime'],
                                          routes=peer['num_routes'],
                                          demand=s('rt_yes') if peer.get('on_demand') else s('rt_no'),
@@ -232,7 +247,7 @@ class LinksTab(ttk.Frame):
             or ['  ' + s('rtl_none')]
         lines += [
             'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
-            f"{s('rt_last_message')}: {peer['last_error'] or '-'}",
+            f"{s('rt_last_message')}: {lpm.error_text(peer['last_error'], s) or '-'}",
         ]
         if peer.get('connect_tries'):
             lines.append(s('rt_link_detail_tries').format(tries=peer['connect_tries'],
@@ -247,6 +262,49 @@ class LinksTab(ttk.Frame):
         lines.append(s('rt_link_detail_dests').format(num=len(routes)))
         lines += routes
         self._detail.set_text('\n'.join(lines))
+
+    # ---- PRIO 112: requests of the quiet link probe -------------------------------------------
+    def tasker(self) -> bool:
+        """ while the tab is shown: linkprobe.requests every COUNT_EVERY_S (without answer: the old count kept,
+            asked again after the growing wait) """
+        now = time.monotonic()
+        if self._req_ticket or now < self._req_next or not self._req_again.due():
+            return False
+        query_async = getattr(self._win, 'query_async', None)
+        if not callable(query_async):
+            return False
+        self._req_next = now + lpm.COUNT_EVERY_S
+        self._req_ticket = -1                       # sent; an answer may come before the ticket
+        ticket = query_async('linkprobe.requests', self._requests_done) or 0
+        if self._req_ticket == -1:
+            self._req_ticket = ticket
+        return False
+
+    def _requests_done(self, ok, _error, value):
+        self._req_ticket = 0
+        if not ok or not isinstance(value, (list, tuple)):
+            self._req_again.failed()
+            return
+        self._req_again.answered()
+        self.show_requests(len(value))
+
+    def show_requests(self, count: int):
+        """ the button 'Requests (n)' only while n > 0 """
+        self._req_n = int(count)
+        try:
+            if self._req_n > 0:
+                self._req_btn.configure(text=self._getTabStr('lp_btn_requests').format(n=self._req_n))
+                if not self._req_btn.winfo_manager():
+                    self._req_btn.pack(side=tk.LEFT, padx=2, after=self._unlock_btn)
+            else:
+                self._req_btn.pack_forget()
+        except tk.TclError:
+            pass
+
+    def _open_requests(self):
+        opener = getattr(self._win, 'open_linkprobe', None)
+        if callable(opener):
+            opener(requests=True)
 
     def _measure(self):
         peer = self._selected_peer()

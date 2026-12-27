@@ -43,6 +43,7 @@ from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 from cfg.string_tab_remote_gpio_tips import STR_TABLE_REMOTE_GPIO_TIPS
+from cfg.string_tab_linkprobe import STR_TABLE_LINKPROBE
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cfg.string_tab_notify import STR_TABLE_NOTIFY
 from cfg.string_tab_mqtt import STR_TABLE_MQTT
@@ -7020,6 +7021,7 @@ STR_TABLE.update(STR_TABLE_APRS)
 STR_TABLE.update(STR_TABLE_AUTOMATION)
 # DEV-GUI-2 (R74 H1: tooltips of remote GPIO frame and window), see cfg/string_tab_remote_gpio_tips.py
 STR_TABLE.update(STR_TABLE_REMOTE_GPIO_TIPS)
+STR_TABLE.update(STR_TABLE_LINKPROBE)            # PRIO 112: quiet link probe (L-) in the GUI
 # DEV-Plan-Headless (settings tab notifications, E5 B-0304), see cfg/string_tab_notify.py
 STR_TABLE.update(STR_TABLE_NOTIFY)
 # DEV-Web (R72 PRIO 107 step 6: settings page MQTT / Home Assistant), see cfg/string_tab_mqtt.py
