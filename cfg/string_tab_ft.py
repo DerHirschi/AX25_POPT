@@ -194,6 +194,8 @@ _DE_EN = {
     'ft_f_share_upload_enabled': ('Uploads erlauben (nur nach SYS-Login, Quarantäne)',
                                   'Allow uploads (only after the SYS login, quarantine)'),
     'ft_f_share_upload_max_file_kb': ('Upload: größte Datei', 'Upload: largest file'),
+    'ft_f_share_private_enabled': ('Private Dateien je Rufzeichen (PRIVAT/, nur nach SYS-Login)',
+                                   'Private files per call (PRIVAT/, only after the SYS login)'),
     'ft_f_share_upload_call_kb': ('Upload: je Rufzeichen', 'Upload: per call'),
     'ft_f_share_upload_total_kb': ('Upload: Quarantäne gesamt', 'Upload: whole quarantine'),
     'ft_f_pb_rx_enabled': ('PACSAT-Dateien sammeln', 'Collect PACSAT files'),

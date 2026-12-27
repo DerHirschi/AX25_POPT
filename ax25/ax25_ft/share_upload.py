@@ -18,6 +18,7 @@ Rules:
     list_uploads(call=None)                     -> [(call, Entry)]
     release(call, name, area, rel)              -> (True, final name) / (False, reason)
     discard(call, name)                         -> (True, '') / (False, reason)
+    notify_waiting(call, name)                  -> notice 'ft_upload' to the sysop (UploadRxFile.finalize)
 """
 import os
 import re
@@ -35,6 +36,7 @@ from ax25.ax25_ft.share_area import UPLOAD_ROOT, ShareArea, visible_name  # noqa
 GRANT_WAIT_S = 120              # the file has to start this soon after the command
 RESERVE_MAX_S = 24 * 3600       # a reservation whose transfer never ended (crash) is dropped after this
 MAX_SCAN = 5000                 # entries looked at when summing up the quarantine
+DETAIL_NAME_MAX = 64            # characters of the file name in the notice detail (Telegram / PR mail)
 _CALL_RE = re.compile(r'^[A-Z0-9]{1,9}$')
 
 _lock = threading.Lock()
@@ -231,6 +233,26 @@ class UploadRxFile(RxFile):
     def close(self):
         super().close()
         done_grant(self.grant)
+
+    def finalize(self) -> str:
+        was_done = self.done
+        path = super().finalize()
+        if path and not was_done:
+            notify_waiting(self.grant.call, self.name)
+        return path
+
+
+def notify_waiting(call: str, name: str):
+    """ PRIO 109 (b): tell the sysop that an upload waits in the quarantine (notify hub, category 'ft_upload').
+        The text has no foreign data; call and name only go into detail (shown by targets with details on). One
+        key for all calls: the hub groups a burst into one summary, its targets keep their gaps. Never raises. """
+    try:
+        from cfg.log_helpers import safe_text
+        from core import notify
+        detail = f"{call_dir_name(call) or '?'}: {safe_text(str(name or ''))[:DETAIL_NAME_MAX]}"
+        notify.publish('ft_upload', notify.message('ft_upload'), detail=detail, key='ft_upload')
+    except Exception as ex:
+        logger.debug(f"FT-SHARE: upload notice failed: {ex!r}")
 
 
 # --------------------------------------------------------------- sysop side

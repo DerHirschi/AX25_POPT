@@ -49,6 +49,11 @@ CATEGORY_TEXTS = {
     'dx_mode':    (('DX-Modus', 'DX mode'),
                    ('Der DX-Modus wurde ein- oder ausgeschaltet (Ports, von wem, bis wann).',
                     'The DX mode was switched on or off (ports, by whom, until when).')),
+    'ft_upload':  (('Upload wartet (Dateibereich)', 'Upload waiting (file area)'),
+                   ('Eine Station hat eine Datei in den Dateibereich hochgeladen; sie wartet in der Quarantäne auf '
+                    'die Freigabe (FS RELEASE). Rufzeichen und Dateiname nur mit Details. Ab Werk an.',
+                    'A station uploaded a file to the file area; it waits in the quarantine for the release '
+                    '(FS RELEASE). Call and file name only with details. On by default.')),
     'database':   (('Datenbank', 'Database'),
                    ('Die Datenbank fehlt, läuft nur als Ersatz oder ist ausgefallen; Verlauf und Statistik gehen '
                     'dann verloren. Ab Werk an.',

@@ -1616,6 +1616,17 @@ _TR_FT = {
         'Дозволити завантаження (лише після входу SYS, карантин)',
         'Permitir subidas (solo tras el login SYS, cuarentena)',
     ),
+    'ft_f_share_private_enabled': (
+        'Privé-bestanden per roepnaam (PRIVAT/, alleen na SYS-login)',
+        'Fichiers privés par indicatif (PRIVAT/, seulement après le login SYS)',
+        'Soukromé soubory podle značky (PRIVAT/, jen po přihlášení SYS)',
+        'Pliki prywatne dla znaku (PRIVAT/, tylko po logowaniu SYS)',
+        'Ficheiros privados por indicativo (PRIVAT/, só após o login SYS)',
+        'File privati per nominativo (PRIVAT/, solo dopo il login SYS)',
+        'Личные файлы по позывному (PRIVAT/, только после входа SYS)',
+        'Особисті файли за позивним (PRIVAT/, лише після входу SYS)',
+        'Archivos privados por indicativo (PRIVAT/, solo tras el login SYS)',
+    ),
     'ft_f_share_upload_max_file_kb': (
         'Upload: grootste bestand',
         'Dépôt : plus gros fichier',

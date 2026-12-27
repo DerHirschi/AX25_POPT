@@ -23,3 +23,14 @@ RELEASE <call> <file> into the current directory.
 YAPP server (if the sysop allows it): a YAPP terminal can also request a
 file without FS ("Receive Init" with the path from the root, e.g.
 maps/jo40.png). The same limits as for YGET apply.
+Private files (if the sysop offers them, only after the SYS login):
+ PRIVAT/        folder with files only for your call (without SSID).
+                The name PRIVAT stays the same in every language.
+ GET PRIVAT/<file>, INFO PRIVAT/<file>, UDEL PRIVAT/<file>, CD PRIVAT
+Private only means: not in the list of others. It does NOT mean
+confidential: radio is open and unencrypted, every transfer (GET, BGET,
+YGET) can be read in plain text. The YAPP server never offers private files.
+Sysop: RELEASE <call> <file> TO <target call> puts an upload into the
+PRIVAT folder of the target (data/ft_share_private/<CALL>/). Note: if an
+SSID (e.g. MD1ABC-7) has its own SYS password of another person in the
+user DB, that person sees the private files of MD1ABC.

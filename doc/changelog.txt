@@ -1,6 +1,13 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Dateibereich (FS): Private Dateien je Rufzeichen. Der Sysop legt Dateien in data/ft_share_private/<CALL>/ oder
+  gibt einen Upload mit „RELEASE <call> <datei> TO <ziel-call>“ dorthin weiter. Die Station sieht sie nach dem
+  SYS-Login als PRIVAT/ (DIR, CD, GET, INFO, NEW, UDEL), andere sehen sie nie, und über den YAPP-Server gibt es sie
+  nicht. Bei Remote-Sperre oder Login-Bremse ist PRIVAT/ weg. Schalter „Private Dateien je Rufzeichen“ auf der Seite
+  Dateiübertragung, ab Werk aus. Privat heißt nicht vertraulich: Auf Funk ist jede Übertragung mitlesbar.
+- Benachrichtigungen: Neue Art „Upload wartet (Dateibereich)“, ab Werk an. Ein fertiger Upload in die Quarantäne
+  meldet sich beim Sysop; Rufzeichen und Dateiname stehen nur mit „Details“ darin, viele Uploads kommen gesammelt.
 - Fern-GPIO: GPIO und Sensoren eines entfernten PoPT lesen und schalten, über signierte PRP-UI-Frames (Dienst 1, auf
   Funk lesbar, nicht verschlüsselt). Fenster Netz › „Fern-GPIO …“ und Rechtsklick „Fern-GPIO …“ im MH-Fenster und in
   der User-DB: die 40-Pin-Leiste wie auf der Platine mit Zustand, Schaltbarkeit und Sensorwerten, Knöpfe „Abfragen“,

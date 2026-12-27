@@ -7,11 +7,13 @@ uses ft_offer / ft.send of core/ui_port/ft_port.py.
     query   ft.asks               open accept questions (ft_ask.pending), at most ROWS_MAX
     query   ft.history (admin)    {ok, reason, entries}: the FT history with local paths, newest first, at most ROWS_MAX
     query   ft.uploads (slow)     {share_enabled, upload_enabled, uploads}: the upload quarantine, at most ROWS_MAX
+    query   ft.private (admin, slow) {private_enabled, files}: the private folders (PRIO 109), at most ROWS_MAX
     query   ft.paths (admin)      folders of this computer for 'open folder'
     command ft.ask_available(flag, front), ft.answer(ask_id, accept|deny), ft.abort(key), ft.pause(key),
             ft.wait(key, seconds)                                                       (operator)
     command ft.answer_remember(ask_id, always|never), ft.remember_call(call, allow), ft.history_clear(),
-            ft.upload_discard(call, name)       write config or files: admin, with an audit line
+            ft.upload_discard(call, name), ft.private_release(call, name, target),
+            ft.private_discard(target, name)    write config or files: admin, with an audit line
 
 Tk-free; imports only core.ui_port and the standard library at import time, the FT modules in the handlers.
 """
@@ -115,6 +117,19 @@ def _ft_uploads(core):
             'uploads': rows}
 
 
+@query('ft.private', role='admin', local_only=True, slow=True)
+def _ft_private(core):
+    """ {private_enabled, files: [{call, name, size, mtime}]} - the private folders on the disk (PRIO 109): slow,
+        at most ROWS_MAX entries; calls and file names only, no paths """
+    from ax25.ax25_ft import share_private
+    from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+    rows = []
+    for call, e in share_private.list_all()[:ROWS_MAX]:
+        rows.append({'call': str(call), 'name': str(e.name), 'size': int(e.size or 0),
+                     'mtime': float(e.mtime or 0)})
+    return {'private_enabled': bool(load_ft_cfg().get('share_private_enabled')), 'files': rows}
+
+
 @query('ft.paths', role='admin', local_only=True)
 def _ft_paths(core):
     """ folders for 'open folder' on this computer: download_dir, upload_root, share_root, log_file ('' unknown) """
@@ -210,6 +225,33 @@ def _ft_upload_discard(core, call, name):
     if not ok:
         raise JobFailed(str(reason or 'No such upload'))
     _audit('ft.upload_discard', f'{base}/{fname!r} deleted')
+
+
+@command('ft.private_release', role='admin', local_only=True, args={'call': str, 'name': str, 'target': str})
+def _ft_private_release(core, call, name, target):
+    """ moves one upload of the quarantine (call, name) into the private folder of the target call (PRIO 109):
+        plain names and base calls only, the folder is a direct child of the private root, never overwrites;
+        JobFailed with the reason of the core """
+    base, fname, dest = _check_call(call), _check_name(name), _check_call(target)
+    from ax25.ax25_ft import share_private
+    from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+    if not load_ft_cfg().get('share_private_enabled'):
+        raise JobFailed('Private files are not enabled')
+    ok, text = share_private.release_to(base, fname, dest)
+    if not ok:
+        raise JobFailed(str(text or 'No such upload'))
+    _audit('ft.private_release', f'{base}/{fname!r} -> {dest}/{text!r}')
+
+
+@command('ft.private_discard', role='admin', local_only=True, args={'target': str, 'name': str})
+def _ft_private_discard(core, target, name):
+    """ deletes one file of the private folder of the target call (a regular file listed there, no link) """
+    dest, fname = _check_call(target), _check_name(name)
+    from ax25.ax25_ft import share_private
+    ok, reason = share_private.discard(dest, fname)
+    if not ok:
+        raise JobFailed('No such file' if reason == 'No such upload' else str(reason or 'No such file'))
+    _audit('ft.private_discard', f'{dest}/{fname!r} deleted')
 
 
 @command('ft.abort', role='operator', local_only=True, args={'key': int})

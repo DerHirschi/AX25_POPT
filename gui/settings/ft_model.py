@@ -84,6 +84,7 @@ GROUPS = {
         ('share_upload_max_file_kb', 'int', 'ft_unit_kib'),
         ('share_upload_call_kb', 'int', 'ft_unit_kib'),
         ('share_upload_total_kb', 'int', 'ft_unit_kib'),
+        ('share_private_enabled', 'bool', None),
         ('pb_rx_enabled', 'ports', 'pb_rx_ports'),
         ('pb_req_enabled', 'ports', 'pb_req_ports'),
         ('pb_tx_enabled', 'ports', 'pb_tx_ports'),

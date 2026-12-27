@@ -232,6 +232,12 @@ _ALL = [
        'Uploads to the file area only after the SYS login. Files wait in quarantine until the sysop '
        'releases them (FS RELEASE).'),
       'bool', owner=_OWNER),
+    P('ft_cfg.share_private_enabled', 'ft.share', ('Private Dateien', 'Private files'),
+      ('Eine Station sieht nach dem SYS-Login die Dateien ihres Ordners data/ft_share_private/<CALL>/ als '
+       'PRIVAT/ (nie über YAPP RI). Privat heißt nicht vertraulich: auf Funk ist jede Übertragung mitlesbar.',
+       'After the SYS login a station sees the files of its folder data/ft_share_private/<CALL>/ as PRIVAT/ '
+       '(never over YAPP RI). Private is not confidential: every transfer on the air can be read.'),
+      'bool', owner=_OWNER),
     P('ft_cfg.share_upload_max_file_kb', 'ft.share', ('Hochladen: größte Datei', 'Upload: largest file'),
       ('Größte Datei, die hochgeladen werden darf.', 'Largest file that may be uploaded.'),
       'int', range=_RANGES['share_upload_max_file_kb'], unit='KiB', owner=_OWNER),

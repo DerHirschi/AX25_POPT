@@ -23,3 +23,15 @@ RELEASE <call> <datei> in den aktuellen Ordner freigibt.
 YAPP-Server (wenn der Sysop es erlaubt): Ein YAPP-Terminal kann eine Datei
 auch ohne FS anfordern ("Receive Init" mit dem Pfad ab der Wurzel, z. B.
 karten/jo40.png). Es gelten dieselben Grenzen wie bei YGET.
+Private Dateien (wenn der Sysop sie anbietet, nur nach SYS-Login):
+ PRIVAT/        Ordner mit Dateien nur für dein Rufzeichen (ohne SSID).
+                Der Name PRIVAT bleibt in jeder Sprache gleich.
+ GET PRIVAT/<datei>, INFO PRIVAT/<datei>, UDEL PRIVAT/<datei>, CD PRIVAT
+Privat heißt nur: nicht in der Liste anderer. Es heißt NICHT vertraulich:
+Funk ist offen und unverschlüsselt, jede Übertragung (GET, BGET, YGET) ist
+im Klartext mitlesbar.
+Über den YAPP-Server gibt es keine privaten Dateien.
+Sysop: RELEASE <call> <datei> TO <ziel-call> legt einen Upload in den
+Ordner PRIVAT des Ziels (data/ft_share_private/<CALL>/). Achtung: Hat eine
+SSID (z. B. MD1ABC-7) in der UserDB ein eigenes SYS-Passwort einer anderen
+Person, sieht diese Person die privaten Dateien von MD1ABC.

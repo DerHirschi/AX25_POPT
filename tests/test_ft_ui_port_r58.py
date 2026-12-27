@@ -62,7 +62,7 @@ class TestFtUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25.ax25_ft.ft_ui_port'
     AREA = 'ft'
     SAMPLE_ARGS = {'flag': True, 'front': 'askbar1', 'ask_id': 1, 'choice': 'deny', 'call': 'MD1ABC', 'allow': True, 'name': 'a.bin',
-                   'key': 1, 'seconds': 0}
+                   'key': 1, 'seconds': 0, 'target': 'MD2XYZ'}
 
     def make_core(self):
         conns = {1: connection(1, TRANSFER)}          # one transfer for all cores: its key (id) stays the same
