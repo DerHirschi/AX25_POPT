@@ -14,7 +14,8 @@ from core.ui_port import net_admin as na
 from rights_facade_inventory import INVENTORY
 from rights_facade_inventory_lib import classify, current, load_all, render
 
-HOW = ' - review the class with DEV-Rechte and DEV-Security, then regenerate tests/rights_facade_inventory.py'
+HOW = (' - do NOT regenerate the snapshot to make this green: ask DEV-Security / DEV-Rechte for the class; only after'
+       ' their post (its id in the commit message) regenerate tests/rights_facade_inventory.py')
 
 
 def setUpModule():

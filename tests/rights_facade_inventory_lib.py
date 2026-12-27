@@ -1,7 +1,9 @@
 """
 Helpers of tests/test_rights_facade_inventory_r72.py: the class of every S2 facade name for a network client, as
-core/ui_port/net_admin decides it. Regenerate the snapshot (tests/rights_facade_inventory.py) only after the review
-of a new or changed name with DEV-Rechte and DEV-Security:
+core/ui_port/net_admin decides it. Regenerate the snapshot (tests/rights_facade_inventory.py) only after a post of
+DEV-Security or DEV-Rechte that names the new or changed names and their class (its id in the commit message), never
+to make a red run green (SECURITY>RECHTE-44 KANN 1). Way 'admin' = local_only with role admin: a remote admin may
+(N172); 'local' = local_only below admin: never from the net; 'core_only' = only at the core's computer.
     PYTHONPATH=.:tests python3 tests/rights_facade_inventory_lib.py > tests/rights_facade_inventory.py
 """
 from core.ui_port import net_admin as na
@@ -50,8 +52,10 @@ def current() -> dict:
 def render(inventory: dict) -> str:
     lines = ['"""',
              'Snapshot of the S2 facade for network clients (R72, Fehlersuche Rechte 1): name -> kind:role:way, see',
-             'tests/rights_facade_inventory_lib.py. Generated; change it only after the review of the name with',
-             'DEV-Rechte and DEV-Security (tests/test_rights_facade_inventory_r72.py says which names differ).',
+             'tests/rights_facade_inventory_lib.py. Generated, never edited by hand.',
+             'WHO MAY REGENERATE IT: only after a post of DEV-Security or DEV-Rechte that names the changed names',
+             'and their class (the finding or review id goes into the commit message). A red run is no reason to',
+             'regenerate it - it is the question "may a remote admin reach this name?" (SECURITY>RECHTE-44 KANN 1).',
              '"""', 'INVENTORY = {']
     lines += [f'    {name!r}: {value!r},' for name, value in sorted(inventory.items())]
     lines.append('}')

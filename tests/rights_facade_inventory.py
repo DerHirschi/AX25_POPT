@@ -1,7 +1,9 @@
 """
 Snapshot of the S2 facade for network clients (R72, Fehlersuche Rechte 1): name -> kind:role:way, see
-tests/rights_facade_inventory_lib.py. Generated; change it only after the review of the name with
-DEV-Rechte and DEV-Security (tests/test_rights_facade_inventory_r72.py says which names differ).
+tests/rights_facade_inventory_lib.py. Generated, never edited by hand.
+WHO MAY REGENERATE IT: only after a post of DEV-Security or DEV-Rechte that names the changed names
+and their class (the finding or review id goes into the commit message). A red run is no reason to
+regenerate it - it is the question "may a remote admin reach this name?" (SECURITY>RECHTE-44 KANN 1).
 """
 INVENTORY = {
     'addressbook.add_sender': 'C:admin:admin',
