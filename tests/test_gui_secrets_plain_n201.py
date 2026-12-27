@@ -93,7 +93,7 @@ class Reveal(N.PlainLan):
             status, answer, _ = self.reveal()
             self.assertNotIn('only over TLS', str(answer))
         lines = self.audits('secret_plain')
-        self.assertEqual([(x[5]['tls'], x[5]['name']) for x in lines], [(False, 'channels')] * 2)
+        self.assertEqual([(x[5]['tls'], x[5]['name'], x[5]['asked']) for x in lines], [(False, 'channels', True)] * 2)
         self.assertFalse(self.audits('secret_refused'))
 
 

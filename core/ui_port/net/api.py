@@ -447,8 +447,10 @@ class GuiApi:
                 # N199 SOLL D: no secret through a listener without TLS - before the core's gate (no brake counted)
                 self._audit('secret_refused', call=login.call, ip=ip, why='no_tls')
                 raise Refused(SECRET_NO_TLS)
-            # N201: the local switch is on - as with TLS (the core's gate decides), every reveal audited tls=False
-            self._audit('secret_plain', call=login.call, ip=ip, name=name)
+            # N201: the local switch is on - as with TLS (the core's gate decides), every reveal audited tls=False.
+            # Written before the gate: asked=True - a request, the core's secret_read line says whether it was shown
+            # (SECURITY>WEB-76 KANN 1)
+            self._audit('secret_plain', call=login.call, ip=ip, name=name, asked=True)
         if way == 'query' and body.get('async', False) is not False:
             if body.get('async') is not True:
                 raise QueryRefused("'async' must be true or false")
