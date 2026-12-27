@@ -233,11 +233,11 @@ class TestCounterChecks(Base):
         self.assertIsNone(f.answer)
 
     def test_compact_has_no_legend(self):
+        # R71 A5: the legend is drawn over the picture behind the 'Legend' button (test_gui_netmap_fine_r71)
         from gui.netmap.frames import LagebildFrame
         f = self.frame(LagebildFrame, compact=True)
-        self.assertEqual(f.legend.winfo_manager(), '')
-        g = self.frame(LagebildFrame)
-        self.assertEqual(g.legend.winfo_manager(), 'pack')
+        self.assertIsNone(f.legend)
+        self.assertFalse(hasattr(f, 'legend_var'))
 
 
 class TestNetrom(Base):

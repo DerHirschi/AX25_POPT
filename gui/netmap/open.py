@@ -4,6 +4,8 @@ PRIO 101 (N177.4): where the network frames open from outside -
     available(area)                its query is registered in this core
     open_in_route_audit(root, area, call='')  BBS > FWD-Routen and other jumps: the route audit on that frame,
                                    call marked in it (FwdFrame.mark: a BBS partner)
+    connect_dialog(root, call, port=-1)  the connect dialog of the main window with call (and its digis) and port
+                                   filled in - nothing is sent before the user confirms there (R71, A2/D1)
 """
 from cfg.logger_config import logger
 
@@ -26,6 +28,26 @@ def available(area: str) -> bool:
     if area == NET_FWD:
         return has_query('bbs.fwd_net')
     return False
+
+
+def connect_dialog(root_win, call: str, port: int = -1) -> bool:
+    """ the connect dialog prefilled ('CALL DIGI1 DIGI2', the port); False if there is no main window or dialog """
+    from gui.guiMain.ui_access import main_of
+    call = ' '.join(str(call or '').upper().split())
+    main = main_of(root_win) or root_win
+    manager = getattr(main, 'toplevel_manager', None)
+    if not call or manager is None or not hasattr(manager, 'open_new_conn_win'):
+        return False
+    try:
+        manager.open_new_conn_win()
+        win = getattr(manager, 'new_conn_win', None)
+        if win is None or not hasattr(win, 'preset_ent'):
+            return False
+        win.preset_ent(call, port if isinstance(port, int) and port >= 0 else 0)
+    except Exception as ex:         # noqa: BLE001 - the dialog must not take the frame down
+        logger.warning(f'Netz-Lagebild: connect dialog: {ex}')
+        return False
+    return True
 
 
 def open_in_route_audit(root_win, area: str, call: str = ''):
