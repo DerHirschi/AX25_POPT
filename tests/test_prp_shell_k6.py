@@ -214,6 +214,19 @@ class RoundTripTest(_Base):
         self.assertEqual(self.shell.state, cl.STATE_ENDED)
 
 
+class CleanOutputTest(unittest.TestCase):
+    """ SECURITY>PRP-72 SOLL 1: control characters of the peer's output never reach the window as such """
+
+    def test_controls_visible(self):
+        text = cl.clean_output('a\r\nb\rc\td\x1b[2J\x08\x7f\x9b\u202eevil\u2066x\n')
+        self.assertEqual(text, 'a\nb\nc\td\u241b[2J\\x08\\x7f\\x9b\\u202eevil\\u2066x\n')
+        for ch in ('\r', '\x1b', '\x08', '\u202e', '\u2066', '\x9b'):
+            self.assertNotIn(ch, text)
+
+    def test_plain_text_and_umlauts_unchanged(self):
+        self.assertEqual(cl.clean_output('Grüße ✓ ok\n'), 'Grüße ✓ ok\n')
+
+
 class FacadeTest(unittest.TestCase):
     def test_registered_local_only_core_only(self):
         q, c = QUERIES['prp.shell_client'], COMMANDS['prp.shell_client_send']
@@ -329,6 +342,18 @@ class TabTest(unittest.TestCase):
         self.assertEqual(link.keys, [(ADMIN, OWN, KEY.hex())])
         self.assertEqual(tab._sh._key_var.get(), '')
         self.assertNotIn(KEY.hex(), self.text(tab))
+
+    def test_output_field_keeps_the_newest_lines(self):
+        from gui.prp.admin import tab_console as tc
+        rows = {'state': 'open', 'own': ADMIN, 'peer': OWN, 'key_set': True, 'too_old': False, 'entries': []}
+        tab, _link = self.make(rows)
+        with mock.patch.object(tc, 'SHELL_LINES_MAX', 50):
+            for n in range(120):
+                tab._sh._write(f'line {n}')
+        text = self.text(tab)
+        self.assertNotIn('line 0\n', text)
+        self.assertIn('line 119', text)
+        self.assertLessEqual(int(tab._sh._out.index('end-1c').split('.')[0]), 51)
 
     def test_requests_mode_never_sends_shell(self):
         from gui.prp.admin import tab_console as tc

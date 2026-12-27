@@ -23,6 +23,7 @@ from .shell_link import ShellLink
 from .theme import style_text, tr, palette, fmt_bytes, fmt_duration
 
 HISTORY_MAX = 50
+SHELL_LINES_MAX = 5000      # SECURITY>PRP-72 KANN 1: the output field keeps the newest lines only
 SHELL_POLL_S = 1.0          # the window reads the core's shell rows this often (the core polls the remote)
 SH_KINDS = {'in': 'cmd', 'out': '', 'err': 'err', 'drop': 'err', 'unsigned': 'err', 'end': 'meta', 'open': 'meta',
             'intr': 'meta', 'dropped': 'meta'}
@@ -341,6 +342,9 @@ class ShellPane(ttk.Frame):
     def _write(self, text, tag='', newline=True):
         self._out.configure(state='normal')
         self._out.insert(tk.END, text + ('\n' if newline and not text.endswith('\n') else ''), tag)
+        lines = int(self._out.index('end-1c').split('.')[0])
+        if lines > SHELL_LINES_MAX:
+            self._out.delete('1.0', f'{lines - SHELL_LINES_MAX + 1}.0')
         self._out.see(tk.END)
         self._out.configure(state='disabled')
 

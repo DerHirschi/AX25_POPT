@@ -28,6 +28,30 @@ POLL_SLOW_S = 30.0
 QUIET_S = 120.0                 # nothing came for this long: poll slowly
 LINE_MAX = 256                  # the server's limit (D.6); refused here already, nothing sent
 
+BIDI = frozenset(chr(c) for c in (0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+
+
+def clean_output(text: str) -> str:
+    """ SECURITY>PRP-72 SOLL 1: output of the peer as plain visible text - no line of it can look like a line of
+    the window ("$ ...", meta lines) or hide text. \\n and \\t stay, \\r\\n and a lone \\r become \\n; ESC shows as
+    '␛', other C0, DEL and C1 as \\xNN, bidi controls as \\uNNNN """
+    out = []
+    text = str(text).replace('\r\n', '\n').replace('\r', '\n')
+    for ch in text:
+        code = ord(ch)
+        if ch in '\n\t':
+            out.append(ch)
+        elif code == 0x1B:
+            out.append('\u241b')
+        elif code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F:
+            out.append(f'\\x{code:02x}')
+        elif ch in BIDI:
+            out.append(f'\\u{code:04x}')
+        else:
+            out.append(ch)
+    return ''.join(out)
+
+
 STATE_IDLE, STATE_OPENING, STATE_OPEN, STATE_ENDED = 'idle', 'opening', 'open', 'ended'
 NO_CONSOLE = 'the peer has no console'
 DROPPED = 'answer dropped (signature)'
@@ -189,7 +213,7 @@ class ShellClient:
                 self._schedule(False)
                 return
             if result.get('status') != 'ok':
-                self._add('err', result.get('reason', 'refused'))
+                self._add('err', clean_output(result.get('reason', 'refused'))[:200])
                 if op == 'open':
                     self.state = STATE_IDLE
                 self._schedule(False)
@@ -211,8 +235,10 @@ class ShellClient:
         now = self._clock()
         if op == 'open':
             self.state = STATE_OPEN
-            self.info = {k: result.get(k) for k in ('idle_min', 'session_h', 'out_kb', 'rate', 'warn')
-                         if result.get(k) is not None}
+            self.info = {k: result.get(k) for k in ('idle_min', 'session_h', 'out_kb', 'rate')
+                         if isinstance(result.get(k), int)}
+            if result.get('warn') is not None:
+                self.info['warn'] = clean_output(result.get('warn'))[:40]
             self._add('open', '|'.join(str(self.info.get(k, '?')) for k in ('idle_min', 'session_h', 'out_kb')))
             self._last_out = now
             self._next_poll = now               # the prompt or a greeting comes at once
@@ -223,7 +249,7 @@ class ShellClient:
         if op == 'close':
             self._ended(result.get('end') or 'close')
             return
-        text = result.get('d') or ''
+        text = clean_output(result.get('d') or '')
         if text:
             self._add('out', text)
             self._last_out = now
