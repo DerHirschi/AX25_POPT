@@ -407,6 +407,35 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
     return out
 
 
+def _check_mqtt(mqtt_cfg, paho=None) -> list:
+    """ PRIO 107 (SKIZZE_MQTT_HA §2): MQTT switched on but it cannot work - paho-mqtt missing or older than 2.1,
+    no broker - or the password goes in plain text over a network. Only while MQTT is on; no address in the texts.
+    paho: mqtt_client.paho_check state ('ok' / 'no_paho' / 'paho_old'), None = not known. """
+    if not isinstance(mqtt_cfg, Mapping) or mqtt_cfg.get('enabled') is not True:
+        return []
+    out = []
+    if paho == 'no_paho':
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_paho', (), '', 'mqtt'))
+    elif paho == 'paho_old':
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_paho_old', (), '', 'mqtt'))
+    host = str(mqtt_cfg.get('host') or '').strip()
+    if not host:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_host', (), '', 'mqtt'))
+    elif mqtt_cfg.get('tls') is not True and mqtt_cfg.get('mqtt_pass') and not _is_loopback_host(host):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_plain_pass', (), '', 'mqtt'))
+    return out
+
+
+def _is_loopback_host(host: str) -> bool:
+    host = host.strip('[]').lower()
+    if host == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def host_ip_forward():
     """ True / False from /proc (Linux), None when not known """
     try:
@@ -419,7 +448,8 @@ def host_ip_forward():
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
-                pb_out_files=None, ip_cfg: dict = None, ip_forward=None) -> list:
+                pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
+                mqtt_paho=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -428,7 +458,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     routing_on: routing.enabled (UI frames on AXIP then go to the routing links); web_cfg: the web config
     (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5); pb_out_files: files in the PACSAT out folder
     (int) or None = not known (R71 M4); ip_cfg: routing['ip'] (or None), ip_forward: the host's IP forwarding
-    (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105).
+    (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105); mqtt_cfg: the MQTT config
+    (or None), mqtt_paho: the paho state (mqtt_client.paho_check, None = not known) - PRIO 107.
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -483,6 +514,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_pacsat(ft, ports, pb_out_files)
     out += _check_remote_gui(web_cfg)
     out += _check_netrom_ip(ip_cfg, ip_forward)
+    out += _check_mqtt(mqtt_cfg, mqtt_paho)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -526,6 +558,14 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
             pb_out_files = len(out_files())
         except Exception:   # noqa: BLE001 - not known: nothing is said about the files
             pb_out_files = None
+    try:
+        mqtt_cfg = cfg.get_mqtt_cfg()
+    except Exception:       # a config object without the MQTT section
+        mqtt_cfg = None
+    mqtt_paho = None
+    if isinstance(mqtt_cfg, Mapping) and mqtt_cfg.get('enabled') is True:
+        from mqtt_client.paho_check import paho_state       # only looks, opens nothing
+        mqtt_paho = paho_state()
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
-                       pb_out_files, ip_cfg, ip_forward)
+                       pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho)

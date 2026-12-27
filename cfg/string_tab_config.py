@@ -100,6 +100,7 @@ _DE_EN = {
     'cfg_sec_database': ('Datenbank', 'Database'),
     'cfg_sec_web': ('Web-Oberfläche', 'Web interface'),
     'cfg_sec_notify': ('Benachrichtigungen', 'Notifications'),
+    'cfg_sec_mqtt': ('MQTT / Home Assistant', 'MQTT / Home Assistant'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -397,6 +398,7 @@ _TR_CONFIG = {
                     'Interfaccia web', 'Веб-интерфейс', 'Веб-інтерфейс', 'Interfaz web'),
     'cfg_sec_notify': ('Meldingen', 'Notifications', 'Oznámení', 'Powiadomienia', 'Notificações', 'Notifiche',
                        'Уведомления', 'Сповіщення', 'Notificaciones'),
+    'cfg_sec_mqtt': ('MQTT / Home Assistant',) * 9,
 }
 
 

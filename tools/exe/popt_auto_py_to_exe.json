@@ -343,6 +343,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.mqtt_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.net_inventory_cfg"
     },
     {
@@ -464,6 +468,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.mh"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.mqtt"
     },
     {
       "optionDest": "hiddenimports",
@@ -1300,6 +1308,50 @@
     {
       "optionDest": "hiddenimports",
       "value": "gui.settings.guiGeneralSettings"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.client"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.enums"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.matcher"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.packettypes"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.properties"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.publish"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.reasoncodes"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.subscribe"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.subscribeoptions"
     },
     {
       "optionDest": "hiddenimports",

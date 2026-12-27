@@ -39,6 +39,9 @@ geprüft ist, oder wenn die Vorlage nicht mehr zum Code passt.
 
 1. Python 3.8 oder neuer installieren und im PoPT-Ordner die Pakete aus `requirements.txt` einrichten, so wie
    für den normalen Betrieb. PoPT muss mit `python PoPT.py` laufen, bevor man die exe baut.
+   Für MQTT / Home Assistant kommt paho-mqtt mit in die exe: auf dem Baurechner zusätzlich
+   `pip install "paho-mqtt>=2.1,<2.2"` (2.1 ist die letzte Version für Python 3.8). Die Vorlage nennt die
+   paho-Module; fehlt paho beim Bauen, läuft die exe ohne MQTT (Hinweis in der Einstellungsprüfung).
 2. `pyinstaller` und `auto-py-to-exe` mit pip installieren.
 3. Im PoPT-Ordner `python tools/exe_hiddenimports.py --write-local` ausführen.
 4. auto-py-to-exe starten, unter „Settings“ die Funktion „Import Config From JSON File“ wählen und

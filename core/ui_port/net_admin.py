@@ -256,7 +256,9 @@ def _closing(area, key, new) -> bool:
 # a field of NET_AREAS listed in FILE_FIELDS is a file (TLS certificate and key) and counts as FILE_AREAS
 FILE_AREAS = frozenset({'pipe_cfgs', 'ext_process', 'printer_cfg', 'ft_cfg', '1wire_cfg', 'planner_cfg',
                         'beacon_tasks'})
-NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais', 'db_cfg', 'notify'})
+# mqtt_cfg (PRIO 107, SECURITY>WEB-53 SOLL 1): broker, port, TLS and login are an endpoint; tls_ca is a file
+NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais', 'db_cfg', 'notify',
+                       'mqtt_cfg'})
 # endpoints net_admin knows beside cfg/schema LOCAL_FIELDS (those also rule the config import; these areas are
 # local only there anyway): the database with all user data (backend switches sqlite/mysql) and where alerts go
 # (Telegram chats and API, the receivers of a BBS mail, the kind of a target) - SECURITY>KOORDINATION-527 SOLL 3/4
@@ -267,7 +269,7 @@ NET_EXTRA_FIELDS = {
 # areas cfg.set never writes from the net, also with remote_system: they have a command of their own with
 # step-up and notice (SECURITY>KOORDINATION-527 MUSS 1)
 CORE_ONLY_AREAS = {'security': 'security.cfg_set'}
-FILE_FIELDS = frozenset({'tls_cert', 'tls_key'})
+FILE_FIELDS = frozenset({'tls_cert', 'tls_key', 'tls_ca'})
 WEB_FILE_FIELDS = frozenset({'tls_cert', 'tls_key'})        # web sys/bbs: PEM files (not in LOCAL_FIELDS)
 
 
