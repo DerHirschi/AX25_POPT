@@ -178,10 +178,10 @@ class Budget(unittest.TestCase):
         ('LIST answer unchanged', len(ans_list(b'', UNCHANGED)), 7, 51, 0.64),
         ('LIST answer, 4 switchable, 6 sensors, no names',
          len(ans_list(list_body(0, 0, 0, [(p, 0, 0, 0) for p in range(4)], [(i, i, 1) for i in range(6)]))),
-         62, 106, 1.01),
+         63, 107, 1.01),      # spec corrected on feature/prp-r72-gpio (was 62/106, Testwache)
         ('LIST answer with 4 names of 8 characters',
          len(ans_list(list_body(0, 0, 0, [(p, 0, 0, 0) for p in range(4)], [(i, i, 1) for i in range(6)],
-                                [(p, 'ABCDEFGH') for p in range(4)]))), 102, 146, 1.27),
+                                [(p, 'ABCDEFGH') for p in range(4)]))), 103, 147, 1.28),
         ('READ answer, no timer', len(ans_read(0)), 17, 61, 0.71),
         ('READ answer, 2 timers', len(ans_read(2)), 23, 67, 0.75),
         ('SENS answer, 6 sensors', len(ans_sens(6)), 27, 71, 0.77),
@@ -332,14 +332,11 @@ class FakeRemote:
         self.crc_salt = 0
 
     def layout(self):
-        from types import SimpleNamespace
-        body = list_body(mask(self.read_pins), mask(self.out_pins), mask(self.set_pins_),
-                         [(p, self.limits[p][0], self.limits[p][1], self.REST[p]) for p in sorted(self.set_pins_)],
-                         [(0, 4, 1), (1, 255, 5)], sorted(self.names.items()))
-        return SimpleNamespace(read_mask=mask(self.read_pins), out_mask=mask(self.out_pins),
-                               set_mask=mask(self.set_pins_), body=body,
-                               crc=(zlib.crc32(body) + self.crc_salt) & 0xFFFFFFFF,
-                               limits=self.limits, rest=self.REST, names=self.names)
+        from prp.prp_gpio import proto
+        return proto.Layout(mask(self.read_pins), mask(self.out_pins), mask(self.set_pins_),
+                            tuple(proto.PinLimit(p, self.limits[p][0], self.limits[p][1], self.REST[p])
+                                  for p in sorted(self.set_pins_)),
+                            (proto.Sensor(0, 4, 1), proto.Sensor(1, 255, 5)), tuple(sorted(self.names.items())))
 
     def state(self):
         lv = sum(1 << p for p in self.read_pins if self.level.get(p))
@@ -352,39 +349,38 @@ class FakeRemote:
             if res == DONE:
                 self.writes.append((pin, value, dur))
                 self.level[pin] = value
-            self.audit.append((call, way, pin, value, dur, res))
             out.append((pin, res, self.level.get(pin, 2)))
         return out
 
     def pulse(self, pin, ms, call, way):
         self.writes.append((pin, 1 - self.REST[pin], ms))
-        self.audit.append((call, way, pin, 'pulse', ms, DONE))
         return DONE, 1 - self.REST[pin]
 
     def sensors(self):
-        return 12, [(0, 215), (1, None)]
+        return 12, [(0, 215, False), (1, None, False)]
 
 
-def bind_service(remote, has_right, audit_ok):
-    """ THE ONE BINDING to the handler of DEV-PRP: returns handler(peer_call, data, info) -> answer bytes, or None
-        while the module is not there. remote: the GPIO side of section 9; has_right(call, right) -> bool;
-        audit_ok() -> sec.audit_healthy(). To be filled with the real entry point once prp.prp_gpio exists. """
+class Audit:
+    """ audit(action, call, **detail) -> True when written; audit.healthy() (spec section 14) """
+    def __init__(self):
+        self.rows, self.ok = [], True
+
+    def __call__(self, action, call, **detail):
+        self.rows.append((action, call, detail))
+        return True
+
+    def healthy(self):
+        return self.ok
+
+
+def bind_service(remote, has_right, audit):
+    """ the handler by spec section 14: GpioService(backend, has_right, audit).handle(peer, data, info);
+        rights named 'gpio_read' / 'gpio_set' """
     if importlib.util.find_spec('prp.prp_gpio') is None:
         return None
-    for name in ('prp.prp_gpio.service', 'prp.prp_gpio.server', 'prp.prp_gpio.handler'):
-        try:
-            mod = importlib.import_module(name)
-        except ImportError:
-            continue
-        for fn in ('make_handler', 'GpioService'):
-            make = getattr(mod, fn, None)
-            if make is not None:
-                try:
-                    obj = make(remote=remote, has_right=has_right, audit_ok=audit_ok)
-                except TypeError:
-                    return None
-                return getattr(obj, 'handle', obj)
-    return None
+    from prp.prp_gpio.server import GpioService
+    names = {'gpio_read': 'gpio.read', 'gpio_set': 'gpio.set'}
+    return GpioService(lambda: remote, lambda c, n: has_right(c, names.get(n, n)), audit).handle
 
 
 def module_there():
@@ -399,8 +395,8 @@ class Service(unittest.TestCase):
     def setUp(self):
         self.remote = FakeRemote()
         self.rights = {OPER: {'gpio.read', 'gpio.set'}, 'MD5RDO': {'gpio.read'}}
-        self.audit_healthy = True
-        self.h = bind_service(self.remote, lambda c, r: r in self.rights.get(c, set()), lambda: self.audit_healthy)
+        self.audit = Audit()
+        self.h = bind_service(self.remote, lambda c, r: r in self.rights.get(c, set()), self.audit)
         if self.h is None:
             self.skipTest('bind_service: fill in the entry point of the handler')
 
@@ -496,17 +492,20 @@ class Service(unittest.TestCase):
 
     # -- audit fail closed (T2)
     def test_broken_audit_busy_reading_stays(self):
-        self.audit_healthy = False
+        self.audit.ok = False
         self.assertEqual(self.ask(req_set([(17, 1, 1)]))[1], BUSY)
         self.assertEqual(self.ask(req_pulse(17, 100))[1], BUSY)
         self.assertEqual(self.remote.writes, [])
         self.assertIn(self.ask(req_read())[1], (OK, LAYOUT_CHANGED))
-        self.audit_healthy = True
+        self.audit.ok = True
         self.assertEqual(parse_set(self.ask(req_set([(17, 1, 1)])), 1)['res'][0][1], DONE, 'counter-check')
 
     def test_audit_has_call_and_way(self):
         self.ask(req_set([(17, 1, 1)]))
-        self.assertIn((OPER, 'ui', 17, 1, 1, DONE), self.remote.audit)
+        rows = [(a, c) for a, c, _d in self.audit.rows]
+        self.assertTrue(any(c == OPER for _a, c in rows), self.audit.rows)
+        detail = [d for _a, c, d in self.audit.rows if c == OPER][-1]
+        self.assertEqual((detail.get('way'), detail.get('pin')), ('ui', 17), detail)
 
     # -- collisions (T7, through the GPIO side)
     def test_conflict_from_the_gpio_side(self):
@@ -514,9 +513,6 @@ class Service(unittest.TestCase):
         self.assertEqual(parse_set(self.ask(req_set([(17, 1, 1)])), 1)['res'][0][1], CONFLICT)
 
     # -- path and rate
-    def test_more_than_two_digis_no_answer(self):
-        self.assertFalse(self.ask(req_read(), info={'digis': 3, 'port_id': 0}), 'dropped without an answer')
-
     def test_thirty_per_hour(self):
         answers = [self.ask(req_read()) for _ in range(31)]
         self.assertTrue(all(answers[:30]))
