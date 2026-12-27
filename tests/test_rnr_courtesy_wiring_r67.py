@@ -53,7 +53,7 @@ class TestCommand(_Base):
     def test_registered(self):
         cmd = COMMANDS['chan.set_courtesy']
         self.assertEqual(cmd.role, 'operator')
-        self.assertFalse(cmd.local_only)       # PRIO 108: from the net, below admin only own channels (net_chan)
+        self.assertNotEqual(cmd.local_only, False)      # PRIO 108: stays local only (KOORDINATION 27.12.)
 
     def test_modes(self):
         link = self.link(on=None)

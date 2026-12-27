@@ -13,8 +13,10 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
     core.quit(), core.restart()                       admin: the normal end (as a stop signal), end and new start
     alarm.reset('bell') is in commands.py
 
-PRIO 108 (N196): the chan.* commands of a connection reach the net; below admin there with the rule and limits of
-core/ui_port/net_chan.py. ui.send, port.*, monitor.* and core.* stay local only.
+PRIO 108 (N196): the chan.* commands of a QSO reach the net; below admin there with the rule and limits of
+core/ui_port/net_chan.py. The four link setters (t2, paclen, maxframe, courtesy) stay local only (KOORDINATION:
+for the release grey in the remote GUI, a net admin reaches them as any local_only name); ui.send, port.*,
+monitor.* and core.* too.
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
 from core.ui_port import net_chan
@@ -42,7 +44,8 @@ def _check_encoding(name: str):
         raise ValueError(f'unknown encoding {name!r}') from None
 
 
-# PRIO 108 (N196): the channel commands below reach the net (local_only=False); a client below admin gets the
+# PRIO 108 (N196): send, disconnect(_all), linkholder, cli_remote reach the net (local_only=False; the setters
+# not); a client below admin gets the
 # stricter rule and the limits of core/ui_port/net_chan.py there (commands.check_writable), admin as before
 @command('chan.send', role='operator', local_only=False,
          args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True)}, with_client=True)
@@ -110,7 +113,7 @@ def _chan_disconnect_all(core, client):
 
 # The setters of a connection below: below admin only its own or incoming connections, as chan.send
 # (SECURITY>CORE-94 KANN, KOORDINATION R72): T2, PacLen, MaxFrame, RNR courtesy (and conn.comp_set)
-@command('chan.set_t2', role='operator', local_only=False, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)},
+@command('chan.set_t2', role='operator', local_only=True, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)},
          with_client=True)
 def _chan_set_t2(core, client, ch_id, ms, auto):
     """ T2 of a channel: automatic, or ms (10-5000, kept in range by the connection) """
@@ -124,7 +127,7 @@ def _chan_set_t2(core, client, ch_id, ms, auto):
     conn.calc_irtt()
 
 
-@command('chan.set_paclen', role='operator', local_only=False, args={'ch_id': int, 'pac_len': int}, with_client=True)
+@command('chan.set_paclen', role='operator', local_only=True, args={'ch_id': int, 'pac_len': int}, with_client=True)
 def _chan_set_paclen(core, client, ch_id, pac_len):
     """ PacLen of a channel (1-256) """
     conn = _live_conn(core, ch_id)
@@ -133,7 +136,7 @@ def _chan_set_paclen(core, client, ch_id, pac_len):
     conn.calc_irtt()
 
 
-@command('chan.set_maxframe', role='operator', local_only=False, args={'ch_id': int, 'max_frame': int},
+@command('chan.set_maxframe', role='operator', local_only=True, args={'ch_id': int, 'max_frame': int},
          with_client=True)
 def _chan_set_maxframe(core, client, ch_id, max_frame):
     """ MaxFrame of a channel (1-7, with modulo 128 up to 127) """
@@ -148,7 +151,7 @@ def _chan_set_maxframe(core, client, ch_id, max_frame):
 COURTESY_MODES = ('on', 'off', 'port')
 
 
-@command('chan.set_courtesy', role='operator', local_only=False, args={'ch_id': int, 'mode': str}, with_client=True)
+@command('chan.set_courtesy', role='operator', local_only=True, args={'ch_id': int, 'mode': str}, with_client=True)
 def _chan_set_courtesy(core, client, ch_id, mode):
     """ RNR courtesy of a channel's link (AX25_RNR_HOEFLICHKEIT 9): on, off, or port (the port's setting again) """
     if mode not in COURTESY_MODES:

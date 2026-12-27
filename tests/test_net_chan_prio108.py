@@ -303,14 +303,21 @@ class TestCommands(Base):
         clock = [0.0]
         with mock.patch.object(N.ACTION_BUCKET, '_clock', lambda: clock[0]):
             for _ in range(N.NET_ACTIONS_PER_MIN):
-                A._chan_set_paclen(self.core, self.op, ch_id=1, pac_len=64)
+                A._chan_linkholder(self.core, self.op, ch_id=1, on=False, interval_min=0, text=None)
             with self.assertRaises(JobFailed), self.assertLogs('PoPT', 'WARNING'):
                 A._chan_disconnect(self.core, self.op, ch_id=1)
             clock[0] = 60.0 / N.NET_ACTIONS_PER_MIN
             A._chan_disconnect(self.core, self.op, ch_id=1)
         self.assertEqual(self.conns[1].disco, 1)
         for _ in range(N.NET_ACTIONS_PER_MIN + 5):                # admin and local: no limit
-            A._chan_set_paclen(self.core, self.admin, ch_id=1, pac_len=64)
+            A._chan_linkholder(self.core, self.admin, ch_id=1, on=False, interval_min=0, text=None)
+
+    def test_setters_stay_local(self):
+        """ KOORDINATION 27.12.: the link setters and conn.comp_set stay closed from the net for operator """
+        from core.ui_port.commands import COMMANDS
+        import core.ui_port.comp_port  # noqa: F401  registers conn.comp_set
+        for name in ('chan.set_t2', 'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set'):
+            self.assertTrue(COMMANDS[name].local_only, name)
 
     def test_audit_length_never_the_text(self):
         self.send(self.op, 1, 'geheim-text')

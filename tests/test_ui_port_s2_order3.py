@@ -524,8 +524,7 @@ class TestMainWindowCommands(Base):
         names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
         self.assertEqual(len(names), 17)        # R67: chan.set_courtesy; R69 S4: gui.own_password_set (net only)
         net = {'gui.own_password_set',          # PRIO 108: the QSO commands (below admin: core/ui_port/net_chan.py)
-               'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
-               'chan.set_t2', 'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy'}
+               'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote'}
         for name in names:
             self.assertEqual(COMMANDS[name].local_only, name not in net, name)
         self.assertEqual((COMMANDS['core.quit'].role, COMMANDS['core.restart'].role), ('admin', 'admin'))
