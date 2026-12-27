@@ -135,6 +135,20 @@ def confirm_unknown(pin_conf) -> dict:
     return conf
 
 
+def withdraw_unknown(pin_conf) -> dict:
+    """ the counterpart of confirm_unknown (same place, local only): 'unknown' leaves pin_conf['taken_despite'],
+        every other entry stays; no entry left drops the key. -> a new pin entry (the old one is not changed) """
+    conf = dict(pin_conf) if isinstance(pin_conf, Mapping) else {}
+    taken = conf.get('taken_despite')
+    taken = [str(k) for k in taken] if isinstance(taken, (list, tuple)) else []
+    rest = sorted(set(taken) - {'unknown'})
+    if rest:
+        conf['taken_despite'] = rest
+    else:
+        conf.pop('taken_despite', None)
+    return conf
+
+
 BOOT_CONFIGS = ('/boot/firmware/config.txt', '/boot/config.txt')     # Raspberry Pi firmware config
 W1_MASTERS = '/sys/bus/w1/devices'
 W1_DEFAULT_PIN = 4                  # dtoverlay w1-gpio without gpiopin=
@@ -679,5 +693,6 @@ def get_remote_gpio(core=None) -> Optional[RemoteGpio]:
 
 
 __all__ = ['RemoteGpio', 'get_remote_gpio', 'remote_pin_cfg', 'release_problems', 'released_sensors',
-           'sensor_kind', 'clean_name', 'onewire_pins', 'confirm_unknown', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY',
+           'sensor_kind', 'clean_name', 'onewire_pins', 'confirm_unknown', 'withdraw_unknown',
+           'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY',
            'MIN_PULSE_MS', 'LIVE_GPIO', 'ONEWIRE_UNKNOWN', 'USUAL_BUS_PINS']
