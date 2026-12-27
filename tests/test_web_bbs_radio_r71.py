@@ -73,7 +73,8 @@ class Env(unittest.TestCase):
         self.listener = RadioListener({'enabled': True, 'host': LOCAL}, LOCAL, 0,
                                       security=radio_security(self.sec, self.reports))
         self.listener.cfg['port'] = 0
-        self.api = RadioBbsApi(self.listener, self.accounts, BbsWebFacade(self.db))
+        # a station with its rights check (the core's cli_sysop_check); no CLI sysop among the test calls
+        self.api = RadioBbsApi(self.listener, self.accounts, BbsWebFacade(self.db), cli_sysop=lambda call: False)
         self.assertEqual(self.listener.start(), '')
         self.addCleanup(self.listener.stop)
         self.port = self.listener.address[1]
@@ -312,11 +313,14 @@ class TestPagesAndApi(Env):
         self.assertEqual(self.login_with(own_calls=lambda: {'MD1ABC'}), 401)              # an own call
         self.api._cli_sysop = lambda call: call == 'MD1ABC'                                # CLI routing_sysop / all
         self.assertEqual(self.login_with(own_calls=lambda: set()), 401)
-        self.api._cli_sysop = None
+        self.api._cli_sysop = None                                                         # no rights check
+        self.addCleanup(log_helpers._THROTTLE.reset, ('nrip_radio_login', 'no_rights_check'))
+        self.assertEqual(self.login_with(own_calls=lambda: set()), 401)                    # refused (65f8e5ee2)
+        self.api._cli_sysop = lambda call: False
         self.assertEqual(self.login_with(own_calls=mock.Mock(side_effect=RuntimeError('x'))), 401)   # fail closed
         self.assertEqual(self.login_with(own_calls=lambda: set()), 200)
         whys = [k.get('why') for n, a, k in self.sec.calls if n == 'audit' and a[1] == 'radio_login_refused']
-        self.assertEqual(whys, ['sysop', 'sysop', 'sysop'])
+        self.assertEqual(whys, ['sysop'] * 4)
 
     def test_the_rule_gets_the_cli_rights_and_user_db(self):
         seen = []
