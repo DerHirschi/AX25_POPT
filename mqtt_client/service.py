@@ -24,6 +24,7 @@ from cfg.log_helpers import log_throttled, mask_host
 from cfg.mqtt_cfg import base_call, effective_prefix, normalize_mqtt_cfg
 from mqtt_client import mqtt_link
 from mqtt_client.commands import CommandGate
+from mqtt_client.gpio_bridge import GpioBridge
 from mqtt_client.paho_check import PAHO_OK, paho_state
 from mqtt_client.publisher import HaPublisher
 from mqtt_client.sent_store import SentStore
@@ -55,13 +56,25 @@ def client_id_of(cfg: dict, call='') -> str:
     return ('popt-' + base)[:23] if base else 'popt'
 
 
+def gpio_need(cfg) -> str:
+    """ '' no GPIO worker; 'read' gpio_in only; 'switch' gpio_out with commands on (a change rebuilds the link) """
+    groups = (cfg or {}).get('entities') or {}
+    if groups.get('gpio_out') is True and (cfg or {}).get('commands') is True:
+        return 'switch'
+    return 'read' if groups.get('gpio_in') is True else ''
+
+
 class MqttService:
     def __init__(self, cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
                  clock=time.monotonic, rand=random.random, threaded=True, collect_fn=None, version='',
-                 data_dir='', fire_fn=None, notify_fn=None):
+                 data_dir='', fire_fn=None, notify_fn=None, gpio_fns=None):
         """ collect_fn() -> the values for Home Assistant (mqtt_client/collect.py); data_dir: where
             discovery_sent.json lives ('' = memory only); fire_fn(kind, key) -> bool: the rule core's fire;
-            notify_fn(text): the sysop's monitor (both only with mqtt_cfg.commands on) """
+            notify_fn(text): the sysop's monitor (both only with mqtt_cfg.commands on); gpio_fns: (pins_fn, set_fn)
+            of poptGPIO.mqtt_gate (gpio_bridge.core_gate), used by the worker 'popt-mqtt-gpio' only while MQTT
+            runs with a GPIO group on """
+        self._gpio_fns = gpio_fns
+        self._gpio = None
         self._fire = fire_fn
         self._notify = notify_fn
         self._cfg_getter = cfg_getter
@@ -73,7 +86,7 @@ class MqttService:
         self._rand = rand
         self._threaded = threaded
         self._lock = threading.Lock()
-        self._collect = collect_fn or (lambda: {})
+        self._collect_fn = collect_fn or (lambda: {})
         self._version = version
         self._sent = None
         self._data_dir = data_dir
@@ -142,6 +155,16 @@ class MqttService:
             log_throttled(logger, logging.WARNING, ('mqtt', 'notify', type(exc).__name__),
                           'MQTT: message not shown (%s)', type(exc).__name__)
 
+    def _collect(self) -> dict:
+        snap = self._collect_fn()
+        gpio = self._gpio
+        if gpio is not None and isinstance(snap, dict):
+            snap = dict(snap, gpio=gpio.snapshot())
+        return snap
+
+    def _gpio_audit(self, **detail):
+        self._sec_call('audit', SERVICE, 'gpio_set', **detail)
+
     def _on_event(self, kind, ip, detail):
         self._sec_call('report', SERVICE, ip or '', kind, **detail)
 
@@ -195,9 +218,14 @@ class MqttService:
         call = self._call_getter()
         prefix = effective_prefix(cfg, call)
         gate = None
+        if gpio_need(cfg) and self._gpio_fns is not None:
+            self._gpio = GpioBridge(self._gpio_fns[0], self._gpio_fns[1], audit=self._gpio_audit,
+                                    clock=self._clock, threaded=self._threaded)
+            self._gpio.start()
+        switch = self._gpio if gpio_need(cfg) == 'switch' else None
         if cfg.get('commands'):
             gate = CommandGate(prefix, self._clock, fire=self._safe_fire, notify=self._safe_notify,
-                               report=lambda kind, detail: self._on_event(kind, '', detail))
+                               report=lambda kind, detail: self._on_event(kind, '', detail), gpio=switch)
         self._link = mqtt_link.MqttLink(cfg, prefix, client_id_of(cfg, call), self._factory,
                                         self._clock, self._rand, on_event=self._on_event, on_state=self._on_state,
                                         on_sent=self._on_sent, commands=gate)
@@ -213,6 +241,9 @@ class MqttService:
         """ clear: MQTT is switched off - the discovery entities go from Home Assistant first """
         link, self._link = self._link, None
         publisher, self._publisher = self._publisher, None
+        gpio, self._gpio = self._gpio, None
+        if gpio is not None:
+            gpio.stop()
         if link is not None:
             last = ()
             if clear and publisher is not None and link.state == mqtt_link.STATE_CONNECTED:
@@ -225,7 +256,7 @@ class MqttService:
         """ in the link thread (or run_once): a change of a connection key rebuilds, any reload lifts a stop """
         self._reload_flag = False
         cfg = self._read_cfg()
-        same = all(cfg.get(k) == self._cfg.get(k) for k in _RUN_KEYS)
+        same = all(cfg.get(k) == self._cfg.get(k) for k in _RUN_KEYS) and gpio_need(cfg) == gpio_need(self._cfg)
         if same:
             self._cfg = cfg
             if self._link is not None:

@@ -7,7 +7,10 @@ Subscribed: <prefix>/cmd/# only (QoS 0). Ways:
   into rules). A rule with a radio action needs mqtt_radio_ok (automation/rules.py, F13).
 - <prefix>/cmd/notify       -> 'MQTT: <text>' into the monitor of the sysop, at most 200 characters, control and
   bidi characters made visible (SOLL 3); never on the air
-- everything else (gpio_out comes with step 5) -> dropped, mqtt_cmd_denied
+- <prefix>/cmd/gpio_out/<pin> with ON / OFF (step 5, only with the group gpio_out on): a job for the GPIO worker
+  (mqtt_client/gpio_bridge.py, checks in poptGPIO.mqtt_gate); only pins the last pin list shows as switchable;
+  a full worker queue refuses at once (flood); refusals go to security per pin and reason
+- everything else -> dropped, mqtt_cmd_denied
 Limits: retain dropped (an old command would act after every restart), topic <= 128 characters, payload <= 256
 bytes, 10 per second and 120 per minute in all, 1 per second per topic. Dropped commands are counted and go to
 the security system once a minute (mqtt_flood / mqtt_cmd_denied with dropped=n, never the topic or the payload).
@@ -22,7 +25,6 @@ logger = logging.getLogger(__name__)
 
 TOPIC_MAX = 128
 PAYLOAD_MAX = 256
-RULE_PAYLOAD_MAX = 64
 NOTIFY_MAX = 200
 PER_SECOND = 10
 PER_MINUTE = 120
@@ -31,6 +33,9 @@ REPORT_EVERY_S = 60.0
 MARK = 'MQTT: '
 
 _RULE_NAME = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+_PIN = re.compile(r'^[0-9]{1,2}$')
+GPIO_PAYLOADS = {b'ON': True, b'OFF': False}
+PIN_REPORTS_MAX = 8             # lines (pin, reason) per minute; the rest only in the sum
 _BIDI = frozenset(chr(c) for c in (0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)))
 
 DONE = 'done'
@@ -63,9 +68,11 @@ def visible_text(raw: bytes, max_len: int = NOTIFY_MAX) -> str:
 
 
 class CommandGate:
-    def __init__(self, prefix: str, clock, fire=None, notify=None, report=None):
+    def __init__(self, prefix: str, clock, fire=None, notify=None, report=None, gpio=None):
         """ fire(kind, key) -> bool (rule core); notify(text); report(kind, detail) (security, no IP: the broker
-            is not the source) """
+            is not the source); gpio: a GpioBridge (step 5) or None """
+        self._gpio = gpio
+        self._pin_denied = {}
         self._cmd = prefix + '/cmd/'
         self._clock = clock
         self._fire = fire
@@ -127,6 +134,8 @@ class CommandGate:
                 return self._drop(DROP_BUSY, DROP_FLOOD)
             self.done += 1
             return DONE
+        if rest.startswith('gpio_out/') and self._gpio is not None:
+            return self._gpio_out(rest[9:], payload)
         if rest == 'notify' and self._notify is not None:
             text = visible_text(payload)
             if not text:
@@ -135,6 +144,36 @@ class CommandGate:
             self.done += 1
             return DONE
         return self._drop(DROP_DENIED, DROP_DENIED)
+
+    def _deny_pin(self, pin, reason) -> str:
+        key = (pin, reason)
+        self._pin_denied[key] = self._pin_denied.get(key, 0) + 1
+        return self._drop(DROP_DENIED)                      # counted per pin, not in the sum
+
+    def _gpio_out(self, pin_text: str, payload: bytes) -> str:
+        if not _PIN.match(pin_text):
+            return self._drop(DROP_DENIED, DROP_DENIED)
+        pin = int(pin_text)
+        on = GPIO_PAYLOADS.get(payload.strip())
+        if on is None:
+            return self._deny_pin(pin, 'bad_value')
+        item = self._gpio.pin(pin)
+        if item is None or not item.get('out') or item.get('switchable') is not True:
+            return self._deny_pin(pin, 'not_allowed')       # the gate checks again; this only saves the queue
+        if not self._gpio.submit(pin, on):
+            return self._drop(DROP_FLOOD, DROP_FLOOD)        # worker queue full: refused at once, never waits
+        self.done += 1
+        return DONE
+
+    def _take_gpio_results(self):
+        if self._gpio is None:
+            return
+        for pin, _on, reason in self._gpio.take_results():
+            if reason == 'busy':
+                self._counts[DROP_FLOOD] += 1
+            elif reason != 'ok':
+                key = (pin, reason)
+                self._pin_denied[key] = self._pin_denied.get(key, 0) + 1
 
     def count_flood(self, n: int):
         """ messages the adapter dropped before they reached the gate (more than its inbox in one turn) """
@@ -145,12 +184,18 @@ class CommandGate:
 
     def flush(self):
         """ once a minute: the dropped commands to the security system (sums, never topics or payloads) """
+        self._take_gpio_results()
         now = self._clock()
         if now - self._last_report < REPORT_EVERY_S:
             return
         self._last_report = now
         if self._counts[DROP_FLOOD]:
             self._report('mqtt_flood', {'dropped': self._counts[DROP_FLOOD], 'limit': PER_MINUTE})
-        if self._counts[DROP_DENIED]:
-            self._report('mqtt_cmd_denied', {'dropped': self._counts[DROP_DENIED]})
+        lines = sorted(self._pin_denied.items())
+        rest = self._counts[DROP_DENIED] + sum(n for _key, n in lines[PIN_REPORTS_MAX:])
+        if rest:
+            self._report('mqtt_cmd_denied', {'dropped': rest})
+        for (pin, reason), n in lines[:PIN_REPORTS_MAX]:              # GPIO: one line per pin and reason
+            self._report('mqtt_cmd_denied', {'dropped': n, 'pin': pin, 'err': reason})
         self._counts = {DROP_FLOOD: 0, DROP_DENIED: 0}
+        self._pin_denied = {}

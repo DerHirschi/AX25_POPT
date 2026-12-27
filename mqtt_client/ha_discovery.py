@@ -9,8 +9,9 @@ PRIO 107 step 3 (DEV-Web/berichte/SKIZZE_MQTT_HA.md §3): Home Assistant MQTT di
 
 One device per PoPT (identifiers popt_<base call>). unique_id popt_<base>_<group>_<key> ([a-z0-9_]); config topic
 <discovery_prefix>/<component>/popt_<base>/<group>_<key>/config; state topic <prefix>/<group>/<key>; availability
-<prefix>/availability. Groups: status, ports, sensors, alarms; notify (step 4) only with mqtt_cfg.commands on;
-stations and gpio_* come with later steps, never here.
+<prefix>/availability. Groups: status, ports, sensors, alarms; gpio_in (step 5, binary_sensor); notify (step 4)
+and gpio_out (step 5, switch with command_topic <prefix>/cmd/gpio_out/<pin>, only pins poptGPIO.mqtt_gate shows
+as switchable) only with mqtt_cfg.commands on; stations is not built.
 SOLL 2 (SECURITY>WEB-58): no IPv4/IPv6 address and no host name leaves this module - names and text values are
 cleaned (no_address); topic keys and unique_id never come from a free name: ports by their number, sensors by
 a keyed hash of the name (sensor_key: 's' + 12 hex, mask_host of this installation), never in plain text.
@@ -24,7 +25,8 @@ import re
 from cfg.log_helpers import mask_host
 from cfg.mqtt_cfg import DEFAULT_DISCOVERY_PREFIX, base_call, clean_prefix, effective_prefix
 
-GROUPS = ('status', 'ports', 'sensors', 'alarms', 'notify')
+GROUPS = ('status', 'ports', 'sensors', 'alarms', 'notify', 'gpio_in', 'gpio_out')
+COMMAND_GROUPS = ('notify', 'gpio_out')             # only with mqtt_cfg.commands on
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')      # automation/rules.ALARMS
 NAME_MAX = 40
 TEXT_MAX = 64
@@ -162,13 +164,34 @@ def _notify(_snap) -> list:
     return [Entity('notify', 'sysop', 'notify', 'Sysop message', None, command_sub='cmd/notify')]
 
 
-_BUILDERS = {'status': _status, 'ports': _ports, 'sensors': _sensors, 'alarms': _alarms, 'notify': _notify}
+def _gpio_name(item) -> str:
+    return no_address(item.get('name'), 24) or 'GPIO {}'.format(item['pin'])
+
+
+def _gpio_in(snap) -> list:
+    """ step 5: inputs of the GPIO page as binary_sensor (pin list of mqtt_client/gpio_bridge.py) """
+    return [Entity('gpio_in', 'pin{}'.format(p['pin']), 'binary_sensor', _gpio_name(p),
+                   None if p.get('value') is None else _on(p['value']))
+            for p in snap.get('gpio') or [] if isinstance(p, dict) and not p.get('out')]
+
+
+def _gpio_out(snap) -> list:
+    """ step 5: only outputs that poptGPIO.mqtt_gate shows as switchable (mqtt_switch, mqtt_max_s, no conflict) """
+    return [Entity('gpio_out', 'pin{}'.format(p['pin']), 'switch', _gpio_name(p),
+                   None if p.get('value') is None else _on(p['value']),
+                   command_sub='cmd/gpio_out/{}'.format(p['pin']), keep_state=True, icon='mdi:electric-switch')
+            for p in snap.get('gpio') or []
+            if isinstance(p, dict) and p.get('out') and p.get('switchable') is True]
+
+
+_BUILDERS = {'status': _status, 'ports': _ports, 'sensors': _sensors, 'alarms': _alarms, 'notify': _notify,
+             'gpio_in': _gpio_in, 'gpio_out': _gpio_out}
 
 
 def enabled_groups(cfg: dict) -> list:
     groups = (cfg or {}).get('entities') or {}
     on = [g for g in GROUPS if groups.get(g) is True]
-    return [g for g in on if g != 'notify' or (cfg or {}).get('commands') is True]
+    return [g for g in on if g not in COMMAND_GROUPS or (cfg or {}).get('commands') is True]
 
 
 def entities(snap: dict, cfg: dict) -> list:
@@ -204,8 +227,10 @@ def configs(snap: dict, cfg: dict, call, version) -> dict:
                    'payload_available': 'online', 'payload_not_available': 'offline', 'device': dev}
         payload.update(ent.extra)
         command_sub = payload.pop('command_sub', None)
+        keep_state = payload.pop('keep_state', False)
         if command_sub:
-            del payload['state_topic']
+            if not keep_state:
+                del payload['state_topic']
             payload['command_topic'] = '{}/{}'.format(prefix, command_sub)
         out[config_topic(cfg, call, ent)] = json.dumps(payload, sort_keys=True, separators=(',', ':'),
                                                        ensure_ascii=False)
@@ -218,5 +243,5 @@ def states(snap: dict, cfg: dict) -> dict:
 
 
 def at_once(sub: str) -> bool:
-    """ states sent at once on a change (ports, alarms); the rest at the interval """
-    return sub.startswith(('ports/', 'alarms/'))
+    """ states sent at once on a change (ports, alarms, GPIO); the rest at the interval """
+    return sub.startswith(('ports/', 'alarms/', 'gpio_in/', 'gpio_out/'))
