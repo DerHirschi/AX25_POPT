@@ -235,12 +235,35 @@ class SuppressionTest(_ReqBase):
         self.run_for(DMAX + QUIET + 5)
         self.assertEqual(len(self.sent.frames), 1)
 
-    def test_new_piece_cancels(self):
+    def test_already_held_piece_does_not_cancel(self):
+        """ [PB-24] new (KOORDINATION after FILETRANSFER>KOORDINATION-159): only a piece with NEW bytes counts; an
+            interleaving server rotating bytes we hold does not cancel the planned request """
         file_bytes, _ = self.with_holes()
         self.run_for(IDLE + 1)
         self.feed_pieces(file_bytes, FID, [(0, 200)])            # the server rotates again (already-held bytes)
+        self.run_for(DMAX + QUIET + 5)
+        self.assertEqual(len(self.sent.frames), 1, 'held bytes do not cancel')
+
+    def test_new_bytes_cancel(self):
+        """ counter-case: a piece that fills part of a hole cancels the planned request """
+        file_bytes, missing = self.with_holes()
+        self.run_for(IDLE + 1)
+        lo, _hi = missing[0]
+        self.feed_pieces(file_bytes, FID, [(lo, 200)])           # new bytes of the first hole
         self.run_for(IDLE + DMIN - 2)
-        self.assertEqual(self.sent.frames, [])
+        self.assertEqual(self.sent.frames, [], 'new bytes cancel, the idle time starts again')
+
+    def test_idle_counts_from_the_last_new_bytes(self):
+        """ held bytes arriving all the time do not push the request out: the idle time counts from new bytes """
+        file_bytes, _ = self.with_holes()
+        waited = 0
+        while not self.sent.frames and waited < IDLE + DMAX + QUIET + 10:
+            if waited % 20 == 0:
+                self.feed_pieces(file_bytes, FID, [(0, 200)])
+            self.run_for(1)
+            waited += 1
+        self.assertEqual(len(self.sent.frames), 1, 'request despite a server rotating held bytes')
+        self.assertGreaterEqual(waited, IDLE + DMIN - 1)
 
 
 class LimitTest(_ReqBase):
