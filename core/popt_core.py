@@ -127,6 +127,9 @@ def db_fallback_text(lang_index=1) -> str:
     return text
 
 
+UI_TASK_SLOW_S = 0.3     # F6: a ui_task round over this logs its parts
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
@@ -1352,13 +1355,25 @@ class PoPTCore(object):
     def ui_task(self):
         """ Core tasker, every round: UI events from other threads to the subscribers of this thread, then the
         short UI jobs. The Tk window's own subscription is drained by the window itself (U8b: one drain a round).
-        S2: the snapshots marked dirty by those events are built again before the jobs run """
+        S2: the snapshots marked dirty by those events are built again before the jobs run.
+        F6 (live log 2.127.88, _prio_task up to 1.13 s): a round over UI_TASK_SLOW_S logs its parts (throttled) """
         self.ui_tasker_thread = threading.current_thread()
+        clock = time.monotonic
+        start = mark = clock()
+        parts = {}
         if self.ui_events is not None:
             self.ui_events.drain_owned(skip=(self._ui_tk_sub,))
+        parts['events'], mark = clock() - mark, clock()
         if self.ui_streams is not None:
             ui_streams_round(self)                  # S2: QSO buffers into the streams, qso_new / mon_new
+        parts['streams'], mark = clock() - mark, clock()
         if self.ui_snapshots is not None:
             self.ui_snapshots.refresh()
+        parts['snapshots'], mark = clock() - mark, clock()
         if self.ui_jobs is not None:
             self.ui_jobs.run_fast()
+        parts['jobs'] = clock() - mark
+        total = clock() - start
+        if total >= UI_TASK_SLOW_S:
+            text = ', '.join(f'{k} {v:.2f}' for k, v in parts.items())
+            log_throttled(logger, logging.WARNING, ('ui_task_slow',), f'UI port: core round {total:.2f} s ({text})')

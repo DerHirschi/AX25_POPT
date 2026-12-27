@@ -111,6 +111,9 @@ def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=Fals
                                  with_client=with_client, secret_result=secret_result)
 
 
+SNAPSHOT_SLOW_S = 0.1      # F6 (live log 2.127.88): a snapshot build over this is logged with its name
+
+
 class Snapshots:
     """ name -> (version, frozen value). Written only by the core tasker (refresh), read by any thread """
 
@@ -177,6 +180,7 @@ class Snapshots:
             if name not in SNAPSHOTS:
                 continue
             self._built_at[name] = now
+            began = time.monotonic()
             try:
                 value = freeze(plain(SNAPSHOTS[name].fnc(self._core)))
             except Exception as ex:
@@ -184,6 +188,11 @@ class Snapshots:
                 log_throttled(logger, logging.ERROR, ('ui_snapshot', name), f"UI queries: snapshot '{name}' "
                               f"not built: {ex!r}", exc_info=True)
                 continue
+            finally:
+                took = time.monotonic() - began
+                if took >= SNAPSHOT_SLOW_S:     # F6: which snapshot holds the core round (throttled per name)
+                    log_throttled(logger, logging.WARNING, ('ui_snapshot_slow', name),
+                                  f"UI queries: snapshot '{name}' took {took:.2f} s in the core tasker")
             version, old = self._data.get(name, (0, None))
             if version and old == value:
                 continue
