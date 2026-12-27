@@ -20,7 +20,9 @@ from tests.test_mqtt_service_r72 import Clock, FakeSecurity, Fresh
 IPV4 = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
 IPV4_SLUG = re.compile(r'(?<![0-9])\d{1,3}(?:_\d{1,3}){3}(?![0-9])')
 IPV6 = re.compile(r'(?i)(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])')
-HOST_PARTS = ('example', 'ampr', 'db0abc', 'host_a', 'host-a')
+# not 'host-a': the masked broker in the status is 'host-<6 hex>' and may begin with an 'a' (host-a.example.net is
+# caught by 'example')
+HOST_PARTS = ('example', 'ampr', 'db0abc')
 ALL_GROUPS = {'status': True, 'ports': True, 'sensors': True, 'alarms': True, 'notify': True,
               'stations': True, 'gpio_in': True, 'gpio_out': True}
 
