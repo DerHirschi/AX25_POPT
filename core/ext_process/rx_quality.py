@@ -25,6 +25,7 @@ import time
 from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 from cfg.logger_config import logger
+from core.ext_process.ext_const import STATE_STARTING
 
 _CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
 # spec 3.1 (ASCII digits only, level 0..999): 4 spaces before the field, or 3 spaces, the mode (FX.25 / IL2P) and
@@ -366,6 +367,9 @@ class RxQualityService:
         if self._manager is None or self._attached:
             return False
         self._manager.add_log_listener(self._on_line)
+        add_state = getattr(self._manager, 'add_state_listener', None)
+        if callable(add_state):
+            add_state(self._on_state)
         self._attached = True
         if self._flush_s > 0:
             self._stop.clear()
@@ -377,6 +381,9 @@ class RxQualityService:
         """ detach, end the flush thread, hand out the running minute too (PoPT ends) """
         if self._attached and self._manager is not None:
             self._manager.remove_log_listener(self._on_line)
+            remove_state = getattr(self._manager, 'remove_state_listener', None)
+            if callable(remove_state):
+                remove_state(self._on_state)
         self._attached = False
         self._stop.set()
         th, self._th = self._th, None
@@ -437,6 +444,13 @@ class RxQualityService:
                     if quiet[kind]:
                         hints['no_' + kind] = [1, self._clock(), -1]
             return m
+
+    def _on_state(self, name: str, state: str):
+        """ R72 hunt: a new process may have a new command line (with or without '-q d'): its matcher is built
+            from it again. Without this the matcher of the first start stayed until PoPT ended - an instance
+            changed to log decoded text without '-q d' would still be read (spec 6 rule 1) """
+        if state == STATE_STARTING:
+            self.forget_instance(name)
 
     def _on_line(self, name: str, line: str):
         self._matcher(name).feed(line, self._clock())
