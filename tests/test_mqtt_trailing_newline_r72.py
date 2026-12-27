@@ -6,7 +6,7 @@ import unittest
 
 from cfg import mqtt_cfg
 from gui.settings import mqtt_model
-from mqtt_client import commands, service
+from mqtt_client import commands, sent_store, service
 
 
 class TrailingNewline(unittest.TestCase):
@@ -14,7 +14,9 @@ class TrailingNewline(unittest.TestCase):
         cases = ((service.RULE_NAME_RE, 'door'), (commands._RULE_NAME, 'door'),
                  (mqtt_cfg._HOST_RE, 'broker.example'), (mqtt_cfg._PREFIX_RE, 'popt/md1abc'),
                  (mqtt_cfg._CLIENT_ID_RE, 'popt_md1abc'), (mqtt_model._HOST_RE, 'broker.example'),
-                 (mqtt_model._CLIENT_ID_RE, 'popt_md1abc'))
+                 (mqtt_model._CLIENT_ID_RE, 'popt_md1abc'),
+                 # RE-DOLLAR addendum (RE_MATCH_DOLLAR_R72): the GPIO pin of a command, the own discovery topic
+                 (commands._PIN, '17'), (sent_store.OWN_TOPIC, 'homeassistant/sensor/popt_md1abc/port_rx/config'))
         for pattern, good in cases:
             with self.subTest(pattern=pattern.pattern):
                 self.assertTrue(pattern.match(good))
@@ -32,6 +34,12 @@ class TrailingNewline(unittest.TestCase):
         self.assertIs(svc.publish_rule('door\n', 'open'), False)
         self.assertIs(svc.publish_rule('door', 'open'), True)
         self.assertEqual(published, [('rule/door', 'open')])
+
+    def test_own_topic_refuses_a_trailing_newline(self):
+        topic = 'homeassistant/sensor/popt_md1abc/port_rx/config'
+        self.assertTrue(sent_store.own_topic(topic))
+        self.assertFalse(sent_store.own_topic(topic + '\n'))
+
 
 if __name__ == '__main__':
     unittest.main()
