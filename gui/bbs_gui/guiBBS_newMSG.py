@@ -10,6 +10,7 @@ import cfg.pms_compose_cfg as compose_cfg     # pure (IMPORT_PURE): sender choic
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
+from gui.bbs_gui.bbs_async_snap import COMPOSE_CFG_KEPT
 from gui.guiMain import ui_access
 from gui.msgcenter.footer_preview import FooterPreview
 from gui.bbs_gui import attach_compose as ac
@@ -124,7 +125,7 @@ class SaveWatch:
         self._job, self._on_done, self._token, self._again = 0, None, None, None
 
 
-KEPT_CFG_ATTR = '_bbs_compose_cfg_kept'     # PRIO 98: the last bbs.compose_cfg on the main window (start value)
+KEPT_CFG_ATTR = COMPOSE_CFG_KEPT    # PRIO 98: the last bbs.compose_cfg on the main window (start value)
 
 
 class BBS_newMSG(tk.Toplevel):

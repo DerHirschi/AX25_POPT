@@ -16,6 +16,8 @@ ui_access.call_async_try).
 """
 from gui.guiMain import ui_access
 
+COMPOSE_CFG_KEPT = '_bbs_compose_cfg_kept'  # the last bbs.compose_cfg on the main window: start value of the windows
+
 
 def _async_ok(owner) -> bool:
     from gui.bbs_gui.bbs_settings.bbs_link import async_ok
