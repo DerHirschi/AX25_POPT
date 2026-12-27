@@ -347,7 +347,8 @@ def _check_remote_gui(web_cfg) -> list:
     """ R70 L5 (audit R69, SECURITY>PLAN-WIZARD-5): the remote GUI listener (web.gui) open on the network and
     system access (gui.remote_system, only True counts as core.ui_port.net_admin.remote_system_on). Warnings, never
     an error: the user's switches (N173 F2/F3). Only the port in the text, never the address (leak rule). Open
-    without TLS: web/gui_listener.py does not start it - that is said instead. """
+    without TLS: since N199 it starts (home network, only private sources) - a warning on clear text, and with
+    system access the warning of system access on the network as well. """
     gui = (web_cfg or {}).get('gui') if isinstance(web_cfg, dict) else None
     if not isinstance(gui, dict):
         return []
@@ -358,7 +359,7 @@ def _check_remote_gui(web_cfg) -> list:
     is_open = enabled and not _loopback(gui.get('host'))
     if is_open and not tls:
         out = [Finding(LEVEL_WARN, 'wz_ck_rgui_no_tls', (port,), FIX_RGUI, 'web')]
-        return out + ([Finding(LEVEL_INFO, 'wz_ck_rgui_system_off', (), FIX_RGUI, 'web')] if system else [])
+        return out + ([Finding(LEVEL_WARN, 'wz_ck_rgui_open_system', (port,), FIX_RGUI, 'web')] if system else [])
     if is_open:
         return [Finding(LEVEL_WARN, 'wz_ck_rgui_open_system' if system else 'wz_ck_rgui_open', (port,), FIX_RGUI,
                         'web')]

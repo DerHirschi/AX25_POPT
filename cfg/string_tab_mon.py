@@ -515,6 +515,16 @@ _DE_EN = {
     'rgui_hint_needs_tls': (
         'Diese Adresse braucht TLS-Zertifikat und -Schlüssel, sonst startet der Zugang nicht.',
         'This address needs a TLS certificate and key, else the access does not start.'),
+    # N199 (SECURITY>KOORDINATION-594 SOLL A, C): without TLS in the home network - red, no error
+    'rgui_tip_plain': (
+        'Ohne TLS: Passwort und alle Inhalte gehen im Klartext durchs Netz – nur in einem Netz nutzen, dem man '
+        'vertraut; ein eigenes Passwort nur für die Fern-GUI vergeben. Zugang nur von Heimnetz-Adressen.',
+        'Without TLS: password and all contents go through the network in clear text – use it only in a network '
+        'you trust; give the remote GUI a password of its own. Access only from home network addresses.'),
+    'rgui_hint_plain': ('Ohne TLS: alles im Klartext – nur im vertrauten Netz.',
+                        'Without TLS: all in clear text – only in a trusted network.'),
+    'rgui_short_plain': ('Ohne TLS: Passwort und Inhalte im Klartext.',
+                         'Without TLS: password and contents in clear text.'),
     'rgui_run_unknown': (
         'Zustand unbekannt: Start und Stopp des Zugangs stehen im Log.',
         'State unknown: start and stop of the access are in the log.'),
@@ -3132,6 +3142,46 @@ _TR_MON = {
         'Этому адресу нужны сертификат и ключ TLS, иначе доступ не запустится.',
         'Ця адреса потребує сертифіката й ключа TLS, інакше доступ не запуститься.',
         'Esta dirección necesita certificado y clave TLS, si no el acceso no arranca.'),
+    'rgui_tip_plain': (
+        'Zonder TLS: wachtwoord en alle inhoud gaan onversleuteld door het netwerk – alleen gebruiken in een '
+        'netwerk dat u vertrouwt; geef de remote GUI een eigen wachtwoord. Toegang alleen vanaf thuisnetadressen.',
+        'Sans TLS : mot de passe et tous les contenus passent en clair sur le réseau – à n’utiliser que dans un '
+        'réseau de confiance ; donner à la GUI distante un mot de passe à elle. Accès seulement depuis des '
+        'adresses du réseau domestique.',
+        'Bez TLS: heslo a veškerý obsah jdou sítí nešifrovaně – používat jen v síti, které důvěřujete; dát '
+        'vzdálenému GUI vlastní heslo. Přístup jen z adres domácí sítě.',
+        'Bez TLS: hasło i cała treść idą przez sieć otwartym tekstem – używać tylko w sieci, której się ufa; '
+        'nadać zdalnemu GUI własne hasło. Dostęp tylko z adresów sieci domowej.',
+        'Sem TLS: a palavra-passe e todo o conteúdo passam pela rede em texto simples – usar só numa rede de '
+        'confiança; dar à GUI remota uma palavra-passe própria. Acesso só de endereços da rede doméstica.',
+        'Senza TLS: password e tutti i contenuti passano in chiaro nella rete – usarlo solo in una rete di '
+        'fiducia; dare alla GUI remota una password propria. Accesso solo da indirizzi della rete di casa.',
+        'Без TLS: пароль и всё содержимое идут по сети открытым текстом – использовать только в сети, '
+        'которой вы доверяете; дать удалённому GUI собственный пароль. Доступ только с адресов домашней сети.',
+        'Без TLS: пароль і весь вміст ідуть мережею відкритим текстом – використовувати лише в мережі, якій ви '
+        'довіряєте; дати віддаленому GUI власний пароль. Доступ лише з адрес домашньої мережі.',
+        'Sin TLS: la contraseña y todo el contenido van por la red en texto claro – usarlo solo en una red de '
+        'confianza; dar a la GUI remota una contraseña propia. Acceso solo desde direcciones de la red de casa.'),
+    'rgui_hint_plain': (
+        'Zonder TLS: alles onversleuteld – alleen in een vertrouwd net.',
+        'Sans TLS : tout en clair – seulement en réseau de confiance.',
+        'Bez TLS: vše nešifrovaně – jen v důvěryhodné síti.',
+        'Bez TLS: wszystko otwartym tekstem – tylko w zaufanej sieci.',
+        'Sem TLS: tudo em claro – só numa rede de confiança.',
+        'Senza TLS: tutto in chiaro – solo in una rete fidata.',
+        'Без TLS: всё открытым текстом – только в доверенной сети.',
+        'Без TLS: усе відкритим текстом – лише в довіреній мережі.',
+        'Sin TLS: todo en claro – solo en una red de confianza.'),
+    'rgui_short_plain': (
+        'Zonder TLS: wachtwoord en inhoud onversleuteld.',
+        'Sans TLS : mot de passe et contenus en clair.',
+        'Bez TLS: heslo a obsah nešifrovaně.',
+        'Bez TLS: hasło i treść otwartym tekstem.',
+        'Sem TLS: palavra-passe e conteúdo em texto simples.',
+        'Senza TLS: password e contenuti in chiaro.',
+        'Без TLS: пароль и содержимое открытым текстом.',
+        'Без TLS: пароль і вміст відкритим текстом.',
+        'Sin TLS: contraseña y contenido en texto claro.'),
     'rgui_run_unknown': (
         'Toestand onbekend: start en stop van de toegang staan in het log.',
         'État inconnu : démarrage et arrêt de l’accès sont dans le journal.',

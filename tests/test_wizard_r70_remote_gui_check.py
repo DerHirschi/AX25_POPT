@@ -59,14 +59,16 @@ class TestRemoteGui(unittest.TestCase):
         self.assertEqual(_rgui(None), [])
         self.assertEqual(_rgui({'gui': 'x'}), [])
 
-    def test_open_without_tls_does_not_start(self):
+    def test_open_without_tls_warns(self):
+        """ N199: it starts without TLS in the home network - the warning on clear text, with system access also
+        the warning of system access on the network (no longer the info 'takes effect once it runs') """
         self.assertEqual(_rgui(_web(enabled=True, host='192.0.2.5')),
                          [(self.W, 'wz_ck_rgui_no_tls', (10093,), self.FIX)])
         self.assertEqual(_rgui(_web(enabled=True, host='192.0.2.5', tls_cert='/c')),       # both files
                          [(self.W, 'wz_ck_rgui_no_tls', (10093,), self.FIX)])
         self.assertEqual(_rgui(_web(enabled=True, host='192.0.2.5', remote_system=True)),
                          [(self.W, 'wz_ck_rgui_no_tls', (10093,), self.FIX),
-                          (self.I, 'wz_ck_rgui_system_off', (), self.FIX)])
+                          (self.W, 'wz_ck_rgui_open_system', (10093,), self.FIX)])
 
     def test_remote_system(self):
         self.assertEqual(_rgui(_web(enabled=True, remote_system=True)),
@@ -190,7 +192,8 @@ class TestCenterFits(unittest.TestCase):
                   + setup_check._check_remote_gui(_web(enabled=True, host='198.51.100.200', remote_system=True,
                                                        **TLS))
                   + setup_check._check_remote_gui(_web(enabled=True, host='198.51.100.200', **TLS))
-                  + setup_check._check_remote_gui(_web(enabled=True, remote_system=True)))
+                  + setup_check._check_remote_gui(_web(enabled=True, remote_system=True))
+                  + setup_check._check_remote_gui(_web(enabled=False, remote_system=True)))
         self.assertEqual({f.text_key for f in result if f.area == 'web'},
                          {'wz_ck_rgui_open', 'wz_ck_rgui_open_system', 'wz_ck_rgui_no_tls', 'wz_ck_rgui_system',
                           'wz_ck_rgui_system_off'})

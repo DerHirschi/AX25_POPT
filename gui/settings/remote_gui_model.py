@@ -105,13 +105,20 @@ def _parse(key, typ, value, errors):
     return text                         # path
 
 
-def needs_tls(form: dict) -> bool:
-    """ switched on for another address than this computer without certificate and key (SECURITY>GUI-29 c) """
+def plain(form: dict) -> bool:
+    """ N199: switched on for another address than this computer without certificate and key - it starts (home
+    network, only private sources), the page warns in red (SECURITY>KOORDINATION-594 SOLL A, C) """
     if not form.get('enabled'):
         return False
     host = str(form.get('host', '')).strip() or LOOPBACK_HOST
     tls = bool(str(form.get('tls_cert', '')).strip()) and bool(str(form.get('tls_key', '')).strip())
     return not is_loopback(host) and not tls
+
+
+def needs_tls(form: dict) -> bool:
+    """ the start would refuse for want of TLS (SECURITY>GUI-29 c: the same rule as web_cfg.start_problem) - never
+    since N199: without TLS the listener starts in the home network (plain() tells that case) """
+    return False
 
 
 def collect(web_cfg, form: dict):
@@ -130,8 +137,6 @@ def collect(web_cfg, form: dict):
         errors.append(('max_conn_ip', 'rgui_err_conn_ip', ()))
     if bool(area.get('tls_cert')) != bool(area.get('tls_key')):
         errors.append(('tls_key', 'rgui_err_tls_pair', ()))
-    elif needs_tls(form):
-        errors.append(('host', 'rgui_err_needs_tls', ()))
     area = normalize_web_area_cfg(GUI_AREA, area)
     if GUI_AREA not in old and area == area_of({}):
         return old, errors              # untouched: the section stays as it was (no gui key added)
@@ -178,8 +183,8 @@ def start_hint(form: dict):
     """ (tag, string key) of the form as entered, or None when off """
     if not form.get('enabled'):
         return None
-    if needs_tls(form):
-        return 'down', 'rgui_hint_needs_tls'
+    if plain(form):
+        return 'alert', 'rgui_hint_plain'       # N199 SOLL A: red, no error (the save is not refused)
     host = str(form.get('host', '')).strip() or LOOPBACK_HOST
     return ('up', 'rgui_hint_local') if is_loopback(host) else ('up', 'rgui_hint_tls')
 

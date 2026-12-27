@@ -71,12 +71,14 @@ class TestModel(unittest.TestCase):
         self.assertTrue(rm.switched_on(self.cfg, new))
         self.assertEqual(rm.start_hint(self.form), ('up', 'rgui_hint_local'))
 
-    def test_network_address_needs_tls_before_saving(self):
-        """ SECURITY>GUI-29 (c): another address without certificate and key is an error, not a failed start """
+    def test_network_address_without_tls_is_the_home_network(self):
+        """ N199 (was SECURITY>GUI-29 (c)): another address without certificate and key is stored, with the red clear
+        text warning (home network); with TLS the hint of today """
         self.form.update(enabled=True, host='192.0.2.10')
-        _new, errors = rm.collect(self.cfg, self.form)
-        self.assertEqual(self.keys(errors), [('host', 'rgui_err_needs_tls')])
-        self.assertEqual(rm.start_hint(self.form), ('down', 'rgui_hint_needs_tls'))
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new[GUI_AREA]['host'], '192.0.2.10')
+        self.assertEqual(rm.start_hint(self.form), ('alert', 'rgui_hint_plain'))
         self.form.update(tls_cert='/x/cert.pem', tls_key='/x/key.pem')
         new, errors = rm.collect(self.cfg, self.form)
         self.assertEqual(errors, [])
@@ -252,15 +254,14 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.cfg.get_web_cfg()[GUI_AREA]['enabled'])
         self.assertFalse(self.tab.has_changes())
 
-    def test_network_without_tls_is_an_error_on_the_page(self):
+    def test_network_without_tls_warns_on_the_page(self):
+        """ N199: no error, the red warning (▲, not ✕) - the page stores it """
         self.tab._vars['enabled'].set(True)
         self.tab._vars['host'].set('192.0.2.10')
-        with patch('gui.settings.guiRemoteGuiSettings.messagebox.askyesno') as ask:
-            self.assertFalse(self.tab.save_config())
-        ask.assert_not_called()
-        self.assertIn(self.tab._get('rgui_f_host'), self.tab._err.cget('text'))
-        self.assertIn('✕', self.tab._start.cget('text'))
-        self.assertNotIn(GUI_AREA, self.cfg.get_web_cfg())
+        self.tab._update_hints()
+        self.assertIn('▲', self.tab._start.cget('text'))
+        self.assertNotIn('✕', self.tab._start.cget('text'))
+        self.assertNotIn(self.tab._get('rgui_f_host'), self.tab._err.cget('text'))
 
     def test_tls_fields_are_paths_never_content(self):
         key = os.path.join(HERE, 'no-such-dir', 'test-key.pem')

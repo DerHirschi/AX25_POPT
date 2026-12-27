@@ -18,7 +18,7 @@ from gui.routing.common import Tooltip
 from gui.settings import remote_gui_model as rm
 from gui.settings import web_apply
 from gui.settings.cfg_write import cfg_tx
-from gui.settings.port_settings.common import show_state
+from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
 
@@ -37,6 +37,9 @@ TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cer
 # R70: one short line under each switch, the whole text as its tooltip - two full hints made the page up to 55 px
 # too high at 1280x720 with 10 % wider fonts (fit test on ws); the warning in full asks again before a switch-on
 HINT_KEYS = {'step_up': 'rgui_short_step_up', 'remote_system': 'rgui_short_remote_system'}
+# N199 SOLL C: without TLS outside loopback the short line under these two switches is red and says so (it takes the
+# place of the short line: no new row, the page keeps its height at 1200x660)
+PLAIN_HINT_KEY = 'rgui_short_plain'
 TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system'})
 
 
@@ -47,6 +50,7 @@ class RemoteGuiSettings(SettingsTab):
         self._form = rm.form_from_cfg(self._cfg)
         self._vars = {}
         self._widgets = {}
+        self._hints = {}                # switch -> its short line (N199: red without TLS)
         self._tooltips = []
         self._apply_gen = 0
 
@@ -82,6 +86,9 @@ class RemoteGuiSettings(SettingsTab):
             rows[id(frame)] = self._build_field(frame, key, typ, label, rows[id(frame)])
         self._start = ttk.Label(conn, wraplength=WRAP, justify='left')
         self._start.grid(row=rows[id(conn)], column=0, columnspan=3, sticky='w', pady=(4, 0))
+        # N199 SOLL A: the red hint is short (the page keeps its height); its tooltip says it in full
+        self._tooltips.append(Tooltip(self._start, lambda: self._get('rgui_tip_plain')
+                                      if rm.plain(self._form_now()) else ''))
         self._run = ttk.Label(conn, wraplength=WRAP, justify='left')
         self._run.grid(row=rows[id(conn)] + 1, column=0, columnspan=3, sticky='w', pady=(2, 0))
 
@@ -104,8 +111,8 @@ class RemoteGuiSettings(SettingsTab):
             hint = HINT_KEYS.get(key)
             if hint:
                 row += 1
-                ttk.Label(frame, wraplength=WRAP, justify='left', text=self._get(hint)).grid(
-                    row=row, column=0, columnspan=3, sticky='w', padx=(20, 0))
+                self._hints[key] = ttk.Label(frame, wraplength=WRAP, justify='left', text=self._get(hint))
+                self._hints[key].grid(row=row, column=0, columnspan=3, sticky='w', padx=(20, 0))
         else:
             ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=FIELD_PADY)
             var = tk.StringVar(self, value=value)
@@ -148,11 +155,30 @@ class RemoteGuiSettings(SettingsTab):
             self._vars[key].set(path)
 
     def _update_hints(self):
-        hint = rm.start_hint(self._form_now())
+        form = self._form_now()
+        hint = rm.start_hint(form)
         if hint is None:
             self._start.configure(text='')
+        elif hint[0] == 'alert':        # N199 SOLL A: a red warning, no error mark
+            self._red(self._start, '▲ ' + self._get(hint[1]))
         else:
             show_state(self._start, hint[0], self._get(hint[1]))
+        plain = rm.plain(form)
+        for key, label in self._hints.items():
+            if plain:
+                self._red(label, self._get(PLAIN_HINT_KEY))
+            else:
+                try:
+                    label.configure(text=self._get(HINT_KEYS[key]), foreground='')
+                except tk.TclError:
+                    pass        # the page is being closed: nothing to show
+
+    @staticmethod
+    def _red(label, text):
+        try:
+            label.configure(text=text, foreground=state_color(label, 'down'))
+        except tk.TclError:
+            pass        # the page is being closed: nothing to show
 
     def _open_user_db(self):
         root = getattr(self._settings_win, '_root_win', None)
