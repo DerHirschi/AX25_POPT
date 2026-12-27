@@ -24,8 +24,9 @@ from cfg.converse_cfg import (LIMITS, HOST_LIMIT_RANGES, LINK_MODES, MAX_HOST_LI
 _SPLIT = re.compile(r'[\s,;]+')
 # U7-8: the host link limits the settings show - those LocalConverse takes over (_HOST_LIMIT_KEYS of
 # cli/LocalConverse.py; a test keeps both equal), in the order of the form
-LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'dump_max', 'remote_users_max', 'dests_max',
-              'chan_per_remote', 'remote_members_link')
+# R73 (gap audit L2): links_max, host_timeout, link_fwd_lines, link_fwd_len too (every key of HOST_LIMIT_RANGES)
+LIMIT_KEYS = ('links_max', 'host_timeout', 'link_rate_lines', 'link_rate_window', 'link_fwd_lines', 'link_fwd_len',
+              'link_queue', 'dump_max', 'remote_users_max', 'dests_max', 'chan_per_remote', 'remote_members_link')
 MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'station_call', 'trace',
              'web_hostnet', 'nodes_alias', 'tcp_listen', 'tcp_bind', 'tcp_listen_port')
 

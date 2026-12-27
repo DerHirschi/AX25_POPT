@@ -41,7 +41,7 @@ WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_wh
             'listener_stop': 'rcon_why_unavailable', 'unavailable': 'rcon_why_unavailable',
             'cert_changed': 'rcon_why_cert'}
 WHY_OTHER = ('logout', 'check_failed', 'ended')     # said with the general text (rcon_why_other)
-_FP = re.compile(r'^[0-9a-f]{64}$')
+_FP = re.compile(r'^[0-9a-f]{64}\Z')
 LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)
 LOCK_STALE_S = 10.0         # a lock older than this was left by a process that died: taken over
 LOCK_STEP_S = 0.02
@@ -90,9 +90,21 @@ def check(profile) -> list:
         errors.append(('port', 'rcon_err_port'))
     if not _valid_call(profile.get('call', '')):
         errors.append(('call', 'rcon_err_call'))
-    if host and valid_host(host) and not is_loopback(host) and not profile.get('tls'):
-        errors.append(('tls', 'rcon_err_tls'))      # fern_gui 2: another address only with TLS
+    if host and valid_host(host) and not is_loopback(host) and not profile.get('tls') and not _home_or_name(host):
+        errors.append(('tls', 'rcon_err_tls'))      # N199: without TLS only the home network (a name: at connect)
     return errors
+
+
+def _home_or_name(host: str) -> bool:
+    """ N199: without TLS a profile may name a private address or a host name; the client connects plain only if the
+    name resolves to private addresses (core/ui_port/net/client.plain_address). A public address: TLS needed """
+    import ipaddress
+    try:
+        ipaddress.ip_address(host.strip('[]').split('%')[0])
+    except ValueError:
+        return True
+    from core.ui_port.net.client import is_private_address     # the facade (test_ui_port_arch_s2: no core import)
+    return is_private_address(host)
 
 
 def _valid_call(call) -> bool:

@@ -36,10 +36,10 @@ STAMP_FUTURE_S = 60
 DAY_S = 86400
 
 _STAMP = re.compile(re.escape(APRS_TRACER_COMMENT) + r' #[^#]{0,12}#(\d{9,11}(?:\.\d{1,9})?)#')
-_Q_CONSTRUCT = re.compile(r'^q[A-Z][A-Za-z]$')
+_Q_CONSTRUCT = re.compile(r'^q[A-Z][A-Za-z]\Z')
 _IGATE_Q = ('qAR', 'qAr', 'qAO', 'qAo')
 _IS_MARKS = ('TCPIP', 'TCPXX')
-_FILLIN = re.compile(r'^WIDE1(-\d{1,2})?$')
+_FILLIN = re.compile(r'^WIDE1(-\d{1,2})?\Z')
 _DIGI_SYMBOL = '#'
 _IGATE_SYMBOL = '&'
 

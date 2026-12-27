@@ -11,13 +11,23 @@ Nastavení > Služby > MQTT / Home Assistant:
 - ID klienta a prefix topiků: prázdné = automaticky (popt/<značka>). Dva
   PoPT u stejného brokeru potřebují různé prefixy.
 - Home Assistant: discovery zap./vyp., prefix discovery (homeassistant),
-  interval a co se hlásí: stav, porty, stanice, senzory, vstupy a výstupy
-  GPIO, alarmy, zpráva sysopovi. Značky jiných stanic jdou na broker jen
-  se „Stanice“.
+  interval a co se hlásí: stav, porty, senzory, vstupy a výstupy GPIO,
+  alarmy, zpráva sysopovi (výstupy GPIO a zpráva jen s „Přijímat
+  příkazy“).
+  Značky jiných stanic nejdou na broker; jména a texty jen ty, které
+  jste sami zadali (porty, senzory, GPIO, pravidla).
 - Příkazy: ve výchozím stavu vypnuto; nejdřív přijde dotaz. Přijímají se
   jen výstupy GPIO uvolněné pro MQTT u pinu (Nastavení > GPIO) a zpráva
   do okna sysopa. Každý příkaz jde do bezpečnostního logu. Kdo má přístup
   k brokeru, může tyto akce spustit.
+- Pro každý pin (Nastavení > GPIO, Vzdálené GPIO (protistanice)): "MQTT číst"
+  hlásí pin brokeru; "MQTT spínat" dovolí spínat výstup přes MQTT (jen s "MQTT
+  číst"); "MQTT nejvýše (s)" je nejdelší doba mimo výchozí hodnotu, pak se pin
+  vrátí (0 = nelze spínat); "Název MQTT" je název v Home Assistant (nejvýše 8
+  bajtů).
+- Pravidla (Síť > Plánovač, záložka "Pravidla"): spouštěč MQTT reaguje
+  na <prefix>/cmd/rule/<jméno> (jen s „Přijímat příkazy“); akce „Hlášení
+  MQTT“ posílá text, trvale (retained), na <prefix>/rule/<jméno>.
 „MQTT zapnuto“ a „Přijímat příkazy“ lze zapnout jen na počítači PoPT. Ve
 vzdáleném GUI jsou šedé, dokud jsou vypnuté; vypnout odtud lze.
 Neúspěšná přihlášení a chyby TLS hlásí PoPT bezpečnosti (služba „mqtt“);

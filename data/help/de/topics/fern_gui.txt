@@ -4,7 +4,19 @@
 Die Fern-GUI bedient die Station von einem anderen Rechner aus. Der Zugang
 ist ab Werk aus (Einstellungen › Dienste › Fern-GUI, ohne GUI: PoPT.py --web
 gui on). Ab Werk hört er nur auf diesem Rechner (127.0.0.1, Port 10083);
-eine andere Adresse braucht TLS-Zertifikat und -Schlüssel.
+eine andere Adresse mit TLS-Zertifikat und -Schlüssel, oder ohne TLS im
+Heimnetz: Dann kommen nur private Adressen herein (127/8, 10/8, 172.16/12,
+192.168/16, fe80::/10, fc00::/7), Passwort und alle Inhalte gehen im Klartext
+durchs Netz, und Geheimnisse (Passwörter, Token) zeigt die Fern-GUI dann
+nicht. Nur in einem Netz nutzen, dem man vertraut; ein eigenes Passwort nur
+für die Fern-GUI vergeben. Die Einstellungsseite warnt dann rot.
+Keine Portweiterleitung und keinen Proxy oder Tunnel auf diesen Port: sonst
+sieht eine Verbindung aus dem Internet privat aus. Für Zugriff von außen TLS
+einschalten. Ein Heimnetz nur mit globalem IPv6 (2001:…) kommt ohne TLS nicht
+herein: über IPv4 oder fd…-Adressen verbinden.
+Der Schalter „Geheimnisse ohne TLS“ (ab Werk aus, nur an diesem Rechner
+umschaltbar) zeigt die Geheimnisse trotzdem, im Klartext durchs Netz; jede
+Anzeige steht im Audit.
 Verbinden von einem anderen Rechner: Menü Verbindungen › „Mit entferntem
 PoPT verbinden …“ oder PoPT.py --remote (ein eigenes Fenster ohne eigenen
 Kern). Gefragt werden Rechner, Port, Rufzeichen und GUI-Passwort. Mit TLS
@@ -17,6 +29,12 @@ er neu bestätigt.
 Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
 Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
 die Station, admin darf fast alles wie hier am Rechner.
+Melden sich mehrere Personen mit demselben Rufzeichen an (z. B. einem
+Klubrufzeichen, auch mit verschiedenen SSIDs), sind sie für die Fern-GUI ein
+Konto. Sie sehen und bedienen dieselben eigenen Verbindungen und teilen sich
+die Grenzen: höchstens 3 Verbindungen und dieselbe Sendedrossel. Wer getrennte
+Verbindungen und Rechte braucht, bekommt einen eigenen Login mit dem eigenen
+Rufzeichen.
 Verbindungen bedient aus der Fern-GUI nur ein admin: schreiben, verbinden,
 trennen, Linkholder und Fernbefehle. Ein operator setzt dort nur RNR, und nur
 bei eigenen oder eingehenden Verbindungen; bei Verbindungen eines admin,

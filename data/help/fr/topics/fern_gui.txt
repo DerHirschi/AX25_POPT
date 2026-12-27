@@ -4,8 +4,20 @@
 La GUI à distance commande la station depuis un autre ordinateur. L’accès
 est désactivé par défaut (Réglages › Services › GUI à distance, sans GUI :
 PoPT.py --web gui on). Par défaut il n’écoute que sur cet ordinateur
-(127.0.0.1, port 10083) ; une autre adresse demande un certificat et une clé
-TLS.
+(127.0.0.1, port 10083) ; une autre adresse avec certificat et
+clé TLS, ou sans TLS dans le réseau domestique : seules les adresses privées
+entrent alors (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), mot
+de passe et contenus passent en clair sur le réseau, et la GUI à distance ne
+montre pas les secrets (mots de passe, jetons). À n’utiliser que dans un
+réseau de confiance ; donner à la GUI à distance un mot de passe à elle. La
+page des réglages avertit alors en rouge.
+Pas de redirection de port ni de proxy ou tunnel vers ce port : une connexion
+depuis internet paraît alors privée. Pour un accès de l’extérieur, activer TLS.
+Un réseau domestique en IPv6 global seul (2001:…) n’entre pas sans TLS : se
+connecter en IPv4 ou par des adresses fd….
+L’interrupteur "Secrets sans TLS" (désactivé par défaut, ne se change que sur
+cet ordinateur) montre quand même les secrets, en clair sur le réseau ; chaque
+affichage est dans l’audit.
 Se connecter depuis un autre ordinateur : menu Connexions › « Se connecter à
 un PoPT distant … » ou PoPT.py --remote (une fenêtre à part sans cœur
 propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on
@@ -19,6 +31,12 @@ Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
 onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
 seulement, operator conduit la station, admin peut presque tout comme ici à
 l’ordinateur.
+Si plusieurs personnes se connectent avec le même indicatif (par exemple un
+indicatif de club, aussi avec des SSID différents), elles forment un seul
+compte pour la GUI distante. Elles voient et conduisent les mêmes connexions
+propres et partagent les limites : au plus 3 connexions et le même frein
+d’envoi. Qui a besoin de connexions et de droits séparés reçoit un login propre
+avec son propre indicatif.
 Depuis la GUI distante, seul un admin conduit les connexions : écrire,
 connecter, déconnecter, linkholder et commandes à distance. Un operator n’y
 règle que RNR, et seulement sur ses connexions ou les entrantes ; sur les

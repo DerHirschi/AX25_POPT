@@ -10,6 +10,7 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import core_link
 from gui.guiMain.chan_refusal import chan_call
 
@@ -74,6 +75,8 @@ class LinkHolderSettings(tk.Toplevel):
                                            )
 
         self.l_holder_chk.place(x=_x, y=_y)
+        # KOORDINATION R73: when it stays silent - a tooltip, no new line in the window (user N198)
+        Tooltip(self.l_holder_chk, lambda: self._getTabStr('linkholder_when_tip'), focus=False)
 
         # Intervall
         x = 320
@@ -130,13 +133,15 @@ class LinkHolderSettings(tk.Toplevel):
                 minutes = int(self.intervall_var.get())
             except (ValueError, tk.TclError):
                 minutes = 0                 # not a number: the interval stays as it is
-            text = self.text.get('1.0', tk.END)[:-1]
+            # an emptied field is the default line break (KOORDINATION R72, user): dev sent nothing then, and
+            # text=None kept the connection's old text
+            text = self.text.get('1.0', tk.END)[:-1] or '\r'
             # the core sets it on the connection ('\n' -> '\r'); on: the first text goes out in its next round
             # a refusal when it runs (below admin: not one's own connection) comes as a line in the channel's QSO
             job = 0
             if core_link.connected(self.root_win):
                 job = chan_call(core_link.owner_of(self.root_win), 'chan.linkholder', ch_id=self._ch_id, on=on,
-                                interval_min=max(0, minutes), text=text or None)
+                                interval_min=max(0, minutes), text=text)
             if not job:         # R71 #6: refused (an operator from afar) or no core - the switch stays as it was
                 messagebox.showwarning(self._getTabStr('linkholder'),
                                        self._getTabStr('cfg_settings_refused').format('chan.linkholder'),

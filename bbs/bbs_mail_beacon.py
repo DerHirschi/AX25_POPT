@@ -291,7 +291,7 @@ def has_call_list(text: str) -> bool:
     return _head_pos((text or '').upper()) != -1
 
 
-_CALL_WORD_RE = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$')
+_CALL_WORD_RE = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?\Z')
 
 
 def _call_word(word: str) -> str:

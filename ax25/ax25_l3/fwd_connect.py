@@ -83,9 +83,9 @@ _PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:link\s+setup|t
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
-_PORT_NAME = re.compile(r'^[A-Z0-9_\-]{1,10}$')
-_CALL = re.compile(r'^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$')
-_ALIAS = re.compile(r'^[A-Z0-9#_\-]{2,6}$')
+_PORT_NAME = re.compile(r'[A-Z0-9_\-]{1,10}')      # fullmatch (R73 RE-DOLLAR: '$' lets '\n' through)
+_CALL = re.compile(r'[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?')
+_ALIAS = re.compile(r'[A-Z0-9#_\-]{2,6}')
 
 
 def is_monitor_line(line: bytes) -> bool:
@@ -107,7 +107,7 @@ def parse_answer(line: bytes):
     dest = m.group('dest').decode('ASCII', 'ignore').strip('.,;()[]<>')
     alias, _sep, call = dest.rpartition(':')
     call = call.upper()
-    if not _CALL.match(call):
+    if not _CALL.fullmatch(call):
         return None
     if bare and not any(c.isdigit() for c in call):
         return None         # 'Returned to the menu', 'Returned to Node': a bare form needs a real call (with a digit)
@@ -167,27 +167,27 @@ def _is_port_word(word: str) -> bool:
         never a call (that would be a digi) nor a chat word """
     if word.isdigit():
         return len(word) <= 2
-    return bool(_PORT_NAME.match(word)) and any(ch.isalpha() for ch in word) and not is_call(word) and \
+    return bool(_PORT_NAME.fullmatch(word)) and any(ch.isalpha() for ch in word) and not is_call(word) and \
         word not in _NO_ALIAS and word.lower() not in _SKIP_WORDS
 
 
 def is_call(text: str) -> bool:
     """ a call (letters and a digit, optional SSID), not an alias like 'BOX' """
     text = (text or '').upper()
-    return bool(_CALL.match(text)) and any(ch.isdigit() for ch in text.split('-')[0]) and \
+    return bool(_CALL.fullmatch(text)) and any(ch.isdigit() for ch in text.split('-')[0]) and \
         any(ch.isalpha() for ch in text)
 
 
 def _is_destination(word: str) -> bool:
     alias, sep, call = word.upper().rpartition(':')
     if sep:
-        return bool(_ALIAS.match(alias) or alias.isalnum()) and is_call(call)
+        return bool(_ALIAS.fullmatch(alias) or alias.isalnum()) and is_call(call)
     return is_call(call) or _is_alias(call)
 
 
 def _is_alias(word: str) -> bool:
     """ a node alias (BOX, DB0XYZ's 'HAM'): 2 to 6 characters with a letter, not a chat word (Security NIT 6) """
-    return bool(_ALIAS.match(word)) and any(ch.isalpha() for ch in word) and word not in _NO_ALIAS
+    return bool(_ALIAS.fullmatch(word)) and any(ch.isalpha() for ch in word) and word not in _NO_ALIAS
 
 
 def _norm(call: str) -> str:

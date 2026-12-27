@@ -50,6 +50,7 @@ from gui.routing.tab_debug import DebugTab
 
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
+HEALTH_RETRY_S = (2.0, 30.0)  # s: routing.health unknown (NETMAP-LEER): asked again after 2 s, doubling to 30 s
 
 
 class RoutingWindow:
@@ -60,6 +61,8 @@ class RoutingWindow:
         self._ports_cache = None        # PRIO 98: QueryCache of routing.ports (port_choices), made on first read
         self._present = None            # PRIO 98 (R68): routing.health over query_async, see _ask_health
         self._health_ticket = 0
+        self._health_again_at = 0.0     # NETMAP-LEER (R73): unknown (timeout, refusal, no connection) - asked again
+        self._health_wait_s = HEALTH_RETRY_S[0]
         self._ask_health()
         self.runner = AdminRunner()
         main_win = gui_root.main_win
@@ -188,7 +191,10 @@ class RoutingWindow:
         if getattr(self, '_present', None) is None:
             core_query_cancel(self, getattr(self, '_health_ticket', 0))
             self._health_ticket = 0
-            self._present = bool((core_query(self, 'routing.health') or {}).get('present'))
+            got = core_query(self, 'routing.health')
+            if not isinstance(got, Mapping):
+                return False            # no answer: unknown, not 'no engine' - the tasker asks again (NETMAP-LEER)
+            self._present = bool(got.get('present'))
         return self._present
 
     def _ask_health(self):
@@ -203,9 +209,21 @@ class RoutingWindow:
         self._health_ticket = 0
         if getattr(self, '_quit', False) or self._present is not None:
             return
-        self._present = bool(ok and isinstance(value, Mapping) and value.get('present'))
+        if not ok or not isinstance(value, Mapping):
+            # NETMAP-LEER (R73, live: core rounds up to 2.5 s, the 0.5 s wait ran out): a timeout, a refusal or a
+            # lost connection is 'unknown', never 'no engine' for good - asked again, the wait growing each time
+            self._health_again_at = time.monotonic() + self._health_wait_s
+            self._health_wait_s = min(self._health_wait_s * 2, HEALTH_RETRY_S[1])
+            return
+        self._present = bool(value.get('present'))      # only a real answer decides
         if not self._present:
             self.set_status(self._getTabStr('rt_no_engine'), 'down')
+
+    def _health_again(self, now: float):
+        """ the tasker: routing.health once more while its answer is unknown """
+        if self._present is None and not self._health_ticket and now >= self._health_again_at:
+            self._health_again_at = now + self._health_wait_s       # also if this ask is not taken
+            self._ask_health()
 
     def set_status(self, text: str, tag: str = ''):
         stamp = time.strftime('%H:%M:%S')
@@ -263,7 +281,9 @@ class RoutingWindow:
             tab = self.visible_tab()
             if hasattr(tab, 'tasker'):
                 ret = tab.tasker() or ret           # e.g. MapView tile loading
-            if not self._present:                   # None: routing.health not yet answered
+            if self._present is None:
+                self._health_again(now)
+            if not self._present:                   # None: routing.health not yet answered (or unknown)
                 return ret
             if now >= self._next_trace and not self._frames_ticket:
                 self._next_trace = now + TRACE_INTERVAL

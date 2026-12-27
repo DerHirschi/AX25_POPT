@@ -25,7 +25,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 
-from cfg.log_helpers import log_throttled, mask_host
+from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from core.security.audit_file import AUDIT_MAX_DETAIL, AUDIT_MAX_VALUE, AUDIT_SECRET_WORDS, make_audit_entry  # noqa: F401
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
@@ -89,7 +89,7 @@ MQTT_NOTICES = {
     'mqtt_cmd_denied': ('mqtt_cmds', 'sec_ntc_mqtt_cmds', 'warn'),
 }
 MQTT_NOTICE_ARGS = ('rc', 'series', 'err', 'dropped', 'limit', 'pin')
-_MQTT_ARG_RE = re.compile(r'^[A-Za-z0-9_.-]{1,32}$')      # a text value: a reason name or pin label, nothing else
+_MQTT_ARG_RE = re.compile(r'^[A-Za-z0-9_.-]{1,32}\Z')      # a text value: a reason name or pin label, nothing else
 
 
 def _mqtt_arg(value) -> bool:
@@ -142,6 +142,8 @@ class SecurityEngine:
         self.rules = {}
         self.traffic = TrafficMonitor(clock=clock)
         self.store = SecurityStore(data_path, self._cfg['retention_days'])
+        self._quota_notice_throttle = Throttle(self.AUDIT_QUOTA_NOTICE_S, clock=clock)
+        self.store.on_quota = self._audit_quota_notice      # R73: the sysop sees when audit lines are dropped
         self.f2b = F2BLog()
         self.calls = CallBlockList(call_cfg_get or (lambda: {}), call_cfg_set or (lambda _cfg: None),
                                    port_ids=port_ids, clock=clock, own_calls=lambda: self.own_calls.own_calls_now())
@@ -361,6 +363,26 @@ class SecurityEngine:
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
+
+    AUDIT_QUOTA_NOTICE_S = 600.0     # at most one quota notice per source in 10 minutes (and the store's own once a day)
+
+    def _audit_quota_notice(self, source, who, scope, limit):
+        """ R73 (KOORDINATION, KANN): an audit quota was reached (store writer thread) - one notice for the sysop,
+        throttled per source; the call of the account, never its address. Never raises. """
+        try:
+            key = ('audit_quota', str(source[0]), str(source[1]))
+            if not self._quota_notice_throttle.allow(key)[0]:
+                return
+            call = str(who[0] or '') if scope == 'account' else ''
+            text = (f"audit lines of {source[0]}/{source[1]}{' from ' + call if call else ''} over the daily quota "
+                    f"({int(limit)}): more of them are dropped today")
+            self.notice('security', 'audit_quota', text,
+                        args={'service': str(source[0]), 'action': str(source[1]), 'scope': str(scope),
+                              'call': call, 'limit': int(limit)},
+                        severity='warn', key=f'audit_quota:{source[0]}/{source[1]}')
+        except Exception as ex:      # noqa: BLE001 - called from the store's writer thread
+            self.errors += 1
+            logger.error(f'Security: audit quota notice failed: {ex!r}')
 
     def audit_healthy(self) -> bool:
         """ SECURITY>PRP-67 SOLL 1: True only while audit lines reach the disk (store.healthy: writer running,

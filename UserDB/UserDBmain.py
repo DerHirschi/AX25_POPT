@@ -117,7 +117,7 @@ PUBLIC_TECH_FIELDS = (('typ', 'TYP', 15), ('software', 'Software', 30))
 SYSOP_FIELDS = (('email', 'Email', 40), ('info', 'Info', 200), ('sysop_call', 'Sysop_Call', 9),
                 ('alias', 'Alias', 9), ('last_conn', 'last_conn', 25), ('last_edit', 'last_edit', 25),
                 ('telnet_access', 'telnet_access', 10))
-_LOCATOR_RE = re.compile(r'^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2}([A-X]{2})?)?)?$')
+_LOCATOR_RE = re.compile(r'[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2}([A-X]{2})?)?)?')     # fullmatch: no '\n' (R73)
 
 
 def _clean_text(value, max_len: int) -> str:
@@ -155,7 +155,7 @@ def plausible_locator(loc) -> str:
     if not isinstance(loc, str):
         return ''
     loc = loc.strip().upper()
-    return loc if _LOCATOR_RE.match(loc) else ''
+    return loc if _LOCATOR_RE.fullmatch(loc) else ''
 
 
 class Client(object):

@@ -27,6 +27,7 @@ SHELL = '/bin/sh'
 SHELL_ARGS = (SHELL, '-c', 'umask 077; ulimit -c 0 2>/dev/null; exec /bin/sh')
 LINE_MAX = 256
 READ_CHUNK = 4096
+REAP_NOW_S, REAP_WAIT_S = 0.2, 5.0     # close(): wait in the caller's thread at most REAP_NOW_S, the rest in a thread
 ENV_KEEP = ('LANG',)
 _PW_ASKING = re.compile(r'(^|[;&|(`]|\$\()\s*(su|passwd)(\s|$)')
 _SUDO = re.compile(r'(^|[;&|(`]|\$\()\s*sudo(\s|$)')
@@ -183,15 +184,13 @@ class ShellSession:
                           f"PRP shell: process group not killed ({type(ex).__name__}), killing the shell")
             proc.kill()
         try:
-            proc.wait(timeout=5)
+            proc.wait(timeout=REAP_NOW_S)
         except subprocess.TimeoutExpired:
-            log_throttled(logger, logging.WARNING, 'prp_shell_wait', "PRP shell: shell did not end in 5 s")
-        for pipe in (proc.stdin, proc.stdout):
-            try:
-                if pipe is not None:
-                    pipe.close()
-            except OSError:  # pipe already broken: nothing left to close
-                pass
+            # SECURITY>PRP-91 KANN: close() also runs in the connection's cron (B1) - a process that SIGKILL does not
+            # reap at once (D state, hanging NFS) must not hold that loop; a daemon thread waits for the rest
+            threading.Thread(target=_reap, args=(proc,), name='PRP-Shell-Reap', daemon=True).start()
+            return
+        _close_pipes(proc)
 
     # ------------------------------------------------------------------ input
     def write_line(self, line: str) -> str:
@@ -279,3 +278,25 @@ class ShellSession:
         if now - self.started >= self._session_s:
             return END_TIME
         return ''
+
+
+def _close_pipes(proc):
+    for pipe in (proc.stdin, proc.stdout):
+        try:
+            if pipe is not None:
+                pipe.close()
+        except OSError:  # pipe already broken: nothing left to close
+            pass
+
+
+def _reap(proc):
+    """ the rest of close() for a process that did not end within REAP_NOW_S; never raises """
+    try:
+        proc.wait(timeout=REAP_WAIT_S)
+    except subprocess.TimeoutExpired:
+        log_throttled(logger, logging.WARNING, 'prp_shell_wait',
+                      f"PRP shell: shell did not end in {REAP_NOW_S + REAP_WAIT_S:g} s")
+    except Exception as ex:     # a reaper thread must never die loudly; the process group was killed already
+        log_throttled(logger, logging.WARNING, ('prp_shell_reap', type(ex).__name__),
+                      f"PRP shell: waiting for the shell failed ({type(ex).__name__})")
+    _close_pipes(proc)

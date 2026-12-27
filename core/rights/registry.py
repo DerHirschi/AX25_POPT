@@ -62,6 +62,7 @@ FUNCTION_RIGHTS = {
     # the login (core/rights/legacy.py); reading needs gpio_read, switching gpio_read and gpio_set
     'gpio_read': 'gpio.read',
     'gpio_set': 'gpio.set',
+    'pacsat_tx': 'pacsat.tx',           # FS PACSAT (R72 PRIO 110, DEV-FileTransfer): explicit_only like gpio_*
 }
 
 
@@ -181,6 +182,7 @@ def default_registry() -> RightsRegistry:
     # Automation A5: GPIO only for a call with this right given explicitly, never through 'admin'
     reg.register(Right('gpio.set', 'gpio', 'admin', needs_login=True, explicit_only=True))
     reg.register(Right('gpio.read', 'gpio', 'admin', needs_login=True, explicit_only=True))     # R72 PRIO 106
+    reg.register(Right('pacsat.tx', 'pacsat', 'admin', needs_login=True, explicit_only=True))   # R72 PRIO 110
     # N51: never remotely, whatever the role
     reg.register(Right('system.run_cmd', 'system', 'admin', local_only=True))
     return reg

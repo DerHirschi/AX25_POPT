@@ -85,7 +85,7 @@ def getNew_own_call_guard_cfg() -> dict:
             'foreign_ssid': False, 'shared_ports': [], 'known': [], 'own_session_grace_s': 300, 'ssid_map': 'both'}
 
 
-_BASE_RE = re.compile(r'^[A-Z0-9]{1,6}$')
+_BASE_RE = re.compile(r'^[A-Z0-9]{1,6}\Z')
 
 
 def split_call(call) -> tuple:

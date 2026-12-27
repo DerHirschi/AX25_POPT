@@ -1,6 +1,19 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PACSAT: Ein Nutzer mit dem neuen Recht pacsat_tx stellt im Dateibereich mit „FS PACSAT <datei>“ eine Datei in die
+  eigene PACSAT-Rundsendung, auch PRIVAT/<datei> oder einen eigenen fertigen Upload (UPL/<datei>). „PACSAT LIST“
+  zeigt die eigenen Rundsendungen, „PACSAT DEL <name>“ zieht eine zurück. Das Recht gibt es nur je Rufzeichen im
+  Rechte-Reiter der User-DB, nie über eine Stufe oder „all“; nötig sind der SYS-Login und ein bewiesenes Rufzeichen.
+  Grenzen im Reiter PACSAT, Kasten „Eigener Server“ (Nutzer: größte Datei 256 KB, 3 je Tag, 4 Dateien, 1 MB gesamt).
+  Die Liste des Sende-Ordners zeigt das Rufzeichen des Nutzers, der Dateikopf nennt es als Absender, und eine neue
+  Benachrichtigung „PACSAT-Rundsendung eingestellt“ (ab Werk an) meldet jede Einstellung.
+- Dateibereich: Die Schalter „Dateibereich“, „Uploads“ und „Private Dateien“ schaltet ein Konfigurationsimport nur
+  noch aus, nie ein. Ein Fern-Admin schaltet sie über das Netz nur mit Passwort-Bestätigung (Step-up) ein, und der
+  Sysop bekommt eine Meldung; Ausschalten geht immer.
+- PACSAT: Der eigene Server („Senden“) und die eigenen Anfragen an fremde Server schaltet ein Import nur noch aus,
+  nie ein; ebenso den YAPP-Server des Dateibereichs. Über das Netz brauchen das Einschalten und neue Ports eine
+  Passwort-Bestätigung (Step-up), der Sysop bekommt eine Meldung. Ausschalten und Ports wegnehmen gehen immer.
 - Dateibereich (FS): Private Dateien je Rufzeichen. Der Sysop legt Dateien in data/ft_share_private/<CALL>/ oder
   gibt einen Upload mit „RELEASE <call> <datei> TO <ziel-call>“ dorthin weiter. Die Station sieht sie nach dem
   SYS-Login als PRIVAT/ (DIR, CD, GET, INFO, NEW, UDEL), andere sehen sie nie, und über den YAPP-Server gibt es sie

@@ -18,7 +18,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 PW_MIN, PW_MAX = 8, 64
-CALL_RE = re.compile(r'^[A-Z0-9]{1,12}(-[0-9]{1,2})?$')
+CALL_RE = re.compile(r'^[A-Z0-9]{1,12}(-[0-9]{1,2})?\Z')
 
 OK = 'ok'
 R_PASSWORD, R_ACCESS, R_NO_PW, R_UNKNOWN, R_LOCKED, R_ERROR = \

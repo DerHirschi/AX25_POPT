@@ -20,8 +20,8 @@ window through the facade.
                                       stores the Priv data in the UserDB entry, then starts the login (with a
                                       password), in one job: store first, then log in
 
-All of them are local only for now: addresses, passwords and connects from the network are Security's decision
-for S3. Tk-free (Python >= 3.8).
+All of them are local only for now, but chan.connect (PRIO 108 c, below admin only the account's own call):
+addresses and passwords from the network are Security's decision for S3. Tk-free (Python >= 3.8).
 """
 import contextlib
 
@@ -91,7 +91,7 @@ def _userdb_set_encoding(core, call, encoding):
     ent.Encoding = encoding
 
 
-@command('chan.connect', role='operator', local_only=True,
+@command('chan.connect', role='operator', local_only=False,
          args={'ch_id': int, 'dest_call': str, 'own_call': str, 'via': (list, []), 'port_id': int,
                'axip_host': (str, ''), 'axip_port': (int, 0), 'local': (bool, False)}, with_client=True)
 def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_host, axip_port, local):
@@ -99,10 +99,22 @@ def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_h
         A refusal ('Busy', invalid port, no AXIP address, a digi twice ...) is JobFailed with the core's text.
         local: over the local interlink to another station of this PoPT (N191), same role as any connect.
         Every way (KOORDINATION R71, SECURITY>CORE-84): only the GUI role admin lets the new connection send a stored
-        SYS password (auto login); an operator or an unknown role logs in by hand at the target """
+        SYS password (auto login); an operator or an unknown role logs in by hand at the target.
+        PRIO 108 c (SECURITY>CORE-106): from the net below admin only with gui.remote_system, the login account's
+        own call on a port where it is a station (core/ui_port/net_chan.connect_refusal), no local connect, at most
+        NET_MAX_CONNS at once; the connection belongs to the account (auto_login_gate.mark) """
     admin = _client_role(core, client) == 'admin'
     if ch_id < 1:
         raise ValueError(f'channel {ch_id}: from 1')
+    from core.ui_port import net_chan
+    rec = net_chan.client_rec(core, client)
+    if net_chan.net_below_admin(rec):      # an unknown client too (fail closed, as commands.check_writable)
+        why = net_chan.connect_refusal(core, rec, ch_id, own_call, port_id, local=local, dest_call=dest_call,
+                                       axip_host=axip_host, axip_port=axip_port)
+        if why:
+            raise JobFailed(f'chan.connect: {why}')
+        if not net_chan.take_action(net_chan.account_key(rec.account)):
+            raise JobFailed(f'chan.connect: {net_chan.SEND_LIMIT}')
     if local:
         if via or axip_host or axip_port or port_id != -1:
             raise ValueError('local connect: no port, via or AXIP address (port_id -1)')

@@ -53,7 +53,7 @@ MIME = {
     '.txt': 'text/plain; charset=utf-8',
 }
 _COMPRESS = ('.html', '.css', '.js', '.json', '.svg', '.txt')
-_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_.-]{0,63}$')
+_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_.-]{0,63}\Z')      # \Z: '$' lets a trailing '\n' through
 MAX_FILE = 2 * 1024 * 1024
 
 

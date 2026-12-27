@@ -30,8 +30,8 @@ KEYS = ('v', 'sw', 'cs', 'f', 'a')
 KIND_USER, KIND_AUTO = 'user', 'auto'
 DEFAULTS = {'on': True, 'full_version': True, 'machine': True, 'bl': True, 'auto': True, 'extra': ''}
 
-_SW = re.compile(r'^[0-9]+(\.[0-9]+){0,3}$')
-_VALUE = re.compile(r'^[0-9A-Za-z.]+$')
+_SW = re.compile(r'^[0-9]+(\.[0-9]+){0,3}\Z')
+_VALUE = re.compile(r'^[0-9A-Za-z.]+\Z')
 _EXTRA_START = ('[', '{', 'r:', '***', '**', '/', '.', '#', '--', 'popt:')
 _EXTRA_NOWHERE = ('$]', '{', '}', 'go_7+.', 'stop_7+.', '/ex', '***')
 

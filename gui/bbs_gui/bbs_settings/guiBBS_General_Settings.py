@@ -18,6 +18,7 @@ from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.footer_group import FooterArea, FooterDialog
 from gui.bbs_gui.bbs_settings.import_line import ImportLine
 from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings.settings_base import SettingsTab
 
 ENTRY_WIDTH = 14
@@ -273,6 +274,12 @@ class BBSGeneralSettings(SettingsTab):
         if kind == 'err':               # the BBS DB may be gone; the tab stays usable
             logger.warning(f"BBS settings: MID not readable: {value}")
             value = '-'
+            # NETMAP-LEER (R73): '-' is 'unknown', asked again later
+            if getattr(self, '_mid_again', None) is None:
+                self._mid_again = AskAgain()
+            after_again(self, self._mid_again, self._show_mid)
+        elif getattr(self, '_mid_again', None) is not None:
+            self._mid_again.answered()
         self._mid_entry.state(['!disabled'])
         self._mid_btn.state(['!disabled'])
         self._mid_label.configure(text=self._get('bbs_mid_now').format(value))

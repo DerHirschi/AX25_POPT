@@ -38,6 +38,11 @@ ohne Ende-Eintrag (0x40 = neueste Datei); Anforderungen beantwortet TNN nicht. O
 und der Aufbau von Verzeichnis-Anforderungen. Stufe 1 setzt beide Dateien des Mitschnitts unverändert zusammen.
 Ein zweiter Lauf (27.12.2026, Abschnitt 9.1) hat die Stufen 1–3 gegen TNN bestätigt. Seit R71 sendet PoPT alle
 PACSAT-Rahmen wie TNN als AX.25-Kommando, aber ohne Poll-Bit [PB-29].
+Neu in R72 (PRIO 110, 3.6 Punkt 14): Ein Nutzer mit dem Recht `pacsat_tx` stellt mit `FS PACSAT <datei>` eine
+gelistete Datei in die Rundsendung. Das Recht gibt es nur je Rufzeichen, nie über `all`; nötig sind der SYS-Login
+und ein bewiesenes Rufzeichen. Es gelten eigene Grenzen, ein Buch hält fest, wer was eingestellt hat, und eine
+Meldung geht an den Sysop. Das PFH-Feld source trägt das Basisrufzeichen des Nutzers.
+Einstiege für Tests (Signaturen, Ordner, Antworttexte, Grenzen ab Werk) stehen in 10.1.
 
 ## 1. Purpose
 
@@ -426,6 +431,23 @@ and never CC = 1 (stop).
     hour to the security system with the existing kind `flood` (detail `pacsat_req`); no new event kind.
 13. **Own call:** the server sends under the port's station call (as TNN under the node call); frames heard with our
     own call as source are ignored by the receiver (section 5).
+14. **Files of users (R72 PRIO 110, `pb_user.py`):** a connected user with the right `pacsat_tx` puts a listed file
+    of the file area (current folder, own `PRIVAT/`, or a complete upload of the own quarantine) into the out folder
+    with `FS PACSAT <file>` (`doc/protokolle/file_transfer_popt.md` 2.2). Conditions, fail-closed: the right
+    (explicit_only: given per call in the user DB only, never by a level or `all`), SYS login, the call proven
+    (`cli_cmd_share.proven_call`: not `call_unproven`, no remote lock, no login brake), the server on with a port.
+    No path is ever taken: the file is compared with a listing and opened without links (`ShareOpener`); the bytes go
+    in through `pb_tx.out_add_data`. The name on the air is cleaned (printable ASCII, no `/` `\` or control
+    characters, at most 64 characters; replaced, not refused). Limits: `pb_tx_user_max_kb` (and
+    `pb_tx_max_size_kb`), `pb_tx_user_per_day` per base call (withdrawing gives nothing back), `pb_tx_user_max_files`
+    (at most `pb_tx_max_files` − 1) and `pb_tx_user_total_kb` for all user files together. The book
+    `data/ft_pacsat/out_owner.json` says who put which file in; a file without an entry is the sysop's. A broken book
+    refuses every put (WARNING) and is never reset. The PFH of a user's file carries the user's base call (from the
+    proof, never an input) as **source (0x10)**; PoPT sets every other item. Every put and withdraw writes one log line;
+    a put sends the notice `pacsat_user` (text without foreign data). The user lists and withdraws the own files
+    (`PACSAT LIST`, `PACSAT DEL`), the file sysop any user file; `pacsat.state` shows `owner` per out file, and
+    `pacsat.out_remove` drops the entry too. The station is liable for the content: granting `pacsat_tx` allows sending
+    without a check before.
 
 ## 4. States
 
@@ -610,6 +632,53 @@ Contract names for the adapter (`tests/pacsat_spec_adapter.py` BINDINGS), stage 
 tests use `make_receiver` with `pb_req_*` keys, the receiver drives the planner). Stage 3: `make_server` =
 `pb_tx.make_server`. In the contract the quiet time of a
 port is measured from the frames fed (any PID, not of our own call).
+
+### 10.1 Entry points for FS PACSAT (3.6 point 14, R72 PRIO 110)
+
+Signatures only (TESTWACHE>FILETRANSFER-20); all paths can be put into a temp folder.
+
+**Folders (patch the module constants):** `pb_tx.ROOT` (PACSAT root; out folder `<ROOT>/out`, book
+`<ROOT>/out_owner.json`), `share_upload.UPLOAD_ROOT` (quarantine; a complete upload is `<UPLOAD_ROOT>/<BASECALL>/<name>`,
+an incomplete one `<name>.popt-part`, never listed), `share_private.PRIVATE_ROOT` (`<PRIVATE_ROOT>/<BASECALL>/<name>`).
+The file area is a `share_area.ShareArea(<folder>)`, given to `cli_cmd_share.CliCmdShare(cli, area=...)`.
+
+**CLI (as a user):** `CliCmdShare(cli, area)`; `cli.parameter = [b'PACSAT', b'<file>']` then `cmd_fs()` returns the
+answer text (one command, "FS PACSAT <file>"). Mode: `cmd_fs()` without parameters enters FS; then
+`cli.raw_input = b'PACSAT <file>\r'` and `share_state()` runs one line of the prompt `FS:/>` (no `FS` before it).
+`//<cmd>` leaves the line to the normal CLI. The fake `cli` needs: `_BaycomAuth_srv.is_auth` (True = SYS login),
+`call_unproven()` (False = proven), `rights_manager.is_cli_right(call, right, is_auth)` (True only for
+`'pacsat_tx'`; `'file_sysop'` for DEL of other users' entries), the connection's `to_call_str` (the call, SSID
+allowed; the book uses the base call). Login brake: `cli.cli_main.BaycomLoginServer.login_braked(call)` (anything but
+False refuses), remote lock: `UserDB.rights_manager.remote_control_locked()`. The FT config comes from
+`tests/ft_loopback.ft_env(dl_dir, **cfg)` (needs `share_enabled`, `pb_tx_enabled`, `pb_tx_ports`; PRIVAT/ also
+`share_private_enabled`, UPL/ `share_upload_enabled`). The existing fakes: `tests/test_ft_share.FakeCli`,
+`tests/test_ft_upload.Auth`.
+
+Sub commands: `PACSAT <file>` (current folder), `PACSAT PRIVAT/<file>`, `PACSAT UPL/<file>`, `PACSAT` / `PACSAT LIST`,
+`PACSAT DEL <name>`. Answers (English, lines start with ` # `): refused without right or proof
+`PACSAT: only with the right pacsat_tx after the login (SYS)`; server off `PACSAT broadcast is not enabled`;
+`No such file`; `File too large (limit N KB)`; ok `In the PACSAT broadcast as <name> (withdraw: PACSAT DEL <name>)`;
+`Withdrawn`; `No broadcasts of yours`; list header `Your PACSAT broadcasts:`.
+
+**`ax25/ax25_ft/pacsat/pb_user.py`:**
+`put(call, name, data: bytes, cfg: dict, origin='', root=None, now=None) -> (ok, text)` - text is the cleaned name on
+success, else one of `File is empty`, `File too large (limit N KB)`, `Limit per day reached, try again tomorrow`,
+`Too many broadcasts of users, try again later`, `Broadcast space of users full, try again later`,
+`PACSAT list not readable, ask the sysop` (broken book), `File cannot be stored`.
+`withdraw(call, name, sysop=False, root=None, now=None) -> (ok, text)` - `(True, '')` or `No such broadcast`
+(also for a sysop file or another user's entry without `sysop`). `files_of(call, root=None) -> [{name, size, time}]`,
+`owners(root=None) -> {name: call}`, `owner_of(name, root=None) -> call or ''`, `clean_name(name) -> str`,
+exception `BookBroken`. `call` is the base call (the CLI passes the proven one).
+
+**Reading the result:** `pb_tx.out_files(root) -> [{name, size, time}]`; the book is JSON
+`{"files": {name: {call, time, size, from}}, "days": {"YYYY-MM-DD": {call: n}}}`. PFH: the server builds it with
+`pfh.build_pfh(data, file_number=.., name=.., ext=.., extra_items=PacsatServer._source(name))`; `_source` gives
+`((pfh.ID_SOURCE, b'<CALL>'),)` for a user file and `()` for a sysop file; `pfh.parse_pfh(raw)[0].source` is the call.
+Security audit: `core.security.get_security().audit('ft', 'pacsat_put' | 'pacsat_withdraw', call=.., **detail)`.
+
+**Limits (cfg keys in `ft_cfg`, defaults):** `pb_tx_user_max_kb` 256 (KB per file; also capped by
+`pb_tx_max_size_kb`), `pb_tx_user_per_day` 3 (per base call and day), `pb_tx_user_max_files` 4 (user files together,
+at most `pb_tx_max_files` − 1), `pb_tx_user_total_kb` 1024 (KB of all user files together).
 
 ## 11. Configuration (all off)
 

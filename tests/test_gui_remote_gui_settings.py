@@ -71,12 +71,14 @@ class TestModel(unittest.TestCase):
         self.assertTrue(rm.switched_on(self.cfg, new))
         self.assertEqual(rm.start_hint(self.form), ('up', 'rgui_hint_local'))
 
-    def test_network_address_needs_tls_before_saving(self):
-        """ SECURITY>GUI-29 (c): another address without certificate and key is an error, not a failed start """
+    def test_network_address_without_tls_is_the_home_network(self):
+        """ N199 (was SECURITY>GUI-29 (c)): another address without certificate and key is stored, with the red clear
+        text warning (home network); with TLS the hint of today """
         self.form.update(enabled=True, host='192.0.2.10')
-        _new, errors = rm.collect(self.cfg, self.form)
-        self.assertEqual(self.keys(errors), [('host', 'rgui_err_needs_tls')])
-        self.assertEqual(rm.start_hint(self.form), ('down', 'rgui_hint_needs_tls'))
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new[GUI_AREA]['host'], '192.0.2.10')
+        self.assertEqual(rm.start_hint(self.form), ('alert', 'rgui_hint_plain'))
         self.form.update(tls_cert='/x/cert.pem', tls_key='/x/key.pem')
         new, errors = rm.collect(self.cfg, self.form)
         self.assertEqual(errors, [])
@@ -252,15 +254,14 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.cfg.get_web_cfg()[GUI_AREA]['enabled'])
         self.assertFalse(self.tab.has_changes())
 
-    def test_network_without_tls_is_an_error_on_the_page(self):
+    def test_network_without_tls_warns_on_the_page(self):
+        """ N199: no error, the red warning (▲, not ✕) - the page stores it """
         self.tab._vars['enabled'].set(True)
         self.tab._vars['host'].set('192.0.2.10')
-        with patch('gui.settings.guiRemoteGuiSettings.messagebox.askyesno') as ask:
-            self.assertFalse(self.tab.save_config())
-        ask.assert_not_called()
-        self.assertIn(self.tab._get('rgui_f_host'), self.tab._err.cget('text'))
-        self.assertIn('✕', self.tab._start.cget('text'))
-        self.assertNotIn(GUI_AREA, self.cfg.get_web_cfg())
+        self.tab._update_hints()
+        self.assertIn('▲', self.tab._start.cget('text'))
+        self.assertNotIn('✕', self.tab._start.cget('text'))
+        self.assertNotIn(self.tab._get('rgui_f_host'), self.tab._err.cget('text'))
 
     def test_tls_fields_are_paths_never_content(self):
         key = os.path.join(HERE, 'no-such-dir', 'test-key.pem')
@@ -276,6 +277,45 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.tab._settings_win = SimpleNamespace(_root_win=SimpleNamespace(open_user_db_win=lambda: opened.append(1)))
         self.tab._userdb_btn.invoke()
         self.assertEqual(opened, [1])
+
+    def test_n202_unauth_label_and_tooltip(self):
+        """ N202 (user): 'Ohne Anmeldung' was read as "remote GUIs without login" - renamed, with a tooltip """
+        from fnc.str_fnc import get_strTab
+        self.assertEqual(get_strTab('rgui_f_max_unauth', 0), 'Gleichzeitig beim Anmelden')
+        tips = [t.text for t in self.tab._tooltips if t._widget is self.tab._widgets['max_unauth']]
+        self.assertEqual(tips, [self.tab._get('rgui_tip_max_unauth')])
+        self.assertIn('1–8', tips[0])
+
+    def test_n202_whitelist_hint_and_button(self):
+        from types import SimpleNamespace
+        from fnc.str_fnc import get_strTab
+        hint = self.tab._wl_hint()
+        for key in ('sec_tab_rules', 'sec_rules_sub_protect', 'sec_whitelist'):
+            self.assertIn(get_strTab(key, self.tab._lang), hint)        # the names the security window shows
+        self.assertEqual(self.tab._wl_tip.text, hint)                   # the button's tooltip: no line of its own
+        calls = []
+        win = SimpleNamespace(show=lambda *a, **kw: calls.append(('show', a, kw)))
+        manager = SimpleNamespace(open_security_win=lambda tab='': calls.append(('open', tab)), security_win=win)
+        self.tab._settings_win = SimpleNamespace(_root_win=SimpleNamespace(toplevel_manager=manager))
+        self.tab._wl_btn.invoke()
+        self.assertEqual(calls, [('open', 'rules'), ('show', ('rules',), {'section': 'protect', 'service': 'gui'})])
+        self.tab._settings_win = SimpleNamespace(_root_win=None)
+        self.tab._wl_btn.invoke()                                       # no main window: nothing, no error
+
+    def test_n202_rules_tab_chooses_the_service(self):
+        from types import SimpleNamespace
+        from gui.security.tab_rules import RulesTab
+        shown, subs = [], []
+        var = tk.StringVar(self.root, value='telnet')
+        fake = SimpleNamespace(show_sub=subs.append, _wl_service=var, _edit={'whitelist': {}},
+                               _wl_show=lambda: shown.append(var.get()))
+        RulesTab.prefill(fake, section='protect', service='gui')
+        self.assertEqual((subs, var.get(), shown), (['protect'], 'gui', ['gui']))
+        RulesTab.prefill(fake, service='nonsense')
+        self.assertEqual(var.get(), 'gui')
+        fake._edit = None                                               # not loaded yet: _load shows it later
+        RulesTab.prefill(fake, service='telnet')
+        self.assertEqual((var.get(), shown), ('telnet', ['gui']))
 
     def test_state_line_follows_the_core(self):
         self.tab._vars['enabled'].set(True)

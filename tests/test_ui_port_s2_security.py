@@ -30,9 +30,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # S6: what a network client may send / read. A new entry is a decision with DEV-Security.
 NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
-                'gui.own_password_set'}     # S4: the login's own password with the old one (RECHTE>CORE-9 D)
+                'gui.own_password_set',     # S4: the login's own password with the old one (RECHTE>CORE-9 D)
+                # PRIO 108: the QSO of an operator, below admin only its own channels (core/ui_port/net_chan.py)
+                # (not the four link setters and conn.comp_set: local only, KOORDINATION 27.12.)
+                'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
+                'chan.connect'}     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
 NET_QUERIES = {'channels', 'ports', 'channel',
-               'onewire.available', 'onewire.sensors'}     # SECURITY>CONFIG-36: read only, operator
+               'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
+               'qso', 'chan.mine'}                         # PRIO 108, as above (chan.mine: G1)
 
 
 class Base(unittest.TestCase):
@@ -315,6 +320,11 @@ class TestS4Leaks(Base):
                 continue
             with self.subTest(name):
                 net = NetSession(self.core, q.role)
+                if name == 'qso':           # PRIO 108: a session without an own connection reads no channel at all
+                    from core.ui_port.jobs import JobFailed
+                    with self.assertRaisesRegex(JobFailed, 'channel not readable'):
+                        net.query(name, **{a: SAMPLE_ARGS[a] for a in q.args})
+                    continue
                 value = net.query(name, **{a: SAMPLE_ARGS[a] for a in q.args})
                 self.assertEqual(leaks.find_secrets(thaw(value)), [])
 

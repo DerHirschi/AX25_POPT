@@ -41,14 +41,14 @@ SEVERITIES = ('alarm', 'warn', 'info')
 PROC_FIELDS = ('rss_kb', 'hwm_kb', 'threads', 'py_threads', 'fds')
 PROC_MAX = 20000            # dump samples kept for the process trend
 PROC_ROWS = 24              # rows of the trend table in the text report
-MAIN_GLOB = re.compile(r'^popt\d{6}(-\d{4})?\.log(\.\d+)?$')     # popt261222-0351.log (+ rotated)
+MAIN_GLOB = re.compile(r'^popt\d{6}(-\d{4})?\.log(\.\d+)?\Z')     # popt261222-0351.log (+ rotated)
 TOP = 15                    # patterns per level in the text report
 PATTERNS_MAX = 5000         # distinct patterns kept per level (a flood of unique lines must not blow memory)
 
 _DEBUG_LINE = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d{3}) P(\w{1,4}) ([A-Z0-9-]{0,12})>([A-Z0-9-]{0,12}) '
-                         r'([A-Za-z0-9_\-?]{1,24})((?: [A-Za-z0-9_\-]{1,24}=\S{1,24})*)\s*$')
-_NAME = re.compile(r'^[A-Za-z0-9_\-]{1,24}$')
-_NUM = re.compile(r'^-?\d+(\.\d+)?$')
+                         r'([A-Za-z0-9_\-?]{1,24})((?: [A-Za-z0-9_\-]{1,24}=\S{1,24})*)\s*\Z')
+_NAME = re.compile(r'^[A-Za-z0-9_\-]{1,24}\Z')
+_NUM = re.compile(r'^-?\d+(\.\d+)?\Z')
 _CALL = re.compile(r'[^A-Z0-9-]')
 
 
@@ -194,7 +194,7 @@ def read_debug(paths, call: str = '', since: float = 0.0, until: float = 0.0) ->
 
 # ------------------------------------------------------------------ main log (popt*.log)
 _MAIN_LINE = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):\d\d:\d\d[.,]\d{3} +(DEBUG|INFO|WARNING|ERROR|CRITICAL) +'
-                        r'\[[^\]]*\] PoPT (\w+)(?:\.[\w<>]+)?:\d+: (.*)$')
+                        r'\[[^\]]*\] PoPT (\w+)(?:\.[\w<>]+)?:\d+: (.*)\Z')
 # R42 (LOGS>CORE-9, 8a654e0d): 'slowest=<name> <s> s'; older logs: 'last task=<name>' (the task that ran last)
 _OVERLOAD = re.compile(r'^Core-Tasker: overload, loop took ([0-9.]+) s, '
                        r'(?:last task=(\S+?),|slowest=(\S+) ([0-9.]+) s,)')

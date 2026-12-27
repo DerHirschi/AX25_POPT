@@ -21,7 +21,7 @@ Rules:
     thread), network clients in their own lane after the local one (M3). The job name carries the client
     ('local1:chan.set_rnr'), so one client does not block another; the result is the event
     job_done(name, ok, error, id, tag=client), sent only to that client's subscriptions.
-  * 'net': commands share the client's rate with its queries (clients.RATE_PER_S, M5); every command is audited (client, role, name, redacted arguments; refusals throttled, S5); a failure
+  * 'net': commands share the client's rate with its queries (clients.RATE_PER_S, M5); every command is audited (client, role, name, redacted arguments; refusals throttled, S5; also in the security audit, R73); a failure
     reaches the client as a general text, the details stay in the local log (S1).
   * A command gets plain arguments and returns nothing to the caller: no live object ever goes back.
     result=True (KOORDINATION>CORE-96, cfg.import/cfg.export): what it returns goes out as job_done.result, plain
@@ -296,8 +296,8 @@ def refuse_secret(entry, origin: str, gate=None):
         raise CommandRefused(f'{entry.name}: {SECRET_REFUSED}')
 
 
-# S5: audit of network commands. audit_hook(client, role, name, args) - args already redacted; the security
-# center may set its own (set_audit_hook). Default: the PoPT log.
+# S5: audit of network commands. audit_hook(client, role, name, args) - args already redacted (set_audit_hook,
+# tests). Default: the PoPT log. The security audit line (_security_audit, R73) is written besides, always.
 def _log_audit(client, role, name, args):
     logger.info(f"UI audit: {client} ({role}) {name} {args}")
 
@@ -324,6 +324,7 @@ ARGS_NOT_AUDITED = frozenset({'gui.own_password_set'})
 AUDIT_REDACT = {
     'udbsync.key_set': ('key',),        # the partner's sync key
     'bbs.fwdneg_start': ('code',),      # the forward code (bbs.fwdneg_code is secret_result)
+    'chan.send': ('text',),             # PRIO 108: never the QSO text, only its length (net_chan.audit_send)
 }
 
 
@@ -343,17 +344,123 @@ def _audit_args(name, args):
     return out
 
 
-def _audit_net(client, role, name, args, refused: str = ''):
+# R73 (SECURITY KANN 2, KOORDINATION): every network command also goes into the security audit, so the sysop
+# sees what a remote GUI changed (and with whose login) in the security center, not only in the PoPT log.
+# One line per command that ran: ('gui', 'net_command', call=account, ip=peer, role, command, args) - args as
+# _audit_args gives them (redacted, '***' for a secret, nothing for ARGS_NOT_AUDITED), cut to AUDIT_ARGS_MAX.
+# A refusal: ('gui', 'net_command_refused', ..., reason), at most one per client, command and reason per
+# AUDIT_REFUSED_EVERY_S (a refused command costs no rate: no flood of the audit store). An audit error never
+# stops or changes the command.
+AUDIT_ARGS_MAX = 300
+# commands with a security audit line of their own: no line per command here. chan.send: net_chan.audit_send
+# writes 'chan_send' (call, ip, channel, length) summed per minute - never the QSO text, no line per QSO line
+# (DEV-Core, PRIO 108)
+AUDIT_OWN_LINE = frozenset({'chan.send'})
+AUDIT_REFUSED_EVERY_S = 60.0
+_REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
+# SECURITY>RECHTE-49 SOLL 1: the audit store keeps at most MAX_AUDIT_LINES_DAY lines a day; a remote GUI that writes
+# the same thing again and again (a slider, a script) must not use them up (audit_healthy would turn False and
+# lines like login_fail would be lost). The same client, command and arguments ONE AFTER THE OTHER within
+# AUDIT_SAME_EVERY_S: the first line counts, the repeats go into 'repeated' of the next same one, or 'repeated_prev'
+# of the next other one. Any change of the arguments is a line at once (A, B, A: three lines; SECURITY>RECHTE-51)
+AUDIT_SAME_EVERY_S = 60.0
+AUDIT_RUNS_MAX = 4096           # clients x commands remembered (the oldest forgotten first)
+
+
+class _SameRuns:
+    """ SECURITY>RECHTE-51 SOLL 1: only a run of the SAME line one after the other is bundled - any change of the
+    arguments writes at once, also back to an earlier value (A, B, A: three lines). Per (client, command) the last
+    digest, the start of its window and the repeats swallowed. allow(key, digest) -> (write, extra detail) """
+
+    def __init__(self, every: float = AUDIT_SAME_EVERY_S, clock=None, max_keys: int = AUDIT_RUNS_MAX):
+        import collections
+        import time
+        self.every, self.max_keys = float(every), int(max_keys)
+        self._clock = clock or time.monotonic
+        self._runs = collections.OrderedDict()
+        self._lock = threading.Lock()
+
+    def allow(self, key, digest: str):
+        now = self._clock()
+        with self._lock:
+            run = self._runs.get(key)
+            if run is not None and run[0] == digest and now - run[1] < self.every:
+                run[2] += 1
+                return False, {}
+            extra = {}
+            if run is not None and run[2]:
+                extra = {'repeated': run[2]} if run[0] == digest else {'repeated_prev': run[2]}
+            self._runs[key] = [digest, now, 0]
+            self._runs.move_to_end(key)
+            while len(self._runs) > self.max_keys:
+                self._runs.popitem(last=False)
+            return True, extra
+
+
+_SAME_AUDIT = _SameRuns()
+
+
+def _digest(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]
+
+
+def _security_audit(rec, role, name, args, refused: str = ''):
+    try:
+        account = str(getattr(rec, 'account', '') or '')[:32]
+        peer = str(getattr(rec, 'peer', '') or '')
+        if refused:
+            key = (_short(getattr(rec, 'id', '')), _short(name), _short(refused, 120))
+            ok, swallowed = _REFUSED_AUDIT.allow(key)
+            if not ok:
+                return
+            detail = {'reason': _short(refused, 120)}
+            if swallowed:
+                detail['suppressed'] = swallowed
+            action = 'net_command_refused'
+        else:
+            if name in AUDIT_OWN_LINE:
+                return
+            text = _short(args, AUDIT_ARGS_MAX)
+            ok, extra = _SAME_AUDIT.allow((_short(getattr(rec, 'id', '')), _short(name)), _digest(text))
+            if not ok:
+                return
+            detail = dict({'args': text}, **extra)
+            action = 'net_command'
+        from core.security import get_security
+        get_security().audit('gui', action, call=account, ip=peer, role=_short(role, 12), command=_short(name),
+                             **detail)
+    except Exception as ex:     # noqa: BLE001  the command stands without its audit line
+        log_throttled(logger, logging.ERROR, 'ui_security_audit', f"UI audit: security audit failed: {ex!r}")
+
+
+def _audit_net(client, role, name, args, refused: str = '', rec=None):
     if refused:
         # the client may be anything a network client sent: a str key for the throttle (SOLL 3, R53 hunt)
         log_throttled(logger, logging.WARNING, ('ui_net_refused', _short(client)),
                       f"UI audit: {_short(client)} ({_short(role, 12)}) {_short(name)} refused: {_short(refused, 120)}")
+        _security_audit(rec if rec is not None else _Unknown(client), role, name, None, refused=refused)
         return
     try:
         # a name in ARGS_NOT_AUDITED: only its name, never an argument (gui.own_password_set: two passwords)
-        _audit['hook'](client, role, name, _audit_args(name, args))
+        kept = _audit_args(name, args)
+    except Exception as ex:     # noqa: BLE001
+        log_throttled(logger, logging.ERROR, 'ui_audit_hook', f"UI audit: arguments not readable: {ex!r}")
+        kept = leaks.REDACTED
+    try:
+        _audit['hook'](client, role, name, kept)
     except Exception as ex:
         log_throttled(logger, logging.ERROR, 'ui_audit_hook', f"UI audit: hook failed: {ex!r}")
+    _security_audit(rec, role, name, kept)
+
+
+class _Unknown:
+    """ a refusal before the client was known: its id only (no account, no peer) """
+    account = ''
+    peer = ''
+
+    def __init__(self, client):
+        self.id = client
 
 
 def _net_guard(name, fnc):
@@ -447,7 +554,12 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
         gate = _reveal_gate(rec, origin, role, cmd, args, reveal)
     except CommandRefused as ex:
         if origin == 'net':
-            _audit_net(client, role, name, None, refused=str(ex))
+            known = None
+            try:
+                known = registry(core).get(client)      # the login of a known client (account, peer)
+            except Exception:       # noqa: BLE001  the line then has the id only
+                known = None
+            _audit_net(client, role, name, None, refused=str(ex), rec=known)
         raise
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
@@ -456,9 +568,9 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     if origin == 'net':
         refused = rec.take_rate()       # M5: commands cost rate like queries (no audit flood)
         if refused:
-            _audit_net(rec.id, role, name, None, refused=refused)
+            _audit_net(rec.id, role, name, None, refused=refused, rec=rec)
             raise CommandRefused(f'{name}: {refused}')
-        _audit_net(rec.id, role, name, args)
+        _audit_net(rec.id, role, name, args, rec=rec)
         fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args))
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
@@ -507,7 +619,23 @@ def _live_conn(core, ch_id: int):
 WRITE_DENIED = 'only admin: connection of admin/forward/sysop'
 # the GUI shows a refusal of the core in its language: key of cfg/string_tab_remote for a known text (the text
 # itself stays English and fixed, the GUI and tests look for it)
-REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied'}
+SEND_LIMIT_DENIED = 'send limit: too much at once from the remote GUI, wait a moment'    # PRIO 108 (net_chan)
+REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied', SEND_LIMIT_DENIED: 'rcon_chan_send_limit',
+                'channel not readable': 'rcon_chan_not_readable'}     # net_chan.NOT_READABLE (G2, PRIO 108)
+RETRY_MARK = 'retry_s='     # G3: '... (retry_s=N)' after SEND_LIMIT_DENIED; N = -1: never, shorten the text
+
+
+def retry_s_of(error):
+    """ G3: the seconds a refused send limit names ('(retry_s=N)'), None when there are none """
+    text = str(error or '')
+    i = text.rfind(RETRY_MARK)
+    if i < 0:
+        return None
+    digits = text[i + len(RETRY_MARK):].split(')', 1)[0].strip()
+    try:
+        return int(digits)
+    except ValueError:
+        return None
 
 
 def refusal_key(error) -> str:
@@ -530,14 +658,15 @@ def client_is_admin(core, client) -> bool:
 
 def owner_key(core, client) -> str:
     """ R72 (SECURITY>CORE-91, KOORDINATION): who a connection built by a client below admin belongs to - its
-    login account ('account:<CALL>', the same after the remote GUI connects again), else the client id
-    ('client:<id>', a local client below admin has no account); '' for an unknown client (owns nothing) """
+    login account ('account:<BASE CALL>', the same after the remote GUI connects again and for every SSID of the
+    login: net_chan.account_key, SECURITY>CORE-106 SOLL 1), else the client id ('client:<id>', a local client below
+    admin has no account, an account that is no call owns only its own); '' for an unknown client (owns nothing) """
     try:
         rec = registry(core).get(client)
         if rec is None:
             return ''
-        account = str(getattr(rec, 'account', '') or '').strip().upper()
-        return f'account:{account}' if account else f'client:{rec.id}'
+        from core.ui_port.net_chan import account_key
+        return account_key(getattr(rec, 'account', '')) or f'client:{rec.id}'
     except Exception:       # noqa: BLE001  fail closed: an unknown owner owns nothing
         return ''
 
@@ -579,18 +708,28 @@ def write_refusal(conn, ch_id, owner: str) -> str:
         return 'check failed'
 
 
-def check_writable(core, client, conn, ch_id, action: str):
-    """ raises JobFailed(WRITE_DENIED) when a client below admin may not use conn; audit (throttled per client) """
+def check_writable(core, client, conn, ch_id, action: str, send_bytes: int = None):
+    """ raises JobFailed(WRITE_DENIED) when a client below admin may not use conn; audit (throttled per client).
+    From the net below admin (PRIO 108): the stricter rule of net_chan.net_chan_refusal, and the limits per
+    account - every channel command is an action, send_bytes (chan.send) also takes from the byte bucket and
+    the connection's send buffer """
     if client_is_admin(core, client):
-        return
-    why = write_refusal(conn, ch_id, owner_key(core, client))
-    if not why:
         return
     rec = None
     try:
         rec = registry(core).get(client)
     except Exception:       # noqa: BLE001  the audit below gets no account then
         rec = None
+    from core.ui_port import net_chan
+    net = rec is None or rec.origin != 'local'
+    if net:
+        why = net_chan.net_chan_refusal(core, rec, conn, ch_id)
+    else:
+        why = write_refusal(conn, ch_id, owner_key(core, client))
+    if not why:
+        if net:
+            _net_limits(core, client, conn, ch_id, action, send_bytes)
+        return
     account = str(getattr(rec, 'account', '') or '')
     log_throttled(logger, logging.WARNING, ('chan_write_denied', str(client)),
                   f'UI port: {action} on channel {ch_id} refused for {client!r} ({why})',
@@ -603,6 +742,19 @@ def check_writable(core, client, conn, ch_id, action: str):
         except Exception as ex:     # noqa: BLE001  the refusal stands without its audit line
             logger.warning(f'UI port: audit chan_write_denied failed: {ex!r}')
     raise JobFailed(f'{action}: {WRITE_DENIED}')
+
+
+def _net_limits(core, client, conn, ch_id, action: str, send_bytes):
+    """ PRIO 108 F4: actions per minute and the bytes of chan.send per account (net_chan); JobFailed when used up """
+    from core.ui_port import net_chan
+    key = owner_key(core, client) or f'client:{client}'
+    if net_chan.take_action(key) and (send_bytes is None or net_chan.take_send(key, conn, int(send_bytes))):
+        return
+    log_throttled(logger, logging.WARNING, ('chan_send_limit', str(client)),
+                  f'UI port: {action} on channel {ch_id} over the remote limit for {client!r}',
+                  throttle=_WRITE_THROTTLE)
+    wait = net_chan.retry_s(key, conn, None if send_bytes is None else int(send_bytes))
+    raise JobFailed(f'{action}: {SEND_LIMIT_DENIED} ({RETRY_MARK}{wait})')
 
 
 @command('alarm.reset', role='operator', local_only=False, args={'name': str})

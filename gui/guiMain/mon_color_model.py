@@ -24,7 +24,7 @@ DEFAULT_FG = {
     'aprs':   '#b0ff40',
 }
 APRS_DEST_EXTRA = ('ALL', 'QST', 'CQ', 'BEACON')
-_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}\Z')
 
 
 def default_config() -> dict:

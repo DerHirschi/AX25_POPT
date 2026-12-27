@@ -6,15 +6,17 @@ RxCells asks ext.rx_cells (admin, local_only) over query_async - never waiting i
 time - with since = the version of the last answer: nothing new costs an answer with cells None. The MH window asks
 on each of its refreshes (every 2 s while the tab is shown) and reads cell(call, port) when it builds its rows; a
 new answer shows at the next refresh. Refused or not there (no Dire Wolf, a remote client below admin, an old
-core): the cells stay empty; after REFUSED_MAX refusals in a row it asks no more. Tk-free.
+core): the cells stay empty and it asks again with a growing wait (NETMAP-LEER R73: a timeout is not 'never';
+before: no more asks after REFUSED_MAX refusals in a row). Tk-free.
 """
 from collections.abc import Mapping
 
 import core.ext_process.rx_quality_view as rqv     # pure display model of DEV-Direwolf (IMPORT_PURE)
 from gui.guiMain import ui_access
+from gui.guiMain.ask_again import AskAgain
 
 QUERY = 'ext.rx_cells'
-REFUSED_MAX = 3
+REFUSED_MAX = 3        # refusals in a row from which the wait grows (asked again after it, never stopped)
 
 
 def _key(call, port):
@@ -32,14 +34,15 @@ class RxCells:
         self._ticket = 0
         self._refused = 0
         self._closed = False
+        self._again = AskAgain()
 
     @property
     def off(self) -> bool:
-        return self._closed or self._refused >= REFUSED_MAX
+        return self._closed
 
     def ask(self):
-        """ one ticket at a time; nothing when switched off """
-        if self._ticket or self.off:
+        """ one ticket at a time; nothing when closed, or before the wait after refusals has passed """
+        if self._ticket or self.off or (self._refused >= REFUSED_MAX and not self._again.due()):
             return
         self._ticket = int(ui_access.core_query_async(self._owner, QUERY, self._done, since=self._version) or 0)
 
@@ -49,8 +52,11 @@ class RxCells:
             return
         if not ok or not isinstance(value, Mapping):
             self._refused += 1
+            if self._refused >= REFUSED_MAX:
+                self._again.failed()
             return
         self._refused = 0
+        self._again.answered()
         cells = value.get('cells')
         if cells is not None:
             new = {}

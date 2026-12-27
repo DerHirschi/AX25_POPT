@@ -13,12 +13,23 @@ Impostazioni > Servizi > MQTT / Home Assistant:
   PoPT sullo stesso broker hanno bisogno di prefissi diversi.
 - Home Assistant: discovery acceso/spento, prefisso discovery
   (homeassistant), intervallo e cosa viene pubblicato: stato, porte,
-  stazioni, sensori, ingressi e uscite GPIO, allarmi, messaggio al sysop.
-  I nominativi di altre stazioni vanno al broker solo con "Stazioni".
+  sensori, ingressi e uscite GPIO, allarmi, messaggio al sysop (uscite
+  GPIO e messaggio solo con "Accetta comandi").
+  I nominativi di altre stazioni non vanno al broker; nomi e testi solo
+  quelli dati da voi (porte, sensori, GPIO, regole).
 - Comandi: spenti di fabbrica; prima arriva una domanda. Si accettano
   solo uscite GPIO abilitate per MQTT su ogni pin (Impostazioni > GPIO) e
   un messaggio nella finestra del sysop. Ogni comando va nel log di
   sicurezza. Chi ha accesso al broker può avviare queste azioni.
+- Per pin (Impostazioni > GPIO, GPIO remoto (stazioni remote)): "Lettura MQTT"
+  segnala il pin al broker; "Comando MQTT" permette di commutare un'uscita via
+  MQTT (solo con "Lettura MQTT"); "MQTT al massimo (s)" è il tempo massimo
+  fuori dal valore iniziale, poi il pin torna (0 = non commutabile); "Nome
+  MQTT" è il nome in Home Assistant (al massimo 8 byte).
+- Regole (Rete > Pianificatore, scheda "Regole"): il trigger MQTT
+  reagisce a <prefisso>/cmd/rule/<nome> (solo con "Accetta comandi");
+  l'azione "Messaggio MQTT" invia un testo, mantenuto (retained), a
+  <prefisso>/rule/<nome>.
 "MQTT attivo" e "Accetta comandi" si attivano solo sul computer di PoPT.
 Nella GUI remota sono grigi finché sono spenti; spegnerli da lì è
 possibile. Accessi falliti ed errori TLS vengono segnalati alla sicurezza

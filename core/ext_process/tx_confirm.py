@@ -30,6 +30,7 @@ from collections import deque
 from typing import Callable, List, NamedTuple, Optional, Tuple
 
 from cfg.logger_config import logger
+from core.ext_process.ext_const import STATE_RUNNING
 
 SOURCE_PTT  = 'ptt'         # end of the transmission measured (Dire Wolf's PTT off)
 SOURCE_NONE = 'none'        # no confirmation (time out, no clean match, tracker off): today's behaviour
@@ -40,11 +41,11 @@ MAX_PENDING    = 256        # frames waiting per tracker; more = the confirmatio
 MAX_HOLD_S     = 120.0      # a busy channel (DCD) holds a frame's time limit at most this long in all
 
 # ASCII digits only, channel 0..99 (Dire Wolf has fewer)
-_PTT_RE = re.compile(r'^PTT ([0-9]{1,2}) = ([01])\s*$', re.ASCII)
-_DCD_RE = re.compile(r'^DCD ([0-9]{1,2}) = ([01])\s*$', re.ASCII)
-_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])\] (.*)$', re.ASCII)
+_PTT_RE = re.compile(r'^PTT ([0-9]{1,2}) = ([01])[ \t]*\Z', re.ASCII)
+_DCD_RE = re.compile(r'^DCD ([0-9]{1,2}) = ([01])[ \t]*\Z', re.ASCII)
+_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])\] (.*)\Z', re.ASCII)
 _MON_RE = re.compile(r'^([A-Z0-9]{1,6}(?:-\d{1,2})?)>([A-Z0-9]{1,6}(?:-\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\d{1,2})?\*?)*):'
-                     r'(.*)$', re.DOTALL | re.ASCII)
+                     r'(.*)\Z', re.DOTALL | re.ASCII)
 _CTL_RE = re.compile(r'^\((\w+) (cmd|res)(?:, n\(s\)=(\d+))?(?:, n\(r\)=(\d+))?(?:, [pf]=([01]))?', re.ASCII)
 
 _U_TYPES = {0x2F: 'SABM', 0x6F: 'SABME', 0x43: 'DISC', 0x0F: 'DM', 0x63: 'UA', 0x87: 'FRMR', 0x03: 'UI',
@@ -202,6 +203,16 @@ class TxConfirm:
             self._dcd_start = None
             self._expired.clear()
             self.enabled = True
+
+    def instance_gone(self):
+        """ the instance stopped or crashed (state listener): its last 'DCD n = 1' or 'PTT n = 1' has no end any
+            more - the channel is not known busy and no transmission runs (a restart of Dire Wolf before the port
+            notices must not hold T1 for a carrier of the dead process, up to MAX_HOLD_S). Frames on the air stay
+            as they are: their time limit decides (never guessed) """
+        with self._lock:
+            self._dcd_since = None
+            self._dcd_start = None
+            self._ptt_on = False
 
     def expect(self, frame_id, frame_bytes: bytes, airtime_s: float = 0.0, modulo: int = 8) -> bool:
         """ the port wrote this frame to Dire Wolf. False = no confirmation will come (tracker off,
@@ -393,8 +404,18 @@ def attach(manager, instance_name: str, tracker: TxConfirm) -> Callable[[], None
     def listener(name, line):
         if name == instance_name:
             tracker.feed(line, time.monotonic())
+
+    def on_state(name, state):
+        if name == instance_name and state != STATE_RUNNING:
+            tracker.instance_gone()
     manager.add_log_listener(listener)
+    add_state = getattr(manager, 'add_state_listener', None)
+    if callable(add_state):
+        add_state(on_state)
 
     def detach():
         manager.remove_log_listener(listener)
+        remove_state = getattr(manager, 'remove_state_listener', None)
+        if callable(remove_state):
+            remove_state(on_state)
     return detach

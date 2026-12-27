@@ -8,6 +8,7 @@ from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
+from gui.gui_classes.guiCL_text_keep import cut_before_cursor, replace_keeping_cursor
 
 # the right column (CTL/RPT, Poll, active, type): 735 instead of 750 since the navigation row "MQTT / Home Assistant"
 # made the page 8 px narrower - "Ingeschakeld" (NL) was cut at 1200x660 with 10 % wider fonts (R72 full run 5)
@@ -249,16 +250,13 @@ class BeaconTab:
         self._byte_count_var.set(new_text)
 
     def _update_byte_c_var_bind(self, event=None):
-        #ind2 = str(int(float(self.b_text_ent.index(tk.INSERT)))) + '.0'
-        text = zeilenumbruch_lines(self.b_text_ent.get(0.0, tk.END)[:-1])
-        self.b_text_ent.delete(0.0, tk.END)
-        self.b_text_ent.insert(tk.INSERT, text)
-        #text = self.b_text_ent.get(0.0, tk.END)[:-1]
-        t_len = len(text)
-        if t_len > 256:
-            ind = t_len - 256
-            self.b_text_ent.delete(f'insert-{ind}c', tk.INSERT)
-            text = self.b_text_ent.get(0.0, tk.END)[:-1]
+        # R73 (live 2.127.90): only when the wrap changes something, cursor and view kept (was: the whole text
+        # deleted and inserted on every key, the cursor at the end - typing in the middle was not possible)
+        text = zeilenumbruch_lines(self.b_text_ent.get('1.0', tk.END)[:-1])
+        replace_keeping_cursor(self.b_text_ent, text)
+        if len(text) > 256:             # the characters just typed go again, the cursor stays
+            cut_before_cursor(self.b_text_ent, len(text) - 256)
+            text = self.b_text_ent.get('1.0', tk.END)[:-1]
 
         t_len = len(text)
         new_text = f"{t_len}/256 Bytes"

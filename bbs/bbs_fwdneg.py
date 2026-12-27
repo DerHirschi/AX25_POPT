@@ -40,8 +40,8 @@ OFFER_KEYS      = ('HADDR', 'PATH', 'BIN', 'PN', 'BL', 'DIST', 'TOPIC', 'WINDOW'
 _KNOWN          = frozenset(OFFER_KEYS + ('HELLO', 'AUTH', 'CODE', 'ACCEPT', 'COUNTER', 'NO', 'SUMMARY', 'END'))
 
 _SID_RE         = re.compile(r'\[PoPTBOX-[^\[\]\s]*\$\]')
-_WINDOW_RE      = re.compile(r'^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$')
-_HEX32_RE       = re.compile(r'^[0-9a-f]{32}$')
+_WINDOW_RE      = re.compile(r'^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d\Z')
+_HEX32_RE       = re.compile(r'^[0-9a-f]{32}\Z')
 _CODE_CHARS     = ''.join(ch for ch in string.ascii_uppercase + string.digits if ch not in 'O0I1L')
 
 # states (spec 4)

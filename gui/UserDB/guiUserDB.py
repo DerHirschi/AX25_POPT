@@ -841,7 +841,7 @@ class UserDB(tk.Toplevel):
         if getattr(self, '_sys_profile_ids', None) is not None:
             return
         from gui.guiMain.ui_access import core_query_then
-        self._sys_profile_ids = []          # asked: not again until it answers
+        asking = self._sys_profile_ids = []     # asked: not again until it answers
 
         def done(ok, _error, ids):
             if not ok or not isinstance(ids, list):
@@ -851,7 +851,8 @@ class UserDB(tk.Toplevel):
             if hasattr(self, '_sys_profile_cb') and self.winfo_exists():
                 current = str(getattr(self.current_ent, 'sys_profile', '') or '')
                 self._sys_profile_cb.configure(values=self._sys_profile_choices(current))
-        core_query_then(self._root_win, 'userdb.sys_profiles', done)
+        if not core_query_then(self._root_win, 'userdb.sys_profiles', done) and self._sys_profile_ids is asking:
+            self._sys_profile_ids = None    # NETMAP-LEER (R73): not sent (no client yet) - asked at the next show
 
     def _show_sys_profile(self):
         current = str(getattr(self.current_ent, 'sys_profile', '') or '')

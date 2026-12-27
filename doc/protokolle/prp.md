@@ -562,7 +562,7 @@ There is no single state machine; the state is held in several objects per conne
 | no handshake | `PRPHandshakeHandler` (remote `stat_identy` = None) | start of the connection | handshake answer |
 | handshake running | `_pending` = True, `_pending_since` | `initiate()` | answer, `F`, timeout |
 | handshake done | `is_completed`: `_done` and peer identification known; stays while a new attempt of ours runs (R72 B3: before, our attempt ended it and the peer's login got 'no handshake' in between) | valid answer **or** valid request of the peer (an identity alone, e.g. from the CLI, is not done) | timeout or `F` of a new attempt, end of connection |
-| challenge open (server) | `PRPAuthHandler._srv_nonce` + `_NonceRegistry` | OPT 23 CMD | answer, new challenge, logout, 600 s |
+| challenge open (server) | `PRPAuthHandler._srv_nonce` + `_NonceRegistry` | OPT 23 CMD | answer, new challenge, logout, end of connection (R72 L4: before, it counted 600 s against the 4 open challenges per call), 600 s |
 | logged in (server view) | own `login_ok` | correct answer | logout, 3 consecutive wrong signatures, wrong answer, end of connection |
 | login of ours waiting (client) | `PRPAuthHandler._login_since`, pending OPT 24 | `request_login()` | `O`, `F` (also the server's `F` at once on the request, e.g. 'no handshake', R72 B3), logout, `LOGIN_WAIT_S` |
 | logged in (client view) | remote `login_ok` | `O` on OPT 24 | `F`, logout answer |
@@ -1170,6 +1170,14 @@ ordinary PRP frame (section 2), never compressed:
   offers the mode only); hard limits always apply: at least 3 s
   quiet, at most 7 frames per burst, at most 30 frames per minute and port. The quiet time counts from the
   estimated end of the burst. At most 256 frames wait per port.
+- A request heard on a port that can never send an answer (TNC2-EMU, Meshtastic, MeshCore; a port not known
+  counts as such) is dropped before the tag check: the service does not run, no counter is written (R72 L2:
+  before, a SET switched and its answer stayed in the queue for ever).
+- An answer that has not left the planner after `UI_QUEUE_WAIT_S` = 120 s is taken back (the sender has given up
+  its repeats by then, B.5), so a channel that is never free does not fill the port queue (R72 L2).
+- PRP-UI switched off (`ui_enabled`): open requests end at once with "no answer" (the peer is free again) and
+  requests and answers still waiting in a planner are taken back; nothing of them goes out, signed anew, when it
+  is switched on again (R72 L3). Objects (appendix C) follow their own switch.
 
 ### B.7 Monitor
 
@@ -1857,6 +1865,9 @@ Notices (warn) at the core's computer:
   `input not read` at once (R72); the receive side never blocks on it. A line goes to the shell whole or not at
   all: one that is longer in UTF-8 than the pipe's PIPE_BUF (macOS: 512 bytes) is refused as `line too long`; a
   write in part (never seen below PIPE_BUF) ends the shell with `error` (SECURITY>PRP-79 SOLL 1, R72).
+- The ends of the table below are checked every round of the PRP tasker and, while the connection serves a
+  link, a transfer, a forward or a pipe (the tasker stands then, B1), from `PRPremote.recheck_rights` (R73:
+  before, a shell outlived its session time, switching off and a revoked right in those states).
 
 | End reason | When |
 |---|---|

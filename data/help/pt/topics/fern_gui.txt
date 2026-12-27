@@ -4,7 +4,19 @@
 A GUI remota comanda a estação a partir de outro computador. O acesso vem
 desligado (Definições › Serviços › GUI remota, sem GUI: PoPT.py --web gui
 on). Por omissão só escuta neste computador (127.0.0.1, porta 10083); outro
-endereço precisa de certificado e chave TLS.
+endereço com certificado e chave TLS, ou sem TLS na rede doméstica: então
+só entram endereços privados (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10,
+fc00::/7), a palavra-passe e todo o conteúdo passam pela rede em texto
+simples, e a GUI remota não mostra segredos (palavras-passe, tokens). Usar
+só numa rede de confiança; dar à GUI remota uma palavra-passe própria. A
+página de definições avisa então a vermelho.
+Sem reencaminhamento de porta, proxy ou túnel para esta porta: uma ligação da
+internet parece então privada. Para acesso de fora, ligar TLS. Uma rede
+doméstica só com IPv6 global (2001:…) não entra sem TLS: ligar por IPv4 ou
+endereços fd….
+O interruptor "Segredos sem TLS" (desligado por omissão, só se muda neste
+computador) mostra os segredos mesmo assim, em claro pela rede; cada exibição
+fica na auditoria.
 Ligar a partir de outro computador: menu Ligações › «Ligar a um PoPT remoto
 …» ou PoPT.py --remote (uma janela própria sem núcleo próprio). Pede
 anfitrião, porta, indicativo e palavra-passe GUI. Com TLS confirma-se na
@@ -18,6 +30,11 @@ Entrada com o indicativo e a palavra-passe do System-Web (base de
 utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
 viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
 computador.
+Se várias pessoas entram com o mesmo indicativo (por exemplo um indicativo de
+clube, também com SSID diferentes), são para a GUI remota uma só conta. Veem e
+operam as mesmas ligações próprias e partilham os limites: no máximo 3 ligações
+e o mesmo travão de envio. Quem precisa de ligações e direitos separados recebe
+uma entrada própria com o seu indicativo.
 Na GUI remota só um admin opera ligações: escrever, ligar, desligar, linkholder
 e comandos remotos. Um operator só define RNR, e só em ligações próprias ou
 recebidas; em ligações de um admin, de forward e de sysop o núcleo recusa

@@ -302,6 +302,29 @@ class Service(unittest.TestCase):
         self.assertEqual(len(svc.aggregate), 0)
         self.assertIn('no_quiet_decode', svc.hints('dw1'))
 
+    def test_new_start_takes_the_new_command_line(self):
+        """ R72 hunt: '-q d' removed and the instance restarted - its lines are not read any more (and the other
+            way round), without a PoPT restart """
+        self.mgr = _Manager(['direwolf', '-q', 'd'])
+        self.mgr.state = []
+        self.mgr.add_state_listener = self.mgr.state.append
+        self.mgr.remove_state_listener = self.mgr.state.remove
+        svc = rq.RxQualityService(self.mgr, lambda: CFGS, clock=lambda: 5.0, flush_s=0)
+        svc.start()
+        self.mgr.emit('dw1', L_FX, R_DIRECT)
+        self.assertEqual(len(svc.aggregate), 1)
+        self.mgr.inst['dw1'] = _Inst(['direwolf', '-t', '0'])               # new command line, no '-q d'
+        self.mgr.emit('dw1', L_FX, R_DIRECT)
+        for cb in self.mgr.state:
+            cb('dw1', 'running')                                            # not a new process: nothing
+            cb('dw1', 'starting')
+        before = len(svc.aggregate)
+        self.mgr.emit('dw1', L_FX.replace('MD1ABC', 'MD1NEW'), R_DIRECT.replace('MD1ABC', 'MD1NEW'))
+        self.assertEqual(len(svc.aggregate), before)                       # not read any more
+        self.assertIn('no_quiet_decode', svc.hints('dw1'))
+        svc.stop()
+        self.assertEqual(self.mgr.state, [])
+
     def test_broken_config_reader(self):
         def broken():
             raise KeyError('x')

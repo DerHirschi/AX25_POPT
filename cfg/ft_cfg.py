@@ -100,6 +100,11 @@ pb_tx_path          PACSAT server: digipeater path ('' = none; at most 2 calls)
 pb_tx_dir           PACSAT server: directory frames (PID 0xBD, as TNN) before each rotation of a file
 pb_tx_hours         PACSAT server: send window 'HH-HH' local time (over midnight allowed), '' = always; any other
                     text is kept and means never (fail-closed, hours_ok() tells it)
+pb_tx_user_max_kb   R72 PRIO 110 FS PACSAT (right pacsat_tx): largest file a user puts into the broadcast, KiB (also
+                    pb_tx_max_size_kb)
+pb_tx_user_per_day  FS PACSAT: puts per base call and day (withdrawing gives nothing back)
+pb_tx_user_max_files FS PACSAT: user files in the out folder together (at most pb_tx_max_files - 1: the sysop keeps one)
+pb_tx_user_total_kb FS PACSAT: bytes of all user files in the out folder together, KiB
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not exported, an import keeps it (cfg/schema LOCAL_FIELDS, cfg_transfer NOT_EXPORTED_SUBKEYS)
 
@@ -131,9 +136,9 @@ PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
 PB_MAX_DEST = 32                    # entries of pb_req_dest
 PB_MAX_PATH = 2                     # digipeaters of pb_tx_path
 PB_HOURS_KEEP = 16                  # characters of a broken pb_tx_hours kept (read as never, setup_check names it)
-_HOURS_RE = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')
-_CALL_SSID_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
-_CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
+_HOURS_RE = re.compile(r'([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])')      # all three: fullmatch, not '$'
+_CALL_SSID_RE = re.compile(r'(?=.*[A-Z])[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?')
+_CALL_RE = re.compile(r'(?=.*[A-Z])[A-Z0-9]{2,6}')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
 
 
 # (min, max) of every number key; normalize_ft_cfg clamps to these, a value outside falls back to the
@@ -204,6 +209,11 @@ RANGES = {
     'pb_tx_airtime_pct': (1, 50),
     'pb_tx_hole_gap_s': (10, 3600),
     'pb_tx_req_per_call_h': (1, 120),
+    # R72 PRIO 110 FS PACSAT (pb_user.py)
+    'pb_tx_user_max_kb': (1, PB_MAX_SIZE_KB),
+    'pb_tx_user_per_day': (1, 100),
+    'pb_tx_user_max_files': (1, 63),
+    'pb_tx_user_total_kb': (1, 64 * 1024),
 }
 
 
@@ -278,6 +288,11 @@ def getNew_ft_cfg() -> dict:
         pb_tx_path='',
         pb_tx_dir=False,
         pb_tx_hours='',
+        # FS PACSAT (R72 PRIO 110): limits of the users with the right pacsat_tx (KOORDINATION>FILETRANSFER-64)
+        pb_tx_user_max_kb=256,
+        pb_tx_user_per_day=3,
+        pb_tx_user_max_files=4,
+        pb_tx_user_total_kb=1024,
     )
 
 
@@ -286,7 +301,7 @@ def base_call(call) -> str:
     if not isinstance(call, str):
         return ''
     call = call.strip().upper().split('-')[0]
-    if _CALL_RE.match(call):
+    if _CALL_RE.fullmatch(call):
         return call
     return ''
 
@@ -423,7 +438,8 @@ def normalize_ft_cfg(raw) -> dict:
         ret[key] = raw.get(key) if isinstance(raw.get(key), bool) else default[key]
     ret['pb_tx_ports'] = _int_list(raw.get('pb_tx_ports'), 0, PB_MAX_PORT, PB_MAX_PORTS)
     for key in ('pb_tx_max_size_kb', 'pb_tx_max_files', 'pb_tx_pfh_every', 'pb_tx_airtime_pct',
-                'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h'):
+                'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h', 'pb_tx_user_max_kb', 'pb_tx_user_per_day',
+                'pb_tx_user_max_files', 'pb_tx_user_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])
     ret['pb_tx_path'] = tx_path(raw.get('pb_tx_path'))
     ret['pb_tx_hours'] = tx_hours(raw.get('pb_tx_hours'))
@@ -443,7 +459,7 @@ def tx_hours(raw) -> str:
 def hours_ok(spec) -> bool:
     """ pb_tx_hours is '' or a valid 'HH-HH' (else the server never sends) """
     spec = str(spec or '').strip()
-    return not spec or bool(_HOURS_RE.match(spec))
+    return not spec or bool(_HOURS_RE.fullmatch(spec))
 
 
 def tx_path(raw) -> str:
@@ -451,7 +467,7 @@ def tx_path(raw) -> str:
     if not isinstance(raw, str):
         return ''
     calls = raw.upper().split()
-    if len(calls) > PB_MAX_PATH or not all(_CALL_SSID_RE.match(c) for c in calls):
+    if len(calls) > PB_MAX_PATH or not all(_CALL_SSID_RE.fullmatch(c) for c in calls):
         return ''
     return ' '.join(calls)
 
@@ -466,7 +482,7 @@ def dest_entries(raw) -> list:
         if not isinstance(item, str) or item.count('=') != 1:
             continue
         server, dest = (part.strip().upper() for part in item.split('='))
-        if not _CALL_SSID_RE.match(server) or not _CALL_SSID_RE.match(dest) or server in seen:
+        if not _CALL_SSID_RE.fullmatch(server) or not _CALL_SSID_RE.fullmatch(dest) or server in seen:
             continue
         seen.add(server)
         ret.append(f'{server}={dest}')

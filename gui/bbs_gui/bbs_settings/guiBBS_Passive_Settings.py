@@ -11,6 +11,7 @@ import bbs.bbs_passive_const as pf           # constants, norm_calls (S2, R62)
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiMain import ui_access
+from gui.guiMain.ask_again import AskAgain, after_again
 
 
 class BBSPassiveFwdSettings(ttk.Frame):
@@ -46,7 +47,15 @@ class BBSPassiveFwdSettings(ttk.Frame):
         """ Wartestelle #8 (R68): the counters over query_async - the tab is built without waiting a round for
             them; the old way (wait) only without query_async """
         def done(ok, _error='', value=None):
-            self.show_stats(value if ok and isinstance(value, dict) else {})
+            if ok and isinstance(value, dict):
+                self.show_stats(value)
+                if getattr(self, '_stats_again', None) is not None:
+                    self._stats_again.answered()
+                return
+            # NETMAP-LEER (R73): no answer is not 0/0 - the line stays '-', asked again later
+            if getattr(self, '_stats_again', None) is None:
+                self._stats_again = AskAgain()
+            after_again(self, self._stats_again, self.load_stats)
         from gui.bbs_gui.bbs_settings.bbs_link import async_ok
         if not (async_ok(self._root_win) and ui_access.core_query_async(self._root_win, 'bbs.passive_stats', done)):
             self.show_stats(self.passive_stats())

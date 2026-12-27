@@ -50,16 +50,45 @@ def list_all(root: str = None) -> list:
     return share_upload.list_uploads(None, root or PRIVATE_ROOT)
 
 
-def release_to(call: str, name: str, target: str, upload_root: str = None, root: str = None):
-    """ move the upload `name` of `call` (quarantine) into the private folder of `target`; never overwrites """
+AUDIT_NAME_MAX = 64
+
+
+def release_to(call: str, name: str, target: str, upload_root: str = None, root: str = None, by: str = '',
+               ip: str = ''):
+    """ move the upload `name` of `call` (quarantine) into the private folder of `target`; never overwrites.
+        `by`: who released it (the file sysop's call, 'local sysop') - one security audit line on success """
     if not share_upload.call_dir_name(target):
         return False, 'Bad target call'
     path = call_dir(target, True, root)
     if not path:
         return False, 'No private folder'
-    return share_upload.release(call, name, ShareArea(path), (), upload_root)
+    ok, text = share_upload.release(call, name, ShareArea(path), (), upload_root)
+    if ok:
+        _audit('private_release', by, ip, owner=share_upload.call_dir_name(call), name=_name(name),
+               target=share_upload.call_dir_name(target), stored=_name(text))
+    return ok, text
 
 
-def discard(target: str, name: str, root: str = None):
-    """ delete a file of the private folder of `target` (a regular file listed there, no link) """
-    return share_upload.discard(target, name, root or PRIVATE_ROOT)
+def discard(target: str, name: str, root: str = None, by: str = '', ip: str = ''):
+    """ delete a file of the private folder of `target` (a regular file listed there, no link); `by`: who deleted
+        it (the owner, the file sysop, 'local sysop') - one security audit line on success """
+    ok, text = share_upload.discard(target, name, root or PRIVATE_ROOT)
+    if ok:
+        _audit('private_discard', by, ip, target=share_upload.call_dir_name(target), name=_name(name))
+    return ok, text
+
+
+def _name(name) -> str:
+    from cfg.log_helpers import safe_text
+    return safe_text(str(name or ''))[:AUDIT_NAME_MAX]
+
+
+def _audit(action: str, by: str, ip: str, **detail):
+    """ one line in the security audit (KOORDINATION after SECURITY>FILETRANSFER-26): names only, never the
+        content; never raises - the audit documents, it does not block """
+    try:
+        from core.security import get_security
+        get_security().audit('ft', action, call=str(by or ''), ip=str(ip or ''), by=str(by or ''), **detail)
+    except Exception as ex:     # noqa: BLE001 - an audit error must not undo a done move or delete
+        from cfg.logger_config import logger
+        logger.warning(f"FT-SHARE: audit not written ({type(ex).__name__})")

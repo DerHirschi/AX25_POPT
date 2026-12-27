@@ -27,7 +27,7 @@ TEXT_LEN  = 255     # away and personal text
 TOPIC_LEN = 511
 MAX_CHANNEL = 32767
 
-_HOST_RE = re.compile(r'^[A-Za-z0-9.\-]+$')
+_HOST_RE = re.compile(r'^[A-Za-z0-9.\-]+\Z')
 
 
 def is_host_line(text: str) -> bool:

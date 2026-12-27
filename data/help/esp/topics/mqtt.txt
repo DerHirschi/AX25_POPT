@@ -14,13 +14,23 @@ Ajustes > Servicios > MQTT / Home Assistant:
   distintos.
 - Home Assistant: discovery activado/apagado, prefijo discovery
   (homeassistant), intervalo y qué se publica: estado, puertos,
-  estaciones, sensores, entradas y salidas GPIO, alarmas, mensaje al
-  sysop. Los indicativos de otras estaciones solo van al bróker con
-  "Estaciones".
+  sensores, entradas y salidas GPIO, alarmas, mensaje al sysop (salidas
+  GPIO y mensaje solo con "Aceptar comandos").
+  Los indicativos de otras estaciones no van al bróker; nombres y textos
+  solo los que usted dio (puertos, sensores, GPIO, reglas).
 - Comandos: apagados de fábrica; primero llega una pregunta. Solo se
   aceptan salidas GPIO liberadas para MQTT en cada pin (Ajustes > GPIO) y
   un mensaje en la ventana del sysop. Cada comando va al registro de
   seguridad. Quien tenga acceso al bróker puede lanzar estas acciones.
+- Por pin (Ajustes > GPIO, GPIO remoto (estaciones remotas)): "Leer MQTT"
+  informa el pin al broker; "Conmutar MQTT" deja conmutar una salida por MQTT
+  (solo con "Leer MQTT"); "MQTT como máx. (s)" es el tiempo máximo fuera del
+  valor inicial, luego el pin vuelve (0 = no conmutable); "Nombre MQTT" es el
+  nombre en Home Assistant (como máximo 8 bytes).
+- Reglas (Red > Planificador, pestaña "Reglas"): el disparador MQTT
+  reacciona a <prefijo>/cmd/rule/<nombre> (solo con "Aceptar
+  comandos"); la acción "Mensaje MQTT" envía un texto, retenido
+  (retained), a <prefijo>/rule/<nombre>.
 "MQTT activado" y "Aceptar comandos" solo se activan en el ordenador de
 PoPT. En la GUI remota están grises mientras estén apagados; desde allí
 sí se pueden apagar. Los inicios de sesión fallidos y errores TLS se

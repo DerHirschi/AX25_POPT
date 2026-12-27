@@ -24,7 +24,7 @@ from tkinter import ttk
 
 import gui.automation.remote_gpio_view as view
 from gui.gui_classes.guiCL_popup import popup_menu
-from gui.guiMain.ui_access import mirror_of
+from gui.guiMain.ui_access import gui_cfg_merge, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings import core_link
 
@@ -261,10 +261,28 @@ class RemoteGpioWin(PoPTToplevel):
     def _own_chosen(self, open_now=False):
         ports = self._ports_for(self._own_var.get())
         self._port_box.configure(values=[str(p) for p in ports])
-        self._port_var.set(str(ports[0]) if ports else '')
+        port, path = view.peer_way(self._ways(), self._peer_var.get())     # R72 audit: as last used for this peer
+        self._port_var.set(str(port) if port in ports else (str(ports[0]) if ports else ''))
+        self._path_var.set(path)
         self._key_var.set(self._getTabStr('rg_key_set' if self._own_var.get() else 'rg_key_none'))
         if open_now:
             self._open_peer()
+
+    def _ways(self):
+        try:
+            return (mirror_of(self).get_CFG_by_key('gui_main_parm') or {}).get(view.PEER_WAYS_KEY) or {}
+        except Exception:               # noqa: BLE001 - no mirror: nothing kept
+            return {}
+
+    def _keep_way(self, peer, port, vias):
+        """ port and path of the peer just opened into the GUI config (only when they changed) """
+        raw = self._ways()
+        if view.peer_way(raw, peer) == (port, ', '.join(vias)):
+            return
+        try:
+            gui_cfg_merge(self, 'gui_main_parm', {view.PEER_WAYS_KEY: view.with_way(raw, peer, port, vias)})
+        except Exception:               # noqa: BLE001 - not kept: the window still works with its fields
+            pass
 
     def _port_cfgs(self):
         try:
@@ -305,7 +323,8 @@ class RemoteGpioWin(PoPTToplevel):
             self._send('close')
         self._peer, self._targets, self._selected, self._open_error = peer, {}, None, ''
         self._open_args = dict(own=own, port_id=port, vias=','.join(vias))
-        self._send('open', self._opened_done, **self._open_args)
+        if self._send('open', self._opened_done, **self._open_args):
+            self._keep_way(peer, port, vias)
 
     def _opened_done(self, ok, error, _result=None):
         if not ok:

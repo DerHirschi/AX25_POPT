@@ -20,10 +20,10 @@ APRS_IS_NODE = 'APRS-IS'
 ROUTE_MAX_HOPS = 12             # path (8) + sender, IGate, APRS-IS, us
 ROUTES_MAX = 8                  # received copies of one message in one graph
 
-_Q_CONSTRUCT = re.compile(r'^q[A-Z][A-Za-z]$')
+_Q_CONSTRUCT = re.compile(r'^q[A-Z][A-Za-z]\Z')
 _IGATE_Q = ('qAR', 'qAr', 'qAO', 'qAo')
 _IS_MARKS = ('TCPIP', 'TCPXX')
-_ALIAS = re.compile(r'^(WIDE|TRACE|RELAY|TEMP|ECHO|GATE|HOP|RFONLY|NOGATE)\d*(-\d{1,2})?$')
+_ALIAS = re.compile(r'^(WIDE|TRACE|RELAY|TEMP|ECHO|GATE|HOP|RFONLY|NOGATE)\d*(-\d{1,2})?\Z')
 INET_PORT_IDS = ('I-NET',)
 
 

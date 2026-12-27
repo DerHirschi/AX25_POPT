@@ -41,8 +41,11 @@ FIELDS = (
     # S4 core_only (R70, SKIZZE_FERN_ADMIN_TRANSPORT 2.2): programs, files and paths of this computer for a remote
     # admin; off by default, switched on only here and asked first with a warning (rgui_confirm_remote_system)
     ('remote_system', 'bool', 'rgui_f_remote_system'),
+    # N201 (user decision): secrets without TLS (home network listener, N199); off by default, switched only here,
+    # asked first with a warning (rgui_confirm_secrets_plain); on the page in the row of remote_system (no new row)
+    ('secrets_plain', 'bool', 'rgui_f_secrets_plain'),
 )
-SWITCHES = ('step_up', 'remote_system')     # the switches of SKIZZE 2.2 on this page: audited as gui_switch
+SWITCHES = ('step_up', 'remote_system', 'secrets_plain')     # audited as gui_switch (SKIZZE 2.2, N201)
 KEYS = tuple(f[0] for f in FIELDS)
 NEVER = ('allow_plain', 'behind_proxy')     # GUI_FORCED: not on this page
 
@@ -105,13 +108,20 @@ def _parse(key, typ, value, errors):
     return text                         # path
 
 
-def needs_tls(form: dict) -> bool:
-    """ switched on for another address than this computer without certificate and key (SECURITY>GUI-29 c) """
+def plain(form: dict) -> bool:
+    """ N199: switched on for another address than this computer without certificate and key - it starts (home
+    network, only private sources), the page warns in red (SECURITY>KOORDINATION-594 SOLL A, C) """
     if not form.get('enabled'):
         return False
     host = str(form.get('host', '')).strip() or LOOPBACK_HOST
     tls = bool(str(form.get('tls_cert', '')).strip()) and bool(str(form.get('tls_key', '')).strip())
     return not is_loopback(host) and not tls
+
+
+def needs_tls(form: dict) -> bool:
+    """ the start would refuse for want of TLS (SECURITY>GUI-29 c: the same rule as web_cfg.start_problem) - never
+    since N199: without TLS the listener starts in the home network (plain() tells that case) """
+    return False
 
 
 def collect(web_cfg, form: dict):
@@ -130,8 +140,6 @@ def collect(web_cfg, form: dict):
         errors.append(('max_conn_ip', 'rgui_err_conn_ip', ()))
     if bool(area.get('tls_cert')) != bool(area.get('tls_key')):
         errors.append(('tls_key', 'rgui_err_tls_pair', ()))
-    elif needs_tls(form):
-        errors.append(('host', 'rgui_err_needs_tls', ()))
     area = normalize_web_area_cfg(GUI_AREA, area)
     if GUI_AREA not in old and area == area_of({}):
         return old, errors              # untouched: the section stays as it was (no gui key added)
@@ -157,6 +165,11 @@ def remote_system_on(web_cfg, new_cfg) -> bool:
     return area_of(new_cfg).get('remote_system') is True and area_of(web_cfg).get('remote_system') is not True
 
 
+def secrets_plain_on(web_cfg, new_cfg) -> bool:
+    """ N201: the save switches gui.secrets_plain on: asked first with the warning """
+    return area_of(new_cfg).get('secrets_plain') is True and area_of(web_cfg).get('secrets_plain') is not True
+
+
 def switch_changes(web_cfg, new_cfg) -> list:
     """ [(switch, 'on'|'off' before, after)] of SWITCHES the save changes (audit gui_switch, SKIZZE §3) """
     old, new = area_of(web_cfg), area_of(new_cfg)
@@ -178,8 +191,8 @@ def start_hint(form: dict):
     """ (tag, string key) of the form as entered, or None when off """
     if not form.get('enabled'):
         return None
-    if needs_tls(form):
-        return 'down', 'rgui_hint_needs_tls'
+    if plain(form):
+        return 'alert', 'rgui_hint_plain'       # N199 SOLL A: red, no error (the save is not refused)
     host = str(form.get('host', '')).strip() or LOOPBACK_HOST
     return ('up', 'rgui_hint_local') if is_loopback(host) else ('up', 'rgui_hint_tls')
 

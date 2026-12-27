@@ -37,7 +37,7 @@ from automation.rules import (ALARMS, CONDITIONS, DX_BY, RADIO_ACTIONS, SYSMSG_H
 
 LOG_TAG = 'Automation API: '
 WHO_LOCAL = 'GUI'                   # who of the rule editor at the PoPT computer (schedule/rule_view.WHO)
-_CLI_CMD = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,11}$')      # same as the 'cli' trigger (rules._check_part)
+_CLI_CMD = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,11}\Z')      # same as the 'cli' trigger (rules._check_part)
 
 # a minimal valid trigger per type for new_template (the editor fills in the rest)
 _TEMPLATE_TRIGGERS = {
@@ -92,6 +92,8 @@ _ACTION_FIELDS = {
     'gpio_set': [_f('pin', 'pin', True), _f('on', 'bool', default=True), _f('off', 'bool')],
     'gpio_pulse': [_f('pin', 'pin', True), _f('seconds', 'float', default=1.0, unit='s')],
     'var': [_f('name', 'str', True), _f('on', 'text', default='1'), _f('off', 'text')],
+    # R72 PRIO 107 (gap audit): the planner could not make the action; text retained to <prefix>/rule/<name>
+    'mqtt_publish': [_f('name', 'str', True), _f('on', 'text', default='ON'), _f('off', 'text')],
     'sysop_msg': [_f('on', 'text'), _f('off', 'text'),
                   _f('hold_s', 'int', default=SYSMSG_HOLD_DEFAULT, unit='s', label=_HOLD_LABEL)],
     'text_variant': [_f('call', 'call', True), _f('variant', 'str', True)],
@@ -110,6 +112,7 @@ _NAMES = {      # describe(): short names, (de, en)
     'dx_mode': ('DX-Modus', 'DX mode'), 'gpio_set': ('GPIO setzen', 'set GPIO'),
     'gpio_follow': ('GPIO folgt', 'GPIO follows'), 'gpio_pulse': ('GPIO-Puls', 'GPIO pulse'),
     'var': ('Variable', 'variable'), 'sysop_msg': ('Sysop-Meldung', 'sysop message'),
+    'mqtt_publish': ('MQTT-Meldung', 'MQTT publish'),
     'text_variant': ('Textvariante', 'text variant'), 'beacon': ('Bake', 'beacon'),
     'aprs_beacon': ('APRS-Bake', 'APRS beacon'), 'automail': ('AutoMail', 'AutoMail'),
 }

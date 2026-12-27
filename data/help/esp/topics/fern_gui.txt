@@ -4,7 +4,19 @@
 La GUI remota maneja la estación desde otro ordenador. El acceso viene
 apagado (Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on).
 De fábrica solo escucha en este ordenador (127.0.0.1, puerto 10083); otra
-dirección necesita certificado y clave TLS.
+dirección con certificado y clave TLS, o sin TLS en la red de casa: entonces
+solo entran direcciones privadas (127/8, 10/8, 172.16/12, 192.168/16,
+fe80::/10, fc00::/7), la contraseña y todo el contenido van por la red en
+texto claro, y la GUI remota no muestra secretos (contraseñas, tokens). Usarlo
+solo en una red de confianza; dar a la GUI remota una contraseña propia. La
+página de ajustes avisa entonces en rojo.
+Sin redirección de puerto, proxy ni túnel a este puerto: una conexión desde
+internet parece entonces privada. Para acceso desde fuera, activar TLS. Una red
+de casa solo con IPv6 global (2001:…) no entra sin TLS: conectar por IPv4 o
+direcciones fd….
+El interruptor "Secretos sin TLS" (apagado de fábrica, solo se cambia en este
+equipo) muestra igualmente los secretos, en claro por la red; cada muestra
+queda en la auditoría.
 Conectar desde otro ordenador: menú Conecxiones › «Conectar a un PoPT remoto
 …» o PoPT.py --remote (una ventana propia sin núcleo propio). Pide host,
 puerto, indicativo y contraseña GUI. Con TLS se confirma la primera vez la
@@ -17,6 +29,11 @@ Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
 pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
 operator maneja la estación, admin puede casi todo como aquí en el
 ordenador.
+Si varias personas entran con el mismo indicativo (por ejemplo un indicativo de
+club, también con SSID distintos), para la GUI remota son una sola cuenta. Ven
+y manejan las mismas conexiones propias y comparten los límites: como mucho 3
+conexiones y el mismo freno de envío. Quien necesita conexiones y derechos
+separados recibe un acceso propio con su propio indicativo.
 Desde la GUI remota solo un admin maneja las conexiones: escribir, conectar,
 desconectar, linkholder y comandos remotos. Un operator solo pone RNR allí, y
 solo en conexiones propias o entrantes; en conexiones de un admin, de forward y

@@ -21,6 +21,9 @@ WRAP = 760          # px: the hints of the options group (one width; 600 made th
 class PRPSettings(ttk.Frame):
     def __init__(self, tabctl, root_win=None):
         ttk.Frame.__init__(self, tabctl)
+        # R73 (live 2.127.90): the way to the core for cfg_tx (cfg_write.UP_ATTRS) - root_win was not kept, the
+        # PRP page saved nothing in PoPT since R67 ("without a way to the core")
+        self._settings_win = root_win
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
 
         self._handshake_always_var = tk.BooleanVar(self)
@@ -148,7 +151,7 @@ class PRPSettings(ttk.Frame):
         self._shell_check = ttk.Checkbutton(line, text=self._getTabStr('prp_sh_quick'), variable=self._shell_on_var,
                                             command=self._shell_toggled)
         self._shell_check.grid(row=0, column=0, sticky="w", padx=(0, 10))
-        Tooltip(self._shell_check, self._getTabStr('prp_sh_hint').format(PASSWORD_MIN))
+        self._shell_tip = Tooltip(self._shell_check, self._getTabStr('prp_sh_hint').format(PASSWORD_MIN))
         ttk.Button(line, text=self._getTabStr('prp_sh_setup'), command=self.open_shell).grid(row=0, column=1)
         self._update_shell_state()
 
@@ -162,9 +165,13 @@ class PRPSettings(ttk.Frame):
             except Exception:       # noqa: no answer - the switch is greyed out, the dialog says why
                 self._shell_on_var.set(False)
                 self._shell_check.state(['disabled'])
+                # R73 (gap audit R2): the tooltip says why (a remote GUI: only at the core's computer)
+                self._shell_tip.set_text('\n\n'.join((self._getTabStr('prp_sh_core_only'),
+                                                       self._getTabStr('prp_sh_hint').format(PASSWORD_MIN))))
                 return
             self._shell_on_var.set(state.get('on') is True)
             self._shell_check.state(['!disabled'])
+            self._shell_tip.set_text(self._getTabStr('prp_sh_hint').format(PASSWORD_MIN))
         except tk.TclError:     # the settings window closes with the dialog open: nothing left to show
             return
 

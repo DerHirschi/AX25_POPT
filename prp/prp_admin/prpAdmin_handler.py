@@ -574,6 +574,12 @@ class PRPAdminHandler:
             self._shell = ShellServer(self)
         return self._shell
 
+    def shell_limits(self):
+        """ B1 follow-up (R73): the limits of a running shell (idle, session length, switched off, logout, revoked,
+        D.10) also while the PRP tasker of the connection stands (link, transfer, forward, pipe) - called from
+        PRPremote.recheck_rights. It sends nothing itself; an end message waits in the PRP queue. Never raises. """
+        self._shell_task()
+
     def _shell_task(self):
         if self._shell is None:
             return

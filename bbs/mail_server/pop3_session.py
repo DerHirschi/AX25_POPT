@@ -28,7 +28,7 @@ MAX_LOGIN_FAILS = 3
 MAX_ERRORS = 5
 TOP_MAX = 10000
 PASS_DELAY = 1.0
-USER_RE = re.compile(r'^[A-Za-z0-9-]{1,12}$')
+USER_RE = re.compile(r'^[A-Za-z0-9-]{1,12}\Z')
 # scanner patterns of 3.2.6 (USER no call, end before PASS): the event of the security system for undecodable
 # input (SECURITY>BBS-56: there is no event 'protocol_garbage')
 GARBAGE_KIND = 'decode_error'

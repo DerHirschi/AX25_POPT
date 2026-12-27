@@ -155,6 +155,13 @@ class PacsatServer:
     def out_dir(self) -> str:
         return os.path.join(self.root, 'out')
 
+    def _source(self, name: str) -> tuple:
+        """ R72 PRIO 110 (SECURITY>FILETRANSFER-24 F2): a file a user put in (FS PACSAT) carries the base call
+            from its proof as PFH source (0x10); the sysop's own files carry none. Never from an input. """
+        from ax25.ax25_ft.pacsat import pb_user
+        call = pb_user.owner_of(name, self.root)
+        return ((pfh_mod.ID_SOURCE, call.encode('ascii')),) if call else ()
+
     def _state_path(self) -> str:
         return os.path.join(self.root, STATE_FILE)
 
@@ -283,8 +290,9 @@ class PacsatServer:
             seen.add(name)
             base, ext = dos_name(name)
             create = int(real.st_mtime)
+            source = self._source(name)
             data = pfh_mod.build_pfh(body, file_number=int(known['id']), name=base, ext=ext, create_time=create,
-                                     user_file_name=user_name(name))
+                                     user_file_name=user_name(name), extra_items=source)
             body_offset = len(data) - len(body)
             dirs = [data[:body_offset]]
             for user in (user_name(name), b''):
@@ -572,6 +580,25 @@ def out_add(src: str, max_size: int, root: str = None) -> str:
     if data is None:
         raise ValueError('pb_out_too_large')
     name = sanitize_filename(os.path.basename(src).encode('utf-8', 'replace')) or 'file'
+    return _write_out(name, data, root)
+
+
+def out_add_data(name: str, data: bytes, max_size: int, root: str = None) -> str:
+    """ R72 PRIO 110 (FS PACSAT): writes bytes read by the caller (a listed file of the file area, opened without
+        links) into the out folder under `name` (already cleaned, pb_user.clean_name) or a free variant; no path is
+        ever taken here. Returns the stored name; ValueError with a reason key otherwise """
+    data = bytes(data)
+    if not data:
+        raise ValueError('pb_out_not_regular')
+    if len(data) > int(max_size):
+        raise ValueError('pb_out_too_large')
+    if not name or os.path.basename(name) != name or name in ('.', '..') or name.startswith('.'):
+        raise ValueError('pb_out_name')
+    return _write_out(name, data, root)
+
+
+def _write_out(name: str, data: bytes, root: str = None) -> str:
+    """ the file `name` (or name_1 ...) in the out folder, created new (never overwritten, never through a link) """
     folder = out_dir(root)
     os.makedirs(folder, exist_ok=True)
     base, ext = os.path.splitext(name)

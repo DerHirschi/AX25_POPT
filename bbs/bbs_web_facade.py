@@ -28,8 +28,8 @@ DEFAULT_LIMIT = 50
 MAX_SUBJECT_FILTER = 40
 MAX_RUBRICS = 500
 
-_BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$')
-_RUBRIC_RE = re.compile(r'^[A-Z0-9]{1,8}$')
+_BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}\Z')
+_RUBRIC_RE = re.compile(r'^[A-Z0-9]{1,8}\Z')
 
 # minimum role per command (core/iface command register after C2)
 COMMANDS = {

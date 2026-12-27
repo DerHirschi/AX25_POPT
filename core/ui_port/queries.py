@@ -46,9 +46,14 @@ from cfg.logger_config import logger
 from core.ui_port import leaks, secret_gate
 from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
 from core.ui_port.jobs import JobFailed
+from core.ui_port.jobs import _log_failure as _log_job_failure
 from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
+# query_async, local (R73 PRIO, live: the routing window stayed empty): nobody waits blocked for an async answer, so
+# its deadline is not JOB_WAIT_S (the limit of a blocking wait in the Tk thread) - a core round of 2.5 s let every
+# answer run out at 0.5 s. A job query's answer may take this long (a core round over it is stuck anyway)
+ASYNC_DEADLINE_S = 20.0
 SLOW_DEADLINE_S = 60.0         # query_async (S3.4c): a slow query's answer on the client side at the latest
 SNAP_NAMES_MAX = 64            # snapshot_versions (fern_gui.md 5.1b): names per call
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
@@ -68,7 +73,7 @@ NET_ERROR = 'the query failed (details in the log of the station)'
 
 
 class _Query(Command):
-    __slots__ = ('kind', 'dirty_on', 'refresh_s')
+    __slots__ = ('kind', 'dirty_on', 'refresh_s', 'any_thread')
 
 
 SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
@@ -76,15 +81,17 @@ QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
 def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False,
-              with_client=False, secret_result=False):
+              with_client=False, secret_result=False, any_thread=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
+    if any_thread and (kind == 'snapshot' or slow):
+        raise ValueError(f'{name!r}: any_thread is for short job queries only')
     role_rank(role)
     if with_client and kind == 'snapshot':
         raise ValueError(f'{name!r}: a snapshot is built once for every client - with_client is for queries only')
     q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip(),
                with_client=with_client, secret_result=secret_result)
-    q.kind, q.dirty_on = kind, tuple(dirty_on)
+    q.kind, q.dirty_on, q.any_thread = kind, tuple(dirty_on), bool(any_thread)
     q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
     if kind == 'snapshot':
@@ -102,13 +109,38 @@ def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refr
 
 
 def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False,
-          secret_result: bool = False):
+          secret_result: bool = False, any_thread: bool = False):
     """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = local only (R66).
     slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
     with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b).
     secret_result: the answer is a secret by itself - refused for the network before it runs (421) """
     return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
-                                 with_client=with_client, secret_result=secret_result)
+                                 with_client=with_client, secret_result=secret_result, any_thread=any_thread)
+
+
+# R73 PRIO (routing window empty): queries that only copy data a worker published as a whole and never changes
+# afterwards - safe in any thread. A local caller gets the answer at once in its own thread, not after the next
+# core round. Every name here was checked for that; the flag on any other query is refused by a test.
+ANY_THREAD_QUERIES = frozenset({'routing.status', 'routing.health', 'routing.snapshot', 'routing.link_addresses'})
+
+
+def _any_thread(q, origin) -> bool:
+    """ the query runs in the caller's thread: flagged, checked, and asked locally (the network keeps the job way
+    and its wire form) """
+    return origin == 'local' and bool(getattr(q, 'any_thread', False)) and q.name in ANY_THREAD_QUERIES
+
+
+def _run_here(core, origin, rec, q, args, gate):
+    """ an any_thread query in the caller's thread: the rate bucket of a snapshot, then the answer as a job gives
+    it """
+    refused = rec.take_rate()
+    if refused:
+        raise QueryRefused(f'{q.name}: {refused}')
+    return _sized(q.name, _answer(origin, f'{rec.id}:?{q.name}', lambda: q.call(core, rec.id, args), gate))
+
+
+SNAPSHOT_SLOW_S = 0.1      # F6 (live log 2.127.88): a snapshot build over this is logged with its name
+REFRESH_BUDGET_S = 0.1     # F6 step 2: snapshot builds per core round (the rest in the next round)
 
 
 class Snapshots:
@@ -163,8 +195,11 @@ class Snapshots:
             built += 1
         return built
 
-    def refresh(self, now: float = None) -> int:
-        """ core tasker round: builds the dirty and the stale snapshots; number of new versions """
+    def refresh(self, now: float = None, budget_s: float = None) -> int:
+        """ core tasker round: builds the dirty and the stale snapshots; number of new versions.
+        F6 step 2: at most REFRESH_BUDGET_S per round (at least one snapshot). The one waiting longest (built
+        longest ago, then by name) comes first; what the budget leaves stays due for the next round, so every due
+        snapshot is built within len(SNAPSHOTS) rounds - a snapshot made dirty every round cannot starve the others """
         if self._sub is None and self._events is not None:
             kinds = {k for q in SNAPSHOTS.values() for k in q.dirty_on}
             # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
@@ -173,10 +208,15 @@ class Snapshots:
         due = {n for n, q in SNAPSHOTS.items() if now - self._built_at.get(n, -1e9) >= q.refresh_s} | self._dirty
         self._dirty = set()
         changed = 0
-        for name in sorted(due):
-            if name not in SNAPSHOTS:
-                continue
+        budget = REFRESH_BUDGET_S if budget_s is None else float(budget_s)
+        order = sorted((n for n in due if n in SNAPSHOTS), key=lambda n: (self._built_at.get(n, -1e9), n))
+        start = time.monotonic()
+        for done, name in enumerate(order):
+            if done and time.monotonic() - start >= budget:
+                self._dirty.update(order[done:])        # the next round, first (they have the oldest builds)
+                break
             self._built_at[name] = now
+            began = time.monotonic()
             try:
                 value = freeze(plain(SNAPSHOTS[name].fnc(self._core)))
             except Exception as ex:
@@ -184,6 +224,11 @@ class Snapshots:
                 log_throttled(logger, logging.ERROR, ('ui_snapshot', name), f"UI queries: snapshot '{name}' "
                               f"not built: {ex!r}", exc_info=True)
                 continue
+            finally:
+                took = time.monotonic() - began
+                if took >= SNAPSHOT_SLOW_S:     # F6: which snapshot holds the core round (throttled per name)
+                    log_throttled(logger, logging.WARNING, ('ui_snapshot_slow', name),
+                                  f"UI queries: snapshot '{name}' took {took:.2f} s in the core tasker")
             version, old = self._data.get(name, (0, None))
             if version and old == value:
                 continue
@@ -259,7 +304,8 @@ _async_numbers = itertools.count(1)
 def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None,
                  reveal: bool = False):
     """ S3.4c query_async, core side: the same checks as run_query (QueryRefused before anything runs), then the
-    query is queued and never waited for. A snapshot: ('value', frozen value) at once. Else ('job', job id):
+    query is queued and never waited for. A snapshot: ('value', frozen value) at once; R73: a local any_thread
+    query ('value', answer) or ('failed', error text) at once, in the caller's thread. Else ('job', job id):
     deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
     - the answer goes out as job_done with result to this client only (tag = client id). At most
     clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
@@ -273,6 +319,16 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
         return 'value', _for(origin, snaps.get(name)[1], gate)
+    if _any_thread(q, origin):
+        try:
+            return 'value', _run_here(core, origin, rec, q, args, gate)
+        except QueryRefused:
+            raise
+        except JobFailed as ex:
+            return 'failed', str(ex)
+        except Exception as ex:         # noqa: BLE001  as a failed job: logged (first time with traceback), not raised
+            _log_job_failure(f'{rec.id}:?{name}', ex)
+            return 'failed', f'{type(ex).__name__}: {ex}'
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
@@ -377,6 +433,8 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         return _for(origin, snaps.get(name)[1], gate)
     if q.slow:
         return _run_slow(core, origin, rec, q, args, gate)
+    if _any_thread(q, origin):
+        return _run_here(core, origin, rec, q, args, gate)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
         return _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args), gate)
     jobs = getattr(core, 'ui_jobs', None)

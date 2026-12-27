@@ -26,6 +26,7 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
+from gui.guiMain.ask_again import AskAgain
 from gui.netmap import model, styles
 from gui.netmap.canvas import LegendBox, NetCanvas
 from gui.netmap.map_view import NetMap
@@ -62,6 +63,7 @@ class _NetFrame(ttk.Frame):
         self._after = None
         self._alive = True
         self.answer = None                 # the last answer (kept over a refusal)
+        self._fail_again = AskAgain()      # NETMAP-LEER (R73): no answer - asked again after a growing wait
         self.status = ttk.Label(self, text='', anchor=tk.W)
 
     def s(self, key: str) -> str:
@@ -84,6 +86,8 @@ class _NetFrame(ttk.Frame):
         try:
             if self._stale:
                 self.ask()
+            elif self._fail_again.pending and self._fail_again.due():
+                self.ask(force=True)        # the last ask had no answer: unknown, not empty for good
             if self.WATCH_VERSION and not self._version_ticket and self.winfo_viewable():
                 self._version_ticket = ui_access.core_query_async(self, 'net.version', self._version_done)
             self._after = self.after(TICK_MS, self._tick)
@@ -114,8 +118,10 @@ class _NetFrame(ttk.Frame):
             self._again = False
             self.ask(force=True)            # an answer for the old filter: drawn, the new one is on the way
         if not ok:
+            self._fail_again.failed()
             self.set_status(self.s('nm_refused').format(error=error or '-'))
             return
+        self._fail_again.answered()
         self.answer = value
         try:
             self.answered(value)

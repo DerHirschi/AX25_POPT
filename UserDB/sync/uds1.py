@@ -77,9 +77,10 @@ Z3_SIGN_EXTRA = hashlib.sha256(DICTS[3]).digest()
 def _signed_part(header: bytes, body: bytes, params: Dict[str, str]) -> bytes:
     return header + b'\n' + (Z3_SIGN_EXTRA if params.get('z') == '3' else b'') + body
 
-_CALL_RE = re.compile(r'^[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
-_PARAM_RE = re.compile(r'^([a-z]{1,8})=([\x21-\x7e]{0,300})$')
-_META_RE = re.compile(r'^@(-?[0-9a-z]{1,8})([A-Z])(?:\^([0-9]{1,2}))?(?:/([A-Z0-9]{2,6}(?:-[0-9]{1,2})?))?$')
+# R73 (Testwache RE-DOLLAR): fullmatch only - a '$' at the end lets a trailing '\n' through
+_CALL_RE = re.compile(r'[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?')
+_PARAM_RE = re.compile(r'([a-z]{1,8})=([\x21-\x7e]{0,300})')
+_META_RE = re.compile(r'@(-?[0-9a-z]{1,8})([A-Z])(?:\^([0-9]{1,2}))?(?:/([A-Z0-9]{2,6}(?:-[0-9]{1,2})?))?')
 _B36 = '0123456789abcdefghijklmnopqrstuvwxyz'
 
 
@@ -123,7 +124,7 @@ class Message(NamedTuple):
 # ---------------------------------------------------------------- small pieces
 
 def valid_call(call) -> bool:
-    return isinstance(call, str) and bool(_CALL_RE.match(call))
+    return isinstance(call, str) and bool(_CALL_RE.fullmatch(call))
 
 
 def to36(number: int) -> str:
@@ -196,7 +197,7 @@ def _header(kind: str, sender: str, base_ts: int, params: Dict[str, str]) -> str
     words = [VERSION, kind, sender, to36(int(base_ts))]
     for name, value in params.items():
         token = f'{name}={value}'
-        if name == 's' or not _PARAM_RE.match(token):
+        if name == 's' or not _PARAM_RE.fullmatch(token):
             raise ValueError('param')
         words.append(token)
     return ' '.join(words)
@@ -289,7 +290,7 @@ def _parse_header(line: bytes) -> Tuple[str, str, int, Dict[str, str], str, byte
     params: Dict[str, str] = {}
     sig = ''
     for pos, word in enumerate(words[4:], 4):
-        m = _PARAM_RE.match(word)
+        m = _PARAM_RE.fullmatch(word)
         if not m or m.group(1) in params:
             raise UDSError('header')
         if m.group(1) == 's':
@@ -336,7 +337,7 @@ def decode_line(line: str, sender: str, base_ts: int, chain: Optional[list] = No
     skipped = 0
     for part in parts[1:]:
         if part.startswith('@'):
-            m = _META_RE.match(part)
+            m = _META_RE.fullmatch(part)
             meta = None
             if not m or m.group(2) not in RANKS:
                 skipped += 1

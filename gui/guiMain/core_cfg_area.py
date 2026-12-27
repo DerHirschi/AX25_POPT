@@ -29,6 +29,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.call_book import RESULT_UNKNOWN
 from gui.guiMain import ui_access
+from gui.guiMain.ask_again import AskAgain, after_again
 
 NO_CORE = ui_access.NO_CONNECTION       # 'no connection to the core'
 BAD_ANSWER = 'unexpected answer of cfg.get'
@@ -140,12 +141,19 @@ class AreaDialog:
         self.area = CoreCfgArea(owner, area)
         self._area_tr = tr
         self._area_button = save_button
+        self._area_again = AskAgain()
         save_button.state(['disabled'])
         self.area.read(self._area_read)
 
     def _area_read(self, ok):
-        if not _alive(self) or not ok:
+        if not _alive(self):
             return
+        if not ok:
+            # NETMAP-LEER (R73): no answer (timeout, refusal, no connection) - read again later, Save stays off
+            # until the core's value is there (before: never read again, Save off until the dialog was reopened)
+            after_again(self, self._area_again, lambda: self.area.read(self._area_read))
+            return
+        self._area_again.answered()
         self._area_fill(self.area.value)
         self._area_button.state(['!disabled'])
 

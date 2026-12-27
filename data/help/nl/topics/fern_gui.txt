@@ -4,7 +4,20 @@
 De Fern-GUI bedient het station vanaf een andere computer. De toegang staat
 standaard uit (Instellingen › Diensten › Fern-GUI, zonder GUI: PoPT.py --web
 gui on). Standaard luistert hij alleen op deze computer (127.0.0.1, poort
-10083); een ander adres vraagt een TLS-certificaat en -sleutel.
+10083); een ander adres met TLS-certificaat
+en -sleutel, of zonder TLS in het thuisnet: dan komen alleen privé-adressen
+binnen (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), wachtwoord
+en alle inhoud gaan onversleuteld door het netwerk, en geheimen (wachtwoorden,
+tokens) toont de Fern-GUI dan niet. Alleen gebruiken in een netwerk dat u
+vertrouwt; geef de Fern-GUI een eigen wachtwoord. De instellingenpagina
+waarschuwt dan in rood.
+Geen port forwarding en geen proxy of tunnel naar deze poort: dan lijkt een
+verbinding uit het internet privé. Voor toegang van buiten TLS inschakelen. Een
+thuisnet met alleen globaal IPv6 (2001:…) komt zonder TLS niet binnen: via IPv4
+of fd…-adressen verbinden.
+De schakelaar "Geheimen zonder TLS" (standaard uit, alleen op deze computer te
+schakelen) toont de geheimen toch, onversleuteld door het netwerk; elke
+weergave staat in de audit.
 Verbinden vanaf een andere computer: menu Koppelingen › "Verbinden met een
 PoPT op afstand …" of PoPT.py --remote (een eigen venster zonder eigen
 kern). Gevraagd worden host, poort, roepnaam en GUI-wachtwoord. Met TLS
@@ -17,6 +30,11 @@ die opnieuw bevestigd.
 Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
 rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
 bedient het station, admin mag bijna alles zoals hier aan de computer.
+Melden meerdere personen zich aan met dezelfde roepnaam (bijv. een
+clubroepnaam, ook met verschillende SSID's), dan zijn ze voor de Fern-GUI één
+account. Ze zien en bedienen dezelfde eigen verbindingen en delen de grenzen:
+hoogstens 3 verbindingen en dezelfde zendrem. Wie aparte verbindingen en
+rechten nodig heeft, krijgt een eigen login met de eigen roepnaam.
 Verbindingen bedient vanuit de Fern-GUI alleen een admin: schrijven, verbinden,
 verbreken, linkholder en commando's op afstand. Een operator zet daar alleen
 RNR, en alleen bij eigen of inkomende verbindingen; bij verbindingen van een

@@ -27,11 +27,53 @@ from cfg.logger_config import logger
 
 MAX_EVENT_LINES_DAY = 100000    # event records per day (~15 MB) - flood of spoofed source IPs (review S4)
 MAX_AUDIT_LINES_DAY = 20000     # audit records per day
+# R73 (KOORDINATION after SECURITY>RECHTE-49 SOLL 1 b): two quotas for audit records, so neither a chatty remote
+# GUI nor a flood of one kind fills the day alone - the other lines (step_up, secret_read, a ban, the lines of the
+# other admins) still reach the disk and audit_healthy() stays True:
+#   per source   (service, action), e.g. ('gui', 'net_command'): AUDIT_SOURCE_SHARE of MAX_AUDIT_LINES_DAY a day;
+#   per account  (who, service, action), who = the record's call, else its ip, else '': AUDIT_WHO_SHARE - one loud
+#                login never pushes out the lines of the same kind of another login (KOORDINATION after RECHTE).
+# Over a quota: one 'audit_quota' line and one on_quota(...) call - per account and source for the account quota
+# (at most AUDIT_SOURCE_SHARE / AUDIT_WHO_SHARE accounts can reach it), once per source for the source quota; the
+# rest dropped and counted (quota_dropped, quota_full).
+AUDIT_SOURCE_SHARE = 0.25
+AUDIT_WHO_SHARE = 0.05
 FLUSH_SEC = 5.0
 MIN_FREE_BYTES = 4 * 1024 * 1024    # audit_healthy(): less free space than this on the archive's disk = not healthy
 BEAT_MAX_S = 3 * FLUSH_SEC + 5.0    # the writer thread loops at least every FLUSH_SEC; older beat = stuck
 MAX_LOAD_LINES = 200000         # guard for one load_range() call
 NAMES = ('events', 'hours', 'actions', 'audit')
+
+
+def _source_limit() -> int:
+    """ audit records per source and day. Read at run time (tests change the constants). """
+    return max(1, int(MAX_AUDIT_LINES_DAY * AUDIT_SOURCE_SHARE))
+
+
+def _who_limit() -> int:
+    """ audit records per account, source and day (never more than the source's own quota) """
+    return max(1, min(_source_limit(), int(MAX_AUDIT_LINES_DAY * AUDIT_WHO_SHARE)))
+
+
+def _audit_who(obj) -> tuple:
+    """ (call, ip) of an audit record: the account a quota counts for; ('', '') when it names none """
+    if not isinstance(obj, dict):
+        return '', ''
+    return str(obj.get('call', '') or '')[:12].upper(), str(obj.get('ip', '') or '')[:45]
+
+
+def _audit_source(obj) -> tuple:
+    """ (service, action) of an audit record; ('', '') for anything else (then one source of its own) """
+    if not isinstance(obj, dict):
+        return '', ''
+    return str(obj.get('service', ''))[:32], str(obj.get('action', ''))[:40]
+
+
+def _quota_line(source: tuple, who: tuple, scope: str, limit: int, t: float) -> dict:
+    """ the one line per (who, source) and day when a quota is reached (service 'security', action 'audit_quota');
+    scope 'account' (this login's share) or 'source' (all of this kind together) """
+    return {'t': t, 'service': 'security', 'action': 'audit_quota', 'call': who[0], 'ip': who[1],
+            'detail': {'source': f'{source[0]}/{source[1]}', 'scope': scope, 'limit': int(limit)}}
 
 
 def _day_limit(name: str):
@@ -186,6 +228,9 @@ class SecurityStore:
         # audit_healthy() (SECURITY>PRP-67 SOLL 1): the last flush failed / the audit's day limit / writer alive
         self.write_ok = True
         self.audit_full_day = ''
+        self.quota_dropped = 0          # audit lines dropped by the quota per source (AUDIT_SOURCE_SHARE)
+        self.quota_full = set()         # today's (who, source, scope) over a quota: ((call, ip), (service, action), scope)
+        self.on_quota = None            # callable(source, who, scope, limit) once per quota_full entry; never raises here
         self.beat = 0.0
 
     @property
@@ -227,7 +272,7 @@ class SecurityStore:
 
     def _writer(self):
         buffer, first, last_cleanup = {}, None, 0.0
-        day, day_lines, day_warned = '', {}, set()
+        day, day_lines, day_warned, src_lines = '', {}, set(), {}
         while True:
             self.beat = time.monotonic()        # before the wait: get() blocks at most FLUSH_SEC
             try:
@@ -243,9 +288,12 @@ class SecurityStore:
                     name, obj = item
                     today = time.strftime('%Y-%m-%d')
                     if today != day:
-                        day, day_lines, day_warned = today, {}, set()
+                        day, day_lines, day_warned, src_lines = today, {}, set(), {}
+                        self.quota_full = set()
                     limit = _day_limit(name)
-                    if limit is not None and day_lines.get(name, 0) >= limit:
+                    if name == 'audit' and self._over_quota(obj, src_lines, buffer, day_lines, limit):
+                        first = first or time.monotonic()
+                    elif limit is not None and day_lines.get(name, 0) >= limit:
                         self.dropped += 1
                         if name == 'audit':
                             self.audit_full_day = day
@@ -276,6 +324,45 @@ class SecurityStore:
                     buffer, first = {}, None        # do not retry a broken buffer forever
             if stop:
                 return
+
+    def _over_quota(self, obj, src_lines: dict, buffer: dict, day_lines: dict, limit) -> bool:
+        """ True when this audit record is dropped by a quota (the writer thread only): first its account's share of
+        its source, then the source's. The first time today for that (who, source, scope): one 'audit_quota' line
+        goes into the buffer instead (inside the day limit) and on_quota is told. """
+        source, who = _audit_source(obj), _audit_who(obj)
+        who_key, src_key = ('who', who, source), ('src', source)
+        if src_lines.get(who_key, 0) >= _who_limit():
+            scope, quota = 'account', _who_limit()
+        elif src_lines.get(src_key, 0) >= _source_limit():
+            # the source is full for everybody: one mark for it, not one per account - fresh calls or addresses
+            # (a login_fail flood) must not make a line and a notice each (they would fill the day again)
+            scope, quota, who = 'source', _source_limit(), ('', '')
+        else:
+            src_lines[who_key] = src_lines.get(who_key, 0) + 1
+            src_lines[src_key] = src_lines.get(src_key, 0) + 1
+            return False
+        self.dropped += 1
+        self.quota_dropped += 1
+        mark = (who, source, scope)
+        if mark in self.quota_full:
+            return True
+        self.quota_full.add(mark)
+        logger.warning(f'Security: audit quota ({scope}, {quota} lines a day) reached for {source[0]}/{source[1]}'
+                       f'{" of " + who[0] if who[0] else ""}, more of it are dropped today')
+        if limit is None or day_lines.get('audit', 0) < limit:
+            t = obj.get('t') if isinstance(obj, dict) else None
+            ent = _quota_line(source, who, scope, quota, float(t or time.time()))
+            line = json.dumps(ent, separators=(',', ':'), ensure_ascii=False, default=str)
+            buffer.setdefault(f'audit_{month_key(ent["t"])}.jsonl', []).append(line)
+            day_lines['audit'] = day_lines.get('audit', 0) + 1
+        hook = self.on_quota
+        if callable(hook):
+            try:
+                hook(source, who, scope, quota)
+            except Exception as ex:     # noqa: BLE001 - the writer thread must go on
+                log_throttled(logger, logging.ERROR, ('sec_store_quota_hook', type(ex).__name__),
+                              f'Security: audit quota notice failed ({type(ex).__name__})')
+        return True
 
     def _flush(self, buffer: dict):
         try:

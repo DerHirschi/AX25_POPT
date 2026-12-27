@@ -39,3 +39,16 @@ als root draait" (niet aanbevolen). Een lokaal logboek van de uitvoer
 (standaard uit) staat in data/prp_shell, alleen voor de PoPT-gebruiker. De
 instellingen waarschuwen bij root, sudo zonder wachtwoord, groepen als
 docker en een lege lijst.
+Grenzen (kader "Grenzen" in hetzelfde dialoog): inactief tot einde
+60 min (10-480), langste sessie 8 u (1-24), uitvoer per regel 16 KB
+(1-256, de rest wordt weggegooid en geteld), aandeel zendtijd 30 % (10-50).
+Een import kan ze alleen verlagen.
+Rem: 3 geweigerde openpogingen van een roepnaam binnen 10 min blokkeren de
+console voor die roepnaam 30 min; elke volgende verdubbelt de tijd tot
+24 u. Meer dan 10 weigeringen per uur in totaal pauzeren het openen 15 min.
+Opheffen alleen hier: "Blokkades opheffen" (of de tijd afwachten).
+"sudo controleren" test met sudo -n true of sudo zonder wachtwoord werkt
+(dan volgt een waarschuwing). Alleen op verzoek, kan in auth.log komen.
+Wachtwoord: het PRP-wachtwoord van het tegenstation hoort minstens 10
+tekens te hebben. Is het korter of de lengte onbekend, dan opent de
+console toch, met een waarschuwing in het venster en in het log.

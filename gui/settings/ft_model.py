@@ -35,7 +35,8 @@ PACSAT_TAB = frozenset(('pb_tx_hours', 'pb_tx_path', 'pb_tx_airtime_pct', 'pb_tx
                         'pb_tx_req_per_call_h', 'pb_tx_dir', 'pb_quiet_s', 'pb_req_max_per_hour', 'pb_req_min_gap_s',
                         'pb_req_dest', 'pb_rx_allow_calls', 'pb_rx_deny_calls', 'pb_rx_max_size_kb',
                         'pb_rx_deny_types', 'pb_rx_max_active', 'pb_store_budget_mb', 'pb_part_keep_days',
-                        'pb_monitor'))
+                        'pb_monitor', 'pb_tx_user_max_kb', 'pb_tx_user_per_day', 'pb_tx_user_max_files',
+                        'pb_tx_user_total_kb'))
 COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25_comp, doc/protokolle/comp.md)
 
 # type: bool | int | calls | path | choice | ports; extra: unit string key (int), the choices (choice) or the

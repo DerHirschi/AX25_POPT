@@ -27,7 +27,7 @@ SIG_TEXT_MAX = 1000         # characters; a signature goes on air with every mai
 SIG_TYPES = ('PN', 'BL')
 ALL_CALLS = '*'
 QUOTE_LINES_MIN, QUOTE_LINES_MAX = 1, 200
-_CALL = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
+_CALL = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?\Z')
 
 
 def getNew_pms_signatures_cfg() -> dict:

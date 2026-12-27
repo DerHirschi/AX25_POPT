@@ -65,6 +65,11 @@ Off by default, 127.0.0.1; another address only with TLS (allow_plain and behind
     remote_system   S4 core_only (SKIZZE_FERN_ADMIN_TRANSPORT 2.2, N173 F2): shell, programs, files and paths of the
                     core's computer for a remote admin; default off. Read by core/ui_port/net_admin.py, only exactly
                     True counts, a read error counts as off. Switched on only here (from the net only off)
+    secrets_plain   N201 (user decision): show secrets without TLS. Off by default; it matters only for a listener
+                    outside loopback without TLS (N199, home network): off - no secret_read there; on - as with TLS,
+                    every reveal audited with tls=False. Only exactly True counts, a read error counts as off.
+                    Switched only here at the core's computer: from the net neither on nor off
+                    (core/ui_port/net_admin.gui_change), an import keeps the local value (cfg_transfer)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -89,7 +94,7 @@ _AREA_DEFAULTS = {
     # remote GUI login ends after idle_s without a request (and after max_s in any case) - idle_s alone counts.
     'gui': dict(enabled=False, host=LOOPBACK_HOST, port=10083, idle_minutes=15, max_gui=3, max_unauth=2, login_deadline_s=10.0,
                 idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0,
-                step_up=False, remote_system=False),
+                step_up=False, remote_system=False, secrets_plain=False),
 }
 GUI_FORCED = dict(allow_plain=False, behind_proxy=False)     # never for the gui listener (Security MUSS 2 to S3.0)
 GUI_RANGES = {

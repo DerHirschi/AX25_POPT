@@ -25,6 +25,7 @@ from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 
 LINES_MAX = SYSOP_ACTIVE_MAX        # the table shows every sysop line (no scroll bar)
@@ -305,7 +306,13 @@ class APRSblnTxSettings(ttk.Frame):
                 safe_text(row.get('text', ''), TEXT_MAX), _left(row.get('left_s'))))
         if not live:
             self.more_var.set(self._s('bt_no_core'))
+            # NETMAP-LEER (R73): no list (timeout, refusal, no core) is asked again later, never 'no core' for good
+            if getattr(self, '_users_again', None) is None:
+                self._users_again = AskAgain()
+            after_again(self, self._users_again, self.refresh_users)
         else:
+            if getattr(self, '_users_again', None) is not None:
+                self._users_again.answered()
             self.more_var.set(self._s('bt_more').format(len(rows) - USER_ROWS) if len(rows) > USER_ROWS else '')
         more = self.more_var.get()
         self._low.configure(text=self._s('bt_users') + (f' - {more}' if more else ''))

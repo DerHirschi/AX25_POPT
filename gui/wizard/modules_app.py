@@ -275,10 +275,17 @@ def ask_plan(main_gui, win) -> int:
     planner line of the open window; 0 (no client, refused): the window keeps what it has """
     from gui.guiMain.ui_access import core_query_async
 
+    from gui.guiMain.ask_again import AskAgain, after_again
+    again = win.__dict__.setdefault('_plan_again', AskAgain())
+
     def done(ok, _error, value):
         entries = value.get('entries') if ok and isinstance(value, dict) else None
         if entries is not None:
+            again.answered()
             win.set_running(running_of(main_gui, entries))
+        elif not getattr(win, '_closed', False):
+            # NETMAP-LEER (R73): no answer - asked again later (before: once per window)
+            after_again(getattr(win, 'win', None), again, lambda: ask_plan(main_gui, win))
     try:
         return core_query_async(main_gui, 'sched.plan', done)
     except Exception as ex:                 # noqa: BLE001 - the window works without the planner line

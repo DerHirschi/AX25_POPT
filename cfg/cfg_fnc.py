@@ -15,7 +15,7 @@ from cfg.default_config import getNew_station_cfg
 from cfg.logger_config import logger, BBS_LOG
 
 
-_CALL_DIRNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]*$')
+_CALL_DIRNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]*\Z')
 
 
 def is_safe_call_dirname(call) -> bool:

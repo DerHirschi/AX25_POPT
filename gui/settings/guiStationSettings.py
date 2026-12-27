@@ -15,6 +15,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
+from gui.gui_classes.guiCL_text_keep import replace_keeping_cursor
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 import cli.cli_prompt as cli_prompt
 import cli.cli_winstop as cli_winstop
@@ -567,11 +568,8 @@ class StatSetTab:
         text = zeilenumbruch_lines(old_text)
         if hasattr(bytecounter_var, 'set'):
             self._update_bytes_counter(bytecounter_var, text)
-        if old_text == text:
-            return
-        tx_widget.delete("0.0", tx_widget.index(tk.END))
-        tx_widget.insert(tk.END, text)
-        tx_widget.see(tk.INSERT)
+        # R73 (live 2.127.90): the cursor stays where it was (was: whole text inserted again, cursor at the end)
+        replace_keeping_cursor(tx_widget, text)
 
     #=============================================
     def _station_ports(self) -> list:

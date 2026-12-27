@@ -38,11 +38,11 @@ PIN_MAX = 511
 
 _service = None
 _fallback: Dict[int, dict] = {}      # port id -> {'pin', 'why'}: configured 'gpio', running on 'dw_lines'
-_PIN_TEXT = re.compile(r'^(?:pin|gpio|bcm)?[\s_]*(\d{1,3})$', re.IGNORECASE)
+_PIN_TEXT = re.compile(r'^(?:pin|gpio|bcm)?[\s_]*(\d{1,3})\Z', re.IGNORECASE)
 
 
 SOC = 'soc'
-_CHIP_OFFSET = re.compile(r'^(\S+?)[\s:/]+(\d{1,3})$')
+_CHIP_OFFSET = re.compile(r'^(\S+?)[\s:/]+(\d{1,3})\Z')
 _chips_cache = None
 
 

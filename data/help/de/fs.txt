@@ -35,3 +35,14 @@ Sysop: RELEASE <call> <datei> TO <ziel-call> legt einen Upload in den
 Ordner PRIVAT des Ziels (data/ft_share_private/<CALL>/). Achtung: Hat eine
 SSID (z. B. MD1ABC-7) in der UserDB ein eigenes SYS-Passwort einer anderen
 Person, sieht diese Person die privaten Dateien von MD1ABC.
+PACSAT-Rundsendung (nur mit dem Recht pacsat_tx, nach SYS-Login):
+ PACSAT <datei>         Datei des Ordners in die Rundsendung stellen
+ PACSAT PRIVAT/<datei>  eigene private Datei
+ PACSAT UPL/<datei>     eigener fertiger Upload aus der Quarantäne
+ PACSAT [LIST]          eigene Rundsendungen    PACSAT DEL <name>  zurückziehen
+Der Server sendet die Datei mit deinem Rufzeichen als Absender. Grenzen:
+Größe, Anzahl je Tag, Platz für alle Nutzer (Sysop: Reiter PACSAT).
+Sysop: Das Recht pacsat_tx gibt es nur je Rufzeichen in der UserDB, nie über
+eine Stufe und nie über "all" (auch nicht für Admins). Für Inhalte auf Funk
+haftet die Station: Wer pacsat_tx vergibt, gibt Sendeerlaubnis ohne
+Vorabkontrolle. Jede Rundsendung meldet sich (Benachrichtigung, Log).

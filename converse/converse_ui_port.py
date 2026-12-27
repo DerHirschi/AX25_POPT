@@ -92,7 +92,7 @@ BAN_VALUE_MAX = 64
 BAN_MINUTES_MAX = 525600    # a year
 TRACE_MAX = 500             # lines kept, as the window
 TRACE_IDLE_S = 30.0         # no read for this long: unsubscribed and emptied
-_CALL_RE = re.compile(r'^[A-Za-z0-9]{1,6}(-[0-9]{1,2})?$')
+_CALL_RE = re.compile(r'^[A-Za-z0-9]{1,6}(-[0-9]{1,2})?\Z')
 
 
 def _need(core):

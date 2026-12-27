@@ -30,8 +30,8 @@ GENERIC = 'generic'
 SRC = 'BAN'
 ROW_KEYS = ('callsign', 'profile_id', 'sw_family', 'sw_version', 'prompt_style', 'login_style', 'confirm_n',
             'cand_key', 'cand_n', 'src', 'first_seen', 'last_seen')
-_ID_RE = re.compile(r'^[a-z0-9][a-z0-9.-]{0,31}$')
-_VERSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,23}$')
+_ID_RE = re.compile(r'^[a-z0-9][a-z0-9.-]{0,31}\Z')
+_VERSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,23}\Z')
 
 
 class ProfileFeed:

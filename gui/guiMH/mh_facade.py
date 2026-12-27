@@ -209,7 +209,8 @@ class ConnHistPager:
     """ V1 (R70): the connect history older than the memory of the core, from its database over the query
         mh.conn_hist_page, a page at a time: load(done) asks for the next page (before_id 0 = below memory, then
         'next') and gives done(entries newest first) in the Tk thread; nothing while a page is on its way or once
-        'more' was False. A refused or failed query ends it (on_failed(error), logged by the facade). reset(): from
+        'more' was False. A refused or failed query is asked again after a growing wait (on_failed(error), logged by
+        the facade; NETMAP-LEER R73: before it ended the older pages for good). reset(): from
         the newest page again, an answer on its way is dropped. ask_async(args, done) -> ticket (0: cannot): the
         facade names the query itself in its ui_access.core_query_async call (a slow query, R69 Testwache). Tk-free """
 
@@ -220,13 +221,15 @@ class ConnHistPager:
         self.more = True
         self._ticket = 0
         self._round = 0             # reset() counts on: an older answer is not for this list
+        from gui.guiMain.ask_again import AskAgain
+        self._again = AskAgain()
 
     @property
     def busy(self) -> bool:
         return bool(self._ticket)
 
     def load(self, done) -> bool:
-        if self._ticket or not self.more:
+        if self._ticket or not self.more or not self._again.due():
             return False
         rnd, asking = self._round, object()
         self._ticket = asking       # an answer given at once (inside ask_async) clears it
@@ -244,10 +247,11 @@ class ConnHistPager:
             return
         self._ticket = 0
         if not ok or not isinstance(value, Mapping):
-            self.more = False
+            self._again.failed()    # unknown, not 'nothing older': the next load after the wait
             if callable(self._on_failed):
                 self._on_failed(error)
             return
+        self._again.answered()
         entries = [unpack(e) for e in value.get('entries') or []]
         nxt = value.get('next')
         self.more = bool(value.get('more')) and isinstance(nxt, int) and not isinstance(nxt, bool) and nxt > 0

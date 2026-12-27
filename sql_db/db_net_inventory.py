@@ -157,7 +157,7 @@ def net_group_indexes() -> tuple:
                  for t, (_c, _k, idx) in NET_TABLES.items() for name, cols in idx)
 
 
-_DAY_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+_DAY_RE = re.compile(r'\d{4}-\d{2}-\d{2}')     # fullmatch: no '\n' (R73)
 
 
 def _day(epoch) -> str:
@@ -543,7 +543,7 @@ class NetInventoryDBMixin:
         if since is None:
             since = _day((time.time() if now is None else now) - (NET_SEEN_CALL_DAYS - 1) * 86400)
         elif isinstance(since, str):
-            if not _DAY_RE.match(since):
+            if not _DAY_RE.fullmatch(since):
                 raise ValueError(f"net_seen_call: since {since!r} is no day YYYY-MM-DD")
         elif isinstance(since, bool) or not isinstance(since, (int, float)):
             raise ValueError(f"net_seen_call: since {since!r} is no day or epoch")

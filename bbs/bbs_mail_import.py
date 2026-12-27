@@ -297,10 +297,34 @@ def subject_text(raw: bytes) -> str:
         return subject_from_bytes(raw)
 
 
+BOM = b'\xef\xbb\xbf'
+DOS_EOF = b'\x1a'
+
+
+def _file_ends(import_data: bytes) -> bytes:
+    """ R73 (KOORDINATION F8/F9, spec 2.): what Windows and DOS put around a text file - a UTF-8 BOM at the very
+        start (Notepad) and a ^Z after the last line (DOS end of file, old FBB / BayCom exports, DOS editors),
+        with blanks and line ends around it - is not part of the mails. A ^Z anywhere else stays as before (in a
+        mail's text: text; outside a mail: the error of the line). One INFO line when something was dropped. """
+    data = bytes(import_data)
+    dropped = []
+    if data.startswith(BOM):
+        data = data[len(BOM):]
+        dropped.append('BOM')
+    tail = data.rstrip(b' \t\r\n' + DOS_EOF)
+    if DOS_EOF in data[len(tail):]:
+        data = tail
+        dropped.append('^Z at the end')
+    if dropped:
+        BBS_LOG.info(LOG_TAG + f"{' and '.join(dropped)} of the file dropped")
+    return data
+
+
 def _parse(import_data: bytes):
     """ -> (mails, error ''): every mail 'SP/SB' line, subject line, text, '/EX' line (doc/protokolle/
         bbs_mail_import.md). Each mail keeps its lines in '_raw'. Any error (a line outside a mail other than
         blank, a bad SP/SB line, an empty text, a mail without '/EX'): ([], 'line N: reason') """
+    import_data = _file_ends(import_data)
     if not import_data.strip():
         return [], 'no mail in the file'
     eol = find_eol(import_data)

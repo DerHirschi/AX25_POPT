@@ -28,7 +28,7 @@ from cfg.station_text_cfg import (MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT, TEXT
 import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
 
 ALL_DAYS = list(range(7))
-_HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
+_HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')
 
 
 def file_name(call: str, variant: str, kind: str) -> str:

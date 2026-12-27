@@ -10,6 +10,7 @@ from collections.abc import Mapping
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.guiMain.ask_again import AskAgain
 
 QUERY = 'bbs.footer_preview'
 TYPS = ('P', 'B')
@@ -35,6 +36,7 @@ class FooterPreview:
         self._show = show
         self._known = {}            # (typ, encoding) -> shown text ('' when off)
         self._asked = set()         # (typ, encoding) sent, not answered yet
+        self._again = {}            # (typ, encoding) -> AskAgain: no answer yet, asked again later (NETMAP-LEER)
         self._key = None
         self._seven = False
         self._closed = False
@@ -50,12 +52,19 @@ class FooterPreview:
             return
         self._key = self.key_of(typ, encoding)
         self._seven = has_7plus(body)
-        if self._key not in self._known and self._key not in self._asked:
-            self._send(self._key)
+        self._ask_if_due()
         self._refresh()
 
+    def _ask_if_due(self):
+        key = self._key
+        if key is not None and key not in self._known and key not in self._asked \
+                and (key not in self._again or self._again[key].due()):
+            self._send(key)
+
     def body_changed(self, body):
-        """ the editor's text changed: only the 7PLUS check, no query """
+        """ the editor's text changed: the 7PLUS check; a footer without answer yet is asked again when due """
+        if not self._closed:
+            self._ask_if_due()
         seven = has_7plus(body)
         if seven != self._seven:
             self._seven = seven
@@ -70,8 +79,10 @@ class FooterPreview:
                 return
             if ok and isinstance(result, Mapping):
                 self._known[key] = shown_text(result.get('text')) if result.get('on') else ''
+                self._again.pop(key, None)
             else:
-                self._known[key] = ''       # refused / no answer: no preview, asked again on the next window
+                # NETMAP-LEER (R73): refused / no answer is not 'no footer' - asked again (typing, a type change)
+                self._again.setdefault(key, AskAgain()).failed()
             self._refresh()
         self._asked.add(key)
         try:
@@ -82,7 +93,7 @@ class FooterPreview:
             job = 0
         if not job:
             self._asked.discard(key)
-            self._known.setdefault(key, '')
+            self._again.setdefault(key, AskAgain()).failed()
 
     def text(self) -> str:
         if self._seven or self._key is None:

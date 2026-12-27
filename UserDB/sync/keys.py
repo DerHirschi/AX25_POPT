@@ -37,7 +37,7 @@ KEY_MIN_HEX = 32
 KEY_MAX_HEX = 64
 NEW_KEY_BYTES = 32
 PARTNERS_MAX = 200
-_HEX_RE = re.compile(r'^[0-9a-f]+$')
+_HEX_RE = re.compile(r'[0-9a-f]+')     # fullmatch: no '\n' (R73)
 
 
 class KeyError_(ValueError):
@@ -59,7 +59,7 @@ def norm_call(call) -> str:
 def norm_key(key) -> str:
     """ a key as the sysop typed it (spaces, ':' and '-' allowed as separators, any case) -> lower hex """
     text = re.sub(r'[\s:\-]', '', str(key or '')).lower()
-    if not KEY_MIN_HEX <= len(text) <= KEY_MAX_HEX or len(text) % 2 or not _HEX_RE.match(text):
+    if not KEY_MIN_HEX <= len(text) <= KEY_MAX_HEX or len(text) % 2 or not _HEX_RE.fullmatch(text):
         raise KeyError_('key')
     return text
 

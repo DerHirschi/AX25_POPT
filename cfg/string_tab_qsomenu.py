@@ -86,4 +86,31 @@ STR_TABLE_QSOMENU = {
         'C = стиснення активне, P = PRP-рукостискання виконано, - = вимк. або невідомо',
         'S = derechos de sysop, L = mantenimiento de enlace activo, R = RNR (no listo para recibir),\n'
         'C = compresión activa, P = handshake PRP hecho, - = apagado o desconocido'),
+    # KOORDINATION R73 (DEV-Core): when the link holder stays silent - tooltip of the link holder window's box
+    'linkholder_when_tip': (
+        'Der Linkhalter sendet nur, solange die Verbindung ein normales QSO ist; während einer '
+        'Dateiübertragung, eines Forwards, einer Pipe/App-Bindung, eines Digi- oder Node-Links und vor dem '
+        'C-Text schweigt er.',
+        'The link holder sends only while the connection is a normal QSO; during a file transfer, a forward, '
+        'a pipe/app binding, a digi or node link and before the C text it stays silent.',
+        'De linkhouder zendt alleen zolang de verbinding een normaal QSO is; tijdens een bestandsoverdracht, '
+        'een forward, een pipe-/app-koppeling, een digi- of node-link en vóór de C-tekst zwijgt hij.',
+        'Le maintien de lien n’envoie que tant que la connexion est un QSO normal ; pendant un transfert de '
+        'fichier, un forward, une liaison pipe/app, un lien digi ou nœud et avant le texte C, il se tait.',
+        'Držení linku vysílá jen, dokud je spojení běžné QSO; během přenosu souboru, forwardu, vazby '
+        'pipe/app, linku digi nebo uzlu a před textem C mlčí.',
+        'Podtrzymanie łącza nadaje tylko, gdy połączenie jest zwykłym QSO; podczas transferu pliku, forwardu,'
+        ' powiązania pipe/app, łącza digi lub węzła i przed tekstem C milczy.',
+        'A manutenção de ligação só envia enquanto a ligação é um QSO normal; durante uma transferência de '
+        'ficheiro, um forward, uma ligação pipe/app, um link digi ou de nó e antes do texto C, fica em '
+        'silêncio.',
+        'Il mantenimento link invia solo finché la connessione è un QSO normale; durante un trasferimento '
+        'file, un forward, un collegamento pipe/app, un link digi o di nodo e prima del testo C tace.',
+        'Удержание линка передаёт только, пока соединение — обычное QSO; во время передачи файла, форварда, '
+        'привязки pipe/app, digi- или node-линка и до C-текста оно молчит.',
+        'Утримання лінка передає лише, поки зʼєднання — звичайне QSO; під час передавання файлу, форварду, '
+        'привʼязки pipe/app, digi- чи node-лінка і до C-тексту воно мовчить.',
+        'El mantenimiento de enlace solo envía mientras la conexión es un QSO normal; durante una '
+        'transferencia de archivo, un forward, un enlace pipe/app, un enlace digi o de nodo y antes del texto'
+        ' C, calla.'),
 }

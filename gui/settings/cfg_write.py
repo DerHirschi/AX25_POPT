@@ -29,7 +29,9 @@ from core.ui_port.call_book import RESULT_UNKNOWN, is_unknown      # Tk-free, no
 # attributes a window or tab uses for the window above it (settings window, main window ...)
 UP_ATTRS = ('cfg_mirror', '_settings_win', '_root_win', 'root_win', '_main_win', 'main_win', '_main_cl',
             '_main_class', '_gui_root', '_root_class', '_root_cl', '_gui', '_gui_main', '_tab', '_main_stt_win',
-            '_port_sett_root')
+            '_port_sett_root', 'setting_win_root')
+# setting_win_root: PortSettingsWin (and its port tabs over _main_cl) - missing here, port settings were not saved
+# since R67 (live log 2.127.90, "without a way to the core"); tests/test_gui_settings_core_way_r73 checks every page
 _LOCAL = weakref.WeakKeyDictionary()     # config -> CfgMirror without client (no main window)
 _CORE_MAINS = weakref.WeakSet()          # main windows with a UiClient (register_main): PoPT, not a test
 NOT_SAVED = 'not saved: settings window without a way to the core'

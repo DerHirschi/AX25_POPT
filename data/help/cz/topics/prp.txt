@@ -35,3 +35,15 @@ Běží-li PoPT jako root, shell se otevře jen s „Povolit i když PoPT běž�
 jako root“ (nedoporučeno). Místní záznam výstupu (výchozí vypnuto) je
 v data/prp_shell, jen pro uživatele PoPT. Nastavení varuje při root, sudo
 bez hesla, skupinách jako docker a prázdném seznamu.
+Meze (rámeček "Meze" ve stejném dialogu): nečinnost do konce 60 min
+(10-480), nejdelší relace 8 h (1-24), výstup na řádek 16 KB (1-256, zbytek
+se zahodí a spočítá), podíl vysílacího času 30 % (10-50). Import je může
+jen snížit.
+Brzda: 3 odmítnuté pokusy o otevření od jedné značky za 10 min zablokují
+konzoli pro tuto značku na 30 min; každý další čas zdvojnásobí až na 24 h.
+Více než 10 odmítnutí za hodinu celkem pozastaví otevírání na 15 min.
+Zrušit jen zde: "Zrušit blokace" (nebo počkat, až čas uplyne).
+"Zkontrolovat sudo" zkouší pomocí sudo -n true, zda sudo funguje bez hesla
+(pak přijde varování). Jen na požádání, může se zapsat do auth.log.
+Heslo: PRP heslo protistanice by mělo mít alespoň 10 znaků. Je-li kratší
+nebo délka neznámá, konzole se přesto otevře, s varováním v okně a v logu.

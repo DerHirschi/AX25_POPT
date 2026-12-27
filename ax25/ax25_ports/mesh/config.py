@@ -14,11 +14,11 @@ import re
 from ax25.ax25_ports.mesh.codec import max_info_len
 
 # an AX.25 call with optional SSID in mesh text (moved from text_bridge, R61: the mesh page needs it)
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](-([0-9]|1[0-5]))?$')
+_CALL_RE = re.compile(r'[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](-([0-9]|1[0-5]))?')    # fullmatch (R73 RE-DOLLAR)
 
 
 def looks_like_call(text: str) -> bool:
-    return bool(_CALL_RE.match(str(text or '').upper()))
+    return bool(_CALL_RE.fullmatch(str(text or '').upper()))
 
 
 PORT_TYPE = 'MESHTASTIC'

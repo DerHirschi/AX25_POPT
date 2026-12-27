@@ -62,7 +62,7 @@ STALE_COOKIE_MAX = 10             # unknown session cookies on CSRF routes per I
 STALE_COOKIE_WINDOW = 600.0       # seconds
 PRE_TOKEN_TTL = 1800.0            # seconds a login token without session is good (O-9, Sec-24: TTL 30 min)
 STALE_GROUPS_MAX = 2048           # IP groups counted at most (bounded memory)
-_LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
+_LENGTH_RE = re.compile(r'^[0-9]{1,9}\Z')      # \Z: '$' lets a trailing '\n' through
 # sure sign of a proxy in front; some proxies only set the host/proto ones or Via (SECURITY>WEB-16 NIT)
 PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Via')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')

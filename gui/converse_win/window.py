@@ -580,7 +580,8 @@ class ConverseWin(PoPTToplevel):
             pair = ttk.Frame(flow.frame)
             ttk.Label(pair, text=tr(f'cw_{key}')).pack(side='left', padx=(0, 4))
             var = tk.StringVar()
-            ttk.Spinbox(pair, from_=0, to=2000, width=6, textvariable=var).pack(side='left')
+            low, high = model.RATE_RANGES[key]
+            ttk.Spinbox(pair, from_=low, to=high, width=6, textvariable=var).pack(side='left')
             self._rate_vars[key] = var
             flow.add(pair)
         flow.add(self._button(flow.frame, 'cw_apply', self._rates_apply, lock=True))
@@ -772,7 +773,7 @@ class ConverseWin(PoPTToplevel):
 
     def _show(self):
         tr, data = self._tr, self._data
-        self._state.configure(text='' if data else tr('cw_no_converse'))
+        self._state.configure(text='' if data else tr(model.empty_reason(self._poller.error)))
         names = [r['name'] for r in (data or {}).get('rows', [])]
         if self._selected not in names:
             self._selected = names[0] if names else ''
@@ -1274,6 +1275,7 @@ class StatePoller:
         self._owner = owner
         self._busy = False
         self._value = None
+        self.error = ''             # R73 (gap audit R1): why the last answer did not come ('' = it came)
 
     def get(self):
         if not self._busy:
@@ -1288,6 +1290,7 @@ class StatePoller:
             log_throttled(logger, logging.WARNING, ('converse_win_state', str(error)[:40]),
                           f"Converse window: reading the converse failed: {error}")
         self._value = result if ok else None
+        self.error = '' if ok else str(error or '')
 
 
 def converse_name(call) -> str:

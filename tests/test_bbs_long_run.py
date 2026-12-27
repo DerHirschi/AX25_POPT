@@ -102,11 +102,17 @@ class TestStepsKeepRunning(unittest.TestCase):
     def test_60sec_import_fails_forward_still_checked(self):
         box = self.box
         box._var_task_60sec = 0
-        box._mail_import = self._rec('import', fail=True)
+        box._tasker_q_prio, box._tasker_q = [], []
+        box._mail_import_task = self._rec('import', fail=True)
         box._check_msg2fwd = self._rec('check')
         box._status_counts_task = self._rec('counts')
-        box._60sec_task()
-        self.assertEqual(self.calls, ['import', 'check', 'counts'])
+        for name in ('_pn_balance_schedule', '_bl_group_warn_schedule', '_sysop_gate_flush', '_speed_store_flush'):
+            setattr(box, name, self._rec(name))
+        box._60sec_task()               # R73 F6: it queues its steps, the BBS task queue runs one per call
+        self.assertEqual(self.calls, [])
+        while box._tasker_queue():
+            pass
+        self.assertEqual(self.calls[:3], ['import', 'check', 'counts'])
 
     def test_main_cron_early_step_fails(self):
         box = self.box

@@ -60,7 +60,7 @@ _NR_FLAGS = ('I', 'RR', 'RNR', 'REJ')
 _END_FLAGS = ('DISC', 'DM', 'SABM', 'SABME')
 
 # station ID {NAME-VER-FLAGS} or BBS SID [NAME-VER-FLAGS$] alone on a line; banners of known node/BBS software
-_ID_RE = re.compile(r'^\s*([{\[][A-Za-z][^\s{}\[\]]{2,60}[}\]])\s*$', re.M)
+_ID_RE = re.compile(r'^[ \t]*([{\[][A-Za-z][^\s{}\[\]]{2,60}[}\]])[ \t]*(?=\n|\Z)', re.M)   # line end without '$' (R73)
 _BANNER_RE = re.compile(r'\b(TheNetNode|TNN|BPQ32|BPQ|OpenBCM|FBB|JNOS|XNET|Xrouter|FlexNet)[ /\-]?(v|V)?'
                         r'([0-9][0-9A-Za-z.\-]{0,15})?')
 

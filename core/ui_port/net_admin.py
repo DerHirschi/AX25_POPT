@@ -223,7 +223,10 @@ FACADE_ITEMS = {
     'aprs.settings_save': _aprs_items,
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
-CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'})}
+CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
+                'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
+                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled'}),
+                'converse': frozenset({'host_enabled', 'tcp_listen'})}    # R73 S1: host links / TCP server off
 
 
 def _items3(name, args) -> list:
@@ -273,9 +276,22 @@ def opening_local_only(area, old, new) -> list:
     return sorted(k for k in keys if bool(new.get(k, before.get(k))) and before.get(k) is not True)
 
 
-def _closing(area, key, new) -> bool:
-    """ key of area is a CLOSE_ALWAYS switch and new sets it off """
-    return key in CLOSE_ALWAYS.get(area, ()) and isinstance(new, dict) and new.get(key) is False
+# a list of ways out (ports) the net may always shorten - fewer ports frees nothing (SECURITY>FILETRANSFER-30)
+CLOSE_SUBSET = {'ft_cfg': frozenset({'pb_tx_ports', 'pb_req_ports'})}
+
+
+def _closing(area, key, new, old=None) -> bool:
+    """ key of area is a CLOSE_ALWAYS switch and new sets it off, or a CLOSE_SUBSET list and new keeps only
+        entries old had """
+    if not isinstance(new, dict):
+        return False
+    if key in CLOSE_ALWAYS.get(area, ()):
+        return new.get(key) is False
+    if key in CLOSE_SUBSET.get(area, ()) and isinstance(old, dict):
+        now, before = new.get(key), old.get(key)
+        if isinstance(now, (list, tuple)) and isinstance(before, (list, tuple)):
+            return {str(x) for x in now} <= {str(x) for x in before}
+    return False
 
 
 # ------------------------------------------------------------------ cfg.set: fields on this computer (CORE-72)
@@ -287,14 +303,26 @@ def _closing(area, key, new) -> bool:
 FILE_AREAS = frozenset({'pipe_cfgs', 'ext_process', 'printer_cfg', 'ft_cfg', '1wire_cfg', 'planner_cfg',
                         'beacon_tasks'})
 # mqtt_cfg (PRIO 107, SECURITY>WEB-53 SOLL 1): broker, port, TLS and login are an endpoint; tls_ca is a file
+# converse (R73, SECURITY>KOORDINATION-593 S1): the TCP server of the host links and the partners' addresses
 NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais', 'db_cfg', 'notify',
-                       'mqtt_cfg'})
+                       'mqtt_cfg', 'converse'})
 # endpoints net_admin knows beside cfg/schema LOCAL_FIELDS (those also rule the config import; these areas are
 # local only there anyway): the database with all user data (backend switches sqlite/mysql) and where alerts go
 # (Telegram chats and API, the receivers of a BBS mail, the kind of a target) - SECURITY>KOORDINATION-527 SOLL 3/4
 NET_EXTRA_FIELDS = {
     'db_cfg': frozenset({'backend', 'host', 'port', 'name', 'user'}),
     'notify': frozenset({'chat_ids', 'api_url', 'call', 'type'}),
+    # the file area (R73, SECURITY>KOORDINATION-593 S2): it opens files of this computer to radio and net users,
+    # the upload writes to its disk - like a listener: step-up 'switch' and a notice, off always free
+    # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send on the air by themselves; a new port is a
+    # new way out; the YAPP server is a second way to the file area (KANN, for one rule)
+    'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri',
+                         'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports'}),
+    # R73 S1 (SECURITY>KOORDINATION-593): host links on, the TCP server (listen, bind, port), a partner's address
+    # and port (way 'tcp' or 'accept') and to_radio (lines of an internet partner onto the air). Not LOCAL_FIELDS:
+    # the config import has its own protection for converse (cfg_transfer), it stays as it is
+    'converse': frozenset({'host_enabled', 'tcp_listen', 'tcp_bind', 'tcp_listen_port', 'addr', 'tcp_port',
+                           'to_radio'}),
 }
 # areas cfg.set never writes from the net, also with remote_system: they have a command of their own with
 # step-up and notice (SECURITY>KOORDINATION-527 MUSS 1)
@@ -380,8 +408,13 @@ def cfg_hits(area, old, new) -> tuple:
         return new_leaves(sub(old), sub(new), lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)
     keys = new_leaves(old, new, match)
+    extra = NET_EXTRA_FIELDS.get(area, ())
     if area in FILE_AREAS:
-        return keys + [k for k in combo_hits(old, new, match) if k not in keys], []
+        # an area of both kinds (ft_cfg: rx_dir a path, the share_* switches like a listener): its
+        # NET_EXTRA_FIELDS are endpoints - turning a CLOSE_ALWAYS switch off is none
+        files = [k for k in keys if k not in extra]
+        files += [k for k in combo_hits(old, new, match) if k not in files and k not in extra]
+        return files, [k for k in keys if k in extra and not _closing(area, k, new, old)]
     return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
 
 
@@ -780,16 +813,22 @@ def _cfg_secret(key) -> bool:
     return isinstance(key, str) and bool(SECRET_KEY.search(key))
 
 
+def _endpoint_hits(area, old, value) -> list:
+    """ the endpoint fields the client changes in area, but a CLOSE_ALWAYS switch it turns off (closing frees
+    nothing: no step-up, no notice) """
+    return [k for k in cfg_hits(area, old, value)[1] if not _closing(area, k, value)]
+
+
 def _cfg_step_up(name, args) -> str:
     """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
     for area, old, value in _items3(name, args):
-        if cfg_hits(area, old, value)[1] or new_leaves(old, value, _cfg_secret) or protection_off(area, old, value):
+        if _endpoint_hits(area, old, value) or new_leaves(old, value, _cfg_secret) or protection_off(area, old, value):
             return 'switch'
     return ''
 
 
 def _cfg_endpoints(name, args) -> list:
-    return [f'{area}.{k}' for area, old, value in _items3(name, args) for k in cfg_hits(area, old, value)[1]]
+    return [f'{area}.{k}' for area, old, value in _items3(name, args) for k in _endpoint_hits(area, old, value)]
 
 
 ARG_RULES = {

@@ -170,6 +170,88 @@ STR_TABLE_MQTT = {
         'відкритим текстом.',
         'Cifrado; el certificado del bróker se comprueba siempre, con su nombre. Sin TLS la contraseña y los datos '
         'van por la red en texto plano.'),
+    # GUI-2>KOORDINATION-246 R5: remote GUI - the step-up and the CA file (a path: only with system access)
+    'mqtt_s_remote_net': (
+        'Broker, TLS und Zugang ändern verlangt Step-up (wenn an); die CA-Datei nur mit Systemzugriff.',
+        'Changing broker, TLS or access needs step-up (if on); the CA file only with system access.',
+        'Broker, TLS en toegang wijzigen vraagt step-up (indien aan); het CA-bestand alleen met systeemtoegang.',
+        'Changer broker, TLS ou accès demande le step-up (si actif) ; le fichier CA seulement avec accès système.',
+        'Změna brokeru, TLS a přístupu chce step-up (je-li zapnut); soubor CA jen se systémovým přístupem.',
+        'Zmiana brokera, TLS i dostępu wymaga step-up (gdy włączony); plik CA tylko z dostępem systemowym.',
+        'Mudar broker, TLS e acesso pede step-up (se ligado); o ficheiro CA só com acesso ao sistema.',
+        'Cambiare broker, TLS e accesso chiede lo step-up (se attivo); il file CA solo con accesso al sistema.',
+        'Смена брокера, TLS и доступа требует step-up (если включён); файл CA только с системным доступом.',
+        'Зміна брокера, TLS і доступу потребує step-up (якщо ввімкнено); файл CA лише із системним доступом.',
+        'Cambiar bróker, TLS y acceso pide step-up (si está activo); el archivo CA solo con acceso al sistema.'),
+    'mqtt_s_tls_ca_remote': (
+        'Fern-GUI: nur mit Systemzugriff (Einstellungen › Dienste › Fern-GUI).',
+        'Remote GUI: only with system access (Settings › Services › Remote GUI).',
+        'GUI op afstand: alleen met systeemtoegang (Instellingen › Diensten › Fern-GUI).',
+        'Interface à distance : seulement avec accès système (Réglages › Services › GUI à distance).',
+        'Vzdálené GUI: jen se systémovým přístupem (Nastavení › Služby › Vzdálené GUI).',
+        'Zdalne GUI: tylko z dostępem systemowym (Ustawienia › Usługi › Zdalne GUI).',
+        'GUI remota: só com acesso ao sistema (Definições › Serviços › GUI remota).',
+        'GUI remota: solo con accesso al sistema (Impostazioni › Servizi › GUI remota).',
+        'Удалённый GUI: только с системным доступом (Настройки › Службы › Удалённый GUI).',
+        'Віддалений GUI: лише із системним доступом (Налаштування › Служби › Віддалений GUI).',
+        'GUI remota: solo con acceso al sistema (Ajustes › Servicios › GUI remota).'),
+    # GUI-2>KOORDINATION-246 H3: tooltips of user, password and discovery prefix
+    'mqtt_s_user_help': (
+        'Benutzername am Broker; leer = ohne Anmeldung. Ohne TLS geht er im Klartext durchs Netz.',
+        'User name at the broker; empty = no login. Without TLS it goes through the network in plain text.',
+        'Gebruikersnaam bij de broker; leeg = zonder aanmelding. Zonder TLS gaat hij als platte tekst over het net.',
+        'Nom d’utilisateur sur le broker ; vide = sans connexion. Sans TLS il circule en clair sur le réseau.',
+        'Uživatelské jméno u brokeru; prázdné = bez přihlášení. Bez TLS jde sítí jako prostý text.',
+        'Nazwa użytkownika w brokerze; puste = bez logowania. Bez TLS idzie przez sieć otwartym tekstem.',
+        'Nome de utilizador no broker; vazio = sem autenticação. Sem TLS passa pela rede em texto simples.',
+        'Nome utente sul broker; vuoto = senza accesso. Senza TLS passa in chiaro nella rete.',
+        'Имя пользователя на брокере; пусто = без входа. Без TLS идёт по сети открытым текстом.',
+        'Імʼя користувача на брокері; порожньо = без входу. Без TLS іде мережею відкритим текстом.',
+        'Nombre de usuario en el bróker; vacío = sin inicio de sesión. Sin TLS va por la red en texto claro.'),
+    'mqtt_s_mqtt_pass_help': (
+        'Passwort am Broker: wird nie angezeigt, nur „gesetzt“; „Ändern …“ fragt verdeckt. Ein eigenes Passwort '
+        'nur für MQTT vergeben.',
+        'Password at the broker: never shown, only "set"; "Change …" asks hidden. Give MQTT a password of its own.',
+        'Wachtwoord bij de broker: nooit getoond, alleen "ingesteld"; "Wijzigen …" vraagt verborgen. Geef MQTT een '
+        'eigen wachtwoord.',
+        'Mot de passe du broker : jamais affiché, seulement « défini » ; « Modifier … » le demande masqué. Donner '
+        'à MQTT un mot de passe à part.',
+        'Heslo u brokeru: nikdy se nezobrazí, jen „nastaveno“; „Změnit …“ se ptá skrytě. Dát MQTT vlastní heslo.',
+        'Hasło w brokerze: nigdy nie jest pokazywane, tylko „ustawione”; „Zmień …” pyta ukrycie. Nadać MQTT '
+        'własne hasło.',
+        'Palavra-passe do broker: nunca mostrada, só «definida»; «Alterar …» pede-a oculta. Dar ao MQTT uma '
+        'palavra-passe própria.',
+        'Password del broker: mai mostrata, solo «impostata»; «Cambia …» la chiede nascosta. Dare a MQTT una '
+        'password propria.',
+        'Пароль брокера: никогда не показывается, только «задан»; «Изменить …» спрашивает скрыто. Дать MQTT '
+        'собственный пароль.',
+        'Пароль брокера: ніколи не показується, лише «задано»; «Змінити …» питає приховано. Дати MQTT власний '
+        'пароль.',
+        'Contraseña del bróker: nunca se muestra, solo «definida»; «Cambiar …» la pide oculta. Dar a MQTT una '
+        'contraseña propia.'),
+    'mqtt_s_discovery_prefix_help': (
+        'Topic-Anfang, unter dem Home Assistant die Geräte sucht; ab Werk homeassistant. Nur ändern, wenn Home '
+        'Assistant anders eingestellt ist.',
+        'Topic start under which Home Assistant looks for devices; default homeassistant. Change it only if Home '
+        'Assistant is set up differently.',
+        'Topicbegin waaronder Home Assistant apparaten zoekt; standaard homeassistant. Alleen wijzigen als Home '
+        'Assistant anders is ingesteld.',
+        'Début de topic sous lequel Home Assistant cherche les appareils ; par défaut homeassistant. À changer '
+        'seulement si Home Assistant est réglé autrement.',
+        'Začátek topiku, pod kterým Home Assistant hledá zařízení; výchozí homeassistant. Měnit jen, je-li Home '
+        'Assistant nastaven jinak.',
+        'Początek tematu, pod którym Home Assistant szuka urządzeń; domyślnie homeassistant. Zmieniać tylko, gdy '
+        'Home Assistant jest ustawiony inaczej.',
+        'Início do tópico em que o Home Assistant procura dispositivos; por omissão homeassistant. Só mudar se o '
+        'Home Assistant estiver configurado de outra forma.',
+        'Inizio del topic sotto cui Home Assistant cerca i dispositivi; predefinito homeassistant. Cambiarlo solo '
+        'se Home Assistant è impostato diversamente.',
+        'Начало топика, под которым Home Assistant ищет устройства; по умолчанию homeassistant. Менять, только '
+        'если Home Assistant настроен иначе.',
+        'Початок топіка, під яким Home Assistant шукає пристрої; типово homeassistant. Змінювати, лише якщо Home '
+        'Assistant налаштовано інакше.',
+        'Inicio del topic bajo el que Home Assistant busca dispositivos; por defecto homeassistant. Cambiarlo solo '
+        'si Home Assistant está configurado de otra forma.'),
     'mqtt_s_tls_ca_help': (
         'Eigene CA für den Broker; leer = die CAs des Systems.', 'Own CA for the broker; empty = the CAs of the '
         'system.',

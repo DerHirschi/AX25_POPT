@@ -58,6 +58,13 @@ def _text(value, size: int, what: str) -> str:
     return value
 
 
+def _out_rows() -> list:
+    """ the out folder; R72 PRIO 110: 'owner' = the base call of a user's broadcast (FS PACSAT), '' = the sysop's """
+    from ax25.ax25_ft.pacsat import pb_tx, pb_user
+    owners = pb_user.owners()
+    return [dict(row, owner=owners.get(row['name'], '')) for row in pb_tx.out_files()]
+
+
 @snapshot('pacsat.state', role='operator', local_only=True, refresh_s=2)
 def _state(core):
     """ PACSAT: switches, keys in work, received files, heard servers, the own server's rotation and air time """
@@ -68,7 +75,7 @@ def _state(core):
                              tx=bool(cfg.get('pb_tx_enabled')), tx_ports=_ports(cfg.get('pb_tx_ports')),
                              tx_dir=bool(cfg.get('pb_tx_dir')), tx_hours=str(cfg.get('pb_tx_hours') or '')),
                running=_rx() is not None, keys=[], received=[], servers=[], rx_counters={},
-               out=pb_tx.out_files(), rotation=[], air={}, tx_counters={}, tx_in_window=True,
+               out=_out_rows(), rotation=[], air={}, tx_counters={}, tx_in_window=True,
                paths=_paths(), max_size_kb=int(cfg.get('pb_tx_max_size_kb') or 0))
     rx = _rx()
     if rx is not None:
@@ -132,10 +139,22 @@ def _out_add(core, path):
         raise JobFailed(str(ex) if isinstance(ex, ValueError) else 'pb_out_error')
 
 
-@command('pacsat.out_remove', role='admin', local_only=True, slow=True, key='name', args={'name': str})
-def _out_remove(core, name):
+@command('pacsat.out_remove', role='admin', local_only=True, slow=True, key='name', args={'name': str},
+         with_client=True)
+def _out_remove(core, name, client=None):
     """ PACSAT: deletes a file of the out folder of the own server by its name """
     from ax25.ax25_ft.pacsat import pb_tx
     name = _text(name, NAME_MAX, 'name')
+    from ax25.ax25_ft.pacsat import pb_user
+    owner = pb_user.owner_of(name)
     if not pb_tx.out_remove(name):
         raise JobFailed('pb_no_file')
+    pb_user.forget(name)                        # R72 PRIO 110: a user's broadcast leaves the book too
+    if owner:
+        from cfg.log_helpers import safe_text
+        from cfg.logger_config import logger
+        logger.info(f"PACSAT: sysop removed {safe_text(name)!r} of {owner}")
+        from ax25.ax25_ft.ft_ui_port import who
+        caller = who(core, client)
+        pb_user.audit('pacsat_withdraw', '', name=safe_text(name)[:pb_user.DETAIL_NAME_MAX], by=caller['by'],
+                      ip=caller['ip'], owner=owner, sysop=True)

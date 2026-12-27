@@ -14,7 +14,7 @@ from cli.cli_units import fmt_distance
 from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
 
 
-MH_PATTERN = re.compile(r'^[A-Z0-9-]{1,10}\*?$')
+MH_PATTERN = re.compile(r'^[A-Z0-9-]{1,10}\*?\Z')
 
 
 def compact_rows(rows, right=(), gap=1, names=None) -> list:

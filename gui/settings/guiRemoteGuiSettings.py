@@ -18,7 +18,7 @@ from gui.routing.common import Tooltip
 from gui.settings import remote_gui_model as rm
 from gui.settings import web_apply
 from gui.settings.cfg_write import cfg_tx
-from gui.settings.port_settings.common import show_state
+from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
 
@@ -31,13 +31,23 @@ FIELD_PADY = 1
 LIMIT_KEYS = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s')
 TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cert': 'rgui_tip_tls',
             'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s',
-            'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip'}
+            'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip',
+            'max_unauth': 'rgui_tip_max_unauth'}        # N202: every remote GUI logs in, this is flood protection
 # a short line under a switch (KOORDINATION R69: step_up says what it does - password again, 10 min per login)
 # R70 core_only: remote_system warns under its switch, and asks again before a save switches it on (SKIZZE 2.2)
 # R70: one short line under each switch, the whole text as its tooltip - two full hints made the page up to 55 px
 # too high at 1280x720 with 10 % wider fonts (fit test on ws); the warning in full asks again before a switch-on
 HINT_KEYS = {'step_up': 'rgui_short_step_up', 'remote_system': 'rgui_short_remote_system'}
-TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system'})
+# N199 SOLL C: without TLS outside loopback the short line under these two switches is red and says so (it takes the
+# place of the short line: no new row, the page keeps its height at 1200x660)
+PLAIN_HINT_KEY = 'rgui_short_plain'
+TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system',
+                 'secrets_plain': 'rgui_hint_secrets_plain'})
+# N201: 'show secrets without TLS' sits in the row of remote_system (the shortest switch label: in the row of
+# step_up German was 21 px too wide on the vps with +10 % fonts; no new row, fit 1200x660); when on, the short line
+# under the row is red and says so. Only at the core's computer: grey in a --remote window
+PAIRED = {'secrets_plain': 'remote_system'}
+SECRETS_PLAIN_HINT_KEY = 'rgui_short_secrets_plain'
 
 
 class RemoteGuiSettings(SettingsTab):
@@ -47,6 +57,8 @@ class RemoteGuiSettings(SettingsTab):
         self._form = rm.form_from_cfg(self._cfg)
         self._vars = {}
         self._widgets = {}
+        self._hints = {}                # switch -> its short line (N199: red without TLS)
+        self._cells = {}                # N201: switch -> the frame of its row (PAIRED switches go in there)
         self._tooltips = []
         self._apply_gen = 0
 
@@ -82,12 +94,21 @@ class RemoteGuiSettings(SettingsTab):
             rows[id(frame)] = self._build_field(frame, key, typ, label, rows[id(frame)])
         self._start = ttk.Label(conn, wraplength=WRAP, justify='left')
         self._start.grid(row=rows[id(conn)], column=0, columnspan=3, sticky='w', pady=(4, 0))
+        # N199 SOLL A: the red hint is short (the page keeps its height); its tooltip says it in full
+        self._tooltips.append(Tooltip(self._start, lambda: self._get('rgui_tip_plain')
+                                      if rm.plain(self._form_now()) else ''))
         self._run = ttk.Label(conn, wraplength=WRAP, justify='left')
         self._run.grid(row=rows[id(conn)] + 1, column=0, columnspan=3, sticky='w', pady=(2, 0))
 
         ttk.Label(role, wraplength=WRAP * 2 // 3, justify='left', text=self._role_hint()).pack(side='top', anchor='w')
         self._userdb_btn = ttk.Button(role, text=self._get('rgui_open_userdb'), command=self._open_user_db)
         self._userdb_btn.pack(side='top', anchor='w', pady=(4, 2))
+        # N202 (user): who may connect by address is the whitelist of the security window, service gui. The
+        # button is the short hint, the sentence with the way there its tooltip: a hint line of its own made the
+        # page 9-56 px too high (fit test, ws and vps, +10 %)
+        self._wl_btn = ttk.Button(role, text=self._get('rgui_open_whitelist'), command=self._open_whitelist)
+        self._wl_btn.pack(side='top', anchor='w', pady=(2, 2))
+        self._wl_tip = Tooltip(self._wl_btn, self._wl_hint())
 
         self._update_hints()
         web_apply.read_status(self, self._status_came)
@@ -97,15 +118,32 @@ class RemoteGuiSettings(SettingsTab):
         frame.columnconfigure(1, weight=1)
         label = self._get(label_key)
         value = self._form[key]
+        if typ == 'bool' and key in PAIRED:
+            var = tk.BooleanVar(self, value=value)
+            widget = ttk.Checkbutton(self._cells[PAIRED[key]], text=label, variable=var, command=self._update_hints)
+            widget.pack(side='left', padx=(12, 0))
+            if remote_fields.remote(self):      # N201: only the local sysop switches it (the core refuses it too)
+                widget.state(['disabled'])
+            self._vars[key] = var
+            self._widgets[key] = widget
+            self._tooltips.append(Tooltip(widget, self._get(TIP_KEYS[key])))
+            return row                          # no row of its own
         if typ == 'bool':
             var = tk.BooleanVar(self, value=value)
-            widget = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hints)
-            widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
+            if key in PAIRED.values():          # N201: a row frame, the paired switch goes in there too
+                cell = ttk.Frame(frame)
+                cell.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
+                self._cells[key] = cell
+                widget = ttk.Checkbutton(cell, text=label, variable=var, command=self._update_hints)
+                widget.pack(side='left')
+            else:
+                widget = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hints)
+                widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
             hint = HINT_KEYS.get(key)
             if hint:
                 row += 1
-                ttk.Label(frame, wraplength=WRAP, justify='left', text=self._get(hint)).grid(
-                    row=row, column=0, columnspan=3, sticky='w', padx=(20, 0))
+                self._hints[key] = ttk.Label(frame, wraplength=WRAP, justify='left', text=self._get(hint))
+                self._hints[key].grid(row=row, column=0, columnspan=3, sticky='w', padx=(20, 0))
         else:
             ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=FIELD_PADY)
             var = tk.StringVar(self, value=value)
@@ -133,6 +171,14 @@ class RemoteGuiSettings(SettingsTab):
         parts.append(title if title != 'sysweb_title' else 'System-Web')
         return self._get('rgui_role_hint').format(' › '.join(parts))
 
+    def _wl_hint(self) -> str:
+        """ N202: the way to the whitelist in the names the security window shows """
+        from fnc.str_fnc import get_strTab
+        title = get_strTab('sec_win_title', self._lang, warning=False).split(' – ')[0]
+        parts = [title] + [get_strTab(k, self._lang, warning=False)
+                           for k in ('sec_tab_rules', 'sec_rules_sub_protect', 'sec_whitelist')]
+        return self._get('rgui_wl_hint').format(' › '.join(parts))
+
     # ------------------------------------------------------------------ events
     def _form_now(self) -> dict:
         return {key: var.get() for key, var in self._vars.items()}
@@ -148,11 +194,44 @@ class RemoteGuiSettings(SettingsTab):
             self._vars[key].set(path)
 
     def _update_hints(self):
-        hint = rm.start_hint(self._form_now())
+        form = self._form_now()
+        hint = rm.start_hint(form)
         if hint is None:
             self._start.configure(text='')
+        elif hint[0] == 'alert':        # N199 SOLL A: a red warning, no error mark
+            self._red(self._start, '▲ ' + self._get(hint[1]))
         else:
             show_state(self._start, hint[0], self._get(hint[1]))
+        plain = rm.plain(form)
+        for key, label in self._hints.items():
+            if key == PAIRED['secrets_plain'] and form.get('secrets_plain') is True:   # N201: red at the switch
+                self._red(label, self._get(SECRETS_PLAIN_HINT_KEY))
+            elif plain:
+                self._red(label, self._get(PLAIN_HINT_KEY))
+            else:
+                try:
+                    label.configure(text=self._get(HINT_KEYS[key]), foreground='')
+                except tk.TclError:
+                    pass        # the page is being closed: nothing to show
+
+    @staticmethod
+    def _red(label, text):
+        try:
+            label.configure(text=text, foreground=state_color(label, 'down'))
+        except tk.TclError:
+            pass        # the page is being closed: nothing to show
+
+    def _open_whitelist(self):
+        """ N202: Security › Rules › Protection with the whitelist of the service gui chosen """
+        root = getattr(self._settings_win, '_root_win', None)
+        manager = getattr(root, 'toplevel_manager', None) or root
+        fnc = getattr(manager, 'open_security_win', None)
+        if not callable(fnc):
+            return
+        fnc('rules')
+        win = getattr(manager, 'security_win', None)
+        if hasattr(win, 'show'):
+            win.show('rules', section='protect', service='gui')
 
     def _open_user_db(self):
         root = getattr(self._settings_win, '_root_win', None)
@@ -195,6 +274,10 @@ class RemoteGuiSettings(SettingsTab):
         try:
             if rm.remote_system_on(old, new) and not messagebox.askyesno(
                     self._get('rgui_confirm_rs_title'), self._get('rgui_confirm_remote_system'), icon='warning',
+                    parent=self):
+                return False
+            if rm.secrets_plain_on(old, new) and not messagebox.askyesno(          # N201
+                    self._get('rgui_confirm_sp_title'), self._get('rgui_confirm_secrets_plain'), icon='warning',
                     parent=self):
                 return False
             if not rm.switched_on(old, new):

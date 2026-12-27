@@ -22,8 +22,8 @@ READ_TIMEOUT = 180.0          # s, an 'R n' answer that takes longer is stored a
 END_SETTLE = 3.0              # s after the end marker: a later marker with the same number wins (quoted mail)
 MAX_LIST_ROWS = 2000          # rows of one list block
 MAX_REST = 2048               # text without line end kept: more is no list line (security hunt r42, DEV-Security)
-_READ_CMD = re.compile(r'^\s*[Rr]\s+(\d{1,9})\s*$')
-_WAITING = re.compile(r'(?:-->|=>|>|:|\?)\s*$')          # end of a prompt / question that waits for input
+_READ_CMD = re.compile(r'^\s*[Rr]\s+(\d{1,9})\s*\Z')
+_WAITING = re.compile(r'(?:-->|=>|>|:|\?)\s*\Z')          # end of a prompt / question that waits for input
 
 
 class _Chan:

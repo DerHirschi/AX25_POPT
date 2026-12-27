@@ -281,7 +281,7 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
 # the schema entry and checked like in the settings; a list as JSON ([...]) or comma separated.
 SAVE_WAIT_S = 10
 VALUE_MAX = 4096        # characters of a --set-cfg value (SECURITY>CONFIG-26 SOLL 6)
-_PATH_PART = re.compile(r'^[A-Za-z0-9_-]+$')     # one part of a path: key, port id or call (SOLL 5)
+_PATH_PART = re.compile(r'^[A-Za-z0-9_-]+\Z')     # one part of a path: key, port id or call (SOLL 5)
 
 
 def _show(value) -> str:

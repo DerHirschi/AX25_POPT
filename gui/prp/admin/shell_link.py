@@ -17,6 +17,14 @@ class ShellLink:
         """ the core's rows after since, None without an answer (no core, refused) """
         return core_query(self._station._owner, 'prp.shell_client', since=int(since), **self._ids())
 
+    def remote(self) -> bool:
+        """ R73 (gap audit R2): a remote GUI - prp.shell_client is CORE_ONLY, rows() never answers there """
+        try:
+            from gui.settings import core_link
+            return core_link.remote(self._station._owner)
+        except Exception:       # noqa: BLE001 - no window: not remote
+            return False
+
     def send(self, op: str, done, line: str = '') -> bool:
         return bool(core_call_then(self._station._owner, 'prp.shell_client_send', done, op=op, line=line,
                                    **self._ids()))

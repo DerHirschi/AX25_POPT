@@ -1,3 +1,4 @@
+import itertools
 import time
 from datetime import datetime
 
@@ -40,6 +41,10 @@ def add_rx_raw(session, data):
 def _why(reason: str) -> str:
     """Tail of the end message: R42 (doc/protokolle 3.12) the node left the node table."""
     return ': node unreachable' if reason == 'node_gone' else ''
+
+
+_UID_SEQ = itertools.count(1)     # the uid's own part (next() of a count is atomic in CPython)
+
 
 class _NetRomL3State:
     def is_state_5(self):
@@ -132,7 +137,10 @@ class NetRomL4Session:
         # Fixed rights level bound to the connection (UserDB.rights_manager.fixed_rights_level), e.g.
         # a telnet guest that came over a local link stays a guest. Set before PRP and the CLI exist.
         self.fixed_rights_level = str(fixed_rights_level or '')
-        self.uid = f"NR-{int(time.time() * 1000)}-{id(self) & 0xFFFF:04X}"
+        # one number per session: id(self) & 0xFFFF had only ~12 bits (objects are 16-byte aligned), two sessions of
+        # the same millisecond (a local link builds uplink and target at once) could get the same uid and push one
+        # another out of connection_manager.l4_sessions (R73 ws run, test_routing_local_link)
+        self.uid = f"NR-{int(time.time() * 1000)}-{next(_UID_SEQ) & 0xFFFF:04X}"
         self.to_call_str_add = str(dest_call or '').upper()
         self.to_call_str = str(dest_call or '').upper()
         # Destination our side chose when it built this session (C command, uplink, operator QSO);

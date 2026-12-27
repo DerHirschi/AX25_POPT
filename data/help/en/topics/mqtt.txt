@@ -11,13 +11,23 @@ Settings > Services > MQTT / Home Assistant:
 - Client ID and topic prefix: empty = automatic (popt/<call>). Two PoPT
   at the same broker need different prefixes.
 - Home Assistant: discovery on/off, discovery prefix (homeassistant),
-  interval, and what is published: status, ports, stations, sensors,
-  GPIO inputs and outputs, alarms, message to the sysop. Calls of other
-  stations go to the broker only with "Stations".
+  interval, and what is published: status, ports, sensors, GPIO inputs
+  and outputs, alarms, message to the sysop (GPIO outputs and the
+  message only with "Accept commands").
+  Calls of other stations do not go to the broker; names and texts only
+  those you gave yourself (ports, sensors, GPIO, rules).
 - Commands: off by default; a question comes first. Only these are taken:
   GPIO outputs released for MQTT per pin (Settings > GPIO) and a message
   into the sysop window. Every command goes into the security log.
   Whoever has access to the broker can trigger these actions.
+- Per pin (Settings > GPIO, Remote GPIO (peer stations)): "MQTT read" reports
+  the pin to the broker; "MQTT switch" lets an output be switched over MQTT
+  (only with "MQTT read"); "MQTT at most (s)" is the longest time away from the
+  start value, then the pin goes back (0 = not switchable); "MQTT name" is the
+  name in Home Assistant (at most 8 bytes).
+- Rules (Network > Planner, tab "Rules"): the trigger MQTT reacts to
+  <prefix>/cmd/rule/<name> (only with "Accept commands"); the action
+  "MQTT publish" sends a text, retained, to <prefix>/rule/<name>.
 "MQTT on" and "Accept commands" can be switched on only at the PoPT
 computer. In the remote GUI they are grey while they are off; switching
 off works from there. Failed logins and TLS errors are reported to

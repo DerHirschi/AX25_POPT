@@ -224,6 +224,30 @@ CATEGORY_TR = {
          'Una estación subió un archivo al área de archivos; espera en la cuarentena su liberación '
          '(FS RELEASE). Indicativo y nombre del archivo solo con detalles. Activado de fábrica.'),
     ),
+    # R72 PRIO 110 (DEV-FileTransfer): a user put a file into the PACSAT broadcast
+    'pacsat_user': (
+        ('PACSAT-uitzending geplaatst', 'Diffusion PACSAT ajoutée', 'Vysílání PACSAT vloženo',
+         'Rozgłoszenie PACSAT dodane', 'Difusão PACSAT colocada', 'Diffusione PACSAT inserita',
+         'Рассылка PACSAT поставлена', 'Розсилку PACSAT поставлено', 'Difusión PACSAT puesta'),
+        ('Een gebruiker met het recht pacsat_tx heeft een bestand met FS PACSAT in de uitzending geplaatst; het '
+         'gaat zonder voorafgaande controle de lucht in. Roepnaam en bestandsnaam alleen met details. Standaard aan.',
+         'Un utilisateur ayant le droit pacsat_tx a mis un fichier en diffusion avec FS PACSAT ; il part sur les '
+         'ondes sans contrôle préalable. Indicatif et nom de fichier seulement avec les détails. Activé par défaut.',
+         'Uživatel s právem pacsat_tx vložil soubor do vysílání pomocí FS PACSAT; jde do éteru bez předchozí '
+         'kontroly. Značka a název souboru jen s podrobnostmi. Ve výchozím stavu zapnuto.',
+         'Użytkownik z prawem pacsat_tx dodał plik do rozgłoszenia przez FS PACSAT; idzie w eter bez wcześniejszej '
+         'kontroli. Znak i nazwa pliku tylko ze szczegółami. Domyślnie włączone.',
+         'Um utilizador com o direito pacsat_tx colocou um ficheiro na difusão com FS PACSAT; vai para o ar sem '
+         'controlo prévio. Indicativo e nome do ficheiro só com detalhes. Ligado de fábrica.',
+         'Un utente con il diritto pacsat_tx ha messo un file in diffusione con FS PACSAT; va in onda senza '
+         'controllo preventivo. Nominativo e nome del file solo con i dettagli. Attivo di default.',
+         'Пользователь с правом pacsat_tx поставил файл в рассылку через FS PACSAT; он уходит в эфир без '
+         'предварительной проверки. Позывной и имя файла только с подробностями. По умолчанию включено.',
+         'Користувач із правом pacsat_tx поставив файл у розсилку через FS PACSAT; він іде в ефір без '
+         'попередньої перевірки. Позивний і назва файлу лише з подробицями. Типово увімкнено.',
+         'Un usuario con el derecho pacsat_tx puso un archivo en la difusión con FS PACSAT; sale al aire sin '
+         'control previo. Indicativo y nombre del archivo solo con detalles. Activado de fábrica.'),
+    ),
     # L18 (STATISTIK>CONFIG-18) and L2 (DEV-Core, key 'db_lost')
     'database': (
         ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Base de dados', 'Database',

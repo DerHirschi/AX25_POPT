@@ -21,6 +21,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.guiMain.ui_access import channel_snap, core_query_async, core_query_cancel, mirror_of, snapshot, \
     snapshot_version
 from gui.plots.pacman_store import RED, SURE, UNSURE, PacmanStore, view
@@ -40,6 +41,7 @@ class LiveConnPath(ttk.Frame):
         self._edges        = []         # the last answer of net.live_edges
         self._edges_ver    = None       # its snapshot version
         self._edges_ticket = 0
+        self._edges_again  = AskAgain()  # NETMAP-LEER (R73): the wait after an ask without answer
         self._pos          = None       # {node: position} drawn
         # the buttons packed first at the bottom: a low side frame cuts the plot, not them (fit test)
         btn_frame = ttk.Frame(self)
@@ -117,8 +119,8 @@ class LiveConnPath(ttk.Frame):
     def _ask_edges(self):
         """ net.live_edges again when its version changed: over query_async (done in a later drain, then drawn);
         a client without it (stand-ins) reads it the old way """
-        if self._edges_ticket:
-            return
+        if self._edges_ticket or (self._edges_again.scheduled and not self._edges_again.due()):
+            return                  # NETMAP-LEER: after an ask without answer the retry (after_again) asks
         version = snapshot_version(self._gui_root, EDGES)
         if self._edges_ver is not None and version == self._edges_ver:
             return
@@ -133,12 +135,19 @@ class LiveConnPath(ttk.Frame):
         self._edges_ticket = 0
         if not ok or not isinstance(value, Mapping):      # a frozen answer is a mappingproxy
             log_throttled(logger, logging.WARNING, 'pacman_edges', f"Pacman: live edges not read: {error}")
-            self._edges_ver = version       # not again before the next change (refused stays refused)
+            # NETMAP-LEER (R73): no answer is unknown - asked again after a growing wait (before: not before the
+            # next version change, the picture stayed empty)
+            after_again(self, self._edges_again, self._edges_retry)
             return
+        self._edges_again.answered()
         self._edges = list(value.get('edges') or ())
         self._edges_ver = version
         if not self._closed:
             self.update_plot_f_ch()
+
+    def _edges_retry(self):
+        if not self._closed:
+            self._ask_edges()
 
     def _own_calls(self) -> set:
         """ the own calls (the start without a connection), through the mirror (S2: no POPT_CFG read in the tab) """

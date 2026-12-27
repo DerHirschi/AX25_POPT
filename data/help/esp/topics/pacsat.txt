@@ -36,3 +36,6 @@ sin pieza nueva), explicar PACSAT en el monitor.
 Solo en el archivo de configuración: cada cuánto el servidor propio repite la
 cabecera y el intervalo mínimo antes de que una pieza pedida vuelva a salir.
 Ambos son ajuste fino del protocolo.
+Los usuarios con el derecho pacsat_tx (solo por indicativo, nunca por "all")
+ponen archivos del área con FS PACSAT <archivo>; límites en el recuadro
+"Servidor propio". La estación responde del contenido en el aire.

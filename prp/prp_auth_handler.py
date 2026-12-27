@@ -401,6 +401,20 @@ class PRPAuthHandler:
         self._login_since = None
         self._state_manager.del_pending(PRP_OPT_LOGIN_RESP)
 
+    def link_closed(self):
+        """ the link ended (PRPremote.close): our open challenge as server is no longer answerable here - it is
+        given back to the registry at once, else it counted NONCE_TTL_S (600 s) against NONCE_PER_CALL and a
+        station on a flaky link was refused 'too many open logins of this call' (R72 load bug hunt L4); a login of
+        ours on its way ends too. Never raises. """
+        try:
+            self._nonces.done(getattr(self, '_srv_nonce', None))
+            self._srv_nonce = None
+            if getattr(self, '_login_since', None) is not None or getattr(self, '_password_hash', None) is not None:
+                self._drop_own_login()
+        except Exception as ex:     # the link is gone anyway; the challenge then ends after NONCE_TTL_S
+            log_throttled(logger, logging.WARNING, ('prp_auth_link_closed', type(ex).__name__),
+                          f"PRP Auth: login state at the end of the link not released ({type(ex).__name__})")
+
     def task(self, now: float = None):
         """ Client (PRP tasker): a login of ours without ACK/NACK after LOGIN_WAIT_S ends, so the password hash
         does not stay without a time limit and the next (auto) login is not blocked (SECURITY>PRP-61 KANN 1) """

@@ -67,6 +67,13 @@ def exact_call(call) -> str:
     return base if not ssid or int(ssid) == 0 else f'{base}-{int(ssid)}'
 
 
+def account_key(account) -> str:
+    """ the one owner key of a login account: 'account:<BASE CALL>' - every SSID of a login is the same account
+    (SECURITY>CORE-106 SOLL 1: the connection limit and the buckets count per base call); '' for no valid call """
+    base = base_call(account)
+    return f'account:{base}' if base else ''
+
+
 def net_below_admin(rec) -> bool:
     """ the client came over the net with a role below admin (unknown or broken: True - the strict rule) """
     try:
@@ -169,7 +176,7 @@ def net_chan_refusal(core, rec, conn, ch_id) -> str:
             return 'station type'
         if _peer_level(conn) not in PLAIN_PEER_LEVELS:
             return 'peer rights'
-        if getattr(conn, 'built_by_client', '') == f'account:{str(rec.account).strip().upper()}':
+        if getattr(conn, 'built_by_client', '') == account_key(rec.account):
             return ''
         if getattr(conn, 'is_incoming_conn', False) is True:
             me = _port_station(core, conn)
@@ -195,6 +202,63 @@ def readable(core, client, ch_id) -> bool:
     return net_chan_refusal(core, rec, conn, ch_id) == ''
 
 
+# ------------------------------------------------------------------ c) chan.connect from the net
+CONNECT_OWN_CALL = 'own call: only your account call'
+CONNECT_PORT = 'own call: not a station of this port'
+CONNECT_TYPE = 'own call: station type'
+CONNECT_MAX = 'too many connections'
+CONNECT_LOCAL = 'local connect: not from the net'
+CONNECT_AXIP = 'AXIP address: only the known one of the destination'
+
+
+def own_conns(core, account: str) -> int:
+    """ connections the account built (built_by_client == 'account:<CALL>'), also those still connecting """
+    key = account_key(account)
+    if not key:
+        return NET_MAX_CONNS             # fail closed: counts as full
+    return sum(1 for conn in core.get_all_connections().values()
+               if getattr(conn, 'built_by_client', None) == key)
+
+
+def connect_refusal(core, rec, ch_id, own_call, port_id, local=False, dest_call='', axip_host='', axip_port=0) -> str:
+    """ '' when a net client below admin may build this connection, else the reason (sketch c, SOLL 7). The switch
+    gui.remote_system, own_call exact with its SSID a station of that port with the account's base call and a user
+    station type, no local connect, a free (not service) channel number, at most NET_MAX_CONNS own connections; an
+    AXIP address only the one PoPT knows for the destination (no datagrams from the net to any address). Fail closed """
+    try:
+        from core.ui_port.net_admin import REMOTE_SYSTEM_TEXT, remote_system_on
+        account = base_call(getattr(rec, 'account', '') if rec is not None else '')
+        if not account:
+            return 'no account'
+        if not remote_system_on():
+            return REMOTE_SYSTEM_TEXT
+        if local:
+            return CONNECT_LOCAL
+        from cfg.constant import SERVICE_CH_START
+        if not isinstance(ch_id, int) or not 0 < ch_id < SERVICE_CH_START:
+            return 'service channel'
+        own = exact_call(own_call)
+        if not own or base_call(own) != account:
+            return CONNECT_OWN_CALL
+        stations = {exact_call(c) for c in (core.api.get_stat_calls_fm_port(port_id) or ())}
+        if own not in stations:
+            return CONNECT_PORT
+        from cfg.popt_config import POPT_CFG
+        cli = str((POPT_CFG.get_stat_CFG_fm_call(own) or {}).get('stat_parm_cli', 'NO-CLI') or 'NO-CLI').upper()
+        if cli not in USER_CLI_TYPES:
+            return CONNECT_TYPE
+        if own_conns(core, account) >= NET_MAX_CONNS:
+            return CONNECT_MAX
+        if axip_host or axip_port:
+            host, port = core.get_MH.get_AXIP_fm_DB_MH(dest_call)
+            if not host or (str(host), int(port or 0)) != (str(axip_host), int(axip_port)):
+                return CONNECT_AXIP
+        return ''
+    except Exception as ex:     # noqa: BLE001  fail closed: no connect
+        log_throttled(logger, logging.WARNING, ('net_chan_connect',), f'net chan: connect check failed: {ex!r}')
+        return 'check failed'
+
+
 # ------------------------------------------------------------------ limits (per account)
 class _Bucket:
     def __init__(self, rate: float, burst: float, clock=time.monotonic):
@@ -215,6 +279,16 @@ class _Bucket:
                 for k in [k for k, (t, _) in self._have.items() if t >= self.burst][:500]:
                     self._have.pop(k, None)
             return True
+
+    def wait_s(self, key, n: float) -> float:
+        """ seconds until n fit (G3 retry_s); -1 when n never fits (more than the burst) """
+        if n > self.burst:
+            return -1.0
+        now = self._clock()
+        with self._lock:
+            have, then = self._have.get(key, (self.burst, now))
+        have = min(self.burst, have + (now - then) * self.rate)
+        return 0.0 if n <= have else (n - have) / self.rate
 
     def clear(self):
         with self._lock:
@@ -239,6 +313,38 @@ def tx_pending(conn) -> int:
 
 def take_action(account_key: str) -> bool:
     return ACTION_BUCKET.take(account_key, 1)
+
+
+def retry_s(account_key: str, conn=None, n=None) -> int:
+    """ G3 (GUI>CORE-27): whole seconds until the refused action (with n bytes of chan.send) would pass; -1 never
+    (the text is longer than NET_SEND_BURST or than the send buffer cap - shorten it) """
+    waits = [ACTION_BUCKET.wait_s(account_key, 1)]
+    if n is not None:
+        if n > NET_TX_PENDING_MAX:
+            return -1
+        waits.append(SEND_BUCKET.wait_s(account_key, n))
+        if conn is not None and tx_pending(conn) + n > NET_TX_PENDING_MAX:
+            waits.append(float(NET_TX_PENDING_MAX) / NET_SEND_BYTES_S)     # about one full buffer on the air
+    if any(w < 0 for w in waits):
+        return -1
+    return int(max(waits) + 0.999)
+
+
+def mine(core, client) -> list:
+    """ G1 (GUI>CORE-27, SECURITY>CORE-110): the channels with a connection this client may use now - from the net
+    below admin those of net_chan_refusal == '' (computed at every call, the same rule as qso, the bus and
+    check_writable), admin and local all of them. Only channel numbers; unknown client or an error: [] """
+    try:
+        rec = client_rec(core, client)
+        if rec is None:
+            return []
+        conns = core.get_all_connections()
+        if not net_below_admin(rec):
+            return sorted(int(ch) for ch, conn in conns.items() if conn is not None)
+        return sorted(int(ch) for ch, conn in conns.items() if net_chan_refusal(core, rec, conn, ch) == '')
+    except Exception as ex:     # noqa: BLE001  fail closed: no channel
+        log_throttled(logger, logging.WARNING, ('net_chan_mine',), f'net chan: chan.mine failed: {ex!r}')
+        return []
 
 
 def take_send(account_key: str, conn, n: int) -> bool:

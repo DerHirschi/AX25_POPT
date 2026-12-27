@@ -13,8 +13,11 @@ dispatch and no web page:
     the TCP connection is the one for audit, ban and binding (Security MUSS 2 to S3.0);
   * the token is bound to the TCP connection (ConnState.key); a closed control connection ends its token;
   * connections without a login: at most max_unauth at the same time, login_deadline_s to log in or attach;
-  * off by default, 127.0.0.1; another address only with TLS, the key file not readable by others; "remote off"
-    (remote_lock) answers 503 and ends every login; security switched off: no service.
+  * off by default, 127.0.0.1; another address with TLS (the key file not readable by others) or, N199, without
+    TLS in the home network: then every connection from a source outside the private networks is closed right
+    after accept, before a byte is read (core.security.private_source, SOLL B), the login and step-up audit says
+    tls=False and no secret is revealed (SOLL D); "remote off" (remote_lock) answers 503 and ends every login;
+    security switched off: no service.
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -34,7 +37,7 @@ from web.app import App, Response
 from web.security_hook import WebSecurity
 from web.server import AreaHTTPServer, WebListener, key_open_to_others
 from web.session import SessionStore
-from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
+from web.web_cfg import clean_area_cfg, gui_plain, is_loopback, start_problem, uses_tls
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
@@ -65,14 +68,42 @@ def _bad(resp: Response, reason: str) -> Response:
 _STATUS_CLASS = {400: WireError, 403: Refused, 411: WireError, 413: TooLarge, 415: WireError, 503: Unavailable}
 
 
+def secrets_plain_on() -> bool:
+    """ N201: the local switch gui.secrets_plain ('show secrets without TLS'), read at each reveal so a save on the
+    page counts at once. Only exactly True counts; a read error counts as off (no secret in clear text) """
+    try:
+        from cfg.popt_config import POPT_CFG
+        gui = (POPT_CFG.get_web_cfg() or {}).get(GUI_AREA) or {}
+        return isinstance(gui, dict) and gui.get('secrets_plain') is True
+    except Exception:       # noqa: BLE001 - fail closed
+        return False
+
+
+def _private(ip: str) -> bool:
+    """ N199 SOLL B: core.security.private_source (Security's helper; never raises, fail closed) """
+    try:
+        from core.security.private_source import is_private_source
+        return is_private_source(ip) is True
+    except Exception:       # noqa: BLE001 - no helper or any error: no private source (fail closed)
+        return False
+
+
 class GuiHTTPServer(AreaHTTPServer):
     """ the web stack's server with the limit and the deadline of connections without a login """
 
     def _verify(self, request, client_address) -> bool:
-        if not super()._verify(request, client_address):
-            return False
         listener = self.listener
         ip = str(client_address[0])
+        if listener.plain and not _private(ip):
+            # N199 SOLL B: without TLS only the home network - before the ban/whitelist check (a whitelist is
+            # the intersection then, KANN B2), before any byte is read; fail closed (a value it cannot read is no
+            # private source)
+            listener.security.not_private(ip, way='no_tls')
+            log_throttled(logger, logging.WARNING, ('gui_not_private',),
+                          f'GUI listener without TLS: {mask_host(ip)} is no private address - refused')
+            return False
+        if not super()._verify(request, client_address):
+            return False
         with self._conn_lock:
             unbound = [st for st in self._conns.values() if not listener.api.store.bound(st.key)]
         # SECURITY>CORE-45 KANN 1: one connection without a login per address (the new one is counted already);
@@ -129,6 +160,9 @@ class GuiListener(WebListener):
         self.host_status = 403
         self.chunked_status = 411
         self.secure = uses_tls(self.cfg)
+        self.plain = gui_plain(self.cfg)        # N199: outside loopback without TLS - only private sources
+        if self._api is not None:               # a given api (tests, the core) learns the case as well
+            self._api.tls, self._api.clear_net = self.secure, self.plain
         self._known_ips = {}            # address -> time.monotonic() of its last valid login (free place, 24 h)
         self._known_lock = threading.Lock()     # logins and _verify run in several threads (KANN, R68)
         self.security_headers = ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer',
@@ -145,8 +179,8 @@ class GuiListener(WebListener):
     def api(self):
         if self._api is None:
             from core.ui_port.net.api import GuiApi
-            self._api = GuiApi(self.core, idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'],
-                               max_gui=self.cfg['max_gui'])
+            self._api = GuiApi(self.core, tls=self.secure, clear_net=self.plain, secrets_plain=secrets_plain_on,
+                               idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'], max_gui=self.cfg['max_gui'])
         return self._api
 
     # ------------------------------------------------------------------ life cycle
@@ -154,8 +188,6 @@ class GuiListener(WebListener):
         """ '' if the listener runs, else the reason (logged) """
         cfg = self.cfg
         problem = start_problem(GUI_AREA, cfg, False, self.security.active, True)
-        if not problem and not is_loopback(cfg['host']) and not uses_tls(cfg):
-            problem = 'gui listener outside loopback needs TLS'
         if not problem and uses_tls(cfg):
             try:
                 if key_open_to_others(cfg['tls_key']):
@@ -191,9 +223,13 @@ class GuiListener(WebListener):
         self._open_args = {'host': str(host), 'port': int(port), 'tls': bool(self.ssl_ctx)}
         # SECURITY>CORE-50: outside loopback the remote control is reachable from the net - 'warn' (the same test
         # as the TLS duty above)
-        self._open_id = self.security.notice(
-            'listener_open', f"remote GUI listener open on {host}:{port}, TLS {'yes' if self.ssl_ctx else 'no'}",
-            self._open_args, severity='info' if is_loopback(cfg['host']) else 'warn')
+        # N199 (SECURITY>KOORDINATION-594 b): without TLS its own text - only home network addresses
+        text = (f'remote GUI listener open on {host}:{port}, without TLS, only home network addresses '
+                f'(password and contents in clear text)' if self.plain else
+                f"remote GUI listener open on {host}:{port}, TLS {'yes' if self.ssl_ctx else 'no'}")
+        self._open_args['plain'] = self.plain
+        self._open_id = self.security.notice('listener_open', text, self._open_args,
+                                             severity='info' if is_loopback(cfg['host']) else 'warn')
         return ''
 
     def stop(self):

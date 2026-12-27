@@ -49,6 +49,9 @@ CATEGORIES = {
     # PRIO 109 (b, DEV-FileTransfer): an upload waits in the quarantine of the file area (FS PUT); only comes while
     # ft_cfg share_upload_enabled is on. On by default: without it the upload stays unnoticed
     'ft_upload':  True,
+    # R72 PRIO 110 (DEV-FileTransfer): a user with the right pacsat_tx put a file into the PACSAT broadcast (FS
+    # PACSAT); on by default: it goes on the air without a check before
+    'pacsat_user': True,
 }
 
 WINDOW_RANGE = (5, 3600)
@@ -190,7 +193,7 @@ def target_details(cfg: dict, target: str) -> bool:
 
 
 # ---------------------------------------------------------------- checks of the settings page and the targets
-TOKEN_RE = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}$')     # Telegram bot token (core/notify/telegram.py)
+TOKEN_RE = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}\Z')     # Telegram bot token (core/notify/telegram.py)
 
 
 def valid_token(token) -> bool:

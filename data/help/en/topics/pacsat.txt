@@ -32,3 +32,6 @@ piece), explain PACSAT in the monitor.
 Only in the config file: how often the own server repeats the file header and
 the least gap before a requested piece goes out again. Both are protocol
 tuning.
+Users with the right pacsat_tx (per call only, never by "all") put files in
+from the file area with FS PACSAT <file>; limits in the box "Own server"
+(Users: ...). The station is liable for the content on the air.

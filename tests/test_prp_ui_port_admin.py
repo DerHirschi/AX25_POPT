@@ -167,6 +167,18 @@ class _Admin(_Step1):
         return [r for r in self.jobs().get('jobs', []) if r['token'] == token]
 
 
+class TestToken(unittest.TestCase):
+    def test_token_fullmatch(self):
+        """ R73 RE-DOLLAR: '$' let 'p1\\n' through; the window tokens are hex (secrets.token_hex), never with a
+        newline """
+        self.assertEqual(A._checked_token('p1'), 'p1')
+        self.assertEqual(A._checked_token('a' * 32), 'a' * 32)
+        for bad in ('p1\n', 'p1\r\n', '\np1', 'a' * 33, '', 'p 1', None, 5):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    A._checked_token(bad)
+
+
 class TestAdminRequest(_Admin):
     def test_ping_through_the_facade_polled_by_the_prp_tasker(self):
         self.login()
@@ -186,6 +198,7 @@ class TestAdminRequest(_Admin):
     def test_refused_requests(self):
         self.login()
         cases = [({'token': 'bad token', 'sub_op': 'PING'}, 'token'),
+                 ({'token': 'p1\n', 'sub_op': 'PING'}, 'token with a final newline (R73 RE-DOLLAR)'),
                  ({'token': 'x1', 'sub_op': 'NO_SUCH_OP'}, 'unknown sub_op'),
                  ({'token': 'x2', 'sub_op': 'PING', 'cache_key': ['a'] * 5}, 'cache_key'),
                  ({'token': 'x3', 'sub_op': 'SET_CONFIG', 'args': {'op': 'set', 'key': 'p.host', 'value': A.MASK}},

@@ -161,7 +161,7 @@ def convert_str_to_datetime(date_str, date_format=SQL_TIME_FORMAT):
 
 NO_DURATION = "--:--:--"
 # str(timedelta): '2:03:04', '2:03:04.500000', '1 day, 2:03:04', '3 days, 0:00:01'
-_DELTA_STR = re.compile(r'^\s*(?:(\d+)\s+days?,\s*)?(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*$')
+_DELTA_STR = re.compile(r'^\s*(?:(\d+)\s+days?,\s*)?(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*\Z')
 
 
 def _delta_seconds(delta):

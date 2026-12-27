@@ -43,8 +43,8 @@ MAX_HOPS = 7                         # -1: unknown (link.py)
 DATA_DIR = CFG_mesh_data_path      # tests point this to a temporary directory
 FUTURE_SLACK_SEC = 24 * 3600        # 'seen' in the future (clock set back): keep, but not beyond this
 
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([1-9]|1[0-5]))?$')
-_NODE_RE = re.compile(r'^![0-9a-fA-F]{8}$')
+_CALL_RE = re.compile(r'[A-Z0-9]{1,6}(-([1-9]|1[0-5]))?')     # fullmatch (R73 RE-DOLLAR)
+_NODE_RE = re.compile(r'![0-9a-fA-F]{8}')
 
 
 def nodes_path(port_id) -> str:
@@ -60,10 +60,10 @@ def port_fingerprint(port_typ: str, target: dict) -> str:
 
 def _valid_entry(call, entry, oldest: float, newest: float):
     """ (call, {'node', 'hops', 'seen'}) or None. """
-    if not isinstance(call, str) or not _CALL_RE.match(call) or not isinstance(entry, dict):
+    if not isinstance(call, str) or not _CALL_RE.fullmatch(call) or not isinstance(entry, dict):
         return None
     node, hops, seen = entry.get('node'), entry.get('hops'), entry.get('seen')
-    if not isinstance(node, str) or not _NODE_RE.match(node) or node == '!00000000':
+    if not isinstance(node, str) or not _NODE_RE.fullmatch(node) or node == '!00000000':
         return None
     if isinstance(hops, bool) or not isinstance(hops, int) or not -1 <= hops <= MAX_HOPS:
         return None

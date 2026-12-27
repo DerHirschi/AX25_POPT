@@ -37,10 +37,11 @@ INET_PORT_IDS = ('I-NET',)
 REPLY_ACK_DEFAULT = True
 
 # APRS 1.1 reply-ack form in the raw text: '{MM}' or '{MM}AA' - the station understands reply-acks
-_REPLY_ACK_RAW = re.compile(r'\{([A-Za-z0-9]{1,5}\}[A-Za-z0-9]{0,5})\s*$')
+_REPLY_ACK_RAW = re.compile(r'\{([A-Za-z0-9]{1,5}\}[A-Za-z0-9]{0,5})\s*\Z')
 # message number at the end of the text: 1..5 alphanumerics, optional '}' + reply-ack (0..5).
 # Only the fallback when aprslib gave no msgNo; free text ending in '{ok' would be taken as number (review N3).
-_MSG_NO = re.compile(r'\{([A-Za-z0-9]{1,5})(?:\}([A-Za-z0-9]{0,5}))?\s*$')
+# Both: \s* takes the '\r\n' an APRS-IS line or a TNC line may legitimately end with; \Z (not '$') ends there (R73 RE-DOLLAR).
+_MSG_NO = re.compile(r'\{([A-Za-z0-9]{1,5})(?:\}([A-Za-z0-9]{0,5}))?\s*\Z')
 
 
 def _cfg_int(aprs_cfg, key, default):

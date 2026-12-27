@@ -44,7 +44,7 @@ from prp.prp_station_view import is_station, link_prp
 from prp.prp_ui_port import ARGS, STATES_REFRESH_S, _conns, _target
 
 MASK = '********'                       # the remote's own SECRET_MASK (prpAdminMod_config)
-TOKEN = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+TOKEN = re.compile(r'[A-Za-z0-9_-]{1,32}')       # fullmatch: '$' would let a final '\n' through (R73 RE-DOLLAR)
 KEY_PARTS, KEY_PART_LEN = 4, 256       # a cache key: the tabs' tuple of texts ('cfg', 'port_cfgs'), as a list
 MASKED_OPS = frozenset(('GET_CONFIG', 'SET_CONFIG', 'GET_USERDB', 'SET_USERDB', 'SYS_INFO'))
 WRITE_OPS = frozenset(('SET_CONFIG', 'SET_USERDB'))
@@ -197,7 +197,7 @@ def _checked_key(key) -> tuple:
 
 
 def _checked_token(token):
-    if not TOKEN.match(token):
+    if not isinstance(token, str) or not TOKEN.fullmatch(token):
         raise ValueError('token: 1..32 of A-Z a-z 0-9 _ -')
     return token
 

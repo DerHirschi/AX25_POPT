@@ -4,7 +4,18 @@
 Zdalne GUI obsługuje stację z innego komputera. Dostęp jest domyślnie
 wyłączony (Ustawienia › Usługi › Zdalne GUI, bez GUI: PoPT.py --web gui on).
 Domyślnie nasłuchuje tylko na tym komputerze (127.0.0.1, port 10083); inny
-adres wymaga certyfikatu i klucza TLS.
+adres z certyfikatem i kluczem TLS albo bez TLS w sieci domowej: wtedy
+wchodzą tylko adresy prywatne (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10,
+fc00::/7), hasło i cała treść idą przez sieć otwartym tekstem, a sekretów
+(haseł, tokenów) zdalne GUI nie pokazuje. Używać tylko w zaufanej sieci;
+nadać zdalnemu GUI własne hasło. Strona ustawień ostrzega wtedy na czerwono.
+Bez przekierowania portu, proxy ani tunelu na ten port: połączenie z internetu
+wygląda wtedy na prywatne. Dla dostępu z zewnątrz włączyć TLS. Sieć domowa
+tylko z globalnym IPv6 (2001:…) nie wejdzie bez TLS: łączyć przez IPv4 lub
+adresy fd….
+Przełącznik "Sekrety bez TLS" (domyślnie wył., przełączany tylko na tym
+komputerze) i tak pokazuje sekrety, otwartym tekstem przez sieć; każde
+wyświetlenie jest w audycie.
 Łączenie z innego komputera: menu Połączenia › „Połącz ze zdalnym PoPT …”
 albo PoPT.py --remote (osobne okno bez własnego rdzenia). Pyta o host, port,
 znak i hasło GUI. Z TLS za pierwszym razem potwierdza się odcisk
@@ -16,6 +27,11 @@ ponownie.
 Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
 prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
 stację, admin może prawie wszystko jak tutaj przy komputerze.
+Jeśli kilka osób loguje się tym samym znakiem (np. znakiem klubowym, także z
+różnymi SSID), są dla zdalnego GUI jednym kontem. Widzą i obsługują te same
+własne połączenia i dzielą limity: najwyżej 3 połączenia i ten sam hamulec
+nadawania. Kto potrzebuje osobnych połączeń i praw, dostaje własny login z
+własnym znakiem.
 Połączenia obsługuje ze zdalnego GUI tylko admin: pisanie, łączenie,
 rozłączanie, linkholder i polecenia zdalne. Operator ustawia tam tylko RNR, i
 tylko przy własnych lub przychodzących połączeniach; przy połączeniach admina,

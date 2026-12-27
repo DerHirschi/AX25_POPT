@@ -37,3 +37,6 @@ incomplets (jours sans nouveau morceau), expliquer PACSAT dans le moniteur.
 Seulement dans le fichier de configuration : la fréquence à laquelle le serveur
 propre répète l'en-tête et l'écart minimal avant qu'un morceau demandé ne
 reparte. Les deux sont du réglage fin du protocole.
+Les utilisateurs ayant le droit pacsat_tx (par indicatif seulement, jamais
+par "all") ajoutent des fichiers avec FS PACSAT <fichier> ; limites dans le
+cadre "Serveur propre". La station répond du contenu sur les ondes.

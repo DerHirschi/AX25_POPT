@@ -2,7 +2,8 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """PRIO 99 a (DW_EMPFANGSGUETE 7, KOORDINATION): the MH column "quality" - the last receive level of a station per
 port with ' FX' / ' IL2P' (DEV-Direwolf's rx_quality_view.text_cell), from ext.rx_cells over query_async with
 since = the last version (nothing new: cells None, the shown cells stay). Never waiting in the Tk thread; refused
-(no Dire Wolf, a remote client below admin) the cells stay empty and after three refusals it asks no more; the
+(no Dire Wolf, a remote client below admin) the cells stay empty and after three refusals it waits longer before
+the next ask (NETMAP-LEER R73: never 'no more'); the
 window closing cancels the ticket. The column comes after EAX/DAMA, its value is the last one of the row (the
 indexes of the others stay). Fit of the MH window: tests/test_gui_userdb_mh_fit. Calls MD<n>xxx."""
 import unittest
@@ -52,14 +53,25 @@ class TestRxCells(unittest.TestCase):
         self.ui.done[3](True, '', {'version': 8, 'cells': []})                  # the data are gone (a reset)
         self.assertEqual(self.rx.cell('MD2ABC', 1), '')
 
-    def test_counter_check_refused_stays_empty_and_stops_after_three(self):
+    def test_counter_check_refused_stays_empty_waits_after_three_and_asks_again(self):
+        clock, real = [100.0], rc.AskAgain
+        with mock.patch('gui.guiMH.rx_cells.AskAgain', lambda: real(clock=lambda: clock[0])):
+            self.rx = rc.RxCells('owner')
         for n in range(1, rc.REFUSED_MAX + 1):
             self.rx.ask()
-            self.ui.done[n](False, 'CommandRefused: role', None)
-        self.assertTrue(self.rx.off)
+            self.ui.done[n](False, 'query timed out', None)
+        self.assertFalse(self.rx.off, 'a timeout is not off for good (NETMAP-LEER)')
         self.rx.ask()
-        self.assertEqual(len(self.ui.asked), rc.REFUSED_MAX)
+        self.assertEqual(len(self.ui.asked), rc.REFUSED_MAX, 'not at once: the wait first')
         self.assertEqual(self.rx.cell('MD2ABC', 1), '')
+        clock[0] += 60
+        self.rx.ask()
+        self.assertEqual(len(self.ui.asked), rc.REFUSED_MAX + 1, 'asked again after the wait')
+        self.ui.done[rc.REFUSED_MAX + 1](True, '', {'version': 3, 'cells': [
+            {'call': 'MD2ABC', 'port': 1, 'last_level': 40, 'last_fec': 0}]})
+        self.assertEqual(self.rx.cell('MD2ABC', 1), '40')
+        self.rx.ask()
+        self.assertEqual(len(self.ui.asked), rc.REFUSED_MAX + 2, 'an answer: asked at once again')
 
     def test_broken_answers_change_nothing_and_close_cancels(self):
         self.rx.ask()

@@ -61,7 +61,9 @@ REMOTE_PAGES = {
                 note='AXIP-Adressen sind Netz-Endpunkte: Notice und Step-up nach Schalter'),
     'RX-Echo': _p('core', ('guiRxEchoSettings.py',), {'settings.rx_echo_apply'}, {'rx_echo_cfg'}),
     'dx_mode_settings': _p('core', ('guiDxModeSettings.py',), (), {'dx_mode_cfg'}),
-    'converse_settings': _p('core', ('guiConverseSettings.py',), {'converse.reload'}, {'converse'}),
+    'converse_settings': _p('core', ('guiConverseSettings.py',), {'converse.reload'}, {'converse'},
+                            note='TCP-Server, Partner-Adressen und to_radio sind Netz-Endpunkte: Notice und Step-up '
+                                 'nach Schalter; Ausschalten frei'),
     'cfg_monc_tab': _p('gui', ('guiMonColorSettings.py',), note='GUI-Bereich gui_main_parm, auf dem GUI-Rechner'),
     'web_settings': _p('core', ('guiWebSettings.py',), {'web.apply'}, {'web'},
                        note='TLS-Dateien nur mit remote_system; der Teil gui wie auf der Seite Fern-GUI'),

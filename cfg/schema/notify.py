@@ -54,6 +54,11 @@ CATEGORY_TEXTS = {
                     'die Freigabe (FS RELEASE). Rufzeichen und Dateiname nur mit Details. Ab Werk an.',
                     'A station uploaded a file to the file area; it waits in the quarantine for the release '
                     '(FS RELEASE). Call and file name only with details. On by default.')),
+    'pacsat_user': (('PACSAT-Rundsendung eingestellt', 'PACSAT broadcast put in'),
+                    ('Ein Nutzer mit dem Recht pacsat_tx hat eine Datei per FS PACSAT in die Rundsendung gestellt; '
+                     'sie geht ohne Vorabkontrolle auf Funk. Rufzeichen und Dateiname nur mit Details. Ab Werk an.',
+                     'A user with the right pacsat_tx put a file into the broadcast with FS PACSAT; it goes on the '
+                     'air without a check before. Call and file name only with details. On by default.')),
     'database':   (('Datenbank', 'Database'),
                    ('Die Datenbank fehlt, läuft nur als Ersatz oder ist ausgefallen; Verlauf und Statistik gehen '
                     'dann verloren. Ab Werk an.',

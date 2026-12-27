@@ -41,8 +41,8 @@ SUBJECT_MAX = 79                # the BBS cuts at 79 (prompt); longer is refused
 TO_MAX = 12                     # CALL-SSID
 AT_MAX = 40                     # whole hierarchical address (bbs_submit.ADDRESS_MAX)
 TEXT_MAX = 32768                # bytes in the account's charset (WEB>BBS-6 b)
-TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{16,64}$')
-FIELD_RE = re.compile(r'^[A-Za-z0-9.#@ -]*$')
+TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{16,64}\Z')      # \Z: '$' lets a trailing '\n' through
+FIELD_RE = re.compile(r'^[A-Za-z0-9.#@ -]*\Z')
 TOKENS_KEEP = 20                # per account: answers of the last sends (a repeated token gets the same answer)
 
 # (key, window s, limit): per account

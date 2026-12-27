@@ -181,8 +181,10 @@ class SectionTest(unittest.TestCase):
         self.assertIn(texts['hex'], sec.shown_var.get())
         self.proxy.st['pairs'] = [[ADMIN, OWN]]
         sec.refresh()
+        sec.own_var.set('')
+        sec.peer_var.set('')
         sec.tree.selection_set(sec.tree.get_children()[0])
-        sec._on_select()
+        sec.update()                    # R72 gap audit: the click itself fills own and peer (<<TreeviewSelect>>)
         self.assertEqual(sec.shown_var.get(), '')
         self.assertEqual((sec.own_var.get(), sec.peer_var.get()), (OWN, ADMIN))
 

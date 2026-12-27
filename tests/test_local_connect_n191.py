@@ -196,8 +196,11 @@ class TestFacade(Base):
         self.assertTrue(self.auto_login_allowed(adm))
 
     def test_unknown_client_no_auto_login(self):
-        self.connect(client='local999')
-        self.assertTrue(self.uplink().auto_login_off)
+        """ PRIO 108 c: an unknown client counts as from the net below admin - no local connect at all """
+        from core.ui_port.jobs import JobFailed
+        with self.assertRaisesRegex(JobFailed, 'no account'):
+            self.connect(client='local999')
+        self.assertEqual([s for s in self.channels if not s.is_incoming_conn], [])
 
     def test_other_ways_keep_auto_login(self):
         """ the BBS forward over the node and a node CLI local link are not touched """

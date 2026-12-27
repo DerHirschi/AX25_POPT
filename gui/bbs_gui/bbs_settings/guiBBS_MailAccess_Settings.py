@@ -14,6 +14,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
+from gui.guiMain.ask_again import AskAgain, after_again
 
 USER_COLS = ('call', 'access', 'pw')
 
@@ -107,7 +108,13 @@ class BBSMailAccessSettings(ttk.Frame):
 
     def _users_answer(self, res):
         if res[0] != 'ok' or not isinstance(res[1], list):
+            # NETMAP-LEER (R73): no answer is not 'no users' - asked again later
+            if getattr(self, '_users_again', None) is None:
+                self._users_again = AskAgain()
+            after_again(self, self._users_again, self.reload)
             return
+        if getattr(self, '_users_again', None) is not None:
+            self._users_again.answered()
         yes, no = self._getTabStr('mailsrv_yes'), self._getTabStr('mailsrv_no')
         self._rows = [r for r in res[1] if isinstance(r, dict)]
         try:

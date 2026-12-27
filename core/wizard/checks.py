@@ -36,7 +36,7 @@ def is_valid_call(call) -> bool:
     """ validate_ax25Call without exceptions: 'MD1-A-B' raises ValueError there (plan W3). """
     call = clean_call(call)
     # AX.25 addresses are ASCII A-Z/0-9 only; validate_ax25Call takes 'Ä' (str.isupper)
-    if not call or call.count('-') > 1 or not re.match(r'^[A-Z0-9-]+$', call):
+    if not call or call.count('-') > 1 or not re.fullmatch(r'[A-Z0-9-]+', call):
         return False
     try:
         return bool(validate_ax25Call(call))
@@ -96,10 +96,10 @@ def is_valid_host(host) -> bool:
         return True
     except ValueError:
         pass
-    if re.match(r'^[0-9.]+$', host):
+    if re.fullmatch(r'[0-9.]+', host):
         return False    # looks like an IPv4 address, but is none
     labels = host.rstrip('.').split('.')
-    return all(re.match(r'^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$', lab) for lab in labels)
+    return all(re.fullmatch(r'[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?', lab) for lab in labels)
 
 
 def check_host(value, _state=None):

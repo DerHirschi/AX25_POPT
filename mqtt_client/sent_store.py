@@ -20,7 +20,7 @@ TOPIC_MAX = 256
 # SECURITY>WEB-59 KANN 4: only own discovery topics <levels>/<component>/popt_<node>/<group>_<key>/config - a spoilt
 # file can neither clear foreign retained topics nor make the broker drop us with a wildcard publish
 OWN_TOPIC = re.compile(r'^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*/(?:sensor|binary_sensor|notify|switch|text)/popt_[a-z0-9_]+'
-                       r'/[a-z0-9_]+/config$')
+                       r'/[a-z0-9_]+/config\Z')       # \Z, not '$': no trailing '\n'
 
 
 def own_topic(topic) -> bool:

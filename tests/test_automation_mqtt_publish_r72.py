@@ -107,6 +107,26 @@ class ExecutorTest(unittest.TestCase):
             self.assertEqual(not errors, ok, (name, errors))
 
 
+class EditorAndStore(unittest.TestCase):
+    """ gap audit R72: the planner's rules tab builds its form from rule_api.fields and stores through rules_store -
+    neither knew mqtt_publish, so the action could not be made in the GUI and a stored one was refused """
+    def test_form_fields(self):
+        from automation import rule_api
+        self.assertIn('mqtt_publish', rule_api.kinds()['action'])
+        fields = {f['key']: f for f in rule_api.fields('mqtt_publish', 'action')}
+        self.assertEqual(set(fields), {'name', 'on', 'off'})
+        self.assertTrue(fields['name']['required'])
+        self.assertEqual(fields['on']['default'], 'ON')
+        self.assertIn('MQTT', rule_api.describe(R.new_rule('r', {'type': 'alarm', 'alarm': 'conn'},
+                                                              [{'type': 'mqtt_publish', 'name': 'door'}])))
+
+    def test_stored(self):
+        from automation import rules_store as rs
+        rule = R.new_rule('r', {'type': 'alarm', 'alarm': 'conn'},
+                          [{'type': 'mqtt_publish', 'name': 'door', 'on': 'open', 'off': 'closed'}])
+        self.assertEqual(rs.check_rule(rule), [])
+
+
 class ServiceTest(unittest.TestCase):
     """ MqttService.publish_rule: only <prefix>/rule/<name>, retained; never a free topic """
     def setUp(self):

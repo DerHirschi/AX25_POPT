@@ -21,6 +21,7 @@ from gui.settings import web_apply
 from gui.settings import web_model as wm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import remote_fields
 
 ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
@@ -286,7 +287,19 @@ class WebSettings(SettingsTab):
     def _map_answer(self, mode, ok, answer):
         if mode != self._map_shown:
             return                          # the choice changed meanwhile: its own answer follows
-        self._show_map_hint(wm.map_source_hint(mode, self._lang, info_fn=lambda _m: answer if ok else None))
+        again = self.__dict__.setdefault('_map_again', AskAgain())
+        if not ok:
+            # NETMAP-LEER (R73): no answer is not 'missing' - unchecked shown, asked again later
+            self._show_map_hint(wm.map_source_unchecked(mode, self._lang))
+
+            def retry():
+                if mode == self._map_shown:
+                    self._map_shown = None
+                    self._update_map_hint(mode)
+            after_again(self, again, retry)
+            return
+        again.answered()
+        self._show_map_hint(wm.map_source_hint(mode, self._lang, info_fn=lambda _m: answer))
 
     def _show_map_hint(self, hint):
         try:

@@ -181,6 +181,8 @@ class PRPShellSection(ttk.LabelFrame):
         for col in ('a', 'b'):
             self.tree.column(col, width=110, stretch=True)
         self.tree.grid(row=0, column=0, rowspan=2, sticky='nw', padx=6, pady=(2, 2))
+        # R72 gap audit: a click on a pair fills own and peer (renew or remove without typing both again)
+        self.tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
         pair = ttk.Frame(box)
         pair.grid(row=0, column=1, sticky='w', padx=6, pady=2)
         ttk.Label(pair, text=self._get('prp_sh_own')).grid(row=0, column=0, sticky='w', padx=(0, 4))

@@ -56,10 +56,10 @@ ENTITY_GROUPS = {
 }
 
 DEFAULT_DISCOVERY_PREFIX = 'homeassistant'
-_HOST_RE = re.compile(r'^[A-Za-z0-9._:\-\[\]%]*$')
+_HOST_RE = re.compile(r'^[A-Za-z0-9._:\-\[\]%]*\Z')      # \Z, not '$': no trailing '\n' (SECURITY>WEB-67 KANN 1)
 # topic levels: letters, digits, '_', '-' and '/' between levels; never a wildcard, no leading or double '/'
-_PREFIX_RE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$')
-_CLIENT_ID_RE = re.compile(r'^[A-Za-z0-9_-]*$')
+_PREFIX_RE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\Z')
+_CLIENT_ID_RE = re.compile(r'^[A-Za-z0-9_-]*\Z')
 _CTRL_RE = re.compile(r'[\x00-\x1f\x7f]')
 
 

@@ -54,8 +54,8 @@ SHIPPED_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
                            'cfg', 'sysprofile')
 OVERRIDE_DIR = os.path.join(CFG_data_path, CFG_usertxt_path, 'sysprofile')
 
-_ID_RE = re.compile(r'^[a-z0-9][a-z0-9.-]{0,31}$')
-_VERSION_SPEC_RE = re.compile(r'^(>=|<|==)\s*([0-9][0-9A-Za-z.\-_]{0,23})$')
+_ID_RE = re.compile(r'^[a-z0-9][a-z0-9.-]{0,31}\Z')
+_VERSION_SPEC_RE = re.compile(r'^(>=|<|==)\s*([0-9][0-9A-Za-z.\-_]{0,23})\Z')
 _VERSION_TOKEN_RE = re.compile(r'[0-9]+|[a-z]+')
 _EMPTY = MappingProxyType({})
 

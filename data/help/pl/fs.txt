@@ -1,0 +1,48 @@
+# Pomoc CLI PoPT (fs, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+@short Obszar plików: wyświetlanie i pobieranie plików
+@syntax FS
+@syntax FS <polecenie> [nazwa]
+FS otwiera obszar plików tej stacji (jeśli sysop go udostępnia).
+Znak zachęty FS:/folder> - polecenia jak w filesurf OpenBCM:
+ DIR [folder]   lista plików        CD <folder> | .. | /  zmiana folderu
+ GET <plik>     pobierz: DIDADIT, jeśli twoja stacja go zgłasza, inaczej
+                AutoBIN
+ BGET <plik>    AutoBIN (też RPRG)    YGET <plik>  YAPP (też RYAPP)
+ DGET <plik>    DIDADIT               INFO <plik>  rozmiar i data
+ NEW [dni]      nowe pliki (domyślnie 7 dni)
+ QUIT           opuść obszar plików   //<polecenie>  zwykłe polecenie CLI
+FS <polecenie> wykonuje jedno polecenie bez trybu, np. FS GET czytaj.txt
+Przed YGET uruchom odbiór YAPP w terminalu. Pliki na godzinę i rozmiar
+pliku ogranicza sysop.
+Wysyłanie (tylko po logowaniu SYS, jeśli sysop pozwala):
+ PUT [nazwa]    wyślij jeden plik (YPUT/WYAPP, BPUT/WPRG, DPUT określają
+                protokół); potem w ciągu 120 s wyślij plik
+ UPL            własne uploady czekające na zwolnienie
+ UDEL <plik>    usuń własny upload
+Uploady czekają w kwarantannie, aż sysop zwolni je poleceniem
+RELEASE <call> <plik> do bieżącego folderu.
+Serwer YAPP (jeśli sysop pozwala): terminal YAPP może też zażądać pliku bez
+FS ("Receive Init" ze ścieżką od korzenia, np. mapy/jo40.png). Obowiązują
+te same limity co przy YGET.
+Pliki prywatne (jeśli sysop je oferuje, tylko po logowaniu SYS):
+ PRIVAT/        folder z plikami tylko dla twojego znaku (bez SSID).
+                Nazwa PRIVAT jest taka sama w każdym języku.
+ GET PRIVAT/<plik>, INFO PRIVAT/<plik>, UDEL PRIVAT/<plik>, CD PRIVAT
+Prywatne znaczy tylko: nie na liście innych. NIE znaczy poufne: radio jest
+otwarte i nieszyfrowane, każdy transfer (GET, BGET, YGET) można odczytać
+otwartym tekstem. Serwer YAPP nigdy nie udostępnia plików prywatnych.
+Sysop: RELEASE <call> <plik> TO <znak docelowy> przenosi upload do folderu
+PRIVAT celu (data/ft_share_private/<CALL>/). Uwaga: jeśli SSID (np.
+MD1ABC-7) ma w UserDB własne hasło SYS innej osoby, ta osoba widzi pliki
+prywatne MD1ABC.
+Rozgłoszenie PACSAT (tylko z prawem pacsat_tx, po logowaniu SYS):
+ PACSAT <plik>            dodaj plik z folderu do rozgłoszenia
+ PACSAT PRIVAT/<plik>     własny plik prywatny
+ PACSAT UPL/<plik>        własny zakończony upload z kwarantanny
+ PACSAT [LIST]  własne rozgłoszenia     PACSAT DEL <nazwa>  wycofaj
+Serwer nadaje plik z twoim znakiem jako nadawcą. Limity: rozmiar, liczba
+na dzień, miejsce dla wszystkich użytkowników (sysop: zakładka PACSAT).
+Sysop: prawo pacsat_tx nadaje się tylko dla znaku w UserDB, nigdy przez
+poziom ani przez "all" (także nie adminom). Za treść w eterze odpowiada
+stacja: kto nadaje pacsat_tx, zezwala na nadawanie bez wcześniejszej
+kontroli. Każde rozgłoszenie jest zgłaszane (powiadomienie, log).

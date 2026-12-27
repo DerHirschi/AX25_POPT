@@ -268,6 +268,22 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertTrue(self.done(win))
         self.assertEqual(win._action.cget('text'), tr('cw_failed').format('invalid filter 2'))
 
+    def test_rate_spinboxes_range_as_the_core(self):
+        """ R72 gap audit: rate_window 1..120 (cfg/converse_cfg.GUARD_RANGES), not 0..2000 as the other rates """
+        from cfg.converse_cfg import GUARD_RANGES
+        win = self.open()
+
+        def boxes(w):
+            for child in w.winfo_children():
+                if child.winfo_class() == 'TSpinbox':
+                    yield child
+                yield from boxes(child)
+        by_var = {str(b.cget('textvariable')): b for b in boxes(win)}
+        for key, var in win._rate_vars.items():
+            box = by_var[str(var)]
+            self.assertEqual((float(box.cget('from')), float(box.cget('to'))),
+                             tuple(float(v) for v in GUARD_RANGES[key]), key)
+
     def test_trace_hides_user_texts_and_saves_hidden(self):
         self.connect()
         win = self.open()

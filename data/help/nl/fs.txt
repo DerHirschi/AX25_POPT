@@ -1,0 +1,49 @@
+# PoPT CLI-hulp (fs, nl) - regels <= 79 tekens, zie data/help/README.txt
+@short Bestandsgebied: bestanden tonen en ophalen
+@syntax FS
+@syntax FS <opdracht> [naam]
+FS opent het bestandsgebied van dit station (als de sysop het vrijgeeft).
+Prompt FS:/map> - de opdrachten zoals bij OpenBCM-filesurf:
+ DIR [map]      bestanden tonen     CD <map> | .. | /   map wisselen
+ GET <bestand>  ophalen: DIDADIT als je station het meldt, anders AutoBIN
+ BGET <bestand> AutoBIN (ook RPRG)    YGET <bestand>  YAPP (ook RYAPP)
+ DGET <bestand> DIDADIT               INFO <bestand>  grootte en datum
+ NEW [dagen]    nieuwe bestanden (standaard 7 dagen)
+ QUIT           bestandsgebied verlaten  //<opdracht>  gewone CLI-opdracht
+FS <opdracht> voert één opdracht uit zonder de modus, bv. FS GET lees.txt
+Start vóór YGET de YAPP-ontvangst in je terminal. Bestanden per uur en
+bestandsgrootte begrenst de sysop.
+Uploaden (alleen na SYS-login, als de sysop het toestaat):
+ PUT [naam]     één bestand sturen (YPUT/WYAPP, BPUT/WPRG, DPUT noemen het
+                protocol); daarna binnen 120 s het bestand sturen
+ UPL            eigen uploads die op vrijgave wachten
+ UDEL <bestand> eigen upload wissen
+Uploads blijven in quarantaine tot de sysop ze met
+RELEASE <call> <bestand> in de huidige map vrijgeeft.
+YAPP-server (als de sysop het toestaat): een YAPP-terminal kan een bestand
+ook zonder FS opvragen ("Receive Init" met het pad vanaf de wortel, bv.
+kaarten/jo40.png). Dezelfde grenzen als bij YGET gelden.
+Privé-bestanden (als de sysop ze aanbiedt, alleen na SYS-login):
+ PRIVAT/        map met bestanden alleen voor jouw roepnaam (zonder SSID).
+                De naam PRIVAT blijft in elke taal gelijk.
+ GET PRIVAT/<bestand>, INFO PRIVAT/<bestand>, UDEL PRIVAT/<bestand>, CD PRIVAT
+Privé betekent alleen: niet in de lijst van anderen. Het betekent NIET
+vertrouwelijk: radio is open en onversleuteld, elke overdracht (GET, BGET,
+YGET) is als platte tekst mee te lezen. De YAPP-server geeft geen privé-
+bestanden.
+Sysop: RELEASE <call> <bestand> TO <doel-call> zet een upload in de map
+PRIVAT van het doel (data/ft_share_private/<CALL>/). Let op: heeft een SSID
+(bv. MD1ABC-7) in de UserDB een eigen SYS-wachtwoord van een andere
+persoon, dan ziet die persoon de privé-bestanden van MD1ABC.
+PACSAT-uitzending (alleen met het recht pacsat_tx, na SYS-login):
+ PACSAT <bestand>         bestand van de map in de uitzending zetten
+ PACSAT PRIVAT/<bestand>  eigen privé-bestand
+ PACSAT UPL/<bestand>     eigen voltooide upload uit de quarantaine
+ PACSAT [LIST]  eigen uitzendingen      PACSAT DEL <naam>  terugtrekken
+De server zendt het bestand met jouw roepnaam als afzender. Grenzen:
+grootte, aantal per dag, ruimte voor alle gebruikers (sysop: tab PACSAT).
+Sysop: het recht pacsat_tx bestaat alleen per roepnaam in de UserDB, nooit
+via een niveau en nooit via "all" (ook niet voor admins). Het station is
+aansprakelijk voor de inhoud op de radio: wie pacsat_tx geeft, geeft
+zendtoestemming zonder voorafgaande controle. Elke uitzending wordt gemeld
+(melding, log).

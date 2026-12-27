@@ -216,7 +216,7 @@ def _boot_onewire(boot_configs=BOOT_CONFIGS):
                 texts.append(sub)
         pins = []
         for line in '\n'.join(texts).splitlines():
-            m = re.match(r'^\s*dtoverlay\s*=\s*w1-gpio[\w-]*\s*(,.*)?$', line)
+            m = re.match(r'^\s*dtoverlay\s*=\s*w1-gpio[\w-]*\s*(,.*)?\Z', line)
             if m:
                 pin = re.search(r'gpiopin\s*=\s*(\d+)', m.group(1) or '')
                 pins.append(int(pin.group(1)) if pin else W1_DEFAULT_PIN)

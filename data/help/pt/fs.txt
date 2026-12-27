@@ -1,0 +1,49 @@
+# Ajuda CLI PoPT (fs, pt) - linhas <= 79 caracteres, ver data/help/README.txt
+@short Área de ficheiros: listar e buscar ficheiros
+@syntax FS
+@syntax FS <comando> [nome]
+FS abre a área de ficheiros desta estação (se o sysop a ativar).
+Prompt FS:/pasta> - os comandos como no filesurf do OpenBCM:
+ DIR [pasta]    listar ficheiros    CD <pasta> | .. | /  mudar de pasta
+ GET <ficheiro> buscar: DIDADIT se a tua estação o anuncia, senão AutoBIN
+ BGET <fich.>   AutoBIN (também RPRG)  YGET <fich.>  YAPP (também RYAPP)
+ DGET <fich.>   DIDADIT                INFO <fich.>  tamanho e data
+ NEW [dias]     ficheiros novos (7 dias por omissão)
+ QUIT           sair da área          //<comando>  comando CLI normal
+FS <comando> executa um comando sem o modo, p. ex. FS GET leiame.txt
+Inicia a receção YAPP no teu terminal antes de YGET. O sysop limita os
+ficheiros por hora e o tamanho.
+Envio (só após o login SYS, se o sysop permitir):
+ PUT [nome]     enviar um ficheiro (YPUT/WYAPP, BPUT/WPRG, DPUT indicam o
+                protocolo); depois enviar o ficheiro em 120 s
+ UPL            próprios uploads à espera de libertação
+ UDEL <fich.>   apagar um upload próprio
+Os uploads ficam em quarentena até o sysop os libertar com
+RELEASE <call> <ficheiro> para a pasta atual.
+Servidor YAPP (se o sysop permitir): um terminal YAPP também pode pedir um
+ficheiro sem FS ("Receive Init" com o caminho desde a raiz, p. ex.
+mapas/jo40.png). Valem os mesmos limites que em YGET.
+Ficheiros privados (se o sysop os oferecer, só após o login SYS):
+ PRIVAT/        pasta com ficheiros só para o teu indicativo (sem SSID).
+                O nome PRIVAT é igual em todas as línguas.
+ GET PRIVAT/<fich.>, INFO PRIVAT/<fich.>, UDEL PRIVAT/<fich.>, CD PRIVAT
+Privado significa só: não está na lista dos outros. NÃO significa
+confidencial: o rádio é aberto e sem cifra, toda a transferência (GET,
+BGET, YGET) lê-se em texto claro. O servidor YAPP nunca dá ficheiros
+privados.
+Sysop: RELEASE <call> <ficheiro> TO <indicativo alvo> põe um upload na
+pasta PRIVAT do alvo (data/ft_share_private/<CALL>/). Atenção: se um SSID
+(p. ex. MD1ABC-7) tem na UserDB uma senha SYS própria de outra pessoa,
+essa pessoa vê os ficheiros privados de MD1ABC.
+Difusão PACSAT (só com o direito pacsat_tx, após o login SYS):
+ PACSAT <ficheiro>        pôr um ficheiro da pasta na difusão
+ PACSAT PRIVAT/<fich.>    ficheiro privado próprio
+ PACSAT UPL/<fich.>       upload completo próprio da quarentena
+ PACSAT [LIST]  difusões próprias       PACSAT DEL <nome>  retirar
+O servidor envia o ficheiro com o teu indicativo como origem. Limites:
+tamanho, número por dia, espaço para todos os utilizadores (sysop:
+separador PACSAT).
+Sysop: o direito pacsat_tx só se dá por indicativo na UserDB, nunca por
+um nível nem por "all" (nem a admins). A estação responde pelo conteúdo
+no ar: quem dá pacsat_tx autoriza emitir sem controlo prévio. Cada difusão
+é comunicada (notificação, log).

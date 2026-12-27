@@ -84,7 +84,9 @@ class AnswerKeep:
         return out
 
     def _young(self, e, now) -> bool:
-        return now - e['wall'] < self._ttl      # a clock set back: kept (a repeat finds it, never runs twice)
+        # a clock set back up to the TTL: kept (a repeat finds it, never runs twice); further in the future it is
+        # an old leftover and goes (SECURITY>PRP-86 KANN 1) - the hub checks DUP_TTL_S by its own clock anyway
+        return -self._ttl < now - e['wall'] < self._ttl
 
     # ------------------------------------------------------------------ state
     def refusing(self) -> bool:

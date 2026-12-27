@@ -134,7 +134,8 @@ Answer: `84 | STATUS | PIN (1) | RESULT (1) | LEVEL (1)`
   - written before the service runs (answer `null`: running) and again with the answer; a write error means BUSY,
     nothing switches;
   - per peer, service, REQ_ID and DATA with the answer; at most 256 entries, each at most `UI_DUP_TTL_S`
-    (180 s) old by the wall clock; older ones are dropped on load and on save;
+    (180 s) old by the wall clock and not more than that ahead of it (a clock set back, SECURITY>PRP-86 KANN 1);
+    others are dropped on load and on save;
   - written atomically: `<file>.new` (exclusive, no link followed, 0600), fsync, `os.replace`, fsync of the folder;
     a link as the file or as `<file>.new` is never followed;
   - at the start only entries younger than the TTL are loaded: a repeat of one of them gets the stored answer
@@ -282,6 +283,8 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
   - Any error in the handler gives `BUSY` or `HW_ERROR`, never a switch.
   - An unreadable setting means off: an unreadable `remote_set` is not released, an unreadable `remote_max_s` is
     the default, unreadable `ui_gpio_enabled` means not registered.
+  - A release counts only when exactly `True`: `remote_read` and `remote_set` of a pin, `remote_read` of a sensor
+    in `remote_sensors` (`poptGPIO/remote_gpio.py`); any other value is not released (R72).
 - The handler runs in the hub thread. It never waits on the port thread; it waits on the GPIO hardware thread for
   at most 2 s (`BUSY`).
 - **Rate limit:** the hub allows one open request per peer. In addition the handler answers at most 30 requests

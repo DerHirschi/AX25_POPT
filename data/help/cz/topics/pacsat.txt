@@ -33,3 +33,6 @@ monitoru.
 Jen v konfiguračním souboru: jak často vlastní server opakuje hlavičku a
 nejmenší odstup, než se vyžádaný kus vyšle znovu. Obojí je jemné ladění
 protokolu.
+Uživatelé s právem pacsat_tx (jen pro jednu značku, nikdy přes "all")
+vkládají soubory z oblasti souborů pomocí FS PACSAT <soubor>; meze v rámečku
+"Vlastní server". Za obsah ve vysílání odpovídá stanice.

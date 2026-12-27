@@ -117,7 +117,8 @@ class TestPage(Page):
         hint = get_strTab('rgui_short_remote_system', self.tab._lang, warning=False)     # R70: a short line, the text
         full = get_strTab('rgui_hint_remote_system', self.tab._lang, warning=False)      # in full as the tooltip
         self.assertIn(full, [t._text for t in self.tab._tooltips if t._widget is box])
-        texts = [str(w.cget('text')) for w in box.master.winfo_children() if isinstance(w, ttk.Label)]
+        rows = box.master.master     # N201: the box sits in a row frame (with 'secrets without TLS'), the hint under it
+        texts = [str(w.cget('text')) for w in rows.winfo_children() if isinstance(w, ttk.Label)]
         self.assertIn(hint, texts)
 
     def test_switch_on_asks_no_saves_nothing(self):

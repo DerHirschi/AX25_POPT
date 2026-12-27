@@ -80,6 +80,9 @@ CLI_FUNCTION_RIGHTS = {
 CLI_EXPLICIT_RIGHTS = {
     'gpio_read': 'GPIO lesen, nur dieses Rufzeichen (gpio_read)',
     'gpio_set':  'GPIO schalten, nur dieses Rufzeichen, mit gpio_read (gpio_set)',
+    # R72 PRIO 110 (KOORDINATION>FILETRANSFER-64, SECURITY SOLL 3): FS PACSAT - put a file into the PACSAT broadcast
+    # (cli_cmd_share.RIGHT_PACSAT_TX), never through 'all': sending on the air under the station's responsibility
+    'pacsat_tx': 'PACSAT: Datei als Rundsendung einstellen, nur dieses Rufzeichen (pacsat_tx)',
 }
 
 CLI_DEF_CMD_CONV  = []     # the converse engine reads every line itself (TNN names, R42 gap audit)

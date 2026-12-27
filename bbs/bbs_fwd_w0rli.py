@@ -25,7 +25,7 @@ REV_FWD = b'F>\r'
 _RESPONSE = {'O': FWD_RESP_OK, 'Y': FWD_RESP_OK, 'N': FWD_RESP_N_OK, 'R': FWD_RESP_REJ,
              'L': FWD_RESP_LATER, 'H': FWD_RESP_HLD, 'E': FWD_RESP_ERR}
 
-_SEND_CMD = re.compile(r'^S([BPT]?)\s+(\S.*)$', re.IGNORECASE)
+_SEND_CMD = re.compile(r'^S([BPT]?)\s+(\S.*)\Z', re.IGNORECASE)
 
 
 def norm_fwd_mode(value) -> str:

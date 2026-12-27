@@ -66,7 +66,7 @@ SUB_QUEUE_MAX = 4000                            # events waiting in one subscrip
 HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the waits between attempts
 RECENT_DONE_MAX = 256                           # job_done seen before its request's answer bound the job ...
 RECENT_KEEP_S = 30.0                            # ... kept at most this long (a result is not held longer)
-PIN_RE = re.compile(r'^[0-9a-f]{64}$')
+PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
 STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
@@ -132,6 +132,33 @@ def loopback_address(host: str, port: int):
     return addrs[0]
 
 
+def is_private_address(host) -> bool:
+    """ N199: is host (an IP address as text, '[...]' allowed) a private one (core.security.private_source)?
+    No name resolution; anything else, or an error of the helper: False. For the profile check of the GUI
+    (gui/remote_connect/connect_model), which may import only the facade (test_ui_port_arch_s2) """
+    try:
+        from core.security.private_source import is_private_source
+        return is_private_source(str(host).strip().strip('[]')) is True
+    except Exception:       # noqa: BLE001 - fail closed
+        return False
+
+
+def plain_address(host: str, port: int):
+    """ N199 (home network without TLS): the address to connect to without TLS - the name resolved, and only if
+    every address it resolves to is a private one (core.security.private_source: loopback, 10/8, 172.16/12,
+    192.168/16, link-local, fc00::/7; never CGNAT or a public one), so the password never goes in clear text
+    to the internet; None otherwise (fail closed) """
+    try:
+        from core.security.private_source import is_private_source
+        infos = socket.getaddrinfo(str(host).strip().strip('[]'), port, type=socket.SOCK_STREAM)
+        addrs = [info[4][0] for info in infos]
+        if not addrs or not all(is_private_source(a) is True for a in addrs):
+            return None
+    except Exception:       # noqa: BLE001 - no name, no helper, any error: no plain connection
+        return None
+    return addrs[0]
+
+
 def _is_ip(host: str) -> bool:
     try:
         ipaddress.ip_address(str(host).strip('[]'))
@@ -156,9 +183,9 @@ class _Conn:
     def open(self, timeout: float = CONNECT_TIMEOUT_S):
         target = self.host.strip('[]')
         if not self.tls:
-            target = loopback_address(self.host, self.port)
-            if target is None:          # never plain to an address outside this computer
-                raise ConnectionRefusedError('plain HTTP only to this computer')
+            target = plain_address(self.host, self.port)
+            if target is None:          # N199: never plain to an address outside the home network
+                raise ConnectionRefusedError('plain HTTP only to this computer or the home network')
         sock = socket.create_connection((target, self.port), timeout=timeout)
         try:
             if self.tls:
@@ -366,8 +393,8 @@ class NetClient(UiClient):
 
     def _login_steps(self, gen, call, password) -> tuple:
         """ (info, '') or (info or None, 'Class: text'); nothing of the password in either """
-        if not self.tls and loopback_address(self.host, self.port) is None:
-            return None, 'Refused: TLS is needed outside this computer'
+        if not self.tls and plain_address(self.host, self.port) is None:
+            return None, 'Refused: without TLS only this computer or home network addresses'
         try:
             ctl = self._open()
         except CertProblem as ex:
@@ -511,7 +538,9 @@ class NetClient(UiClient):
             log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
                           "NetClient: query_async '(unregistered)' refused: unknown query")
             return 0
-        deadline = queries.SLOW_DEADLINE_S if q.slow else REQUEST_TIMEOUT_S
+        # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
+        # round must not let it run out), never shorter than one request
+        deadline = queries.SLOW_DEADLINE_S if q.slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
         ticket = self._tickets.new(name, done, owner, deadline)
         if not ticket:
             log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', q.name),

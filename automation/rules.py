@@ -77,8 +77,8 @@ TEXT_EVENT_MAX = 128            # length of the key of an event
 
 DX_MAX_MIN = (5, 480)            # same range as dx_mode_cfg max_min
 DX_BY = ('hand', 'dx_alarm', 'rule', 'cli')       # who switched the DX mode (core/dx_mode.py start/stop by)
-_HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
-_VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
+_HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)\Z')
+_VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}\Z')
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -179,7 +179,7 @@ def _check_part(part: dict, kinds, what: str) -> list:
         if 'port' in part and (not isinstance(part['port'], int) or isinstance(part['port'], bool)
                                or part['port'] < 0):
             errors.append(f"{what}: port must be a port number")
-    if kind == 'cli' and not re.match(r'^[A-Za-z][A-Za-z0-9]{0,11}$', str(part.get('command', ''))):
+    if kind == 'cli' and not re.match(r'^[A-Za-z][A-Za-z0-9]{0,11}\Z', str(part.get('command', ''))):
         errors.append(f"{what}: command must be 1-12 letters/digits")
     return errors
 

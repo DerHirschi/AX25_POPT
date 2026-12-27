@@ -12,6 +12,7 @@ from datetime import datetime
 from tkinter import messagebox, ttk
 
 from cfg.route_audit_cfg import CFG_KEY, REPORT_LIMITS, normalize_route_audit_cfg
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.guiMain.core_cfg_area import STALE, CoreCfgArea, _alive, stale_text
 from gui.guiMain.ui_access import core_call_then, core_query
 
@@ -106,7 +107,13 @@ class ReportDialog(tk.Toplevel):
             return normalize_route_audit_cfg(None)
 
     def _auto_read(self, ok):
-        if not ok or not _alive(self):
+        if not _alive(self):
+            return
+        if not ok:
+            # NETMAP-LEER (R73): no answer - read again later, the switch stays off until the core's value is there
+            if getattr(self, '_auto_again', None) is None:
+                self._auto_again = AskAgain()
+            after_again(self, self._auto_again, lambda: self.area.read(self._auto_read))
             return
         cfg = self._cfg()
         self.auto_var.set(cfg['report_auto'])

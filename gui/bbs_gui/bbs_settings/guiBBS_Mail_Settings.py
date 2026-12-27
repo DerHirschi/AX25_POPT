@@ -16,6 +16,7 @@ from cfg.mail_srv_cfg import (GROUP_CASES, NNTP_NUMBERS, POP3_NUMBERS, SMTP_NUMB
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import attach_texts
 
 NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
@@ -416,11 +417,25 @@ class BBSMailSrvSettings(ttk.Frame):
                 self._scfg = dict(getNew_smtp_cfg(), **res[1]['smtp'])
                 self._fill_smtp(self._scfg)
             self._loaded = True
+            if getattr(self, '_cfg_again', None) is not None:
+                self._cfg_again.answered()
+        elif not self._loaded:
+            # NETMAP-LEER (R73): no answer - read again later (before: _loaded stayed False, edits not saved)
+            if getattr(self, '_cfg_again', None) is None:
+                self._cfg_again = AskAgain()
+            after_again(self, self._cfg_again, self.reload)
 
     def _state_answer(self, res):
         if res[0] != 'ok' or not isinstance(res[1], dict):
             self._show_state_text(str(res[1] or '-'))
+            if self._link is not None:      # NETMAP-LEER (R73): the state asked again later
+                if getattr(self, '_state_again', None) is None:
+                    self._state_again = AskAgain()
+                after_again(self, self._state_again,
+                            lambda: when_done(self, self._link.request('bbs.mailsrv_state'), self._state_answer))
             return
+        if getattr(self, '_state_again', None) is not None:
+            self._state_again.answered()
         parts = []
         for server, name, tls in (('pop3', 'POP3', 'STLS'), ('nntp', 'NNTP', 'STARTTLS'),
                                   ('smtp', 'SMTP', 'STARTTLS')):

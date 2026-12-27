@@ -27,7 +27,7 @@ MAX_CALLS = 200             # entries per port
 MAX_STATIONS = 32
 MAX_PORT_ID = 255
 NO_ALLOW_TYPES = ('TELNET',)  # own login there; BPQ offers VALIDCALLS on radio ports only, too (TestBBS point 8)
-_ENTRY_RE = re.compile(r'^([A-Z0-9*?]{1,10})(?:-(\d{1,2}))?$')
+_ENTRY_RE = re.compile(r'^([A-Z0-9*?]{1,10})(?:-(\d{1,2}))?\Z')
 
 
 def port_type(port_id) -> str:
