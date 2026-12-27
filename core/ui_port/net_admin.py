@@ -169,6 +169,43 @@ def _cfg_items(name, args):
     return [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
 
 
+# ------------------------------------------------------- facade setters: the cfg.set rules (SECURITY>RECHTE-41)
+# A command that writes config areas itself (not cfg.set) names here what it would write: items(args) ->
+# [(area, old value, new value)], computed the way the command does. Its areas then get the same checks as
+# cfg.set - REMOTE_SYSTEM for a program/file field (FILE_AREAS), step-up and the notice for an endpoint, '***'
+# unchanged. A new such command without an entry here bypasses gui.remote_system (S2: sched.set_options wrote
+# planner_cfg.cmd_enabled from the net; the Testwache's guard test looks for the next one)
+def _planner_items(args):
+    from cfg.popt_config import POPT_CFG
+    from cfg.planner_cfg import normalize_planner_cfg
+    from schedule.plan_view import cfg_with_options
+    stored = POPT_CFG.get_planner_cfg() or {}
+    options = args['options']
+    if not isinstance(options, dict):
+        raise TypeError('options: a dict')
+    # the old value as the command sees it (a missing key: its default) - a default is no change of the client
+    return [('planner_cfg', normalize_planner_cfg(stored), cfg_with_options(stored, options))]
+
+
+FACADE_ITEMS = {
+    'sched.set_options': _planner_items,
+}
+# a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
+CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'})}
+
+
+def _items3(name, args) -> list:
+    """ (area, old, new) of cfg.set / cfg.set_many (old: the stored area) or of a facade setter """
+    if name in FACADE_ITEMS:
+        return list(FACADE_ITEMS[name](args))
+    return [(area, _stored(area), value) for area, value in _cfg_items(name, args)]
+
+
+def _closing(area, key, new) -> bool:
+    """ key of area is a CLOSE_ALWAYS switch and new sets it off """
+    return key in CLOSE_ALWAYS.get(area, ()) and isinstance(new, dict) and new.get(key) is False
+
+
 # ------------------------------------------------------------------ cfg.set: fields on this computer (CORE-72)
 # cfg/schema LOCAL_FIELDS name a program, file, device or network endpoint of this computer. From the net:
 #   FILE_AREAS (program, file, device): only with gui.remote_system (REMOTE_SYSTEM_TEXT) - else the switch were
@@ -307,9 +344,9 @@ def run_cmd_widened(old, new) -> bool:
 
 def _cfg_rule(name):
     def rule(args, rec):
-        """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72) """
-        for area, value in _cfg_items(name, args):
-            old = _stored(area)
+        """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72);
+        cfg.set, cfg.set_many and the facade setters (FACADE_ITEMS) """
+        for area, old, value in _items3(name, args):
             if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
                 return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
             if area == PRP_RUN_CMD_AREA and run_cmd_widened(old, value):
@@ -319,7 +356,7 @@ def _cfg_rule(name):
                 if why:
                     return why
             files, _net = cfg_hits(area, old, value)
-            if files:
+            if [k for k in files if not _closing(area, k, value)]:
                 return REMOTE_SYSTEM_TEXT
         return ''
     return rule
@@ -342,15 +379,14 @@ def _cfg_secret(key) -> bool:
 
 def _cfg_step_up(name, args) -> str:
     """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
-    for area, value in _cfg_items(name, args):
-        old = _stored(area)
+    for area, old, value in _items3(name, args):
         if cfg_hits(area, old, value)[1] or new_leaves(old, value, _cfg_secret):
             return 'switch'
     return ''
 
 
 def _cfg_endpoints(name, args) -> list:
-    return [f'{area}.{k}' for area, value in _cfg_items(name, args) for k in cfg_hits(area, _stored(area), value)[1]]
+    return [f'{area}.{k}' for area, old, value in _items3(name, args) for k in cfg_hits(area, old, value)[1]]
 
 
 ARG_RULES = {
@@ -359,6 +395,7 @@ ARG_RULES = {
     'cfg.set': _cfg_rule('cfg.set'),
     'cfg.set_many': _cfg_rule('cfg.set_many'),
 }
+ARG_RULES.update({name: _cfg_rule(name) for name in FACADE_ITEMS})
 ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
 
 
@@ -383,6 +420,8 @@ def _account_step_up(name, args, rec) -> str:
             if area in RIGHTS_AREAS and _rm('rights_opening')('cfg.set', {'area': area, 'value': value}):
                 return 'switch'
         return _cfg_step_up(name, args)
+    if name in FACADE_ITEMS:
+        return _cfg_step_up(name, args)                     # an endpoint or a secret it sets (CORE-72)
     return ''
 
 # ---------------------------------------------------------------------------------------------- web.gui (area)
@@ -532,7 +571,7 @@ def plan_notice(entry, args, rec):
                 kind, target = f'remote_{f5}', safe_text(str((args or {}).get('call', '')), 12)
         if not kind and name in STEP_UP_ALWAYS:
             kind = 'remote_f5'
-        if not kind and name in ('cfg.set', 'cfg.set_many'):
+        if not kind and (name in ('cfg.set', 'cfg.set_many') or name in FACADE_ITEMS):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
                 kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)

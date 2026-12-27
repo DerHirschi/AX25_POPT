@@ -28,7 +28,7 @@ REC = SimpleNamespace(account='MD5ADM')
 WRITERS = {
     'cfg.set': 'the rule itself (ARG_RULES)',
     'cfg.set_many': 'the rule itself (ARG_RULES)',
-    'sched.set_options': 'planner_cfg incl. cmd_enabled (LOCAL_FIELDS) - case BypassCases',
+    'sched.set_options': 'planner_cfg incl. cmd_enabled (LOCAL_FIELDS) - case BypassCases (FACADE_ITEMS)',
     'aprs.settings_save': 'aprs_ais (ais_host), aprs_srv (on, bind, port, allow, public, secret) - case BypassCases',
     'bbs.mailsrv_apply': 'bbs_mail_servers (on, bind, port, tls_cert, tls_key ...) - case BypassCases',
     'dx.set_cfg': 'dx_mode_cfg: no LOCAL_FIELDS area',
@@ -123,7 +123,7 @@ def _set(key, value, sub=None):
 
 
 class BypassCases(Base):
-    @unittest.expectedFailure       # SECURITY>KOORDINATION-461 a: owner DEV-Rechte (fix pending)
+    # SECURITY>KOORDINATION-461 a: fixed by DEV-Rechte (net_admin.FACADE_ITEMS, R71)
     def test_sched_set_options_cmd_enabled(self):
         self.assertNoBypass(Verdict.of('sched.set_options', {'options': {'cmd_enabled': True}}),
                             Verdict.cfg_set('planner_cfg', _set('cmd_enabled', True)))
