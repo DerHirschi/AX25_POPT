@@ -79,10 +79,11 @@ class _Out:
 
 
 class _Service:
-    __slots__ = ('name', 'handler', 'max_digis', 'enabled')
+    __slots__ = ('name', 'handler', 'max_digis', 'enabled', 'keep', 'refusal')
 
-    def __init__(self, name, handler, max_digis, enabled):
+    def __init__(self, name, handler, max_digis, enabled, keep=None, refusal=None):
         self.name, self.handler, self.max_digis, self.enabled = name, handler, max_digis, enabled
+        self.keep, self.refusal = keep, refusal     # L1: answers kept on disk (answer_keep.py)
 
 
 class _Answered:
@@ -165,7 +166,7 @@ class PRPDatagramHub:
     def __init__(self, store, send_ui, quiet_for, enabled=lambda: False, cfg=lambda: {}, clock=time.monotonic,
                  rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: (),
                  obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None, port_call=None,
-                 req_id_start=None):
+                 req_id_start=None, answer_keep=None):
         """ store: ui_sig.UISigStore; send_ui(port_id, own, peer, vias, info) puts one UI frame out (PID F0);
         quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings;
         own_calls() -> calls of this station (frames from them are echoes, dropped).
@@ -174,7 +175,9 @@ class PRPDatagramHub:
         port_call(port_id) -> own call for broadcast GAPS (PRPDAT is a destination only, never a source);
         None: the first of own_calls().
         req_id_start() -> the first REQ_ID per peer (SECURITY>KOORDINATION-540 K5: random after a restart, so a
-        request after a restart does not meet the answer cache of the peer with an old REQ_ID; tests: fixed) """
+        request after a restart does not meet the answer cache of the peer with an old REQ_ID; tests: fixed)
+        answer_keep: answer_keep.AnswerKeep (None: nothing on disk) - the answers of services registered with
+        keep= survive a restart (R72 load bug hunt L1, KOORDINATION) """
         self._store = store
         self._req_id_start = req_id_start if req_id_start is not None else (lambda: secrets.randbelow(256))
         self._send_ui = send_ui
@@ -196,6 +199,12 @@ class PRPDatagramHub:
         self._thread = None
         self._stop = threading.Event()
         self._tickers = []                      # (tick, on_stop): the services' own timers (GPIO release watch)
+        self._keep = answer_keep
+        self._kept = {}                         # (peer, service, req_id, data) -> (answer or None, created)
+        if answer_keep is not None:
+            now = self._clock()
+            for peer, service, req_id, data, answer, age in answer_keep.load():
+                self._kept[(peer, service, req_id, data)] = (answer, now - age)
         self._obj_cfg_src = obj_cfg
         self._obj_store = obj_store
         self._handover = handover
@@ -206,22 +215,30 @@ class PRPDatagramHub:
         self._obj_tx = ObjSender(ctx)
 
     # ------------------------------------------------------------------ services
-    def register_service(self, service_id: int, name: str, handler, max_digis=None, enabled=None):
+    def register_service(self, service_id: int, name: str, handler, max_digis=None, enabled=None, keep=None,
+                         refusal=None):
         """ handler(peer_call, data: bytes) -> answer data (bytes, <= frame.DATA_MAX); runs in the hub thread.
         The handler checks its own rights (e.g. gpio.read / gpio.set per call); peer_call is the call whose pair
         key made the tag valid.
         max_digis (PRP_GPIO.md section 2): a request over more digipeaters is dropped before the tag check (no
         answer, no counter written). A service registered with it is called handler(peer, data, info) with
         info = {'digis': n, 'port_id': p}, and an answer of None means: no answer at all (not cached).
-        enabled() (optional): the service counts as not registered unless it gives True (errors: not). """
+        enabled() (optional): the service counts as not registered unless it gives True (errors: not).
+        keep(data) -> True for a request whose answer must survive a restart (it switches: GPIO SET/PULSE), with
+        refusal(data) -> the answer BUSY: written to disk before the handler runs; a request found there after a
+        restart gets the stored answer (BUSY if it was still running), a write error or an unreadable file means
+        BUSY instead of the handler (fail closed, answer_keep.py). """
         service_id = int(service_id)
         if not 0 < service_id < 256:
             raise ValueError('service id 1..255')
         if max_digis is not None and not 0 <= int(max_digis) <= 7:
             raise ValueError('max_digis 0..7')
+        if keep is not None and not callable(refusal):
+            raise ValueError('keep needs refusal')
         with self._lock:
             self._services[service_id] = _Service(str(name), handler,
-                                                  None if max_digis is None else int(max_digis), enabled)
+                                                  None if max_digis is None else int(max_digis), enabled,
+                                                  keep, refusal)
 
     def _service(self, service_id):
         """ the registered and switched on service, or None """
@@ -533,6 +550,11 @@ class PRPDatagramHub:
                     entry.created = self._clock()
                     self._answer_again(port_id, own, peer, entry, dg.counter)
                     return
+            kept = self._keeps(service, dg.data)
+            if kept:
+                refused = self._kept_answer(port_id, own, peer, vias, dg, service)
+                if refused:
+                    return
         name, handler = service.name, service.handler
         try:
             if service.max_digis is None:
@@ -550,15 +572,63 @@ class PRPDatagramHub:
             log_throttled(logger, logging.WARNING, ('prp_ui_answer_len', name),
                           f"PRP-UI: answer of service {name} too long ({len(answer)}), not sent")
             return
+        if kept:
+            try:
+                self._keep.put(peer, dg.service, dg.req_id, dg.data, answer)
+            except OSError as ex:           # it ran: a repeat after a restart gets BUSY (the running entry)
+                log_throttled(logger, logging.WARNING, ('prp_ui_keep_write', type(ex).__name__),
+                              f"PRP-UI: answer to {peer} not kept on disk ({type(ex).__name__})")
         with self._lock:
-            entry = _Answered(dg.service, dg.req_id, dg.data, answer, tuple(vias), dg.counter, dg.tag,
-                              self._clock())
-            cache = self._cache(peer)
-            self._answered_n += 1
-            cache[self._answered_n] = entry
-            while len(cache) > DUP_CACHE:
-                cache.popitem(last=False)
-            self._queue_answer(port_id, own, peer, entry, dg.counter)
+            self._answer_new(port_id, own, peer, vias, dg, answer, self._clock())
+
+    def _answer_new(self, port_id, own, peer, vias, dg, answer, created):
+        entry = _Answered(dg.service, dg.req_id, dg.data, answer, tuple(vias), dg.counter, dg.tag, created)
+        cache = self._cache(peer)
+        self._answered_n += 1
+        cache[self._answered_n] = entry
+        while len(cache) > DUP_CACHE:
+            cache.popitem(last=False)
+        self._queue_answer(port_id, own, peer, entry, dg.counter)
+
+    def _keeps(self, service, data) -> bool:
+        if service.keep is None or self._keep is None:
+            return False
+        try:
+            return service.keep(data) is not False
+        except Exception as ex:             # fail closed: kept (the answer survives a restart)
+            log_throttled(logger, logging.WARNING, ('prp_ui_keep_kind', type(ex).__name__),
+                          f"PRP-UI: kind of request not known ({type(ex).__name__}), kept")
+            return True
+
+    def _kept_answer(self, port_id, own, peer, vias, dg, service) -> bool:
+        """ L1 (under the lock): True when answered here without running the service - the stored answer of a
+        request answered before a restart, or BUSY (it was running then, the file is unreadable, or the entry
+        cannot be written); False: the running entry is on disk, the service may run """
+        from prp.prp_ui.answer_keep import log_refused
+        now = self._clock()
+        hit = self._kept.pop((peer, dg.service, dg.req_id, dg.data), None)
+        if hit is not None and now - hit[1] < DUP_TTL_S:
+            answer, created = hit
+            if answer is None:
+                log_refused(peer, 'it was running at the last stop')
+                answer = bytes(service.refusal(dg.data))
+            else:
+                logger.info(f"PRP-UI: repeat of {peer} answered from before the restart, not run again")
+            self._answer_new(port_id, own, peer, vias, dg, answer, created)
+            return True
+        why = None
+        if self._keep.refusing():
+            why = 'answers of before the start not readable'
+        else:
+            try:
+                self._keep.put(peer, dg.service, dg.req_id, dg.data, None)
+            except OSError as ex:
+                why = f'not written to disk ({type(ex).__name__})'
+        if why is None:
+            return False
+        log_refused(peer, why)
+        self._answer_new(port_id, own, peer, vias, dg, bytes(service.refusal(dg.data)), now)
+        return True
 
     def _handle_answer(self, peer, own, dg, ip):
         with self._lock:

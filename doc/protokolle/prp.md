@@ -1126,7 +1126,10 @@ ordinary PRP frame (section 2), never compressed:
      known: the first kind runs as a new request (valid tag, new counter), the second kind fails the counter
      check of point 5 and is dropped;
    - every answer sent again takes a new answer counter of the server (C.3.1); a stored answer frame is never sent
-     unchanged.
+     unchanged;
+   - a service registered with `keep=` (GPIO: SET and PULSE) has its entries also on disk, so a repeat after a
+     restart of the answering station still finds them; an unreadable file means BUSY for `UI_DUP_TTL_S` after the
+     start (PRP_GPIO.md 3.4, R72 L1).
 
 ### B.5 Send
 

@@ -243,7 +243,7 @@ def register(hub, core):
     try:
         svc = get_service(core)
         hub.register_service(P.SERVICE_ID, P.SERVICE_NAME, svc.handle, max_digis=P.MAX_DIGIS,
-                             enabled=gpio_enabled)
+                             enabled=gpio_enabled, keep=switches, refusal=busy_answer)
         watch = getattr(svc, 'release_watch', None)
         if watch is not None:
             # SOLL 4: PRP-UI itself off counts like ui_gpio_enabled off (the service is not reachable then)
@@ -251,6 +251,18 @@ def register(hub, core):
             hub.add_ticker(watch.tick, on_stop=watch.stop)
     except Exception as ex:      # the GPIO service is missing then, the rest of PRP-UI runs
         logger.warning(f"PRP GPIO: service not registered ({type(ex).__name__}: {ex})")
+
+
+def switches(data) -> bool:
+    """ L1 (KOORDINATION): SET and PULSE switch - their answers survive a restart (prp_ui/answer_keep.py);
+    a request that cannot be read is not kept (it is answered FORMAT / UNKNOWN_TYPE, nothing switches) """
+    data = bytes(data or b'')
+    return bool(data) and data[0] in (P.T_SET, P.T_PULSE)
+
+
+def busy_answer(data) -> bytes:
+    data = bytes(data or b'')
+    return P.ans_error(data[0] if data else P.T_SET, P.ST_BUSY)
 
 
 def _hub_on(hub) -> bool:

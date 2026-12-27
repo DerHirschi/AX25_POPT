@@ -22,7 +22,8 @@ import weakref
 from cfg.constant import CFG_data_path
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
+from prp.prp_ui.answer_keep import AnswerKeep, FILE_NAME as ANSWERS_FILE
+from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT, DUP_TTL_S
 from prp.prp_ui.obj_cfg import obj_cfg
 from prp.prp_ui.obj_store import ObjStore, DIR_NAME
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
@@ -122,7 +123,8 @@ def _make_hub(core) -> PRPDatagramHub:
     hub = PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
                          own_calls=own_calls, obj_cfg=_obj_prp_cfg,
                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
-                         handover=_file_handover(), port_call=port_call)
+                         handover=_file_handover(), port_call=port_call,
+                         answer_keep=AnswerKeep(os.path.join(CFG_data_path, ANSWERS_FILE), DUP_TTL_S))
     _register_services(hub, core)
     return hub
 

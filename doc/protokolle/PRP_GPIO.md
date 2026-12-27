@@ -129,6 +129,19 @@ Answer: `84 | STATUS | PIN (1) | RESULT (1) | LEVEL (1)`
 - The answer goes out when the pulse has started, with LEVEL = the active level.
 - The end of the pulse is not confirmed; the next READ shows it.
 - A repeated request does not pulse a second time: the duplicate cache of the hub answers it (B.4 point 7).
+- **Also not after a restart of the Pi** (R72, KOORDINATION, load bug hunt L1): the cache entries of SET and
+  PULSE are kept on disk (`prp/prp_ui/answer_keep.py`, `data/prp_ui_answers.json`):
+  - written before the service runs (answer `null`: running) and again with the answer; a write error means BUSY,
+    nothing switches;
+  - per peer, service, REQ_ID and DATA with the answer; at most 256 entries, each at most `UI_DUP_TTL_S`
+    (180 s) old by the wall clock; older ones are dropped on load and on save;
+  - written atomically: `<file>.new` (exclusive, no link followed, 0600), fsync, `os.replace`, fsync of the folder;
+    a link as the file or as `<file>.new` is never followed;
+  - at the start only entries younger than the TTL are loaded: a repeat of one of them gets the stored answer
+    (BUSY if it was still running at the stop), the service does not run again;
+  - an unreadable or broken file (also a link): for `UI_DUP_TTL_S` after the start every SET and PULSE is
+    answered BUSY instead of run, with a WARNING (a repeat cannot be told from a new request then); after that the
+    file is written anew. LIST, READ and SENS are never kept.
 
 ### 3.5 SENS – sensor values
 
