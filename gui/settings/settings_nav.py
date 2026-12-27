@@ -53,12 +53,23 @@ def nav_width(rows, font) -> int:
     return max(NAV_WIDTH_MIN, widest + NAV_PAD)
 
 
+def single(pages) -> bool:
+    """ R72 (KOORDINATION): a group with one page is one row - the page, in the look of a group row, without a
+    head row of its own (the column has no row to spare at 1280 x 720 with 10 % wider fonts) """
+    return len(pages) == 1
+
+
 def nav_rows(keys, lang: int) -> list:
-    """ [(is_group, text)] of the column for these page keys in language lang """
+    """ [(is_group, text)] of the column for these page keys in language lang (is_group: the look - bold, not
+    indented; a group of one page is that page alone, as one such row) """
     rows = []
     for group, pages in grouped(keys):
+        texts = [get_strTab(key, lang, warning=False).strip() for key in pages]
+        if single(pages):
+            rows.append((True, texts[0]))
+            continue
         rows.append((True, group_text(group, lang)))
-        rows += [(False, get_strTab(key, lang, warning=False).strip()) for key in pages]
+        rows += [(False, text) for text in texts]
     return rows
 
 
@@ -279,6 +290,11 @@ class PageStack(ttk.Frame):
         nav.tag_configure('group', font=GROUP_FONT)
         rows = []
         for group, pages in grouped(self._order):
+            if single(pages):                   # R72: one row, the page itself, looking like a group row
+                text = self._specs[pages[0]][2]
+                nav.insert('', tk.END, iid=pages[0], text=GROUP_PREFIX + text, tags=('group',))
+                rows.append((True, text))
+                continue
             title = group_text(group, self._lang)
             nav.insert('', tk.END, iid=f'grp:{group}', text=GROUP_PREFIX + title, tags=('group',))
             rows.append((True, title))

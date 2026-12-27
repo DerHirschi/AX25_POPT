@@ -107,8 +107,30 @@ class TestPageStack(_Tk):
     def test_rows_groups_then_pages(self):
         self.assertEqual(self.nav().get_children(''),
                          ('grp:station', 'general_settings', 'stat_settings', 'grp:radio', 'port', 'beacon_settings',
-                          'grp:services', 'web_settings'))
+                          'web_settings'))                 # R72: a group of one page is that page alone
         self.assertEqual(self.nav().item('port', 'text').strip(), 'port')
+
+    def test_group_of_one_page_is_one_row(self):
+        # R72 (KOORDINATION): no head row for 'services' with only web_settings - the page row in the group look
+        nav = self.nav()
+        self.assertFalse(nav.exists('grp:services'))
+        self.assertEqual(nav.item('web_settings', 'tags'), ('group',))
+        self.assertEqual(nav.item('web_settings', 'text'), sn.GROUP_PREFIX + 'web_settings')     # not indented
+        self.assertEqual(nav.item('port', 'text'), sn.PAGE_PREFIX + 'port')
+        nav.selection_set('web_settings')
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'web_settings')       # a page, not a group row
+        self.stack.select('beacon_settings')
+        nav.focus_force()
+        self.top.update()
+        nav.event_generate('<Down>')
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'web_settings')
+        self.assertEqual(int(nav.cget('height')), 7)                # 2 groups + 4 pages + the one row
+        from fnc.str_fnc import get_strTab
+        gen, stat = (get_strTab(k, 1).strip() for k in ('general_settings', 'stat_settings'))
+        self.assertEqual(sn.nav_rows(['general_settings', 'stat_settings', 'cfg_monc_tab'], 1),
+                         [(True, sn.group_text('station', 1)), (False, gen), (False, stat), (True, 'Monitor colours')])
 
     def test_built_on_first_show_only(self):
         self.assertEqual(self.built, [])
