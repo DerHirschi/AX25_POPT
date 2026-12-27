@@ -420,9 +420,7 @@ class RemoteGpioWin(PoPTToplevel):
         pins = rows.get('pins') if isinstance(rows, Mapping) else None
         if pins:
             return {p.get('phys'): p for p in pins if isinstance(p, Mapping)}
-        from prp.prp_gpio import header         # no rows yet: the fixed table with every pin unknown
-        return {phys: {'phys': phys, 'kind': kind, 'bcm': bcm, 'bus': header.BUS.get(bcm, '')}
-                for phys, (kind, bcm) in header.PINS.items()}
+        return view.unknown_pins()              # no rows yet: the fixed table with every pin unknown
 
     def _now_pin(self, pin, rows):
         """ the pin with its time left counted down to now (left_s of READ minus the age of the state) """

@@ -20,7 +20,6 @@ from the Pi and are already made visible by prp.prp_gpio.client.show_name (T4).
 from collections import namedtuple
 from collections.abc import Mapping
 
-from prp.prp_ui.hub import airtime_s
 
 COLS = 20
 INTERVALS = (0, 5, 15, 60)              # prp.prp_gpio.client.INTERVALS (minutes; 0 = off, the default)
@@ -38,6 +37,33 @@ SVC_VER_KNOWN = 1
 # data sizes of section 8 (DATA of the request, DATA of the answer)
 REQ_DATA = {'read': 5, 'sens': 5, 'list': 5, 'pulse': 4}
 ANS_DATA = {'read': 17, 'pulse': 5}
+
+
+AX25_UI_HEAD = 20                       # prp.prp_ui.hub.AX25_UI_HEAD (a test keeps them equal: no core import here)
+
+# the 40-pin header, prp.prp_gpio.header.PINS / BUS (a test keeps them equal): phys -> (kind, bcm), bcm -> bus use
+PINS = {
+    1: ('3V3', None), 2: ('5V', None), 3: ('GPIO', 2), 4: ('5V', None), 5: ('GPIO', 3), 6: ('GND', None),
+    7: ('GPIO', 4), 8: ('GPIO', 14), 9: ('GND', None), 10: ('GPIO', 15), 11: ('GPIO', 17), 12: ('GPIO', 18),
+    13: ('GPIO', 27), 14: ('GND', None), 15: ('GPIO', 22), 16: ('GPIO', 23), 17: ('3V3', None), 18: ('GPIO', 24),
+    19: ('GPIO', 10), 20: ('GND', None), 21: ('GPIO', 9), 22: ('GPIO', 25), 23: ('GPIO', 11), 24: ('GPIO', 8),
+    25: ('GND', None), 26: ('GPIO', 7), 27: ('ID', 0), 28: ('ID', 1), 29: ('GPIO', 5), 30: ('GND', None),
+    31: ('GPIO', 6), 32: ('GPIO', 12), 33: ('GPIO', 13), 34: ('GND', None), 35: ('GPIO', 19), 36: ('GPIO', 16),
+    37: ('GPIO', 26), 38: ('GPIO', 20), 39: ('GND', None), 40: ('GPIO', 21),
+}
+BUS = {0: 'ID_SD', 1: 'ID_SC', 2: 'I2C1 SDA', 3: 'I2C1 SCL', 4: '1-Wire', 7: 'SPI0 CE1', 8: 'SPI0 CE0',
+       9: 'SPI0 MISO', 10: 'SPI0 MOSI', 11: 'SPI0 SCLK', 14: 'UART TXD', 15: 'UART RXD'}
+
+
+def airtime_s(info_len: int, digis: int = 0, baud: int = BAUD) -> float:
+    """ prp.prp_ui.hub.airtime_s: one UI frame on the air """
+    return (AX25_UI_HEAD + 7 * int(digis) + int(info_len)) * 8.0 / max(1, int(baud))
+
+
+def unknown_pins() -> dict:
+    """ every pin of the header with nothing known (before the first rows of the core) """
+    return {phys: {'phys': phys, 'kind': kind, 'bcm': bcm, 'bus': BUS.get(bcm, '')}
+            for phys, (kind, bcm) in PINS.items()}
 
 
 def set_req_data(n: int) -> int:

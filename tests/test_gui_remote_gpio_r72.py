@@ -52,6 +52,17 @@ class TestBoard(unittest.TestCase):
             with self.assertRaises(ValueError):
                 view.board_pos(bad)
 
+    def test_copies_equal_the_prp_side(self):
+        # the GUI imports nothing of prp at run time (S2 guard): its copies must stay equal
+        from prp.prp_gpio import header
+        from prp.prp_ui import hub
+        self.assertEqual(view.PINS, header.PINS)
+        self.assertEqual(view.BUS, header.BUS)
+        self.assertEqual(view.AX25_UI_HEAD, hub.AX25_UI_HEAD)
+        for args in ((45,), (45, 2), (74, 1, 9600)):
+            self.assertEqual(view.airtime_s(*args), hub.airtime_s(*args))
+        self.assertEqual(view.SVC_VER_KNOWN, P.SVC_VER)
+
     def test_signs_never_only_colour_and_plain_letters(self):
         looks = {(view.pin_look(pin(level=1)).sym), view.pin_look(pin(level=0)).sym,
                  view.pin_look(pin(out=False, level=1)).sym, view.pin_look(pin(out=False, level=0)).sym}
