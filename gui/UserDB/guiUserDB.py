@@ -17,7 +17,7 @@ from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_access import UserDbAccess
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
-from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
 
 
 def udb_heading_font(widget):
@@ -426,7 +426,8 @@ class UserDB(tk.Toplevel):
     def _init_RClick_menu(self):
         """ PRIO 67 stage 2 (N5): the menu only shows/copies - deleting is the button with its question """
         if self._tree:
-            self._row_menu = RowMenu(self._tree, (station_monitor_entry(self._root_win, 'call'),), self._getTabStr)
+            self._row_menu = RowMenu(self._tree, (station_monitor_entry(self._root_win, 'call'),
+                                                  remote_gpio_entry(self._root_win, 'call')), self._getTabStr)
 
     ######################################################
     # MAP

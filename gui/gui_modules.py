@@ -66,7 +66,7 @@ OWNER = {
         # network
         'routing': 'node', 'system_schema': 'node', 'route_audit': 'node', 'net_lagebild': 'node',
         'port_group_monitor': 'node', 'dama_diag': 'node', 'converse_win': 'converse', 'statistic': 'stat', 'planner': 'auto',
-        'dx_mode': 'auto', 'prp_admin': 'prp', 'mesh_chat': 'mesh',
+        'dx_mode': 'auto', 'remote_gpio': 'auto', 'prp_admin': 'prp', 'mesh_chat': 'mesh',
         # files and tools
         'ft_manager': 'ft', 'send_file': 'ft', 'linkholder': 'tools', 'pipe_tool': 'tools', 'priv': 'tools',
         'tnc_terminal': 'tools', 'uds_partners': 'tools',
@@ -87,7 +87,7 @@ OWNER = {
         'ft_send': 'ft',
         'route_audit': 'node', 'dualPort_monitor': 'node', 'system_schema': 'node', 'port_group': 'node',
         'dama_diag': 'node',
-        'planner': 'auto', 'dx_mode': 'auto',
+        'planner': 'auto', 'dx_mode': 'auto', 'remote_gpio': 'auto',     # R72 PRIO 106 window "Fern-GPIO"
         'prp_admin': 'prp', 'mesh_chat': 'mesh',
         'right_level_editor': 'tools', 'tnc_term': 'tools',
     },

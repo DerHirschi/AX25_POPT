@@ -18,7 +18,7 @@ from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
 from gui.guiMH.station_alarm_fields import StationAlarmFields
 from cfg.units import distance_unit, to_display_distance
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.netmap.frames import LagebildFrame
 from gui.guiToplevelBase import PoPTToplevel
@@ -665,11 +665,12 @@ class MHWin(PoPTToplevel):
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
                 ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
-                lagebild('mh_call'), dama_diag), self._getTabStr),
+                lagebild('mh_call'), remote_gpio_entry(self._root_win, 'mh_call'), dama_diag), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call')), self._getTabStr),
+                userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call'),
+                remote_gpio_entry(self._root_win, 'mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),

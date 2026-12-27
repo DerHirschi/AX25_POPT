@@ -79,6 +79,7 @@ MENUBAR = (
         ('mb_pg_monitor', 'port_group_monitor'),
         ('dd_menu', 'dama_diag'),
         ('dx_menu', 'dx_mode'),                  # PRIO 53 (DEV-Plan-Automation): only with OPTIONAL's module
+        ('rg_menu', 'remote_gpio'),              # R72 PRIO 106: window "Fern-GPIO" (DEV-GUI-2), below DX mode
         ('=PRP-Admin', 'prp_admin'),
         ('mesh_chat', 'mesh_chat'),
     )),

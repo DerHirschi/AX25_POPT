@@ -232,6 +232,36 @@ def open_station_monitor(gui_root, call: str):
         gui_root.toplevel_manager.open_station_monitor(call)
 
 
+def remote_gpio_peer(gui_root, call) -> str:
+    """ R72 PRIO 106: the peer with a key of PRP over UI for a call of a table ('' = none, no menu line): not in a
+    remote GUI (remote GPIO only at the core's computer) and not with the module Automation hidden """
+    from gui import gui_modules
+    from gui.automation.remote_gpio_view import keyed_peer, pairs_of
+    from gui.guiMain.module_hint import modules_cfg
+    from gui.settings import core_link
+    try:
+        if not gui_modules.is_on('window', 'remote_gpio', modules_cfg()) or core_link.remote(gui_root):
+            return ''
+    except Exception:                   # no config yet (early start, tests): no line
+        return ''
+    if not call:
+        return ''
+    return keyed_peer(pairs_of(core_link.query(gui_root, 'prp.ui_keys')), call)
+
+
+def open_remote_gpio(gui_root, call: str):
+    """Shared action (R72 PRIO 106): the window "Fern-GPIO" with the keyed peer of this call chosen."""
+    peer = remote_gpio_peer(gui_root, call)
+    if peer:
+        gui_root.toplevel_manager.open_remote_gpio(peer)
+
+
+def remote_gpio_entry(gui_root, column: str) -> tuple:
+    """Row menu entry 'Fern-GPIO ...' on the call column (MH, UserDB): only for a station with a key (N194 c)."""
+    return ('action', 'rg_menu', lambda call: open_remote_gpio(gui_root, call), column, None,
+            lambda values: bool(remote_gpio_peer(gui_root, values.get(column))))
+
+
 def station_monitor_entry(gui_root, column: str) -> tuple:
     """Row menu entry 'Station monitor' on the call column (monitor table, MH, side frame, history)."""
     return 'action', 'sm_menu', lambda call: open_station_monitor(gui_root, call), column

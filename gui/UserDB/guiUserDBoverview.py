@@ -10,7 +10,7 @@ from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.UserDB import overview_model as ovm
 from gui.UserDB.userdb_access import UserDbAccess
 from gui.guiMain.ui_access import gui_cfg_merge
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
 
 
 class UserDBtreeview(tk.Toplevel):
@@ -157,6 +157,7 @@ class UserDBtreeview(tk.Toplevel):
         self._row_menu = RowMenu(self._tree, (
             ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call), 'uDB_call'),
             station_monitor_entry(self._root_win, 'uDB_call'),
+            remote_gpio_entry(self._root_win, 'uDB_call'),
         ), self._getTabStr)
 
     #####################################################

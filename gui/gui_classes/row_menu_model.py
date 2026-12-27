@@ -10,9 +10,11 @@ Entries (tuples, also for other teams' tables):
                                               e.g. call_from_shown for 'ALIAS:CALL')
     ('copy_rows', label_key)                  copy the row(s), shown columns tab-separated
     ('copy_cell', label_key)                  copy the shown value of the column under the mouse (values['#col'])
-    ('action', label_key, callback, column[, enabled])
+    ('action', label_key, callback, column[, enabled[, visible]])
                                               callback(value) with the shown value of column ('' = whole row dict,
-                                              '#iid' = the row id); enabled(values) -> bool greys it out
+                                              '#iid' = the row id); enabled(values) -> bool greys it out;
+                                              visible(values) -> bool leaves it out of the menu (R72: "Fern-GPIO"
+                                              only for a station with a key)
     ('sep',)
 An entry whose value is empty is shown disabled; separators at the start/end or doubled are dropped.
 The Tk helper adds the row id as values['#iid'] and the column under the mouse as values['#col'].
@@ -89,6 +91,8 @@ def resolve(entries: Sequence[tuple], values: Dict[str, object], tr: Callable[[s
             text = rows_text(rows) if rows else ''
             out.append(('copy', label, bool(text.strip()), text))
         elif kind == 'action':
+            if len(ent) > 5 and ent[5] is not None and not ent[5](values):
+                continue                    # not for this row: no line at all
             callback, column = ent[2], ent[3] if len(ent) > 3 else ''
             value = dict(values) if not column else shown(values.get(column))
             enabled = callback is not None and (not column or not is_empty(value))
