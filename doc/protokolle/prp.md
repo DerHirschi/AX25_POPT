@@ -1120,8 +1120,10 @@ ordinary PRP frame (section 2), never compressed:
    Limits (SECURITY>PRP-41):
    - "at most 3 times, at least 6 s apart" counts per cache entry for both matches together;
    - a cache entry lives `UI_DUP_TTL_S` = 180 s from the first answer (covers the sender's 3 repeats of B.5 up
-     to 2 digis); after that a repeat is no longer known: the first kind runs as a new request (valid tag, new
-     counter), the second kind fails the counter check of point 5 and is dropped;
+     to 2 digis), and again 180 s from each repeat of the first kind (valid new counter; SECURITY>PRP-79 KANN 1,
+     R72: a late repeat still finds it, not only the sender's limit protects); after that a repeat is no longer
+     known: the first kind runs as a new request (valid tag, new counter), the second kind fails the counter
+     check of point 5 and is dropped;
    - every answer sent again takes a new answer counter of the server (C.3.1); a stored answer frame is never sent
      unchanged.
 

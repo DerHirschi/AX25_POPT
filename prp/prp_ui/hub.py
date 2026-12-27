@@ -48,7 +48,8 @@ DUP_CACHE      = 16             # answered requests kept per peer (repeat -> sam
 # request played back by a stranger must not make the station send without end (SECURITY>PRP-24 SOLL-A)
 RETRY_MAX      = 3
 RETRY_BASE_S   = 6.0
-DUP_TTL_S      = 180.0          # a cache entry answers repeats this long (SECURITY>PRP-41: 3 repeats over 2 digis)
+DUP_TTL_S      = 180.0          # a cache entry answers repeats this long (SECURITY>PRP-41: 3 repeats over 2 digis),
+#                                 counted from the first answer or the last verified repeat (SECURITY>PRP-79 KANN 1)
 RETRY_DIGI_S   = 4.0
 # R72 bug hunt C1: a request (or its repeat) that cannot leave the planner (a port that is never quiet, a channel
 # busy for minutes) is given up after this long: "no answer", the peer is free again
@@ -526,6 +527,10 @@ class PRPDatagramHub:
             for entry in cache.values():
                 if (entry.service, entry.req_id, entry.data) == (dg.service, dg.req_id, dg.data):
                     entry.seen.add((dg.counter, dg.tag))      # repeat with a new counter (C.3.1)
+                    # SECURITY>PRP-79 KANN 1: a verified repeat keeps the entry DUP_TTL_S from now on (defence in
+                    # depth: a late repeat finds it even if the sender's window was longer); not for the old-style
+                    # kind, which a recorder could replay without a valid new counter
+                    entry.created = self._clock()
                     self._answer_again(port_id, own, peer, entry, dg.counter)
                     return
         name, handler = service.name, service.handler

@@ -453,6 +453,25 @@ class HubTest(unittest.TestCase):
         self.b.process()
         self.assertEqual(len(self.calls), 2)
 
+    def test_verified_repeat_keeps_the_cache_entry(self):
+        """ SECURITY>PRP-79 KANN 1: a repeat with a valid new counter keeps the entry DUP_TTL_S from then on, so a
+        repeat later than DUP_TTL_S after the first answer still finds it: stored answer, service not run again """
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.clock.now += hub_mod.DUP_TTL_S - 20
+        for _ in range(2):
+            ctr, tag = self.a._store.sign(A, B, 1, 0, b'17=1')
+            self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, ctr, b'17=1', tag))))
+            self.b.process()
+            self.clock.now += 40                        # the second one is 200 s after the first answer
+        self.assertEqual(len(self.calls), 1)
+        self.clock.now += hub_mod.DUP_TTL_S             # after that the entry is gone
+        ctr, tag = self.a._store.sign(A, B, 1, 0, b'17=1')
+        self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, ctr, b'17=1', tag))))
+        self.b.process()
+        self.assertEqual(len(self.calls), 2)
+
     def test_answers_again_never_same_bytes(self):
         """ T17g: every answer sent again is signed anew: no two answer frames alike """
         info = self._recorded_request()
