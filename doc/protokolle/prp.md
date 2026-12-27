@@ -1170,6 +1170,14 @@ ordinary PRP frame (section 2), never compressed:
   offers the mode only); hard limits always apply: at least 3 s
   quiet, at most 7 frames per burst, at most 30 frames per minute and port. The quiet time counts from the
   estimated end of the burst. At most 256 frames wait per port.
+- A request heard on a port that can never send an answer (TNC2-EMU, Meshtastic, MeshCore; a port not known
+  counts as such) is dropped before the tag check: the service does not run, no counter is written (R72 L2:
+  before, a SET switched and its answer stayed in the queue for ever).
+- An answer that has not left the planner after `UI_QUEUE_WAIT_S` = 120 s is taken back (the sender has given up
+  its repeats by then, B.5), so a channel that is never free does not fill the port queue (R72 L2).
+- PRP-UI switched off (`ui_enabled`): open requests end at once with "no answer" (the peer is free again) and
+  requests and answers still waiting in a planner are taken back; nothing of them goes out, signed anew, when it
+  is switched on again (R72 L3). Objects (appendix C) follow their own switch.
 
 ### B.7 Monitor
 

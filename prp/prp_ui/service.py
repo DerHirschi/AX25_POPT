@@ -99,6 +99,15 @@ def _make_hub(core) -> PRPDatagramHub:
         if not port.send_UI_frame(own_call=own, add_str=' '.join((peer,) + tuple(vias)), text=info, pid=0xF0):
             raise OSError('UI frame refused by the port')
 
+    def can_answer(port_id):
+        """ L2 (R72 load bug hunt): a port that never sees its channel (TNC2-EMU, mesh) can never send a UI
+        answer (B.6): a request heard there is not run """
+        port = _port(core, port_id)
+        if port is None:
+            return False
+        from ax25.ax25_ports.ax25Port import NEVER_QUIET_PORT_TYPES
+        return getattr(port, 'port_typ', None) not in NEVER_QUIET_PORT_TYPES
+
     def quiet_for(port_id):
         port = _port(core, port_id)
         return 0.0 if port is None else port.quiet_for()
@@ -123,7 +132,7 @@ def _make_hub(core) -> PRPDatagramHub:
     hub = PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
                          own_calls=own_calls, obj_cfg=_obj_prp_cfg,
                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
-                         handover=_file_handover(), port_call=port_call,
+                         handover=_file_handover(), port_call=port_call, can_answer=can_answer,
                          answer_keep=AnswerKeep(os.path.join(CFG_data_path, ANSWERS_FILE), DUP_TTL_S))
     _register_services(hub, core)
     return hub

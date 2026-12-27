@@ -453,6 +453,69 @@ class HubTest(unittest.TestCase):
         self.b.process()
         self.assertEqual(len(self.calls), 2)
 
+    def _quiet_hub(self, quiet, can_answer=None):
+        """ station B on a channel with the given quiet time (0: a port that never sees its channel) """
+        store = UISigStore(os.path.join(self.dir, 'q.json'), clock=self.clock, security=lambda: self.sec)
+        store.set_key(B, A, KEY)
+        hub = PRPDatagramHub(store, lambda *f: self.air.append(('b',) + f), lambda port: quiet,
+                             enabled=lambda: self.on, cfg=lambda: {'mode': 'aggressive'}, clock=self.clock,
+                             rng=lambda: 0.0, req_id_start=lambda: 0,
+                             **({} if can_answer is None else {'can_answer': can_answer}))
+        hub.register_service(1, 'GPIO', self._service)
+        return hub
+
+    def test_request_on_a_port_without_answer_not_run(self):
+        """ L2 (R72 load bug hunt): a request heard on a port that can never answer (TNC2-EMU, mesh): the service
+        does not run, nothing is sent; the same request on a port that can answer runs """
+        b = self._quiet_hub(100.0, can_answer=lambda port: port != 7)
+        info = self._recorded_request()
+        b.rx(7, self._conf(A, B, info))
+        b.process()
+        self.assertEqual((self.calls, self.air), ([], []))
+        b.rx(0, self._conf(A, B, info))                 # counter not written on port 7: still valid here
+        b.process()
+        self.assertEqual(len(self.calls), 1)
+        b = self._quiet_hub(100.0, can_answer=mock.Mock(side_effect=LookupError('port')))
+        with self.assertLogs(level='WARNING'):          # not known: fail closed, not run
+            b.rx(0, self._conf(A, B, info))
+            b.process()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_answer_that_cannot_leave_is_taken_back(self):
+        """ L2: an answer on a channel that is never free leaves the port queue after QUEUE_WAIT_S """
+        b = self._quiet_hub(0.0)
+        info = self._recorded_request()
+        b.rx(0, self._conf(A, B, info))
+        b.process()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(b._planner(0).waiting, 1)
+        self.clock.now += hub_mod.QUEUE_WAIT_S - 1
+        b.process()
+        self.assertEqual(b._planner(0).waiting, 1)
+        self.clock.now += 1
+        b.process()
+        self.assertEqual(b._planner(0).waiting, 0)
+        self.assertEqual(b._answers_out, [])
+
+    def test_switched_off_ends_open_requests_and_queued_frames(self):
+        """ L3 (R72 load bug hunt): PRP-UI off - the open request ends 'no answer' at once, the peer is free, and
+        neither the request nor a queued answer goes out when it is switched on again """
+        a = self._quiet_hub(0.0)                        # station B's side as the client: its request stays queued
+        a._store.set_key(B, A, KEY)
+        self.assertTrue(a.request(B, A, 0, 1, b'17=1', lambda ok, ans: self.done.append((ok, ans))))
+        a.rx(0, self._conf(A, B, self._recorded_request()))     # and an answer it cannot send
+        a.process()
+        self.assertEqual(a._planner(0).waiting, 2)
+        self.on = False
+        with self.assertLogs(level='INFO'):
+            a.process()
+        self.assertEqual(self.done, [(False, None)])
+        self.assertFalse(a.busy(A))
+        self.assertEqual(a._planner(0).waiting, 0)
+        self.on = True
+        a.process()
+        self.assertEqual(self.air, [])
+
     def test_verified_repeat_keeps_the_cache_entry(self):
         """ SECURITY>PRP-79 KANN 1: a repeat with a valid new counter keeps the entry DUP_TTL_S from then on, so a
         repeat later than DUP_TTL_S after the first answer still finds it: stored answer, service not run again """

@@ -166,7 +166,7 @@ class PRPDatagramHub:
     def __init__(self, store, send_ui, quiet_for, enabled=lambda: False, cfg=lambda: {}, clock=time.monotonic,
                  rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: (),
                  obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None, port_call=None,
-                 req_id_start=None, answer_keep=None):
+                 req_id_start=None, answer_keep=None, can_answer=None):
         """ store: ui_sig.UISigStore; send_ui(port_id, own, peer, vias, info) puts one UI frame out (PID F0);
         quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings;
         own_calls() -> calls of this station (frames from them are echoes, dropped).
@@ -177,7 +177,9 @@ class PRPDatagramHub:
         req_id_start() -> the first REQ_ID per peer (SECURITY>KOORDINATION-540 K5: random after a restart, so a
         request after a restart does not meet the answer cache of the peer with an old REQ_ID; tests: fixed)
         answer_keep: answer_keep.AnswerKeep (None: nothing on disk) - the answers of services registered with
-        keep= survive a restart (R72 load bug hunt L1, KOORDINATION) """
+        keep= survive a restart (R72 load bug hunt L1, KOORDINATION)
+        can_answer(port_id) -> False for a port that can never send an answer (L2: TNC2-EMU, mesh); a request heard
+        there is dropped before the tag check, the service does not run (None: every port can) """
         self._store = store
         self._req_id_start = req_id_start if req_id_start is not None else (lambda: secrets.randbelow(256))
         self._send_ui = send_ui
@@ -200,6 +202,8 @@ class PRPDatagramHub:
         self._stop = threading.Event()
         self._tickers = []                      # (tick, on_stop): the services' own timers (GPIO release watch)
         self._keep = answer_keep
+        self._can_answer = can_answer
+        self._answers_out = []                  # L2: (port id, out, queued at) of answers still in a planner
         self._kept = {}                         # (peer, service, req_id, data) -> (answer or None, created)
         if answer_keep is not None:
             now = self._clock()
@@ -404,6 +408,20 @@ class PRPDatagramHub:
                           f"PRP-UI: answer handler error ({type(ex).__name__})")
 
     def _timers(self, now):
+        # L2: an answer that cannot leave its planner within QUEUE_WAIT_S is taken back - the sender gave up its
+        # repeats by then (REPEAT_UNTIL_S), and a channel that is never free must not fill the port queue for ever
+        keep = []
+        for port_id, out, queued in self._answers_out:
+            planner = self._planner(port_id)
+            if planner.left(out):
+                continue
+            if now - queued >= QUEUE_WAIT_S:
+                planner.withdraw(out)
+                log_throttled(logger, logging.INFO, ('prp_ui_answer_not_sent', port_id),
+                              f"PRP-UI: answer to {out.peer} not sent (channel not free), given up")
+                continue
+            keep.append((port_id, out, queued))
+        self._answers_out = keep
         for p in list(self._pending.values()):
             planner = self._planner(p.port_id)
             if p.due is None:
@@ -434,6 +452,8 @@ class PRPDatagramHub:
     # ------------------------------------------------------------------ hub thread
     def process(self):
         """ one round: received frames, timers, bursts """
+        if not self._is_on():
+            self._end_datagrams()
         if not self._is_on() and not self._obj_on():
             with self._lock:
                 self._rx.clear()
@@ -463,6 +483,21 @@ class PRPDatagramHub:
             for planner in list(self._planners.values()):
                 planner.set_cfg(cfg, low)
                 planner.tick()
+
+    def _end_datagrams(self):
+        """ L3 (R72 load bug hunt): PRP-UI off - open requests end now ('no answer', the peer is free again) and no
+        request or answer still in a planner goes out later, signed anew, when it is switched on again """
+        with self._lock:
+            pending, answers = list(self._pending.values()), self._answers_out
+            self._answers_out = []
+            if not pending and not answers:
+                return
+            for port_id, out, _queued in answers:
+                self._planner(port_id).withdraw(out)
+            for p in pending:
+                self._finish(p, False)
+        logger.info(f"PRP-UI: switched off - {len(pending)} open request(s) ended, {len(answers)} answer(s) "
+                    f"not sent")
 
     def _is_own(self, call) -> bool:
         try:
@@ -520,10 +555,16 @@ class PRPDatagramHub:
         if not self._planner(port_id).put(out, prio=True):
             log_throttled(logger, logging.WARNING, ('prp_ui_queue_full', port_id),
                           f"PRP-UI: port {port_id}: send queue full, answer to {peer} dropped")
+            return
+        self._answers_out.append((port_id, out, self._clock()))
 
     def _handle_request(self, port_id, peer, own, vias, dg, ip):
         service = self._service(dg.service)
         if service is None:
+            return
+        if not self._port_answers(port_id):
+            log_throttled(logger, logging.INFO, ('prp_ui_no_answer_port', port_id),
+                          f"PRP-UI: request from {peer} on port {port_id} dropped: no answer can leave that port")
             return
         if service.max_digis is not None and len(vias) > service.max_digis:
             log_throttled(logger, logging.INFO, ('prp_ui_digis', service.name),
@@ -589,6 +630,16 @@ class PRPDatagramHub:
         while len(cache) > DUP_CACHE:
             cache.popitem(last=False)
         self._queue_answer(port_id, own, peer, entry, dg.counter)
+
+    def _port_answers(self, port_id) -> bool:
+        if self._can_answer is None:
+            return True
+        try:
+            return self._can_answer(port_id) is not False
+        except Exception as ex:             # fail closed: not run when it is not known that the answer can leave
+            log_throttled(logger, logging.WARNING, ('prp_ui_can_answer', type(ex).__name__),
+                          f"PRP-UI: port {port_id} not known ({type(ex).__name__}), request dropped")
+            return False
 
     def _keeps(self, service, data) -> bool:
         if service.keep is None or self._keep is None:
