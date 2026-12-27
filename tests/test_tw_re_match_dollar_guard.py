@@ -13,8 +13,62 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = ('tests', os.path.join('tools', 'exe'))     # KOORDINATION: every versioned .py except tests/ and tools/exe
 
 
-def ends_dollar(s):
+_VERBOSE_FLAGS = ('X', 'VERBOSE')
+
+
+def _strip_verbose(pat):
+    """ re.X: blanks and '# ...' comments do not count; an escaped or classed '#' / blank is kept as text """
+    out, i, in_class = [], 0, False
+    while i < len(pat):
+        ch = pat[i]
+        if ch == '\\' and i + 1 < len(pat):
+            out.append(pat[i:i + 2])
+            i += 2
+            continue
+        if in_class:
+            in_class = ch != ']'
+        elif ch == '[':
+            in_class = True
+        elif ch.isspace():
+            i += 1
+            continue
+        elif ch == '#':
+            while i < len(pat) and pat[i] != '\n':
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def ends_dollar(s, verbose=False):
+    if verbose or s.startswith('(?x)'):
+        s = _strip_verbose(s)
     return s.endswith('$') and not s.endswith('\\$')
+
+
+def _is_verbose(node):
+    """ re.X / re.VERBOSE in the flags (also in a | combination), positional or flags= """
+    flags = list(node.args[1:2]) + [k.value for k in node.keywords if k.arg == 'flags']
+    for f in flags:
+        for sub in ast.walk(f):
+            if isinstance(sub, ast.Attribute) and sub.attr in _VERBOSE_FLAGS:
+                return True
+    return False
+
+
+def _fold(node, env):
+    """ the pattern as text: literals (implicitly joined too), '+' of literals and module/class names bound to a
+    folded text; an f-string or any other expression gives None (not judged) """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _fold(node.left, env), _fold(node.right, env)
+        return None if left is None or right is None else left + right
+    if isinstance(node, ast.Name):
+        return env.get(node.id)
+    return None
+
 
 def scan_file(path):
     src = open(path, encoding='utf-8', errors='replace').read()
@@ -22,34 +76,42 @@ def scan_file(path):
         tree = ast.parse(src)
     except SyntaxError:
         return []
+    env = {}                         # names bound once to a foldable text (module and class level, in order)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            val = _fold(node.value, env)
+            if val is not None:
+                env[node.targets[0].id] = val
     out, compiled = [], {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
             c = node.value
             f = c.func
-            if isinstance(f, ast.Attribute) and f.attr == 'compile' and c.args and isinstance(c.args[0], ast.Constant) \
-                    and isinstance(c.args[0].value, str) and ends_dollar(c.args[0].value):
-                for t in node.targets:
-                    name = t.id if isinstance(t, ast.Name) else getattr(t, 'attr', None)
-                    if name:
-                        compiled[name] = (node.lineno, c.args[0].value)
+            if isinstance(f, ast.Attribute) and f.attr == 'compile' and c.args:
+                pat = _fold(c.args[0], env)
+                if pat is not None and ends_dollar(pat, _is_verbose(c)):
+                    for t in node.targets:
+                        name = t.id if isinstance(t, ast.Name) else getattr(t, 'attr', None)
+                        if name:
+                            compiled[name] = (node.lineno, pat)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         f = node.func
         if f.attr in ('match', 'search') and isinstance(f.value, ast.Name) and f.value.id == 're' and node.args:
             a = node.args[0]
-            if isinstance(a, ast.Constant) and isinstance(a.value, str) and ends_dollar(a.value):
-                out.append((node.lineno, f're.{f.attr}', a.value))
-            elif isinstance(a, ast.Name) and a.id in compiled:
+            pat = _fold(a, env)
+            if isinstance(a, ast.Name) and a.id in compiled:
                 out.append((node.lineno, f're.{f.attr}(<{a.id}>)', compiled[a.id][1]))
+            elif pat is not None and ends_dollar(pat, _is_verbose(type('C', (), {'args': node.args[1:],
+                                                                                'keywords': node.keywords})())):
+                out.append((node.lineno, f're.{f.attr}', pat))
         elif f.attr in ('match', 'search'):
             base = f.value
             name = base.id if isinstance(base, ast.Name) else getattr(base, 'attr', None)
             if name in compiled:
                 out.append((node.lineno, f'{name}.{f.attr}', compiled[name][1]))
     return out
-
 
 
 def scan():
@@ -94,6 +156,9 @@ BASELINE = frozenset({
     ('ax25aprs/aprs_tracer_model.py', '^WIDE1(-\\d{1,2})?$'),
     ('ax25aprs/aprs_tracer_model.py', '^q[A-Z][A-Za-z]$'),
     ('bbs/bbs_console_partner.py', '^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$'),
+    ('bbs/bbs_empty_at.py', '^(?:\\S+ \\S+ - [A-Z]+: )?(.*RX-Header-Parser>) Add : BID-MID: (\\S+)\\s*$'),
+    ('bbs/bbs_empty_at.py', '^(?:\\S+ \\S+ - [A-Z]+: )?(.*RX-Header-Parser>)\\s+recipient_bbs : (\\S+)\\s*$'),
+    ('bbs/bbs_fnc.py', 'On (\\d{6})\\s+([A-Z0-9]+)\\s+@\\s+([A-Z0-9.#]+)\\s*(zip\\s+(D-\\d+|\\?)?)?\\s*([^@]+)?$'),
     ('bbs/bbs_fwd_w0rli.py', '^S([BPT]?)\\s+(\\S.*)$'),
     ('bbs/bbs_fwdneg.py', '^([01]\\d|2[0-3]):[0-5]\\d-([01]\\d|2[0-3]):[0-5]\\d$'),
     ('bbs/bbs_fwdneg.py', '^[0-9a-f]{32}$'),
@@ -153,6 +218,7 @@ BASELINE = frozenset({
     ('core/console_cfg.py', '^[A-Za-z0-9_-]+$'),
     ('core/console_node.py', '^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$'),
     ('core/console_port.py', '^[A-Za-z0-9._-]{1,15}$'),
+    ('core/ext_process/rx_quality.py', '^(?:Digipeater ([A-Z0-9]{1,6}(?:-[0-9]{1,2})?)(?: \\(probably ([A-Z0-9]{1,6}(?:-[0-9]{1,2})?)\\))? |([A-Z0-9]{1,6}(?:-[0-9]{1,2})?) )audio level = ([0-9]{1,3})\\(([0-9]{1,3})/([0-9]{1,3})\\)(?: {4}| {3}(FX\\.25|IL2P) {3})([^ ]{1,16})$'),
     ('core/ext_process/rx_quality.py', '^FX\\.25\\[([0-9]{1,2})\\]: Frame length of ([0-9]{1,5}) \\+ overhead is too large to encode\\.$'),
     ('core/ext_process/rx_quality.py', '^[0-9_|:.+]{1,16}$'),
     ('core/ext_process/tx_confirm.py', '^([A-Z0-9]{1,6}(?:-\\d{1,2})?)>([A-Z0-9]{1,6}(?:-\\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\\d{1,2})?\\*?)*):(.*)$'),
@@ -251,6 +317,27 @@ class ReDollarGuard(unittest.TestCase):
         finally:
             os.remove(fh.name)
         self.assertEqual(pats, ['^[0-9]+$', '^[a-z]+$'])
+
+    def test_scanner_catches_joined_and_verbose(self):
+        """ R73 (DEV-Direwolf rx_quality _LEVEL_RE): '+' with names, implicit joins, re.X with blanks/comments;
+        an f-string is not judged; re.X with an escaped '\\$' or '$' in a class is no case """
+        import tempfile
+        src = ("import re\nP = r'[A-Z]+'\n"
+               "A = re.compile(r'^(' + P + r') '\n               r'x$', re.ASCII)\n"
+               "B = re.compile(r\"\"\"^ [a-z]+ $   # end\n  \"\"\", re.X)\n"
+               "C = re.compile(r'^a$ ', re.VERBOSE | re.I)\n"
+               "D = re.compile(r'^a\\$ ', re.X)\n"
+               "E = re.compile(r'^a[$] ', re.X)\n"
+               "F = re.compile(f'^{P}$')\n"
+               "def f(x):\n    return A.match(x) or B.match(x) or C.search(x) or D.match(x) or E.match(x) or F.match(x)\n")
+        with tempfile.NamedTemporaryFile('w', suffix='.py', delete=False) as fh:
+            fh.write(src)
+        try:
+            pats = sorted(p for _l, _h, p in scan_file(fh.name))
+        finally:
+            os.remove(fh.name)
+        self.assertEqual(len(pats), 3, pats)
+        self.assertIn('^([A-Z]+) x$', pats)
 
 
 if __name__ == '__main__':
