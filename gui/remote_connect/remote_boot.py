@@ -5,8 +5,12 @@ on a network client logged in to a station (RemoteSession). Same methods, so the
 (gui/remote_connect/remote_start.py) builds it after the connect dialog; the menu item "Connect to a remote PoPT …"
 of a local PoPT starts that as a second process (remote_launch.py).
 
-- make_client: the session's client. No core of this process: no UI event bus (ui_events None - the client's
-  events come in its poll()), no shutdown coordinator, attach does nothing.
+- make_client: the session's client. No core of this process: no shutdown coordinator, attach does nothing.
+- ui_events: the client itself - its subscribe/unsubscribe and subscriptions (has_work, drain) are those of the
+  core's bus, so the window's collector (TkUiCollector) gets the station's events as the local window does: alarms
+  (DX icon, bell, mail), sysmsg, channel_changed, qso_new ... (bug 2.127.91 via KOORDINATION R74: before, None -
+  the remote window had no collector and no alarm ever reached it). The core sends a client only the kinds its
+  role may see (core/ui_port/roles.KIND_ROLE); poll() delivers them in the Tk thread.
 - core_round: one poll() of the client per tasker round - its done calls and events in the Tk thread.
 - The end of the window is the end of this login only: closes_station False - the window holds no ports of the
   station closed (port.block_all) and never shuts the station down; close_core logs out (session.close).
@@ -29,8 +33,10 @@ class RemoteBoot:
     def make_client(self):
         return self.session.client
 
-    @staticmethod
-    def ui_events():
+    def ui_events(self):
+        client = getattr(self.session, 'client', None)
+        if callable(getattr(client, 'subscribe', None)) and callable(getattr(client, 'unsubscribe', None)):
+            return client
         return None
 
     @staticmethod
