@@ -578,6 +578,31 @@ class SessionTest(unittest.TestCase):
         self.assertIn('input not read', reasons)
         self.assertLess(time.monotonic() - started, 5)
 
+    @unittest.skipUnless(LINUX, 'needs /bin/sh')
+    def test_line_over_pipe_buf_refused_whole(self):
+        """ SECURITY>PRP-79 SOLL 1: PIPE_BUF 512 (macOS): 200 characters of 3-byte UTF-8 (601 bytes) are refused
+        as a whole, nothing of them reaches the shell; within PIPE_BUF the line goes """
+        s = sess.ShellSession('X', 600, 3600, 1024).start()
+        self.addCleanup(s.close)
+        with mock.patch.object(sess.os, 'fpathconf', return_value=512), \
+                mock.patch.object(sess.os, 'write', wraps=os.write) as write:
+            self.assertEqual(s.write_line('echo ' + '€' * 200), 'line too long')
+            write.assert_not_called()
+            self.assertEqual(s.write_line('echo ' + 'ä' * 200), '')        # 406 bytes: fits
+        with mock.patch.object(sess.os, 'fpathconf', side_effect=OSError('no pathconf')):
+            self.assertEqual(sess.pipe_buf(0), sess.PIPE_BUF_MIN)
+        with mock.patch.object(sess.os, 'fpathconf', return_value=4096):
+            self.assertEqual(sess.pipe_buf(0), 4096)
+
+    @unittest.skipUnless(LINUX, 'needs /bin/sh')
+    def test_part_write_ends_the_shell(self):
+        """ never half a line left: a write in part ends the shell (fail closed) """
+        s = sess.ShellSession('X', 600, 3600, 1024).start()
+        self.addCleanup(s.close)
+        with mock.patch.object(sess.os, 'write', return_value=3), self.assertLogs(level='WARNING'):
+            self.assertEqual(s.write_line('echo hallo'), 'shell ended')
+        self.assertEqual(s.ended, sess.END_ERROR)
+
     def test_close_kill_error_falls_back(self):
         s = sess.ShellSession('X', 60, 60, 100)
         s.proc = mock.Mock(pid=999999)

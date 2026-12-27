@@ -1848,7 +1848,9 @@ Notices (warn) at the core's computer:
   yet is dropped and reported as `drop` (R72); without `/proc` (macOS) the group is read with `ps`, an error
   there signals nothing. `close` and every end: SIGKILL to the whole group.
 - Input does not wait: a command that does not read its input fills the pipe, then a `line` gets
-  `input not read` at once (R72); the receive side never blocks on it.
+  `input not read` at once (R72); the receive side never blocks on it. A line goes to the shell whole or not at
+  all: one that is longer in UTF-8 than the pipe's PIPE_BUF (macOS: 512 bytes) is refused as `line too long`; a
+  write in part (never seen below PIPE_BUF) ends the shell with `error` (SECURITY>PRP-79 SOLL 1, R72).
 
 | End reason | When |
 |---|---|

@@ -104,6 +104,19 @@ def _group_members_ps(pgid: int, exclude: int) -> list:
     return out
 
 
+PIPE_BUF_MIN = 512                  # POSIX minimum (macOS, BSD); Linux has 4096
+
+
+def pipe_buf(fd) -> int:
+    """ SECURITY>PRP-79 SOLL 1: the bytes one write to the pipe fd puts in whole or not at all; unknown: the
+    POSIX minimum """
+    try:
+        n = int(os.fpathconf(fd, 'PC_PIPE_BUF'))
+    except (OSError, ValueError, TypeError, AttributeError):    # no pathconf there: the safe minimum
+        return PIPE_BUF_MIN
+    return n if n >= PIPE_BUF_MIN else PIPE_BUF_MIN
+
+
 class ShellSession:
     def __init__(self, owner: str, idle_s: float, session_s: float, out_max: int, clock=time.monotonic):
         self.owner = owner
@@ -128,7 +141,7 @@ class ShellSession:
                                      stderr=subprocess.STDOUT, cwd=os.path.expanduser('~'), env=shell_env(),
                                      start_new_session=True, close_fds=True, bufsize=0)
         # A7 (R72 bug hunt): a command that never reads its input must not block the receive thread (the server
-        # writes under its lock): input does not wait; a line (<= 1 KiB, below PIPE_BUF) goes whole or not at all
+        # writes under its lock): input does not wait; a line goes whole or not at all (write_line: at most PIPE_BUF)
         os.set_blocking(self.proc.stdin.fileno(), False)
         self._reader = threading.Thread(target=self._read, name='PRP-Shell-Read', daemon=True)
         self._reader.start()
@@ -188,17 +201,33 @@ class ShellSession:
             return reason
         if self.ended:
             return 'shell ended'
+        data = line.encode('utf-8') + b'\n'
+        try:
+            fd = self.proc.stdin.fileno()
+        except (OSError, ValueError, AttributeError):
+            return 'shell not reachable'
+        # SECURITY>PRP-79 SOLL 1: only up to PIPE_BUF a non-blocking write is whole or nothing (macOS: 512 bytes,
+        # 256 characters of UTF-8 may be 1025): a longer line is refused, never half of it written
+        if len(data) > pipe_buf(fd):
+            return 'line too long'
         with self._lock:
             self._line_out = 0
             self.dropped = self._drop_told = 0
         try:
-            os.write(self.proc.stdin.fileno(), line.encode('utf-8') + b'\n')
+            n = os.write(fd, data)
         except BlockingIOError:
             return 'input not read'          # A7: the running command does not read its input; ctrl-C helps
         except (OSError, ValueError) as ex:
             log_throttled(logger, logging.INFO, ('prp_shell_write', type(ex).__name__),
                           f"PRP shell: input not written ({type(ex).__name__})")
             return 'shell not reachable'
+        if n != len(data):
+            # cannot happen below PIPE_BUF; if it does, half a line is in the shell and the next input would
+            # complete it to another command: the shell ends (fail closed)
+            log_throttled(logger, logging.WARNING, 'prp_shell_part_write',
+                          f"PRP shell: input written in part ({n} of {len(data)} bytes), shell ends")
+            self.close(END_ERROR)
+            return 'shell ended'
         self.last_input = self._clock()
         return ''
 
