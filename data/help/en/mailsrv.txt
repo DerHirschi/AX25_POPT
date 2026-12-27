@@ -17,6 +17,7 @@ passwords then go only encrypted with TLS (STLS or STARTTLS).
 ON/OFF, PORT and BIND work only at the device or in the GUI, not over Telnet.
 SMTP takes packet addresses only, never Internet addresses:
   MD2ABC@MD2BBS        PN to MD2ABC
+  SYSOP@MD2BBS         PN to the sysop (also with the full address)
   AMSAT@WW             bulletin in the rubric AMSAT, distributor WW
 Limits per call and day: 100 PN and 500 bulletins (0 = no limit), at most
 5 recipients per mail. Files go as 7PLUS when the sysop allows attachments
@@ -24,6 +25,11 @@ Limits per call and day: 100 PN and 500 bulletins (0 = no limit), at most
 NNTP is read only by default. With the switch "allow posting" a newsreader
 also writes bulletins (POST): only after login, only with TLS or from the
 same computer, text only. The same bulletin limit as for SMTP counts.
+Bulletins (SMTP and POST) go only into distributors of the sysop list:
+Settings > BBS > General > "Bulletin distributors for the web".
+Empty = no bulletins from mail programs. A reply in a group goes into the
+distributor of the original (else the Distribution header, else the first
+of the list) - only when it is in the list.
 TLS files, limits, POST and hidden rubrics are set in the BBS settings,
 tab "Mail-Server". Running sessions stay to their end after a change; OFF
 ends them.

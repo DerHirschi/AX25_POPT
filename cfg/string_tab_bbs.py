@@ -899,10 +899,14 @@ _DE_EN = {
     'mailsrv_nntp_post': ('Posten erlauben', 'allow posting'),
     'mailsrv_tip_nntp_allow_post': ('Ein Newsreader darf Bulletins posten (Antwort in einer Gruppe). Nur nach dem '
                                     'Login, mit TLS oder von diesem Rechner, mit dem Recht SB; Tagesgrenzen von SMTP. '
-                                    'Ab Werk aus: der Text geht unter dem Rufzeichen auf Sendung.',
+                                    'Ab Werk aus: der Text geht unter dem Rufzeichen auf Sendung. Verteiler nur aus '
+                                    'der Sysop-Liste (BBS > Allgemein > Bulletin-Verteiler fürs Web); eine Antwort '
+                                    'geht in den Verteiler des Originals.',
                                     'A newsreader may post bulletins (a reply in a group). Only after the login, with '
                                     'TLS or from this computer, with the right SB; day limits of SMTP. Off from the '
-                                    'factory: the text goes on air under the call.'),
+                                    'factory: the text goes on air under the call. Distributors only from the sysop '
+                                    'list (BBS > General > Bulletin distributors for the web); a reply goes into the '
+                                    'distributor of the original.'),
     # R70 (N179): tab 'Mail-Zugang' (guiBBS_MailAccess_Settings): the users of POP3, NNTP and SMTP
     'mailacc_tab': ('Mail-Zugang', 'Mail access'),
     'mailacc_hint': ('Wer sich mit einem Mailprogramm anmelden darf: Zugang ein und ein eigenes Mail-Passwort (nicht '

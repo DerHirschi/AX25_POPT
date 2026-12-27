@@ -40,6 +40,8 @@ SUBJECT_MAX = 79
 TEXT_MAX = 32768                                        # bbs_submit.WEB_MAX_BYTES
 LOG_TEXT = 40
 FALLBACK_ENC = 'cp437'
+# R74: where the sysop opens the distributors for mail clients (the refusals name it, NNTP / SMTP answer)
+DIST_PATH = 'Settings > BBS > General > Bulletin distributors for the web'
 _BOUNDARY_RE = re.compile(rb'boundary\s*=\s*(?:"([^"\r\n]{1,70})"|([0-9A-Za-z\'()+_,./:=?-]{1,70}))', re.I)
 
 Rcpt = namedtuple('Rcpt', 'typ to at text')             # typ 'P'/'B', to and at for submit_user_msg, text for logs
@@ -100,13 +102,13 @@ def classify(local: str, domain: str, bl_dists, known_bbs=(), own: str = '', the
     own = str(own or '').upper().split('-')[0]
     if own and domain.split('.')[0].split('-')[0] == own and not domain.startswith('#'):
         if not bl_dists:
-            raise Refused('550', '5.7.1', 'no distributor for bulletins (web_bl_dist empty)')
+            raise Refused('550', '5.7.1', f'no distributor for bulletins, the sysop list is empty ({DIST_PATH})')
         return Rcpt('B', local, own, text)                  # the local distribution of the own box
     if '.' in domain or domain.startswith('#'):
         raise Refused('550', '5.7.1', 'only packet addresses', event='relay')              # RUBRIC@DIST, one label
     allowed = {str(d).upper() for d in (bl_dists or ())}
     if domain not in allowed:
-        raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
+        raise Refused('550', '5.7.1', f'distributor not allowed for bulletins ({DIST_PATH})')
     return Rcpt('B', local, domain, text)
 
 
@@ -391,12 +393,12 @@ class Submitter:
         bbs = self._bbs()
         dists = _dists(bbs)
         dist = str(distribution or '').strip().upper()
+        if not dists:                       # R74: also for a given distributor - the list is what to fix
+            raise Refused('550', '5.7.1', f'no distributor for bulletins, the sysop list is empty ({DIST_PATH})')
         if not dist:
-            if not dists:
-                raise Refused('550', '5.7.1', 'no distributor for bulletins (web_bl_dist empty)')
             dist = dists[0]
         if not LABEL_RE.fullmatch(dist) or dist.startswith('#') or dist not in dists:
-            raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
+            raise Refused('550', '5.7.1', f'distributor {safe_text(dist, 12)} not allowed for bulletins ({DIST_PATH})')
         rubric = str(rubric or '').upper()
         if not LOCAL_RE.fullmatch(rubric):
             raise Refused('550', '5.1.3', 'no rubric')
@@ -524,6 +526,27 @@ def article_heads(raw: bytes) -> tuple:
         return groups, str(head.get('Distribution', '') or '').strip()
     except Exception:     # noqa: BLE001 - an unreadable head: no group, refused by the caller
         return [], ''
+
+
+REFS_MAX = 10                       # message-ids of In-Reply-To / References looked at (the direct parent first)
+
+
+def article_refs(raw: bytes) -> list:
+    """ NNTP POST (R74): the message-ids an article answers - In-Reply-To, then References from the last (the
+        direct parent) back - at most REFS_MAX, each '<...>'; never raises """
+    try:
+        from email.parser import BytesHeaderParser
+        from email import policy
+        head = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+        ids = re.findall(r'<[^<>\s]{1,250}>', str(head.get('In-Reply-To', '') or ''))
+        ids += reversed(re.findall(r'<[^<>\s]{1,250}>', str(head.get('References', '') or '')))
+    except Exception:     # noqa: BLE001 - an unreadable head: no reference, the sysop list decides
+        return []
+    out = []
+    for mid in ids:
+        if mid not in out:
+            out.append(mid)
+    return out[:REFS_MAX]
 
 
 def _encoding(get_user_db, call: str) -> str:

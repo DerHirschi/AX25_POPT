@@ -34,6 +34,7 @@ from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_constant import clean_address_fields
 from bbs import bbs_empty_at
 from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
@@ -3747,6 +3748,7 @@ class BBS:
     ########################################################################
     #
     def new_msg(self, msg_struc: dict):
+        clean_address_fields(msg_struc)         # R74: no 'TEST ' rubric from any way in (an old auto-mail task)
         msg_struc['message_size'] = int(len(msg_struc['msg']))
         return self._db.bbs_insert_new_msg(msg_struc)
 

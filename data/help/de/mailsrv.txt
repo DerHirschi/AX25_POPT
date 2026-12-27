@@ -17,6 +17,7 @@ Passwoerter gehen dann nur mit TLS (STLS bzw. STARTTLS) verschluesselt.
 ON/OFF, PORT und BIND gehen nur am Geraet oder in der GUI, nicht per Telnet.
 SMTP nimmt nur Packet-Adressen an, nie Internet-Adressen:
   MD2ABC@MD2BBS        PN an MD2ABC
+  SYSOP@MD2BBS         PN an den Sysop (auch mit voller Adresse)
   AMSAT@WW             Bulletin in die Rubrik AMSAT, Verteiler WW
 Grenzen je Rufzeichen und Tag: 100 PN und 500 Bulletins (0 = ohne Grenze),
 hoechstens 5 Empfaenger je Mail. Dateianhaenge gehen als 7PLUS, wenn der
@@ -24,6 +25,11 @@ Sysop Anhaenge erlaubt (siehe HELP ATTACHMENTS).
 NNTP ist ab Werk nur zum Lesen. Mit dem Schalter "Posten erlauben" schreibt
 ein Newsreader auch Bulletins (POST): nur nach Login, nur mit TLS oder vom
 selben Rechner, nur Text. Es zaehlt dieselbe Bulletin-Grenze wie bei SMTP.
+Bulletins (SMTP und POST) gehen nur in Verteiler der Sysop-Liste:
+Einstellungen > BBS > Allgemein > "Bulletin-Verteiler fuers Web".
+Leer = keine Bulletins aus Mailprogrammen. Eine Antwort in einer Gruppe
+geht in den Verteiler des Originals (sonst Distribution-Kopf, sonst der
+erste der Liste) - nur wenn er in der Liste steht.
 TLS-Dateien, Grenzen, POST und ausgeblendete Rubriken stellt der Sysop in
 den BBS-Einstellungen, Reiter "Mail-Server", ein. Laufende Sitzungen
 bleiben bei einer Aenderung bis zu ihrem Ende; AUS beendet sie.

@@ -216,8 +216,10 @@ As POP3 6 with the service key `smtp`, group `mail`:
 
 - Config `nntp.allow_post`, default off (built in R70). On: `CAPABILITIES` lists `POST`, `LIST ACTIVE` status
   `y`, `POST` takes the article through `mail_submit` with the rules of `bbs_nntp.md` 10 (exactly one offered
-  group, distributor from `Distribution` in `web_bl_dist`, else the first entry of `web_bl_dist`; same limits,
-  rights, audit `post`).
+  group, distributor from `Distribution`, else the one of the answered article (R74, `bbs_nntp.md` 10), else the
+  first entry of `web_bl_dist`, only from `web_bl_dist`; same limits, rights, audit `post`). The refusals of a
+  distributor name the place in the GUI (`DIST_PATH`, Settings > BBS > General > Bulletin distributors for the
+  web).
 - Both ways for bulletins (U1, N176, "as Thunderbird handles it"): a mail to `RUBRIC@DIST` goes over SMTP, a
   reply or a new article in a newsgroup over `POST`. Same acceptance, same checks, same day counter.
 
