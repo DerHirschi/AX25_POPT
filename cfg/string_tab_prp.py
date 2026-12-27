@@ -3973,6 +3973,116 @@ STR_TABLE_PRP.update({
         'Снять блокировки',
         'Зняти блокування',
         'Levantar bloqueos'),
+    # R74 H5 (GUI audit R72, GUI-2-246): tooltips of the console section (prp/prp_shell_const.py, prp/prp_shell)
+    'prp_sh_calls_tip': (
+        'Nur diese Rufzeichen dürfen die Konsole öffnen, mit SSID, getrennt durch Komma oder Leerzeichen. „*“ und '
+        '„ALL“ gibt es hier nicht.',
+        'Only these calls may open the console, with SSID, separated by commas or blanks. "*" and "ALL" do not exist '
+        'here.',
+        'Alleen deze roepnamen mogen de console openen, met SSID, gescheiden door komma\'s of spaties. "*" en "ALL" '
+        'bestaan hier niet.',
+        'Seuls ces indicatifs peuvent ouvrir la console, avec SSID, séparés par des virgules ou des espaces. « * » et '
+        '« ALL » n\'existent pas ici.',
+        'Konzoli smějí otevřít jen tyto značky, se SSID, oddělené čárkou nebo mezerou. „*“ a „ALL“ zde nejsou.',
+        'Tylko te znaki mogą otworzyć konsolę, z SSID, oddzielone przecinkiem lub spacją. „*” i „ALL” tu nie istnieją.',
+        'Só estes indicativos podem abrir a consola, com SSID, separados por vírgulas ou espaços. «*» e «ALL» não '
+        'existem aqui.',
+        'Solo questi nominativi possono aprire la console, con SSID, separati da virgole o spazi. «*» e «ALL» qui non '
+        'esistono.',
+        'Только эти позывные могут открыть консоль, с SSID, через запятую или пробел. «*» и «ALL» здесь нет.',
+        'Лише ці позивні можуть відкрити консоль, з SSID, через кому або пробіл. «*» і «ALL» тут немає.',
+        'Solo estos indicativos pueden abrir la consola, con SSID, separados por comas o espacios. «*» y «ALL» no '
+        'existen aquí.',
+    ),
+    'prp_sh_root_ok_tip': (
+        'Läuft PoPT als root, öffnet sich die Konsole ab Werk nicht: jeder Befehl liefe dann als root. Nur mit diesem '
+        'Haken geht es trotzdem.',
+        'While PoPT runs as root the console does not open by default: every command would run as root. Only with '
+        'this tick it opens anyway.',
+        'Draait PoPT als root, dan opent de console standaard niet: elke opdracht zou dan als root lopen. Alleen met '
+        'dit vinkje gaat het toch.',
+        'Si PoPT tourne en root, la console ne s\'ouvre pas par défaut : chaque commande tournerait en root. Seule '
+        'cette case l\'autorise quand même.',
+        'Běží-li PoPT jako root, konzole se ve výchozím stavu neotevře: každý příkaz by běžel jako root. Jen s tímto '
+        'zaškrtnutím to přesto jde.',
+        'Gdy PoPT działa jako root, konsola domyślnie się nie otwiera: każde polecenie działałoby jako root. Tylko z '
+        'tym zaznaczeniem i tak się otworzy.',
+        'Se o PoPT corre como root, a consola não abre por omissão: cada comando correria como root. Só com esta '
+        'marca abre mesmo assim.',
+        'Se PoPT gira come root, la console di fabbrica non si apre: ogni comando girerebbe come root. Solo con questa '
+        'spunta si apre comunque.',
+        'Если PoPT работает от root, консоль по умолчанию не открывается: каждая команда выполнялась бы от root. '
+        'Только с этой галочкой она всё же откроется.',
+        'Якщо PoPT працює від root, консоль типово не відкривається: кожна команда виконувалася б від root. Лише з '
+        'цією позначкою вона все ж відкриється.',
+        'Si PoPT funciona como root, la consola no se abre de fábrica: cada orden se ejecutaría como root. Solo con '
+        'esta marca se abre igualmente.',
+    ),
+    'prp_sh_transcript_tip': (
+        'Nur die Ausgabe, je Tag eine Datei data/prp_shell/<Datum>.log, nur für den PoPT-Benutzer lesbar. Nie '
+        'exportiert oder herunterladbar; eingetippte Passwörter können darin stehen.',
+        'Output only, one file per day data/prp_shell/<date>.log, readable for the PoPT user only. Never exported or '
+        'downloadable; typed passwords may stand in it.',
+        'Alleen de uitvoer, per dag een bestand data/prp_shell/<datum>.log, alleen leesbaar voor de PoPT-gebruiker. '
+        'Nooit geëxporteerd of downloadbaar; getypte wachtwoorden kunnen erin staan.',
+        'La sortie seule, un fichier par jour data/prp_shell/<date>.log, lisible seulement par l\'utilisateur PoPT. '
+        'Jamais exporté ni téléchargeable ; des mots de passe tapés peuvent y figurer.',
+        'Jen výstup, každý den soubor data/prp_shell/<datum>.log, čitelný jen pro uživatele PoPT. Nikdy se '
+        'neexportuje ani nestahuje; mohou v něm stát napsaná hesla.',
+        'Tylko wyjście, jeden plik dziennie data/prp_shell/<data>.log, czytelny tylko dla użytkownika PoPT. Nigdy nie '
+        'jest eksportowany ani do pobrania; mogą w nim stać wpisane hasła.',
+        'Só a saída, um ficheiro por dia data/prp_shell/<data>.log, legível só para o utilizador do PoPT. Nunca '
+        'exportado nem descarregável; podem lá estar palavras-passe digitadas.',
+        'Solo l\'output, un file al giorno data/prp_shell/<data>.log, leggibile solo dall\'utente di PoPT. Mai '
+        'esportato né scaricabile; vi possono comparire password digitate.',
+        'Только вывод, один файл в день data/prp_shell/<дата>.log, читаемый только пользователем PoPT. Никогда не '
+        'экспортируется и не скачивается; в нём могут оказаться набранные пароли.',
+        'Лише вивід, один файл на день data/prp_shell/<дата>.log, читаний лише користувачем PoPT. Ніколи не '
+        'експортується й не завантажується; у ньому можуть опинитися набрані паролі.',
+        'Solo la salida, un fichero por día data/prp_shell/<fecha>.log, legible solo para el usuario de PoPT. Nunca '
+        'se exporta ni se descarga; pueden figurar contraseñas tecleadas.',
+    ),
+    'prp_sh_paste_tip': (
+        'Der Schlüssel, den die andere Station einmal angezeigt hat: 32 Hex- oder 26 Base32-Zeichen. Leerzeichen, '
+        '„-“ und „:“ zählen nicht.',
+        'The key the other station showed once: 32 hex or 26 Base32 characters. Blanks, "-" and ":" do not count.',
+        'De sleutel die het andere station één keer toonde: 32 hex- of 26 Base32-tekens. Spaties, "-" en ":" tellen '
+        'niet.',
+        'La clé que l\'autre station a affichée une fois : 32 caractères hex ou 26 Base32. Les espaces, « - » et « : » '
+        'ne comptent pas.',
+        'Klíč, který druhá stanice jednou ukázala: 32 znaků hex nebo 26 Base32. Mezery, „-“ a „:“ se nepočítají.',
+        'Klucz, który druga stacja raz pokazała: 32 znaki hex lub 26 Base32. Spacje, „-” i „:” się nie liczą.',
+        'A chave que a outra estação mostrou uma vez: 32 caracteres hex ou 26 Base32. Espaços, «-» e «:» não contam.',
+        'La chiave che l\'altra stazione ha mostrato una volta: 32 caratteri hex o 26 Base32. Spazi, «-» e «:» non '
+        'contano.',
+        'Ключ, который другая станция показала один раз: 32 символа hex или 26 Base32. Пробелы, «-» и «:» не '
+        'считаются.',
+        'Ключ, який інша станція показала один раз: 32 символи hex або 26 Base32. Пробіли, «-» і «:» не рахуються.',
+        'La clave que la otra estación mostró una vez: 32 caracteres hex o 26 Base32. Los espacios, «-» y «:» no '
+        'cuentan.',
+    ),
+    'prp_sh_check_tip': (
+        'Prüft am Rechner des Cores, ob der PoPT-Benutzer sudo ohne Passwort darf, und zeigt das als Warnung oben.',
+        'Checks at the core\'s computer whether the PoPT user may use sudo without a password, and shows it as a '
+        'warning above.',
+        'Controleert op de computer van de core of de PoPT-gebruiker sudo zonder wachtwoord mag, en toont dat als '
+        'waarschuwing boven.',
+        'Vérifie sur l\'ordinateur du cœur si l\'utilisateur PoPT peut utiliser sudo sans mot de passe, et l\'affiche '
+        'en avertissement en haut.',
+        'Ověří na počítači jádra, zda uživatel PoPT smí sudo bez hesla, a ukáže to nahoře jako varování.',
+        'Sprawdza na komputerze rdzenia, czy użytkownik PoPT może używać sudo bez hasła, i pokazuje to jako '
+        'ostrzeżenie u góry.',
+        'Verifica no computador do núcleo se o utilizador do PoPT pode usar sudo sem palavra-passe, e mostra-o como '
+        'aviso em cima.',
+        'Controlla sul computer del core se l\'utente di PoPT può usare sudo senza password, e lo mostra come avviso '
+        'in alto.',
+        'Проверяет на компьютере ядра, может ли пользователь PoPT использовать sudo без пароля, и показывает это '
+        'предупреждением вверху.',
+        'Перевіряє на комп\'ютері ядра, чи може користувач PoPT використовувати sudo без пароля, і показує це '
+        'попередженням угорі.',
+        'Comprueba en el ordenador del núcleo si el usuario de PoPT puede usar sudo sin contraseña, y lo muestra como '
+        'aviso arriba.',
+    ),
     'prp_sh_brake_tip': (
         'Nach vielen abgelehnten Öffnungsversuchen pausiert die Konsole für alle, auch für den echten '
         'Admin. Hier hebst du die Sperren auf.',
