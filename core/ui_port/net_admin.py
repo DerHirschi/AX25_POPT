@@ -226,7 +226,8 @@ def _items3(name, args) -> list:
 
 # the counterpart (PRIO 107, WEB>CORE-11 point 4): a switch the net may never turn on - only at the core's computer,
 # also with gui.remote_system; turning it off (or leaving it off / on) stays open. area -> keys
-OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'})}
+OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'}),
+                   'prp_cfg': frozenset({'ui_gpio_enabled'})}  # PRIO 106: remote GPIO service (PRP_GPIO.md 5)
 
 
 def opening_local_only(area, old, new) -> list:
@@ -413,13 +414,17 @@ def port_device_hits(old, new) -> list:
 # ------------------------------------------------- gpio_cfg: pins of this computer (KOORDINATION>CORE-147, R71)
 # Pins switch hardware (PTT, relays) and open the remote GPIO (remote_read / remote_set, R72 mqtt_switch). From
 # the net every change that opens something needs gui.remote_system (N172/N173: switch, warning, audit, as
-# port_devices). Always open: a pin removed, a remote switch turned off (False or left out), remote_max_s lowered
-# (above 0; 0 = no limit), taken_despite: 'bus'/'alt'/'busy' added or 'unknown' removed (SECURITY>CORE-93/-95:
-# any other change, the key removed or no list = opening). The
-# rest - direction, polarity, start value, task, timers, a field left out, a new pin - opens. An area value of an
-# unknown shape: opens.
+# port_devices). Always open: a pin removed, a remote switch turned off (False or left out), remote_max_s or
+# remote_pulse_ms lowered (remote_max_s 0 = no limit), a sensor release withdrawn, taken_despite: 'bus'/'alt'/
+# 'busy' added or 'unknown' removed (SECURITY>CORE-93/-95: any other change, the key removed or no list =
+# opening). The rest - direction, polarity, start value, task, timers, a field left out, a new pin - opens. An
+# area value of an unknown shape: opens. R72: what opens the remote GPIO is only for the core's computer
+# (gpio_local_only_hits).
 GPIO_CLOSE_SWITCHES = frozenset({'remote_read', 'remote_set', 'mqtt_switch'})
-GPIO_LOWER_ONLY = frozenset({'remote_max_s'})
+GPIO_LOWER_ONLY = frozenset({'remote_max_s', 'remote_pulse_ms'})
+GPIO_LIMIT_DEFAULT = {'remote_max_s': 3600, 'remote_pulse_ms': 5000}    # remote_gpio.REMOTE_PIN_DEFAULTS
+GPIO_ZERO_UNLIMITED = frozenset({'remote_max_s'})       # 0 = no time limit; remote_pulse_ms 0 = no PULSE
+GPIO_SENSORS_KEY = 'remote_sensors'     # {sensor name: True or {'remote_read': True, 'pin': n}} (R72 remote GPIO)
 GPIO_GROW_ONLY = frozenset({'taken_despite'})
 GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
 GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
@@ -431,9 +436,7 @@ def _gpio_field_opens(key, was, now) -> bool:
     if key in GPIO_CLOSE_SWITCHES:
         return now is not False
     if key in GPIO_LOWER_ONLY:
-        num = (int, float)
-        return not (isinstance(now, num) and isinstance(was, num) and not isinstance(now, bool)
-                    and not isinstance(was, bool) and 0 < now < was)
+        return gpio_limit_raised(key, was, now)
     if key in GPIO_GROW_ONLY:
         if not isinstance(now, list) or not (was is None or isinstance(was, list)):
             return True                 # no list (now or before): opening
@@ -448,13 +451,81 @@ def _gpio_field_opens(key, was, now) -> bool:
     return True
 
 
+def _gpio_limit(key, value):
+    """ the limit value as a number to compare (0 of remote_max_s: no limit = inf); None: not a valid limit """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    if value == 0 and key in GPIO_ZERO_UNLIMITED:
+        return float('inf')
+    return value
+
+
+def gpio_limit_raised(key, was, now) -> bool:
+    """ now is no lower limit than was (left out: the default; an invalid limit now: raised, before: the
+    default) """
+    default = GPIO_LIMIT_DEFAULT.get(key, 0)
+    after = _gpio_limit(key, default if now is None else now)
+    before = _gpio_limit(key, default if was is None else was)
+    if after is None:
+        return True
+    return after > (before if before is not None else _gpio_limit(key, default))
+
+
+def _sensor_released(entry) -> bool:
+    return entry is True or (isinstance(entry, dict) and entry.get('remote_read') is True)
+
+
+def gpio_sensor_hits(old, new) -> list:
+    """ the sensor names of gpio_cfg['remote_sensors'] new releases or changes while released (a removed or
+    withdrawn one: none); an unknown shape: the key itself """
+    if new is None:
+        return []
+    if not isinstance(new, dict):
+        return [GPIO_SENSORS_KEY]
+    before = old if isinstance(old, dict) else {}
+    return [f'{GPIO_SENSORS_KEY}.{name}' for name in sorted(new, key=str)
+            if _sensor_released(new[name]) and new[name] != before.get(name)]
+
+
+def gpio_local_only_hits(old, new) -> list:
+    """ R72 (KOORDINATION>CORE-147 B, PRP_GPIO.md 5): what of gpio_cfg new opens for the remote GPIO - only at the
+    core's computer, also with gui.remote_system: remote_read / remote_set / mqtt_switch on (any value but False;
+    left out = off), remote_max_s / remote_pulse_ms raised (0 of remote_max_s = no limit), taken_despite changed at
+    all (SECURITY>CORE-95: the safest form), a sensor released. Closing stays open. Unknown shape: opens """
+    if not isinstance(new, dict):
+        return ['gpio_cfg']
+    before = old if isinstance(old, dict) else {}
+    hits = gpio_sensor_hits(before.get(GPIO_SENSORS_KEY), new.get(GPIO_SENSORS_KEY))
+    for pin, conf in sorted(new.items(), key=lambda kv: str(kv[0])):
+        if pin == GPIO_SENSORS_KEY:
+            continue
+        was = before.get(pin)
+        if not isinstance(conf, dict):
+            if conf != was:
+                hits.append(str(pin))
+            continue
+        was = was if isinstance(was, dict) else {}
+        for key in sorted(GPIO_CLOSE_SWITCHES):
+            if key in conf and conf[key] is not False and conf[key] != was.get(key, False):
+                hits.append(f'{pin}.{key}')
+        for key in sorted(GPIO_LOWER_ONLY):
+            if gpio_limit_raised(key, was.get(key), conf.get(key)):
+                hits.append(f'{pin}.{key}')
+        for key in sorted(GPIO_GROW_ONLY):
+            if conf.get(key, None) != was.get(key, None) or (key in conf) != (key in was):
+                hits.append(f'{pin}.{key}')
+    return hits
+
+
 def gpio_device_hits(old, new) -> list:
     """ 'pin.field' of every change of gpio_cfg that opens something (see above); [] = only closing ones """
     if not isinstance(new, dict):
         return ['gpio_cfg']
     before = old if isinstance(old, dict) else {}
-    hits = []
+    hits = gpio_sensor_hits(before.get(GPIO_SENSORS_KEY), new.get(GPIO_SENSORS_KEY))
     for pin, conf in sorted(new.items(), key=lambda kv: str(kv[0])):
+        if pin == GPIO_SENSORS_KEY:
+            continue
         was = before.get(pin)
         if not isinstance(conf, dict):
             if conf != was:
@@ -634,7 +705,7 @@ def _cfg_rule(name):
 def _cfg_item_rule(area, old, value) -> str:
     if area in CORE_ONLY_AREAS:
         return f'{CORE_ONLY_TEXT} (from the net: {CORE_ONLY_AREAS[area]})'
-    if opening_local_only(area, old, value):
+    if opening_local_only(area, old, value) or (area == 'gpio_cfg' and gpio_local_only_hits(old, value)):
         return CORE_ONLY_TEXT               # OPEN_LOCAL_ONLY: switched on at the core's computer only
     if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
         return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
