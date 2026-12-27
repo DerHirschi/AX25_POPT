@@ -243,16 +243,18 @@ PROTECT_OFF = {'bbs_main': frozenset({'axip_no_addr_strict'})}
 
 
 def protection_off(area, old, new, path='') -> list:
-    """ paths of PROTECT_OFF keys of area that were True in old and are not True in new (also left out) """
+    """ paths of PROTECT_OFF keys of area that were True in old and are not True in new: also the key or a dict
+        holding it left out (a partner removed or renamed) and a new value of another form (fail-closed) """
     keys, path = PROTECT_OFF.get(area), path or area
-    if not keys or not isinstance(old, dict) or not isinstance(new, dict):
+    if not keys or not isinstance(old, dict):
         return []
+    new = new if isinstance(new, dict) else {}
     out = []
     for key, before in old.items():
         if key in keys:
             out += [f'{path}.{key}'] if before is True and new.get(key, False) is not True else []
-        elif key in new:
-            out += protection_off(area, before, new[key], f'{path}.{key}')
+        else:
+            out += protection_off(area, before, new.get(key), f'{path}.{key}')
     return out
 
 
@@ -970,10 +972,10 @@ def plan_notice(entry, args, rec):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
                 kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
-            offs = [] if kind else [o for area, old, value in _items3(name, dict(args or {}))
-                                    for o in protection_off(area, old, value)]
-            if offs:                                    # PROTECT_OFF: a protection switched off (R72)
-                kind, target = 'remote_protection_off', safe_text(','.join(offs), 80)
+            offs = [o for area, old, value in _items3(name, dict(args or {})) for o in protection_off(area, old, value)]
+            if offs:                                    # PROTECT_OFF: a protection switched off (R72), named too
+                kind = kind or 'remote_protection_off'
+                target = safe_text(','.join(ends + offs), 120)
         if not kind and name in ('cfg.set', 'cfg.set_many') and any(
                 area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
                 for area, value in _cfg_items(name, dict(args or {}))):

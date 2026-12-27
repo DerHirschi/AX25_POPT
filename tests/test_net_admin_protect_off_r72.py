@@ -73,6 +73,25 @@ class TestOff(Case):
         self.assertEqual(net_admin.protection_off('bbs_main', self.stored, new),
                          ['bbs_main.fwd_bbs_cfg.MD2BBS.axip_no_addr_strict'])
 
+    def test_partner_removed_renamed_or_odd_form_counts_as_off(self):
+        """ SECURITY>BBS-77: else 'remove the partner, add it again without the switch' passes """
+        removed, renamed, odd = bbs_cfg(True), bbs_cfg(True), bbs_cfg(True)
+        removed['fwd_bbs_cfg'] = {}
+        renamed['fwd_bbs_cfg'] = {'MD3BBS': dict(renamed['fwd_bbs_cfg']['MD2BBS'], dest_call='MD3BBS',
+                                                 axip_no_addr_strict=False)}
+        odd['fwd_bbs_cfg'] = ['MD2BBS']
+        for new in (removed, renamed, odd):
+            for cmd, args in self.ways(new):
+                with self.subTest(cmd=cmd.name, partners=new['fwd_bbs_cfg']):
+                    self.assertEqual(net_admin.protection_off('bbs_main', self.stored, new),
+                                     ['bbs_main.fwd_bbs_cfg.MD2BBS.axip_no_addr_strict'])
+                    self.assertEqual(net_admin.step_up_need(cmd, args, REC), 'switch')
+                    with self.assertRaises(CommandRefused):
+                        self.gate(cmd, args)
+                    kind, text = net_admin.plan_notice(cmd, args, REC)
+                    self.assertIn(kind, ('remote_protection_off', 'remote_endpoint'))   # a partner gone: both
+                    self.assertIn('MD2BBS.axip_no_addr_strict', text)
+
     def test_local_is_free(self):
         for cmd, args in self.ways(bbs_cfg(False)):
             self.gate(cmd, args, origin='local')
@@ -88,11 +107,12 @@ class TestOnAndUnchanged(Case):
                     self.assertIsNone(net_admin.plan_notice(cmd, args, REC))
                     self.gate(cmd, args)
 
-    def test_partner_removed_is_no_protection_off(self):
-        """ a removed partner has no AXIP access left: no step-up from this rule """
-        new = bbs_cfg(True)
+    def test_a_partner_without_the_switch_on_may_go(self):
+        self.stored = bbs_cfg(False)
+        new = bbs_cfg(False)
         new['fwd_bbs_cfg'] = {}
-        self.assertEqual(net_admin.protection_off('bbs_main', self.stored, new), [])
+        for cmd, args in self.ways(new):
+            self.assertEqual(net_admin.step_up_need(cmd, args, REC), '')
 
     def test_other_areas_untouched(self):
         self.assertEqual(net_admin.protection_off('mqtt_cfg', {'axip_no_addr_strict': True}, {}), [])
