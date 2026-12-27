@@ -194,6 +194,88 @@ class TestRealUserDb(unittest.TestCase):
                 self.assertTrue(mgr._radio_refused('MD1SYS'))       # refused by the right, not by an exception
 
 
+class TestCheckRaisesPerServer(Base):
+    """ KOORDINATION (TW 0bbbd5066): the sysop check raising refuses the login like a wrong password on POP3, NNTP
+    and SMTP over radio - logged, the session answers, the server keeps running """
+
+    def setUp(self):
+        super().setUp()
+        from ax25.ax25_ports.telnet import telnet_auth
+        from cfg import log_helpers
+        self.addCleanup(log_helpers._THROTTLE.reset)
+        entry = SimpleNamespace(mail_access=True, mail_pw=telnet_auth.hash_password(PW, iterations=1000),
+                                blocked=False)
+        users = SimpleNamespace(get_entry=lambda call, add_new=False: entry if call == 'MD1ABC' else None)
+        taken = {self.port}
+        for name in ('nntp', 'smtp', 'n_pop3', 'n_nntp', 'n_smtp'):     # radio ports, then the normal ones
+            taken.add(free_port_other(taken))
+        ports = iter(sorted(taken - {self.port}))
+        self.rport = {'pop3': self.port, 'nntp': next(ports), 'smtp': next(ports)}
+        normal = ports
+        self.kernel.cfg['servers'] = {n: {'on': True, 'port': p} for n, p in self.rport.items()}
+        cfg = {n: {'on': True, 'bind': '127.0.0.1', 'port': next(normal)} for n in self.rport}
+        store = SimpleNamespace(get_CFG_mail_srv=lambda: cfg, set_CFG_mail_srv=cfg.update, request_save=lambda: None)
+        bbs = SimpleNamespace(get_userDB=lambda: users, get_pms_cfg=lambda: {'user': 'MD1BOX', 'regio': ''}, _db=None)
+        self.mgr = MailServers(bbs=bbs, cfg_store=store, security_cls=lambda name: FakeSec(), revocations=False,
+                               get_security=lambda: System())
+        self.addCleanup(self.mgr.close)
+        for target, value in (('bbs.mail_server.mail_auth.MailAuth._blocked', lambda self, call: False),
+                              ('bbs.mail_server.mail_auth.MailAuth._bbs_locked', lambda self, call: False)):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        def broken(call):
+            raise RuntimeError('rights gone')
+        self.mgr._radio_refused = broken
+        for name in self.rport:
+            self.assertEqual(self.mgr.apply(name), (True, ''))
+
+    def connect(self, name):
+        sock = socket.create_connection(('127.0.0.1', self.rport[name]), timeout=5)
+        self.addCleanup(sock.close)
+        self.sock = sock
+        return sock.makefile('rwb')
+
+    @staticmethod
+    def talk(file, line):
+        file.write(line + b'\r\n')
+        file.flush()
+        return file.readline()
+
+    def login(self, name):
+        import base64
+        file = self.connect(name)
+        file.readline()
+        if name == 'pop3':
+            self.talk(file, b'USER MD1ABC')
+            return file, self.talk(file, b'PASS ' + PW.encode())
+        if name == 'nntp':
+            self.talk(file, b'AUTHINFO USER MD1ABC')
+            return file, self.talk(file, b'AUTHINFO PASS ' + PW.encode())
+        file.write(b'EHLO md1abc.example\r\n')
+        file.flush()
+        while file.readline()[3:4] == b'-':
+            pass
+        return file, self.talk(file, b'AUTH PLAIN ' + base64.b64encode(b'\0MD1ABC\0' + PW.encode()))
+
+    def test_refused_on_every_server_and_the_server_lives(self):
+        wrong = {'pop3': b'-ERR', 'nntp': b'481', 'smtp': b'535'}
+        with mock.patch.object(ip_servers, 'peer_allowed', return_value=True):
+            for name in self.rport:
+                with self.subTest(name=name):
+                    with self.assertLogs('PoPT', 'WARNING') as logs:
+                        file, answer = self.login(name)
+                    self.assertTrue(answer.startswith(wrong[name]), answer)
+                    self.assertTrue(any('login check failed' in line for line in logs.output), logs.output)
+                    self.assertFalse(any('worker error' in line for line in logs.output), logs.output)
+                    file.close()            # the client closes first: TIME_WAIT on its port, not on the test port
+                    self.sock.close()
+                    srv = self.mgr._radio_server(name)
+                    self.assertTrue(srv.running)
+                    self.assertEqual(srv.counts['busy'], 0)
+
+
 class TestServer(Base):
     """ the radio class of the real Pop3Server on 127.0.0.1 """
 
@@ -357,9 +439,10 @@ class TestManager(Base):
 
 
 def free_port_other(taken):
+    taken = {taken} if isinstance(taken, int) else set(taken)
     for n in PORTS:
         port = 10093 + n
-        if port == taken:
+        if port in taken:
             continue
         sock = socket.socket()
         try:
