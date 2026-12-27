@@ -79,10 +79,10 @@ class NullSecurity:
     def is_banned(self, ip) -> bool:
         return False
 
-    def accept(self, service, ip, port_id=-1) -> bool:
+    def accept(self, service, ip, port_id=-1, **detail) -> bool:
         return True
 
-    def check_data(self, service, ip, data, expect='any', port_id=-1) -> bool:
+    def check_data(self, service, ip, data, expect='any', port_id=-1, **detail) -> bool:
         return True
 
     def is_protected(self, ip) -> bool:

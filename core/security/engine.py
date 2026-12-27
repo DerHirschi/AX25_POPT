@@ -120,6 +120,13 @@ def _netrom_ip_peer(ip) -> bool:
     return is_netrom_ip_peer(ip)
 
 
+
+def _merged(extra: dict, /, **own) -> dict:
+    """ the caller's report detail with the engine's own fields over it (no TypeError for a doubled key) """
+    out = dict(extra)
+    out.update(own)
+    return out
+
 class SecurityEngine:
     def __init__(self, cfg: dict, data_path: str, call_cfg_get=None, call_cfg_set=None, port_ids=None,
                  clock=time.time):
@@ -601,26 +608,29 @@ class SecurityEngine:
                           f'Security: incoming mode unreadable, taken as ignore: {ex!r}')
             return INCOMING_FAIL_MODE
 
-    def accept(self, service: str, ip, port_id: int = -1) -> bool:
+    def accept(self, service: str, ip, port_id: int = -1, **detail) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
             not on the service whitelist - the latter is reported as 'not_whitelisted').
-            Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood). """
+            Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood).
+            detail (e.g. via='netrom_ip', PRIO 105) goes with both reports, as report(**detail) takes it. """
         ip = hot_ip(ip)
         if not ip or not self._cfg['enabled']:
             return True
         if self.bans.is_banned(ip):
             self._banned_hits[ip] = self._banned_hits.get(ip, 0) + 1
             return False
-        self.report(service, ip, 'tcp_connect', port_id)
+        self.report(service, ip, 'tcp_connect', port_id, **detail)
         if not self.is_whitelisted(service, ip):
-            self.report(service, ip, 'not_whitelisted', port_id)
+            self.report(service, ip, 'not_whitelisted', port_id, **detail)
             return False
         return True
 
-    def check_data(self, service: str, ip, data: bytes, expect: str = 'any', port_id: int = -1) -> bool:
+    def check_data(self, service: str, ip, data: bytes, expect: str = 'any', port_id: int = -1, **detail) -> bool:
         """ First bytes of a TCP session. A foreign protocol (HTTP, TLS, SSH ...) is always reported as
             'protocol_probe'. False = close the session: only if the rule protocol_probe is in mode
-            'ban' (default; it then also bans). Modes 'off'/'warn' only report (user decision S2). """
+            'ban' (default; it then also bans). Modes 'off'/'warn' only report (user decision S2).
+            detail (e.g. via='netrom_ip') goes with the report; its own fields (reason, probe, detail, head) win.
+            Whether a session over radio closes on any foreign protocol is the caller's decision. """
         if not data or not self._cfg['enabled']:
             return True
         name = probe(data, expect)
@@ -628,10 +638,10 @@ class SecurityEngine:
             return True
         if name in SOFT:
             # e.g. https:// typed for a plain web port: no attack, no ban; the session cannot go on anyway
-            self.report(service, ip, 'http_bad', port_id, reason=name)
+            self.report(service, ip, 'http_bad', port_id, **_merged(detail, reason=name))
             return False
-        self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
-                     head=bytes(data[:32]).hex())
+        self.report(service, ip, 'protocol_probe', port_id,
+                    **_merged(detail, probe=name, detail=describe(name), head=bytes(data[:32]).hex()))
         rule = self.rules.get('protocol_probe')
         return not (rule is not None and rule.matches(service, 'protocol_probe') and rule.at(service).mode == 'ban')
 

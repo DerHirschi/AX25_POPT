@@ -459,25 +459,25 @@ class FakeSecurity:
     def is_trusted_proxy(self, service, ip) -> bool:
         return False
 
-    def accept(self, service, ip, port_id=-1) -> bool:
-        self._rec('accept', service, ip, port_id=port_id)
+    def accept(self, service, ip, port_id=-1, **detail) -> bool:
+        self._rec('accept', service, ip, port_id=port_id, **detail)
         if self._norm(ip) in self.banned:
             return False
-        self.report(service, ip, 'tcp_connect', port_id)
+        self.report(service, ip, 'tcp_connect', port_id, **detail)
         if not self.is_whitelisted(service, ip):
-            self.report(service, ip, 'not_whitelisted', port_id)
+            self.report(service, ip, 'not_whitelisted', port_id, **detail)
             return False
         return True
 
     PROBES = (re.compile(rb'^[A-Z]{3,7} \S+ HTTP/\d\.\d'), re.compile(rb'^\x16\x03[\x00-\x04]'),
               re.compile(rb'^SSH-\d\.\d'))
 
-    def check_data(self, service, ip, data, expect='any', port_id=-1) -> bool:
-        self._rec('check_data', service, ip, bytes(data or b''), expect=expect, port_id=port_id)
+    def check_data(self, service, ip, data, expect='any', port_id=-1, **detail) -> bool:
+        self._rec('check_data', service, ip, bytes(data or b''), expect=expect, port_id=port_id, **detail)
         if self.check_data_result is not None:
             return self.check_data_result
         if any(p.search(bytes(data or b'')) for p in self.PROBES):
-            self.report(service, ip, 'protocol_probe', port_id, probe='test')
+            self.report(service, ip, 'protocol_probe', port_id, **dict(detail, probe='test'))
             return False        # rule protocol_probe in mode ban (default)
         return True
 
