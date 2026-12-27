@@ -200,12 +200,49 @@ class RecSec:
         return [(a[2], k.get('via')) for n, a, k in self.calls if n == 'report']
 
 
+class OldSec(RecSec):
+    """ an engine before 587c3df21: accept / check_data take no report detail - the hook rebuilds the steps """
+
+    def accept(self, service, ip, port_id=-1):
+        self.calls.append(('accept', (service, ip), {'port_id': port_id}))
+        return True
+
+    def check_data(self, service, ip, data, expect='any', port_id=-1):
+        self.calls.append(('check_data', (service, ip, data), {'expect': expect, 'port_id': port_id}))
+        return True
+
+
+class EngineSec(RecSec):
+    """ Security API with detail (SECURITY>CORE-107): accept / check_data report themselves, with via;
+    probe_mode 'warn' lets check_data say True for a foreign protocol (the radio listener closes anyway) """
+    probe_mode = 'ban'
+
+    def accept(self, service, ip, port_id=-1, **detail):
+        self.calls.append(('accept', (service, ip), dict(detail, port_id=port_id)))
+        if self._allow is False and self._banned:
+            return False
+        self.calls.append(('report', (service, ip, 'tcp_connect'), dict(detail)))
+        if self._allow is False:
+            self.calls.append(('report', (service, ip, 'not_whitelisted'), dict(detail)))
+            return False
+        return True
+
+    def check_data(self, service, ip, data, expect='any', port_id=-1, **detail):
+        self.calls.append(('check_data', (service, ip, data), dict(detail, expect=expect, port_id=port_id)))
+        name = fallback_probe(data, expect)
+        if not name:
+            return True
+        self.calls.append(('report', (service, ip, 'protocol_probe'), dict(detail, probe=name)))
+        return self.probe_mode != 'ban'
+
+
 class TestRadioReportsVia(Base):
     """ SERVER_NETROM_IP.md §5a / §8: every security report of the radio listener carries via='netrom_ip',
-    the normal listener none """
+    the normal listener none - here with an engine without report detail (the hook's own steps) """
+    SEC = OldSec
 
     def setUp(self):
-        self.sec = RecSec()
+        self.sec = self.SEC()
         real = TelnetSecurity.__init__
 
         def init(this, port_id, cfg, clock=time.time, get_security=None, probe=None):
@@ -235,6 +272,9 @@ class TestRadioReportsVia(Base):
         kinds = self.sec.kinds()
         self.assertIn(('tcp_connect', 'netrom_ip'), kinds)
         self.assertEqual([k for k in kinds if k[1] != 'netrom_ip'], [])
+        self.check_accept_way()
+
+    def check_accept_way(self):
         self.assertNotIn('accept', [n for n, _a, _k in self.sec.calls])     # accept() takes no via
 
     def test_protocol_probe_over_radio(self):
@@ -260,6 +300,35 @@ class TestRadioReportsVia(Base):
         self.assertEqual([k for k in self.sec.kinds() if k[1] is not None], [])
         self.assertIn('accept', [n for n, _a, _k in self.sec.calls])
         c.sock.close()
+
+
+class TestRadioReportsViaEngine(TestRadioReportsVia):
+    """ the same with the Security API with detail (SECURITY>CORE-107): accept / check_data carry via themselves;
+    the hook reports nothing twice, a foreign protocol over radio still closes in mode warn """
+    SEC = EngineSec
+
+    def check_accept_way(self):
+        accepts = [k for n, _a, k in self.sec.calls if n == 'accept']
+        self.assertTrue(accepts)
+        self.assertTrue(all(k.get('via') == 'netrom_ip' for k in accepts), accepts)
+        self.assertNotIn('is_banned', [n for n, _a, _k in self.sec.calls])     # no own steps of admit
+
+    def test_probe_closes_in_mode_warn(self):
+        self.sec.probe_mode = 'warn'
+        c = self.client()
+        self.assertIsNotNone(c.read_until(b'Call: '))
+        c.send(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
+        self.assertTrue(self.wait(lambda: c.closed()))
+        probes = [k for k in self.sec.kinds() if k[0] == 'protocol_probe']
+        self.assertEqual(probes, [('protocol_probe', 'netrom_ip')])            # one report, the engine's
+
+    def test_takes_detail(self):
+        from ax25.ax25_ports.telnet.security_hook import takes_detail
+        self.assertTrue(takes_detail(EngineSec().accept))
+        self.assertFalse(takes_detail(OldSec().accept))
+        self.assertTrue(takes_detail(lambda service, ip, port_id=-1, via='': True))
+        self.assertFalse(takes_detail(None))
+        self.assertFalse(takes_detail(42))
 
 
 if __name__ == '__main__':

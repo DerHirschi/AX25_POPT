@@ -13,6 +13,7 @@ IPv6 addresses count per /64 (ip_group), a host usually holds a whole /64 (SOLL-
 
 All methods are called from the telnet server thread; nothing blocks, nothing raises.
 """
+import inspect
 import ipaddress
 import logging
 import time
@@ -58,6 +59,16 @@ def ip_group(ip: str) -> str:
     except ValueError:
         return ip
     return str(net)
+
+
+def takes_detail(fnc) -> bool:
+    """ Security API with report detail (587c3df21, SECURITY>CORE-107): accept / check_data take **detail (via).
+    False for an older engine or anything unreadable - then the hook rebuilds the steps with via itself. """
+    try:
+        params = inspect.signature(fnc).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.kind is p.VAR_KEYWORD or p.name == 'via' for p in params)
 
 
 def fallback_probe(data: bytes, expect: str = 'text') -> str:
@@ -208,15 +219,19 @@ class TelnetSecurity:
     def admit(self, ip: str, via: str = '') -> str:
         """ Right after accept(). '' = ok, else the reason (locked | banned).
         Security API 1: sec.accept() reports tcp_connect / not_whitelisted itself. via (the NET/ROM IP listener,
-        PRIO 105): accept() takes no detail, so its steps here - allow, tcp_connect, whitelist - each report with via """
+        PRIO 105): accept(..., via=) carries it into its reports (SECURITY>CORE-107); an older engine whose accept
+        takes no detail gets its steps here - allow, tcp_connect, whitelist - each reported with via """
         if self.faillock.is_locked(ip_group(ip)):
             return 'locked'
         sec = self._sec()
         if sec is None:
             return ''
+        if via and takes_detail(getattr(sec, 'accept', None)):
+            ok = self._call('accept', SERVICE, ip, port_id=self.port_id, via=via, fail=False)
+            return 'banned' if ok is False else ''
         if via:
-            # same steps as engine.accept: allow() (enabled, ban, whitelist; fail closed), a ban closes without a
-            # report, every other connection reports tcp_connect, a whitelist miss also not_whitelisted
+            # older engine: same steps as engine.accept: allow() (enabled, ban, whitelist; fail closed), a ban
+            # closes without a report, every other connection reports tcp_connect, a whitelist miss also not_whitelisted
             if self._call('allow', SERVICE, ip, fail=False) is not False:
                 self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id, via=via)
                 return ''
@@ -245,9 +260,14 @@ class TelnetSecurity:
 
     def check_first(self, ip: str, data: bytes, via: str = '') -> str:
         """ First bytes of a session: '' = ok, else the foreign protocol (session must close).
-        With the security system it reports protocol_probe itself (rule: ban at once). via (PRIO 105): check_data takes
-        no detail - the own probe decides and the report carries via; a foreign protocol over radio always closes. """
+        With the security system it reports protocol_probe itself (rule: ban at once). via (PRIO 105): check_data(...,
+        via=) reports with it (SECURITY>CORE-107); over radio every foreign protocol closes, also in the rule modes
+        warn/off - the own probe decides that, without a second report. An older engine: own probe and report. """
         sec = self._sec()
+        if via and sec is not None and takes_detail(getattr(sec, 'check_data', None)):
+            ok = self._call('check_data', SERVICE, ip, bytes(data[:256]), expect='text', port_id=self.port_id,
+                            via=via)
+            return self._probe_name(data) or ('other' if ok is False else '')
         if via:
             proto = self._probe_name(data)
             if proto and sec is not None:
