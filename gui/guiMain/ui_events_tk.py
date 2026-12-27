@@ -49,8 +49,13 @@ ALARM_METHODS = {
 APRS_TREE_METHODS = {'igate': 'igate_tree_update', 'digi': 'digi_tree_update'}
 # channel_changed 'what' -> method
 CHANNEL_METHODS = {'status': 'ch_status_update', 'buttons': 'conn_btn_update', 'channel': 'on_channel_status_change'}
+# R73 (live: the Connect button stayed green after a local link): channel_changed may come before the core built the
+# snapshot the window reads, and nothing came after it. A new version of these snapshots draws the window again;
+# the methods only queue a GUI tasker task (one per round, duplicates dropped)
+SNAPSHOT_METHODS = {'channels': ('conn_btn_update', 'ch_status_update')}
 # every method of the main window the collector may call (test: they all exist on the window class)
-WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pair} | set(CHANNEL_METHODS.values()) | {
+WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pair} | set(CHANNEL_METHODS.values()) |
+                             {m for ms in SNAPSHOT_METHODS.values() for m in ms} | {
     'sysMsg_to_qso', 'sysMsg_to_monitor', 'resetHome_LivePath_plot', 'add_LivePath_plot', 'set_port_block_warning',
     'get_ais_mon_gui', 'update_aprs_msg_win', 'add_save_all_data_task', 'init_popt_remote',
     'remote_monitor_update_gui', 'prp_response_update'}))
@@ -389,8 +394,10 @@ class TkUiCollector:
             logger.debug(f'UI events: refusal not shown: {ex!r}')
 
     def _ev_snapshot_changed(self, f: dict):
-        """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one """
-        return None
+        """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one. R73: what the
+        window draws from a snapshot follows its new version too (SNAPSHOT_METHODS), not only channel_changed """
+        for method in SNAPSHOT_METHODS.get(f.get('name'), ()):
+            self._call(method)
 
     def _ev_notify_waiting(self, f: dict):
         """ S3.4b: the core has messages for the popup window; the next GUI tasker round takes them """
