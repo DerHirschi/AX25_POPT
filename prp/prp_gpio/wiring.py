@@ -16,6 +16,7 @@ Tk-free.
 """
 import logging
 import threading
+import time
 import types
 import weakref
 
@@ -56,7 +57,89 @@ def _user_db(core):
     return get() if callable(get) else getattr(core, 'userDB', None)
 
 
-def make_has_right(core):
+# SECURITY>KOORDINATION-540 SOLL 4 (DEV-Direwolf's RemoteGpio.release_all): a running time of a SET or PULSE over
+# PRP ends when the service is switched off and when the caller loses gpio_set (also by the remote lock)
+RELEASE_CHECK_S = 2.0
+WAY_PRP = 'prp'                 # poptGPIO.remote_gpio.WAY_PRP: the times of SET/PULSE over PRP
+
+
+class ReleaseWatch:
+    """ checks every RELEASE_CHECK_S (hub ticker): ui_gpio_enabled off -> release_all(way='prp'); a call that
+    switched over PRP and has no gpio_set any more -> release_all(way='prp', call=call). Hub stop: all PRP
+    times end. Every release is audited ('gpio_release'). Never raises. """
+
+    def __init__(self, backend, has_right, enabled, audit, clock=time.monotonic):
+        self._backend = backend         # () -> RemoteGpio or None
+        self._has_right = has_right
+        self.enabled = enabled          # () -> the service is reachable (register() adds: PRP-UI itself on)
+        self._audit = audit
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._callers = set()           # calls with a granted gpio_set since the last release
+        self._was_on = None
+        self._next = 0.0
+
+    def note(self, call):
+        with self._lock:
+            self._callers.add(str(call))
+
+    def tick(self):
+        now = self._clock()
+        if now < self._next:
+            return
+        self._next = now + RELEASE_CHECK_S
+        try:
+            on = self.enabled() is True
+        except Exception as ex:         # fail closed: unreadable counts as off, the times end
+            log_throttled(logger, logging.WARNING, ('prp_gpio_release_on', type(ex).__name__),
+                          f"PRP GPIO: switch not readable ({type(ex).__name__}), PRP times end")
+            on = False
+        if not on:
+            if self._was_on is not False:
+                self._release('switched off')
+                with self._lock:
+                    self._callers.clear()
+            self._was_on = False
+            return
+        self._was_on = True
+        with self._lock:
+            callers = sorted(self._callers)
+        for call in callers:
+            try:
+                keep = self._has_right(call, 'gpio_set') is True
+            except Exception as ex:     # fail closed: an unreadable right counts as withdrawn
+                log_throttled(logger, logging.WARNING, ('prp_gpio_release_right', type(ex).__name__),
+                              f"PRP GPIO: right of {call} not readable ({type(ex).__name__}), its times end")
+                keep = False
+            if not keep:
+                self._release('right withdrawn', call)
+                with self._lock:
+                    self._callers.discard(call)
+
+    def stop(self):
+        self._release('stopped')
+
+    def _release(self, why, call=None):
+        gpio = self._backend()
+        release = getattr(gpio, 'release_all', None)
+        if not callable(release):
+            return                      # no GPIO side (or an older one): nothing PRP could have started
+        try:
+            out = release(way=WAY_PRP, call=call) or []
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('prp_gpio_release', type(ex).__name__),
+                          f"PRP GPIO: running times not ended ({type(ex).__name__})")
+            return
+        for pin, way, by, outcome in out:
+            logger.warning(f"PRP GPIO: pin {pin} back to rest ({why}, {by or '-'}: {outcome})")
+            try:
+                self._audit('gpio_release', str(by or ''), way=way, pin=int(pin), why=why, outcome=outcome)
+            except Exception as ex:     # the pin is at rest already; only the record is missing
+                log_throttled(logger, logging.WARNING, ('prp_gpio_release_audit', type(ex).__name__),
+                              f"PRP GPIO: release not audited ({type(ex).__name__})")
+
+
+def make_has_right(core, watch=None):
     def has_right(call, name) -> bool:
         # SECURITY>KOORDINATION-540 SOLL 2: the remote lock counts first - while remote control is locked nobody
         # reads or switches GPIO from remote (is_remote_locked never raises: an unreadable state is locked)
@@ -65,7 +148,10 @@ def make_has_right(core):
             return False
         from UserDB.rights_manager import PRPRightsManager
         rights = PRPRightsManager(types.SimpleNamespace(userDB=_user_db(core)))
-        return rights.is_cli_right(str(call), name, True) is True
+        granted = rights.is_cli_right(str(call), name, True) is True
+        if granted and name == 'gpio_set' and watch is not None:
+            watch.note(call)            # SOLL 4: its times end when the right goes
+        return granted
     return has_right
 
 
@@ -123,7 +209,9 @@ def get_service(core) -> GpioService:
         except TypeError:
             svc = None
         if svc is None:
-            svc = GpioService(lambda: get_backend(core), make_has_right(core), _Audit(), notice=_notice)
+            watch = ReleaseWatch(lambda: get_backend(core), make_has_right(core), gpio_enabled, _Audit())
+            svc = GpioService(lambda: get_backend(core), make_has_right(core, watch), _Audit(), notice=_notice)
+            svc.release_watch = watch
             try:
                 _SERVICES[core] = svc
             except TypeError:
@@ -135,7 +223,18 @@ def register(hub, core):
     """ service 1 at the hub; it counts only while ui_gpio_enabled is on (enabled=), so the switch works
     without a restart. Never raises (a hub without GPIO is still a hub). """
     try:
-        hub.register_service(P.SERVICE_ID, P.SERVICE_NAME, get_service(core).handle, max_digis=P.MAX_DIGIS,
+        svc = get_service(core)
+        hub.register_service(P.SERVICE_ID, P.SERVICE_NAME, svc.handle, max_digis=P.MAX_DIGIS,
                              enabled=gpio_enabled)
+        watch = getattr(svc, 'release_watch', None)
+        if watch is not None:
+            # SOLL 4: PRP-UI itself off counts like ui_gpio_enabled off (the service is not reachable then)
+            watch.enabled = lambda: gpio_enabled() and _hub_on(hub)
+            hub.add_ticker(watch.tick, on_stop=watch.stop)
     except Exception as ex:      # the GPIO service is missing then, the rest of PRP-UI runs
         logger.warning(f"PRP GPIO: service not registered ({type(ex).__name__}: {ex})")
+
+
+def _hub_on(hub) -> bool:
+    is_on = getattr(hub, '_is_on', None)
+    return bool(is_on()) if callable(is_on) else False

@@ -235,6 +235,14 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
   the right check (`wiring.make_has_right`) asks the lock first and answers `NO_READ_RIGHT` / `NO_SET_RIGHT`
   without asking the rights; the refusal is logged once per call (`remote_lock.refused`). On the CLI
   `sysop_right` refuses the same way.
+- **Switching off always works** (SECURITY>KOORDINATION-540 SOLL 4, R72): `wiring.ReleaseWatch` runs as a timer
+  of the hub (`PRPDatagramHub.add_ticker`, also while PRP-UI is off) and checks every 2 s:
+  - `ui_gpio_enabled` or PRP-UI off (or unreadable): every running time of a SET or PULSE over PRP ends now with
+    the pin's REST (`RemoteGpio.release_all(way='prp')`), once per switching off;
+  - a call that was granted `gpio_set` has it no longer (rights, remote lock, an unreadable right):
+    `release_all(way='prp', call=…)` ends only that call's times;
+  - the hub stops: all PRP times end.
+  Every pin released is logged and audited as `gpio_release` (`why`, `outcome` `ok` / `hw_error` / `busy`).
 - **Audit:**
   - Every SET and PULSE entry goes into the security audit as event `gpio_remote` (accepted and refused). Fields:
     call, way (`ui`/`cli`), pin, value, duration, result.

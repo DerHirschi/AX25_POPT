@@ -194,6 +194,7 @@ class PRPDatagramHub:
         self._req_ids = {}                      # peer -> next request id
         self._thread = None
         self._stop = threading.Event()
+        self._tickers = []                      # (tick, on_stop): the services' own timers (GPIO release watch)
         self._obj_cfg_src = obj_cfg
         self._obj_store = obj_store
         self._handover = handover
@@ -707,11 +708,27 @@ class PRPDatagramHub:
         self._thread = threading.Thread(target=self._run, name='PRP-UI-Hub', daemon=True)
         self._thread.start()
 
+    def add_ticker(self, tick, on_stop=None):
+        """ tick() every hub round, also while PRP-UI is off (a service ends what it started when it is switched
+        off); on_stop() when the hub stops. Both in the hub thread / the stopping thread, never under the hub
+        lock; an error is logged, the hub goes on """
+        self._tickers.append((tick, on_stop))
+
     def stop(self):
         self._stop.set()
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(2.0)
+        for _tick, on_stop in list(self._tickers):
+            if on_stop is not None:
+                self._call_ticker(on_stop)
+
+    def _call_ticker(self, fn):
+        try:
+            fn()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('prp_ui_ticker', type(ex).__name__),
+                          f"PRP-UI: service timer failed ({type(ex).__name__}: {ex})")
 
     def _run(self):
         while not self._stop.wait(TICK_S):
@@ -720,3 +737,5 @@ class PRPDatagramHub:
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, ('prp_ui_loop', type(ex).__name__),
                               f"PRP-UI: hub round failed ({type(ex).__name__}: {ex})")
+            for tick, _on_stop in list(self._tickers):
+                self._call_ticker(tick)
