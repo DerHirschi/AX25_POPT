@@ -594,6 +594,8 @@ class TestSensorsInTheFrame(_FacadePage):
         self.assertTrue(frame._remote)
         self.assertEqual(self.slow('gpio.remote_sensors'), [])                   # local only: not asked
         self.assertEqual(list(frame._sens_box.cget('values')), ['cpuTemp'])      # the released ones of the config
+        self.assertIn(frame._get('rg_s_sens_partial'), frame._sens_info.cget('text'))   # R73 (gap audit R6)
+        self.assertEqual(frame._sens_tip.text, frame._get('rg_s_sens_partial_tip'))      # why: in the tooltip
         self.assertNotIn('disabled', frame._sens_chk.state())
         frame._sens_var.set(False)
         frame._sens_clicked()
@@ -632,6 +634,7 @@ class TestFit(__import__('settings_fit_base').PageFitTest):
         frame._sens_rows = [{'name': '1wire-28-000000000001', 'kind': 1, 'value': -12.5, 'released': True, 'pin': 4}]
         frame._sens_one = [4]
         frame._fill_sensors()
+        frame._sens_complete = False                # R73: the remote note too (longest line)
         frame._sens_note = frame._get('rg_s_sens_full').format(12)
         frame._sens_show()
 

@@ -467,3 +467,14 @@ def console_line(cmd: str, channel, param: str) -> tuple:
     if cmd == 'unban':
         return f'unban {words[0].lower()} {words[1]}', ''
     return f'ban {words[0].lower()} ' + ' '.join(words[1:]), ''
+
+
+def empty_reason(error) -> str:
+    """ R73 (gap audit R1): the text key of an empty window - a refusal of converse.win_state named as such (a remote
+        operator or viewer: admins only; over the net: only at the station), else 'Converse is not running' """
+    error = str(error or '')
+    if "needs role 'admin'" in error:
+        return 'cw_need_admin'
+    if 'only from the local user interface' in error:
+        return 'cw_local_only'
+    return 'cw_no_converse'

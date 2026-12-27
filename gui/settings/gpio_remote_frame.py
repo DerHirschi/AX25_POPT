@@ -27,6 +27,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import core_link
 from gui.settings import gpio_remote_model as model
 from gui.settings.cfg_write import cfg_tx
@@ -160,6 +161,9 @@ class RemoteGpioFrame(ttk.LabelFrame):
         # value, count and note on a line of their own (wraps; the row above keeps the width of the pin grid)
         self._sens_info = ttk.Label(grid, text='', wraplength=STATUS_WRAP - 100, justify='left')
         self._sens_info.grid(row=row + 1, column=0, columnspan=6, sticky='w')
+        # R73 R6: the short "released ones only" in the line, why in the tooltip
+        self._sens_tip = Tooltip(self._sens_info, lambda: '' if self._sens_complete else self._get(
+            'rg_s_sens_partial_tip'))
         self._fill_sensors()
 
     def _field(self, grid, row, col, key, width):
@@ -354,6 +358,8 @@ class RemoteGpioFrame(ttk.LabelFrame):
             parts.append(self._get('rg_s_sens_value').format(row['value']))
         parts.append(self._get('rg_s_sens_count').format(
             model.released_count(self._sens_rows, self._sens_forms), self._sens_max))
+        if not self._sens_complete:     # R73 (gap audit R6): without the core's answer only the released ones
+            parts.append(self._get('rg_s_sens_partial'))
         if self._sens_note:
             parts.append(self._sens_note)
         self._sens_info.configure(text='  '.join(parts),

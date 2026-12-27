@@ -788,6 +788,32 @@ STR_TABLE_AUTOMATION = {
         '{} з {} відкрито',
         '{} de {} liberados',
     ),
+    # R73 (gap audit R6): no answer of gpio.remote_sensors (remote GUI, no core): the others are not listed
+    'rg_s_sens_partial': (
+        'nur freigegebene',
+        'released ones only',
+        'alleen vrijgegeven',
+        'seulement les libérés',
+        'jen uvolněné',
+        'tylko zwolnione',
+        'só os libertados',
+        'solo i rilasciati',
+        'только разрешённые',
+        'лише дозволені',
+        'solo los liberados'),
+    # R73 R6: the whole sentence as the tooltip of the info line (one line in every language)
+    'rg_s_sens_partial_tip': (
+        'Nur freigegebene; weitere am Rechner der Station.',
+        'Released ones only; others at the station.',
+        'Alleen vrijgegeven; andere op het station.',
+        'Seulement les libérés ; autres à la station.',
+        'Jen uvolněné; další na stanici.',
+        'Tylko zwolnione; inne na stacji.',
+        'Só os libertados; outros na estação.',
+        'Solo i rilasciati; altri alla stazione.',
+        'Только разрешённые; другие на станции.',
+        'Лише дозволені; інші на станції.',
+        'Solo los liberados; otros en la estación.'),
     'rg_s_sens_full': (
         'höchstens {}: erst einen zurücknehmen',
         'at most {}: withdraw one first',

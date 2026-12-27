@@ -311,6 +311,10 @@ class ShellPane(ttk.Frame):
             return
         rows = self._link.rows(self._since)
         if not isinstance(rows, dict):
+            if self._link.remote():         # R73 (gap audit R2): say why instead of a silent grey
+                self._rows = {}
+                self._show_state()
+                self._state_lbl.configure(text=tr('prp_sh_core_only'))
             return
         self._rows = rows
         for n, kind, text in rows.get('entries') or ():

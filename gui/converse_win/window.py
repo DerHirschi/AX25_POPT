@@ -773,7 +773,7 @@ class ConverseWin(PoPTToplevel):
 
     def _show(self):
         tr, data = self._tr, self._data
-        self._state.configure(text='' if data else tr('cw_no_converse'))
+        self._state.configure(text='' if data else tr(model.empty_reason(self._poller.error)))
         names = [r['name'] for r in (data or {}).get('rows', [])]
         if self._selected not in names:
             self._selected = names[0] if names else ''
@@ -1275,6 +1275,7 @@ class StatePoller:
         self._owner = owner
         self._busy = False
         self._value = None
+        self.error = ''             # R73 (gap audit R1): why the last answer did not come ('' = it came)
 
     def get(self):
         if not self._busy:
@@ -1289,6 +1290,7 @@ class StatePoller:
             log_throttled(logger, logging.WARNING, ('converse_win_state', str(error)[:40]),
                           f"Converse window: reading the converse failed: {error}")
         self._value = result if ok else None
+        self.error = '' if ok else str(error or '')
 
 
 def converse_name(call) -> str:
