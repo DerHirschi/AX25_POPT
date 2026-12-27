@@ -324,6 +324,68 @@ a connection that held 60 s. Refused login: wait 300 s; after 3 refusals in a ro
 configuration changes or "reconnect". TLS error: wait at least 60 s. No CONNACK within 10 s: network error. Out
 queue 256 messages, the oldest dropped.
 
+## Appendix B. Entry points (for blind tests)
+
+Signatures only; everything runs without paho, a broker or a thread.
+
+**Service** (`mqtt_client/service.py`):
+
+```
+MqttService(cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
+            clock=time.monotonic, rand=random.random, threaded=True, collect_fn=None, version='',
+            data_dir='', fire_fn=None, notify_fn=None, gpio_fns=None)
+  cfg_getter()          -> mqtt_cfg dict (normalized inside)
+  call_getter()         -> station call, e.g. 'MD1ABC-2' (prefix popt/md1abc, node popt_md1abc)
+  adapter_factory(client_id) -> adapter (below); the default builds the paho adapter
+  paho_state_fn()       -> 'ok' | 'no_paho' | 'paho_old'   (give lambda: 'ok' with a fake adapter)
+  clock()               -> monotonic seconds (a settable fake clock); rand() -> 0..1 (jitter; 0.5 = none)
+  threaded=False        -> no thread: each run_once() is one turn of the thread
+  collect_fn()          -> the snap of appendix A (without 'gpio')
+  data_dir              -> folder of discovery_sent.json ('' = memory only)
+  fire_fn(kind, key) -> bool      the rule core (kind 'mqtt', key = the full topic)
+  notify_fn(text)                 the sysop's monitor (text begins with 'MQTT: ')
+  gpio_fns = (pins_fn(), set_fn(pin, on))   poptGPIO.mqtt_gate without the core argument (2.5)
+start(); run_once() -> sleep hint; reload(); reconnect(); stop(); status() -> dict (state, broker = masked
+host, since, next_try, sent, dropped, queued, last_error); publish(sub, payload, retain, qos) -> bool
+gpio_need(cfg) -> '' | 'read' | 'switch'
+```
+
+A connect needs two `run_once()`; the discovery configs go out in the turn after the connect (the publisher
+builds, the link sends in the next turn). Advance the fake clock by more than 2 s between turns for a poll.
+
+**Adapter** (what `adapter_factory` returns; the real one is `mqtt_client/paho_adapter.py`):
+
+```
+connect(host, port, tls, tls_ca, user, password, will_topic, clock=None) -> (result, code)
+    result: 'connected' | 'auth' (CONNACK 4/5) | 'refused' | 'tls' | 'net';  code: CONNACK return code (int)
+    the last will is will_topic = '<p>/availability', payload 'offline', QoS 1, retain
+peer_ip() -> str                      the broker's IP (security counting only)
+loop(timeout) -> bool                 False: the connection is gone (the link reconnects with backoff)
+publish(topic, payload, qos=0, retain=False) -> bool
+subscribe(topic) -> bool              called once after CONNACK with '<p>/cmd/#', only with commands on
+messages() -> [(topic: str, payload: bytes, retain: bool)]   received since the last call
+take_dropped() -> int                 optional: messages dropped over the inbox limit (64)
+disconnect()
+```
+
+**Security** (any object; missing methods are skipped, exceptions are caught):
+
+```
+register_service(service, proto='', port_id=-1, local=(), state='')   ('mqtt', 'tcp_client', -1, (), 'waiting')
+unregister_service(service, port_id=-1)
+set_service_state(service, state)     'connected' | 'waiting' | 'auth_failed' | 'tls_failed'
+report(service, ip, kind, **detail)   kinds of section 6; commands with ip ''
+count(service, ip, tx=n)              per sent message
+audit(service, action, **detail)      ('mqtt', 'gpio_set', pin=, value=, result=)
+```
+
+**Pure parts** (appendix A): `ha_discovery.configs/states`, `commands.CommandGate` (with a fake `gpio` object
+offering `pin(n) -> dict|None`, `submit(pin, on) -> bool`, `take_results() -> [(pin, on, reason)]`),
+`gpio_bridge.GpioBridge(pins_fn, set_fn, audit=None, clock=..., threaded=False)` with `run_once()`,
+`snapshot()`, `submit()`, `take_results()`, `queued()`, `stop()`; `publisher.HaPublisher(cfg, call, version,
+collect_fn, sent, broker, clock)` with `on_connected()`, `tick()`, `clear_all()` → `[(topic, payload, qos,
+retain)]`; `sent_store.SentStore(folder)`.
+
 ## 10. References
 
 - Code: see the table at the top; design `DEV-Web/berichte/SKIZZE_MQTT_HA.md`.
