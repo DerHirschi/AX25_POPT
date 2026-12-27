@@ -1039,6 +1039,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.link_probe_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.map.map_ui_port"
     },
     {
