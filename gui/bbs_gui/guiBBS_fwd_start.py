@@ -21,6 +21,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.ui_subscribe import subscribe_or_none
 from gui.guiMain import ui_access
+from gui.guiMain.ask_again import AskAgain, after_again
 
 ANSWER_WAIT_S = 10.0        # no job_done by then: the partner shows as 'failed'
 FAILED = 'bbs_fwd_start_failed'
@@ -63,12 +64,16 @@ def partner_rows(owner) -> list:
     return _rows_of(ui_access.snapshot(owner, PARTNERS))
 
 
-def partner_rows_soon(owner, then) -> int:
+def partner_rows_soon(owner, then, failed=None) -> int:
     """ PRIO 98: then(rows) with the partner list now - over query_async in a later collector round (the ticket),
-        a refusal gives the rows as read last; without a polling collector at once the old way (-1) """
+        a refusal gives the rows as read last (and failed() after it: NETMAP-LEER R73, the caller asks again);
+        without a polling collector at once the old way (-1) """
     if _async_ok(owner):
         def came(ok, _error='', value=None):
-            then(_rows_of(value) if ok and value is not None else partner_rows(owner))
+            got = ok and value is not None
+            then(_rows_of(value) if got else partner_rows(owner))
+            if not got and callable(failed):
+                failed()
         ticket = int(ui_access.core_query_async(owner, PARTNERS, came) or 0)
         if ticket:
             return ticket
@@ -233,9 +238,20 @@ class FwdStartDialog(tk.Toplevel):
         self.bind('<Escape>', lambda _e: self.destroy())
         self.bind('<Destroy>', self._closed, add='+')
         self.transient(master)
-        self._rows_ticket = partner_rows_soon(owner, self._rows_came)
+        self._rows_owner, self._rows_again = owner, AskAgain()
+        self._rows_ticket = partner_rows_soon(owner, self._rows_came, self._rows_failed)
         self._fill(self._rows, waiting=self._rows_ticket > 0)
         self.grab_set()
+
+    def _rows_failed(self):
+        """ NETMAP-LEER (R73): no fresh list - asked again after a growing wait (before: 'no partner BBS' from an
+            empty held list until the dialog was reopened) """
+        if self._alive:
+            after_again(self, self._rows_again, self._rows_ask)
+
+    def _rows_ask(self):
+        if self._alive and not self._rows_ticket:
+            self._rows_ticket = partner_rows_soon(self._rows_owner, self._rows_came, self._rows_failed)
 
     def _rows_came(self, rows):
         self._rows_ticket = 0

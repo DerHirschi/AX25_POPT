@@ -22,6 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 from cfg.logger_config import logger
 import core.ext_process.direwolf_gen as dwg
 from gui.gui_classes.guiCL_bind import trace_owned
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import core_link
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model as port_model
@@ -431,11 +432,21 @@ class DirewolfView:
     def _file_done(self, key, ok, error, answer):
         if not self._alive or key != self._file_key:
             return
+        again = self.__dict__.setdefault('_file_again', AskAgain())
         if ok and isinstance(answer, dict):
             self._file_check = {'key': list(key), 'errors': [str(t) for t in answer.get('errors') or []],
                                 'warnings': [str(t) for t in answer.get('warnings') or []]}
+            again.answered()
         else:
-            self._file_check = {'key': list(key), 'errors': [], 'warnings': [f'check: {str(error)[:200]}']}
+            failed = {'key': list(key), 'errors': [], 'warnings': [f'check: {str(error)[:200]}']}
+            self._file_check = failed
+
+            def retry():
+                # NETMAP-LEER (R73): no answer - the same paths checked again (before: only after an input change)
+                if self._alive and self._file_key == key and self._file_check is failed:
+                    self._file_check = None
+                    self._ask_file_check()
+            after_again(self._win(), again, retry)
         self._render_hints()
 
     def _render_hints(self):

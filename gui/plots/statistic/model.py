@@ -77,7 +77,10 @@ class StatViewModel:
     # ---------------------------------------------------------------- navigation
     def describe(self, provider_id: str) -> dict:
         if provider_id not in self._describe:
-            self._describe[provider_id] = self._hub.describe(provider_id) or {}
+            got = self._hub.describe(provider_id)
+            if not got:
+                return {}           # NETMAP-LEER (R73): no answer is not kept - read again at the next use
+            self._describe[provider_id] = got
         return self._describe[provider_id]
 
     def nav(self) -> list:

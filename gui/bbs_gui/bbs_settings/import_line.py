@@ -19,6 +19,7 @@ from tkinter import ttk
 from cfg.constant import CFG_bbs_import_path
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.ask_again import AskAgain, after_again
 
 QUERY = 'bbs.import_state'
 
@@ -114,6 +115,13 @@ class ImportLine(ttk.Frame):
         except tk.TclError:
             return
         kind, value = res
+        if kind != 'ok' or not isinstance(value, Mapping):
+            # NETMAP-LEER (R73): no answer is not 'local only' - asked again later (a real answer decides)
+            if getattr(self, '_again', None) is None:
+                self._again = AskAgain()
+            after_again(self, self._again, self.refresh)
+        elif getattr(self, '_again', None) is not None:
+            self._again.answered()
         if kind != 'ok' or not isinstance(value, Mapping) or not str(value.get('folder') or ''):
             # remote GUI or no core: the path stays as text, nothing to open here
             self._folder = ''

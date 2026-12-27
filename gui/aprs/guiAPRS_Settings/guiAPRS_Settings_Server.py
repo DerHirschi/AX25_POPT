@@ -12,6 +12,7 @@ from ax25aprs.aprs_srv_config import cfg_from_form
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui
+from gui.guiMain.ask_again import AskAgain, after_again
 
 
 class APRSserverSettings(ttk.Frame):
@@ -75,7 +76,14 @@ class APRSserverSettings(ttk.Frame):
         """ the answer of aprs.srv_status (R68: without waiting) """
         if not self.winfo_exists():
             return
-        state = state if isinstance(state, dict) else {'running': False, 'problem': ''}
+        if not isinstance(state, dict):
+            # NETMAP-LEER (R73): no answer is not 'off' - the line stays as it is, asked again later
+            if getattr(self, '_srv_again', None) is None:
+                self._srv_again = AskAgain()
+            after_again(self, self._srv_again, lambda: aprs_ui.ask(self, 'aprs.srv_status', self._show_srv_status))
+            return
+        if getattr(self, '_srv_again', None) is not None:
+            self._srv_again.answered()
         if state.get('running'):
             text = self._getTabStr('aprs_srv_status_run').format(clients=state.get('clients', 0))
         elif state.get('problem') and state.get('problem') != 'off':

@@ -13,6 +13,7 @@ from fnc.gui_fnc import get_typed, detect_pressed
 from gui.bbs_gui.bbs_async_snap import COMPOSE_CFG_KEPT
 from gui.guiMain import ui_access
 from gui.msgcenter.footer_preview import FooterPreview
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.bbs_gui import attach_compose as ac
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
@@ -999,11 +1000,25 @@ class BBS_newMSG(tk.Toplevel):
             without one (bbs_link.async_ok false: tests, a client without query_async) asks at once as before """
         from gui.bbs_gui.bbs_settings.bbs_link import async_ok
         if async_ok(self._owner):
-            ticket = ui_access.core_query_async(self._owner, name, self._alive(done), **args)
+            ticket = ui_access.core_query_async(self._owner, name, self._alive(self._again_on_fail(name, done, args)),
+                                                **args)
             if ticket:
                 return ticket
         done(True, '', ui_access.core_query(self._owner, name, **args))
         return -1
+
+    def _again_on_fail(self, name, done, args):
+        """ NETMAP-LEER (R73): done as it came; without an answer (timeout, refusal, no connection) the query is
+            asked again later (before: once per window - the attachment button, the menus stayed as at the start) """
+        again = self.__dict__.setdefault('_asks_again', {}).setdefault(name, AskAgain())
+
+        def came(ok, error, value=None):
+            done(ok, error, value)
+            if ok:
+                again.answered()
+            else:
+                after_again(self, again, lambda: self._ask_soon(name, done, **args))
+        return came
 
     def _ask_footer(self, name: str, done, /, **args) -> int:
         """ FooterPreview's ask: query_async; a stand-in without it the way before (core_query_then) """

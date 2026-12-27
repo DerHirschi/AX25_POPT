@@ -73,13 +73,17 @@ class TestPager(unittest.TestCase):
         self.core.deliver()
         self.assertEqual((self.core.asked, self.got), ([0, 0], [[7, 6, 5]]))
 
-    def test_refused_ends_it_logged(self):
-        failed = []
-        pager = ConnHistPager(lambda a, done: done(False, 'only from the local user interface', None) or 1,
-                              lambda t: None, on_failed=failed.append)
-        pager.load(self.got.append)
-        self.assertEqual((failed, pager.more, self.got), (['only from the local user interface'], False, []))
-        self.assertFalse(pager.load(self.got.append))
+    def test_refused_logged_and_asked_again_after_the_wait(self):
+        failed, clock = [], [50.0]
+        with mock.patch('gui.guiMain.ask_again.time.monotonic', lambda: clock[0]):
+            pager = ConnHistPager(lambda a, done: done(False, 'query timed out', None) or 1,
+                                  lambda t: None, on_failed=failed.append)
+            pager.load(self.got.append)
+            self.assertEqual((failed, pager.more, self.got), (['query timed out'], True, []))
+            self.assertFalse(pager.load(self.got.append), 'not at once: the wait first')
+            clock[0] += 60
+            self.assertTrue(pager.load(self.got.append), 'NETMAP-LEER: asked again, not ended for good')
+        self.assertEqual(len(failed), 2)
 
     def test_without_query_async_nothing(self):
         pager = ConnHistPager(lambda a, done: 0, lambda t: None)

@@ -196,6 +196,8 @@ class GuiPeerParams(ttk.LabelFrame):
         def own(ok, _error='', value=None):
             if ok and isinstance(value, dict):
                 self._own[port] = value
+            elif self._own.get(port) is None:
+                self._own.pop(port, None)       # NETMAP-LEER (R73): no answer - asked again at the next show
             if token == self._token and self._rec is rec:
                 self._show_hint()
         try:

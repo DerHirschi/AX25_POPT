@@ -27,6 +27,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import core_link
 from gui.settings import gpio_remote_model as model
@@ -204,9 +205,10 @@ class RemoteGpioFrame(ttk.LabelFrame):
     def _ask_dw_report(self):
         """ ext.dw_gpio_pins, a slow query: asynchronously (its answer is job_done.result) """
         def done(ok, error, answer=None):
-            self._dw_report = answer if ok and answer is not None and hasattr(answer, 'get') \
-                else str(error or core_link.NO_CORE)
+            got = ok and answer is not None and hasattr(answer, 'get')
+            self._dw_report = answer if got else str(error or core_link.NO_CORE)
             self._show_status()
+            self._again_for('dw', got, self._ask_dw_report)     # NETMAP-LEER (R73): no answer - asked again
         if not core_link.query_then(self._tab, 'ext.dw_gpio_pins', done):
             self._dw_report = core_link.NO_CORE
 
@@ -217,10 +219,12 @@ class RemoteGpioFrame(ttk.LabelFrame):
             return
 
         def done(ok, _error, answer=None):
-            if ok and hasattr(answer, 'get'):
+            got = ok and hasattr(answer, 'get')
+            if got:
                 self._sens_rows, self._sens_max, self._sens_one, self._sens_complete = \
                     model.sensor_rows(answer, self._gpio_cfg.get(model.SENSORS_KEY))
             self._fill_sensors()
+            self._again_for('sensors', got, self._ask_sensors)  # NETMAP-LEER (R73): no answer - asked again
         core_link.query_then(self._tab, 'gpio.remote_sensors', done)
 
     def _ask_live(self, bcm):
@@ -230,10 +234,27 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._live[bcm] = model.LIVE_PENDING
 
         def done(ok, _error, answer=None):
-            self._live[bcm] = answer if ok and isinstance(answer, str) else None
+            got = ok and isinstance(answer, str)
+            self._live[bcm] = answer if got else None
             self._show_status()
+            self._again_for(('live', bcm), got, lambda: self._ask_live_again(bcm))
         if not core_link.query_then(self._tab, 'gpio.pin_live', done, pin=bcm):
             self._live[bcm] = None
+
+    def _again_for(self, key, answered: bool, ask):
+        """ NETMAP-LEER (R73): a query without answer is 'unknown' (shown so) and asked again after a growing
+            wait; an answer ends it """
+        agains = self.__dict__.setdefault('_agains', {})
+        again = agains.setdefault(key, AskAgain())
+        if answered:
+            again.answered()
+        else:
+            after_again(self, again, ask)
+
+    def _ask_live_again(self, bcm):
+        if self._live.get(bcm) is None:     # still unknown (an answer in between ends it)
+            self._live.pop(bcm, None)
+            self._ask_live(bcm)
 
     # ------------------------------------------------------------------ pins
     def _bcm(self, name):

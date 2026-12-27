@@ -22,6 +22,9 @@ Rules:
     answer replaces it, an answer of a query sent before a later invalidate() is dropped (the newer one follows).
   * Without query_async (ask_async None, or it gives 0 - refused, not sent) the next read asks at once as before.
   * A failed answer keeps the last value; the next try follows after MAX_AGE_S (no hammering of a refusing core).
+  * NETMAP-LEER (R73, Testwache slow core): an entry without any real answer yet (the first read gave the default
+    - a timeout - or prime()) is asked again on the next read after a growing wait (ask_again: 2 s up to 30 s),
+    not after MAX_AGE_S with the default kept as if it were the answer. Only after done(): never a second ticket.
   * A refresh without its answer after REFRESH_MAX_S (a lost done) is sent again on the next read.
 Tk thread only (done of query_async runs in the client's poll, the collector's drain); standard library only,
 Python >= 3.8.
@@ -32,6 +35,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.guiMain.ask_again import AskAgain
 
 _GENERATIONS = itertools.count(1)    # never twice, also across close() (GUI-2 NIT 2: a late done of an old round)
 MAX_AGE_S = 5.0         # fall-back: a value without an event this old is asked again on the next read
@@ -43,11 +47,13 @@ def args_key(args: dict) -> str:
 
 
 class _Entry:
-    __slots__ = ('name', 'args', 'value', 'stamp', 'valid', 'ticket', 'sent', 'gen')
+    __slots__ = ('name', 'args', 'value', 'stamp', 'valid', 'ticket', 'sent', 'gen', 'good', 'again')
 
-    def __init__(self, name, args, value, stamp):
+    def __init__(self, name, args, value, stamp, good=True, clock=None):
         self.name, self.args, self.value, self.stamp = name, dict(args), value, stamp
         self.valid, self.ticket, self.sent, self.gen = True, 0, 0.0, next(_GENERATIONS)
+        self.good = good            # a real answer is in value (False: the default after a timeout / prime)
+        self.again = AskAgain(clock=clock)
 
 
 class QueryCache:
@@ -65,8 +71,14 @@ class QueryCache:
         now = self._clock()
         if entry is None:
             value = self._ask_now(name, default, args)
-            self._entries[key] = _Entry(name, args, value, now)
+            # the ask gives the default itself (or None) without an answer: no real answer yet
+            self._entries[key] = _Entry(name, args, value, now, good=value is not default and value is not None,
+                                        clock=self._clock)
             return value
+        if not entry.good and not entry.ticket and entry.again.due():
+            if self._refresh(key, entry, now):      # NETMAP-LEER: no answer yet - asked again (after done only)
+                return entry.value
+            entry.again.failed()                    # not sent (no client, too many tickets): later again
         if entry.valid and now - entry.stamp < self._max_age:
             return entry.value
         if entry.ticket and now - entry.sent < REFRESH_MAX_S:
@@ -86,7 +98,7 @@ class QueryCache:
         if key in self._entries:
             return False
         now = self._clock()
-        entry = _Entry(name, args, default, now)
+        entry = _Entry(name, args, default, now, good=False, clock=self._clock)
         entry.valid = False
         self._entries[key] = entry
         if self._refresh(key, entry, now):
@@ -178,7 +190,10 @@ class QueryCache:
         entry.ticket = 0
         entry.stamp, entry.valid = self._clock(), True     # failed: the next try after MAX_AGE_S
         if ok:
-            entry.value = value
+            entry.value, entry.good = value, True
+            entry.again.answered()
             return
+        if not entry.good:
+            entry.again.failed()    # no real answer yet: the next read asks again after the wait (not MAX_AGE_S)
         log_throttled(logger, logging.WARNING, ('ui_query_cache_failed', entry.name),
                       f"UI query cache: {entry.name}: {error} - the last answer stays")

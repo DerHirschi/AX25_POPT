@@ -21,6 +21,7 @@ from gui.bbs_gui.bbs_settings import footer_model as fm
 from gui.bbs_gui.bbs_settings.bbs_link import NO_CORE, when_done
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.guiMain.ask_again import AskAgain, after_again
 
 EXTRA_WIDTH = 40
 PREVIEW_FG = 'grey50'
@@ -45,6 +46,7 @@ class FooterArea:
         self.cfg = None                     # None: not read (yet) - nothing can be saved
         self.version = None
         self.error = NO_CORE                # why cfg is None (GUI-2 Fund 2: OK said '-'); '' once read
+        self._again = AskAgain()            # NETMAP-LEER (R73): not readable - read again later
 
     def form(self) -> dict:
         return fm.form_from_cfg(self.cfg)
@@ -57,6 +59,10 @@ class FooterArea:
             else:
                 self.error = str(value or NO_CORE) if kind != 'ok' else BAD_ANSWER
                 logger.warning(f"BBS settings: mail footer config not readable: {self.error}")
+            if self.cfg is None:
+                after_again(widget, self._again, lambda: self.read(widget, done))   # never 'off' for good
+            else:
+                self._again.answered()
             done(self.cfg is not None)
         when_done(widget, self._link.query_then('cfg.get', area=fm.KEY), answer)
 
@@ -124,6 +130,11 @@ class FooterGroup(ttk.Frame):
         if not _alive(self):
             return
         self._info = res[1] if res[0] == 'ok' and isinstance(res[1], dict) else None
+        if self._info is None:      # NETMAP-LEER (R73): asked again later, the preview fills in then
+            if getattr(self, '_info_again', None) is None:
+                self._info_again = AskAgain()
+            after_again(self, self._info_again,
+                        lambda: when_done(self, self._link.query_then(fm.QUERY, encoding='UTF-8'), self._info_answer))
         self._refresh()
 
     def form_now(self) -> dict:

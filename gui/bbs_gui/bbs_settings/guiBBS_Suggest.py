@@ -15,6 +15,7 @@ from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings.port_settings.common import show_state
 
 POLL_MS = 100
@@ -48,6 +49,10 @@ class BBSSuggestDialog(tk.Toplevel):
         self._build()
         self.bind('<Escape>', lambda _e: self.close())
         self.geometry('900x420')
+        self._load_again = AskAgain()
+        self._load()
+
+    def _load(self):
         self._start(lambda: self._link.query_then('bbs.suggestions'), self._loaded, 'bbs_suggest_loading')
 
     # ------------------------------------------------------------------ build
@@ -117,7 +122,11 @@ class BBSSuggestDialog(tk.Toplevel):
             return
         if res[0] == 'err':
             show_state(self._msg, 'down', self._tr('bbs_suggest_error').format(res[1]))
+            if on_done == self._loaded:     # NETMAP-LEER (R73): the list without answer is asked again later
+                after_again(self, self._load_again, self._load)
             return
+        if on_done == self._loaded:
+            self._load_again.answered()
         self._msg.configure(text='')
         on_done(res[1])
 
