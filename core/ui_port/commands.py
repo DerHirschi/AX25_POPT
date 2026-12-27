@@ -504,6 +504,15 @@ def _live_conn(core, ch_id: int):
 # The local GUI is admin: unchanged. Commands: chan.send, chan.linkholder, chan.cli_remote, chan.disconnect,
 # chan.disconnect_all (skips the others), chan.set_rnr (the one of them reachable from the net below admin).
 WRITE_DENIED = 'only admin: connection of admin/forward/sysop'
+# the GUI shows a refusal of the core in its language: key of cfg/string_tab_remote for a known text (the text
+# itself stays English and fixed, the GUI and tests look for it)
+REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied'}
+
+
+def refusal_key(error) -> str:
+    """ the string table key of a known refusal text in error (a JobFailed / job_done error), else '' """
+    text = str(error or '')
+    return next((key for known, key in REFUSAL_KEYS.items() if known in text), '')
 _WRITE_AUDIT_EVERY_S = 60.0
 _WRITE_THROTTLE = Throttle(_WRITE_AUDIT_EVERY_S)
 _WRITE_THROTTLE_AUDIT = Throttle(_WRITE_AUDIT_EVERY_S)

@@ -339,6 +339,19 @@ _REMOTE = {
                  'Удалённый GUI: {} на {}\nРоль: {}\nСистемный доступ: {}\nСостояние: {}\nЩелчок: окно подключения',
                  'Віддалений GUI: {} на {}\nРоль: {}\nСистемний доступ: {}\nСтан: {}\nКлік: вікно підключення',
                  'GUI remota: {} en {}\nRol: {}\nAcceso al sistema: {}\nEstado: {}\nClic: ventana de conexión'),
+    # ---- refusals of the core (core/ui_port/commands.refusal_key)
+    'rcon_chan_write_denied': (
+        'Nur ein admin darf diese Verbindung bedienen (Verbindung von admin, Forward oder Sysop).',
+        'Only an admin may use this connection (a connection of admin, forward or sysop).',
+        'Alleen een admin mag deze verbinding bedienen (verbinding van admin, forward of sysop).',
+        'Seul un admin peut utiliser cette connexion (connexion d’un admin, d’un forward ou du sysop).',
+        'Toto spojení smí obsluhovat jen admin (spojení admina, forwardu nebo sysopa).',
+        'Tylko admin może obsługiwać to połączenie (połączenie admina, forwardu lub sysopa).',
+        'Só um admin pode usar esta ligação (ligação de admin, forward ou sysop).',
+        'Solo un admin può usare questa connessione (connessione di admin, forward o sysop).',
+        'Это соединение может обслуживать только admin (соединение admin, форварда или сисопа).',
+        'Це з’єднання може обслуговувати лише admin (з’єднання admin, форварду або сисопа).',
+        'Solo un admin puede usar esta conexión (conexión de admin, forward o sysop).'),
 }
 
 STR_TABLE_REMOTE = dict(_REMOTE)

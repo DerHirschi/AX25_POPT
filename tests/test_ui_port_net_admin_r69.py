@@ -295,7 +295,8 @@ class TestCfgLocalFields(Base):
         self.step_up(True)
         with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
             self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='MDpw-new'))
-        self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='***', host='db2'))
+        # the redact mark keeps the stored password: no step-up (host would be an endpoint now, CORE-148 3)
+        self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='***'))
         self.run_jobs()
         self.assertEqual(len(self.ran), 1)
 
