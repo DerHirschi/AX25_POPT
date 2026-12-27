@@ -1325,6 +1325,20 @@ class MHWin(PoPTToplevel):
             return
         self._withdrawn = True
         self.withdraw()
+        self._clear_alarm_marks()
+
+    def _clear_alarm_marks(self):
+        """ bug 2.127.91 (R74): closing the MH window clears the DX alarm marks (the green rows here and in the side
+            MH) again, as it did before the window was only hidden (2026-06: destroy_win had mh.reset_dx_alarm_his).
+            Not when PoPT ends (the marks are kept in the config) and not in a remote window (mh.reset is
+            local only). The alarm itself went off when the window was opened (ToplevelManager.open_MH_win) """
+        root = self._root_win
+        if getattr(root, '_quit', False):
+            return
+        from gui.guiMain.ui_access import remote
+        if remote(root):
+            return
+        self._mh.reset_dx_alarm_his()
 
     def lift(self):
         self._withdrawn = False
