@@ -210,6 +210,8 @@ def put(call: str, name: str, data: bytes, cfg: dict, origin: str = '', root: st
             logger.warning(f"PACSAT user: book not written ({type(ex).__name__}), {stored!r} taken back")
             return False, 'File cannot be stored'
     logger.info(f"PACSAT: {call} put {safe_text(stored)!r} ({size} bytes) from {safe_text(origin)}")
+    audit('pacsat_put', call, name=safe_text(stored)[:DETAIL_NAME_MAX], size=size,
+          origin=safe_text(origin)[:FROM_MAX])
     _notify(call, stored)
     return True, stored
 
@@ -238,7 +240,19 @@ def withdraw(call: str, name: str, sysop: bool = False, root: str = None, now: f
         except OSError as ex:
             logger.warning(f"PACSAT user: book not written after the withdraw ({type(ex).__name__})")
     logger.info(f"PACSAT: {call} withdrew {safe_text(name)!r} of {ent.get('call')}")
+    audit('pacsat_withdraw', call, name=safe_text(name)[:DETAIL_NAME_MAX], by=call, owner=str(ent.get('call') or ''),
+          sysop=bool(sysop))
     return True, ''
+
+
+def audit(action: str, call: str, **detail):
+    """ one line in the security audit (SECURITY>FILETRANSFER-26 SOLL 1): who put what on the air, who took a
+        broadcast off; names only, never the content; never raises """
+    try:
+        from core.security import get_security
+        get_security().audit('ft', action, call=str(call or ''), **detail)
+    except Exception as ex:     # noqa: BLE001 - the audit must not break the put or the withdraw
+        logger.warning(f"PACSAT user: audit not written ({type(ex).__name__})")
 
 
 def _notify(call: str, name: str):

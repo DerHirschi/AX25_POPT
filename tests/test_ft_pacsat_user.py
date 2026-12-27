@@ -293,6 +293,46 @@ class TestCli(_Base):
         self.assertEqual(self.out(), [])
 
 
+class TestAudit(_Base):
+    """ SECURITY>FILETRANSFER-26 SOLL 1: put, withdraw and a sysop withdraw each write one security audit line,
+        names and sizes only, never the content """
+    def setUp(self):
+        super().setUp()
+        self.sec = mock.MagicMock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def lines(self):
+        return [(c.args, c.kwargs) for c in self.sec.audit.call_args_list]
+
+    def test_put_withdraw_sysop(self):
+        pb_user.put('MD1ABC', 'a.txt', b'SECRET-CONTENT', CFG, 'FS:/maps', self.root)
+        pb_user.put('MD1ABC', 'b.txt', b'SECRET-CONTENT', CFG, 'UPL', self.root)
+        pb_user.withdraw('MD1ABC', 'a.txt', root=self.root)
+        pb_user.withdraw('MD9SYS', 'b.txt', sysop=True, root=self.root)
+        self.assertEqual(self.lines(), [
+            (('ft', 'pacsat_put'), dict(call='MD1ABC', name='a.txt', size=14, origin='FS:/maps')),
+            (('ft', 'pacsat_put'), dict(call='MD1ABC', name='b.txt', size=14, origin='UPL')),
+            (('ft', 'pacsat_withdraw'), dict(call='MD1ABC', name='a.txt', by='MD1ABC', owner='MD1ABC', sysop=False)),
+            (('ft', 'pacsat_withdraw'), dict(call='MD9SYS', name='b.txt', by='MD9SYS', owner='MD1ABC', sysop=True))])
+        self.assertNotIn('SECRET', repr(self.lines()))
+
+    def test_refused_writes_nothing_and_errors_do_not_break(self):
+        self.assertFalse(pb_user.withdraw('MD1ABC', 'none.txt', root=self.root)[0])
+        self.assertEqual(self.lines(), [])
+        self.sec.audit.side_effect = RuntimeError('x')
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(pb_user.put('MD1ABC', 'a.txt', b'x', CFG, '', self.root)[0])
+
+    def test_gui_remove(self):
+        from ax25.ax25_ft.pacsat import pb_ui_port
+        pb_user.put('MD1ABC', 'a.txt', b'x', CFG, '', self.root)
+        pb_ui_port._out_remove(SimpleNamespace(), 'a.txt')
+        self.assertEqual(self.lines()[-1], (('ft', 'pacsat_withdraw'),
+                                            dict(call='', name='a.txt', by='local sysop', owner='MD1ABC', sysop=True)))
+
+
 class TestFacade(_Base):
     def test_state_shows_owner_and_remove_forgets(self):
         from ax25.ax25_ft.pacsat import pb_ui_port

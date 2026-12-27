@@ -153,3 +153,5 @@ def _out_remove(core, name):
         from cfg.log_helpers import safe_text
         from cfg.logger_config import logger
         logger.info(f"PACSAT: sysop removed {safe_text(name)!r} of {owner}")
+        pb_user.audit('pacsat_withdraw', '', name=safe_text(name)[:pb_user.DETAIL_NAME_MAX], by='local sysop',
+                      owner=owner, sysop=True)
