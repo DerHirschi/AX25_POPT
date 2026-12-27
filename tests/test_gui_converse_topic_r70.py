@@ -2,15 +2,14 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """ Converse window, channel topics (Nutzer 27.12., KOORDINATION>GUI-2-84): Netz > Converse shows the topic text
 of a channel - a column "Topic" in the channel table (cut to TOPIC_SHORT, the whole text as the cell's tooltip)
 and the whole text wrapped on the channel page; "set by / at" stays (own column, own figure). The text comes
-from DEV-Core in win_state (channels[].topic); until the core has it the tests put it into the engine's
-snapshot (a stand-in), and a core without it shows '-' as before. Text of other hosts: control characters and
+from DEV-Core in win_state (channels[].topic, R70 91c5050b8) - the window tests read the real one; a core
+without it shows '-' as before, an operator sees no text of a secret or private channel (redact). Text of other hosts: control characters and
 line breaks become spaces, at most TOPIC_MAX characters. Fit: 1280x720 and 1536x810, also 10 % wider fonts,
 every GUI language, a topic of TOPIC_MAX characters. Callsigns invented (MD<n>xxx). """
 import os
 import unittest
-from unittest.mock import patch
 
-from converse import engine as conv_engine
+from converse import converse_ui_port as CP
 from gui.converse_win import model
 from log_assert import assert_no_logs
 from tests import test_converse_window_b as wb
@@ -20,22 +19,6 @@ LONG = ('Rundspruch heute 20:00 auf 438.775 MHz, danach QSO-Runde; Logbuch bitte
 
 def tr(key):
     return wb.tr(key)
-
-
-def with_topic_in_snapshot(test):
-    """ stand-in for DEV-Core: channels[].topic in the engine snapshot (win_state) """
-    real = conv_engine.ConverseEngine.snapshot
-
-    def snapshot(self):
-        snap = real(self)
-        with self._lock:
-            topics = {c.number: c.topic for c in self._channels.values()}
-        for row in snap.get('channels', []):
-            row['topic'] = topics.get(row['number'], '')
-        return snap
-    p = patch.object(conv_engine.ConverseEngine, 'snapshot', snapshot)
-    p.start()
-    test.addCleanup(p.stop)
 
 
 def channel(**kw):
@@ -91,10 +74,6 @@ class TestTopicWindow(wb.TestWindowB):
     test_rights_and_protection = None
     test_trace_hides_user_texts_and_saves_hidden = None
 
-    def setUp(self):
-        super().setUp()
-        with_topic_in_snapshot(self)
-
     def topic(self, text):
         with self.A.lc.engine._lock:
             self.A.lc.engine._channels[5].set_topic(text, 'MD1AAA', 1766800000.0)
@@ -120,6 +99,22 @@ class TestTopicWindow(wb.TestWindowB):
         win._goto('chan:5')
         self.tk_root.update()
         self.assertEqual(win._chan_topic.cget('text'), f"{tr('cw_col_topic')}: {model.channel_topic(win._data, 5)}")
+        self.assertTrue(LONG.startswith(model.channel_topic(win._data, 5)[:100]))     # the core's own text
+
+    def test_real_win_state_carries_the_topic_operator_not_of_a_secret_channel(self):
+        self.connect()
+        self.users()
+        self.topic('QSO-Runde')
+        pic = CP.collect(self.A.lc)
+        self.assertEqual(model.channel_topic(pic, 5), 'QSO-Runde')
+        with self.A.lc.engine._lock:
+            self.A.lc.engine._channels[5].flags = set(self.A.lc.engine._channels[5].flags) | {'s'}
+        seen = CP.redact(CP.collect(self.A.lc))                      # operator: a secret channel
+        row = model.channel_rows(seen)
+        five = next(r for r in row if r[0] == '5')
+        self.assertEqual(five[3], '-')
+        self.assertTrue(five[4].startswith('MD1AAA '))              # set by / at stays
+        self.assertEqual(model.channel_topic(seen, 5), '')
 
     def test_counter_check_short_topic_no_tip_no_topic_no_line(self):
         self.connect()
@@ -148,7 +143,6 @@ class TestTopicFit(wb.TestFitB):
         if not os.environ.get('DISPLAY'):
             raise unittest.SkipTest('no display (use xvfb-run)')
         super().setUp()
-        with_topic_in_snapshot(self)
         with self.A.lc.engine._lock:
             self.A.lc.engine._channels[5].set_topic(LONG[:model.TOPIC_MAX], 'MD1AAA', 1766800000.0)
 
