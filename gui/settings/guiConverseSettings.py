@@ -234,10 +234,11 @@ class ConverseSettings(SettingsTab):
         self._status = ttk.Label(status, anchor='w')
         self._status.grid(row=0, column=1, sticky='nw')
         self._master_warn = ttk.Label(status, anchor='w', justify='left', wraplength=WARN_WRAP)
-        self._master_warn.grid(row=1, column=0, columnspan=3, sticky='w')
-        # R73 (user): the stored nicks and texts of the users - a window of their own, below all three tabs
+        self._master_warn.grid(row=1, column=0, columnspan=4, sticky='w')
+        # R73 (user): the stored nicks and texts of the users - a window of their own, below all three tabs; on the
+        # state's row only: the warning (WARN_WRAP wide) runs below it, beside it the page was too wide (NL, vps)
         self._store_btn = ttk.Button(status, text=self._get('cus_open'), command=self._open_user_store)
-        self._store_btn.grid(row=0, column=3, rowspan=2, sticky='ne')
+        self._store_btn.grid(row=0, column=3, sticky='e')
 
     def _open_user_store(self):
         from gui.settings import open_from_page
