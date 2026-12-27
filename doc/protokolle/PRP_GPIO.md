@@ -334,6 +334,13 @@ wait at most 2 s on the hardware thread.
   - KANN (SECURITY>PRP-75 KANN 2): an emergency brake in the GpioWorker, a deadline of its own per write job
     that the hardware thread checks itself, so that a hanging core tasker cannot keep a pin on past its time
     (the core watchdog reports a hanging tasker anyway).
+  - **Planned for the R72 build (DIREWOLF>PRP-6):** one mechanism for both. The GpioWorker gets
+    `write_until(pin, level, until, rest)`; the hardware thread checks the end time itself on every round
+    (monotonic clock) and writes `REST`, also with a hanging core tasker. Durations and pulses end there;
+    `remote_gpio` only mirrors the deadline (for `state()` `left_s`, and a new SET overwrites the worker job).
+    `gpio_tasker` then has no deadline end of its own. Once that is built, `MIN_PULSE_MS` may go below 1000 ms
+    (only bound by the round of the hardware thread). The GpioWorker belongs to the automation: DEV-Direwolf
+    agrees the change through the coordinator. Until it is built the tick of `gpio_tasker` above applies.
   - After a restart the pins start with their `value` of `gpio_cfg`. Therefore **`REST` is that start value**;
     there is no key of its own (section 5).
 - **Layout and reinit:** there is no callback. On every call `layout()` compares two things:
@@ -352,8 +359,22 @@ wait at most 2 s on the hardware thread.
   - a PTT/DCD pin of a managed Dire Wolf;
   - an input instead of an output;
   - held by another program (EBUSY).
-- **Rights and audit:** the handler checks the rights before it calls `set_pins`/`pulse`. The GPIO side writes
-  the audit event (it knows the read back result), with `call` and `way` from the caller.
+- **Rights and audit:** the handler checks the rights before it calls `set_pins`/`pulse`. The **caller** (the UI
+  service or the CLI command) writes the audit event from the results and levels that `set_pins`/`pulse` give
+  back, refused entries and errors too (built in R72, DIREWOLF>PRP-5). `remote_gpio` only logs technically
+  (hardware errors, `CONFLICT`, without the call).
+- **Details agreed for the build (DIREWOLF>PRP-5):**
+  - `dur_s` 0 = no deadline: the pin stays until the next SET. The service allows it only when the pin has no
+    time limit (`MAX_ON_S` 0) or the value is `REST`; otherwise `TOO_LONG`.
+  - The level given back is read in the same job of the hardware thread right after the write (logical, with
+    polarity); None only when that read fails.
+  - `remote_gpio` imports `prp.prp_gpio.proto` (standard library only) for `Layout`, `PinLimit` and the codes.
+  - `stale` of a sensor value: older than 3 times the read interval of the sensor (`automation/sensors.py`),
+    300 s when no interval is known.
+  - Hub and CLI thread may call at the same time: `remote_gpio` serializes `set_pins`/`pulse` with a lock and
+    puts a deadline in before the write (T3).
+  - A PULSE on a pin with a running deadline leaves the deadline as it is; the pulse ends on the level from
+    before the pulse.
 - **Fake backend:** tests run without hardware on the existing fake backend.
 
 DEV-Direwolf builds `remote_gpio.py`, `remote_conflicts` and the delayed write of the worker, with fake backend
@@ -431,3 +452,20 @@ The header line carries:
 - **O5 (answered, PLAN-WIZARD>PRP-2):** the fields of section 11 are enough for the sketch.
 - **O6 (answered, PLAN-WIZARD>PRP-2):** names stay in LIST, at most 8 B per pin, empty names cost nothing;
   renaming at the operator comes later (KANN).
+
+## 14. Entry points (for tests against this spec)
+
+Fixed with the build (R72), so that tests can bind without reading the code. All Tk-free.
+
+| What | Entry |
+|---|---|
+| Messages | `prp.prp_gpio.proto`: `req_list/req_read/req_sens(crc)`, `req_set([(pin, value, dur_s)])`, `req_pulse(pin, ms)`, `decode_request(data) -> (type, fields)`; `ans_*` and `decode_answer(data, want, n_set=0)` (a SET answer has no count: `n_set` = entries sent); `layout_body(Layout)`, `layout_crc(body)`, `decode_layout(body)`; errors `FormatError`, `UnknownType` |
+| Service at the Pi | `prp.prp_gpio.server.GpioService(backend, has_right, audit, notice=None, clock=time.monotonic)`: `backend()` gives the GPIO side (section 9) or None (= `NO_DEVICE`); `has_right(call, name)` with `name` `'gpio_read'` / `'gpio_set'`, only exactly True counts; `audit(action, call, **detail)` True only when written, `audit.healthy()` asked before SET and PULSE; `notice(kind, call, text)` |
+| Handler | `GpioService.handle(peer, data, info) -> bytes or None` (None: no answer, rate limit); `peer` is the verified call of the hub |
+| Hub | `prp.prp_ui.hub.PRPDatagramHub.register_service(service_id, name, handler, max_digis=None, enabled=None)`: more vias than `max_digis` are dropped before the tag check; `enabled()` not exactly True = not registered. The station registers through `prp.prp_gpio.wiring.register(hub, core)`: service 1, `max_digis=2`, `enabled=wiring.gpio_enabled` |
+| Switch | `prp.prp_gpio.wiring.switch_on()` (`prp_cfg.ui_gpio_enabled` exactly True), `gpio_enabled()` = switch and PRP over UI available |
+| GPIO side | `prp.prp_gpio.backend.get_backend(core)`; the interface of section 9 in that module's docstring |
+| CLI | `cli.cli_commands.cli_cmd_gpio.CliCmdGpio.cmd_gpio()`, command `GPIO` in `cli.cli_const.CLI_SYSOP_ONLY_CMDS`; rights through `cliMain.sysop_right(name, login_too=True)`, audit `wiring.make_audit('cli')` |
+| Client (operator) | `prp.prp_gpio.client.GpioClient(hub, own, peer, port_id, vias=(), clock=time.monotonic, layouts=None)`: `refresh()`, `set_pin(pin, value, dur_s)`, `pulse(pin, ms)`, `set_interval(min)`, `tick()`, `rows()` (section 11). Errors in `rows()['error']`: `E_PATH = 'path_too_long'` (more than 2 vias, nothing sent; the pin shows `refused:path_too_long`), `E_NO_KEY`, `E_NO_ANSWER`, `E_BAD_ANSWER`, `E_BUSY_PEER`, else the status name |
+| Names (T4) | `prp.prp_gpio.client.show_name(text)`: `clean_output` of appendix D, cut to `NAME_SHOW` = 12 |
+| Window facade | `prp.gpio_client(peer)` and `prp.gpio_client_send(peer, op, ...)` in `prp.prp_gpio.ui_port` (admin, local only, CORE_ONLY) |
