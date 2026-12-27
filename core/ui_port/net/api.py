@@ -34,7 +34,7 @@ import threading
 
 from cfg.log_helpers import Throttle, log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
-from core.ui_port import commands, queries
+from core.ui_port import commands, net_admin, queries
 from core.ui_port.client import NetSession
 from core.ui_port.commands import CommandRefused
 from core.ui_port.jobs import JobFailed
@@ -108,6 +108,9 @@ def _status_of(ex) -> int:
     if 'needs role' in text or 'only from the local' in text or 'unknown command' in text \
             or 'unknown query' in text or 'unknown client' in text:
         return 403
+    # S4 core_only: what a remote admin may not do, a question of rights (net_admin's stable texts, DEV-Core)
+    if net_admin.CORE_ONLY_TEXT in text or net_admin.REMOTE_SYSTEM_TEXT in text or net_admin.LOCAL_TEXT in text:
+        return 403
     return 400
 
 
@@ -159,6 +162,8 @@ class GuiApi:
         self.popt_ver = _own_version()
         self._closing = False
         self._lock = threading.Lock()
+        from core.ui_port.clients import set_password_changed_hook
+        set_password_changed_hook(self.password_changed)     # S4 KANN 4: gui.own_password_set ends the others
 
     # ------------------------------------------------------------------ helpers
     def _sec(self):
@@ -480,7 +485,28 @@ class GuiApi:
     def conn_closed(self, conn_key):
         self.store.conn_closed(conn_key)
 
+    def password_changed(self, account: str, client_id: str):
+        """ the hook of gui.own_password_set (core job thread, S4 KANN 4 via DEV-Rechte): the other logins of the
+        account (its base call, any SSID) end with 'password_changed'; the caller's own login takes the new
+        fingerprint and stays. Raising is harmless: then the fingerprint ends every login at the next check
+        (fail-closed), the caller's too """
+        base = str(account or '').upper().split('-')[0]
+        if not base:
+            return
+        for login in self.store.logins():
+            if login.call.split('-')[0] != base:
+                continue
+            if login.client_id == client_id and client_id:
+                why, fingerprint = self._account_fn(login.call)
+                if not why:
+                    login.fingerprint = fingerprint
+                continue
+            self.store.end(login, 'password_changed')
+
     def close(self, why: str = 'listener_stop'):
         self._closing = True
+        from core.ui_port import clients
+        if clients._PW_HOOK[0] == self.password_changed:     # only our own (a newer listener keeps its hook)
+            clients.set_password_changed_hook(None)
         self.store.clear(why)
         self.collector.stop()

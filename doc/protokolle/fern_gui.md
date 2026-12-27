@@ -558,7 +558,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 |---|---:|---|
 | `QueryRefused` | 403 / 400 | query unknown, role, local_only, arguments, too many open (429) |
 | `CommandRefused` | 403 / 400 | command unknown, role, local_only, arguments, choices, rate or job queue full (429) |
-| `StepUpRequired` | 403 | a reveal needs the password again (`web.gui.step_up` on, no step-up within 10 min): the client asks the user, calls `step_up` (§4.5) and sends the request again as a new one (O9) |
+| `StepUpRequired` | 403 | a reveal or (core_only, §8) a protected command needs the password again (`web.gui.step_up` on, no step-up within 10 min): the client asks the user, calls `step_up` (§4.5) and sends the request again as a new one (O9) |
 | `QueryTimeout` | 504 | a job query got no answer within `JOB_WAIT_S`; it is dropped, not run later |
 | `JobFailed` | 200 in `job_done` (`ok: false`) | the job ran and failed; over the net a general text (`NET_ERROR`), details only in the station's log |
 | `AuthFailed` | 401 | login wrong (always the same answer), token unknown, expired, of another connection |
@@ -663,7 +663,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     account, never an argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting
     brake refuses without a check; the audit gets its name only (`commands.ARGS_NOT_AUDITED`). After a change the
     listener's hook (`clients.set_password_changed_hook`) ends the account's other logins (without it: all of them,
-    by the fingerprint).
+    by the fingerprint). The listener (`GuiApi.password_changed`) ends every login of the base call but the caller's
+    with `password_changed` (audit `session_end`), and the caller's takes the new fingerprint.
   - Audit (SECURITY>CORE-73): a secret under a name `leaks.SECRET_KEY` misses goes in as `'***'`
     (`commands.AUDIT_REDACT`: `udbsync.key_set` key, `bbs.fwdneg_start` code); a guard test covers every argument
     named like key, code, psk, pass, token, hash. The notice of a command is decided before it is queued.
