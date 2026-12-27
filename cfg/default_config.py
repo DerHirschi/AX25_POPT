@@ -614,6 +614,9 @@ def getNew_maniGUI_parm():
         gui_aprs_mon_filter         = {},
         # Routing > Netz, options of schema and map (DEV-GUI, gui/routing/topology.normalize_view_cfg); {} = off
         gui_routing_net_view        = {},
+        # Netz > Lagebild, the filters and layers of the big window (R72 list check #14, gui/netmap/model.py
+        # normalize_filters); {} = the factory values
+        gui_netmap_filters          = {},
         # Overall system window: the connection table beside the schema shown (DEV-GUI R50, user)
         gui_schema_table            = True,
         # Routing window, tab Check: filter of the list of ways all / no_ok / locked (NETROM-119, R50)
