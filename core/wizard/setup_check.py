@@ -12,9 +12,12 @@ with an unknown call or port, beacon too often, beacons switched off globally, n
 APRS-IS to RF switched on. R66 gap list: the mailbox call is a node station (hint), User DB sync without partners
 (info, only when the partner list is known). R69 (DEV-APRS/berichte/BEFUND_R69_APRS_NEULING.md L7 with L2-L6): own
 APRS beacons that are on but cannot go out - no port, interval 0, no symbol, position 0/0, the global beacon switch
-off, only AXIP ports with no target.
+off, only AXIP ports with no target. R70 L5 (audit R69): the remote GUI open on the network, system access
+(gui.remote_system) on.
 """
 from __future__ import annotations
+
+import ipaddress
 
 from core.wizard import checks
 
@@ -30,6 +33,7 @@ FIX_BBS = 'bbs_settings'    # BBS settings window (R66 gap list 2)
 FIX_UDS = 'uds'             # User DB sync window, partner list (R66 gap list 5)
 FIX_FILES = 'files'         # settings, page file transfer (R66 gap list 7: PACSAT)
 FIX_APRS = 'aprs'           # APRS assistant (R69 L7: symbol, interval, position, ports of the own beacon)
+FIX_RGUI = 'remote_gui'     # settings, page remote GUI (R70 L5: open on the network, system access)
 APRS_INET_PORT = 'I-NET'    # ax25aprs.aprs_constant.APRS_INET_PORT_ID (APRS-IS): a port of an APRS beacon too
                             # (DEV-APRS, APRS>PLAN-WIZARD-5); copied, this module stays pure
 
@@ -234,15 +238,53 @@ def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool, 
     return out
 
 
+def _loopback(host) -> bool:
+    """ as web.web_cfg.is_loopback: 'localhost' or a loopback address; '', 0.0.0.0, ::, a name or anything not
+    readable counts as open (SECURITY>PLAN-WIZARD-5 a, fail-closed) """
+    text = str(host or '').strip().strip('[]')
+    if text.lower() == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
+def _check_remote_gui(web_cfg) -> list:
+    """ R70 L5 (audit R69, SECURITY>PLAN-WIZARD-5): the remote GUI listener (web.gui) open on the network and
+    system access (gui.remote_system, only True counts as core.ui_port.net_admin.remote_system_on). Warnings, never
+    an error: the user's switches (N173 F2/F3). Only the port in the text, never the address (leak rule). Open
+    without TLS: web/gui_listener.py does not start it - that is said instead. """
+    gui = (web_cfg or {}).get('gui') if isinstance(web_cfg, dict) else None
+    if not isinstance(gui, dict):
+        return []
+    enabled = gui.get('enabled') is True
+    system = gui.get('remote_system') is True
+    port = gui.get('port', '')
+    tls = bool(gui.get('tls_cert')) and bool(gui.get('tls_key'))      # web.web_cfg.uses_tls
+    is_open = enabled and not _loopback(gui.get('host'))
+    if is_open and not tls:
+        out = [Finding(LEVEL_WARN, 'wz_ck_rgui_no_tls', (port,), FIX_RGUI, 'web')]
+        return out + ([Finding(LEVEL_INFO, 'wz_ck_rgui_system_off', (), FIX_RGUI, 'web')] if system else [])
+    if is_open:
+        return [Finding(LEVEL_WARN, 'wz_ck_rgui_open_system' if system else 'wz_ck_rgui_open', (port,), FIX_RGUI,
+                        'web')]
+    if system:
+        return [Finding(LEVEL_WARN, 'wz_ck_rgui_system', (), FIX_RGUI, 'web') if enabled else
+                Finding(LEVEL_INFO, 'wz_ck_rgui_system_off', (), FIX_RGUI, 'web')]
+    return []
+
+
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
-                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False) -> list:
+                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
     bbs_cfg: the mailbox config (or None); uds_partners: the User DB sync partners (list) or None = not known
     (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None);
-    routing_on: routing.enabled (UI frames on AXIP then go to the routing links).
+    routing_on: routing.enabled (UI frames on AXIP then go to the routing links); web_cfg: the web config
+    (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -293,6 +335,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     if ft.get('rx_enabled') and not ft.get('pb_rx_enabled'):
         # R66 gap 7: who receives files learns where PACSAT collecting is switched on (a reference, never on)
         out.append(Finding(LEVEL_INFO, 'wz_ck_pacsat_off', (), FIX_FILES, 'ft'))
+    out += _check_remote_gui(web_cfg)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -320,5 +363,9 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
         routing_on = bool((cfg.get_CFG_by_key('routing') or {}).get('enabled', False))
     except Exception:       # a config object without routing
         routing_on = False
+    try:
+        web_cfg = cfg.get_web_cfg()
+    except Exception:       # a config object without the web section
+        web_cfg = None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
-                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on)
+                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg)

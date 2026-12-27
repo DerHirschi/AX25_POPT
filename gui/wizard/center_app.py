@@ -96,6 +96,10 @@ def _open_assistant_shown(main_gui, name):
         # R66 gap 7: Settings › File transfer › File area, row 'Collect PACSAT files' (fead42cb6); opens only
         from gui.wizard.core_link import open_settings_page
         return open_settings_page(main_gui, 'all_sett', 'ft_settings')
+    if name == setup_check.FIX_RGUI:
+        # R70 L5: Settings › Remote GUI (gui/settings/guiRemoteGuiSettings.py, local only); opens only
+        from gui.wizard.core_link import open_settings_page
+        return open_settings_page(main_gui, 'all_sett', 'remote_gui_settings')
     if name == setup_check.FIX_BBS:
         from gui.wizard.bbs_app import open_bbs_settings
         return open_bbs_settings(main_gui)
