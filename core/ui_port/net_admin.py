@@ -475,27 +475,19 @@ def onewire_device_hits(old, new) -> list:
 # gui.remote_system when it is added, changed or switched on; switching off, deleting and a rule without one stay
 # free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: set only at the core's computer (CORE_ONLY).
 AUTOMATION_AREA = 'automation_rules_cfg'
-AUTOMATION_GPIO_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse')
-
-
-def _hardware_actions():
-    try:
-        from automation.rules import RADIO_ACTIONS
-    except Exception as ex:     # noqa: BLE001  fail closed: the known radio actions of R71
-        logger.debug(f'net admin: automation.rules not loaded: {ex!r}')
-        RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
-    return frozenset(AUTOMATION_GPIO_ACTIONS) | frozenset(RADIO_ACTIONS)
+# an allow-list (SECURITY>CORE-100 KANN 1): every other action type - gpio_*, RADIO_ACTIONS, a new or unknown
+# one - counts as hardware. dx_mode only stops radio traffic (beacons, forward, transfers): it opens nothing
+AUTOMATION_SOFT_ACTIONS = frozenset({'var', 'sysop_msg', 'mqtt_publish', 'text_variant', 'dx_mode'})
 
 
 def rule_hardware(rule) -> bool:
-    """ the rule has a GPIO or radio action; a rule of an unknown shape: True (fail closed) """
+    """ the rule has an action not in AUTOMATION_SOFT_ACTIONS (GPIO, radio, unknown); an unknown shape: True """
     if not isinstance(rule, dict):
         return True
     actions = rule.get('actions', [])
     if not isinstance(actions, list):
         return True
-    kinds = _hardware_actions()
-    return any(not isinstance(act, dict) or act.get('type') in kinds for act in actions)
+    return any(not isinstance(act, dict) or act.get('type') not in AUTOMATION_SOFT_ACTIONS for act in actions)
 
 
 def _without_switch(rule) -> dict:

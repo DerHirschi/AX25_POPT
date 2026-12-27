@@ -34,6 +34,16 @@ class TestRules(unittest.TestCase):
         self.assertTrue(N.rule_hardware({'actions': 'gpio_set'}))      # unknown shape: fail closed
         self.assertTrue(N.rule_hardware({'actions': ['x']}))
         self.assertTrue(N.rule_hardware(None))
+        self.assertTrue(N.rule_hardware({'actions': [{'type': 'gpio_toggle'}]}))      # a new type (CORE-100)
+        self.assertFalse(N.rule_hardware({'actions': [{'type': 'dx_mode'}, {'type': 'var'}]}))
+
+    def test_every_action_sorted(self):
+        """ structure: each action of automation/rules is soft or hardware on purpose - a new soft one must be
+        added to AUTOMATION_SOFT_ACTIONS, a GPIO or radio one stays out """
+        from automation.rules import ACTIONS, RADIO_ACTIONS
+        hard = set(ACTIONS) - N.AUTOMATION_SOFT_ACTIONS
+        self.assertEqual(hard, {'gpio_set', 'gpio_follow', 'gpio_pulse'} | set(RADIO_ACTIONS))
+        self.assertEqual(N.AUTOMATION_SOFT_ACTIONS - set(ACTIONS), set())
 
     def test_rule_change(self):
         self.assertEqual(N.rule_change(None, GPIO_RULE), (False, True))
