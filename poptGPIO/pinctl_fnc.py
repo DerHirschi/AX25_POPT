@@ -1,102 +1,108 @@
-import os
+"""
+pinctrl helpers of the GPIO settings page (gui/settings/guiGPIO_Settings.read_pin): read a pin's function and level
+with the Raspberry Pi tool `pinctrl`. No shell: fixed argument lists, a timeout (KOORDINATION 27.12., R72 Fund 3).
+
+    get_pinctrl_pin_info(pin) -> (level, function, option) | None
+        level     True / False (hi / lo)
+        function  'in', 'out' (plain GPIO), 'none' (no function), 'alt' (an ALT function such as I2C or SPI:
+                  its own state, not an error)
+        option    the two letters before '|' (pull: 'pu', 'pd', 'pn') as pinctrl prints them
+
+Example answers of `pinctrl get N`:  "17: op dh pn | hi // GPIO17 = output"  "2: a0 pu | hi // GPIO2 = SDA1"
+"""
+import logging
+import re
+import shutil
+import subprocess
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+
 LOGGER_TAG = 'PINCTRL: '
+TIMEOUT_S = 2.0
+_LINE = re.compile(r'^\s*(\d+):\s*(\S+)(.*?)\|\s*(hi|lo)\b')
+_FUNCTIONS = {'ip': 'in', 'op': 'out', 'no': 'none'}
 
-def is_pinctrl_device():
-    os_cmd = 'pinctrl > /dev/null 2>& 1'
+
+def _run(args, run=None):
+    """ -> (return code, stdout) of pinctrl with these arguments; (None, '') without pinctrl or on any error """
+    if not shutil.which('pinctrl'):
+        return None, ''
     try:
-        ret = os.system(os_cmd)
-    except TypeError:
-        return False
-    if ret:
-        return False
-    return True
+        proc = (run or subprocess.run)(['pinctrl'] + [str(a) for a in args], stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, universal_newlines=True, timeout=TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError, ValueError) as ex:
+        log_throttled(logger, logging.WARNING, ('pinctrl_run', tuple(args[:1])),
+                      LOGGER_TAG + f"pinctrl {' '.join(map(str, args))}: {type(ex).__name__}")
+        return None, ''
+    return proc.returncode, proc.stdout or ''
 
-def set_pinctrl_dir(gpio: int, gpio_dir_in: bool):
-    if not is_pinctrl_device():
-        logger.warning(LOGGER_TAG + f"set_pinctrl_dir No PINCTRL Device")
-        return False
-    gpio_direction = {
-        True: 'ip',
-        False: 'op',
-    }.get(gpio_dir_in, 'op')
 
-    os_cmd = f"pinctrl set {gpio} {gpio_direction}"
-    try:
-        ret = os.system(os_cmd)
-    except TypeError:
-        return False
-    if ret:
-        return False
-    return True
+def is_pinctrl_device() -> bool:
+    """ pinctrl is installed and answers (the Pi's own pin tool) """
+    code, _out = _run(['get', '0'])
+    return code == 0
 
-def set_pinctrl_val(gpio: int, value: bool):
-    if not is_pinctrl_device():
-        logger.warning(LOGGER_TAG + f"set_pinctrl_val No PINCTRL Device")
-        return False
-    tmp_dir = get_pinctrl_dir(gpio)
-    if tmp_dir != 'out':
-        # TODO Testing
-        return False
-    gpio_direction = {True: 'dh', False: 'dl', }.get(value, 'dl')
-    os_cmd = f"pinctrl set {gpio} {gpio_direction}"
-    try:
-        ret = os.system(os_cmd)
-    except TypeError:
-        return False
-    if ret:
-        return False
-    return True
+
+def _pin(gpio) -> int:
+    pin = int(gpio)
+    if not 0 <= pin < 64:
+        raise ValueError(f'pin {pin}: 0..63')
+    return pin
+
+
+def parse_pin_info(gpio: int, text: str):
+    """ the answer of `pinctrl get gpio` -> (level, function, option) or None (another pin, not readable) """
+    m = _LINE.match(text or '')
+    if not m or int(m.group(1)) != int(gpio):
+        return None
+    func = m.group(2)
+    if func in _FUNCTIONS:
+        func = _FUNCTIONS[func]
+    elif re.match(r'^a\d$', func):
+        func = 'alt'                # I2C, SPI, UART, PWM ...: a state of its own, not an error
+    else:
+        return None
+    opts = m.group(3).split()
+    return m.group(4) == 'hi', func, (opts[-1] if opts else '')
 
 
 def get_pinctrl_pin_info(gpio: int):
-    if not is_pinctrl_device():
-        logger.warning(LOGGER_TAG + f"set_pinctrl_val No PINCTRL Device")
-        return None
-    os_cmd = f"pinctrl get {gpio}"
     try:
-        ret = os.popen(os_cmd).read()
-    except TypeError:
+        pin = _pin(gpio)
+    except (TypeError, ValueError):
         return None
-    if not ret:
+    code, out = _run(['get', pin])
+    if code != 0:
         return None
-    tmp = ret.split(':')
-    try:
-        tmp_gpio = int(tmp[0])
-    except (IndexError, ValueError):
-        return None
-    if tmp_gpio != gpio:
-        return None
-    try:
-        tmp_dir, tmp_val = tmp[1].split('|')
-    except ValueError:
-        return None
-    tmp_val = tmp_val.split('//')[0][1:-1]
-    tmp_opt = tmp_dir[-3:-1]
-    tmp_dir = tmp_dir[1:3]
+    info = parse_pin_info(pin, out)
+    if info is None:
+        log_throttled(logger, logging.WARNING, ('pinctrl_parse', pin),
+                      LOGGER_TAG + f"pin {pin}: answer of pinctrl not read")
+    return info
 
-    pin_dir = { 'ip': 'in', 'op': 'out'}.get(tmp_dir, None)
-    pin_val = { 'hi': True, 'lo': False}.get(tmp_val, None)
-    if any((pin_dir is None, pin_val is None)):
-        logger.error(LOGGER_TAG + f"get_pinctrl_pin_info() - val: {pin_val}, dir: {pin_dir}, os_cmf: {os_cmd}")
-        return None
-    return pin_val, pin_dir, tmp_opt
 
 def get_pinctrl_val(gpio: int):
-    if not is_pinctrl_device():
-        logger.warning(LOGGER_TAG + "get_pinctrl_val No GPIO Device")
-        return None
     tmp = get_pinctrl_pin_info(gpio)
-    if tmp is None:
-        return None
-    return bool(tmp[0])
+    return None if tmp is None else bool(tmp[0])
+
 
 def get_pinctrl_dir(gpio: int):
-    if not is_pinctrl_device():
-        logger.warning(LOGGER_TAG + "get_pinctrl_dir No GPIO Device")
-        return None
     tmp = get_pinctrl_pin_info(gpio)
-    if tmp is None:
-        return None
-    return str(tmp[1])
+    return None if tmp is None else str(tmp[1])
 
+
+def set_pinctrl_dir(gpio: int, gpio_dir_in: bool) -> bool:
+    """ not used by PoPT (the GPIO part writes through its backend); kept for the module's API, without shell """
+    try:
+        pin = _pin(gpio)
+    except (TypeError, ValueError):
+        return False
+    return _run(['set', pin, 'ip' if gpio_dir_in is True else 'op'])[0] == 0
+
+
+def set_pinctrl_val(gpio: int, value: bool) -> bool:
+    """ not used by PoPT; only on a plain output (never on an ALT pin), without shell """
+    if get_pinctrl_dir(gpio) != 'out':
+        return False
+    return _run(['set', _pin(gpio), 'dh' if value is True else 'dl'])[0] == 0
