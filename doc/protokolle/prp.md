@@ -1132,6 +1132,12 @@ ordinary PRP frame (section 2), never compressed:
 - If signing the answer fails (disk full), the service has run but no answer goes out; the sender's repeat is
   then refused by the counter. **Services must therefore use absolute commands** ("relay 1 on", not "toggle
   relay 1"), so that a repeat by hand does no harm.
+- No repeat leaves later than `UI_REPEAT_UNTIL_S` = `UI_DUP_TTL_S` - 40 s = 140 s after the first send (R72):
+  the other end must still know the request in its cache (B.4 point 7), else a SET or PULSE would run twice.
+  A repeat due later is not sent; the caller is told "no answer".
+- A request or repeat that cannot leave the burst planner (B.6: a channel that is never quiet, a port gone) is
+  given up after `UI_QUEUE_WAIT_S` = 120 s in the planner: "no answer", the peer is free for the next request
+  (R72). When a request ends (answer or "no answer"), a repeat still waiting in the planner is taken back.
 
 ### B.6 Channel and limits
 

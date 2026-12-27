@@ -125,6 +125,51 @@ class HubTest(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.done, [(True, b'state:17=1')])
 
+    def test_never_left_the_planner_given_up(self):
+        """ R72 bug hunt C1: the channel is never quiet (a NEVER_QUIET port, a port gone): the request cannot leave;
+        after QUEUE_WAIT_S it ends with "no answer", the peer is free and the planner empty """
+        hub = PRPDatagramHub(self.a._store, lambda *f: self.air.append(('a',) + f), lambda port: 0.0,
+                             enabled=lambda: True, cfg=lambda: {'mode': 'aggressive'}, clock=self.clock,
+                             rng=lambda: 0.0, req_id_start=lambda: 0)
+        self.assertTrue(hub.request(A, B, 0, 1, b'17=1', lambda ok, ans: self.done.append((ok, ans))))
+        with self.assertLogs(level='INFO') as logs:
+            for _ in range(int(hub_mod.QUEUE_WAIT_S // 10) + 2):
+                hub.process()
+                self.clock.now += 10.0
+        self.assertEqual(self.done, [(False, None)])
+        self.assertFalse(hub.busy(B))
+        self.assertEqual(hub._planner(0).waiting, 0)
+        self.assertEqual(self.air, [])
+        self.assertTrue(any('not sent' in line for line in logs.output))
+        self.assertTrue(hub.request(A, B, 0, 1, b'17=0', lambda ok, ans: None))    # the peer is free again
+
+    def test_no_repeat_after_the_answer_cache_window(self):
+        """ C2: a repeat would reach the other end after its answer cache forgot the request (a SET or PULSE run
+        twice): none leaves later than REPEAT_UNTIL_S after the first send; the caller gets "no answer" """
+        sent = []
+        with mock.patch.object(hub_mod, 'RETRY_BASE_S', 60.0):
+            self._request()
+        for _ in range(60):
+            self.a.process()
+            sent.extend(self.clock.now for f in self.air if f[0] == 'a')
+            self.air.clear()                            # everything lost
+            self.clock.now += 5.0
+        self.assertTrue(sent)
+        self.assertLessEqual(max(sent) - sent[0], hub_mod.REPEAT_UNTIL_S)
+        self.assertLess(len(sent), 1 + hub_mod.RETRY_MAX)   # the late repeats were not sent
+        self.assertEqual(self.done, [(False, None)])
+
+    def test_answer_takes_back_a_queued_repeat(self):
+        """ the answer comes while a repeat waits in the planner: that repeat does not go out afterwards """
+        self._request()
+        self.a.process()                                # the first send is out
+        self.air.clear()
+        p = self.a._pending[B]
+        planner = self.a._planner(0)
+        planner.put(p.out)                              # a repeat waiting
+        self.a._finish(p, True, b'x')
+        self.assertEqual(planner.waiting, 0)
+
     def test_gives_up(self):
         self.b.unregister_service(1)
         self._request()
@@ -267,11 +312,11 @@ class HubTest(unittest.TestCase):
         self.b.unregister_service(1)
         self._request()
         sent = []
-        for _ in range(12):
+        for _ in range(30):                             # 10 s steps: all repeats inside REPEAT_UNTIL_S (C2)
             self.a.process()
             sent += [f for f in self.air if f[0] == 'a']
             self.air.clear()
-            self.clock.now += 60.0
+            self.clock.now += 10.0
         dgs = [dgram.decode(f[5]) for f in sent]
         self.assertEqual(len(dgs), 1 + hub_mod.RETRY_MAX)
         self.assertEqual(len({d.counter for d in dgs}), len(dgs))

@@ -90,6 +90,15 @@ class BurstPlanner:
         with self._lock:
             return item not in self._queue and item not in self._prio and item not in self._low
 
+    def withdraw(self, item) -> bool:
+        """ take a frame back that has not left yet (its request is given up); -> True when it was queued """
+        with self._lock:
+            for queue in (self._queue, self._prio, self._low):
+                if item in queue:
+                    queue.remove(item)
+                    return True
+            return False
+
     @property
     def low_waiting(self) -> int:
         with self._lock:

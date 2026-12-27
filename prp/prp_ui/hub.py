@@ -49,6 +49,12 @@ RETRY_MAX      = 3
 RETRY_BASE_S   = 6.0
 DUP_TTL_S      = 180.0          # a cache entry answers repeats this long (SECURITY>PRP-41: 3 repeats over 2 digis)
 RETRY_DIGI_S   = 4.0
+# R72 bug hunt C1: a request (or its repeat) that cannot leave the planner (a port that is never quiet, a channel
+# busy for minutes) is given up after this long: "no answer", the peer is free again
+QUEUE_WAIT_S   = 120.0
+# R72 bug hunt C2: no repeat leaves later than this after the first send - the answer cache of the other end
+# (DUP_TTL_S from its first answer) must still know it, else a SET or PULSE would run twice (PRP_GPIO 3.4)
+REPEAT_UNTIL_S = DUP_TTL_S - 40.0
 BAUD_DEFAULT   = 1200
 AX25_UI_HEAD   = 20             # address, ctl, pid, flags, fcs (no digi)
 TICK_S         = 0.2
@@ -90,7 +96,7 @@ class _Answered:
 
 class _Pending:
     __slots__ = ('own', 'peer', 'port_id', 'vias', 'service', 'req_id', 'data', 'counters', 'out', 'on_done',
-                 'due', 'tries', 'wait')
+                 'due', 'tries', 'wait', 'queued', 'first')
 
 
 class _ObjCtx:
@@ -335,6 +341,7 @@ class PRPDatagramHub:
             p.on_done, p.tries = on_done, 0
             p.wait = RETRY_BASE_S + RETRY_DIGI_S * len(vias) + 2 * airtime_s(est, len(vias), self._baud(port_id))
             p.due = None                    # set once the frame left the planner
+            p.queued, p.first = self._clock(), None     # C1: put into the planner; C2: first send
             self._pending[peer] = p
             if not self._planner(port_id).put(p.out, prio=False):
                 self._pending.pop(peer, None)
@@ -362,6 +369,10 @@ class PRPDatagramHub:
     def _finish(self, p, ok, data=None):
         self._pending.pop(p.peer, None)
         try:
+            self._planner(p.port_id).withdraw(p.out)    # a repeat still queued must not go out after the end
+        except Exception as ex:             # the planner of a port gone: nothing queued there to take back
+            logger.debug(f"PRP-UI: repeat not taken back ({type(ex).__name__})")
+        try:
             p.on_done(ok, data)
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('prp_ui_on_done', type(ex).__name__),
@@ -372,19 +383,28 @@ class PRPDatagramHub:
             planner = self._planner(p.port_id)
             if p.due is None:
                 if planner.left(p.out):
+                    if p.first is None:
+                        p.first = now
                     p.due = now + p.wait * (1.0 + 0.25 * self._rng())
+                elif now - p.queued >= QUEUE_WAIT_S or p.first is not None and now - p.first >= REPEAT_UNTIL_S:
+                    planner.withdraw(p.out)
+                    log_throttled(logger, logging.INFO, ('prp_ui_not_sent', p.peer),
+                                  f"PRP-UI: request to {p.peer} not sent (channel not free), given up")
+                    self._finish(p, False)
                 continue
             if now < p.due:
                 continue
-            if p.tries >= RETRY_MAX:
+            if p.tries >= RETRY_MAX or now - p.first >= REPEAT_UNTIL_S:
                 log_throttled(logger, logging.INFO, ('prp_ui_no_answer', p.peer),
-                              f"PRP-UI: no answer from {p.peer} after {RETRY_MAX} repeats")
+                              f"PRP-UI: no answer from {p.peer} after {p.tries} repeats")
                 self._finish(p, False)
                 continue
             p.tries += 1
             p.wait *= 2
             p.due = None
-            planner.put(p.out, prio=False)
+            p.queued = now
+            if not planner.put(p.out, prio=False):
+                self._finish(p, False)      # planner full: given up now, not left waiting
 
     # ------------------------------------------------------------------ hub thread
     def process(self):
