@@ -94,7 +94,7 @@ class AprsUiClient(UiClient):
         job = len(self.calls)
         if self.run_commands and name not in ('cfg.set', 'cfg.set_many'):
             try:
-                c.fnc(self.core, **args)
+                c.call(self.core, self._issued_id() if c.with_client else None, args)
                 self.results[job] = (True, '')
             except Exception as ex:     # noqa: BLE001 - as the job runner: a failed job is a job_done with ok False
                 self.results[job] = (False, str(ex))
@@ -103,6 +103,15 @@ class AprsUiClient(UiClient):
                 self.on_cfg_set(args['area'], args['value'])
             self.results[job] = (True, '')
         return job
+
+    def _issued_id(self):
+        """ as the dispatcher: a with_client command gets the id of a client the core issued (local GUI: admin;
+        without it sched.trigger of an FWD/CMD entry counts as below admin, 867fff7b1) """
+        from core.ui_port.clients import registry
+        reg = registry(self.core)
+        if reg.get(self.client_id) is None:
+            self.client_id = reg.register(self.origin, self.role).id
+        return self.client_id
 
     def deliver(self, gui):
         """ the job_done frames: done(ok, error) of core_call_then, oldest first """
