@@ -406,13 +406,15 @@ class RemoteGpio:
             self._live[2][pin] = self._read_live(pin)
         return self._live[2][pin]
 
-    def _fresh(self, pins):
+    def _fresh(self, pins, released_only: bool = True):
         """ SECURITY>KOORDINATION-540 K4: before a switch its pins are read again (a dtoverlay or pinctrl at
-            run time); a different state builds the layout anew """
+            run time); a different state builds the layout anew. released_only: only pins with remote_set (PRP);
+            another way (way_check) has its own release and asks for its pin """
         self._live_state(None)
+        lay, _pins, why = self._current()
         for pin in pins:
-            if not 0 <= pin < P.PIN_COUNT:
-                continue
+            if not 0 <= pin < P.PIN_COUNT or (released_only and not (lay.set_mask >> pin & 1 or pin in why)):
+                continue            # not released for remote_set: no process (the answer is NOT_RELEASED)
             state = self._read_live(pin)
             if pin not in self._live[2] or self._live[2][pin] != state:
                 self._live[2][pin] = state
@@ -510,12 +512,13 @@ class RemoteGpio:
             check and the write see the same state (SECURITY>DIREWOLF-18 KANN 1) """
         return self._lock
 
-    def way_check(self, pin: int):
+    def way_check(self, pin: int, fresh: bool = True):
         """ for another way with its own release flag (poptGPIO.mqtt_gate): -> (pin_conf or None, [why]) with
             the same checks as remote_set - remote_conflicts with live state, 1-Wire, taken_despite, plus
             'no_rest' and 'busy' (not held as output). Updates the inputs first (a change ends running times) """
         with self._lock:
-            self._fresh([int(pin)])
+            if fresh:                       # a switch reads its pin anew (K4); a display (pins) takes the cache
+                self._fresh([int(pin)], released_only=False)
             self._current()
             gpio_cfg = self.gpio.get_gpio_conf() or {}
             conf = None

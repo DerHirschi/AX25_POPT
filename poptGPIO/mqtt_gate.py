@@ -109,7 +109,7 @@ def pins(core) -> list:
             is_out = not conf.get('pin_dir_in') and mq['mqtt_switch']
             why = []
             if is_out:
-                why = list(gate.way_check(pin)[1])
+                why = list(gate.way_check(pin, fresh=False)[1])     # every 5 s: no process per pin
                 if not mq['mqtt_max_s']:
                     why.insert(0, 'not_allowed')
             value = _logical(snap.get(pin), conf)

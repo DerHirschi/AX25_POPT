@@ -137,6 +137,17 @@ class MqttGate(unittest.TestCase):
         self.conf['pin_17']['mqtt_switch'] = False
         self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))
 
+    def test_pins_from_cache_set_reads_fresh(self):
+        """ the bridge asks pins() every 5 s: no live read per pin there; set() reads its pin anew (K4) """
+        mg.pins('core')
+        calls = []
+        self.be.pin_state = lambda p: calls.append(p) or {'alt': self.alt.get(p), 'used_by': None}
+        mg.pins('core')
+        self.assertEqual(calls, [])
+        self.alt[17] = 'a5 SPI1'                                            # at run time, no reinit
+        self.assertEqual(mg.set('core', 17, True), (False, 'alt'))
+        self.assertEqual(calls, [17])
+
     def test_min_gap_and_release_all(self):
         """ SECURITY>KOORDINATION-540 K10: ON at most every MIN_GAP_S per pin, OFF always; SOLL 4: MQTT off
             ends the running MQTT times at once (not those of PRP) """

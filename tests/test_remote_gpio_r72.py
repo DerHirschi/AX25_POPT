@@ -479,6 +479,10 @@ class RemoteSide(unittest.TestCase):
         self.assertNotIn(17, P.pins_of(self.rg.layout().set_mask))
         self.alt[17] = None
         self.assertEqual(self.rg.set_pins([(17, 1, 5)]), [(17, P.R_DONE, 1)])     # counter-check
+        calls = []
+        self.be.pin_state = lambda p: calls.append(p) or {'alt': None}
+        self.assertEqual(self.rg.set_pins([(6, 1, 5)]), [(6, P.R_NOT_RELEASED, None)])
+        self.assertEqual(calls, [])                                         # not released: no process
 
     def test_release_all(self):
         """ SECURITY>KOORDINATION-540 SOLL 4: switching off ends the running times of the way at once """
