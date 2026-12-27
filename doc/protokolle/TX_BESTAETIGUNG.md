@@ -49,6 +49,11 @@ there. Then PoPT no longer has to guess.
 Measured: with Dire Wolf, AGW `y` and `TXBUF:` drop to 0 at the **start** of the transmission, not at its end.
 A KISS extension that reports the end is not documented in Dire Wolf's documentation.
 
+Not a source (yet): the radio's PTT line on a GPIO input. PoPT does not read it. It reports transmitter on/off
+but no frames, so it could not assign frames to a transmission; with Dire Wolf the `[<k>L]` lines already give
+the exact start of T1, and an estimated confirmation is not wanted (KOORDINATION 27.12., P99 B step 5 put back,
+see IDEEN). The GPIO input of P99 is only the DCD or squelch line for "channel busy" (section 5c).
+
 The line format of `-d o` is observed, not documented. The tests record it per version. If it differs, the
 fallback applies (section 5).
 

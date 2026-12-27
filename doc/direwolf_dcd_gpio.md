@@ -14,6 +14,10 @@ PoPT hat dafür zwei Quellen (`parm_dcd_source`):
 
 Diese Anleitung beschreibt die Quelle `gpio`.
 
+Die PTT-Leitung des Funkgeräts an einem GPIO-Eingang wertet PoPT **noch nicht** aus, auch nicht für die
+Sendebestätigung. Der GPIO-Eingang dient nur der DCD- bzw. Squelch-Leitung für „Kanal belegt“. Den Beginn von T1
+liefert weiter die Sendebestätigung „PTT von Dire Wolf“ (siehe `doc/protokolle/TX_BESTAETIGUNG.md` §2).
+
 ## Was PoPT dabei tut und was nicht
 
 - Der Pin ist **nur Eingang**. PoPT schreibt ihn nie und schaltet keinen Pull-up oder Pull-down um.
