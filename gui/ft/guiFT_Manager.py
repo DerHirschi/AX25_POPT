@@ -466,16 +466,19 @@ class FileTransferManager(PoPTToplevel):
         if self._upl_job:
             return
         if self._share_view.get() == 'priv':
-            self._ask_share('ft.private', lambda ok, error, answer: self._show_private(ok, answer, keep_msg, error))
+            self._ask_share(lambda: ui_access.core_query_then(
+                self._owner, 'ft.private', lambda ok, error, answer: self._show_private(ok, answer, keep_msg, error)))
             return
-        self._ask_share('ft.uploads', lambda ok, error, answer: self._show_share(ok, answer, keep_msg))
+        self._ask_share(lambda: ui_access.core_query_then(
+            self._owner, 'ft.uploads', lambda ok, error, answer: self._show_share(ok, answer, keep_msg)))
         ui_access.core_query_then(self._owner, 'ft.private', lambda ok, error, answer: self._private_on(ok, answer))
 
-    def _ask_share(self, query: str, done):
-        """ one question at a time; an answer that came at once (no core, a test facade) has set _upl_job back to 0
-            already, and the job number must not block the next question then """
+    def _ask_share(self, ask):
+        """ one question at a time: ask() starts it (core_query_then: the slow names stay in the async call, R73
+            test_gui_slow_query_async); an answer that came at once (no core, a test facade) has set _upl_job back
+            to 0 already, and the job number must not block the next question then """
         self._upl_job = -1
-        job = ui_access.core_query_then(self._owner, query, done)
+        job = ask()
         if self._upl_job == -1:
             self._upl_job = job
 
