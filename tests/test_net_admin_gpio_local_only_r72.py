@@ -15,7 +15,8 @@ from test_ui_port_net_admin_r69 import Base
 
 PIN = {'pin': 17, 'pin_dir_in': False, 'value': False, 'remote_read': True, 'remote_set': False,
        'remote_max_s': 600, 'remote_pulse_ms': 2000, 'remote_name': 'PTT', 'taken_despite': ['bus']}
-STORED = {'pin_17': PIN, 'pin_27': dict(PIN, pin=27, remote_read=False, remote_max_s=0),
+STORED = {'pin_17': PIN, 'pin_27': dict(PIN, pin=27, remote_read=False, remote_max_s=0, mqtt_read=True,
+                                         mqtt_switch=True, mqtt_max_s=10),
           'remote_sensors': {'$cpuTemp': True, '$sens.bme280.temp': {'remote_read': False, 'pin': 4}}}
 
 
@@ -39,6 +40,11 @@ class TestRule(unittest.TestCase):
                 (lambda v: v['pin_17'].pop('remote_max_s'), ['pin_17.remote_max_s']),         # default 3600
                 (lambda v: v['pin_17'].update(remote_max_s='x'), ['pin_17.remote_max_s']),
                 (lambda v: v['pin_17'].update(remote_pulse_ms=2001), ['pin_17.remote_pulse_ms']),
+                (lambda v: v['pin_17'].update(remote_max_s=599.5), ['pin_17.remote_max_s']),      # no int
+                (lambda v: v['pin_17'].update(mqtt_read=True), ['pin_17.mqtt_read']),            # CORE-97
+                (lambda v: v['pin_17'].update(mqtt_max_s=5), ['pin_17.mqtt_max_s']),             # from 0 (left out)
+                (lambda v: v['pin_27'].update(mqtt_max_s=11), ['pin_27.mqtt_max_s']),
+                (lambda v: v['pin_27'].update(mqtt_max_s=True), ['pin_27.mqtt_max_s']),
                 (lambda v: v['pin_17'].update(taken_despite=['bus', 'alt']), ['pin_17.taken_despite']),
                 (lambda v: v['pin_17'].update(taken_despite=[]), ['pin_17.taken_despite']),
                 (lambda v: v['pin_17'].pop('taken_despite'), ['pin_17.taken_despite']),
@@ -63,6 +69,10 @@ class TestRule(unittest.TestCase):
                        lambda v: v['pin_17'].pop('remote_read'),
                        lambda v: v['pin_17'].update(remote_max_s=60, remote_pulse_ms=0),
                        lambda v: v['pin_27'].update(remote_max_s=3600),                 # from no limit
+                       lambda v: v['pin_27'].update(mqtt_max_s=3),
+                       lambda v: v['pin_27'].update(mqtt_max_s=0),                      # 0 = not switchable
+                       lambda v: v['pin_27'].pop('mqtt_max_s'),                         # default 0
+                       lambda v: v['pin_27'].update(mqtt_read=False, mqtt_name='Relais'),
                        lambda v: v['pin_17'].update(pin_dir_in=True, value=True, remote_name='RLY'),
                        lambda v: v.pop('pin_17'),
                        lambda v: v.update(pin_22={'pin': 22, 'remote_read': False}),
