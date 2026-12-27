@@ -133,13 +133,18 @@ _conf_pins_cache = {}       # conf path -> ((mtime_ns, size), [pin]) : a conf is
 
 
 def _conf_pins(path):
-    """ [pin] of the PTT/DCD GPIO lines of one direwolf.conf, cached by mtime and size; None: not readable """
+    """ [pin] of the PTT/DCD GPIO lines of one direwolf.conf, cached by target, mtime and size; None: not
+        readable, or no regular file (a FIFO or device would block the reading thread, SECURITY>DIREWOLF-7) """
     import os
+    import stat
     try:
-        st = os.stat(path)
-    except OSError:
+        real = os.path.realpath(path)
+        st = os.stat(real)
+    except (OSError, ValueError):
         return None
-    stamp = (st.st_mtime_ns, st.st_size)
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    stamp = (real, st.st_mtime_ns, st.st_size)          # a changed link counts as a change
     hit = _conf_pins_cache.get(path)
     if hit is not None and hit[0] == stamp:
         return list(hit[1])

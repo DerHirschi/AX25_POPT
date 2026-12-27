@@ -374,6 +374,33 @@ class ConfPinsQuery(unittest.TestCase):
                                'unread': ['dw3']})
         self.assertIn(16, rep2['pins'])
 
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'FIFO: POSIX only')
+    def test_no_regular_file_is_unread(self):
+        """ SECURITY>DIREWOLF-7 KANN 1: a FIFO as conf would block the reading thread; not read, 'unread' """
+        from unittest import mock as m
+        from core.ext_process import direwolf as dw
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, 'direwolf.conf')
+            os.mkfifo(fifo)
+            with m.patch.object(dw, 'read_conf') as rd:
+                rep = core_setup.dw_gpio_report([dict(name='dw1', conf=fifo), dict(name='dw2', conf=tmp)])
+            rd.assert_not_called()
+        self.assertEqual(rep, {'pins': [], 'by': {}, 'unread': ['dw1', 'dw2']})
+
+    def test_changed_link_read_again(self):
+        """ KANN 2: the cache keys on the target, a link to another file of the same size and time is new """
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b, link = (os.path.join(tmp, n) for n in ('a.conf', 'b.conf', 'direwolf.conf'))
+            for path, text in ((a, 'PTT GPIO 12\n'), (b, 'PTT GPIO 16\n')):
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.write(text)
+                os.utime(path, ns=(10 ** 18, 10 ** 18))
+            os.symlink(a, link)
+            self.assertEqual(core_setup.dw_gpio_report([dict(name='dw', conf=link)])['pins'], [12])
+            os.remove(link)
+            os.symlink(b, link)
+            self.assertEqual(core_setup.dw_gpio_report([dict(name='dw', conf=link)])['pins'], [16])
+
     def test_query_registered_admin_local_only(self):
         from core.ui_port.queries import QUERIES
         from core.ext_process import ext_ui_port as eup
