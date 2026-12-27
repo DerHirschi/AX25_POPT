@@ -33,6 +33,11 @@ class Base(unittest.TestCase):
         self.c = LocalClient(self.core)
         self.addCleanup(self.c.close)
 
+    def own_open(self) -> dict:
+        """ the entries of queries._OPEN_ASYNC of this test's job runner: the book is one per process, a ticket of an
+        earlier test whose runner stopped before its job ran stays there (R73 block run: 'local1' of another core) """
+        return {k: v for k, v in queries._OPEN_ASYNC.items() if v[0] is self.core.ui_jobs}
+
     def open_in_core(self):
         rec = registry(self.core).get(self.c.client_id)
         return rec.open_async
@@ -53,7 +58,7 @@ class TestGiveUp(Base):
         self.assertEqual(self.open_in_core(), 0)
         self.core.ui_jobs.run_fast()
         self.assertEqual(RAN, [])                                   # out of the queue
-        self.assertEqual(queries._OPEN_ASYNC, {})
+        self.assertEqual(self.own_open(), {})
 
     def test_cancel_and_owner_and_close(self):
         t, _ = self.ask()
@@ -76,12 +81,12 @@ class TestGiveUp(Base):
         self.c.poll()
         self.assertEqual((got, RAN, self.open_in_core()), ([(True, '', 1)], [1], 0))
         self.c.cancel(t)                                            # late cancel: nothing more
-        self.assertEqual(queries._OPEN_ASYNC, {})
+        self.assertEqual(self.own_open(), {})
 
     def test_running_job_is_not_taken(self):
         """ the job already left the queue: give_up does nothing, the job frees its place itself """
         t, got = self.ask()
-        (key,) = [k for k in queries._OPEN_ASYNC if k[0] == self.c.client_id]
+        (key,) = list(self.own_open())
         jobs = self.core.ui_jobs
         with jobs._lock:                                            # as if the runner had taken it
             job = jobs._fast.popleft()
