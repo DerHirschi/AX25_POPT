@@ -200,14 +200,31 @@ class TelnetSecurity:
         self._call('unregister_service', SERVICE, port_id=self.port_id)
 
     # ------------------------------------------------------------------ checks
-    def admit(self, ip: str) -> str:
+    @staticmethod
+    def _via(via: str) -> dict:
+        """ PRIO 105 (SERVER_NETROM_IP.md §5a): the mark of a report from the NET/ROM IP listener """
+        return {'via': via} if via else {}
+
+    def admit(self, ip: str, via: str = '') -> str:
         """ Right after accept(). '' = ok, else the reason (locked | banned).
-        Security API 1: sec.accept() reports tcp_connect / not_whitelisted itself. """
+        Security API 1: sec.accept() reports tcp_connect / not_whitelisted itself. via (the NET/ROM IP listener,
+        PRIO 105): accept() takes no detail, so its steps here - allow, tcp_connect, whitelist - each report with via """
         if self.faillock.is_locked(ip_group(ip)):
             return 'locked'
         sec = self._sec()
         if sec is None:
             return ''
+        if via:
+            # same steps as engine.accept: allow() (enabled, ban, whitelist; fail closed), a ban closes without a
+            # report, every other connection reports tcp_connect, a whitelist miss also not_whitelisted
+            if self._call('allow', SERVICE, ip, fail=False) is not False:
+                self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id, via=via)
+                return ''
+            if self._call('is_banned', ip, fail=True) is not False:
+                return 'banned'
+            self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id, via=via)
+            self._call('report', SERVICE, ip, 'not_whitelisted', port_id=self.port_id, via=via)
+            return 'banned'
         if hasattr(sec, 'accept'):
             ok = self._call('accept', SERVICE, ip, port_id=self.port_id, fail=False)
         else:       # API before 'accept'
@@ -226,10 +243,16 @@ class TelnetSecurity:
     def allow_tx(self, ip: str) -> bool:
         return self._call('allow_tx', SERVICE, ip, fail=False) is not False
 
-    def check_first(self, ip: str, data: bytes) -> str:
+    def check_first(self, ip: str, data: bytes, via: str = '') -> str:
         """ First bytes of a session: '' = ok, else the foreign protocol (session must close).
-        With the security system it reports protocol_probe itself (rule: ban at once). """
+        With the security system it reports protocol_probe itself (rule: ban at once). via (PRIO 105): check_data takes
+        no detail - the own probe decides and the report carries via; a foreign protocol over radio always closes. """
         sec = self._sec()
+        if via:
+            proto = self._probe_name(data)
+            if proto and sec is not None:
+                self._call('report', SERVICE, ip, 'protocol_probe', port_id=self.port_id, probe=proto, via=via)
+            return proto
         if sec is not None and hasattr(sec, 'check_data'):
             # check_data raising -> None -> "no foreign protocol", the session goes on (DEV-Security decision,
             # SECURITY>TELNET-2 a): protocol detection reports, it is no access gate; every receive and send
@@ -332,7 +355,7 @@ class TelnetSecurity:
             return 0, ''
 
     # ------------------------------------------------------------------ events
-    def call_blocked(self, ip: str, call: str):
+    def call_blocked(self, ip: str, call: str, via: str = ''):
         """ Login of a call on the block list (statistics, like ax25Port 'call_blocked'). A hit of a pattern counts at
         the pattern entry (detail pattern=, R41 S6). """
         detail = {}
@@ -340,12 +363,12 @@ class TelnetSecurity:
         if '*' in entry or '?' in entry:
             detail['pattern'] = entry
         self._call('report', SERVICE, ip, 'call_blocked', port_id=self.port_id, call=str(call or ''),
-                   action='reject', **detail)
+                   action='reject', **detail, **self._via(via))
 
-    def login_fail(self, ip: str, call: str, reason: str, attempt: int = 0) -> bool:
+    def login_fail(self, ip: str, call: str, reason: str, attempt: int = 0, via: str = '') -> bool:
         """ True if the own FailLock locked the IP now (only without security system). """
         res = self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, call=str(call or ''),
-                         reason=str(reason), attempt=int(attempt), fail=CALL_FAILED)
+                         reason=str(reason), attempt=int(attempt), fail=CALL_FAILED, **self._via(via))
         # with the security system its rules lock the IP; if the report raised they never see this failure,
         # so the own FailLock locks (B-0318 rule 1: an error never means "no login brake")
         return self.faillock.fail(ip_group(ip), lock=not self.braking or res is CALL_FAILED or self._local_brake())
@@ -354,8 +377,8 @@ class TelnetSecurity:
         """ Sysop audit: a new login of the same call from the same IP took over the old session. """
         self._call('audit', SERVICE, 'session_takeover', call=str(call), ip=ip, port_id=self.port_id)
 
-    def login_ok(self, ip: str, call: str):
-        self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call))
+    def login_ok(self, ip: str, call: str, via: str = ''):
+        self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call), **self._via(via))
         self.faillock.ok(ip_group(ip))
 
     def count(self, ip: str, rx: int = 0, tx: int = 0):

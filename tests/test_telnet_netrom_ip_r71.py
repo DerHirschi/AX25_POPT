@@ -150,6 +150,98 @@ class TestTelnetNetromIpSysop(Base):
         c.send(b'MD1CAL\r\n')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
 
+class RecSec:
+    """ a security system that records every call; allow / is_banned answers set per test """
+    active = True
+
+    def __init__(self, allow=True, banned=False):
+        self.calls, self._allow, self._banned = [], allow, banned
+
+    def __getattr__(self, name):
+        if name.startswith('_'):
+            raise AttributeError(name)
+
+        def rec(*a, **k):
+            self.calls.append((name, a, k))
+            if name == 'allow':
+                return self._allow
+            if name == 'is_banned':
+                return self._banned
+            if name in ('login_wait', 'login_wait_ip'):
+                return 0.0
+            if name in ('call_match', 'call_state', 'report', 'audit', 'count'):
+                return None
+            return True
+        return rec
+
+    def is_active(self):
+        return True
+
+    def kinds(self):
+        return [(a[2], k.get('via')) for n, a, k in self.calls if n == 'report']
+
+
+class TestRadioReportsVia(Base):
+    """ SERVER_NETROM_IP.md §5a / §8: every security report of the radio listener carries via='netrom_ip',
+    the normal listener none """
+
+    def setUp(self):
+        self.sec = RecSec()
+        real = TelnetSecurity.__init__
+
+        def init(this, port_id, cfg, clock=time.time, get_security=None, probe=None):
+            real(this, port_id, cfg, clock=clock, get_security=lambda: self.sec, probe=fallback_probe)
+        patcher = mock.patch.object(TelnetSecurity, '__init__', init)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.radio()
+
+    def login(self, port, password):
+        c = self.client(port)
+        self.assertIsNotNone(c.read_until(b'Call: '))
+        c.send(b'MD2SAW\r\n')
+        self.assertIsNotNone(c.read_until(b'assword'))
+        c.send(password + b'\r\n')
+        return c
+
+    def test_radio_reports_carry_via(self):
+        c = self.login(NR_PORT, b'falsch1')
+        self.assertTrue(self.wait(lambda: ('login_fail', 'netrom_ip') in self.sec.kinds()), self.sec.kinds())
+        c.sock.close()                  # one radio session per sender (ConnGate)
+        self.assertTrue(self.wait(lambda: not self.server._nr_gate._open))
+        c = self.login(NR_PORT, b'geheim1')
+        self.assertIsNotNone(c.read_until(b'MD1NOD> '))
+        self.assertTrue(self.wait(lambda: ('login_ok', 'netrom_ip') in self.sec.kinds()), self.sec.kinds())
+        kinds = self.sec.kinds()
+        self.assertIn(('tcp_connect', 'netrom_ip'), kinds)
+        self.assertEqual([k for k in kinds if k[1] != 'netrom_ip'], [])
+        self.assertNotIn('accept', [n for n, _a, _k in self.sec.calls])     # accept() takes no via
+
+    def test_protocol_probe_over_radio(self):
+        c = self.client()
+        self.assertIsNotNone(c.read_until(b'Call: '))
+        c.send(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
+        self.assertTrue(self.wait(lambda: any(k[0] == 'protocol_probe' for k in self.sec.kinds())))
+        self.assertIn(('protocol_probe', 'netrom_ip'), self.sec.kinds())
+        self.assertTrue(c.closed())
+
+    def test_ban_and_whitelist_over_radio(self):
+        self.sec._allow, self.sec._banned = False, True
+        self.assertTrue(self.client().closed())
+        self.assertEqual(self.sec.kinds(), [])                  # a ban: closed without a report, like accept()
+        self.sec._banned = False
+        self.assertTrue(self.client().closed())
+        self.assertTrue(self.wait(lambda: len(self.sec.kinds()) == 2))
+        self.assertEqual(self.sec.kinds(), [('tcp_connect', 'netrom_ip'), ('not_whitelisted', 'netrom_ip')])
+
+    def test_normal_listener_without_via(self):
+        c = self.login(self.server.local_addr[1], b'falsch1')
+        self.assertTrue(self.wait(lambda: any(k[0] == 'login_fail' for k in self.sec.kinds())))
+        self.assertEqual([k for k in self.sec.kinds() if k[1] is not None], [])
+        self.assertIn('accept', [n for n, _a, _k in self.sec.calls])
+        c.sock.close()
+
 
 if __name__ == '__main__':
     unittest.main()

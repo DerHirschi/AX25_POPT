@@ -65,6 +65,11 @@ MSG_BUSY = 'Too many connections, try again later.'
 # PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §6): the second listener on the NET/ROM IP (popt0 host side)
 MSG_RADIO_PLAIN = '*** Over radio: password and text go in plain text, readable by anyone. No sysop login.'
 _NR_LISTEN = object()       # selector data of the second listener
+
+
+def _via(radio: bool) -> str:
+    """ the via mark of the security reports of a session (SERVER_NETROM_IP.md §5a) """
+    return 'netrom_ip' if radio else ''
 MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
 MSG_REVOKED = '*** Telnet access withdrawn. Bye.'
@@ -697,7 +702,7 @@ class TelnetServer:
     def _accept_new(self, sock, addr, radio: bool = False):
         ip = str(addr[0])
         cfg = self._port.telnet_cfg
-        reason = self.security.admit(ip)
+        reason = self.security.admit(ip, via=_via(radio))
         if reason:
             # banned/locked: close without a word (no information for scanners)
             self.access_log.log('rejected', self.port_id, ip, reason=reason)
@@ -775,7 +780,7 @@ class TelnetServer:
             return
         if session.first_data and session.state == LOGIN:
             session.first_data = False
-            proto = self.security.check_first(session.ip, data)
+            proto = self.security.check_first(session.ip, data, via=_via(session.radio))
             if proto:
                 self.access_log.log('rejected', self.port_id, session.ip, reason=f'probe:{proto}')
                 self._close(session, 'probe', notify_port=False)
@@ -835,8 +840,9 @@ class TelnetServer:
         if reason in NOT_A_LOGIN_FAIL:
             return
         if reason == 'call_blocked':
-            self.security.call_blocked(session.ip, call)
-        if self.security.login_fail(session.ip, call, reason, attempt=session.login.attempts):
+            self.security.call_blocked(session.ip, call, via=_via(session.radio))
+        if self.security.login_fail(session.ip, call, reason, attempt=session.login.attempts,
+                                   via=_via(session.radio)):
             self.access_log.log('rejected', self.port_id, session.ip, call, reason='locked')
             session.send(b'\r*** Too many failed logins. Bye.\r')
             self._begin_close(session, 'locked')
@@ -979,7 +985,7 @@ class TelnetServer:
             # only a checked password clears the brakes (FailLock, security system login_ok). A call or guest
             # login proves nothing: before, one between failed passwords emptied the brake (R42 rights hunt T8,
             # SECURITY>TELNET-20). The access log keeps the login with its mode.
-            self.security.login_ok(session.ip, call)
+            self.security.login_ok(session.ip, call, via=_via(session.radio))
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
         self._log_open(session, f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})',
                        'login')
