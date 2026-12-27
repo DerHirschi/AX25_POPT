@@ -125,9 +125,13 @@ class RealShellDuringTransfer(k6._Base):
             c._app_cron_prp()
             time.sleep(0.05)
         self.assertEqual(session.dropped, 3072)
+        # A2 (efdfc23b2, D.7): each drop is told once - the answer to the line (from the output thread) may already
+        # have told the client part or all of it; what it told plus what is left adds up to the limit's cut
+        told = sum(int(t) for k, t in self.kinds() if k == 'dropped')
+        shown = sum(len(t) for k, t in self.kinds() if k == 'out')
         data, _more, dropped = session.take(1 << 20)
-        self.assertLessEqual(len(data), 1024)
-        self.assertEqual(dropped, 3072)
+        self.assertEqual(told + dropped, 3072)
+        self.assertLessEqual(shown + len(data), 1024)
         self.assertIsNotNone(self.server.session)                   # within its time: the shell stays
         self.assertIsNone(proc.poll())
         self.assertEqual(bytes(c._get_payload_fm_tx_buffer()), b'file data')
