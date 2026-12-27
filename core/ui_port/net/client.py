@@ -114,6 +114,24 @@ def is_local_host(host: str) -> bool:
         return False
 
 
+def loopback_address(host: str, port: int):
+    """ plain HTTP (SECURITY>WEB-50 KANN 1): the address to connect to - the name resolved, and only if every address
+    it resolves to is loopback (a 'localhost' bent in /etc/hosts never gets the password); None otherwise """
+    if not is_local_host(host):
+        return None
+    try:
+        infos = socket.getaddrinfo(str(host).strip('[]'), port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return None
+    addrs = [info[4][0] for info in infos]
+    try:
+        if not addrs or not all(ipaddress.ip_address(a.split('%')[0]).is_loopback for a in addrs):
+            return None
+    except ValueError:
+        return None
+    return addrs[0]
+
+
 def _is_ip(host: str) -> bool:
     try:
         ipaddress.ip_address(str(host).strip('[]'))
@@ -136,7 +154,12 @@ class _Conn:
         self.http = None
 
     def open(self, timeout: float = CONNECT_TIMEOUT_S):
-        sock = socket.create_connection((self.host.strip('[]'), self.port), timeout=timeout)
+        target = self.host.strip('[]')
+        if not self.tls:
+            target = loopback_address(self.host, self.port)
+            if target is None:          # never plain to an address outside this computer
+                raise ConnectionRefusedError('plain HTTP only to this computer')
+        sock = socket.create_connection((target, self.port), timeout=timeout)
         try:
             if self.tls:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -342,7 +365,7 @@ class NetClient(UiClient):
 
     def _login_steps(self, gen, call, password) -> tuple:
         """ (info, '') or (info or None, 'Class: text'); nothing of the password in either """
-        if not self.tls and not is_local_host(self.host):
+        if not self.tls and loopback_address(self.host, self.port) is None:
             return None, 'Refused: TLS is needed outside this computer'
         try:
             ctl = self._open()

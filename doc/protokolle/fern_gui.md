@@ -580,7 +580,9 @@ client.close()                                   # logout
   64 lowercase hex characters, `hmac.compare_digest` - **before a byte is sent on it**. No pin: `CertUnknown`, a
   different certificate: `CertChanged`, both with `info.fingerprint` (the certificate the station showed); the
   connection is closed, no credential leaves. The pin replaces the CA check (a station's own certificate).
-  Without TLS only to this computer (loopback, an SSH tunnel), else `Refused` before connecting.
+  Without TLS only to this computer (loopback, an SSH tunnel), else `Refused` before connecting: a name is
+  resolved first and used only when every address is loopback, the connection goes to that address
+  (SECURITY>WEB-50 KANN 1).
 - `done` and the events run only inside `poll()`; network errors always come through `done` (texts with the class
   in front: `AuthFailed`, `ProtocolMismatch`, `Unavailable`, `Refused`, `NoConnection`, `CertUnknown`,
   `CertChanged`). Only wrong argument types raise at once. `info` of a login: `role`, `remote_system`, `proto`,

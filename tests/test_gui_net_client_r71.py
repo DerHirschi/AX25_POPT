@@ -145,6 +145,22 @@ class TestArguments(unittest.TestCase):
         self.assertEqual(NetClient('192.0.2.10', 10093).server, '192.0.2.10:10093')
         self.assertEqual(NetClient('2001:db8::5', 10094).server, '[2001:db8::5]:10094')
 
+    def test_plain_localhost_must_resolve_to_loopback(self):
+        fake = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('192.0.2.10', 10093))]
+        with unittest.mock.patch.object(nc.socket, 'getaddrinfo', return_value=fake):
+            self.assertIsNone(nc.loopback_address('localhost', 10093))
+            c = NetClient('localhost', 10093, tls=False)
+            got = []
+            with unittest.mock.patch.object(nc.socket, 'create_connection', side_effect=AssertionError('connected')):
+                c.login_async('MD1ABC', 'pw-not-sent', lambda *a: got.append(a))
+                end = time.monotonic() + 3
+                while not got and time.monotonic() < end:
+                    c.poll()
+                    time.sleep(0.01)
+            c.close()
+        self.assertTrue(got and got[0][1].startswith('Refused:'), got)
+        self.assertEqual(nc.loopback_address('127.0.0.1', 10093), '127.0.0.1')
+
     def test_plain_only_to_this_computer(self):
         for host in ('127.0.0.1', 'localhost', '::1', '[::1]'):
             self.assertTrue(nc.is_local_host(host), host)
@@ -343,6 +359,14 @@ class TestLost(Base):
         wait_for(self, c, lambda: c.state == 'lost')
         last = [f for k, f in events if k == 'client_state'][-1]
         self.assertEqual((last['state'], last['why']), ('lost', 'password_changed'))
+
+    def test_the_ended_answer_names_only_why(self):
+        """ SECURITY>WEB-50 KANN 2: never the call or the address """
+        api = self.listener.api
+        login, token, _ = api.store.new(CALL, 'operator', None, 'conn-z', LOCAL, 'fp', 0)
+        api.store.end(login, 'password_changed')
+        status, answer = api.request('events', token, {}, 'conn-z', LOCAL, {'seq': '0', 'wait': '1'})
+        self.assertEqual((status, answer), (200, {'seq': 0, 'events': [], 'ended': 'password_changed'}))
 
     def test_control_connection_lost_ends_open_commands_as_unknown(self):
         c, events, _ = self.logged_in()
