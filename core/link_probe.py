@@ -250,6 +250,13 @@ class LinkProbe:
         _audit('linkprobe_request_reject', req['call'], port_id=req['port_id'], by=str(by)[:20])
         return True
 
+    def block_list_full(self, call: str) -> bool:
+        """ True if blocking call would need a new place and the block list is full (expired blocks not counted) """
+        base, now = _base(_norm_ssid(_call(call))), self._clock()
+        with self._lock:
+            live = [c for c, until in self._blocked.items() if until > now]
+            return base not in live and len(live) >= BLOCKED_MAX
+
     def request_block(self, call: str, port_id=None, by: str = '', need_request: bool = False) -> bool:
         """ removes the open request (if any) and blocks the base call for 90 days; need_request: only for an open
             request of exactly this source and port (the facade, SECURITY>CORE-118), else False """

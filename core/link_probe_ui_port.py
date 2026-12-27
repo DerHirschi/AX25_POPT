@@ -111,7 +111,12 @@ def _c_reject(core, client, call, port_id):
          with_client=True)
 def _c_block(core, client, call, port_id):
     """ removes the open request; its base call cannot send requests for 90 days """
-    if not _store().request_block(_call(call), _port(port_id), by=_by(core, client), need_request=True):
+    from core import link_probe as lpm
+    call, port_id = _call(call), _port(port_id)
+    store = _store()
+    if store.block_list_full(call):
+        raise JobFailed(f'block list full ({lpm.BLOCKED_MAX} calls): unblock one first; the request stays open')
+    if not store.request_block(call, port_id, by=_by(core, client), need_request=True):
         raise JobFailed(f'no open request of {call} on port {port_id}')
     return True
 

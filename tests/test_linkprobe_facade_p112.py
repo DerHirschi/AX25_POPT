@@ -123,6 +123,15 @@ class TestCommands(unittest.TestCase):
         with self.assertRaises(JobFailed):
             self.run_c('linkprobe.unblock', call='MD1ABC')
 
+    def test_block_with_a_full_block_list(self):
+        """ SECURITY>CORE-119 KANN: a clear reason, the request stays open """
+        self._request()
+        self.store._blocked.update({f'MD9A{i:02d}': 4e9 for i in range(lpm.BLOCKED_MAX)})
+        with self.assertRaises(JobFailed) as cm:
+            self.run_c('linkprobe.request_block', call='MD1ABC-15', port_id=1)
+        self.assertIn('block list full', str(cm.exception))
+        self.assertEqual([r['call'] for r in self.run_q('linkprobe.requests')], ['MD1ABC-15'])
+
     def test_known_by_hand_and_status(self):
         self.assertTrue(self.run_c('linkprobe.known_add', call='MD1ABC-15', port_id=1))
         self.assertFalse(self.run_c('linkprobe.known_add', call='MD1ABC-15', port_id=1))
