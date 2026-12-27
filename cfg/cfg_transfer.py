@@ -822,7 +822,10 @@ IMPORT_NEVER_SWITCHED_ON = {
     'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',)),
     # the file area (R73, SECURITY>KOORDINATION-593 S2): files of this computer for radio users, uploads onto its
     # disk, private folders - a file may switch them off, never on
-    'ft_cfg': (('share_enabled',), ('share_upload_enabled',), ('share_private_enabled',)),
+    'ft_cfg': (('share_enabled',), ('share_upload_enabled',), ('share_private_enabled',), ('share_yapp_ri',),
+               # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send by themselves; the port lists
+               # stay as the file has them - without the switch they do nothing
+               ('pb_tx_enabled',), ('pb_req_enabled',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

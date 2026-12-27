@@ -11,6 +11,9 @@ Neu:
 - Dateibereich: Die Schalter „Dateibereich“, „Uploads“ und „Private Dateien“ schaltet ein Konfigurationsimport nur
   noch aus, nie ein. Ein Fern-Admin schaltet sie über das Netz nur mit Passwort-Bestätigung (Step-up) ein, und der
   Sysop bekommt eine Meldung; Ausschalten geht immer.
+- PACSAT: Der eigene Server („Senden“) und die eigenen Anfragen an fremde Server schaltet ein Import nur noch aus,
+  nie ein; ebenso den YAPP-Server des Dateibereichs. Über das Netz brauchen das Einschalten und neue Ports eine
+  Passwort-Bestätigung (Step-up), der Sysop bekommt eine Meldung. Ausschalten und Ports wegnehmen gehen immer.
 - Dateibereich (FS): Private Dateien je Rufzeichen. Der Sysop legt Dateien in data/ft_share_private/<CALL>/ oder
   gibt einen Upload mit „RELEASE <call> <datei> TO <ziel-call>“ dorthin weiter. Die Station sieht sie nach dem
   SYS-Login als PRIVAT/ (DIR, CD, GET, INFO, NEW, UDEL), andere sehen sie nie, und über den YAPP-Server gibt es sie

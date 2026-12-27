@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """R73 S2 (GUI-2>KOORDINATION-246, SECURITY>KOORDINATION-593): the file area switches share_enabled,
-share_upload_enabled and share_private_enabled of ft_cfg.
+share_upload_enabled and share_private_enabled of ft_cfg; SECURITY>FILETRANSFER-30: the same for the PACSAT
+senders pb_tx_enabled / pb_req_enabled (their port lists: net only, shortening free) and share_yapp_ri.
 - Config import: a file may switch them off, never on (IMPORT_NEVER_SWITCHED_ON).
 - Net admin (N172): turning one on needs the step-up 'switch' and sends a notice; turning it off is always free
   (CLOSE_ALWAYS); rx_dir stays a path of this computer (remote_system). Counter checks in every test.
@@ -17,7 +18,9 @@ from unittest import mock
 
 import test_ui_port_net_admin_r69 as NA
 
-SWITCHES = ('share_enabled', 'share_upload_enabled', 'share_private_enabled')
+SWITCHES = ('share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri', 'pb_tx_enabled',
+            'pb_req_enabled')
+PORTS = ('pb_tx_ports', 'pb_req_ports')
 
 
 def _section_of(key):
@@ -61,8 +64,8 @@ class TestImport(TmpDataDirMixin, unittest.TestCase):
 class TestNet(NA.Base):
     def setUp(self):
         super().setUp()
-        self.stored = {'ft_cfg': {'share_enabled': False, 'share_upload_enabled': False,
-                                  'share_private_enabled': False, 'rx_dir': '/home/md1abc/ft', 'auto_accept': False}}
+        self.stored = {'ft_cfg': dict({k: False for k in SWITCHES}, rx_dir='/home/md1abc/ft', auto_accept=False,
+                                      pb_tx_ports=[0], pb_req_ports=[0, 1])}
         p = mock.patch.object(net_admin, '_stored', lambda area: self.stored.get(area, {}))
         p.start()
         self.addCleanup(p.stop)
@@ -95,6 +98,23 @@ class TestNet(NA.Base):
             self.run_jobs()
         self.assertEqual(len(self.ran), 3)
         self.assertEqual(self.notices('remote_endpoint'), [])
+
+    def test_ports_need_step_up_to_grow(self):
+        for key in PORTS:
+            with self.subTest(key=key):
+                self.step_up(True)
+                with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
+                    self.adm.call(self.set, area='ft_cfg', value=self.value(**{key: [0, 1, 2]}))
+                with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
+                    self.adm.call(self.set, area='ft_cfg', value=self.value(**{key: [3]}), )     # another port
+                self.ran.clear()
+                self.adm.call(self.set, area='ft_cfg', value=self.value(**{key: []}))           # counter: fewer
+                self.run_jobs()
+                self.assertEqual(len(self.ran), 1)
+
+    def test_import_keeps_the_port_lists(self):
+        """ a list is no switch: the file brings its ports, without the switch they do nothing """
+        self.assertNotIn(('pb_tx_ports',), T.IMPORT_NEVER_SWITCHED_ON['ft_cfg'])
 
     def test_rx_dir_stays_a_file_field(self):
         with self.assertRaisesRegex(CommandRefused, 'remote system'):

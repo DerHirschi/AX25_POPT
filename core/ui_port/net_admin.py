@@ -224,7 +224,8 @@ FACADE_ITEMS = {
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
-                'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled'})}
+                'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
+                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled'})}
 
 
 def _items3(name, args) -> list:
@@ -274,9 +275,22 @@ def opening_local_only(area, old, new) -> list:
     return sorted(k for k in keys if bool(new.get(k, before.get(k))) and before.get(k) is not True)
 
 
-def _closing(area, key, new) -> bool:
-    """ key of area is a CLOSE_ALWAYS switch and new sets it off """
-    return key in CLOSE_ALWAYS.get(area, ()) and isinstance(new, dict) and new.get(key) is False
+# a list of ways out (ports) the net may always shorten - fewer ports frees nothing (SECURITY>FILETRANSFER-30)
+CLOSE_SUBSET = {'ft_cfg': frozenset({'pb_tx_ports', 'pb_req_ports'})}
+
+
+def _closing(area, key, new, old=None) -> bool:
+    """ key of area is a CLOSE_ALWAYS switch and new sets it off, or a CLOSE_SUBSET list and new keeps only
+        entries old had """
+    if not isinstance(new, dict):
+        return False
+    if key in CLOSE_ALWAYS.get(area, ()):
+        return new.get(key) is False
+    if key in CLOSE_SUBSET.get(area, ()) and isinstance(old, dict):
+        now, before = new.get(key), old.get(key)
+        if isinstance(now, (list, tuple)) and isinstance(before, (list, tuple)):
+            return {str(x) for x in now} <= {str(x) for x in before}
+    return False
 
 
 # ------------------------------------------------------------------ cfg.set: fields on this computer (CORE-72)
@@ -298,7 +312,10 @@ NET_EXTRA_FIELDS = {
     'notify': frozenset({'chat_ids', 'api_url', 'call', 'type'}),
     # the file area (R73, SECURITY>KOORDINATION-593 S2): it opens files of this computer to radio and net users,
     # the upload writes to its disk - like a listener: step-up 'switch' and a notice, off always free
-    'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled'}),
+    # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send on the air by themselves; a new port is a
+    # new way out; the YAPP server is a second way to the file area (KANN, for one rule)
+    'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri',
+                         'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports'}),
 }
 # areas cfg.set never writes from the net, also with remote_system: they have a command of their own with
 # step-up and notice (SECURITY>KOORDINATION-527 MUSS 1)
@@ -390,7 +407,7 @@ def cfg_hits(area, old, new) -> tuple:
         # NET_EXTRA_FIELDS are endpoints - turning a CLOSE_ALWAYS switch off is none
         files = [k for k in keys if k not in extra]
         files += [k for k in combo_hits(old, new, match) if k not in files and k not in extra]
-        return files, [k for k in keys if k in extra and not _closing(area, k, new)]
+        return files, [k for k in keys if k in extra and not _closing(area, k, new, old)]
     return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
 
 
