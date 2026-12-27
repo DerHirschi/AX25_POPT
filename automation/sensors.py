@@ -171,7 +171,7 @@ def display_unit(kind: str, cfg=None) -> str:
 
 FIXED_NAMES = ('cpuTemp', 'load', 'memFree', 'diskFree', 'uptimeSys')
 # a sensor variable without a sensor (not there, not read yet) -> 'n/a', not the bare name in a beacon
-_MISSING_NAME = re.compile(r'^(?:sens\.[a-z0-9_-]+\.(?:temp|press|hum)|gpio\d+|' + '|'.join(FIXED_NAMES) + r')$')
+_MISSING_NAME = re.compile(r'^(?:sens\.[a-z0-9_-]+\.(?:temp|press|hum)|gpio\d+|' + '|'.join(FIXED_NAMES) + r')\Z')
 # a variable is the WHOLE name after '$' (review R19 S-A2): '$gpio1' must not eat '$gpio17'
 _VAR_TOKEN = re.compile(r'\$([A-Za-z0-9_][A-Za-z0-9_.\-]*)')
 

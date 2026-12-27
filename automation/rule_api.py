@@ -37,7 +37,7 @@ from automation.rules import (ALARMS, CONDITIONS, DX_BY, RADIO_ACTIONS, SYSMSG_H
 
 LOG_TAG = 'Automation API: '
 WHO_LOCAL = 'GUI'                   # who of the rule editor at the PoPT computer (schedule/rule_view.WHO)
-_CLI_CMD = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,11}$')      # same as the 'cli' trigger (rules._check_part)
+_CLI_CMD = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,11}\Z')      # same as the 'cli' trigger (rules._check_part)
 
 # a minimal valid trigger per type for new_template (the editor fills in the rest)
 _TEMPLATE_TRIGGERS = {

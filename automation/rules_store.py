@@ -45,7 +45,7 @@ ACTIONS_MAX = 8
 TEXT_MAX = 80
 NAME_MAX = 40
 PORTS_MAX = 16
-_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$')
+_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}\Z')
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 
 # ---------------------------------------------------------------- schema
