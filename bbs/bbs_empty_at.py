@@ -21,8 +21,8 @@ PAGE_ROWS = 20
 # 'BBS-Conn (MD3AAA): RX-Header-Parser> Add : BID-MID: 4711_MD3AAA' and its field lines '...>   recipient_bbs : EU'
 # (the time stamp in front is left out of the session prefix: it differs from line to line)
 _STAMP = r'^(?:\S+ \S+ - [A-Z]+: )?'
-_ADD_RE = re.compile(_STAMP + r'(.*RX-Header-Parser>) Add : BID-MID: (\S+)\s*$')
-_AT_LINE_RE = re.compile(_STAMP + r'(.*RX-Header-Parser>)\s+recipient_bbs : (\S+)\s*$')
+_ADD_RE = re.compile(_STAMP + r'(.*RX-Header-Parser>) Add : BID-MID: (\S+)\s*\Z')
+_AT_LINE_RE = re.compile(_STAMP + r'(.*RX-Header-Parser>)\s+recipient_bbs : (\S+)\s*\Z')
 _AT_RE = re.compile(r'[A-Z0-9][A-Z0-9.#-]*')
 
 

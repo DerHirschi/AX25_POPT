@@ -476,7 +476,7 @@ def extract_wp_data(wp_data: str):
     entries = []
 
     # Regex-Muster für die Hauptbestandteile
-    pattern = r"On (\d{6})\s+([A-Z0-9]+)\s+@\s+([A-Z0-9.#]+)\s*(zip\s+(D-\d+|\?)?)?\s*([^@]+)?$"
+    pattern = r"On (\d{6})\s+([A-Z0-9]+)\s+@\s+([A-Z0-9.#]+)\s*(zip\s+(D-\d+|\?)?)?\s*([^@]+)?\Z"
     grid_pattern = r'\[?[A-R]{2}\d{2}[A-X]{0,2}\]?'
 
     # Zeilen aufteilen und "[ From WP @ MD2BBS ]" ignorieren

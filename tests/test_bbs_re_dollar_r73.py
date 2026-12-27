@@ -115,3 +115,24 @@ class TestBbsChecks(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestChainedPatterns(unittest.TestCase):
+    """ KOORDINATION RE-DOLLAR addendum: the empty-@ log proposals (bbs_empty_at) and the WP line (bbs_fnc) """
+    ADD = '2026-12-27 16:00:00 - INFO: [MD1BBS] RX-Header-Parser> Add : BID-MID: 12_MD1BBS'
+    AT = '2026-12-27 16:00:00 - INFO: [MD1BBS] RX-Header-Parser>  recipient_bbs : MD2BBS.#HH.DEU'
+
+    def test_log_lines_read_with_their_line_end(self):
+        from bbs import bbs_empty_at as ea
+        for tail in ('', '\n', '\r\n'):
+            with self.subTest(tail=tail):
+                self.assertEqual(ea._ADD_RE.match(self.ADD + tail).group(2), '12_MD1BBS')
+                self.assertEqual(ea._AT_LINE_RE.match(self.AT + tail).group(2), 'MD2BBS.#HH.DEU')
+        self.assertIsNone(ea._ADD_RE.match(self.ADD + '\nX'))
+        self.assertIsNone(ea._AT_LINE_RE.match(self.AT + '\nX'))
+
+    def test_wp_line(self):
+        from bbs import bbs_fnc
+        rows = bbs_fnc.extract_wp_data('On 261227 MD1USR @ MD1BBS zip D-12345 Hamburg\r')
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn('\n', str(rows[0]))
