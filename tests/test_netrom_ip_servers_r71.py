@@ -375,7 +375,7 @@ class TestRadioLoginRefused(unittest.TestCase):
 
     def test_plain_user_passes(self):
         self.assertFalse(self.refused('MD2USR', cli=lambda c: False, db=_Db(MD2USR='operator')))
-        self.assertFalse(self.refused('MD2USR-7'))
+        self.assertFalse(self.refused('MD2USR-7', cli=lambda c: False))
 
     def test_cli_sysop_rights(self):
         seen = []
@@ -383,12 +383,24 @@ class TestRadioLoginRefused(unittest.TestCase):
         self.assertEqual(seen, ['MD2SYS'])
 
     def test_gui_role_admin(self):
-        self.assertTrue(self.refused(' md2adm-1 ', db=_Db(MD2ADM='admin')))
-        self.assertFalse(self.refused('MD2VIE', db=_Db(MD2VIE='viewer')))
+        no = lambda c: False     # noqa: E731
+        self.assertTrue(self.refused(' md2adm-1 ', cli=no, db=_Db(MD2ADM='admin')))
+        self.assertFalse(self.refused('MD2VIE', cli=no, db=_Db(MD2VIE='viewer')))
 
     def test_own_station_and_box_call(self):
         for call in ('MD1NOD', 'md1nod-15', 'MD1BOX-1', ' MD1BOX '):
-            self.assertTrue(self.refused(call), call)
+            self.assertTrue(self.refused(call, cli=lambda c: False), call)
+
+    def test_rights_check_required(self):
+        """ KOORDINATION MUSS: leaving the rights check out never lets a sysop in - not given: TypeError,
+        None: refused (also a plain user, as no rights are known) """
+        with self.assertRaises(TypeError):
+            ip_servers.radio_login_refused('MD2SYS', user_db=_Db(), calls=())     # pylint: disable=missing-kwoa
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()       # the warning is throttled
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(self.refused('MD2SYS', cli=None))
+        self.assertTrue(self.refused('MD2USR', cli=None))
 
     def test_own_calls_from_config(self):
         from cfg.popt_config import POPT_CFG
@@ -396,8 +408,9 @@ class TestRadioLoginRefused(unittest.TestCase):
                 mock.patch.object(POPT_CFG, 'get_BBS_cfg', return_value=dict(user='MD1BOX', sysop='md4ops-1')):
             self.assertEqual(ip_servers.own_calls(), {'MD1NOD', 'MD3XYZ', 'MD1BOX', 'MD4OPS'})
             with mock.patch('UserDB.rights_manager._cfg', return_value=mock.Mock(global_rights={})):
-                self.assertTrue(ip_servers.radio_login_refused('MD4OPS-5', user_db=_Db()))
-                self.assertFalse(ip_servers.radio_login_refused('MD2USR', user_db=_Db()))
+                no = lambda c: False     # noqa: E731
+                self.assertTrue(ip_servers.radio_login_refused('MD4OPS-5', cli_sysop=no, user_db=_Db()))
+                self.assertFalse(ip_servers.radio_login_refused('MD2USR', cli_sysop=no, user_db=_Db()))
         with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=[]), \
                 mock.patch.object(POPT_CFG, 'get_BBS_cfg', return_value=dict(user='NOCALL', sysop='')):
             self.assertEqual(ip_servers.own_calls(), set())
@@ -413,7 +426,7 @@ class TestRadioLoginRefused(unittest.TestCase):
                 raise OSError('db gone')
         with self.assertLogs('PoPT', 'WARNING'):
             self.assertTrue(self.refused('MD2USR', db=BadDb()))
-        self.assertTrue(self.refused(''))
+        self.assertTrue(self.refused('', cli=lambda c: False))
 
 
 if __name__ == '__main__':

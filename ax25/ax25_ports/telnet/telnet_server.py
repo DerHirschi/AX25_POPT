@@ -426,7 +426,7 @@ class TelnetServer:
 
     def _radio_sysop(self, call: str) -> bool:
         """ a login over radio with sysop rights (SECURITY-454: never): the one rule of ip_servers (CLI rights, GUI
-        role, own calls; fail closed). No CLI rights check known (tests): that step is left out. """
+        role, own calls; fail closed). No CLI rights check known (a port without user DB): refused. """
         from core.routing.ip import ip_servers
         return ip_servers.radio_login_refused(call, cli_sysop=self.auth._sysop_rights, user_db=self.auth._user_db)
 

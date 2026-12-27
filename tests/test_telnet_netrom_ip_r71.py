@@ -21,7 +21,7 @@ NR_PORT = 10099
 
 
 class Base(unittest.TestCase):
-    sysop = None
+    sysop = staticmethod(lambda call: False)        # a rights check that knows no sysop (None refuses over radio)
 
     def setUp(self):
         self.ip_cfg = dict(my_ip='10.0.0.1', my_bits=24, kernel=dict(enabled=True, dev='popt0', ip='127.0.0.1'),

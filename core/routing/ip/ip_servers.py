@@ -188,11 +188,11 @@ def cli_sysop_check(handler):
     return check
 
 
-def radio_login_refused(call, cli_sysop=None, user_db=None, calls=None) -> bool:
+def radio_login_refused(call, *, cli_sysop, user_db=None, calls=None) -> bool:
     """ One rule for every server on the NET/ROM IP (KOORDINATION R71, N184/N186): True = refuse this login, with
     the answer of a wrong password. Refused when one holds:
-      1. the CLI rights reach routing_sysop or 'all' (cli_sysop: call -> bool, e.g. cli_sysop_check(handler);
-         None: no rights check known to the caller, this step is left out)
+      1. the CLI rights reach routing_sysop or 'all' (cli_sysop: call -> bool, e.g. cli_sysop_check(handler); a
+         required argument - None, no rights check known, refuses: never fail open by leaving it out)
       2. the GUI role (UserDB.rights_manager.gui_role_of) is one of NO_RADIO_ROLES
       3. the base call is an own call of this station or the box (calls: a set of base calls, None: own_calls())
     Fail closed: an error in any step refuses. Never raises. """
@@ -205,7 +205,11 @@ def radio_login_refused(call, cli_sysop=None, user_db=None, calls=None) -> bool:
         from UserDB.rights_manager import gui_role_of
         if not role_allowed(gui_role_of(base, user_db)):
             return True
-        return bool(cli_sysop is not None and cli_sysop(base))
+        if cli_sysop is None:
+            log_throttled(logger, logging.WARNING, ('nrip_radio_login', 'no_rights_check'),
+                          'NET/ROM IP: radio login without a rights check, refused')
+            return True
+        return bool(cli_sysop(base))
     except Exception as ex:     # noqa: BLE001  fail closed: a broken check never lets a sysop in over radio
         log_throttled(logger, logging.WARNING, ('nrip_radio_login', type(ex).__name__),
                       f'NET/ROM IP: radio login check failed, refused: {ex!r}')
