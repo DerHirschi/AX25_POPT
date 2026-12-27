@@ -10,6 +10,10 @@ fc00::/7), a palavra-passe e todo o conteúdo passam pela rede em texto
 simples, e a GUI remota não mostra segredos (palavras-passe, tokens). Usar
 só numa rede de confiança; dar à GUI remota uma palavra-passe própria. A
 página de definições avisa então a vermelho.
+Sem reencaminhamento de porta, proxy ou túnel para esta porta: uma ligação da
+internet parece então privada. Para acesso de fora, ligar TLS. Uma rede
+doméstica só com IPv6 global (2001:…) não entra sem TLS: ligar por IPv4 ou
+endereços fd….
 Ligar a partir de outro computador: menu Ligações › «Ligar a um PoPT remoto
 …» ou PoPT.py --remote (uma janela própria sem núcleo próprio). Pede
 anfitrião, porta, indicativo e palavra-passe GUI. Com TLS confirma-se na

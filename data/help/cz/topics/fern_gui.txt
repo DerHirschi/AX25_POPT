@@ -9,6 +9,10 @@ dovnitř jen soukromé adresy (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10,
 fc00::/7), heslo a veškerý obsah jdou sítí nešifrovaně a tajemství (hesla,
 tokeny) vzdálené GUI neukáže. Používat jen v důvěryhodné síti; vzdálenému
 GUI dát vlastní heslo. Stránka nastavení pak varuje červeně.
+Žádné přesměrování portu, proxy ani tunel na tento port: spojení z internetu
+pak vypadá jako soukromé. Pro přístup zvenku zapnout TLS. Domácí síť jen s
+globálním IPv6 (2001:…) se bez TLS nedostane dovnitř: připojit přes IPv4 nebo
+adresy fd….
 Připojení z jiného počítače: nabídka Spojení › „Připojit ke vzdálenému PoPT
 …“ nebo PoPT.py --remote (vlastní okno bez vlastního jádra). Ptá se na
 počítač, port, značku a heslo GUI. S TLS se poprvé potvrdí otisk

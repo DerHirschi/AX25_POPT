@@ -11,6 +11,10 @@ de passe et contenus passent en clair sur le réseau, et la GUI à distance ne
 montre pas les secrets (mots de passe, jetons). À n’utiliser que dans un
 réseau de confiance ; donner à la GUI à distance un mot de passe à elle. La
 page des réglages avertit alors en rouge.
+Pas de redirection de port ni de proxy ou tunnel vers ce port : une connexion
+depuis internet paraît alors privée. Pour un accès de l’extérieur, activer TLS.
+Un réseau domestique en IPv6 global seul (2001:…) n’entre pas sans TLS : se
+connecter en IPv4 ou par des adresses fd….
 Se connecter depuis un autre ordinateur : menu Connexions › « Se connecter à
 un PoPT distant … » ou PoPT.py --remote (une fenêtre à part sans cœur
 propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on

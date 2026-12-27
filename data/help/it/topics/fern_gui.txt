@@ -10,6 +10,10 @@ di casa: allora entrano solo indirizzi privati (127/8, 10/8, 172.16/12,
 nella rete e la GUI remota non mostra segreti (password, token). Usarlo solo
 in una rete di fiducia; dare alla GUI remota una password propria. La pagina
 delle impostazioni avvisa allora in rosso.
+Nessun port forwarding, proxy o tunnel su questa porta: una connessione da
+internet sembra allora privata. Per l’accesso dall’esterno attivare TLS. Una
+rete di casa solo con IPv6 globale (2001:…) non entra senza TLS: connettersi
+via IPv4 o indirizzi fd….
 Connettersi da un altro computer: menu Connessioni › «Connetti a un PoPT
 remoto …» oppure PoPT.py --remote (una finestra propria senza nucleo
 proprio). Chiede host, porta, nominativo e password GUI. Con TLS si conferma
