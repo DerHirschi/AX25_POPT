@@ -395,6 +395,9 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
     for name, entry in sorted(cfg['servers'].items()):
         if entry['on'] and not entry['port']:
             out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_port', (name,), FIX_SETTINGS, 'routing'))
+        elif entry['on'] and entry['port'] < 1024:
+            # a system port: the router opens it only for a listening PoPT listener, still say it (Testwache)
+            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_low_port', (name, entry['port']), FIX_SETTINGS, 'routing'))
     return out
 
 

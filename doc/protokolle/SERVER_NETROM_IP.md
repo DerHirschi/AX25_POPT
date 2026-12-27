@@ -47,8 +47,9 @@ Setters: `RoutingAdmin.ip_set_server(name, on=None, port=None)` (refuses unknown
 `RoutingAdmin.ip_set_allowed_nets(nets)` (refuses what is no net). Both through `_change_ip`, so they take effect
 without a restart. The whole `routing` section stays local only (L17): no remote role sets it.
 Config import (`cfg/cfg_transfer._routing_import_rules`): a server switch from a file stays on only if it was on
-locally (file AND local), and then keeps its local port (a file never moves an open port); `allowed_nets` always
-stays the local list - a foreign file never opens a server.
+locally (file AND local). The server ports, `kernel.ip`, `kernel.bits` and `allowed_nets` always stay local (a
+server new in the file gets port 0; no host address from the file) - a foreign file never opens a server, never
+moves an open port and never points the kernel side into the LAN (SECURITY>CORE-79, Testwache MUSS 1/2).
 
 ## 3. The helper (`core/routing/ip/ip_servers.py`)
 
@@ -62,7 +63,9 @@ stays the local list - a foreign file never opens a server.
   - any other exception: `error` / `open_failed`, logged with traceback, again after 10 s;
   - a changed port or address closes and binds again; one name holds one listener (a new one stops the old).
 - `tick_all()` runs every 10 s from the core tasker and never raises.
-- `peer_allowed(ip)` / `is_netrom_ip_peer(ip)`: only a sender in the allowed nets; loopback, `0.0.0.0`, `::` and
+- `peer_allowed(ip)` / `is_netrom_ip_peer(ip)`: only a sender in the allowed nets, also without a server on
+  (KERNELIF alone lets radio reach the host; the security engine uses `is_netrom_ip_peer` for its protect list,
+  SECURITY>KOORDINATION-463); loopback, `0.0.0.0`, `::` and
   garbage never; IPv4-mapped IPv6 counts as IPv4. A config that cannot be read refuses (fail-closed).
 - `refuse(service, ip, name)`: the server closes the connection and reports `not_whitelisted` (detail
   `netrom_ip`) on its own security line. Bans and rates stay with the server's security as today.
@@ -111,7 +114,7 @@ check warns about it (§5). PoPT never changes it.
 - `IpService.snapshot()` carries `servers` and `allowed_nets` (local routing view).
 - "Check the setup" (`setup_check._check_netrom_ip`), only when a server is on, all warnings:
   `wz_ck_nrip_kernel_off`, `wz_ck_nrip_bits` (host side not /32), `wz_ck_nrip_no_nets`, `wz_ck_nrip_wide_net`
-  (an allowed net wider than /8), `wz_ck_nrip_no_port`. `wz_ck_nrip_forward` (host IP forwarding on, read from
+  (an allowed net wider than /8), `wz_ck_nrip_no_port`, `wz_ck_nrip_low_port` (a system port under 1024). `wz_ck_nrip_forward` (host IP forwarding on, read from
   `/proc`) already when the kernel interface is on, also without a server (SECURITY>CORE-79). Texts in 11 languages; only server names and
   bit counts in them, never addresses.
 

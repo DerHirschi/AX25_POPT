@@ -2330,6 +2330,18 @@ STR_TABLE_WIZARD.update({
         'Разрешённые сети для серверов через NET/ROM-IP очень большие ({}) – сервер примет почти любого отправителя.',
         'Дозволені мережі для серверів через NET/ROM-IP дуже великі ({}) – сервер прийме майже будь-якого відправника.',
         'Redes permitidas para servidores por IP NET/ROM muy amplias ({}) – el servidor acepta casi cualquier remitente.'),
+    'wz_ck_nrip_low_port': (
+        'Server {} über NET/ROM-IP auf Systemport {} – nur wenn gewollt; vom Funk aus offen ist er nur, solange PoPT dort hört.',
+        'Server {} on the NET/ROM IP on system port {} – only if wanted; open from radio only while PoPT listens there.',
+        'Server {} via NET/ROM-IP op systeempoort {} – alleen als gewild; vanaf de radio open zolang PoPT daar luistert.',
+        'Serveur {} sur l’IP NET/ROM au port système {} – seulement si voulu ; ouvert par radio tant que PoPT y écoute.',
+        'Server {} přes NET/ROM-IP na systémovém portu {} – jen pokud chcete; z rádia otevřený, jen dokud tam PoPT poslouchá.',
+        'Serwer {} przez IP NET/ROM na porcie systemowym {} – tylko celowo; z radia otwarty, póki PoPT tam słucha.',
+        'Servidor {} pelo IP NET/ROM na porta de sistema {} – só se quiser; aberto pelo rádio só enquanto o PoPT escuta.',
+        'Server {} su IP NET/ROM sulla porta di sistema {} – solo se voluto; aperto via radio solo finché PoPT ascolta.',
+        'Сервер {} через NET/ROM-IP на системном порту {} – только намеренно; открыт с радио, пока там слушает PoPT.',
+        'Сервер {} через NET/ROM-IP на системному порту {} – лише навмисно; відкритий з радіо, поки там слухає PoPT.',
+        'Servidor {} por IP NET/ROM en el puerto de sistema {} – solo si se quiere; abierto por radio mientras PoPT escucha.'),
     'wz_ck_nrip_no_port': (
         'Server {} über NET/ROM-IP ist an, hat aber keinen Port – er hört nicht.',
         'Server {} on the NET/ROM IP is on but has no port – it does not listen.',

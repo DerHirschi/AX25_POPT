@@ -92,6 +92,11 @@ class PeerTest(Base):
             self.assertFalse(ip_servers.peer_allowed(ip), ip)
         self.assertTrue(ip_servers.peer_allowed('::ffff:10.0.0.5'))
 
+    def test_radio_peer_also_without_server(self):
+        """ KERNELIF alone lets radio reach the host: a sender of the NET/ROM net is never 'private' """
+        self.kernel.cfg['servers'] = {}
+        self.assertTrue(ip_servers.is_netrom_ip_peer('10.0.0.77'))
+
     def test_no_own_ip_no_nets_refuses_all(self):
         self.kernel.cfg.update(my_ip='', allowed_nets=[])
         self.assertFalse(ip_servers.peer_allowed('10.0.0.5'))
@@ -245,14 +250,15 @@ class SetupCheckTest(unittest.TestCase):
         # SECURITY>CORE-79 2: a net wider than /8
         self.assertEqual(self.keys(ip_cfg(allowed_nets=['0.0.0.0/0', '10.0.0.0/8'])), ['wz_ck_nrip_wide_net'])
         self.assertEqual(self.keys(ip_cfg(servers={'nntp': {'on': True, 'port': 0}})), ['wz_ck_nrip_no_port'])
+        self.assertEqual(self.keys(ip_cfg(servers={'nntp': {'on': True, 'port': 119}})), ['wz_ck_nrip_low_port'])
 
     def test_texts_exist_and_take_args(self):
         from cfg.string_tab_wizard import STR_TABLE_WIZARD
         for key in ('wz_ck_nrip_kernel_off', 'wz_ck_nrip_bits', 'wz_ck_nrip_no_nets', 'wz_ck_nrip_forward',
-                    'wz_ck_nrip_no_port', 'wz_ck_nrip_wide_net'):
+                    'wz_ck_nrip_no_port', 'wz_ck_nrip_wide_net', 'wz_ck_nrip_low_port'):
             self.assertEqual(len(STR_TABLE_WIZARD[key]), 11, key)
             for text in STR_TABLE_WIZARD[key]:
-                text.format('pop3')
+                text.format('pop3', 119)
 
     def test_in_check_setup(self):
         out = setup_check.check_setup(ip_cfg=ip_cfg(kernel=dict(enabled=False)))

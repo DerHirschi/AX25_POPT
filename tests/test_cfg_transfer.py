@@ -496,12 +496,21 @@ class RoutingImportRulesTest(unittest.TestCase):
                                         'allowed_nets': ['10.0.0.0/24']}}, new)
         self.assertEqual({k: v['on'] for k, v in new['ip']['servers'].items()},
                          {'pop3': False, 'nntp': True, 'smtp': False})
-        # SECURITY>CORE-79 1: a server on locally keeps its local port
-        moved = {'ip': {'servers': {'nntp': {'on': True, 'port': 22}, 'smtp': {'on': False, 'port': 10096}}}}
+        # SECURITY>CORE-79 1, Testwache MUSS 1: the ports always stay local (also of a server off locally or new)
+        moved = {'ip': {'servers': {'nntp': {'on': True, 'port': 22}, 'smtp': {'on': False, 'port': 22},
+                                    'pop3': {'on': True, 'port': 22}},
+                        'kernel': {'enabled': True, 'ip': '172.16.0.1', 'bits': 16}}}
         T._routing_import_rules({'ip': {'servers': {'nntp': {'on': True, 'port': 10095},
-                                                    'smtp': {'on': False, 'port': 10099}}}}, moved)
+                                                    'smtp': {'on': False, 'port': 10099}},
+                                        'kernel': {'enabled': True, 'ip': '10.0.0.2', 'bits': 32}}}, moved)
         self.assertEqual(moved['ip']['servers'], {'nntp': {'on': True, 'port': 10095},
-                                                  'smtp': {'on': False, 'port': 10096}})
+                                                  'smtp': {'on': False, 'port': 10099},
+                                                  'pop3': {'on': False, 'port': 0}})
+        # Testwache MUSS 2: kernel.ip / bits stay local; none locally: none from the file
+        self.assertEqual(moved['ip']['kernel'], {'enabled': True, 'ip': '10.0.0.2', 'bits': 32})
+        fresh = {'ip': {'kernel': {'enabled': True, 'ip': '172.16.0.1', 'bits': 16}}}
+        T._routing_import_rules({}, fresh)
+        self.assertEqual(fresh['ip']['kernel'], {'enabled': False})
         self.assertEqual(new['ip']['allowed_nets'], ['10.0.0.0/24'])
         new = {'ip': {'allowed_nets': ['0.0.0.0/0']}}
         T._routing_import_rules({}, new)

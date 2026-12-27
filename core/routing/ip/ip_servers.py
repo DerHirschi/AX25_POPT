@@ -114,7 +114,9 @@ def _nets(cfg) -> list:
 
 
 def is_netrom_ip_peer(ip) -> bool:
-    """ a sender from the NET/ROM IP nets (allowed_nets, else my_ip/my_bits) - never loopback """
+    """ a sender from the NET/ROM IP nets (allowed_nets, else my_ip/my_bits) - never loopback. Also without a
+    server switched on: KERNELIF alone lets radio reach the host, so such a sender is never 'private'
+    (the security engine's protect list, SECURITY>KOORDINATION-463) """
     addr = _addr(ip)
     if addr is None or addr.is_loopback or addr.is_unspecified:
         return False
