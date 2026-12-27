@@ -24,6 +24,7 @@ class TestSettingsPagesPure(unittest.TestCase):
         for name in ('RUN_CMD_ALL', 'parse_whitelist_text', 'format_whitelist_text', 'risky_entries'):
             self.assertIs(getattr(guiPRPSettings, name), getattr(run_cmd_const, name), name)
         self.assertIs(prp_ui_section.AVAILABLE, ui_const.UI_AVAILABLE)
+        self.assertIs(prp_ui_section.OBJ_AVAILABLE, ui_const.UI_OBJ_AVAILABLE)
         self.assertIs(prp_ui_section.BC_FROM_MAX, ui_const.BC_FROM_MAX)
 
 

@@ -26,8 +26,8 @@ from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
 from prp.prp_ui.obj_cfg import obj_cfg
 from prp.prp_ui.obj_store import ObjStore, DIR_NAME
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
-# R43 switch (gap audit A8-A11) in ui_const: the settings page reads it there (R61)
-from prp.prp_ui.ui_const import UI_AVAILABLE
+# R43 switches (gap audit A8-A11) in ui_const: the settings page reads them there (R61)
+from prp.prp_ui.ui_const import UI_AVAILABLE, UI_OBJ_AVAILABLE
 
 _HUBS = weakref.WeakKeyDictionary()     # core -> hub
 _LOCK = threading.RLock()                # get_hub -> _make_hub -> get_store take it again
@@ -45,7 +45,17 @@ def ui_enabled() -> bool:
 
 
 def ui_obj_enabled() -> bool:
-    return UI_AVAILABLE and _prp_cfg().get('ui_obj_enabled', False) is True
+    return UI_OBJ_AVAILABLE is True and _prp_cfg().get('ui_obj_enabled', False) is True
+
+
+def _obj_prp_cfg() -> dict:
+    """ the settings as the hub's object side sees them: objects off while UI_OBJ_AVAILABLE is False (A8-A10),
+    also with an old 'ui_obj_enabled' = True in the file (send_object, receiving and broadcasts check it) """
+    cfg = dict(_prp_cfg())
+    if UI_OBJ_AVAILABLE is not True:
+        cfg['ui_obj_enabled'] = False
+        cfg['ui_obj_bc_auto'] = False
+    return cfg
 
 
 def _file_handover():
@@ -110,7 +120,7 @@ def _make_hub(core) -> PRPDatagramHub:
 
     budget = lambda: obj_cfg(_prp_cfg())['ui_obj_store_max']     # noqa: E731
     hub = PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
-                         own_calls=own_calls, obj_cfg=_prp_cfg,
+                         own_calls=own_calls, obj_cfg=_obj_prp_cfg,
                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
                          handover=_file_handover(), port_call=port_call)
     _register_services(hub, core)

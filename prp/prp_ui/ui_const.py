@@ -4,7 +4,8 @@ planner or the key store (R61). Standard library only; the old modules keep ever
 
     burst.MODES, burst.DEFAULT_MODE      sending modes and their defaults
     obj_cfg.BC_FROM_MAX                  most senders of the broadcast list
-    service.UI_AVAILABLE                 the R43 switch (gap audit A8-A11): until R43 PRP over UI counts as off
+    service.UI_AVAILABLE                 the R43 switch (gap audit A8-A11) of the datagrams (OPT 40)
+    service.UI_OBJ_AVAILABLE             the same for objects over UI (OPT 41/42, broadcast list): still closed
     ui_sig.KEY_LEN, ui_sig.FILE_NAME     key length, key file name (data/prp_ui_keys.json)
     ui_sig.new_key, parse_key, format_key, norm_call
 
@@ -22,10 +23,15 @@ DEFAULT_MODE = 'normal'
 
 BC_FROM_MAX = 50
 
-# Gap audit A8-A11 / B3 (b), KOORDINATION>PRP-39/-40/-43: no service uses PRP over UI before R43. Until then
-# a 'ui_enabled' / 'ui_obj_enabled' = True saved before r42 counts as off (the settings show both greyed out,
-# so it could not be switched off there); the value in the file stays as it is. R43: set True.
-UI_AVAILABLE = False
+# Gap audit A8-A11 / B3 (b), KOORDINATION>PRP-39/-40/-43: while nothing used PRP over UI, a 'ui_enabled' /
+# 'ui_obj_enabled' = True saved before r42 counted as off (the settings were greyed out, so it could not be
+# switched off there); the value in the file stays as it is.
+# R72 (KOORDINATION, PRIO 106): the datagrams (OPT 40) are open - remote GPIO (service 1) is their first user
+# (A11). Everything stays off from the factory (ui_enabled, ui_gpio_enabled False, no keys).
+UI_AVAILABLE = True
+# Objects over UI (A8-A10: OPT 41/42, send_object, broadcast list) have no setup path and no user yet: closed
+# on their own, whatever 'ui_obj_enabled' says in the file. Open them only together with a user and a setup way.
+UI_OBJ_AVAILABLE = False
 
 KEY_LEN   = 16
 FILE_NAME = 'prp_ui_keys.json'
