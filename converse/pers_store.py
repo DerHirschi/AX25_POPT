@@ -18,6 +18,7 @@ Tk-free, standard library only (Python >= 3.8).
 import json
 import logging
 import os
+import re
 import threading
 import time
 
@@ -34,16 +35,32 @@ KEY_MAX = 80                    # name@host (hostproto.NAME_LEN each, with room)
 VERSION = 1
 
 
+_FORMAT = frozenset(chr(c) for c in list(range(0x200B, 0x2010)) + list(range(0x202A, 0x202F)) +
+                    list(range(0x2066, 0x206A)))      # zero width and bidi controls (SECURITY>CORE-116 KANN 2)
+_CALL_RE = re.compile(r'^(?=[a-z0-9]*[0-9])(?=[a-z0-9]*[a-z])[a-z0-9]{3,6}\Z')
+
+
 def clean(text, limit: int) -> str:
-    """ one line of printable text: C0/C1 control characters and DEL removed, cut to limit """
-    text = ''.join(c for c in str(text or '') if c >= ' ' and not '\x7f' <= c <= '\x9f')
+    """ one line of printable text: C0/C1 control characters, DEL and the zero width / bidi controls removed,
+        cut to limit """
+    text = ''.join(c for c in str(text or '') if c >= ' ' and not '\x7f' <= c <= '\x9f' and c not in _FORMAT)
     return text.strip()[:max(0, int(limit))]
+
+
+def looks_like_call(name: str) -> bool:
+    """ a call without SSID (letters and digits, 3..6): only such names are learned from the net (SECURITY>CORE-116
+        KANN 1 - a flood of invented names never fills the book with texts) """
+    return bool(_CALL_RE.match(str(name or '').lower()))
 
 
 def _key(name: str, host: str = '') -> str:
     name = clean(name, KEY_MAX).lower()
     host = clean(host, KEY_MAX).lower()
     return f'{name}@{host}'[:KEY_MAX] if host else name
+
+
+def _dump(local: dict, net: dict) -> bytes:
+    return json.dumps({'v': VERSION, 'local': local, 'net': net}, sort_keys=True).encode('utf-8')
 
 
 class PersStore:
@@ -129,7 +146,7 @@ class PersStore:
     def learn(self, name: str, host: str, nick=None, pers=None, nick_max: int = 9, pers_max: int = 255):
         """ what a host link told of name@host (None: not told) """
         key = _key(name, host)
-        if '@' not in key or key.startswith('@'):
+        if '@' not in key or key.startswith('@') or not looks_like_call(name):
             return
         with self._lock:
             ent = dict(self._net.get(key) or {'name': _key(name), 'nick': '', 'pers': ''})
@@ -184,9 +201,26 @@ class PersStore:
             self._write(self._take())
 
     def _take(self) -> bytes:
+        """ the file's content. Over FILE_MAX the oldest net entries stay out of it (the local book is always
+            written whole: a link flooding the net book never stops local changes from being stored, SECURITY>CORE-116
+            SOLL 1); in memory they stay until the book's own limit """
         with self._lock:
             self._dirty = False
-            return json.dumps({'v': VERSION, 'local': self._local, 'net': self._net}, sort_keys=True).encode('utf-8')
+            local, net = dict(self._local), dict(self._net)
+        data = _dump(local, net)
+        if len(data) > FILE_MAX and net:
+            keys = [k for _t, k in sorted((e['t'], k) for k, e in net.items())]
+            lo, hi = 0, len(keys)               # the fewest oldest net entries to leave out
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if len(_dump(local, {k: net[k] for k in keys[mid:]})) > FILE_MAX:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            data = _dump(local, {k: net[k] for k in keys[lo:]})
+            log_throttled(logger, logging.WARNING, ('converse-pers', 'cut'),
+                          f'Converse: personal texts over {FILE_MAX} bytes, the {lo} oldest net entries not written')
+        return data
 
     def _write(self, data: bytes) -> bool:
         from cfg.cfg_fnc import write_file_atomic

@@ -154,6 +154,40 @@ class TestFromTheNet(Base):
         self.assertEqual(store.net('md5x9', 'md2bbb'), ('', 'text 9'))
 
 
+class TestSecurityReview(Base):
+    """ SECURITY>CORE-116 """
+    def test_full_net_book_never_stops_a_local_entry_from_being_stored(self):
+        store = ps.PersStore(self.path, clock=self.clock)
+        for i in range(ps.NET_MAX):
+            self.clock.t += 1
+            store.learn(f'm{i:03d}a', f'host{i % 7}', nick='nick', pers='\u00e4' * 255)
+        store.set_local('md2abc', pers='mine')
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            store.flush()
+        self.assertIn('oldest net entries not written', ''.join(logs.output))
+        self.assertLessEqual(os.path.getsize(self.path), ps.FILE_MAX)
+        again = ps.PersStore(self.path, clock=self.clock)
+        self.assertEqual(again.local('md2abc'), ('', 'mine'))
+        self.assertEqual(again.net(f'm{ps.NET_MAX - 1:03d}a', f'host{(ps.NET_MAX - 1) % 7}')[1], '\u00e4' * 255)
+        self.assertEqual(again.net('m000a', 'host0'), ('', ''))                # the oldest left out
+
+    def test_only_call_like_names_learned_from_the_net(self):
+        store = ps.PersStore(clock=self.clock)
+        for name in ('fantasy', 'sysop', 'ab', 'md2abcdef', 'md-2'):
+            store.learn(name, 'md2bbb', pers='flood')
+        self.assertEqual(len(store), 0)
+        store.learn('MD2ABC', 'md2bbb', pers='ok')
+        self.assertEqual(store.net('md2abc', 'md2bbb'), ('', 'ok'))
+
+    def test_zero_width_and_bidi_controls_removed(self):
+        text = 'a\u200bb\u202ec\u2066d\u200fe'
+        self.assertEqual(ps.clean(text, 50), 'abcde')
+        eng = self.engine()
+        u = User(eng, 'MD2ABC')
+        u.say('/pers ' + text)
+        self.assertEqual(eng.find_login('md2abc').pers, 'abcde')
+
+
 class TestFile(Base):
     def test_written_in_a_thread_at_most_every_save_s(self):
         store = ps.PersStore(self.path, clock=self.clock)
@@ -242,8 +276,9 @@ class TestSysopFacade(Base):
         from core.ui_port.commands import CommandRefused, check
         for name in ('converse.user_store', 'converse.user_store_set', 'converse.user_store_del'):
             entry = self.QUERIES.get(name) or self.COMMANDS.get(name)
-            self.assertEqual((entry.role, entry.local_only), ('admin', True), name)
-        with self.assertRaises(CommandRefused):     # a network admin: the net_admin table (Security decides)
+            self.assertEqual((entry.role, entry.local_only), ('admin', True), name)      # SECURITY>CORE-116
+        check('net', 'admin', 'converse.user_store_del', {'name': 'md2abc'})       # the remote admin may (N172)
+        with self.assertRaises(CommandRefused):
             check('net', 'operator', 'converse.user_store_del', {'name': 'md2abc'})
         with self.assertRaises(CommandRefused):
             check('local', 'operator', 'converse.user_store_del', {'name': 'md2abc'})
@@ -264,11 +299,12 @@ class TestSysopFacade(Base):
         self.assertEqual(self.cmd('converse.user_store_del', name='md2abc', host='')['ok'], True)
         self.assertEqual((user.nick, user.pers), ('', ''))
         self.assertEqual(self.rows()['total'], 0)
-        actions = [c.args[1] for c in self.sec.audit.call_args_list]
-        self.assertEqual(actions, ['user_store_set', 'user_store_del'])
-        for call in self.sec.audit.call_args_list:                              # no texts in the audit
-            self.assertNotIn('new text', repr(call))
-            self.assertNotIn('Ali', repr(call))
+        audits = self.sec.audit.call_args_list
+        self.assertEqual([c.args[1] for c in audits], ['user_store_set', 'user_store_del'])
+        self.assertEqual({k: audits[0].kwargs[k] for k in ('target', 'book', 'nick', 'pers', 'result')},
+                         {'target': 'md2abc', 'book': 'local', 'nick': 'Ali', 'pers': 'new text', 'result': 'ok'})
+        self.cmd('converse.user_store_set', name='md2abc', host='', nick=None, pers='y' * 200)
+        self.assertEqual(self.sec.audit.call_args.kwargs['pers'], 'y' * 80)    # cut (SECURITY>CORE-116)
 
     def test_net_entry_changes_only_the_store(self):
         far = User(self.far, 'MD5XYZ')
@@ -294,8 +330,13 @@ class TestSysopFacade(Base):
                          {'ok': False, 'text': 'no such entry'})
         with self.assertRaises(JobFailed):
             self.cmd('converse.user_store_set', name='md2abc', host='', nick=None, pers='x' * 257)
+        for bad in ('md2\rabc', 'md2 abc', 'md2abc@x', 'a' * 16, ''):
+            with self.assertRaises(JobFailed, msg=bad):
+                self.cmd('converse.user_store_set', name=bad, host='', nick=None, pers='x')
         with self.assertRaises(JobFailed):
-            self.cmd('converse.user_store_set', name='md2\rabc', host='', nick=None, pers='x')
+            self.cmd('converse.user_store_del', name='md2abc', host='bad host')
+        with self.assertRaises(ValueError):
+            self.rows(match='a b')
         with self.assertRaises(ValueError):
             self.rows(kind='all')
         with self.assertRaises(ValueError):

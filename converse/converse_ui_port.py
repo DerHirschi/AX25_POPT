@@ -504,22 +504,27 @@ def _ban_set(core, kind, value, reason, minutes, on):
 #     command  converse.user_store_set(name, host, nick, pers)  admin: a field None = kept, '' = cleared
 #     command  converse.user_store_del(name, host)               admin: one entry (host '' = the local one)
 # A local entry takes effect on a logged-in user at once (and goes to the host links like his own /nick or
-# /pers); a net entry only changes the store. LocalConverse audits set/del without the texts.
+# /pers); a net entry only changes the store. Class SECURITY>CORE-116: admin (the sysop), no step-up; kept
+# local_only as the other converse names (Security: fine, a remote admin reaches it by N172 all the same - the
+# net lists of S6 stay frozen); LocalConverse audits each set/del (name, book, the texts cut to AUDIT_TEXT_MAX).
 STORE_ROWS_MAX = 200
 STORE_TEXT_MAX = 256            # converse.commands.PERS_MAX
 STORE_HOST_MAX = 15             # hostproto.NAME_LEN
 
 
+_STORE_WORD = re.compile(r'^[A-Za-z0-9._-]{1,15}\Z')     # SECURITY>CORE-116: names and hosts strict
+
+
 def _store_name(name):
     name = _text(name, STORE_HOST_MAX, 'name')
-    if not name.strip() or not name.isprintable():
+    if not _STORE_WORD.match(name):
         raise JobFailed('bad name')
     return name
 
 
 def _store_host(host):
     host = _text(host, STORE_HOST_MAX, 'host')
-    if host and not host.isprintable():
+    if host and not _STORE_WORD.match(host):
         raise JobFailed('bad host')
     return host
 
@@ -536,7 +541,10 @@ def _user_store(core, kind, offset, limit, match):
     rows = getattr(_conv(core), 'user_store_rows', None)
     if not callable(rows):          # no converse (or one without the store)
         return None
-    return _lists(rows(kind, offset, limit, _printable(match, STORE_HOST_MAX * 2 + 1)))
+    match = _printable(match, STORE_HOST_MAX * 2 + 1)
+    if match and not all(_STORE_WORD.match(part) for part in match.split('@') if part):
+        raise ValueError('match: letters, digits, . _ - and @')
+    return _lists(rows(kind, offset, limit, match))
 
 
 @command('converse.user_store_set', role='admin', local_only=True, result=True,
