@@ -43,6 +43,19 @@ class Behaviour(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(cfg_transfer._show_value(('a', 'b'), value), '"https://bot.example/..."')
 
+    def test_preview_never_shows_user_info(self):
+        """ SECURITY>WEB-72 KANN 1: 'scheme://user:pass@host/x' only as 'scheme://host/...', with or without a path """
+        from cfg import cfg_transfer
+        for value in ('https://md1abc:geheim@bot.example/abc', 'https://md1abc:geheim@bot.example',
+                      'mqtt://md1abc:geheim@broker.example:8883/x\n'):
+            with self.subTest(value=value):
+                shown = cfg_transfer._show_value(('a', 'b'), value)
+                self.assertNotIn('geheim', shown)
+                self.assertNotIn('md1abc', shown)
+                self.assertTrue(shown.endswith('/..."'), shown)
+        self.assertEqual(cfg_transfer._show_value(('a', 'b'), 'https://bot.example'), '"https://bot.example"')
+        self.assertEqual(cfg_transfer._show_value(('a', 'b'), 'kein Link'), '"kein Link"')
+
     def test_pipe_id(self):
         from core.pipe import paths
         self.assertTrue(paths.pipe_id_ok('pipe_1'))

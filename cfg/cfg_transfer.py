@@ -1267,7 +1267,9 @@ LOCAL_VALUE_MAX = 80        # characters of a value shown in the local preview
 
 
 _MASKED_KEYS = frozenset(name for names in IMPORT_LOCAL_KEYS.values() for name in names)  # api_url, chat_ids
-_URL = re.compile(r'^([a-z][a-z0-9+.-]*://[^/?#]*)[/?#].*\Z', re.I | re.S)      # re.S: a URL with a '\n' is still cut
+# a URL: scheme, user info (never shown: 'user:pass@', SECURITY>WEB-72 KANN 1), host, the rest; re.S with \Z: a URL
+# with a '\n' is still cut
+_URL = re.compile(r'^([a-z][a-z0-9+.-]*://)(?:[^/?#@]*@)?([^/?#@]*)(.*)\Z', re.I | re.S)
 
 
 def _show_value(path, value) -> str:
@@ -1277,8 +1279,9 @@ def _show_value(path, value) -> str:
         return '-'
     if any(_is_secret(part, None, None) or part in _MASKED_KEYS for part in path):
         return '***' if not _is_empty_value(value) else "''"
-    if isinstance(value, str) and _URL.match(value):
-        value = _URL.sub(r'\1/...', value)
+    match = _URL.match(value) if isinstance(value, str) else None
+    if match and (match.group(3) or '@' in value):
+        value = f'{match.group(1)}{match.group(2)}/...'     # only up to the host, never the user info
     text = json.dumps(encode_value(value), ensure_ascii=False, default=str)
     return text if len(text) <= LOCAL_VALUE_MAX else text[:LOCAL_VALUE_MAX - 3] + '...'
 
