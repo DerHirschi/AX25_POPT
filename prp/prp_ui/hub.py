@@ -12,8 +12,9 @@ it is queued, so frames of one pair and direction leave in counter order whateve
 Every release takes a new counter and tag, repeats of requests and answers sent again included; an answer
 carries REQ_COUNTER = the counter of the request send it answers.
 Client (request()): stop-and-wait, at most one open request per peer; a repeat (same request id and data, new
-counter) after T = 6 s + 4 s per digi + 2 x airtime, doubled with a random part, at most RETRY_MAX repeats,
-each only when the burst planner finds the channel quiet. An answer to any send of the open request counts.
+counter) after T = max(6 s, quiet_s) + 4 s per digi + 2 x airtime, doubled with a random part, at most
+RETRY_MAX repeats, each only when the burst planner finds the channel quiet. An answer to any send of the open
+request counts.
 
 Admission (SECURITY>PRP-23): off from the factory (prp_cfg 'ui_enabled'), and a frame is looked at only when
 a service is registered for it and a key exists for the pair; anything else is dropped without an answer and
@@ -339,7 +340,12 @@ class PRPDatagramHub:
             est = dgram.est_len(len(data), answer=False)
             p.out = _Out(own, peer, vias, build=lambda _p=p: self._build_request(_p), est_len=est)
             p.on_done, p.tries = on_done, 0
-            p.wait = RETRY_BASE_S + RETRY_DIGI_S * len(vias) + 2 * airtime_s(est, len(vias), self._baud(port_id))
+            # C3 (R72 bug hunt, KOORDINATION): the answer side waits for a quiet channel too (B.6), and our request
+            # is a foreign frame there: the repeat waits at least its quiet_s (taken as ours, same modes) + 2 x air
+            # time + 4 s per digi - before, the repeat was due before the answer could leave
+            quiet = self._planner(port_id).limits['quiet_s']
+            p.wait = max(RETRY_BASE_S, quiet) + RETRY_DIGI_S * len(vias) + \
+                2 * airtime_s(est, len(vias), self._baud(port_id))
             p.due = None                    # set once the frame left the planner
             p.queued, p.first = self._clock(), None     # C1: put into the planner; C2: first send
             self._pending[peer] = p

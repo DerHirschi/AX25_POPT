@@ -1124,8 +1124,10 @@ ordinary PRP frame (section 2), never compressed:
 
 - Request: the burst planner queues it; the counter is taken and written to disk when the planner releases the
   frame for sending (C.3.1; before appendix C: when it was queued).
-- Repeat when no answer: after 6 s + 4 s per digi + 2 × air time, doubled each time, plus up to 25 % random,
-  at most 3 repeats; then the caller is told "no answer". A repeat keeps REQ_ID and DATA and gets a new counter
+- Repeat when no answer: after max(6 s, `quiet_s`) + 4 s per digi + 2 × air time, doubled each time, plus up to
+  25 % random, at most 3 repeats (R72, KOORDINATION: the answer side waits for a quiet channel as well, B.6, and
+  our request is a foreign frame there; its `quiet_s` is taken as ours, the modes are the same); then the caller
+  is told "no answer". A repeat keeps REQ_ID and DATA and gets a new counter
   and tag on release (C.3.1); an answer counts if its REQ_COUNTER is the counter of any send of this request.
 - Answer: signed with a new counter of its own and the request counter, back over the reversed digi path,
   with priority.

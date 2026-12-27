@@ -170,6 +170,24 @@ class HubTest(unittest.TestCase):
         self.a._finish(p, True, b'x')
         self.assertEqual(planner.waiting, 0)
 
+    def test_repeat_waits_for_the_answer_side_quiet_time(self):
+        """ C3 (R72 bug hunt, KOORDINATION): the first repeat is due no earlier than quiet_s of the mode + 2 x air
+        time + 4 s per digi (normal mode: 10 s quiet) - before, 6 s + ..., due before the answer could leave """
+        hub = PRPDatagramHub(self.a._store, lambda *f: self.air.append(('n',) + f), lambda port: 100.0,
+                             enabled=lambda: True, cfg=lambda: {'mode': 'normal'}, clock=self.clock,
+                             rng=lambda: 0.0, req_id_start=lambda: 0)
+        quiet = hub._planner(0).limits['quiet_s']
+        self.assertGreater(quiet, hub_mod.RETRY_BASE_S)
+        for vias in ((), ('MD7A', 'MD7B')):
+            with self.subTest(vias=vias):
+                self.assertTrue(hub.request(A, B, 0, 1, b'17=1', lambda ok, ans: None, vias=vias))
+                p = hub._pending[B]
+                self.assertGreaterEqual(p.wait, quiet + hub_mod.RETRY_DIGI_S * len(vias))
+                hub._finish(p, False)
+        aggressive = self.a._planner(0).limits['quiet_s']          # a short quiet time: the 6 s floor stays
+        self._request()
+        self.assertGreaterEqual(self.a._pending[B].wait, max(hub_mod.RETRY_BASE_S, aggressive))
+
     def test_gives_up(self):
         self.b.unregister_service(1)
         self._request()
