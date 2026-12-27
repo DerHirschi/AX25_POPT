@@ -562,7 +562,7 @@ There is no single state machine; the state is held in several objects per conne
 | no handshake | `PRPHandshakeHandler` (remote `stat_identy` = None) | start of the connection | handshake answer |
 | handshake running | `_pending` = True, `_pending_since` | `initiate()` | answer, `F`, timeout |
 | handshake done | `is_completed`: `_done` and peer identification known; stays while a new attempt of ours runs (R72 B3: before, our attempt ended it and the peer's login got 'no handshake' in between) | valid answer **or** valid request of the peer (an identity alone, e.g. from the CLI, is not done) | timeout or `F` of a new attempt, end of connection |
-| challenge open (server) | `PRPAuthHandler._srv_nonce` + `_NonceRegistry` | OPT 23 CMD | answer, new challenge, logout, 600 s |
+| challenge open (server) | `PRPAuthHandler._srv_nonce` + `_NonceRegistry` | OPT 23 CMD | answer, new challenge, logout, end of connection (R72 L4: before, it counted 600 s against the 4 open challenges per call), 600 s |
 | logged in (server view) | own `login_ok` | correct answer | logout, 3 consecutive wrong signatures, wrong answer, end of connection |
 | login of ours waiting (client) | `PRPAuthHandler._login_since`, pending OPT 24 | `request_login()` | `O`, `F` (also the server's `F` at once on the request, e.g. 'no handshake', R72 B3), logout, `LOGIN_WAIT_S` |
 | logged in (client view) | remote `login_ok` | `O` on OPT 24 | `F`, logout answer |

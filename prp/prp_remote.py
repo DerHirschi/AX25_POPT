@@ -255,6 +255,9 @@ class PRPremote:
             self._prp_admin.close_shell('link')     # PRIO 104: link gone, the shell ends
         except Exception as ex:
             logger.warning(f"PRP [{self._uid}]: closing the shell failed: {ex!r}", exc_info=True)
+        closed = getattr(getattr(self, '_prp_auth', None), 'link_closed', None)
+        if callable(closed):
+            closed()                                # L4: the open challenge goes back at once (never raises)
 
     def end_streams(self):
         """ Disconnect requested (conn_disco): end the subscriptions served on this link (remote monitor,
