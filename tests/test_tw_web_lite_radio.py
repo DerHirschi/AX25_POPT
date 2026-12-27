@@ -27,6 +27,7 @@ class Radio(Env):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.listener.gate = ip_servers.ConnGate(max_conn=50, max_per_ip=50, per_min=1000)    # gate not under test
+        self.api._cli_sysop = lambda call: False    # as service.sysop_checks_for_radio gives it; None refuses all (65f8e5ee2)
 
     def try_login(self, call, password=PW):
         self.cookies.clear()
