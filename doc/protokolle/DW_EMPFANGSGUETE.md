@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft** (P99 part A, DEV-Direwolf). Line formats from a real capture and the Dire Wolf User Guide. Built: parser, matching (also digipeater lines), aggregation, service with start/stop in `popt_core`, peer_params part records, display model, facade queries (sysop; net release by DEV-Security pending). Open: MH column and station view (DEV-GUI-2), review by DEV-Security, test 8.7 with real Dire Wolf |
+| Status | **Draft** (P99 part A, DEV-Direwolf). Line formats from a real capture and the Dire Wolf User Guide. Built: parser, matching (also digipeater lines), aggregation, service with start/stop in `popt_core`, peer_params part records, display model, facade queries (sysop, also remote). Open: MH column and station view (DEV-GUI-2), test 8.7 with real Dire Wolf. DEV-Security: section 6 OK (SECURITY>DIREWOLF-6) |
 | Owner | DEV-Direwolf (lines, matching, aggregation, start/stop in `popt_core` as owner exception), DEV-AX25 (`peer_params` record and table, owner exception for DEV-UserDB / DEV-DB), DEV-GUI-2 (MH column, station view) |
 | Code | `core/ext_process/rx_quality.py` (`parse_level`, `parse_rx`, `RxMatcher`, `RxAggregate`, `RxQualityService`, `port_for`, `quiet_args`), `core/ext_process/core_setup.py` (`start_rx_quality`, `get_rx_quality`, `stop_rx_quality`), `core/ext_process/rx_quality_view.py` (`text_cell`, `detail_rows`, `fx25_hint`), `core/ext_process/ext_ui_port.py` (`ext.rx_quality`, `ext.rx_hints`) |
 | Tests | `tests/test_rx_quality.py`, `tests/test_rx_quality_view.py`, `tests/test_rx_quality_core_hook.py` |
@@ -181,15 +181,17 @@ Unable to send FX.25.  Falling back to regular AX.25.
   value is bounded to 0–999. A wrong value can at most shift one median.
 - **Personal data:** the record says who is heard how strongly on which port.
   - It is deleted with `peer_params_delete`.
-  - Read only by the sysop (role admin), also over the network (user decision 25.12.). Until DEV-Security
-    releases them (`NET_RELEASED`), `ext.rx_quality` / `ext.rx_hints` are `local_only`.
+  - Read only by the sysop (role admin), locally and over the network (user decision 25.12.).
+    `ext.rx_quality` / `ext.rx_hints` are `local_only` like every admin query: from the net that refuses
+    every role below admin, so a remote sysop reads them, operator and viewer do not (SECURITY>DIREWOLF-6;
+    `core/ui_port/queries.py`). They are therefore not in `NET_QUERIES` / `NET_RELEASED`.
   - Nothing of the payload is stored.
 - No paths from lines; no file is written per line; the log ring of the instance stays as is.
 
 ## 7. Display and hint (owners named, details with them)
 
-Data for the GUI only through the facade (`ext.rx_quality` call/port, `ext.rx_hints` instance; admin; the net
-after DEV-Security's release). Formatting in `rx_quality_view`:
+Data for the GUI only through the facade (`ext.rx_quality` call/port, `ext.rx_hints` instance; admin, locally
+and as a remote sysop). Formatting in `rx_quality_view`:
 - MH cell: last level plus ` FX` or ` IL2P`.
 - Station rows: median (range), n; FX.25 share.
 - Hint: at least 3 FX.25 frames in the kept samples while the own FX25TX is off.

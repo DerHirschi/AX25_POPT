@@ -75,11 +75,17 @@ class Queries(Base):
         got = self.admin.query('ext.rx_quality', call='MD1IJK', port=1)
         self.assertEqual((got['last_fec'], got['rx_fec']['n']), (rq.FEC_IL2P, 0))
 
-    def test_sysop_only(self):
-        """ decision 25.12.: levels for the sysop only """
-        from core.ui_port import QUERIES
+    def test_sysop_only_also_remote(self):
+        """ decision 25.12.: levels for the sysop, also from the net; never for operator or viewer """
+        from core.ui_port import QUERIES, NetSession, QueryRefused
         for name in ('ext.rx_quality', 'ext.rx_hints'):
             self.assertEqual(QUERIES[name].role, 'admin', name)
+            self.assertTrue(QUERIES[name].local_only, name)        # as every admin query (SECURITY>DIREWOLF-6)
+        self.assertEqual(NetSession(self.core, 'admin').query('ext.rx_quality', call='MD1ABC', port=1)['last_level'],
+                         50)
+        for role in ('operator', 'viewer'):
+            with self.assertRaises(QueryRefused):
+                NetSession(self.core, role).query('ext.rx_hints', name='dw1')
 
 if __name__ == '__main__':
     unittest.main()
