@@ -800,7 +800,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',),
                 # PRIO 104 (spec D.2): the console and its root/transcript switches only locally
-                ('admin_shell',), ('admin_shell_root_ok',), ('admin_shell_transcript',)),
+                ('admin_shell',), ('admin_shell_root_ok',), ('admin_shell_transcript',),
+                ('ui_gpio_enabled',)),     # PRIO 106: remote GPIO only by the local sysop (PRP_GPIO.md section 5)
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
     # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
     # System-Web actions (stage B, SECURITY>WEB-30 1): switched on only locally in the GUI

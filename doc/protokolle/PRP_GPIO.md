@@ -43,7 +43,7 @@ PoPT station (the *Pi*, often headless) without a connection, by short UI frames
 
 ## 2. Transport (appendix B, unchanged)
 
-- Service id **1**, name `GPIO`, registered at the hub only while the switch `remote_gpio_enabled` is on
+- Service id **1**, name `GPIO`, registered at the hub only while the switch `ui_gpio_enabled` is on
   (section 5). Without the registration the hub drops every service-1 frame quietly (B.4 point 4).
 - DATA (0–200 B) of appendix B carries the messages of section 3. Key, tag, counters, repeats, duplicate cache,
   wrong-tag lock and burst planner are those of appendix B; this service adds no key and no counter of its own.
@@ -181,7 +181,7 @@ All keys are **local only**: PRP-Admin `SET_CONFIG` and the remote GUI refuse th
 
 | Key | Default | |
 |---|---|---|
-| `remote_gpio_enabled` (global) | `False` | service 1 registered only when on (and `prp_cfg.ui_enabled`) |
+| `prp_cfg.ui_gpio_enabled` (global) | `False` | service 1 registered only when on (and `prp_cfg.ui_enabled`) |
 | per pin `remote_read` | `False` | pin in READ_MASK |
 | per pin `remote_set` | `False` | pin in SET_MASK. Can be ticked only for an output with `remote_read`. Never for a bus pin (`pin_check.BUS_PINS`), an ALT pin, the DCD pin of a port, a pin with an alarm task or named by a rule, or a Dire Wolf PTT/DCD pin. The settings refuse it with the reason; the GPIO side checks again on every command (section 9) |
 | per pin `remote_max_s` | 3600 | 0 = no limit, needs a confirmation question in the settings |
@@ -229,7 +229,7 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
 - **Fail closed (B-0318):**
   - Any error in the handler gives `BUSY` or `HW_ERROR`, never a switch.
   - An unreadable setting means off: an unreadable `remote_set` is not released, an unreadable `remote_max_s` is
-    the default, unreadable `remote_gpio_enabled` means not registered.
+    the default, unreadable `ui_gpio_enabled` means not registered.
 - The handler runs in the hub thread. It never waits on the port thread; it waits on the GPIO hardware thread for
   at most 2 s (`BUSY`).
 - **Rate limit:** the hub allows one open request per peer. In addition the handler answers at most 30 requests
@@ -374,7 +374,7 @@ same `remote_gpio` functions, with the same rights and the same audit (`way = 'c
 
 - **Login and logs:** without a SYS login `SET` and `PULSE` answer "SYS login needed" and change nothing. Every
   SET and PULSE also goes into `cli/cli_cmd_log.py`.
-- **Off switch:** the command exists only when `remote_gpio_enabled` is on; when it is off it answers like an
+- **Off switch:** the command exists only when `ui_gpio_enabled` is on; when it is off it answers like an
   unknown command.
 - **Path limit** (O3, decided KOORDINATION>PRP-74): A22 (at most 2 digis) applies only to the UI transport.
   `GPIO` over a connection follows the normal CLI rules, also over digis or NET/ROM. The same pin releases,

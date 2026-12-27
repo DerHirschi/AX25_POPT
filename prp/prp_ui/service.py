@@ -109,10 +109,22 @@ def _make_hub(core) -> PRPDatagramHub:
         return own_station_calls()
 
     budget = lambda: obj_cfg(_prp_cfg())['ui_obj_store_max']     # noqa: E731
-    return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
-                          own_calls=own_calls, obj_cfg=_prp_cfg,
-                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
-                          handover=_file_handover(), port_call=port_call)
+    hub = PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
+                         own_calls=own_calls, obj_cfg=_prp_cfg,
+                         obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
+                         handover=_file_handover(), port_call=port_call)
+    _register_services(hub, core)
+    return hub
+
+
+def _register_services(hub, core):
+    """ the services of this station (PRIO 106: remote GPIO, service 1, switch prp_cfg 'ui_gpio_enabled') """
+    try:
+        from prp.prp_gpio.wiring import register
+    except ImportError as ex:
+        logger.warning(f"PRP-UI: GPIO service not available ({ex})")
+        return
+    register(hub, core)
 
 
 def get_hub(core, create=True):
