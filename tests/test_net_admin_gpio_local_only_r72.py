@@ -125,6 +125,22 @@ class TestFromTheNet(Base):
         self.run_jobs()
         self.assertEqual(len(self.ran), 1)                                  # at the core itself
 
+    def test_mqtt_max_s(self):
+        """ SECURITY>CORE-98: 0 = not switchable; 0 -> 60 refused also with remote_system, 60 -> 30 and 60 -> 0 go """
+        self.stored['gpio_cfg']['pin_17'].update(mqtt_switch=True, mqtt_max_s=0)
+        with self.assertRaisesRegex(CommandRefused, re.escape(N.CORE_ONLY_TEXT)):
+            self.adm.call(self.set, area='gpio_cfg', value=self.mqtt(60))
+        self.stored['gpio_cfg']['pin_17']['mqtt_max_s'] = 60
+        for seconds in (30, 0):
+            self.adm.call(self.set, area='gpio_cfg', value=self.mqtt(seconds))
+            self.run_jobs()
+        self.assertEqual(len(self.ran), 2)
+
+    def mqtt(self, seconds):
+        new = copy.deepcopy(self.stored['gpio_cfg'])
+        new['pin_17']['mqtt_max_s'] = seconds
+        return new
+
     def test_closing_and_other_fields_go(self):
         for value in (changed(lambda v: v['pin_17'].update(remote_read=False, remote_max_s=30)),
                       changed(lambda v: v['pin_17'].update(pin_dir_in=True))):
