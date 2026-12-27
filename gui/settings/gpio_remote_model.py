@@ -31,7 +31,13 @@ from poptGPIO.edge_service import LIVE_GPIO
 from poptGPIO.mqtt_gate import MQTT_PIN_DEFAULTS, mqtt_pin_cfg
 from poptGPIO.remote_gpio import REMOTE_PIN_DEFAULTS, SENSORS_KEY, U16 as U16_MAX, USUAL_BUS_PINS, clean_name, \
     release_problems, remote_pin_cfg, sensor_kind
-from prp.prp_gpio.proto import NSENS_MAX, PIN_COUNT, PIN_NONE
+
+# the limits of PRP_GPIO.md (prp/prp_gpio/proto.py) as copies: the GUI does not import the PRP core (S2 guard
+# test_ui_port_arch_s2); tests/test_gui_gpio_remote_frame_r72 checks they equal proto's. The facade answer of
+# gpio.remote_sensors carries the core's 'max' itself.
+NSENS_MAX = 12                      # sensors in LIST
+PIN_COUNT = 28                      # BCM 0-27 of the 40-pin header
+PIN_NONE = 255                      # a sensor without a pin (CPU temperature)
 
 NAME_MAX = 8                        # bytes of a LIST name (prp.prp_gpio.proto.NAME_MAX; the test compares them)
 

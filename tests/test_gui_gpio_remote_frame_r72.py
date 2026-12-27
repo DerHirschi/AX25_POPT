@@ -466,6 +466,15 @@ class TestPrpTabSource(unittest.TestCase):
         self.assertIn("cfg['ui_gpio_enabled'] = dict(tx.prp_cfg or {}).get('ui_gpio_enabled'", src)
 
 
+class TestLimitsAsProto(unittest.TestCase):
+    """ R72 full run 5 (S2 guard): gpio_remote_model holds copies of the PRP limits, they must equal proto's """
+
+    def test_same_as_proto(self):
+        from gui.settings import gpio_remote_model as m
+        from prp.prp_gpio import proto
+        self.assertEqual((m.NSENS_MAX, m.PIN_COUNT, m.PIN_NONE), (proto.NSENS_MAX, proto.PIN_COUNT, proto.PIN_NONE))
+
+
 class TestSensorModel(unittest.TestCase):
     """ #6/D3: the sensor rows from the answer of gpio.remote_sensors (frozen as the client may hand it over) or from
         the config alone, the stored form of a release and the new gpio_cfg['remote_sensors'] """
