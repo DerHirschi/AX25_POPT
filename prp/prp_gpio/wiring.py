@@ -11,6 +11,7 @@ PRIO 106: the GPIO service in the running PoPT - switch, rights, audit, notices 
 
 Rights: UserDB.rights_manager.PRPRightsManager.is_cli_right(call, 'gpio_read' | 'gpio_set', True) - the valid tag
 of the pair key counts as the login (SECURITY>PRP-74 O4), on the CLI the SYS login (DEV-Rechte RECHTE>PRP-7).
+While remote control is locked (core.security.remote_lock) no right counts, on the CLI sysop_right says so.
 Tk-free.
 """
 import logging
@@ -20,6 +21,7 @@ import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from prp.prp_gpio import proto as P
 from prp.prp_gpio.backend import get_backend
 from prp.prp_gpio.server import GpioService
@@ -56,6 +58,11 @@ def _user_db(core):
 
 def make_has_right(core):
     def has_right(call, name) -> bool:
+        # SECURITY>KOORDINATION-540 SOLL 2: the remote lock counts first - while remote control is locked nobody
+        # reads or switches GPIO from remote (is_remote_locked never raises: an unreadable state is locked)
+        if is_remote_locked():
+            remote_lock_refused(f'PRP GPIO {name}', str(call))
+            return False
         from UserDB.rights_manager import PRPRightsManager
         rights = PRPRightsManager(types.SimpleNamespace(userDB=_user_db(core)))
         return rights.is_cli_right(str(call), name, True) is True

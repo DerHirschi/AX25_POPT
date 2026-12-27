@@ -219,6 +219,11 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
     in this service: the hub has verified the tag before the handler runs.
   - On the CLI the SYS login is needed for every subcommand, reading too: both rights are `needs_login`
     (section 10).
+- **Remote lock** (SECURITY>KOORDINATION-540 SOLL 2): while remote control is locked
+  (`core.security.remote_lock.is_remote_locked()`, an unreadable state counts as locked) no right counts. Over UI
+  the right check (`wiring.make_has_right`) asks the lock first and answers `NO_READ_RIGHT` / `NO_SET_RIGHT`
+  without asking the rights; the refusal is logged once per call (`remote_lock.refused`). On the CLI
+  `sysop_right` refuses the same way.
 - **Audit:**
   - Every SET and PULSE entry goes into the security audit as event `gpio_remote` (accepted and refused). Fields:
     call, way (`ui`/`cli`), pin, value, duration, result.

@@ -74,6 +74,50 @@ class RightsTest(unittest.TestCase):
             man.return_value.is_cli_right.return_value = 1                  # only exactly True
             self.assertFalse(wiring.make_has_right(core)('MD1OPR-2', 'gpio_set'))
 
+    def test_remote_lock_refuses_first(self):
+        """ SECURITY>KOORDINATION-540 SOLL 2: with the remote lock set no right counts, the rights are not even
+        asked; the refusal is logged through remote_lock.refused """
+        core = mock.Mock()
+        with mock.patch('UserDB.rights_manager.PRPRightsManager') as man, \
+                mock.patch.object(wiring, 'is_remote_locked', return_value=True), \
+                mock.patch.object(wiring, 'remote_lock_refused') as said:
+            man.return_value.is_cli_right.return_value = True
+            for name in ('gpio_read', 'gpio_set'):
+                self.assertIs(wiring.make_has_right(core)('MD1OPR-2', name), False)
+            man.return_value.is_cli_right.assert_not_called()
+            said.assert_called_with('PRP GPIO gpio_set', 'MD1OPR-2')
+        with mock.patch('UserDB.rights_manager.PRPRightsManager') as man, \
+                mock.patch.object(wiring, 'is_remote_locked', return_value=False):
+            man.return_value.is_cli_right.return_value = True
+            self.assertTrue(wiring.make_has_right(core)('MD1OPR-2', 'gpio_read'))
+
+    def test_remote_lock_through_the_service(self):
+        """ the same with the real lock file: a set lock answers NO_RIGHT to READ and SET at the Pi """
+        import os
+        import shutil
+        import tempfile
+        from core.security import remote_lock
+        from prp.prp_gpio.server import GpioService
+        from prp_gpio_fake import FakeAudit, FakeGpio
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        old_path = remote_lock._path
+        remote_lock.set_path(os.path.join(folder, 'security', remote_lock.FILE_NAME))
+        self.addCleanup(remote_lock.set_path, old_path)
+        with mock.patch('core.security.get_security', return_value=mock.Mock()):
+            self.assertTrue(remote_lock.set_remote_locked(True, by='test'))
+        self.assertTrue(remote_lock.is_remote_locked())
+        gpio = FakeGpio()
+        with mock.patch('UserDB.rights_manager.PRPRightsManager') as man, \
+                mock.patch.object(wiring, 'remote_lock_refused'):
+            man.return_value.is_cli_right.return_value = True
+            svc = GpioService(lambda: gpio, wiring.make_has_right(mock.Mock()), FakeAudit())
+            for request, refused in ((P.req_read(0), P.ST_NO_READ_RIGHT), (P.req_set([(17, 1, 60)]), None)):
+                answer = P.decode_answer(svc.handle('MD1OPR-2', request, {'digis': 0}),
+                                         P.decode_request(request)[0], n_set=1)
+                self.assertIn(answer.status, (refused,) if refused else (P.ST_NO_READ_RIGHT, P.ST_NO_SET_RIGHT))
+        self.assertEqual(gpio.writes, [])
+
     def test_unknown_right_refused_today(self):
         """ until DEV-Rechte adds gpio_read/gpio_set to FUNCTION_RIGHTS nobody has them (fail closed) """
         from UserDB.rights_manager import PRPRightsManager
