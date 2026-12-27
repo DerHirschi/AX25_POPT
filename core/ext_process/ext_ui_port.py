@@ -24,8 +24,8 @@ Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the 
     ext.rx_quality query, admin (call, port): RxAggregate.summary() of that station on that port, or None
     ext.rx_hints   query, admin (name): instance hints {kind: (count, last time, channel)} (level_high,
                    fx25_too_long, no_level, no_fx25, no_quiet_decode)
-                   Levels name who is heard how strongly: sysop only (decision 25.12.); local_only until
-                   DEV-Security decides on the network.
+                   Levels name who is heard how strongly: sysop (admin) only (user decision 25.12.); no file,
+                   no program, frozen plain data. local_only until DEV-Security releases them for the net.
 
 admin: the program's output and its state name ports and addresses. Everything local_only (S3: DEV-Security).
 Tk-free, Python >= 3.8.

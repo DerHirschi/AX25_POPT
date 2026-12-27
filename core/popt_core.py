@@ -14,7 +14,8 @@ from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_logs_at_start, setup_logging
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
-from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
+from core.ext_process.core_setup import (create_ext_process, shutdown_ext_process, start_port_relink,
+                                         start_rx_quality, stop_rx_quality)
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -292,6 +293,9 @@ class PoPTCore(object):
         # Managed programs (Direwolf ...) - before the ports: a KISSTCP port waits for its instance
         logger.info("PH: External programs Init")
         self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
+        # Receive quality per station from their level lines (DW_EMPFANGSGUETE, P99): None without instances;
+        # part records go to the peer_params writer at most every 10 min, so it may start later
+        start_rx_quality(self._ext_process)
         #######################################################
         # APRS AIS Thread - before the ports (start order P2): the receiver exists before the first
         # frame comes in. Building it needs no port; the APRS-IS login runs in the thread (DEV-APRS).
@@ -582,6 +586,8 @@ class PoPTCore(object):
         # R49 (Testwache R48, AX25>USERDB-3): the peer_params writer after the ports, so the records of the links
         # that ended at the exit (DisconnectAll in 'services', closing ports) are written; then the store closes,
         # before 'save' and 'database'
+        # P99: the last part records of the receive quality before the peer_params writer ends
+        step('receive quality', stop_rx_quality)
         if self._peer_params_writer is not None:
             step('peer_params writer', stop_peer_params_writer, timeout=EXIT_FLUSH_S + 1.0, flush_s=EXIT_FLUSH_S)
         step('peer_params store', close_peer_params, self._peer_params)

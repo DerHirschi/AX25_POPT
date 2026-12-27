@@ -184,6 +184,24 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_DIREWOLF = {
+    # P99 receive quality (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+    'dw_rxq_level': ('Ontvangstniveau', 'Niveau de réception', 'Úroveň příjmu', 'Poziom odbioru',
+                     'Nível de receção', 'Livello di ricezione', 'Уровень приёма', 'Рівень прийому',
+                     'Nivel de recepción'),
+    'dw_rxq_fx25': ('Aandeel FX.25', 'Part FX.25', 'Podíl FX.25', 'Udział FX.25', 'Parte FX.25', 'Quota FX.25',
+                    'Доля FX.25', 'Частка FX.25', 'Proporción FX.25'),
+    'dw_rxq_hint_fx25': ('{} zendt FX.25, eigen FX.25-zenden staat uit',
+                         '{} émet en FX.25, votre émission FX.25 est désactivée',
+                         '{} vysílá FX.25, vlastní vysílání FX.25 je vypnuté',
+                         '{} nadaje FX.25, własne nadawanie FX.25 jest wyłączone',
+                         '{} transmite FX.25, a transmissão FX.25 própria está desligada',
+                         '{} trasmette FX.25, la propria trasmissione FX.25 è disattivata',
+                         '{} передаёт FX.25, собственная передача FX.25 выключена',
+                         '{} передає FX.25, власне передавання FX.25 вимкнено',
+                         '{} transmite FX.25, la transmisión FX.25 propia está desactivada'),
+    'dw_rxq_btn_setting': ('Instelling openen', 'Ouvrir le réglage', 'Otevřít nastavení', 'Otwórz ustawienie',
+                           'Abrir definição', 'Apri impostazione', 'Открыть настройку', 'Відкрити налаштування',
+                           'Abrir ajuste'),
     'dw_hint_manual': ('Zonder "Met PoPT starten" blijft de poort dicht tot Dire Wolf hier gestart wordt.',
                        'Sans « Démarrer avec PoPT », le port reste fermé jusqu’au démarrage de Dire Wolf ici.',
                        'Bez „Spustit s PoPT“ zůstane port zavřený, dokud zde nespustíte Dire Wolf.',

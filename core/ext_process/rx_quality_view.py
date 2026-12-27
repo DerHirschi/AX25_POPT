@@ -7,6 +7,7 @@ Labels are string table keys (cfg/string_tab_direwolf.py, prefix dw_rxq_). Stdli
 from typing import List, Mapping, Tuple
 
 FEC_FX25 = 1                # = rx_quality.FEC_FX25
+FEC_IL2P = 2                # = rx_quality.FEC_IL2P
 FX25_HINT_MIN = 3           # FX.25 frames heard before the hint "station sends FX.25, own FX25TX is off"
 
 
@@ -25,11 +26,11 @@ def _num(v) -> str:
 
 
 def text_cell(summary) -> str:
-    """ MH cell: last level, ' FX' when the last frame came with FX.25; '' without data """
+    """ MH cell: last level, ' FX' / ' IL2P' when the last frame came with it; '' without data """
     level = _num(_get(summary, 'last_level'))
     if not level:
         return ''
-    return level + (' FX' if _get(summary, 'last_fec') == FEC_FX25 else '')
+    return level + {FEC_FX25: ' FX', FEC_IL2P: ' IL2P'}.get(_get(summary, 'last_fec'), '')
 
 
 def detail_rows(summary) -> List[Tuple[str, str]]:

@@ -5,12 +5,15 @@ Dire Wolf writes before every received frame a level line and then the receive l
 
     MD1ABC audio level = 50(24/25)    _|||||___                level line, plain AX.25 (4 spaces)
     MD1ABC audio level = 50(24/25)   FX.25   00000____         level line, FX.25 (3 spaces, 'FX.25', 3 spaces)
+    Digipeater MD1DIG audio level = 50(24/25)    _|||||___     heard from a digipeater (also 'WIDE2 (probably
+                                                               MD1DIG)'); the sample goes to MD1DIG
     [0.2] MD1ABC>MD1DEF:(UI cmd)<...>                          receive line [channel.subchannel]
 
 Between them only the three 'Audio input level is too high' lines may stand (spec 3.3). A level line counts only
-when the very next other line is the receive line of the same source and not via a digipeater (spec 4); nothing
-is guessed. The 9 character field after the level is kept as raw counts only: its meaning is not documented
-locally (spec 3.1, open question 1).
+when the very next other line is the receive line of the same station (spec 4); nothing is guessed. The field after
+the level has one character per parallel decoder (Dire Wolf User Guide 7.2): plain AX.25 '|' no error, ':' one bit
+fixed, '_' this decoder failed; FX.25 / IL2P a digit = symbols corrected, '+' more than 9 (multi_modem.c), '_'
+nothing. A field with any other character keeps the level but gives no FEC sample (spec 3.1).
 
 Pure and Tk-free: RxMatcher turns lines into samples, RxAggregate keeps per (call, port) rings with at most one
 entry per minute and kind (spec 5). Wiring to the port and to peer_params is done by the callers.
@@ -24,9 +27,12 @@ from typing import Callable, Dict, NamedTuple, Optional, Tuple
 from cfg.logger_config import logger
 
 _CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
-# spec 3.1 (ASCII digits only, level 0..999, field 1..16 of 0-9 _ | +)
-_LEVEL_RE = re.compile(r'^(' + _CALL + r') audio level = ([0-9]{1,3})\(([0-9]{1,3})/([0-9]{1,3})\)'
-                       r'(?: {4}| {3}(FX\.25) {3})([0-9_|+]{1,16})$', re.ASCII)
+# spec 3.1 (ASCII digits only, level 0..999): 4 spaces before the field, or 3 spaces, the mode (FX.25 / IL2P) and
+# 3 spaces. The field is taken loose (1..16 characters without space) and checked by _FIELD_RE.
+_LEVEL_RE = re.compile(r'^(?:Digipeater (' + _CALL + r')(?: \(probably (' + _CALL + r')\))? |(' + _CALL + r') )'
+                       r'audio level = ([0-9]{1,3})\(([0-9]{1,3})/([0-9]{1,3})\)'
+                       r'(?: {4}| {3}(FX\.25|IL2P) {3})([^ ]{1,16})$', re.ASCII)
+_FIELD_RE = re.compile(r'^[0-9_|:.+]{1,16}$', re.ASCII)
 # spec 3.2: [K.S] SRC>DST[,DIGI[*]]...:
 _RX_RE = re.compile(r'^\[([0-9]{1,2})\.([0-9]{1,2})\] (' + _CALL + r')>(' + _CALL + r')((?:,' + _CALL + r'\*?)*):',
                     re.ASCII)
@@ -44,6 +50,7 @@ _FX25_FALLBACK = 'Unable to send FX.25.  Falling back to regular AX.25.'
 
 FEC_PLAIN = 0
 FEC_FX25 = 1
+FEC_IL2P = 2                # no rx_fec sample (the share is FX.25 against plain AX.25), only the MH mark
 
 LEVEL_RANGE = (0, 999)
 MINUTE_S = 60.0             # spec 5: at most one ring entry per minute and kind
@@ -57,18 +64,33 @@ class Sample(NamedTuple):
     call: str
     channel: int
     level: int
-    fec: Optional[int]      # FEC_PLAIN, FEC_FX25, None = unknown ('-q x')
-    field: str              # raw, meaning not documented (spec 3.1)
+    fec: Optional[int]      # FEC_PLAIN, FEC_FX25, FEC_IL2P, None = unknown ('-q x' or a field not understood)
+    field: str              # raw decoder field (spec 3.1), '' when not understood
     t: float
 
 
 def parse_level(line: str):
-    """ (call, level, m, s, fec, field) of a level line, else None. The 'Digipeater CALL ...' form is no match. """
+    """ (call, level, m, s, fec, field) of a level line, else None. call is the station heard: for the
+        'Digipeater' form the 'probably' call, else the digipeater's name """
+    lv = parse_level_ex(line)
+    return None if lv is None else lv[:6]
+
+
+def parse_level_ex(line: str):
+    """ as parse_level plus digi (None, or the name in the via list that the receive line must carry with '*')
+        and bad (the field had a character outside spec 3.1) """
     m = _LEVEL_RE.match(str(line).rstrip('\r\n'))
     if not m:
         return None
-    return (m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)),
-            FEC_FX25 if m.group(5) else FEC_PLAIN, m.group(6))
+    digi_name, probably, direct = m.group(1), m.group(2), m.group(3)
+    call = direct or probably or digi_name
+    mode, field = m.group(7), m.group(8)
+    fec = {'FX.25': FEC_FX25, 'IL2P': FEC_IL2P}.get(mode, FEC_PLAIN)
+    bad = not _FIELD_RE.match(field)
+    if bad:
+        fec, field = None, ''           # spec 3.1: keep the level, no FEC sample
+    return (call, int(m.group(4)), int(m.group(5)), int(m.group(6)), fec, field,
+            digi_name if direct is None else None, bad)
 
 
 def parse_rx(line: str):
@@ -81,9 +103,11 @@ def parse_rx(line: str):
 
 
 def field_counts(field: str) -> Dict[str, int]:
-    """ raw statistics of the field (spec 3.1): length and counts of '_', '|', '+' and digits """
-    return {'len': len(field), 'none': field.count('_'), 'bar': field.count('|'), 'plus': field.count('+'),
-            'digit': sum(c.isdigit() for c in field)}
+    """ raw statistics of the field (spec 3.1): length and counts of '_', '|', ':', '.', '+' and digits;
+        fixed = sum of the digits ('+' counted as 10, more than 9 by multi_modem.c) """
+    return {'len': len(field), 'none': field.count('_'), 'bar': field.count('|'), 'colon': field.count(':'),
+            'dot': field.count('.'), 'plus': field.count('+'), 'digit': sum(c.isdigit() for c in field),
+            'fixed': sum(int(c) for c in field if c.isdigit()) + 10 * field.count('+')}
 
 
 def quiet_args(argv) -> Dict[str, bool]:
@@ -109,7 +133,7 @@ class RxMatcher:
         self._fec_known = fec_known         # False with '-q x': FX.25 cannot be seen, fec is None
         self._slot = None                   # (call, level, fec, field, t) of the last level line
         self._filler = 0
-        self.stats = collections.Counter()  # matched, unmatched, other_src, via_digi
+        self.stats = collections.Counter()  # matched, unmatched, other_src, via_digi, digi, bad_field
 
     def feed(self, line: str, t: Optional[float] = None) -> Optional[Sample]:
         text = str(line).rstrip('\r\n')
@@ -122,12 +146,14 @@ class RxMatcher:
                 if self._filler > FILLER_MAX:
                     self._drop('unmatched')
             return None
-        lv = parse_level(text)
+        lv = parse_level_ex(text)
         if lv is not None:
             if self._slot is not None:
                 self._drop('unmatched')
-            call, level, _m, _s, fec, field = lv
-            self._slot = (call, level, fec if self._fec_known else None, field, t)
+            call, level, _m, _s, fec, field, digi, bad = lv
+            if bad:
+                self.stats['bad_field'] += 1
+            self._slot = (call, level, fec if self._fec_known else None, field, t, digi)
             self._filler = 0
             return None
         m = _FX25_TOO_LONG_RE.match(text)
@@ -139,15 +165,22 @@ class RxMatcher:
         if rx is None:
             self._drop('unmatched')
             return None
-        call, level, fec, field, t0 = self._slot
+        call, level, fec, field, t0, digi = self._slot
         self._slot = None
-        channel, _sub, src, _dst, _via, via_digi = rx
-        if via_digi:
-            self.stats['via_digi'] += 1
-            return None
-        if src != call:
-            self.stats['other_src'] += 1
-            return None
+        channel, _sub, src, _dst, via, via_digi = rx
+        if digi is None:
+            if via_digi:                    # a direct level line, but the frame came through a digipeater
+                self.stats['via_digi'] += 1
+                return None
+            if src != call:
+                self.stats['other_src'] += 1
+                return None
+        else:
+            heard = [v[:-1] for v in via if v.endswith('*')]
+            if not heard or heard[-1] != digi:      # spec 4: the last repeated name must be the one in the line
+                self.stats['other_src'] += 1
+                return None
+            self.stats['digi'] += 1
         self.stats['matched'] += 1
         sample = Sample(call, channel, level, fec, field, t0)
         self._on_sample(sample)
@@ -214,7 +247,7 @@ class RxAggregate:
             e.fields.update(field_counts(sample.field))
             e.fields['frames'] += 1
             self._put(e, 'rx_level', level, now)
-            if sample.fec is not None:
+            if sample.fec in (FEC_PLAIN, FEC_FX25):         # IL2P and unknown: no FX.25 share sample
                 self._put(e, 'rx_fec', sample.fec, now)
 
     @staticmethod

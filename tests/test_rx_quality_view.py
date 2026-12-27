@@ -18,6 +18,7 @@ class Model(unittest.TestCase):
         self.assertEqual(view.text_cell(summary()), '52 FX')
         self.assertEqual(view.text_cell(summary(last_fec=0)), '52')
         self.assertEqual(view.text_cell(summary(last_fec=None)), '52')
+        self.assertEqual(view.text_cell(summary(last_fec=2)), '52 IL2P')
         for bad in (None, {}, [], {'last_level': 'x'}, {'last_level': True}, 'text'):
             self.assertEqual(view.text_cell(bad), '', bad)
 
@@ -69,12 +70,16 @@ class Queries(Base):
             self.assertIsNone(self.admin.query('ext.rx_quality', call='MD1ABC', port=1))
             self.assertEqual(self.admin.query('ext.rx_hints', name='dw1'), {})
 
-    def test_local_only_admin(self):
+    def test_il2p_gives_no_fx25_share(self):
+        self.svc.aggregate.add(1, rq.Sample('MD1IJK', 0, 61, rq.FEC_IL2P, '2_', 0.0))
+        got = self.admin.query('ext.rx_quality', call='MD1IJK', port=1)
+        self.assertEqual((got['last_fec'], got['rx_fec']['n']), (rq.FEC_IL2P, 0))
+
+    def test_sysop_only(self):
+        """ decision 25.12.: levels for the sysop only """
         from core.ui_port import QUERIES
         for name in ('ext.rx_quality', 'ext.rx_hints'):
-            self.assertTrue(QUERIES[name].local_only, name)
             self.assertEqual(QUERIES[name].role, 'admin', name)
-
 
 if __name__ == '__main__':
     unittest.main()

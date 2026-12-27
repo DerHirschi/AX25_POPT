@@ -27,7 +27,8 @@ class ParseLevel(unittest.TestCase):
     def test_field_shapes_of_the_spec(self):
         fx, plain = '   FX.25   ', '    '
         for sep, field in ((fx, '00000____'), (fx, '20000+___'), (fx, '|0000____'), (fx, '000007___'),
-                           (fx, '+1____'), (fx, '1|2+___'), (plain, '_|||||___'), (plain, '||||||___')):
+                           (fx, '+1____'), (fx, '1|2+___'), (plain, '_|||||___'), (plain, '||||||___'),
+                           (plain, ':||.||___'), (plain, '|'), (fx, '0' * 16), ('   IL2P   ', '3_')):
             self.assertIsNotNone(rq.parse_level(f'MD1ABC audio level = 50(20/21){sep}{field}'), field)
 
     def test_no_match(self):
@@ -36,13 +37,37 @@ class ParseLevel(unittest.TestCase):
             'MD1ABC audio level = 50(20/21)   _|||||___',               # 3 spaces without FX.25
             'MD1ABC audio level = 1000(20/21)    _|||||___',            # level > 999
             'MD1ABC audio level = ５0(20/21)    _|||||___',              # non-ASCII digit
-            'MD1ABC audio level = 50(20/21)    _||x||___',              # other character in the field
-            'Digipeater MD1ABC audio level = 50(20/21)   FX.25   00000____',   # spec 3.1: ignored form
+            'MD1ABC audio level = 50(20/21)    _||||||||||||||||',      # 17 characters
+            'MD1ABC audio level = 50(20/21)   IL2P  0____',              # 2 spaces after IL2P
+            'Digipeater audio level = 50(20/21)    _|||||___',           # no name
+            'Digipeater WIDE2 (probably) audio level = 50(20/21)    _|||___',
             'md1abc audio level = 50(20/21)    _|||||___',              # lower case call
             'MD1ABC audio level = 50(20/21)    ',                        # empty field
         ]
         for line in bad:
             self.assertIsNone(rq.parse_level(line), line)
+
+    def test_field_not_understood_keeps_the_level(self):
+        """ spec 3.1: a character outside '|:._0-9+' gives the level without a FEC sample """
+        for field in ('_||x||___', '00000d___', '0-0'):
+            self.assertEqual(rq.parse_level(f'MD1ABC audio level = 50(20/21)   FX.25   {field}'),
+                             ('MD1ABC', 50, 20, 21, None, ''), field)
+        got, m = run(['MD1ABC audio level = 50(20/21)    _||x||___', R_DIRECT])
+        self.assertEqual((got[0].level, got[0].fec), (50, None))
+        self.assertEqual(m.stats['bad_field'], 1)
+
+    def test_il2p(self):
+        self.assertEqual(rq.parse_level('MD1ABC audio level = 61(30/31)   IL2P   2_')[4], rq.FEC_IL2P)
+
+    def test_digipeater_forms(self):
+        self.assertEqual(rq.parse_level_ex('Digipeater MD1GHI audio level = 50(20/21)   FX.25   00000____'),
+                         ('MD1GHI', 50, 20, 21, rq.FEC_FX25, '00000____', 'MD1GHI', False))
+        self.assertEqual(rq.parse_level_ex('Digipeater WIDE2 (probably MD1GHI-3) audio level = 44(20/21)    |___'),
+                         ('MD1GHI-3', 44, 20, 21, rq.FEC_PLAIN, '|___', 'WIDE2', False))
+
+    def test_field_counts(self):
+        self.assertEqual(rq.field_counts('20:0.+|_'), {'len': 8, 'none': 1, 'bar': 1, 'colon': 1, 'dot': 1,
+                                                       'plus': 1, 'digit': 3, 'fixed': 12})
 
     def test_rx_line(self):
         self.assertEqual(rq.parse_rx(R_DIRECT)[:4], (0, 2, 'MD1ABC', 'MD1DEF'))
@@ -79,13 +104,26 @@ class Matching(unittest.TestCase):
         self.assertEqual([s.level for s in got], [48])
         self.assertEqual(m.stats['unmatched'], 1)
 
-    def test_via_digipeater_gives_no_level(self):
+    def test_via_digipeater_direct_level_line_gives_no_level(self):
         got, m = run([L_FX, '[0.2] MD1ABC>MD1DEF,MD1GHI*:<payload 91>'])
         self.assertEqual(got, [])
         self.assertEqual(m.stats['via_digi'], 1)
-        got, _m = run(['Digipeater MD1GHI audio level = 50(20/21)   FX.25   00000____',
-                       '[0.2] MD1ABC>MD1DEF,MD1GHI*:<payload 91>'])
-        self.assertEqual(got, [])
+
+    def test_digipeater_level_goes_to_the_digipeater(self):
+        """ spec 4: the 'Digipeater' line belongs to the last repeated name, the sample to the station heard """
+        got, m = run(['Digipeater MD1GHI audio level = 50(20/21)   FX.25   00000____',
+                      '[0.2] MD1ABC>MD1DEF,MD1JKL*,MD1GHI*,WIDE2-1:<payload 91>'])
+        self.assertEqual([(s.call, s.level, s.fec) for s in got], [('MD1GHI', 50, rq.FEC_FX25)])
+        self.assertEqual(m.stats['digi'], 1)
+        got, _m = run(['Digipeater WIDE2 (probably MD1GHI) audio level = 41(20/21)    |___',
+                       '[0.2] MD1ABC>MD1DEF,WIDE1*,WIDE2*:<payload 91>'])
+        self.assertEqual([(s.call, s.level) for s in got], [('MD1GHI', 41)])
+        for rx in ('[0.2] MD1ABC>MD1DEF,MD1GHI*,MD1JKL*:<payload 91>',     # another one repeated last
+                   '[0.2] MD1ABC>MD1DEF,MD1GHI:<payload 91>',              # not repeated
+                   '[0.2] MD1GHI>MD1DEF:<payload 91>'):                   # direct
+            got, m = run(['Digipeater MD1GHI audio level = 50(20/21)    |___', rx])
+            self.assertEqual(got, [], rx)
+            self.assertEqual(m.stats['other_src'], 1, rx)
 
     def test_other_source(self):
         got, m = run([L_FX, '[0.2] MD1XYZ>MD1DEF:(UA res, f=1)<payload 0>'])

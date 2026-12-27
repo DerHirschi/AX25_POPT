@@ -26,7 +26,9 @@ BUILDERS = ('SQL_Database', 'StatisticsHub', 'DbNightJob', 'MH', 'ThreadManager'
             # the run and let the cyclic GC free Tk objects of GUI tests in its thread (TK-GC1)
             'start_conn_hist_worker',
             # R48: the peer_params writer thread, same reason
-            'start_peer_params_writer')
+            'start_peer_params_writer',
+            # P99: the receive quality thread on the (mock) manager, same reason
+            'start_rx_quality')
 
 
 def _read(core, getter):
