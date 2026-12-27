@@ -6,6 +6,9 @@ and poll bits; the node call is renamed MD3TNN in the AX.25 header only.
 
 Found by the run: TNN sends its broadcasts as AX.25 commands (poll bit set), PoPT sent its requests and broadcasts
 as responses (send_UI_frame's default). Since R71 PoPT sends commands, without the poll bit (spec 3.5 / 3.6).
+Not covered by the run (TestBBS report, point 5), tested here through the real link and the real port: at most
+pb_req_max_per_hour requests per port in any 3600 s with several files (one file alone is held back by the gap
+per key first), and PoPT's own connected session goes first for requests and broadcasts.
 Example values only (calls MD<n>xxx).
 """
 import gzip
@@ -14,12 +17,13 @@ import json
 import os
 import shutil
 import tempfile
+import random
 import unittest
 from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from ax25.ax25_ft.pacsat import pb_frame as F
-from ax25.ax25_ft.pacsat import pb_link, pb_rx
+from ax25.ax25_ft.pacsat import pb_link, pb_rx, pb_tx
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
 
@@ -56,6 +60,23 @@ def real_port():
     p.connections = {}
     p.quiet_for = lambda: 60.0                  # nobody else on the channel
     return p
+
+
+def sent_frames(port) -> list:
+    """ (destination, pid, info) of every UI frame the port encoded """
+    out = []
+    for call in port._unProto_buf.buffer_write.call_args_list:
+        frame = AX25Frame()
+        frame.decode_ax25frame(bytes(call.args[0].data_bytes))
+        out.append((frame.to_call.call_str, frame.pid_byte.hex, bytes(frame.payload)))
+    return out
+
+
+class _Conn:
+    """ PoPT's own connected session on the port: data waits to be sent while to_send is not empty """
+    def __init__(self):
+        self.tx_buf_2send = []
+        self._is_tx_buffer = lambda: False
 
 
 class TestR70Capture(unittest.TestCase):
@@ -135,6 +156,93 @@ class TestR70Capture(unittest.TestCase):
         again.decode_ax25frame(sent[0])
         self.assertEqual((again.pid_byte.hex, bytes(again.payload)), (F.PID_FILE, request['info']))
 
+
+
+class TestNotCoveredByTheRun(unittest.TestCase):
+    """ TestBBS report point 5: the hourly limit with several files, PoPT's own connected session """
+
+    def setUp(self):
+        try:
+            from tests import pacsat_ref as ref
+        except ImportError:
+            import pacsat_ref as ref
+        self.ref = ref
+        self.dir = tempfile.mkdtemp(prefix='pb_r70g_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.now = 1798329600.0
+        self.port = real_port()
+        self.handler = _Handler(self.port)           # the link keeps a weak reference only
+        self.link = pb_link.PortLink(self.handler, rng=random.Random(3))
+        self.link.own_call = lambda port_id: 'MD9PRX'
+
+    def receiver(self):
+        cfg = dict(pb_rx_enabled=True, pb_rx_ports=['0'], pb_req_enabled=True, pb_req_ports=['0'])
+        return pb_rx.PacsatReceiver(os.path.join(self.dir, 'rx'), cfg_fn=lambda: cfg, now_fn=lambda: self.now,
+                                    history_fn=lambda *a: None, free_fn=lambda: False,
+                                    own_calls_fn=lambda: ['MD9PRX'], link=self.link)
+
+    def feed_with_hole(self, rx, file_id):
+        data = self.ref.build_file(bytes(range(256)) * 8, [(0x26, b'f%d.bin' % file_id)], file_number=file_id)
+        for off in range(0, len(data), 100):
+            if off != 1000:                         # this piece never comes: the key asks again and again
+                rx.on_frame('0', 'MD3TNN', 'QST-1', 0xBB, 'UI', self.ref.encode_broadcast(file_id, 0, off,
+                                                                                           data[off:off + 100]))
+
+    def run_for(self, obj, seconds):
+        for _ in range(int(seconds)):
+            self.now += 1
+            obj.housekeeping()
+
+    def requests(self):
+        return [f for f in sent_frames(self.port) if f[0] == 'MD3TNN' and f[1] == F.PID_FILE]
+
+    def test_at_most_6_requests_per_hour_with_several_files(self):
+        rx = self.receiver()
+        times = []
+        sent = 0
+        for file_id in range(1, 9):                 # 8 keys with a hole: without the limit 8 at once
+            self.feed_with_hole(rx, file_id)
+        for _ in range(3 * 3600):
+            self.now += 1
+            rx.housekeeping()
+            if len(self.requests()) > sent:
+                times += [self.now] * (len(self.requests()) - sent)
+                sent = len(self.requests())
+        self.assertGreater(len(times), 6, 'the limit is per hour, not for ever')
+        for i in range(len(times) - 6):
+            self.assertGreaterEqual(times[i + 6] - times[i], 3600, (i, times))
+        self.assertGreater(rx.counters.get('req_hour_limit', 0), 0)
+        self.assertEqual(len({info[1:5] for _d, _p, info in self.requests()[:6]}), 6, 'six different files')
+
+    def test_own_session_first_for_requests(self):
+        rx = self.receiver()
+        conn = _Conn()
+        conn.tx_buf_2send.append(b'connected data')
+        self.port.connections = {1: conn}
+        self.feed_with_hole(rx, 1)
+        self.run_for(rx, 900)
+        self.assertEqual(self.requests(), [], 'nothing while PoPT\'s own session has data waiting')
+        conn.tx_buf_2send.clear()
+        self.run_for(rx, 5)
+        self.assertEqual(len(self.requests()), 1)
+
+    def test_own_session_first_for_broadcasts(self):
+        root = os.path.join(self.dir, 'tx')
+        os.makedirs(os.path.join(root, 'out'))
+        with open(os.path.join(root, 'out', 'MD9TX.TXT'), 'wb') as fh:
+            fh.write(b'MD9TX Zeile 01: Testdaten.\r\n' * 40)
+        srv = pb_tx.PacsatServer(root, cfg_fn=lambda: dict(pb_tx_enabled=True, pb_tx_ports=['0']),
+                                 now_fn=lambda: self.now, link=self.link, own_calls=lambda: ['MD9PRX'])
+        conn = _Conn()
+        conn.tx_buf_2send.append(b'connected data')
+        self.port.connections = {1: conn}
+        self.run_for(srv, 600)
+        self.assertEqual(sent_frames(self.port), [], 'no broadcast while PoPT\'s own session has data waiting')
+        conn.tx_buf_2send.clear()
+        self.run_for(srv, 60)
+        frames = sent_frames(self.port)
+        self.assertTrue(frames)
+        self.assertEqual({(d, p) for d, p, _i in frames}, {('QST-1', F.PID_FILE)})
 
 
 if __name__ == '__main__':
