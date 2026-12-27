@@ -78,6 +78,20 @@ class TestPortDevicesFromTheNet(unittest.TestCase):
         """ parm_ext_instance: port_link starts the instance before the port opens """
         self.assertRemoteSystem(lambda v: v[1].update(parm_ext_instance='direwolf1'))
 
+    def test_gpio_dcd_input(self):
+        """ P99 B (SECURITY>KOORDINATION-468, DEV-Direwolf): parm_dcd_source 'gpio' -> the pin is a device here """
+        self.assertRemoteSystem(lambda v: v[0].update(parm_dcd_source='gpio', parm_dcd_gpio_pin=26))
+        self.stored[0].update(parm_dcd_source='gpio', parm_dcd_gpio_pin=26)
+        self.assertRemoteSystem(lambda v: v[0].update(parm_dcd_gpio_pin=21))                  # another pin
+        self.assertRemoteSystem(lambda v: v[1].update(parm_dcd_source='gpio', parm_dcd_gpio_pin=26))   # other port
+        for change in (lambda v: v[0].update(parm_dcd_source='off'),                            # off: always
+                       lambda v: v[0].update(parm_dcd_source='dw_lines'),
+                       lambda v: v[0].update(parm_dcd_gpio_pin=-1),                             # emptied
+                       lambda v: v[0].update(parm_dcd_gpio_hold_ms=0, parm_T1_hold_dcd=True),
+                       lambda v: v[1].update(parm_dcd_gpio_pin=21)):                            # source not gpio
+            with self.subTest():
+                self.assertEqual(self.refused(change), '')
+
     def test_network_endpoints_and_other_fields_are_free(self):
         for change in (lambda v: v[1].update(parm_PortParm=('192.0.2.9', 10095)),
                        lambda v: v[3].update(parm_PortParm=('192.0.2.7', 4403)),

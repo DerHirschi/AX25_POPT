@@ -361,6 +361,9 @@ def port_devices(conf) -> dict:
                 out[f'{key}.{name}'] = str(sub.get(name)).strip()
     if str(conf.get('parm_ext_instance') or '').strip():
         out['parm_ext_instance'] = str(conf.get('parm_ext_instance')).strip()
+    from poptGPIO.edge_service import dcd_gpio_cfg      # P99 B: GPIO DCD input; source off / no pin: no device
+    if dcd_gpio_cfg(conf):
+        out['parm_dcd_gpio_pin'] = str(dcd_gpio_cfg(conf)['pin'])
     return out
 
 
