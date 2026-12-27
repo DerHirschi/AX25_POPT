@@ -111,6 +111,32 @@ class TestLineOverTheNetPath(unittest.TestCase):
                                       False), '')
 
 
+class TestSharedFieldList(unittest.TestCase):
+    """ one list for net_admin and the config import (cfg/gpio_fields.py, KOORDINATION: DEV-PRP uses it) """
+
+    def test_net_admin_uses_the_shared_lists(self):
+        from cfg import gpio_fields
+        self.assertIs(na.GPIO_LINE_FIELDS, gpio_fields.GPIO_LINE_FIELDS)
+        self.assertIs(na.GPIO_CLOSE_SWITCHES, gpio_fields.GPIO_RELEASE_SWITCHES)
+        self.assertEqual(gpio_fields.GPIO_LINE_FIELDS, frozenset(CHANGED))
+
+    def test_no_imports(self):
+        """ reachable from cfg_transfer without a cycle: the module imports nothing """
+        import ast
+        import inspect
+        from cfg import gpio_fields
+        tree = ast.parse(inspect.getsource(gpio_fields))
+        self.assertEqual([n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))], [])
+
+    def test_released(self):
+        from cfg.gpio_fields import gpio_released
+        self.assertFalse(gpio_released(pin()))
+        self.assertFalse(gpio_released(pin(remote_set=False)))
+        self.assertTrue(gpio_released(pin(mqtt_read=True)))
+        self.assertTrue(gpio_released(pin(remote_set=1)))      # any value but False
+        self.assertTrue(gpio_released('pin_5'))                 # another shape: fail closed
+
+
 class TestInitPin(unittest.TestCase):
     """ SOLL 8 """
 

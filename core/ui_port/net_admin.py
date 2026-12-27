@@ -23,6 +23,7 @@ import collections
 import logging
 import threading
 
+from cfg.gpio_fields import GPIO_LINE_FIELDS, GPIO_RELEASE_SWITCHES, gpio_released as _gpio_released
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
 
@@ -451,7 +452,7 @@ def port_device_hits(old, new) -> list:
 # opening). The rest - direction, polarity, start value, task, timers, a field left out, a new pin - opens. An
 # area value of an unknown shape: opens. R72: what opens the remote GPIO is only for the core's computer
 # (gpio_local_only_hits).
-GPIO_CLOSE_SWITCHES = frozenset({'remote_read', 'remote_set', 'mqtt_read', 'mqtt_switch'})
+GPIO_CLOSE_SWITCHES = GPIO_RELEASE_SWITCHES     # one list with the config import (cfg/gpio_fields.py)
 GPIO_LOWER_ONLY = frozenset({'remote_max_s', 'remote_pulse_ms', 'mqtt_max_s'})
 # remote_gpio.REMOTE_PIN_DEFAULTS, mqtt_gate.MQTT_PIN_DEFAULTS (SECURITY>CORE-97: mqtt_max_s 0 = not switchable)
 GPIO_LIMIT_DEFAULT = {'remote_max_s': 3600, 'remote_pulse_ms': 5000, 'mqtt_max_s': 0}
@@ -459,8 +460,6 @@ GPIO_ZERO_UNLIMITED = frozenset({'remote_max_s'})       # 0 = no time limit; rem
 GPIO_SENSORS_KEY = 'remote_sensors'     # {sensor name: True or {'remote_read': True, 'pin': n}} (R72 remote GPIO)
 GPIO_GROW_ONLY = frozenset({'taken_despite'})
 GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
-# SOLL 3 (SECURITY>KOORDINATION-540): the line of a released pin - changed only at the core's computer
-GPIO_LINE_FIELDS = frozenset({'pin', 'pin_dir_in', 'value', 'polarity_high', 'task_name', 'reset_on_close'})
 GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
 
 
@@ -519,11 +518,6 @@ def gpio_sensor_hits(old, new) -> list:
     before = old if isinstance(old, dict) else {}
     return [f'{GPIO_SENSORS_KEY}.{name}' for name in sorted(new, key=str)
             if _sensor_released(new[name]) and new[name] != before.get(name)]
-
-
-def _gpio_released(conf) -> bool:
-    """ a pin entry with a remote or MQTT switch on (any value but False; left out = off) """
-    return any(conf.get(key, False) is not False for key in GPIO_CLOSE_SWITCHES)
 
 
 def gpio_local_only_hits(old, new) -> list:
