@@ -18,7 +18,7 @@
   * `SET`: bis 8 Pins absolut mit Dauer;
   * `PULSE`: ein Puls;
   * `SENS`: Sensorwerte.
-* Eine Antwort ist 49–146 B lang, also ein Frame von höchstens 1,3 s bei 1200 Bd.
+* Eine Antwort ist 49–147 B lang, also ein Frame von höchstens 1,3 s bei 1200 Bd.
 * **Ab Werk ist alles aus.** Sichtbar und schaltbar sind nur Pins, die der Sysop je Pin freigibt; Bus-Pins, DCD-Pins
   und Pins von Regeln nie.
 * Lesen braucht `gpio.read`, Schalten `gpio.set`. Beide Rechte gelten nur ausdrücklich je Call, nie über eine Rolle.
@@ -269,8 +269,8 @@ That is **40 B per request** and **44 B per answer**. 150 B/s, TXDelay 300 ms.
 |---|---|---|---|
 | LIST / READ / SENS request | 5 B | 45 B | 0.60 s |
 | LIST answer unchanged | 7 B | 51 B | 0.64 s |
-| LIST answer, 4 switchable pins, 6 sensors, no names | 62 B | 106 B | 1.01 s |
-| LIST answer with 4 names of 8 characters | 102 B | 146 B | 1.27 s |
+| LIST answer, 4 switchable pins, 6 sensors, no names | 63 B | 107 B | 1.01 s |
+| LIST answer with 4 names of 8 characters | 103 B | 147 B | 1.28 s |
 | READ answer, no timer / 2 timers | 17 / 23 B | 61 / 67 B | 0.71 / 0.75 s |
 | SENS answer, 6 sensors | 27 B | 71 B | 0.77 s |
 | SET request, 1 pin / 8 pins | 6 / 34 B | 46 / 74 B | 0.61 / 0.79 s |
