@@ -713,12 +713,12 @@ def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local')
 def custom_rights_items() -> tuple:
     """ L-R2: the items custom rights per call may name - what the rights tab offers (CLI commands of the
     'all' list, PRP functions, function rights), every CLI command the registry knows, and 'all' """
-    from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
+    from cli.cli_const import CLI_DEF_CMD_ALL, CLI_EXPLICIT_RIGHTS, CLI_FUNCTION_RIGHTS
     from prp.prp_const import PRP_FNC_TAB
     from core.rights.registry import CLI_PREFIX, FUNCTION_RIGHTS
     cmds = set(CLI_DEF_CMD_ALL) | {name[len(CLI_PREFIX):] for name in shared_registry().names()
                                    if name.startswith(CLI_PREFIX)}
-    return (tuple(sorted(cmds)) + tuple(sorted(set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS) | set(FUNCTION_RIGHTS)))
+    return (tuple(sorted(cmds)) + tuple(sorted(set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS) | set(CLI_EXPLICIT_RIGHTS) | set(FUNCTION_RIGHTS)))
             + ('all',))
 
 

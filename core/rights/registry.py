@@ -58,6 +58,10 @@ FUNCTION_RIGHTS = {
     # CLI beacons (PRIO 9 E3, DEV-CLI): set beacons without SYS, proven call like sched_admin
     'beacon_sysop': 'beacon.sysop',
     'udb_get': 'userdb.get',            # UDB GET, the public user DB as a file (PRIO 91 S3f, DEV-FileTransfer)
+    # R72 PRIO 106 Fern-GPIO (KOORDINATION, DEV-PRP): explicit_only - only from the own rights of the entry, after
+    # the login (core/rights/legacy.py); reading needs gpio_read, switching gpio_read and gpio_set
+    'gpio_read': 'gpio.read',
+    'gpio_set': 'gpio.set',
 }
 
 
@@ -176,6 +180,7 @@ def default_registry() -> RightsRegistry:
     reg.register(Right('userdb.get', 'userdb', 'admin', needs_login=True))
     # Automation A5: GPIO only for a call with this right given explicitly, never through 'admin'
     reg.register(Right('gpio.set', 'gpio', 'admin', needs_login=True, explicit_only=True))
+    reg.register(Right('gpio.read', 'gpio', 'admin', needs_login=True, explicit_only=True))     # R72 PRIO 106
     # N51: never remotely, whatever the role
     reg.register(Right('system.run_cmd', 'system', 'admin', local_only=True))
     return reg

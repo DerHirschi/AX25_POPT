@@ -73,6 +73,14 @@ CLI_FUNCTION_RIGHTS = {
     'udb_get':                'User-DB als Datei holen: UDB GET (udb_get)',     # PRIO 91 S3f
 }
 
+# R72 PRIO 106 Fern-GPIO (KOORDINATION): rights given only to one call - in the rights tab of its user DB entry,
+# never in a level (the level editor does not offer them, a level that names them gives nothing: core/rights
+# explicit_only), only after the login. Switching needs both
+CLI_EXPLICIT_RIGHTS = {
+    'gpio_read': 'GPIO lesen, nur dieses Rufzeichen (gpio_read)',
+    'gpio_set':  'GPIO schalten, nur dieses Rufzeichen, mit gpio_read (gpio_set)',
+}
+
 CLI_DEF_CMD_CONV  = []     # the converse engine reads every line itself (TNN names, R42 gap audit)
 
 CLI_DEF_CMD_SYSOP = ['QUIT',

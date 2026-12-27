@@ -51,6 +51,10 @@ def _everything(registry, prp_admin: bool) -> frozenset:
     return names if prp_admin else names - ADMIN_ROLE_ONLY
 
 
+def _explicit_only(registry) -> frozenset:
+    return frozenset(r.name for r in registry.rights() if r.explicit_only)
+
+
 def _lists(no_login: list, with_login: list, levels: dict, everything: frozenset):
     """ (rights without login, rights with login) of legacy lists exactly like N54 granted():
     without login 'all' = the 'basic' no_login list, with login no_login + with_login and 'all' = everything. """
@@ -74,13 +78,19 @@ def role_tab_from_levels(levels: dict, registry=None) -> dict:
                                 _everything(registry, role == 'admin'))
         if role != 'admin':     # N54: prp_admin in another level does not count (rights_manager._prp_admin_allowed)
             without, with_ = without - ADMIN_ROLE_ONLY, with_ - ADMIN_ROLE_ONLY
+        # R72 (KOORDINATION): an explicit_only right never comes from a level, whatever its lists say
+        explicit = _explicit_only(registry)
+        without, with_ = without - explicit, with_ - explicit
         tab[role] = RoleDef(without, with_ - without)
     tab['viewer'] = tab['user']         # no level today between basic and extended
     return tab
 
 
-def _custom(rights: dict, levels: dict, registry, base: dict = None, prp_admin: bool = True) -> UserRights:
-    """ Exactly the lists (plus the base lists of custom rights): no role, grants (N60: like today). """
+def _custom(rights: dict, levels: dict, registry, base: dict = None, prp_admin: bool = True,
+            own: bool = False) -> UserRights:
+    """ Exactly the lists (plus the base lists of custom rights): no role, grants (N60: like today).
+    own: rights is the entry's own custom dict - only then an explicit_only right it names counts, and only after
+    the login (R72, KOORDINATION: never from a level, the custom base or 'all'; gpio_read / gpio_set) """
     base = base or {}
     base_no = [i for i in _items(base.get('no_login')) if i != 'prp_admin']
     base_with = [i for i in _items(base.get('with_login')) if i != 'prp_admin']
@@ -88,6 +98,9 @@ def _custom(rights: dict, levels: dict, registry, base: dict = None, prp_admin: 
                             levels, _everything(registry, prp_admin))
     if not prp_admin:
         without, with_ = without - ADMIN_ROLE_ONLY, with_ - ADMIN_ROLE_ONLY
+    explicit = _explicit_only(registry)
+    named = _rights(_items(rights.get('no_login')) + _items(rights.get('with_login'))) & explicit if own else set()
+    without, with_ = without - explicit, (with_ - explicit) | named
     return UserRights('', grant=without, login_grant=with_ - without)
 
 
@@ -109,7 +122,7 @@ def user_rights_from_legacy(rights, levels: dict, registry=None, merge_base: boo
     missing one): exactly its lists, without PRP admin. """
     registry = registry or shared_registry()
     if isinstance(rights, dict):
-        return _custom(rights, levels, registry, custom_base(levels) if merge_base else None)
+        return _custom(rights, levels, registry, custom_base(levels) if merge_base else None, own=True)
     name = str(rights or '')
     if name in LEVEL_ROLE and isinstance(levels, dict) and isinstance(levels.get(name), dict):
         return UserRights(LEVEL_ROLE[name])

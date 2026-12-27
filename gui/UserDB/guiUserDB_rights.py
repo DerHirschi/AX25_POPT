@@ -6,7 +6,7 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
-from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
+from cli.cli_const import CLI_DEF_CMD_ALL, CLI_EXPLICIT_RIGHTS, CLI_FUNCTION_RIGHTS
 from core.rights_notes import no_login_warn_rights, entry_notes
 from core.ui_port.leaks import REDACTED
 from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store
@@ -69,7 +69,9 @@ class GUI_PRP_Rights(ttk.Frame):
 
         self._functions_tab = dict(PRP_FNC_TAB)  # Kopie machen!
         self._functions_tab.update(CLI_FUNCTION_RIGHTS)
-        self._functions     = sorted(list(set(CLI_DEF_CMD_ALL + list(PRP_FNC_TAB.keys())))) + list(CLI_FUNCTION_RIGHTS)
+        self._functions_tab.update(CLI_EXPLICIT_RIGHTS)     # R72: only here, never in the level editor
+        self._functions     = sorted(list(set(CLI_DEF_CMD_ALL + list(PRP_FNC_TAB.keys())))) + list(CLI_FUNCTION_RIGHTS) \
+            + list(CLI_EXPLICIT_RIGHTS)
         self._hidden_custom = {}    # entries of the custom rights without a check box: kept on saving
 
         # Vordefinierte Levels aus Config
@@ -188,7 +190,7 @@ class GUI_PRP_Rights(ttk.Frame):
         probe.destroy()
         # PRP functions and function rights by their own tables (_get_function_name adds every CLI command to
         # _functions_tab, so that table cannot tell them apart)
-        named = set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS)
+        named = set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS) | set(CLI_EXPLICIT_RIGHTS)
         cli_cmds = [func for func in self._functions if func not in named]
         functions = [func for func in self._functions if func in named]
         for group, items in (('cli', cli_cmds), ('fnc', functions)):
@@ -217,7 +219,8 @@ class GUI_PRP_Rights(ttk.Frame):
 
     def _get_function_name(self, func_key):
         # function rights with a translated text (string_tab_rights 'func_right_<key>'), like the level editor
-        if func_key in CLI_FUNCTION_RIGHTS and 'func_right_' + func_key in STR_TABLE_RIGHTS:
+        if (func_key in CLI_FUNCTION_RIGHTS or func_key in CLI_EXPLICIT_RIGHTS) \
+                and 'func_right_' + func_key in STR_TABLE_RIGHTS:
             return self._getTabStr('func_right_' + func_key)
         for cmd in CLI_DEF_CMD_ALL:
             if cmd not in self._functions_tab:
