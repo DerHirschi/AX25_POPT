@@ -155,6 +155,13 @@ TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at
 TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
 TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b;
 #                           port parameter parm_T1_hold_total, 0 = no total cap, only TX_HOLD_MAX_S per T1 start)
+# rule 7 (TX_BESTAETIGUNG 5c, P99 B): the anchor is on the air, but another station's carrier holds the channel
+# (port.channel_busy_s(), Dire Wolf's DCD lines): the peer cannot answer yet - T1 again in TX_HOLD_STEP_S. Only with
+# the port switch parm_T1_hold_dcd (factory off). Fixed limits of their own, also with parm_T1_hold_total 0: a stuck
+# carrier or a lost 'DCD 0' line never freezes the link
+DCD_BUSY_MIN_S = 0.5      # the carrier has been up at least this long
+DCD_HOLD_MAX_S = 30.0     # ... held at most this long per T1 start
+DCD_HOLD_TOTAL_S = 120.0  # ... and at most this long per link since the peer was heard last
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -223,6 +230,9 @@ class AX25Conn:
     _t1_hold_last = None    # rule 6: time of the last hold of this T1 start
     _hold_total_s = 0.0     # rule 6: time held since the peer was heard last (TX_HOLD_TOTAL_S)
     _hold_rx_mark = -1      # rx_frame_count when _hold_total_s started; another value = progress, a new budget
+    _dcd_hold_since = None  # rule 7: time of the first carrier hold of this T1 start
+    _dcd_total_s = 0.0      # rule 7: time held for a carrier since the peer was heard last (DCD_HOLD_TOTAL_S)
+    _dcd_total_told = False
     _hold_total_told = False    # the INFO line about TX_HOLD_TOTAL_S was written (once until progress)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
@@ -2938,6 +2948,7 @@ class AX25Conn:
     def set_T1(self, stop=False):
         self._t1_hold_since = None
         self._t1_hold_last = None
+        self._dcd_hold_since = None
         if stop:
             self.n2 = 0
             self.t1 = 0
@@ -2996,13 +3007,13 @@ class AX25Conn:
         frame_id = getattr(anchor, 'tx_frame_id', None)
         pending = getattr(self.own_port, 'is_frame_pending', None)
         if frame_id is None or not callable(pending):
-            return False
+            return self._t1_hold_dcd()
         try:
             waiting = pending(frame_id)
         except Exception:       # port thread state, any error there: today's behaviour (T1 runs out)
-            return False
+            return self._t1_hold_dcd()
         if waiting is not True:
-            return False
+            return self._t1_hold_dcd()
         now = time.time()
         rx_count = int(getattr(self, 'rx_frame_count', 0) or 0)
         if rx_count != self._hold_rx_mark:
@@ -3029,6 +3040,61 @@ class AX25Conn:
         if self.diag is not None:
             self.diag.event('t1_hold', held_s=round(now - since, 3), frame_id=frame_id)
         return True
+
+    def _t1_hold_dcd(self) -> bool:
+        """ Rule 7 (TX_BESTAETIGUNG 5c, P99 B, KOORDINATION 27.12.): T1 ran out, rule 6 did not hold (the anchor is
+            on the air or the port does not know). With the port switch parm_T1_hold_dcd and a channel busy with
+            another station's carrier for at least DCD_BUSY_MIN_S (port.channel_busy_s(): seconds or None) T1 is
+            set again TX_HOLD_STEP_S later - the peer cannot answer through that carrier. As rule 6: no RC + 1, no
+            poll, no state change, no frame changes; N2 and the frames stay as they are (TNN behaviour on the air).
+            RTT samples of the open frames are dropped (their wait holds busy time). Limits, fixed, independent of
+            parm_T1_hold_total: DCD_HOLD_MAX_S per T1 start and DCD_HOLD_TOTAL_S per link since the peer was heard
+            last (rx_frame_count); after that T1 runs out as today. No method, no answer, an error: today. """
+        cfg = getattr(self, '_port_cfg', None) or {}
+        if not cfg.get('parm_T1_hold_dcd'):
+            return False
+        busy_s = getattr(self.own_port, 'channel_busy_s', None)
+        if not callable(busy_s):
+            return False
+        try:
+            busy = busy_s()
+        except Exception:       # port thread state: today's behaviour
+            return False
+        if isinstance(busy, bool) or not isinstance(busy, (int, float)) or not busy >= DCD_BUSY_MIN_S:
+            return False
+        now = time.time()
+        rx_count = int(getattr(self, 'rx_frame_count', 0) or 0)
+        if rx_count != self.__dict__.get('_dcd_rx_mark', -1):
+            self._dcd_rx_mark = rx_count
+            self._dcd_total_s = 0.0
+            self._dcd_total_told = False
+        since = self._dcd_hold_since
+        last = self.__dict__.get('_dcd_hold_last')
+        if since is not None:
+            if now - since >= DCD_HOLD_MAX_S:
+                return False
+            self._dcd_total_s += max(0.0, now - (last or since))
+        if self._dcd_total_s >= DCD_HOLD_TOTAL_S:
+            if not self._dcd_total_told:
+                self._dcd_total_told = True
+                logger.info(f"Conn {self.uid}: T1 held {round(self._dcd_total_s)} s for a busy channel without a "
+                            f"frame of {self.to_call_str}, T1 runs again (rule 7 limit)")
+            return False
+        if since is None:
+            self._dcd_hold_since = since = now
+            self._busy_no_sample()
+        self._dcd_hold_last = now
+        self.t1 = now + TX_HOLD_STEP_S
+        if self.diag is not None:
+            self.diag.event('t1_hold_dcd', held_s=round(now - since, 3), busy_s=round(float(busy), 3))
+        return True
+
+    def _busy_no_sample(self):
+        """ rule 7: the wait of the open frames holds time the channel was busy - no RTT sample from them (it would make
+            the estimator slow). Not Karn: they were not repeated """
+        for ns in list(self.tx_buf_unACK):
+            self.RTT_Timer.discard(ns)
+        self._poll_no_sample()
 
     def _last_t1_frame(self):
         """ the frame that starts T1 now: the newest queued I frame or command with P (set_T1 follows its queueing).

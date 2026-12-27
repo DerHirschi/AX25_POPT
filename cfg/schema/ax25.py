@@ -196,6 +196,15 @@ ENTRIES = [
                'since the peer was heard last. Then T1 runs again and the link gives up after N2 tries. Factory '
                '300 s. 0 = no total limit (at most 150 s per T1 start): with a permanent carrier the link then gives '
                'up only after up to N2 x 150 s (N2 20: about 50 min). 0 to 3600.'), 's'),
+    _port_bool('parm_T1_hold_dcd', 'ax25.timer', ('T1 halten bei fremdem Träger', 'Hold T1 on a foreign carrier'),
+               ('Nur mit Sendebestätigung „PTT von Dire Wolf“: Meldet Dire Wolf, dass eine andere Station den Kanal '
+                'belegt (DCD), läuft T1 nicht ab, solange der Träger da ist – die Gegenstation kann so lange nicht '
+                'antworten. Keine Nachfrage, kein Zähler, keine Änderung an den Frames. Höchstens 30 s je T1-Start und '
+                '120 s, seit die Gegenstation zuletzt zu hören war; danach wie bisher. Ab Werk aus.',
+                'Only with TX confirmation "PTT of Dire Wolf": while Dire Wolf reports another station\'s carrier on '
+                'the channel (DCD), T1 does not run out - the peer cannot answer through it. No poll, no count, no '
+                'change to the frames. At most 30 s per T1 start and 120 s since the peer was heard last; then as '
+                'before. Factory off.')),
     # RNR channel courtesy (R43, doc/protokolle/AX25_RNR_HOEFLICHKEIT.md 5.7): port values = defaults of its links
     _port_bool('parm_rnr_courtesy', 'ax25.courtesy', ('RNR-Höflichkeit', 'RNR courtesy'),
                ('Hört PoPT fremden Verkehr auf dem Kanal, bittet es die Gegenstation mit RNR, eine Weile nicht zu '

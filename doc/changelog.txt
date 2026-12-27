@@ -38,6 +38,9 @@ Neu:
   Sendezeit; eigene APRS-Bulletins, die nie hinausgehen (Kennung oder Text ungültig, Intervall außerhalb der
   Grenzen, kein oder gelöschter Port, Nutzer-Bulletins ohne Port, aktive Zeilen bei ausgeschaltetem Senden). Je
   Hinweis ein Knopf zur Seite.
+- AX.25 (PRIO 99 B): Neuer Port-Schalter „T1 halten bei fremdem Träger“ (ab Werk aus). Mit Sendebestätigung von
+  Dire Wolf läuft T1 nicht ab, solange eine andere Station den Kanal belegt (DCD), höchstens 30 s je T1-Start und
+  120 s ohne Antwort der Gegenstation. Keine Nachfrage, kein Zähler, keine Änderung an den Frames.
 - BBS-Mailserver: SMTP-Server zum Senden von PN und Bulletins aus Mailprogrammen (ab Werk aus, Port nötig;
   Tagesgrenzen PN/Bulletin; Anhänge werden 7PLUS), NNTP kann posten (allow_post). Neuer Reiter „Mail-Zugang“ in
   den BBS-Einstellungen; Mail-Zugang und Mail-Passwort gelten für POP3, NNTP und SMTP.
