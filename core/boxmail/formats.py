@@ -43,9 +43,9 @@ class PoptFormat:
         f"{nr:<5} {flag:<4} {size:<6} {to:<6}@{bbs:<6} {from:<6} {MMDD}/{HHMM} {title}"[:79],
         end of 'R n': '--- <text> #<nr> <text> BID:<bid> ---' (translated text, same form). """
     name = 'popt'
-    _RULE = re.compile(r'^=====\s+====\s+======\s+======\s+======\s+======\s+====/====\s+======\s*$')
-    _ROW = re.compile(r'^(\d{1,9})\s+(\S{1,4})\s+(\d{1,9})\s+([^\s@]*)\s*@(\S*)\s+(\S+)\s+(\d{4}/\d{4})(?:\s(.*))?$')
-    _END = re.compile(r'^---\s[^#]*#(\d{1,9})\s.*\sBID:\S*\s---\s*$')
+    _RULE = re.compile(r'^=====\s+====\s+======\s+======\s+======\s+======\s+====/====\s+======\s*\Z')
+    _ROW = re.compile(r'^(\d{1,9})\s+(\S{1,4})\s+(\d{1,9})\s+([^\s@]*)\s*@(\S*)\s+(\S+)\s+(\d{4}/\d{4})(?:\s(.*))?\Z')
+    _END = re.compile(r'^---\s[^#]*#(\d{1,9})\s.*\sBID:\S*\s---\s*\Z')
 
     def is_rule(self, line: str) -> bool:
         return bool(self._RULE.match(line))
@@ -75,13 +75,15 @@ FORMATS = {f.name: f for f in (PoptFormat(),)}
 # rule line a tolerant parser reads a list, but only where it is sure; otherwise nothing is guessed.
 LOOSE_MIN_BLOCK = 3     # consecutive list-like lines before anything is taken
 
-_CALL = re.compile(r'^(?:[A-Z]{1,2}\d|\d[A-Z])[A-Z0-9]{0,1}\d?[A-Z]{1,4}(?:-\d{1,2})?$')
+# R73 (KOORDINATION RE-DOLLAR): '\Z', not '$' - '$' also matches before a last '\n'
+_CALL = re.compile(r'^(?:[A-Z]{1,2}\d|\d[A-Z])[A-Z0-9]{0,1}\d?[A-Z]{1,4}(?:-\d{1,2})?\Z')
 _DATE = re.compile(r'^(?:\d{1,2}\.\d{1,2}\.(?:\d{2,4})?|\d{1,2}-[A-Za-z]{3}(?:-\d{2,4})?|\d{2}-\d{2}(?:-\d{2,4})?'
-                   r'|\d{4}/\d{4}|\d{1,2}/\d{1,2}(?:/\d{2,4})?)$')
-_TIME = re.compile(r'^\d{1,2}:\d{2}(?::\d{2})?[zZ]?$')
-_NUM = re.compile(r'^\d{1,9}$')
-_ADDR = re.compile(r'^([A-Za-z0-9#._-]{0,12})@([A-Za-z0-9#._-]{1,40})$')
-_PROMPT = re.compile(r'^.{0,60}?(?:-->|=>|>)\s*$')
+                   r'|\d{4}/\d{4}|\d{1,2}/\d{1,2}(?:/\d{2,4})?)\Z')
+_TIME = re.compile(r'^\d{1,2}:\d{2}(?::\d{2})?[zZ]?\Z')
+_NUM = re.compile(r'^\d{1,9}\Z')
+_ADDR = re.compile(r'^([A-Za-z0-9#._-]{0,12})@([A-Za-z0-9#._-]{1,40})\Z')
+_PROMPT = re.compile(r'^.{0,60}?(?:-->|=>|>)\s*\Z')
+_WORD = re.compile(r'^[A-Za-z][A-Za-z0-9]{1,11}\Z')       # a plain word right before '@BBS'
 
 
 def is_call(token: str) -> bool:
@@ -116,7 +118,7 @@ def parse_loose(line: str) -> Optional[ListRow]:
                 prev = tokens[i - 1]        # 'MD1USR @MD1BBS', 'ALL @DEU': the word right before is the address
                 if calls and calls[-1] == prev:
                     to = calls.pop()
-                elif re.match(r'^[A-Za-z][A-Za-z0-9]{1,11}$', prev) and not _DATE.match(prev):
+                elif _WORD.match(prev) and not _DATE.match(prev):
                     to = prev
         elif _DATE.match(tok) and date_i is None:
             date_i = last_i = i

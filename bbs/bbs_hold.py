@@ -43,7 +43,7 @@ BULK_ASK      = 5           # release more than this: ask first (discard: always
 LOG_KEEP_DAYS = 90
 BY_MAX        = 12          # pms_hold_log.by_call
 
-_REASON_RE = re.compile(r'^(rule:[1-9][0-9]{0,4}|passive_pn|no_crc)$')
+_REASON_RE = re.compile(r'^(rule:[1-9][0-9]{0,4}|passive_pn|no_crc)\Z')
 _LOG_TAG   = 'BBS hold> '
 
 

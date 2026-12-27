@@ -77,9 +77,9 @@ HELP_TEXT = ('ARTICLE BODY HEAD STAT [n|<message-id>]', 'AUTHINFO USER name / AU
              'LAST', 'LIST [ACTIVE|NEWSGROUPS [wildmat]|OVERVIEW.FMT|HEADERS]', 'LISTGROUP [group [range]]',
              'MODE READER', 'NEWGROUPS yyyymmdd hhmmss [GMT]', 'NEXT', 'OVER [range|<message-id>]', 'QUIT',
              'STARTTLS')
-RANGE_RE = re.compile(r'^(\d{1,10})(-(\d{0,10}))?$')
-DATE_RE = re.compile(r'^(\d{6}|\d{8})$')
-TIME_RE = re.compile(r'^\d{6}$')
+RANGE_RE = re.compile(r'^(\d{1,10})(-(\d{0,10}))?\Z')
+DATE_RE = re.compile(r'^(\d{6}|\d{8})\Z')
+TIME_RE = re.compile(r'^\d{6}\Z')
 
 
 def _line(text: str) -> bytes:
