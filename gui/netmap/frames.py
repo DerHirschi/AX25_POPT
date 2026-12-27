@@ -842,6 +842,20 @@ def _fmt_dur(sec) -> str:
     return f'{sec / 3600:.1f} h'
 
 
+def _queue_text(queue) -> str:
+    """ partners[call].queue {n, oldest} of DEV-BBS (02597d8e9): '3 (2 h)' - open entries, age of the oldest """
+    if not isinstance(queue, Mapping):
+        return '-'
+    try:
+        n = int(queue.get('n') or 0)
+    except (TypeError, ValueError):
+        return '-'
+    oldest = queue.get('oldest')
+    if n and isinstance(oldest, (int, float)):
+        return f'{n} ({_fmt_dur(max(0.0, time.time() - oldest))})'
+    return str(n)
+
+
 class FwdFrame(_NetFrame):
     """ the BBS forward network (bbs.fwd_net, BBS sketch 4): schema of the boxes and edges, the partner list """
     VIEWS = {'schema': 'nm_mode_schema', 'list': 'nm_fwd_v_boxes', 'edges': 'nm_fwd_v_edges',
@@ -880,7 +894,8 @@ class FwdFrame(_NetFrame):
         self._view = None
         self.list = _tree(self.body, [('call', s('nm_c_call'), 110), ('addr', s('nm_fwd_addr'), 160),
                                       ('n', s('nm_c_n'), 60, tk.E), ('bps', s('nm_c_bps'), 70, tk.E),
-                                      ('down', s('nm_c_down'), 100), ('last', s('nm_c_last'), 100)])
+                                      ('down', s('nm_c_down'), 100), ('last', s('nm_c_last'), 100),
+                                      ('queue', s('nm_fwd_queue'), 90, tk.E)])
         self.list.bind('<Double-Button-1>', lambda _e: self._list_double(self.list))
         self.edges = _tree(self.body, [('src', s('nm_fwd_src'), 100), ('dst', s('nm_fwd_dst'), 100),
                                        ('n', s('nm_c_n'), 60, tk.E), ('n_bl', s('nm_fwd_bl'), 60, tk.E),
@@ -910,7 +925,8 @@ class FwdFrame(_NetFrame):
         for call, st in sorted(g.stations.items(), key=lambda x: (-per_call.get(x[0], 0), x[0])):
             p = self.net.partners.get(call, {})
             rows.append((call, st.alias, per_call.get(call, 0), p.get('bps') or '-',
-                         _fmt_time(p.get('fail_since')) if p.get('down') else '', _fmt_time(st.last)))
+                         _fmt_time(p.get('fail_since')) if p.get('down') else '', _fmt_time(st.last),
+                         _queue_text(p.get('queue'))))
         _fill(self.list, rows)
         _fill(self.edges, [(a, b, n, n_bl, _fmt_dur(med), _fmt_time(last))
                            for a, b, n, n_bl, med, last in sorted(self.net.edge_rows, key=lambda r: -r[2])])

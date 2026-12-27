@@ -4,6 +4,10 @@ PRIO 101 (N177.4): where the network frames open from outside -
     available(area)                its query is registered in this core
     open_in_route_audit(root, area, call='')  BBS > FWD-Routen and other jumps: the route audit on that frame,
                                    call marked in it (FwdFrame.mark: a BBS partner)
+    show_in_lagebild(owner, call)  'im Lagebild zeigen' (R71 B1, also for DEV-GUI's Pacman button B3): the route
+                                   audit on the Lagebild with the surroundings of call; None if it could not open,
+                                   never raises. Netz > Netz-Lagebild is the same without a call (B2)
+    lagebild_available()           for greying such entries: net.graph is registered in this core
     connect_dialog(root, call, port=-1)  the connect dialog of the main window with call (and its digis) and port
                                    filled in - nothing is sent before the user confirms there (R71, A2/D1)
 """
@@ -28,6 +32,35 @@ def available(area: str) -> bool:
     if area == NET_FWD:
         return has_query('bbs.fwd_net')
     return False
+
+
+def _main(owner):
+    """ the main window (with toplevel_manager) of owner: itself or one of ui_access.ROOT_ATTRS """
+    from gui.guiMain.ui_access import main_of, owner_roots
+    main = main_of(owner)
+    if main is not None:
+        return main
+    return next((o for o in owner_roots(owner) if o is not None and hasattr(o, 'toplevel_manager')), None)
+
+
+def lagebild_available() -> bool:
+    try:
+        return available(NET_LAGEBILD)
+    except Exception:                # noqa: BLE001 - only greys a menu entry
+        return False
+
+
+def show_in_lagebild(owner, call: str = ''):
+    """ the route audit on the Lagebild, the surroundings of call (LagebildFrame.mark); None without window """
+    try:
+        main = _main(owner)
+        if main is None:
+            return None
+        from gui.gui_classes.row_menu_model import call_from_shown
+        return open_in_route_audit(main, NET_LAGEBILD, call=call_from_shown(str(call or '')).strip().upper())
+    except Exception as ex:         # noqa: BLE001 - a menu entry must never raise
+        logger.warning(f'Netz-Lagebild: show {call!r}: {ex}')
+        return None
 
 
 def connect_dialog(root_win, call: str, port: int = -1) -> bool:

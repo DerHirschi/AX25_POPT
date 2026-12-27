@@ -1,0 +1,19 @@
+# PoPT CLI help (netmap, pl) - lines <= 79 chars, see data/help/README.txt
+@short Obraz sieci: stacje, drogi i forward BBS w programie
+@see NODES, ROUTES, MH
+Obraz sieci pokazuje w programie, jakie stacje, digi, węzły i skrzynki
+zna stacja i jak są połączone. Czyta tylko to, co już jest (MH, węzły,
+trasy, zapisy), i sam niczego nie nadaje.
+Gdzie: Sieć › Obraz sieci (audyt tras, obszary Obraz sieci, Sieć NET/ROM
+i Trasy FWD), okno MH, karta Obraz sieci, oraz „pokaż w obrazie sieci" w
+menu prawego przycisku wielu list.
+Obraz: okres 24 h, 7 d lub 30 d, port, otoczenie znaku z głębokością 1-3.
+Kółko myszy powiększa (do 8x), przeciąganie przesuwa, podpowiedzi podają
+warstwę, pewność i źródło. Mocno = widziane tutaj, jasno = zgłoszone,
+szaro z ? = tylko przypuszczenie. „Legenda" pokazuje wszystkie znaki.
+Szukanie drogi: wpisać cel, Szukaj. „Połącz..." wypełnia okno połączenia
+celem, digi i portem; nic nie jest nadawane przed Twoim potwierdzeniem.
+Bez drogi zaznaczany jest najbliższy osiągnięty węzeł.
+Sieć NET/ROM: łańcuch od węzła do węzła, „Połącz pierwsze ogniwo...".
+Trasy FWD: skrzynki, krawędzie (kolor wg czasu), partnerzy (czerwony krzyż
+= niedostępny, kłódka = wstrzymany), dwuklik otwiera przekazywanie.

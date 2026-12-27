@@ -74,6 +74,7 @@ MENUBAR = (
         ('statistic', 'statistic'),
         ('planner_menu', 'planner'),                        # PRIO 69 S4: planner window (DEV-Scheduler)
         ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
+        ('nm_nav_lagebild', 'net_lagebild'),                # PRIO 101 R71 B2: the audit on the Lagebild frame
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
         ('dd_menu', 'dama_diag'),

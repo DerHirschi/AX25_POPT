@@ -21,7 +21,8 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'remote_connect',                                   # menu 'Connections': remote GUI process (R71)
                'bbs_signatures',                                   # menu 'PMS/BBS': signatures (PRIO 86 M5)
                'bbs_files',                                        # menu 'PMS/BBS': received files (GUI-201)
-               'uds_partners'}                                     # menu 'Tools': UserDB sync partners (R65, admin)
+               'uds_partners',                                     # menu 'Tools': UserDB sync partners (R65, admin)
+               'net_lagebild'}                                     # menu 'Network': audit on the Lagebild (R71 B2)
 LANGS = range(11)
 
 

@@ -46,6 +46,11 @@ class GuiUtilities:
         from gui.netmap.open import NET_FWD, open_in_route_audit
         open_in_route_audit(self._root_cl, NET_FWD)
 
+    def _open_net_lagebild(self):
+        """ Netz > Netz-Lagebild (PRIO 101 R71 B2): the route audit on the Lagebild frame, no own window """
+        from gui.netmap.open import show_in_lagebild
+        show_in_lagebild(self._root_cl)
+
     def _open_port_wizard(self):
         """ Settings > Port assistant (DEV-Wizard W2); imported late, the menu must not break without it. """
         try:
@@ -315,6 +320,7 @@ class GuiUtilities:
             'statistic':             lambda: win('PortStat'),
             'planner':               lambda: win('planner'),                    # PRIO 69 S4 (DEV-Scheduler)
             'route_audit':           lambda: win('route_audit'),                # PRIO 73 (DEV-Statistik)
+            'net_lagebild':          self._open_net_lagebild,                   # PRIO 101 R71 B2
             'port_group_monitor':    lambda: win('dualPort_monitor'),
             'prp_admin':             lambda: win('prp_admin'),
             'mesh_chat':             lambda: win('mesh_chat'),                  # Meshtastic console

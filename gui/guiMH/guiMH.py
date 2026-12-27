@@ -636,6 +636,11 @@ class MHWin(PoPTToplevel):
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
         # RM1 right-click menus: copy / open only, selection unchanged
         userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        from gui.netmap.open import lagebild_available, show_in_lagebild     # PRIO 101 R71 B1
+
+        def lagebild(column):
+            return ('action', 'rm_show_lagebild', lambda call: show_in_lagebild(self._root_win, call), column,
+                    lambda _values: lagebild_available())
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
@@ -649,15 +654,15 @@ class MHWin(PoPTToplevel):
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
                 ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
-                dama_diag), self._getTabStr),
+                lagebild('mh_call'), dama_diag), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
+                userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
-                ('sep',), userdb + ('call',), stmon('call')), self._getTabStr),
+                ('sep',), userdb + ('call',), stmon('call'), lagebild('call')), self._getTabStr),
             RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
                 ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),

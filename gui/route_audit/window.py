@@ -174,7 +174,8 @@ class RouteAuditWindow(PoPTToplevel):
                 ('quality', s('ra_c_quality') + ' %', 70, tk.E), ('hops', s('ra_c_hops'), 50, tk.E)]
         self._table = SortableTree(self._routes_box, cols, height=12, translate=False)
         self._table.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._table.row_menu([('copy_rows', 'rm_copy_rows')])
+        self._table.row_menu([('action', 'rm_show_lagebild', self._show_in_lagebild, self._lagebild_ok),
+                              ('copy_rows', 'rm_copy_rows')])
         self._table.tree.bind('<<TreeviewSelect>>', self._route_selected, add='+')
         self._chain = ttk.Frame(self._routes_box)
         self._chain.pack(fill=tk.X, pady=4)
@@ -327,6 +328,19 @@ class RouteAuditWindow(PoPTToplevel):
         self._net_box.pack(fill=tk.BOTH, expand=True)
         frame.pack(fill=tk.BOTH, expand=True)
         frame.start()
+
+    def _show_in_lagebild(self, iid):
+        """ PRIO 101 R71 B1: the target of a route in the Lagebild frame of this window (its surroundings) """
+        from gui.gui_classes.row_menu_model import call_from_shown
+        from gui.netmap.open import NET_LAGEBILD
+        call = call_from_shown(self._table.tree.set(iid, 'target')).upper()
+        if call:
+            self.show_area(NET_LAGEBILD, search=call)
+
+    @staticmethod
+    def _lagebild_ok(_values) -> bool:
+        from gui.netmap.open import lagebild_available
+        return lagebild_available()
 
     def _route_selected(self, _event=None):
         sel = self._table.tree.selection()

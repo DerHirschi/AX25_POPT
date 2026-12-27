@@ -1,0 +1,19 @@
+# PoPT CLI help (netmap, nl) - lines <= 79 chars, see data/help/README.txt
+@short Netwerkbeeld: stations, wegen en BBS-forward in het programma
+@see NODES, ROUTES, MH
+Het netwerkbeeld toont in het programma welke stations, digi's, nodes en
+mailboxen het station kent en hoe ze verbonden zijn. Het leest alleen wat
+er al is (MH, nodes, routes, opnames) en zendt zelf niets.
+Waar: Netwerk › Netwerkbeeld (route-audit, gebieden Netwerkbeeld,
+NET/ROM-netwerk en FWD-routes), MH-venster, tab Netwerkbeeld, en "in het
+beeld tonen" in het rechtermuismenu van veel lijsten.
+Beeld: periode 24 u, 7 d of 30 d, poort, omgeving van een roepnaam met
+diepte 1 tot 3. Het muiswiel zoomt (tot 8x), slepen verschuift, tooltips
+noemen laag, zekerheid en bron. Krachtig = hier gezien, licht = gemeld,
+grijs met ? = alleen vermoed. "Legenda" toont alle tekens.
+Weg zoeken: doel invoeren, Zoeken. "Verbinden..." vult de verbindingsdialoog
+met doel, digi's en poort; er wordt pas na jouw bevestiging gezonden.
+Zonder weg wordt de dichtstbijzijnde bereikte knoop gemarkeerd.
+NET/ROM-netwerk: keten van node naar node, "Eerste schakel verbinden...".
+FWD-routes: boxen, randen (kleur naar looptijd), partners (rood kruis =
+uitgevallen, slot = gestopt), dubbelklik opent het doorstuurvenster.

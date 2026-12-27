@@ -1,0 +1,20 @@
+# PoPT CLI help (netmap, esp) - lines <= 79 chars, see data/help/README.txt
+@short Imagen de la red: estaciones, caminos y forward BBS en el programa
+@see NODES, ROUTES, MH
+La imagen de la red muestra en el programa qué estaciones, digis, nodos y
+buzones conoce la estación y cómo están enlazados. Solo lee lo que ya hay
+(MH, nodos, rutas, capturas) y no transmite nada.
+Dónde: Red › Imagen de la red (auditoría de rutas, áreas Imagen de la red,
+Red NET/ROM y Rutas FWD), ventana MH, pestaña Imagen de la red, y "mostrar
+en la imagen de la red" en el menú del botón derecho de muchas listas.
+Imagen: periodo 24 h, 7 d o 30 d, puerto, alrededores de un indicativo con
+profundidad 1 a 3. La rueda del ratón amplía (hasta 8x), arrastrar
+desplaza, las ayudas dan capa, certeza y fuente. Fuerte = visto aquí,
+claro = informado, gris con ? = solo supuesto. "Leyenda" muestra cada
+signo.
+Búsqueda: escribir el destino, Buscar. "Conectar..." rellena el diálogo de
+conexión con destino, digis y puerto; nada se envía antes de confirmar.
+Sin camino se marca el nodo alcanzado más cercano.
+Red NET/ROM: cadena de nodo a nodo, "Conectar el primer eslabón...".
+Rutas FWD: buzones, enlaces (color por tiempo), socios (cruz roja = caído,
+candado = detenido), doble clic abre el reenvío.

@@ -64,8 +64,8 @@ OWNER = {
         'settings': 'term', 'setup_center': 'term', 'wizard_port': 'term', 'wizard_beacon': 'term',
         'keybinds': 'term', 'about': 'term', 'coffee': 'term', 'modules': 'term',
         # network
-        'routing': 'node', 'system_schema': 'node', 'route_audit': 'node', 'port_group_monitor': 'node',
-        'dama_diag': 'node', 'converse_win': 'converse', 'statistic': 'stat', 'planner': 'auto',
+        'routing': 'node', 'system_schema': 'node', 'route_audit': 'node', 'net_lagebild': 'node',
+        'port_group_monitor': 'node', 'dama_diag': 'node', 'converse_win': 'converse', 'statistic': 'stat', 'planner': 'auto',
         'dx_mode': 'auto', 'prp_admin': 'prp', 'mesh_chat': 'mesh',
         # files and tools
         'ft_manager': 'ft', 'send_file': 'ft', 'linkholder': 'tools', 'pipe_tool': 'tools', 'priv': 'tools',

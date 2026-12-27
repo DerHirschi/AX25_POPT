@@ -1,0 +1,19 @@
+# PoPT CLI help (netmap, cz) - lines <= 79 chars, see data/help/README.txt
+@short Obraz sítě: stanice, cesty a BBS forward v programu
+@see NODES, ROUTES, MH
+Obraz sítě ukazuje v programu, které stanice, digi, uzly a schránky
+stanice zná a jak jsou propojeny. Čte jen to, co už existuje (MH, uzly,
+trasy, záznamy), a sám nic nevysílá.
+Kde: Síť › Obraz sítě (audit tras, oblasti Obraz sítě, Síť NET/ROM a
+Trasy FWD), okno MH, karta Obraz sítě, a „ukázat v obrazu sítě" v
+kontextové nabídce mnoha seznamů.
+Obraz: období 24 h, 7 d nebo 30 d, port, okolí značky s hloubkou 1 až 3.
+Kolečko myši zvětšuje (až 8x), tažení posouvá, tipy uvádějí vrstvu,
+jistotu a zdroj. Silně = viděno zde, světle = hlášeno, šedě s ? = jen
+předpoklad. „Legenda" ukáže všechny značky.
+Hledání cesty: zadat cíl, Hledat. „Připojit..." vyplní dialog spojení
+cílem, digi a portem; nic se nevysílá před vaším potvrzením.
+Bez cesty se označí nejbližší dosažený uzel.
+Síť NET/ROM: řetěz od uzlu k uzlu, „Připojit první článek...".
+Trasy FWD: schránky, hrany (barva podle doby), partneři (červený kříž =
+mimo provoz, zámek = pozastaveno), dvojklik otevře přeposílání.

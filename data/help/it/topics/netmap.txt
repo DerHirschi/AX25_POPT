@@ -1,0 +1,20 @@
+# PoPT CLI help (netmap, it) - lines <= 79 chars, see data/help/README.txt
+@short Quadro della rete: stazioni, percorsi e forward BBS nel programma
+@see NODES, ROUTES, MH
+Il quadro della rete mostra nel programma quali stazioni, digi, nodi e
+box la stazione conosce e come sono collegati. Legge solo ciò che c'è già
+(MH, nodi, rotte, registrazioni) e non trasmette nulla.
+Dove: Rete › Quadro della rete (audit delle rotte, aree Quadro della rete,
+Rete NET/ROM e Rotte FWD), finestra MH, scheda Quadro della rete, e
+"mostra nel quadro della rete" nel menu del tasto destro di molte liste.
+Quadro: periodo 24 h, 7 g o 30 g, porta, dintorni di un nominativo con
+profondità da 1 a 3. La rotella ingrandisce (fino a 8x), trascinare
+sposta, i suggerimenti danno livello, certezza e fonte. Forte = visto
+qui, chiaro = segnalato, grigio con ? = solo ipotizzato. "Legenda" mostra
+ogni segno.
+Ricerca: inserire la meta, Cerca. "Connetti..." compila la finestra di
+connessione con meta, digi e porta; nulla parte prima della tua conferma.
+Senza percorso viene marcato il nodo raggiunto più vicino.
+Rete NET/ROM: catena da nodo a nodo, "Connetti il primo anello...".
+Rotte FWD: box, archi (colore per durata), partner (croce rossa = guasto,
+lucchetto = sospeso), doppio clic apre l'inoltro.
