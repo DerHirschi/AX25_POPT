@@ -1576,7 +1576,7 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 Status: **specified, not built** (R71). Off by default; it can be switched on only at the core's computer.
 Sketch and decisions: `DEV-PRP/planung/SKIZZE_PRP_KONSOLE.md` (K-1 … K-10 decided by the coordination
 27.12. as recommended), user answers N102 (PRIO 77) and the line of N172/N173 (switch, warning and audit instead
-of bans). Review: DEV-Security (pending). Code: `prp/prp_shell/*` (planned), server in the admin handler,
+of bans). Review: DEV-Security SECURITY>PRP-64 (sketch OK, MUSS 1/2 and SOLL 1–3 taken in here). Code: `prp/prp_shell/*` (planned), server in the admin handler,
 client tab "Console" in the PRP admin window.
 
 ### D.1 Purpose and scope
@@ -1619,16 +1619,29 @@ upgrade never switches anything on.
 ### D.3 Shell key
 
 - 16 random bytes per pair (admin call with SSID, own station call with SSID).
-- Entered by hand at both ends, never sent in any frame.
+- The GUI generates the key itself (`os.urandom(16)`) and shows it once for copying to the other end. At the
+  other end it is only pasted: 32 hex characters or 26 Base32 characters (spaces ignored); anything else is
+  refused. There is no field to make up a key (SECURITY>PRP-64 SOLL 3).
+- Never sent in any frame.
 - Stored in `data/prp_shell_keys.json`: mode 0600, written atomically with fsync of the file and the folder; the
-  same store type as PRP over UI (`prp/prp_ui/ui_sig.UISigStore`).
-- The GUI shows only "set / not set"; new, save, remove.
+  same store type as PRP over UI (`prp/prp_ui/ui_sig.UISigStore`). The key field in the file is named
+  `pair_key`, so `core/ui_port/leaks.KEY_MATERIAL` and `NEVER_READ` match it (MUSS 2).
+- Never readable over the net (MUSS 1/2):
+  - `prpAdminMod_files.DENIED_NAMES` gets `prp_shell*`, which covers the key file and the transcript folder
+    (D.9). `list` does not show them; `info`/`chunk` refuse them, also with `../` and in any letter case.
+  - `cfg_transfer` `DENIED_NAMES` and the backup exceptions leave them out as well.
+  - No query, snapshot or event of the UI port carries a key value, not even to a remote admin with reveal.
+    The GUI shows only "set / not set".
+  - Setting and removing a key is a command of its own: `CORE_ONLY` in `net_admin` (also with
+    `gui.remote_system` on), `secret_result`, the audit writes the value as `'***'`.
 - A missing, broken or unreadable file means: no key, no shell.
+- Changing or removing the key of a pair ends a running shell of that pair (D.10 `revoked`).
 
 ### D.4 Session key and tags
 
 Material of the PRP login of this connection (3.2): `H = SHA256(password)` (server: `prp_pw_sha256` of the
-UserDB entry, N169) and the login nonce of the server (`os.urandom`, at least 8 bytes, new per login).
+UserDB entry, N169) and the login nonce of the server (`os.urandom`, exactly 16 bytes as in 3.2, new per login;
+any other length gives no key, SECURITY>PRP-64 SOLL 3).
 
 ```
 KS  = HMAC-SHA256( shell_key, "PRP-SHELL|v1|" ‖ H ‖ nonce ‖ CLIENT ‖ "|" ‖ SERVER )
@@ -1648,7 +1661,7 @@ TAG = HMAC-SHA256( KS, "PRP-SHELL-TAG|v1|" ‖ DIR ‖ OP ‖ CTR(4 byte BE)
   (`SHA256(H ‖ nonce)`) allows an offline guess of the password, but not of KS.
 - Without the password, a stolen key is not enough.
 - 3 wrong tags in one login (wrong tag, old or equal CTR) end the shell **and** the admin login. A listener can
-  trigger this: it ends a session, it gives no access.
+  trigger this: it ends a session, it gives no access. For the brake (D.8) this counts once, not three times.
 
 ### D.5 Server checks
 
@@ -1672,6 +1685,10 @@ Fixed order, fail-closed (an exception anywhere = refused):
 - Every refusal goes to the audit with the real reason (D.9).
 - A refusal of check 1 also ends a running shell. No other unsigned or forged frame ends it (except the 3 wrong
   tags of D.4).
+- Before every `line` and `poll`, and in the server task at least every 5 s, the server checks again (SECURITY>
+  PRP-64 SOLL 1): switch on (1), platform and root (2, 3), login of the session still the same (4), role admin
+  (5), shell key of the pair unchanged (6), call still in `admin_shell_calls` (8), PRP password hash of the
+  account unchanged. If one fails, the shell ends at once (D.10 `off`, `logout` or `revoked`).
 - Password length (N102 a: at least 10 characters): the server knows only H. The UserDB keeps the flag
   `prp_pw_len_ok` (set when the PRP password is set locally, never the length). Without the flag or with
   `False`, `open` still succeeds; the answer carries `warn: "pw_short"` or `warn: "pw_unknown"`, the log a
@@ -1731,11 +1748,15 @@ Line rules (server, D.5 passed):
 
 ### D.8 Brake
 
-- Per base call: 3 refusals of checks 5–8 within 10 min block the shell for that call for 30 min. Each further
+- Only refused `open` requests count (SECURITY>PRP-64 SOLL 2). Wrong tags inside a running session end it
+  (D.4) and count as one refusal, once per session. So a listener who forges tags in the real admin's session
+  ends that session, but cannot lock the admin out for a day by it.
+- Per base call: 3 counted refusals within 10 min block the shell for that call for 30 min. Each further
   refusal while blocked doubles the time, up to 24 h.
 - Globally: more than 10 refusals per hour from any calls pause `open` for 15 min.
 - Notice `prp_shell_brake` (warn) at the core's computer. With an IP (AXIP, Telnet) the refusal is also reported
-  to the security system (`report_conn`, kind `prp_shell`, K-6). On radio only the notice is raised.
+  to the security system (`report_conn`, kind `prp_shell`, K-6). On radio only the notice is raised: the call
+  counts as `call_unproven`, never a ban of a call.
 - The block is lifted locally only (button in the PRP settings) or by its time running out. The call in AX.25 is
   not authenticated: a forger can block a call, but cannot gain access.
 
@@ -1752,7 +1773,7 @@ To the audit (`scrub_secrets`, actor `prp:<CALL> (admin)`):
 
 Fail-closed: a line that cannot be written to the audit is not passed to the shell. The answer is
 `audit unavailable`, with a notice. The output content is not in the audit. With `admin_shell_transcript` on, it
-goes to `data/prp_shell/<date>.log` (0600; never exported, `DENIED_NAMES`).
+goes to `data/prp_shell/<date>.log` (0600; never exported, never downloadable: `DENIED_NAMES` `prp_shell*`).
 
 Notices (warn) at the core's computer:
 - `prp_shell_open` (ref `call:<base>`) while a shell runs, set to done when it ends;
@@ -1779,11 +1800,17 @@ Notices (warn) at the core's computer:
 | `off` | `admin_shell` switched off locally (at once, not with the next line) |
 | `logout` | admin login ended or replaced; link down |
 | `signature` | 3 wrong tags (D.4) |
+| `revoked` | call out of `admin_shell_calls`, role no longer admin, shell key of the pair changed or removed, PRP password of the account changed (D.5) |
 | `local` | the "end" button in the PRP settings |
 | `quit` | PoPT ends |
 | `error` | an error in the limit check (fail-closed) |
 
-Processes detached with `setsid` or `nohup` survive the end. This is a known residual risk.
+Residual risks (documented):
+- Processes detached with `setsid` or `nohup` survive the end.
+- A listener can end a session by forged tags (D.4); it gives no access and blocks no one (D.8).
+- With `gui.remote_system` on, a remote GUI admin may write files of the core's computer (N173), so also
+  `prp_cfg` or the key file: `remote_system` on means a remote admin can switch on the console as well. The
+  warning of `remote_system` says so.
 
 ### D.11 Relation to `RUN_COMMAND` and `gui.remote_system`
 
@@ -1843,3 +1870,9 @@ Real `/bin/sh` only in the scratch copy. Each line is one test; "pass" is what m
 | S22 | peer below `PRP_VER_SHELL` | client sends nothing; server of an older version answers NACK |
 | S23 | the ops over web, headless, Telnet guest | do not exist there (guard test) |
 | S24 | `prp_pw_len_ok` missing / `False` | `open` succeeds with `warn`, WARNING in the log |
+| S25 | FILE_DOWNLOAD `list`/`info`/`chunk` on `prp_shell_keys.json` and `prp_shell/`, also `../data/PRP_SHELL_KEYS.JSON` | not listed, refused |
+| S26 | every UI port query/snapshot/event, remote admin with reveal | no key value anywhere; key set/remove from the net: `CORE_ONLY`; audit `'***'` |
+| S27 | during a session, one at a time: call removed from the list, role lowered, key changed, key removed, PRP password changed | shell ends before the next line, reason `revoked` |
+| S28 | forged tags in a running session, repeated over several sessions | each session ends; the brake counts one per session; a valid `open` afterwards is not blocked below 3 sessions in 10 min |
+| S29 | key paste: 31/33 hex, invalid Base32, empty | refused, nothing stored |
+| S30 | login nonce of 8 bytes (stub) | no session key, `refused` |
