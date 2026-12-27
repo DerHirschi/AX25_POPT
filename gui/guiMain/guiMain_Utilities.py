@@ -252,6 +252,16 @@ class GuiUtilities:
         from gui.UserDB.guiUserDBsync import open_sync_window
         return open_sync_window(self._root_cl)
 
+    def _open_remote_gui(self):
+        """ R71 (GUI-437): the remote GUI as a second process (PoPT --remote); this PoPT and its core run on """
+        from gui.remote_connect.remote_launch import launch
+        if launch():
+            return True
+        from tkinter import messagebox
+        messagebox.showerror(self._getTabStr('rcon_title'), self._getTabStr('rcon_launch_failed'),
+                             parent=self._root_cl.main_win)
+        return False
+
     def _restart_popt(self):
         """ ask (default No), then the core ends PoPT normally and starts it again; the window closes on the
         usual way (check_stop_request). The audit entry is written by the core. """
@@ -281,6 +291,7 @@ class GuiUtilities:
             'quit':                  self._root_cl.quit_popt,
             mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
             'uds_partners':          self._open_uds_partners,                   # R65 DEV-UserDB, admin only
+            'remote_connect':        self._open_remote_gui,                     # R71 GUI-437: PoPT --remote
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,

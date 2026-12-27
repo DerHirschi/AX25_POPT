@@ -56,6 +56,7 @@ OWNER = {
         # connections, edit, view, stations, help, settings base: term
         'new_conn': 'term', 'disconnect': 'term', 'disconnect_all': 'term', 'port_unblock_all': 'term',
         'port_block_ignore_all': 'term', 'port_block_reject_all': 'term', 'restart': 'term', 'quit': 'term',
+        'remote_connect': 'term',
         'copy': 'term', 'paste': 'term', 'paste_from_file': 'term', 'save_qso': 'term', 'qso_export': 'term',
         'save_monitor': 'term', 'clear_qso': 'term', 'clear_monitor': 'term', 'clear_all_qso': 'term',
         'show_monitor': 'term', 'monitor_filter': 'term', 'font_bigger': 'term', 'font_smaller': 'term',

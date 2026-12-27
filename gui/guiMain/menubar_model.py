@@ -34,6 +34,8 @@ MENUBAR = (
         ('port_block_ignore_all', 'port_block_ignore_all'),
         ('port_block_reject_all', 'port_block_reject_all'),
         SEP,
+        ('rcon_menu', 'remote_connect'),  # R71 (GUI-437): a second process 'PoPT --remote', the local PoPT runs on
+        SEP,
         ('restart_popt', RESTART),      # R43 (CORE>GUI-19): active only when the core can restart now
         ('quit', 'quit'),
     )),

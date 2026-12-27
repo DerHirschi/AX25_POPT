@@ -113,5 +113,61 @@ class TestLogName(unittest.TestCase):
         self.assertFalse(lc._is_popt_log_base('popt-other261227'))
 
 
+
+class TestMenuItem(unittest.TestCase):
+    """ 'Connections > Connect to a remote PoPT …' starts the process; the local PoPT is never stopped """
+
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+
+    def menu(self):
+        from unittest import mock
+        from fnc.str_fnc import get_strTab
+        from gui.guiMain import menubar_model as mb
+        from gui.guiMain.guiMain_Utilities import GuiUtilities
+        from test_gui_restart_menu import _Client
+        u = object.__new__(GuiUtilities)
+        u._main_win = self.root
+        u._getTabStr = lambda k: get_strTab(k, 0)
+        u._toplevelMng = mock.MagicMock()
+        u._root_cl = mock.MagicMock(view_mode=None)
+        u._root_cl.ui_client = _Client(mock.Mock(can_restart=True))
+        u._guiChannels = mock.MagicMock()
+        u.init_menubar()
+        heads = [h for h, _i in mb.MENUBAR]
+        menu = self.root.nametowidget(u.menubar.entrycget(heads.index('connections'), 'menu'))
+        labels = [menu.entrycget(i, 'label') if menu.type(i) != 'separator' else ''
+                  for i in range(menu.index('end') + 1)]
+        return u, menu, labels.index('Mit entferntem PoPT verbinden …')
+
+    def test_starts_the_process_only(self):
+        from unittest import mock
+        from gui.gui_modules import OWNER
+        self.assertEqual(OWNER['menu']['remote_connect'], 'term')
+        u, menu, index = self.menu()
+        with mock.patch('gui.remote_connect.remote_launch.launch', return_value=True) as launch, \
+                mock.patch('tkinter.messagebox.showerror') as error:
+            menu.invoke(index)
+        launch.assert_called_once_with()
+        error.assert_not_called()
+        u._root_cl.quit_popt.assert_not_called()
+        self.assertFalse(u._root_cl.core_boot.close_core.called)
+
+    def test_failure_is_shown_and_this_popt_runs_on(self):
+        from unittest import mock
+        u, menu, index = self.menu()
+        with mock.patch('gui.remote_connect.remote_launch.launch', return_value=False), \
+                mock.patch('tkinter.messagebox.showerror') as error:
+            menu.invoke(index)
+        self.assertIn('läuft weiter', error.call_args[0][1])
+        u._root_cl.quit_popt.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()
