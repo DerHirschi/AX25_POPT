@@ -139,8 +139,9 @@ def _out_add(core, path):
         raise JobFailed(str(ex) if isinstance(ex, ValueError) else 'pb_out_error')
 
 
-@command('pacsat.out_remove', role='admin', local_only=True, slow=True, key='name', args={'name': str})
-def _out_remove(core, name):
+@command('pacsat.out_remove', role='admin', local_only=True, slow=True, key='name', args={'name': str},
+         with_client=True)
+def _out_remove(core, name, client=None):
     """ PACSAT: deletes a file of the out folder of the own server by its name """
     from ax25.ax25_ft.pacsat import pb_tx
     name = _text(name, NAME_MAX, 'name')
@@ -153,5 +154,7 @@ def _out_remove(core, name):
         from cfg.log_helpers import safe_text
         from cfg.logger_config import logger
         logger.info(f"PACSAT: sysop removed {safe_text(name)!r} of {owner}")
-        pb_user.audit('pacsat_withdraw', '', name=safe_text(name)[:pb_user.DETAIL_NAME_MAX], by='local sysop',
-                      owner=owner, sysop=True)
+        from ax25.ax25_ft.ft_ui_port import who
+        caller = who(core, client)
+        pb_user.audit('pacsat_withdraw', '', name=safe_text(name)[:pb_user.DETAIL_NAME_MAX], by=caller['by'],
+                      ip=caller['ip'], owner=owner, sysop=True)

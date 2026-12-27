@@ -300,9 +300,9 @@ class TestAudit(_Base):
         self.assertTrue(sp.release_to('MD3UP', 'up.bin', 'MD1ABC-2', by='MD9SYS')[0])
         self.assertTrue(sp.discard('MD1ABC', 'up.bin', by='MD1ABC')[0])
         self.assertEqual(self.lines(), [
-            (('ft', 'private_release'), dict(call='MD9SYS', by='MD9SYS', owner='MD3UP', name='up.bin',
+            (('ft', 'private_release'), dict(call='MD9SYS', ip='', by='MD9SYS', owner='MD3UP', name='up.bin',
                                              target='MD1ABC', stored='up.bin')),
-            (('ft', 'private_discard'), dict(call='MD1ABC', by='MD1ABC', target='MD1ABC', name='up.bin'))])
+            (('ft', 'private_discard'), dict(call='MD1ABC', ip='', by='MD1ABC', target='MD1ABC', name='up.bin'))])
         self.assertNotIn('SECRET', repr(self.lines()))
 
     def test_refused_writes_nothing(self):
@@ -328,6 +328,26 @@ class TestAudit(_Base):
                 self.assertEqual(facade.run('ft.private_discard', {'target': 'MD1ABC', 'name': 'up.bin'}),
                                  (True, ''))
         self.assertEqual([c[1]['by'] for c in self.lines()], ['local sysop', 'local sysop'])
+
+    def test_net_admin_is_named(self):
+        """ SECURITY>FILETRANSFER-28 SOLL 1: N172 lets a net admin reach the local_only commands - the audit names
+            the account and its peer address, not 'local sysop' (counter check: the local client stays local) """
+        from ax25.ax25_ft import ft_ui_port as fu
+        from core.ui_port.clients import registry
+        core = SimpleNamespace()
+        net = registry(core).register('net', 'admin', 'MD1ABC')
+        net.peer = '192.0.2.7'
+        local = registry(core).register('local', 'admin')
+        for n in range(2):
+            write(os.path.join(self.qroot, 'MD3UP', f'up{n}.bin'), b'x')
+        with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value={'share_private_enabled': True}):
+            fu._ft_private_release(core, 'MD3UP', 'up0.bin', 'MD2XYZ', client=net.id)
+            fu._ft_private_discard(core, 'MD2XYZ', 'up0.bin', client=net.id)
+            fu._ft_private_release(core, 'MD3UP', 'up1.bin', 'MD2XYZ', client=local.id)
+        self.assertEqual([(c[1]['by'], c[1]['ip']) for c in self.lines()],
+                         [('net:MD1ABC', '192.0.2.7'), ('net:MD1ABC', '192.0.2.7'), ('local sysop', '')])
+        self.assertTrue(commands.COMMANDS['ft.private_release'].with_client)
+        self.assertTrue(commands.COMMANDS['ft.private_discard'].with_client)
 
 
 

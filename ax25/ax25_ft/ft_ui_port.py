@@ -40,6 +40,21 @@ def _audit(name: str, text: str):
     logger.info(f"UI audit: local sysop (admin) {name}: {text}")
 
 
+def who(core, client) -> dict:
+    """ who called a command, for the security audit (SECURITY>FILETRANSFER-28 SOLL 1): a net client (N172: admin
+        reaches local_only names) is 'net:<account>' with its peer address, the local GUI 'local sysop';
+        never raises """
+    try:
+        from core.ui_port.clients import registry
+        rec = registry(core).get(client)
+    except Exception:       # noqa: BLE001 - no record: the local GUI
+        rec = None
+    if rec is None or getattr(rec, 'origin', '') != 'net':
+        return dict(by='local sysop', ip='')
+    account = str(getattr(rec, 'account', '') or '').strip().upper() or str(getattr(rec, 'id', '') or '')
+    return dict(by=f'net:{account}', ip=str(getattr(rec, 'peer', '') or ''))
+
+
 def _rows(rows) -> list:
     from core.ui_port.plain import plain
     return [plain(r) for r in list(rows or ())[:ROWS_MAX]]
@@ -227,8 +242,9 @@ def _ft_upload_discard(core, call, name):
     _audit('ft.upload_discard', f'{base}/{fname!r} deleted')
 
 
-@command('ft.private_release', role='admin', local_only=True, args={'call': str, 'name': str, 'target': str})
-def _ft_private_release(core, call, name, target):
+@command('ft.private_release', role='admin', local_only=True, args={'call': str, 'name': str, 'target': str},
+         with_client=True)
+def _ft_private_release(core, call, name, target, client=None):
     """ moves one upload of the quarantine (call, name) into the private folder of the target call (PRIO 109):
         plain names and base calls only, the folder is a direct child of the private root, never overwrites;
         JobFailed with the reason of the core """
@@ -237,18 +253,19 @@ def _ft_private_release(core, call, name, target):
     from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
     if not load_ft_cfg().get('share_private_enabled'):
         raise JobFailed('Private files are not enabled')
-    ok, text = share_private.release_to(base, fname, dest, by='local sysop')
+    ok, text = share_private.release_to(base, fname, dest, **who(core, client))
     if not ok:
         raise JobFailed(str(text or 'No such upload'))
     _audit('ft.private_release', f'{base}/{fname!r} -> {dest}/{text!r}')
 
 
-@command('ft.private_discard', role='admin', local_only=True, args={'target': str, 'name': str})
-def _ft_private_discard(core, target, name):
+@command('ft.private_discard', role='admin', local_only=True, args={'target': str, 'name': str},
+         with_client=True)
+def _ft_private_discard(core, target, name, client=None):
     """ deletes one file of the private folder of the target call (a regular file listed there, no link) """
     dest, fname = _check_call(target), _check_name(name)
     from ax25.ax25_ft import share_private
-    ok, reason = share_private.discard(dest, fname, by='local sysop')
+    ok, reason = share_private.discard(dest, fname, **who(core, client))
     if not ok:
         raise JobFailed('No such file' if reason == 'No such upload' else str(reason or 'No such file'))
     _audit('ft.private_discard', f'{dest}/{fname!r} deleted')

@@ -330,7 +330,21 @@ class TestAudit(_Base):
         pb_user.put('MD1ABC', 'a.txt', b'x', CFG, '', self.root)
         pb_ui_port._out_remove(SimpleNamespace(), 'a.txt')
         self.assertEqual(self.lines()[-1], (('ft', 'pacsat_withdraw'),
-                                            dict(call='', name='a.txt', by='local sysop', owner='MD1ABC', sysop=True)))
+                                            dict(call='', name='a.txt', by='local sysop', ip='', owner='MD1ABC',
+                                                 sysop=True)))
+
+    def test_gui_remove_by_a_net_admin(self):
+        """ SECURITY>FILETRANSFER-28: pacsat.out_remove by a net admin names the account and the address """
+        from ax25.ax25_ft.pacsat import pb_ui_port
+        from core.ui_port import commands
+        from core.ui_port.clients import registry
+        core = SimpleNamespace()
+        net = registry(core).register('net', 'admin', 'MD1ABC')
+        net.peer = '192.0.2.7'
+        pb_user.put('MD2XYZ', 'a.txt', b'x', CFG, '', self.root)
+        pb_ui_port._out_remove(core, 'a.txt', client=net.id)
+        self.assertEqual((self.lines()[-1][1]['by'], self.lines()[-1][1]['ip']), ('net:MD1ABC', '192.0.2.7'))
+        self.assertTrue(commands.COMMANDS['pacsat.out_remove'].with_client)
 
 
 class TestFacade(_Base):
