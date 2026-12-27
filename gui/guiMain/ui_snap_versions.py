@@ -28,7 +28,11 @@ from cfg.logger_config import logger
 
 MAX_AGE_S = 30.0            # a version without event is asked again after this long (lost event); PRIO 98: was 5 s,
                             # one round trip per name and 5 s over a network - the stream resyncs on loss (CORE>GUI-41)
-KINDS = ('snapshot_changed',)
+# R72 hunt (remote GUI): 'resync' and 'client_state' too - a NetClient subscription filters by kinds (_NetSub.wants),
+# so its resync never came here; and a new login (login / relogin, NEW_LOGIN) may be on a core that started again,
+# whose versions begin at 1 again: kept larger ones hid every new version (channels, ports stayed the old ones)
+KINDS = ('snapshot_changed', 'resync', 'client_state')
+NEW_LOGIN = ('login', 'relogin')
 DRAIN_BUDGET_S = 0.02        # a read drains what is already queued, no more
 DRAIN_MAX = 200
 
@@ -50,6 +54,7 @@ class SnapVersions:
         self._sub = None
         self._versions = {}             # name -> (version, monotonic time it was learnt)
         self.resyncs = 0
+        self.logins = 0                 # new logins seen on the client (client_state, NEW_LOGIN)
         self.asked = 0                  # snapshot_version calls (tests, the latency probe's counterpart)
         self._no_many = None            # the client whose snapshot_versions is not there or refused the list
 
@@ -98,6 +103,11 @@ class SnapVersions:
         if kind == 'resync':
             self.resyncs += 1
             self._versions = {}         # events were lost: every name is asked once again
+            return
+        if kind == 'client_state':
+            if fields.get('state') == 'connected' and fields.get('why') in NEW_LOGIN:
+                self.logins += 1
+                self._versions = {}     # a new login, maybe on a restarted core: every name is asked again
             return
         if kind != 'snapshot_changed':
             return

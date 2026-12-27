@@ -658,8 +658,23 @@ LOCAL_ONLY = 'only from the local user interface'    # the core's refusal of a l
 
 def local_only_refused(client) -> set:
     """ S3.4b (GUI-2 SOLL): the names this client was refused as local only - a remote GUI asks them once per
-    session, not in every tasker round (a new client: a new set) """
+    login, not in every tasker round (a new client or a new login on it, forget_login: a new set) """
     return client.__dict__.setdefault('_gui_local_only', set())
+
+
+PER_LOGIN = ('_gui_local_only', '_gui_snapshots')
+
+
+def forget_login(client):
+    """ R72 hunt: a new login on the same client (relogin after a lost one) - what this module kept of the login
+    before is dropped: the names refused as local only (the role may be another now, an operator that became admin
+    got them never asked again) and the snapshots with their versions (after a restart of the core its versions
+    start again at 1: an old snapshot with the same number was taken as the new one) """
+    for attr in PER_LOGIN:
+        try:
+            client.__dict__.pop(attr, None)
+        except AttributeError:
+            pass                        # a client without __dict__ keeps nothing here
 
 
 def snapshot(owner, name: str):

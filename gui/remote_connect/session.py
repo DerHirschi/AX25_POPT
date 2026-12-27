@@ -57,6 +57,8 @@ class RemoteSession:
     def logged_in_again(self, info=None):
         """ the connect dialog got the login back (relogin_async on the same client) """
         info = info if isinstance(info, dict) else {}
+        from gui.guiMain.ui_access import forget_login
+        forget_login(self.client)       # nothing of the login before is taken for this one (R72 hunt)
         if info.get('role'):
             self.role = str(info['role'])
         if 'remote_system' in info:
