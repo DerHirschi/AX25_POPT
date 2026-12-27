@@ -1,6 +1,6 @@
 """
 Testwache R71 (KOORDINATION, proposal of Security): guard test. Every section of cfg/schema LOCAL_ONLY_SECTIONS
-must have a rule in core/ui_port/net_admin (FILE_AREAS, NET_AREAS, DEVICE_RULES, RIGHTS_AREAS, the PRP area, the
+must have a rule in core/ui_port/net_admin (FILE_AREAS, NET_AREAS, DEVICE_RULES, RIGHTS_AREAS, CORE_ONLY_AREAS, the PRP area, the
 web area rule) or stand in the explicit list N172_FREE below; else red. A new local-only section without a
 decision on what the net may do there turns this test red.
 Expected red until DEV-Core: security, automation_rules_cfg, db_cfg, notify. global_rights: DEV-Rechte.
@@ -22,6 +22,7 @@ def covered():
     for name in ('FILE_AREAS', 'NET_AREAS', 'RIGHTS_AREAS'):
         out |= set(getattr(na, name, ()))
     out |= set(getattr(na, 'DEVICE_RULES', {}))
+    out |= set(getattr(na, 'CORE_ONLY_AREAS', ()))     # areas the net never writes (security, 99d92133e)
     for name in ('PRP_AREA', 'PRP_RUN_CMD_AREA'):
         if getattr(na, name, None):
             out.add(getattr(na, name))
