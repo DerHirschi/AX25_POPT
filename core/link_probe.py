@@ -257,13 +257,17 @@ class LinkProbe:
         if not lp.call_ok(call):
             raise ValueError('call invalid')
         with self._lock:
-            self._expire(self._clock())
+            now = self._clock()
+            self._expire(now)
+            for old in [c for c, until in self._blocked.items() if until <= now]:
+                del self._blocked[old]
+            # the limit first: a full block list keeps the request open (SECURITY>CORE-119 KANN)
+            if _base(call) not in self._blocked and len(self._blocked) >= BLOCKED_MAX:
+                raise ValueError(f'at most {BLOCKED_MAX} blocked calls')
             req = self._take_request(call, port_id)
             if req is None and need_request:
                 return False
-            if _base(call) not in self._blocked and len(self._blocked) >= BLOCKED_MAX:
-                raise ValueError(f'at most {BLOCKED_MAX} blocked calls')
-            self._blocked[_base(call)] = self._clock() + BLOCK_S
+            self._blocked[_base(call)] = now + BLOCK_S
         self._save()
         _audit('linkprobe_request_block', call, port_id=req['port_id'] if req else -1, by=str(by)[:20])
         return True

@@ -320,6 +320,18 @@ class TestRequests(_Base):
         self.assertEqual(len(self.lp.requests()), 1)
         self.assertIn('linkprobe_request_block', self.actions())
 
+    def test_full_block_list_keeps_the_request(self):
+        """ SECURITY>CORE-119 KANN: the limit is checked before the request is taken out; expired blocks free room """
+        self._req()
+        self.lp._blocked.update({f'MD9A{i:02d}': self.clock.now + 10 for i in range(lpm.BLOCKED_MAX)})
+        with self.assertRaises(ValueError):
+            self.lp.request_block('MD1ABC-15', 1, need_request=True)
+        self.assertEqual([r['call'] for r in self.lp.requests()], ['MD1ABC-15'])
+        self.clock.now += 11
+        self.assertTrue(self.lp.request_block('MD1ABC-15', 1, need_request=True))
+        self.assertEqual(self.lp.requests(), [])
+        self.assertEqual(list(self.lp.blocked()), ['MD1ABC'])
+
     def test_unblock(self):
         self.lp.request_block('MD1ABC')
         self.assertTrue(self.lp.unblock('MD1ABC-3'))
