@@ -21,6 +21,11 @@ Impostazioni > Servizi > MQTT / Home Assistant:
   solo uscite GPIO abilitate per MQTT su ogni pin (Impostazioni > GPIO) e
   un messaggio nella finestra del sysop. Ogni comando va nel log di
   sicurezza. Chi ha accesso al broker può avviare queste azioni.
+- Per pin (Impostazioni > GPIO, GPIO remoto (stazioni remote)): "Lettura MQTT"
+  segnala il pin al broker; "Comando MQTT" permette di commutare un'uscita via
+  MQTT (solo con "Lettura MQTT"); "MQTT al massimo (s)" è il tempo massimo
+  fuori dal valore iniziale, poi il pin torna (0 = non commutabile); "Nome
+  MQTT" è il nome in Home Assistant (al massimo 8 byte).
 - Regole (Rete > Pianificatore, scheda "Regole"): il trigger MQTT
   reagisce a <prefisso>/cmd/rule/<nome> (solo con "Accetta comandi");
   l'azione "Messaggio MQTT" invia un testo, mantenuto (retained), a

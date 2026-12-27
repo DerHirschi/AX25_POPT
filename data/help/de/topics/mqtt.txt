@@ -20,6 +20,11 @@ Einstellungen > Dienste > MQTT / Home Assistant:
   GPIO-Ausgänge, die je Pin für MQTT freigegeben sind (Einstellungen >
   GPIO), und eine Nachricht ins Sysop-Fenster. Jeder Befehl geht ins
   Security-Log. Wer Zugang zum Broker hat, kann diese Aktionen auslösen.
+- Je Pin (Einstellungen > GPIO, Fern-GPIO (Gegenstationen)): „MQTT lesen“
+  meldet den Pin an den Broker; „MQTT schalten“ lässt einen Ausgang per MQTT
+  schalten (nur mit „MQTT lesen“); „MQTT höchstens (s)“ ist die längste Zeit
+  weg vom Startwert, danach geht der Pin zurück (0 = nicht schaltbar);
+  „MQTT-Name“ ist der Name in Home Assistant (höchstens 8 Byte).
 - Regeln (Netz > Planer, Reiter „Regeln“): Der Auslöser MQTT reagiert
   auf <Präfix>/cmd/rule/<Name> (nur mit „Befehle annehmen“); die Aktion
   „MQTT-Meldung“ schickt einen Text dauerhaft (retained) nach

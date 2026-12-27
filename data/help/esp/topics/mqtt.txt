@@ -22,6 +22,11 @@ Ajustes > Servicios > MQTT / Home Assistant:
   aceptan salidas GPIO liberadas para MQTT en cada pin (Ajustes > GPIO) y
   un mensaje en la ventana del sysop. Cada comando va al registro de
   seguridad. Quien tenga acceso al bróker puede lanzar estas acciones.
+- Por pin (Ajustes > GPIO, GPIO remoto (estaciones remotas)): "Leer MQTT"
+  informa el pin al broker; "Conmutar MQTT" deja conmutar una salida por MQTT
+  (solo con "Leer MQTT"); "MQTT como máx. (s)" es el tiempo máximo fuera del
+  valor inicial, luego el pin vuelve (0 = no conmutable); "Nombre MQTT" es el
+  nombre en Home Assistant (como máximo 8 bytes).
 - Reglas (Red > Planificador, pestaña "Reglas"): el disparador MQTT
   reacciona a <prefijo>/cmd/rule/<nombre> (solo con "Aceptar
   comandos"); la acción "Mensaje MQTT" envía un texto, retenido

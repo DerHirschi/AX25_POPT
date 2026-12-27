@@ -58,7 +58,8 @@ class MqttSettings(SettingsTab):
         self._remote_label = ttk.Label(top, text='', wraplength=WRAP, justify='left',
                                        foreground=state_color(self, 'wait'))
         if self._remote_gui:
-            self._remote_label.configure(text=self._get('mqtt_s_remote'))
+            # R5 (GUI-2>KOORDINATION-246): also the step-up and the CA file, in the same label (no new row)
+            self._remote_label.configure(text=self._get('mqtt_s_remote') + ' ' + self._get('mqtt_s_remote_net'))
             self._remote_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
         error_label = ttk.Label(self, wraplength=WRAP, justify='left', padding=(10, 4))
@@ -86,6 +87,7 @@ class MqttSettings(SettingsTab):
         self._entry(grid, 2, 0, 'user', ENTRY_MID)
         lbl = ttk.Label(grid, text=self._get('mqtt_s_mqtt_pass') + ':')
         lbl.grid(row=2, column=2, sticky='w')
+        self._tip(lbl, self._get_optional('mqtt_s_mqtt_pass_help'))          # H3
         pw = ttk.Frame(grid)
         pw.grid(row=2, column=3, columnspan=2, sticky='w', padx=(4, 0))
         self._pass_label = ttk.Label(pw)
@@ -152,6 +154,8 @@ class MqttSettings(SettingsTab):
             ent.grid(row=row, column=col + 1, columnspan=span, sticky='w', padx=(4, 0), pady=1)
         self._widgets[name] = ent
         help_txt = self._get_optional(mm.help_key(name))
+        if name == 'tls_ca' and self._remote_gui:       # R5: a path - from afar only with system access
+            help_txt = ' '.join(t for t in (help_txt, self._get('mqtt_s_tls_ca_remote')) if t)
         self._tip(lbl, help_txt)
         self._tip(ent, help_txt)
         trace_owned(self, var, 'write', lambda *_a: self._changed())

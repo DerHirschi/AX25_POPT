@@ -23,6 +23,11 @@ Definições > Serviços > MQTT / Home Assistant:
   aceitam saídas GPIO libertadas para MQTT por pino (Definições > GPIO) e
   uma mensagem na janela do sysop. Cada comando vai para o registo de
   segurança. Quem tem acesso ao broker pode desencadear estas ações.
+- Por pino (Definições > GPIO, GPIO remoto (estações remotas)): "Ler MQTT"
+  comunica o pino ao broker; "Comutar MQTT" deixa comutar uma saída por MQTT
+  (só com "Ler MQTT"); "MQTT no máximo (s)" é o tempo máximo fora do valor
+  inicial, depois o pino volta (0 = não comutável); "Nome MQTT" é o nome no
+  Home Assistant (no máximo 8 bytes).
 - Regras (Rede > Planeador, separador "Regras"): o gatilho MQTT reage a
   <prefixo>/cmd/rule/<nome> (só com "Aceitar comandos"); a ação
   "Mensagem MQTT" envia um texto, retido (retained), para

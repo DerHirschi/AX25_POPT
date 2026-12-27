@@ -20,6 +20,11 @@ Ustawienia > Usługi > MQTT / Home Assistant:
   Przyjmowane są tylko wyjścia GPIO zwolnione dla MQTT na pinie
   (Ustawienia > GPIO) i wiadomość w oknie sysopa. Każde polecenie trafia
   do dziennika bezpieczeństwa. Kto ma dostęp do brokera, może je wywołać.
+- Dla każdego pinu (Ustawienia > GPIO, Zdalne GPIO (stacje zdalne)): "Odczyt
+  MQTT" zgłasza pin do brokera; "Przełączanie MQTT" pozwala przełączać wyjście
+  przez MQTT (tylko z "Odczyt MQTT"); "MQTT najwyżej (s)" to najdłuższy czas
+  poza wartością startową, potem pin wraca (0 = nieprzełączalny); "Nazwa MQTT"
+  to nazwa w Home Assistant (najwyżej 8 bajtów).
 - Reguły (Sieć > Planer, zakładka "Reguły"): wyzwalacz MQTT reaguje na
   <prefiks>/cmd/rule/<nazwa> (tylko z „Przyjmuj polecenia”); akcja
   „Komunikat MQTT” wysyła tekst, trwale (retained), do

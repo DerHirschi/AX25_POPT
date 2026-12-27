@@ -303,7 +303,7 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         tab = self.build(remote=True)
         self.assertTrue(tab._widgets['enabled'].instate(['disabled']))
         self.assertTrue(tab._widgets['commands'].instate(['disabled']))
-        self.assertIn(tab._get('mqtt_s_remote'), self.labels(tab))
+        self.assertIn(tab._get('mqtt_s_remote') + ' ' + tab._get('mqtt_s_remote_net'), self.labels(tab))
         local = self.build(remote=False)
         self.assertFalse(local._widgets['enabled'].instate(['disabled']))
         self.assertNotIn(local._get('mqtt_s_remote'), self.labels(local))

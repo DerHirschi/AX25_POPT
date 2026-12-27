@@ -23,6 +23,12 @@ Paramètres > Services > MQTT / Home Assistant :
   (Paramètres > GPIO) et un message dans la fenêtre du sysop. Chaque
   commande va dans le journal de sécurité. Quiconque a accès au broker
   peut déclencher ces actions.
+- Par broche (Réglages > GPIO, GPIO à distance (stations distantes)) : "Lecture
+  MQTT" signale la broche au broker ; "Commande MQTT" permet de commuter une
+  sortie par MQTT (seulement avec "Lecture MQTT") ; "MQTT au plus (s)" est la
+  durée maximale hors de la valeur de départ, ensuite la broche y revient (0 =
+  non commutable) ; "Nom MQTT" est le nom dans Home Assistant (8 octets au
+  plus).
 - Règles (Réseau > Planificateur, onglet "Règles") : le déclencheur MQTT
   réagit à <préfixe>/cmd/rule/<nom> (seulement avec « Accepter les
   commandes ») ; l'action « Message MQTT » envoie un texte, retenu

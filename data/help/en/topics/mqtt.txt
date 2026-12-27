@@ -20,6 +20,11 @@ Settings > Services > MQTT / Home Assistant:
   GPIO outputs released for MQTT per pin (Settings > GPIO) and a message
   into the sysop window. Every command goes into the security log.
   Whoever has access to the broker can trigger these actions.
+- Per pin (Settings > GPIO, Remote GPIO (peer stations)): "MQTT read" reports
+  the pin to the broker; "MQTT switch" lets an output be switched over MQTT
+  (only with "MQTT read"); "MQTT at most (s)" is the longest time away from the
+  start value, then the pin goes back (0 = not switchable); "MQTT name" is the
+  name in Home Assistant (at most 8 bytes).
 - Rules (Network > Planner, tab "Rules"): the trigger MQTT reacts to
   <prefix>/cmd/rule/<name> (only with "Accept commands"); the action
   "MQTT publish" sends a text, retained, to <prefix>/rule/<name>.

@@ -20,6 +20,11 @@ Nastavení > Služby > MQTT / Home Assistant:
   jen výstupy GPIO uvolněné pro MQTT u pinu (Nastavení > GPIO) a zpráva
   do okna sysopa. Každý příkaz jde do bezpečnostního logu. Kdo má přístup
   k brokeru, může tyto akce spustit.
+- Pro každý pin (Nastavení > GPIO, Vzdálené GPIO (protistanice)): "MQTT číst"
+  hlásí pin brokeru; "MQTT spínat" dovolí spínat výstup přes MQTT (jen s "MQTT
+  číst"); "MQTT nejvýše (s)" je nejdelší doba mimo výchozí hodnotu, pak se pin
+  vrátí (0 = nelze spínat); "Název MQTT" je název v Home Assistant (nejvýše 8
+  bajtů).
 - Pravidla (Síť > Plánovač, záložka "Pravidla"): spouštěč MQTT reaguje
   na <prefix>/cmd/rule/<jméno> (jen s „Přijímat příkazy“); akce „Hlášení
   MQTT“ posílá text, trvale (retained), na <prefix>/rule/<jméno>.

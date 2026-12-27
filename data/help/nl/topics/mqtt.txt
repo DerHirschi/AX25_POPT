@@ -21,6 +21,11 @@ Instellingen > Diensten > MQTT / Home Assistant:
   GPIO-uitgangen die per pin voor MQTT zijn vrijgegeven (Instellingen >
   GPIO) en een bericht in het sysopvenster. Elke opdracht gaat in het
   securitylog. Wie toegang tot de broker heeft, kan deze acties starten.
+- Per pin (Instellingen > GPIO, Remote GPIO (tegenstations)): "MQTT lezen"
+  meldt de pin aan de broker; "MQTT schakelen" laat een uitgang via MQTT
+  schakelen (alleen met "MQTT lezen"); "MQTT hoogstens (s)" is de langste tijd
+  weg van de startwaarde, daarna gaat de pin terug (0 = niet schakelbaar);
+  "MQTT-naam" is de naam in Home Assistant (hoogstens 8 bytes).
 - Regels (Netwerk > Planner, tabblad "Regels"): de trigger MQTT reageert
   op <prefix>/cmd/rule/<naam> (alleen met "Opdrachten aannemen"); de
   actie "MQTT-melding" stuurt een tekst, retained, naar
