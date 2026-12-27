@@ -185,6 +185,18 @@ class TestCli(_Base):
         self.assertEqual(os.stat(os.path.join(self.proot, 'MD1TX')).st_mode & 0o777, 0o700)
         self.assertNotIn('for you', self.fs('DIR'))         # not in the public area
 
+    def test_cli_audit_passes_the_call(self):
+        """ the CLI passes the call of the connection as `by`: RELEASE ... TO (file sysop), UDEL PRIVAT/ (owner) """
+        sec = mock.MagicMock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            write(os.path.join(self.qroot, 'MD3UP', 'up.bin'), b'x')
+            self.make(file_sysop=True)
+            self.assertIn('Released for MD1TX', self.fs('RELEASE', 'MD3UP', 'up.bin', 'TO', 'MD1TX'))
+            self.assertIn('Deleted', self.fs('UDEL', 'PRIVAT/up.bin'))
+            self.assertIn('No such file', self.fs('UDEL', 'PRIVAT/up.bin'))      # refused: no line
+        self.assertEqual([(c.args[1], c.kwargs['by']) for c in sec.audit.call_args_list],
+                         [('private_release', 'MD1TX'), ('private_discard', 'MD1TX')])
+
     def test_release_to_refused(self):
         write(os.path.join(self.qroot, 'MD3UP', 'a.txt'), b'a')
         self.make(file_sysop=False)
@@ -268,6 +280,55 @@ class TestProof(unittest.TestCase):
         for cfg in ({'share_enabled': False, 'share_private_enabled': True}, {'share_enabled': True}):
             with mock.patch.object(cs, '_load_cfg', return_value=cfg):
                 self.assertEqual(cs.private_call(self.cli(), SimpleNamespace(to_call_str='MD1ABC')), '')
+
+
+class TestAudit(_Base):
+    """ KOORDINATION after SECURITY>FILETRANSFER-26: release into a private folder and the delete of a private file
+        each write one security audit line (CLI file sysop, owner, GUI), names only; refused actions write none """
+    def setUp(self):
+        super().setUp()
+        self.sec = mock.MagicMock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def lines(self):
+        return [(c.args, c.kwargs) for c in self.sec.audit.call_args_list]
+
+    def test_core(self):
+        write(os.path.join(self.qroot, 'MD3UP', 'up.bin'), b'SECRET-CONTENT')
+        self.assertTrue(sp.release_to('MD3UP', 'up.bin', 'MD1ABC-2', by='MD9SYS')[0])
+        self.assertTrue(sp.discard('MD1ABC', 'up.bin', by='MD1ABC')[0])
+        self.assertEqual(self.lines(), [
+            (('ft', 'private_release'), dict(call='MD9SYS', by='MD9SYS', owner='MD3UP', name='up.bin',
+                                             target='MD1ABC', stored='up.bin')),
+            (('ft', 'private_discard'), dict(call='MD1ABC', by='MD1ABC', target='MD1ABC', name='up.bin'))])
+        self.assertNotIn('SECRET', repr(self.lines()))
+
+    def test_refused_writes_nothing(self):
+        write(os.path.join(self.qroot, 'MD3UP', 'up.bin'), b'x')
+        self.assertFalse(sp.release_to('MD3UP', 'none.bin', 'MD1ABC', by='MD9SYS')[0])
+        self.assertFalse(sp.release_to('MD3UP', 'up.bin', '../X', by='MD9SYS')[0])
+        self.assertFalse(sp.discard('MD1ABC', 'none.bin', by='MD1ABC')[0])
+        self.assertEqual(self.lines(), [])
+
+    def test_error_does_not_undo(self):
+        write(os.path.join(self.qroot, 'MD3UP', 'up.bin'), b'x')
+        self.sec.audit.side_effect = RuntimeError('x')
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(sp.release_to('MD3UP', 'up.bin', 'MD1ABC', by='MD9SYS')[0])
+        self.assertTrue(os.path.isfile(os.path.join(self.proot, 'MD1ABC', 'up.bin')))
+
+    def test_callers_pass_who(self):
+        write(os.path.join(self.qroot, 'MD3UP', 'up.bin'), b'x')
+        with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value={'share_private_enabled': True}):
+            with Facade() as facade:
+                self.assertEqual(facade.run('ft.private_release',
+                                            {'call': 'MD3UP', 'name': 'up.bin', 'target': 'MD1ABC'}), (True, ''))
+                self.assertEqual(facade.run('ft.private_discard', {'target': 'MD1ABC', 'name': 'up.bin'}),
+                                 (True, ''))
+        self.assertEqual([c[1]['by'] for c in self.lines()], ['local sysop', 'local sysop'])
+
 
 
 class TestFacade(_Base):

@@ -532,7 +532,8 @@ class CliCmdShare(CliModulBase):
             if not _load_cfg().get('share_private_enabled'):
                 return ' # Private files are not enabled\r'
             target = share_upload.call_dir_name(parts[-1])
-            ok, text = share_private.release_to(parts[0], self._rest(parts[1:-2]), target)
+            ok, text = share_private.release_to(parts[0], self._rest(parts[1:-2]), target,
+                                                    by=str(self._to_call_str or ''))
             if not ok:
                 return f" # {text}\r"
             return f" # Released for {target} as {PRIVATE_DIR}/{text}\r"
@@ -570,7 +571,7 @@ class CliCmdShare(CliModulBase):
             if not call:
                 return ' # No such file\r'
             name = name or self._rest(parts)
-        ok, _text = share_private.discard(call, name)
+        ok, _text = share_private.discard(call, name, by=str(self._to_call_str or ''))
         return ' # Deleted\r' if ok else ' # No such file\r'
 
     # ------------------------------------------------------- PACSAT (PRIO 110)

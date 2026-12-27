@@ -237,7 +237,7 @@ def _ft_private_release(core, call, name, target):
     from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
     if not load_ft_cfg().get('share_private_enabled'):
         raise JobFailed('Private files are not enabled')
-    ok, text = share_private.release_to(base, fname, dest)
+    ok, text = share_private.release_to(base, fname, dest, by='local sysop')
     if not ok:
         raise JobFailed(str(text or 'No such upload'))
     _audit('ft.private_release', f'{base}/{fname!r} -> {dest}/{text!r}')
@@ -248,7 +248,7 @@ def _ft_private_discard(core, target, name):
     """ deletes one file of the private folder of the target call (a regular file listed there, no link) """
     dest, fname = _check_call(target), _check_name(name)
     from ax25.ax25_ft import share_private
-    ok, reason = share_private.discard(dest, fname)
+    ok, reason = share_private.discard(dest, fname, by='local sysop')
     if not ok:
         raise JobFailed('No such file' if reason == 'No such upload' else str(reason or 'No such file'))
     _audit('ft.private_discard', f'{dest}/{fname!r} deleted')
