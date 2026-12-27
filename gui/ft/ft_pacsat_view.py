@@ -10,7 +10,7 @@ return; tests need no display. get(key) -> text is the string table getter of th
     server_rows(state, get, now)     {iid: values} of the heard servers
     own_rows(state, get)             {iid: values} of the out folder, with the file id of the rotation
     air_text(state, get)             air time per port of the own server
-    counter_text(state, get)         the counters (collapsed line)
+    counter_rows(state, get)         the counters (collapsed table): short name, reception, sending
     hint_text(state, get)            what to do when everything is off or the service has not started
     help_text(get)                   the text of the help button
     error_text(reason, get)          a failure key of a pacsat.* command in the GUI language
@@ -26,6 +26,17 @@ ERROR_KEYS = ('pb_not_running', 'pb_no_key', 'pb_no_file', 'pb_req_gap', 'pb_req
               'pb_req_off', 'pb_req_no_key', 'pb_req_port_off', 'pb_out_link', 'pb_out_missing', 'pb_out_data_dir',
               'pb_out_too_large', 'pb_out_not_regular', 'pb_out_name', 'pb_out_error')
 SERVER_FILES_SHOWN = 3
+# the counters of pb_rx / pb_req / pb_tx with a short name (ft_pbc_<name>, 11 languages); another one shows its key
+COUNTERS = frozenset((
+    'bad_request', 'bits', 'block_mode', 'crc_bad', 'crc_swapped', 'not_broadcast', 'overflow', 'short', 'version',
+    'active_timeout', 'after_complete', 'beyond_max', 'beyond_size', 'body_bad', 'budget_drop',
+    'complete', 'conflict', 'dir', 'dir_req', 'dir_too_big', 'duplicate', 'id_reused', 'not_pacsat', 'not_ui',
+    'own_call', 'pfh_bad', 'port_off', 'provisional_budget', 'provisional_limit', 'provisional_timeout', 'refused',
+    'refused_active', 'refused_call', 'refused_expired', 'refused_size', 'refused_store', 'refused_type', 'req_bad',
+    'req_cancel_piece', 'req_flood', 'req_holes', 'req_holes_dropped', 'req_hour_limit', 'req_outside_window',
+    'req_refused', 'req_sent', 'req_start', 'req_stop_ignored', 'req_suppressed', 'req_unknown', 'request_heard',
+    'store_error', 'too_many_holes', 'tx_airtime', 'tx_dir', 'tx_no_baud', 'tx_not_regular', 'tx_paclen',
+    'tx_refused', 'tx_rotation_full', 'tx_too_large'))
 
 
 def _ports(ports) -> str:
@@ -182,14 +193,17 @@ def air_text(state: dict, get) -> str:
     return '\n'.join(lines)
 
 
-def _counters(values: dict) -> str:
-    return ' · '.join(f'{k} {v}' for k, v in sorted((values or {}).items()))
+def counter_name(name: str, get) -> str:
+    """ the short name of a counter in the GUI language; an unknown counter keeps its key """
+    return get('ft_pbc_' + name) if name in COUNTERS else str(name)
 
 
-def counter_text(state: dict, get) -> str:
+def counter_rows(state: dict, get) -> dict:
+    """ {counter: (short name, reception, sending)} sorted by the shown name; '' where a side has not counted it """
     state = state or {}
-    return '\n'.join((get('ft_pb_cnt_rx').format(_counters(state.get('rx_counters')) or get('ft_pb_cnt_none')),
-                      get('ft_pb_cnt_tx').format(_counters(state.get('tx_counters')) or get('ft_pb_cnt_none'))))
+    rx, tx = state.get('rx_counters') or {}, state.get('tx_counters') or {}
+    rows = sorted(((counter_name(k, get), k) for k in set(rx) | set(tx)), key=lambda r: (r[0].casefold(), r[1]))
+    return {k: (name, str(rx[k]) if k in rx else '', str(tx[k]) if k in tx else '') for name, k in rows}
 
 
 def error_text(reason, get) -> str:

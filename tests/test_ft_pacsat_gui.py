@@ -108,8 +108,11 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(view.air_text({}, get_en), 'Nothing sent yet.')
         self.assertEqual(view.air_bar(30, 20), '█' * 10)
         self.assertEqual(view.air_bar(1, 0), '░' * 10)
-        self.assertEqual(view.counter_text(STATE, get_en), 'Reception: crc_bad 0 · refused 1\nSending: req_sent 2')
-        self.assertEqual(view.counter_text({}, get_de), 'Empfang: keine\nSenden: keine')
+        # short names in the GUI language (KOORDINATION>FILETRANSFER-56), sorted by the shown name; a table
+        self.assertEqual(list(view.counter_rows(STATE, get_de).values()),
+                         [('abgelehnt', '1', ''), ('Anfragen gesendet', '', '2'), ('Prüfsumme falsch', '0', '')])
+        self.assertEqual(view.counter_rows({}, get_de), {})
+        self.assertEqual(view.counter_name('new_counter', get_de), 'new_counter')
 
     def test_errors_and_ago(self):
         for key in view.ERROR_KEYS:
@@ -120,6 +123,23 @@ class ViewTest(unittest.TestCase):
         self.assertEqual([view.ago(s, get_en) for s in (5, 125, 7300, 200000, None)],
                          ['5 s ago', '2 min ago', '2 h ago', '2 d ago', ''])
         self.assertIn('Einstellungen › Dateiübertragung › Dateibereich', view.help_text(get_de))
+
+    def test_every_counter_has_a_name(self):
+        """ every counter the PACSAT code counts (count('...'), 'refused_' + verdict) has a short name """
+        import re
+        src = ''
+        for name in ('pb_rx', 'pb_req', 'pb_tx'):
+            with open(os.path.join('ax25', 'ax25_ft', 'pacsat', name + '.py'), encoding='utf-8') as fh:
+                src += fh.read()
+        counted = set(re.findall(r"count\('([a-z_0-9]+)'\)", src)) | set(re.findall(r"count\('([a-z_0-9]+)', ", src))
+        verdicts = set(re.findall(r"return '([a-z]+)'", src[src.index('def _rules'):src.index('def _rules') + 3000]))
+        counted |= {'refused_' + v for v in verdicts}
+        from ax25.ax25_ft.pacsat import pb_frame                  # count(reason) of parse_broadcast
+        counted |= {v for k, v in vars(pb_frame).items() if k.startswith('R_') and isinstance(v, str)}
+        self.assertTrue({'req_sent', 'tx_airtime', 'refused_call'} <= counted, counted)
+        self.assertEqual(sorted(counted - view.COUNTERS), [])
+        for name in view.COUNTERS:
+            self.assertIn('ft_pbc_' + name, STR_TABLE_FT, name)
 
     def test_find_entry(self):
         self.assertEqual(view.find_entry(STATE, 'p1_MD2ABC_00000009'), ('keys', 'p1_MD2ABC_00000009'))
@@ -138,7 +158,7 @@ class ViewTest(unittest.TestCase):
             view.key_rows(STATE, get, now=NOW)
             view.server_rows(STATE, get, now=NOW)
             view.air_text(STATE, get)
-            view.counter_text(STATE, get)
+            view.counter_rows(STATE, get)
             view.help_text(get)
             for key in ('ft_pb_ok_request', 'ft_pb_ok_forget', 'ft_pb_ok_delete', 'ft_pb_ok_add', 'ft_pb_ok_remove',
                         'ft_pb_fail', 'ft_pb_remove_q'):
@@ -279,12 +299,11 @@ class TabTest(unittest.TestCase):
         self.assertEqual(self.facade.calls[-1][:3], ('pacsat.forget', {'entry_id': keys[0]}, True))
         self.assertEqual(tab._tree_keys.get_children(), ())
         # counters collapsed until clicked
-        self.assertEqual(tab._cnt_label.winfo_manager(), '')
+        self.assertEqual(tab._cnt_frame.winfo_manager(), '')
         tab._toggle_counters()
-        self.assertEqual(tab._cnt_label.winfo_manager(), 'pack')
-        self.assertIn('crc', tab._cnt_label.cget('text').lower() + 'crc')
+        self.assertEqual(tab._cnt_frame.winfo_manager(), 'pack')
         tab._toggle_counters()
-        self.assertEqual(tab._cnt_label.winfo_manager(), '')
+        self.assertEqual(tab._cnt_frame.winfo_manager(), '')
 
     def test_delete_received_asks(self):
         self.feed(skip=())
@@ -339,7 +358,9 @@ class TabTest(unittest.TestCase):
                 style.theme_use(theme)
                 win = self.manager()
                 win.show_tab('pacsat')
-                win._pacsat.show(STATE)                     # the longest content: air time 3 lines, 2 keys
+                many = {name: 12345 for name in view.COUNTERS}
+                # the longest content: air time 3 lines, 2 keys, every counter there is (rx and tx)
+                win._pacsat.show(dict(STATE, rx_counters=many, tx_counters=many))
                 win._pacsat._toggle_counters()              # and the counters open
                 fit.settle(win)
                 # also the size the manager opens with (1120x640): nothing cut there either
@@ -350,6 +371,10 @@ class TabTest(unittest.TestCase):
                     win.geometry(f'{width}x{height}')
                     fit.settle(win)
                     self.assertEqual(squeezed(win._pacsat.page), [], (theme, width, height))
+                    tab = win._pacsat                   # every table still there and at least 2 rows high
+                    for tree in (tab._tree_keys, tab._tree_recv, tab._tree_srv, tab._tree_own, tab._tree_cnt):
+                        self.assertTrue(tree.winfo_ismapped(), (theme, width, height, str(tree)))
+                        self.assertGreaterEqual(tree.winfo_height(), 45, (theme, width, height, str(tree)))
                 cuts = [r for r in fit.tree_report(win, sizes) if 'PACSAT' in r.get('tab', '')]
                 self.assertEqual(cuts, [], theme)
                 win.destroy_win()

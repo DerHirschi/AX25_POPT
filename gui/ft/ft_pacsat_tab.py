@@ -6,7 +6,7 @@ Two columns, so that the tab fits 1280x720 without scrolling the main frame (onl
     left   reception: keys in work (request now, forget), finished files in the quarantine (open folder, delete)
     right  heard servers (display only: 'heard', never 'trusted'), the own server (out folder, rotation id, air time;
            add a file, remove it, open the folder)
-    below  the counters, collapsed until clicked
+    below  the counters (a small table with its own scroll bar), collapsed until clicked
 
 Only the facade (pb_ui_port.py): snapshot pacsat.state, commands pacsat.request_now / forget / delete_received /
 out_add / out_remove. No core module is imported here. Formats: gui/ft/ft_pacsat_view.py.
@@ -25,6 +25,7 @@ KEY_COLS = ('source', 'file', 'have', 'holes', 'state', 'last')
 RECV_COLS = ('call', 'file', 'size', 'time')
 SRV_COLS = ('call', 'port', 'last', 'files')
 OWN_COLS = ('file', 'id', 'size', 'time')
+CNT_COLS = ('file', 'rx', 'tx')               # 'file': the stretching column (the counter's name)
 REFRESH_S = 2.0                 # pacsat.state refresh_s
 TREE_ROWS = 4
 WRAP = 480
@@ -67,7 +68,10 @@ class PacsatTab:
         foot.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(4, 0))
         self._cnt_btn = ttk.Button(foot, text=self._get('ft_pb_btn_counters_show'), command=self._toggle_counters)
         self._cnt_btn.pack(side=tk.LEFT, anchor='n')
-        self._cnt_label = ttk.Label(foot, wraplength=2 * WRAP - 100, justify=tk.LEFT)
+        # a table with its own scroll bar: any number of counters never pushes the tab out of the window
+        self._cnt_frame, self._tree_cnt = self._tree(
+            foot, CNT_COLS, ('ft_pb_col_counter', 'ft_pb_sec_rx', 'ft_pb_col_tx'), (220, 90, 90),
+            dict(rx=['1234567'], tx=['1234567']), rows=2)
 
     # ================================================================ build
     def _tree(self, parent, cols, heads, widths, samples=None, rows=TREE_ROWS):
@@ -170,7 +174,7 @@ class PacsatTab:
         self.show(self._win._query('pacsat.state') or {})
 
     def show(self, state: dict):
-        from gui.ft.guiFT_Manager import sync_tree        # the manager imports this module
+        from gui.ft.guiFT_Manager import sync_tree, sync_tree_ordered      # the manager imports this module
         self._state = state or {}
         g = self._get
         kind, text = view.switch_text(self._state, g)
@@ -182,7 +186,7 @@ class PacsatTab:
         sync_tree(self._tree_own, view.own_rows(self._state, g))
         self._air.configure(text=view.air_text(self._state, g))
         if self._counters_open:
-            self._cnt_label.configure(text=view.counter_text(self._state, g))
+            sync_tree_ordered(self._tree_cnt, view.counter_rows(self._state, g))
         if self._focus:
             self._select(self._focus)
         self._buttons()
@@ -211,10 +215,11 @@ class PacsatTab:
     def _toggle_counters(self):
         self._counters_open = not self._counters_open
         if self._counters_open:
-            self._cnt_label.configure(text=view.counter_text(self._state, self._get))
-            self._cnt_label.pack(side=tk.LEFT, padx=(8, 0))
+            from gui.ft.guiFT_Manager import sync_tree_ordered
+            sync_tree_ordered(self._tree_cnt, view.counter_rows(self._state, self._get))
+            self._cnt_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
         else:
-            self._cnt_label.pack_forget()
+            self._cnt_frame.pack_forget()
         self._cnt_btn.configure(text=self._get('ft_pb_btn_counters_hide' if self._counters_open
                                                else 'ft_pb_btn_counters_show'))
 
