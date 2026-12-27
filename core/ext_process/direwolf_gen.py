@@ -346,7 +346,8 @@ class DirewolfConfInfo:
         self.agw_port = DW_DEFAULT_AGWPORT
         self.mycalls = []
         self.tx_keywords = []       # [(keyword, line number)]
-        self.gpio_pins = []         # [(channel, pin, line number)]
+        self.gpio_pins = []         # [(channel, pin, line number)] PTT GPIO / GPIOD (outputs of Dire Wolf)
+        self.dcd_gpio_pins = []     # [(channel, pin, line number)] DCD GPIO / GPIOD (also outputs of Dire Wolf)
         self.fx25tx = {}            # channel -> FX25TX value (P99: own FEC transmit, for the receive hint)
         self.il2ptx = {}            # channel -> IL2PTX value
         self.channels = []
@@ -426,6 +427,16 @@ def parse_conf(text: str) -> DirewolfConfInfo:
                 pin = _int(args[2].lstrip('-'))
             if pin is not None:
                 info.gpio_pins.append((channel, pin, lnr))
+        elif kw == 'DCD' and args:
+            # DCD GPIO [-]n   |   DCD GPIOD chip [-]n: Dire Wolf drives this pin (P99: never an edge input)
+            mode = args[0].upper()
+            pin = None
+            if mode == 'GPIO' and len(args) > 1:
+                pin = _int(args[1].lstrip('-'))
+            elif mode == 'GPIOD' and len(args) > 2:
+                pin = _int(args[2].lstrip('-'))
+            if pin is not None:
+                info.dcd_gpio_pins.append((channel, pin, lnr))
     return info
 
 

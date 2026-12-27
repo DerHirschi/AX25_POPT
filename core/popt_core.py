@@ -14,8 +14,8 @@ from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_logs_at_start, setup_logging
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
-from core.ext_process.core_setup import (create_ext_process, shutdown_ext_process, start_port_relink,
-                                         start_rx_quality, stop_rx_quality)
+from core.ext_process.core_setup import (create_ext_process, dw_gpio_pins, shutdown_ext_process,
+                                         start_port_relink, start_rx_quality, stop_rx_quality)
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -37,6 +37,7 @@ from core.ui_port.streams import ui_round as ui_streams_round
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
+from poptGPIO.edge_service import popt_gpio_pins, start_edge_inputs, stop_edge_inputs
 # no GPIO pins configured (DEV-Plan-Automation, subclass of IOError); () while that module has none
 GpioNotConfigured = getattr(_gpio_module, 'GpioNotConfigured', ())
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
@@ -344,6 +345,9 @@ class PoPTCore(object):
             logger.debug(f"PH: PoPT-GPIO Init: {e}")
         except IOError as e:                # pins set up, device missing/failing
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
+        # P99 B: GPIO DCD inputs of the ports with parm_dcd_source 'gpio' (read only; None: no port wants one)
+        start_edge_inputs(POPT_CFG.get_port_CFGs(), dw_gpio_pins(POPT_CFG.get_ext_process_cfg()),
+                          popt_gpio_pins(POPT_CFG.get_gpio_cfg()))
 
         #######################################################
         # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
@@ -579,6 +583,7 @@ class PoPTCore(object):
         if sensors is not None:
             step('sensors', sensors.stop)
         # GPIO
+        step('GPIO edge inputs', stop_edge_inputs)
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
             self._close_msg("Closing GPIO")

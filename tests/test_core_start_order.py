@@ -28,7 +28,9 @@ BUILDERS = ('SQL_Database', 'StatisticsHub', 'DbNightJob', 'MH', 'ThreadManager'
             # R48: the peer_params writer thread, same reason
             'start_peer_params_writer',
             # P99: the receive quality thread on the (mock) manager, same reason
-            'start_rx_quality')
+            'start_rx_quality',
+            # P99 B: the GPIO edge input thread, same reason
+            'start_edge_inputs')
 
 
 def _read(core, getter):

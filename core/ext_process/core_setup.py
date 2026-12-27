@@ -120,3 +120,30 @@ def stop_rx_quality(svc=None):
         logger.error(f"PH: Receive quality stop failed: {ex!r}", exc_info=True)
     if svc is _rx_quality:
         _rx_quality = None
+
+
+def dw_gpio_pins(ext_cfgs) -> set:
+    """ P99 B: GPIO pins the managed Dire Wolf instances drive (PTT GPIO, DCD GPIO of their conf, and of 'gen'
+        in conf_mode 'popt'): never an edge input of PoPT (poptGPIO/edge_service.py). Unreadable conf: skipped """
+    pins = set()
+    for cfg in list(ext_cfgs or ()):
+        if not isinstance(cfg, dict) or cfg.get('profile', 'direwolf') != 'direwolf':
+            continue
+        gen = cfg.get('gen') if isinstance(cfg.get('gen'), dict) else {}
+        if gen.get('ptt_type') == 'gpio' and isinstance(gen.get('ptt_gpio'), int):
+            pins.add(gen['ptt_gpio'])
+        if isinstance(gen.get('dcd_gpio'), int) and gen['dcd_gpio'] >= 0:
+            pins.add(gen['dcd_gpio'])
+        conf = cfg.get('conf')
+        if not conf:
+            continue
+        try:
+            from core.ext_process.direwolf import read_conf
+            info, _err = read_conf(conf)
+        except Exception as ex:
+            logger.debug(f"PH: Dire Wolf GPIO pins of {cfg.get('name')!r}: {ex!r}")
+            continue
+        if info is not None:
+            pins.update(p for _c, p, _l in info.gpio_pins)
+            pins.update(p for _c, p, _l in getattr(info, 'dcd_gpio_pins', ()))
+    return pins
