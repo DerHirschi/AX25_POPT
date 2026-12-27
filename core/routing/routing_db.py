@@ -98,6 +98,10 @@ class Peer:
         self.rtt_fast_starts = []    # PoPT: monotonic times of the last fast phases (L3_RTT_FAST_MAX)
         self.meas_conn = None        # L+: running test connection
         self.last_rtt = 0            # last measured rtt (10 ms)
+        self.probe_state = ''        # L- (PRIO 112): '' / ok / text / requested / noack / foreign
+        self.last_rtt_data = 0       # L-: probe -> ACK (10 ms)
+        self.probe_info = {}         # L-: status fields of the last ACK + 't' (memory only)
+        self.probe_req_sent = 0.0    # L-: time of the last link request
         self.version = ''
         self.maxtime = 0
         self.brotim = 0
@@ -198,7 +202,9 @@ class Peer:
             typ=self.type_code, soll_typ=self.soll_code, type_name=TYPE_NAMES.get(self.soll_typ, '?'),
             hidden=self.hidden, internal=self.internal, axip=self.axip, enabled=self.enabled, info=self.info,
             link_state=self.link_state, quality=self.quality, my_quality=self.my_quality,
-            his_quality=self.his_quality, last_rtt=self.last_rtt, version=self.version, maxtime=self.maxtime,
+            his_quality=self.his_quality, last_rtt=self.last_rtt, probe_state=self.probe_state,
+            last_rtt_data=self.last_rtt_data, probe_info=dict(self.probe_info), probe_req_sent=self.probe_req_sent,
+            version=self.version, maxtime=self.maxtime,
             ssid_high=self.ssid_high, constatus=self.constatus, on_demand=self.on_demand,
             l3_idle=int(time.time() - self.l3_activity) if self.l3_activity and self.link_state == 'up' else 0,
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,

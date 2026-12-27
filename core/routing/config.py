@@ -26,7 +26,7 @@ import logging
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
 from core.routing.debug_cfg import getNew_debug_cfg, normalize_debug_cfg
-from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M, LOCAL_P
 from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
@@ -38,8 +38,8 @@ logger = logging.getLogger('PoPT')
 #     other value was set by the sysop and stays.
 PARAMS_REV = 1
 PARAMS_REV_CHANGES = {1: dict(link_pause_max=(1800, 0), link_sabm=(5, 3))}
-LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
-LOCAL_LINK_TYPES = ('L', 'L+')
+LINK_TYPES = ('L', 'L+', 'L-', 'N-', 'N', 'N+', 'I', 'F')
+LOCAL_LINK_TYPES = ('L', 'L+', 'L-')
 
 
 def getNew_routing_cfg() -> dict:
@@ -583,7 +583,7 @@ def link_type_id(code: str) -> int:
 
 
 def local_type_id(code: str) -> int:
-    return LOCAL_M if str(code).upper() == 'L+' else LOCAL
+    return {'L+': LOCAL_M, 'L-': LOCAL_P}.get(str(code).upper(), LOCAL)
 
 
 def copy_cfg(routing: dict) -> dict:

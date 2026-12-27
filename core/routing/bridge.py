@@ -13,13 +13,13 @@ Protocol classes:
     flexnet – F peers
 """
 from __future__ import annotations
-from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M
+from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL_TYPES
 
 CLASSES = ('local', 'netrom', 'inp', 'flexnet')
 
 
 def peer_class(typ: int) -> str:
-    if typ in (LOCAL, LOCAL_M):
+    if typ in LOCAL_TYPES:
         return 'local'
     if typ == INP:
         return 'inp'

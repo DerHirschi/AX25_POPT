@@ -21,7 +21,7 @@ import time
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.config import getNew_stability_cfg, normalize_stability_cfg
-from core.routing.constants import HORIZON, LOCAL, LOCAL_M
+from core.routing.constants import HORIZON, LOCAL, MEASURED_LOCAL
 
 INT31 = 2147483647              # P1: a number outside 0..2^31-1 is the trace of a negative 32-bit value
 UNKNOWN_HOPS = (10, 11)         # P4: the usual 'unknown' hop counts (finding LB5) never count
@@ -499,7 +499,7 @@ class Stability:
         if hits < cfg['demote_hits'] or cfg['demote_factor'] <= 1 or k[0] in cfg['trusted']:
             return
         if getattr(peer, 'internal', False) or LOCAL in (getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)) \
-                or LOCAL_M in (getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)):
+                or set(MEASURED_LOCAL) & {getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)}:
             return
         if k not in self._demoted:
             if len(self._demoted) >= NBR_MAX:

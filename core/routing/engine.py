@@ -35,7 +35,7 @@ from core.routing.bridge import RoutingBridge
 from core.routing.status_beacon import StatusBeacon
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids, ctext_hold_default
 from core.routing.constants import (
-    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
+    DEFAULT_PARAMS, LOCAL_TYPES, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
     L3_RTT_FAST_COUNT, L3_RTT_FAST_MAX, L3_RTT_FAST_WINDOW, is_netrom_class,
 )
 from core.routing.l3_heard import L3Heard
@@ -385,7 +385,7 @@ class RoutingEngine:
         call = norm_call(call)
         for peer in self.db.peers:
             if (peer.call == call and peer.enabled and not peer.internal
-                    and peer.soll_typ in (LOCAL, LOCAL_M)):
+                    and peer.soll_typ in LOCAL_TYPES):
                 return peer
         return None
 
@@ -1986,7 +1986,7 @@ class RoutingEngine:
         links come and go, they never count as lost)."""
         now = time.time() if now is None else now
         links = [p for p in self.db.peers
-                 if p.enabled and not p.internal and p.soll_typ not in (LOCAL, LOCAL_M)]
+                 if p.enabled and not p.internal and p.soll_typ not in LOCAL_TYPES]
         configured = [p for p in links if not p.auto]
         up = [p for p in configured if p.is_up]
         problem = None
