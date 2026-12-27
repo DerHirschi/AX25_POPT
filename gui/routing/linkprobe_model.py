@@ -13,6 +13,8 @@ from core.routing.config import getNew_link_cfg
 
 PROBE_TYPE = 'L-'
 NOACK_ERROR = 'data not acknowledged'           # core/routing/local_measure.py: unconfirmed probe
+NOTHING_HEARD = 'nothing heard'                 # 3.5: rx_timeout_min without a frame of the peer
+RX_MODE_KEYS = {'ui': 'lp_rx_ui', 'any': 'lp_rx_any'}
 STATES = ('', 'ok', 'text', 'requested', 'noack', 'foreign')
 INFO_ORDER = ('sw', 'up', 'ports', 'lq', 'rx', 'rej')
 COUNT_EVERY_S = 10.0                            # link list: linkprobe.requests asked again (button "Requests (n)")
@@ -100,7 +102,28 @@ def detail_line(peer, tr, now=None) -> str:
 def error_text(error, tr) -> str:
     """ the core's error text of a link, the unconfirmed probe in the sysop's language """
     error = str(error or '')
-    return tr('lp_state_noack') if error == NOACK_ERROR else error
+    if error == NOACK_ERROR:
+        return tr('lp_state_noack')
+    if error == NOTHING_HEARD:
+        return tr('lp_err_nothing_heard')
+    return error
+
+
+def rx_waiting(peer) -> bool:
+    """ 3.5: the link is due but waits for a frame of the peer """
+    return bool(peer.get('rx_gate')) and bool(peer.get('rx_waiting'))
+
+
+def rx_line(peer, tr, now=None) -> str:
+    """ 3.5 (L+ / L- measured only after reception): mode, time-out, last heard, 'waiting'; '' when off """
+    mode = str(peer.get('rx_gate') or '')
+    if mode not in RX_MODE_KEYS:
+        return ''
+    heard = peer.get('heard_t') or 0
+    heard_text = tr('lp_info_age').format(age=age_text(heard, now)) if heard else tr('lp_rx_never')
+    waiting = f"  {tr('lp_rx_waiting')}" if rx_waiting(peer) else ''
+    return tr('lp_rx_line').format(mode=tr(RX_MODE_KEYS[mode]), min=peer.get('rx_timeout_min') or '-',
+                                   heard=heard_text, waiting=waiting)
 
 
 # ------------------------------------------------------------------ window rows

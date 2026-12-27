@@ -22,3 +22,8 @@ measures us with L+.
 NET/ROM quality and frame counters into the confirmation, never third-party
 callsigns, users or addresses. The window also opens from Configuration › local
 stations › "Quiet probe …".
+"Measure only after reception" (link dialog, L+ and L- only, off by default):
+the next test connect comes only after a frame of the other station was heard
+on the path of the link, either beacons only (UI) or every frame. The link list
+shows "last heard" and "waiting for reception". After the time-out without a
+frame the quality drops to 0: "nothing heard".

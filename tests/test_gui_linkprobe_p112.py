@@ -12,6 +12,9 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
   typ L- only when ticked; over the network and with an existing link the tick stays off and the reason is shown),
   reject, block (asked first), unblock, known_add / known_del, status_set; the core's refusal in the status line
 * texts in 11 languages, the help page in 11 languages, the window and the link list fit (also 10 % wider fonts)
+* 3.5 "measure only after reception" (L+ / L-, core 8a241d98e): link dialog tick (off by default, the choice
+  preset 'ui', 'any', time-out 10..1440 min) -> rx_gate / rx_timeout_min, only for L+ / L-; link list "last
+  heard" and "waiting for reception", the error "nothing heard" in the sysop's language
 Calls MD<n>xxx only. The window tests need a display."""
 import os
 import time
@@ -158,7 +161,7 @@ class TestTypeLMinus(unittest.TestCase):
             self.assertTrue(all(len(line) <= 79 for line in lines), lang)
             self.assertTrue(lines[1].startswith('@short '), lang)
             body = '\n'.join(lines)
-            for word in ('L-', 'L+', 'MESSTIME', 'SSID', '24', '90'):
+            for word in ('L-', 'L+', 'MESSTIME', 'SSID', '24', '90', '(UI)'):
                 self.assertIn(word, body, (lang, word))
         for lang in range(len(LANG_IND)):
             self.assertIsNotNone(HELP_STORE.get_topic(HELP_TOPIC, lang), lang)
@@ -475,6 +478,141 @@ class TestWindow(unittest.TestCase):
         win.read()
         self.assertEqual(self.state(win), '')
         self.assertEqual(len(win._req_tree.get_children()), 1)
+
+
+class TestRxGateModel(unittest.TestCase):
+
+    def test_rx_line(self):
+        self.assertEqual(lm.rx_line(probe_peer(rx_gate=''), tr_en), '')
+        line = lm.rx_line(probe_peer(rx_gate='ui', rx_timeout_min=60, heard_t=time.time() - 300, rx_waiting=False),
+                          tr_en)
+        self.assertEqual(line, 'Measure only after reception (beacons only (UI), time-out 60 min): last heard '
+                               '5 min ago')
+        line = lm.rx_line(probe_peer(typ='L+', soll_typ='L+', rx_gate='any', rx_timeout_min=120, heard_t=0,
+                                     rx_waiting=True), tr_en)
+        self.assertEqual(line, 'Measure only after reception (every frame, time-out 120 min): last heard never yet'
+                               '  waiting for reception')
+
+    def test_nothing_heard(self):
+        self.assertEqual(lm.error_text('nothing heard', lambda k: get_strTab(k, 0)), 'nichts gehört')
+        self.assertEqual(lm.error_text('nothing heard', tr_en), 'nothing heard')
+        self.assertFalse(lm.rx_waiting({'rx_gate': '', 'rx_waiting': True}))
+        self.assertTrue(lm.rx_waiting({'rx_gate': 'ui', 'rx_waiting': True}))
+
+
+class TestRxGateLinkList(TestLinkList):
+    test_probe_line_and_noack_text = None
+    test_no_probe_line_for_l_plus = None
+    test_requests_button_only_with_requests = None
+    test_no_answer_keeps_the_count_and_asks_again = None
+
+    def test_waiting_and_last_heard(self):
+        peer = full_peer(rx_gate='ui', rx_timeout_min=30)
+        peer = dict(peer, rx_waiting=True, heard_t=time.time() - 120)
+        self.tab.update_snapshot(snap(peer))
+        info = str(self.tab.table.tree.item('MD2XYZ|1', 'values')[-1])
+        self.assertTrue(info.startswith('waiting for reception'), info)
+        self.tab.select_item('MD2XYZ|1')
+        self.tab._show_detail()
+        self.assertIn('Measure only after reception (beacons only (UI), time-out 30 min): last heard 2 min ago  '
+                      'waiting for reception', self.detail())
+
+    def test_nothing_heard_is_the_error(self):
+        peer = dict(full_peer(rx_gate='any', last_error='nothing heard'), rx_waiting=True)
+        with mock.patch.object(*LANG, return_value=0):
+            self.tab.update_snapshot(snap(peer))
+        self.assertEqual(str(self.tab.table.tree.item('MD2XYZ|1', 'values')[-1]), 'nichts gehört')
+
+
+class TestRxGateDialog(unittest.TestCase):
+    PORTS = {1: ('AXIP', 'AXIP'), 2: ('KISS', 'KISS')}
+
+    def setUp(self):
+        self.root = _tk()
+        self.addCleanup(self.root.destroy)
+        p = mock.patch.object(*LANG, return_value=EN)
+        p.start()
+        self.addCleanup(p.stop)
+        self.saved = []
+
+    def dialog(self, link=None, local_only=True):
+        from core.routing.config import getNew_link_cfg
+        from gui.routing import link_dialog
+        link = dict(dict(getNew_link_cfg(), call='MD2XYZ', port_id=2, typ='L-'), **(link or {}))
+        with mock.patch.object(link_dialog.LinkDialog, 'grab_set'):
+            dlg = link_dialog.LinkDialog(self.root, self.PORTS, link, lambda _o, new: self.saved.append(new), [],
+                                         local_only=local_only, new=True)
+        self.addCleanup(lambda: dlg.destroy())
+        dlg.update_idletasks()
+        return dlg
+
+    def choose_type(self, dlg, code):
+        codes = [c for c, _k in dlg._choices]
+        dlg._typ.current(codes.index(code))
+        dlg._typ.event_generate('<<ComboboxSelected>>')
+        dlg.update()
+
+    def test_default_off_preset_ui(self):
+        dlg = self.dialog()
+        self.assertFalse(dlg._rx_on.get())
+        self.assertEqual(dlg._rx_mode.get(), 'beacons only (UI)')
+        self.assertTrue(dlg._rx_mode.instate(['disabled']))
+        self.assertTrue(dlg._rx_timeout_box.instate(['disabled']))
+        self.assertEqual(dlg._rx_timeout.get(), '60')
+        dlg._save()
+        self.assertEqual((self.saved[0]['rx_gate'], self.saved[0]['rx_timeout_min']), ('', 60))
+
+    def test_tick_ui_then_any_with_time_out(self):
+        dlg = self.dialog()
+        dlg._rx_cb.invoke()                     # the click
+        self.assertFalse(dlg._rx_mode.instate(['disabled']))
+        dlg._save()
+        self.assertEqual(self.saved[-1]['rx_gate'], 'ui')
+        dlg = self.dialog()
+        dlg._rx_cb.invoke()
+        dlg._rx_mode.current(1)
+        dlg._rx_timeout.set('120')
+        dlg._save()
+        link = self.saved[-1]
+        self.assertEqual((link['typ'], link['rx_gate'], link['rx_timeout_min']), ('L-', 'any', 120))
+        from core.routing.routing_ui_port import LINK_KEYS
+        self.assertEqual(set(link) - set(LINK_KEYS), set())         # routing.link_put takes it as it is
+
+    def test_stored_value_shown(self):
+        dlg = self.dialog({'rx_gate': 'any', 'rx_timeout_min': 240})
+        self.assertTrue(dlg._rx_on.get())
+        self.assertEqual(dlg._rx_mode.get(), 'every frame')
+        self.assertEqual(dlg._rx_timeout.get(), '240')
+
+    def test_only_for_l_plus_and_l_minus(self):
+        dlg = self.dialog()
+        dlg._rx_cb.invoke()
+        self.choose_type(dlg, 'L')
+        self.assertTrue(dlg._rx_cb.instate(['disabled']))
+        self.assertTrue(dlg._rx_mode.instate(['disabled']))
+        dlg._save()
+        self.assertEqual(self.saved[-1]['rx_gate'], '')
+        dlg = self.dialog({'typ': 'N'}, local_only=False)
+        self.assertTrue(dlg._rx_cb.instate(['disabled']))
+        dlg = self.dialog()
+        self.choose_type(dlg, 'L+')
+        self.assertFalse(dlg._rx_cb.instate(['disabled']))
+
+    def test_time_out_out_of_range_refused(self):
+        dlg = self.dialog()
+        dlg._rx_cb.invoke()
+        for bad in ('5', '1441', 'x', ''):
+            dlg._rx_timeout.set(bad)
+            with mock.patch('gui.routing.link_dialog.messagebox.showerror') as err:
+                dlg._save()
+            self.assertIn('10 to 1440 minutes', err.call_args[0][1], bad)
+        self.assertEqual(self.saved, [])
+
+    def test_texts(self):
+        for key in ('lp_rx_gate', 'lp_rx_ui', 'lp_rx_any', 'lp_rx_timeout', 'lp_rx_waiting', 'lp_rx_never',
+                    'lp_err_nothing_heard', 'lp_rx_line', 'lp_rx_err_timeout'):
+            for lang in range(len(LANG_IND)):
+                self.assertNotEqual(get_strTab(key, lang, warning=False), key, (key, lang))
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')

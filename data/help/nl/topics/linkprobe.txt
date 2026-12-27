@@ -22,3 +22,8 @@ toegevoegd, bijvoorbeeld een TNN die ons met L+ meet.
 poorten, NET/ROM-kwaliteit en frametellers in de bevestiging, nooit roepnamen
 van derden, gebruikers of adressen. Het venster opent ook via Configuratie ›
 lokale stations › „Stille meting …“.
+„Pas meten na ontvangst“ (linkdialoog, alleen L+ en L-, standaard uit): de
+volgende testconnect komt pas als een frame van het andere station op het pad
+van de link gehoord is, naar keuze alleen bakens (UI) of elk frame. De
+linklijst toont „laatst gehoord“ en „wacht op ontvangst“. Na de time-out zonder
+frame zakt de kwaliteit naar 0: „niets gehoord“.

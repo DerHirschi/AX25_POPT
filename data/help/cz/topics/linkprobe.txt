@@ -19,3 +19,8 @@ měřiče lze přidat i ručně, třeba TNN, který nás měří s L+.
 běhu, porty, kvalitu NET/ROM a čítače rámců, nikdy značky třetích stran,
 uživatele ani adresy. Okno otevře i Konfigurace › místní stanice › „Tiché
 měření …“.
+„Měřit až po příjmu“ (dialog linky, jen L+ a L-, výchozí vypnuto): další
+testovací spojení přijde, až bude na cestě linky slyšet rámec protistanice,
+podle volby jen majáky (UI) nebo každý rámec. Seznam linek ukazuje „naposledy
+slyšen“ a „čeká na příjem“. Po časovém limitu bez rámce klesne kvalita na 0:
+„nic neslyšeno“.

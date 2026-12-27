@@ -7,7 +7,8 @@ from tkinter import ttk, messagebox
 
 from ax25.ax25_netrom.codec import is_valid_call, norm_call
 from cfg.popt_config import POPT_CFG
-from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES
+from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES, RX_GATE_TYPES, \
+    RX_TIMEOUT_RANGE, RX_TIMEOUT_DEFAULT
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.common import param_tip
@@ -29,6 +30,7 @@ FILTER_WRAP = 240           # px: texts in the export / transit boxes (side by s
 
 
 WRAP_STYLE = 'RtWrap.TCheckbutton'
+RX_MODES = ('ui', 'any')    # PRIO 112 3.5: the choice beside 'measure only after reception' ('ui' preset)
 
 
 def _wrap(check: ttk.Checkbutton):
@@ -150,6 +152,26 @@ class LinkDialog(tk.Toplevel):
         enabled = ttk.Checkbutton(frm, text=s('rt_chk_enabled'), variable=self._enabled)
         enabled.grid(row=row, column=0, sticky='w')
         tip('enabled', enabled)
+        # PRIO 112 (linkprobe_lmin.md 3.5): L+ / L- measure only after a frame of the peer was heard - in the row
+        # of 'enabled' (a row of its own made the dialog 20 px higher than 1280x720 with 10 % wider fonts)
+        rx = ttk.Frame(frm)
+        rx.grid(row=row, column=1, columnspan=3, sticky='w')
+        gate = str(data.get('rx_gate') or '')
+        self._rx_on = tk.BooleanVar(self, value=gate in RX_MODES)
+        self._rx_cb = ttk.Checkbutton(rx, text=s('lp_rx_gate'), variable=self._rx_on, command=self._update_state)
+        self._rx_cb.pack(side=tk.LEFT)
+        self._rx_mode = ttk.Combobox(rx, state='readonly', width=18,
+                                     values=[s(f'lp_rx_{mode}') for mode in RX_MODES])
+        self._rx_mode.current(RX_MODES.index(gate) if gate in RX_MODES else 0)
+        self._rx_mode.pack(side=tk.LEFT, padx=(6, 6))
+        rx_lbl = ttk.Label(rx, text=s('lp_rx_timeout'))
+        rx_lbl.pack(side=tk.LEFT)
+        self._rx_timeout = tk.StringVar(self, value=str(data.get('rx_timeout_min') or RX_TIMEOUT_DEFAULT))
+        self._rx_timeout_box = ttk.Spinbox(rx, from_=RX_TIMEOUT_RANGE[0], to=RX_TIMEOUT_RANGE[1], increment=10,
+                                           width=6, textvariable=self._rx_timeout)
+        self._rx_timeout_box.pack(side=tk.LEFT, padx=(4, 0))
+        tip('rx_gate', self._rx_cb, self._rx_mode)
+        tip('rx_timeout_min', rx_lbl, self._rx_timeout_box)
         row += 1
         lbl = label('Info:')
         self._info = tk.StringVar(self, value=data['info'])
@@ -234,6 +256,26 @@ class LinkDialog(tk.Toplevel):
         local = ['disabled'] if self._selected_type() in LOCAL_LINK_TYPES else ['!disabled']
         self._export_self_cb.state(local)
         self._transit_self_cb.state(local)
+        # PRIO 112 3.5: only L+ / L-; mode and time-out only with the tick
+        gated = self._selected_type() in RX_GATE_TYPES
+        self._rx_cb.state(['!disabled'] if gated else ['disabled'])
+        on = ['!disabled'] if gated and self._rx_on.get() else ['disabled']
+        self._rx_mode.state(on)                     # 'readonly' stays a flag of its own
+        self._rx_timeout_box.state(on)
+
+    def _rx_values(self):
+        """ (rx_gate, rx_timeout_min) for the link; None if the time-out is out of range """
+        low, high = RX_TIMEOUT_RANGE
+        try:
+            minutes = int(str(self._rx_timeout.get()).strip())
+        except ValueError:
+            return None
+        if not low <= minutes <= high:
+            return None
+        gate = ''
+        if self._selected_type() in RX_GATE_TYPES and self._rx_on.get():
+            gate = RX_MODES[max(0, self._rx_mode.current())]
+        return gate, minutes
 
     def _error(self, key: str, **args):
         messagebox.showerror('Link', self._getTabStr(key).format(**args), parent=self)
@@ -260,6 +302,9 @@ class LinkDialog(tk.Toplevel):
         alias = self._alias.get().strip().upper()
         if alias and norm_alias(alias) != alias.lstrip('#'):
             return self._error('rt_err_alias')
+        rx = self._rx_values()
+        if rx is None:
+            return self._error('lp_rx_err_timeout', low=RX_TIMEOUT_RANGE[0], high=RX_TIMEOUT_RANGE[1])
         link = normalize_link(dict(
             call=call, alias=alias, typ=self._selected_type(), port_id=port_id,
             digis=digis, hidden=self._hidden.get(), enabled=self._enabled.get(),
@@ -269,6 +314,7 @@ class LinkDialog(tk.Toplevel):
             no_transit_with=[self._transit_calls[i] for i in self._transit.curselection()],
             export_self_only=bool(self._export_self.get()),
             transit_self_only=bool(self._transit_self.get()),
+            rx_gate=rx[0], rx_timeout_min=rx[1],
         ))
         if link is None:
             return self._error('rt_err_link_data')

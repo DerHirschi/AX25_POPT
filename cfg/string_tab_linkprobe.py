@@ -108,6 +108,59 @@ STR_TABLE_LINKPROBE = {
         'vor {age}', '{age} ago', '{age} geleden', 'il y a {age}', 'před {age}', '{age} temu', 'há {age}', '{age} fa',
         '{age} назад', '{age} тому', 'hace {age}',
     ),
+    # ---- 3.5 measure only after reception (L+ and L-): link dialog and link list
+    'lp_rx_gate': (
+        'Messung erst nach Empfang', 'Measure only after reception', 'Pas meten na ontvangst',
+        'Mesurer seulement après réception', 'Měřit až po příjmu', 'Mierz dopiero po odbiorze',
+        'Medir só após receção', 'Misura solo dopo la ricezione', 'Измерять только после приёма',
+        'Вимірювати лише після прийому', 'Medir solo tras recepción',
+    ),
+    'lp_rx_ui': (
+        'nur Baken (UI)', 'beacons only (UI)', 'alleen bakens (UI)', 'balises seulement (UI)', 'jen majáky (UI)',
+        'tylko latarnie (UI)', 'só balizas (UI)', 'solo beacon (UI)', 'только маяки (UI)', 'лише маяки (UI)',
+        'solo balizas (UI)',
+    ),
+    'lp_rx_any': (
+        'jeder Rahmen', 'every frame', 'elk frame', 'toute trame', 'každý rámec', 'każda ramka', 'qualquer trama',
+        'ogni frame', 'любой кадр', 'будь-який кадр', 'cualquier trama',
+    ),
+    'lp_rx_timeout': (
+        'Timeout (min):', 'Time-out (min):', 'Time-out (min):', 'Délai (min) :', 'Časový limit (min):',
+        'Limit czasu (min):', 'Tempo limite (min):', 'Timeout (min):', 'Тайм-аут (мин):', 'Тайм-аут (хв):',
+        'Tiempo límite (min):',
+    ),
+    'lp_rx_err_timeout': (
+        'Timeout: {low} bis {high} Minuten.', 'Time-out: {low} to {high} minutes.', 'Time-out: {low} tot {high} minuten.',
+        'Délai : {low} à {high} minutes.', 'Časový limit: {low} až {high} minut.', 'Limit czasu: od {low} do {high} minut.',
+        'Tempo limite: {low} a {high} minutos.', 'Timeout: da {low} a {high} minuti.', 'Тайм-аут: от {low} до {high} минут.',
+        'Тайм-аут: від {low} до {high} хвилин.', 'Tiempo límite: {low} a {high} minutos.',
+    ),
+    'lp_rx_line': (
+        'Messung erst nach Empfang ({mode}, Timeout {min} min): zuletzt gehört {heard}{waiting}',
+        'Measure only after reception ({mode}, time-out {min} min): last heard {heard}{waiting}',
+        'Pas meten na ontvangst ({mode}, time-out {min} min): laatst gehoord {heard}{waiting}',
+        'Mesure après réception ({mode}, délai {min} min) : dernière écoute {heard}{waiting}',
+        'Měření až po příjmu ({mode}, limit {min} min): naposledy slyšen {heard}{waiting}',
+        'Pomiar po odbiorze ({mode}, limit {min} min): ostatnio słyszany {heard}{waiting}',
+        'Medição após receção ({mode}, limite {min} min): ouvido por último {heard}{waiting}',
+        'Misura dopo ricezione ({mode}, timeout {min} min): ultimo ascolto {heard}{waiting}',
+        'Измерение после приёма ({mode}, тайм-аут {min} мин): последний раз слышен {heard}{waiting}',
+        'Вимірювання після прийому ({mode}, тайм-аут {min} хв): востаннє чутно {heard}{waiting}',
+        'Medición tras recepción ({mode}, límite {min} min): oído por última vez {heard}{waiting}',
+    ),
+    'lp_rx_waiting': (
+        'wartet auf Empfang', 'waiting for reception', 'wacht op ontvangst', 'attend une réception', 'čeká na příjem',
+        'czeka na odbiór', 'à espera de receção', 'in attesa di ricezione', 'ждёт приёма', 'чекає на прийом',
+        'esperando recepción',
+    ),
+    'lp_rx_never': (
+        'noch nie', 'never yet', 'nog nooit', 'jamais encore', 'zatím nikdy', 'jeszcze nigdy', 'ainda nunca',
+        'non ancora', 'ещё ни разу', 'ще жодного разу', 'aún nunca',
+    ),
+    'lp_err_nothing_heard': (
+        'nichts gehört', 'nothing heard', 'niets gehoord', 'rien entendu', 'nic neslyšeno', 'nic nie słychać',
+        'nada ouvido', 'niente ascoltato', 'ничего не слышно', 'нічого не чутно', 'nada oído',
+    ),
     # ---- the button in the link list and on the configuration page
     'lp_btn_requests': (
         'Anfragen ({n})', 'Requests ({n})', 'Verzoeken ({n})', 'Demandes ({n})', 'Žádosti ({n})', 'Prośby ({n})',

@@ -7,7 +7,8 @@ import core.routing.param_doc as param_doc
 
 NODE = dict(enabled='enabled', node_call='node_call', alias='alias')
 LINK_FIELDS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
-               'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only')
+               'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only',
+               'rx_gate', 'rx_timeout_min')    # PRIO 112 3.5: L+ / L- measure only after reception
 LOCAL_FIELDS = ('call', 'alias', 'typ', 'hidden', 'enabled')
 AUTO_VALUES = ('max_km', 'max_links', 'idle_min')
 AUTO_SWITCHES = ('enabled', 'unknown', 'lock_export', 'lock_transit')

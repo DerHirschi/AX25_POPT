@@ -21,3 +21,8 @@ przez L+.
 czas pracy, porty, jakość NET/ROM i liczniki ramek, nigdy znaków osób trzecich,
 użytkowników ani adresów. Okno otwiera też Konfiguracja › stacje lokalne ›
 „Cichy pomiar …“.
+„Mierz dopiero po odbiorze” (okno łącza, tylko L+ i L-, domyślnie wył.):
+następne połączenie testowe przychodzi dopiero, gdy na drodze łącza słychać
+ramkę drugiej stacji, do wyboru tylko latarnie (UI) lub każda ramka. Lista
+łączy pokazuje „ostatnio słyszany” i „czeka na odbiór”. Po limicie czasu bez
+ramki jakość spada do 0: „nic nie słychać”.

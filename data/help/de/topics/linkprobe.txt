@@ -22,3 +22,8 @@ Hand eintragen, etwa ein TNN, der uns mit L+ misst.
 Ports, NET/ROM-Qualität und Frame-Zähler in die Bestätigung, nie Rufzeichen
 Dritter, Nutzer oder Adressen. Das Fenster öffnet auch Konfiguration › Lokale
 Stationen › „Leise Messung …“.
+„Messung erst nach Empfang“ (Link-Dialog, nur L+ und L-, ab Werk aus): der
+nächste Test-Connect kommt erst, wenn ein Rahmen der Gegenstation auf dem Weg
+des Links gehört wurde, wahlweise nur Baken (UI) oder jeder Rahmen. Die
+Linkliste zeigt „zuletzt gehört“ und „wartet auf Empfang“. Nach dem Timeout
+ohne Rahmen fällt die Qualität auf 0: „nichts gehört“.

@@ -24,3 +24,9 @@ durée de marche, ports, qualité NET/ROM et compteurs de trames dans la
 confirmation, jamais d'indicatifs tiers, d'utilisateurs ni d'adresses. La
 fenêtre s'ouvre aussi par Configuration › stations locales › « Mesure discrète
 … ».
+« Mesurer seulement après réception » (dialogue du lien, L+ et L- seulement,
+désactivé par défaut) : la connexion de test suivante ne vient qu’après une
+trame de l’autre station entendue sur le chemin du lien, au choix balises
+seulement (UI) ou toute trame. La liste des liens montre « dernière écoute » et
+« attend une réception ». Après le délai sans trame, la qualité tombe à 0 : «
+rien entendu ».

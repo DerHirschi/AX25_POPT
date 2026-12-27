@@ -128,6 +128,9 @@ class LinksTab(ttk.Frame):
             full = self._addr.get(f"{peer['call']}|{peer['port_id']}", {})
             last_error = lpm.error_text(full.get('last_error', peer['last_error']), s)    # PRIO 112: noack
             info = last_error or full.get('info', peer['info'])
+            if not last_error and lpm.rx_waiting(peer):
+                # PRIO 112 3.5: due, but nothing of the peer heard yet - the measurement waits
+                info = f"{s('lp_rx_waiting')}  {info}".strip()
             if not last_error and peer.get('inp_hint'):
                 # R69 B3 (KOORDINATION>GUI-208): the neighbour speaks INP on a link that is no type I
                 info = f"{s('rt_inp_hint')}  {info}".strip()
@@ -219,6 +222,9 @@ class LinksTab(ttk.Frame):
         probe = lpm.detail_line(peer, s)            # PRIO 112: L- - probe state, RTT of the data, the other side
         if probe:
             lines.append(probe)
+        rx = lpm.rx_line(peer, s)                   # PRIO 112 3.5: measured only after reception, last heard
+        if rx:
+            lines.append(rx)
         lines += [
             s('rt_link_detail_4').format(soft=peer['version'] or '-', maxt=peer['maxtime'],
                                          routes=peer['num_routes'],

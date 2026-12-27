@@ -23,3 +23,9 @@ esempio un TNN che ci misura con L+.
 di attività, porte, qualità NET/ROM e contatori di frame nella conferma, mai
 nominativi di terzi, utenti o indirizzi. La finestra si apre anche da
 Configurazione › stazioni locali › «Misura silenziosa …».
+«Misura solo dopo la ricezione» (dialogo del collegamento, solo L+ e L-, spento
+di default): la connessione di prova successiva arriva solo dopo un frame
+dell’altra stazione ascoltato sul percorso del collegamento, a scelta solo
+beacon (UI) o ogni frame. L’elenco mostra «ultimo ascolto» e «in attesa di
+ricezione». Dopo il timeout senza frame la qualità scende a 0: «niente
+ascoltato».

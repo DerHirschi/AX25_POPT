@@ -22,3 +22,8 @@ que nos mede com L+.
 de funcionamento, portas, qualidade NET/ROM e contadores de tramas na
 confirmação, nunca indicativos de terceiros, utilizadores ou endereços. A
 janela também abre em Configuração › estações locais › „Medição silenciosa …“.
+«Medir só após receção» (diálogo da ligação, só L+ e L-, desligado por
+omissão): a ligação de teste seguinte só vem depois de ouvida uma trama da
+outra estação no caminho da ligação, à escolha só balizas (UI) ou qualquer
+trama. A lista mostra «ouvido por último» e «à espera de receção». Após o tempo
+limite sem trama a qualidade cai para 0: «nada ouvido».

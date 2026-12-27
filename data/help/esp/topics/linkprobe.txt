@@ -23,3 +23,8 @@ tiempo en marcha, puertos, calidad NET/ROM y contadores de tramas en la
 confirmación, nunca indicativos de terceros, usuarios ni direcciones. La
 ventana también se abre desde Configuración › estaciones locales › «Medición
 silenciosa …».
+«Medir solo tras recepción» (diálogo del enlace, solo L+ y L-, apagado por
+defecto): la siguiente conexión de prueba llega solo después de oír una trama
+de la otra estación en el camino del enlace, a elegir solo balizas (UI) o
+cualquier trama. La lista muestra «oído por última vez» y «esperando
+recepción». Tras el tiempo límite sin trama la calidad cae a 0: «nada oído».
