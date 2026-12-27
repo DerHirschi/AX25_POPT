@@ -67,6 +67,24 @@ class FacadeTest(unittest.TestCase):
         self.send('close')
         self.assertEqual(up.gpio_client(self.core, PEER)['state'], 'none')
 
+    def test_discard(self):
+        """ op discard: the collected entries of the peer go, nothing is sent (KOORDINATION R72, window button) """
+        self.assertEqual(up.gpio_client(self.core, PEER)['wanted'], 0)              # neutral row too
+        self.send('open', own=OP, port_id=0)
+        self.send('refresh')                                                        # LIST out: SETs collected
+        self.send('set', pin=17, value=1, dur=60)
+        self.send('pulse', pin=22, ms=200)
+        self.assertEqual(up.gpio_client(self.core, PEER)['wanted'], 2)
+        self.assertEqual(self.send('discard'), {'ok': True, 'dropped': 2})
+        self.assertEqual(up.gpio_client(self.core, PEER)['wanted'], 0)
+        self.hub.run(up._client(self.core, PEER))
+        self.assertEqual(self.gpio.writes, [])
+        self.assertEqual(self.gpio.pulses, [])
+        self.assertEqual(self.send('discard'), {'ok': True, 'dropped': 0})
+        self.send('close')
+        with self.assertRaises(up.JobFailed):                                       # no client open
+            self.send('discard')
+
     def test_bad_values(self):
         for kw in ({'vias': 'A1,B2,C3'}, {'own': ''}, {'own': 'MD1 OPR'}, {'port_id': -1}):
             args = dict(own=OP, port_id=0)

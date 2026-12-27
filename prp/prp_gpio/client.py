@@ -103,6 +103,25 @@ class GpioClient:
         self.tick()
         return True
 
+    def discard(self) -> int:
+        """ drops what is collected and not sent yet (the SET entries and queued PULSEs), sends nothing; their
+        pins lose the 'sent' mark unless the open request carries them -> the number dropped """
+        with self._lock:
+            self._take_answers()
+            pulses = [op for op in self._queue if op[0] == 'pulse']
+            pins = list(self._wanted) + [op[1] for op in pulses]
+            dropped = len(self._wanted) + len(pulses)
+            self._wanted = {}
+            self._queue = [op for op in self._queue if op[0] != 'pulse']
+            keep = set(self._pins_of(self._open)) if self._open is not None else set()
+            for pin in pins:
+                if pin not in keep and self._pending.get(pin) == 'sent':
+                    del self._pending[pin]
+            return dropped
+
+    def _unsent(self) -> int:
+        return len(self._wanted) + sum(1 for op in self._queue if op[0] == 'pulse')
+
     def set_interval(self, minutes) -> bool:
         if minutes not in INTERVALS:
             return False
@@ -274,5 +293,6 @@ class GpioClient:
                 age = int(self.age_s + self._clock() - self.stamp)
             return {'peer': self.peer, 'own': self.own, 'port_id': self.port_id, 'vias': list(self.vias),
                     'svc_ver': self.svc_ver, 'layout': lay is not None, 'busy': self._open is not None,
-                    'age_s': age, 'interval': self._interval, 'error': self.error, 'pins': pins,
+                    'age_s': age, 'interval': self._interval, 'error': self.error, 'wanted': self._unsent(),
+                    'pins': pins,
                     'head_sensors': head}

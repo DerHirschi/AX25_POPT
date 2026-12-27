@@ -110,7 +110,7 @@ def _client(core, peer):
 
 def _neutral(peer) -> dict:
     return {'state': 'none', 'peer': str(peer or '').upper(), 'own': '', 'port_id': -1, 'vias': [],
-            'svc_ver': None, 'layout': False, 'busy': False, 'age_s': None, 'interval': 0, 'error': '',
+            'svc_ver': None, 'layout': False, 'busy': False, 'age_s': None, 'interval': 0, 'error': '', 'wanted': 0,
             'pins': [], 'head_sensors': []}
 
 
@@ -128,10 +128,11 @@ def gpio_client(core, peer):
 @command('prp.gpio_client_send', role='admin', local_only=True, result=True,
          args={'peer': str, 'op': str, 'own': (str, ''), 'port_id': (int, -1), 'vias': (str, ''),
                'pin': (int, -1), 'value': (int, 0), 'dur': (int, 0), 'ms': (int, 0), 'minutes': (int, 0)},
-         choices={'op': ('open', 'close', 'tick', 'refresh', 'set', 'pulse', 'interval')})
+         choices={'op': ('open', 'close', 'tick', 'refresh', 'set', 'pulse', 'interval', 'discard')})
 def gpio_client_send(core, peer, op, own, port_id, vias, pin, value, dur, ms, minutes):
-    """ one op of the remote GPIO window (open, close, tick, refresh, set, pulse, interval); ValueError for a bad
-    value, JobFailed when no client is open or PRP over UI is not running """
+    """ one op of the remote GPIO window (open, close, tick, refresh, set, pulse, interval, discard); ValueError for
+    a bad value, JobFailed when no client is open or PRP over UI is not running. discard drops the collected,
+    unsent entries of the peer and sends nothing: {'ok': True, 'dropped': n} """
     peer = _call(peer, 'peer')
     if op == 'open':
         return _open(core, peer, own, port_id, vias)
@@ -145,6 +146,8 @@ def gpio_client_send(core, peer, op, own, port_id, vias, pin, value, dur, ms, mi
         return {'ok': True}
     if op == 'refresh':
         return {'ok': cli.refresh()}
+    if op == 'discard':
+        return {'ok': True, 'dropped': cli.discard()}
     if op == 'interval':
         if not cli.set_interval(minutes):
             raise ValueError('minutes: 0, 5, 15 or 60')

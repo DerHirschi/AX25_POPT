@@ -253,6 +253,9 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
   - `rows()` for the GUI.
 - Clicks in the GUI are collected while a request is open and leave as one SET (up to 8 entries); a newer value
   for the same pin replaces the older one.
+- `discard()` (R72, the window's "Pending (n) / Discard"): drops what is collected and not sent yet - the SET
+  entries and queued PULSEs - and sends nothing. Their pins lose the `sent` mark, unless the request already out
+  carries them; that request is not touched, its answer comes as usual. `rows()['wanted']` is the number not sent.
 - **Polling:**
   - by hand at most every 10 s;
   - automatic off / 5 / 15 / 60 min; the default is off;
@@ -260,7 +263,8 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
 - The layout is cached per peer with its CRC (`data/prp_gpio_layouts.json`, no secrets).
 - **Facade** (local only, admin, CORE_ONLY like the shell client):
   - `prp.gpio_client(peer)`: query, the rows of section 11;
-  - `prp.gpio_client_send(peer, op, ...)`: command.
+  - `prp.gpio_client_send(peer, op, ...)`: command; op `open`, `close`, `tick`, `refresh`, `set`, `pulse`,
+    `interval`, `discard` (answer `{'ok': True, 'dropped': n}`).
 - A remote GUI never drives remote GPIO; that is the same rule as the console of appendix D.
 
 ## 8. Byte budget at 1200 Bd and mixed operation
@@ -427,6 +431,7 @@ The header line carries:
 - the peer and its port/path, at most 2 digis;
 - the key state (key there, last tag error);
 - the "Refresh" button and the automatic interval;
+- `wanted`: entries collected and not sent yet ("Pending (n) / Discard", op `discard`);
 - `SVC_VER`.
 
 ## 12. Open points
@@ -470,6 +475,6 @@ Fixed with the build (R72), so that tests can bind without reading the code. All
 | Switch | `prp.prp_gpio.wiring.switch_on()` (`prp_cfg.ui_gpio_enabled` exactly True), `gpio_enabled()` = switch and PRP over UI available |
 | GPIO side | `prp.prp_gpio.backend.get_backend(core)`; the interface of section 9 in that module's docstring |
 | CLI | `cli.cli_commands.cli_cmd_gpio.CliCmdGpio.cmd_gpio()`, command `GPIO` in `cli.cli_const.CLI_SYSOP_ONLY_CMDS`; rights through `cliMain.sysop_right(name, login_too=True)`, audit `wiring.make_audit('cli')` |
-| Client (operator) | `prp.prp_gpio.client.GpioClient(hub, own, peer, port_id, vias=(), clock=time.monotonic, layouts=None)`: `refresh()`, `set_pin(pin, value, dur_s)`, `pulse(pin, ms)`, `set_interval(min)`, `tick()`, `rows()` (section 11). Errors in `rows()['error']`: `E_PATH = 'path_too_long'` (more than 2 vias, nothing sent; the pin shows `refused:path_too_long`), `E_NO_KEY`, `E_NO_ANSWER`, `E_BAD_ANSWER`, `E_BUSY_PEER`, else the status name |
+| Client (operator) | `prp.prp_gpio.client.GpioClient(hub, own, peer, port_id, vias=(), clock=time.monotonic, layouts=None)`: `refresh()`, `set_pin(pin, value, dur_s)`, `pulse(pin, ms)`, `set_interval(min)`, `discard() -> dropped`, `tick()`, `rows()` (section 11; `rows()['wanted']` = not sent yet). Errors in `rows()['error']`: `E_PATH = 'path_too_long'` (more than 2 vias, nothing sent; the pin shows `refused:path_too_long`), `E_NO_KEY`, `E_NO_ANSWER`, `E_BAD_ANSWER`, `E_BUSY_PEER`, else the status name |
 | Names (T4) | `prp.prp_gpio.client.show_name(text)`: one line - CR, LF and TAB shown as `\x0d`, `\x0a`, `\x09` - then `clean_output` of appendix D (ESC as `␛`, other control and bidi characters as `\xNN` / `\uNNNN`), cut to `NAME_SHOW` = 12 |
-| Window facade | `prp.gpio_client(peer)` and `prp.gpio_client_send(peer, op, ...)` in `prp.prp_gpio.ui_port` (admin, local only, CORE_ONLY) |
+| Window facade | `prp.gpio_client(peer)` and `prp.gpio_client_send(peer, op, ...)` in `prp.prp_gpio.ui_port` (admin, local only, CORE_ONLY); op `discard` -> `{'ok': True, 'dropped': n}`, nothing sent |

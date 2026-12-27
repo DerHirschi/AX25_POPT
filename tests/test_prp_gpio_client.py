@@ -142,6 +142,37 @@ class ClientTest(unittest.TestCase):
             self.assertTrue(self.cli.set_pin(pin, 1, 1))
         self.assertFalse(self.cli.set_pin(20, 1, 1))                # at most 8 entries in one SET
 
+    def test_discard_drops_unsent_sends_nothing(self):
+        """ KOORDINATION R72: the window's "Pending (n) / Discard" - collected SET entries and queued PULSEs go,
+        nothing leaves; the request already out is not touched """
+        self.cli.refresh()                                          # LIST is out: clicks are collected
+        self.cli.set_pin(17, 1, 600)
+        self.cli.set_pin(22, 1, 60)
+        self.cli.pulse(27, 200)
+        self.assertEqual(self.cli.rows()['wanted'], 3)
+        self.assertEqual(self.pin(17)['pending'], 'sent')
+        self.assertEqual(self.cli.discard(), 3)
+        rows = self.cli.rows()
+        self.assertEqual((rows['wanted'], self.pin(17)['pending'], self.pin(27)['pending']), (0, '', ''))
+        self.hub.run(self.cli)
+        self.assertNotIn(P.T_SET, self.hub.sent)
+        self.assertNotIn(P.T_PULSE, self.hub.sent)
+        self.assertEqual(self.hub.sent, [P.T_LIST, P.T_READ, P.T_SENS])   # the refresh still runs
+        self.assertEqual(self.gpio.writes, [])
+        self.assertEqual(self.gpio.pulses, [])
+        self.assertEqual(self.cli.discard(), 0)                     # nothing left: nothing to drop
+
+    def test_discard_keeps_the_open_request(self):
+        self.cli.set_pin(17, 1, 600)                                # goes out at once
+        self.assertEqual(self.hub.sent, [P.T_SET])
+        self.cli.set_pin(17, 0, 0)                                  # collected behind the open SET
+        self.assertEqual(self.cli.discard(), 1)
+        self.assertEqual(self.pin(17)['pending'], 'sent')           # the open SET still carries pin 17
+        self.hub.run(self.cli)
+        self.assertEqual(self.hub.sent, [P.T_SET])
+        self.assertEqual([w[:3] for w in self.gpio.writes], [(17, 1, 600)])
+        self.assertEqual(self.pin(17)['pending'], 'confirmed')
+
     def test_no_answer_unconfirmed(self):
         self.hub.drop = True
         self.cli.pulse(17, 100)
