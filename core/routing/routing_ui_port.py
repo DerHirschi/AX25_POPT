@@ -36,7 +36,7 @@ def _plain(value, depth=0):
     return str(value)
 
 
-@query('routing.status', role='operator', local_only=True)
+@query('routing.status', role='operator', local_only=True, any_thread=True)
 def _routing_status(core):
     """ routing status for the side frame: {status, peers, circuits, ip, traffic, parts} of the last published
     snapshot, None without a routing engine or before the worker published these parts """
@@ -96,7 +96,7 @@ def _routing_health_state(core):
     return _routing_health(core)
 
 
-@query('routing.health', role='operator', local_only=True)
+@query('routing.health', role='operator', local_only=True, any_thread=True)
 def _routing_health(core):
     """ state of the router icon (GUI-177): {enabled, level off|ok|warn, links_up, links_total, problem, present}
     (present: this PoPT has a routing engine at all, the routing window says so).
@@ -211,7 +211,7 @@ PING_PACE = _Pace(gap=5.0, burst=10, window=60.0)
 PACE_TEXT = 'too many requests, try again in a few seconds'
 
 
-@query('routing.snapshot', role='operator', args={'parts': list}, local_only=True)
+@query('routing.snapshot', role='operator', args={'parts': list}, local_only=True, any_thread=True)
 def _routing_snapshot(core, parts):
     """ the routing window's data: the asked parts of the last published snapshot as plain data, plus parts and
     time; None without a routing engine or before the worker published them (ask again in the next round) """
@@ -235,7 +235,7 @@ def _routing_snapshot(core, parts):
 PART_KEYS = {'heard': 'heard_nodes'}
 
 
-@query('routing.link_addresses', role='admin', local_only=True)
+@query('routing.link_addresses', role='admin', local_only=True, any_thread=True)
 def _link_addresses(core):
     """ the AXIP addresses and full texts of the link rows (admin): {'CALL|port_id': {host, port, info,
     last_error}}; {} before the peers are published """

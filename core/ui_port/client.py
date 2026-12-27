@@ -174,6 +174,8 @@ class LocalClient(_CoreSideClient):
             return 0
         if way == 'value':
             tickets.answer(ticket, True, '', value)
+        elif way == 'failed':           # R73: an any_thread query that failed here - as a failed job
+            tickets.answer(ticket, False, value, None)
         else:                   # R69: a ticket given up frees the core's place too (queries.give_up)
             client_id, job_id = self.client_id, value
             tickets.on_give_up(ticket, lambda: queries.give_up(client_id, job_id))

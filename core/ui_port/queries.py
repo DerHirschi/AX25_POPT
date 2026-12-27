@@ -46,6 +46,7 @@ from cfg.logger_config import logger
 from core.ui_port import leaks, secret_gate
 from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
 from core.ui_port.jobs import JobFailed
+from core.ui_port.jobs import _log_failure as _log_job_failure
 from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
@@ -72,7 +73,7 @@ NET_ERROR = 'the query failed (details in the log of the station)'
 
 
 class _Query(Command):
-    __slots__ = ('kind', 'dirty_on', 'refresh_s')
+    __slots__ = ('kind', 'dirty_on', 'refresh_s', 'any_thread')
 
 
 SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
@@ -80,15 +81,17 @@ QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
 def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False,
-              with_client=False, secret_result=False):
+              with_client=False, secret_result=False, any_thread=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
+    if any_thread and (kind == 'snapshot' or slow):
+        raise ValueError(f'{name!r}: any_thread is for short job queries only')
     role_rank(role)
     if with_client and kind == 'snapshot':
         raise ValueError(f'{name!r}: a snapshot is built once for every client - with_client is for queries only')
     q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip(),
                with_client=with_client, secret_result=secret_result)
-    q.kind, q.dirty_on = kind, tuple(dirty_on)
+    q.kind, q.dirty_on, q.any_thread = kind, tuple(dirty_on), bool(any_thread)
     q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
     if kind == 'snapshot':
@@ -106,13 +109,34 @@ def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refr
 
 
 def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False,
-          secret_result: bool = False):
+          secret_result: bool = False, any_thread: bool = False):
     """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = local only (R66).
     slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
     with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b).
     secret_result: the answer is a secret by itself - refused for the network before it runs (421) """
     return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
-                                 with_client=with_client, secret_result=secret_result)
+                                 with_client=with_client, secret_result=secret_result, any_thread=any_thread)
+
+
+# R73 PRIO (routing window empty): queries that only copy data a worker published as a whole and never changes
+# afterwards - safe in any thread. A local caller gets the answer at once in its own thread, not after the next
+# core round. Every name here was checked for that; the flag on any other query is refused by a test.
+ANY_THREAD_QUERIES = frozenset({'routing.status', 'routing.health', 'routing.snapshot', 'routing.link_addresses'})
+
+
+def _any_thread(q, origin) -> bool:
+    """ the query runs in the caller's thread: flagged, checked, and asked locally (the network keeps the job way
+    and its wire form) """
+    return origin == 'local' and bool(getattr(q, 'any_thread', False)) and q.name in ANY_THREAD_QUERIES
+
+
+def _run_here(core, origin, rec, q, args, gate):
+    """ an any_thread query in the caller's thread: the rate bucket of a snapshot, then the answer as a job gives
+    it """
+    refused = rec.take_rate()
+    if refused:
+        raise QueryRefused(f'{q.name}: {refused}')
+    return _sized(q.name, _answer(origin, f'{rec.id}:?{q.name}', lambda: q.call(core, rec.id, args), gate))
 
 
 SNAPSHOT_SLOW_S = 0.1      # F6 (live log 2.127.88): a snapshot build over this is logged with its name
@@ -280,7 +304,8 @@ _async_numbers = itertools.count(1)
 def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None,
                  reveal: bool = False):
     """ S3.4c query_async, core side: the same checks as run_query (QueryRefused before anything runs), then the
-    query is queued and never waited for. A snapshot: ('value', frozen value) at once. Else ('job', job id):
+    query is queued and never waited for. A snapshot: ('value', frozen value) at once; R73: a local any_thread
+    query ('value', answer) or ('failed', error text) at once, in the caller's thread. Else ('job', job id):
     deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
     - the answer goes out as job_done with result to this client only (tag = client id). At most
     clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
@@ -294,6 +319,16 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
         return 'value', _for(origin, snaps.get(name)[1], gate)
+    if _any_thread(q, origin):
+        try:
+            return 'value', _run_here(core, origin, rec, q, args, gate)
+        except QueryRefused:
+            raise
+        except JobFailed as ex:
+            return 'failed', str(ex)
+        except Exception as ex:         # noqa: BLE001  as a failed job: logged (first time with traceback), not raised
+            _log_job_failure(f'{rec.id}:?{name}', ex)
+            return 'failed', f'{type(ex).__name__}: {ex}'
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
@@ -398,6 +433,8 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         return _for(origin, snaps.get(name)[1], gate)
     if q.slow:
         return _run_slow(core, origin, rec, q, args, gate)
+    if _any_thread(q, origin):
+        return _run_here(core, origin, rec, q, args, gate)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
         return _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args), gate)
     jobs = getattr(core, 'ui_jobs', None)
