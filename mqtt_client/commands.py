@@ -158,8 +158,10 @@ class CommandGate:
         if on is None:
             return self._deny_pin(pin, 'bad_value')
         item = self._gpio.pin(pin)
-        if item is None or not item.get('out') or item.get('switchable') is not True:
-            return self._deny_pin(pin, 'not_allowed')       # the gate checks again; this only saves the queue
+        # SECURITY>WEB-62 KANN 2: OFF of an output goes to the gate even when it is not switchable (any more) - the
+        # gate decides; ON only for switchable outputs. The gate checks everything again; this only saves the queue.
+        if item is None or not item.get('out') or (on and item.get('switchable') is not True):
+            return self._deny_pin(pin, 'not_allowed')
         if not self._gpio.submit(pin, on):
             return self._drop(DROP_FLOOD, DROP_FLOOD)        # worker queue full: refused at once, never waits
         self.done += 1

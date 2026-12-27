@@ -135,8 +135,10 @@ reason: ok, not_allowed, not_set_up, unknown, alt, conflict, no_worker, busy (no
 - `pins()` and `set()` run only in the worker thread `popt-mqtt-gpio`, never in the network thread: the network
   thread reads the last pin list (read again every 5 s and after every job) and puts jobs into a queue of 4. A
   full queue refuses at once (flood); nothing waits.
-- Before the queue: a pin that is not in the list, an input, or not switchable is refused (`not_allowed`); a
-  payload other than `ON`/`OFF` is refused (`bad_value`). `set()` checks everything again.
+- Before the queue: a pin that is not in the list or an input is refused (`not_allowed`), `ON` also for an
+  output that is not switchable; `OFF` of an output goes to the gate even when it is not switchable (any more),
+  the gate decides. A payload other than `ON`/`OFF` is refused (`bad_value`). `set()` checks everything again.
+  Refusals before the queue get no audit line, only the security counters.
 - Audit: every attempt that reached `set()` gives `audit('mqtt', 'gpio_set', pin=<n>, value=0|1, result=<reason>)`.
 - Security: refusals go once a minute as `mqtt_cmd_denied` with `dropped`, `pin` and `err` (the reason), one line
   per pin and reason, at most 8 lines (the rest in the sum line); `busy` counts as flood.
@@ -305,7 +307,8 @@ the others only when changed and at most every `publish_interval_s`.
    spaces, all runs of white space one space, no space at the ends; ESC → `␛`; other C0, DEL and C1 → `\xNN`;
    bidi controls → `\uNNNN`; longer than 200 characters → the first 199 plus `…`. Empty → `denied`; else
    `notify("MQTT: " + text)`
-7. `gpio_out/<pin>` (2.5): pin `[0-9]{1,2}`, else `denied`; then `bad_value` / `not_allowed` / queue full = `flood`
+7. `gpio_out/<pin>` (2.5): pin `[0-9]{1,2}`, else `denied`; then `bad_value` (payload), `not_allowed` (not in the
+   list, an input, or `ON` to a pin that is not switchable), queue full = `flood`
 8. anything else → `denied`
 
 `flush()`, at most once per 60 s: `report("mqtt_flood", {"dropped": n, "limit": 120})` if any flood, then

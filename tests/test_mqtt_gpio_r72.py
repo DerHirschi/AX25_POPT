@@ -204,6 +204,16 @@ class TestGate(Fresh):
             ('mqtt_cmd_denied', {'dropped': 1, 'pin': 18, 'err': 'not_allowed'}),
             ('mqtt_cmd_denied', {'dropped': 1, 'pin': 22, 'err': 'not_allowed'})])
 
+    def test_off_of_an_output_goes_to_the_gate(self):
+        """ SECURITY>WEB-62 KANN 2: OFF of an output that is not switchable (any more) reaches the gate, which decides """
+        self.assertEqual(self.send(18, b'OFF'), K.DONE)
+        self.assertEqual(self.send(22, b'OFF'), K.DONE)
+        self.assertEqual(self.send(4, b'OFF'), K.DROP_DENIED)            # an input: never
+        self.assertEqual(self.send(5, b'OFF'), K.DROP_DENIED)            # not in the list: never
+        self.bridge.run_once()
+        self.assertEqual(self.gate.calls, [(18, False), (22, False)])
+        self.assertEqual([r[2] for r in self.bridge.take_results()], ['not_allowed', 'not_allowed'])
+
     def test_queue_full_is_flood_never_waits(self):
         results = [self.send(17 if i % 2 else 23, b'ON') for i in range(G.QUEUE_MAX + 2)]
         self.assertEqual(results, [K.DONE] * G.QUEUE_MAX + [K.DROP_FLOOD] * 2)
