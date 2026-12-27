@@ -264,6 +264,7 @@ class SetupCenter:
         self._opener = opener
         self._on_close = on_close
         self._closed = False
+        self._watched = set()                  # windows opened by a fix or tile: closing one checks again
         self.findings = []
         self.win = tk.Toplevel(master)
         try:
@@ -492,7 +493,36 @@ class SetupCenter:
             logger.error(f'Setup center: open {name}: {ex!r}', exc_info=True)
             return None
         self._show_core_state(out is None and self._core_missing())
+        self._watch(out)
         return out
+
+    REFRESH_AFTER_MS = 150      # the closed window's save is through (the wizard shows the core's result first)
+
+    def _watch(self, out):
+        """ center hunt R72: a fixed finding goes at once - the window a fix or tile opened (settings window,
+        wizard, routing window) checks again when it closes, also when the focus then goes to the main window
+        and not back here (before: only <FocusIn> of this window, the old finding stayed) """
+        top = out if isinstance(out, tk.Misc) else getattr(out, 'win', None)
+        if not isinstance(top, tk.Misc):
+            return
+        try:
+            top = top.winfo_toplevel()
+            if top is self.win or str(top) in self._watched:
+                return
+            top.bind('<Destroy>', lambda ev, t=top: self._watched_closed(ev, t), add='+')
+            self._watched.add(str(top))
+        except tk.TclError:
+            pass
+
+    def _watched_closed(self, event, top):
+        if event.widget is not top:
+            return              # a child of the window went, not the window
+        self._watched.discard(str(top))
+        if not self._closed:
+            try:
+                self.win.after(self.REFRESH_AFTER_MS, self.refresh)
+            except tk.TclError:
+                pass
 
     def _show_core_state(self, missing: bool):
         try:

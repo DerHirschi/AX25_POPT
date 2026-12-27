@@ -151,6 +151,94 @@ class TestRemoteCenter(unittest.TestCase):
         rc.assert_not_called()
 
 
+class TestFixedFindingGoes(unittest.TestCase):
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.tk = tk
+        self.addCleanup(_destroy, self.root)
+        self.root.withdraw()
+        self.findings = [sc.Finding(sc.LEVEL_ERROR, 'wz_ck_no_port', (), sc.FIX_PORT, '')]
+        self.opened = []
+        from gui.wizard.center_app import SetupCenter
+        self.win = SetupCenter(self.root, lang=0, check=lambda: list(self.findings), opener=self._open,
+                               modules=lambda: 'all', core_missing=lambda: False, core_reset=lambda: None)
+        self.win.REFRESH_AFTER_MS = 1
+        self.win.win.unbind('<FocusIn>')         # only the watch checks again here (the focus way: r67 tests)
+        self.addCleanup(self.win.close)
+
+    def _open(self, name):
+        top = self.tk.Toplevel(self.root)
+        self.tk.Label(top, text=name).pack()
+        self.opened.append(top)
+        return top
+
+    def _settle(self):
+        for _ in range(5):
+            self.root.update()
+            self.root.after(5)
+        self.root.update()
+
+    def _rows(self):
+        return [self.win.tree.item(i, 'values')[0] for i in self.win.tree.get_children()]
+
+    def test_closing_the_fix_window_checks_again(self):
+        self.win.refresh()
+        self.assertEqual(len(self.win.findings), 1)
+        self.win.tree.selection_set('0')
+        self.win.fix()
+        self.assertEqual(len(self.opened), 1)
+        self.findings = []                       # the user saved the fix in the window ...
+        self.opened[0].destroy()                 # ... and closed it; the focus goes elsewhere
+        self._settle()
+        self.assertEqual(self.win.findings, [])
+        self.assertEqual(self._rows(), [self.win._t('wz_sc_all_ok')])
+
+    def test_a_child_going_does_not_check(self):
+        self.win.refresh()
+        self.win.tree.selection_set('0')
+        self.win.fix()
+        with mock.patch.object(self.win, 'refresh') as ref:
+            self.opened[0].winfo_children()[0].destroy()
+            self._settle()
+            ref.assert_not_called()
+
+    def test_wizard_object_with_win(self):
+        holder = mock.Mock()
+        holder.win = self.tk.Toplevel(self.root)
+        self.win._watch(holder)
+        with mock.patch.object(self.win, 'refresh') as ref:
+            holder.win.destroy()
+            self._settle()
+            ref.assert_called_once()
+
+    def test_watched_once_and_not_self(self):
+        top = self.tk.Toplevel(self.root)
+        self.win._watch(top)
+        self.win._watch(top)                     # a reused settings window: one watch
+        self.win._watch(self.win.win)
+        self.win._watch(None)
+        self.win._watch('x')
+        self.assertEqual(self.win._watched, {str(top)})
+        with mock.patch.object(self.win, 'refresh') as ref:
+            top.destroy()
+            self._settle()
+            ref.assert_called_once()
+        self.assertEqual(self.win._watched, set())
+
+    def test_closed_center_does_not_check(self):
+        top = self.tk.Toplevel(self.root)
+        self.win._watch(top)
+        self.win.close()
+        with mock.patch.object(self.win, 'refresh') as ref:
+            top.destroy()
+            self._settle()
+            ref.assert_not_called()
+
+
 class TestTexts(unittest.TestCase):
     LANGS = 11
     SAME_AS_EN = {'wz_sc_fix_routing',      # 'Routing › IP': the routing window is called 'Routing' in pl (string_tab)
