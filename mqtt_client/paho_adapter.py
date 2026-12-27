@@ -15,6 +15,7 @@ import ssl
 import time
 
 from cfg.log_helpers import log_throttled
+from mqtt_client.commands import PAYLOAD_MAX, TOPIC_MAX
 
 CA_MISSING = 'CaFileMissing'   # K8: the own CA file is not there (the class-name style of the other results)
 RES_CONNECTED = 'connected'
@@ -83,8 +84,11 @@ class PahoAdapter:
         if len(self._inbox) >= INBOX_MAX:           # more in one loop turn: dropped and counted
             self.inbox_dropped += 1
         else:
-            self._inbox.append((str(getattr(message, 'topic', '') or ''), bytes(getattr(message, 'payload', b'') or b''),
-                                bool(getattr(message, 'retain', False))))
+            # SECURITY>KOORDINATION-540 K9: cut at once - one byte over the limit is enough for the gate to drop and
+            # count it (DROP_SIZE), the inbox never holds a big payload 64 times
+            topic = str(getattr(message, 'topic', '') or '')[:TOPIC_MAX + 1]
+            payload = bytes((getattr(message, 'payload', b'') or b'')[:PAYLOAD_MAX + 1])
+            self._inbox.append((topic, payload, bool(getattr(message, 'retain', False))))
 
     def subscribe(self, topic: str) -> bool:
         """ QoS 0: the broker keeps no flood of stored commands for us """
