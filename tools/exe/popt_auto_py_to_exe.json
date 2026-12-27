@@ -607,6 +607,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_linkprobe"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_meshtastic"
     },
     {
