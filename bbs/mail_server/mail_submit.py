@@ -60,15 +60,6 @@ class Refused(Exception):
         return f'{self.code} {self.status} {self.text}'
 
 
-def _is_call(call: str) -> bool:
-    from bbs.bbs_submit import is_call
-    return is_call(call)
-
-
-def _has_digit(call: str) -> bool:
-    return any(ch.isdigit() for ch in call)
-
-
 # ---------------------------------------------------------------------- addresses (spec 3, SECURITY>BBS-65 SOLL 1)
 def parse_path(arg: str):
     """ '<local[@domain]>' -> (local, domain) upper case, or None for anything else (the allow list: no quotes,
@@ -90,14 +81,15 @@ def parse_path(arg: str):
     return local, domain
 
 
-def classify(local: str, domain: str, bl_dists) -> Rcpt:
-    """ the rule of the BOX command S: a call with a digit -> PN, anything else -> bulletin. Raises Refused """
+def classify(local: str, domain: str, bl_dists, known_bbs=()) -> Rcpt:
+    """ the rule of the BOX command S (bbs_submit.mail_type, R74): a call with a digit, SYSOP, or a call - also a
+        CB call without a digit, a number - to a packet BBS -> PN; a rubric to a distributor of bl_dists ->
+        bulletin. known_bbs: the own call and the forward partners (a CB BBS without a digit). Raises Refused """
+    from bbs.bbs_submit import mail_type, is_packet_bbs
     text = safe_text(f'{local}@{domain}' if domain else local, LOG_TEXT)
-    if _has_digit(local) and len(local) <= 6 and _is_call(local):
-        if domain:
-            first = domain.split('.')[0]
-            if first.startswith('#') or not _has_digit(first) or not _is_call(first):
-                raise Refused('550', '5.7.1', 'only packet addresses', event='relay')      # e.g. an Internet domain
+    if len(local) <= 6 and mail_type(local, domain, bl_dists, known_bbs) == 'P':
+        if domain and not is_packet_bbs(domain.split('.')[0], known_bbs):
+            raise Refused('550', '5.7.1', 'only packet addresses', event='relay')      # e.g. an Internet domain
         return Rcpt('P', local, domain, text)
     if not domain:
         raise Refused('550', '5.1.3', 'a bulletin needs @distributor')
@@ -376,7 +368,7 @@ class Submitter:
         if path is None or path == ('', ''):
             raise Refused('550', '5.7.1', 'only packet addresses', event='relay')
         bbs = self._bbs()
-        entry = classify(path[0], path[1], _dists(bbs))
+        entry = classify(path[0], path[1], _dists(bbs), _known_bbs(bbs))
         return self._admit(bbs, call, entry, pending)
 
     def bulletin(self, call: str, rubric: str, distribution: str = '') -> Rcpt:
@@ -493,6 +485,13 @@ class Submitter:
             logger.warning(f"{self.src}: 7plus parts of {call} to {entry.text}: {len(res.get('mids') or ())} of "
                            f"{len(att.parts)} stored ({res.get('text_key', '')})")
         return {'ok': bool(res.get('ok')), 'text_key': res.get('text_key', '')}
+
+
+def _known_bbs(bbs) -> list:
+    """ the own call and the forward partners: packet BBS also without a digit (CB net, R74) """
+    cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+    partners = bbs.get_fwd_partner_calls() if callable(getattr(bbs, 'get_fwd_partner_calls', None)) else []
+    return [str(x).upper() for x in [(cfg or {}).get('user', '')] + list(partners or []) if x]
 
 
 def _dists(bbs) -> list:

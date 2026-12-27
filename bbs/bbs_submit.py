@@ -43,6 +43,45 @@ def is_call(call: str) -> bool:
     return bool(CALL_RE.fullmatch(call)) and validate_ax25Call(call)
 
 
+# R74 (KOORDINATION, user bug 2.127.91): PN or bulletin, one rule for the BOX command S and SMTP (webmail and NNTP
+# POST name the type themselves). A station call has a digit in the amateur net, but in the CB net often none,
+# and a number ('12') is a call there too - so a call without a digit is a PN when it is addressed to a packet
+# BBS, and a bulletin only to a distributor of the list.
+PN_ALIASES = ('SYSOP',)         # names the box takes as PN receivers (the CC table copies SYSOP to the sysop)
+
+
+def _has_digit(text: str) -> bool:
+    return any(ch.isdigit() for ch in str(text or ''))
+
+
+def is_packet_bbs(label: str, known=()) -> bool:
+    """ the first label of an address names a packet BBS: a call with a digit, or one the box knows (its own
+        call, a forward partner) - a CB box without a digit; an Internet domain ('GMX' of GMX.DE) is none """
+    label = str(label or '').upper().split('-')[0]
+    if not label or label.startswith('#') or not is_call(label):
+        return False
+    return _has_digit(label) or label in {str(k or '').upper().split('-')[0] for k in (known or ())}
+
+
+def mail_type(to: str, at: str = '', dists=(), known_bbs=(), themes=()) -> str:
+    """ 'P' or 'B' for 'S to[@at]' (BOX S, SMTP RCPT): only the decision, check_address checks the address after.
+        - no receiver: 'P' (the prompt asks); a call with a digit: 'P' (as before); an alias (SYSOP): 'P';
+        - at a distributor of dists (one label) or to a topic of themes: 'B';
+        - a call addressed to a packet BBS (is_packet_bbs): 'P' - also a CB call without a digit, a number;
+        - anything else: 'B' (ALL, a rubric without @, an unknown distributor) """
+    to = str(to or '').upper()
+    at = str(at or '').upper()
+    base = to.split('-')[0]
+    if not to or (_has_digit(base) and is_call(to)) or base in PN_ALIASES:
+        return 'P'
+    if (at and '.' not in at and at in {str(d).upper() for d in (dists or ())}) \
+            or base in {str(t).upper() for t in (themes or ())}:
+        return 'B'
+    if at and is_call(to) and is_packet_bbs(at.split('.')[0], known_bbs):
+        return 'P'
+    return 'B'
+
+
 def _result(ok, receiver='', recipient_bbs='', route='', text_key='', args=()):
     return dict(ok=ok, receiver=receiver, recipient_bbs=recipient_bbs, route=route, text_key=text_key,
                 args=tuple(args))

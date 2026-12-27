@@ -14,7 +14,7 @@ from bbs.bbs_status import format_cli as format_status_cli
 from bbs import bbs_hold, bbs_hold_cli
 from bbs import bbs_empty_at
 from bbs import bbs_fwdneg
-from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
+from bbs.bbs_submit import end_of_text, is_abort, mail_type, split_address, ROUTE_LOCAL
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -1429,16 +1429,26 @@ class BoxCLI(DefaultCLI):
 
     def _cmd_box_s(self):
         """ B3 'S <to>[@<bbs>]' like FBB/OpenBCM: a call gets a PN (SP), anything else a bulletin (SB);
-            only with the right for that one """
+            only with the right for that one. R74: the rule of bbs_submit.mail_type (the same as SMTP) - SYSOP and
+            a call without a digit (CB net) addressed to a packet BBS are a PN too """
         raw = b''.join(p for p in self._parameter if isinstance(p, bytes))
-        to, _at = split_address(raw.decode(self._encoding[0], 'ignore').replace('\r', '').strip())
-        base = to.split('-')[0]
-        # a station call has a digit (ALL, TEST, DX are AX.25-valid but topics)
-        cmd = 'SP' if (not to or (is_call(to) and any(ch.isdigit() for ch in base))) else 'SB'
+        to, at = split_address(raw.decode(self._encoding[0], 'ignore').replace('\r', '').strip())
+        cmd = 'SP' if mail_type(to, at, *self._s_lists()) == 'P' else 'SB'
         if cmd not in DefaultCLI.get_allowed_cmds(self):
             self._log_cmd(cmd, cmd_log.RES_DENIED)
             return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
         return self._cmd_box_sp() if cmd == 'SP' else self._cmd_box_sb()
+
+    def _s_lists(self) -> tuple:
+        """ (distributors, known BBS, topics) for mail_type: web_bl_dist + local_dist, own call + forward
+            partners, local_theme; empty lists without a box """
+        get_bbs = getattr(getattr(self, '_port_handler', None), 'get_bbs', None)
+        bbs = get_bbs() if callable(get_bbs) else None
+        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+        cfg = cfg if isinstance(cfg, dict) else {}
+        partners = bbs.get_fwd_partner_calls() if callable(getattr(bbs, 'get_fwd_partner_calls', None)) else []
+        dists = list(cfg.get('web_bl_dist') or []) + list(cfg.get('local_dist') or [])
+        return dists, [cfg.get('user', '')] + list(partners or []), list(cfg.get('local_theme') or [])
 
     def _cmd_box_ll(self):
         bbs = self._port_handler.get_bbs()
