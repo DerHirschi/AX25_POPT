@@ -6,6 +6,8 @@ bbs.partner_states) asked once and kept, instead of once per read - the statisti
     cache = QueryCache(ask, ask_async, cancel)  # ask(name, default, **args) -> value at once (the old way, waits)
                                             # ask_async(name, args, done) -> ticket, 0: not sent (S3.4c query_async)
                                             # cancel(ticket): a renewal no longer wanted frees its place
+    cache.prime('bbs.partner_states', {})   # PRIO 98 R71: entry with the default, asked over ask_async now - the
+                                            # first get() then never waits (default until the answer is there)
     cache.get('stats.providers', [])        # the kept value; the first read of a name (and args) asks at once
     cache.invalidate('stats.providers')     # the event says it changed (stats_ready, bbs_changed): asked again now
     cache.invalidate('stats.describe', now=False, provider='p1')   # only this entry; asked on its next read
@@ -74,6 +76,23 @@ class QueryCache:
             return entry.value
         entry.value, entry.stamp, entry.valid = self._ask_now(name, default, args), now, True
         return entry.value
+
+    def prime(self, name: str, default=None, **args) -> bool:
+        """ PRIO 98 R71 (BBS>KOORDINATION-405): warm an entry up when the window opens. A new entry holds default
+        and its query goes over ask_async at once; get() returns default until the answer is there, without
+        waiting. True: sent. False: the entry was there already, or no async way (ask_async None or 0) - then
+        nothing is kept and the first get() asks at once as before """
+        key = (name, args_key(args))
+        if key in self._entries:
+            return False
+        now = self._clock()
+        entry = _Entry(name, args, default, now)
+        entry.valid = False
+        self._entries[key] = entry
+        if self._refresh(key, entry, now):
+            return True
+        self._entries.pop(key, None)
+        return False
 
     def has(self, name: str, **args) -> bool:
         return (name, args_key(args)) in self._entries

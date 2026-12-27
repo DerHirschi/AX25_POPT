@@ -10,6 +10,8 @@ Never raises: a refused command or query is logged (throttled) and answered with
 not take it. Tk-free.
 """
 import logging
+import time
+import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -119,8 +121,47 @@ def _step_up_or(owner, ex, retry, cancel) -> bool:
 
 
 # R68 (WARTESTELLEN_R67 #11, fern_gui.md 5.2b): commands whose failure the user need not see go out over
-# call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN)
+# call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN).
+# PRIO 98 R71 (BBS>KOORDINATION-405): only idempotent commands - a second one while the first still waits is
+# dropped, never sent the old, waiting way (it would change nothing):
+#   alarm.reset    switches an alarm off (name=...): twice off = off
+#   chan.bell_ack  takes the bell of a channel back (ch_id=...): twice taken back = taken back
 FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack'))
+FAF_PENDING_MAX_S = 30.0     # a fire-and-forget still without its end this long: its done got lost, send again
+_faf_pending = weakref.WeakKeyDictionary()      # client -> {(name, args): sent at}; a closed client goes with it
+
+
+def _faf_key(name: str, args: dict):
+    return name, repr(sorted((str(k), repr(v)) for k, v in args.items()))
+
+
+def _fire_and_forget(owner, client, name: str, args: dict) -> int:
+    """ PRIO 98 R71: an idempotent command of FIRE_AND_FORGET. The same one (name and args) still on its way:
+    dropped (0, nothing sent). Else over call_async; refused there at once
+    (the core still runs the same, the limit, no connection): dropped as well - never the old, waiting call().
+    None: this client has no call_async (or no collector polls it) - the caller goes the old way """
+    try:
+        book = _faf_pending.setdefault(client, {})
+    except TypeError:
+        book = {}                   # a client without weak references (a stand-in): no hold-back
+    key, now = _faf_key(name, args), time.monotonic()
+    sent = book.get(key)
+    if sent is not None and now - sent < FAF_PENDING_MAX_S:
+        logger.debug(f'GUI: {name!r} dropped, the same is still on its way')
+        return 0
+
+    def done(_ok, _error='', _result=None):
+        if book.get(key) == now:
+            book.pop(key, None)
+    ticket = _call_async(owner, client, name, args, done)
+    if ticket is None:
+        return None
+    if ticket:
+        book[key] = now
+    else:
+        log_throttled(logger, logging.INFO, ('ui_faf_dropped', name),
+                      f'GUI: {name!r} not sent (refused at once), dropped - it changes nothing twice')
+    return ticket
 
 
 def call_async_try(owner, client, name: str, args: dict, done, retry=None, cancel=None) -> int:
@@ -129,14 +170,19 @@ def call_async_try(owner, client, name: str, args: dict, done, retry=None, cance
     collector's poll (None: fire and forget). 0: no call_async, or refused at once (a command of the same name and
     key still waiting, the limit), or no collector that polls the client (a stand-in without poll_client: the done
     of a ticket would never come) - the caller then goes the old way """
+    return _call_async(owner, client, name, args, done, retry, cancel) or 0
+
+
+def _call_async(owner, client, name: str, args: dict, done, retry=None, cancel=None):
+    """ call_async_try; None instead of 0 when call_async was not tried (none, NotImplementedError, no collector) """
     fnc = getattr(client, 'call_async', None)
     col = _collector_of(owner)
     if not callable(fnc) or col is None or not hasattr(col, 'poll_client'):
-        return 0
+        return None
     try:
         ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
     except NotImplementedError:
-        return 0                # the UiClient base: this client has no call_async - the old way, nothing to log
+        return None             # the UiClient base: this client has no call_async - the old way, nothing to log
     except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
         if retry is not None and _step_up_or(owner, ex, retry, cancel):
             return STEP_UP_PENDING      # core_only: the password again, then retry() (or cancel())
@@ -161,9 +207,9 @@ def _core_call(owner, name: str, args: dict, retry=None, cancel=None) -> int:
                       f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
         return 0
     if name in FIRE_AND_FORGET:
-        ticket = call_async_try(owner, client, name, args, None)
-        if ticket:
-            return ticket
+        ticket = _fire_and_forget(owner, client, name, args)
+        if ticket is not None:
+            return ticket               # sent, or dropped (the same still on its way / refused): never waits
     from core.ui_port.commands import CommandRefused
     try:
         return int(transport(client.call, name, name, **args) or 0)

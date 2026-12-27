@@ -96,7 +96,8 @@ class TestCallAsync(Base):
     def test_fire_and_forget_only_listed(self):
         self.assertGreaterEqual(ui_access.core_call(self.gui, 'alarm.reset', name='dx'), BASE)
         self.assertGreaterEqual(ui_access.core_call(self.gui, 'chan.bell_ack', ch_id=2), BASE)
-        self.assertTrue(all(not with_done for _n, _a, with_done, _o in self.client.async_calls))
+        # PRIO 98 R71: its done only frees the hold-back of the same command (nothing reaches the user)
+        self.assertEqual(len(self.client.async_calls), 2)
         self.assertEqual(ui_access.core_call(self.gui, 'cfg.set', area='x'), 77)     # never without done
         self.assertEqual(self.client.called, ['cfg.set'])
 
@@ -117,9 +118,10 @@ class TestRefusedGoesOldWay(Base):
 
     def test_same_name_waiting_old_way(self):
         self.assertEqual(ui_access.core_call_result(self.gui, 'sound.speak', self.done, text='x', wait=False), 77)
-        self.assertEqual(ui_access.core_call(self.gui, 'alarm.reset', name='dx'), 77)
+        # PRIO 98 R71: an idempotent FIRE_AND_FORGET refused at once is dropped, never the waiting old way
+        self.assertEqual(ui_access.core_call(self.gui, 'alarm.reset', name='dx'), 0)
         self.assertEqual(core_link.call_result(self.gui, 'notify.popup_take', self.done), (77, ''))
-        self.assertEqual(self.client.called, ['sound.speak', 'alarm.reset', 'notify.popup_take'])
+        self.assertEqual(self.client.called, ['sound.speak', 'notify.popup_take'])
 
 
 class TestWithoutCallAsync(unittest.TestCase):
