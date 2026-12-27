@@ -105,7 +105,44 @@ def test_prp_code_uses_no_encodingwarning():
                             hits.append(f'{path}:{no}')
     assert not hits, hits
 
+class _UnpackRoot(_Root):
+    """ prp_rx_process unpacks the frame to CLI text, as CLI-ESC does """
+    def __init__(self, text):
+        super().__init__()
+        self.text = text
+
+    def prp_rx_process(self, frame):
+        super().prp_rx_process(frame)
+        return self.text
+
+
+def test_unpacked_text_ending_in_8d_goes_out_at_once():
+    """ R72 bug hunt B6: CLI-ESC text whose last byte is 8D (UTF-8 'э' = D1 8D) is not held back as a flag start
+    and not parsed again with the next chunk """
+    text = 'Привет мэ'.encode('utf-8')
+    assert text[-1:] == b'\x8d'
+    root = _UnpackRoot(text)
+    rxp = PRP_RX_Processor(root)
+    frame = ENC.frame(26, True, b'\x08\x01\x01')
+    assert rxp.process(frame) == text
+    assert rxp.rest_buffer_len == 0
+    root.text = b''
+    assert rxp.process(b'\x81 next') == b'\x81 next'                 # not joined into a false header
+
+
+def test_raw_8d_at_the_end_still_waits():
+    """ counter-check: a raw 8D as the last input byte may start a flag in the next chunk: it waits """
+    root = _Root()
+    rxp = PRP_RX_Processor(root)
+    frame = ENC.frame(26, True, b'\x08\x01\x01')
+    assert rxp.process(b'text ' + frame[:1]) == b'text '
+    assert rxp.rest_buffer_len == 1
+    assert rxp.process(frame[1:]) == b''
+    assert root.frames == [frame]
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 
 TestCase = function_test_case(globals())
+

@@ -7,6 +7,7 @@ import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular
 from UserDB.rights_manager import PRPRightsManager
 from cfg.default_config import getNew_PRP_cfg
 from cfg.popt_config import POPT_CFG
+from prp.prp_const import PRP_NACK
 from prp.prp_handshake_handler import PRPHandshakeHandler
 from prp.prp_remote import PRPremote
 from prp.prp_state_manager import PRPStateManager
@@ -233,6 +234,34 @@ def test_cli_esc_requires_completed_handshake():
 
     assert prp.prp_tx_esc_cli(b'test') is False
     prp._cli_esc.send_cli_data.assert_not_called()
+
+
+def test_failed_handshake_clears_no_auto_login_once(restore_prp_cfg):
+    """ R72 bug hunt B4: the side bar's "handshake without login" belongs to that attempt; after its timeout or
+    NACK the flag goes, so the next good handshake gets its auto login again """
+    for end in ('nack', 'timeout'):
+        root = _FakePRPRoot(handshake_always=True, timeout=60)
+        root.no_auto_login_once = True
+        handler = PRPHandshakeHandler(root)
+        assert handler.initiate() is True
+        if end == 'nack':
+            handler.handle_resp(PRP_NACK)
+        else:
+            handler._pending_since -= 61
+            handler.tasker()
+        assert handler.is_pending is False
+        assert root.no_auto_login_once is False, end
+
+
+def test_cli_identity_without_sent_handshake_is_not_done(restore_prp_cfg):
+    """ B5: no own identity, nothing sent: the identity the CLI saw alone does not make the handshake done """
+    root = _FakePRPRoot(handshake_always=True)
+    root.cli.ident = None
+    handler = PRPHandshakeHandler(root)
+    handler.init_from_cli(SimpleNamespace(software='PoPT', version='2.127.12'))
+    assert root.tx == []
+    assert handler.is_completed is False
+    assert root.prp_state_manager.get_remote('stat_identy') is None
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)

@@ -94,7 +94,8 @@ Code: `prp/prp_rx_processor.py`.
    otherwise the 0x8D is plain text and the search continues at the next byte.
 3. Frame incomplete → keep the rest, continue with the next block (`_rest_buffer`).
 4. CRC wrong → `EncodingWarning`, the 0x8D is plain text, search continues at the next byte (nothing dropped).
-5. If a block ends with 0x8D, this byte is held back (it could be the start of a flag).
+5. If a block ends with a raw 0x8D, this byte is held back (it could be the start of a flag). Text unpacked from
+   a frame (CLI-ESC) that ends in 0x8D (UTF-8, e.g. `D1 8D`) goes out at once and is never parsed again (R72).
 
 - Non-PRP bytes between frames keep their order and go to the CLI.
 - If the PRP-ABORT pattern appears inside a frame that has been started, the started frame is dropped
@@ -633,6 +634,10 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
   answer without our request, or beyond it, may switch them off, never on (R72, `OWN_REQUEST_ONLY`).
 - A handshake answer (OPT 20, F1 = 0) without our own handshake request is ignored; it never starts the
   automatic login.
+- Our attempt ends without success (timeout, NACK): "no automatic login after this handshake" (side bar,
+  `prp.chan_handshake`) ends with it, so the next good handshake logs in as configured (R72). A handshake the
+  CLI starts (`handshake_always`) that could not be sent (no own identity) leaves no remote identity: it is not
+  "done" without a PRP exchange (R72).
 - The drop is logged at most once per minute and connection. Before the login a frame the sender provably forged
   (announced length above 64 KiB, no length head, input ending before the announced length; no PoPT sends one) is
   reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP (direct AXIP) the rule
@@ -1129,17 +1134,17 @@ ordinary PRP frame (section 2), never compressed:
   our request is a foreign frame there; its `quiet_s` is taken as ours, the modes are the same); then the caller
   is told "no answer". A repeat keeps REQ_ID and DATA and gets a new counter
   and tag on release (C.3.1); an answer counts if its REQ_COUNTER is the counter of any send of this request.
-- Answer: signed with a new counter of its own and the request counter, back over the reversed digi path,
-  with priority.
-- If signing the answer fails (disk full), the service has run but no answer goes out; the sender's repeat is
-  then refused by the counter. **Services must therefore use absolute commands** ("relay 1 on", not "toggle
-  relay 1"), so that a repeat by hand does no harm.
 - No repeat leaves later than `UI_REPEAT_UNTIL_S` = `UI_DUP_TTL_S` - 40 s = 140 s after the first send (R72):
   the other end must still know the request in its cache (B.4 point 7), else a SET or PULSE would run twice.
   A repeat due later is not sent; the caller is told "no answer".
 - A request or repeat that cannot leave the burst planner (B.6: a channel that is never quiet, a port gone) is
   given up after `UI_QUEUE_WAIT_S` = 120 s in the planner: "no answer", the peer is free for the next request
   (R72). When a request ends (answer or "no answer"), a repeat still waiting in the planner is taken back.
+- Answer: signed with a new counter of its own and the request counter, back over the reversed digi path,
+  with priority.
+- If signing the answer fails (disk full), the service has run but no answer goes out; the sender's repeat is
+  then refused by the counter. **Services must therefore use absolute commands** ("relay 1 on", not "toggle
+  relay 1"), so that a repeat by hand does no harm.
 
 ### B.6 Channel and limits
 

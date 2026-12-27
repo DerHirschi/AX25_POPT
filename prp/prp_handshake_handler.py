@@ -44,9 +44,17 @@ class PRPHandshakeHandler:
         if time.monotonic() - self._pending_since < timeout:
             return
         logger.warning(f"PRP: Handshake-Timeout nach {timeout}s – UID: {self._prp_root.uid}")
+        self._attempt_failed()
+
+    def _attempt_failed(self):
+        """ our attempt ended without success (timeout, NACK) """
         self._pending = False
         self._pending_since = None
         self._set_remote_identy(None)
+        # B4 (R72 bug hunt): "no auto login after this handshake" belonged to this attempt only; left standing it
+        # would silently skip the auto login of the next good handshake
+        if getattr(self._prp_root, 'no_auto_login_once', False):
+            self._prp_root.no_auto_login_once = False
         self._notify_gui()
 
     # ===================================================================
@@ -104,11 +112,8 @@ class PRPHandshakeHandler:
                           f"PRP: handshake answer without own request ignored - UID: {self._prp_root.uid}")
             return False
         if payload == PRP_NACK:
-            self._pending = False
-            self._pending_since = None
             logger.warning(f"PRP: Handshake abgelehnt von {self._prp_root.uid}")
-            self._set_remote_identy(None)
-            self._notify_gui()
+            self._attempt_failed()
             return False
 
         if b'\x00' not in payload:
@@ -245,5 +250,8 @@ class PRPHandshakeHandler:
 
         logger.info(f"PRP: handshake forced for {self._prp_root.to_call_str}")
         self._set_remote_identy(remote_identy)
-        self.initiate(short_format=False)
+        if not self.initiate(short_format=False):
+            # B5 (R72 bug hunt): nothing sent (no own identity): the identity from the CLI alone is no handshake -
+            # left set, is_completed would be True without any PRP exchange
+            self._set_remote_identy(None)
         self._notify_gui()
