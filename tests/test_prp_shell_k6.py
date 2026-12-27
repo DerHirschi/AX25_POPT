@@ -247,14 +247,17 @@ class FacadeTest(unittest.TestCase):
         with mock.patch.object(up, '_shell_client', return_value=fake), self.assertRaises(JobFailed):
             up.shell_client_send(None, 1, 'u', 'poll', '')
 
-    def test_output_masked_as_run_command(self):
+    def test_output_only_secrets_masked_locally(self):
         from prp.prp_shell import ui_port as up
         fake = mock.Mock()
-        fake.rows.return_value = {'entries': [[1, 'out', 'inet 192.0.2.7/24'], [2, 'in', 'ip a']]}
+        fake.rows.return_value = {'entries': [[1, 'out', 'inet 192.0.2.7/24'], [2, 'in', 'ip a'],
+                                              [3, 'out', 'db password=Geheim99 host=x\n']]}
         with mock.patch.object(up, '_shell_client', return_value=fake):
             rows = up.shell_client(None, 1, 'u', 0)
-        self.assertNotIn('192.0.2.7', rows['entries'][0][2])
+        self.assertEqual(rows['entries'][0][2], 'inet 192.0.2.7/24')     # coordination decision (D.12)
         self.assertEqual(rows['entries'][1][2], 'ip a')
+        self.assertNotIn('Geheim99', rows['entries'][2][2])                 # counter-check: secrets stay masked
+        self.assertIn('db password=', rows['entries'][2][2])
 
 
 class FakeLink:

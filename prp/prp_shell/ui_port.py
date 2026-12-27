@@ -204,16 +204,18 @@ def _shell_client(core, ch_id, uid):
        args={'ch_id': int, 'uid': str, 'since': (int, 0)})
 def shell_client(core, ch_id, uid, since):
     """ the console of the PRP admin window (spec D.12): {state, end, busy, rate, warn, too_old, key_set, own,
-    peer, entries: [[n, kind, text]] after since, last}. Output of the remote leaves the core masked as the
-    RUN_COMMAND output (addresses, 'password=...': S2) """
-    from prp.prp_ui_port_admin import mask_text
+    peer, entries: [[n, kind, text]] after since, last}. In the output only secrets ('password=...') are masked,
+    no addresses: local only and CORE_ONLY, it never reaches a remote GUI (coordination decision; audit and
+    exported logs stay masked as before) """
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_log import scrub_secrets
     try:
         shell = _shell_client(core, ch_id, uid)
     except JobFailed:               # no PRP on the channel, another station: nothing to show, nothing to send
         return {'state': 'none', 'end': '', 'busy': False, 'rate': 0, 'warn': '', 'too_old': False,
                 'key_set': False, 'own': '', 'peer': '', 'entries': [], 'last': since}
     rows = shell.rows(since)
-    rows['entries'] = [[n, kind, mask_text(text) if kind == 'out' else text] for n, kind, text in rows['entries']]
+    rows['entries'] = [[n, kind, scrub_secrets(text.encode('utf-8'))[0].decode('utf-8', 'replace')
+                        if kind == 'out' else text] for n, kind, text in rows['entries']]
     return rows
 
 
