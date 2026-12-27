@@ -410,7 +410,7 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
 def host_ip_forward():
     """ True / False from /proc (Linux), None when not known """
     try:
-        with open('/proc/sys/net/ipv4/ip_forward') as f:
+        with open('/proc/sys/net/ipv4/ip_forward', encoding='ascii') as f:
             return f.read().strip() == '1'
     except OSError:
         return None
