@@ -1,5 +1,5 @@
 """
-PRIO 104 K1b: settings sub tab PRP > Console (spec prp.md D.2, D.3; KOORDINATION>PRP-71) - the local way to switch
+PRIO 104 K1b: the console dialog of PRP > Options (N189; spec prp.md D.2, D.3; KOORDINATION>PRP-71) - the local way
 the Linux console over PRP admin on, with the warning first, and the shell keys.
 
 Everything goes to the core at once through the facade (gui/prp/shell_proxy.py -> prp.shell_*), not with the tab:
@@ -48,6 +48,28 @@ def brake_text(get_str, brake) -> str:
             minutes = 1
         items.append(f'{name} ({minutes} min)')
     return get_str('prp_sh_brake').format(', '.join(items)) if items else get_str('prp_sh_brake_none')
+
+
+def keep_console_values(proxy, cfg: dict):
+    """ the PRP tab saves prp_cfg: the console values of the core, never the tab's copy. Without an answer
+    (a remote GUI) the copy stays as it is - the net refuses any change of it anyway (CORE_ONLY) """
+    try:
+        state = proxy.state() if proxy is not None else None
+    except Exception:       # noqa: no answer: the copy stays (see the docstring)
+        state = None
+    if state is None:
+        return
+    cfg['admin_shell'] = state.get('on') is True
+    cfg['admin_shell_calls'] = list(state.get('calls') or [])
+    cfg['admin_shell_root_ok'] = state.get('root_ok') is True
+    cfg['admin_shell_transcript'] = state.get('transcript') is True
+
+
+def on_question(get_str, state, calls) -> str:
+    """ the question before switching on: the warning first, then the host's and the settings' warnings """
+    text = get_str('prp_sh_ask_on') + '\n\n' + get_str('prp_sh_hint').format(PASSWORD_MIN)
+    warns = warning_texts(get_str, dict(state or {}, on=True, calls=calls))
+    return text + ('\n\n' + '\n'.join(warns) if warns else '')
 
 
 class PRPShellSection(ttk.LabelFrame):
@@ -183,18 +205,7 @@ class PRPShellSection(ttk.LabelFrame):
                             foreground=RED if texts else '')
 
     def keep_into(self, cfg: dict):
-        """ the PRP tab saves prp_cfg: the console values of the core, never the tab's copy. Without an answer
-        (a remote GUI) the copy stays as it is - the net refuses any change of it anyway (CORE_ONLY) """
-        try:
-            state = self._proxy.state() if self._proxy is not None else None
-        except Exception:       # noqa: no answer: the copy stays (see the docstring)
-            state = None
-        if state is None:
-            return
-        cfg['admin_shell'] = state.get('on') is True
-        cfg['admin_shell_calls'] = list(state.get('calls') or [])
-        cfg['admin_shell_root_ok'] = state.get('root_ok') is True
-        cfg['admin_shell_transcript'] = state.get('transcript') is True
+        keep_console_values(self._proxy, cfg)
 
     # ------------------------------------------------------------------ switches
     def apply(self) -> bool:
@@ -205,11 +216,7 @@ class PRPShellSection(ttk.LabelFrame):
         on = bool(self.on_var.get())
         was_on = bool(self.state and self.state.get('on') is True)
         if on and not was_on:
-            text = self._get('prp_sh_ask_on') + '\n\n' + self._get('prp_sh_hint').format(PASSWORD_MIN)
-            warns = warning_texts(self._get, dict(self.state or {}, on=True, calls=calls))
-            if warns:
-                text += '\n\n' + '\n'.join(warns)
-            if not self._ask(self._get('prp_sh_title'), text):
+            if not self._ask(self._get('prp_sh_title'), on_question(self._get, self.state, calls)):
                 self.on_var.set(False)
                 return False
 

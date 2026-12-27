@@ -1,6 +1,6 @@
 """
 PRIO 104 K1b: the local ways to switch the console on (spec prp.md D.2, D.3; KOORDINATION>PRP-71) - the facade
-prp.shell_* for the settings page and PoPT.py --prp-shell on|off. Tests S26 (no key over the net, CORE_ONLY also
+prp.shell_* for the settings page (no command line, N190). Tests S26 (no key over the net, CORE_ONLY also
 with remote_system, audit '***') and S29 (key paste) of D.14.
 """
 import io
@@ -17,7 +17,7 @@ from core.ui_port import COMMANDS, QUERIES
 from core.ui_port import net_admin as na
 from core.ui_port.commands import CommandRefused, check
 from core.ui_port.jobs import JobFailed
-from prp.prp_shell import console, host, keys, switch
+from prp.prp_shell import host, keys, switch
 from prp.prp_shell import ui_port as up
 from prp.prp_shell.keys import ShellKeyStore
 from test_ui_port_s2_facade import fake_core
@@ -214,82 +214,14 @@ class ContractTest(AreaContract, unittest.TestCase):
         return fake_core()
 
 
-class _ConsoleCfg:
-    def __init__(self, on=False):
-        self.prp = {'admin_shell': on, 'admin_shell_calls': ['MD1ABC-2']}
-        self.saved = 0
-
-    def get_CFG_by_key(self, key):
-        return self.prp
-
-    def set_CFG_by_key(self, key, value):
-        self.prp = value
-
-    def save_MAIN_CFG_to_file(self):
-        self.saved += 1
-
-    def flush_saves(self, _wait):
-        return True
-
-
-class ConsoleTest(unittest.TestCase):
-    def setUp(self):
-        self.out = []
-        for target, kw in (('core.console_files.check_writable', {'return_value': ''}),
-                           ('core.console_files.FileWatch', {}),
-                           ('core.security.audit_file.audit_offline', {'return_value': True})):
-            p = mock.patch(target, **kw)
-            setattr(self, target.rsplit('.', 1)[1], p.start())
-            self.addCleanup(p.stop)
-        self.FileWatch.return_value.not_written.return_value = []
-        p = mock.patch.object(host, 'privilege_warnings', return_value=[])
-        p.start()
-        self.addCleanup(p.stop)
-
-    def run_tool(self, cfg, on_off, **kw):
-        return console.run_prp_shell(cfg, on_off, out=self.out.append, **kw)
-
-    def test_on_needs_terminal_or_yes(self):
-        cfg = _ConsoleCfg()
-        self.assertEqual(self.run_tool(cfg, 'on', stdin=io.StringIO('')), console.EXIT_ERROR)
-        self.assertFalse(cfg.prp['admin_shell'])
-        self.assertTrue(any('WARNING' in line for line in self.out))
-        self.assertEqual(self.run_tool(cfg, 'on', yes=True), console.EXIT_OK)
-        self.assertIs(cfg.prp['admin_shell'], True)
-        self.assertEqual(cfg.saved, 1)
-        self.assertEqual(self.audit_offline.call_args[0][:2], ('prp', 'prp_shell'))
-        self.assertEqual(self.audit_offline.call_args[1]['state'], 'on')
-
-    def test_on_asks_at_the_terminal(self):
-        tty = SimpleNamespace(isatty=lambda: True)
-        cfg = _ConsoleCfg()
-        self.assertEqual(self.run_tool(cfg, 'on', stdin=tty, ask=lambda _q: 'n'), console.EXIT_ERROR)
-        self.assertFalse(cfg.prp['admin_shell'])
-        self.assertEqual(self.run_tool(cfg, 'on', stdin=tty, ask=lambda _q: 'j'), console.EXIT_OK)
-        self.assertIs(cfg.prp['admin_shell'], True)
-
-    def test_off_never_asks_dry_run_and_same(self):
-        cfg = _ConsoleCfg(on=True)
-        self.assertEqual(self.run_tool(cfg, 'off', dry_run=True), console.EXIT_OK)
-        self.assertIs(cfg.prp['admin_shell'], True)
-        self.assertEqual(self.run_tool(cfg, 'off', stdin=io.StringIO('')), console.EXIT_OK)
-        self.assertIs(cfg.prp['admin_shell'], False)
-        self.assertEqual(self.audit_offline.call_args[1]['state'], 'off')
-        self.assertEqual(self.run_tool(cfg, 'off'), console.EXIT_OK)
-        self.assertEqual(cfg.saved, 1)
-        self.assertEqual(self.run_tool(cfg, 'maybe'), console.EXIT_ERROR)
-
-    def test_not_written(self):
-        self.FileWatch.return_value.not_written.return_value = ['x']
-        cfg = _ConsoleCfg()
-        with mock.patch.object(console.logger, 'error') as err:
-            self.assertEqual(self.run_tool(cfg, 'on', yes=True), console.EXIT_ERROR)
-        self.assertTrue(err.called)
-        self.audit_offline.assert_not_called()
-
-    def test_popt_cli_wired(self):
+class NoCommandLineTest(unittest.TestCase):
+    def test_n190_no_start_argument(self):
+        """ user decision N190: the console is switched only on the settings page, no --prp-shell """
         import PoPT
-        self.assertIn(('prp_shell', '--prp-shell'), PoPT.TOOLS)
+        self.assertNotIn('--prp-shell', [opt for _name, opt in PoPT.TOOLS])
+        with mock.patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+            PoPT.parse_args(['--prp-shell', 'on'])
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(switch.__file__), 'console.py')))
 
 
 if __name__ == '__main__':

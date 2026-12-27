@@ -19,7 +19,7 @@ TEXT_KEYS = ('prp_sh_tab', 'prp_sh_title', 'prp_sh_enabled', 'prp_sh_hint', 'prp
              'prp_sh_own', 'prp_sh_call', 'prp_sh_key_new', 'prp_sh_key_new_hint', 'prp_sh_key_paste',
              'prp_sh_key_set', 'prp_sh_key_remove', 'prp_sh_key_saved', 'prp_sh_removed', 'prp_sh_err_key',
              'prp_sh_err_call', 'prp_sh_check', 'prp_sh_no_warn', 'prp_sh_brake', 'prp_sh_brake_none',
-             'prp_sh_brake_all', 'prp_sh_brake_lift', 'prp_sh_brake_tip')
+             'prp_sh_brake_all', 'prp_sh_brake_lift', 'prp_sh_brake_tip', 'prp_sh_setup', 'prp_sh_quick')
 
 
 def get(key):
@@ -43,7 +43,7 @@ class FakeProxy:
         self.sent.append((name, dict(args)))
         ok, error, result = self.answer
         if ok and name == 'prp.shell_set':
-            self.st.update(on=args['on'], calls=args['calls'])
+            self.st.update({k: v for k, v in args.items() if k in ('on', 'calls', 'root_ok', 'transcript')})
         done(ok, error, result)
 
 
@@ -66,6 +66,12 @@ class TkFreeTest(unittest.TestCase):
         text = ps.brake_text(get, [['MD1ABC', 1790], ['all', 30]])
         self.assertIn('MD1ABC (30 min)', text)
         self.assertIn(get('prp_sh_brake_all') + ' (1 min)', text)
+
+    def test_on_question(self):
+        text = ps.on_question(get, {'warnings': [['prp_sh_warn_macos', '']]}, [])
+        self.assertTrue(text.startswith(get('prp_sh_ask_on')))
+        self.assertIn(get('prp_sh_warn_macos'), text)
+        self.assertIn(get('prp_sh_warn_nocalls'), text)
 
     def test_warning_texts(self):
         out = ps.warning_texts(get, {'on': True, 'calls': [], 'warnings': [['prp_sh_warn_groups', 'docker'],
@@ -188,6 +194,67 @@ class SectionTest(unittest.TestCase):
         sec.peer_var.set(ADMIN)
         sec.remove_key()
         self.assertEqual(sec.key_msg.cget('text'), get('prp_sh_core_only'))
+
+
+class TabRowTest(unittest.TestCase):
+    """ N189: the switch beside RUN_COMMAND in the existing PRP options - warning first, at once to the core """
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+
+    def make(self, proxy):
+        from unittest import mock
+        from gui.settings import guiPRPSettings
+        with mock.patch.object(guiPRPSettings, 'ShellProxy', lambda _w: proxy), \
+                mock.patch.object(guiPRPSettings, 'UiKeyProxy', lambda _w: mock.Mock(pairs=lambda: [], usable=True)):
+            tab = guiPRPSettings.PRPSettings(self.root)
+        self.asked, self.said, self.yes = [], [], True
+        tab._shell_ask = lambda title, text: self.asked.append(text) or self.yes
+        tab._shell_say = lambda title, text: self.said.append(text)
+        return tab
+
+    def test_no_sub_tab_and_switch_on_asks(self):
+        proxy = FakeProxy()
+        tab = self.make(proxy)
+        self.assertEqual(len(tab.pages.tabs()), 2)
+        self.assertFalse(tab._shell_on_var.get())
+        tab._shell_on_var.set(True)
+        self.yes = False
+        self.assertFalse(tab._shell_toggled())
+        self.assertEqual(proxy.sent, [])
+        self.assertFalse(tab._shell_on_var.get())               # back to the core's state
+        self.assertIn(get('prp_sh_ask_on'), self.asked[0])
+        self.yes = True
+        tab._shell_on_var.set(True)
+        self.assertTrue(tab._shell_toggled())
+        self.assertEqual(proxy.sent[-1], ('prp.shell_set', {'on': True}))
+        self.assertTrue(tab._shell_on_var.get())
+
+    def test_switch_off_without_question(self):
+        proxy = FakeProxy(dict(FakeProxy().st, on=True, calls=['MD1ABC-2']))
+        tab = self.make(proxy)
+        self.assertTrue(tab._shell_on_var.get())
+        tab._shell_on_var.set(False)
+        tab._shell_toggled()
+        self.assertEqual(self.asked, [])
+        self.assertEqual(proxy.sent[-1], ('prp.shell_set', {'on': False}))
+
+    def test_refused_answer_shows_and_resets(self):
+        proxy = FakeProxy()
+        proxy.answer = (False, "only at the core's computer", {})
+        tab = self.make(proxy)
+        tab._shell_on_var.set(True)
+        tab._shell_toggled()
+        self.assertTrue(self.said)
+        self.assertFalse(tab._shell_on_var.get())
+
+    def test_remote_gui_greyed_out(self):
+        tab = self.make(FakeProxy(fail="only at the core's computer"))
+        self.assertTrue(tab._shell_check.instate(['disabled']))
 
 
 if __name__ == '__main__':

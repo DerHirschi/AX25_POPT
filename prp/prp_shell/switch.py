@@ -1,6 +1,6 @@
 """
-PRIO 104 K1b: the local ways to switch the console (spec prp.md D.2), shared by the settings page (facade
-prp/prp_shell/ui_port.py) and the command line (prp/prp_shell/console.py, PoPT.py --prp-shell on|off).
+PRIO 104 K1b: the local way to switch the console (spec prp.md D.2): the settings page through the facade
+prp/prp_shell/ui_port.py. No command line (user decision N190).
 
 Never from the net: the facade commands are local only and CORE_ONLY in core/ui_port/net_admin.py, PRP SET_CONFIG
 refuses the prefix admin_shell, an import never switches it on. Every change writes one audit line 'prp_shell'
@@ -13,12 +13,6 @@ from prp.prp_shell import NO_CALL_WILDCARDS
 
 CALLS_MAX = 32                  # admin calls in the list (a station has a handful of sysops)
 CALL_MAX = 9                    # 'MD1ABC-15'
-
-# the warning shown before switching on (GUI: string tab prp_sh_warn_on; console: this text)
-WARNING_EN = ("Whoever opens the console works on this computer with the rights of the PoPT user: files, programs,"
-              " network. Every line goes into the security audit. Allow only admin calls with a long PRP password"
-              " and a shell key, never PoPT as root.")
-
 
 def check_calls(calls) -> list:
     """ the admin calls (with SSID, upper case, each once); ValueError naming what is wrong, never 'everyone' """

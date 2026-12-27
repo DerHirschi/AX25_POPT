@@ -1,14 +1,16 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.prp.shell_proxy import ShellProxy
 from gui.prp.ui_key_proxy import UiKeyProxy
-from gui.settings.prp_shell_section import PRPShellSection
+from gui.settings.prp_shell_section import PRPShellSection, keep_console_values, on_question
 from gui.settings.prp_ui_section import PRPUISection
+from prp.prp_shell_const import PASSWORD_MIN
 from prp.prp_admin.prp_admin_modules.run_cmd_const import (RUN_CMD_ALL, parse_whitelist_text, format_whitelist_text,
                                                           risky_entries)
 
@@ -49,12 +51,12 @@ class PRPSettings(ttk.Frame):
         self.ui_section = PRPUISection(ui_page, self._getTabStr, own_calls=own_calls,
                                        store=UiKeyProxy(self))
         self.ui_section.pack(fill="x", padx=10, pady=10)
-        # PRIO 104 K1b: the console (switch with warning, keys) - at once through the facade, not with the tab
-        shell_page = ttk.Frame(self.pages)
-        self.pages.add(shell_page, text=self._getTabStr('prp_sh_tab'))
-        self.shell_section = PRPShellSection(shell_page, self._getTabStr, own_calls=own_calls,
-                                             proxy=ShellProxy(self))
-        self.shell_section.pack(fill="x", padx=10, pady=10)
+        self._own_calls = own_calls
+        self._shell_proxy = ShellProxy(self)        # PRIO 104 (N189): the console, see _build_shell_row
+        self._shell_top = None
+        self._shell_on_var = tk.BooleanVar(self)
+        self._shell_ask = lambda title, text: messagebox.askyesno(title, text, parent=self, icon='warning')
+        self._shell_say = lambda title, text: messagebox.showwarning(title, text, parent=self)
 
         ttk.Checkbutton(
             main_frame,
@@ -101,7 +103,8 @@ class PRPSettings(ttk.Frame):
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd'),
             variable=self._run_cmd_var,
-        ).grid(row=6, column=0, columnspan=2, sticky="w", padx=15, pady=8)
+        ).grid(row=6, column=0, sticky="w", padx=15, pady=8)
+        self._build_shell_row(main_frame, row=6)       # PRIO 104 (N189): beside RUN_COMMAND, no row of its own
 
         ttk.Label(
             main_frame,
@@ -133,6 +136,73 @@ class PRPSettings(ttk.Frame):
         self._run_cmd_warn.grid(row=9, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 8))
         self._run_cmd_var.trace_add('write', lambda *_: self._update_run_cmd_warn())
         self._run_cmd_whitelist_var.trace_add('write', lambda *_: self._update_run_cmd_warn())
+
+    # ------------------------------------------------------------------ PRIO 104 console (N189)
+    def _build_shell_row(self, parent, row: int):
+        """ the console switch beside RUN_COMMAND (user decision N189: no sub tab of its own; the page fits 1280x720
+        and 1536x810). Switching on shows the warning first and asks; it goes to the core at once through the facade
+        (prp.shell_set, local only, CORE_ONLY), not with the tab. Calls, keys and the brake: the dialog. """
+        line = ttk.Frame(parent)
+        line.grid(row=row, column=1, sticky="w", padx=15, pady=0)
+        self._shell_check = ttk.Checkbutton(line, text=self._getTabStr('prp_sh_quick'), variable=self._shell_on_var,
+                                            command=self._shell_toggled)
+        self._shell_check.grid(row=0, column=0, sticky="w", padx=(0, 10))
+        Tooltip(self._shell_check, self._getTabStr('prp_sh_hint').format(PASSWORD_MIN))
+        ttk.Button(line, text=self._getTabStr('prp_sh_setup'), command=self.open_shell).grid(row=0, column=1)
+        self._update_shell_state()
+
+    def _update_shell_state(self):
+        """ the switch shows the core's state; without it (a remote GUI, no core) it cannot be used here """
+        try:
+            if not self._shell_check.winfo_exists():
+                return
+            try:
+                state = self._shell_proxy.state()
+            except Exception:       # noqa: no answer - the switch is greyed out, the dialog says why
+                self._shell_on_var.set(False)
+                self._shell_check.state(['disabled'])
+                return
+            self._shell_on_var.set(state.get('on') is True)
+            self._shell_check.state(['!disabled'])
+        except tk.TclError:     # the settings window closes with the dialog open: nothing left to show
+            return
+
+    def _shell_toggled(self):
+        on = bool(self._shell_on_var.get())
+        title = self._getTabStr('prp_sh_title')
+        try:
+            state = self._shell_proxy.state()
+        except Exception as ex:
+            self._update_shell_state()
+            self._shell_say(title, self._getTabStr('prp_sh_err').format(str(ex)[:100]))
+            return False
+        if on and state.get('on') is not True and not self._shell_ask(title, on_question(
+                self._getTabStr, state, state.get('calls') or [])):
+            self._update_shell_state()
+            return False
+
+        def done(ok, error, _result):
+            if not ok:
+                self._shell_say(title, self._getTabStr('prp_sh_err').format(str(error)[:100]))
+            self._update_shell_state()
+        self._shell_proxy.send('prp.shell_set', done, on=on)
+        return True
+
+    def open_shell(self):
+        """ the console settings in a dialog over the settings window (one at a time) """
+        if self._shell_top is not None and self._shell_top.winfo_exists():
+            self._shell_top.lift()
+            return self._shell_top
+        top = tk.Toplevel(self)
+        top.title(self._getTabStr('prp_sh_title'))
+        top.transient(self.winfo_toplevel())
+        self.shell_section = PRPShellSection(top, self._getTabStr, own_calls=self._own_calls,
+                                             proxy=self._shell_proxy)
+        self.shell_section.pack(fill="both", expand=True, padx=10, pady=10)
+        ttk.Button(top, text='OK', command=top.destroy).pack(pady=(0, 10))
+        top.bind('<Destroy>', lambda e: self._update_shell_state() if e.widget is top else None)
+        self._shell_top = top
+        return top
 
     def _update_run_cmd_warn(self):
         try:
@@ -179,7 +249,7 @@ class PRPSettings(ttk.Frame):
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
         cfg['admin_run_cmd_whitelist'] = parse_whitelist_text(self._run_cmd_whitelist_var.get())
         self.ui_section.save_into(cfg)
-        self.shell_section.keep_into(cfg)          # PRIO 104: the tab never changes the console
+        keep_console_values(self._shell_proxy, cfg)     # PRIO 104: the tab never changes the console
         with cfg_tx(self) as tx:
             tx.set_prp_cfg(cfg)
         return True

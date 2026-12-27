@@ -126,7 +126,12 @@ class SectionTest(unittest.TestCase):
         self.root.update_idletasks()
         self.assertLessEqual(tab.winfo_reqheight(), 580)
         self.assertLessEqual(tab.winfo_reqwidth(), 1000)
-        self.assertEqual(len(tab.pages.tabs()), 3)       # options, PRP over UI, console (PRIO 104)
+        self.assertEqual(len(tab.pages.tabs()), 2)       # PRIO 104 variant B: the console is a row of the options
+        top = tab.open_shell()                           # its dialog fits 1280x720 too
+        self.root.update_idletasks()
+        self.assertLessEqual(top.winfo_reqheight(), 680)
+        self.assertLessEqual(top.winfo_reqwidth(), 1000)
+        self.assertIs(tab.open_shell(), top)             # one dialog at a time
 
 
 if __name__ == '__main__':

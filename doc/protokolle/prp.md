@@ -1612,9 +1612,10 @@ Never written remotely:
 - Import (`cfg_transfer`): `admin_shell`, `admin_shell_root_ok` and `admin_shell_transcript` in
   `IMPORT_NEVER_SWITCHED_ON`, `admin_shell_calls` in `IMPORT_LOCAL_PATHS`, the key file in `DENIED_NAMES`.
 
-Ways to switch on: the settings page PRP › "Console" at the core's computer, which shows the warning first and
-asks; or the command line `PoPT.py --prp-shell on|off` (audit `prp_shell=on|off`). Both write an audit line. An
-upgrade never switches anything on.
+The only way to switch on: the settings page PRP › Options at the core's computer (the switch beside
+RUN_COMMAND, the calls, keys and brake in its dialog "Set up the console …"). Switching on shows the warning first
+and asks; it goes to the core at once (`prp.shell_set`, local only) and writes the audit line `prp_shell`. There is
+no command line for it (user decision N190). An upgrade never switches anything on.
 
 ### D.3 Shell key
 

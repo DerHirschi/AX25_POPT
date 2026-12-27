@@ -2888,7 +2888,7 @@ STR_TABLE_PRP.update({
                        'Chave para {} removida.', 'Chiave per {} rimossa.', 'Ключ для {} удалён.',
                        'Ключ для {} видалено.', 'Clave para {} eliminada.'),
 })
-# PRIO 77 K1: settings sub tab "Console" (gui/settings/prp_shell_section.py)
+# PRIO 104: the console - switch in the PRP options, dialog gui/settings/prp_shell_section.py (N189)
 # order: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES (complete tuples, not part of _TR_PRPA)
 STR_TABLE_PRP.update({
     'prp_sh_tab': ('Konsole', 'Console', 'Console', 'Console', 'Konzole', 'Konsola', 'Consola', 'Console',
@@ -3488,6 +3488,30 @@ STR_TABLE_PRP.update({
         'адміна теж. Зніміть блокування тут.',
         'Tras muchos intentos rechazados de abrirla, la consola se pausa para todos, también para el admin '
         'real. Levante los bloqueos aquí.'),
+    'prp_sh_setup': (
+        'Konsole einrichten …',
+        'Set up the console …',
+        'Console instellen …',
+        'Configurer la console …',
+        'Nastavit konzoli …',
+        'Ustaw konsolę …',
+        'Configurar a consola …',
+        'Configura la console …',
+        'Настроить консоль …',
+        'Налаштувати консоль …',
+        'Configurar la consola …'),
+    'prp_sh_quick': (
+        'Konsole erlauben',
+        'Allow the console',
+        'Console toestaan',
+        'Autoriser la console',
+        'Povolit konzoli',
+        'Zezwól na konsolę',
+        'Permitir a consola',
+        'Consenti la console',
+        'Разрешить консоль',
+        'Дозволити консоль',
+        'Permitir la consola'),
 })
 for _key, _all in _EXT.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
