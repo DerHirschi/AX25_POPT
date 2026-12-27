@@ -138,6 +138,12 @@ class Router(unittest.TestCase):
         svc.kernel.write.return_value = True
         svc.kernel.snapshot.return_value = dict(mtu=236)
         self.svc = svc
+        # SECURITY-454 MUSS 1: only a port whose second listener listens now passes (spec 4)
+        from core.routing.ip import ip_servers
+        self.listening = {10094, 10097}
+        patcher = mock.patch.object(ip_servers, 'listening_ports', lambda: frozenset(self.listening))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def send(self, dst, iface=None, protocol=6, port=10094, offset=0, mf=False, df=False, payload=None):
         from core.routing.ip.ip_tables import NETROM
@@ -169,6 +175,15 @@ class Router(unittest.TestCase):
         self.assertPasses(port=10097)
         self.assertPasses(port=10094, df=True)
         self.assertPasses(port=10094, mf=True)          # the first fragment carries the TCP header
+
+    def test_switched_on_but_not_listening_refused(self):
+        """ spec 4: a switched-on port whose listener does not listen (popt0 missing, bind error) is shut """
+        self.listening = {10097}
+        self.assertRefused('kernel_port_shut', port=10094)
+        self.assertRefused('kernel_port_shut', port=10094, iface=1)
+        self.assertPasses(port=10097)
+        self.listening = {10094, 10095}
+        self.assertRefused('kernel_port_shut', port=10095)      # nntp off: a listener there opens nothing
 
     def test_lan_and_other_hosts_refused(self):
         for dst in ('172.16.0.1', '172.16.3.4', '172.16.255.255'):
@@ -267,10 +282,14 @@ class SetupCheck(unittest.TestCase):
         self.assertNotIn('wz_ck_nrip_forward', self.keys(ip_cfg(), False))
         self.assertNotIn('wz_ck_nrip_forward', self.keys(ip_cfg(), None))
 
-    def test_only_with_a_server_on(self):
-        self.assertEqual(self.keys(ip_cfg(servers={}), True), [])
-        self.assertEqual(self.keys(ip_cfg(servers={'pop3': {'on': False, 'port': 10094}}), True), [])
-        self.assertEqual(self.keys(ip_cfg(servers={'web.gui': {'on': True, 'port': 10094}}), True), [])
+    def test_forward_with_the_kernel_on_also_without_server(self):
+        """ SECURITY>CORE-79 KANN 3: the forwarding warning comes as soon as the kernel interface is on """
+        for servers in ({}, {'pop3': {'on': False, 'port': 10094}}, {'web.gui': {'on': True, 'port': 10094}}):
+            with self.subTest(servers=servers):
+                self.assertIn('wz_ck_nrip_forward', self.keys(ip_cfg(servers=servers), True))
+        k = ip_cfg(servers={})
+        k['kernel'] = dict(enabled=False, dev='popt0', ip='', bits=32)
+        self.assertNotIn('wz_ck_nrip_forward', self.keys(k, True), 'kernel off, no server: no forwarding warning')
 
     def test_other_warnings(self):
         k = ip_cfg()
