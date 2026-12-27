@@ -50,7 +50,8 @@ Bytes; the line end is the first of CR LF, CR, LF found in the file, the same fo
 as UTF-8 (bad bytes dropped), the mail text is kept as bytes. The subject (R72, KOORDINATION F4): UTF-8 when the
 line is valid UTF-8, else kept lossless like a received subject (`bbs_charset.subject_from_bytes`: one character
 per byte) - old box files are latin-1 or CP437. It is shown through `display_text` (guesses UTF-8 / CP437 /
-Windows-1252 / latin-1) and forwarded with the bytes of the file.
+Windows-1252 / latin-1) and forwarded with the bytes of the file. A subject line over 200 bytes is cut to 200
+(a UTF-8 character kept whole), with a log line (R72, F5); the text is not touched.
 
 ```
 SP MD6USR @ MD2BBS.#HH.DEU.EU < MD5USR $BID

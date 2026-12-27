@@ -56,5 +56,34 @@ class TestSubject(unittest.TestCase):
         self.assertEqual(display_text(mail['subject']), 'äöü')
 
 
+class TestLongSubject(unittest.TestCase):
+    """ KOORDINATION F5: a subject line over SUBJECT_MAX bytes is cut, with a log line; the text stays whole """
+
+    def test_cut_with_a_log_line(self):
+        raw = b'x' * 5000
+        with self.assertLogs('BBS', 'INFO') as logs:
+            [mail] = mails(raw)
+        self.assertEqual(mail['subject'], 'x' * imp.SUBJECT_MAX)
+        self.assertIn(f'subject of 5000 bytes cut to {imp.SUBJECT_MAX}', ''.join(logs.output))
+        self.assertEqual(mail['msg'], b'Hallo' + CRLF)
+
+    def test_utf8_char_kept_whole(self):
+        raw = b'a' * (imp.SUBJECT_MAX - 1) + 'ü'.encode() + b'tail'
+        [mail] = mails(raw)
+        self.assertEqual(mail['subject'], 'a' * (imp.SUBJECT_MAX - 1))
+
+    def test_latin1_cut_to_the_byte(self):
+        [mail] = mails(b'\xfc' * 300)
+        self.assertEqual(subject_to_bytes(mail['subject']), b'\xfc' * imp.SUBJECT_MAX)
+
+    def test_at_the_limit_untouched_and_no_log(self):
+        from log_assert import assert_no_logs
+        from cfg.logger_config import BBS_LOG
+        raw = b'y' * imp.SUBJECT_MAX
+        with assert_no_logs(self, BBS_LOG, 'INFO'):
+            [mail] = mails(raw)
+        self.assertEqual(mail['subject'], raw.decode())
+
+
 if __name__ == '__main__':
     unittest.main()

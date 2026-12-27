@@ -6,7 +6,7 @@ import time
 from collections import OrderedDict, namedtuple
 
 from bbs import bbs_submit as submit
-from bbs.bbs_charset import subject_from_bytes, subject_to_bytes
+from bbs.bbs_charset import cut_bytes, subject_from_bytes, subject_to_bytes
 from bbs.bbs_constant import GET_MSG_STRUC
 from bbs.bbs_private_files import open_new, private_dir, private_file
 from fnc.str_fnc import find_eol
@@ -282,6 +282,11 @@ def header_r_lines(header) -> list:
     return out
 
 
+# R72 (KOORDINATION F5): a subject line longer than this is cut (bytes, a UTF-8 char kept whole), with a log line.
+# Without a subject line in the file a long text line became the subject. As the core facade (bbs_ui_port_msg).
+SUBJECT_MAX = 200
+
+
 def subject_text(raw: bytes) -> str:
     """ R72 (KOORDINATION F4, spec 2.): the subject line as stored - UTF-8 when it is valid UTF-8, else lossless as a
         received subject (bbs_charset.subject_from_bytes, B0.11): old box files are latin-1 or CP437 and lost
@@ -321,7 +326,12 @@ def _parse(import_data: bytes):
             continue
         msg['_raw'] += line + eol
         if not has_subject:
-            msg['subject'], has_subject = subject_text(line) or ' ', True
+            if len(line) > SUBJECT_MAX:
+                BBS_LOG.info(LOG_TAG + f'line {no}: subject of {len(line)} bytes cut to {SUBJECT_MAX}')
+                line_subject = cut_bytes(line, SUBJECT_MAX)
+            else:
+                line_subject = line
+            msg['subject'], has_subject = subject_text(line_subject) or ' ', True
         elif line.strip().upper() == b'/EX':
             if not msg.get('msg'):
                 return [], f'line {head_no}: mail without text'
