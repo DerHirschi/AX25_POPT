@@ -41,25 +41,43 @@ def _short(path: str) -> str:
 OTHER_LINES = 6         # innermost frames of every other thread
 
 
+GC_SLOW_S = 0.5         # s: a GC collection this long is logged (any generation, throttled)
+
+
 class GcClock:
     """ gc.callbacks: how long the collections of generation 2 took in total and the last one; a full
-    collection holds every thread (BBS>CORE-24 suspicion (a)). Installed once per process. """
-    def __init__(self):
+    collection holds every thread (BBS>CORE-24 suspicion (a)). A collection of any generation that takes
+    GC_SLOW_S or more is logged with generation and time (throttled, KOORDINATION). Installed once per process. """
+    def __init__(self, slow_s: float = GC_SLOW_S):
+        self.slow_s = float(slow_s)
         self.start = None
         self.total = 0.0
         self.last = 0.0
         self.count = 0
+        self._began = {}        # generation -> monotonic start
+        self.throttle = Throttle(REPORT_EVERY_S)
 
     def __call__(self, phase, info):
-        if info.get('generation') != 2:
-            return
+        gen = info.get('generation')
+        now = time.monotonic()
         if phase == 'start':
-            self.start = time.monotonic()
-        elif self.start is not None:
-            self.last = time.monotonic() - self.start
-            self.total += self.last
+            self._began[gen] = now
+            if gen == 2:
+                self.start = now
+            return
+        began = self._began.pop(gen, None)
+        took = now - began if began is not None else 0.0
+        if gen == 2 and self.start is not None:
+            self.last = took
+            self.total += took
             self.count += 1
             self.start = None
+        if took >= self.slow_s:
+            # never logs from inside a collection that the log call could start again: a plain line, throttled
+            log_throttled(logger, logging.WARNING, ('gc_slow', gen),
+                          f'GC: collection of generation {gen} took {took:.2f} s '
+                          f'(collected {info.get("collected", "?")}, uncollectable {info.get("uncollectable", "?")})',
+                          throttle=self.throttle)
 
 
 GC = GcClock()

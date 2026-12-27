@@ -79,6 +79,31 @@ class TestStallWatch(unittest.TestCase):
         gc.collect()
         self.assertEqual(W.GC.count, before + 1)
 
+    def test_slow_gc_is_logged(self):
+        """ KOORDINATION: a collection of 0.5 s or more is logged with generation and time, throttled """
+        clock = W.GcClock(slow_s=0.05)
+        clock('start', {'generation': 0})
+        clock('stop', {'generation': 0, 'collected': 3})
+        with self.assertLogs('PoPT', 'WARNING') as cm:
+            clock('start', {'generation': 1})
+            time.sleep(0.07)
+            clock('stop', {'generation': 1, 'collected': 5, 'uncollectable': 0})
+            clock('start', {'generation': 1})
+            time.sleep(0.07)
+            clock('stop', {'generation': 1, 'collected': 5, 'uncollectable': 0})
+        self.assertEqual(len(cm.output), 1)                 # throttled
+        self.assertIn('generation 1 took', cm.output[0])
+
+    def test_quick_gc_not_logged(self):
+        from unittest import mock
+        clock = W.GcClock(slow_s=0.5)
+        with mock.patch.object(W.logger, 'log') as log, mock.patch.object(W.logger, 'warning') as warn:
+            clock('start', {'generation': 2})
+            clock('stop', {'generation': 2, 'collected': 1})
+        log.assert_not_called()
+        warn.assert_not_called()
+        self.assertEqual(clock.count, 1)
+
     def test_throttled_per_task_name(self):
         now = [0.0]
         watch = W.StallWatch(stall_s=1.0, clock=lambda: now[0])
