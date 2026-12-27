@@ -1,0 +1,28 @@
+# PoPT CLI help (converse_set, pl) - lines <= 79, see data/help/README.txt
+@short Ustawienia › Converse: łącza hostów, serwer TCP i limity
+@see CONVERSE_WIN, CONV, CSTAT
+Strona ma trzy karty; „Zapisz” przejmuje wszystkie trzy.
+Wiersz „Stan” pod kartami pokazuje, co converse właśnie robi.
+Converse na tym węźle:
+  Ochrona przed zalewem na użytkownika: najwyżej tyle wierszy w tyle
+  sekund; 0 wierszy = wyłączone.
+  „Włącz łącza hostów” (domyślnie wyłączone). Wyłączone: żaden partner
+  nie jest wywoływany ani przyjmowany, wpisy zostają.
+  Serwer TCP (domyślnie wyłączony): przyjmuje łącza hostów przez TCP,
+  tylko od partnerów z listy. 127.0.0.1 = tylko ten komputer,
+  0.0.0.0 = wszystkie sieci.
+  Nazwa hosta: puste = znak węzła bez SSID, 4 do 9 znaków a-z 0-9 . -
+  Stacja converse: własna stacja typu CONV; łącza hostów wywołują pod
+  jej znakiem. Alias NODES: alias w rozgłoszeniu NET/ROM.
+Partner: znak, port, rodzaj (wywołuj przez AX.25, NET/ROM lub TCP, albo
+  tylko przyjmuj), digi (najwyżej 7, tylko AX.25), adres TCP[:port]
+  (domyślnie 3600) z zapasową drogą przez AX.25 lub NET/ROM.
+  „może na antenę” (tylko TCP, domyślnie wyłączone): inaczej wiersze
+  tego partnera nie idą do łączy radiowych ani do użytkowników na
+  portach radiowych.
+  „Zastosuj” wstawia wpis do listy. „Przejmij nazwę” bierze nazwę
+  converse zgłoszoną przez odrzuconego partnera.
+Limity: limity ochronne łączy hostów (domyślne jak w TNN), dla wszystkich
+  partnerów, od razu po „Zapisz”. Zmieniać tylko, gdy duża sieć dojdzie
+  do limitu (liczniki w oknie converse). „Wartości domyślne” je
+  przywracają.

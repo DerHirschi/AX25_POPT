@@ -118,6 +118,7 @@ class PRPShellSection(ttk.LabelFrame):
         self.paste_var = tk.StringVar(self)
         self.limit_vars = {key: tk.StringVar(self) for key in LIMITS}
         self._inputs = []
+        self._tips = {}                         # R74 H5 (GUI audit R72): text key -> Tooltip
 
         ttk.Label(self, text=get_str('prp_sh_hint').format(PASSWORD_MIN), wraplength=WRAP).grid(
             row=0, column=0, sticky='w', padx=15, pady=(6, 2))
@@ -130,6 +131,8 @@ class PRPShellSection(ttk.LabelFrame):
             w = ttk.Checkbutton(switches, text=get_str(key), variable=var)
             w.grid(row=row, column=0, sticky='w')
             self._inputs.append(w)
+            if key != 'prp_sh_enabled':
+                self._tip(w, key + '_tip')
         self._build_limits(switches)
         line = ttk.Frame(self)                  # calls and buttons in one row: the page fits 1280x720
         line.grid(row=6, column=0, sticky='w', padx=15, pady=2)
@@ -137,10 +140,12 @@ class PRPShellSection(ttk.LabelFrame):
         w = ttk.Entry(line, textvariable=self.calls_var, width=30)
         w.grid(row=0, column=1, sticky='w', padx=(0, 6))
         self._inputs.append(w)
+        self._tip(w, 'prp_sh_calls_tip')
         for col, key, cmd in ((2, 'prp_sh_apply', self.apply), (3, 'prp_sh_check', self.check_sudo)):
             w = ttk.Button(line, text=get_str(key), command=cmd)
             w.grid(row=0, column=col, padx=(0, 6))
             self._inputs.append(w)
+        self._tip(w, 'prp_sh_check_tip')
         self.msg = ttk.Label(self, text='', wraplength=WRAP)
         self.msg.grid(row=7, column=0, sticky='w', padx=15)
         brake = ttk.Frame(self)                 # D.8: the block is lifted only here (SECURITY>PRP-67 KANN 1: hint)
@@ -153,6 +158,9 @@ class PRPShellSection(ttk.LabelFrame):
         self._inputs.append(w)
         self._build_keys(row=9)
         self.refresh()
+
+    def _tip(self, widget, key):
+        self._tips[key] = Tooltip(widget, self._get(key))
 
     def _build_limits(self, parent):
         """ KOORDINATION D5: the four limits of D.2 beside the switches (two by two under a title, no extra height),
@@ -207,6 +215,7 @@ class PRPShellSection(ttk.LabelFrame):
         w = ttk.Entry(paste, textvariable=self.paste_var, width=40, show='\u2022')
         w.grid(row=0, column=1, sticky='w', padx=(0, 6))
         self._inputs.append(w)
+        self._tip(w, 'prp_sh_paste_tip')
         w = ttk.Button(paste, text=self._get('prp_sh_key_set'), command=self.save_pasted)
         w.grid(row=0, column=2, sticky='w')
         self._inputs.append(w)

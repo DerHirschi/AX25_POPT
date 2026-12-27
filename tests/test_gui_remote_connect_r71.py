@@ -587,7 +587,7 @@ class TestRemoteBoot(unittest.TestCase):
 
     def test_rounds_poll_the_client_until_logged_out(self):
         self.assertIs(self.boot.make_client(), self.client)
-        self.assertIsNone(self.boot.ui_events())
+        self.assertIs(self.boot.ui_events(), self.client)     # R74 (bug 2.127.91): the collector reads it
         self.assertIsNone(self.boot.shutdown_coordinator())
         self.assertTrue(self.boot.core_round())
         self.assertEqual(self.client.polls, 1)

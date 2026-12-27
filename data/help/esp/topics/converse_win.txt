@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, esp) - lines <= 79, see data/help/README.txt
 @short Ventana converse: enlaces de host, canales, usuarios y derechos
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 La ventana converse (Red › Converse) muestra a la izquierda un árbol:
 plano de la red, enlaces de host, canales, destinos, usuarios, derechos,
 protección, estadística, traza. Los botones con candado requieren
@@ -23,3 +23,29 @@ parámetro, Enviar. Bajo el campo se indica qué parámetro se espera.
   Desbloquear   host|call|channel <nombre>.
 Sin el parámetro necesario la ventana no envía nada y dice qué falta.
 En el converse los comandos son /mode, /invite, /wall, /ban y /unban.
+Página de un enlace: «Reconectar», «Desconectar» (rojo) y «PING ahora».
+  Debajo: la traza de este enlace, «Historial» (establecimiento, caída) y
+  «Detrás» (hosts detrás de este enlace).
+Derechos (solo el sysop en el nodo, nunca se envían a otros hosts):
+  Admins: indicativos sin SSID, como máximo 20; derechos de operador en
+  el converse como un sysop del nodo. «Admins solo con login SYS»: la
+  lista solo vale tras el login SYS (apagado de fábrica; por Telnet,
+  web, mesh o TCP nunca sin login verificado).
+  Operadores de canal fijos: indicativo y canal, como máximo 50; +o en
+  cuanto el indicativo entra en el canal.
+Protección, pestaña Filtros de texto:
+  Límites: líneas por ventana por host de origen, usuario y canal;
+  0 = apagado. Lo que sobra se descarta y se cuenta, el enlace sigue.
+  Filtros: palabra (palabra entera, sin distinguir mayúsculas), regex
+  (PoPT rechaza los patrones arriesgados), longitud (líneas más largas
+  que el número), caracteres de control. Dirección: de la red, a la red
+  (enlaces de internet) o ambos. Acción: descartar o solo contar.
+  «Act./desact.» desactiva el filtro elegido y lo vuelve a activar, sin
+  borrarlo.
+Protección, pestaña Bloqueos: host (líneas de ese origen), indicativo
+  (mudo en la red, sin login aquí) o canal (separado de la red de
+  hosts), con minutos (0 = sin fin) y motivo. «Levantar» quita un
+  bloqueo.
+Traza: protocolo de los enlaces de host, solo con la ventana abierta,
+  solo en memoria (500 líneas). Los textos de los usuarios se ocultan,
+  también en el fichero de «Guardar …».

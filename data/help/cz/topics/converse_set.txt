@@ -1,0 +1,27 @@
+# PoPT CLI help (converse_set, cz) - lines <= 79, see data/help/README.txt
+@short Nastavení › Converse: host-linky, TCP server a limity
+@see CONVERSE_WIN, CONV, CSTAT
+Stránka má tři karty; „Uložit“ převezme všechny tři.
+Řádek „Stav“ pod kartami ukazuje, co converse právě dělá.
+Converse na tomto uzlu:
+  Ochrana proti zahlcení na uživatele: nejvýše tolik řádků za tolik
+  sekund; 0 řádků = vypnuto.
+  „Zapnout host-linky“ (výchozí vypnuto). Vypnuto: žádný partner se
+  nevolá ani nepřijímá, záznamy zůstanou.
+  TCP server (výchozí vypnuto): přijímá host-linky přes TCP, jen od
+  partnerů v seznamu. 127.0.0.1 = jen tento počítač, 0.0.0.0 = všechny
+  sítě.
+  Název hostu: prázdné = značka uzlu bez SSID, 4 až 9 znaků a-z 0-9 . -
+  Stanice converse: vlastní stanice typu CONV; host-linky volají pod
+  její značkou. Alias NODES: alias ve vysílání NET/ROM.
+Partner: značka, port, druh (volat přes AX.25, NET/ROM nebo TCP, nebo jen
+  přijímat), digi (nejvýše 7, jen AX.25), adresa TCP[:port] (výchozí
+  3600) s náhradní cestou přes AX.25 nebo NET/ROM.
+  „smí do éteru“ (jen TCP, výchozí vypnuto): jinak řádky tohoto
+  partnera nejdou do rádiových linků ani uživatelům na rádiových
+  portech.
+  „Použít“ vloží záznam do seznamu. „Převzít název“ vezme název
+  converse, který ohlásil odmítnutý partner.
+Limity: ochranné limity host-linků (výchozí jako TNN), pro všechny
+  partnery, hned po „Uložit“. Měnit jen, když velká síť narazí na limit
+  (čítače v okně converse). „Výchozí hodnoty“ je vrátí.

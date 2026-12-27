@@ -498,6 +498,7 @@ _DE_EN_GENERAL = {
     'cfg_err_locator': ('Der Locator ist ungültig (z. B. JO31 oder JO31NF).',
                         'The locator is not valid (e.g. JO31 or JO31NF).'),
     'cfg_err_color': ('{}: die Farbe ist ungültig.', '{}: the colour is not valid.'),
+    'cfg_open_failed': ('„{}“ ließ sich nicht öffnen: {}', '"{}" could not be opened: {}'),
     'cfg_settings_not_saved': ('Einstellungen: Im Bereich „{}“ sind Eingaben ungültig, er wurde nicht gespeichert.',
                                'Settings: the section "{}" has invalid input and was not saved.'),
     'cfg_settings_refused': ('Nicht gespeichert – der Kern hat abgelehnt:\n\n{}\n\nDie Felder zeigen noch die neuen Werte; '
@@ -849,6 +850,10 @@ _TR_GENERAL = {
     'cfg_err_color': ('{}: de kleur is ongeldig.', '{} : la couleur n’est pas valide.', '{}: barva je neplatná.',
                       '{}: kolor jest nieprawidłowy.', '{}: a cor é inválida.', '{}: il colore non è valido.',
                       '{}: недопустимый цвет.', '{}: недійсний колір.', '{}: el color no es válido.'),
+    'cfg_open_failed': ('"{}" kon niet worden geopend: {}', '« {} » n’a pas pu être ouvert : {}',
+                         '„{}“ nelze otevřít: {}', 'Nie udało się otworzyć „{}”: {}', '"{}" não pôde ser aberto: {}',
+                         'Impossibile aprire "{}": {}', 'Не удалось открыть «{}»: {}', 'Не вдалося відкрити «{}»: {}',
+                         'No se pudo abrir "{}": {}'),
     'cfg_settings_not_saved': ('Instellingen: het onderdeel "{}" bevat ongeldige invoer en is niet opgeslagen.',
                                'Paramètres : la section « {} » contient des saisies invalides et n’a pas été '
                                'enregistrée.',

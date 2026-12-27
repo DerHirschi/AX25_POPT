@@ -1,0 +1,29 @@
+# PoPT ajuda CLI (linkprobe, pt) - linhas <= 79, ver data/help/README.txt
+@short Medição silenciosa de ligações (L-): pedidos, medidores, bloqueios
+@see LINKS, ROUTES, ROUTING
+Uma ligação do tipo L- mede como L+ com uma ligação de teste, mas envia uma
+curta sonda de dados em vez de esperar pelo texto C. Se o outro lado nos
+conhece como medidor, retém o seu texto C e confirma a sonda. A lista de
+ligações mostra então „sonda de dados confirmada“, o tempo dos dados e o estado
+do outro lado. Sem confirmação a ligação conta como alcançável com metade da
+qualidade: „dados não confirmados“.
+Uma estação PoPT que ainda não nos conhece envia um pedido. Na lista de
+ligações aparece então o botão „Pedidos (n)“, que abre a janela Medição
+silenciosa de ligações. Aceitar regista o indicativo exato com SSID e a porta
+como medidor conhecido, as suas ligações de medição deixam de receber texto C.
+Isto não abre vizinhança nem dá direitos. Depois pode adicionar-se uma
+contramedição: uma ligação L- para essa estação com MESSTIME, a marca começa
+desligada. Isto só funciona na interface local.
+Recusar remove o pedido, um novo pode vir no mínimo após 24 horas. Bloquear
+remove-o e durante 90 dias não aceita pedidos desse indicativo, Desbloquear
+anula isso. Medidores conhecidos também se adicionam à mão, por exemplo um TNN
+que nos mede com L+.
+„Enviar estado aos medidores conhecidos“ (ligado por omissão) põe versão, tempo
+de funcionamento, portas, qualidade NET/ROM e contadores de tramas na
+confirmação, nunca indicativos de terceiros, utilizadores ou endereços. A
+janela também abre em Configuração › estações locais › „Medição silenciosa …“.
+«Medir só após receção» (diálogo da ligação, só L+ e L-, desligado por
+omissão): a ligação de teste seguinte só vem depois de ouvida uma trama da
+outra estação no caminho da ligação, à escolha só balizas (UI) ou qualquer
+trama. A lista mostra «ouvido por último» e «à espera de receção». Após o tempo
+limite sem trama a qualidade cai para 0: «nada ouvido».

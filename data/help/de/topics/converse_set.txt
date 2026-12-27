@@ -1,0 +1,27 @@
+# PoPT CLI-Hilfe (converse_set, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Einstellungen › Converse: Host-Links, TCP-Server und Grenzen
+@see CONVERSE_WIN, CONV, CSTAT
+Die Seite hat drei Reiter; „Speichern“ übernimmt alle drei.
+Die Zeile „Zustand“ unter den Reitern zeigt, was der Converse gerade tut.
+Converse auf diesem Node:
+  Flutschutz je Nutzer: höchstens so viele Zeilen in so vielen Sekunden;
+  0 Zeilen = aus.
+  „Host-Links einschalten“ (ab Werk aus). Aus: kein Partner wird
+  angerufen oder angenommen, die Einträge bleiben.
+  TCP-Server (ab Werk aus): nimmt Host-Links über TCP an, nur von
+  eingetragenen Partnern. 127.0.0.1 = nur dieser Rechner, 0.0.0.0 =
+  alle Netze.
+  Hostname: leer = Node-Rufzeichen ohne SSID, 4 bis 9 Zeichen a-z 0-9 . -
+  Converse-Station: eigene Station mit Typ CONV; Host-Links rufen unter
+  ihrem Rufzeichen an. NODES-Alias: Alias im NET/ROM-Rundspruch.
+Partner: Rufzeichen, Port, Art (anrufen über AX.25, NET/ROM oder TCP,
+  oder nur annehmen), Digis (höchstens 7, nur AX.25), TCP-Adresse[:Port]
+  (ab Werk 3600) mit Rückfall auf AX.25 oder NET/ROM.
+  „darf auf Funk“ (nur TCP, ab Werk aus): sonst gehen die Zeilen dieses
+  Partners weder an Funk-Links noch an Nutzer auf Funkports.
+  „Übernehmen“ setzt den Eintrag in die Liste. „Namen übernehmen“ nimmt
+  den Converse-Namen, den ein abgewiesener Partner gemeldet hat.
+Grenzen: Schutzgrenzen der Host-Links (Vorgaben wie TNN), für alle
+  Partner, sofort nach „Speichern“. Nur ändern, wenn ein großes Netz an
+  eine Grenze stößt (Zähler im Converse-Fenster). „Standardwerte“
+  setzt sie zurück.

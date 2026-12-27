@@ -1,0 +1,17 @@
+# PoPT CLI help (udb, it) - lines <= 79 chars, see data/help/README.txt
+@short Database utenti: voce, ricerca, elenco
+@syntax UDB [call|prefisso*] | UDB LIST [modello] [pagina]
+@see USER, NAME, QTH, LOC
+UDB          numero di voci
+UDB MD1ABC   dati pubblici della voce (nome, QTH, locator, BBS di
+             casa, tipo, software, web)
+UDB MD1*     ricerca: al massimo 20 nominativi e il numero trovato
+             al massimo 10 ricerche per connessione; le voci con UDB
+             PRIVAT ON non compaiono
+UDB GET, UDB PRIVAT: vedi HELP UDB in inglese (solo su una BBS PoPT)
+Esempio:
+  UDB MD1ABC
+@sysop
+UDB LIST [modello] [pagina]
+             tutti i nominativi, ordinati, 60 per pagina in 6 colonne;
+             modello con * e ? (senza: prefisso), es. UDB LIST MD* 2

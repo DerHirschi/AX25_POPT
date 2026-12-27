@@ -9,16 +9,18 @@ Host links (V2b): configured partners (POPT_CFG converse 'host_links', master sw
 type 'convers'. Transport only; the protocol is in converse/hostcmds.py.
 """
 import logging
+import os
 import threading
 import time
 import weakref
 
 from cli.cli_send import send_cli
-from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
+from cfg.constant import CFG_data_path, LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.converse_const import HOST_LIMITS
 from converse.engine import ConverseEngine
+from converse.pers_store import FILE_NAME as PERS_FILE_NAME
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
     MAX_HOST_LINKS, converse_local_entry
 from converse.permlinks import PermLinks, LOOP_REASON
@@ -73,7 +75,12 @@ class ConverseShutdownStep(ShutdownStep):
         return [f"Converse link {name}" for name in self._converse.open_links(port_id)]
 
 
+AUDIT_TEXT_MAX = 80     # SECURITY>CORE-116: nick / personal text in the audit of user_store_set
+
+
 class LocalConverse:
+    PERS_FILE = os.path.join(CFG_data_path, PERS_FILE_NAME)
+
     def __init__(self, port_handler=None, hostname: str = '', limits: dict = None, clock=time.time):
         logger.info("Local-Converse: Init")
         self._port_handler = port_handler
@@ -87,6 +94,9 @@ class LocalConverse:
         self._engine.audit_hook = self._ban_audit
         self._engine.restart_hook = self.restart_links
         self._engine.host_learned = self._host_learned
+        if port_handler is not None:
+            # R73 user bug: nick and personal text over a restart (a facade without PoPT: memory only)
+            self._engine.set_pers_path(self.PERS_FILE)
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
@@ -1244,6 +1254,29 @@ class LocalConverse:
             get_security().audit('converse', action, call=str(who or ''), **detail)
         except Exception as ex:
             logger.warning(f"Converse: audit of {action} failed: {ex!r}")
+
+    # stored nick / personal text for the sysop (KOORDINATION>CORE-152): audited, texts cut (SECURITY>CORE-116)
+    def user_store_rows(self, kind: str, offset: int = 0, limit: int = 200, match: str = '') -> dict:
+        return self._engine.pers_rows(kind, offset, limit, match)
+
+    def user_store_set(self, name: str, host: str = '', nick=None, pers=None, who: str = '') -> tuple:
+        from converse.pers_store import clean
+        ok, text = self._engine.pers_set(name, host, nick=nick, pers=pers)
+        detail = {k: clean(v, AUDIT_TEXT_MAX) for k, v in (('nick', nick), ('pers', pers)) if v is not None}
+        self._role_audit('user_store_set', who, target=self._engine.name_of(name), book='net' if host else 'local',
+                         host=str(host or '')[:15], result='ok' if ok else 'refused', **detail)
+        return ok, text
+
+    def user_store_del(self, name: str, host: str = '', who: str = '') -> tuple:
+        ok, text = self._engine.pers_delete(name, host)
+        self._role_audit('user_store_del', who, target=self._engine.name_of(name), book='net' if host else 'local',
+                         host=str(host or '')[:15], result='ok' if ok else 'refused')
+        return ok, text
+
+    def user_store_clear_net(self, who: str = '') -> tuple:
+        count = self._engine.pers_store.clear_net()
+        self._role_audit('user_store_del', who, target='*', book='net', count=count, result='ok')
+        return True, f'{count} deleted'
 
     def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:
         """ Removes a local user from the converse. Its CLI ends the session on its next cron tick, as

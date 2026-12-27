@@ -21,7 +21,7 @@ from core.routing.link_manager import mark_disco
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, L3_RTT_DEFER_MAX, L3_RTT_ECHO_MAX, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
-    LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX, ROUTE_TIMEOUT, TYPE_CODES,
+    LOCAL_TYPES, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX, ROUTE_TIMEOUT, TYPE_CODES,
 )
 
 DLOG = get_debug_log('l3')
@@ -736,7 +736,7 @@ class NetRomL3:
             quality, best = self.db.find_best(node.call, HOST_MASK)
             if best is None or not quality:
                 continue
-            if best.typ in (LOCAL, LOCAL_M) and best.call == node.call:
+            if best.typ in LOCAL_TYPES and best.call == node.call:
                 result.append((node, best, quality))
             elif best.typ == THENET:
                 entry = best.routes.get(node.call)

@@ -30,7 +30,7 @@ EXIT  = 'exit'
 LINE_MAX = 64
 CHAT_MAX = 79                   # one chat line, without the '<CALL> ' prefix
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
-_CALL = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$')
+_CALL = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?\Z')     # \Z: no trailing '\n' (RE-DOLLAR)
 
 OPT_OFF, OPT_ONLINE, OPT_PN = 'off', 'online', 'pn'
 OPT_LEVELS = (OPT_OFF, OPT_ONLINE, OPT_PN)
@@ -480,7 +480,7 @@ class Lobby:
             gm._say_t(link, TXT, 'inv_usage')
             return None
         target, gcls = args[0].upper().strip(), find_game(args[1])
-        if not _CALL.match(target) or base_call(target) == 'NOCALL':
+        if not _CALL.fullmatch(target) or base_call(target) == 'NOCALL':
             gm._say_t(link, TXT, 'inv_bad_call', target[:12])
             return None
         if base_call(target) == base_call(link.call):

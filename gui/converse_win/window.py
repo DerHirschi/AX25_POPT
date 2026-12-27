@@ -515,7 +515,15 @@ class ConverseWin(PoPTToplevel):
         row = ttk.Frame(tab)
         row.pack(fill='x', pady=(4, 0))
         self._button(row, 'cw_kick', self._kick_user, lock=True, danger=True).pack(side='left')
+        # R73 (user): the stored nicks and texts in a window of their own (gui/converse_win/user_store)
+        self._store_btn = self._button(row, 'cus_open', self._open_user_store, lock=True)
+        self._store_btn.pack(side='left', padx=(12, 0))
         return tab
+
+    def _open_user_store(self):
+        from gui.settings import open_from_page
+        open_from_page.open_window(self, 'open_converse_store_win', front='converse_store_win',
+                                   what=self._tr('cus_title'))
 
     # B3: rights
     def _build_rights(self, parent):
@@ -576,13 +584,16 @@ class ConverseWin(PoPTToplevel):
         flow = self._flow(rates, gap=10)
         flow.frame.pack(fill='x', padx=6, pady=4)
         self._rate_vars = {}
+        self._rate_boxes = {}
         for key in model.RATE_KEYS:
             pair = ttk.Frame(flow.frame)
             ttk.Label(pair, text=tr(f'cw_{key}')).pack(side='left', padx=(0, 4))
             var = tk.StringVar()
             low, high = model.RATE_RANGES[key]
-            ttk.Spinbox(pair, from_=low, to=high, width=6, textvariable=var).pack(side='left')
+            box = ttk.Spinbox(pair, from_=low, to=high, width=6, textvariable=var)
+            box.pack(side='left')
             self._rate_vars[key] = var
+            self._rate_boxes[key] = box
             flow.add(pair)
         flow.add(self._button(flow.frame, 'cw_apply', self._rates_apply, lock=True))
         flow.start()
@@ -600,6 +611,7 @@ class ConverseWin(PoPTToplevel):
         self._f_dir = flow.add(self._choice(flow.frame, FILTER_DIRS, pack=False))
         self._f_act = flow.add(self._choice(flow.frame, FILTER_ACTS, pack=False))
         flow.add(self._button(flow.frame, 'cw_add', self._filter_add, lock=True))
+        flow.add(self._button(flow.frame, 'cw_filter_toggle', self._filter_toggle, lock=True))    # R74 L4
         flow.add(self._button(flow.frame, 'cw_remove', self._filter_del, lock=True))
         flow.start()
         second = ttk.Frame(tab)
@@ -625,7 +637,16 @@ class ConverseWin(PoPTToplevel):
         self._button(row2, 'cw_ban_add', self._ban_add, lock=True, danger=True).pack(side='left', padx=4)
         self._button(row2, 'cw_lift', self._ban_lift, lock=True).pack(side='left')
         self._guard_tabs = tab
+        self._guard_tips()
         return tab
+
+    def _guard_tips(self):
+        """ R74 H4 (GUI audit R72): what each field of the protection page does (converse/guard.py) """
+        fields = list(self._rate_boxes.items()) + [
+            ('f_kind', self._f_kind), ('f_value', self._f_value), ('f_dir', self._f_dir), ('f_act', self._f_act),
+            ('b_kind', self._b_kind), ('b_value', self._b_value), ('b_minutes', self._b_minutes),
+            ('b_reason', self._b_reason)]
+        self._guard_tip = {key: Tooltip(widget, self._tr(f'cw_tip_{key}')) for key, widget in fields}
 
     def _choice(self, parent, items, pack=True):
         """ items: (value, text key); box.value() gives the chosen value; pack=False for a FlowColumns """
@@ -804,6 +825,10 @@ class ConverseWin(PoPTToplevel):
                 var.set(str(value))
                 self._rates_shown[key] = str(value)
         self._fill(self._stats.tree, model.stat_rows(data, tr))
+        if self._page == 'schema':
+            # R74 (user, 2.127.91): the plan with each refresh too, not only on a page change - opened before the
+            # converse links were up it stayed empty until the user switched tabs (set_view: nothing if unchanged)
+            self._show_schema()
         if self._result is not None:
             name, ok, text, plain = self._result
             self._result = None
@@ -1090,6 +1115,18 @@ class ConverseWin(PoPTToplevel):
             return
         index = self._filters.tree.index(sel[0])
         filters = [f for i, f in enumerate(self._guard_cfg().get('filters', [])) if i != index]
+        self._expect('filters', filters)
+        self._run('', 'set_guard_rules', None, filters, plain=True)
+
+    def _filter_toggle(self):
+        """ R74 L4 (GUI audit R72): a rule off and on again without deleting it (before: only by hand) """
+        sel = self._filters.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        filters = model.filter_toggled(self._guard_cfg().get('filters', []), self._filters.tree.index(sel[0]))
+        if filters is None:
+            return
         self._expect('filters', filters)
         self._run('', 'set_guard_rules', None, filters, plain=True)
 

@@ -1,0 +1,26 @@
+# PoPT nápověda CLI (linkprobe, cz) - řádky <= 79, viz data/help/README.txt
+@short Tiché měření linek (L-): žádosti, známí měřiči, blokace
+@see LINKS, ROUTES, ROUTING
+Linka typu L- měří jako L+ testovacím spojením, ale místo čekání na C-text
+pošle krátkou datovou sondu. Zná-li nás protistrana jako měřiče, zadrží svůj
+C-text a sondu potvrdí. Seznam linek pak ukáže „datová sonda potvrzena“, dobu
+běhu dat a stav protistrany. Bez potvrzení platí linka za dosažitelnou s
+poloviční kvalitou: „data nepotvrzena“.
+Stanice PoPT, která nás ještě nezná, pošle žádost. V seznamu linek se pak
+objeví tlačítko „Žádosti (n)“, které otevře okno Tiché měření linek. Přijmout
+zapíše přesnou značku se SSID a port jako známého měřiče, jeho měřicí spojení
+už nedostanou C-text. To neotevírá žádné sousedství a nedává žádná práva. Potom
+lze přidat protiměření: linku L- k té stanici s MESSTIME, zaškrtnutí je nejprve
+vypnuto. To jde jen v místním rozhraní.
+Odmítnout odstraní žádost, nová může přijít nejdříve za 24 hodin. Zablokovat ji
+odstraní a 90 dní nepřijímá žádosti od té značky, Odblokovat to ruší. Známé
+měřiče lze přidat i ručně, třeba TNN, který nás měří s L+.
+„Posílat stav známým měřičům“ (výchozí zapnuto) vkládá do potvrzení verzi, dobu
+běhu, porty, kvalitu NET/ROM a čítače rámců, nikdy značky třetích stran,
+uživatele ani adresy. Okno otevře i Konfigurace › místní stanice › „Tiché
+měření …“.
+„Měřit až po příjmu“ (dialog linky, jen L+ a L-, výchozí vypnuto): další
+testovací spojení přijde, až bude na cestě linky slyšet rámec protistanice,
+podle volby jen majáky (UI) nebo každý rámec. Seznam linek ukazuje „naposledy
+slyšen“ a „čeká na příjem“. Po časovém limitu bez rámce klesne kvalita na 0:
+„nic neslyšeno“.

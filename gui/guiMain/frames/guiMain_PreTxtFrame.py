@@ -5,8 +5,9 @@ from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, PARAM_MAX_PRE_LEN
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_all_tags
 from gui.guiMain.frames import text_font
-from gui.guiMain.chan_refusal import chan_call
-from gui.guiMain.ui_access import core_call, core_query, snapshot
+from gui.guiMain.chan_mine import chan_free, net_operator
+from gui.guiMain.chan_refusal import chan_call, show_refusal
+from gui.guiMain.ui_access import channel_snap, core_call, core_query, snapshot
 
 
 class PreTxtFrame(ttk.Frame):
@@ -84,7 +85,16 @@ class PreTxtFrame(ttk.Frame):
     def snd_text(self):
         if self._gui_root.channel_index:
             ch_id = int(self._gui_root.channel_index)
-            station = core_query(self._gui_root, 'channel_detail', ch_id=ch_id)        # S2: a copy, None: no link
+            operator = net_operator(self._gui_root)
+            if operator:
+                # PRIO 108 d: channel_detail stays closed from the net - the channels row says there is a link;
+                # only an own channel (chan.mine) is sent to, else one line why (the core refuses it anyway)
+                station = channel_snap(self._gui_root, ch_id)
+                if station and not chan_free(self._gui_root, ch_id):
+                    show_refusal(self._gui_root, 'chan.send', ch_id, 'channel not readable')
+                    return
+            else:
+                station = core_query(self._gui_root, 'channel_detail', ch_id=ch_id)    # S2: a copy, None: no link
             if station:
                 ch_vars = self._gui_root.get_ch_var(ch_index=self._gui_root.channel_index)
                 ind = str(ch_vars.input_win_index)
@@ -96,11 +106,15 @@ class PreTxtFrame(ttk.Frame):
                     ind = '1.0'
 
                 # the station's UserDB encoding wins (encoding '' = the core takes it), else the window's choice
-                txt_enc = '' if station.get('userdb') else str(self._gui_root.stat_info_encoding_var.get())
+                txt_enc = '' if operator or station.get('userdb') else str(self._gui_root.stat_info_encoding_var.get())
                 # ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
                 tmp_txt = self._inp_txt.get(ind, tk.INSERT)
-                # S2: command chan.send ('\n' -> '\r' and the encoding in the core, as here before)
-                chan_call(self._gui_root, 'chan.send', ch_id=ch_id, text=tmp_txt, encoding=txt_enc, use_prp=True)
+                end = str(self._inp_txt.index(tk.INSERT))
+                # S2: command chan.send ('\n' -> '\r' and the encoding in the core, as here before); PRIO 108 d (G3):
+                # refused (the send limit of the remote GUI: whole or nothing) the text stays unsent in the field
+                if not chan_call(self._gui_root, 'chan.send', undo=lambda: self._unsent(ch_id, ind, end),
+                                 ch_id=ch_id, text=tmp_txt, encoding=txt_enc, use_prp=True):
+                    return                  # not sent (refused at once, the line says why): nothing marked sent
                 # self._update_qso_tx(station, tmp_txt)
                 self._inp_txt.tag_remove('send', ind, str(self._inp_txt.index(tk.INSERT)))
                 self._inp_txt.tag_add('send', ind, str(self._inp_txt.index(tk.INSERT)))
@@ -116,6 +130,16 @@ class PreTxtFrame(ttk.Frame):
 
         else:
             self._send_UI()
+
+    def _unsent(self, ch_id: int, ind: str, end: str):
+        """ chan.send was refused: the text from ind loses its 'sent' mark and is sent again with the next Enter """
+        try:
+            ch_vars = self._gui_root.get_ch_var(ch_index=ch_id)
+            ch_vars.input_win_index = ind
+            if int(self._gui_root.channel_index) == int(ch_id):
+                self._inp_txt.tag_remove('send', ind, end)
+        except (tk.TclError, AttributeError, TypeError, ValueError):
+            pass                        # the window or channel went meanwhile: nothing to mark
 
     def _send_UI(self):
         ch_vars = self._gui_root.get_ch_var(ch_index=self._gui_root.channel_index)

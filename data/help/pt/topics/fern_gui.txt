@@ -35,11 +35,18 @@ clube, também com SSID diferentes), são para a GUI remota uma só conta. Veem 
 operam as mesmas ligações próprias e partilham os limites: no máximo 3 ligações
 e o mesmo travão de envio. Quem precisa de ligações e direitos separados recebe
 uma entrada própria com o seu indicativo.
-Na GUI remota só um admin opera ligações: escrever, ligar, desligar, linkholder
-e comandos remotos. Um operator só define RNR, e só em ligações próprias ou
-recebidas; em ligações de um admin, de forward e de sysop o núcleo recusa
-também isso. A GUI remota mostra a recusa brevemente no QSO do canal; uma caixa
-de seleção volta então atrás.
+Um operator faz QSOs na GUI remota, mas só em ligações próprias: as
+estabelecidas a partir da GUI remota com o indicativo da conta e as
+recebidas para esse indicativo. Só o QSO delas é mostrado; outro canal fica
+vazio, uma linha diz porquê. Aí escreve, desliga («Desligar todas as
+próprias» só as próprias), define RNR, linkholder e comandos remotos; T2,
+MaxFrame e PacLen ficam a cinzento. Ligar só com o indicativo da conta e os
+seus SSID, em portas onde é uma estação, nunca «Local (interno)», e só com o
+interruptor «Permitir remotamente shell, computador e ficheiros» abaixo. No
+máximo 3 ligações próprias; um texto demasiado de uma vez fica no campo de
+entrada, a linha diz quando volta a ir. Ligações de um admin, forward,
+ligações de nó e logins de sysop ficam fechadas. A GUI remota mostra a
+recusa brevemente no QSO do canal; uma caixa de seleção volta então atrás.
 Funções que o próprio papel não pode usar ficam a cinzento na GUI remota. A
 lista das consultas permitidas vem com o login. Uma mudança do papel
 termina o login; outras mudanças de direitos, como o interruptor abaixo,
@@ -63,3 +70,19 @@ Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
 Este interruptor nunca liberta a consola Linux via admin PRP: ela só se
 liga no computador do núcleo (HELP PRP SHELL).
+@sub START
+Início: local ou sessão remota. Com uma ligação remota guardada, o PoPT
+pergunta ao iniciar com GUI: "Ligar …" (guardada), "Nova ligação …" ou
+"Iniciar localmente". Sem escolha, a estação inicia localmente após 20 s
+(ajustável, 0 = espera sem limite; uma estação com arranque automático só
+inicia então após um clique). Qualquer tecla ou clique para a contagem.
+Fechar termina o PoPT, nada é iniciado.
+Nunca pergunta: sem GUI, como serviço, num reinício, com --start-blocked
+ou com PoPT.py --start-local (recomendado para arranque automático e
+atalhos). A caixa "Mostrar esta escolha ao iniciar" e o menu Ligações ›
+"Escolha ao iniciar" desligam-na e ligam-na.
+Menu Ligações › "Terminar a estação e iniciar uma sessão remota …": após
+um aviso a estação fica offline (portas, ligações, digi, forward, balizas)
+e o PoPT reinicia com a escolha. Na janela remota, "Terminar a sessão
+remota e iniciar localmente" traz a estação de volta. A palavra-passe
+nunca é guardada.

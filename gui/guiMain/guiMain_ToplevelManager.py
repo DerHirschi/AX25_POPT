@@ -168,6 +168,7 @@ class ToplevelManager:
         self.newPMS_MSG_win         = None
         self.dualPortMon_win        = None
         self.routingTab_win         = None
+        self.linkprobe_win          = None   # PRIO 112: quiet link probe (gui/routing/linkprobe_win.py)
         self.security_win           = None
         self.prp_admin_win          = None
         self.right_level_win        = None
@@ -180,6 +181,7 @@ class ToplevelManager:
         self.dx_mode_win            = None   # PRIO 53 DX mode window (gui/automation/guiDxMode.py, DEV-Plan-Automation)
         self.remote_gpio_win        = None   # R72 PRIO 106 window "Fern-GPIO" (gui/automation/guiRemoteGpio.py)
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
+        self.converse_store_win     = None   # R73: stored converse nicks / texts (gui/converse_win/user_store)
         self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
 
@@ -455,7 +457,8 @@ class ToplevelManager:
 
     # UserDB
     def open_user_db_win(self, event=None, ent_key='', tab=''):
-        """ tab 'rights': with the tab "Remote Rights" in front (R72, Settings > GPIO "Rights ...") """
+        """ tab 'rights': with the tab "Remote Rights" in front (R72, Settings > GPIO "Rights ...");
+        'access': its page PRP / System-Web / Telnet access (R73, Settings > Remote GUI "Open user DB") """
         if self.userdb_win is not None:
             if hasattr(self.userdb_win, 'lift'):
                 self.userdb_win.lift(ent_key)
@@ -468,6 +471,8 @@ class ToplevelManager:
             self.userdb_win = UserDB(self._gui_root, ent_key)
         if tab == 'rights' and hasattr(self.userdb_win, 'show_rights'):
             self.userdb_win.show_rights()
+        elif tab == 'access' and hasattr(self.userdb_win, 'show_access'):
+            self.userdb_win.show_access()
 
     # New Connection WIN
     def open_new_conn_win(self):
@@ -523,6 +528,17 @@ class ToplevelManager:
             return
         cls(self._gui_root)
 
+    def open_linkprobe_win(self, requests: bool = False):
+        """ PRIO 112: requests, known measurers and blocked calls of the quiet link probe (L-); requests: that
+            page in front """
+        if not hasattr(self.linkprobe_win, 'lift'):
+            from gui.routing.linkprobe_win import LinkProbeWin
+            LinkProbeWin(self._gui_root)
+        else:
+            self.linkprobe_win.lift()
+        if requests and hasattr(self.linkprobe_win, 'show_requests'):
+            self.linkprobe_win.show_requests()
+
     def open_converse_win(self):
         """ Converse window: host links, destinations, users, statistics, trace (DEV-Converse) """
         if hasattr(self.converse_win, 'lift'):
@@ -530,6 +546,16 @@ class ToplevelManager:
             return
         from gui.converse_win.window import ConverseWin
         ConverseWin(self._gui_root)
+
+    def open_converse_store_win(self):
+        """ R73 (user): the stored converse user data (nick, personal text; local and from the host network) """
+        win = self.converse_store_win
+        if hasattr(win, 'lift'):
+            win.deiconify()
+            win.lift()
+            return
+        from gui.converse_win.user_store import ConverseUserStoreWin
+        ConverseUserStoreWin(self._gui_root)
 
     # ================================
     # PRIO 65 D4: station monitor windows (gui/station_monitor/window.py)
@@ -605,6 +631,7 @@ class ToplevelManager:
             self.newPMS_MSG_win,
             self.dualPortMon_win,
             self.routingTab_win,
+            self.linkprobe_win,
             self.security_win,
             self.prp_admin_win,
             self.right_level_win,
@@ -619,6 +646,7 @@ class ToplevelManager:
             self.dx_mode_win,
             self.remote_gpio_win,
             self.converse_win,
+            self.converse_store_win,
             self.mesh_chat_win,
             self.tnc_term_win,
         ]:

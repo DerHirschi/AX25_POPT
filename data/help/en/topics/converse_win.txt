@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, en) - lines <= 79, see data/help/README.txt
 @short Converse window: host links, channels, users and rights in the program
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 The converse window (Network › Converse) shows a tree on the left: network
 plan, host links, channels, destinations, users, rights, protection,
 statistics, trace. Buttons with a lock need sysop rights, red ones cut
@@ -23,3 +23,27 @@ Send. The line under the field says what parameter is expected.
 Without a needed parameter the window sends nothing and says what is
 missing. In the converse the commands are /mode, /invite, /wall, /ban and
 /unban.
+Link page: "Reconnect", "Disconnect" (red) and "PING now". Below: the
+  trace of this link, "History" (set up, broken off) and "Behind it"
+  (hosts behind this link).
+Rights (only the sysop at the node, never sent to other hosts):
+  Admins: calls without SSID, at most 20; operator rights in the converse
+  like a node sysop. "Admins only with SYS login": the list applies only
+  after the SYS login (off by default; over Telnet, web, mesh or TCP
+  never without a verified login).
+  Fixed channel operators: call and channel, at most 50; +o as soon as
+  the call joins the channel.
+Protection, tab Text filters:
+  Rate limits: lines per window per origin host, user and channel; 0 = off.
+  More is dropped and counted, the link stays.
+  Filters: word (whole word, any case), regex (PoPT refuses risky
+  patterns), length (lines longer than the number), control characters.
+  Direction: from net, to net (internet links) or both. Action: drop or
+  count only.
+  "On/off" switches the chosen filter off and on again without deleting it.
+Protection, tab Bans: host (lines of that origin), call (muted in the
+  network, no login here) or channel (cut off from the host network),
+  with minutes (0 = no end) and a reason. "Lift" takes a ban back.
+Trace: protocol of the host links, only while the window is open, only in
+  memory (500 lines). Texts of users are hidden, also in the file of
+  "Save …".

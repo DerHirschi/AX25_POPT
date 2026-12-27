@@ -37,12 +37,20 @@ compte pour la GUI distante. Elles voient et conduisent les mêmes connexions
 propres et partagent les limites : au plus 3 connexions et le même frein
 d’envoi. Qui a besoin de connexions et de droits séparés reçoit un login propre
 avec son propre indicatif.
-Depuis la GUI distante, seul un admin conduit les connexions : écrire,
-connecter, déconnecter, linkholder et commandes à distance. Un operator n’y
-règle que RNR, et seulement sur ses connexions ou les entrantes ; sur les
-connexions d’un admin, de forward et de sysop le noyau refuse aussi cela. La
-GUI distante affiche un refus brièvement dans le QSO du canal ; une case
-revient alors.
+Un operator mène des QSO depuis la GUI distante, mais seulement sur ses
+propres connexions : celles établies depuis la GUI distante avec l’indicatif
+du compte, et les entrantes vers cet indicatif. Seul leur QSO est affiché ;
+un autre canal reste vide, une ligne dit pourquoi. Là il écrit, déconnecte
+(« Déconnecter toutes les miennes » seulement les siennes), règle RNR,
+linkholder et commandes à distance ; T2, MaxFrame et PacLen restent grisés.
+Il ne connecte qu’avec l’indicatif du compte et ses SSID, sur les ports où
+il est une station, jamais « Local (interne) », et seulement avec le
+commutateur « Autoriser shell, ordinateur et fichiers à distance »
+ci-dessous. Au plus 3 connexions propres ; un texte trop long d’un coup
+reste dans le champ de saisie, la ligne dit quand il repart. Les connexions
+d’un admin, de forward, les liens de nœud et les logins sysop restent
+fermés. La GUI distante affiche un refus brièvement dans le QSO du canal ;
+une case revient alors.
 Les fonctions que son rôle ne permet pas sont grisées dans la GUI distante.
 La liste des requêtes permises arrive à la connexion. Un changement de rôle
 met fin à la connexion ; les autres changements de droits, comme
@@ -67,3 +75,20 @@ Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
 autres connexions du même compte se terminent alors.
 Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle
 ne s'active que sur l'ordinateur du noyau (HELP PRP SHELL).
+@sub START
+Démarrage : local ou session distante. Avec une connexion distante
+enregistrée, PoPT demande au démarrage avec GUI : « Se connecter … »
+(enregistrée), « Nouvelle connexion … » ou « Démarrer en local ». Sans
+choix, la station démarre en local après 20 s (réglable, 0 = attend sans
+limite ; une station en démarrage automatique ne démarre alors qu'après un
+clic). Toute touche ou tout clic arrête le compte à rebours. Fermer
+termine PoPT, rien n'est démarré.
+Jamais demandé : sans GUI, comme service, lors d'un redémarrage, avec
+--start-blocked ou avec PoPT.py --start-local (conseillé pour le démarrage
+automatique et les raccourcis). La case « Afficher ce choix au démarrage »
+et le menu Connexions › « Choix au démarrage » l'activent ou non.
+Menu Connexions › « Arrêter la station et démarrer une session distante
+… » : après un avertissement, la station passe hors ligne (ports,
+connexions, digi, forward, balises) et PoPT redémarre avec le choix. Dans
+la fenêtre distante, « Terminer la session distante et démarrer en local »
+ramène la station. Le mot de passe n'est jamais enregistré.

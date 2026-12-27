@@ -10,6 +10,7 @@ from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of, unknown_of
+from gui.settings import settings_view_keep as view_keep
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
@@ -158,6 +159,9 @@ class SettingsMain(tk.Toplevel):
         except tk.TclError:
             ind = None
 
+        # R73 (user): the view of every built page (inner tabs, the port by its id, list scrolling) comes back when
+        # the page is built again - after Save the port page jumped to port 0 and its first tab
+        self._views = {name: view_keep.view_of(tab) for name, tab in self._tab_list.items()}
         for strTab_name, tab in self._tab_list.items():
             if hasattr(tab, 'destroy_win'):
                 tab.destroy_win()
@@ -230,6 +234,9 @@ class SettingsMain(tk.Toplevel):
 
     def _page_built(self, name: str, page):
         self._tab_list[name] = page
+        views = getattr(self, '_views', None)
+        if views and name in views:
+            view_keep.give_back(page, views.pop(name))
 
     def _start_page(self) -> str:
         """ the page shown last (gui_main_parm, over a restart); unknown or missing: the first """

@@ -5,7 +5,7 @@ mach besser.
 """
 from cfg.bundled import bundled_dir    # R53: shipped files also from a one-file exe (sys._MEIPASS)
 
-VER = '2.127.91'
+VER = '2.127.92'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -21,6 +21,7 @@ PARAM_MAX_PRE_LEN        = 1000        # Vorschreibfenster
 PARAM_MAX_QSO_LEN        = 8000        # QSO Fenster
 PARAM_MAX_MON_LEN        = 10000       # Monitor
 PARAM_MAX_MON_TREE_ITEMS = 5000        # Monitor Tab
+MON_HISTORY_MAX          = 10000       # PRIO 111: raw monitor frames kept for a redraw (text and table)
 PARAM_MAX_MON_WIDTH      = 100         # Max Monitor & QSO Zeilenlänge
 """ Custom TNC KISSMODE INIT """
 TNC_KISS_CMD        = b'\x1b@K\r'         # Custom Command for setting TNC to Kiss Mode

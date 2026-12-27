@@ -35,7 +35,7 @@ from core.routing.bridge import RoutingBridge
 from core.routing.status_beacon import StatusBeacon
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids, ctext_hold_default
 from core.routing.constants import (
-    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
+    DEFAULT_PARAMS, LOCAL_TYPES, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
     L3_RTT_FAST_COUNT, L3_RTT_FAST_MAX, L3_RTT_FAST_WINDOW, is_netrom_class,
 )
 from core.routing.l3_heard import L3Heard
@@ -190,6 +190,7 @@ class RoutingEngine:
         self._calls_waiting = 0           # run_locked() changes queued for the worker
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
+        self.rx_gate_index = {}   # PRIO 112 3.5: (base call, port_id) -> links with rx_gate (lplus.tick builds it)
         self.l3heard = L3Heard()  # TNN L3MHEARD
         self.admin = RoutingAdmin(self)     # CLI/GUI configuration changes
         self.ip = IpService(self)           # IP over NET/ROM / AX.25 (TNN IPROUTE)
@@ -385,7 +386,7 @@ class RoutingEngine:
         call = norm_call(call)
         for peer in self.db.peers:
             if (peer.call == call and peer.enabled and not peer.internal
-                    and peer.soll_typ in (LOCAL, LOCAL_M)):
+                    and peer.soll_typ in LOCAL_TYPES):
                 return peer
         return None
 
@@ -870,6 +871,18 @@ class RoutingEngine:
         except Exception as ex:
             entry['error'] = str(ex)
         self.trace('RXUI?', _Heard(call, port_id), payload)
+
+    def heard_peer(self, port_ids, frame_conf: dict):
+        """ port thread, every received frame (PRIO 112, linkprobe_lmin.md 3.5): notes the time for a link that
+            measures only after reception. One dict lookup, no queue, no log; nothing to do without such links """
+        index = self.rx_gate_index
+        if not index:
+            return
+        base = str(frame_conf.get('from_call', '')).upper()
+        for port_id in port_ids:
+            for peer in index.get((base, port_id), ()):
+                if self.lplus.counts(peer, frame_conf):
+                    peer.heard_t = self.lplus.now()
 
     def on_ui_frame(self, port_id: int, frame_conf: dict):
         if not self.enabled:
@@ -1986,7 +1999,7 @@ class RoutingEngine:
         links come and go, they never count as lost)."""
         now = time.time() if now is None else now
         links = [p for p in self.db.peers
-                 if p.enabled and not p.internal and p.soll_typ not in (LOCAL, LOCAL_M)]
+                 if p.enabled and not p.internal and p.soll_typ not in LOCAL_TYPES]
         configured = [p for p in links if not p.auto]
         up = [p for p in configured if p.is_up]
         problem = None

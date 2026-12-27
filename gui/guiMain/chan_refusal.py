@@ -31,8 +31,20 @@ def refusal_text(name: str, error, lang: int) -> str:
         key = LOCAL_ONLY_KEY
     if key:
         from fnc.str_fnc import get_strTab
-        return f'*** {get_strTab(key, lang)}'
+        return f'*** {get_strTab(key, lang)}{_retry_text(error, lang)}'
     return f'*** {name}: {str(error or "").strip() or "refused"}'
+
+
+def _retry_text(error, lang: int) -> str:
+    """ PRIO 108 d (G3): the wait the send limit names - ' (in N s)', or that the text is too long for it """
+    from core.ui_port.commands import retry_s_of
+    wait = retry_s_of(error)
+    if wait is None:
+        return ''
+    from fnc.str_fnc import get_strTab
+    if wait < 0:
+        return ' ' + get_strTab('rcon_chan_send_too_long', lang)
+    return ' ' + get_strTab('rcon_chan_send_wait', lang).format(max(1, wait))
 
 
 def _lang() -> int:
@@ -59,6 +71,11 @@ def _show(owner, name, ch_id, error, clock=time.monotonic):
         _LAST.pop(next(iter(_LAST)))
     _LAST[(ch_id, text)] = now
     say(text, ch_id)
+
+
+def show_refusal(owner, name, ch_id, error):
+    """ the refusal line of name in the QSO of ch_id (at most once per REPEAT_S), as chan_call shows it """
+    _show(owner, name, ch_id, error)
 
 
 def _undo(undo):

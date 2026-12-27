@@ -24,6 +24,7 @@ from tkinter import ttk
 
 import gui.automation.remote_gpio_view as view
 from gui.gui_classes.guiCL_popup import popup_menu
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.ui_access import gui_cfg_merge, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings import core_link
@@ -186,6 +187,16 @@ class RemoteGpioWin(PoPTToplevel):
         self._discard_btn = ttk.Button(self._wanted_box, text=self._getTabStr('rg_b_discard'), command=self._discard)
         self._discard_btn.pack(side='left', padx=(4, 0))
         self._wanted_shown = False
+        self._add_tips()
+
+    # R74 H1 (GUI audit R72): what the head fields and buttons do, in a tooltip (cfg/string_tab_remote_gpio_tips.py)
+    def _add_tips(self):
+        self._tips = {}
+        for key, widget in (('peer', self._peer_box), ('own', self._own_box), ('port', self._port_box),
+                            ('path', self._path_ent), ('open', self._open_btn), ('new_peer', self._new_btn),
+                            ('refresh', self._refresh_btn), ('auto', self._auto_box), ('discard', self._discard_btn),
+                            ('pulse', self._d_btns['pulse']), ('on_for', self._d_btns['on_for'])):
+            self._tips[key] = Tooltip(widget, self._getTabStr('rg_tw_' + key))
 
     def _build_detail(self, frm):
         box = ttk.LabelFrame(frm, text=self._getTabStr('rg_d_head'), width=DETAIL_W, height=CANVAS_H, padding=6)

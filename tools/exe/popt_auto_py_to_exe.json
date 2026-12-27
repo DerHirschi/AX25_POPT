@@ -607,6 +607,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_linkprobe"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_meshtastic"
     },
     {
@@ -652,6 +656,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_remote"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_remote_gpio_tips"
     },
     {
       "optionDest": "hiddenimports",
@@ -979,6 +987,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.cli_udb_list"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.cli_units"
     },
     {
@@ -1036,6 +1048,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.ext_process.ext_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.link_probe_ui_port"
     },
     {
       "optionDest": "hiddenimports",

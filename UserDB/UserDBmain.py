@@ -150,6 +150,11 @@ def valid_profile_id(value) -> bool:
             and all(ch in _PROFILE_ID_CHARS for ch in value))
 
 
+def _objected(ent, base) -> bool:
+    """ N206: the entry or its base call said UDB PRIVAT ON (the rule of UserDB/sync/udb_file) """
+    return getattr(ent, 'udb_private', False) is True or getattr(base, 'udb_private', False) is True
+
+
 def plausible_locator(loc) -> str:
     """ Maidenhead locator (4, 6, 8 or 10 chars) in upper case, or '' if not plausible. """
     if not isinstance(loc, str):
@@ -1325,12 +1330,13 @@ class UserDB:
         return info
 
     @_locked
-    def public_info(self, call: str):
+    def public_info(self, call: str, hide_private: bool = False):
         """ Public short info of a station for anyone (USER <call>, UDB <call>), or None if unknown.
         Only the free list F7; empty fields are left out. Never AXIP, e-mail, info, coordinates, rights,
-        blocking, passwords or access data. 'distance' (km, 0.1) only with two plausible locators. """
+        blocking, passwords or access data. 'distance' (km, 0.1) only with two plausible locators.
+        hide_private (N206, everybody but SYS): an entry that objected (UDB PRIVAT ON) counts as unknown. """
         ent, base, call = self._view_entries(call)
-        if ent is None:
+        if ent is None or (hide_private and _objected(ent, base)):
             return None
         return self._public_dict(call, ent, base)
 
@@ -1371,11 +1377,13 @@ class UserDB:
         return info
 
     @_locked
-    def search(self, prefix: str, limit: int = 20):
-        """ (sorted calls starting with prefix, at most limit; number of all matches). A trailing '*' is ignored. """
+    def search(self, prefix: str, limit: int = 20, hide_private: bool = False):
+        """ (sorted calls starting with prefix, at most limit; number of all matches). A trailing '*' is ignored.
+        hide_private (N206): entries that objected (UDB PRIVAT ON, on the entry or its base call) are left out. """
         prefix = str(prefix or '').strip().upper().rstrip('*')
         calls = sorted(k for k, ent in self.db.items()
-                       if k != 'ALL' and getattr(ent, 'call_str', '') != 'ALL' and str(k).startswith(prefix))
+                       if k != 'ALL' and getattr(ent, 'call_str', '') != 'ALL' and str(k).startswith(prefix)
+                       and not (hide_private and _objected(ent, self.db.get(str(k).split('-')[0]))))
         return calls[:max(0, int(limit))], len(calls)
 
     ##########################################

@@ -89,6 +89,7 @@ class TestHoldSeconds(unittest.TestCase):
         conn = SimpleNamespace(_popt_handler=handler, uid='MD1AAA:MD2BBB', calls=[])
         conn.exec_cli = lambda inp=b'': conn.calls.append(inp) or True
         conn._ctext_hold_s = lambda: AX25Conn._ctext_hold_s(conn)
+        conn._lp_hold_s = lambda: AX25Conn._lp_hold_s(conn)         # PRIO 112: no incoming AX.25 link: 0
         return conn
 
     def test_without_engine_at_once(self):

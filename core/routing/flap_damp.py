@@ -23,7 +23,7 @@ from collections import deque
 from cfg.logger_config import logger
 from core.routing import lock_log
 from core.routing.config import getNew_flap_damp_cfg, normalize_flap_damp_cfg
-from core.routing.constants import LOCAL, LOCAL_M
+from core.routing.constants import LOCAL_TYPES
 from core.routing.history import FLAP_WINDOW
 
 STATES_MAX = 2000           # links with remembered downs/flaps (the oldest go first)
@@ -51,7 +51,7 @@ class FlapDamp:
     @staticmethod
     def exempt(peer) -> bool:
         """locally fixed qualities are never damped: L/L+ links, internal links, N- links with a sysop quality"""
-        return (getattr(peer, 'soll_typ', None) in (LOCAL, LOCAL_M) or bool(getattr(peer, 'internal', False))
+        return (getattr(peer, 'soll_typ', None) in LOCAL_TYPES or bool(getattr(peer, 'internal', False))
                 or bool(getattr(peer, 'cfg_quality', 0)))
 
     @staticmethod

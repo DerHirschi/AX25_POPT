@@ -61,16 +61,17 @@ class TestOwnIdent(unittest.TestCase):
             return c._get_own_identy_str()
 
     def test_offer_and_order(self):
-        self.assertEqual(self.ident(), '{PoPTNode-' + VER + '-4DC}')
-        self.assertEqual(self.ident('SYSOP'), '{PoPT-' + VER + '-4DC}')
+        """ order D, C, L (PRIO 112: link request line understood), ? """
+        self.assertEqual(self.ident(), '{PoPTNode-' + VER + '-4DCL}')
+        self.assertEqual(self.ident('SYSOP'), '{PoPT-' + VER + '-4DCL}')
 
     def test_not_allowed_no_c(self):
-        self.assertEqual(self.ident(allows=False), '{PoPTNode-' + VER + '-4D}')
+        self.assertEqual(self.ident(allows=False), '{PoPTNode-' + VER + '-4DL}')
 
     def test_error_no_c(self):
         def broken(_ent):
             raise RuntimeError('cfg')
-        self.assertEqual(self.ident(allows=broken), '{PoPTNode-' + VER + '-4D}')
+        self.assertEqual(self.ident(allows=broken), '{PoPTNode-' + VER + '-4DL}')
 
     def test_station_switched_off_in_the_user_db(self):
         """ the real rule: comp_peer 'off' of this station beats the global switch """
@@ -80,9 +81,9 @@ class TestOwnIdent(unittest.TestCase):
             c, _ = make_cli('NODE')
             c._user_db_ent = ent
             with patch('cli.cli_main.cliMain.DefaultCLI._didadit_rx_ok', return_value=False):
-                self.assertEqual(c._get_own_identy_str(), '{PoPTNode-' + VER + '-4}')
+                self.assertEqual(c._get_own_identy_str(), '{PoPTNode-' + VER + '-4L}')
                 ent.comp_peer = conn_comp.PEER_GLOBAL
-                self.assertEqual(c._get_own_identy_str(), '{PoPTNode-' + VER + '-4C}')
+                self.assertEqual(c._get_own_identy_str(), '{PoPTNode-' + VER + '-4CL}')
 
     def test_policy_strings_of_r42(self):
         """ station_allows gives 'on' / 'off' / 'offer' / 'person' since R42 B1: C for all but 'off' """

@@ -1,0 +1,30 @@
+# PoPT ayuda CLI (linkprobe, esp) - líneas <= 79, ver data/help/README.txt
+@short Medición silenciosa de enlaces (L-): solicitudes, medidores, bloqueos
+@see LINKS, ROUTES, ROUTING
+Un enlace de tipo L- mide como L+ con una conexión de prueba, pero envía una
+corta sonda de datos en lugar de esperar el texto C. Si el otro lado nos conoce
+como medidor, retiene su texto C y confirma la sonda. La lista de enlaces
+muestra entonces «sonda de datos confirmada», el tiempo de los datos y el
+estado del otro lado. Sin confirmación el enlace cuenta como alcanzable con la
+mitad de calidad: «datos no confirmados».
+Una estación PoPT que aún no nos conoce envía una solicitud. En la lista de
+enlaces aparece entonces el botón «Solicitudes (n)», que abre la ventana
+Medición silenciosa de enlaces. Aceptar anota el indicativo exacto con SSID y
+el puerto como medidor conocido, sus conexiones de medición ya no reciben texto
+C. Eso no abre vecindad ni da derechos. Después se puede añadir una
+contramedición: un enlace L- a esa estación con MESSTIME, la casilla empieza
+desmarcada. Solo funciona en la interfaz local.
+Rechazar quita la solicitud, una nueva puede llegar como pronto tras 24 horas.
+Bloquear la quita y durante 90 días no acepta solicitudes de ese indicativo,
+Desbloquear lo anula. Los medidores conocidos también se añaden a mano, por
+ejemplo un TNN que nos mide con L+.
+«Enviar estado a los medidores conocidos» (activado por defecto) pone versión,
+tiempo en marcha, puertos, calidad NET/ROM y contadores de tramas en la
+confirmación, nunca indicativos de terceros, usuarios ni direcciones. La
+ventana también se abre desde Configuración › estaciones locales › «Medición
+silenciosa …».
+«Medir solo tras recepción» (diálogo del enlace, solo L+ y L-, apagado por
+defecto): la siguiente conexión de prueba llega solo después de oír una trama
+de la otra estación en el camino del enlace, a elegir solo balizas (UI) o
+cualquier trama. La lista muestra «oído por última vez» y «esperando
+recepción». Tras el tiempo límite sin trama la calidad cae a 0: «nada oído».

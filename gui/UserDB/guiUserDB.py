@@ -1200,6 +1200,11 @@ class UserDB(tk.Toplevel):
         are granted (not in the level editor) """
         self._tab_ctl.select(self._rights_page)
 
+    def show_access(self):
+        """ R73: Remote Rights > access (PRP, System-Web, Telnet) in front """
+        self.show_rights()
+        self._rights_tab.show_access()
+
     def lift(self, ent_key=''):
         self._withdrawn = False
         self.deiconify()

@@ -305,7 +305,17 @@ class FileTransferManager(PoPTToplevel):
     def _open_path(self, what: str):
         if not self._paths:
             self._paths = self._query('ft.paths') or {}
+        if ui_access.remote(self._owner):     # R73 R4: the folder is the core's, not one of this computer
+            self._say_remote_folder(self._paths.get(what, ''))
+            return
         ft_view.open_folder(self._paths.get(what, ''))
+
+    def _say_remote_folder(self, path: str):
+        try:
+            messagebox.showinfo(self._getTabStr('ft_tab_share'),
+                                self._getTabStr('ft_pb_open_remote').format(path or '?'), parent=self)
+        except tk.TclError:
+            pass                # the window was closed meanwhile
 
     def _round_queries(self) -> tuple:
         return (RoundQuery(self._owner, 'ft.rows', on_answer=self._rows_answer, ask=lambda: self._query('ft.rows')),
@@ -470,7 +480,7 @@ class FileTransferManager(PoPTToplevel):
                 self._owner, 'ft.private', lambda ok, error, answer: self._show_private(ok, answer, keep_msg, error)))
             return
         self._ask_share(lambda: ui_access.core_query_then(
-            self._owner, 'ft.uploads', lambda ok, error, answer: self._show_share(ok, answer, keep_msg)))
+            self._owner, 'ft.uploads', lambda ok, error, answer: self._show_share(ok, answer, keep_msg, error)))
         ui_access.core_query_then(self._owner, 'ft.private', lambda ok, error, answer: self._private_on(ok, answer))
 
     def _ask_share(self, ask):
@@ -482,10 +492,16 @@ class FileTransferManager(PoPTToplevel):
         if self._upl_job == -1:
             self._upl_job = job
 
-    def _show_share(self, ok: bool, answer, keep_msg: bool = False):
+    def _show_share(self, ok: bool, answer, keep_msg: bool = False, error=''):
         self._upl_job = 0
         answer = thaw(answer) if ok and answer is not None else {}
         try:
+            if not ok:
+                # R73 R3: a refusal (a remote GUI below admin) is no 'file area off'
+                why = ft_view.net_refusal_text(error, self._getTabStr) or ft_view.reason_text(error, self._getTabStr)
+                show_state(self._share_state, 'down', self._getTabStr('ft_share_refused').format(why))
+                sync_tree(self._tree_share, {})
+                return
             if answer.get('share_enabled'):
                 show_state(self._share_state, 'up', self._getTabStr('ft_share_on').format(
                     self._paths.get('share_root', '')))
@@ -516,7 +532,8 @@ class FileTransferManager(PoPTToplevel):
         self._private_enabled = bool(answer.get('private_enabled'))
         try:
             if not ok:              # refused (role, net, timeout): the reason, never "off"
-                show_state(self._upl_state, 'down', ft_view.reason_text(error, self._getTabStr))
+                show_state(self._upl_state, 'down', ft_view.net_refusal_text(error, self._getTabStr)
+                           or ft_view.reason_text(error, self._getTabStr))
             elif not keep_msg:
                 show_state(self._upl_state, 'up' if self._private_enabled else 'off',
                            self._getTabStr('ft_priv_on' if self._private_enabled else 'ft_priv_off'))

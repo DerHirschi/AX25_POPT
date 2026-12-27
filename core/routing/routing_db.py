@@ -83,7 +83,13 @@ class Peer:
         self.no_transit_with = frozenset(norm_call(c) for c in cfg.get('no_transit_with', []) or [])
         self.export_self_only = bool(cfg.get('export_self_only', False))
         self.transit_self_only = bool(cfg.get('transit_self_only', False))
+        self.rx_gate = str(cfg.get('rx_gate', '') or '')            # PRIO 112 3.5: '' / ui / any
+        self.rx_timeout_min = int(cfg.get('rx_timeout_min', 60) or 60)
         # runtime
+        self.heard_t = 0.0           # 3.5: last frame of the peer that counts (port thread writes it)
+        self.rx_since = 0.0          # 3.5: since when this link waits (start, option switched on)
+        self.rx_meas_t = 0.0         # 3.5: start of the last measurement
+        self.rx_lost = False         # 3.5: quality set to 0 after rx_timeout_min without a frame
         self.typ = self.soll_typ if self.soll_typ not in (0, 1) else NETROM   # INP/TNN are detected
         self.routes: dict[str, RouteEntry] = {}
         self.conn = None             # AX25Conn of the interlink
@@ -98,6 +104,10 @@ class Peer:
         self.rtt_fast_starts = []    # PoPT: monotonic times of the last fast phases (L3_RTT_FAST_MAX)
         self.meas_conn = None        # L+: running test connection
         self.last_rtt = 0            # last measured rtt (10 ms)
+        self.probe_state = ''        # L- (PRIO 112): '' / ok / text / requested / noack / foreign
+        self.last_rtt_data = 0       # L-: probe -> ACK (10 ms)
+        self.probe_info = {}         # L-: status fields of the last ACK + 't' (memory only)
+        self.probe_req_sent = 0.0    # L-: time of the last link request
         self.version = ''
         self.maxtime = 0
         self.brotim = 0
@@ -198,7 +208,9 @@ class Peer:
             typ=self.type_code, soll_typ=self.soll_code, type_name=TYPE_NAMES.get(self.soll_typ, '?'),
             hidden=self.hidden, internal=self.internal, axip=self.axip, enabled=self.enabled, info=self.info,
             link_state=self.link_state, quality=self.quality, my_quality=self.my_quality,
-            his_quality=self.his_quality, last_rtt=self.last_rtt, version=self.version, maxtime=self.maxtime,
+            his_quality=self.his_quality, last_rtt=self.last_rtt, probe_state=self.probe_state,
+            last_rtt_data=self.last_rtt_data, probe_info=dict(self.probe_info), probe_req_sent=self.probe_req_sent,
+            version=self.version, maxtime=self.maxtime,
             ssid_high=self.ssid_high, constatus=self.constatus, on_demand=self.on_demand,
             l3_idle=int(time.time() - self.l3_activity) if self.l3_activity and self.link_state == 'up' else 0,
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
@@ -208,6 +220,9 @@ class Peer:
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
             export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,
+            rx_gate=self.rx_gate, rx_timeout_min=self.rx_timeout_min, heard_t=self.heard_t,
+            rx_waiting=bool(self.rx_gate) and self.rtt_time <= 0 and not self.rttstart
+            and self.heard_t <= self.rx_meas_t,
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
             lock_export_all=self.lock_export_all, lock_transit_all=self.lock_transit_all,
             **dict(_SHARE_NONE, **(getattr(self, 'share', None) or {})),

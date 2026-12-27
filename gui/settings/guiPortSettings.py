@@ -114,6 +114,22 @@ class PortSettingsWin(ttk.Frame):
             self._full_text[str(tab.tab)] = port_full_text(port_id, port_cfg, down)
         self._update_port_row()
 
+    # R73 (user): the settings window rebuilds its pages after Save - the same port (by port_id: a new or renumbered
+    # port is found again) and its inner tabs come back (gui/settings/settings_view_keep)
+    def view_state(self) -> dict:
+        from gui.settings import settings_view_keep as view_keep
+        current = str(self._tabControl.select())
+        for port_id, tab in self._tab_list.items():
+            if str(tab.tab) == current:
+                return {'port_id': port_id, 'inner': view_keep.capture(tab.tab)}
+        return {}
+
+    def restore_view(self, state: dict):
+        from gui.settings import settings_view_keep as view_keep
+        tab = self.show_port((state or {}).get('port_id'))
+        if tab is not None:
+            view_keep.restore(tab.tab, state.get('inner'))
+
     def show_port(self, port_id):
         """ PRIO 99 c: the tab of a port to the front (a hint 'open setting' of the station view) -> its PortSetTab,
             None if the port has no tab """

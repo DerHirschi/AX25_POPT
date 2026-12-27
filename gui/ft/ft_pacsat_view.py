@@ -246,6 +246,10 @@ def counter_rows(state: dict, get) -> dict:
 def error_text(reason, get) -> str:
     """ a failure key of a pacsat.* command in the GUI language; anything else (a check of the facade) unchanged """
     text = str(reason or '').strip()
+    from gui.ft.ft_view import net_refusal_text
+    net = net_refusal_text(text, get)       # R73 R4: a refusal of the core for a remote GUI
+    if net:
+        return net
     for key in ERROR_KEYS:
         if text == key or text.endswith(': ' + key) or text.endswith(' ' + key):
             return get('ft_pb_err_' + key[3:])

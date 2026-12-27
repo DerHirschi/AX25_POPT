@@ -1,0 +1,30 @@
+# PoPT CLI help (converse_set, it) - lines <= 79, see data/help/README.txt
+@short Impostazioni › Converse: link host, server TCP e limiti
+@see CONVERSE_WIN, CONV, CSTAT
+La pagina ha tre schede; «Salva» applica tutte e tre.
+La riga «Stato» sotto le schede mostra che cosa fa il converse ora.
+Converse su questo nodo:
+  Protezione flood per utente: al massimo tante righe in tanti secondi;
+  0 righe = spento.
+  «Attiva i link host» (spento di fabbrica). Spento: nessun partner
+  viene chiamato o accettato, le voci restano.
+  Server TCP (spento di fabbrica): accetta link host via TCP, solo da
+  partner nell'elenco. 127.0.0.1 = solo questo computer, 0.0.0.0 = tutte
+  le reti.
+  Nome host: vuoto = nominativo del nodo senza SSID, da 4 a 9 caratteri
+  a-z 0-9 . -
+  Stazione converse: una propria stazione di tipo CONV; i link host
+  chiamano con il suo nominativo. Alias NODES: l'alias nella diffusione
+  NET/ROM.
+Partner: nominativo, porta, tipo (chiamare via AX.25, NET/ROM o TCP, o
+  solo accettare), digi (al massimo 7, solo AX.25), indirizzo TCP[:porta]
+  (3600 di fabbrica) con ripiego su AX.25 o NET/ROM.
+  «può andare in aria» (solo TCP, spento di fabbrica): altrimenti le
+  righe di questo partner non vanno né ai link radio né agli utenti
+  sulle porte radio.
+  «Applica» mette la voce nell'elenco. «Usa il nome» prende il nome
+  converse annunciato da un partner rifiutato.
+Limiti: limiti di protezione dei link host (valori come TNN), per tutti i
+  partner, subito dopo «Salva». Cambiarli solo quando una grande rete
+  raggiunge un limite (contatori nella finestra converse).
+  «Valori predefiniti» li ripristina.

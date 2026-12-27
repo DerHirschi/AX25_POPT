@@ -19,7 +19,7 @@ from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.link_fault import LinkFault
 from core.routing.config import link_type_id, local_type_id, link_pause_default
-from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT, L4NOBAKE
+from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL_TYPES, MEASURED_LOCAL, DEFAULT_LT, L4NOBAKE
 from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
 
@@ -80,6 +80,9 @@ class LinkManager:
                 prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
                 prev.no_export_via, prev.no_transit_with = peer.no_export_via, peer.no_transit_with
                 prev.export_self_only, prev.transit_self_only = peer.export_self_only, peer.transit_self_only
+                if prev.rx_gate != peer.rx_gate:
+                    prev.rx_since, prev.rx_lost = 0.0, False        # 3.5: the wait starts again
+                prev.rx_gate, prev.rx_timeout_min = peer.rx_gate, peer.rx_timeout_min
                 if prev.auto:
                     self._take_over_auto(prev)
                 peer = prev
@@ -138,9 +141,9 @@ class LinkManager:
         TNN register_neigb(): link quality 1 ('Messung simulieren'), route quality
         10 (= 100 ms, LOCAL_ROUTEFIX is set in TNN allmodif.h; without it 400)."""
         for peer in self.e.db.peers:
-            if peer.soll_typ not in (LOCAL, LOCAL_M) or not peer.enabled:
+            if peer.soll_typ not in LOCAL_TYPES or not peer.enabled:
                 continue
-            if peer.soll_typ == LOCAL_M and not peer.internal:
+            if peer.soll_typ in MEASURED_LOCAL and not peer.internal:
                 # L+ is measured (local_measure.py), no simulated first measurement
                 node = self.e.db.find_node(peer.call)
                 if node is not None and peer.routes.get(node.call) is not None:
@@ -202,7 +205,7 @@ class LinkManager:
     def needs_l2_link(self, peer) -> bool:
         if not peer.enabled or peer.internal:
             return False
-        if peer.soll_typ in (LOCAL, LOCAL_M):
+        if peer.soll_typ in LOCAL_TYPES:
             return False
         if L4NOBAKE and peer.soll_typ == NETROM:
             return False    # TNN (L4NOBAKE): type open - wait for the neighbour's link
@@ -352,6 +355,9 @@ class LinkManager:
                     obj.conn_disco()            # why: mark_disco() before the request
                 elif action == 'measure':
                     self.e.lplus.connect(obj)
+                elif action == 'send_text':
+                    conn, data = obj            # L- probe / link request line (PID 0xF0, PRIO 112)
+                    conn.send_l3_frame(data, pid=0xF0)
                 elif action == 'downlink':
                     self.e.start_downlink(*obj)
             except Exception as ex:

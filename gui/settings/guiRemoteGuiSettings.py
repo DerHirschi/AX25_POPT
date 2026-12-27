@@ -21,6 +21,7 @@ from gui.settings.cfg_write import cfg_tx
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
+from gui.settings import open_from_page
 
 logger = logging.getLogger('PoPT')
 
@@ -223,21 +224,19 @@ class RemoteGuiSettings(SettingsTab):
 
     def _open_whitelist(self):
         """ N202: Security › Rules › Protection with the whitelist of the service gui chosen """
-        root = getattr(self._settings_win, '_root_win', None)
-        manager = getattr(root, 'toplevel_manager', None) or root
-        fnc = getattr(manager, 'open_security_win', None)
-        if not callable(fnc):
+        # R73: through open_from_page - in front of the settings window, a reason instead of silence
+        if not open_from_page.open_window(self, 'open_security_win', 'rules', front='security_win',
+                                          what=self._get('rgui_open_whitelist').rstrip(' …')):
             return
-        fnc('rules')
-        win = getattr(manager, 'security_win', None)
+        win = getattr(open_from_page.manager_of(self), 'security_win', None)
         if hasattr(win, 'show'):
             win.show('rules', section='protect', service='gui')
 
     def _open_user_db(self):
-        root = getattr(self._settings_win, '_root_win', None)
-        fnc = getattr(root, 'open_user_db_win', None)
-        if callable(fnc):
-            fnc()
+        """ R73 (user, 2.127.91): did nothing - open_user_db_win is on the main window's toplevel_manager, not on
+        the main window. Now User DB > Remote Rights > access (System-Web, as the hint says), in front """
+        open_from_page.open_window(self, 'open_user_db_win', tab='access', front='userdb_win',
+                                   what=self._get('user_db'))
 
     # ------------------------------------------------------------------ state of the core
     def _show_run_state(self, status):

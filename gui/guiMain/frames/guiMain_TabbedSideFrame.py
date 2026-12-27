@@ -21,6 +21,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
+from gui.guiMain.chan_mine import chan_mine_of, disco_all_keys, net_operator
 from gui.guiMain.chan_refusal import chan_call
 from gui.guiMain.ui_access import (channel_row, channel_state, core_call, core_call_then, core_query,
                                    gui_cfg_merge, snapshot)
@@ -30,6 +31,19 @@ from gui.boxmail.view import BoxMailView
 from gui.aprs.aprs_side_view import APRSMsgSideView
 from gui.guiMain import sound_access
 
+
+def grey_for_operator(side, ch_id) -> bool:
+    """ G5: the net operator's channel that is not its own (chan.mine): every box grey, as without a link;
+    a change of chan.mine shows the boxes again (the disconnected state is left on the next round) """
+    if not net_operator(side._root_class):
+        return False
+    mine = chan_mine_of(side._root_class)
+    free = mine is not None and mine.free(ch_id)
+    seen = (ch_id, getattr(mine, 'version', 0), free)
+    if seen != getattr(side, '_mine_seen', None):
+        side._mine_seen = seen
+        side._ch_is_disc = free         # forces the state switch below once (grey or open)
+    return not free
 
 
 class SideTabbedFrame:
@@ -803,6 +817,8 @@ class SideTabbedFrame:
         # S2: the state row of the snapshot 'channel_states' (read again only when its version changed)
         ch_id = int(self._root_class.channel_index or 0)
         conn = channel_state(self._root_class, ch_id)
+        if conn and grey_for_operator(self, ch_id):
+            conn = None                             # PRIO 108 d (G5): nothing to set here from the net
         if conn:
             if self._ch_is_disc:
                 self._ch_is_disc = False
@@ -825,6 +841,10 @@ class SideTabbedFrame:
                 self._t2.configure(state='disabled')
             else:
                 self._t2.configure(state='normal')
+            if net_operator(self._root_class):
+                # G5: T2, MaxFrame and PacLen stay local (the core refuses them from the net below admin)
+                for widget in (self._max_frame, self._pac_len, self._t2_auto, self._t2):
+                    widget.configure(state='disabled')
             ret = True
         else:
             if not self._ch_is_disc:
@@ -934,8 +954,9 @@ class SideTabbedFrame:
         self._toplevelMng.open_window('PortStat')
 
     def _disco_all(self):
-        if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
-                                  message=self._getTabStr('disconnect_all_ask'), parent=self._root_class.main_win):
+        title, ask = disco_all_keys(self._root_class)      # PRIO 108 d: 'own' for the net operator
+        if messagebox.askokcancel(title=self._getTabStr(title),
+                                  message=self._getTabStr(ask), parent=self._root_class.main_win):
             chan_call(self._root_class, 'chan.disconnect_all')
 
     # ================================ pages (side_pages.py)

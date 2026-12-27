@@ -1,0 +1,29 @@
+# PoPT CLI-help (linkprobe, nl) - regels <= 79, zie data/help/README.txt
+@short Stille linkmeting (L-): verzoeken, bekende meters, blokkades
+@see LINKS, ROUTES, ROUTING
+Een link van type L- meet zoals L+ met een testconnect, maar stuurt een korte
+dataprobe in plaats van op de C-tekst te wachten. Kent de andere kant ons als
+meter, dan houdt die zijn C-tekst achter en bevestigt de probe. De linklijst
+toont dan „dataprobe bevestigd“, de looptijd van de data en de status van de
+andere kant. Zonder bevestiging geldt de link als bereikbaar met halve
+kwaliteit: „data niet bevestigd“.
+Een PoPT-station dat ons nog niet kent, stuurt een verzoek. In de linklijst
+verschijnt dan de knop „Verzoeken (n)“, die het venster Stille linkmeting
+opent. Accepteren zet de exacte roepnaam met SSID en de poort als bekende
+meter, zijn meetconnects krijgen geen C-tekst meer. Dat opent geen buurschap en
+geeft geen rechten. Daarna kan een tegenmeting worden toegevoegd: een link L-
+naar dat station met MESSTIME, het vinkje staat eerst uit. Dat kan alleen in de
+lokale interface.
+Weigeren verwijdert het verzoek, een nieuw kan op zijn vroegst na 24 uur komen.
+Blokkeren verwijdert het en neemt 90 dagen lang geen verzoeken van die roepnaam
+aan, Deblokkeren heft dat op. Bekende meters kunnen ook met de hand worden
+toegevoegd, bijvoorbeeld een TNN die ons met L+ meet.
+„Status naar bekende meters sturen“ (standaard aan) zet versie, looptijd,
+poorten, NET/ROM-kwaliteit en frametellers in de bevestiging, nooit roepnamen
+van derden, gebruikers of adressen. Het venster opent ook via Configuratie ›
+lokale stations › „Stille meting …“.
+„Pas meten na ontvangst“ (linkdialoog, alleen L+ en L-, standaard uit): de
+volgende testconnect komt pas als een frame van het andere station op het pad
+van de link gehoord is, naar keuze alleen bakens (UI) of elk frame. De
+linklijst toont „laatst gehoord“ en „wacht op ontvangst“. Na de time-out zonder
+frame zakt de kwaliteit naar 0: „niets gehoord“.

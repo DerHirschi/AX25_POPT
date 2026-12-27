@@ -9,8 +9,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = ('de', 'en', 'nl', 'fr', 'cz', 'pl', 'pt', 'it', 'ru', 'ua', 'esp')
 # per language: a word of the operator paragraph and one of the greyed paragraph
-MARKS = {'de': ('Forward-', 'ausgegraut'), 'en': ('forward', 'greyed'), 'nl': ('forward-', 'grijs'),
-         'fr': ('forward', 'grisées'), 'cz': ('forwardu', 'šedé'), 'pl': ('forwardu', 'wyszarzone'),
+MARKS = {'de': ('Forward', 'ausgegraut'), 'en': ('forward', 'greyed'), 'nl': ('forward', 'grijs'),
+         'fr': ('forward', 'grisées'), 'cz': ('forward', 'šedé'), 'pl': ('forward', 'wyszarzone'),
          'pt': ('forward', 'cinzento'), 'it': ('forward', 'grigie'), 'ru': ('форварда', 'серые'),
          'ua': ('форварду', 'сірі'), 'esp': ('forward', 'gris')}
 

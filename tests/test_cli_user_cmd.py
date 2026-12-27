@@ -190,7 +190,7 @@ class FakeDB:
     def __init__(self):
         self.db = {'MD1ABC': 1, 'MD1ABD': 1, 'MD2XYZ': 1}
 
-    def public_info(self, call):
+    def public_info(self, call, hide_private=False):      # N206 (R74): no private entry in this fake
         info = self.PUBLIC.get(str(call).upper().split('-')[0])
         return dict(info, call=str(call).upper()) if info else None
 
@@ -198,7 +198,7 @@ class FakeDB:
         info = self.public_info(call)
         return dict(info, **self.SYSOP) if info else None
 
-    def search(self, prefix, limit=20):
+    def search(self, prefix, limit=20, hide_private=False):
         calls = sorted(c for c in self.db if c.startswith(prefix.upper().rstrip('*')))
         return calls[:limit], len(calls)
 

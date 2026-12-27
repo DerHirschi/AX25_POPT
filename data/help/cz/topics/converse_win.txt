@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, cz) - lines <= 79, see data/help/README.txt
 @short Okno converse: host-linky, kanály, uživatelé a práva v programu
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 Okno converse (Síť › Converse) ukazuje vlevo strom: plán sítě, host-linky,
 kanály, cíle, uživatele, práva, ochranu, statistiku, záznam. Tlačítka se
 zámkem potřebují práva sysopa, červená něco odpojují. Co jde na jiné
@@ -22,3 +22,26 @@ Pod polem stojí, jaký parametr se očekává.
   Odblokovat    host|call|channel <jméno>.
 Bez potřebného parametru okno nic neodešle a řekne, co chybí.
 V converse jsou to příkazy /mode, /invite, /wall, /ban a /unban.
+Stránka linku: „Znovu spojit“, „Odpojit“ (červeně) a „PING teď“. Pod tím
+  záznam tohoto linku, „Průběh“ (navázání, přerušení) a „Za ním“ (hosty
+  za tímto linkem).
+Práva (jen sysop na uzlu, nikdy se neposílají jiným hostům):
+  Admini: značky bez SSID, nejvýše 20; práva operátora v converse jako
+  sysop uzlu. „Admini jen s přihlášením SYS“: seznam platí jen po
+  přihlášení SYS (výchozí vypnuto; přes Telnet, web, mesh nebo TCP nikdy
+  bez ověřeného přihlášení).
+  Pevní operátoři kanálu: značka a kanál, nejvýše 50; +o, jakmile značka
+  vstoupí do kanálu.
+Ochrana, karta Textové filtry:
+  Limity: řádky za okno na zdrojový host, uživatele a kanál; 0 = vypnuto.
+  Více se zahodí a započítá, link zůstane.
+  Filtry: slovo (celé slovo, velikost písmen nehraje roli), regex
+  (riskantní vzory PoPT odmítne), délka (řádky delší než číslo), řídicí
+  znaky. Směr: ze sítě, do sítě (internetové linky) nebo obojí. Akce:
+  zahodit nebo jen počítat.
+  „Zap./vyp.“ vybraný filtr vypne a zase zapne, aniž by ho smazal.
+Ochrana, karta Zákazy: host (řádky tohoto původu), značka (umlčená v
+  síti, zde bez přihlášení) nebo kanál (odpojený od sítě hostů), s
+  minutami (0 = bez konce) a důvodem. „Zrušit“ zákaz vezme zpět.
+Záznam: protokol host-linků, jen při otevřeném okně, jen v paměti
+  (500 řádků). Texty uživatelů jsou skryté, i v souboru z „Uložit …“.

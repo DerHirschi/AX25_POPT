@@ -9,11 +9,13 @@ from cli.cli_units import fmt_distance
 from cli.cli_modulBase import CliModulBase
 from cli import cli_user_list
 from cli import cli_user_collect
+from cli import cli_udb_list
 from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 from UserDB.UserDBmain import clean_user_field, plausible_locator
 
 RIGHT_UDB_GET = 'udb_get'          # function right of UDB GET (core/rights: userdb.get); ex works in no level
+UDB_SEARCH_MAX = 10                # N206: wildcard searches a connection (everybody but SYS)
 GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
 
 
@@ -49,6 +51,7 @@ class CliCmdUserDB(CliModulBase):
 
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
+        self._udb_searches = 0              # N206: wildcard searches of this connection
         self._udb_jobs = []                 # UDB GET: built files waiting for the port thread (cron)
         self._udb_lock = threading.Lock()
 
@@ -94,7 +97,7 @@ class CliCmdUserDB(CliModulBase):
             a sysop gets sysop_info and one more line (never AXIP: over radio everybody reads it) """
         sysop = self._sysop()
         try:
-            info = self._user_db.sysop_info(call) if sysop else self._user_db.public_info(call)
+            info = self._user_db.sysop_info(call) if sysop else self._user_db.public_info(call, hide_private=True)
         except Exception as ex:
             logger.debug(f'{self._logTag}UDB {call}: {ex}')
             return []
@@ -110,6 +113,8 @@ class CliCmdUserDB(CliModulBase):
         args = self._args()
         if args and args[0].upper() in ('GET', 'PRIVAT'):
             return '\r # ' + self._udb_file_cmd(args[0].upper(), args[1:]) + '\r'
+        if args and args[0].upper() == 'LIST':
+            return self._udb_list(args[1:])
         if not args:
             return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
         arg = args[0].upper()
@@ -117,7 +122,12 @@ class CliCmdUserDB(CliModulBase):
             prefix = arg.rstrip('*')
             if not prefix:
                 return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
-            calls, total = self._user_db.search(prefix, 20)
+            sysop = self._sysop()
+            if not sysop:                       # N206: at most UDB_SEARCH_MAX searches a connection, SYS free
+                self._udb_searches += 1
+                if self._udb_searches > UDB_SEARCH_MAX:
+                    return '\r' + self._getTabStr_CLI('cli_udb_search_limit') + '\r'
+            calls, total = self._user_db.search(prefix, 20, hide_private=not sysop)
             if not calls:
                 return f"\r # {prefix}*: no entry\r"
             lines = [f'{prefix}*: {total} calls' + (', first 20' if total > len(calls) else '')]
@@ -129,6 +139,18 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_no_user_db_ent')}" \
                    "\r"
         return '\r' + cli_user_list.to_text(lines) + '\r'
+
+    # ============================================
+    # UDB LIST (R74, user wish): the calls of the user DB, SYS login only (data of third parties)
+    def _udb_list(self, args) -> str:
+        if not self._sysop():
+            return '\r' + self._getTabStr_CLI('cli_udb_list_sysop') + '\r'
+        try:
+            calls = list(self._user_db.db.keys())
+        except Exception as ex:             # noqa: BLE001 - a list is no reason to break the CLI
+            logger.warning(f'{self._logTag}UDB LIST: user DB not readable ({type(ex).__name__})')
+            calls = []
+        return cli_udb_list.udb_list(calls, args, self._getTabStr_CLI)
 
     # ============================================
     # UDB GET / UDB PRIVAT (PRIO 91 S3f, userdb_sync.md 3.3 case b; ax25/ax25_ft/ft_udb.py, DEV-FileTransfer)

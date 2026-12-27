@@ -34,12 +34,19 @@ club, anche con SSID diversi), per la GUI remota sono un solo account. Vedono e
 gestiscono le stesse connessioni proprie e condividono i limiti: al massimo 3
 connessioni e lo stesso freno di invio. Chi ha bisogno di connessioni e diritti
 separati riceve un accesso proprio con il proprio nominativo.
-Dalla GUI remota solo un admin gestisce le connessioni: scrivere, connettere,
-disconnettere, linkholder e comandi remoti. Un operator vi imposta solo RNR, e
-solo sulle proprie connessioni o su quelle in arrivo; sulle connessioni di un
-admin, di forward e di sysop il nucleo rifiuta anche quello. La GUI remota
-mostra il rifiuto brevemente nel QSO del canale; una casella torna allora
-indietro.
+Un operator fa QSO dalla GUI remota, ma solo sulle proprie connessioni:
+quelle aperte dalla GUI remota con il nominativo dell’account e quelle in
+arrivo verso quel nominativo. Si vede solo il loro QSO; un altro canale resta
+vuoto, una riga dice perché. Lì scrive, disconnette («Disconnetti tutte le
+proprie» solo le proprie), imposta RNR, linkholder e comandi remoti; T2,
+MaxFrame e PacLen restano grigi. Connettere solo con il nominativo
+dell’account e i suoi SSID, sulle porte dove è una stazione, mai «Locale
+(interno)», e solo con l’interruttore «Consentire da remoto shell, computer
+e file» sotto. Al massimo 3 connessioni proprie; un testo troppo grande in
+una volta resta nel campo di immissione, la riga dice quando riparte. Le
+connessioni di un admin, forward, link di nodo e login sysop restano chiuse.
+La GUI remota mostra il rifiuto brevemente nel QSO del canale; una casella
+torna allora indietro.
 Le funzioni che il proprio ruolo non può usare sono grigie nella GUI remota.
 L’elenco delle richieste permesse arriva con l’accesso. Un cambio di ruolo
 chiude l’accesso; altri cambi dei diritti, come l’interruttore qui sotto,
@@ -62,3 +69,19 @@ Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
 Questo interruttore non abilita mai la console Linux via admin PRP: si
 attiva solo sul computer del nucleo (HELP PRP SHELL).
+@sub START
+Avvio: locale o sessione remota. Con una connessione remota salvata PoPT
+chiede all'avvio con GUI: "Connetti …" (salvata), "Nuova connessione …" o
+"Avvia in locale". Senza scelta la stazione parte in locale dopo 20 s
+(regolabile, 0 = attende senza limite; una stazione con avvio automatico
+parte allora solo dopo un clic). Ogni tasto o clic ferma il conto alla
+rovescia. Chiudere termina PoPT, non parte nulla.
+Mai chiesto: senza GUI, come servizio, a un riavvio, con --start-blocked o
+con PoPT.py --start-local (consigliato per avvio automatico e
+collegamenti). La casella "Mostra questa scelta all'avvio" e il menu
+Connessioni › "Scelta all'avvio" la spengono e accendono.
+Menu Connessioni › "Termina la stazione e avvia una sessione remota …":
+dopo un avviso la stazione va offline (porte, connessioni, digi, forward,
+beacon) e PoPT riparte con la scelta. Nella finestra remota "Termina la
+sessione remota e avvia in locale" riporta la stazione. La password non
+viene mai salvata.

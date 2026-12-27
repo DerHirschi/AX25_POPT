@@ -608,6 +608,30 @@ DOC = {
             'Für N--Nachbarn über Funk, mit denen selten Verkehr ist.',
             'For N- neighbours over radio with rare traffic.'),
         origin='THENETMOD ConStatus (constatus)', gui=_LINKDLG),
+    'links.*.rx_gate': Doc(
+        'links', ('Messung erst nach Empfang', 'Measure only after reception'),
+        ('Nur L+ / L-: Die nächste Linkmessung kommt erst, wenn von der Gegenstation etwas gehört wurde.',
+         'L+ / L- only: the next link measurement comes only after something of the peer was heard.'),
+        ('„ui“: eine Bake (UI-Rahmen), „any“: jeder Rahmen. Es zählt das Grundrufzeichen der Gegenstation mit '
+         'jeder SSID, auf dem Port des Links, direkt gehört oder genau über die Digis des Links. Höchstens eine '
+         'Messung je MESSTIME, wie ohne die Option.',
+         '"ui": a beacon (UI frame), "any": every frame. The base call of the peer with any SSID counts, on the '
+         'link\'s port, heard directly or over exactly the link\'s digis. At most one measurement per MESSTIME, as '
+         'without the option.'),
+        effect=(
+            'Kein Test-Connect ins Leere, solange die Gegenstation still ist; die Qualität bleibt bis zur Frist '
+            'stehen.',
+            'No test connect into the void while the peer is silent; the quality stays until the time-out.'),
+        advice=('Ab Werk aus. Für Stationen, die selten senden, aber regelmäßig baken.',
+                'Off by default. For stations that seldom send but beacon regularly.'),
+        origin='PoPT (PRIO 112, linkprobe_lmin.md 3.5)', gui=_LINKDLG),
+    'links.*.rx_timeout_min': Doc(
+        'links', ('Frist ohne Empfang', 'Time-out without reception'),
+        ('Minuten ohne passenden Rahmen, bis die Qualität des Links auf 0 fällt (10 bis 1440, ab Werk 60).',
+         'Minutes without a frame that counts until the link quality falls to 0 (10 to 1440, default 60).'),
+        ('Gilt nur mit „Messung erst nach Empfang“. Der nächste gehörte Rahmen bringt die nächste Messung.',
+         'Only with "Measure only after reception". The next heard frame brings the next measurement.'),
+        origin='PoPT (PRIO 112, linkprobe_lmin.md 3.5)', gui=_LINKDLG),
     'route_quality': Doc(
         'links', ('Qualität von N--Links', 'Quality of N- links'),
         ('Feste Qualität 10–255 je N--Nachbar (Rufzeichen → Qualität), statt Min-Quality.',

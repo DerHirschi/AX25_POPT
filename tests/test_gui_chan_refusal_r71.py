@@ -179,7 +179,8 @@ class TestCallSites(unittest.TestCase):
                 with open(path, encoding='utf-8') as fh:
                     for no, line in enumerate(fh, 1):
                         for fnc, cmd in pat.findall(line):
-                            if fnc not in ('chan_call', 'format'):      # format: a text naming it
+                            # format: a text naming it; show_refusal: only the line why (PRIO 108 d, not sent)
+                            if fnc not in ('chan_call', 'format', 'show_refusal'):
                                 bad.append(f'{os.path.relpath(path, root)}:{no} {fnc} {cmd}')
         self.assertEqual(bad, [])
 

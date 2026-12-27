@@ -35,11 +35,19 @@ clubroepnaam, ook met verschillende SSID's), dan zijn ze voor de Fern-GUI één
 account. Ze zien en bedienen dezelfde eigen verbindingen en delen de grenzen:
 hoogstens 3 verbindingen en dezelfde zendrem. Wie aparte verbindingen en
 rechten nodig heeft, krijgt een eigen login met de eigen roepnaam.
-Verbindingen bedient vanuit de Fern-GUI alleen een admin: schrijven, verbinden,
-verbreken, linkholder en commando's op afstand. Een operator zet daar alleen
-RNR, en alleen bij eigen of inkomende verbindingen; bij verbindingen van een
-admin, forward- en sysop-verbindingen weigert de kern ook dat. Een weigering
-toont de Fern-GUI kort in de QSO van het kanaal; een vinkje springt dan terug.
+Een operator voert vanuit de Fern-GUI QSO's, maar alleen op eigen
+verbindingen: zelf vanuit de Fern-GUI met de accountroepnaam opgebouwde en
+inkomende naar de accountroepnaam. Alleen hun QSO wordt getoond; een ander
+kanaal blijft leeg, een regel zegt waarom. Daar schrijft hij, verbreekt
+("Alle eigen verbreken" alleen de eigen), zet RNR, linkholder en commando's
+op afstand; T2, MaxFrame en PacLen blijven grijs. Verbinden gaat alleen met
+de accountroepnaam en zijn SSID's, op poorten waar die een station is, nooit
+"Lokaal (intern)", en alleen met de schakelaar "Shell, computer en bestanden
+op afstand toestaan" hieronder. Hoogstens 3 eigen verbindingen; een tekst
+die te veel ineens is, blijft in het invoerveld, de regel zegt wanneer hij
+weer gaat. Verbindingen van een admin, forward, node-links en sysop-logins
+blijven dicht. Een weigering toont de Fern-GUI kort in de QSO van het
+kanaal; een vinkje springt dan terug.
 Functies die de eigen rol niet mag, zijn in de Fern-GUI grijs. De lijst van
 toegestane opvragingen komt bij het aanmelden. Een wijziging van de rol
 beëindigt de aanmelding; andere wijzigingen van de rechten, zoals de
@@ -63,3 +71,19 @@ Elke rol wijzigt het eigen wachtwoord op afstand met het oude wachtwoord; de
 andere logins van hetzelfde account eindigen dan.
 Deze schakelaar geeft de Linux-console via PRP-admin nooit vrij: die gaat
 alleen op de kerncomputer aan (HELP PRP SHELL).
+@sub START
+Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
+afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),
+"Nieuwe verbinding …" of "Lokaal starten". Zonder keuze start het station
+na 20 s lokaal (instelbaar, 0 = wacht zonder tijdslimiet; een station met
+autostart start dan pas na een klik). Elke toets of klik stopt het
+aftellen. Sluiten beëindigt PoPT, er wordt niets gestart.
+Nooit gevraagd: zonder GUI, als dienst, bij een herstart, met
+--start-blocked of met PoPT.py --start-local (aanbevolen voor autostart en
+snelkoppelingen). Het vakje "Deze keuze bij het starten tonen" en menu
+Koppelingen › "Startkeuze bij het starten" zetten het uit en aan.
+Menu Koppelingen › "Station beëindigen en sessie op afstand starten …":
+na een waarschuwing gaat het station offline (poorten, verbindingen, digi,
+forward, bakens) en PoPT start opnieuw met de startkeuze. In het venster
+op afstand brengt "Sessie op afstand beëindigen en lokaal starten" het
+station terug. Het wachtwoord wordt nooit opgeslagen.

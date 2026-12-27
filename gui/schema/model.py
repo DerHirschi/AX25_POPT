@@ -30,7 +30,7 @@ inputs = {
   'bbs': {'active', 'queued', 'held', 'last_error', 'rx_bytes', 'tx_bytes'},   # bytes: SY6, optional (DEV-BBS)
   'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
-  'mail': bbs.mailsrv_state {'pop3'|'nntp': {running, problem, bind, port, clients, logged_in, tls}}, optional
+  'mail': bbs.mailsrv_state {'pop3'|'nntp'|'smtp': {running, problem, bind, port, clients, logged_in, tls}}, optional
                                                                                       # DEV-BBS (R63)
   'aprs_srv': aprs.srv_status {running, clients, exposure 'local'|'private'|'public'}, optional  # R63
   'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
@@ -57,7 +57,9 @@ OWN_BOX_SERVICES = ('ax25', 'mcast', APRS_SRV_SERVICE)                          
 WEB_LINE = 'web'                    # the one web -> security line; its level is the weaker of these services
 WEB_SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}             # web/security_hook.py SERVICES (DEV-Web)
 MAIL_LINE = 'mail'                  # the one mail -> security line; its level is the weaker of the running servers
-MAIL_SERVERS = ('pop3', 'nntp')     # bbs.mailsrv_state (DEV-BBS); the security services have the same names
+# bbs.mailsrv_state (DEV-BBS, bbs/mail_server/manager.SERVERS); the security services have the same names.
+# R73 (user, 2.127.91): SMTP (since R70) was missing in the box - a test keeps this equal to the BBS's list
+MAIL_SERVERS = ('pop3', 'nntp', 'smtp')
 SEC_ORDER = ('empty', 'half', 'full')
 CONV_CONNECTING_WARN_S = 60     # a host link that dials longer than this turns the converse box yellow
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
@@ -661,7 +663,7 @@ def mail_protection(st: dict, tr) -> str:
 
 
 def _mail(view: SchemaView, mail: Optional[dict], slot, tr):
-    """R63: one service box for the mail servers of the BBS (POP3, NNTP; bbs.mailsrv_state of DEV-BBS), like the
+    """R63: one service box for the mail servers of the BBS (POP3, NNTP, SMTP; bbs.mailsrv_state of DEV-BBS), like the
     web box: per running server its state and protection, addresses only in the detail panel. No box while no
     server runs (nor without the data: the query is admin only)."""
     running = mail_running(mail)

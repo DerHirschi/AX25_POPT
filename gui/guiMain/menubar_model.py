@@ -15,6 +15,14 @@ CHECK_VIEW = 'check_view'
 RESTART = 'restart'         # enabled/disabled each time its menu opens (core.can_restart)
 # R65: entries for the admin (sysop) GUI only: greyed (not hidden) when its menu opens with another role
 ADMIN_ONLY = ('uds_partners',)
+# N200: the switch to a remote session only in the window of this station, the way back only in a remote window
+# (hidden in the other); START_SHOW is a checkbutton (the start choice shown at a start, remote_gui.json)
+REMOTE_SWITCH = 'remote_switch'
+REMOTE_BACK = 'remote_back_local'
+START_SHOW = 'remote_start_show'
+LOCAL_WINDOW_ONLY = (REMOTE_SWITCH,)
+REMOTE_WINDOW_ONLY = (REMOTE_BACK,)
+CHECK_ACTIONS = (START_SHOW,)
 
 # accelerators: text only; the bindings are in GuiUtilities.set_keybinds() and ViewMode.bind_keys()
 ACCEL_NEW_CONN   = 'Esc / Alt+C'
@@ -35,6 +43,9 @@ MENUBAR = (
         ('port_block_reject_all', 'port_block_reject_all'),
         SEP,
         ('rcon_menu', 'remote_connect'),  # R71 (GUI-437): a second process 'PoPT --remote', the local PoPT runs on
+        ('rcon_switch', REMOTE_SWITCH),     # N200: end this station, PoPT starts again with the remote login
+        ('rcon_back_local', REMOTE_BACK),   # N200: remote window only - log out, PoPT starts this station
+        ('rcon_start_show_menu', START_SHOW),   # N200: checkbutton, the start choice at a start
         SEP,
         ('restart_popt', RESTART),      # R43 (CORE>GUI-19): active only when the core can restart now
         ('quit', 'quit'),
@@ -147,6 +158,11 @@ MENUBAR = (
 OPTIONAL = {
     'dx_mode': 'gui.automation.guiDxMode',      # PRIO 53 DX mode window (DEV-Plan-Automation)
 }
+
+
+def for_window(action_id: str, remote: bool) -> bool:
+    """ N200: False for an entry that belongs to the other kind of window (local station / remote GUI) """
+    return action_id not in (LOCAL_WINDOW_ONLY if remote else REMOTE_WINDOW_ONLY)
 
 
 def available(action_id: str) -> bool:

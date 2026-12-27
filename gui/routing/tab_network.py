@@ -34,7 +34,7 @@ LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, 
                 ('ways', 'rt_col_ways', 45, tk.CENTER), ('ip', 'IP', 120), ('loc', 'rt_col_location', 90)]
 POSITION_TTL = 60.0         # s: User-DB positions are looked up again after this time
 LOCATIONS_BATCH = 200       # calls per userdb.locations query (its limit)
-TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+')
+TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+', 'L-')
 
 
 class NetworkTab(ttk.Frame):
@@ -65,6 +65,7 @@ class NetworkTab(ttk.Frame):
         self._f_proto = ttk.Combobox(bar, state='readonly', width=4, values=TYPES)
         self._f_proto.current(0)
         self._f_proto.pack(side=tk.LEFT, padx=(2, 8))
+        Tooltip(self._f_proto, lambda: self._getTabStr('lp_tip_types'))     # PRIO 112: what L- (and the others) is
         # the four switches in a row of their own: in one row with the lists the filter bar needed up to 1420 px
         # (RU/FR/PT/UK, DejaVu +10 %, all-language fit test)
         bar = ttk.Frame(self)

@@ -42,6 +42,8 @@ from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
+from cfg.string_tab_remote_gpio_tips import STR_TABLE_REMOTE_GPIO_TIPS
+from cfg.string_tab_linkprobe import STR_TABLE_LINKPROBE
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cfg.string_tab_notify import STR_TABLE_NOTIFY
 from cfg.string_tab_mqtt import STR_TABLE_MQTT
@@ -3639,6 +3641,85 @@ STR_TABLE = {
         " # Помилка.",
     ),
 
+    # UDB LIST (R74, DEV-UserDB)
+    'cli_udb_search_limit': (
+        ' # Suche: höchstens 10 je Verbindung, bitte UDB <call>',
+        ' # Search: at most 10 a connection, please use UDB <call>',
+        ' # Zoeken: hoogstens 10 per verbinding, gebruik UDB <call>',
+        ' # Recherche : 10 au plus par connexion, utilisez UDB <call>',
+        ' # Hledání: nejvýše 10 za spojení, použijte UDB <call>',
+        ' # Szukanie: najwyżej 10 na połączenie, użyj UDB <call>',
+        ' # Pesquisa: no máximo 10 por ligação, use UDB <call>',
+        ' # Ricerca: al massimo 10 per connessione, usa UDB <call>',
+        ' # Поиск: не более 10 за соединение, используйте UDB <call>',
+        ' # Пошук: не більше 10 за зʼєднання, використовуйте UDB <call>',
+    ),
+
+    'cli_udb_list_sysop': (
+        ' # UDB LIST: nur für den Sysop (SYS-Login)',
+        ' # UDB LIST: sysop only (SYS login)',
+        ' # UDB LIST: alleen voor de sysop (SYS-login)',
+        ' # UDB LIST : réservé au sysop (login SYS)',
+        ' # UDB LIST: jen pro sysopa (přihlášení SYS)',
+        ' # UDB LIST: tylko dla sysopa (logowanie SYS)',
+        ' # UDB LIST: só para o sysop (login SYS)',
+        ' # UDB LIST: solo per il sysop (login SYS)',
+        ' # UDB LIST: только для сисопа (вход SYS)',
+        ' # UDB LIST: лише для сисопа (вхід SYS)',
+    ),
+
+    'cli_udb_list_syntax': (
+        ' # Syntax: UDB LIST [muster] [seite]   z. B. UDB LIST MD* 2',
+        ' # Syntax: UDB LIST [pattern] [page]   e.g. UDB LIST MD* 2',
+        ' # Syntax: UDB LIST [patroon] [pagina]   bijv. UDB LIST MD* 2',
+        ' # Syntaxe : UDB LIST [motif] [page]   ex. UDB LIST MD* 2',
+        ' # Syntaxe: UDB LIST [vzor] [strana]   např. UDB LIST MD* 2',
+        ' # Składnia: UDB LIST [wzorzec] [strona]   np. UDB LIST MD* 2',
+        ' # Sintaxe: UDB LIST [padrão] [página]   ex. UDB LIST MD* 2',
+        ' # Sintassi: UDB LIST [modello] [pagina]   es. UDB LIST MD* 2',
+        ' # Синтаксис: UDB LIST [шаблон] [страница]   напр. UDB LIST MD* 2',
+        ' # Синтаксис: UDB LIST [шаблон] [сторінка]   напр. UDB LIST MD* 2',
+    ),
+
+    'cli_udb_list_none': (
+        ' # User-DB {pattern}: kein Eintrag',
+        ' # User-DB {pattern}: no entry',
+        ' # User-DB {pattern}: geen invoer',
+        ' # User-DB {pattern} : aucune entrée',
+        ' # User-DB {pattern}: žádný záznam',
+        ' # User-DB {pattern}: brak wpisu',
+        ' # User-DB {pattern}: nenhuma entrada',
+        ' # User-DB {pattern}: nessuna voce',
+        ' # User-DB {pattern}: нет записей',
+        ' # User-DB {pattern}: немає записів',
+    ),
+
+    'cli_udb_list_head': (
+        'User-DB {pattern}: {n} Rufzeichen, Seite {page}/{pages}',
+        'User-DB {pattern}: {n} calls, page {page}/{pages}',
+        'User-DB {pattern}: {n} roepnamen, pagina {page}/{pages}',
+        'User-DB {pattern} : {n} indicatifs, page {page}/{pages}',
+        'User-DB {pattern}: {n} značek, strana {page}/{pages}',
+        'User-DB {pattern}: {n} znaków, strona {page}/{pages}',
+        'User-DB {pattern}: {n} indicativos, página {page}/{pages}',
+        'User-DB {pattern}: {n} nominativi, pagina {page}/{pages}',
+        'User-DB {pattern}: {n} позывных, страница {page}/{pages}',
+        'User-DB {pattern}: {n} позивних, сторінка {page}/{pages}',
+    ),
+
+    'cli_udb_list_more': (
+        ' # weiter: {cmd}',
+        ' # more: {cmd}',
+        ' # verder: {cmd}',
+        ' # suite : {cmd}',
+        ' # dále: {cmd}',
+        ' # dalej: {cmd}',
+        ' # mais: {cmd}',
+        ' # avanti: {cmd}',
+        ' # далее: {cmd}',
+        ' # далі: {cmd}',
+    ),
+
     'cli_no_user_db_ent': (
         ' # Eintag nicht in Benutzer Datenbank vorhanden!',
         ' # Entry not in user database!',
@@ -6938,6 +7019,9 @@ STR_TABLE.update(STR_TABLE_USERDB)
 STR_TABLE.update(STR_TABLE_APRS)
 # DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
 STR_TABLE.update(STR_TABLE_AUTOMATION)
+# DEV-GUI-2 (R74 H1: tooltips of remote GPIO frame and window), see cfg/string_tab_remote_gpio_tips.py
+STR_TABLE.update(STR_TABLE_REMOTE_GPIO_TIPS)
+STR_TABLE.update(STR_TABLE_LINKPROBE)            # PRIO 112: quiet link probe (L-) in the GUI
 # DEV-Plan-Headless (settings tab notifications, E5 B-0304), see cfg/string_tab_notify.py
 STR_TABLE.update(STR_TABLE_NOTIFY)
 # DEV-Web (R72 PRIO 107 step 6: settings page MQTT / Home Assistant), see cfg/string_tab_mqtt.py

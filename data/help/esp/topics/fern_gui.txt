@@ -34,11 +34,19 @@ club, también con SSID distintos), para la GUI remota son una sola cuenta. Ven
 y manejan las mismas conexiones propias y comparten los límites: como mucho 3
 conexiones y el mismo freno de envío. Quien necesita conexiones y derechos
 separados recibe un acceso propio con su propio indicativo.
-Desde la GUI remota solo un admin maneja las conexiones: escribir, conectar,
-desconectar, linkholder y comandos remotos. Un operator solo pone RNR allí, y
-solo en conexiones propias o entrantes; en conexiones de un admin, de forward y
-de sysop el núcleo rechaza también eso. La GUI remota muestra el rechazo
-brevemente en el QSO del canal; una casilla vuelve entonces atrás.
+Un operator lleva QSO desde la GUI remota, pero solo en conexiones
+propias: las abiertas desde la GUI remota con el indicativo de la cuenta y
+las entrantes a ese indicativo. Solo se muestra su QSO; otro canal queda
+vacío, una línea dice por qué. Allí escribe, desconecta («Desconectar todas
+las propias» solo las propias), pone RNR, linkholder y comandos remotos; T2,
+MaxFrame y PacLen quedan en gris. Conectar solo con el indicativo de la
+cuenta y sus SSID, en puertos donde es una estación, nunca «Local
+(interno)», y solo con el interruptor «Permitir en remoto shell, ordenador y
+archivos» abajo. Como mucho 3 conexiones propias; un texto demasiado grande
+de una vez queda en el campo de entrada, la línea dice cuándo vuelve a ir.
+Las conexiones de un admin, forward, enlaces de nodo y logins de sysop
+quedan cerradas. La GUI remota muestra el rechazo brevemente en el QSO del
+canal; una casilla vuelve entonces atrás.
 Las funciones que el propio rol no puede usar salen en gris en la GUI remota.
 La lista de las consultas permitidas llega con el inicio de sesión. Un
 cambio de rol termina la sesión; otros cambios de derechos, como el
@@ -61,3 +69,20 @@ Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
 Este interruptor nunca libera la consola Linux por admin PRP: solo se
 activa en el ordenador del núcleo (HELP PRP SHELL).
+@sub START
+Inicio: local o sesión remota. Con una conexión remota guardada, PoPT
+pregunta al iniciar con GUI: "Conectar …" (guardada), "Nueva conexión …" o
+"Iniciar en local". Sin elección, la estación arranca en local tras 20 s
+(ajustable, 0 = espera sin límite; una estación con arranque automático
+solo arranca entonces tras un clic). Cualquier tecla o clic detiene la
+cuenta atrás. Cerrar termina PoPT, no se inicia nada.
+Nunca pregunta: sin GUI, como servicio, en un reinicio, con
+--start-blocked o con PoPT.py --start-local (recomendado para arranque
+automático y accesos directos). La casilla "Mostrar esta elección al
+iniciar" y el menú Conecxiones › "Elección al iniciar" la apagan y
+encienden.
+Menú Conecxiones › "Terminar la estación e iniciar una sesión remota …":
+tras un aviso la estación queda fuera de línea (puertos, conexiones, digi,
+forward, balizas) y PoPT se reinicia con la elección. En la ventana remota
+"Terminar la sesión remota e iniciar en local" devuelve la estación. La
+contraseña nunca se guarda.

@@ -226,6 +226,13 @@ _DE_EN = {
     'ft_f_share_upload_max_file_kb': ('Upload: größte Datei', 'Upload: largest file'),
     'ft_f_share_private_enabled': ('Private Dateien je Rufzeichen (PRIVAT/, nur nach SYS-Login)',
                                    'Private files per call (PRIVAT/, only after the SYS login)'),
+    # R74 H6 (GUI audit R72): the tooltip of the switch, as the schema's help (cfg/schema/ft.py)
+    'ft_tip_share_private_enabled': ('Nach dem SYS-Login sieht eine Station die Dateien ihres Ordners '
+                                     'data/ft_share_private/<CALL>/ als PRIVAT/ (nie über YAPP RI). Privat heißt nicht '
+                                     'vertraulich: auf Funk ist jede Übertragung mitlesbar.',
+                                     'After the SYS login a station sees the files of its folder '
+                                     'data/ft_share_private/<CALL>/ as PRIVAT/ (never over YAPP RI). Private is not '
+                                     'confidential: every transfer on the air can be read.'),
     'ft_f_share_upload_call_kb': ('Upload: je Rufzeichen', 'Upload: per call'),
     'ft_f_share_upload_total_kb': ('Upload: Quarantäne gesamt', 'Upload: whole quarantine'),
     'ft_f_pb_rx_enabled': ('PACSAT-Dateien sammeln', 'Collect PACSAT files'),
@@ -571,6 +578,19 @@ _DE_EN = {
     'ft_cli_always': ('Rückfrage {}: angenommen, Rufzeichen dauerhaft erlaubt', 'Question {}: accepted, call allowed for good'),
     'ft_cli_deny': ('Rückfrage {}: abgelehnt', 'Question {}: refused'),
     'ft_cli_never': ('Rückfrage {}: abgelehnt, Rufzeichen dauerhaft gesperrt', 'Question {}: refused, call blocked for good'),
+    # R73 R3/R4 (GUI-2>KOORDINATION-246): refusals of the core and the remote GUI in the GUI language
+    'ft_net_local': ('Nur an der lokalen Oberfläche des Kerns (deine Rolle reicht übers Netz nicht).',
+                    'Only at the local user interface of the core (your role is not enough over the network).'),
+    'ft_net_core_only': ('Nur am Rechner des Kerns.',
+                        "Only at the core's computer."),
+    'ft_net_remote_system': ("Braucht am Rechner des Kerns den Schalter 'Fernsystem'.",
+                            "Needs the switch 'remote system' at the core's computer."),
+    'ft_share_refused': ('Dateibereich nicht abrufbar: {}',
+                        'File area not available: {}'),
+    'ft_pb_add_remote': ('Aus der Fern-Oberfläche geht das nicht: Der Pfad wäre einer dieses Rechners, nicht des Kerns. Lege die Datei am Rechner des Kerns in den Ausgangsordner, oder ein Nutzer mit dem Recht pacsat_tx stellt sie mit FS PACSAT ein.',
+                        "Not from the remote user interface: the path would be one of this computer, not of the core. Put the file into the out folder at the core's computer, or a user with the right pacsat_tx puts it in with FS PACSAT."),
+    'ft_pb_open_remote': ('Der Ordner liegt am Rechner des Kerns: {}',
+                         "The folder is at the core's computer: {}"),
 }
 
 

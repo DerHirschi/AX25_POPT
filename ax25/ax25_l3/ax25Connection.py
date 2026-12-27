@@ -1548,6 +1548,10 @@ class AX25Conn:
             if frame is None:
                 return
             pid, data = int(frame[0]), bytes(frame[1])
+        if self.__dict__.get('_lp_first_until') is not None and self._lp_first_i(pid, data):
+            return      # PRIO 112: a link probe (answered, the connection stays quiet) or a link request
+        if self.__dict__.get('_lp_quiet_until') is not None:
+            return      # after the probe ACK: no CLI, further input is dropped
         if self.__dict__.get('_ctext_hold_until') is not None:
             self._ctext_first_i(pid)        # U-6: the first I-frame decides about the held text
             if self.__dict__.get('_ctext_hold_until') is not None:
@@ -1961,11 +1965,45 @@ class AX25Conn:
             I-frame with PID 0xCF/0xCE and must not get text (TNN goes first). The first I-frame decides
             (_ctext_first_i): a node gets nothing, a person gets the text and then its input; without an I-frame
             the text goes out when the time is up (_ctext_hold_cron), after a DISC not at all. """
-        hold = self._ctext_hold_s()
+        hold = max(self._ctext_hold_s(), self._lp_hold_s())
         if hold > 0:
             self._ctext_hold_until = time.time() + hold
             return False
         return self.exec_cli()
+
+    def _lp_hold_s(self) -> float:
+        """ PRIO 112 (doc/protokolle/linkprobe_lmin.md 3.1): a known measurer's connect holds the C-text; every
+            incoming connection opens the window for its first input line (a probe or a link request) for the
+            port's hold time. Never raises: 0 = as before. """
+        try:
+            from core.link_probe import get_link_probe, LinkProbe
+            probe = get_link_probe()
+            if not probe._plain_ax25(self):
+                return 0.0
+            window = LinkProbe.port_hold_s(self.port_id)
+            if window > 0:
+                self._lp_first_until = time.time() + window
+            return probe.hold(self)
+        except Exception as ex:     # noqa: BLE001 - never breaks a connect
+            logger.error(f"Conn {self.uid}: link probe hold error: {ex!r}")
+            return 0.0
+
+    def _lp_first_i(self, pid: int, data) -> bool:
+        """ the first I-frame of an incoming connection, within its window: True = ours (not to the CLI) """
+        until = self.__dict__.pop('_lp_first_until', None)
+        if until is None or pid != 0xF0 or time.time() > until:
+            return False
+        try:
+            from core.link_probe import get_link_probe, QUIET_MAX_S
+            result = get_link_probe().first_line(self, bytes(data))
+        except Exception as ex:     # noqa: BLE001 - the line goes on as before
+            logger.error(f"Conn {self.uid}: link probe input error: {ex!r}")
+            return False
+        if result == 'probe':
+            self._ctext_hold_until = None       # no C-text, no prompt, no CLI on this connection
+            self._lp_quiet_until = time.time() + QUIET_MAX_S
+            return True
+        return result == 'req'
 
     def _ctext_hold_s(self) -> float:
         get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
@@ -1988,6 +2026,10 @@ class AX25Conn:
             self.exec_cli()
 
     def _ctext_hold_cron(self):
+        quiet = self.__dict__.get('_lp_quiet_until')
+        if quiet is not None and time.time() >= quiet and self.l3_state_id >= 5:
+            self._lp_quiet_until = float('inf')     # once: the measurer keeps the probe link open, we end it
+            self.conn_disco()
         until = self.__dict__.get('_ctext_hold_until')
         if until is None:
             return
@@ -2002,6 +2044,8 @@ class AX25Conn:
         """ CLI Processing like sending C-Text ... """
         if self.l3_link is not None:
             return False
+        if self.__dict__.get('_lp_quiet_until') is not None:
+            return False                        # answered link probe: no CLI (PRIO 112)
         if self.ft_obj:
             return False
         # if self.is_link:
@@ -2023,6 +2067,8 @@ class AX25Conn:
         """ CLI Processing like sending C-Text ... """
         if self.__dict__.get('_ctext_hold_until') is not None:
             return False                        # the CLI has not started yet (U-6)
+        if self.__dict__.get('_lp_quiet_until') is not None:
+            return False                        # answered link probe: no CLI (PRIO 112)
         if self.ft_obj is not None:
             return False
         if self.is_link:

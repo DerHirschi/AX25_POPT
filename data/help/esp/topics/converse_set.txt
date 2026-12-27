@@ -1,0 +1,30 @@
+# PoPT CLI help (converse_set, esp) - lines <= 79, see data/help/README.txt
+@short Ajustes › Converse: enlaces de host, servidor TCP y límites
+@see CONVERSE_WIN, CONV, CSTAT
+La página tiene tres pestañas; «Guardar» aplica las tres.
+La línea «Estado» bajo las pestañas muestra qué hace el converse ahora.
+Converse en este nodo:
+  Protección contra flood por usuario: como mucho tantas líneas en
+  tantos segundos; 0 líneas = apagado.
+  «Activar enlaces de host» (apagado de fábrica). Apagado: no se llama
+  ni se acepta a ningún socio, las entradas se quedan.
+  Servidor TCP (apagado de fábrica): acepta enlaces de host por TCP,
+  solo de socios de la lista. 127.0.0.1 = solo este ordenador,
+  0.0.0.0 = todas las redes.
+  Nombre de host: vacío = indicativo del nodo sin SSID, de 4 a 9
+  caracteres a-z 0-9 . -
+  Estación converse: una estación propia de tipo CONV; los enlaces de
+  host llaman con su indicativo. Alias NODES: el alias en la difusión
+  NET/ROM.
+Socio: indicativo, puerto, tipo (llamar por AX.25, NET/ROM o TCP, o solo
+  aceptar), digis (como mucho 7, solo AX.25), dirección TCP[:puerto]
+  (3600 de fábrica) con respaldo por AX.25 o NET/ROM.
+  «puede ir al aire» (solo TCP, apagado de fábrica): si no, las líneas
+  de este socio no van ni a enlaces de radio ni a usuarios en puertos
+  de radio.
+  «Aplicar» pone la entrada en la lista. «Tomar el nombre» toma el
+  nombre converse que anunció un socio rechazado.
+Límites: límites de protección de los enlaces de host (valores como TNN),
+  para todos los socios, nada más «Guardar». Cambiarlos solo cuando una
+  red grande llega a un límite (contadores en la ventana converse).
+  «Valores por defecto» los restablece.

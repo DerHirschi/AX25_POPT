@@ -1,0 +1,17 @@
+# PoPT CLI help (udb, ru) - lines <= 79 chars, see data/help/README.txt
+@short База пользователей: запись, поиск, список
+@syntax UDB [call|префикс*] | UDB LIST [шаблон] [страница]
+@see USER, NAME, QTH, LOC
+UDB          число записей
+UDB MD1ABC   открытые данные записи (имя, QTH, локатор, домашняя
+             BBS, тип, программа, web)
+UDB MD1*     поиск: не более 20 позывных и число найденных
+             не более 10 поисков за соединение; записи с UDB PRIVAT ON
+             не показываются
+UDB GET, UDB PRIVAT: см. HELP UDB на английском (только на BBS PoPT)
+Пример:
+  UDB MD1ABC
+@sysop
+UDB LIST [шаблон] [страница]
+             все позывные, по порядку, 60 на страницу в 6 столбцах;
+             шаблон с * и ? (без них: префикс), напр. UDB LIST MD* 2

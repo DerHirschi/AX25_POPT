@@ -58,15 +58,19 @@ NETROM = 3      # 'N'   NET/ROM (auto upgrades to TNN when the peer measures)
 FLEXNET = 4     # 'F'
 LOCAL = 5       # 'L'   local, no measurement
 LOCAL_M = 6     # 'L+'  local with measurement
+LOCAL_P = 7     # 'L-'  local, quiet measurement with data probe (PRIO 112, doc/protokolle/linkprobe_lmin.md)
 
-TYPE_CODES = {INP: 'I', TNN: 'N+', THENET: 'N-', NETROM: 'N', FLEXNET: 'F', LOCAL: 'L', LOCAL_M: 'L+'}
+TYPE_CODES = {INP: 'I', TNN: 'N+', THENET: 'N-', NETROM: 'N', FLEXNET: 'F', LOCAL: 'L', LOCAL_M: 'L+', LOCAL_P: 'L-'}
 CODE_TYPES = {code: typ for typ, code in TYPE_CODES.items()}
 TYPE_NAMES = {
-    LOCAL: 'Lokal', LOCAL_M: 'Lokal+', THENET: 'NetRom-', NETROM: 'NetRom',
+    LOCAL: 'Lokal', LOCAL_M: 'Lokal+', LOCAL_P: 'Lokal-', THENET: 'NetRom-', NETROM: 'NetRom',
     TNN: 'NetRom+', INP: 'INP', FLEXNET: 'FlexNet',
 }
+# local links without a routing protocol (L, L+, L-) and the measured ones (L+, L-)
+LOCAL_TYPES = (LOCAL, LOCAL_M, LOCAL_P)
+MEASURED_LOCAL = (LOCAL_M, LOCAL_P)
 # Display order in GUI/CLI
-TYPE_ORDER = [LOCAL, LOCAL_M, THENET, NETROM, TNN, INP, FLEXNET]
+TYPE_ORDER = [LOCAL, LOCAL_M, LOCAL_P, THENET, NETROM, TNN, INP, FLEXNET]
 
 # route option masks
 DG = 1          # datagram (NET/ROM class)
@@ -90,7 +94,7 @@ def type_options(typ: int) -> int:
 
 def is_secured(typ: int) -> bool:
     """Routes over secured peers have no timeout."""
-    return typ in (LOCAL_M, LOCAL, FLEXNET, INP)
+    return typ in (LOCAL_M, LOCAL_P, LOCAL, FLEXNET, INP)
 
 
 def rtt2qual(rtt: int) -> int:

@@ -20,7 +20,7 @@ from cfg.units import distance_unit, fmt_distance, to_display_distance
 from core.routing.lock_log import fmt_line
 from core.routing.routing_db import CLI_WAIT, read_lock
 from core.routing.constants import (
-    DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES,
+    DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, MEASURED_LOCAL, TYPE_CODES,
 )
 
 OPT_ALIAS = 0x100
@@ -439,7 +439,7 @@ def putrou(engine, peer, printver: bool) -> str:
     out.put(f'{code:<2.2s} {max(0, peer.port_id):2d} {peer.num_routes:4d}/{_numroutes(db, peer):<4d}')
     if peer.conn is not None:
         state = 'conn. ' if peer.link_state == 'up' else 'setup '
-    elif peer.typ == LOCAL_M and peer.quality > 0:
+    elif peer.typ in MEASURED_LOCAL and peer.quality > 0:
         state = 'active'
     else:
         state = '      '

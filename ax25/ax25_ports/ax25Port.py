@@ -2843,6 +2843,23 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         # MH / Port-Statistic; copy: port group copy of a frame, port statistic only (DEV-Statistik)
         primary_port_id = self.dualPort_cfg.get('primary_port_id', -1)
         self._mh.mh_input(ax25frame_conf, self.port_id, tx=tx, primary_port_id=primary_port_id, copy=copy)
+        if not tx and not copy:
+            self._rx_gate_heard(ax25frame_conf, primary_port_id)
+
+    def _rx_gate_heard(self, ax25frame_conf, primary_port_id):
+        """ PRIO 112 3.5: a heard frame may open the next measurement of an L+ / L- link (only a time stamp in the
+            routing engine); never slows or breaks the receive path """
+        try:
+            get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            if engine is None or not engine.rx_gate_index:
+                return
+            port_ids = (int(self.port_id),) if primary_port_id in (-1, None, self.port_id) \
+                else (int(self.port_id), int(primary_port_id))
+            engine.heard_peer(port_ids, ax25frame_conf)
+        except Exception as ex:     # noqa: BLE001 - the frame goes on; one throttled line per port
+            log_throttled(logger, logging.ERROR, ('rx_gate_heard', self.port_id, type(ex).__name__),
+                          f"{log_ctx(self.port_id, self.portname)} heard check for routing failed: {ex!r}")
 
     ###################################################
     # Tasker

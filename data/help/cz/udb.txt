@@ -1,0 +1,17 @@
+# PoPT CLI help (udb, cz) - lines <= 79 chars, see data/help/README.txt
+@short Databáze uživatelů: záznam, hledání, seznam
+@syntax UDB [call|prefix*] | UDB LIST [vzor] [strana]
+@see USER, NAME, QTH, LOC
+UDB          počet záznamů
+UDB MD1ABC   veřejné údaje záznamu (jméno, QTH, lokátor, domovská
+             BBS, typ, software, web)
+UDB MD1*     hledání: nejvýše 20 značek a počet nalezených
+             nejvýše 10 hledání za spojení; záznamy s UDB PRIVAT ON se
+             nezobrazí
+UDB GET, UDB PRIVAT: viz HELP UDB v angličtině (jen na PoPT BBS)
+Příklad:
+  UDB MD1ABC
+@sysop
+UDB LIST [vzor] [strana]
+             všechny značky, seřazené, 60 na stranu v 6 sloupcích;
+             vzor s * a ? (bez nich: prefix), např. UDB LIST MD* 2

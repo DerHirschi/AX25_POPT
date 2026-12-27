@@ -26,7 +26,7 @@ from ax25.ax25_netrom.l2_queue import count_l3_enqueue
 from cfg.logger_config import logger
 from core.routing.stability import of_engine, rx_report
 from core.routing.constants import (
-    FLEXNET, LOCAL, LOCAL_M, VC_FAR, DG, FLEX_MASK, DEFAULT_LT, MESSTIME, DONT_CHANGE_QUAL,
+    FLEXNET, LOCAL_TYPES, VC_FAR, DG, FLEX_MASK, DEFAULT_LT, MESSTIME, DONT_CHANGE_QUAL,
 )
 
 FLEXNET_PID = 0xCE
@@ -103,7 +103,7 @@ class FlexNetL3:
         base, low = split_call(self.myid)
         high = low
         for peer in self.db.peers:
-            if peer.typ not in (LOCAL, LOCAL_M) or peer.alias.startswith('#') or peer.hidden:
+            if peer.typ not in LOCAL_TYPES or peer.alias.startswith('#') or peer.hidden:
                 continue
             pbase, pssid = split_call(peer.call)
             if pbase == base:

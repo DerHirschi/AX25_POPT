@@ -1,0 +1,30 @@
+# PoPT CLI help (converse_set, pt) - lines <= 79, see data/help/README.txt
+@short Definições › Converse: ligações de host, servidor TCP e limites
+@see CONVERSE_WIN, CONV, CSTAT
+A página tem três separadores; «Guardar» aplica os três.
+A linha «Estado» sob os separadores mostra o que o converse está a fazer.
+Converse neste nó:
+  Proteção contra flood por utilizador: no máximo tantas linhas em
+  tantos segundos; 0 linhas = desligado.
+  «Ativar ligações de host» (desligado por omissão). Desligado: nenhum
+  parceiro é chamado nem aceite, as entradas ficam.
+  Servidor TCP (desligado por omissão): aceita ligações de host por TCP,
+  só de parceiros da lista. 127.0.0.1 = só este computador, 0.0.0.0 =
+  todas as redes.
+  Nome do host: vazio = indicativo do nó sem SSID, 4 a 9 caracteres
+  a-z 0-9 . -
+  Estação converse: uma estação própria do tipo CONV; as ligações de
+  host chamam com o seu indicativo. Alias NODES: o alias na difusão
+  NET/ROM.
+Parceiro: indicativo, porta, tipo (chamar por AX.25, NET/ROM ou TCP, ou
+  só aceitar), digis (no máximo 7, só AX.25), endereço TCP[:porta]
+  (3600 por omissão) com recurso a AX.25 ou NET/ROM.
+  «pode ir ao ar» (só TCP, desligado por omissão): senão as linhas deste
+  parceiro não vão para ligações de rádio nem para utilizadores em
+  portas de rádio.
+  «Aplicar» põe a entrada na lista. «Usar o nome» toma o nome converse
+  que um parceiro recusado anunciou.
+Limites: limites de proteção das ligações de host (valores como no TNN),
+  para todos os parceiros, logo após «Guardar». Mudar só quando uma
+  rede grande atinge um limite (contadores na janela converse).
+  «Valores padrão» repõe-nos.

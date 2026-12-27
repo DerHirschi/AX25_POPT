@@ -73,12 +73,12 @@ MAINT_LIMITS = {
     'bbs_hold_log_keep_days': (0, 3650),    # same limit as sql_db.db_bbs_hold (R41)
     'peer_params_max': (100, 50000),
 }
-_TIME_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
+_TIME_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')     # \Z: no trailing '\n' (RE-DOLLAR)
 
 
 def valid_maint_time(text) -> bool:
     """ HH:MM of the nightly job, the same rule as normalize_db_maint_cfg (settings page of DEV-DB, DB>CONFIG-6) """
-    return isinstance(text, str) and bool(_TIME_RE.match(text.strip()))
+    return isinstance(text, str) and bool(_TIME_RE.fullmatch(text.strip()))
 
 
 _KEEP_DAYS_KEYS = ('conn_hist_keep_days', 'bbs_hold_log_keep_days')
@@ -108,7 +108,7 @@ def normalize_db_maint_cfg(raw) -> dict:
     for key in ('backup_on', 'check_on', 'net_inventory_purge_on', 'peer_params'):
         cfg[key] = cfg[key] if isinstance(cfg.get(key), bool) else default[key]
     time = cfg.get('time')
-    cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.match(time.strip()) else default['time']
+    cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.fullmatch(time.strip()) else default['time']
     backup_dir = cfg.get('backup_dir')
     if isinstance(backup_dir, str) and (not backup_dir.strip() or os.path.isabs(backup_dir.strip())):
         cfg['backup_dir'] = backup_dir.strip()

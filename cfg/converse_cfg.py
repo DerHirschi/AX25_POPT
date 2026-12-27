@@ -96,10 +96,10 @@ LINK_MODES     = ('l2', 'l4', 'accept', 'tcp')
 FALLBACK_MODES = ('', 'l2', 'l4')
 TCP_PORT_DEFAULT = 3600         # conversd / TNN IPCONV
 
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
-_LINK_NAME_RE = re.compile(r'^[a-z0-9.\-]{1,15}$')
-_HOSTNAME_RE = re.compile(r'^(?=.*[a-z])[a-z0-9.\-]{4,9}$')
-_DNS_RE = re.compile(r'^(?=.{1,253}$)[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)*$')
+_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?\Z')
+_LINK_NAME_RE = re.compile(r'^[a-z0-9.\-]{1,15}\Z')
+_HOSTNAME_RE = re.compile(r'^(?=.*[a-z])[a-z0-9.\-]{4,9}\Z')
+_DNS_RE = re.compile(r'^(?=.{1,253}\Z)[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)*\Z')
 
 
 def normalize_tcp_addr(raw) -> str:
@@ -184,9 +184,9 @@ def _guard_ban(raw):
         value = str(int(value))
     elif kind == 'call':
         value = value.split('-')[0]
-        if not re.match(r'^[a-z0-9]{1,15}$', value):
+        if not re.match(r'^[a-z0-9]{1,15}\Z', value):
             return None
-    elif not re.match(r'^[a-z0-9.\-]{1,15}$', value):
+    elif not re.match(r'^[a-z0-9.\-]{1,15}\Z', value):
         return None
     until = raw.get('until', 0)
     if isinstance(until, bool) or not isinstance(until, (int, float)) or until < 0:

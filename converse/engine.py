@@ -21,6 +21,7 @@ from converse.console import ConverseConsole
 from converse.guard import Guard
 from converse.hostcmds import ConverseHost, HOST_LIMITS, SenderView
 from converse.hostlink import HostLink, RemoteUser
+from converse.pers_store import PersStore
 from converse.session import LocalUser
 
 # Defaults, overridable per engine (later from POPT_CFG['converse'], DEV-Config)
@@ -46,7 +47,8 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
         self.start_time = clock()
         self._users     = {}    # handle -> LocalUser
         self._channels  = {}    # number -> Channel
-        self._pers_store = {}   # name -> personal text (runtime only; UserDB field later, DEV-UserDB)
+        # nick and personal text over a restart (R73 user bug); the facade gives it its file (set_pers_path)
+        self.pers_store = PersStore(clock=clock)
         self._out       = []    # (user or HostLink, str) collected under the lock
         self._closing   = []    # (closer, reason) of links the engine dropped, called after output
         self._audits    = []    # (action, who, detail) for audit_hook, called after output (outside the lock)
@@ -126,7 +128,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                 user.tag = str(tag or '')[:8]
                 user.local_only = bool(local_only)
                 user.on_air = bool(on_air)
-                user.pers = self._pers_store.get(name, '')
+                self._restore_pers(user)
                 for other in self._users.values():
                     if other.nick and other.nick.lower() == name:
                         # the name is a login name now: no one else may use it as nick
@@ -161,6 +163,82 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                 return
             self._as_actor(user, self._logout, user, reason)
         self._flush()
+
+    def set_pers_path(self, path: str):
+        """ the facade's file for nick and personal text (read now, written by tick); '' memory only """
+        with self._lock:
+            self.pers_store = PersStore(path, clock=self._clock)
+
+    def _restore_pers(self, user):
+        """ under the lock, at login: what the user set here before, else the newest personal text the host
+            network told of the name (as TNN). The nick only if no one uses it now """
+        from converse.commands import NAME_MAX, PERS_MAX
+        store = self.pers_store
+        nick, pers = store.local(user.name)
+        if not store.has_local(user.name):
+            pers = store.net_pers(user.name)
+        user.pers = pers[:PERS_MAX]
+        nick = nick[:NAME_MAX]
+        if nick and nick.lower() != user.name and self.find_user(nick) is None \
+                and self.find_login(self.name_of(nick)) is None:          # as /nick checks it
+            user.nick = nick
+
+    # ------------------------------------------------- stored nick / personal text, sysop view (KOORDINATION>CORE-152)
+    def pers_rows(self, kind: str, offset: int = 0, limit: int = 200, match: str = '') -> dict:
+        rows, total = self.pers_store.rows(kind, offset, limit, match)
+        return {'kind': kind, 'rows': rows, 'total': total, 'offset': int(offset)}
+
+    def pers_set(self, name: str, host: str = '', nick=None, pers=None) -> tuple:
+        """ the sysop changes a stored entry (None: field kept). A local entry reaches a logged-in user at once
+            and goes to the host links as if he had typed /nick or /pers; a net entry only changes the store """
+        from converse.commands import NAME_MAX, PERS_MAX
+        from converse.pers_store import clean
+        name = self.name_of(name)
+        host = clean(host, hp.NAME_LEN).lower()
+        if not name or len(name) > hp.NAME_LEN:
+            return False, 'bad name'
+        with self._lock:
+            if host:
+                self.pers_store.learn(name, host, nick=nick, pers=pers, nick_max=NAME_MAX, pers_max=hp.TEXT_LEN)
+                return True, 'stored'
+            nick = None if nick is None else clean(nick, NAME_MAX)
+            pers = None if pers is None else clean(pers, PERS_MAX)
+            user = self.find_login(name)
+            if nick:
+                other = self.find_user(nick)
+                if other is None and self.name_of(nick) != nick.lower():
+                    other = self.find_login(self.name_of(nick))
+                if other is not None and other is not user:          # as /nick checks it
+                    return False, f'nickname {nick} is in use'
+            self.pers_store.set_local(name, nick=nick, pers=pers, nick_max=NAME_MAX, pers_max=PERS_MAX)
+            if user is not None:
+                self._as_actor(user, self._pers_live, user, nick, pers)
+        self._flush()
+        return True, 'stored'
+
+    def pers_delete(self, name: str, host: str = '') -> tuple:
+        from converse.pers_store import clean
+        name = self.name_of(name)
+        host = clean(host, hp.NAME_LEN).lower()
+        with self._lock:
+            if not self.pers_store.delete(name, host):
+                return False, 'no such entry'
+            user = None if host else self.find_login(name)
+            if user is not None:
+                self._as_actor(user, self._pers_live, user, '', '')
+        self._flush()
+        return True, 'deleted'
+
+    def _pers_live(self, user, nick, pers):
+        """ under the lock: the sysop's change on a logged-in user, as his own /nick, /nonick, /pers """
+        if nick is not None and nick != user.nick:
+            user.nick = nick
+            self._emit(user, f"*** Nickname set up: {nick}\r" if nick else "*** Nickname removed.\r")
+            self._links_nick(user)
+        if pers is not None and pers != user.pers:
+            user.pers = pers
+            self._emit(user, f"{self._ts()}Personal text {'and data set' if pers else 'deleted'}.\r")
+            self._user_change(user, user.channel, user.channel, user.pers or '@')
 
     def _as_actor(self, user, fnc, *args):
         """ Runs fnc for an action of user; a local_only user sends nothing to the host links """
@@ -209,6 +287,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
 
     def tick(self):
         """ 1-s clock from the core: PING, timeouts of host links """
+        self.pers_store.tick()          # a writer thread at most every SAVE_S, never the write itself
         with self._lock:
             if not self._links:
                 return
@@ -280,6 +359,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                 self._emit(user, f"{texts.timestamp(self._clock())}conversd is going down ({reason}).\r")
                 self._logout(user, reason)
         self._flush()
+        self.pers_store.flush()
         logger.info("Converse: shut down")
 
     @property

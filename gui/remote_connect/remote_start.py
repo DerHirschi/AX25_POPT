@@ -7,6 +7,9 @@ without a core of this process (popt_handler None, SECURITY-449).
 - The network client is DEV-Web's (core/ui_port/net/client.NetClient, interface GUI>WEB-11). A version without it
   says so and starts nothing.
 - Cancel in the dialog: nothing is started, exit code 0.
+- N200: the start choice (start_choice.py) hands in the login it got (got=); the window's menu "end the remote
+  session and start locally" (back_local) ends with core/restart.RESTART_RC, and PoPT.py starts again with
+  --start-local - the same way as a restart (Windows, exe, service).
 """
 import tkinter as tk
 from tkinter import messagebox
@@ -20,6 +23,22 @@ from gui.remote_connect.session import RemoteSession
 
 RC_OK = 0
 RC_NO_CLIENT = 3
+RC_BACK_LOCAL = 4               # N200: = core/restart.RESTART_RC (a test keeps them equal): PoPT.py starts again
+_BACK_LOCAL = []                # N200: set by back_local() in the remote window
+LOCAL_CHECK = [lambda: '']      # N200: PID text of a local PoPT on this data directory, '' none (set by PoPT.py)
+
+
+def local_runs() -> bool:
+    """ a local station runs (PoPT.py asks the instance lock; the GUI does not import the core, S2) """
+    try:
+        return bool(LOCAL_CHECK[0]())
+    except OSError:
+        return True             # unknown: never start a second local PoPT
+
+
+def back_local():
+    """ N200: the remote window ends and PoPT starts this station (its caller closes the window) """
+    _BACK_LOCAL[:] = [True]
 
 
 def net_factory():
@@ -70,8 +89,8 @@ def no_client(tr):
         root.destroy()
 
 
-def run_remote(factory=None, tr=None, store=None, ask=ask_login, window=None) -> int:
-    """ the whole remote start; returns the exit code """
+def run_remote(factory=None, tr=None, store=None, ask=ask_login, window=None, got=None) -> int:
+    """ the whole remote start; returns the exit code. got: a login of the start choice (client, info, profile) """
     tr = tr or tr_of_config()
     factory = factory or net_factory()
     if factory is None:
@@ -80,7 +99,7 @@ def run_remote(factory=None, tr=None, store=None, ask=ask_login, window=None) ->
     if store is None:
         store = ProfileStore()
         store.load()
-    got = ask(factory, tr, store)
+    got = got if got is not None else ask(factory, tr, store)
     if got is None:
         logger.info('Remote GUI: not connected, nothing started')
         return RC_OK
@@ -90,9 +109,13 @@ def run_remote(factory=None, tr=None, store=None, ask=ask_login, window=None) ->
         from gui.guiMain.guiMain import PoPT_GUI_Main
         window = PoPT_GUI_Main
     logger.info(f"Remote GUI: logged in as {session.role}, starting the window")
+    _BACK_LOCAL[:] = []
     try:
         window(None, core_boot=RemoteBoot(session, factory=factory))      # SECURITY-449: no popt_handler
     finally:
         if session.state != 'closed':
             session.close()                 # the window ended without its own close: log out in any case
+    if _BACK_LOCAL:
+        logger.info('Remote GUI: remote session ended, starting this station')
+        return RC_BACK_LOCAL
     return RC_OK

@@ -10,6 +10,7 @@ from tkinter import filedialog, ttk
 
 from cfg.ft_cfg import FT_CFG_LOCK, RANGES
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import ft_model as fm
@@ -28,6 +29,7 @@ class FTSettings(SettingsTab):
         self._form = fm.form_from_cfg(self.cfg_view().get_ft_cfg(), self.cfg_view().get_logging_cfg())   # start values
         self._vars = {}
         self._choice = {}           # key -> {text: value}
+        self._tips = {}             # key -> Tooltip of a switch (R74 H6)
         self._hint = None
 
         nb = ttk.Notebook(self)
@@ -58,8 +60,11 @@ class FTSettings(SettingsTab):
         value = self._form[key]
         if typ == 'bool':
             var = tk.BooleanVar(self, value=value)
-            ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hint).grid(
-                row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
+            box = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hint)
+            box.grid(row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
+            tip = get_strTab('ft_tip_' + key, self._lang, warning=False)
+            if tip != 'ft_tip_' + key:          # R74 H6: a switch with a tooltip text has its tooltip
+                self._tips[key] = Tooltip(box, tip)
             self._vars[key] = var
             return row + 1
         if typ == 'ports':                    # one row: the switch, then its port ids (PACSAT, RC gap audit)

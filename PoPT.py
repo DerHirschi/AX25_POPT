@@ -41,6 +41,11 @@ def parse_args(argv=None, nogui_default=None):
     parser.add_argument('--remote', action='store_true',
                         help="remote GUI: connect this window to a PoPT on another computer (asks host, call and "
                              "password); no core of its own, so it runs next to a local PoPT")
+    # N200: the start choice (local or a stored remote session) of a GUI start; --start-local skips it
+    parser.add_argument('--start-local', action='store_true',
+                        help="GUI start: start this station at once, without the start choice (local or remote "
+                             "session; for autostart and shortcuts). A restart of PoPT always starts locally")
+    parser.add_argument('--remote-start', action='store_true', help=argparse.SUPPRESS)  # N200: menu switch, internal
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
@@ -515,6 +520,10 @@ def main(argv=None, nogui=None):
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
+    # N200: the start choice (local or remote session) before the lock, the wizard and the core: no port is opened
+    rc = _start_choice(args, gui, tool)
+    if rc is not None:
+        return rc
     from core.instance_lock import InstanceLock, START_WAIT_S
     instance_lock = InstanceLock()
     # One PoPT per data directory (N49): console tools never run next to a PoPT (it would
@@ -537,8 +546,49 @@ def _run_remote(gui, tool) -> int:
         logger.error(text)
         return 2
     init_dir_struct()
-    from gui.remote_connect.remote_start import run_remote
-    return run_remote()
+    from gui.remote_connect import remote_start
+    remote_start.LOCAL_CHECK[:] = [_local_holder]       # N200: the remote window's way back to a local start
+    return remote_start.run_remote()
+
+
+def _local_holder() -> str:
+    """ N200: '' when no local PoPT runs on this data directory, else its PID text ('?' unknown). The lock is taken
+        and given back at once: the real start takes it again (a race only ends in the refusal of a second start) """
+    from core.instance_lock import InstanceLock
+    lock = InstanceLock()
+    if lock.acquire(wait=0.0):
+        lock.release()
+        return ''
+    return lock.holder_pid() or '?'
+
+
+def _start_choice(args, gui, tool):
+    """ N200: None = start locally (as before); else the exit code of the choice (closed: 0) or of the remote
+        session (its menu "start locally": RESTART_RC, the new start is local) """
+    if not gui or tool:
+        return None
+    from core import restart
+    from gui.remote_connect import start_choice as sc
+    from gui.remote_connect.connect_model import ProfileStore
+    store = ProfileStore()
+    store.load()
+    why = sc.wanted(args, gui, tool, store, service=restart.under_service())
+    if why:
+        logger.debug(f"PoPT: no start choice ({why})")
+        return None
+    from gui.remote_connect import remote_start as rs
+    rs.LOCAL_CHECK[:] = [_local_holder]
+    tr, factory = rs.tr_of_config(), rs.net_factory()
+    picked = sc.run_choice(tr, store, factory, remote_start=args.remote_start, holder=_local_holder())
+    if picked is None:
+        logger.info("PoPT: start choice closed, nothing started")
+        return 0
+    kind, got = picked
+    if kind == sc.LOCAL:
+        logger.info("PoPT: start choice: this station")
+        return None
+    logger.info("PoPT: start choice: remote session")
+    return rs.run_remote(factory=factory, tr=tr, store=store, got=got)
 
 
 def _refuse_second_start(pid, tool=False, gui=False):
@@ -740,7 +790,12 @@ def restart_if_requested(rc, service=None, argv=None, relaunch=None):
     if restart.under_service() if service is None else service:
         logger.info(f"PoPT: ending with rc {rc}, the service manager starts PoPT again")
         return rc
-    new_argv = restart.restart_argv() if argv is None else argv
+    # N200: the new start never asks for the start choice (--start-local), or asks for the remote login
+    if argv is None:
+        new_argv = restart.restart_argv()
+        new_argv += restart.next_args(new_argv)
+    else:
+        new_argv = argv
     try:
         logger.info(f"PoPT: restarting: {new_argv!r}")
         import logging

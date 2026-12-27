@@ -1,0 +1,32 @@
+# PoPT aide CLI (linkprobe, fr) - lignes <= 79, voir data/help/README.txt
+@short Mesure discrète des liens (L-) : demandes, mesureurs connus, blocages
+@see LINKS, ROUTES, ROUTING
+Un lien de type L- mesure comme L+ par une connexion de test, mais envoie une
+courte sonde de données au lieu d'attendre le texte C. Si l'autre côté nous
+connaît comme mesureur, il retient son texte C et confirme la sonde. La liste
+des liens affiche alors « sonde de données confirmée », le temps de parcours
+des données et le statut de l'autre côté. Sans confirmation, le lien compte
+comme joignable avec une qualité réduite de moitié : « données non confirmées
+».
+Une station PoPT qui ne nous connaît pas encore envoie une demande. La liste
+des liens affiche alors le bouton « Demandes (n) », qui ouvre la fenêtre Mesure
+discrète des liens. Accepter inscrit l'indicatif exact avec SSID et le port
+comme mesureur connu, ses connexions de mesure ne reçoivent plus de texte C.
+Cela n'ouvre aucun voisinage et ne donne aucun droit. Ensuite une contre-mesure
+peut être ajoutée : un lien L- vers cette station avec MESSTIME, la case est
+d'abord décochée. Cela ne marche que depuis l'interface locale.
+Refuser retire la demande, une nouvelle peut venir au plus tôt après 24 heures.
+Bloquer la retire et n'accepte plus de demandes de cet indicatif pendant 90
+jours, Débloquer lève cela. Des mesureurs connus peuvent aussi être ajoutés à
+la main, par exemple un TNN qui nous mesure en L+.
+« Envoyer le statut aux mesureurs connus » (activé par défaut) met version,
+durée de marche, ports, qualité NET/ROM et compteurs de trames dans la
+confirmation, jamais d'indicatifs tiers, d'utilisateurs ni d'adresses. La
+fenêtre s'ouvre aussi par Configuration › stations locales › « Mesure discrète
+… ».
+« Mesurer seulement après réception » (dialogue du lien, L+ et L- seulement,
+désactivé par défaut) : la connexion de test suivante ne vient qu’après une
+trame de l’autre station entendue sur le chemin du lien, au choix balises
+seulement (UI) ou toute trame. La liste des liens montre « dernière écoute » et
+« attend une réception ». Après le délai sans trame, la qualité tombe à 0 : «
+rien entendu ».

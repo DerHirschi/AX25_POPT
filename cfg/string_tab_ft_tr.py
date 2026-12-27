@@ -2378,6 +2378,27 @@ _TR_FT = {
         'Порти',
         'Puertos',
     ),
+    'ft_tip_share_private_enabled': (
+        'Na de SYS-login ziet een station de bestanden van zijn map data/ft_share_private/<CALL>/ als PRIVAT/ (nooit '
+        'via YAPP RI). Privé is niet vertrouwelijk: op de radio kan elke overdracht worden meegelezen.',
+        'Après la connexion SYS, une station voit les fichiers de son dossier data/ft_share_private/<CALL>/ comme '
+        'PRIVAT/ (jamais via YAPP RI). Privé ne veut pas dire confidentiel : sur les ondes, tout transfert peut être '
+        'lu.',
+        'Po přihlášení SYS vidí stanice soubory své složky data/ft_share_private/<CALL>/ jako PRIVAT/ (nikdy přes '
+        'YAPP RI). Soukromé neznamená důvěrné: na rádiu lze každý přenos číst.',
+        'Po logowaniu SYS stacja widzi pliki swojego folderu data/ft_share_private/<CALL>/ jako PRIVAT/ (nigdy przez '
+        'YAPP RI). Prywatne nie znaczy poufne: w eterze każdą transmisję można odczytać.',
+        'Após o login SYS, uma estação vê os ficheiros da sua pasta data/ft_share_private/<CALL>/ como PRIVAT/ (nunca '
+        'por YAPP RI). Privado não é confidencial: no ar qualquer transferência pode ser lida.',
+        'Dopo il login SYS una stazione vede i file della sua cartella data/ft_share_private/<CALL>/ come PRIVAT/ (mai '
+        'via YAPP RI). Privato non vuol dire riservato: via radio ogni trasferimento si può leggere.',
+        'После входа SYS станция видит файлы своей папки data/ft_share_private/<CALL>/ как PRIVAT/ (никогда через '
+        'YAPP RI). Личное не значит конфиденциальное: в эфире любую передачу можно прочитать.',
+        'Після входу SYS станція бачить файли своєї теки data/ft_share_private/<CALL>/ як PRIVAT/ (ніколи через '
+        'YAPP RI). Приватне не означає конфіденційне: в ефірі будь-яку передачу можна прочитати.',
+        'Tras el login SYS, una estación ve los ficheros de su carpeta data/ft_share_private/<CALL>/ como PRIVAT/ '
+        '(nunca por YAPP RI). Privado no es confidencial: en el aire cualquier transferencia se puede leer.',
+    ),
     'ft_tip_pb_rx_ports': (
         "Poortnummers, gescheiden door komma's. Geen poort = geen ontvangst.",
         'Numéros de port, séparés par des virgules. Aucun port = aucune réception.',
@@ -4555,5 +4576,71 @@ _TR_FT = {
         'Незаконченные и принятые файлы PACSAT вместе. Когда заполнено, PoPT не принимает новый файл.',
         'Незавершені й прийняті файли PACSAT разом. Коли заповнено, PoPT не приймає новий файл.',
         'Archivos PACSAT incompletos y recibidos juntos. Cuando está lleno, PoPT no acepta archivos nuevos.',
+    ),
+    'ft_net_local': (
+        'Alleen in de lokale interface van de kern (je rol is via het netwerk niet genoeg).',
+        "Seulement dans l'interface locale du noyau (ton rôle ne suffit pas par le réseau).",
+        'Jen v místním rozhraní jádra (tvoje role po síti nestačí).',
+        'Tylko w lokalnym interfejsie rdzenia (twoja rola przez sieć nie wystarcza).',
+        'Só na interface local do núcleo (o teu papel não chega pela rede).',
+        "Solo nell'interfaccia locale del nucleo (il tuo ruolo non basta in rete).",
+        'Только в локальном интерфейсе ядра (по сети твоей роли недостаточно).',
+        'Лише в локальному інтерфейсі ядра (через мережу твоєї ролі не досить).',
+        'Solo en la interfaz local del núcleo (tu rol no basta por la red).',
+    ),
+    'ft_net_core_only': (
+        'Alleen op de computer van de kern.',
+        "Seulement sur l'ordinateur du noyau.",
+        'Jen na počítači jádra.',
+        'Tylko na komputerze rdzenia.',
+        'Só no computador do núcleo.',
+        'Solo sul computer del nucleo.',
+        'Только на компьютере ядра.',
+        "Лише на комп'ютері ядра.",
+        'Solo en el ordenador del núcleo.',
+    ),
+    'ft_net_remote_system': (
+        "Heeft op de computer van de kern de schakelaar 'remote system' nodig.",
+        "Nécessite l'interrupteur « système distant » sur l'ordinateur du noyau.",
+        "Vyžaduje na počítači jádra přepínač 'vzdálený systém'.",
+        "Wymaga na komputerze rdzenia przełącznika 'system zdalny'.",
+        "Precisa no computador do núcleo do interruptor 'sistema remoto'.",
+        "Richiede sul computer del nucleo l'interruttore 'sistema remoto'.",
+        "Нужен переключатель 'удалённая система' на компьютере ядра.",
+        "Потрібен перемикач 'віддалена система' на комп'ютері ядра.",
+        "Necesita en el ordenador del núcleo el interruptor 'sistema remoto'.",
+    ),
+    'ft_share_refused': (
+        'Bestandsruimte niet op te vragen: {}',
+        'Zone de fichiers non disponible : {}',
+        'Oblast souborů nelze načíst: {}',
+        'Obszar plików niedostępny: {}',
+        'Área de ficheiros indisponível: {}',
+        'Area file non disponibile: {}',
+        'Файловая область недоступна: {}',
+        'Файлова область недоступна: {}',
+        'Área de archivos no disponible: {}',
+    ),
+    'ft_pb_add_remote': (
+        'Niet vanuit de remote interface: het pad zou van deze computer zijn, niet van de kern. Leg het bestand op de computer van de kern in de uitgangsmap, of een gebruiker met het recht pacsat_tx zet het erin met FS PACSAT.',
+        "Pas depuis l'interface distante : le chemin serait celui de cet ordinateur, pas du noyau. Mets le fichier dans le dossier de sortie sur l'ordinateur du noyau, ou un utilisateur avec le droit pacsat_tx l'ajoute avec FS PACSAT.",
+        'Ze vzdáleného rozhraní to nejde: cesta by byla tohoto počítače, ne jádra. Dej soubor do výstupní složky na počítači jádra, nebo ho vloží uživatel s právem pacsat_tx příkazem FS PACSAT.',
+        'Nie z interfejsu zdalnego: ścieżka byłaby tego komputera, nie rdzenia. Umieść plik w folderze wyjściowym na komputerze rdzenia albo użytkownik z prawem pacsat_tx doda go przez FS PACSAT.',
+        'Não a partir da interface remota: o caminho seria deste computador, não do núcleo. Põe o ficheiro na pasta de saída no computador do núcleo, ou um utilizador com o direito pacsat_tx põe-no com FS PACSAT.',
+        "Non dall'interfaccia remota: il percorso sarebbe di questo computer, non del nucleo. Metti il file nella cartella di uscita sul computer del nucleo, oppure un utente con il diritto pacsat_tx lo inserisce con FS PACSAT.",
+        'Из удалённого интерфейса нельзя: путь был бы этого компьютера, а не ядра. Положи файл в исходящую папку на компьютере ядра или пусть пользователь с правом pacsat_tx поставит его через FS PACSAT.',
+        "З віддаленого інтерфейсу не можна: шлях був би цього комп'ютера, а не ядра. Поклади файл у вихідну теку на комп'ютері ядра або хай користувач із правом pacsat_tx поставить його через FS PACSAT.",
+        'No desde la interfaz remota: la ruta sería de este ordenador, no del núcleo. Pon el archivo en la carpeta de salida en el ordenador del núcleo, o un usuario con el derecho pacsat_tx lo pone con FS PACSAT.',
+    ),
+    'ft_pb_open_remote': (
+        'De map staat op de computer van de kern: {}',
+        "Le dossier est sur l'ordinateur du noyau : {}",
+        'Složka je na počítači jádra: {}',
+        'Folder jest na komputerze rdzenia: {}',
+        'A pasta está no computador do núcleo: {}',
+        'La cartella è sul computer del nucleo: {}',
+        'Папка находится на компьютере ядра: {}',
+        "Тека на комп'ютері ядра: {}",
+        'La carpeta está en el ordenador del núcleo: {}',
     ),
 }

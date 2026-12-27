@@ -22,6 +22,10 @@ from ax25.ax25_ft.ft_fmt import (  # noqa: F401 - re-exported for the FT windows
     fmt_size, history_rows, progress_bar, reason_text)
 
 PROTO_AUTOBIN, PROTO_YAPP, PROTO_DIDADIT = 'AutoBin', 'Yapp', 'DIDADIT'
+# R73 R3/R4: the core's refusals of a remote GUI (core/ui_port/net_admin.py, fixed English texts) -> string keys
+NET_REFUSALS = (("only from the local user interface", 'ft_net_local'),
+                ("only at the core's computer", 'ft_net_core_only'),
+                ("needs the switch 'remote system' at the core's computer", 'ft_net_remote_system'))
 LINK_EFFICIENCY = 0.6       # AX.25 headers, ACK frames, TXD and waiting: about 60 % of the baud rate carry data
 
 STATE_KIND = {          # for show_state(): colour + symbol of the details line
@@ -41,6 +45,12 @@ def estimate_seconds(size: int, baud: int):
 
 
 # ------------------------------------------------------------------ folders
+def net_refusal_text(error, get) -> str:
+    """ a refusal of the core for a remote GUI in the GUI language; '' if error is none of them """
+    text = str(error or '')
+    return next((get(key) for known, key in NET_REFUSALS if known in text), '')
+
+
 def open_folder(path: str) -> bool:
     """ show a folder (or the folder of a file) in the file manager of the system; never waits, never raises """
     import subprocess

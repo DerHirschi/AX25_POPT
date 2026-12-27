@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, fr) - lines <= 79, see data/help/README.txt
 @short Fenêtre converse : liens d'hôte, canaux, utilisateurs et droits
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 La fenêtre converse (Réseau › Converse) montre à gauche un arbre : plan du
 réseau, liens d'hôte, canaux, destinations, utilisateurs, droits,
 protection, statistiques, trace. Les boutons à cadenas demandent les
@@ -24,3 +24,29 @@ paramètre, Envoyer. Sous le champ figure le paramètre attendu.
   Débannir      host|call|channel <nom>.
 Sans paramètre nécessaire, la fenêtre n'envoie rien et dit ce qui manque.
 Dans le converse : /mode, /invite, /wall, /ban et /unban.
+Page d'un lien : « Reconnecter », « Déconnecter » (rouge) et « PING
+  maintenant ». En dessous : la trace de ce lien, « Historique »
+  (établissement, coupure) et « Derrière » (hôtes derrière ce lien).
+Droits (seulement le sysop au nœud, jamais envoyés à d'autres hôtes) :
+  Admins : indicatifs sans SSID, 20 au plus ; droits d'opérateur dans le
+  converse comme un sysop du nœud. « Admins seulement avec login SYS » :
+  la liste ne vaut qu'après le login SYS (désactivé par défaut ; par
+  Telnet, web, mesh ou TCP jamais sans login vérifié).
+  Opérateurs de canal fixes : indicatif et canal, 50 au plus ; +o dès que
+  l'indicatif entre dans le canal.
+Protection, onglet Filtres de texte :
+  Limites de débit : lignes par fenêtre par hôte d'origine, utilisateur et
+  canal ; 0 = désactivé. Le surplus est rejeté et compté, le lien reste.
+  Filtres : mot (mot entier, casse indifférente), regex (PoPT refuse les
+  motifs risqués), longueur (lignes plus longues que le nombre),
+  caractères de contrôle. Sens : du réseau, vers le réseau (liens
+  internet) ou les deux. Action : rejeter ou compter seulement.
+  « Activer/désact. » désactive le filtre choisi et le réactive, sans le
+  supprimer.
+Protection, onglet Bannissements : hôte (lignes de cette origine),
+  indicatif (muet dans le réseau, pas de login ici) ou canal (coupé du
+  réseau des hôtes), avec minutes (0 = sans fin) et raison. « Lever »
+  annule un bannissement.
+Trace : protocole des liens hôtes, seulement fenêtre ouverte, seulement
+  en mémoire (500 lignes). Les textes des utilisateurs sont masqués,
+  aussi dans le fichier de « Enregistrer … ».

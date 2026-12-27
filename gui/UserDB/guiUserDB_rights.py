@@ -138,6 +138,7 @@ class GUI_PRP_Rights(ttk.Frame):
         # wider than the user DB window with wider fonts (vps, USERDB-37: up to 889 px of 871)
         access_f = ttk.Frame(cmd_tab)
         cmd_tab.add(access_f, text=self._getTabStr('rights_page_access'))
+        self._cmd_tab, self._access_page = cmd_tab, access_f      # R73: show_access() (Settings > Remote GUI)
         pw_frame = ttk.LabelFrame(access_f, text=self._getTabStr('password_for_prp_login'))
         pw_frame.pack(fill="x", pady=(3, 0), padx=5)
 
@@ -175,6 +176,11 @@ class GUI_PRP_Rights(ttk.Frame):
     # --- KOORDINATION>RECHTE-20: rights grid on pages (no scroll bar) ---
     PAGE_ROWS = 6           # check buttons per column (the height of the former scroll row)
     PAGE_WIDTH = 780        # px a page may take (rights tab 871 px in the 1060 px user DB window)
+
+    def show_access(self):
+        """ R73 (user): the page with PRP / System-Web / Telnet access in front (Settings > Remote GUI,
+        "Open user DB", whose hint names User DB > Remote Rights > System-Web) """
+        self._cmd_tab.select(self._access_page)
 
     def _build_pages(self, parent, vars_dict: dict, command):
         """ Fills vars_dict[func] = (BooleanVar, Checkbutton). The CLI commands (sorted) and then the functions

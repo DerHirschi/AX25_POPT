@@ -776,6 +776,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - Sound and speech: the GUI plays them on an event (Q4).
 - Texts, help, images: from the GUI's own source tree.
 - The server's certificate fingerprint per core address (pinned on first connect after the user confirmed it).
+- N200: the start choice of this computer (shown at a start, countdown to the local start) in `remote_gui.json`
+  (`settings`), next to the stored connections; local to the GUI computer, never over `cfg.set`, never a password.
 - Never: the password, the token, logs, databases, ports, the user DB, files of the core (paths are named by the
   core only).
 

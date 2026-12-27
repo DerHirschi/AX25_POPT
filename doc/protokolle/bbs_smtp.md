@@ -8,21 +8,22 @@
 | Code | built R70, attachments R71 (5): `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
 | Layer | TCP, RFC 6409 (message submission), RFC 5321 (SMTP, the subset of 2), RFC 3207 (STARTTLS), RFC 4954 (AUTH), RFC 4616 (PLAIN), RFC 3463 / 2034 (enhanced status codes), RFC 1870 (SIZE), RFC 6152 (8BITMIME), RFC 5322 / 2045–2049 (message format); not on radio |
 | Pattern | `doc/protokolle/bbs_pop3.md` (built R57) and `bbs_nntp.md` (R58): everything not said here holds as there, with the service key `smtp` |
-| Tests | section 11; built: `tests/test_bbs_smtp_r70.py`, `tests/test_bbs_nntp_post_r70.py`, `tests/test_bbs_smtp_attach_r71.py` (DEV-BBS), independent tests DEV-Testwache planned |
+| Tests | section 11; built: `tests/test_bbs_smtp_r70.py`, `tests/test_bbs_nntp_post_r70.py`, `tests/test_bbs_smtp_attach_r71.py`, `tests/test_bbs_smtp_pn_cb_r74.py` (DEV-BBS), independent tests DEV-Testwache planned |
 
 ## Kurzfassung (Deutsch)
 
 Der SMTP-Server lässt einen Mail-Client (Thunderbird u. a.) **PN und Bulletins in die PoPT-BBS schicken**. Er ist
-ein **Einlieferungs-Server** (RFC 6409), kein Relay: Er nimmt nur nach Anmeldung an (Mail-Zugang und
-Mail-Passwort wie POP3/NNTP), nur für Paketadressen, und liefert nie selbst irgendwohin aus – keine Verbindung
-nach außen, nie Internet. Jede angenommene Mail wird eine eigene Mail des angemeldeten Rufzeichens, über
-denselben Weg wie `SP`/`SB` an der BOX und die Webmail; danach gelten die Forward-Regeln. Empfänger wie beim
-BOX-Befehl `S`: ein Rufzeichen mit Ziffer gibt eine PN (`MD2ABC@MD2BBS`), alles andere ein Bulletin
-(`AMSAT@WW`, nur Verteiler aus der Sysop-Liste der Webmail). Nur Text; Anhänge über 7plus, wenn die Box sie
-erlaubt. Ab Werk aus, nur Loopback, STARTTLS optional, Grenzen je Rufzeichen und Tag (ab Werk 100 PN und
-500 Bulletins, 0 = unbegrenzt), Audit ohne Text. So wie Thunderbird es handhabt (N176): Mails – auch an
-`Rubrik@Verteiler` – gehen über SMTP; eine Antwort in einer Newsgruppe geht über NNTP `POST`. Beides nutzt
-dieselbe Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter Bauschritt.
+ein **Einlieferungs-Server** (RFC 6409), kein Relay: Er nimmt nur nach Anmeldung an (Mail-Zugang und Mail-Passwort
+wie POP3/NNTP), nur für Paketadressen, und liefert nie selbst irgendwohin aus – keine Verbindung nach außen, nie
+Internet. Jede angenommene Mail wird eine eigene Mail des angemeldeten Rufzeichens, über denselben Weg wie `SP`/`SB`
+an der BOX und die Webmail; danach gelten die Forward-Regeln. Empfänger wie beim BOX-Befehl `S` (eine Regel,
+`bbs_submit.mail_type`, R74): ein Rufzeichen mit Ziffer, `SYSOP` oder ein Rufzeichen an eine Paket-BBS gibt eine PN
+(`MD2ABC@MD2BBS`, `SYSOP@MD2BBS.#XX.DEU.EU`, im CB-Netz auch ohne Ziffer oder als Zahl, `12@MD2BBS`); ein Bulletin
+nur an einen Verteiler aus der Sysop-Liste der Webmail (`AMSAT@WW`). Nur Text; Anhänge über 7plus, wenn die Box sie
+erlaubt. Ab Werk aus, nur Loopback, STARTTLS optional, Grenzen je Rufzeichen und Tag (ab Werk 100 PN und 500
+Bulletins, 0 = unbegrenzt), Audit ohne Text. So wie Thunderbird es handhabt (N176): Mails – auch an
+`Rubrik@Verteiler` – gehen über SMTP; eine Antwort in einer Newsgruppe geht über NNTP `POST`. Beides nutzt dieselbe
+Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter Bauschritt.
 
 ## 1. Purpose
 
@@ -73,21 +74,36 @@ dieselbe Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter
 
 ## 3. Recipients
 
-Rule of the BOX command `S` (`cliBOX._cmd_box_s`): the local part is a **call with a digit** in the base call →
-PN; anything else → bulletin (rubric).
+Rule of the BOX command `S`, one source for `cliBOX._cmd_box_s` and SMTP: `bbs_submit.mail_type(to, at, dists,
+known_bbs, themes)` (R74, user bug 2.127.91: `SYSOP@MD2BBS` was refused). The webmail and NNTP `POST` name the type
+themselves. In order:
+
+1. no receiver (the prompt asks), a **call with a digit** in the base call, or the alias **`SYSOP`**
+   (`PN_ALIASES`; the CC table copies it to the sysop) → PN, with or without `@BBS` / a full H address;
+2. `@` a distributor of the list (one label; SMTP: `web_bl_dist`, BOX: `web_bl_dist` and `local_dist`) or a local
+   topic (`local_theme`, BOX) → bulletin;
+3. a call (`is_call`, ASCII, SSID 0–15) addressed to a **packet BBS** → PN. In the CB net calls often have no digit
+   and a number (`12`) is a call too. A packet BBS (`is_packet_bbs`) is the first label of the address: a call with
+   a digit, or a call the box knows - its own call or a forward partner (a CB box without a digit). Anything else is
+   no packet BBS (fail closed): `GMX` of `GMX.DE` never is;
+4. anything else → bulletin (rubric), e.g. `ALL`, `AMSAT` without `@`, an unknown distributor.
 
 | `RCPT TO` | Result | Check |
 |---|---|---|
 | `MD2ABC@MD2BBS` | PN to MD2ABC @ MD2BBS, the hierarchy added as for `SP` | `bbs_submit.check_address('P', …)` |
 | `MD2ABC@MD2BBS.NRW.DEU.EU` | PN with the full hierarchy | the same, `ADDRESS_RE` |
 | `MD2ABC`, `MD2ABC@<own BBS>` | local PN | the same |
+| `SYSOP`, `SYSOP@MD2BBS`, `SYSOP@MD2BBS.#XX.DEU.EU` | PN to SYSOP (R74) | the same |
+| `KARL@MD2BBS`, `12@MD2BBS`, `KARL@<partner without digit>` | PN, CB call without a digit / a number (R74) | the same |
 | `AMSAT@WW` | bulletin, rubric AMSAT, distributor WW | `check_address('B', …)`, distributor in `web_bl_dist` |
 | `AMSAT` | `550 5.1.3` (a bulletin needs a distributor) | – |
-| `name@example.org`, `a%b@c`, `@a:b@c`, quoted local parts | `550 5.7.1 only packet addresses` | refused before anything is stored |
+| `name@example.org`, `SYSOP@GMX.DE`, `KARL@<unknown BBS without digit>.DEU.EU` | `550 5.7.1 only packet addresses` | refused before anything is stored |
+| `a%b@c`, `@a:b@c`, quoted local parts | `550 5.7.1 only packet addresses` | the same |
 
 - **Allow list (65 SOLL 1), nothing else passes:** `RCPT TO:<local[@domain]>`, then only known parameters
   (none in version 1). `local` = `[A-Z0-9]{1,6}` without SSID; `domain` = labels `[A-Z0-9]{1,8}`, a label may
-  start with `#`, separated by `.`, the first label a BBS call with a digit, at most 40 characters (`ADDRESS_RE`).
+  start with `#`, separated by `.`, the first label a packet BBS (a call with a digit, or the own call / a forward
+  partner, R74), at most 40 characters (`ADDRESS_RE`).
   For a PN `validate_ax25Call` must take the call. Everything else → `550 5.7.1`: `!` (UUCP), `%`, a source route
   `@a:`, quotes, comments `(…)`, blanks, NUL and 8 bit, IP literals `[…]`, an empty or second bracket. So
   `name@example.org` fails at its first label; `A1B@A1B.EXAMPLE.COM` is a valid packet address and only goes into

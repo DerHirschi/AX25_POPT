@@ -1,9 +1,9 @@
 import tkinter as tk
-from collections import deque
 from datetime import datetime
 from tkinter import ttk
 
 from cfg.constant import PARAM_MAX_MON_TREE_ITEMS, MON_BATCH_TO_PROCESS
+from gui.guiMain.mon_history import MonHistory, frame_filter, replay_plan
 from cfg.logger_config import logger
 from ax25.ax25_util.ax25monitor import eax_mon_view
 from cfg.popt_config import POPT_CFG
@@ -52,7 +52,9 @@ class MonitorTreeFrame(ttk.Frame):
         self._mon_tree_to_call_filter_var = tk.StringVar(self, value='')
         self._mon_tree_fm_call_filter_var = tk.StringVar(self, value='')
         # ================================
-        self.mon_pack_buff = deque([] * 10000, maxlen=10000)
+        # PRIO 111: the main window's monitor history (raw frames, shared with the text monitor), else an own one
+        hist = getattr(gui_root_cl, 'mon_history', None)
+        self.mon_pack_buff = hist if isinstance(hist, MonHistory) else MonHistory()
         # ================================
         self._init_frame()
 
@@ -318,9 +320,14 @@ class MonitorTreeFrame(ttk.Frame):
         # the buffer holds frames of all ports: skip ports switched off in the monitor (as the live path does)
         port_on = getattr(self._gui_root, 'mon_port_on_vars', {})
         mon_filter = getattr(self._gui_root, 'mon_filter', None)       # G4
-        mon_buff = [conf for conf in self.mon_pack_buff
-                    if conf.get('port', -1) in port_on and port_on[conf.get('port', -1)].get()
-                    and (mon_filter is None or mon_filter.match(conf))]
+        # PRIO 111: a paused monitor shows the history up to its pause; only the newest rows the table keeps
+        freeze = getattr(self._gui_root, 'mon_freeze', None)
+        until = freeze.mark if freeze is not None and getattr(freeze, 'frozen', False) else None
+        source = self.mon_pack_buff
+        held = source.entries(until) if isinstance(source, MonHistory) else list(source)
+        plan, _shown, _seen = replay_plan(held, frame_filter(port_on, mon_filter), PARAM_MAX_MON_TREE_ITEMS,
+                                          len(held) or 1)
+        mon_buff = [f for kind, part in plan if kind == 'frames' for f in part]
         while mon_buff:
             self._gui_root.monitor_tree_update(mon_buff[:batch_len])
             mon_buff = mon_buff[batch_len:]

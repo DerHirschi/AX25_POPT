@@ -10,7 +10,8 @@ Schema:
         alias     = str,        # node alias (TNN: ALIAS), max 6 chars
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
-                       constatus, no_export_via, no_transit_with, export_self_only, transit_self_only} ],
+                       constatus, no_export_via, no_transit_with, export_self_only, transit_self_only,
+                       rx_gate, rx_timeout_min} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
         auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min, ctext_hold: {port_id: s}}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
@@ -26,7 +27,7 @@ import logging
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
 from core.routing.debug_cfg import getNew_debug_cfg, normalize_debug_cfg
-from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M, LOCAL_P
 from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
@@ -38,8 +39,13 @@ logger = logging.getLogger('PoPT')
 #     other value was set by the sysop and stays.
 PARAMS_REV = 1
 PARAMS_REV_CHANGES = {1: dict(link_pause_max=(1800, 0), link_sabm=(5, 3))}
-LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
-LOCAL_LINK_TYPES = ('L', 'L+')
+LINK_TYPES = ('L', 'L+', 'L-', 'N-', 'N', 'N+', 'I', 'F')
+LOCAL_LINK_TYPES = ('L', 'L+', 'L-')
+# PRIO 112 addition (linkprobe_lmin.md 3.5): measure an L+ / L- link only after a frame of the peer was heard
+RX_GATE_MODES = ('', 'ui', 'any')               # '' off (factory), 'ui' UI frames only, 'any' every frame
+RX_GATE_TYPES = ('L+', 'L-')
+RX_TIMEOUT_RANGE = (10, 1440)                   # minutes without a heard frame -> quality 0
+RX_TIMEOUT_DEFAULT = 60
 
 
 def getNew_routing_cfg() -> dict:
@@ -339,7 +345,7 @@ def normalize_check_cfg(check) -> dict:
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
                 axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[],
-                export_self_only=False, transit_self_only=False)
+                export_self_only=False, transit_self_only=False, rx_gate='', rx_timeout_min=RX_TIMEOUT_DEFAULT)
 
 
 def _norm_call(value) -> str:
@@ -396,6 +402,12 @@ def normalize_link(entry: dict) -> dict | None:
     link['export_self_only'] = bool(entry.get('export_self_only', False))
     # PoPT: transit over this link only to and from the neighbour itself (L3 destination / origin)
     link['transit_self_only'] = bool(entry.get('transit_self_only', False))
+    # PoPT (PRIO 112, linkprobe_lmin.md 3.5): measure only after a frame of the peer was heard; L+ / L- only
+    gate = str(entry.get('rx_gate', '') or '').lower()
+    link['rx_gate'] = gate if gate in RX_GATE_MODES and link['typ'] in RX_GATE_TYPES else ''
+    low, high = RX_TIMEOUT_RANGE
+    link['rx_timeout_min'] = max(low, min(high, _int(entry.get('rx_timeout_min', RX_TIMEOUT_DEFAULT),
+                                                     RX_TIMEOUT_DEFAULT)))
     return link
 
 
@@ -583,7 +595,7 @@ def link_type_id(code: str) -> int:
 
 
 def local_type_id(code: str) -> int:
-    return LOCAL_M if str(code).upper() == 'L+' else LOCAL
+    return {'L+': LOCAL_M, 'L-': LOCAL_P}.get(str(code).upper(), LOCAL)
 
 
 def copy_cfg(routing: dict) -> dict:
