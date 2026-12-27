@@ -2,8 +2,8 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """R72 PRIO 110 (KOORDINATION>FILETRANSFER-64, SECURITY>FILETRANSFER-24 SOLL 3): the right pacsat_tx (FS PACSAT).
 
 explicit_only like gpio_read/gpio_set: only from the own rights of the user DB entry, only after the login; never
-from a level, never through 'all' (also not for a level admin), never from the custom base. SSIDs as gpio_*: the
-base call's own rights. Texts in 11 languages, offered only in the rights tab of an entry. Calls invented.
+from a level, never through 'all' (also not for a level admin), never from the custom base. SSIDs as gpio_*: only
+an SSID's own entry, never the base call's (SECURITY>KOORDINATION-540 K1). Texts in 11 languages, offered only in the rights tab of an entry. Calls invented.
 """
 import unittest
 
@@ -35,8 +35,15 @@ class TestWhoGetsIt(RightsCase):
     def test_own_entry_after_the_login(self):
         rm = self.manager({'MD1PAC': entry(rights={'no_login': [ITEM], 'with_login': []})})
         self.assertTrue(self.has(rm, 'MD1PAC'))
-        self.assertTrue(self.has(rm, 'MD1PAC-3'), 'SSID: the base call\'s own rights')
+        self.assertFalse(self.has(rm, 'MD1PAC-3'), 'SSID: only this call (K1), not from the base entry')
         self.assertFalse(self.has(rm, 'MD1PAC', auth=False), 'without the login: never')
+
+    def test_ssid_with_its_own_entry(self):
+        rm = self.manager({'MD1PAC': entry(rights='basic'),
+                           'MD1PAC-3': entry(rights={'no_login': [ITEM], 'with_login': []})})
+        self.assertTrue(self.has(rm, 'MD1PAC-3'))
+        self.assertFalse(self.has(rm, 'MD1PAC'))
+        self.assertFalse(self.has(rm, 'MD1PAC-5'))
 
     def test_never_from_levels_all_or_custom_base(self):
         for name in ('minimal', 'guest', 'basic', 'extended', 'admin'):
