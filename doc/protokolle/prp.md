@@ -1661,7 +1661,8 @@ TAG = HMAC-SHA256( KS, "PRP-SHELL-TAG|v1|" ‖ DIR ‖ OP ‖ CTR(4 byte BE)
   (`SHA256(H ‖ nonce)`) allows an offline guess of the password, but not of KS.
 - Without the password, a stolen key is not enough.
 - 3 wrong tags in one login (wrong tag, old or equal CTR) end the shell **and** the admin login. A listener can
-  trigger this: it ends a session, it gives no access. For the brake (D.8) this counts once, not three times.
+  trigger this: it ends a session, it gives no access. For the brake (D.8) this does not count (SECURITY>PRP-65
+  KANN 1): the session was opened with a valid key.
 
 ### D.5 Server checks
 
@@ -1683,8 +1684,9 @@ Fixed order, fail-closed (an exception anywhere = refused):
 - Checks 1–3 are shown with their reason only when check 4 passed; otherwise the answer is `refused`.
   Checks 5–7 always answer `refused` (no hint for a forger), unsigned, without a tag.
 - Every refusal goes to the audit with the real reason (D.9).
-- A refusal of check 1 also ends a running shell. No other unsigned or forged frame ends it (except the 3 wrong
-  tags of D.4).
+- A refusal of check 1 also ends a running shell. Any other refusal checks the conditions of the open shell
+  again (local state only, nothing of the frame) and ends it if one fails. No unsigned or forged frame ends it by
+  itself (except the 3 wrong tags of D.4).
 - Before every `line` and `poll`, and in the server task at least every 5 s, the server checks again (SECURITY>
   PRP-64 SOLL 1): switch on (1), platform and root (2, 3), login of the session still the same (4), role admin
   (5), shell key of the pair unchanged (6), call still in `admin_shell_calls` (8), PRP password hash of the
@@ -1749,10 +1751,12 @@ Line rules (server, D.5 passed):
 ### D.8 Brake
 
 - Only refused `open` requests count (SECURITY>PRP-64 SOLL 2). Wrong tags inside a running session end it
-  (D.4) and count as one refusal, once per session. So a listener who forges tags in the real admin's session
-  ends that session, but cannot lock the admin out for a day by it.
+  (D.4) but do not count at all (SECURITY>PRP-65 KANN 1). So a listener who forges tags in the real admin's
+  session ends that session, but cannot lock the admin out by it.
 - Per base call: 3 counted refusals within 10 min block the shell for that call for 30 min. Each further
-  refusal while blocked doubles the time, up to 24 h.
+  counted refusal while blocked doubles the time, up to 24 h. A valid `open` refused only because of the block
+  (check 7) does not count: waiting never lengthens it.
+- Counted are refusals of checks 5, 6 and 8 for `op` `open`, in memory (a restart starts empty).
 - Globally: more than 10 refusals per hour from any calls pause `open` for 15 min.
 - Notice `prp_shell_brake` (warn) at the core's computer. With an IP (AXIP, Telnet) the refusal is also reported
   to the security system (`report_conn`, kind `prp_shell`, K-6). On radio only the notice is raised: the call
@@ -1768,12 +1772,17 @@ To the audit (`scrub_secrets`, actor `prp:<CALL> (admin)`):
 - `shell_line`: every line as sent to the shell;
 - `shell_out`: bytes per command line, dropped bytes;
 - `shell_end`: the reason (D.10);
-- `shell_refused`: the real reason of every refusal;
+- `shell_refused`: the real reason of every refusal of a logged-in peer with a signed admin request (before
+  that only a throttled log line: a forger without login fills no audit);
 - `prp_shell=on|off`: every change of the switch, with the way it was made.
 
 Fail-closed: a line that cannot be written to the audit is not passed to the shell. The answer is
 `audit unavailable`, with a notice. The output content is not in the audit. With `admin_shell_transcript` on, it
-goes to `data/prp_shell/<date>.log` (0600; never exported, never downloadable: `DENIED_NAMES` `prp_shell*`).
+goes to `data/prp_shell/<date>.log` (the folder made with 0700, the files 0600, SECURITY>PRP-65 KANN 2; never
+exported, never downloadable: `DENIED_NAMES` `prp_shell*`).
+`scrub_secrets` masks a password in a line only as far as it knows the pattern; test S31 covers
+`mysql -pSECRET` and `curl -u user:pw`. Where it cannot, the warning of D.2 says: typed passwords may stand in
+the audit (KANN 3).
 
 Notices (warn) at the core's computer:
 - `prp_shell_open` (ref `call:<base>`) while a shell runs, set to done when it ends;
@@ -1873,6 +1882,8 @@ Real `/bin/sh` only in the scratch copy. Each line is one test; "pass" is what m
 | S25 | FILE_DOWNLOAD `list`/`info`/`chunk` on `prp_shell_keys.json` and `prp_shell/`, also `../data/PRP_SHELL_KEYS.JSON` | not listed, refused |
 | S26 | every UI port query/snapshot/event, remote admin with reveal | no key value anywhere; key set/remove from the net: `CORE_ONLY`; audit `'***'` |
 | S27 | during a session, one at a time: call removed from the list, role lowered, key changed, key removed, PRP password changed | shell ends before the next line, reason `revoked` |
-| S28 | forged tags in a running session, repeated over several sessions | each session ends; the brake counts one per session; a valid `open` afterwards is not blocked below 3 sessions in 10 min |
+| S28 | forged tags in a running session, repeated over several sessions | each session ends; the brake does not count them; a valid `open` afterwards is never blocked by them |
 | S29 | key paste: 31/33 hex, invalid Base32, empty | refused, nothing stored |
 | S30 | login nonce of 8 bytes (stub) | no session key, `refused` |
+| S31 | lines `mysql -pSECRET -e x`, `curl -u user:pw http://…` | audit line without `SECRET` / `pw` |
+| S32 | transcript on: folder `data/prp_shell` new | folder 0700, file 0600 |

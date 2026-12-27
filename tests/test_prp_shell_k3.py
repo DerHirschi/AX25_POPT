@@ -22,7 +22,9 @@ from prp.prp_admin.prpAdmin_sig import AdminSigner
 from prp.prp_shell import server as srv
 from prp.prp_shell import session as sess
 from prp.prp_shell import sig
+from prp.prp_shell.brake import ShellBrake
 from prp.prp_shell.keys import ShellKeyStore
+from tests import prp_shell_fake_sec
 
 ADMIN, OWN = 'MD1ABC-2', 'MD2XYZ'
 KEY = bytes(range(16))
@@ -56,8 +58,18 @@ class _Admin:
         self.remote_key = ADMIN
 
 
+def isolate(test):
+    """ K5: a recording security stand-in and a brake of the test's own """
+    sec = prp_shell_fake_sec.use(test)
+    p = mock.patch.object(srv, 'get_brake', return_value=ShellBrake())
+    p.start()
+    test.addCleanup(p.stop)
+    return sec
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
+        self.sec = isolate(self)
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
         self.store = ShellKeyStore(os.path.join(self.dir, 'k.json'))
@@ -393,6 +405,9 @@ class ShellTest(_Base):
 
 
 class SessionTest(unittest.TestCase):
+    def setUp(self):
+        isolate(self)
+
     def test_check_line(self):
         self.assertEqual(sess.check_line('ls -l\t/tmp'), '')
         self.assertEqual(sess.check_line('sudo -n systemctl status x'), '')
@@ -438,6 +453,9 @@ class SessionTest(unittest.TestCase):
 
 
 class AdminWiringTest(unittest.TestCase):
+    def setUp(self):
+        isolate(self)
+
     def test_sub_op_needs_login(self):
         self.assertEqual(ADMIN_SUB_OP['SHELL'], srv.SUB_OP_SHELL)
         self.assertFalse(any(sub == srv.SUB_OP_SHELL for sub, _op in NO_LOGIN_OPS))

@@ -19,8 +19,9 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_shell import call_allowed, limits, password_state, root_allowed, shell_enabled
-from prp.prp_shell import host, rate
+from prp.prp_shell import call_allowed, limits, password_state, root_allowed, shell_enabled, transcript_on
+from prp.prp_shell import audit, host, rate
+from prp.prp_shell.brake import get_brake
 from prp.prp_shell.session import END_CLOSE, END_ERROR, END_LOGOUT, END_REVOKED, END_SIG, ShellSession
 from prp.prp_shell.sig import CTR_MAX, TAG_LEN, open_signer
 
@@ -65,10 +66,15 @@ def _prp_cfg() -> dict:
 
 
 class ShellServer:
-    def __init__(self, admin_handler, cfg_getter=_prp_cfg, store=None, clock=time.monotonic):
+    def __init__(self, admin_handler, cfg_getter=_prp_cfg, store=None, clock=time.monotonic, brake=None,
+                 sec_getter=None):
         self._admin = admin_handler
         self._cfg = cfg_getter
         self._store = store
+        self._brake = brake or get_brake()
+        self._sec = sec_getter              # K5: the security API (tests); None = core.security.get_security
+        self._notice_id = 0                 # prp_shell_open of the running shell (done at its end)
+        self._transcript = None
         self._clock = clock
         self._lock = threading.RLock()
         self._signer = None
@@ -175,6 +181,10 @@ class ShellServer:
                         self.close(why)
                 # SOLL-1: the reason (root, not Linux, off) only after check 4 passed, else just 'refused'
                 passed_4 = self._admin.remote_logged_in and self._admin.has_admin_access and signed
+                if self._admin.remote_logged_in and signed:
+                    # K5: audited only for a logged-in, signed peer (a forger before the login floods nothing)
+                    op = req.get('op')
+                    self._audit_refusal(reason, op, count=reason == 'no admin right' and op == 'open')
                 reply({'status': 'error', 'reason': reason if passed_4 else REFUSED})
                 return
             op = req.get('op')
@@ -189,6 +199,8 @@ class ShellServer:
             if signer is None or not isinstance(counter, int) \
                     or not signer.verify(code, counter, canonical(req, ('op', 'c', 't')), tag_b):
                 self._log_refusal('no shell key or wrong tag')
+                # D.8 / SECURITY>PRP-65 KANN 1: only an 'open' without an open shell counts in the brake
+                self._audit_refusal('no shell key or wrong tag', op, count=op == 'open' and self.session is None)
                 if signer is not None and signer.closed:
                     self._bad_tags()
                 reply({'status': 'error', 'reason': REFUSED})
@@ -218,10 +230,18 @@ class ShellServer:
                 answer({'status': 'error', 'reason': 'busy'})
                 return
             if op == 'line':
-                why = self.session.write_line(req.get('d'))
+                line = req.get('d')
+                # D.9 fail-closed: a line that is not in the audit does not reach the shell
+                if not self._audit('shell_line', line=audit.mask_line(line)):
+                    self._audit_lost()
+                    answer({'status': 'error', 'reason': 'audit unavailable'})
+                    return
+                why = self.session.write_line(line)
                 if why:
                     answer({'status': 'error', 'reason': why})
                     return
+                if self._transcript is not None:
+                    self._transcript.write('>', audit.mask_line(line))
             self._busy = True
             session = self.session
         try:
@@ -250,7 +270,13 @@ class ShellServer:
     def _open(self, client, server, answer):
         global _ACTIVE
         cfg = self._cfg()
+        if self._brake.blocked(client):
+            self._log_refusal('brake')
+            self._audit_refusal('brake', 'open', count=False)       # waiting itself does not lengthen it
+            answer({'status': 'error', 'reason': REFUSED})
+            return
         if not call_allowed(cfg, client):
+            self._audit_refusal('call not released for the shell', 'open', count=True)
             reason = 'call not released for the shell'
         elif self.session is not None:
             reason = 'shell already open'
@@ -281,6 +307,27 @@ class ShellServer:
             answer({'status': 'error', 'reason': 'shell not started'})
             return
         self.session, self.client, self.server = session, client, server
+        try:
+            body = self._opened(client, server, cfg, lim)
+        except Exception as ex:             # a started shell never stays without its audit and notice
+            log_throttled(logger, logging.ERROR, ('prp_shell_opened', type(ex).__name__),
+                          f"PRP shell: opening not finished ({type(ex).__name__}), shell ends")
+            body = None
+        if body is None:
+            self.close(END_ERROR, audited=False)
+            answer({'status': 'error', 'reason': 'audit unavailable'})
+            return
+        answer(body)
+
+    def _opened(self, client, server, cfg, lim):
+        """ after the start: audit (fail-closed, None), notices, transcript; -> the answer """
+        if not self._audit('shell_open', **self._peer()):
+            self._audit_lost()
+            return None
+        self._notice_id = audit.notice(audit.N_OPEN, client, sec_getter=self._sec_get, **self._peer())
+        if host.is_root():
+            audit.notice(audit.N_ROOT, client, sec_getter=self._sec_get)
+        self._transcript = audit.Transcript(client) if transcript_on(cfg) else None
         logger.warning(f"PRP shell: opened for {client} on {server}")
         body = {'status': 'ok', 'idle_min': lim['admin_shell_idle_min'], 'session_h': lim['admin_shell_session_h'],
                 'out_kb': lim['admin_shell_out_kb']}
@@ -289,7 +336,7 @@ class ShellServer:
             what = 'shorter than 10 characters' if pw == 'short' else 'of unknown length'
             logger.warning(f"PRP shell: PRP password of {client} {what} (warning only, K-4)")
             body['warn'] = 'pw_short' if pw == 'short' else 'pw_unknown'
-        answer(body)
+        return body
 
     def _collect(self, session, answer):
         try:
@@ -303,7 +350,8 @@ class ShellServer:
                 time.sleep(COLLECT_STEP_S)
             body = self._fit(session, chunk)
             sent = answer(body)
-            self._next_send = self._clock() + pause(sent or 0)
+            self._next_send = self._clock() + pause(sent or 0)     # first: nothing below may skip the pause
+            self._after_output(body)
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('prp_shell_collect', type(ex).__name__),
                           f"PRP shell: output not sent ({type(ex).__name__})")
@@ -346,10 +394,11 @@ class ShellServer:
             if _ACTIVE is self:
                 _ACTIVE = None
 
-    def close(self, reason=END_CLOSE):
+    def close(self, reason=END_CLOSE, audited=True):
         """ end the shell (SIGKILL to its group); idempotent, never raises """
         with self._lock:
             session, self.session = self.session, None
+            nid, self._notice_id, self._transcript = self._notice_id, 0, None
         if session is not None:
             try:
                 session.close(reason)
@@ -357,7 +406,88 @@ class ShellServer:
                 log_throttled(logger, logging.ERROR, ('prp_shell_close', type(ex).__name__),
                               f"PRP shell: closing failed ({type(ex).__name__})")
             logger.warning(f"PRP shell: closed for {session.owner} ({reason})")
+            if audited:
+                self._audit('shell_end', end=reason, peer=session.owner)
+            audit.notice_done(nid, sec_getter=self._sec_get)
         self._release()
+
+    # ------------------------------------------------------------------ K5: audit, notices, brake
+    def _sec_get(self):
+        return self._sec() if self._sec is not None else audit._security()
+
+    def _conn(self):
+        return getattr(self._admin.prp_root, 'connection', None)
+
+    def _ip(self) -> str:
+        try:
+            from core.security import conn_ip
+            return conn_ip(self._conn()) or ''
+        except Exception as ex:             # no IP is the safe side: radio, nothing reported to the security system
+            log_throttled(logger, logging.WARNING, ('prp_shell_ip', type(ex).__name__),
+                          f"PRP shell: peer address not read ({type(ex).__name__})")
+            return ''
+
+    def _peer(self) -> dict:
+        """ D.9 shell_open: call with SSID, port, way, peer version (never a secret) """
+        out = {'peer': self.client or self._calls()[0]}
+        try:
+            port = rate.port_of(self._admin.prp_root)
+            out['port'] = getattr(port, 'port_id', '')
+            out['way'] = str(getattr(port, 'port_typ', '') or '')
+            get_remote = getattr(getattr(self._admin.prp_root, 'prp_state_manager', None), 'get_remote', None)
+            out['ver'] = str(get_remote('stat_identy') or '')[:40] if callable(get_remote) else ''
+        except Exception as ex:             # the audit line still goes, without these fields
+            log_throttled(logger, logging.WARNING, ('prp_shell_peer', type(ex).__name__),
+                          f"PRP shell: peer data not read ({type(ex).__name__})")
+        return out
+
+    def _after_output(self, body):
+        """ D.9 shell_out (bytes, dropped) and the transcript; the output is already sent: never fail-closed """
+        try:
+            if body.get('d') or body.get('drop'):
+                self._audit('shell_out', n=len(body.get('d', '').encode('utf-8')), drop=int(body.get('drop') or 0))
+            transcript = self._transcript
+            if transcript is not None and body.get('d'):
+                transcript.write('<', body['d'])
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_out_audit', type(ex).__name__),
+                          f"PRP shell: output not audited ({type(ex).__name__})")
+
+    def _audit(self, action, **detail) -> bool:
+        """ True only when written; any error (also reading the calls): False """
+        try:
+            call = self.client or self._calls()[0]
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_audit_call', type(ex).__name__),
+                          f"PRP shell: calls not read for the audit ({type(ex).__name__})")
+            return False
+        return audit.audit(action, call, self._ip(), sec_getter=self._sec_get, **detail)
+
+    def _audit_lost(self):
+        logger.error(f"PRP shell: audit not written, line refused ({self._admin.remote_key})")
+        audit.notice(audit.N_AUDIT, self.client or self._calls()[0], severity='alarm', sec_getter=self._sec_get)
+
+    def _audit_refusal(self, reason, op, count: bool):
+        """ every refusal of a logged-in peer with its real reason; count: a refused 'open' for the brake """
+        try:
+            client = self._calls()[0]
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_calls', type(ex).__name__),
+                          f"PRP shell: calls not read ({type(ex).__name__})")
+            return
+        self._audit('shell_refused', why=str(reason), op=str(op or ''))
+        if not count:
+            return
+        if self._brake.refused(client):
+            logger.warning(f"PRP shell: {client}: too many refused opens, shell blocked (brake)")
+            audit.notice(audit.N_BRAKE, client, sec_getter=self._sec_get, **self._brake.state())
+            if self._ip():                  # K-6: only with an IP (AXIP, Telnet); on radio the notice alone
+                try:
+                    from core.security import report_conn
+                    report_conn(self._conn(), 'prp', 'prp_shell', reason='brake')
+                except Exception as ex:
+                    log_throttled(logger, logging.WARNING, ('prp_shell_report', type(ex).__name__),
+                                  f"PRP shell: brake not reported ({type(ex).__name__})")
 
     def logout(self):
         """ the admin login ended: shell and session key go """
@@ -367,6 +497,7 @@ class ShellServer:
 
     def _bad_tags(self):
         logger.warning(f"PRP shell: {self._admin.remote_key}: wrong tags, shell and login end")
+        audit.notice(audit.N_BAD_TAG, self.client or self._calls()[0], sec_getter=self._sec_get)
         self.close(END_SIG)
         auth = getattr(self._admin.prp_root, 'prp_auth', None)
         if auth is not None:

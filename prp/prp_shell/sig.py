@@ -6,7 +6,7 @@ readable on the air, the tag only proves the origin.
     TAG = HMAC-SHA256(KS, "PRP-SHELL-TAG|v1|" ‖ direction ‖ op ‖ counter(4, BE)
                           ‖ (00 | 01 ‖ request counter(4, BE)) ‖ data)[0:6]
 
-- shell_key: 16 bytes of the pair admin call <-> own station (keys.py), entered by hand at both ends.
+- shell_key: 16 bytes of the pair admin call <-> own station (keys.py), generated at one end, pasted at the other (D.3).
 - SHA256(password), nonce: of the PRP login of this connection; the nonce comes from the server, new random
   bytes (os.urandom(16)) per login; any other length gives no key. So KS is new per login, and both - key AND
   password - are needed.

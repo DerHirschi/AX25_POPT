@@ -68,6 +68,10 @@ class _Session:
 
 
 class PacingTest(unittest.TestCase):
+    def setUp(self):
+        from tests import prp_shell_fake_sec
+        prp_shell_fake_sec.use(self)
+
     def _run(self, data, answers=2):
         clock = [100.0]
 
