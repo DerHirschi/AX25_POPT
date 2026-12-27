@@ -9,6 +9,7 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
@@ -117,6 +118,9 @@ class BBS_fwd_Q(tk.Toplevel):
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
         self._fwd_q_polled              = -FWD_Q_POLL_S     # monotonic time of the last read
+        # PRIO 98 (R71): the two snapshots without waiting in the Tk thread (query_async when the version changed)
+        self._snap_state                = AsyncSnap(root_win, 'bbs.fwd_q_state')
+        self._snap_queue                = AsyncSnap(root_win, 'bbs.fwd_queue')
         self._conn_hist_label_var       = tk.StringVar(self, value='')
         self._port_filter_var           = tk.StringVar(self, value='')
         self._typ_filter_var            = tk.StringVar(self, value='')
@@ -429,7 +433,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _state(self) -> dict:
         """ the snapshot bbs.fwd_q_state: {'ports': {port_id: {...}}, 'partners': {call: {...}}} """
-        state = ui_access.snapshot(self._root_win, 'bbs.fwd_q_state')
+        state = self._snap_state.get()
         return state if hasattr(state, 'get') else {}
 
     def _update_stat_tree_data(self):
@@ -826,8 +830,8 @@ class BBS_fwd_Q(tk.Toplevel):
         active_only = self._fwd_q_filter_var.get() == 'active'
         if force_update or now - self._fwd_q_polled >= FWD_Q_POLL_S:
             self._fwd_q_polled = now
-            ui_access.core_call(self._root_win, 'bbs.fwd_queue_load', active_only=active_only)   # DB: worker
-        table = ui_access.snapshot(self._root_win, 'bbs.fwd_queue')
+            call_soon(self._root_win, 'bbs.fwd_queue_load', active_only=active_only)    # DB: worker, no wait
+        table = self._snap_queue.get()
         if not hasattr(table, 'get') or bool(table.get('active_only')) != active_only or not table.get('ts'):
             return                                      # the load of this filter is not there yet
         data = [list(row) for row in table.get('rows', ())]
@@ -1114,5 +1118,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _close(self):
         self._start_watch.close()
+        self._snap_state.close()
+        self._snap_queue.close()
         self._root_win.toplevel_manager.BBS_fwd_q_list = None
         self.destroy()

@@ -61,7 +61,10 @@ class TestFwdQueueR46(unittest.TestCase):
         import ax25.ax25_util.mh_ui_port  # noqa: F401  (R56: the window reads the history only by mh.conn_hist)
         self.world.core.get_mh = lambda: self.mh
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
-                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None)):
+                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None),
+                      # the old way: the MagicMock root's collector takes tickets and never answers (R71: the
+                      # query_async way is tested in test_gui_bbs_async_snap_r71 with a real collector)
+                      mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: False)):
             patch.start()
             self.addCleanup(patch.stop)
         from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q

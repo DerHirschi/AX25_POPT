@@ -108,6 +108,7 @@ class Window(unittest.TestCase):
         root_win = mock.MagicMock(main_win=self.root, style=None)
         with mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0), \
                 mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None), \
+                mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: False), \
                 mock.patch('gui.bbs_gui.guiBBS_fwd_q.ui_access.snapshot', lambda _w, _k: state):
             win = BBS_fwd_Q(root_win)
             self.addCleanup(win.destroy)
