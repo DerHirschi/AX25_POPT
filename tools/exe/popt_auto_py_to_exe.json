@@ -635,6 +635,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_remote"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_rights"
     },
     {
