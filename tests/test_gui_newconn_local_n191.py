@@ -15,7 +15,7 @@ from core.ui_port.plain import freeze
 from gui import guiNewConnWin as nc
 from gui import new_conn_local as nl
 from gui.guiMain import guiMain_ToplevelManager as tlm
-from tests.fake_ui_client import FakeUiClient
+from tests.fake_ui_client import FakeUiClient, patch_client_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = ('de', 'en', 'nl', 'fr', 'cz', 'pl', 'pt', 'it', 'ru', 'ua', 'esp')
@@ -99,6 +99,7 @@ class TestDialog(unittest.TestCase):
                                     sysMsg_to_qso=lambda text, ch: self.qso.append((text, ch)),
                                     sysMsg_to_monitor=lambda text: self.qso.append((text, None)),
                                     ch_status_update=lambda: self.status.append(1))
+        patch_client_of(self)                           # S3.4b: the dialog goes over ui_access
         self.tm = tlm.ToplevelManager(self.root)
         self.root.toplevel_manager = self.tm
         p = mock.patch.object(nc.POPT_CFG, 'get_stationCalls_fm_port',

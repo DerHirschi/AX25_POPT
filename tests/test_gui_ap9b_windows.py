@@ -122,9 +122,10 @@ class TestGroupE(_Case):
     behave as before, and none of it starts a connection."""
     def setUp(self):
         super().setUp()
-        from tests.fake_ui_client import FakeUiClient          # Fern-GUI S2: the dialog uses the facade
+        from tests.fake_ui_client import FakeUiClient, patch_client_of     # Fern-GUI S2: the dialog uses the facade
         self.ui = FakeUiClient(queries={'ports': {}, 'free_ssids': lambda call: [], 'mh_axip': ('', 0)})
         self.gui_root.get_ui_client = lambda: self.ui
+        patch_client_of(self)                                   # S3.4b: over ui_access
         self.gui_root.connect_history = {}
         self.gui_root.channel_index = 1
         self.gui_root.guiChannels = SimpleNamespace(get_free_channel=lambda _i: 2,
@@ -140,7 +141,7 @@ class TestGroupE(_Case):
         self.assertIsInstance(win, NewConnWin)
         self.assertIsInstance(win, PoPTToplevel)
         size, x, y = self.geometry(win)
-        self.assertEqual(size, '640x220')
+        self.assertEqual(size, '660x230')         # N191 ec9499c9b: 640x220 cut at 10 % wider fonts
         self.assert_offset(x, y, (0, 0))
         self.assertEqual(win.resizable(), (True, True))
         self.assertIs(self.open(), win)                            # second open: same window

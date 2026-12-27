@@ -98,3 +98,17 @@ class FakeUiClient:
 
     def calls_named(self, name) -> list:
         return [args for n, args, _ in self.calls if n == name]
+
+
+def patch_client_of(test):
+    """ gui.guiMain.ui_access.client_of answers with the owner's get_ui_client() (a FakeUiClient is no UiClient, so
+    main_of finds none): windows that go over core_query / core_call reach the fake like the direct ones.
+    None without get_ui_client or when it gives None (a core without UI port). Stopped at the test's cleanup. """
+    from unittest import mock
+
+    def client_of(owner):
+        get = getattr(owner, 'get_ui_client', None)
+        return get() if callable(get) else None
+    patcher = mock.patch('gui.guiMain.ui_access.client_of', side_effect=client_of)
+    patcher.start()
+    test.addCleanup(patcher.stop)

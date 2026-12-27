@@ -1,13 +1,12 @@
 import tkinter as tk
 from tkinter import ttk, Menu, messagebox
 
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import VIRTUAL_PORT_TYPES
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
-from gui.guiMain.ui_access import mirror_of
+from gui.guiMain.ui_access import core_call, core_query, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 from gui.gui_classes.ui_subscribe import subscribe_or_none
@@ -471,11 +470,7 @@ class NewConnWin(PoPTToplevel):
             self._fill_local_targets(self._local_dest.get(self._call_txt_inp_var.get(), ''))
 
     def _query_local_stations(self) -> list:
-        try:
-            return list(self._ui.query('local_stations') or [])
-        except Exception as ex:
-            logger.warning(f"NewConnWin: local stations not read ({ex})")
-            return []
+        return list(core_query(self._main, 'local_stations') or [])
 
     @staticmethod
     def _fill_menu(option_menu, var, options):
@@ -507,11 +502,7 @@ class NewConnWin(PoPTToplevel):
     # ------------------------------------------------------------ facade (Fern-GUI S2)
     def _ports(self) -> dict:
         """ {port_id: row} of the 'ports' snapshot (name, type, running[, virtual]); {} if the core says no """
-        try:
-            return dict(self._ui.query('ports') or {})
-        except Exception as ex:
-            logger.warning(f"NewConnWin: ports not read ({ex})")
-            return {}
+        return dict(core_query(self._main, 'ports') or {})         # S3.4b: over ui_access (refused: logged, None)
 
     def _stat_calls(self, port_id) -> list:
         """ own station calls of a port that exists (api.get_stat_calls_fm_port did the same) """
@@ -520,30 +511,20 @@ class NewConnWin(PoPTToplevel):
         return list(mirror_of(self._main).get_stationCalls_fm_port(port_id) or [])     # R65 S2: the mirror
 
     def _free_ssids(self, call: str) -> list:
-        try:
-            return list(self._ui.query('free_ssids', call=str(call or '')) or [])
-        except Exception as ex:
-            logger.warning(f"NewConnWin: free SSIDs not read ({ex})")
-            return []
+        return list(core_query(self._main, 'free_ssids', call=str(call or '')) or [])
 
     def _mh_axip(self, call: str) -> tuple:
         """ (host, port) known for a call (UserDB, MH); ('', 0) if unknown. The query gives a list (JSON) """
-        try:
-            ent = tuple(self._ui.query('mh_axip', call=str(call or '')) or ('', 0))
-        except Exception as ex:
-            logger.warning(f"NewConnWin: AXIP address not read ({ex})")
-            return '', 0
+        ent = tuple(core_query(self._main, 'mh_axip', call=str(call or '')) or ('', 0))
         return (ent + ('', 0))[:2]
 
     def _call(self, name: str, ch_msg=None, **args):
-        """ a command; refused: the reason in the QSO of ch_msg (or the log), returns the job id or 0 """
-        try:
-            return self._ui.call(name, **args)
-        except Exception as ex:
-            if ch_msg is not None:
-                self._main.sysMsg_to_qso(f'*** Error. {ex}', ch_msg)
-            logger.warning(f"NewConnWin: {name} refused ({ex})")
-            return 0
+        """ a command over ui_access (S3.4b: it logs a refusal and gives 0); refused: said in the QSO of ch_msg,
+        returns the job id or 0 """
+        job_id = core_call(self._main, name, **args)
+        if not job_id and ch_msg is not None:
+            self._main.sysMsg_to_qso(f'*** Error. {name} refused (see the log).', ch_msg)
+        return job_id
 
     def _poll_ui(self):
         if self._pending is None or self._ui_sub is None:
