@@ -498,14 +498,30 @@ class TestLink(unittest.TestCase):
         self.assertEqual(self.bar.shown[-1], ('⇄ MD2ABC admin', False))
         self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (admin) @ 192.0.2.5:10094')
 
-    def test_click_while_connected_opens_a_new_connect(self):
+    def test_click_while_connected_opens_a_second_window(self):
+        # R72 hunt: without on_new the dialog here logged in and the window closed that login again unseen
+        with patch('gui.remote_connect.remote_link.connect_dialog.open_dialog') as opened, \
+                patch('gui.remote_connect.remote_launch.launch', return_value=True) as launch:
+            self.assertTrue(self.bar.click())
+        opened.assert_not_called()
+        launch.assert_called_once_with()
+        self.assertEqual(self.client.closed, 0)                   # this window keeps its session
+
+    def test_second_window_that_cannot_start_says_so(self):
+        with patch('gui.remote_connect.remote_launch.launch', return_value=False), \
+                patch('tkinter.messagebox.showerror') as shown:
+            self.assertFalse(self.bar.click())
+        self.assertEqual(shown.call_args[0][1], tr('rcon_launch_failed'))
+
+    def test_click_with_on_new_swaps_in_this_window(self):
+        swapped = []
+        link = RemoteLink(self.win, self.bar, tr, store=None, on_new=lambda *a: swapped.append(a))
+        link.attach(self.session)
         with patch('gui.remote_connect.remote_link.connect_dialog.open_dialog') as opened:
             self.bar.click()
-        kw = opened.call_args[1]
-        self.assertNotIn('client', kw)
         other = FakeClient()
-        kw['on_connected'](other, {}, {})
-        self.assertEqual(other.closed, 1)                         # no on_new: the window keeps its session
+        opened.call_args[1]['on_connected'](other, {'role': 'viewer'}, {})
+        self.assertEqual((len(swapped), other.closed), (1, 0))
 
     def test_no_click_while_connecting(self):
         self.client.emit(state='connecting')
