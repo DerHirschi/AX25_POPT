@@ -1,0 +1,25 @@
+# PoPT CLI help (fern_gui, it) - lines <= 79 chars, see data/help/README.txt
+@short GUI remota: l’interfaccia PoPT da un altro computer
+@see WEB, SYSWEB
+La GUI remota comanda la stazione da un altro computer. L’accesso è spento
+di fabbrica (Impostazioni › Servizi › GUI remota, senza GUI: PoPT.py --web
+gui on). Di fabbrica ascolta solo su questo computer (127.0.0.1, porta
+10083); un altro indirizzo richiede certificato e chiave TLS.
+Accesso con nominativo e password System-Web (DB utenti, scheda «Diritti
+remoti»). Vale il ruolo del nominativo: viewer legge soltanto, operator
+gestisce la stazione, admin può quasi tutto come qui al computer.
+Solo al computer centrale: indirizzo, porta e TLS dell’accesso, accendere
+gli interruttori di questa pagina, togliere il blocco remoto e qualche
+comando in più. Da remoto solo ciò che restringe l’accesso (un interruttore
+spento, un limite più basso).
+«Consentire da remoto shell, computer e file» (spento di fabbrica,
+--web-remote-system): solo allora un admin remoto può avviare programmi e
+usare file e percorsi di questo computer, con i diritti di PoPT, anche file
+con hash delle password e chiavi. Attivare solo se serve.
+La GUI remota mostra password e indirizzi coperti (***). Un admin li legge
+con «Mostra», al massimo 30 volte all’ora; ogni volta è nell’audit. Con
+«Richiedere la password» acceso (spento di fabbrica, --web-step-up) la GUI
+remota chiede lì e per i comandi delicati di nuovo la password; vale 10
+minuti per accesso.
+Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
+altri accessi dello stesso account terminano allora.

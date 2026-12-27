@@ -639,7 +639,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     - `REMOTE_SYSTEM` (pipe tool, external programs, files of the core's computer: `ft.*`, `cfg.import`/`export` with
       a path, `prp.file_save`, `prp.logs_fetch`, `routing.debug_bundle`, `station.dump`, `ext.dw_conf`,
       `bbs.import_state`, `pacsat.delete_received`, `pacsat.out_add`): only while the local switch `gui.remote_system`
-      is on (default off; a read error = off). `sys.serial_ports` (the serial device names of the core's computer for
+      is on (default off; a read error = off; switched on only at the core's computer: Settings › Services ›
+      "Remote GUI" asks with the warning of SKIZZE 2.2 first, or `PoPT.py --web gui on|off --web-remote-system
+      on|off`; the page audits `gui_switch`, the console `remote_system=on|off`). `sys.serial_ports` (the serial device names of the core's computer for
       the settings pages, sorted, `[]` without pyserial) is open to a network admin without the switch (`SAFE_REMOTE`:
       names only, no access);
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;

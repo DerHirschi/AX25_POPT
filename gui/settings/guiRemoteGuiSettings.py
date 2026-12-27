@@ -8,6 +8,7 @@ over the network; no allow_plain (always off for this listener). The notice when
 comes from the core at its start (DEV-Core); the page asks before saving a switch-on and shows the state.
 The listener restarts by the core command web.apply after the save (gui/settings/web_apply.py).
 """
+import logging
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -21,6 +22,8 @@ from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 from gui.settings import remote_fields
 
+logger = logging.getLogger('PoPT')
+
 # path/list 26 (was 30): reserve on the vps (classic, +10 %, es/pt) for the two R68 fields (max_conn, max_conn_ip)
 ENTRY_WIDTH = {'host': 22, 'path': 26, 'list': 26, 'int': 8}
 WRAP = 470                      # px: room for 10 % wider fonts at 1280x720 (as the web page)
@@ -30,7 +33,11 @@ TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cer
             'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s',
             'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip'}
 # a short line under a switch (KOORDINATION R69: step_up says what it does - password again, 10 min per login)
-HINT_KEYS = {'step_up': 'rgui_hint_step_up'}
+# R70 core_only: remote_system warns under its switch, and asks again before a save switches it on (SKIZZE 2.2)
+# R70: one short line under each switch, the whole text as its tooltip - two full hints made the page up to 55 px
+# too high at 1280x720 with 10 % wider fonts (fit test on ws); the warning in full asks again before a switch-on
+HINT_KEYS = {'step_up': 'rgui_short_step_up', 'remote_system': 'rgui_short_remote_system'}
+TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system'})
 
 
 class RemoteGuiSettings(SettingsTab):
@@ -183,15 +190,35 @@ class RemoteGuiSettings(SettingsTab):
         return rm.has_changes(self.cfg_view().get_web_cfg(), self._form_now())
 
     def _confirmed(self, old: dict, new: dict) -> bool:
-        """ a switch-on (or a move while on) is asked first: it opens a service that controls the station """
-        if not rm.switched_on(old, new):
-            return True
-        area = rm.area_of(new)
+        """ a switch-on (or a move while on) is asked first: it opens a service that controls the station;
+        switching remote_system on is asked with its own warning (SKIZZE 2.2). No (or no dialog): nothing saved """
         try:
+            if rm.remote_system_on(old, new) and not messagebox.askyesno(
+                    self._get('rgui_confirm_rs_title'), self._get('rgui_confirm_remote_system'), icon='warning',
+                    parent=self):
+                return False
+            if not rm.switched_on(old, new):
+                return True
+            area = rm.area_of(new)
             return bool(messagebox.askyesno(self._get('rgui_confirm_title'),
                                             self._get('rgui_confirm_on').format(rm.address(area)), parent=self))
         except tk.TclError:
             return False
+
+    @staticmethod
+    def _audit_switches(old: dict, new: dict):
+        """ audit gui_switch for each SKIZZE 2.2 switch the save changed (SKIZZE §3: switch, old -> new, who);
+        never raises: the save stands """
+        changes = rm.switch_changes(old, new)
+        if not changes:
+            return
+        try:
+            from core.security import get_security
+            sec = get_security()
+            for key, was, now in changes:
+                sec.audit('gui', 'gui_switch', switch=key, old=was, new=now, by='local')
+        except Exception as ex:     # noqa: BLE001 - only the audit line is missing
+            logger.warning(f'Remote GUI page: audit gui_switch not written ({type(ex).__name__})')
 
     def save_config(self) -> bool:
         form = self._form_now()
@@ -205,6 +232,7 @@ class RemoteGuiSettings(SettingsTab):
                 return False
             tx.set_web_cfg(new)
             web_apply.apply_after_save(tx, self, self._applied)    # once the core stored it
+        self._audit_switches(old, new)
         self._cfg = new
         self._form = rm.form_from_cfg(new)
         return True

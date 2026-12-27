@@ -532,6 +532,28 @@ _DE_EN = {
         'Gilt 10 Minuten je Anmeldung. Nur hier an diesem Rechner änderbar.',
         'A remote admin enters the password again before passwords or addresses are shown. Holds 10 minutes '
         'per login. Can be changed only here on this computer.'),
+    'rgui_short_step_up': ('Gilt 10 Minuten je Anmeldung. Nur hier änderbar.',
+                           'Holds 10 minutes per login. Changed only here.'),
+    'rgui_short_remote_system': ('Programme und Dateien dieses Rechners. Nur wenn nötig.',
+                                 'Programs and files of this computer. Only when needed.'),
+    'rgui_f_remote_system': (
+        'Shell, Rechner und Dateien fern erlauben',
+        'Allow shell, computer and files remotely'),
+    'rgui_hint_remote_system': (
+        'Erlaubt dem Fern-admin Programme, Dateien und Pfade auf diesem Rechner. Nur einschalten, wenn nötig. '
+        'Nur hier änderbar.',
+        'Lets a remote admin use programs, files and paths on this computer. Switch it on only when needed. '
+        'Can be changed only here.'),
+    'rgui_confirm_rs_title': (
+        'Systemzugriff fern erlauben',
+        'Allow remote system access'),
+    'rgui_confirm_remote_system': (
+        'Ein Fern-admin kann dann Programme auf diesem Rechner starten und Dateien lesen und schreiben, mit '
+        'den Rechten des PoPT-Prozesses, auch die Dateien mit Passwort-Hashes und Schlüsseln. Nur einschalten, '
+        'wenn nötig.\n\nEinschalten?',
+        'A remote admin can then start programs on this computer and read and write files, with the rights of '
+        'the PoPT process, also the files with password hashes and keys. Switch it on only when needed.\n\n'
+        'Switch it on?'),
     'rgui_err_conn_ip': (
         'Fern-GUI: „Je Adresse“ darf nicht größer sein als „Verbindungen“.',
         'Remote GUI: "Per address" may not be larger than "Connections".'),
@@ -2861,6 +2883,92 @@ _TR_MON = {
         'на вхід. Змінити можна лише тут, на цьому компʼютері.',
         'Un admin remoto vuelve a introducir la contraseña antes de que se muestren contraseñas o '
         'direcciones. Vale 10 minutos por sesión. Solo se cambia aquí en este ordenador.'),
+    'rgui_short_step_up': (
+        'Geldt 10 minuten per login. Alleen hier te wijzigen.',
+        'Valable 10 minutes par connexion. Modifiable ici seulement.',
+        'Platí 10 minut na přihlášení. Změna jen zde.',
+        'Obowiązuje 10 minut na logowanie. Zmiana tylko tutaj.',
+        'Vale 10 minutos por sessão. Só se altera aqui.',
+        'Vale 10 minuti per accesso. Modificabile solo qui.',
+        'Действует 10 минут на вход. Меняется только здесь.',
+        'Діє 10 хвилин на вхід. Змінюється лише тут.',
+        'Vale 10 minutos por sesión. Solo se cambia aquí.'),
+    'rgui_short_remote_system': (
+        'Programma\'s en bestanden van deze computer. Alleen indien nodig.',
+        'Programmes et fichiers de cet ordinateur. Seulement si nécessaire.',
+        'Programy a soubory tohoto počítače. Jen v případě potřeby.',
+        'Programy i pliki tego komputera. Tylko w razie potrzeby.',
+        'Programas e ficheiros deste computador. Só se for preciso.',
+        'Programmi e file di questo computer. Solo se serve.',
+        'Программы и файлы этого компьютера. Только при необходимости.',
+        'Програми й файли цього компʼютера. Лише за потреби.',
+        'Programas y archivos de este ordenador. Solo si hace falta.'),
+    'rgui_f_remote_system': (
+        'Shell, computer en bestanden op afstand toestaan',
+        'Autoriser shell, ordinateur et fichiers à distance',
+        'Povolit vzdáleně shell, počítač a soubory',
+        'Zezwalaj zdalnie na powłokę, komputer i pliki',
+        'Permitir remotamente shell, computador e ficheiros',
+        'Consentire da remoto shell, computer e file',
+        'Разрешить удалённо оболочку, компьютер и файлы',
+        'Дозволити віддалено оболонку, компʼютер і файли',
+        'Permitir en remoto shell, ordenador y archivos'),
+    'rgui_hint_remote_system': (
+        'Geeft een externe admin programma\'s, bestanden en paden op deze computer. Alleen inschakelen als '
+        'het nodig is. Alleen hier te wijzigen.',
+        'Donne à un admin à distance les programmes, fichiers et chemins de cet ordinateur. À activer '
+        'seulement si nécessaire. Modifiable seulement ici.',
+        'Dovolí vzdálenému adminovi programy, soubory a cesty na tomto počítači. Zapínejte jen v '
+        'případě potřeby. Změnit lze jen zde.',
+        'Daje zdalnemu adminowi programy, pliki i ścieżki na tym komputerze. Włączać tylko w razie '
+        'potrzeby. Zmiana tylko tutaj.',
+        'Dá a um admin remoto programas, ficheiros e caminhos neste computador. Ligar só quando for '
+        'preciso. Só se altera aqui.',
+        'Dà a un admin remoto programmi, file e percorsi di questo computer. Attivare solo se serve. '
+        'Modificabile solo qui.',
+        'Даёт удалённому админу программы, файлы и пути на этом компьютере. Включать только при '
+        'необходимости. Изменить можно только здесь.',
+        'Дає віддаленому адміну програми, файли й шляхи на цьому компʼютері. Вмикати лише за '
+        'потреби. Змінити можна лише тут.',
+        'Da a un admin remoto programas, archivos y rutas de este ordenador. Activar solo si hace '
+        'falta. Solo se cambia aquí.'),
+    'rgui_confirm_rs_title': (
+        'Systeemtoegang op afstand toestaan',
+        'Autoriser l’accès système à distance',
+        'Povolit vzdálený přístup k systému',
+        'Zezwól na zdalny dostęp do systemu',
+        'Permitir acesso remoto ao sistema',
+        'Consentire l’accesso remoto al sistema',
+        'Разрешить удалённый доступ к системе',
+        'Дозволити віддалений доступ до системи',
+        'Permitir el acceso remoto al sistema'),
+    'rgui_confirm_remote_system': (
+        'Een externe admin kan dan programma\'s op deze computer starten en bestanden lezen en schrijven, met '
+        'de rechten van het PoPT-proces, ook de bestanden met wachtwoord-hashes en sleutels. Alleen '
+        'inschakelen als het nodig is.\n\nInschakelen?',
+        'Un admin à distance peut alors lancer des programmes sur cet ordinateur et lire et écrire des '
+        'fichiers, avec les droits du processus PoPT, y compris les fichiers avec les hachages de mots de '
+        'passe et les clés. À activer seulement si nécessaire.\n\nActiver ?',
+        'Vzdálený admin pak může na tomto počítači spouštět programy a číst a zapisovat soubory s právy '
+        'procesu PoPT, i soubory s hashi hesel a klíči. Zapínejte jen v případě potřeby.\n\nZapnout?',
+        'Zdalny admin może wtedy uruchamiać programy na tym komputerze oraz czytać i zapisywać pliki z '
+        'uprawnieniami procesu PoPT, także pliki z hashami haseł i kluczami. Włączać tylko w razie '
+        'potrzeby.\n\nWłączyć?',
+        'Um admin remoto pode então iniciar programas neste computador e ler e escrever ficheiros, com os '
+        'direitos do processo PoPT, também os ficheiros com hashes de palavras-passe e chaves. Ligar só '
+        'quando for preciso.\n\nLigar?',
+        'Un admin remoto può allora avviare programmi su questo computer e leggere e scrivere file, con i '
+        'diritti del processo PoPT, anche i file con gli hash delle password e le chiavi. Attivare solo se '
+        'serve.\n\nAttivare?',
+        'Удалённый админ сможет запускать программы на этом компьютере и читать и записывать файлы с '
+        'правами процесса PoPT, в том числе файлы с хешами паролей и ключами. Включать только при '
+        'необходимости.\n\nВключить?',
+        'Віддалений адмін зможе запускати програми на цьому компʼютері та читати й записувати файли з '
+        'правами процесу PoPT, зокрема файли з хешами паролів і ключами. Вмикати лише за '
+        'потреби.\n\nУвімкнути?',
+        'Un admin remoto podrá iniciar programas en este ordenador y leer y escribir archivos, con los '
+        'derechos del proceso PoPT, también los archivos con hashes de contraseñas y claves. Activar solo si '
+        'hace falta.\n\n¿Activar?'),
     'rgui_err_conn_ip': (
         'Fern-GUI: "Per adres" mag niet groter zijn dan "Verbindingen".',
         'GUI à distance : « Par adresse » ne peut pas dépasser « Connexions ».',

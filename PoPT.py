@@ -128,6 +128,9 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--web-step-up', choices=('on', 'off'), default=None,
                        help="--web gui: a remote admin enters the password again before secrets are shown "
                             "(10 minutes per login; default off)")
+    tools.add_argument('--web-remote-system', choices=('on', 'off'), default=None,
+                       help="--web gui: a remote admin may use programs, files and paths of this computer "
+                            "(default off; switch it on only when needed)")
     tools.add_argument('--node', metavar='on|off', choices=('on', 'off'), default=None,
                        help="switch the NET/ROM node on or off (with the next start; local only)")
     tools.add_argument('--node-call', metavar='CALL', default=None,
@@ -238,6 +241,7 @@ EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', 
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
               ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
               ('web_tls', '--web-tls', ('web',)), ('web_step_up', '--web-step-up', ('web',)),
+              ('web_remote_system', '--web-remote-system', ('web',)),
               ('local', '--local', ('import_cfg',)),
               ('node_call', '--node-call', ('node',)), ('node_alias', '--node-alias', ('node',)),
               ('node_qual', '--node-qual', ('node_link',)), ('converse_via', '--converse-via', ('converse_link',)),
@@ -257,8 +261,8 @@ def _level_names() -> str:
 
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
-    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'web_step_up', 'node_call', 'node_alias',
-                'node_qual', 'converse_bind', 'converse_port', 'get_cfg'):
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'web_step_up', 'web_remote_system',
+                'node_call', 'node_alias', 'node_qual', 'converse_bind', 'converse_port', 'get_cfg'):
         return value is not None
     return bool(value)
 
@@ -306,7 +310,7 @@ def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
                 or args.web_host is not None or args.web_tls is not None or args.web_step_up is not None
-                or args.extproc is not None or _dw_options(args)
+                or args.web_remote_system is not None or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
                 or args.dw_list_devices or args.release_ports
                 or args.converse_host or args.converse_link or args.converse_listen
@@ -379,10 +383,11 @@ def run_console_tools(args):
     if args.web:
         from core.console_web import run_web
         return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port, host=args.web_host,
-                       tls=args.web_tls, step_up=args.web_step_up)
+                       tls=args.web_tls, step_up=args.web_step_up, remote_system=args.web_remote_system)
     if args.web_port is not None or args.web_host is not None or args.web_tls is not None \
-            or args.web_step_up is not None:
-        print("--web-port/--web-host/--web-tls/--web-step-up only go with --web sys|bbs|gui on|off")
+            or args.web_step_up is not None or args.web_remote_system is not None:
+        print("--web-port/--web-host/--web-tls/--web-step-up/--web-remote-system only go with --web sys|bbs|gui "
+              "on|off")
         return 2
     if args.node:
         # K1 (Pi node audit): local only, the module checks like the GUI and audits

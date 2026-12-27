@@ -38,7 +38,11 @@ FIELDS = (
     # S4 secret_read (R69, KOORDINATION): the password again before a remote admin sees secrets; off by default,
     # only here at the core's computer (the section web is local only)
     ('step_up', 'bool', 'rgui_f_step_up'),
+    # S4 core_only (R70, SKIZZE_FERN_ADMIN_TRANSPORT 2.2): programs, files and paths of this computer for a remote
+    # admin; off by default, switched on only here and asked first with a warning (rgui_confirm_remote_system)
+    ('remote_system', 'bool', 'rgui_f_remote_system'),
 )
+SWITCHES = ('step_up', 'remote_system')     # the switches of SKIZZE 2.2 on this page: audited as gui_switch
 KEYS = tuple(f[0] for f in FIELDS)
 NEVER = ('allow_plain', 'behind_proxy')     # GUI_FORCED: not on this page
 
@@ -146,6 +150,22 @@ def switched_on(web_cfg, new_cfg) -> bool:
     if not new.get('enabled'):
         return False
     return not old.get('enabled') or (old.get('host'), old.get('port')) != (new.get('host'), new.get('port'))
+
+
+def remote_system_on(web_cfg, new_cfg) -> bool:
+    """ the save switches gui.remote_system on: asked first with the warning """
+    return area_of(new_cfg).get('remote_system') is True and area_of(web_cfg).get('remote_system') is not True
+
+
+def switch_changes(web_cfg, new_cfg) -> list:
+    """ [(switch, 'on'|'off' before, after)] of SWITCHES the save changes (audit gui_switch, SKIZZE §3) """
+    old, new = area_of(web_cfg), area_of(new_cfg)
+    out = []
+    for key in SWITCHES:
+        was, now = old.get(key) is True, new.get(key) is True
+        if was != now:
+            out.append((key, 'on' if was else 'off', 'on' if now else 'off'))
+    return out
 
 
 def address(form_or_area: dict) -> str:

@@ -1,0 +1,27 @@
+# PoPT CLI help (fern_gui, pt) - lines <= 79 chars, see data/help/README.txt
+@short GUI remota: a interface do PoPT a partir de outro computador
+@see WEB, SYSWEB
+A GUI remota comanda a estação a partir de outro computador. O acesso vem
+desligado (Definições › Serviços › GUI remota, sem GUI: PoPT.py --web gui
+on). Por omissão só escuta neste computador (127.0.0.1, porta 10083); outro
+endereço precisa de certificado e chave TLS.
+Entrada com o indicativo e a palavra-passe do System-Web (base de
+utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
+viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
+computador.
+Só no computador central: endereço, porta e TLS do acesso, ligar os
+interruptores desta página, levantar o bloqueio remoto e mais alguns
+comandos. À distância só o que estreita o acesso (um interruptor desligado,
+um limite mais baixo).
+«Permitir remotamente shell, computador e ficheiros» (desligado por omissão,
+--web-remote-system): só então um admin remoto pode iniciar programas e usar
+ficheiros e caminhos deste computador, com os direitos do PoPT, também
+ficheiros com hashes de palavras-passe e chaves. Ligar só quando for
+preciso.
+A GUI remota mostra palavras-passe e endereços ocultos (***). Um admin lê-os
+com «Mostrar», no máximo 30 vezes por hora; cada vez fica na auditoria. Com
+«Pedir de novo a palavra-passe» ligado (desligado por omissão,
+--web-step-up) a GUI remota pede aí e em comandos delicados a palavra-passe
+outra vez; vale 10 minutos por sessão.
+Cada papel muda à distância a própria palavra-passe com a antiga; as outras
+sessões da mesma conta terminam então.

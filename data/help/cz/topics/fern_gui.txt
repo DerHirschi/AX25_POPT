@@ -1,0 +1,24 @@
+# PoPT CLI help (fern_gui, cz) - lines <= 79 chars, see data/help/README.txt
+@short Vzdálené GUI: rozhraní PoPT z jiného počítače
+@see WEB, SYSWEB
+Vzdálené GUI ovládá stanici z jiného počítače. Přístup je ve výchozím stavu
+vypnutý (Nastavení › Služby › Vzdálené GUI, bez GUI: PoPT.py --web gui on).
+Ve výchozím stavu naslouchá jen na tomto počítači (127.0.0.1, port 10083);
+jiná adresa potřebuje certifikát a klíč TLS.
+Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
+práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
+admin smí skoro vše jako zde u počítače.
+Jen u hlavního počítače: adresa, port a TLS přístupu, zapnutí přepínačů této
+stránky, zrušení vzdáleného zámku a několik dalších příkazů. Na dálku jen
+to, co přístup zužuje (přepínač vypnout, mez snížit).
+„Povolit vzdáleně shell, počítač a soubory“ (výchozí vypnuto,
+--web-remote-system): teprve pak smí vzdálený admin spouštět programy a
+používat soubory a cesty tohoto počítače s právy PoPT, i soubory s hashi
+hesel a klíči. Zapínejte jen v případě potřeby.
+Hesla a adresy ukazuje vzdálené GUI skrytě (***). Admin je přečte tlačítkem
+„Zobrazit“, nejvýše 30× za hodinu; každé zobrazení je v auditu. Se zapnutým
+„Znovu vyžádat heslo“ (výchozí vypnuto, --web-step-up) se vzdálené GUI
+přitom i u citlivých příkazů zeptá na heslo znovu; platí 10 minut na
+přihlášení.
+Každá role mění na dálku své heslo se starým heslem; ostatní přihlášení
+téhož účtu pak skončí.

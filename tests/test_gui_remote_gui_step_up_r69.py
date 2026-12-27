@@ -83,7 +83,9 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         box = self.tab._widgets['step_up']
         self.assertIsInstance(box, ttk.Checkbutton)
         self.assertFalse(self.tab._vars['step_up'].get())
-        hint = get_strTab('rgui_hint_step_up', self.tab._lang, warning=False)
+        hint = get_strTab('rgui_short_step_up', self.tab._lang, warning=False)     # R70: a short line, the text
+        full = get_strTab('rgui_hint_step_up', self.tab._lang, warning=False)      # in full as the tooltip
+        self.assertIn(full, [t._text for t in self.tab._tooltips if t._widget is box])
         texts = [str(w.cget('text')) for w in box.master.winfo_children() if isinstance(w, ttk.Label)]
         self.assertIn(hint, texts)
 
