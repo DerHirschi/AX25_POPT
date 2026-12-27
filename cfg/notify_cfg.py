@@ -193,7 +193,7 @@ def target_details(cfg: dict, target: str) -> bool:
 
 
 # ---------------------------------------------------------------- checks of the settings page and the targets
-TOKEN_RE = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}$')     # Telegram bot token (core/notify/telegram.py)
+TOKEN_RE = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}\Z')     # Telegram bot token (core/notify/telegram.py)
 
 
 def valid_token(token) -> bool:

@@ -17,9 +17,10 @@ from cfg.schema.web import ENTRIES, GROUPS
 from cfg.web_cfg import AREAS, LOOPBACK_HOST, MAX_ALLOWED_HOSTS, normalize_web_cfg
 
 LOOPBACK_NAMES = ('localhost',)
-_HOSTNAME = re.compile(r'^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}'
-                       r'[A-Za-z0-9])?)*$')
-_HOST_PORT = re.compile(r'^(?P<name>[^:\s]+)(:(?P<port>\d{1,5}))?$')
+# R73 RE-DOLLAR: \Z, not '$' (it takes a trailing '\n')
+_HOSTNAME = re.compile(r'^(?=.{1,253}\Z)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}'
+                       r'[A-Za-z0-9])?)*\Z')
+_HOST_PORT = re.compile(r'^(?P<name>[^:\s]+)(:(?P<port>\d{1,5}))?\Z')
 
 
 def text_of(pair, lang: int) -> str:
