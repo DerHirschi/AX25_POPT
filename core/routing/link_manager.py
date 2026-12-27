@@ -80,6 +80,9 @@ class LinkManager:
                 prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
                 prev.no_export_via, prev.no_transit_with = peer.no_export_via, peer.no_transit_with
                 prev.export_self_only, prev.transit_self_only = peer.export_self_only, peer.transit_self_only
+                if prev.rx_gate != peer.rx_gate:
+                    prev.rx_since, prev.rx_lost = 0.0, False        # 3.5: the wait starts again
+                prev.rx_gate, prev.rx_timeout_min = peer.rx_gate, peer.rx_timeout_min
                 if prev.auto:
                     self._take_over_auto(prev)
                 peer = prev

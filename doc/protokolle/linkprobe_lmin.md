@@ -7,7 +7,7 @@
 | Owner | DEV-Core |
 | Code | `core/link_probe.py` (receiver: known measurers, requests, ACK), `core/routing/local_measure.py` (measurer L-), `core/routing/constants.py` (`LOCAL_P`, code `L-`), `ax25/ax25_l3/ax25Connection.py` (hold of the C-text, first input line), `cli/cli_main/cliMain.py` (ident flag `L`), `core/link_probe_ui_port.py` (facade) |
 | Layer | AX.25 L2 connect (SABM/UA/DISC) plus text lines in I frames (PID 0xF0) |
-| Tests | `tests/test_linkprobe_proto_p112.py` (lines), `tests/test_linkprobe_measurer_p112.py` (L-), `tests/test_linkprobe_receiver_p112.py` (receiver, requests, file; layer 2 in the two-station simulation), `tests/test_linkprobe_facade_p112.py`; independent tests by DEV-Testwache |
+| Tests | `tests/test_linkprobe_proto_p112.py` (lines), `tests/test_linkprobe_measurer_p112.py` (L-), `tests/test_linkprobe_receiver_p112.py` (receiver, requests, file; layer 2 in the two-station simulation), `tests/test_linkprobe_facade_p112.py`, `tests/test_linkprobe_rxgate_p112.py` (3.5); independent tests by DEV-Testwache |
 
 ## Kurzfassung (Deutsch)
 
@@ -177,6 +177,40 @@ the system log.
   requests for 90 days; its further requests are
   dropped without a log line per frame (only a throttled one).
 - Nothing is ever accepted or blocked automatically.
+
+### 3.5 Measuring only after reception (L+ and L-)
+
+A PoPT option of an L+ or L- link (user addition to PRIO 112; coordination decision): the next test connect
+comes only after a frame of the peer was heard. Nothing new goes on the air; the TNN syntax (`LINKS`, TNB) is
+unchanged, the option lives only in PoPT's link config.
+
+- Fields of the link: `rx_gate` `''` (off, factory) / `'ui'` (only UI frames: beacons, NODES, ID) / `'any'`
+  (every frame, also one of another connection); `rx_timeout_min` 10..1440, default 60. Other link types
+  never keep `rx_gate` (normalised to `''`). The link dialog: one check box (sets `'ui'`), a choice ui / any,
+  the time-out. Set through `routing.link_put` (admin, local only), strict: `rx_gate` exactly one of the three
+  values, `rx_timeout_min` an int in range.
+- What counts: a received frame (never an own one, never a port group copy) whose source has the **base call** of
+  the link with any SSID (link `MD2XYZ-15`, beacon from `MD2XYZ`), on the link's port (or the port group's
+  primary port), and on the link's path: with digis exactly over those digis in reverse order, all repeated; without
+  digis heard directly (no digi with the H bit). A frame over a foreign digi says nothing about our path.
+- Pace: MESSTIME stays the least distance. When the link is due, it measures only if a frame counted after the
+  start of the previous measurement, else it waits; the next such frame starts the measurement at the next tick
+  (one second). At most one measurement per MESSTIME. After a start of PoPT the first measurement also waits for
+  a frame. L- after the test connect is unchanged (3.2).
+- No frame: the last measured quality stays. After `rx_timeout_min` minutes without a frame that counts (counted
+  from the last such frame, or from the start of the wait) quality 0, route 0, link state down, `last_error`
+  `nothing heard` (as `no answer`). The next frame brings the next measurement and a value again; a successful
+  measurement clears the error.
+- Peer snapshot: `rx_gate`, `rx_timeout_min`, `heard_t` (time of the last frame that counts), `rx_waiting` (due,
+  but nothing heard).
+- Receive path: `AX25Port._mh_input` (received, not a copy) calls `RoutingEngine.heard_peer(port_ids, frame_conf)`
+  only when `rx_gate_index` is not empty: one dict lookup per frame, a time stamp, no queue, no log per frame.
+  The index (base call, port) -> links is rebuilt by the measurer every second. An error in the hook is one
+  throttled log line and never stops the frame.
+- Security: a forged beacon with the peer's call can only start the measurement that would come without the option
+  anyway (at most one per MESSTIME, no amplification). Suppressing it needs jamming, which already stops the
+  measurement itself. The hook holds no frame contents and nothing about third parties; the index is bounded by
+  the number of links.
 
 ## 4. States
 
@@ -349,7 +383,9 @@ Measurer (`core/routing/local_measure.py`, `RoutingEngine(popt_handler=None).lpl
 Requests to the core thread: `engine.links._requests` (`'measure'`, `'send_text'` with `(conn, bytes)`,
 `'disconnect_conn'`). Peer fields: `probe_state`, `last_rtt`, `last_rtt_data`, `probe_info`, `probe_req_sent`,
 `quality`, `last_error` (`'data not acknowledged'`). Constants `LISTEN_IP_S`, `LISTEN_RADIO_S`, `ACK_MAX_S`,
-`REQ_EVERY_S`. `foreign` is runtime state: a new `Peer` (restart, other type) starts with `''`.
+`REQ_EVERY_S`. 3.5: `RoutingEngine.heard_peer(port_ids, frame_conf)` (frame_conf keys `from_call`, `ctl_type`,
+`via_calls_str_c_bit`), `rx_gate_index` (built by `lplus.tick`), `LocalMeasure.counts(peer, frame_conf)`, Peer
+fields `rx_gate`, `rx_timeout_min`, `heard_t`, `rx_meas_t`, `rx_lost`. `foreign` is runtime state: a new `Peer` (restart, other type) starts with `''`.
 
 Facade (`core/link_probe_ui_port.py`): queries `linkprobe.requests`, `.known`, `.blocked`, `.settings`; commands
 `linkprobe.request_accept/request_reject/request_block(call, port_id)`, `.unblock(call)`,

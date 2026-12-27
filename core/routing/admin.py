@@ -322,7 +322,7 @@ class RoutingAdmin:
         call = norm_call(call)
         allowed = {'alias', 'typ', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info', 'constatus',
                    'no_export_via', 'no_transit_with', 'export_self_only',
-                   'transit_self_only'}
+                   'transit_self_only', 'rx_gate', 'rx_timeout_min'}
 
         def fnc(routing):
             for index, link in enumerate(routing.get('links', [])):

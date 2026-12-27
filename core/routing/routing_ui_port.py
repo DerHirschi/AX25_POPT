@@ -430,7 +430,8 @@ def _link_set(core, call, port_id, values):
 
 
 LINK_KEYS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
-             'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only')
+             'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only',
+             'rx_gate', 'rx_timeout_min')
 
 
 @command('routing.link_put', role='admin', slow=True, result=True, key='', local_only=True,
@@ -456,6 +457,14 @@ def _link_put(core, link, orig):
         raise ValueError('link.axip_port: 0..65535')
     if 'axip_ip' in link:
         _axip_host(link['axip_ip'])
+    from core.routing.config import RX_GATE_MODES, RX_TIMEOUT_RANGE
+    if 'rx_gate' in link and link['rx_gate'] not in RX_GATE_MODES:
+        raise ValueError("link.rx_gate: '', 'ui' or 'any'")
+    low, high = RX_TIMEOUT_RANGE
+    if 'rx_timeout_min' in link and (not isinstance(link['rx_timeout_min'], int)
+                                     or isinstance(link['rx_timeout_min'], bool)
+                                     or not low <= link['rx_timeout_min'] <= high):
+        raise ValueError(f'link.rx_timeout_min: {low}..{high}')
     clean = dict(link, call=_call(link.get('call'), 'link.call'), port_id=_port(link.get('port_id')))
     for key in ('digis', 'no_export_via', 'no_transit_with'):
         if key in clean:

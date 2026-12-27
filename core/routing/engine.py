@@ -190,6 +190,7 @@ class RoutingEngine:
         self._calls_waiting = 0           # run_locked() changes queued for the worker
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
+        self.rx_gate_index = {}   # PRIO 112 3.5: (base call, port_id) -> links with rx_gate (lplus.tick builds it)
         self.l3heard = L3Heard()  # TNN L3MHEARD
         self.admin = RoutingAdmin(self)     # CLI/GUI configuration changes
         self.ip = IpService(self)           # IP over NET/ROM / AX.25 (TNN IPROUTE)
@@ -870,6 +871,18 @@ class RoutingEngine:
         except Exception as ex:
             entry['error'] = str(ex)
         self.trace('RXUI?', _Heard(call, port_id), payload)
+
+    def heard_peer(self, port_ids, frame_conf: dict):
+        """ port thread, every received frame (PRIO 112, linkprobe_lmin.md 3.5): notes the time for a link that
+            measures only after reception. One dict lookup, no queue, no log; nothing to do without such links """
+        index = self.rx_gate_index
+        if not index:
+            return
+        base = str(frame_conf.get('from_call', '')).upper()
+        for port_id in port_ids:
+            for peer in index.get((base, port_id), ()):
+                if self.lplus.counts(peer, frame_conf):
+                    peer.heard_t = self.lplus.now()
 
     def on_ui_frame(self, port_id: int, frame_conf: dict):
         if not self.enabled:

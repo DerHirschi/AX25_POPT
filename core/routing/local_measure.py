@@ -19,6 +19,11 @@ and are posted into the worker queue.
 """
 import time
 
+
+def _norm(call) -> str:
+    call = str(call or '').upper()
+    return call[:-2] if call.endswith('-0') else call
+
 from cfg.logger_config import logger
 from core import link_probe_proto as lp
 from core.routing.config import IP_PORT_TYPES
@@ -61,10 +66,46 @@ class LocalMeasure:
     def measured(peer) -> bool:
         return peer.soll_typ in MEASURED_LOCAL and not peer.internal
 
+    # ---- measuring only after reception (PRIO 112 addition, linkprobe_lmin.md 3.5) -----------------
+    @staticmethod
+    def counts(peer, conf: dict) -> bool:
+        """ port thread: does this frame of the peer's base call open the next measurement? 'ui' only a UI frame;
+            the path: over exactly the link's digis (all repeated), without digis heard directly """
+        if peer.rx_gate == 'ui' and str(conf.get('ctl_type', '')) != 'UI':
+            return False
+        via = list(conf.get('via_calls_str_c_bit', []) or [])
+        if peer.digis:
+            path = [_norm(call) for call, _bit in via]
+            return path == list(reversed(peer.digis)) and all(bit for _call, bit in via)
+        return not any(bit for _call, bit in via)
+
+    def _gate_index(self):
+        index = {}
+        for peer in self.e.db.peers:
+            if peer.rx_gate and self.measured(peer) and peer.enabled:
+                index.setdefault((peer.call.split('-')[0], peer.port_id), []).append(peer)
+        self.e.rx_gate_index = {key: tuple(value) for key, value in index.items()}
+
+    def _gate_wait(self, peer, now: float) -> bool:
+        """ True: the link waits for a heard frame (no measurement now); after rx_timeout_min the quality is 0 """
+        if not peer.rx_since:
+            peer.rx_since = now
+        if peer.heard_t > peer.rx_meas_t:
+            return False
+        if not peer.rx_lost and now - max(peer.heard_t, peer.rx_since) >= peer.rx_timeout_min * 60:
+            peer.rx_lost = True
+            self.e.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
+            self.e.db.add_route(peer, peer.call, 0)
+            peer.set_link_state('down')
+            peer.last_error = 'nothing heard'
+            logger.info(f'Routing: {peer.call} nothing heard for {peer.rx_timeout_min} min, quality 0')
+        return True
+
     # ---- worker thread ------------------------------------------------------
     def tick(self):
         """local_flex_srv(): every second."""
         now = self.now()
+        self._gate_index()
         for peer in self.e.db.peers:
             if not self.measured(peer) or not peer.enabled:
                 continue
@@ -83,6 +124,9 @@ class LocalMeasure:
             if peer.rtt_time > 0:
                 peer.rtt_time -= 1
                 continue
+            if peer.rx_gate and self._gate_wait(peer, now):
+                continue                                # 3.5: due, but nothing of the peer heard yet
+            peer.rx_meas_t, peer.rx_lost = now, False
             peer.rttstart = self.e.tic10() or 1
             self._started[peer.key] = now
             self.e.links.request('measure', peer)
@@ -155,7 +199,7 @@ class LocalMeasure:
         peer.last_rtt = rtt
         if not confirmed:
             peer.last_error = 'data not acknowledged'
-        elif peer.last_error == 'data not acknowledged':
+        elif peer.last_error in ('data not acknowledged', 'nothing heard'):
             peer.last_error = ''
         self.e.history.rtt(peer.call, rtt)
         peer.stats['tx_rtt'] += 1
