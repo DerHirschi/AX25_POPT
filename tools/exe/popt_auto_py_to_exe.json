@@ -1311,6 +1311,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "prp.prp_shell.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "prp.prp_ui_port"
     },
     {
