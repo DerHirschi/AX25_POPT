@@ -99,7 +99,10 @@ class TestF5AlwaysAsks(unittest.TestCase):
     PW_CMDS = (('userdb.prp_password_set', {'password': PW}), ('userdb.sys_password_set', {'password': PW}),
                ('userdb.mail_pw_set', {'password': PW}), ('userdb.mail_pw_clear', {}),
                ('userdb.telnet_access_set', {'mode': 'password', 'password': PW}),
-               ('userdb.telnet_password_clear', {}))
+               ('userdb.telnet_password_clear', {}),
+               # SECURITY>KOORDINATION-462: the GUI password cleared, the mail server password, entry_set pw fields
+               ('userdb.sysweb_password_clear', {}), ('bbs.mailsrv_set_pw', {'password': PW}),
+               ('userdb.entry_set', {'fields': {'sys_pw': PW}}), ('userdb.entry_set', {'fields': {'bbs_pw': ''}}))
 
     def test_other_passwords_of_another_admin_always(self):
         for name, extra in self.PW_CMDS:
@@ -116,8 +119,23 @@ class TestF5AlwaysAsks(unittest.TestCase):
             for call in ('MD3CCC', 'MD9NEW', OWN, OWN + '-7'):
                 with self.subTest(name=name, call=call):
                     args = dict(extra, call=call)
-                    self.assertEqual(self.need(name, **args), 'switch')       # STEP_UP by name: gui.step_up
+                    self.assertNotEqual(self.need(name, **args), 'always')    # the switch (or nothing) as before
                     self.assertIsNone(net_admin.plan_notice(_entry(name), args, self.rec))
+
+    def test_entry_set_without_a_password_field_is_no_f5(self):
+        args = {'call': 'MD2BBB', 'fields': {'Name': 'x'}}
+        self.assertEqual(rm.f5_action('userdb.entry_set', args, OWN, self.db), '')
+        self.assertNotEqual(self.need('userdb.entry_set', **args), 'always')
+
+    def test_every_password_command_is_known(self):
+        """ ratchet: a facade command whose name says password (pw, password) is F5 or named here with a reason """
+        import re
+        from core.ui_port import areas
+        from core.ui_port.commands import COMMANDS
+        areas.load()
+        not_f5 = {'gui.own_password_set': 'the own password, with the old one (D)'}
+        names = {n for n in COMMANDS if re.search(r'(^|[._])(pw|password)([._]|$)', n)}
+        self.assertEqual(sorted(n for n in names if n not in rm.F5_CMDS and n not in not_f5), [])
 
     def test_telnet_mode_alone_is_no_password(self):
         args = {'call': 'MD2BBB', 'mode': 'off', 'password': ''}

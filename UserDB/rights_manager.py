@@ -465,10 +465,16 @@ def own_account_hit(cmd: str, args: dict, own_base: str, user_db=None) -> bool:
 
 
 # KOORDINATION R71 (after SECURITY>KOORDINATION-458): F5 also covers the other passwords of another admin's call -
-# SYS, PRP, mail and telnet; set or cleared. telnet_access_set counts only with a password (a mode alone is none)
+# SYS, PRP, mail and telnet; set or cleared. telnet_access_set counts only with a password (a mode alone is none).
+# SECURITY>KOORDINATION-462 SOLL: the GUI/system web password cleared too, and every other way to a password of
+# that call: the BBS mail server password (bbs.mailsrv_set_pw) and the fields sys_pw / bbs_pw of
+# userdb.entry_set (ENTRY_PW_FIELDS, set or emptied). Not passwords of an account: access switches
+# (mail_access_set, mailsrv_set_access), sync and PRP UI keys (udbsync.*, prp.ui_key_*), chan.priv_login
 F5_PASSWORD_CMDS = frozenset({'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set',
-                              'userdb.mail_pw_clear', 'userdb.telnet_access_set', 'userdb.telnet_password_clear'})
-F5_CMDS = frozenset({'userdb.sysweb_access_set'}) | F5_PASSWORD_CMDS
+                              'userdb.mail_pw_clear', 'userdb.telnet_access_set', 'userdb.telnet_password_clear',
+                              'userdb.sysweb_password_clear', 'bbs.mailsrv_set_pw'})
+ENTRY_PW_FIELDS = ('sys_pw', 'bbs_pw')
+F5_CMDS = frozenset({'userdb.sysweb_access_set', 'userdb.entry_set'}) | F5_PASSWORD_CMDS
 
 
 def f5_action(cmd: str, args: dict, own_base: str, user_db=None, global_rights=None) -> str:
@@ -487,6 +493,11 @@ def f5_action(cmd: str, args: dict, own_base: str, user_db=None, global_rights=N
         return ''                       # the own account: own_account_hit (core_only) or the switch
     entry = user_db.get_entry(base, add_new=False)
     stored_role = str(getattr(entry, 'gui_role', '') or '') if entry is not None else ''
+    if cmd == 'userdb.entry_set':
+        fields = args.get('fields')
+        if stored_role != 'admin' or not isinstance(fields, dict):
+            return ''
+        return 'admin_pw' if any(key in fields for key in ENTRY_PW_FIELDS) else ''
     if cmd in F5_PASSWORD_CMDS:
         if stored_role != 'admin':
             return ''
