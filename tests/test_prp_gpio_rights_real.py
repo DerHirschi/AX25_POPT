@@ -167,6 +167,24 @@ class CliRealRightsTest(Base):
         self.assertIn('SYS', self.run_cmd(self.cli(BOTH, sysop=False), 'SET 17 1 60'))
         self.assertEqual(self.gpio.writes, [])
 
+    def test_without_login_the_rights_path_refuses(self):
+        """ RECHTE>PRP-9: not only the SYS check of the command - the real rights path itself refuses without the
+        login, also for a call with both own rights; counter-check with the login """
+        rm = self.manager(self.entries)
+        for item in ('gpio_read', 'gpio_set'):
+            with self.subTest(item=item):
+                self.assertIs(rm.is_cli_right(BOTH, item, False), False)
+                self.assertIs(rm.is_cli_right(BOTH, item, True), True)
+                self.assertIs(self.cli(BOTH, sysop=False).sysop_right(item, login_too=True), False)
+                self.assertIs(self.cli(BOTH, sysop=True).sysop_right(item, login_too=True), True)
+        c = self.cli(BOTH, sysop=False)
+        svc = c._gpio_cmds._service()                     # the CLI's GpioService, its rights without the login
+        with self.assertRaises(Exception) as ctx:
+            svc.set_pins(BOTH, [(17, 1, 60)], 'cli')
+        self.assertEqual(getattr(ctx.exception, 'status', None), P.ST_NO_READ_RIGHT)
+        self.assertEqual(self.gpio.writes, [])
+        self.assertEqual(self.audit.entries[-1][2]['result'], 'NO_READ_RIGHT')
+
 
 if __name__ == '__main__':
     unittest.main()
