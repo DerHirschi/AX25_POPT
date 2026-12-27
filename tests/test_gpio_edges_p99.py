@@ -5,6 +5,7 @@ Checks: INPUT ONLY (no output flag, no bias, no value written), debounce, hold, 
 EBUSY refused, lost events, the end closes everything. Plan: DEV-Direwolf/planung/P99_GPIO_PLAN.md.
 """
 import errno
+import os
 import struct
 import unittest
 
@@ -201,6 +202,24 @@ class Inputs(unittest.TestCase):
         t = self.inp._thread
         self.inp.stop(1.0)
         self.assertFalse(t.is_alive())
+
+
+class NotLinux(unittest.TestCase):
+    def test_imports_without_fcntl_and_refuses(self):
+        """ Windows / the exe (KOORDINATION, test_windows_import_guard): the module imports, EdgeInputs() refuses,
+            the edge service falls back (no ImportError at the core start) """
+        import subprocess
+        import sys
+        code = ("import sys\nsys.modules['fcntl'] = None\nsys.path.insert(0, '.')\nimport cli\n"
+                "from poptGPIO import gpio_edges as ge, edge_service as es\n"
+                "try:\n    ge.EdgeInputs()\nexcept OSError as e:\n    print('REFUSED', e.errno)\n"
+                "print('START', es.start_edge_inputs({1: {'parm_PortNr': 1, 'parm_dcd_source': 'gpio', "
+                "'parm_dcd_gpio_pin': 26}}), es.dcd_fallbacks())\n")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        res = subprocess.run([sys.executable, '-c', code], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             universal_newlines=True, timeout=120)
+        self.assertIn(f'REFUSED {errno.ENOSYS}', res.stdout, res.stderr[-2000:])
+        self.assertIn("START None {1: {'pin': 26, 'why': ['no_gpio']}}", res.stdout, res.stderr[-2000:])
 
 
 class NoWritePath(unittest.TestCase):

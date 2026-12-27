@@ -16,7 +16,6 @@ poptGPIO/gpio_ioctl.py. Plan: DEV-Direwolf/planung/P99_GPIO_PLAN.md.
 - No log line per edge (amount of log, no activity trail); requests, failures and the end are logged.
 """
 import errno
-import fcntl
 import os
 import select
 import struct
@@ -26,9 +25,14 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from cfg.logger_config import logger
 from poptGPIO.gpio_backend import LOG_TAG
-from poptGPIO.gpio_ioctl import (CONSUMER, FLAG_INPUT, GPIO_V2_GET_LINE_IOCTL, GPIO_V2_LINE_GET_VALUES_IOCTL,
-                                 OFS_REQ_CONFIG, OFS_REQ_CONSUMER, OFS_REQ_NUM_LINES, SIZE_LINE_REQUEST,
-                                 _open, find_soc_chip, pack_values, request_fd, unpack_values)
+try:        # Linux only (fcntl, the GPIO character device): elsewhere (Windows, the exe) the module imports, but
+    import fcntl    # EdgeInputs() refuses (edge_service: the port falls back to the Dire Wolf lines)
+    from poptGPIO.gpio_ioctl import (CONSUMER, FLAG_INPUT, GPIO_V2_GET_LINE_IOCTL, GPIO_V2_LINE_GET_VALUES_IOCTL,
+                                     OFS_REQ_CONFIG, OFS_REQ_CONSUMER, OFS_REQ_NUM_LINES, SIZE_LINE_REQUEST,
+                                     _open, find_soc_chip, pack_values, request_fd, unpack_values)
+except ImportError:
+    fcntl = None
+    CONSUMER = b'popt'      # = gpio_ioctl.CONSUMER (default argument below)
 
 # linux/gpio.h, enum gpio_v2_line_flag and struct gpio_v2_line_event
 FLAG_EDGE_RISING = 1 << 4
@@ -130,8 +134,12 @@ class EdgeInputs:
     """ the edge inputs of PoPT: add() the pins, start() one reader thread, state()/busy_s() from any thread
         (stored state only), stop() at the end closes every line. Injectable os parts for tests. """
 
-    def __init__(self, chip=None, opener=_open, ioctl=fcntl.ioctl, closer=os.close, reader=os.read,
+    def __init__(self, chip=None, opener=None, ioctl=None, closer=os.close, reader=os.read,
                  selector=select.select, clock: Callable[[], float] = time.monotonic):
+        if fcntl is None and (opener is None or ioctl is None):
+            raise OSError(errno.ENOSYS, 'GPIO edge inputs: Linux only')
+        opener = opener if opener is not None else _open
+        ioctl = ioctl if ioctl is not None else fcntl.ioctl
         self._opener, self._ioctl, self._closer, self._read = opener, ioctl, closer, reader
         self._select, self._clock = selector, clock
         self._chip_spec = chip
