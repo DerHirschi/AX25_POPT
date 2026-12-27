@@ -394,14 +394,16 @@ class TestBbsLinkKept(unittest.TestCase):
 
     def test_kept_until_bbs_changed(self):
         from gui.guiMain.ui_events_tk import TkUiCollector
+        self.assertEqual(self.link.partner_states(), {})        # PRIO 98 R71: primed, the first read never waits
+        TkUiCollector._poll_async(self.col)
         for _ in range(10):
             self.assertEqual(self.link.partner_states(), {'MD2BBS': {'state': 'idle'}})
-        self.assertEqual(len(self.client.queries), 1)
+        self.assertEqual(len(self.client.queries), 0)
         self.client.values['bbs.partner_states'] = {'MD2BBS': {'state': 'connecting'}}
         self.link.on_bbs_changed('status')
         TkUiCollector._poll_async(self.col)
         self.assertEqual(self.link.partner_states(), {'MD2BBS': {'state': 'connecting'}})
-        self.assertEqual(len(self.client.queries), 1)
+        self.assertEqual(len(self.client.queries), 0)
 
     def test_partner_states_renewed_within_one_tab_refresh(self):
         """ live state without bbs_changed: kept shorter than the tabs' refresh (2 s), renewed without waiting """
@@ -413,12 +415,13 @@ class TestBbsLinkKept(unittest.TestCase):
         link = BbsLink(self.root)
         link._kept._clock = clock
         link.partner_states()
+        TkUiCollector._poll_async(self.col)              # the primed first answer
         self.client.values['bbs.partner_states'] = {'MD2BBS': {'state': 'connecting'}}
         clock.t += REFRESH_MS / 1000.0                  # the next refresh of the tab
         link.partner_states()                           # renews over query_async, shows the last value
         TkUiCollector._poll_async(self.col)
         self.assertEqual(link.partner_states(), {'MD2BBS': {'state': 'connecting'}})
-        self.assertEqual(len(self.client.queries), 1)   # one waiting query only, the first
+        self.assertEqual(len(self.client.queries), 0)   # PRIO 98 R71: not even the first one waits
 
     def test_no_answer_is_an_empty_dict(self):
         self.client.values['bbs.partner_states'] = None
