@@ -209,6 +209,22 @@ class TestDialog(unittest.TestCase):
         win._set_local()
         self.assertEqual(list(win._call_txt_inp.cget('values') or ()), [])
 
+    WIDTH_RESERVE = 24      # px: font metrics differ between machines (vps cut 6 px where ws had 4 px left)
+
+    def tight_rows(self, win) -> list:
+        """ rows of the dialog (with their padx) closer than WIDTH_RESERVE to the window's width """
+        main_f = win.winfo_children()[0]
+        out = []
+        for row in main_f.winfo_children():
+            if not row.winfo_ismapped():
+                continue
+            pad = row.pack_info().get('padx', 0)
+            pad = sum(int(p) for p in pad) if isinstance(pad, (tuple, list)) else 2 * int(pad)
+            need = row.winfo_reqwidth() + pad
+            if need > win.winfo_width() - self.WIDTH_RESERVE:
+                out.append((str(row), need, win.winfo_width()))
+        return out
+
     def test_fits_in_every_language(self):
         """ no scroll: the dialog at its own size shows everything, port mode and local mode, 11 languages, also
         with 10 % wider fonts """
@@ -229,6 +245,7 @@ class TestDialog(unittest.TestCase):
                                 win._set_local()
                             win.update()
                             self.assertEqual(guiCL_fit.overflow(win), [], (scale, lang, local))
+                            self.assertEqual(self.tight_rows(win), [], (scale, lang, local))
                         win.destroy_win()
         finally:
             for name, size in sizes.items():

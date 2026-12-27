@@ -98,7 +98,7 @@ class NewConnWin(PoPTToplevel):
         port_btn_frame.pack(  side=tk.TOP,    fill=tk.X, padx=10)
         dest_call_frame.pack( side=tk.TOP,    fill=tk.X, padx=20)
         self._axip_frame.pack(side=tk.TOP,    fill=tk.X, padx=20)
-        own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=62)
+        own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=20)     # was 62: cut 6 px at 10 % wider fonts (vps)
         lower_btn_frame.pack( side=tk.BOTTOM, fill=tk.X)
 
         ports = self._ports()
@@ -218,7 +218,7 @@ class NewConnWin(PoPTToplevel):
         ##################################################
         # CH-ID
         ch_id_frame = ttk.Frame(own_call_frame)
-        ch_id_frame.pack(side=tk.LEFT, padx=50)
+        ch_id_frame.pack(side=tk.LEFT, padx=25)                   # was 50 (same row, same reason)
         self._ch_id_frame = ch_id_frame
         ch_opt = self._main.guiChannels.get_all_free_channels()
         if not ch_opt:
