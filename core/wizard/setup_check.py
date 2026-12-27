@@ -410,19 +410,20 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
 def _check_mqtt(mqtt_cfg, paho=None) -> list:
     """ PRIO 107 (SKIZZE_MQTT_HA §2): MQTT switched on but it cannot work - paho-mqtt missing or older than 2.1,
     no broker - or the password goes in plain text over a network. Only while MQTT is on; no address in the texts.
-    paho: mqtt_client.paho_check state ('ok' / 'no_paho' / 'paho_old'), None = not known. """
+    paho: mqtt_client.paho_check state ('ok' / 'no_paho' / 'paho_old'), None = not known. Each opens the settings
+    page MQTT / Home Assistant (fix FIX_SETTINGS, area 'mqtt': gui/wizard/center_app.SETTINGS_PAGES, R72 step 6). """
     if not isinstance(mqtt_cfg, Mapping) or mqtt_cfg.get('enabled') is not True:
         return []
     out = []
     if paho == 'no_paho':
-        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_paho', (), '', 'mqtt'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_paho', (), FIX_SETTINGS, 'mqtt'))
     elif paho == 'paho_old':
-        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_paho_old', (), '', 'mqtt'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_paho_old', (), FIX_SETTINGS, 'mqtt'))
     host = str(mqtt_cfg.get('host') or '').strip()
     if not host:
-        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_host', (), '', 'mqtt'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_host', (), FIX_SETTINGS, 'mqtt'))
     elif mqtt_cfg.get('tls') is not True and mqtt_cfg.get('mqtt_pass') and not _is_loopback_host(host):
-        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_plain_pass', (), '', 'mqtt'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_plain_pass', (), FIX_SETTINGS, 'mqtt'))
     return out
 
 

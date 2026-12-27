@@ -220,19 +220,34 @@ class TestSetupCheck(unittest.TestCase):
                 text.format()
         self.assertIn('2.1', STR_TABLE_WIZARD['wz_ck_mqtt_no_paho'][0])
 
+    def test_every_finding_opens_the_mqtt_page(self):
+        """ R72 step 6 (KOORDINATION, LISTEN_ABGLEICH_R72 #2): the fix button opens Settings > MQTT / Home Assistant """
+        from gui.wizard import center_app
+        found = setup_check._check_mqtt(self.on(host=''), 'no_paho') + setup_check._check_mqtt(self.on(), 'paho_old') \
+            + setup_check._check_mqtt(self.on(mqtt_pass=SECRET), 'ok')
+        self.assertEqual(sorted(f.text_key for f in found), ['wz_ck_mqtt_no_host', 'wz_ck_mqtt_no_paho',
+                                                            'wz_ck_mqtt_paho_old', 'wz_ck_mqtt_plain_pass'])
+        for finding in found:
+            self.assertEqual((finding.fix, finding.area), (setup_check.FIX_SETTINGS, 'mqtt'), finding)
+            self.assertEqual(center_app.fix_target(finding), 'settings:mqtt_settings')
+
     def test_check_popt_cfg_asks_paho_only_when_on(self):
         from unittest import mock
+        import inspect
+        real_check = setup_check.check_setup
         calls = []
         cfg = mock.MagicMock()
         cfg.get_mqtt_cfg.return_value = getNew_mqtt_cfg()
         with mock.patch.object(paho_check, 'paho_state', lambda: calls.append(1) or 'no_paho'), \
                 mock.patch.object(setup_check, 'check_setup', lambda *a: a):
+            # by name: check_setup has grown behind mqtt_paho (R72 PRIO 106 prp_cfg, gpio_cfg ...)
+            at = list(inspect.signature(real_check).parameters).index('mqtt_paho')
             args = setup_check.check_popt_cfg(cfg, beacon_switch=True)
             self.assertEqual(calls, [])
-            self.assertIsNone(args[-1])
+            self.assertIsNone(args[at])
             cfg.get_mqtt_cfg.return_value = self.on()
             args = setup_check.check_popt_cfg(cfg, beacon_switch=True)
-            self.assertEqual((calls, args[-1]), ([1], 'no_paho'))
+            self.assertEqual((calls, args[at]), ([1], 'no_paho'))
 
 
 class TestNoSecretInLogs(unittest.TestCase):

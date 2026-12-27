@@ -62,7 +62,8 @@ SETTINGS_PAGES = {'station': 'stat_settings', 'port': 'port', 'beacon': 'beacon_
                   'aprs': 'port',       # wz_ck_aprs_axip: AXIP ports without a target - the port settings
                   'ft': 'port',         # wz_ck_pb_tx_nobaud: the baud rate of a port
                   'gpio': 'GPIO',       # R72 PRIO 106: remote GPIO releases (frame 'Fern-GPIO' of the GPIO page)
-                  'prp': 'prp_settings'}    # R72 PRIO 106: 'PRP over UI' and the pair keys
+                  'prp': 'prp_settings',    # R72 PRIO 106: 'PRP over UI' and the pair keys
+                  'mqtt': 'mqtt_settings'}  # R72 PRIO 107 step 6: the 4 MQTT findings, page MQTT / Home Assistant
 SETTINGS_PAGE_SEP = ':'
 ROUTING_AREA, ROUTING_PAGE = 'config', 'ip'     # R71 gap audit L1: routing window, Configuration > IP
 
