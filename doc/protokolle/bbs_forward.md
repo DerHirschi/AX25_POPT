@@ -1110,15 +1110,18 @@ args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H addres
                                       auto_path, balance), else local | no_route | retry | bad_address
        refused,                       with bad_address: the text key of the address check, else ''
        steps:        [{partner, reason, arg}]   the trace, in the order of the partner list
-       alternatives: [{partner, reason, arg}]   other partners of the trace that would take it
+       alternatives: [{partner, reason, arg}]   other partners that would take it: from the trace, else reason
+                                                'reroute' - not held, not down, no block rule (rw.refuses with
+                                                the global blocks, as the reroute of 3.8); only with a partner
        blocked:      [{partner, why}]           why: a block rule of the trace (call_block, bbs_block, h_block,
                                                 global_block, pn_off), held (blocked by the sysop) or down
                                                 (only errors for fwd_balance_fail_h, 3.18)}
 ```
 
-* The lookup stops at its first hit like the forward does: partners after it are not in `steps`.
+* The lookup stops at its first hit like the forward does: partners after it are `after_pick` in `steps`.
 * Texts: `get_strTab('bbs_rw_' + reason)` / `('bbs_rw_' + why)`; the keys `bbs_rw_local`, `bbs_rw_no_route`,
-  `bbs_rw_retry`, `bbs_rw_bad_address`, `bbs_rw_held` and `bbs_rw_down` are new in R71 (11 languages).
+  `bbs_rw_retry`, `bbs_rw_bad_address`, `bbs_rw_held`, `bbs_rw_down` and `bbs_rw_reroute` are new in R71 (11
+  languages).
 * Only BBS calls, H addresses, text keys and numbers: no user call, BID, subject, IP or port (`arg` is the
   matching rule value of the partner settings: a call, BBS or H part, at most 40 characters).
 * BBS off: the job fails (`BBS is off`).

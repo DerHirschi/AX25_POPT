@@ -3935,7 +3935,8 @@ class BBS:
                 (direct, rule_call, rule_bbs, rule_h, auto_path, balance) or local / no_route / retry /
                 bad_address (then refused: the text key of the address check, else ''),
                 steps [{partner, reason, arg}] the trace in the order of the partner list,
-                alternatives [{partner, reason, arg}] other partners that would take it,
+                alternatives [{partner, reason, arg}] other partners that would take it: in the trace, or
+                    reason 'reroute' (not held, not down, no block rule: rw.refuses, as a reroute of 3.8),
                 blocked [{partner, why}] why: 'held' (sysop block), 'down' (58d) or a block rule of the trace}
             Text keys: 'bbs_rw_' + reason / why. """
         now = time.time() if now is None else now
@@ -3945,6 +3946,7 @@ class BBS:
         partner = str(out.get('partner') or '')
         status, hours = self._st(), self._balance_hours()
         seen, steps, alternatives, blocked = set(), [], [], []
+        out_of_order = set()
         for e in trace:
             call = str(e.get('partner') or '').upper()
             if not call:
@@ -3956,12 +3958,24 @@ class BBS:
             seen.add(call)
             if step['reason'] in self.ROUTE_WHY_BOX_BLOCKS:
                 blocked.append({'partner': call, 'why': step['reason']})
+                out_of_order.add(call)
         for call in self._fwd_cfg or {}:
             call = str(call).upper()
             if status.is_blocked(call):
                 blocked.append({'partner': call, 'why': 'held'})
+                out_of_order.add(call)
             elif status.is_down(call, hours, now):
                 blocked.append({'partner': call, 'why': 'down'})
+                out_of_order.add(call)
+        if partner:
+            # the lookup stops at its first hit: who else would take it on a reroute (3.8, the block rules only)
+            msg = dict(message_type='P', receiver='SYSOP', recipient_bbs=at_full, recipient_bbs_call=box, path=[])
+            blocks = self._global_block_list('block_bbs', 'block_call', 'reject_bbs', 'reject_call')
+            taken = {a['partner'] for a in alternatives} | {partner} | out_of_order
+            for call, p_cfg in list((self._fwd_cfg or {}).items()):
+                call = str(call).upper()
+                if call not in taken and not rw.refuses(call, p_cfg, msg, (), blocks)[0]:
+                    alternatives.append({'partner': call, 'reason': rw.REROUTE_TAKES, 'arg': ''})
         reason, refused = str(out.get('reason') or ''), ''
         if partner:
             hit = next((e for e in trace if e.get('ok') and e.get('partner') == partner), {})

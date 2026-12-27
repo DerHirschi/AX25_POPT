@@ -59,6 +59,11 @@ class TestRouteWhyBox(unittest.TestCase):
         self.assertIn(('MD2OFF', 'down'), why)
         self.assertIn(('MD7BLK', 'h_block'), why)
         self.assertNotIn(res['partner'], {a['partner'] for a in res['alternatives']})
+        # MD4HUB takes it; MD6HUB (held), MD2OFF (pn off, down) and MD7BLK (H block) are no alternative
+        self.assertEqual(res['alternatives'], [])
+        b._status.unblock('MD6HUB')
+        res = self.ask(b, 'MD5BBS.#BY.DEU.EU')
+        self.assertEqual(res['alternatives'], [{'partner': 'MD6HUB', 'reason': 'reroute', 'arg': ''}])
 
     def test_no_route_and_bad_address(self, _sys):
         res = self.ask(wbox(fwd_cfg={'MD2OFF': part(pn_fwd=False)}), 'MD5BBS.#BY.DEU.EU')
@@ -70,7 +75,7 @@ class TestRouteWhyBox(unittest.TestCase):
     def test_every_reason_has_a_text(self, _sys):
         for reason in ('direct', 'rule_h', 'rule_bbs', 'rule_call', 'auto_path', 'balance', 'local', 'no_route',
                        'retry', 'bad_address', 'held', 'down', 'h_block', 'call_block', 'bbs_block', 'global_block',
-                       'pn_off'):
+                       'pn_off', 'reroute'):
             for lang in range(11):
                 self.assertNotEqual(get_strTab('bbs_rw_' + reason, lang), 'bbs_rw_' + reason, (reason, lang))
 
