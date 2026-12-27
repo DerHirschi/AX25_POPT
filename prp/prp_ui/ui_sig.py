@@ -97,6 +97,9 @@ def make_obj_tag(key: bytes, frm, to, opt: int, typ: int, oid: bytes, counter: i
 
 class UISigStore:
     """ keys and counters of all pairs; thread-safe. Every change goes to disk before it takes effect. """
+    LOG_NAME = 'PRP-UI'
+    OFF_TEXT = 'UI datagrams off'
+    FILE_KEY = 'key'                        # name of the key field in the file (the shell: 'pair_key', MUSS 2)
 
     def __init__(self, path: str, clock=time.time, security=None):
         self._path = path
@@ -123,7 +126,7 @@ class UISigStore:
             if not isinstance(pairs, dict):
                 raise ValueError('no pairs')
             for pid, entry in pairs.items():
-                key = parse_key(entry.get('key', '')) if isinstance(entry, dict) else None
+                key = parse_key(entry.get(self.FILE_KEY, '')) if isinstance(entry, dict) else None
                 ctr = entry.get('ctr', {}) if isinstance(entry, dict) else None
                 if key is None or not isinstance(ctr, dict) or not all(
                         isinstance(v, int) and 0 <= v <= CTR_MAX for v in ctr.values()):
@@ -134,13 +137,14 @@ class UISigStore:
             # until the sysop looks at it (the file stays as it is)
             self._pairs = {}
             self._broken = True
-            logger.error(f"PRP-UI: {os.path.basename(self._path)} not readable ({type(ex).__name__}), "
-                         f"UI datagrams off until the file is fixed or removed")
+            logger.error(f"{self.LOG_NAME}: {os.path.basename(self._path)} not readable ({type(ex).__name__}), "
+                         f"{self.OFF_TEXT} until the file is fixed or removed")
 
     def _save(self):
         """ atomic, 0600, fsync; OSError goes to the caller """
         tmp = self._path + '.tmp'
-        data = json.dumps({'version': FILE_VERSION, 'pairs': self._pairs}, ensure_ascii=True, indent=1)
+        pairs = {pid: {self.FILE_KEY: e['key'], 'ctr': e['ctr']} for pid, e in self._pairs.items()}
+        data = json.dumps({'version': FILE_VERSION, 'pairs': pairs}, ensure_ascii=True, indent=1)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:

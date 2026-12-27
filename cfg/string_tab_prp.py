@@ -2888,6 +2888,158 @@ STR_TABLE_PRP.update({
                        'Chave para {} removida.', 'Chiave per {} rimossa.', 'Ключ для {} удалён.',
                        'Ключ для {} видалено.', 'Clave para {} eliminada.'),
 })
+# PRIO 77 K1: settings sub tab "Console" (gui/settings/prp_shell_section.py)
+# order: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES (complete tuples, not part of _TR_PRPA)
+STR_TABLE_PRP.update({
+    'prp_sh_tab': ('Konsole', 'Console', 'Console', 'Console', 'Konzole', 'Konsola', 'Consola', 'Console',
+                   'Консоль', 'Консоль', 'Consola'),
+    'prp_sh_title': ('Linux-Konsole über PRP-Admin', 'Linux console over PRP admin', 'Linux-console via PRP-beheer',
+                     'Console Linux par l\'admin PRP', 'Linuxová konzole přes PRP admin',
+                     'Konsola Linux przez admin PRP', 'Consola Linux pelo admin PRP',
+                     'Console Linux tramite admin PRP', 'Консоль Linux через PRP-админ',
+                     'Консоль Linux через PRP-адмін', 'Consola Linux por el admin PRP'),
+    'prp_sh_enabled': ('Konsole für die folgenden Rufzeichen erlauben (nur Linux, nie als root)',
+                       'Allow the console for the calls below (Linux only, never as root)',
+                       'Console toestaan voor de roepnamen hieronder (alleen Linux, nooit als root)',
+                       'Autoriser la console pour les indicatifs ci-dessous (Linux seulement, jamais en root)',
+                       'Povolit konzoli pro značky níže (jen Linux, nikdy jako root)',
+                       'Zezwól na konsolę dla znaków poniżej (tylko Linux, nigdy jako root)',
+                       'Permitir a consola para os indicativos abaixo (só Linux, nunca como root)',
+                       'Consenti la console per i nominativi sotto (solo Linux, mai come root)',
+                       'Разрешить консоль для позывных ниже (только Linux, никогда от root)',
+                       'Дозволити консоль для позивних нижче (лише Linux, ніколи від root)',
+                       'Permitir la consola para los indicativos de abajo (solo Linux, nunca como root)'),
+    'prp_sh_hint': ('Wer die Konsole öffnet, hat vollen Zugriff als PoPT-Benutzer. Alles, was eingegeben und '
+                    'ausgegeben wird, ist über Funk für alle lesbar. Nötig sind beides: ein Konsolen-Schlüssel je '
+                    'Rufzeichen (an beiden Stationen hier eingetragen) und ein PRP-Passwort mit mindestens {} '
+                    'Zeichen.',
+                    'Whoever opens the console has full access as the PoPT user. Everything typed and shown can '
+                    'be read by everyone on the air. Both are needed: a console key per call (entered here at '
+                    'both stations) and a PRP password with at least {} characters.',
+                    'Wie de console opent, heeft volledige toegang als PoPT-gebruiker. Alles wat getypt en getoond '
+                    'wordt, is via de radio voor iedereen leesbaar. Beide zijn nodig: een consolesleutel per '
+                    'roepnaam (hier op beide stations ingevoerd) en een PRP-wachtwoord van minstens {} tekens.',
+                    'Qui ouvre la console a un accès complet en tant qu\'utilisateur PoPT. Tout ce qui est tapé '
+                    'et affiché est lisible par tous sur les ondes. Les deux sont nécessaires : une clé de console '
+                    'par indicatif (saisie ici sur les deux stations) et un mot de passe PRP d\'au moins {} '
+                    'caractères.',
+                    'Kdo otevře konzoli, má plný přístup jako uživatel PoPT. Vše, co se zadá a zobrazí, je '
+                    'rádiem čitelné pro všechny. Potřeba je obojí: klíč konzole pro každou značku (zadaný zde na '
+                    'obou stanicích) a heslo PRP s alespoň {} znaky.',
+                    'Kto otworzy konsolę, ma pełny dostęp jako użytkownik PoPT. Wszystko, co wpisane i '
+                    'wyświetlone, jest przez radio czytelne dla wszystkich. Potrzebne jest jedno i drugie: klucz '
+                    'konsoli dla każdego znaku (wpisany tutaj na obu stacjach) i hasło PRP o długości co najmniej '
+                    '{} znaków.',
+                    'Quem abre a consola tem acesso total como utilizador PoPT. Tudo o que é escrito e mostrado é '
+                    'legível por todos no ar. São precisos os dois: uma chave de consola por indicativo '
+                    '(introduzida aqui nas duas estações) e uma palavra-passe PRP com pelo menos {} caracteres.',
+                    'Chi apre la console ha accesso completo come utente PoPT. Tutto ciò che viene digitato e '
+                    'mostrato è leggibile da tutti via radio. Servono entrambi: una chiave della console per '
+                    'nominativo (inserita qui su entrambe le stazioni) e una password PRP di almeno {} caratteri.',
+                    'Кто откроет консоль, получает полный доступ от имени пользователя PoPT. Всё введённое и '
+                    'выведенное читается всеми в эфире. Нужно и то, и другое: ключ консоли для каждого позывного '
+                    '(введён здесь на обеих станциях) и пароль PRP не короче {} знаков.',
+                    'Хто відкриє консоль, має повний доступ від імені користувача PoPT. Усе введене й виведене '
+                    'читається всіма в ефірі. Потрібне і те, і те: ключ консолі для кожного позивного (введений '
+                    'тут на обох станціях) і пароль PRP щонайменше з {} знаків.',
+                    'Quien abre la consola tiene acceso completo como usuario de PoPT. Todo lo que se escribe y '
+                    'se muestra es legible por todos en el aire. Hacen falta las dos cosas: una clave de consola '
+                    'por indicativo (introducida aquí en las dos estaciones) y una contraseña PRP de al menos {} '
+                    'caracteres.'),
+    'prp_sh_calls': ('Admin-Rufzeichen (mit SSID)', 'Admin calls (with SSID)', 'Beheerroepnamen (met SSID)',
+                     'Indicatifs admin (avec SSID)', 'Značky správců (se SSID)', 'Znaki adminów (z SSID)',
+                     'Indicativos admin (com SSID)', 'Nominativi admin (con SSID)', 'Позывные админов (с SSID)',
+                     'Позивні адмінів (з SSID)', 'Indicativos admin (con SSID)'),
+    'prp_sh_idle_min': ('Leerlauf bis Ende (min)', 'Idle until end (min)', 'Inactief tot einde (min)',
+                        'Inactivité avant fin (min)', 'Nečinnost do konce (min)', 'Bezczynność do końca (min)',
+                        'Inatividade até ao fim (min)', 'Inattività fino alla fine (min)',
+                        'Простой до конца (мин)', 'Простій до кінця (хв)', 'Inactividad hasta el fin (min)'),
+    'prp_sh_session_h': ('Sitzung höchstens (h)', 'Session at most (h)', 'Sessie hoogstens (u)',
+                         'Session au plus (h)', 'Relace nejvýše (h)', 'Sesja najwyżej (h)', 'Sessão no máximo (h)',
+                         'Sessione al massimo (h)', 'Сеанс не дольше (ч)', 'Сеанс не довше (год)',
+                         'Sesión como máximo (h)'),
+    'prp_sh_out_kb': ('Ausgabe je Befehl (KB)', 'Output per command (KB)', 'Uitvoer per opdracht (KB)',
+                      'Sortie par commande (Ko)', 'Výstup na příkaz (KB)', 'Wyjście na polecenie (KB)',
+                      'Saída por comando (KB)', 'Output per comando (KB)', 'Вывод на команду (КБ)',
+                      'Вивід на команду (КБ)', 'Salida por orden (KB)'),
+    'prp_sh_rate_pct': ('Anteil der Sendezeit (%)', 'Share of air time (%)', 'Aandeel zendtijd (%)',
+                        'Part du temps d\'émission (%)', 'Podíl vysílacího času (%)', 'Udział czasu nadawania (%)',
+                        'Parte do tempo de emissão (%)', 'Quota del tempo di trasmissione (%)',
+                        'Доля эфирного времени (%)', 'Частка ефірного часу (%)', 'Parte del tiempo de emisión (%)'),
+    'prp_sh_admin': ('Admin-Rufzeichen', 'Admin call', 'Beheerroepnaam', 'Indicatif admin', 'Značka správce',
+                     'Znak admina', 'Indicativo admin', 'Nominativo admin', 'Позывной админа', 'Позивний адміна',
+                     'Indicativo admin'),
+    'prp_sh_warn_linux': ('Die Konsole gibt es nur unter Linux; hier wird sie abgelehnt.{}',
+                          'The console exists on Linux only; here it is refused.{}',
+                          'De console bestaat alleen onder Linux; hier wordt ze geweigerd.{}',
+                          'La console n\'existe que sous Linux ; ici elle est refusée.{}',
+                          'Konzole existuje jen pod Linuxem; zde je odmítnuta.{}',
+                          'Konsola istnieje tylko pod Linuksem; tutaj jest odrzucana.{}',
+                          'A consola só existe em Linux; aqui é recusada.{}',
+                          'La console esiste solo su Linux; qui viene rifiutata.{}',
+                          'Консоль есть только в Linux; здесь она отклоняется.{}',
+                          'Консоль є лише в Linux; тут її відхилено.{}',
+                          'La consola solo existe en Linux; aquí se rechaza.{}'),
+    'prp_sh_warn_root': ('PoPT läuft als root: Die Konsole wird abgelehnt. PoPT nie als root starten.{}',
+                         'PoPT runs as root: the console is refused. Never start PoPT as root.{}',
+                         'PoPT draait als root: de console wordt geweigerd. Start PoPT nooit als root.{}',
+                         'PoPT tourne en root : la console est refusée. Ne jamais lancer PoPT en root.{}',
+                         'PoPT běží jako root: konzole je odmítnuta. Nikdy nespouštějte PoPT jako root.{}',
+                         'PoPT działa jako root: konsola jest odrzucana. Nigdy nie uruchamiaj PoPT jako root.{}',
+                         'O PoPT corre como root: a consola é recusada. Nunca inicie o PoPT como root.{}',
+                         'PoPT gira come root: la console viene rifiutata. Non avviare mai PoPT come root.{}',
+                         'PoPT работает от root: консоль отклоняется. Никогда не запускайте PoPT от root.{}',
+                         'PoPT працює від root: консоль відхилено. Ніколи не запускайте PoPT від root.{}',
+                         'PoPT se ejecuta como root: la consola se rechaza. Nunca inicie PoPT como root.{}'),
+    'prp_sh_warn_sudo': ('Achtung: sudo geht ohne Passwort. Die Konsole ist damit root.{}',
+                         'Warning: sudo works without a password. The console is root with it.{}',
+                         'Let op: sudo werkt zonder wachtwoord. De console is daarmee root.{}',
+                         'Attention : sudo fonctionne sans mot de passe. La console est donc root.{}',
+                         'Pozor: sudo funguje bez hesla. Konzole je tím root.{}',
+                         'Uwaga: sudo działa bez hasła. Konsola jest przez to rootem.{}',
+                         'Atenção: o sudo funciona sem palavra-passe. A consola é assim root.{}',
+                         'Attenzione: sudo funziona senza password. La console è quindi root.{}',
+                         'Внимание: sudo работает без пароля. Консоль тем самым root.{}',
+                         'Увага: sudo працює без пароля. Консоль тим самим root.{}',
+                         'Atención: sudo funciona sin contraseña. La consola es así root.{}'),
+    'prp_sh_warn_groups': ('Achtung: Der PoPT-Benutzer ist in den Gruppen {} – darüber ist root erreichbar.',
+                           'Warning: the PoPT user is in the groups {} - root can be reached through them.',
+                           'Let op: de PoPT-gebruiker zit in de groepen {} – daarmee is root bereikbaar.',
+                           'Attention : l\'utilisateur PoPT est dans les groupes {} – root est accessible par là.',
+                           'Pozor: uživatel PoPT je ve skupinách {} – přes ně je dosažitelný root.',
+                           'Uwaga: użytkownik PoPT jest w grupach {} – przez nie można uzyskać roota.',
+                           'Atenção: o utilizador PoPT está nos grupos {} – por eles chega-se a root.',
+                           'Attenzione: l\'utente PoPT è nei gruppi {} – tramite essi si raggiunge root.',
+                           'Внимание: пользователь PoPT в группах {} – через них доступен root.',
+                           'Увага: користувач PoPT у групах {} – через них досяжний root.',
+                           'Atención: el usuario de PoPT está en los grupos {} – a través de ellos se llega a root.'),
+    'prp_sh_warn_check': ('Prüfung nicht möglich ({}).', 'Check not possible ({}).', 'Controle niet mogelijk ({}).',
+                          'Vérification impossible ({}).', 'Kontrola není možná ({}).', 'Sprawdzenie niemożliwe ({}).',
+                          'Verificação impossível ({}).', 'Controllo non possibile ({}).', 'Проверка невозможна ({}).',
+                          'Перевірка неможлива ({}).', 'Comprobación imposible ({}).'),
+    'prp_sh_warn_nocalls': ('Kein Admin-Rufzeichen eingetragen: Niemand kann die Konsole öffnen.',
+                            'No admin call entered: nobody can open the console.',
+                            'Geen beheerroepnaam ingevoerd: niemand kan de console openen.',
+                            'Aucun indicatif admin saisi : personne ne peut ouvrir la console.',
+                            'Není zadána značka správce: konzoli nikdo neotevře.',
+                            'Nie wpisano znaku admina: nikt nie otworzy konsoli.',
+                            'Nenhum indicativo admin introduzido: ninguém pode abrir a consola.',
+                            'Nessun nominativo admin inserito: nessuno può aprire la console.',
+                            'Позывной админа не введён: никто не откроет консоль.',
+                            'Позивний адміна не введено: ніхто не відкриє консоль.',
+                            'Ningún indicativo admin introducido: nadie puede abrir la consola.'),
+    'prp_sh_warn_pw': ('PRP-Passwort fehlt oder ist kürzer als {} Zeichen (Konsole abgelehnt): {}',
+                       'PRP password missing or shorter than {} characters (console refused): {}',
+                       'PRP-wachtwoord ontbreekt of is korter dan {} tekens (console geweigerd): {}',
+                       'Mot de passe PRP absent ou de moins de {} caractères (console refusée) : {}',
+                       'Heslo PRP chybí nebo je kratší než {} znaků (konzole odmítnuta): {}',
+                       'Brak hasła PRP lub krótsze niż {} znaków (konsola odrzucona): {}',
+                       'Palavra-passe PRP em falta ou com menos de {} caracteres (consola recusada): {}',
+                       'Password PRP mancante o più corta di {} caratteri (console rifiutata): {}',
+                       'Пароль PRP отсутствует или короче {} знаков (консоль отклонена): {}',
+                       'Пароль PRP відсутній або коротший за {} знаків (консоль відхилено): {}',
+                       'Contraseña PRP ausente o de menos de {} caracteres (consola rechazada): {}'),
+})
 for _key, _all in _EXT.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]

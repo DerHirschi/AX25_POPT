@@ -544,7 +544,8 @@ IMPORT_LOCAL_PATHS = {
                  ('own_call_guard', 'shared_ports')),
     # programs a remote sysop may run: a list for this machine; a foreign file must neither widen nor
     # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
-    'prp_cfg': (('admin_run_cmd_whitelist',), ('ui_obj_bc_from',), ('ui_obj_mode',)),   # CONFIG>PRP-23
+    'prp_cfg': (('admin_run_cmd_whitelist',), ('ui_obj_bc_from',), ('ui_obj_mode',),
+                ('admin_shell_calls',)),   # PRIO 104: who may open the shell (spec D.2)   # CONFIG>PRP-23
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
     'bbs_main': (('web_bl_dist',),
@@ -797,7 +798,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'log_cfg': (('dump_on',),),
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
-    'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',)),
+    'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',),
+                # PRIO 104 (spec D.2): the console and its root/transcript switches only locally
+                ('admin_shell',), ('admin_shell_root_ok',), ('admin_shell_transcript',)),
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
     # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
     # System-Web actions (stage B, SECURITY>WEB-30 1): switched on only locally in the GUI

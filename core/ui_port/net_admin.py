@@ -81,6 +81,7 @@ SAFE_REMOTE = {
 }
 
 PRP_SYSTEM_SUB_OPS = frozenset({'RUN_COMMAND', 'REBOOT', 'SHUTDOWN', 'FILE_DOWNLOAD', 'FILE_CHUNK_REQ'})
+PRP_CORE_ONLY_SUB_OPS = frozenset({'SHELL'})
 
 # step-up (SKIZZE §5; with gui.step_up on, default off): passwords, roles, accounts, security lists, import,
 # the openings of the rights, quitting PoPT and everything of REMOTE_SYSTEM
@@ -112,7 +113,10 @@ def _remote_lock_rule(args, rec):
 
 
 def _prp_admin_rule(args, rec):
-    return REMOTE_SYSTEM_TEXT if str(args.get('sub_op', '')) in PRP_SYSTEM_SUB_OPS else ''
+    sub_op = str(args.get('sub_op', ''))
+    if sub_op in PRP_CORE_ONLY_SUB_OPS:
+        return CORE_ONLY_TEXT               # PRIO 104 K-7: the console of another station, not from the net (yet)
+    return REMOTE_SYSTEM_TEXT if sub_op in PRP_SYSTEM_SUB_OPS else ''
 
 
 # ---------------------------------------------------------------------------------------------- accounts (DEV-Rechte)
@@ -299,6 +303,8 @@ def _cfg_rule(name):
         """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72) """
         for area, value in _cfg_items(name, args):
             old = _stored(area)
+            if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
+                return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
             if area == PRP_RUN_CMD_AREA and run_cmd_widened(old, value):
                 return REMOTE_SYSTEM_TEXT           # RUN_COMMAND starts programs here (SECURITY>PRP-66 TEIL 2)
             if area == 'web':
@@ -310,6 +316,16 @@ def _cfg_rule(name):
                 return REMOTE_SYSTEM_TEXT
         return ''
     return rule
+
+
+# PRIO 104 (spec prp.md D.2, SECURITY>PRP-64 MUSS 2): the PRP console is switched on at the core's computer only -
+# with gui.remote_system on as well, else one remote login would open a second, wider one
+PRP_AREA = 'prp_cfg'
+PRP_SHELL_PREFIX = 'admin_shell'
+
+
+def _is_shell_key(key) -> bool:
+    return isinstance(key, str) and key.startswith(PRP_SHELL_PREFIX)
 
 
 def _cfg_secret(key) -> bool:

@@ -10,7 +10,7 @@ from cfg.schema import LOCAL_FIELDS, remote_write_refused
 from .stat_text_const import STAT_TEXT_SUFFIX
 
 # PRIO 76 (SKIZZE_PRIO76 §5): PRP over UI ('ui_enabled', burst settings) is switched on locally only
-_PROTECTED_PRP_PREFIX = ('admin_run_cmd', 'ui_')
+_PROTECTED_PRP_PREFIX = ('admin_run_cmd', 'ui_', 'admin_shell')   # admin_shell: PRIO 104, spec D.2
 
 
 
@@ -29,7 +29,7 @@ def protected_cfg_reason(key: str):
     if reason:
         return reason
     if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
-        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND and PRP over UI are enabled locally only)"
+        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND, the console and PRP over UI are set locally only)"
     return None
 
 

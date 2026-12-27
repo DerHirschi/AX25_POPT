@@ -883,6 +883,10 @@ def getNew_PRP_cfg():
         ui_obj_passive=False,       # collect pieces of others' transfers (C.10)
         ui_obj_mode='passive',      # burst planner mode for object pieces (D3)
         ui_obj_bc_from=[],          # broadcast senders accepted (calls without SSID)
+        admin_shell=False,          # PRIO 104: line shell over PRP-Admin (off; local only, shell key per pair; spec D)
+        admin_shell_calls=[],       # admin calls with SSID allowed to open it ('all'/'*' do not count)
+        admin_shell_root_ok=False,  # PRIO 104 K-3: allow the shell while PoPT runs as root (off; local only)
+        admin_shell_transcript=False,   # PRIO 104 K-5: keep the shell output in data/prp_shell/ (off; local only)
     )
 
 def getNew_RightLevelTab():
