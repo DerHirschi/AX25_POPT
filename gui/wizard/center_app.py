@@ -176,6 +176,25 @@ def gpio_pairs(main_gui, prp_cfg=None):
     return [tuple(p[:2]) for p in answer['pairs'] if isinstance(p, (list, tuple)) and len(p) >= 2]
 
 
+def shell_pairs(main_gui, prp_cfg=None):
+    """ R72 (PRIO 104): the shell key pairs [(call, call)] of the PRP console for its findings, only while the
+    console is on; None (nothing said) when it is off, without an answer or with an unusable store (prp.shell_state) """
+    if prp_cfg is None:
+        prp_cfg = POPT_CFG.prp_cfg
+    if not isinstance(prp_cfg, dict) or prp_cfg.get('admin_shell') is not True:
+        return None
+    from gui.guiMain.ui_access import core_query
+    try:
+        answer = core_query(main_gui, 'prp.shell_state')
+    except Exception as ex:
+        logger.debug(f'Setup center: prp.shell_state: {ex!r}')
+        return None
+    if not isinstance(answer, dict) or answer.get('usable') is not True or answer.get('more') is True \
+            or not isinstance(answer.get('pairs'), list):
+        return None     # 'more': not every pair in the answer - a missing key could be one of the rest
+    return [tuple(p[:2]) for p in answer['pairs'] if isinstance(p, (list, tuple)) and len(p) >= 2]
+
+
 def shown_assistants(modules_cfg) -> tuple:
     """ N131 M2: the tiles of the GUI modules shown ('all': ASSISTANTS itself, nothing changes) """
     shown = tuple(a for a in ASSISTANTS if gui_modules.is_on('wizard', a[0], modules_cfg))
@@ -481,7 +500,8 @@ def open_setup_center(main_gui):
         win = SetupCenter(main_gui.main_win, lang=POPT_CFG.get_guiCFG_language(),
                           check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch(),
                                                                     uds_partners=uds_partners(main_gui),
-                                                                    gpio_pairs=gpio_pairs(main_gui)),
+                                                                    gpio_pairs=gpio_pairs(main_gui),
+                                                                    shell_pairs=shell_pairs(main_gui)),
                           opener=lambda name: _open_assistant(main_gui, name),
                           on_close=lambda: _OPEN.pop('win', None),
                           core_missing=core_link.core_missing, core_reset=core_link.reset_core_state)

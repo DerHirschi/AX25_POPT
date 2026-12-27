@@ -2480,7 +2480,7 @@ STR_TABLE_WIZARD.update({
         'GPIO remoto: GPIO {} conmutable sin límite de tiempo – sigue encendido hasta que alguien apague.'),
 })
 
-# R72 (LISTEN_ABGLEICH_R72 D4): receive quality not measured (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
+# R72 (LISTEN_ABGLEICH_R72 D4, D6): receive quality not measured, PRP console (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
 STR_TABLE_WIZARD.update({
     'wz_ck_rxq_not_read': (
         'Port {}: Dire Wolf ohne „-q d“ – die Empfangsgüte wird nicht gemessen. Sendebestätigung einschalten.',
@@ -2506,4 +2506,52 @@ STR_TABLE_WIZARD.update({
         'Порт {}: «-q h» в доп. аргументах Dire Wolf подавляет уровни – качество остаётся пустым.',
         'Порт {}: «-q h» у дод. аргументах Dire Wolf приглушує рівні – якість лишається порожньою.',
         'Puerto {}: "-q h" en los argumentos extra de Dire Wolf suprime los niveles – la calidad queda vacía.'),
+    'wz_ck_shell_no_call': (
+        'PRP-Konsole ist an, aber kein Rufzeichen ist freigegeben – niemand kann sie öffnen.',
+        'PRP console is on, but no call is allowed – nobody can open it.',
+        'PRP-console staat aan, maar geen roepnaam is toegestaan – niemand kan haar openen.',
+        'La console PRP est active, mais aucun indicatif n’est autorisé – personne ne peut l’ouvrir.',
+        'Konzole PRP je zapnutá, ale žádná značka není povolena – nikdo ji nemůže otevřít.',
+        'Konsola PRP jest włączona, ale żaden znak nie jest dozwolony – nikt jej nie otworzy.',
+        'A consola PRP está ligada, mas nenhum indicativo é permitido – ninguém a pode abrir.',
+        'La console PRP è attiva, ma nessun nominativo è ammesso – nessuno può aprirla.',
+        'Консоль PRP включена, но ни один позывной не разрешён – никто не может её открыть.',
+        'Консоль PRP увімкнено, але жоден позивний не дозволено – ніхто не може її відкрити.',
+        'La consola PRP está activa, pero ningún indicativo está permitido – nadie puede abrirla.'),
+    'wz_ck_shell_no_key': (
+        'PRP-Konsole: Für {} fehlt der Shell-Schlüssel – „Konsole einrichten …“.',
+        'PRP console: no shell key for {} – "Set up console …".',
+        'PRP-console: geen shell-sleutel voor {} – "Console instellen …".',
+        'Console PRP : pas de clé shell pour {} – « Configurer la console … ».',
+        'Konzole PRP: pro {} chybí klíč shellu – „Nastavit konzoli …“.',
+        'Konsola PRP: brak klucza powłoki dla {} – „Skonfiguruj konsolę …”.',
+        'Consola PRP: falta a chave de shell para {} – "Configurar consola …".',
+        'Console PRP: manca la chiave shell per {} – "Configura console …".',
+        'Консоль PRP: нет ключа оболочки для {} – «Настроить консоль …».',
+        'Консоль PRP: немає ключа оболонки для {} – «Налаштувати консоль …».',
+        'Consola PRP: falta la clave de shell para {} – "Configurar consola …".'),
+    'wz_ck_shell_root': (
+        'PRP-Konsole darf laufen, während PoPT als root läuft – die Gegenstation hätte root. Besser aus.',
+        'PRP console may run while PoPT runs as root – the peer would have root. Better off.',
+        'PRP-console mag draaien terwijl PoPT als root draait – het tegenstation zou root hebben. Liever uit.',
+        'La console PRP peut tourner quand PoPT est root – le correspondant aurait root. Mieux vaut désactiver.',
+        'Konzole PRP smí běžet, když PoPT běží jako root – protistanice by měla root. Raději vypnout.',
+        'Konsola PRP może działać, gdy PoPT działa jako root – stacja zdalna miałaby root. Lepiej wyłączyć.',
+        'A consola PRP pode correr com o PoPT como root – a estação remota teria root. Melhor desligar.',
+        'La console PRP può girare mentre PoPT è root – la stazione remota avrebbe root. Meglio spegnere.',
+        'Консоль PRP может работать, когда PoPT под root – у удалённой станции был бы root. Лучше выключить.',
+        'Консоль PRP може працювати, коли PoPT під root – віддалена станція мала б root. Краще вимкнути.',
+        'La consola PRP puede ejecutarse con PoPT como root – la estación remota tendría root. Mejor apagar.'),
+    'wz_ck_shell_limit': (
+        'PRP-Konsole: {} = {} liegt außerhalb der Grenzen, es gilt {}.',
+        'PRP console: {} = {} is outside its limits, {} is used.',
+        'PRP-console: {} = {} valt buiten de grenzen, {} geldt.',
+        'Console PRP : {} = {} hors limites, {} est utilisé.',
+        'Konzole PRP: {} = {} je mimo meze, platí {}.',
+        'Konsola PRP: {} = {} poza granicami, obowiązuje {}.',
+        'Consola PRP: {} = {} fora dos limites, vale {}.',
+        'Console PRP: {} = {} fuori dai limiti, vale {}.',
+        'Консоль PRP: {} = {} вне границ, действует {}.',
+        'Консоль PRP: {} = {} поза межами, діє {}.',
+        'Consola PRP: {} = {} fuera de los límites, se usa {}.'),
 })
