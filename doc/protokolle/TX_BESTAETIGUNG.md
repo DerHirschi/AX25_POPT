@@ -231,8 +231,19 @@ fallback applies (section 5).
   - Tests: `tests/test_ax25_t1_hold_dcd_p99.py` (real state machine, virtual clock).
 - **Lines from the air:** a `DCD` text in the rest of a receive line is no line of its own (`-q d`, §5b). The
   pattern takes the whole line. Test: `tests/test_tx_confirm_busy.py`.
-- GPIO as a source of the same answer (DCD or squelch line through an optocoupler) is the later part of P99 B.
-  It only adds a second source behind `channel_busy_s()`.
+- **Second source: GPIO (P99 B step 2).** The port setting `parm_dcd_source` chooses the answer of
+  `channel_busy_s()`:
+  - `dw_lines` (factory, as above) or `off` (never busy).
+  - `gpio`: the radio's DCD or squelch line on a GPIO input, `poptGPIO.edge_service.edge_busy_s(port)`.
+  - Input only, edges with the kernel's time stamp (`poptGPIO/gpio_edges.py`), polarity, debounce 20 ms and
+    hold 100 ms per port.
+  - Not trusted after 120 s.
+  - A bus pin, a pin of the PoPT GPIO tool, the PTT or DCD GPIO of a managed Dire Wolf, the pin of another port
+    or a pin the kernel refuses is not taken.
+  - Rule 7 is unchanged.
+  - Guide: `doc/direwolf_dcd_gpio.md`. Tests: `tests/test_gpio_edges_p99.py`, `tests/test_gpio_edge_service_p99.py`.
+  - The port switch over the source is DEV-TNC's (`ax25/ax25_ports/tx_confirm_port.py`), with the factory values
+    and the settings entries.
 
 ## 6. Settings
 - `parm_tx_confirm` per port: `'off'` | `'ptt'` | `'queue_calc'` (stage 2).
