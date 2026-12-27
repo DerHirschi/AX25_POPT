@@ -60,9 +60,10 @@ class MqttGate(unittest.TestCase):
         got = {d['pin']: d for d in mg.pins('core')}
         self.assertEqual(sorted(got), [1, 4, 5, 17, 20, 22, 23])             # 6, 24: not released for MQTT
         self.assertEqual([p for p, d in sorted(got.items()) if d['switchable']], [5, 17])
-        self.assertEqual(got[17], dict(pin=17, name='Relais', out=True, switchable=True, value=0, why=[]))
+        self.assertEqual(got[17], dict(pin=17, name='Relais', out=True, switchable=True, value=0, on=False, why=[]))
         self.assertEqual(got[5]['value'], 0)                                 # polarity: logical value
         self.assertFalse(got[4]['out'])
+        self.assertEqual((got[23]['out'], got[23]['why']), (False, []))       # another output: state only
         self.assertIn('id_eeprom', got[1]['why'])
         self.assertIn('task', got[20]['why'])
         self.assertEqual(got[22]['why'][0], 'not_allowed')
@@ -111,6 +112,39 @@ class MqttGate(unittest.TestCase):
         self.gpio.reinit_gpio()
         self.gpio.gpio_tasker()
         self.assertEqual(mg.set('core', 17, True), (False, 'conflict'))
+
+    def test_off_on_foreign_pins(self):
+        """ SECURITY>DIREWOLF-17: OFF writes on a pin not switchable only while our time runs, and then REST """
+        self.gpio.timed_write(23, True, None)                               # an output MQTT does not own
+        self.be.calls.clear()
+        for p in (23, 20, 6, 1):
+            with self.subTest(pin=p):
+                self.assertEqual(mg.set('core', p, False), (False, 'not_allowed'))
+        self.assertFalse([c for c in self.be.calls if c[0] == 'write'])
+        self.assertTrue(self.be.level[23])
+        self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
+        self.conf['pin_17']['mqtt_switch'] = False                          # release taken back, time runs
+        self.assertEqual(mg.set('core', 17, True), (False, 'not_allowed'))  # counter-check: no ON
+        self.assertEqual(mg.set('core', 17, False), (True, 'ok'))           # REST
+        self.assertFalse(self.be.level[17])
+        self.assertNotIn(17, self.gpio.times_left())
+        self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))  # no time of ours any more
+        self.conf['pin_17']['mqtt_switch'] = True
+        self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
+        self.rg.way_write(17, 1, 5.0, 'other')                              # another way takes the time over
+        self.conf['pin_17']['mqtt_switch'] = False
+        self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))
+
+    def test_rest_high(self):
+        """ ON = away from the rest value, OFF = the rest value """
+        self.conf['pin_17']['value'] = True
+        self.gpio.reinit_gpio()
+        self.gpio.gpio_tasker()
+        self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
+        self.assertFalse(self.be.level[17])
+        self.assertEqual([d['on'] for d in mg.pins('core') if d['pin'] == 17], [True])
+        self.assertEqual(mg.set('core', 17, False), (True, 'ok'))
+        self.assertTrue(self.be.level[17])
 
     def test_change_of_inputs_ends_time(self):
         self.assertEqual(mg.set('core', 17, True), (True, 'ok'))

@@ -309,6 +309,7 @@ class RemoteGpio:
         self._built = None                  # (layout key, Layout, {pin: pin_conf}, {pin: [why]})
         self._live = (None, {})             # (cfg_generation, {pin: live state}): pinctrl once per config
         self._onewire = (None, [])          # (cfg_generation, 1-Wire pins)
+        self._way_times = {}                # {pin: way} whose way_write started the running time of the pin
 
     def _dw_pins_of_cfg(self):
         from core.ext_process.core_setup import dw_gpio_pins
@@ -401,6 +402,7 @@ class RemoteGpio:
         """ the collision inputs or the pin config changed: every remote time ends. A reinit wrote the rest
             values already (and the worker dropped the times); otherwise REST is written here """
         gone = self.gpio.clear_times()
+        self._way_times.clear()
         if gen_changed or not gone:
             return
         pin_cfg = self.gpio.get_pin_conf() or {}
@@ -495,11 +497,29 @@ class RemoteGpio:
             dw = sorted(map(str, self._dw_pins() or ()))
             return conf, self._why(int(pin), conf, gpio_cfg, rules, ports, dw, outputs, self._onewire[1])
 
-    def way_write(self, pin: int, value: int, dur_s):
+    def way_write(self, pin: int, value: int, dur_s, way: str):
         """ switch for another way after way_check (same lock, same write_until with the emergency brake):
-            -> (result, level). TimeoutError: the hardware thread did not answer (the caller says busy) """
+            -> (result, level); a dur_s marks the running time as the way's (way_running). TimeoutError: the
+            hardware thread did not answer (the caller says busy) """
         with self._lock:
-            return self._write(int(pin), int(value), dur_s)
+            pin = int(pin)
+            self._way_times.pop(pin, None)
+            res = self._write(pin, int(value), dur_s)
+            if dur_s and res[0] == P.R_DONE:
+                self._way_times[pin] = str(way)
+            return res
+
+    def way_running(self, pin: int, way: str) -> bool:
+        """ True while the running time of the pin is the one this way started (no SET or PULSE of PRP and no
+            change of the inputs since) """
+        with self._lock:
+            pin = int(pin)
+            if self._way_times.get(pin) != str(way):
+                return False
+            if pin not in (self.gpio.times_left() or {}):
+                self._way_times.pop(pin, None)
+                return False
+            return True
 
     def set_pins(self, entries, call=None, way=None) -> list:
         """ [(pin, value, dur_s)] -> [(pin, result, level)] in their order. call / way: for the caller's audit """
@@ -519,6 +539,7 @@ class RemoteGpio:
                     out.append((pin, result, None))
                     continue
                 timed = dur if value != lim.rest and dur > 0 else None      # REST or dur 0: no end time
+                self._way_times.pop(pin, None)                              # the time is PRP's now
                 out.append((pin,) + self._write(pin, value, timed))
         return out
 
@@ -537,6 +558,7 @@ class RemoteGpio:
             ms = max(int(ms), MIN_PULSE_MS)
             if not lim.max_pulse_ms or ms > lim.max_pulse_ms:
                 return P.R_TOO_LONG, None
+            self._way_times.pop(pin, None)
             return self._write(pin, 1 - int(lim.rest), ms / 1000.0, pulse=True)
 
     # ------------------------------------------------------------------ sensors

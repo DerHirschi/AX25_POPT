@@ -5,7 +5,7 @@ remote_set (edge_service.remote_conflicts with the live state, 'unknown', taken_
 Dire Wolf, automation), the same write (GpioWorker.write_until: the hardware thread ends the time itself), only the
 release flag and the time limit are its own (sketch Q2). Tk-free, nothing Linux-only at import.
 
-    pins(core) -> [{'pin', 'name', 'out', 'switchable', 'value', 'why'}]     the released pins (discovery, state)
+    pins(core) -> [{'pin', 'name', 'out', 'switchable', 'value', 'on', 'why'}]   released pins (discovery, state)
     set(core, pin, on) -> (ok, reason)                                      switch one output; never raises
 
 Settings per pin entry in gpio_cfg (a local only section: switched on only at the core's computer):
@@ -16,8 +16,10 @@ Settings per pin entry in gpio_cfg (a local only section: switched on only at th
     mqtt_name    ''      name for the discovery (printable, at most 8 bytes UTF-8 like remote_name)
 
 The start value 'value' is the rest value: after mqtt_max_s, after a change of the collision inputs and after a
-restart the pin goes back to it. ON = logical 1 (polarity of the pin applied), OFF = logical 0; a command to the
-rest value ends the time.
+restart the pin goes back to it. ON = away from the rest value for at most mqtt_max_s, OFF = the rest value (ends
+the time). OFF on a pin that is not (or no longer) switchable writes only while the running time of exactly this
+pin was started over MQTT - then REST, as at the end of the time - else not_allowed without a write
+(SECURITY>DIREWOLF-17).
 
 Reasons of set(), a fixed set (DEV-Web reports refusals as mqtt_cmd_denied): 'ok', 'bad_value', 'not_set_up',
 'not_allowed' (mqtt_switch/mqtt_read not exactly True, mqtt_max_s missing or 0, an input), 'unknown' (live state
@@ -35,6 +37,7 @@ from poptGPIO.remote_gpio import _bcm, clean_name, get_remote_gpio
 from prp.prp_gpio import proto as P
 
 LOG_TAG = 'poptGPIO mqtt: '
+WAY = 'mqtt'
 
 MQTT_PIN_DEFAULTS = dict(mqtt_read=False, mqtt_switch=False, mqtt_max_s=0, mqtt_name='')
 REASONS = ('ok', 'bad_value', 'not_set_up', 'not_allowed', 'unknown', 'alt', 'conflict', 'no_worker', 'busy',
@@ -81,9 +84,10 @@ def _logical(entry, pin_conf):
 
 def pins(core) -> list:
     """ the pins released for MQTT (mqtt_read exactly True), sorted by BCM:
-        {'pin': int, 'name': str, 'out': bool, 'switchable': bool, 'value': 0|1|None, 'why': [reasons]}.
-        switchable = mqtt_switch, mqtt_max_s > 0, an output and no reason of the checks. Never raises;
-        no GPIO part: [] """
+        {'pin': int, 'name': str, 'out': bool, 'switchable': bool, 'value': 0|1|None, 'on': bool|None,
+        'why': [reasons]}. out only for an output with mqtt_switch exactly True (another output is offered as a
+        state only, SECURITY>DIREWOLF-17); value = logical level, on = away from the rest value. switchable =
+        out, mqtt_max_s > 0 and no reason of the checks. Never raises; no GPIO part: [] """
     gate = _gate(core)
     if gate is None:
         return []
@@ -99,24 +103,34 @@ def pins(core) -> list:
             if pin is None or not mq['mqtt_read'] or pin in seen:
                 continue
             seen[pin] = name
-            is_out = not conf.get('pin_dir_in')
+            is_out = not conf.get('pin_dir_in') and mq['mqtt_switch']
             why = []
-            if is_out and mq['mqtt_switch']:
+            if is_out:
                 why = list(gate.way_check(pin)[1])
                 if not mq['mqtt_max_s']:
                     why.insert(0, 'not_allowed')
-            out.append(dict(pin=pin, name=mq['mqtt_name'], out=is_out,
-                            switchable=bool(is_out and mq['mqtt_switch'] and not why), value=_logical(snap.get(pin),
-                                                                                                    conf), why=why))
+            value = _logical(snap.get(pin), conf)
+            rest = conf.get('value', False)
+            on = None if value is None or rest is None else value != int(bool(rest))
+            out.append(dict(pin=pin, name=mq['mqtt_name'], out=bool(is_out), switchable=bool(is_out and not why),
+                            value=value, on=on, why=why))
     except Exception as ex:         # never into the MQTT side: an empty list offers nothing
         logger.error(LOG_TAG + f"pins not read ({type(ex).__name__}: {ex})")
         return []
     return sorted(out, key=lambda d: d['pin'])
 
 
+def _write(gate, pin, value, dur_s):
+    try:
+        result, _level = gate.way_write(pin, value, dur_s, WAY)
+    except TimeoutError:
+        return False, 'busy'
+    return (True, 'ok') if result == P.R_DONE else (False, 'hw_error')
+
+
 def set(core, pin, on):     # noqa: A001 - the name DEV-Web builds against (WEB>DIREWOLF-1)
-    """ switch one output: on True = logical 1, False = logical 0. Checks everything again (never trusts the
-        caller's data). -> (ok, reason) with a reason of REASONS; never raises """
+    """ switch one output: on True = away from the rest value for mqtt_max_s, False = the rest value. Checks
+        everything again (never trusts the caller's data). -> (ok, reason) with a reason of REASONS; never raises """
     if type(on) is not bool or type(pin) is not int or not 0 <= pin < P.PIN_COUNT:
         return False, 'bad_value'
     gate = _gate(core)
@@ -127,19 +141,22 @@ def set(core, pin, on):     # noqa: A001 - the name DEV-Web builds against (WEB>
         if conf is None:
             return False, 'not_set_up'
         mq = mqtt_pin_cfg(conf)
-        if not mq['mqtt_switch'] or not mq['mqtt_max_s'] or conf.get('pin_dir_in'):
+        rest = conf.get('value', False)
+        allowed = mq['mqtt_switch'] and mq['mqtt_max_s'] and not conf.get('pin_dir_in')
+        if not on and (not allowed or why):
+            if rest is None or not gate.way_running(pin, WAY):
+                return False, 'not_allowed'             # OFF on a pin not ours: never a write
+            return _write(gate, pin, int(bool(rest)), None)     # our time runs: REST, as at its end
+        if not allowed:
             return False, 'not_allowed'
         if why:
             log_throttled(logger, logging.WARNING, ('mqtt_gate_conflict', pin),
                           LOG_TAG + f"pin {pin}: refused, held by {', '.join(why)}")
             return False, _reason(why)
-        rest = int(bool(conf.get('value', False)))
-        value = int(on)
-        try:
-            result, _level = gate.way_write(pin, value, None if value == rest else float(mq['mqtt_max_s']))
-        except TimeoutError:
-            return False, 'busy'
-        return (True, 'ok') if result == P.R_DONE else (False, 'hw_error')
+        rest = int(bool(rest))
+        if not on:
+            return _write(gate, pin, rest, None)
+        return _write(gate, pin, 1 - rest, float(mq['mqtt_max_s']))
     except Exception as ex:         # never into the MQTT side
         logger.error(LOG_TAG + f"pin {pin}: not switched ({type(ex).__name__}: {ex})")
         return False, 'hw_error'
