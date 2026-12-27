@@ -13,6 +13,7 @@ from tkinter import messagebox
 
 from cfg.logger_config import logger
 from gui.remote_connect import connect_dialog
+from gui.xft_emoji_guard import apply as xft_guard
 from gui.remote_connect.connect_model import ProfileStore
 from gui.remote_connect.remote_boot import RemoteBoot
 from gui.remote_connect.session import RemoteSession
@@ -39,6 +40,7 @@ def tr_of_config():
 
 def ask_login(factory, tr, store):
     """ the connect dialog on a root of its own (hidden) -> (client, info, profile), or None when cancelled """
+    xft_guard()                 # R53: old libXft and colour emoji end the process at the first Tk root
     root = tk.Tk()
     root.withdraw()
     got = []
@@ -59,6 +61,7 @@ def ask_login(factory, tr, store):
 def no_client(tr):
     """ this version has no network client yet: said in a box, logged """
     logger.error('Remote GUI: this PoPT has no network client (core/ui_port/net/client.py), nothing started')
+    xft_guard()                 # R53: old libXft and colour emoji end the process at the first Tk root
     root = tk.Tk()
     root.withdraw()
     try:
