@@ -22,7 +22,7 @@ CFG = {'pb_rx_enabled': True, 'pb_rx_ports': [0], 'pb_req_enabled': True, 'pb_re
 class TestPacsatUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25.ax25_ft.pacsat.pb_ui_port'
     AREA = 'pacsat'
-    SAMPLE_ARGS = {'entry_id': 'p0_MD2ABC_00000007', 'call': 'MD2ABC', 'name': 'x.txt'}
+    SAMPLE_ARGS = {'entry_id': 'p0_MD2ABC_00000007', 'call': 'MD2ABC', 'name': 'x.txt', 'path': 'x.txt'}
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='popt_pbui_c_')
@@ -99,11 +99,11 @@ class TestPacsatUiPort(unittest.TestCase):
         return QUERIES['pacsat.state'].fnc(None)
 
     def test_all_local_only_and_roles(self):
-        for name in ('pacsat.forget', 'pacsat.delete_received', 'pacsat.request_now', 'pacsat.out_remove'):
+        for name in ('pacsat.forget', 'pacsat.delete_received', 'pacsat.request_now', 'pacsat.out_add',
+                     'pacsat.out_remove'):
             self.assertTrue(COMMANDS[name].local_only, name)
             self.assertEqual(COMMANDS[name].role, 'admin', name)
         self.assertTrue(QUERIES['pacsat.state'].local_only)
-        self.assertNotIn('pacsat.out_add', COMMANDS, 'waits for its REMOTE_SYSTEM entry (DEV-Core)')
 
     def test_state_keys_received_and_servers(self):
         self.feed()
@@ -175,6 +175,19 @@ class TestPacsatUiPort(unittest.TestCase):
         with self.assertRaises(JobFailed) as cm:
             self.call('pacsat.request_now', entry_id=key)
         self.assertEqual(str(cm.exception), 'pb_req_off')
+
+    def test_out_add_command(self):
+        src = os.path.join(self.root, 'cmd.txt')
+        with open(src, 'wb') as fh:
+            fh.write(b'hello')
+        name = self.call('pacsat.out_add', path=src)
+        self.assertIn(name, {r['name'] for r in self.state()['out']})
+        with self.assertRaises(JobFailed) as cm:
+            self.call('pacsat.out_add', path=os.path.join(self.root, 'missing.txt'))
+        self.assertEqual(str(cm.exception), 'pb_out_missing')
+        for bad in ('', 'x' * 5000, 'a\x00b'):
+            with self.assertRaises(ValueError):
+                self.call('pacsat.out_add', path=bad)
 
     def test_out_add_remove(self):
         src = os.path.join(self.root, 'my file.txt')
