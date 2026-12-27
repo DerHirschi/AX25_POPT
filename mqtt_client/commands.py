@@ -154,7 +154,7 @@ class CommandGate:
         if not _PIN.match(pin_text):
             return self._drop(DROP_DENIED, DROP_DENIED)
         pin = int(pin_text)
-        on = GPIO_PAYLOADS.get(payload.strip())
+        on = GPIO_PAYLOADS.get(bytes(payload))       # exactly ON / OFF as HA sends it: no strip, no case folding
         if on is None:
             return self._deny_pin(pin, 'bad_value')
         item = self._gpio.pin(pin)

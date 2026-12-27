@@ -189,6 +189,17 @@ class TestGate(Fresh):
         self.bridge.run_once()
         self.assertEqual(self.gate.calls, [(17, True), (17, False)])
 
+    def test_only_exact_on_off(self):
+        """ Testwache (test/tw-r72-mqtt-gate): exactly ON / OFF, nothing stripped or folded """
+        for bad in (b' ON', b'ON ', b'ON\n', b'\nON', b'ON\r\n', b'\tOFF', b'on', b'On', b'off', b'Off',
+                    b'\xef\xbb\xbfON', b'\xef\xbb\xbfOFF', b'ON\x00', b'', b'ONOFF'):
+            self.assertEqual(self.send(17, bad), K.DROP_DENIED, bad)
+        self.assertEqual(self.bridge.queued(), 0)
+        self.assertEqual((self.send(17, b'ON'), self.send(17, b'OFF')), (K.DONE, K.DONE))
+        self.clock.t += 61
+        self.cmd.flush()
+        self.assertIn(('mqtt_cmd_denied', {'dropped': 15, 'pin': 17, 'err': 'bad_value'}), self.reports)
+
     def test_refused_before_the_queue(self):
         self.assertEqual(self.send(17, b'on'), K.DROP_DENIED)           # only ON / OFF
         self.assertEqual(self.send(17, b'1'), K.DROP_DENIED)

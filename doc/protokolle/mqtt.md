@@ -106,7 +106,7 @@ PoPT subscribes to `<p>/cmd/#` with QoS 0 only if `commands` is on; otherwise it
 |---|---|
 | `cmd/rule/<name>` (`[A-Za-z0-9_-]{1,32}`) | `fire('mqtt', topic)` in the rule core: rules with trigger `mqtt` and this topic run. The payload is not read. |
 | `cmd/notify` | `MQTT: <text>` into the sysop's monitor; at most 200 characters; line breaks become spaces; ESC, control, C1 and bidi characters are shown visibly; never sent on air |
-| `cmd/gpio_out/<pin>` (step 5, group `gpio_out` on) | `ON` or `OFF` (exactly, after stripping white space): a job for the GPIO worker (2.5) |
+| `cmd/gpio_out/<pin>` (step 5, group `gpio_out` on) | exactly `ON` or `OFF` (the bytes as Home Assistant sends them: no white space, no line break, no BOM, upper case): a job for the GPIO worker (2.5) |
 | anything else | dropped (`mqtt_cmd_denied`) |
 
 Limits, checked before anything else: retain flag set → dropped; topic over 128 characters or payload over 256
