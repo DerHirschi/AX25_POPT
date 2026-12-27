@@ -303,9 +303,13 @@ class Service(unittest.TestCase):
 
     def test_conflicting_ports_refused_not_requested(self):
         k = FakeKernel()
-        with self.assertLogs('PoPT', 'ERROR'):
+        with self.assertLogs('PoPT', 'WARNING') as cm:     # KOORDINATION>DIREWOLF-21: refused -> dw_lines, WARNING
             svc = self.start({1: self.gpio(PIN), 2: self.gpio(PIN), 3: self.gpio(2), 4: self.gpio(19),
                               5: self.gpio(13)}, k, dw_pins={19}, popt_pins=[13])
+        text = '\n'.join(cm.output)
+        for port_id in (1, 2, 3, 4, 5):
+            self.assertIn(f'port {port_id}: GPIO', text)
+        self.assertIn('Dire Wolf lines', text)
         self.assertIsNone(svc, 'no port left')
         self.assertEqual([f for r, f in k.calls if r == gi.GPIO_V2_GET_LINE_IOCTL], [], 'no pin requested')
 
@@ -317,10 +321,12 @@ class Service(unittest.TestCase):
                 f.write('ADEVICE plughw:1,0\nCHANNEL 0\nMYCALL MD2DWF\nPTT GPIO 26\nDCD GPIO -19\n'
                         'CHANNEL 1\nPTT GPIOD gpiochip0 13\n')
             pins = dw_gpio_pins([{'name': 'dw1', 'profile': 'direwolf', 'conf': conf}])
-        self.assertTrue({26, 19, 13} <= pins, pins)
+        chips = [dict(path='/dev/gpiochip0', real='/dev/gpiochip0', name='gpiochip0', label='pinctrl-x', soc=True)]
+        lines = {es.line_key(p, chips) for p in pins}      # 'GPIOD gpiochip0 13' comes as 'gpiochip0/13' (chip, offset)
+        self.assertTrue({(es.SOC, 26), (es.SOC, 19), (es.SOC, 13)} <= lines, pins)
         self.assertEqual(dw_gpio_pins([{'name': 'x', 'profile': 'direwolf', 'conf': '/nonexistent/x.conf'}]), set())
         gen = dw_gpio_pins([{'name': 'g', 'profile': 'direwolf', 'gen': {'ptt_type': 'gpio', 'ptt_gpio': 21}}])
-        self.assertIn(21, gen)
+        self.assertIn((es.SOC, 21), {es.line_key(p) for p in gen})
 
     def test_off_and_dw_lines_open_nothing(self):
         k = FakeKernel()
