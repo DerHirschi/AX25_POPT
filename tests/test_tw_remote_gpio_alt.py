@@ -5,7 +5,7 @@ Testwache PRIO 106 (KOORDINATION decision 27.12., after the Security MUSS on 781
 - a pin the kernel shows in an ALT function (pin_state 'alt') is never released, never switched
 - live state readable and plain GPIO: a usual bus pin (I2C 2, PCM 18, BCM 4) is an ordinary output - allowed
 - live state NOT readable: fail closed, the usual bus pins 2/3, 7-11, 14/15, 18-21 are locked as well
-- the 1-Wire pin of the onewire configuration is locked (binding: ONEWIRE_CFG, filled with the fix)
+- the 1-Wire pin of the onewire configuration is locked (remote_gpio.onewire_pins, patched: [] in Base, [4] in OneWire)
 Checked where UI and CLI both get it from: layout().set_mask and set_pins / pulse of the GPIO side, even with
 remote_set True in gpio_cfg. Counter-check BCM 17.
 """
@@ -20,7 +20,7 @@ FIXED = (0, 1)
 USUAL_BUS = (2, 3, 7, 8, 9, 10, 11, 14, 15, 18, 19, 20, 21)
 PLAIN = 17
 LIVE_ALT = {12: 'a0 PWM0', 2: 'a0 SDA1'}
-ONEWIRE_CFG = None      # (patch target, value) that puts the 1-Wire bus on BCM 4 - to fill with the fix
+ONEWIRE_TARGET = 'poptGPIO.remote_gpio.onewire_pins'     # DIREWOLF>TESTWACHE-9: the 1-Wire pins of the station
 
 
 def conf_for(pins):
@@ -39,6 +39,7 @@ class Base(T3):
     test_value_rest_ends_the_time = None
     PINS = sorted(set(FIXED) | set(USUAL_BUS) | {4, 12, PLAIN})
     LIVE = 'gpio'           # 'gpio': plain, with LIVE_ALT; 'broken': pin_state raises
+    ONEWIRE = []            # shielded from the computer the test runs on (a Pi with a real 1-Wire bus on BCM 4)
 
     def setUp(self):
         import tests.test_tw_remote_gpio_t3 as t3
@@ -47,6 +48,14 @@ class Base(T3):
         self.addCleanup(setattr, t3, 'pin_conf', orig)
         from poptGPIO import gpio_backend as gb
         live = self.LIVE
+        import importlib.util as iu
+        if iu.find_spec('poptGPIO.remote_gpio') is not None:
+            import poptGPIO.remote_gpio as rgm
+            if hasattr(rgm, 'onewire_pins'):
+                ow = list(self.ONEWIRE)
+                p = patch(ONEWIRE_TARGET, lambda cfg=None, **kw: list(ow))
+                p.start()
+                self.addCleanup(p.stop)
 
         def pin_state(be, pin):
             if live == 'broken':
@@ -115,13 +124,9 @@ class LiveNotReadable(Base):
         self.assert_free(PLAIN, 'not a bus pin')
 
 
-@unittest.skipUnless(there() and ONEWIRE_CFG is not None, 'binding ONEWIRE_CFG: filled with the fix')
+@unittest.skipUnless(there(), 'poptGPIO.remote_gpio not built yet')
 class OneWire(Base):
-    def setUp(self):
-        p = patch(*ONEWIRE_CFG)
-        p.start()
-        self.addCleanup(p.stop)
-        super().setUp()
+    ONEWIRE = [4]
 
     def test_onewire_pin_locked(self):
         self.assert_locked(4, '1-Wire configured')
