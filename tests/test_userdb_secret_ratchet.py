@@ -77,7 +77,7 @@ class Ratchet(TmpDataDirMixin, unittest.TestCase):
         """ a new client field named like a password or hash must join MARKS """
         from UserDB.UserDBmain import Client
         named = {k for k in vars(Client) if re.search(r'(^|_)(pw|pass|password|secret|token|hash)(_|$)', k)}
-        settings = {k for k in named if re.search(r'_(set|type|parm|autologin|legacy_popt)$', k)}
+        settings = {k for k in named if re.search(r'_(set|type|parm|autologin|legacy_popt|len_ok)$', k)}  # len_ok: bool (K-4)
         self.assertEqual(sorted(named - settings - set(MARKS)), [])
 
     def test_uds1_delta_and_parts(self):

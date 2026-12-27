@@ -94,7 +94,7 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 # Never copied to other entries by update_var_fm_dbentry (U16): secrets, rights, access.
 # Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
-    'rights', 'blocked', 'auth_password', 'prp_pw_sha256', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'rights', 'blocked', 'auth_password', 'prp_pw_sha256', 'prp_pw_len_ok', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
     'sys_pw_legacy_popt',
     'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
@@ -248,6 +248,7 @@ class Client(object):
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # SYS password (clear text; N169: SYS only)
     prp_pw_sha256: str or None          = None              # N169: PRP secret, hex SHA256(pw) (UserDB/prp_secret)
+    prp_pw_len_ok: bool or None         = None              # K-4: the PRP password had >= 10 characters; None unknown
     blocked                             = False             # Allow remote Access
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
     prp_cli_esc_always: bool or None    = None              # None = globale PRP-Option
@@ -471,6 +472,7 @@ class UserDB:
             'rights',
             'auth_password',
             'prp_pw_sha256',            # PRP login hash (DEV-Rechte N169): as secret as the password
+            'prp_pw_len_ok',            # K-4: says something about the PRP password, stays local too
             'blocked',
             'telnet_access',
             'telnet_pw_hash',

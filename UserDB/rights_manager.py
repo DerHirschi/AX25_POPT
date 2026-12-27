@@ -194,6 +194,9 @@ GUI_ROLES = ('admin', 'operator', 'viewer')
 GUI_PW_MIN_LEN = 10
 GUI_ADMIN_PW_MIN_LEN = 12     # KOORDINATION (SECURITY>KOORDINATION-433): a new or changed admin password
 GUI_PW_ITERATIONS = 200000
+# PRIO 104 K-4 (SECURITY>PRP-66): the PRP console warns below this length; stored is only the bool (prp_pw_len_ok)
+PRP_PW_GOOD_LEN = 10
+PRP_PW_LEN_FIELD = 'prp_pw_len_ok'
 
 
 def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
@@ -1310,7 +1313,10 @@ class PRPRightsManager:
             return f"no user DB entry for '{call_str}'"
         replaced = bool(getattr(entry, PRP_SECRET_FIELD, None))
         setattr(entry, PRP_SECRET_FIELD, prp_hash_hex(password))
+        # PRIO 104 K-4 (SECURITY>PRP-66): only whether it was long enough, never the length or the password
+        setattr(entry, PRP_PW_LEN_FIELD, len(str(password)) >= PRP_PW_GOOD_LEN)
         replaced = self._clear_ssid_field(call_str, PRP_SECRET_FIELD) or replaced
+        self._clear_flag(call_str, PRP_PW_LEN_FIELD, keep_base=True)
         # a replaced secret revokes the old one: at once (SECURITY>USERDB-21); a first one: background
         _save_change(self._user_db, revoke=replaced)
         self._keep_sync(call_str)
@@ -1322,7 +1328,9 @@ class PRPRightsManager:
         """ Removes the PRP secret of call_str: on the base call AND on every SSID entry of it (U7,
         SECURITY>RECHTE-24). N169: the SYS password stays (clear_sys_login_password). Saved at once. """
         from UserDB.prp_secret import PRP_SECRET_FIELD
-        if self._clear_field(call_str, PRP_SECRET_FIELD):
+        self._clear_flag(call_str, PRP_PW_LEN_FIELD)            # K-4: first, so the save below takes it along
+        removed = self._clear_field(call_str, PRP_SECRET_FIELD)
+        if removed:
             self._note_revoked(self._base_call(call_str), True)
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
             _audit_password('prp_pw_removed', self._base_call(call_str), by)
@@ -1353,6 +1361,23 @@ class PRPRightsManager:
         and offer to remove both. Never a password or hash out of here. """
         from UserDB.prp_secret import same_as_sys
         return same_as_sys(self._user_db.get_entry(self._base_call(call_str), add_new=False) or None)
+
+    def prp_pw_len_ok(self, call_str: str):
+        """ PRIO 104 K-4 (SECURITY>PRP-66): True/False whether the PRP password in use (base call first, else the
+        SSID entry, as get_prp_secret) had at least PRP_PW_GOOD_LEN characters when it was set; None = unknown
+        (no PRP password, set before R71, migrated from the SYS password or an error). Only the console's warning
+        reads it - it never refuses anything. """
+        from UserDB.prp_secret import entry_secret
+        try:
+            base, entry = self._rights_entries(call_str)
+            for src in (base, entry):
+                if entry_secret(src):
+                    value = getattr(src, PRP_PW_LEN_FIELD, None)
+                    return value if isinstance(value, bool) else None
+        except Exception as ex:     # noqa: BLE001 - unknown, the console says pw_unknown
+            log_throttled(logger, logging.WARNING, ('prp_pw_len_ok', type(ex).__name__),
+                          f"PoPT Rights: PRP password length mark unreadable ({type(ex).__name__})")
+        return None
 
     def has_prp_password(self, call_str: str) -> bool:
         """ a PRP secret on the base call or on any of its SSID entries (what clear_prp_password removes) """
@@ -1392,6 +1417,17 @@ class PRPRightsManager:
         if removed:
             _save_change(self._user_db, revoke=True)
         return removed
+
+    def _clear_flag(self, call_str: str, field: str, keep_base: bool = False):
+        """ field to None (False too) on every SSID entry and, unless keep_base, on the base call; without a save
+        of its own (the caller saves) """
+        base = self._base_call(call_str)
+        entries = self._ssid_entries(base)
+        if not keep_base:
+            entries.append(self._user_db.get_entry(base, add_new=False))
+        for entry in entries:
+            if entry is not None and getattr(entry, field, None) is not None:
+                setattr(entry, field, None)
 
     def _clear_ssid_passwords(self, base: str) -> bool:
         """ the SYS password off on every entry <base>-<ssid> (old name) """
