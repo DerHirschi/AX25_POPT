@@ -95,7 +95,8 @@ pb_tx_hole_gap_s    PACSAT server: a requested byte at most once in this many se
 pb_tx_req_per_call_h PACSAT server: requests served per call and hour at most (more: dropped, security event)
 pb_tx_path          PACSAT server: digipeater path ('' = none; at most 2 calls)
 pb_tx_dir           PACSAT server: directory frames (PID 0xBD, as TNN) before each rotation of a file
-pb_tx_hours         PACSAT server: send window 'HH-HH' local time (over midnight allowed), '' = always
+pb_tx_hours         PACSAT server: send window 'HH-HH' local time (over midnight allowed), '' = always; any other
+                    text is kept and means never (fail-closed, hours_ok() tells it)
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not exported, an import keeps it (cfg/schema LOCAL_FIELDS, cfg_transfer NOT_EXPORTED_SUBKEYS)
 
@@ -126,6 +127,7 @@ PB_MAX_PORTS = 10                   # entries of pb_rx_ports
 PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
 PB_MAX_DEST = 32                    # entries of pb_req_dest
 PB_MAX_PATH = 2                     # digipeaters of pb_tx_path
+PB_HOURS_KEEP = 16                  # characters of a broken pb_tx_hours kept (read as never, setup_check names it)
 _HOURS_RE = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')
 _CALL_SSID_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
 _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
@@ -418,9 +420,24 @@ def normalize_ft_cfg(raw) -> dict:
                 'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])
     ret['pb_tx_path'] = tx_path(raw.get('pb_tx_path'))
-    hours = raw.get('pb_tx_hours')
-    ret['pb_tx_hours'] = hours.strip() if isinstance(hours, str) and _HOURS_RE.match(hours.strip()) else ''
+    ret['pb_tx_hours'] = tx_hours(raw.get('pb_tx_hours'))
     return ret
+
+
+def tx_hours(raw) -> str:
+    """ pb_tx_hours: 'HH-HH' or '' (= always). Anything else is kept (cut to PB_HOURS_KEEP printable characters),
+        so that the server reads it as never (pb_tx.in_hours, fail-closed) and setup_check can name it; before R71
+        a broken window such as '22:00-06:00' became '' and the server sent around the clock (Plan-Wizard M4) """
+    if raw is None:
+        return ''
+    text = ''.join(c for c in str(raw).strip() if c.isprintable())[:PB_HOURS_KEEP]
+    return text
+
+
+def hours_ok(spec) -> bool:
+    """ pb_tx_hours is '' or a valid 'HH-HH' (else the server never sends) """
+    spec = str(spec or '').strip()
+    return not spec or bool(_HOURS_RE.match(spec))
 
 
 def tx_path(raw) -> str:

@@ -160,6 +160,24 @@ class WindowTest(_Base):
         self.assertFalse(pb_tx.in_hours('06-22', now))
         self.assertTrue(pb_tx.in_hours('5-5', now), 'start = end: all day')
 
+    def test_broken_send_window_means_never(self):
+        """ R71 (Plan-Wizard M4): a broken pb_tx_hours is kept and read as never, not as '' = always """
+        from cfg.ft_cfg import hours_ok, normalize_ft_cfg
+        for raw, kept in (('22:00-06:00', '22:00-06:00'), (' 22-6 Uhr ', '22-6 Uhr'), ('25-1', '25-1'),
+                          ('22-06', '22-06'), ('', ''), (None, ''), ('x' * 40, 'x' * 16)):
+            with self.subTest(raw=raw):
+                cfg = normalize_ft_cfg({'pb_tx_hours': raw})
+                self.assertEqual(cfg['pb_tx_hours'], kept)
+                self.assertEqual(hours_ok(kept), kept in ('22-06', ''))
+                if not hours_ok(kept):
+                    for hour in range(0, 24, 3):
+                        now = time.mktime((2026, 12, 27, hour, 30, 0, 0, 0, -1))
+                        self.assertFalse(pb_tx.in_hours(kept, now), (kept, hour))
+        self.put('a.txt', b'a' * 100)
+        srv = self.server(pb_tx_hours='22:00-06:00')
+        self.run_for(srv, 600)
+        self.assertEqual(self.file_frames(), [])
+
 
 class FileIdTest(_Base):
     def ids(self):
@@ -425,7 +443,9 @@ class WiringTest(unittest.TestCase):
         self.assertEqual((norm['pb_tx_enabled'], norm['pb_tx_path'], norm['pb_tx_hours'], norm['pb_tx_airtime_pct']),
                          (False, 'MD7ABC-1 MD8ABC', '22-06', 20))
         self.assertEqual(normalize_ft_cfg(dict(cfg, pb_tx_path='A B C D'))['pb_tx_path'], '')
-        self.assertEqual(normalize_ft_cfg(dict(cfg, pb_tx_hours='9-99'))['pb_tx_hours'], '')
+        # R71: a broken window is kept (the server reads it as never), no longer '' = always
+        self.assertEqual(normalize_ft_cfg(dict(cfg, pb_tx_hours='9-99'))['pb_tx_hours'], '9-99')
+        self.assertFalse(pb_tx.in_hours('9-99', time.time()))
         eff = pb_tx.effective_cfg(normalize_ft_cfg(dict(cfg, pb_tx_max_size_kb=10)))
         self.assertEqual(eff['pb_tx_max_size'], 10 * 1024)
 

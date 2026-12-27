@@ -201,6 +201,8 @@ Neu:
   Anforderungen je Stunde, Abstand je Datei, Anforderungsziel). „Grenzen speichern“ prüft die Werte vorher. Fehler
   beim Hinzufügen oder Entfernen eigener Dateien kommen jetzt als Fenster. Neues Hilfethema PACSAT (HELP PACSAT),
   in 11 Sprachen.
+- Dateiübertragung, PACSAT-Server: Eine ungültige Sendezeit (z. B. 22:00-06:00 statt 22-06) heißt jetzt „nie
+  senden“ statt „immer senden“. Verzeichnis-Frames gehen auch bei PACLEN 128 hinaus (kürzerer Dateikopf).
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
