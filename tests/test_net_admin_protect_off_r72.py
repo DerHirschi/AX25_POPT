@@ -92,6 +92,23 @@ class TestOff(Case):
                     self.assertIn(kind, ('remote_protection_off', 'remote_endpoint'))   # a partner gone: both
                     self.assertIn('MD2BBS.axip_no_addr_strict', text)
 
+    def test_two_steps_delete_then_add_without_the_switch(self):
+        """ SECURITY>BBS-78: step 1 (delete the partner with the switch on) is the gated one; step 2 then only adds
+            a new partner and is free by itself - so the way round needs the step-up and raises the notice """
+        deleted = bbs_cfg(True)
+        deleted['fwd_bbs_cfg'] = {}
+        for cmd, args in self.ways(deleted):
+            with self.subTest(step=1, cmd=cmd.name):
+                with self.assertRaises(CommandRefused):
+                    self.gate(cmd, args)
+                self.gate(cmd, args, step_up_ok=True)
+                self.assertIn('MD2BBS.axip_no_addr_strict', net_admin.plan_notice(cmd, args, REC)[1])
+        self.stored = deleted                               # step 1 done (with the step-up)
+        for cmd, args in self.ways(bbs_cfg(False)):
+            with self.subTest(step=2, cmd=cmd.name):
+                self.assertEqual(net_admin.protection_off('bbs_main', self.stored, args.get('value') or
+                                                          args.get('cfg')), [])
+
     def test_local_is_free(self):
         for cmd, args in self.ways(bbs_cfg(False)):
             self.gate(cmd, args, origin='local')
