@@ -6,7 +6,7 @@
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_mail_import.py` (file, parser; no Tk, no DB), `BBS._mail_import_task` in `bbs/bbs_main.py` (store, queue, sysop PN) |
 | Layer | a local file the sysop (or a program of the sysop) writes; never from the network |
-| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`, `tests/test_bbs_mail_import_gaps_r66.py` (B12, B13), `tests/test_bbs_import_subject_r72.py` (subject charset, R72); independent tests by DEV-Testwache against this document |
+| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`, `tests/test_bbs_mail_import_gaps_r66.py` (B12, B13), `tests/test_bbs_import_subject_r72.py` (subject charset, R72), `tests/test_bbs_import_file_ends_r73.py` (BOM, ^Z, R73); independent tests by DEV-Testwache against this document |
 
 Placeholders: calls `MD1BBS`, `MD5USR`, `MD6USR`.
 
@@ -52,6 +52,10 @@ line is valid UTF-8, else kept lossless like a received subject (`bbs_charset.su
 per byte) - old box files are latin-1 or CP437. It is shown through `display_text` (guesses UTF-8 / CP437 /
 Windows-1252 / latin-1) and forwarded with the bytes of the file. A subject line over 200 bytes is cut to 200
 (a UTF-8 character kept whole), with a log line (R72, F5); the text is not touched.
+Around the file (R73, KOORDINATION F8/F9): a UTF-8 BOM (`EF BB BF`) at the very start and a `^Z` (`1A`, the DOS
+end of file) after the last line - with blanks and line ends around it - are dropped before the file is read, with
+one log line. A `^Z` anywhere else is read as before: in the text of a mail it is text, outside a mail the line is
+an error (the whole file is kept as `.bad`).
 
 ```
 SP MD6USR @ MD2BBS.#HH.DEU.EU < MD5USR $BID
