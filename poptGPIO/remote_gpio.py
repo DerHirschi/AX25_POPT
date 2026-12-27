@@ -94,11 +94,12 @@ def _bcm(pin_conf) -> Optional[int]:
     return key[1] if key is not None and key[0] == SOC and key[1] < P.PIN_COUNT else None
 
 
-def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=()) -> list:
+def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=(), alt=None) -> list:
     """ settings page (DEV-GUI-2, frame "Remote GPIO"): why remote_set may not be ticked for this pin entry.
-        [] = fine. 'pin' (no BCM 0-27), 'no_read' (remote_read off), 'no_rest' (start value None), else the
-        reasons of edge_service.remote_conflicts ('bus', 'input', 'task', 'popt_gpio: ...', 'dire_wolf',
-        'port <n>'). The GPIO side checks again on every command """
+        [] = fine. 'pin' (no BCM 0-27), 'no_read' (remote_read off), 'no_rest' (start value None), 'alt' (alt:
+        the live ALT function, gpio.check_pin), else the reasons of edge_service.remote_conflicts ('bus', 'input',
+        'task', 'alt' / 'busy' taken after a yes, 'popt_gpio: ...', 'dire_wolf', 'port <n>'). The GPIO side checks
+        again on every command """
     conf = pin_conf if isinstance(pin_conf, Mapping) else {}
     pin = _bcm(conf)
     if pin is None:
@@ -108,7 +109,10 @@ def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw
         why.append('no_read')
     if conf.get('value', False) is None:
         why.append('no_rest')
-    return why + remote_conflicts(pin, gpio_cfg, rules_cfg, port_cfgs, dw_pins)
+    why += remote_conflicts(pin, gpio_cfg, rules_cfg, port_cfgs, dw_pins)
+    if alt and 'alt' not in why:
+        why.append('alt')
+    return why
 
 
 def sensor_kind(name) -> Optional[int]:
@@ -165,6 +169,7 @@ class RemoteGpio:
         self._lock = threading.RLock()      # hub and CLI thread (DIREWOLF>PRP-5 (6))
         self._key = None                    # (cfg_generation, inputs crc) the layout was built for
         self._built = None                  # (layout key, Layout, {pin: pin_conf}, {pin: [why]})
+        self._alt = (None, {})              # (cfg_generation, {pin: ALT function or None}): pinctrl once per config
 
     def _dw_pins_of_cfg(self):
         from core.ext_process.core_setup import dw_gpio_pins
@@ -185,7 +190,10 @@ class RemoteGpio:
         if self._key is not None and key != self._key:
             self._drop_times(gen_changed=key[0] != self._key[0])
         self._key = key
-        layout_key = (key, tuple(sorted(outputs)), id(gpio_cfg))
+        releases = repr([repr(gpio_cfg.get(SENSORS_KEY))] + sorted(
+            (str(n), sorted(remote_pin_cfg(c).items()), c.get('pin_dir_in'), c.get('value'), c.get('polarity_high'),
+             c.get('task_name'), repr(c.get('taken_despite'))) for n, c in gpio_cfg.items() if isinstance(c, Mapping)))
+        layout_key = (key, tuple(sorted(outputs)), releases)        # also an in-place change of gpio_cfg
         if self._built is not None and self._built[0] == layout_key:
             _k, lay, pins, why = self._built
         else:
@@ -221,9 +229,25 @@ class RemoteGpio:
                        limits=tuple(sorted(limits)), sensors=sensors, names=tuple(sorted(names)))
         return lay, pins, why
 
-    @staticmethod
-    def _why(pin, pin_conf, gpio_cfg, rules, ports, dw, outputs) -> list:
+    def _live_alt(self, pin):
+        """ the ALT function of a pin to release, read once per cfg_generation (pinctrl is a process); None:
+            none or unknown (a pin taken after a yes is refused by its record, remote_conflicts) """
+        gen = getattr(self.gpio, 'cfg_generation', 0)
+        if self._alt[0] != gen:
+            self._alt = (gen, {})
+        if pin not in self._alt[1]:
+            ask = getattr(self.gpio, 'pin_alt', None)
+            try:
+                self._alt[1][pin] = ask(pin) if callable(ask) else None
+            except Exception as ex:     # unknown: the record of the pin setup still counts
+                logger.warning(LOG_TAG + f"pin {pin}: ALT state not read ({type(ex).__name__})")
+                self._alt[1][pin] = None
+        return self._alt[1][pin]
+
+    def _why(self, pin, pin_conf, gpio_cfg, rules, ports, dw, outputs) -> list:
         why = remote_conflicts(pin, gpio_cfg, rules, ports, dw)
+        if 'alt' not in why and self._live_alt(pin):
+            why.append('alt')
         if pin_conf.get('value', False) is None:
             why.append('no_rest')
         if pin not in outputs:

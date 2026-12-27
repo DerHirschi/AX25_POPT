@@ -14,7 +14,7 @@ from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from fnc.str_fnc import get_strTab
-from poptGPIO.pin_check import refused, warning_text
+from poptGPIO.pin_check import refused, taken_despite, warning_text
 
 
 class GPIO_pinSetup(tk.Toplevel):
@@ -256,9 +256,12 @@ class GPIO_pinSetup(tk.Toplevel):
         if not ok:
             logger.warning(f"GPIO pin setup: pin {pin_id} not checked: {error}")
             return
-        if not self._confirm_pin(pin_id, [tuple(w) for w in warnings or ()]):
+        warnings = [tuple(w) for w in warnings or ()]
+        if not self._confirm_pin(pin_id, warnings):
             return
         self._pin_cfg = getNew_gpio_pin_cfg(pin_id)
+        if taken_despite(warnings):         # R72: never switched from remote (SECURITY>DIREWOLF-8 MUSS 1)
+            self._pin_cfg[1]['taken_despite'] = taken_despite(warnings)
         self._setup_pin(self._pin_cfg[1])
 
     def _confirm_pin(self, pin_id: int, warnings) -> bool:
@@ -280,7 +283,8 @@ class GPIO_pinSetup(tk.Toplevel):
             self._reset_pin_lable()
             return
         if not core_link.call_then(self._root_win, 'gpio.init_pin',
-                                   lambda ok, error: self._pin_set_up(pin_cfg, ok, error), pin_conf=dict(pin_cfg)):
+                                   lambda ok, error: self._pin_set_up(pin_cfg, ok, error),
+                                   pin_conf={k: v for k, v in pin_cfg.items() if k != 'taken_despite'}):
             self._reset_pin_lable()
 
     def _pin_set_up(self, pin_cfg: dict, ok: bool, error: str):

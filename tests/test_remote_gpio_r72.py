@@ -165,6 +165,19 @@ class RemoteConflicts(unittest.TestCase):
         self.assertEqual(self.why(17, {'pin_17': released(17), 'pin_x': released(17)}),
                          ['popt_gpio: GPIO tool pin 17 (twice)'])
 
+    def test_taken_after_a_yes(self):
+        """ SECURITY>DIREWOLF-8 MUSS 1: a pin the setup took from an ALT function or another holder """
+        gpio = {'pin_18': released(18, taken_despite=['alt']), 'pin_17': released(17, taken_despite=['busy']),
+                'pin_16': released(16, taken_despite='alt')}           # not a list: not read
+        self.assertEqual(self.why(18, gpio), ['alt'])
+        self.assertEqual(self.why(17, gpio), ['busy'])
+        self.assertEqual(self.why(16, gpio), [])
+        self.assertEqual(rg.release_problems(gpio['pin_18'], gpio), ['alt'])
+        self.assertEqual(rg.release_problems(released(16), {'pin_16': released(16)}, alt='a0 PWM0'), ['alt'])
+        from poptGPIO.pin_check import taken_despite
+        self.assertEqual(taken_despite([('alt', 'a0 PWM0'), ('bus', 'x'), ('dcd', 'port 1'), ('busy', 'y')]),
+                         ['alt', 'bus', 'busy'])
+
     def test_frozen_and_release_problems(self):
         from core.ui_port.plain import freeze, plain
         gpio = freeze(plain(self.GPIO))
@@ -230,6 +243,8 @@ class RemoteSide(unittest.TestCase):
         self.gpio = main_mod.poptGPIO_main(None)
         self.addCleanup(self.gpio.close_gpio_pins)
         self.gpio._worker._clock = self.clock
+        self.alt = {}                                                       # live ALT functions (no pinctrl here)
+        self.be.pin_state = lambda p: {'alt': self.alt.get(p), 'used_by': None}
         self.dw = []
         self.store = Store()
         self.rg = rg.RemoteGpio(self.gpio, cfg=self.cfg, store=self.store, dw_pins=lambda: self.dw, wall=self.wall)
@@ -308,6 +323,31 @@ class RemoteSide(unittest.TestCase):
         self.assertFalse(self.be.level[17])                                 # the reinit wrote rest
         self.assertEqual(self.rg.state()[3], [])
 
+    def test_alt_refused_record_and_live(self):
+        """ MUSS 1: the record of the pin setup and the live ALT state (pinctrl once per generation) """
+        self.conf['pin_17']['taken_despite'] = ['alt']                     # in place: the release key sees it
+        self.assertNotIn(17, P.pins_of(self.rg.layout().set_mask))
+        self.assertEqual(self.rg.set_pins([(17, 1, 5)]), [(17, P.R_CONFLICT, None)])
+        del self.conf['pin_17']['taken_despite']
+        self.assertIn(17, P.pins_of(self.rg.layout().set_mask))           # counter-check: a plain pin is free
+        self.alt[5] = 'a0 PWM0'
+        self.gpio.reinit_gpio()
+        self.gpio.gpio_tasker()
+        lay = self.rg.layout()
+        self.assertNotIn(5, P.pins_of(lay.set_mask))
+        self.assertEqual(self.rg.pulse(5, 200), (P.R_CONFLICT, None))
+        calls = []
+        self.be.pin_state = lambda p: calls.append(p) or {'alt': None}
+        self.rg.set_pins([(17, 1, 5)])
+        self.rg.layout()
+        self.assertEqual(calls, [])                                         # cached per cfg_generation
+
+    def test_release_change_in_place_seen(self):
+        """ SECURITY KANN 1: a release taken back in place (no reinit) is not kept by the cache """
+        self.assertIn(17, P.pins_of(self.rg.layout().set_mask))
+        self.conf['pin_17']['remote_set'] = False
+        self.assertNotIn(17, P.pins_of(self.rg.layout().set_mask))
+
     def test_hw_error_and_busy(self):
         self.be.fail.add(17)
         with self.assertLogs('PoPT', 'ERROR'):
@@ -369,6 +409,28 @@ class RemoteSide(unittest.TestCase):
         self.assertIsNone(rg.get_remote_gpio(mock.Mock(get_GPIO=lambda: None)))
         self.assertIsNone(rg.get_remote_gpio(None))
         rg._instance = None
+
+
+class PinSetupRecord(unittest.TestCase):
+    """ MUSS 1, the GUI half: the pin setup keeps the warnings said yes to; init_pin gets the pin config without it
+        (pin_conf_checked knows only the keys of a new pin), the saved entry has it """
+    def test_yes_to_alt_is_kept(self):
+        from gui.settings import guiGPIO_PinSetup as mod
+        win = object.__new__(mod.GPIO_pinSetup)
+        win.winfo_exists = lambda: True
+        win._root_win = None
+        win._confirm_pin = lambda pin_id, warnings: True
+        sent = []
+        win._setup_pin = lambda cfg: sent.append({k: v for k, v in cfg.items() if k != 'taken_despite'})
+        win._checked(18, True, '', [['alt', 'a0 PWM0'], ['bus', 'x']])
+        self.assertEqual(win._pin_cfg[1]['taken_despite'], ['alt', 'bus'])
+        win._checked(19, True, '', [])
+        self.assertNotIn('taken_despite', win._pin_cfg[1])
+        with mock.patch.object(mod.core_link, 'call_then', return_value=True) as call:
+            mod.GPIO_pinSetup._setup_pin(win, dict(pin(18), taken_despite=['alt']))
+        self.assertNotIn('taken_despite', call.call_args[1]['pin_conf'])
+        from poptGPIO.gpio_ui_port import pin_conf_checked
+        pin_conf_checked(call.call_args[1]['pin_conf'])                    # accepted as it is sent
 
 
 if __name__ == '__main__':

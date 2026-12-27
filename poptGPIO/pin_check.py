@@ -70,6 +70,13 @@ def pin_warnings(pin: int, state=None) -> list:
 
 
 REFUSE_KINDS = ('dcd',)     # P99 B: the GPIO DCD input of a port - the pin setup refuses, no question
+TAKEN_KINDS = ('bus', 'alt', 'busy')    # R72: taken after a yes; kept in the pin entry (pin_conf['taken_despite'])
+
+
+def taken_despite(warnings) -> list:
+    """ the kinds of warnings the sysop said yes to (pin setup), for pin_conf['taken_despite']: a pin taken from
+        an ALT function or another holder is never switched from remote (edge_service.remote_conflicts) """
+    return sorted({w[0] for w in warnings or () if w and w[0] in TAKEN_KINDS})
 
 
 def refused(warnings) -> bool:
