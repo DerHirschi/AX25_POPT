@@ -2555,3 +2555,8 @@ STR_TABLE_WIZARD.update({
         'Консоль PRP: {} = {} поза межами, діє {}.',
         'Consola PRP: {} = {} fuera de los límites, se usa {}.'),
 })
+
+# R72 center hunt: the setup check and the setup center in fr, cz, pl, pt, it, ru, ua, es (own file: the keys of
+# _DE_EN_NL are written once in this file, tests/test_wizard_access.test_no_key_twice_in_the_table)
+from cfg.string_tab_wizard_check import add_languages  # noqa: E402
+add_languages(STR_TABLE_WIZARD)
