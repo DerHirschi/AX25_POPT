@@ -13,6 +13,9 @@ Bez przekierowania portu, proxy ani tunelu na ten port: połączenie z internetu
 wygląda wtedy na prywatne. Dla dostępu z zewnątrz włączyć TLS. Sieć domowa
 tylko z globalnym IPv6 (2001:…) nie wejdzie bez TLS: łączyć przez IPv4 lub
 adresy fd….
+Przełącznik "Sekrety bez TLS" (domyślnie wył., przełączany tylko na tym
+komputerze) i tak pokazuje sekrety, otwartym tekstem przez sieć; każde
+wyświetlenie jest w audycie.
 Łączenie z innego komputera: menu Połączenia › „Połącz ze zdalnym PoPT …”
 albo PoPT.py --remote (osobne okno bez własnego rdzenia). Pyta o host, port,
 znak i hasło GUI. Z TLS za pierwszym razem potwierdza się odcisk

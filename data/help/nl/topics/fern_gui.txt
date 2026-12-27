@@ -15,6 +15,9 @@ Geen port forwarding en geen proxy of tunnel naar deze poort: dan lijkt een
 verbinding uit het internet privé. Voor toegang van buiten TLS inschakelen. Een
 thuisnet met alleen globaal IPv6 (2001:…) komt zonder TLS niet binnen: via IPv4
 of fd…-adressen verbinden.
+De schakelaar "Geheimen zonder TLS" (standaard uit, alleen op deze computer te
+schakelen) toont de geheimen toch, onversleuteld door het netwerk; elke
+weergave staat in de audit.
 Verbinden vanaf een andere computer: menu Koppelingen › "Verbinden met een
 PoPT op afstand …" of PoPT.py --remote (een eigen venster zonder eigen
 kern). Gevraagd worden host, poort, roepnaam en GUI-wachtwoord. Met TLS

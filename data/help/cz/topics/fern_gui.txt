@@ -13,6 +13,8 @@ GUI dát vlastní heslo. Stránka nastavení pak varuje červeně.
 pak vypadá jako soukromé. Pro přístup zvenku zapnout TLS. Domácí síť jen s
 globálním IPv6 (2001:…) se bez TLS nedostane dovnitř: připojit přes IPv4 nebo
 adresy fd….
+Přepínač "Tajemství bez TLS" (výchozí vypnuto, přepnout jen na tomto počítači)
+přesto ukáže tajemství, nešifrovaně sítí; každé zobrazení je v auditu.
 Připojení z jiného počítače: nabídka Spojení › „Připojit ke vzdálenému PoPT
 …“ nebo PoPT.py --remote (vlastní okno bez vlastního jádra). Ptá se na
 počítač, port, značku a heslo GUI. S TLS se poprvé potvrdí otisk

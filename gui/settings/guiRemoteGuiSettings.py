@@ -41,7 +41,13 @@ HINT_KEYS = {'step_up': 'rgui_short_step_up', 'remote_system': 'rgui_short_remot
 # N199 SOLL C: without TLS outside loopback the short line under these two switches is red and says so (it takes the
 # place of the short line: no new row, the page keeps its height at 1200x660)
 PLAIN_HINT_KEY = 'rgui_short_plain'
-TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system'})
+TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system',
+                 'secrets_plain': 'rgui_hint_secrets_plain'})
+# N201: 'show secrets without TLS' sits in the row of remote_system (the shortest switch label: in the row of
+# step_up German was 21 px too wide on the vps with +10 % fonts; no new row, fit 1200x660); when on, the short line
+# under the row is red and says so. Only at the core's computer: grey in a --remote window
+PAIRED = {'secrets_plain': 'remote_system'}
+SECRETS_PLAIN_HINT_KEY = 'rgui_short_secrets_plain'
 
 
 class RemoteGuiSettings(SettingsTab):
@@ -52,6 +58,7 @@ class RemoteGuiSettings(SettingsTab):
         self._vars = {}
         self._widgets = {}
         self._hints = {}                # switch -> its short line (N199: red without TLS)
+        self._cells = {}                # N201: switch -> the frame of its row (PAIRED switches go in there)
         self._tooltips = []
         self._apply_gen = 0
 
@@ -111,10 +118,27 @@ class RemoteGuiSettings(SettingsTab):
         frame.columnconfigure(1, weight=1)
         label = self._get(label_key)
         value = self._form[key]
+        if typ == 'bool' and key in PAIRED:
+            var = tk.BooleanVar(self, value=value)
+            widget = ttk.Checkbutton(self._cells[PAIRED[key]], text=label, variable=var, command=self._update_hints)
+            widget.pack(side='left', padx=(12, 0))
+            if remote_fields.remote(self):      # N201: only the local sysop switches it (the core refuses it too)
+                widget.state(['disabled'])
+            self._vars[key] = var
+            self._widgets[key] = widget
+            self._tooltips.append(Tooltip(widget, self._get(TIP_KEYS[key])))
+            return row                          # no row of its own
         if typ == 'bool':
             var = tk.BooleanVar(self, value=value)
-            widget = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hints)
-            widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
+            if key in PAIRED.values():          # N201: a row frame, the paired switch goes in there too
+                cell = ttk.Frame(frame)
+                cell.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
+                self._cells[key] = cell
+                widget = ttk.Checkbutton(cell, text=label, variable=var, command=self._update_hints)
+                widget.pack(side='left')
+            else:
+                widget = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hints)
+                widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
             hint = HINT_KEYS.get(key)
             if hint:
                 row += 1
@@ -180,7 +204,9 @@ class RemoteGuiSettings(SettingsTab):
             show_state(self._start, hint[0], self._get(hint[1]))
         plain = rm.plain(form)
         for key, label in self._hints.items():
-            if plain:
+            if key == PAIRED['secrets_plain'] and form.get('secrets_plain') is True:   # N201: red at the switch
+                self._red(label, self._get(SECRETS_PLAIN_HINT_KEY))
+            elif plain:
                 self._red(label, self._get(PLAIN_HINT_KEY))
             else:
                 try:
@@ -248,6 +274,10 @@ class RemoteGuiSettings(SettingsTab):
         try:
             if rm.remote_system_on(old, new) and not messagebox.askyesno(
                     self._get('rgui_confirm_rs_title'), self._get('rgui_confirm_remote_system'), icon='warning',
+                    parent=self):
+                return False
+            if rm.secrets_plain_on(old, new) and not messagebox.askyesno(          # N201
+                    self._get('rgui_confirm_sp_title'), self._get('rgui_confirm_secrets_plain'), icon='warning',
                     parent=self):
                 return False
             if not rm.switched_on(old, new):

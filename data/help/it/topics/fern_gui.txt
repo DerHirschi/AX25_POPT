@@ -14,6 +14,9 @@ Nessun port forwarding, proxy o tunnel su questa porta: una connessione da
 internet sembra allora privata. Per l’accesso dall’esterno attivare TLS. Una
 rete di casa solo con IPv6 globale (2001:…) non entra senza TLS: connettersi
 via IPv4 o indirizzi fd….
+L’interruttore "Segreti senza TLS" (spento di fabbrica, si cambia solo su
+questo computer) mostra comunque i segreti, in chiaro nella rete; ogni
+visualizzazione è nell’audit.
 Connettersi da un altro computer: menu Connessioni › «Connetti a un PoPT
 remoto …» oppure PoPT.py --remote (una finestra propria senza nucleo
 proprio). Chiede host, porta, nominativo e password GUI. Con TLS si conferma

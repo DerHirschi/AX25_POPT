@@ -68,6 +68,17 @@ def _bad(resp: Response, reason: str) -> Response:
 _STATUS_CLASS = {400: WireError, 403: Refused, 411: WireError, 413: TooLarge, 415: WireError, 503: Unavailable}
 
 
+def secrets_plain_on() -> bool:
+    """ N201: the local switch gui.secrets_plain ('show secrets without TLS'), read at each reveal so a save on the
+    page counts at once. Only exactly True counts; a read error counts as off (no secret in clear text) """
+    try:
+        from cfg.popt_config import POPT_CFG
+        gui = (POPT_CFG.get_web_cfg() or {}).get(GUI_AREA) or {}
+        return isinstance(gui, dict) and gui.get('secrets_plain') is True
+    except Exception:       # noqa: BLE001 - fail closed
+        return False
+
+
 def _private(ip: str) -> bool:
     """ N199 SOLL B: core.security.private_source (Security's helper; never raises, fail closed) """
     try:
@@ -168,8 +179,8 @@ class GuiListener(WebListener):
     def api(self):
         if self._api is None:
             from core.ui_port.net.api import GuiApi
-            self._api = GuiApi(self.core, tls=self.secure, clear_net=self.plain, idle_s=self.cfg['idle_s'],
-                               max_s=self.cfg['max_s'], max_gui=self.cfg['max_gui'])
+            self._api = GuiApi(self.core, tls=self.secure, clear_net=self.plain, secrets_plain=secrets_plain_on,
+                               idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'], max_gui=self.cfg['max_gui'])
         return self._api
 
     # ------------------------------------------------------------------ life cycle

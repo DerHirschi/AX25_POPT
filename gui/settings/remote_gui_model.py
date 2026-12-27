@@ -41,8 +41,11 @@ FIELDS = (
     # S4 core_only (R70, SKIZZE_FERN_ADMIN_TRANSPORT 2.2): programs, files and paths of this computer for a remote
     # admin; off by default, switched on only here and asked first with a warning (rgui_confirm_remote_system)
     ('remote_system', 'bool', 'rgui_f_remote_system'),
+    # N201 (user decision): secrets without TLS (home network listener, N199); off by default, switched only here,
+    # asked first with a warning (rgui_confirm_secrets_plain); on the page in the row of remote_system (no new row)
+    ('secrets_plain', 'bool', 'rgui_f_secrets_plain'),
 )
-SWITCHES = ('step_up', 'remote_system')     # the switches of SKIZZE 2.2 on this page: audited as gui_switch
+SWITCHES = ('step_up', 'remote_system', 'secrets_plain')     # audited as gui_switch (SKIZZE 2.2, N201)
 KEYS = tuple(f[0] for f in FIELDS)
 NEVER = ('allow_plain', 'behind_proxy')     # GUI_FORCED: not on this page
 
@@ -160,6 +163,11 @@ def switched_on(web_cfg, new_cfg) -> bool:
 def remote_system_on(web_cfg, new_cfg) -> bool:
     """ the save switches gui.remote_system on: asked first with the warning """
     return area_of(new_cfg).get('remote_system') is True and area_of(web_cfg).get('remote_system') is not True
+
+
+def secrets_plain_on(web_cfg, new_cfg) -> bool:
+    """ N201: the save switches gui.secrets_plain on: asked first with the warning """
+    return area_of(new_cfg).get('secrets_plain') is True and area_of(web_cfg).get('secrets_plain') is not True
 
 
 def switch_changes(web_cfg, new_cfg) -> list:

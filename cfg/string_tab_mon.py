@@ -524,9 +524,6 @@ _DE_EN = {
     'rgui_hint_tls': (
         'Im Netz, mit TLS. Jeder dort kann sich verbinden: es schützen Anmeldung und Bremse.',
         'On the network, with TLS. Anyone there can connect: login and throttle protect it.'),
-    'rgui_hint_needs_tls': (
-        'Diese Adresse braucht TLS-Zertifikat und -Schlüssel, sonst startet der Zugang nicht.',
-        'This address needs a TLS certificate and key, else the access does not start.'),
     # N199 (SECURITY>KOORDINATION-594 SOLL A, C): without TLS in the home network - red, no error
     'rgui_tip_plain': (
         'Ohne TLS: Passwort und alle Inhalte gehen im Klartext durchs Netz – nur in einem Netz nutzen, dem man '
@@ -583,6 +580,28 @@ _DE_EN = {
         'Nur hier änderbar.',
         'Lets a remote admin use programs, files and paths on this computer. Switch it on only when needed. '
         'Can be changed only here.'),
+    # N201 (user decision): show secrets without TLS - off by default, only here, a red line when on
+    'rgui_f_secrets_plain': (
+        'Geheimnisse ohne TLS',
+        'Secrets without TLS'),
+    'rgui_short_secrets_plain': (
+        'An: Geheimnisse ohne TLS im Klartext durchs Netz.',
+        'On: secrets without TLS in clear text through the network.'),
+    'rgui_hint_secrets_plain': (
+        'Nur für einen Zugang ohne TLS im Heimnetz: Aus (ab Werk) zeigt die Fern-GUI dort keine Passwörter und '
+        'Token. An zeigt sie sie wie mit TLS, aber im Klartext durchs Netz; jede Anzeige steht im Audit. Nur an '
+        'diesem Rechner umschaltbar.',
+        'Only for an access without TLS in the home network: off (default) - the remote GUI shows no passwords '
+        'and tokens there. On - it shows them as with TLS, but in clear text through the network; every display '
+        'is in the audit. Switched only at this computer.'),
+    'rgui_confirm_sp_title': (
+        'Geheimnisse ohne TLS zeigen',
+        'Show secrets without TLS'),
+    'rgui_confirm_secrets_plain': (
+        'Ohne TLS gehen dann Passwörter und Token der Station im Klartext durchs Netz; wer mithört, kann sie '
+        'lesen. Nur in einem Netz einschalten, dem du vertraust.\n\nEinschalten?',
+        'Without TLS, passwords and tokens of the station then go through the network in clear text; anyone '
+        'listening can read them. Switch it on only in a network you trust.\n\nSwitch on?'),
     'rgui_confirm_rs_title': (
         'Systemzugriff fern erlauben',
         'Allow remote system access'),
@@ -611,9 +630,6 @@ _DE_EN = {
     'rgui_err_tls_pair': (
         'Fern-GUI, {}: Zertifikat und Schlüssel nur zusammen.',
         'Remote GUI, {}: certificate and key only together.'),
-    'rgui_err_needs_tls': (
-        'Fern-GUI, {}: eine Adresse außerhalb dieses Rechners nur mit TLS-Zertifikat und -Schlüssel.',
-        'Remote GUI, {}: an address outside this computer only with a TLS certificate and key.'),
     'rgui_confirm_title': (
         'Fern-GUI einschalten',
         'Switch the remote GUI on'),
@@ -3049,6 +3065,84 @@ _TR_MON = {
         'потреби. Змінити можна лише тут.',
         'Da a un admin remoto programas, archivos y rutas de este ordenador. Activar solo si hace '
         'falta. Solo se cambia aquí.'),
+    # N201
+    'rgui_f_secrets_plain': (
+        'Geheimen zonder TLS',
+        'Secrets sans TLS',
+        'Tajemství bez TLS',
+        'Sekrety bez TLS',
+        'Segredos sem TLS',
+        'Segreti senza TLS',
+        'Секреты без TLS',
+        'Секрети без TLS',
+        'Secretos sin TLS'),
+    'rgui_short_secrets_plain': (
+        'Aan: geheimen zonder TLS onversleuteld door het netwerk.',
+        'Activé : secrets sans TLS en clair sur le réseau.',
+        'Zapnuto: tajemství bez TLS nešifrovaně sítí.',
+        'Wł.: sekrety bez TLS otwartym tekstem przez sieć.',
+        'Ligado: segredos sem TLS em claro pela rede.',
+        'Attivo: segreti senza TLS in chiaro nella rete.',
+        'Вкл.: секреты без TLS открытым текстом по сети.',
+        'Увімк.: секрети без TLS відкритим текстом мережею.',
+        'Activo: secretos sin TLS en claro por la red.'),
+    'rgui_hint_secrets_plain': (
+        'Alleen voor een toegang zonder TLS in het thuisnet: uit (standaard) - de remote GUI toont daar geen '
+        'wachtwoorden en tokens. Aan - hij toont ze zoals met TLS, maar onversleuteld door het netwerk; elke '
+        'weergave staat in de audit. Alleen op deze computer te schakelen.',
+        'Seulement pour un accès sans TLS dans le réseau domestique : désactivé (par défaut) - la GUI distante '
+        'n’y montre ni mots de passe ni jetons. Activé - elle les montre comme avec TLS, mais en clair sur le '
+        'réseau ; chaque affichage est dans l’audit. Ne se change que sur cet ordinateur.',
+        'Jen pro přístup bez TLS v domácí síti: vypnuto (výchozí) - vzdálené GUI tam neukazuje hesla a tokeny. '
+        'Zapnuto - ukazuje je jako s TLS, ale nešifrovaně sítí; každé zobrazení je v auditu. Přepnout jen na '
+        'tomto počítači.',
+        'Tylko dla dostępu bez TLS w sieci domowej: wył. (domyślnie) - zdalne GUI nie pokazuje tam haseł i '
+        'tokenów. Wł. - pokazuje je jak z TLS, ale otwartym tekstem przez sieć; każde wyświetlenie jest w '
+        'audycie. Przełączać tylko na tym komputerze.',
+        'Só para um acesso sem TLS na rede doméstica: desligado (por omissão) - a GUI remota não mostra aí '
+        'palavras-passe nem tokens. Ligado - mostra-os como com TLS, mas em claro pela rede; cada exibição fica '
+        'na auditoria. Só se muda neste computador.',
+        'Solo per un accesso senza TLS nella rete di casa: spento (predefinito) - la GUI remota lì non mostra '
+        'password e token. Attivo - li mostra come con TLS, ma in chiaro nella rete; ogni visualizzazione è '
+        'nell’audit. Si cambia solo su questo computer.',
+        'Только для доступа без TLS в домашней сети: выкл. (по умолчанию) - удалённый GUI не показывает там '
+        'пароли и токены. Вкл. - показывает их как с TLS, но открытым текстом по сети; каждый показ в аудите. '
+        'Переключается только на этом компьютере.',
+        'Лише для доступу без TLS у домашній мережі: вимк. (типово) - віддалений GUI не показує там паролі й '
+        'токени. Увімк. - показує їх як з TLS, але відкритим текстом мережею; кожен показ в аудиті. '
+        'Перемикається лише на цьому компʼютері.',
+        'Solo para un acceso sin TLS en la red de casa: apagado (por defecto) - la GUI remota no muestra ahí '
+        'contraseñas ni tokens. Activo - los muestra como con TLS, pero en claro por la red; cada muestra queda '
+        'en la auditoría. Solo se cambia en este equipo.'),
+    'rgui_confirm_sp_title': (
+        'Geheimen zonder TLS tonen',
+        'Afficher les secrets sans TLS',
+        'Zobrazit tajemství bez TLS',
+        'Pokaż sekrety bez TLS',
+        'Mostrar segredos sem TLS',
+        'Mostra i segreti senza TLS',
+        'Показывать секреты без TLS',
+        'Показувати секрети без TLS',
+        'Mostrar secretos sin TLS'),
+    'rgui_confirm_secrets_plain': (
+        'Zonder TLS gaan wachtwoorden en tokens van het station dan onversleuteld door het netwerk; wie '
+        'meeluistert, kan ze lezen. Alleen inschakelen in een netwerk dat u vertrouwt.\n\nInschakelen?',
+        'Sans TLS, les mots de passe et jetons de la station passent alors en clair sur le réseau ; qui écoute '
+        'peut les lire. N’activer que dans un réseau de confiance.\n\nActiver ?',
+        'Bez TLS pak jdou hesla a tokeny stanice sítí nešifrovaně; kdo odposlouchává, může je číst. Zapínejte '
+        'jen v síti, které důvěřujete.\n\nZapnout?',
+        'Bez TLS hasła i tokeny stacji idą wtedy przez sieć otwartym tekstem; kto podsłuchuje, może je '
+        'odczytać. Włączać tylko w zaufanej sieci.\n\nWłączyć?',
+        'Sem TLS, as palavras-passe e tokens da estação passam então em claro pela rede; quem escutar pode '
+        'lê-los. Só ligar numa rede de confiança.\n\nLigar?',
+        'Senza TLS password e token della stazione passano allora in chiaro nella rete; chi ascolta può '
+        'leggerli. Attivare solo in una rete fidata.\n\nAttivare?',
+        'Без TLS пароли и токены станции идут тогда по сети открытым текстом; кто подслушивает, может их '
+        'прочитать. Включать только в доверенной сети.\n\nВключить?',
+        'Без TLS паролі й токени станції йдуть тоді мережею відкритим текстом; хто підслуховує, може їх '
+        'прочитати. Вмикати лише в довіреній мережі.\n\nУвімкнути?',
+        'Sin TLS, las contraseñas y tokens de la estación van entonces en claro por la red; quien escuche '
+        'puede leerlos. Activar solo en una red de confianza.\n\n¿Activar?'),
     'rgui_confirm_rs_title': (
         'Systeemtoegang op afstand toestaan',
         'Autoriser l’accès système à distance',
@@ -3185,16 +3279,6 @@ _TR_MON = {
         'В сети, с TLS. Подключиться может любой: защищают вход и тормоз.',
         'У мережі, з TLS. Під’єднатися може будь-хто: захищають вхід і гальмо.',
         'En la red, con TLS. Cualquiera puede conectarse: protegen el login y el freno.'),
-    'rgui_hint_needs_tls': (
-        'Dit adres heeft TLS-certificaat en -sleutel nodig, anders start de toegang niet.',
-        'Cette adresse exige certificat et clé TLS, sinon l’accès ne démarre pas.',
-        'Tato adresa potřebuje certifikát a klíč TLS, jinak se přístup nespustí.',
-        'Ten adres wymaga certyfikatu i klucza TLS, inaczej dostęp nie wystartuje.',
-        'Este endereço precisa de certificado e chave TLS, senão o acesso não arranca.',
-        'Questo indirizzo richiede certificato e chiave TLS, altrimenti l’accesso non parte.',
-        'Этому адресу нужны сертификат и ключ TLS, иначе доступ не запустится.',
-        'Ця адреса потребує сертифіката й ключа TLS, інакше доступ не запуститься.',
-        'Esta dirección necesita certificado y clave TLS, si no el acceso no arranca.'),
     'rgui_tip_plain': (
         'Zonder TLS: wachtwoord en alle inhoud gaan onversleuteld door het netwerk – alleen gebruiken in een '
         'netwerk dat u vertrouwt; geef de remote GUI een eigen wachtwoord. Toegang alleen vanaf thuisnetadressen. '
@@ -3334,16 +3418,6 @@ _TR_MON = {
         'Удалённый GUI, {}: сертификат и ключ только вместе.',
         'Віддалений GUI, {}: сертифікат і ключ лише разом.',
         'GUI remota, {}: certificado y clave solo juntos.'),
-    'rgui_err_needs_tls': (
-        'Externe GUI, {}: een adres buiten deze computer alleen met TLS-certificaat en -sleutel.',
-        'GUI à distance, {} : une adresse hors de cet ordinateur seulement avec certificat et clé TLS.',
-        'Vzdálené GUI, {}: adresa mimo tento počítač jen s certifikátem a klíčem TLS.',
-        'Zdalne GUI, {}: adres poza tym komputerem tylko z certyfikatem i kluczem TLS.',
-        'GUI remota, {}: um endereço fora deste computador só com certificado e chave TLS.',
-        'GUI remota, {}: un indirizzo fuori da questo computer solo con certificato e chiave TLS.',
-        'Удалённый GUI, {}: адрес вне этого компьютера только с сертификатом и ключом TLS.',
-        'Віддалений GUI, {}: адреса поза цим комп’ютером лише з сертифікатом і ключем TLS.',
-        'GUI remota, {}: una dirección fuera de este ordenador solo con certificado y clave TLS.'),
     'rgui_confirm_title': (
         'Externe GUI inschakelen',
         'Activer la GUI à distance',

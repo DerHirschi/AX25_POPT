@@ -14,6 +14,9 @@ No port forwarding and no proxy or tunnel to this port: a connection from the
 internet then looks private. For access from outside switch TLS on. A home
 network with global IPv6 only (2001:…) does not get in without TLS: connect
 over IPv4 or fd… addresses.
+The switch "Secrets without TLS" (off by default, switched only at this
+computer) shows the secrets anyway, in clear text through the network; every
+display is in the audit.
 Connecting from another computer: menu Connections › "Connect to a remote
 PoPT …" or PoPT.py --remote (a window of its own without a core). It asks
 for host, port, call and GUI password. With TLS you confirm the
