@@ -115,6 +115,11 @@ class TestMaskedValue(unittest.TestCase):
         self.assertEqual((self.shown(mv), len(self.asked)), ('***', 1))
         self.assertFalse(any(SECRET in line for line in self.logs.lines))
 
+    def test_below_admin_no_button(self):
+        """ R71: may_reveal False (below admin over the network) - masked, no button """
+        mv = self.field(may_reveal=False)
+        self.assertEqual((self.shown(mv), mv._btn), ('***', None))
+
     def test_masked_again_after_hold_s(self):
         mv = self.field()
         mv.toggle()

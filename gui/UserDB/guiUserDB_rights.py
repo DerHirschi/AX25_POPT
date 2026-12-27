@@ -15,6 +15,7 @@ from gui.UserDB.guiUserDB_mail import MailAccessFrame
 from gui.UserDB.rights_pw_reveal import SysPwReveal
 from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
+from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
 from prp.prp_const import PRP_FNC_TAB
 
@@ -143,8 +144,12 @@ class GUI_PRP_Rights(ttk.Frame):
         ttk.Label(pw_frame, text='SYS:').grid(row=0, column=0, sticky="w", padx=(10, 4), pady=2)
         self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=14)
         self.pw_entry.grid(row=0, column=1, padx=4, pady=2)
-        ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
-                        command=self._toggle_pw).grid(row=0, column=2, padx=(4, 12))
+        # Fern-GUI S4: below admin over the network the SYS password comes as '***' and reveal is refused - no box
+        self._show_pw_box = None
+        if ui_access.may_reveal(self._user_db_gui):
+            self._show_pw_box = ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
+                                                command=self._toggle_pw)
+            self._show_pw_box.grid(row=0, column=2, padx=(4, 12))
         # PRP: only "set / not set", an empty field for a new one, remove
         ttk.Label(pw_frame, text='PRP:').grid(row=0, column=3, sticky="w", padx=(12, 4))
         ttk.Label(pw_frame, textvariable=self._prp_state_var).grid(row=0, column=4, sticky="w", padx=4)

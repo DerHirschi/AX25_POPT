@@ -18,8 +18,9 @@ PW = 'Sys-test-only-81'
 
 
 class NetClient(UiClient):
-    def __init__(self, origin='net'):
+    def __init__(self, origin='net', role='admin'):
         self.origin = origin
+        self.role = role                # R71: "show" over the network only for admin (ui_access.may_reveal)
         self.revealed = []
 
     def query_async(self, name, args=None, done=None, owner=None, **kw):
@@ -53,6 +54,7 @@ class _Logs(logging.Handler):
 
 class _Tab(unittest.TestCase):
     ORIGIN = 'net'
+    ROLE = 'admin'
 
     def setUp(self):
         from UserDB.UserDBmain import Client
@@ -67,7 +69,9 @@ class _Tab(unittest.TestCase):
                               return_value={'default_level': 'basic'})
         p.start()
         self.addCleanup(p.stop)
-        self.client = NetClient(self.ORIGIN)
+        from gui.gui_classes import step_up_dialog
+        self.addCleanup(setattr, step_up_dialog, '_OPEN', None)     # a patched dialog must not stay 'open'
+        self.client = NetClient(self.ORIGIN, self.ROLE)
         self.facade = Facade(db, REDACTED if self.ORIGIN == 'net' else PW)
         self.gui = SimpleNamespace(style_name='default', current_ent=None, user_db=self.facade,
                                    ui_client=self.client)
@@ -186,8 +190,31 @@ class TestRemote(_Tab):
         self.assertEqual(self.client.revealed[-1][2], True)
 
 
+class TestBelowAdmin(_Tab):
+    """ R71 (KOORDINATION, WEB>GUI-8 a): below admin the core refuses reveal - the tab offers no "show" """
+    ROLE = 'operator'
+
+    def test_no_show_box_and_never_asked(self):
+        self.load(self.a)
+        self.assertIsNone(self.tab._show_pw_box)
+        self.assertEqual(self.tab._pw_var.get(), REDACTED)
+        self.tick()                                                  # even if something ticks it
+        self.assertEqual(self.client.revealed, [])
+
+    def test_viewer_too(self):
+        from gui.guiMain import ui_access
+        self.client.role = 'viewer'
+        self.assertFalse(ui_access.may_reveal(self.gui))
+        self.client.role = 'admin'
+        self.assertTrue(ui_access.may_reveal(self.gui))
+
+
 class TestLocal(_Tab):
     ORIGIN = 'local'
+    ROLE = 'operator'                   # locally the role does not matter: nothing is masked
+
+    def test_local_keeps_the_box(self):
+        self.assertIsNotNone(self.tab._show_pw_box)
 
     def test_a_local_password_like_the_mark_is_not_revealed(self):
         self.facade.shown = REDACTED                                  # a (weak) local password '***'

@@ -378,6 +378,14 @@ def remote(owner) -> bool:
     return client is not None and getattr(client, 'origin', 'local') != 'local'
 
 
+def may_reveal(owner) -> bool:
+    """ "show" of a masked secret is offered: locally always (nothing is masked), over the network only to the role
+        admin - the core refuses reveal below it (QueryRefused '... reveal needs role admin', WEB>GUI-8 a) """
+    if not remote(owner):
+        return True
+    return getattr(client_of(owner), 'role', '') == 'admin'
+
+
 def _reveal_async(owner, attr: str, name: str, done, args: dict) -> int:
     client = client_of(owner)
     fnc = getattr(client, attr, None)
