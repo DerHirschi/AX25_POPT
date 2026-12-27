@@ -79,11 +79,13 @@ class TestRoutingMenu(unittest.TestCase):
     def test_row_and_object_entries(self):
         from gui.routing import node_menu
         win = self.window()
+        # the enable check of a row entry runs when the menu opens: inside the patch as well (outside it asked the
+        # real has_query('net.graph'), True only when another test had imported core.netgraph.netgraph_ui_port)
         with mock.patch.object(nm_open, 'lagebild_available', return_value=True):
             rows = node_menu.row_entries(win, lambda k: k)
             objs = node_menu.object_entries(win, 'MD3NOD')
-        row = next(e for e in rows if e[1:2] == ('rm_show_lagebild',))
-        self.assertTrue(row[3]({}))
+            row = next(e for e in rows if e[1:2] == ('rm_show_lagebild',))
+            self.assertTrue(row[3]({}))
         row[2]('MD3NOD')
         obj = next(e for e in objs if e[1:2] == ('rm_show_lagebild',))
         obj[2]()
