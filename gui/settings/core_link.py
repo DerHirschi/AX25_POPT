@@ -194,16 +194,6 @@ def query_then(win, name: str, done, /, **args) -> int:
     return ui_access.core_query_then(owner, name, done, **args)
 
 
-def query_try(win, name: str, done, /, **args) -> tuple:
-    """ query_then, and why it was not sent: (job, '') or (0, reason) - no connection, local_only from afar, the
-    limit (ui_access.core_query_try); done is not called then """
-    owner = owner_of(win)
-    if owner is None or not connected(win):
-        logger.debug(f"Settings: query {name!r} not sent, no connection to the core")
-        return 0, NO_CORE
-    return ui_access.core_query_try(owner, name, done, **args)
-
-
 def _collector_of(owner):
     """ the main window's TkUiCollector (it hands job_done.result over in the Tk thread) """
     for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),

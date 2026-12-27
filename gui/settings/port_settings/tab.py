@@ -715,15 +715,16 @@ class PortSetTab:
         self._dcd_state()
 
     def _ask_dw_report(self):
-        """ P99 B: the core's ext.dw_gpio_pins once per tab, again after a failure when GPIO is chosen again """
+        """ P99 B: the core's ext.dw_gpio_pins once per tab, again after a failure when GPIO is chosen again. A slow
+            query: asked asynchronously (core_query_then, its answer is job_done.result - test_gui_slow_query_async);
+            until it is there the hint says the pins are not checked yet, saving checks without them """
         self._dw_report = None
 
         def done(ok, error, answer=None):
             self._dw_report = answer if ok and isinstance(answer, Mapping) else str(error or core_link.NO_CORE)
             self._show_dw_hint()
-        job, why = core_link.query_try(self._main_cl, protocol_model.DW_REPORT, done)
-        if not job:
-            self._dw_report = str(why or core_link.NO_CORE)
+        if not core_link.query_then(self._main_cl, 'ext.dw_gpio_pins', done):
+            self._dw_report = core_link.NO_CORE     # not sent: no client / collector (a refusal comes in done)
         self._show_dw_hint()
 
     def _show_dw_hint(self):

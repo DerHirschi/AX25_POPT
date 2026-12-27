@@ -11,6 +11,7 @@ blocked then.
 Counter checks: a non-KISS port has no such row, an unchanged stored conflict never blocks saving, not Dire Wolf's
 own DCD output (direwolf_model dcd_gpio). Calls MD<n>xxx; no hardware."""
 import cli  # noqa: F401  (import order: avoids circular imports)
+import os
 import pickle
 import unittest
 from unittest.mock import patch
@@ -124,11 +125,11 @@ class TestTab(_u4.TestTab):
         p.start()
         self.addCleanup(p.stop)
         if asked is not None:
-            def query_try(_win, name, done, **_a):
+            def query_then(_win, name, done, **_a):     # asynchronous: the answer comes later (job_done.result)
                 self.assertEqual(name, 'ext.dw_gpio_pins')
                 asked.append(done)
-                return 5, ''
-            q = patch('gui.settings.core_link.query_try', query_try)
+                return 5
+            q = patch('gui.settings.core_link.query_then', query_then)
             q.start()
             self.addCleanup(q.stop)
         return self.make_tab(_u4.port_cfg('KISSTCP', **extra))
@@ -199,6 +200,67 @@ class TestTab(_u4.TestTab):
         tab = self.make_tab(_u4.port_cfg('AXIP'))
         self.assertNotIn('p_dcd_source', tab._vars)
         self.assertIsNone(getattr(tab, '_dcd_box', None))
+
+
+class TestRealFacadeWay(TestTab):
+    """ R71 full run (test_gui_slow_query_async): ext.dw_gpio_pins is slow - a synchronous query answers only its
+        job id. The tab asks it over ui_access.core_query_then: a stand-in client answers with a job id like the
+        core, the REAL query handler reads an own direwolf.conf, job_done.result comes frozen as from the real
+        client; until then the hint says 'not checked yet' and the pin of that conf is not known """
+
+    def real_tab(self, conf_text=None):
+        import shutil
+        import tempfile
+        from cfg.popt_config import POPT_CFG
+        from core.ui_port.plain import plain
+        from aprs_ui_client import AprsUiClient, aprs_gui
+        from test_ui_port_s2_facade import fake_core
+        import core.ext_process.ext_ui_port  # noqa: F401  (registers ext.dw_gpio_pins)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        conf = os.path.join(tmp, 'direwolf.conf')
+        if conf_text is not None:
+            with open(conf, 'w') as fh:
+                fh.write(conf_text)
+        ext = [{'name': 'dw-vhf', 'profile': 'direwolf', 'conf': conf}]
+        p = patch.dict(POPT_CFG._config, {'gpio_cfg': {}, 'automation_rules_cfg': {}, 'ext_process': ext})
+        p.start()
+        self.addCleanup(p.stop)
+
+        class Frozen(AprsUiClient):
+            def deliver(self, gui):                     # job_done.result as the real client hands it over
+                self.slow_results = {j: (ok, e, freeze(plain(r)) if isinstance(r, dict) else r)
+                                     for j, (ok, e, r) in self.slow_results.items()}
+                super().deliver(gui)
+        client = Frozen(fake_core(), slow_jobs=True)
+        self.gui = aprs_gui(client)
+        for name, value in (('owner_of', lambda _w: self.gui), ('connected', lambda _w: True)):
+            q = patch(f'gui.settings.core_link.{name}', value)
+            q.start()
+            self.addCleanup(q.stop)
+        tab = self.make_tab(_u4.port_cfg('KISSTCP'))
+        return tab, client
+
+    def test_asked_asynchronously_answer_later(self):
+        tab, client = self.real_tab('ADEVICE plughw:1,0\nCHANNEL 0\nMYCALL MD3PI\nPTT GPIO 17\n')
+        self.assertEqual([n for n, _a in client.queries if n == 'ext.dw_gpio_pins'], ['ext.dw_gpio_pins'])
+        self.assertIsNone(tab._dw_report)                                   # only the job id so far
+        self.assertIn(tab._get('t2e_dcd_dw_wait'), tab._dw_hint.cget('text'))
+        self.gpio(tab, PIN)
+        self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())         # not known yet: saved, hint stays
+        client.deliver(self.gui)                                            # job_done.result, frozen
+        self.assertEqual(dict(tab._dw_report['by']), {str(PIN): ('dw-vhf',)})
+        self.assertEqual(tab._dw_hint.cget('text'), '')
+        self.setting.update(parm_dcd_source='dw_lines')                     # stored again as before: checked
+        self.gpio(tab, PIN)
+        self.assertFalse(tab.set_vars_to_cfg())                             # the own conf has the pin
+        self.assertIn('dw-vhf', ' '.join(tab.error_lines()))
+
+    def test_counter_check_conf_not_readable(self):
+        tab, client = self.real_tab(None)                                   # the conf does not exist
+        client.deliver(self.gui)
+        self.assertIn('dw-vhf', tab._dw_hint.cget('text'), (tab._dw_report, client.queries))
+        self.assertIn(tab._get('t2e_dcd_dw_unread').split('{}')[0].strip(), tab._dw_hint.cget('text'))
 
 
 class TestFit(__import__('tests.test_gui_port_settings_scroll', fromlist=['_Tk'])._Tk):

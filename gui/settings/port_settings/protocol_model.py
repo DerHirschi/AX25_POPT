@@ -215,7 +215,7 @@ def dcd_gpio_on(form: dict) -> bool:
 
 def dw_pins_of(ext_cfgs) -> set:
     """ the GPIO pins the managed Dire Wolf instances drive as PoPT writes their conf (gen: PTT GPIO, DCD GPIO).
-        A conf of the user's own: the core's query ext.dw_gpio_pins (DW_REPORT, dcd_pin_errors dw_report) """
+        A conf of the user's own: the core's slow query ext.dw_gpio_pins (the tab asks it, dcd_pin_errors dw_report) """
     pins = set()
     for cfg in list(ext_cfgs or ()):
         if not isinstance(cfg, Mapping) or cfg.get('profile', 'direwolf') != 'direwolf':
@@ -240,9 +240,6 @@ def _dcd_why(why: str, get) -> str:
     word, _sep, owners = why.partition(': ')
     text = get(DCD_WHY[word]) if word in DCD_WHY else why
     return f'{text} ({owners})' if owners and word in DCD_WHY else text
-
-
-DW_REPORT = 'ext.dw_gpio_pins'      # the core's query (ef18a11bb): {pins, by, unread} of every Dire Wolf conf
 
 
 def dw_report_hint(report) -> tuple:
