@@ -466,7 +466,7 @@ class FileTransferManager(PoPTToplevel):
         if self._upl_job:
             return
         if self._share_view.get() == 'priv':
-            self._ask_share('ft.private', lambda ok, error, answer: self._show_private(ok, answer, keep_msg))
+            self._ask_share('ft.private', lambda ok, error, answer: self._show_private(ok, answer, keep_msg, error))
             return
         self._ask_share('ft.uploads', lambda ok, error, answer: self._show_share(ok, answer, keep_msg))
         ui_access.core_query_then(self._owner, 'ft.private', lambda ok, error, answer: self._private_on(ok, answer))
@@ -507,12 +507,14 @@ class FileTransferManager(PoPTToplevel):
         except tk.TclError:
             pass
 
-    def _show_private(self, ok: bool, answer, keep_msg: bool = False):
+    def _show_private(self, ok: bool, answer, keep_msg: bool = False, error=''):
         self._upl_job = 0
         answer = thaw(answer) if ok and answer is not None else {}
         self._private_enabled = bool(answer.get('private_enabled'))
         try:
-            if not keep_msg:
+            if not ok:              # refused (role, net, timeout): the reason, never "off"
+                show_state(self._upl_state, 'down', ft_view.reason_text(error, self._getTabStr))
+            elif not keep_msg:
                 show_state(self._upl_state, 'up' if self._private_enabled else 'off',
                            self._getTabStr('ft_priv_on' if self._private_enabled else 'ft_priv_off'))
             if self._share_view.get() != 'priv':

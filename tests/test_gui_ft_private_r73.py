@@ -184,6 +184,28 @@ class WindowTest(unittest.TestCase):
         self.assertIn(win._getTabStr('ft_priv_off'), win._upl_state.cget('text'))
         self.assertEqual(self.rows(win), {})                            # SKIZZE_L1 §3: the list stays empty
 
+    def test_refused_query_shows_the_reason_not_off(self):
+        """ FILETRANSFER>L1 SOLL: ok False (role, net, timeout) is never "off" """
+        win = self.manager()
+        refused = "needs role 'admin'"
+        with mock.patch.object(mgr.ui_access, 'core_query_then',
+                               lambda owner, query, done, **a: done(False, refused, None) or 1):
+            win._share_view.set('priv')
+            win._share_view_changed()
+        text = win._upl_state.cget('text')
+        self.assertIn(refused, text)                                    # unknown to ft_fmt: shown as it came
+        self.assertNotIn(win._getTabStr('ft_priv_off'), text)
+        self.assertEqual(self.rows(win), {})
+        self.assertFalse(self.enabled(win._rel_btn))
+        with mock.patch.object(mgr.ui_access, 'core_query_then',
+                               lambda owner, query, done, **a: done(False, 'Timeout', None) or 1):
+            win._refresh_share()
+        self.assertIn(win._getTabStr('ft_rsn_timeout'), win._upl_state.cget('text'))   # known: translated
+        win._refresh_share()                                            # answered (False): "off" only now
+        self.cfg['share_private_enabled'] = False
+        win._refresh_share()
+        self.assertIn(win._getTabStr('ft_priv_off'), win._upl_state.cget('text'))
+
     def test_fit_every_theme_and_language(self):
         """ 1120x640 (the size the manager opens with) and the guide's sizes, fonts +10 %, every theme, 11 languages,
             both views and the dialog: nothing cut, no scroll """
