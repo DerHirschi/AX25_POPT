@@ -283,13 +283,14 @@ def _measure(core, call, port_id):
     _post(core, 'measure', _call(call), _port(port_id))
 
 
-@command('routing.disconnect', role='operator', key='call', local_only=True, args={'call': str, 'port_id': int})
+# node links and L4 circuits concern the whole net, not one operator's session: admin only (KOORDINATION F3, R72)
+@command('routing.disconnect', role='admin', key='call', local_only=True, args={'call': str, 'port_id': int})
 def _disconnect(core, call, port_id):
     """ disconnect the link to a neighbour """
     _post(core, 'disconnect', _call(call), _port(port_id))
 
 
-@command('routing.circuit_disc', role='operator', key='circuit', local_only=True, args={'circuit': int})
+@command('routing.circuit_disc', role='admin', key='circuit', local_only=True, args={'circuit': int})
 def _circuit_disc(core, circuit):
     """ disconnect an L4 circuit (its index in the snapshot's circuits) """
     if isinstance(circuit, bool) or not 0 <= circuit < 4096:
