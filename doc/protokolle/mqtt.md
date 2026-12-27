@@ -179,14 +179,14 @@ Holder: `mqtt_client/mqtt_link.py`; `MqttService.status()` shows it (no user, no
 |---|---|---|---|
 | `off` | `enabled` off, empty host | switch on | `connecting` |
 | `no_paho` / `paho_old` | paho missing or older than 2.1 | install paho, restart | – |
-| `connecting` | start, end of a wait | CONNACK | `connected`, `waiting`, `auth_failed`, `tls_failed` |
+| `connecting` | start, end of a wait (not after `tls_failed`: that state stays during the attempt) | CONNACK | `connected`, `waiting`, `auth_failed`, `tls_failed` |
 | `connected` | CONNACK 0 | connection lost | `waiting` |
 | `waiting` | network error, other refusal | backoff over (2 s … 300 s, ±20 %) | `connecting` |
 | `auth_failed` | login refused (CONNACK 4/5) | after 300 s; after 3 refusals in a row stop until the configuration changes or "reconnect" | `connecting` |
-| `tls_failed` | certificate invalid, host name wrong, CA file unusable | wait at least 60 s | `connecting` |
+| `tls_failed` | certificate invalid, host name wrong, CA file unusable | the next result (also during the next attempt and after "reconnect" it stays `tls_failed`); wait at least 60 s | `connected`, `waiting`, `auth_failed`, `tls_failed` |
 
-`connecting` is not passed to the security line: there the state of the last attempt stays (a `tls_failed` stays
-an alert while the next attempt runs).
+`MqttService.status()['state']` is the state of this table. `connecting` is not passed to the security line:
+there the state of the last attempt stays.
 
 ## 5. Errors and timeouts
 

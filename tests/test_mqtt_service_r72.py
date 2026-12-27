@@ -249,7 +249,7 @@ class TestTls(Fresh):
                 clock.t = lk.next_try
                 lk.step()
                 self.assertGreaterEqual(lk.next_try - clock.t, L.TLS_WAIT_MIN_S)
-        self.assertEqual((lk.state, lk.last_error), (L.STATE_WAITING, 'tls'))
+        self.assertEqual((lk.state, lk.last_error), (L.STATE_TLS_FAILED, 'tls'))
         self.assertEqual(events[0], ('mqtt_tls_fail', PEER, {'err': 'SSLCertVerificationError',
                                                                'host': lk.broker}))
         self.assertTrue(lk.broker.startswith('host-'))

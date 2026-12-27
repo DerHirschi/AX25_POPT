@@ -24,6 +24,7 @@ STATE_CONNECTING = 'connecting'
 STATE_CONNECTED = 'connected'
 STATE_WAITING = 'waiting'
 STATE_AUTH_FAILED = 'auth_failed'
+STATE_TLS_FAILED = 'tls_failed'     # stays through the next attempt until another result (TESTWACHE, R72)
 
 BACKOFF_MIN = 2.0
 BACKOFF_MAX = 300.0
@@ -127,7 +128,8 @@ class MqttLink:
             self.auth_fails = 0
             self.backoff = BACKOFF_MIN
             if self.state != STATE_CONNECTED:
-                self._set_state(STATE_WAITING, '')
+                if self.state != STATE_TLS_FAILED:     # tls_failed stays until the next result
+                    self._set_state(STATE_WAITING, '')
                 self.next_try = self._clock()
         if self.state == STATE_AUTH_FAILED:
             return IDLE_S
@@ -141,7 +143,8 @@ class MqttLink:
 
     def _connect(self):
         cfg = self._cfg
-        self._set_state(STATE_CONNECTING, self.last_error)
+        if self.state != STATE_TLS_FAILED:             # after a TLS error the state stays during the attempt
+            self._set_state(STATE_CONNECTING, self.last_error)
         # S6 (SECURITY>WEB-55): no is_banned/allow_tx before connecting. The broker is the target the sysop chose,
         # the engine never bans it (mqtt rules are warn only); a manual ban of its address is the sysop's matter.
         adapter = self._factory(self._client_id)
@@ -179,7 +182,7 @@ class MqttLink:
             delay = max(TLS_WAIT_MIN_S, self._next_backoff())
             log_throttled(logger, logging.WARNING, ('mqtt', 'tls'), 'MQTT: TLS with %s failed (%s), next try in %d s',
                           self.broker, str(code)[:32], delay)
-            self._set_state(STATE_WAITING, 'tls')
+            self._set_state(STATE_TLS_FAILED, 'tls')
             self._wait(delay)
             return
         delay = self._next_backoff()

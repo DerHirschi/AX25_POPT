@@ -38,7 +38,7 @@ JOIN_S = 3.0
 # connecting is not passed on: the line keeps the state of the last attempt (tls_failed stays an alert while the
 # next attempt runs, SECURITY>WEB-57 KANN 1)
 _SEC_STATE = {mqtt_link.STATE_CONNECTED: 'connected', mqtt_link.STATE_WAITING: 'waiting',
-              mqtt_link.STATE_AUTH_FAILED: 'auth_failed'}
+              mqtt_link.STATE_AUTH_FAILED: 'auth_failed', mqtt_link.STATE_TLS_FAILED: 'tls_failed'}
 _RUN_KEYS = ('enabled', 'host', 'port', 'tls', 'tls_ca', 'user', 'mqtt_pass', 'client_id', 'prefix', 'commands')
 
 
@@ -132,7 +132,7 @@ class MqttService:
             self._sec_call('unregister_service', SERVICE, -1)
 
     def _on_state(self, state, error):
-        sec_state = 'tls_failed' if state == mqtt_link.STATE_WAITING and error == 'tls' else _SEC_STATE.get(state)
+        sec_state = _SEC_STATE.get(state)
         if sec_state:
             self._sec_call('set_service_state', SERVICE, sec_state)
 

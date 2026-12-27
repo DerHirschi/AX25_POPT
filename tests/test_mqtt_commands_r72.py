@@ -11,7 +11,7 @@ from mqtt_client import commands as K
 from mqtt_client import ha_discovery as H
 from mqtt_client import mqtt_link as L
 from mqtt_client import service as S
-from mqtt_client.paho_adapter import RES_CONNECTED, RES_TLS
+from mqtt_client.paho_adapter import RES_CONNECTED, RES_NET, RES_TLS
 from mqtt_client.paho_check import PAHO_OK
 from tests.test_mqtt_service_r72 import Clock, FakeAdapter, FakeMqtt, FakeSecurity, Fresh
 
@@ -242,6 +242,57 @@ class TestLineKeepsTlsFailed(Fresh):
         svc.run_once()
         states = [c[2] for c in sec.of('state')]
         self.assertEqual(states, ['tls_failed', 'connected'])
+
+
+class StatusSeen(FakeMqtt):
+    """ records the service status while a connect is running """
+    def __init__(self, svc_box, *plan):
+        super().__init__(*plan)
+        self.box, self.seen = svc_box, []
+
+    def __call__(self, client_id):
+        adapter = super().__call__(client_id)
+        connect = adapter.connect
+
+        def watched(*args, **kwargs):
+            self.seen.append(self.box[0].status()['state'])
+            return connect(*args, **kwargs)
+        adapter.connect = watched
+        return adapter
+
+
+class TestStatusKeepsTlsFailed(Fresh):
+    """ TESTWACHE (f50f56038): status() says tls_failed after a TLS error, during the next attempt and after
+        'reconnect', until another result - as the security line """
+    def make(self, *plan):
+        self.sec, self.clock, box = FakeSecurity(), Clock(), []
+        self.fake = StatusSeen(box, *plan)
+        svc = S.MqttService(lambda: cfg(tls=True), self.sec, adapter_factory=self.fake,
+                            paho_state_fn=lambda: PAHO_OK, clock=self.clock, rand=lambda: 0.5, threaded=False)
+        box.append(svc)
+        svc.start()
+        self.addCleanup(svc.stop)
+        return svc
+
+    def test_stays_until_the_next_result(self):
+        svc = self.make((RES_TLS, 'SSLError'), (RES_TLS, 'SSLError'), (RES_NET, 'timeout'), (RES_CONNECTED, 0))
+        with self.assertLogs('mqtt_client.mqtt_link', 'WARNING'):
+            svc.run_once()
+        self.assertEqual(svc.status()['state'], 'tls_failed')                  # at once after the attempt
+        self.clock.t += 1
+        svc.run_once()
+        self.assertEqual(svc.status()['state'], 'tls_failed')                  # while waiting
+        svc.reconnect()
+        svc.run_once()                                                        # 'reconnect': a new TLS error
+        self.assertEqual(svc.status()['state'], 'tls_failed')
+        self.clock.t = svc._link.next_try
+        svc.run_once()                                                        # a network error is a new result
+        self.assertEqual(svc.status()['state'], L.STATE_WAITING)
+        self.clock.t = svc._link.next_try
+        svc.run_once()
+        self.assertEqual(svc.status()['state'], L.STATE_CONNECTED)
+        self.assertEqual(self.fake.seen, ['connecting', 'tls_failed', 'tls_failed', 'connecting'])   # in each connect
+        self.assertEqual([c[2] for c in self.sec.of('state')], ['tls_failed', 'waiting', 'connected'])
 
 
 class TestHaNotify(unittest.TestCase):
