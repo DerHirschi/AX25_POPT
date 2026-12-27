@@ -81,12 +81,13 @@ def covers(theirs, ours) -> bool:
 
 
 class _Plan:
-    __slots__ = ('state', 'due', 'last_sent')
+    __slots__ = ('state', 'due', 'last_sent', 'held')
 
     def __init__(self):
         self.state = IDLE
         self.due = 0.0
         self.last_sent = None           # time of our request (or of a covering foreign one)
+        self.held = False               # waiting at the hourly limit, counted once (req_hour_limit)
 
 
 class RequestPlanner:
@@ -238,7 +239,9 @@ class RequestPlanner:
         port = str(entry.meta.get('port'))
         times = self.sent_times.setdefault(port, collections.deque())
         if len(times) >= int(cfg['pb_req_max_per_hour']):
-            self._count('req_hour_limit')
+            if not plan.held:                       # once per plan, not on every tick while it waits
+                plan.held = True
+                self._count('req_hour_limit')
             return                                  # stays waiting until the window has room
         if self._quiet(port) < float(cfg['pb_quiet_s']) or self._connected(port):
             return                                  # channel busy or connected traffic first (3.5.4)
@@ -250,6 +253,7 @@ class RequestPlanner:
         info = pb_frame.build_request(int(entry.meta['file_id']), pb_frame.CC_HOLES, max(0, paclen - 13), pairs)
         dest = self.destination(cfg, entry.meta.get('source', ''))
         plan.state = IDLE
+        plan.held = False
         plan.last_sent = now                        # also after a refusal: no retry storm
         times.append(now)
         if self._send(dest, pb_frame.PID_FILE, info, port, ()) is False:
