@@ -112,6 +112,8 @@ def parse_args(argv=None, nogui_default=None):
                        help="level of every station without own rights; a higher one asks first (or --yes)")
     tools.add_argument('--rights-block', nargs=2, metavar=('CALL[,CALL]', 'add|remove'), default=None,
                        help="rights block list (remote access, PRP, telnet, web); never an own call; remove asks")
+    tools.add_argument('--prp-shell', choices=('on', 'off'), default=None,
+                       help="switch the PRP console (Linux shell over PRP admin) on or off [--yes] [--dry-run]")
     tools.add_argument('--remote-lock', choices=('on', 'off'), default=None,
                        help="lock remote control for all connections (SYS/PRP login, sysop rights) [--dry-run]")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
@@ -218,7 +220,7 @@ TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_p
          ('dw_list_devices', '--dw-list-devices'), ('release_ports', '--release-ports'), ('node', '--node'),
          ('node_link', '--node-link'),
          ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
-         ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
+         ('prp_shell', '--prp-shell'), ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
          ('converse_listen', '--converse-listen'),
          ('set_rights', '--set-rights'), ('default_level', '--default-level'), ('rights_block', '--rights-block'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
@@ -227,14 +229,14 @@ NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
               ('pw_for', '--for', ('set_password',)),
-              ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock',
+              ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock', 'prp_shell',
                                     'converse_host', 'converse_listen', 'set_rights', 'default_level', 'rights_block',
                                     'release_ports')),
               ('rights_no_login', '--no-login', ('set_rights',)),
               ('rights_with_login', '--with-login', ('set_rights',)),
               ('station_ports', '--port', ('add_station',)),
               ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
-                                        'remote_lock', 'converse_host', 'converse_link', 'converse_listen',
+                                        'remote_lock', 'prp_shell', 'converse_host', 'converse_link', 'converse_listen',
                                         'set_cfg', 'set_rights', 'default_level', 'rights_block')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
@@ -312,6 +314,7 @@ def has_console_tool(args):
                 or args.web_host is not None or args.web_tls is not None or args.web_step_up is not None
                 or args.web_remote_system is not None or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
+                or args.prp_shell
                 or args.dw_list_devices or args.release_ports
                 or args.converse_host or args.converse_link or args.converse_listen
                 or args.get_cfg is not None or args.set_cfg
@@ -372,6 +375,10 @@ def run_console_tools(args):
         if args.block:
             return console_rights.run_block(*args.block, dry_run=args.dry_run, yes=args.pw_yes)
         return console_rights.run_remote_lock(args.remote_lock, dry_run=args.dry_run, yes=args.pw_yes)
+    if args.prp_shell:
+        # PRIO 104 K1b (DEV-PRP): the console switch, local only; the module asks, saves and audits
+        from prp.prp_shell.console import run_prp_shell
+        return run_prp_shell(POPT_CFG, args.prp_shell, yes=args.pw_yes, dry_run=args.dry_run)
     if args.bbs_partner:
         # H4 (DEV-BBS af05449a): local only, the module audits each change
         try:

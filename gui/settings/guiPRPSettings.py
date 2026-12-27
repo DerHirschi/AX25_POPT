@@ -5,7 +5,9 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from gui.prp.shell_proxy import ShellProxy
 from gui.prp.ui_key_proxy import UiKeyProxy
+from gui.settings.prp_shell_section import PRPShellSection
 from gui.settings.prp_ui_section import PRPUISection
 from prp.prp_admin.prp_admin_modules.run_cmd_const import (RUN_CMD_ALL, parse_whitelist_text, format_whitelist_text,
                                                           risky_entries)
@@ -47,6 +49,12 @@ class PRPSettings(ttk.Frame):
         self.ui_section = PRPUISection(ui_page, self._getTabStr, own_calls=own_calls,
                                        store=UiKeyProxy(self))
         self.ui_section.pack(fill="x", padx=10, pady=10)
+        # PRIO 104 K1b: the console (switch with warning, keys) - at once through the facade, not with the tab
+        shell_page = ttk.Frame(self.pages)
+        self.pages.add(shell_page, text=self._getTabStr('prp_sh_tab'))
+        self.shell_section = PRPShellSection(shell_page, self._getTabStr, own_calls=own_calls,
+                                             proxy=ShellProxy(self))
+        self.shell_section.pack(fill="x", padx=10, pady=10)
 
         ttk.Checkbutton(
             main_frame,
@@ -171,6 +179,7 @@ class PRPSettings(ttk.Frame):
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
         cfg['admin_run_cmd_whitelist'] = parse_whitelist_text(self._run_cmd_whitelist_var.get())
         self.ui_section.save_into(cfg)
+        self.shell_section.keep_into(cfg)          # PRIO 104: the tab never changes the console
         with cfg_tx(self) as tx:
             tx.set_prp_cfg(cfg)
         return True

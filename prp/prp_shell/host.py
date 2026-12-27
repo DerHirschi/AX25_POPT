@@ -60,9 +60,9 @@ def sudo_without_password() -> bool:
 def privilege_warnings(check_sudo=True) -> list:
     """ [(string key, argument)] for the settings: empty = nothing to warn. check_sudo=False skips 'sudo -n true'
     (each call of it may write auth.log / mail root when the user is not in sudoers, SECURITY>PRP-31 NIT-2) """
-    if not is_linux():
+    if not platform_ok():
         return [('prp_sh_warn_linux', '')]
-    out = []
+    out = [('prp_sh_warn_macos', '')] if is_macos() else []      # K-1: allowed, but untested there
     if is_root():
         out.append(('prp_sh_warn_root', ''))
     if check_sudo and sudo_without_password():

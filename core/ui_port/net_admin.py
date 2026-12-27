@@ -33,6 +33,9 @@ LOCAL_TEXT = 'only from the local user interface'
 # whole names that never run for a network client, whatever the role (SKIZZE §4)
 CORE_ONLY = frozenset({
     'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
+    # PRIO 104 (spec prp.md D.2/D.3, SECURITY>PRP-64 MUSS 2): the console switch and its keys, also with remote_system
+    'prp.shell_state', 'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set',
+    'prp.shell_key_remove', 'prp.shell_brake_lift',
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)

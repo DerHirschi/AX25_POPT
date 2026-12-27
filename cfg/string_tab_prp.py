@@ -3040,6 +3040,455 @@ STR_TABLE_PRP.update({
                        'Пароль PRP відсутній або коротший за {} знаків (консоль відхилено): {}',
                        'Contraseña PRP ausente o de menos de {} caracteres (consola rechazada): {}'),
 })
+# PRIO 104 K1b: the console page after K-1..K-4 (macOS untested, root only with its switch, a short password
+# warns) and the key buttons; order DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES
+STR_TABLE_PRP.update({
+    'prp_sh_enabled': (
+        'Konsole einschalten (Linux; macOS ungetestet; Windows nie)',
+        'Switch the console on (Linux; macOS untested; never Windows)',
+        'Console inschakelen (Linux; macOS ongetest; nooit Windows)',
+        'Activer la console (Linux ; macOS non testé ; jamais Windows)',
+        'Zapnout konzoli (Linux; macOS netestováno; nikdy Windows)',
+        'Włącz konsolę (Linux; macOS nietestowany; nigdy Windows)',
+        'Ligar a consola (Linux; macOS não testado; nunca Windows)',
+        'Attiva la console (Linux; macOS non testato; mai Windows)',
+        'Включить консоль (Linux; macOS не проверен; никогда Windows)',
+        'Увімкнути консоль (Linux; macOS не перевірено; ніколи Windows)',
+        'Activar la consola (Linux; macOS sin probar; nunca Windows)'),
+    'prp_sh_hint': (
+        'Wer die Konsole öffnet, arbeitet auf diesem Rechner mit den Rechten des PoPT-Benutzers: Dateien, '
+        'Programme, Netz. Jede Zeile kommt ins Sicherheits-Audit. Über Funk ist alles für alle lesbar. '
+        'Nötig sind ein Konsolen-Schlüssel je Paar (hier erzeugt, an der anderen Station eingefügt) und das '
+        'PRP-Passwort; kürzer als {} Zeichen wird nur gewarnt.',
+        'Whoever opens the console works on this computer with the rights of the PoPT user: files, '
+        'programs, network. Every line goes into the security audit. On the air everything can be read by '
+        'everyone. Needed are a console key per pair (made here, pasted at the other station) and the PRP '
+        'password; shorter than {} characters only warns.',
+        'Wie de console opent, werkt op deze computer met de rechten van de PoPT-gebruiker: bestanden, '
+        "programma's, netwerk. Elke regel komt in de beveiligingsaudit. Via de radio is alles voor iedereen "
+        'leesbaar. Nodig zijn een consolesleutel per paar (hier gemaakt, bij het andere station geplakt) en '
+        'het PRP-wachtwoord; korter dan {} tekens geeft alleen een waarschuwing.',
+        "Qui ouvre la console travaille sur cet ordinateur avec les droits de l'utilisateur PoPT : "
+        "fichiers, programmes, réseau. Chaque ligne va dans l'audit de sécurité. Sur les ondes, tout est "
+        "lisible par tous. Il faut une clé de console par paire (créée ici, collée à l'autre station) et le "
+        'mot de passe PRP ; moins de {} caractères donne seulement un avertissement.',
+        'Kdo otevře konzoli, pracuje na tomto počítači s právy uživatele PoPT: soubory, programy, síť. '
+        'Každý řádek jde do bezpečnostního auditu. Rádiem je vše čitelné pro všechny. Potřeba je klíč '
+        'konzole pro každý pár (vytvořený zde, vložený na druhé stanici) a heslo PRP; kratší než {} znaků '
+        'jen varuje.',
+        'Kto otworzy konsolę, pracuje na tym komputerze z prawami użytkownika PoPT: pliki, programy, sieć. '
+        'Każda linia trafia do audytu bezpieczeństwa. Przez radio wszystko jest czytelne dla wszystkich. '
+        'Potrzebny jest klucz konsoli dla każdej pary (utworzony tutaj, wklejony na drugiej stacji) i hasło '
+        'PRP; krótsze niż {} znaków daje tylko ostrzeżenie.',
+        'Quem abre a consola trabalha neste computador com os direitos do utilizador PoPT: ficheiros, '
+        'programas, rede. Cada linha vai para a auditoria de segurança. No ar tudo é legível por todos. São '
+        'precisas uma chave de consola por par (criada aqui, colada na outra estação) e a palavra-passe '
+        'PRP; menos de {} caracteres só avisa.',
+        "Chi apre la console lavora su questo computer con i diritti dell'utente PoPT: file, programmi, "
+        "rete. Ogni riga finisce nell'audit di sicurezza. Via radio tutto è leggibile da tutti. Servono una "
+        "chiave della console per coppia (creata qui, incollata all'altra stazione) e la password PRP; più "
+        'corta di {} caratteri dà solo un avviso.',
+        'Кто откроет консоль, работает на этом компьютере с правами пользователя PoPT: файлы, программы, '
+        'сеть. Каждая строка попадает в аудит безопасности. В эфире всё читается всеми. Нужны ключ консоли '
+        'для каждой пары (создан здесь, вставлен на другой станции) и пароль PRP; короче {} знаков — только '
+        'предупреждение.',
+        "Хто відкриє консоль, працює на цьому комп'ютері з правами користувача PoPT: файли, програми, "
+        'мережа. Кожен рядок потрапляє в аудит безпеки. В ефірі все читається всіма. Потрібні ключ консолі '
+        'для кожної пари (створений тут, вставлений на іншій станції) і пароль PRP; коротший за {} знаків — '
+        'лише попередження.',
+        'Quien abre la consola trabaja en este ordenador con los derechos del usuario de PoPT: archivos, '
+        'programas, red. Cada línea va a la auditoría de seguridad. En el aire todo es legible por todos. '
+        'Hacen falta una clave de consola por par (creada aquí, pegada en la otra estación) y la contraseña '
+        'PRP; menos de {} caracteres solo avisa.'),
+    'prp_sh_warn_linux': (
+        'Die Konsole gibt es nur unter Linux und macOS; hier wird sie abgelehnt.{}',
+        'The console exists on Linux and macOS only; here it is refused.{}',
+        'De console bestaat alleen onder Linux en macOS; hier wordt ze geweigerd.{}',
+        "La console n'existe que sous Linux et macOS ; ici elle est refusée.{}",
+        'Konzole existuje jen pod Linuxem a macOS; zde je odmítnuta.{}',
+        'Konsola istnieje tylko pod Linuksem i macOS; tutaj jest odrzucana.{}',
+        'A consola só existe em Linux e macOS; aqui é recusada.{}',
+        'La console esiste solo su Linux e macOS; qui viene rifiutata.{}',
+        'Консоль есть только в Linux и macOS; здесь она отклоняется.{}',
+        'Консоль є лише в Linux і macOS; тут її відхилено.{}',
+        'La consola solo existe en Linux y macOS; aquí se rechaza.{}'),
+    'prp_sh_warn_root': (
+        'PoPT läuft als root: Die Konsole geht nur mit dem Schalter darunter und ist dann root. Besser PoPT '
+        'nie als root starten.{}',
+        'PoPT runs as root: the console works only with the switch below and is root then. Better never '
+        'start PoPT as root.{}',
+        'PoPT draait als root: de console werkt alleen met de schakelaar hieronder en is dan root. Start '
+        'PoPT liever nooit als root.{}',
+        "PoPT tourne en root : la console ne marche qu'avec l'interrupteur ci-dessous et elle est alors "
+        'root. Mieux vaut ne jamais lancer PoPT en root.{}',
+        'PoPT běží jako root: konzole jde jen s přepínačem níže a je pak root. Raději nikdy nespouštějte '
+        'PoPT jako root.{}',
+        'PoPT działa jako root: konsola działa tylko z przełącznikiem poniżej i jest wtedy rootem. Lepiej '
+        'nigdy nie uruchamiaj PoPT jako root.{}',
+        'O PoPT corre como root: a consola só funciona com o interruptor abaixo e é então root. Melhor '
+        'nunca iniciar o PoPT como root.{}',
+        "PoPT gira come root: la console funziona solo con l'interruttore sotto ed è allora root. Meglio "
+        'non avviare mai PoPT come root.{}',
+        'PoPT работает от root: консоль работает только с переключателем ниже и тогда она root. Лучше '
+        'никогда не запускать PoPT от root.{}',
+        'PoPT працює від root: консоль працює лише з перемикачем нижче і тоді вона root. Краще ніколи не '
+        'запускати PoPT від root.{}',
+        'PoPT se ejecuta como root: la consola solo funciona con el interruptor de abajo y entonces es '
+        'root. Mejor no iniciar nunca PoPT como root.{}'),
+    'prp_sh_warn_pw': (
+        'PRP-Passwort unbekannt oder kürzer als {} Zeichen (nur Warnung): {}',
+        'PRP password unknown or shorter than {} characters (warning only): {}',
+        'PRP-wachtwoord onbekend of korter dan {} tekens (alleen waarschuwing): {}',
+        'Mot de passe PRP inconnu ou de moins de {} caractères (avertissement seulement) : {}',
+        'Heslo PRP neznámé nebo kratší než {} znaků (jen varování): {}',
+        'Hasło PRP nieznane lub krótsze niż {} znaków (tylko ostrzeżenie): {}',
+        'Palavra-passe PRP desconhecida ou com menos de {} caracteres (só aviso): {}',
+        'Password PRP sconosciuta o più corta di {} caratteri (solo avviso): {}',
+        'Пароль PRP неизвестен или короче {} знаков (только предупреждение): {}',
+        'Пароль PRP невідомий або коротший за {} знаків (лише попередження): {}',
+        'Contraseña PRP desconocida o de menos de {} caracteres (solo aviso): {}'),
+    'prp_sh_warn_macos': (
+        'macOS: erlaubt, aber ungetestet.',
+        'macOS: allowed, but untested.',
+        'macOS: toegestaan, maar ongetest.',
+        'macOS : autorisé, mais non testé.',
+        'macOS: povoleno, ale netestováno.',
+        'macOS: dozwolony, ale nietestowany.',
+        'macOS: permitido, mas não testado.',
+        'macOS: consentito, ma non testato.',
+        'macOS: разрешено, но не проверено.',
+        'macOS: дозволено, але не перевірено.',
+        'macOS: permitido, pero sin probar.'),
+    'prp_sh_root_ok': (
+        'Auch erlauben, wenn PoPT als root läuft (nicht empfohlen)',
+        'Allow also while PoPT runs as root (not recommended)',
+        'Ook toestaan als PoPT als root draait (niet aanbevolen)',
+        'Autoriser aussi quand PoPT tourne en root (déconseillé)',
+        'Povolit i když PoPT běží jako root (nedoporučeno)',
+        'Zezwalaj też, gdy PoPT działa jako root (niezalecane)',
+        'Permitir também quando o PoPT corre como root (não recomendado)',
+        'Consenti anche quando PoPT gira come root (sconsigliato)',
+        'Разрешать и когда PoPT работает от root (не рекомендуется)',
+        'Дозволяти й коли PoPT працює від root (не рекомендовано)',
+        'Permitir también cuando PoPT se ejecuta como root (no recomendado)'),
+    'prp_sh_transcript': (
+        'Ausgabe in einem lokalen Protokoll aufbewahren (data/prp_shell, nur für den PoPT-Benutzer)',
+        'Keep the output in a local transcript (data/prp_shell, for the PoPT user only)',
+        'Uitvoer bewaren in een lokaal transcript (data/prp_shell, alleen voor de PoPT-gebruiker)',
+        "Garder la sortie dans un journal local (data/prp_shell, pour l'utilisateur PoPT seulement)",
+        'Uchovat výstup v místním záznamu (data/prp_shell, jen pro uživatele PoPT)',
+        'Zachowaj wyjście w lokalnym zapisie (data/prp_shell, tylko dla użytkownika PoPT)',
+        'Guardar a saída num registo local (data/prp_shell, só para o utilizador PoPT)',
+        "Conserva l'output in una trascrizione locale (data/prp_shell, solo per l'utente PoPT)",
+        'Хранить вывод в локальном журнале (data/prp_shell, только для пользователя PoPT)',
+        'Зберігати вивід у локальному журналі (data/prp_shell, лише для користувача PoPT)',
+        'Guardar la salida en un registro local (data/prp_shell, solo para el usuario de PoPT)'),
+    'prp_sh_apply': (
+        'Übernehmen',
+        'Apply',
+        'Toepassen',
+        'Appliquer',
+        'Použít',
+        'Zastosuj',
+        'Aplicar',
+        'Applica',
+        'Применить',
+        'Застосувати',
+        'Aplicar'),
+    'prp_sh_ask_on': (
+        'Die Konsole wirklich einschalten?',
+        'Really switch the console on?',
+        'De console echt inschakelen?',
+        'Vraiment activer la console ?',
+        'Opravdu zapnout konzoli?',
+        'Naprawdę włączyć konsolę?',
+        'Ligar mesmo a consola?',
+        'Attivare davvero la console?',
+        'Действительно включить консоль?',
+        'Справді увімкнути консоль?',
+        '¿Activar de verdad la consola?'),
+    'prp_sh_saved': (
+        'Gespeichert.',
+        'Saved.',
+        'Opgeslagen.',
+        'Enregistré.',
+        'Uloženo.',
+        'Zapisano.',
+        'Guardado.',
+        'Salvato.',
+        'Сохранено.',
+        'Збережено.',
+        'Guardado.'),
+    'prp_sh_core_only': (
+        'Nur am Rechner des Kerns einstellbar.',
+        "Can be set only at the core's computer.",
+        'Alleen in te stellen op de computer van de kern.',
+        "Réglable uniquement sur l'ordinateur du noyau.",
+        'Lze nastavit jen na počítači jádra.',
+        'Można ustawić tylko na komputerze rdzenia.',
+        'Só pode ser definido no computador do núcleo.',
+        'Impostabile solo sul computer del nucleo.',
+        'Настраивается только на компьютере ядра.',
+        "Налаштовується лише на комп'ютері ядра.",
+        'Solo se puede ajustar en el ordenador del núcleo.'),
+    'prp_sh_err': (
+        'Fehler: {}',
+        'Error: {}',
+        'Fout: {}',
+        'Erreur : {}',
+        'Chyba: {}',
+        'Błąd: {}',
+        'Erro: {}',
+        'Errore: {}',
+        'Ошибка: {}',
+        'Помилка: {}',
+        'Error: {}'),
+    'prp_sh_keys': (
+        'Konsolen-Schlüssel (Paare)',
+        'Console keys (pairs)',
+        'Consolesleutels (paren)',
+        'Clés de console (paires)',
+        'Klíče konzole (páry)',
+        'Klucze konsoli (pary)',
+        'Chaves da consola (pares)',
+        'Chiavi della console (coppie)',
+        'Ключи консоли (пары)',
+        'Ключі консолі (пари)',
+        'Claves de consola (pares)'),
+    'prp_sh_own': (
+        'Eigene Station',
+        'Own station',
+        'Eigen station',
+        'Station propre',
+        'Vlastní stanice',
+        'Własna stacja',
+        'Estação própria',
+        'Stazione propria',
+        'Своя станция',
+        'Своя станція',
+        'Estación propia'),
+    'prp_sh_call': (
+        'Rufzeichen',
+        'Call',
+        'Roepnaam',
+        'Indicatif',
+        'Značka',
+        'Znak',
+        'Indicativo',
+        'Nominativo',
+        'Позывной',
+        'Позивний',
+        'Indicativo'),
+    'prp_sh_key_new': (
+        'Neuer Schlüssel',
+        'New key',
+        'Nieuwe sleutel',
+        'Nouvelle clé',
+        'Nový klíč',
+        'Nowy klucz',
+        'Nova chave',
+        'Nuova chiave',
+        'Новый ключ',
+        'Новий ключ',
+        'Clave nueva'),
+    'prp_sh_key_new_hint': (
+        'Gespeichert für {}. An der anderen Station einfügen; der Schlüssel wird nur jetzt gezeigt und nie '
+        'gesendet.',
+        'Saved for {}. Paste it at the other station; the key is shown only now and never sent.',
+        'Opgeslagen voor {}. Plak hem bij het andere station; de sleutel wordt alleen nu getoond en nooit '
+        'verzonden.',
+        "Enregistrée pour {}. Collez-la à l'autre station ; la clé n'est montrée que maintenant et jamais "
+        'envoyée.',
+        'Uloženo pro {}. Vložte jej na druhé stanici; klíč se zobrazí jen teď a nikdy se neodešle.',
+        'Zapisano dla {}. Wklej go na drugiej stacji; klucz jest pokazany tylko teraz i nigdy nie jest '
+        'wysyłany.',
+        'Guardada para {}. Cole-a na outra estação; a chave só é mostrada agora e nunca é enviada.',
+        "Salvata per {}. Incollala all'altra stazione; la chiave è mostrata solo ora e mai inviata.",
+        'Сохранён для {}. Вставьте его на другой станции; ключ показан только сейчас и никогда не '
+        'передаётся.',
+        'Збережено для {}. Вставте його на іншій станції; ключ показано лише зараз і ніколи не '
+        'надсилається.',
+        'Guardada para {}. Péguela en la otra estación; la clave solo se muestra ahora y nunca se envía.'),
+    'prp_sh_key_paste': (
+        'Schlüssel der anderen Station',
+        'Key of the other station',
+        'Sleutel van het andere station',
+        "Clé de l'autre station",
+        'Klíč druhé stanice',
+        'Klucz drugiej stacji',
+        'Chave da outra estação',
+        "Chiave dell'altra stazione",
+        'Ключ другой станции',
+        'Ключ іншої станції',
+        'Clave de la otra estación'),
+    'prp_sh_key_set': (
+        'Eingefügten speichern',
+        'Save pasted key',
+        'Geplakte opslaan',
+        'Enregistrer la clé collée',
+        'Uložit vložený',
+        'Zapisz wklejony',
+        'Guardar a colada',
+        'Salva quella incollata',
+        'Сохранить вставленный',
+        'Зберегти вставлений',
+        'Guardar la pegada'),
+    'prp_sh_key_remove': (
+        'Schlüssel entfernen',
+        'Remove key',
+        'Sleutel verwijderen',
+        'Supprimer la clé',
+        'Odstranit klíč',
+        'Usuń klucz',
+        'Remover a chave',
+        'Rimuovi chiave',
+        'Удалить ключ',
+        'Видалити ключ',
+        'Quitar la clave'),
+    'prp_sh_key_saved': (
+        'Schlüssel gespeichert: {}',
+        'Key saved: {}',
+        'Sleutel opgeslagen: {}',
+        'Clé enregistrée : {}',
+        'Klíč uložen: {}',
+        'Klucz zapisany: {}',
+        'Chave guardada: {}',
+        'Chiave salvata: {}',
+        'Ключ сохранён: {}',
+        'Ключ збережено: {}',
+        'Clave guardada: {}'),
+    'prp_sh_removed': (
+        'Schlüssel entfernt: {}',
+        'Key removed: {}',
+        'Sleutel verwijderd: {}',
+        'Clé supprimée : {}',
+        'Klíč odstraněn: {}',
+        'Klucz usunięty: {}',
+        'Chave removida: {}',
+        'Chiave rimossa: {}',
+        'Ключ удалён: {}',
+        'Ключ видалено: {}',
+        'Clave quitada: {}'),
+    'prp_sh_err_key': (
+        'Schlüssel ungültig: 32 Hex- oder 26 Base32-Zeichen.',
+        'Key invalid: 32 hex or 26 Base32 characters.',
+        'Sleutel ongeldig: 32 hex- of 26 Base32-tekens.',
+        'Clé invalide : 32 caractères hex ou 26 Base32.',
+        'Neplatný klíč: 32 hex nebo 26 Base32 znaků.',
+        'Nieprawidłowy klucz: 32 znaki hex lub 26 Base32.',
+        'Chave inválida: 32 caracteres hex ou 26 Base32.',
+        'Chiave non valida: 32 caratteri hex o 26 Base32.',
+        'Неверный ключ: 32 hex или 26 Base32 знаков.',
+        'Недійсний ключ: 32 hex або 26 Base32 знаків.',
+        'Clave no válida: 32 caracteres hex o 26 Base32.'),
+    'prp_sh_err_call': (
+        'Bitte eigene Station und Admin-Rufzeichen angeben (verschieden).',
+        'Please give the own station and the admin call (different).',
+        'Geef het eigen station en de beheerroepnaam op (verschillend).',
+        "Indiquez la station propre et l'indicatif admin (différents).",
+        'Zadejte vlastní stanici a značku správce (různé).',
+        'Podaj własną stację i znak admina (różne).',
+        'Indique a estação própria e o indicativo admin (diferentes).',
+        'Indica la stazione propria e il nominativo admin (diversi).',
+        'Укажите свою станцию и позывной админа (разные).',
+        'Вкажіть свою станцію і позивний адміна (різні).',
+        'Indique la estación propia y el indicativo admin (distintos).'),
+    'prp_sh_check': (
+        'sudo prüfen',
+        'Check sudo',
+        'sudo controleren',
+        'Vérifier sudo',
+        'Zkontrolovat sudo',
+        'Sprawdź sudo',
+        'Verificar sudo',
+        'Controlla sudo',
+        'Проверить sudo',
+        'Перевірити sudo',
+        'Comprobar sudo'),
+    'prp_sh_no_warn': (
+        'Keine Warnung.',
+        'No warning.',
+        'Geen waarschuwing.',
+        'Aucun avertissement.',
+        'Žádné varování.',
+        'Brak ostrzeżeń.',
+        'Nenhum aviso.',
+        'Nessun avviso.',
+        'Предупреждений нет.',
+        'Попереджень немає.',
+        'Ningún aviso.'),
+    'prp_sh_brake': (
+        'Gesperrt nach abgelehnten Versuchen: {}',
+        'Blocked after refused attempts: {}',
+        'Geblokkeerd na geweigerde pogingen: {}',
+        'Bloqué après des tentatives refusées : {}',
+        'Zablokováno po odmítnutých pokusech: {}',
+        'Zablokowane po odrzuconych próbach: {}',
+        'Bloqueado após tentativas recusadas: {}',
+        'Bloccato dopo tentativi rifiutati: {}',
+        'Заблокировано после отклонённых попыток: {}',
+        'Заблоковано після відхилених спроб: {}',
+        'Bloqueado tras intentos rechazados: {}'),
+    'prp_sh_brake_none': (
+        'Keine Sperre.',
+        'No block.',
+        'Geen blokkade.',
+        'Aucun blocage.',
+        'Žádná blokace.',
+        'Brak blokady.',
+        'Nenhum bloqueio.',
+        'Nessun blocco.',
+        'Блокировок нет.',
+        'Блокувань немає.',
+        'Ningún bloqueo.'),
+    'prp_sh_brake_all': (
+        'alle (Pause)',
+        'all (pause)',
+        'alle (pauze)',
+        'tous (pause)',
+        'všichni (pauza)',
+        'wszyscy (pauza)',
+        'todos (pausa)',
+        'tutti (pausa)',
+        'все (пауза)',
+        'усі (пауза)',
+        'todos (pausa)'),
+    'prp_sh_brake_lift': (
+        'Sperren aufheben',
+        'Lift blocks',
+        'Blokkades opheffen',
+        'Lever les blocages',
+        'Zrušit blokace',
+        'Znieś blokady',
+        'Levantar bloqueios',
+        'Togli i blocchi',
+        'Снять блокировки',
+        'Зняти блокування',
+        'Levantar bloqueos'),
+    'prp_sh_brake_tip': (
+        'Nach vielen abgelehnten Öffnungsversuchen pausiert die Konsole für alle, auch für den echten '
+        'Admin. Hier hebst du die Sperren auf.',
+        'After many refused attempts to open it the console pauses for everyone, the real admin too. Lift '
+        'the blocks here.',
+        'Na veel geweigerde pogingen om hem te openen pauzeert de console voor iedereen, ook voor de echte '
+        'beheerder. Hef de blokkades hier op.',
+        "Après de nombreuses tentatives d'ouverture refusées, la console fait une pause pour tous, y "
+        'compris le vrai admin. Levez les blocages ici.',
+        'Po mnoha odmítnutých pokusech o otevření se konzole pozastaví pro všechny, i pro skutečného '
+        'správce. Blokace zrušíte zde.',
+        'Po wielu odrzuconych próbach otwarcia konsola wstrzymuje się dla wszystkich, także dla prawdziwego '
+        'admina. Tutaj zniesiesz blokady.',
+        'Após muitas tentativas recusadas de a abrir, a consola faz uma pausa para todos, também para o '
+        'admin real. Levante os bloqueios aqui.',
+        'Dopo molti tentativi di apertura rifiutati la console va in pausa per tutti, anche per il vero '
+        'admin. Togli i blocchi qui.',
+        'После многих отклонённых попыток открыть консоль она делает паузу для всех, и для настоящего '
+        'админа тоже. Снимите блокировки здесь.',
+        'Після багатьох відхилених спроб відкрити консоль вона робить паузу для всіх, і для справжнього '
+        'адміна теж. Зніміть блокування тут.',
+        'Tras muchos intentos rechazados de abrirla, la consola se pausa para todos, también para el admin '
+        'real. Levante los bloqueos aquí.'),
+})
 for _key, _all in _EXT.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]
