@@ -29,8 +29,8 @@ from gui.settings.port_settings.common import state_color
 
 STATUS_WRAP = 900
 ENTRY_NUM = 7
-ENTRY_NAME = 10
-GAP = 8                 # between the columns of the pin grid (Ukrainian in the narrow room, vps fonts)
+ENTRY_NAME = 8          # 8 bytes at most (NAME_MAX)
+GAP = 5                 # between the columns of the pin grid (Ukrainian in the narrow room, vps fonts)
 
 
 class RemoteGpioFrame(ttk.LabelFrame):
@@ -84,7 +84,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._vars = {key: tk.BooleanVar(value=False) for key in model.SWITCHES}
         self._vars.update({key: tk.StringVar(value='') for key in model.NUMBERS + model.NAMES})
         ttk.Label(grid, text=get('rg_s_pin')).grid(row=0, column=0, sticky='w')
-        self._pin_box = ttk.Combobox(grid, values=list(self._labels), state='readonly', width=12)
+        self._pin_box = ttk.Combobox(grid, values=list(self._labels), state='readonly', width=8)
         self._pin_box.grid(row=0, column=1, sticky='w', padx=(4, GAP))
         self._pin_box.bind('<<ComboboxSelected>>', self._pin_chosen)
         self._checks = {}

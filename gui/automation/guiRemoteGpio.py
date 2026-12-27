@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from tkinter import ttk
 
 import gui.automation.remote_gpio_view as view
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain.ui_access import mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings import core_link
@@ -566,10 +567,7 @@ class RemoteGpioWin(PoPTToplevel):
         menu.add_command(label=self._pin_title(pin), state='disabled')
         for item in items:
             menu.add_command(label=self._item_label(item), command=lambda i=item, p=pin: self._ask(p, i))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)      # X11: no grab_release (closes on a click beside it)
 
     def _item_label(self, item) -> str:
         if item.op == 'pulse':
