@@ -23,6 +23,11 @@ MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
 # (A8-A10) stay greyed out with their own hint while ui_const.UI_OBJ_AVAILABLE is False.
 AVAILABLE = UI_AVAILABLE
 OBJ_AVAILABLE = UI_OBJ_AVAILABLE
+# R72 fit (KOORDINATION, test_gui_settings_pages_fit_p5): wide wraps keep the hint and the closed-objects note
+# at one or two lines, so the section fits 1280x720 with 10 % wider fonts in every theme without a scroll bar.
+# The page is at least 1000 px wide there: hint (padx 30) and the box right of the mode (from ~270 px) fit.
+HINT_WRAP = 860
+CLOSED_WRAP = 640
 
 
 def check_pair(own, peer, key_text):
@@ -77,7 +82,7 @@ class PRPUISection(ttk.LabelFrame):
             row=0, column=0, columnspan=4, sticky='w', padx=15, pady=(8, 2))
         # until R43 the hint row says why everything is greyed out (A8-A11)
         self.hint = ttk.Label(self, text=get_str('prp_ui_hint') if AVAILABLE else get_str('prp_ui_r43'),
-                              wraplength=600, foreground='' if AVAILABLE else '#b00020')
+                              wraplength=HINT_WRAP, foreground='' if AVAILABLE else '#b00020')
         self.hint.grid(row=1, column=0, columnspan=4, sticky='w', padx=30, pady=(0, 6))
         ttk.Label(self, text=get_str('prp_ui_mode')).grid(row=2, column=0, sticky='w', padx=15, pady=4)
         ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
@@ -144,7 +149,7 @@ class PRPUISection(ttk.LabelFrame):
             text = self._get(key)
             Tooltip(widget, text.format(BC_FROM_MAX) if '{}' in text else text)
         if not OBJ_AVAILABLE:
-            ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=300,
+            ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=CLOSED_WRAP,
                       foreground='#b00020').grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
             self._grey_out(box)
             self._grey_out(bc)
