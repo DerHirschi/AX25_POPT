@@ -129,11 +129,6 @@ def scan():
 
 
 BASELINE = frozenset({
-    ('cfg/converse_cfg.py', '^(?=.*[a-z])[a-z0-9.\\-]{4,9}$'),
-    ('cfg/converse_cfg.py', '^(?=.{1,253}$)[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?)*$'),
-    ('cfg/converse_cfg.py', '^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$'),
-    ('cfg/converse_cfg.py', '^[a-z0-9.\\-]{1,15}$'),
-    ('cfg/converse_cfg.py', '^[a-z0-9]{1,15}$'),
 })
 
 
