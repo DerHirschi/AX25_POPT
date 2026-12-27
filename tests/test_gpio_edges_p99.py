@@ -164,6 +164,21 @@ class Inputs(unittest.TestCase):
             self.assertIsNone(inp.add(4))
         self.assertIn('EBUSY', '\n'.join(cm.output))
         self.assertEqual(inp.pins(), {})
+        self.assertEqual(inp.last_error, 'EBUSY')       # edge_service: the port falls back ('busy')
+
+    def test_remove_without_and_with_reader(self):
+        """ P99 B: the automation takes a pin at run time; the reader closes the line, never mid-select """
+        self.inp.add(17)
+        self.inp.add(27)
+        self.assertTrue(self.inp.remove(17))                     # no reader: closed at once
+        self.assertEqual(self.kern.closed, [101])
+        self.assertTrue(self.inp.remove(99))                     # not there
+        self.inp.start()
+        self.assertTrue(self.inp.remove(27, timeout=2.0))         # the reader closes it in its next round
+        self.assertEqual(self.kern.closed, [101, 102])
+        self.assertEqual(self.inp.pins(), {})
+        self.inp.stop(1.0)
+        self.assertEqual(self.kern.closed.count(102), 1)          # not closed twice
 
     def test_bad_arguments(self):
         with self.assertLogs('PoPT', 'ERROR'):

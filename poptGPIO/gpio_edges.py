@@ -22,7 +22,7 @@ import select
 import struct
 import threading
 import time
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from cfg.logger_config import logger
 from poptGPIO.gpio_backend import LOG_TAG
@@ -119,10 +119,11 @@ class EdgeTracker:
 
 
 class _Line:
-    __slots__ = ('pin', 'fd', 'tracker', 'source', 'seq')
+    __slots__ = ('pin', 'fd', 'tracker', 'source', 'seq', 'done')
 
     def __init__(self, pin, fd, tracker, source):
         self.pin, self.fd, self.tracker, self.source, self.seq = pin, fd, tracker, source, None
+        self.done = None            # remove(): Event set by the reader once the line is closed
 
 
 class EdgeInputs:
@@ -136,6 +137,8 @@ class EdgeInputs:
         self._chip_spec = chip
         self._chip_fd = None
         self._lines: Dict[int, _Line] = {}
+        self._release: List[_Line] = []     # removed lines the reader closes (not while it waits on them)
+        self.last_error = None              # errno name of the last refused add() ('EBUSY': another holder)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
@@ -184,6 +187,7 @@ class EdgeInputs:
                 fd, source = self._request(pin, edges=False), 'gpio_poll'
         except OSError as e:
             why = errno.errorcode.get(e.errno, str(e.errno))
+            self.last_error = why
             logger.error(LOG_TAG + f"edge input: pin {pin} not requested: {why}")
             return None
         tracker = EdgeTracker(active_low, debounce_ms / 1000.0, hold_ms / 1000.0)
@@ -212,8 +216,40 @@ class EdgeInputs:
                 logger.error(LOG_TAG + f"edge input: reader: {ex!r}")
                 self._stop.wait(1.0)
 
+    def remove(self, pin: int, timeout: float = 1.0) -> bool:
+        """ releases one line (another part of PoPT takes the pin). With the reader running it closes the line
+            at the start of its next round (never while select waits on it). True once closed or not there """
+        with self._lock:
+            ln = self._lines.pop(pin, None)
+            if ln is None:
+                return True
+            running = self._thread is not None and self._thread.is_alive()
+            if running:
+                ln.done = threading.Event()
+                self._release.append(ln)
+        if not running:
+            return self._close_line(ln)
+        return ln.done.wait(timeout)
+
+    def _close_line(self, ln: _Line) -> bool:
+        try:
+            self._closer(ln.fd)
+        except OSError:
+            return False
+        logger.info(LOG_TAG + f"edge input: pin {ln.pin} released")
+        return True
+
+    def _release_removed(self):
+        with self._lock:
+            lines, self._release = self._release, []
+        for ln in lines:
+            self._close_line(ln)
+            if ln.done is not None:
+                ln.done.set()
+
     def step(self):
         """ one round: wait for events (edges) at most WAIT_S, or POLL_S when a line is polled """
+        self._release_removed()
         with self._lock:
             lines = list(self._lines.values())
         edge = {ln.fd: ln for ln in lines if ln.source == 'gpio'}
@@ -283,6 +319,7 @@ class EdgeInputs:
         if t is not None:
             t.join(timeout)
         ok = True
+        self._release_removed()
         with self._lock:
             lines, self._lines = list(self._lines.values()), {}
         fds = [ln.fd for ln in lines]

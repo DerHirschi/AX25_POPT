@@ -18,13 +18,20 @@ Diese Anleitung beschreibt die Quelle `gpio`.
 
 - Der Pin ist **nur Eingang**. PoPT schreibt ihn nie und schaltet keinen Pull-up oder Pull-down um.
 - Nur PoPT wertet die Leitung aus. Weder Dire Wolf noch das Funkgerät bekommen etwas davon mit.
-- PoPT lehnt den Pin ab und schreibt eine Fehlerzeile ins Log, wenn er belegt ist:
+- PoPT nimmt den Pin nicht, wenn er schon belegt ist:
   - durch einen Bus des 40-poligen Steckers (I²C, SPI, UART, HAT-EEPROM)
-  - durch das GPIO-Werkzeug von PoPT
+  - durch die Automation: einen Pin des GPIO-Werkzeugs von PoPT oder einen Pin, den eine Regel nennt
   - durch die PTT- oder DCD-Leitung einer verwalteten Dire-Wolf-Instanz (`PTT GPIO`, `DCD GPIO` in ihrer
     direwolf.conf), denn die treibt Dire Wolf selbst
   - durch einen anderen Port
   - durch ein anderes Programm (der Kernel meldet dann `EBUSY`)
+- Der Port arbeitet dann mit den DCD-Zeilen von Dire Wolf weiter (wie `dw_lines`). Das Log bekommt eine
+  Warnung, und die Einrichtungsprüfung im Sicherheitszentrum nennt Port, Pin und Grund. Die Einstellung selbst
+  bleibt `gpio`. Nach dem Beheben gilt sie beim nächsten Start von PoPT wieder.
+- Die Automation hat Vorrang. Richtet man später einen Pin im GPIO-Werkzeug ein, den ein Port als DCD-Eingang
+  nutzt, warnt die Pin-Einrichtung vorher. Übernimmt man den Pin, gibt der Port die Leitung frei und fällt wie oben
+  auf die Dire-Wolf-Zeilen zurück.
+- Gleiche Leitung, andere Schreibweise: `26`, `GPIO26`, `BCM 26` und `pin_26` meinen denselben Pin (BCM-Nummer).
 - Ist die Leitung länger als 120 s aktiv, gilt sie als hängend und zählt nicht mehr.
 - Zugriff nur über die Gruppe `gpio` auf `/dev/gpiochip*`, ohne sudo. Linux 5.10 oder neuer.
 

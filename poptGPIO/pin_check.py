@@ -72,7 +72,7 @@ def pin_warnings(pin: int, state=None) -> list:
 def warning_text(pin: int, warnings: list, get) -> str:
     """ question text for the pin setup window; get(key) -> translated text """
     keys = dict(bus=('gpio_pinwarn_bus', 'name'), alt=('gpio_pinwarn_alt', 'func'),
-                busy=('gpio_pinwarn_busy', 'holder'))
+                busy=('gpio_pinwarn_busy', 'holder'), dcd=('gpio_pinwarn_dcd', 'port'))     # dcd: P99 B
     lines = [get('gpio_pinwarn_head').format(pin=pin)]
     for kind, detail in warnings:
         key, field = keys[kind]

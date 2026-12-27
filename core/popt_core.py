@@ -346,8 +346,9 @@ class PoPTCore(object):
         except IOError as e:                # pins set up, device missing/failing
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
         # P99 B: GPIO DCD inputs of the ports with parm_dcd_source 'gpio' (read only; None: no port wants one)
+        # the automation keeps its pins: gpio_cfg and the pins its rules name (a DCD port on one falls back)
         start_edge_inputs(POPT_CFG.get_port_CFGs(), dw_gpio_pins(POPT_CFG.get_ext_process_cfg()),
-                          popt_gpio_pins(POPT_CFG.get_gpio_cfg()))
+                          popt_gpio_pins(POPT_CFG.get_gpio_cfg(), POPT_CFG.get_automation_rules_cfg()))
 
         #######################################################
         # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire

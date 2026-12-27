@@ -5,6 +5,7 @@ Dire Wolf drives (core_setup.dw_gpio_pins, direwolf_gen.parse_conf 'DCD GPIO'). 
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from core.ext_process import core_setup
@@ -19,10 +20,19 @@ class FakeInputs:
         self.added, self.started, self.stopped = [], False, False
         self.refuse = set(refuse)
         self.busy = {}
+        self.removed = []
+        self.last_error = None
 
     def add(self, pin, active_low, debounce_ms, hold_ms):
         self.added.append((pin, active_low, debounce_ms, hold_ms))
-        return None if pin in self.refuse else 'gpio'
+        if pin in self.refuse:
+            self.last_error = 'EBUSY'
+            return None
+        return 'gpio'
+
+    def remove(self, pin, timeout=1.0):
+        self.removed.append(pin)
+        return True
 
     def start(self):
         self.started = True
@@ -47,7 +57,7 @@ class Cfg(unittest.TestCase):
         self.assertEqual(es.dcd_source({'parm_dcd_source': 'x'}), 'dw_lines')
         self.assertEqual(es.dcd_gpio_cfg(gpio_port(26)), dict(pin=26, active_low=True, debounce_ms=20, hold_ms=100))
         for cfg in ({}, {'parm_dcd_source': 'dw_lines', 'parm_dcd_gpio_pin': 26}, gpio_port(-1), gpio_port(True),
-                    gpio_port('26'), gpio_port(512)):
+                    gpio_port('x26'), gpio_port(512)):
             self.assertIsNone(es.dcd_gpio_cfg(cfg), cfg)
 
     def test_conflicts(self):
@@ -77,11 +87,11 @@ class Service(unittest.TestCase):
         fake = FakeInputs(refuse={20})
         cfgs = {1: gpio_port(26, parm_dcd_gpio_active_low=False, parm_dcd_gpio_hold_ms=0), 2: gpio_port(17),
                 3: gpio_port(2), 4: gpio_port(20), 5: {}}
-        with self.assertLogs('PoPT', 'ERROR') as cm:
+        with self.assertLogs('PoPT', 'WARNING') as cm:
             svc = es.start_edge_inputs(cfgs, dw_pins={17}, make_inputs=lambda: fake)
         text = '\n'.join(cm.output)
-        self.assertIn('port 2: GPIO 17 refused (dire_wolf)', text)
-        self.assertIn('port 3: GPIO 2 refused (bus)', text)
+        self.assertIn('port 2: GPIO 17 not used (dire_wolf)', text)
+        self.assertIn('port 3: GPIO 2 not used (bus)', text)
         self.assertEqual([a[0] for a in fake.added], [26, 20])           # never asked for 17 or 2
         self.assertEqual(fake.added[0], (26, False, 20, 0))
         self.assertEqual(svc.ports(), {1: 26})
@@ -96,7 +106,7 @@ class Service(unittest.TestCase):
         self.assertIsNone(es.get_edge_inputs())
 
     def test_two_ports_one_pin_both_refused(self):
-        with self.assertLogs('PoPT', 'ERROR'):
+        with self.assertLogs('PoPT', 'WARNING'):
             self.assertIsNone(es.start_edge_inputs({1: gpio_port(26), 2: gpio_port(26)},
                                                    make_inputs=FakeInputs))
 
@@ -107,6 +117,131 @@ class Service(unittest.TestCase):
             self.assertIsNone(es.start_edge_inputs({1: gpio_port(26)}, make_inputs=boom))
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertIsNone(es.start_edge_inputs(object()))
+
+
+class AutomationGpio(unittest.TestCase):
+    """ KOORDINATION>DIREWOLF-21 MUSS: the DCD input never fights the automation GPIO (poptGPIO, rules) """
+    def setUp(self):
+        self.sec = SecFake()
+        p = mock.patch('core.security.get_security', lambda: self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        es.stop_edge_inputs()
+
+    def test_one_way_to_write_a_pin(self):
+        for value in (26, '26', ' 26 ', 'GPIO26', 'gpio 26', 'BCM26', 'bcm_26', 'pin_26', 26.0):
+            self.assertEqual(es.norm_pin(value), 26, repr(value))
+        for value in (-1, '', None, True, 512, '512', 'GPIO-26', '26a', 26.5, [26], 'gpiochip0'):
+            self.assertIsNone(es.norm_pin(value), repr(value))
+        self.assertEqual(es.dcd_gpio_cfg(gpio_port('GPIO26'))['pin'], 26)
+
+    def test_automation_pins_from_gpio_cfg_and_rules(self):
+        gpio_cfg = {'pin_20': {'pin': '20'}, 'pin_21': {'pin': 21}, 'pin_x': {'pin': None}}
+        rules = {'rules': [
+            {'trigger': {'type': 'gpio_edge', 'pin': 23}, 'condition': {'type': 'gpio_level', 'pin': 'GPIO24'},
+             'actions': [{'type': 'gpio_set', 'pin': 25}, {'type': 'beacon', 'pin': 5}]},
+            {'trigger': {'type': 'time'}}, 'junk']}
+        self.assertEqual(es.popt_gpio_pins(gpio_cfg, rules), [20, 21, 23, 24, 25])
+        self.assertEqual(es.popt_gpio_pins(None, {'rules': 'x'}), [])
+
+    def test_setup_both_ways(self):
+        """ the same rule for the port settings (GUI / remote) and the automation pin setup """
+        ports = {1: gpio_port(26), 2: gpio_port('GPIO21'), 3: {'parm_dcd_source': 'off', 'parm_dcd_gpio_pin': 20}}
+        gpio_cfg = {'pin_20': {'pin': 20}}
+        self.assertEqual(es.dcd_pin_problems(4, 'BCM20', ports, gpio_cfg), ['popt_gpio'])
+        self.assertEqual(es.dcd_pin_problems(4, '26', ports, gpio_cfg), ['port 1'])
+        self.assertEqual(es.dcd_pin_problems(1, 26, ports, gpio_cfg), [])                  # its own pin
+        self.assertEqual(es.dcd_pin_problems(4, 17, ports, gpio_cfg, dw_pins=['17']), ['dire_wolf'])
+        self.assertEqual(es.dcd_pin_problems(4, -1, ports), ['pin'])
+        self.assertEqual(es.dcd_users('gpio21', ports), ['port 2'])
+        self.assertEqual(es.dcd_users(20, ports), [])                                       # port 3 is off
+
+    def test_conflict_falls_back_to_dw_lines(self):
+        ports = {1: gpio_port(26, parm_PortNr=1), 2: gpio_port('GPIO20', parm_PortNr=2),
+                 3: gpio_port(21, parm_PortNr=3)}
+        fake = FakeInputs(refuse={21})
+        with self.assertLogs('PoPT', 'WARNING') as cm:
+            svc = es.start_edge_inputs(ports, popt_pins=es.popt_gpio_pins({'pin_20': {'pin': 20}}),
+                                       make_inputs=lambda: fake)
+        self.assertIn('port 2: GPIO 20 not used (popt_gpio), DCD from the Dire Wolf lines', '\n'.join(cm.output))
+        self.assertEqual([a[0] for a in fake.added], [26, 21])          # 20 never asked for: the automation's
+        self.assertEqual(svc.ports(), {1: 26})
+        self.assertEqual(es.dcd_fallbacks(), {2: {'pin': 20, 'why': ['popt_gpio']},
+                                              3: {'pin': 21, 'why': ['busy']}})          # EBUSY at the kernel
+        self.assertEqual([es.dcd_source(ports[p]) for p in (1, 2, 3)], ['gpio', 'dw_lines', 'dw_lines'])
+        self.assertEqual(es.configured_dcd_source(ports[2]), 'gpio')                     # the setting stays
+        hints = self.sec.checks[es.CHECK_NAME]()
+        self.assertEqual([(h['obj'], h['severity'], h['args']['why']) for h in hints],
+                         [('port 2', 'warn', 'popt_gpio'), ('port 3', 'warn', 'busy')])
+        es.stop_edge_inputs()
+        self.assertEqual(es.dcd_fallbacks(), {})
+        self.assertEqual(es.dcd_source(ports[2]), 'gpio')
+
+    def test_automation_takes_a_pin_at_run_time(self):
+        ports = {1: gpio_port(26, parm_PortNr=1), 2: gpio_port(21, parm_PortNr=2)}
+        fake = FakeInputs()
+        es.start_edge_inputs(ports, make_inputs=lambda: fake)
+        self.assertEqual(es.yield_pins([20]), [])
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(es.yield_pins(['GPIO26']), [1])
+        self.assertEqual(fake.removed, [26])
+        self.assertEqual(es.dcd_source(ports[1]), 'dw_lines')
+        self.assertIsNone(es.edge_busy_s(1))
+        self.assertEqual(es.get_edge_inputs().ports(), {2: 21})
+        es.stop_edge_inputs()
+        self.assertEqual(es.yield_pins([21]), [])                        # no service: nothing, no error
+
+    def test_yield_never_raises(self):
+        class Broken(FakeInputs):
+            def remove(self, pin, timeout=1.0):
+                raise OSError(9, 'bad fd')
+        es.start_edge_inputs({1: gpio_port(26, parm_PortNr=1)}, make_inputs=Broken)
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(es.yield_pins([26]), [1])
+        self.assertEqual(es.dcd_source(gpio_port(26, parm_PortNr=1)), 'dw_lines')
+
+    def test_texts(self):
+        from cfg.string_tab import STR_TABLE
+        from poptGPIO.pin_check import warning_text
+        for key in ('sec_hint_gpio_dcd', 'gpio_pinwarn_dcd'):
+            self.assertEqual(len(STR_TABLE[key]), 11, key)
+        self.assertIn('{port}', STR_TABLE['gpio_pinwarn_dcd'][1])
+        get = lambda key: STR_TABLE[key][1]                 # noqa: E731
+        self.assertIn('DCD input of port 2', warning_text(21, [('dcd', 'port 2')], get))
+
+
+class PoptGpioMain(unittest.TestCase):
+    """ the automation side: the pin setup warns of a DCD input, and takes the pin first (yield) """
+    def test_check_pin_names_the_dcd_port(self):
+        from poptGPIO import poptGPIO_main as pm
+        obj = pm.poptGPIO_main.__new__(pm.poptGPIO_main)
+        obj._worker = mock.Mock(call=lambda fnc, pin: {})
+        obj._backend = mock.Mock()
+        obj._logTag = 'GPIO: '
+        with mock.patch.object(pm.POPT_CFG, 'get_port_CFGs', lambda: {2: gpio_port('GPIO21')}):
+            self.assertEqual(obj.check_pin(21), [('dcd', 'port 2')])
+            self.assertEqual(obj.check_pin(20), [])
+        with mock.patch.object(pm.POPT_CFG, 'get_port_CFGs', side_effect=RuntimeError('x')):
+            with self.assertLogs('PoPT', 'WARNING'):
+                self.assertEqual(obj.check_pin(21), [])
+
+    def test_yield_before_the_pins_are_taken(self):
+        with open(os.path.join(ROOT, 'poptGPIO', 'poptGPIO_main.py'), encoding='utf-8') as f:
+            src = f.read()
+        for before, after in (('yield_pins(pins)', 'self._worker.apply(rest, pins)'),
+                              ('yield_pins([pin])', 'if not self._setup_pin(pin_conf)')):
+            self.assertLess(src.find(before), src.find(after), before)
+            self.assertNotEqual(src.find(before), -1, before)
+
+
+class SecFake:
+    def __init__(self):
+        self.checks = {}
+
+    def register_check(self, name, fnc):
+        self.checks[name] = fnc
 
 
 class DireWolfPins(unittest.TestCase):
