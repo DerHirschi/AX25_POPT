@@ -38,3 +38,16 @@ si PoPT se ejecuta como root" (no recomendado). Un registro local de la
 salida (desactivado de fábrica) queda en data/prp_shell, solo para el
 usuario de PoPT. Los ajustes avisan de root, sudo sin contraseña, grupos
 como docker y lista vacía.
+Límites (marco "Límites" en el mismo diálogo): inactividad hasta el fin
+60 min (10-480), sesión más larga 8 h (1-24), salida por línea 16 KB
+(1-256, el resto se descarta y se cuenta), parte del tiempo de emisión
+30 % (10-50). Una importación solo puede bajarlos.
+Freno: 3 aperturas rechazadas de un indicativo en 10 min bloquean la
+consola para ese indicativo 30 min; cada una más duplica el tiempo hasta
+24 h. Más de 10 rechazos por hora en total pausan la apertura 15 min.
+Se levanta solo aquí: "Levantar bloqueos" (o esperando el tiempo).
+"Comprobar sudo" prueba con sudo -n true si sudo funciona sin contraseña
+(entonces sale un aviso). Solo a petición, puede quedar en auth.log.
+Contraseña: la contraseña PRP de la otra estación debería tener al menos
+10 caracteres. Si es más corta o la longitud es desconocida, la consola se
+abre igual, con un aviso en la ventana y en el registro.

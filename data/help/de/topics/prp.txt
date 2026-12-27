@@ -35,3 +35,16 @@ Läuft PoPT als root, öffnet die Shell nur mit „Auch erlauben, wenn PoPT als
 root läuft“ (nicht empfohlen). Ein lokales Protokoll der Ausgabe (ab Werk
 aus) liegt in data/prp_shell, nur für den PoPT-Benutzer. Die Einstellungen
 warnen bei root, sudo ohne Passwort, Gruppen wie docker und leerer Liste.
+Grenzen (Rahmen „Grenzen“ im selben Dialog): Leerlauf bis Ende 60 min
+(10-480), längste Sitzung 8 h (1-24), Ausgabe je Zeile 16 KB (1-256, der
+Rest wird verworfen und gezählt), Anteil an der Sendezeit 30 % (10-50).
+Ein Import kann sie nur senken.
+Bremse: 3 abgelehnte Öffnungsversuche eines Rufzeichens in 10 min sperren
+die Konsole für dieses Rufzeichen 30 min; jeder weitere verdoppelt die
+Zeit bis 24 h. Mehr als 10 Ablehnungen je Stunde insgesamt pausieren das
+Öffnen 15 min. Aufheben nur hier: „Sperren aufheben“ (oder Zeit abwarten).
+„sudo prüfen“ testet mit sudo -n true, ob sudo ohne Passwort geht (dann
+kommt eine Warnung). Nur auf Knopfdruck, es kann in auth.log landen.
+Passwort: Das PRP-Passwort der Gegenstation sollte mindestens 10 Zeichen
+haben. Ist es kürzer oder die Länge unbekannt, öffnet die Konsole trotzdem,
+mit Warnung im Fenster und im Log.

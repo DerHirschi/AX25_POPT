@@ -35,3 +35,16 @@ Gdy PoPT działa jako root, powłoka otwiera się tylko z „Zezwól także, gdy
 PoPT działa jako root” (niezalecane). Lokalny zapis wyjścia (domyślnie
 wyłączony) leży w data/prp_shell, tylko dla użytkownika PoPT. Ustawienia
 ostrzegają przy root, sudo bez hasła, grupach jak docker i pustej liście.
+Limity (ramka "Limity" w tym samym oknie): bezczynność do końca 60 min
+(10-480), najdłuższa sesja 8 h (1-24), wyjście na wiersz 16 KB (1-256,
+reszta jest odrzucana i liczona), udział czasu nadawania 30 % (10-50).
+Import może je tylko obniżyć.
+Hamulec: 3 odrzucone próby otwarcia jednego znaku w 10 min blokują konsolę
+dla tego znaku na 30 min; każda kolejna podwaja czas do 24 h. Ponad 10
+odrzuceń na godzinę łącznie wstrzymuje otwieranie na 15 min. Zniesienie
+tylko tutaj: "Znieś blokady" (albo odczekać).
+"Sprawdź sudo" testuje przez sudo -n true, czy sudo działa bez hasła
+(wtedy pojawia się ostrzeżenie). Tylko na żądanie, może trafić do auth.log.
+Hasło: hasło PRP stacji przeciwnej powinno mieć co najmniej 10 znaków.
+Jeśli jest krótsze lub długość nieznana, konsola i tak się otwiera,
+z ostrzeżeniem w oknie i w logu.

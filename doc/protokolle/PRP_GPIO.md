@@ -283,6 +283,8 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
   - Any error in the handler gives `BUSY` or `HW_ERROR`, never a switch.
   - An unreadable setting means off: an unreadable `remote_set` is not released, an unreadable `remote_max_s` is
     the default, unreadable `ui_gpio_enabled` means not registered.
+  - A release counts only when exactly `True`: `remote_read` and `remote_set` of a pin, `remote_read` of a sensor
+    in `remote_sensors` (`poptGPIO/remote_gpio.py`); any other value is not released (R72).
 - The handler runs in the hub thread. It never waits on the port thread; it waits on the GPIO hardware thread for
   at most 2 s (`BUSY`).
 - **Rate limit:** the hub allows one open request per peer. In addition the handler answers at most 30 requests

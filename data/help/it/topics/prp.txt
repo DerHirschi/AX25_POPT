@@ -40,3 +40,16 @@ gira come root" (sconsigliato). Un registro locale dell'output
 (disattivato di default) sta in data/prp_shell, solo per l'utente PoPT.
 Le impostazioni avvisano per root, sudo senza password, gruppi come docker
 e lista vuota.
+Limiti (riquadro "Limiti" nello stesso dialogo): inattività fino alla
+fine 60 min (10-480), sessione più lunga 8 h (1-24), output per riga 16 KB
+(1-256, il resto è scartato e contato), quota del tempo di trasmissione
+30 % (10-50). Un'importazione può solo abbassarli.
+Freno: 3 aperture rifiutate di un nominativo in 10 min bloccano la console
+per quel nominativo 30 min; ogni ulteriore raddoppia il tempo fino a 24 h.
+Più di 10 rifiuti all'ora in totale sospendono l'apertura per 15 min.
+Si toglie solo qui: "Togli i blocchi" (o attendendo la scadenza).
+"Controlla sudo" prova con sudo -n true se sudo funziona senza password
+(allora compare un avviso). Solo su richiesta, può finire in auth.log.
+Password: la password PRP dell'altra stazione dovrebbe avere almeno 10
+caratteri. Se è più corta o la lunghezza è ignota, la console si apre
+comunque, con un avviso nella finestra e nel log.

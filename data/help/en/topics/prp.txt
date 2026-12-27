@@ -34,3 +34,16 @@ If PoPT runs as root, the shell opens only with "Also allow when PoPT runs
 as root" (not recommended). A local transcript of the output (off by
 default) is kept in data/prp_shell, for the PoPT user only. The settings
 warn about root, sudo without password, groups like docker, an empty list.
+Limits (frame "Limits" in the same dialog): idle until end 60 min
+(10-480), longest session 8 h (1-24), output per line 16 KB (1-256, the
+rest is dropped and counted), share of the air time 30 % (10-50). An
+import can only lower them.
+Brake: 3 refused open attempts of a call within 10 min block the console
+for that call for 30 min; each further one doubles the time up to 24 h.
+More than 10 refusals per hour in all pause opening for 15 min. Lifted
+only here: "Lift blocks" (or wait for the time to run out).
+"Check sudo" tests with sudo -n true whether sudo works without a password
+(then a warning shows). Only on demand, it may end up in auth.log.
+Password: the PRP password of the other station should have at least 10
+characters. If it is shorter or its length unknown, the console still
+opens, with a warning in the window and in the log.

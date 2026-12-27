@@ -36,3 +36,16 @@ PoPT corre como root" (não recomendado). Um registo local da saída
 (desligado por omissão) fica em data/prp_shell, só para o utilizador PoPT.
 As definições avisam de root, sudo sem palavra-passe, grupos como docker e
 lista vazia.
+Limites (quadro "Limites" no mesmo diálogo): inatividade até ao fim
+60 min (10-480), sessão mais longa 8 h (1-24), saída por linha 16 KB
+(1-256, o resto é descartado e contado), parte do tempo de emissão 30 %
+(10-50). Uma importação só os pode baixar.
+Travão: 3 tentativas de abertura recusadas de um indicativo em 10 min
+bloqueiam a consola para esse indicativo 30 min; cada nova dobra o tempo
+até 24 h. Mais de 10 recusas por hora no total pausam a abertura 15 min.
+Levantar só aqui: "Levantar bloqueios" (ou esperar o tempo).
+"Verificar sudo" testa com sudo -n true se o sudo funciona sem senha
+(então aparece um aviso). Só a pedido, pode ficar no auth.log.
+Senha: a senha PRP da outra estação deve ter pelo menos 10 caracteres.
+Se for mais curta ou o comprimento for desconhecido, a consola abre na
+mesma, com aviso na janela e no log.

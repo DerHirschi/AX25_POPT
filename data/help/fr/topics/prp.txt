@@ -39,3 +39,17 @@ PoPT tourne en root » (déconseillé). Un journal local de la sortie
 (désactivé par défaut) est gardé dans data/prp_shell, pour l'utilisateur
 PoPT seul. Les paramètres avertissent pour root, sudo sans mot de passe,
 les groupes comme docker et une liste vide.
+Limites (cadre « Limites » du même dialogue) : inactivité avant fin
+60 min (10-480), session la plus longue 8 h (1-24), sortie par ligne 16 Ko
+(1-256, le reste est jeté et compté), part du temps d'émission 30 %
+(10-50). Un import ne peut que les baisser.
+Frein : 3 ouvertures refusées d'un indicatif en 10 min bloquent la console
+pour cet indicatif 30 min ; chaque refus suivant double le temps jusqu'à
+24 h. Plus de 10 refus par heure au total suspendent l'ouverture 15 min.
+Levée seulement ici : « Lever les blocages » (ou attendre la fin).
+« Vérifier sudo » teste avec sudo -n true si sudo marche sans mot de passe
+(un avertissement suit alors). Seulement sur demande, peut aller dans
+auth.log.
+Mot de passe : le mot de passe PRP de l'autre station devrait avoir au
+moins 10 caractères. Plus court ou de longueur inconnue, la console
+s'ouvre quand même, avec un avertissement dans la fenêtre et le journal.
