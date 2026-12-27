@@ -7,7 +7,8 @@ Facade only (fit for the remote GUI), every call without waiting in the Tk threa
     query    converse.user_store(kind, offset, limit, match)   core_query_async: a read without answer is asked
                                                                 again (gui/guiMain/ask_again), the reason shown
     command  converse.user_store_set(name, host, nick, pers)   None = kept, '' = cleared: only changed fields go
-    command  converse.user_store_del(name, host)
+    command  converse.user_store_del(name, host)               one entry; all_net=True (name, host '') every
+                                                                entry learned from the net - asked first
 None of the query: no running converse - said so. {ok False, text} of a command: its text shown.
 Opened by ToplevelManager.open_converse_store_win (button "User data ..." in the converse window and on the
 settings page Services > Converse, gui/settings/open_from_page).
@@ -26,7 +27,7 @@ PAGE = 100                          # rows per page (the facade takes 1..200)
 KINDS = ('local', 'net')
 COLS = (('name', 'cus_col_name', 110), ('host', 'cus_col_host', 100), ('nick', 'cus_col_nick', 90),
         ('pers', 'cus_col_pers', 330), ('t', 'cus_col_t', 130))
-NICK_MAX = 15                       # the facade's limit (converse_ui_port.STORE_HOST_MAX); the store keeps its own
+NICK_MAX = 9                        # what the converse keeps and shows (converse.commands.NAME_MAX)
 PERS_MAX = 256                      # converse_ui_port.STORE_TEXT_MAX
 SIZE = (860, 520)
 MATCH_MAX = 31
@@ -135,6 +136,9 @@ class ConverseUserStoreWin(PoPTToplevel):
         self._save.grid(row=1, column=4, sticky='e')
         self._del = ttk.Button(edit, text=tr('cus_del'), command=self._delete_entry)
         self._del.grid(row=1, column=5, sticky='e', padx=(6, 0))
+        # Net only: every entry the host network told, at once (converse.user_store_del all_net)
+        self._clear = ttk.Button(edit, text=tr('cus_clear_net'), command=self._clear_net)
+        self._clear.grid(row=0, column=4, columnspan=2, sticky='e', pady=(0, 2))
 
         body = ttk.Frame(self, padding=(8, 2, 8, 2))
         body.pack(side='top', fill='both', expand=True)
@@ -211,6 +215,7 @@ class ConverseUserStoreWin(PoPTToplevel):
                 again = iid
         self._page_lbl.configure(text=page_text(self._offset, len(rows), total, self._tr))
         self._prev.state(['!disabled' if self._offset > 0 else 'disabled'])
+        self._clear.state(['!disabled' if total else 'disabled'])
         self._next.state(['!disabled' if self._offset + len(rows) < total else 'disabled'])
         if again is not None:
             self._tree.selection_set(again)
@@ -222,8 +227,13 @@ class ConverseUserStoreWin(PoPTToplevel):
             self._say('')
 
     def _show_cols(self):
-        cols = [c for c, _k, _w in COLS if c != 'host' or self._kind.get() == 'net']
+        net = self._kind.get() == 'net'
+        cols = [c for c, _k, _w in COLS if c != 'host' or net]
         self._tree.configure(displaycolumns=cols)
+        if net:
+            self._clear.grid()
+        else:
+            self._clear.grid_remove()
 
     def _kind_changed(self):
         self._offset, self._chosen = 0, None
@@ -292,8 +302,17 @@ class ConverseUserStoreWin(PoPTToplevel):
             return
         self._command('converse.user_store_del', 'cus_deleted', name=name, host=host)
 
+    def _clear_net(self):
+        if self._kind.get() != 'net':
+            return
+        if not messagebox.askyesno(self._tr('cus_clear_net'), self._tr('cus_clear_ask').format(self._total),
+                                   icon='warning', parent=self):
+            return
+        self._chosen = None
+        self._command('converse.user_store_del', 'cus_cleared', all_net=True)
+
     def _command(self, command: str, ok_key: str, **args):
-        shown = f"{args['name']}@{args['host']}" if args.get('host') else args['name']
+        shown = f"{args['name']}@{args['host']}" if args.get('host') else args.get('name', '')
 
         def done(ok, error, result=None):
             if self._closed:
@@ -303,7 +322,11 @@ class ConverseUserStoreWin(PoPTToplevel):
             if not ok:
                 self._say('cus_failed', str(error or '?'))
                 return
-            self._say(ok_key, shown)
+            what = shown
+            if args.get('all_net'):             # the core's text: 'N deleted'
+                first = str(error or '').split(' ')[0]
+                what = first if first.isdigit() else '?'
+            self._say(ok_key, what)
             self.read()
         job, why = core_call_result_try(self, command, done, **args)
         if not job:

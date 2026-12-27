@@ -2586,6 +2586,38 @@ _USER_STORE = {
                  'Kies een item in de lijst.', 'Choisissez une entrée dans la liste.', 'Vyberte záznam v seznamu.',
                  'Wybierz wpis z listy.', 'Escolha uma entrada na lista.', 'Scegli una voce nell’elenco.',
                  'Выберите запись в списке.', 'Виберіть запис у списку.', 'Elija una entrada de la lista.'),
+    'cus_clear_net': ('Alle Netz-Einträge löschen …', 'Delete all network entries …',
+                      'Alle netwerkitems verwijderen …', 'Supprimer toutes les entrées réseau …',
+                      'Smazat všechny síťové záznamy …', 'Usuń wszystkie wpisy sieci …',
+                      'Eliminar todas as entradas da rede …', 'Elimina tutte le voci di rete …',
+                      'Удалить все сетевые записи …', 'Видалити всі мережеві записи …',
+                      'Eliminar todas las entradas de red …'),
+    'cus_clear_ask': ('Alle {} Einträge löschen, die das Host-Netz gemeldet hat?\n\nDas lässt sich nicht '
+                      'rückgängig machen; neue Meldungen kommen wieder.',
+                      'Delete all {} entries the host network told?\n\nThis cannot be undone; new ones come '
+                      'again as the network tells them.',
+                      'Alle {} items verwijderen die het hostnetwerk meldde?\n\nDit kan niet ongedaan worden '
+                      'gemaakt; nieuwe meldingen komen terug.',
+                      'Supprimer les {} entrées signalées par le réseau d’hôtes ?\n\nIrréversible ; les '
+                      'nouvelles annonces reviendront.',
+                      'Smazat všech {} záznamů hlášených sítí hostů?\n\nNelze vrátit; nová hlášení přijdou '
+                      'znovu.',
+                      'Usunąć wszystkie {} wpisy zgłoszone przez sieć hostów?\n\nTego nie można cofnąć; nowe '
+                      'zgłoszenia wrócą.',
+                      'Eliminar as {} entradas comunicadas pela rede de hosts?\n\nNão pode ser desfeito; novas '
+                      'chegarão de novo.',
+                      'Eliminare tutte le {} voci segnalate dalla rete di host?\n\nNon si può annullare; le '
+                      'nuove torneranno.',
+                      'Удалить все {} записи, полученные от сети хостов?\n\nОтменить нельзя; новые придут '
+                      'снова.',
+                      'Видалити всі {} записи, отримані від мережі хостів?\n\nСкасувати не можна; нові '
+                      'прийдуть знову.',
+                      '¿Eliminar las {} entradas comunicadas por la red de hosts?\n\nNo se puede deshacer; las '
+                      'nuevas volverán.'),
+    'cus_cleared': ('✓ {} Netz-Einträge gelöscht', '✓ {} network entries deleted', '✓ {} netwerkitems verwijderd',
+                    '✓ {} entrées réseau supprimées', '✓ Smazáno síťových záznamů: {}', '✓ Usunięto wpisów sieci: {}',
+                    '✓ {} entradas da rede eliminadas', '✓ {} voci di rete eliminate', '✓ Удалено сетевых записей: {}',
+                    '✓ Видалено мережевих записів: {}', '✓ {} entradas de red eliminadas'),
     'cus_unchanged': ('Nichts geändert.', 'Nothing changed.', 'Niets gewijzigd.', 'Rien de modifié.',
                       'Nic se nezměnilo.', 'Nic nie zmieniono.', 'Nada alterado.', 'Nessuna modifica.',
                       'Ничего не изменено.', 'Нічого не змінено.', 'Nada cambiado.'),

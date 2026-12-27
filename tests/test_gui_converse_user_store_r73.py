@@ -157,6 +157,26 @@ class TestRealClickWay(_World):
         self.assertEqual(self.names(store), [('md2abc', '')])
         self.assertIn('md3def', store._state.cget('text'))
 
+    def test_delete_all_net_asks_and_only_on_net(self):
+        _win, store = self.open_by_settings()
+        self.assertEqual(store._clear.winfo_manager(), '')                # local: not there
+        self.lc.engine.pers_set('md6abc', 'md2ccc', nick='', pers='more')
+        store._kind.set('net')
+        store._kind_changed()
+        self.drain(lambda: len(self.names(store)) == 2)
+        self.assertEqual(store._clear.winfo_manager(), 'grid')
+        with mock.patch('gui.converse_win.user_store.messagebox.askyesno', return_value=False) as ask:
+            store._clear.invoke()
+        self.assertIn('2', ask.call_args.args[1])
+        self.assertEqual(len(self.names(store)), 2)
+        with mock.patch('gui.converse_win.user_store.messagebox.askyesno', return_value=True):
+            store._clear.invoke()
+            self.drain(lambda: self.names(store) == [] and store._state_key == 'cus_cleared')
+        self.assertEqual(self.names(store), [])
+        self.assertEqual(store._state.cget('text'), store._tr('cus_cleared').format(2))
+        self.assertEqual(self.lc.engine.pers_store.local('md2abc'), ('Ali', 'at home'))     # local entries stay
+        self.assertIn('disabled', store._clear.state())                   # nothing left to delete
+
     def test_search_and_a_bad_search(self):
         _win, store = self.open_by_settings()
         store._match.set('md3')
@@ -253,7 +273,8 @@ class TestModel(unittest.TestCase):
 
     def test_limits_as_the_facade(self):
         from converse import converse_ui_port as cup
-        self.assertEqual((us.NICK_MAX, us.PERS_MAX), (cup.STORE_HOST_MAX, cup.STORE_TEXT_MAX))
+        from converse.commands import NAME_MAX
+        self.assertEqual((us.NICK_MAX, us.PERS_MAX), (NAME_MAX, cup.STORE_TEXT_MAX))     # nick: 9 shown
         self.assertLessEqual(us.PAGE, cup.STORE_ROWS_MAX)
 
     def test_texts_in_all_languages(self):
