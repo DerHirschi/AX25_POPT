@@ -7,6 +7,9 @@ read from the running GPIO part and have it do (core/ui_port/REGISTRIEREN.md). A
                           errors: {pin: 'read' | 'write'} of the alarm pins the rule core stopped (L11)}
     gpio.pin_val(pin)     query: the logical value of a set up pin from the snapshot, None (unknown / not set up)
     gpio.pin_live(pin)    query, slow (R72 remote GPIO): 'gpio', the ALT function or None (not known)
+    gpio.remote_sensors   query (R72 #6, frame "Remote GPIO"): {'sensors': [{name, kind, value, released, pin}] of
+                          every store value PRP may offer (sensor_kind), 'max': NSENS_MAX, 'onewire_pins': [BCM]
+                          | None (1-Wire in use, pins not known)} - the GUI never reads the store itself
     gpio.check_pin(pin)   query, slow (asks the hardware thread, up to 2 s): [[kind, detail]] why taking the pin may
                           break a bus or a device ('bus', 'alt', 'busy'); [] if nothing is known against it
     gpio.init_pin(pin_conf)   command, slow: sets up one new pin (pin setup window); JobFailed if the hardware
@@ -112,6 +115,35 @@ def _pin_live(core, pin):
     gpio = _gpio(core)
     live = getattr(gpio, 'pin_live', None)
     return live(_pin(pin)) if callable(live) else None
+
+
+@query('gpio.remote_sensors', role='admin', local_only=True)
+def _remote_sensors(core, store=None):
+    """ R72 #6 (GUI-2): the sensors of the store that may be released for remote GPIO and their release as
+        remote_gpio.released_sensors reads it. Local only; reads the store and the firmware config, no hardware.
+        pin: the BCM pin of the release (PIN_NONE 255: none). Values as numbers (display only) """
+    from cfg.popt_config import POPT_CFG
+    from poptGPIO.remote_gpio import SENSORS_KEY, onewire_pins, sensor_kind
+    from prp.prp_gpio import proto as P
+    if store is None:
+        from automation.sensors import STORE as store
+    gpio_cfg = POPT_CFG.get_gpio_cfg() or {}
+    raw = gpio_cfg.get(SENSORS_KEY)
+    raw = raw if isinstance(raw, dict) else {}
+    out = []
+    for name in sorted(set(store.names()) | set(map(str, raw))):
+        kind = sensor_kind(name)
+        if kind is None:
+            continue
+        entry = raw.get(name)
+        released = entry is True or (isinstance(entry, dict) and entry.get('remote_read') is True)
+        pin = entry.get('pin') if isinstance(entry, dict) else None
+        pin = pin if type(pin) is int and 0 <= pin < P.PIN_COUNT else P.PIN_NONE
+        value = store.value(name)
+        value = value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        out.append({'name': name, 'kind': kind, 'value': value, 'released': bool(released), 'pin': pin})
+    one = onewire_pins(POPT_CFG)
+    return {'sensors': out, 'max': P.NSENS_MAX, 'onewire_pins': None if one is None else sorted(one)}
 
 
 TIMER_MAX = 86400       # task timer, blink, hold timer: seconds, at most a day
