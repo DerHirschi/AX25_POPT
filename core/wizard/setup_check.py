@@ -13,7 +13,8 @@ APRS-IS to RF switched on. R66 gap list: the mailbox call is a node station (hin
 (info, only when the partner list is known). R69 (DEV-APRS/berichte/BEFUND_R69_APRS_NEULING.md L7 with L2-L6): own
 APRS beacons that are on but cannot go out - no port, interval 0, no symbol, position 0/0, the global beacon switch
 off, only AXIP ports with no target. R70 L5 (audit R69): the remote GUI open on the network, system access
-(gui.remote_system) on.
+(gui.remote_system) on. R71 M4 (audit R70): PACSAT server without a port, on a port without a baud rate or a
+gone port, without files, with an invalid send window; hole requests without a port or without reception.
 """
 from __future__ import annotations
 
@@ -250,6 +251,49 @@ def _loopback(host) -> bool:
         return False
 
 
+def _hours_ok(spec) -> bool:
+    """ cfg.ft_cfg.hours_ok (DEV-FileTransfer, R71): '' or a valid 'HH-HH'. Without it (older cfg.ft_cfg, which turned
+    an invalid window into '' itself) nothing is said. """
+    try:
+        from cfg.ft_cfg import hours_ok
+    except ImportError:
+        return True
+    try:
+        return bool(hours_ok(spec))
+    except Exception:   # noqa: BLE001 - not known: nothing is said
+        return True
+
+
+def _check_pacsat(ft: dict, ports: dict, out_files=None) -> list:
+    """ R71 M4 (audit R70): PACSAT server and hole requests that are on but cannot work. The GUI tab refuses a
+    switch without a port (gui/settings/ft_model.NOPORT_ERR); an import, the console or a hand edit do not.
+    out_files: files in data/ft_pacsat/out/ (int) or None = not known (nothing said). """
+    out = []
+    if ft.get('pb_tx_enabled') is True:
+        tx_ports = list(ft.get('pb_tx_ports') or [])
+        if not tx_ports:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_noport', (), FIX_FILES, 'ft'))
+        for port_id in tx_ports:
+            cfg = ports.get(port_id)
+            if cfg is None:
+                out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_port_gone', (port_id,), FIX_FILES, 'ft'))
+            elif (checks.to_int((cfg or {}).get('parm_baud')) or 0) <= 0:
+                # ax25/ax25_ft/pacsat/pb_link.baud: no baud rate, no air time - the server never sends there
+                out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_nobaud', _port_label(port_id, cfg), FIX_SETTINGS,
+                                   'ft'))
+        if tx_ports and out_files == 0:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_pb_tx_nofiles', (), FIX_FILES, 'ft'))
+        if not _hours_ok(ft.get('pb_tx_hours', '')):
+            # FILETRANSFER>PLAN-WIZARD-1: an invalid send window stays stored and means never (fail-closed)
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_hours', (), FIX_FILES, 'ft'))
+    if ft.get('pb_req_enabled') is True:
+        if not ft.get('pb_req_ports'):
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_req_noport', (), FIX_FILES, 'ft'))
+        if ft.get('pb_rx_enabled') is not True:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_req_no_rx', (), FIX_FILES, 'ft'))
+    return out
+
+
 def _check_remote_gui(web_cfg) -> list:
     """ R70 L5 (audit R69, SECURITY>PLAN-WIZARD-5): the remote GUI listener (web.gui) open on the network and
     system access (gui.remote_system, only True counts as core.ui_port.net_admin.remote_system_on). Warnings, never
@@ -277,14 +321,16 @@ def _check_remote_gui(web_cfg) -> list:
 
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
-                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None) -> list:
+                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
+                pb_out_files=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
     bbs_cfg: the mailbox config (or None); uds_partners: the User DB sync partners (list) or None = not known
     (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None);
     routing_on: routing.enabled (UI frames on AXIP then go to the routing links); web_cfg: the web config
-    (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5).
+    (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5); pb_out_files: files in the PACSAT out folder
+    (int) or None = not known (R71 M4).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -335,6 +381,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     if ft.get('rx_enabled') and not ft.get('pb_rx_enabled'):
         # R66 gap 7: who receives files learns where PACSAT collecting is switched on (a reference, never on)
         out.append(Finding(LEVEL_INFO, 'wz_ck_pacsat_off', (), FIX_FILES, 'ft'))
+    out += _check_pacsat(ft, ports, pb_out_files)
     out += _check_remote_gui(web_cfg)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
@@ -367,5 +414,13 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
         web_cfg = cfg.get_web_cfg()
     except Exception:       # a config object without the web section
         web_cfg = None
+    pb_out_files = None
+    if (ft_cfg or {}).get('pb_tx_enabled') is True:
+        try:
+            from ax25.ax25_ft.pacsat.pb_tx import out_files      # reads only the names below data/ft_pacsat/out/
+            pb_out_files = len(out_files())
+        except Exception:   # noqa: BLE001 - not known: nothing is said about the files
+            pb_out_files = None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
-                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg)
+                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
+                       pb_out_files)
