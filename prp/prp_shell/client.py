@@ -32,8 +32,8 @@ BIDI = frozenset(chr(c) for c in (0x200E, 0x200F, *range(0x202A, 0x202F), *range
 
 
 def clean_output(text: str) -> str:
-    """ SECURITY>PRP-72 SOLL 1: output of the peer as plain visible text - no line of it can look like a line of
-    the window ("$ ...", meta lines) or hide text. \\n and \\t stay, \\r\\n and a lone \\r become \\n; ESC shows as
+    """ SECURITY>PRP-72 SOLL 1: output of the peer as plain visible text - no control character can hide or
+    overwrite text. Printed text like "$ ..." still reads like an input line (the window sets those in bold). \\n and \\t stay, \\r\\n and a lone \\r become \\n; ESC shows as
     '␛', other C0, DEL and C1 as \\xNN, bidi controls as \\uNNNN """
     out = []
     text = str(text).replace('\r\n', '\n').replace('\r', '\n')
