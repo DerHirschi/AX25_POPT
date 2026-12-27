@@ -79,6 +79,49 @@ class Rules(unittest.TestCase):
                 self.assertEqual(new['pin_17']['remote_max_s'], 600)
                 self.assertEqual(kept, ['gpio_cfg.pin_17.remote_max_s'])
 
+    def test_release_does_not_move_along(self):
+        """ SECURITY>PRP-76 SOLL 1: pin_5 released here, the file keeps the release (no switching on) but moves the
+        entry to BCM 17 or changes what the line does: the line fields stay local, the release stays where it was;
+        each field on its own, with each of the four switches as the release """
+        base = {'pin': 5, 'pin_dir_in': False, 'value': False, 'polarity_high': 1, 'task_name': '',
+                'reset_on_close': True, 'remote_read': False, 'remote_set': False, 'mqtt_read': False,
+                'mqtt_switch': False}
+        for switch in ('remote_read', 'remote_set', 'mqtt_read', 'mqtt_switch'):
+            local = {'pin_5': dict(base, **{switch: True})}
+            for field, value in (('pin', 17), ('pin_dir_in', True), ('value', True), ('polarity_high', 0),
+                                 ('task_name', 'alarm'), ('reset_on_close', False)):
+                with self.subTest(switch=switch, field=field):
+                    new, kept = copy.deepcopy(local), []
+                    new['pin_5'][field] = value
+                    apply_rules(copy.deepcopy(local), new, kept)
+                    self.assertEqual(new['pin_5'], local['pin_5'])              # nothing moved
+                    self.assertEqual(kept, [f'gpio_cfg.pin_5.{field}'])
+        # a field not set here: not taken from the file while released
+        local = {'pin_5': {'pin': 5, 'remote_set': True}}
+        new, kept = {'pin_5': {'pin': 5, 'remote_set': True, 'task_name': 'alarm'}}, []
+        apply_rules(copy.deepcopy(local), new, kept)
+        self.assertNotIn('task_name', new['pin_5'])
+        # counter-checks: a field outside the list (the name) is taken; without a release a moved entry is taken
+        local = {'pin_5': dict(base, remote_set=True)}
+        new, kept = copy.deepcopy(local), []
+        new['pin_5']['remote_name'] = 'Relais'
+        apply_rules(copy.deepcopy(local), new, kept)
+        self.assertEqual((new['pin_5']['remote_name'], kept), ('Relais', []))
+        quiet = {'pin_5': dict(base)}
+        new, kept = copy.deepcopy(quiet), []
+        new['pin_5'].update(pin=17, pin_dir_in=True)
+        apply_rules(copy.deepcopy(quiet), new, kept)
+        self.assertEqual((new['pin_5']['pin'], new['pin_5']['pin_dir_in'], kept), (17, True, []))
+
+    def test_release_switched_off_by_the_file_line_still_kept(self):
+        """ released here, the file switches the release off AND moves the line in the same entry: the switch off is
+        taken, the line stays (the release was on here; the next import may move it) """
+        local = {'pin_5': {'pin': 5, 'remote_set': True}}
+        new, kept = {'pin_5': {'pin': 17, 'remote_set': False}}, []
+        apply_rules(copy.deepcopy(local), new, kept)
+        self.assertEqual(new['pin_5'], {'pin': 5, 'remote_set': False})
+        self.assertEqual(kept, ['gpio_cfg.pin_5.pin'])
+
     def test_sensors_of_another_shape_stay_local(self):
         new, kept = {'remote_sensors': ['temp1']}, []
         T._gpio_import_never_opens(copy.deepcopy(LOCAL), new, kept)

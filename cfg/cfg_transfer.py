@@ -933,17 +933,31 @@ def _gpio_import_never_opens(old, new, kept):
     - the limits remote_max_s, remote_pulse_ms and mqtt_max_s are only lowered (the rule of the remote GUI,
       core.ui_port.net_admin.gpio_limit_raised: 0 of remote_max_s = no limit, an invalid value = raised; a pin
       new here compares with the default); a raised one keeps the local value, else the default;
+    - a release does not move along (SECURITY>PRP-76 SOLL 1, KOORDINATION): while a pin entry is released here or
+      after the import (cfg.gpio_fields.gpio_released: any of the four switches, the read ones too - a moved read
+      release makes another line readable), its line fields (GPIO_LINE_FIELDS: pin, direction, start value,
+      polarity, task, reset_on_close) stay local; the list is the one of the remote GUI (net_admin, DEV-Rechte);
     - a sensor of remote_sensors is never released or changed while released: the local entry stays (none: the
       sensor stays out).
     kept gets 'gpio_cfg.<pin>.<field>' / 'gpio_cfg.remote_sensors.<name>' for every value set back. """
     if not isinstance(new, dict):
         return
+    from cfg.gpio_fields import GPIO_LINE_FIELDS, gpio_released
     from core.ui_port.net_admin import GPIO_LOWER_ONLY, GPIO_SENSORS_KEY, gpio_limit_raised
     old = old if isinstance(old, dict) else {}
     for pin, conf in new.items():
         if pin == GPIO_SENSORS_KEY or not isinstance(conf, dict):
             continue
         was = old.get(pin) if isinstance(old.get(pin), dict) else {}
+        if (pin in old and gpio_released(old[pin])) or gpio_released(conf):
+            for key in sorted(GPIO_LINE_FIELDS):
+                if _same_value(conf.get(key, _MISSING), was.get(key, _MISSING)):
+                    continue
+                kept.append(f'gpio_cfg.{pin}.{key}')
+                if key in was:
+                    conf[key] = copy.deepcopy(was[key])
+                else:
+                    conf.pop(key, None)     # not set here: the default of the GPIO side stays
         for key in sorted(GPIO_LOWER_ONLY):
             if key not in conf or not gpio_limit_raised(key, was.get(key), conf[key]):
                 continue

@@ -194,7 +194,11 @@ PRP admin `SET_CONFIG` refuses every `prp_cfg.ui_*` key in any case, and an impo
 - `remote_max_s`, `remote_pulse_ms`, `mqtt_max_s` are only lowered (`_gpio_import_never_opens`, the rule of the
   remote GUI: 0 of `remote_max_s` = no limit, an invalid value counts as raised); a pin new here compares with
   the default;
-- a sensor in `remote_sensors` is never released by a file, nor changed while released.
+- a sensor in `remote_sensors` is never released by a file, nor changed while released;
+- a release does not move to another line (SECURITY>PRP-76 SOLL 1): while a pin entry is released here or after
+  the import (`cfg.gpio_fields.gpio_released`, any of the four switches), its line fields
+  (`cfg.gpio_fields.GPIO_LINE_FIELDS`: `pin`, `pin_dir_in`, `value`, `polarity_high`, `task_name`,
+  `reset_on_close`) stay local - the same list as for the remote GUI.
 - Every value set back shows in the preview ("Switched on: ...", "List widened: ..." and the kept fields);
   `--local` (the sysop's own file) takes the file.
 
