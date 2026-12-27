@@ -160,14 +160,46 @@ class TestRestartArguments(unittest.TestCase):
 
     def test_restart_if_requested_appends_the_intention_only(self):
         relaunch = MagicMock(return_value=True)
-        with patch.object(restart, 'restart_argv', return_value=['py', 'PoPT.py', '--nogui']), \
+        with patch.object(restart, 'restart_argv', side_effect=lambda: ['py', 'PoPT.py', '--heartbeat', '5']), \
                 patch('logging.shutdown'):
             self.assertEqual(PoPT.restart_if_requested(4, service=False, relaunch=relaunch), 0)
-            relaunch.assert_called_once_with(['py', 'PoPT.py', '--nogui', '--start-local'])
+            relaunch.assert_called_once_with(['py', 'PoPT.py', '--heartbeat', '5', '--start-local'])
             restart.next_start(remote=True)
             relaunch.reset_mock()
             PoPT.restart_if_requested(4, service=False, relaunch=relaunch)
-        relaunch.assert_called_once_with(['py', 'PoPT.py', '--nogui', '--remote-start'])
+        relaunch.assert_called_once_with(['py', 'PoPT.py', '--heartbeat', '5', '--remote-start'])
+
+    def test_dev_core_a_service_never_relaunches(self):
+        restart.next_start(remote=True)
+        relaunch = MagicMock()
+        self.assertEqual(PoPT.restart_if_requested(restart.RESTART_RC, service=True, relaunch=relaunch),
+                         restart.RESTART_RC)
+        relaunch.assert_not_called()
+
+    def test_dev_core_b_headless_gets_nothing(self):
+        restart.next_start(remote=True)
+        self.assertEqual(restart.next_args(['py', 'PoPT.py', '--nogui']), [])
+        relaunch = MagicMock(return_value=True)
+        with patch.object(restart, 'restart_argv', return_value=['py', 'PoPT.py', '--nogui', '--heartbeat', '5']), \
+                patch('logging.shutdown'):
+            PoPT.restart_if_requested(4, service=False, relaunch=relaunch)
+        relaunch.assert_called_once_with(['py', 'PoPT.py', '--nogui', '--heartbeat', '5'])
+
+    def test_dev_core_c_only_the_next_start(self):
+        for opt in ('--remote-start', '--start-local', '--remote'):
+            self.assertNotIn(opt, restart.RESTART_KEEP)
+        # a process started with --remote-start: its own restart is a normal (local) one again
+        argv = restart.restart_argv(frozen=False, executable='py', argv=['PoPT.py', '--remote-start'])
+        self.assertEqual(argv[2:], [])
+        self.assertEqual(restart.next_args(argv), ['--start-local'])
+
+    def test_dev_core_d_one_of_both_never_with_start_blocked(self):
+        for remote in (False, True):
+            restart.next_start(remote=remote)
+            got = restart.next_args(['py', 'PoPT.py'])
+            self.assertEqual(len(got), 1)
+            self.assertFalse({'--remote-start', '--start-local'} <= set(got))
+            self.assertEqual(restart.next_args(['py', 'PoPT.py', '--start-blocked']), [])
 
     def test_core_command(self):
         from core.ui_port.actions import _core_restart

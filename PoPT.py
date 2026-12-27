@@ -791,7 +791,11 @@ def restart_if_requested(rc, service=None, argv=None, relaunch=None):
         logger.info(f"PoPT: ending with rc {rc}, the service manager starts PoPT again")
         return rc
     # N200: the new start never asks for the start choice (--start-local), or asks for the remote login
-    new_argv = restart.restart_argv() + restart.next_args() if argv is None else argv
+    if argv is None:
+        new_argv = restart.restart_argv()
+        new_argv += restart.next_args(new_argv)
+    else:
+        new_argv = argv
     try:
         logger.info(f"PoPT: restarting: {new_argv!r}")
         import logging

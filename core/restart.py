@@ -43,9 +43,14 @@ def next_start(remote: bool = False):
     _NEXT[:] = [REMOTE_START if remote else START_LOCAL]
 
 
-def next_args() -> list:
-    """ the argument for the new start after restart_argv() (PoPT.restart_if_requested) """
-    return list(_NEXT)
+def next_args(argv=()) -> list:
+    """ the argument for the new start after restart_argv() (argv: its result; PoPT.restart_if_requested): one of
+        START_LOCAL / REMOTE_START, never both; nothing for a start without GUI (--nogui) or with --start-blocked
+        (both start this station without a choice anyway - DEV-Core OK N200 b, d). A service restart never gets here
+        (PoPT.restart_if_requested returns RESTART_RC first, N200 a). """
+    if '--nogui' in argv or '--start-blocked' in argv:
+        return []
+    return [_NEXT[0]]
 
 
 def run_options(args) -> list:
