@@ -60,47 +60,74 @@ class Limits(unittest.TestCase):
 
 
 class Roles(unittest.TestCase):
-    def auth(self, role_of):
-        calls = ('MD1BOX', 'MD1ADM', 'MD1SYS', 'MD1ABC')
-        return radio.RadioAuth(FakeAuth({c: (PW, True) for c in calls}), role_of)
+    """ 5a: no login with admin or sysop rights over radio - DEV-Core's one rule ip_servers.radio_login_refused
+        (decision (a), KOORDINATION 27.12.), used by the mail servers through MailServers._radio_refused """
+    OWN = {'MD1BOX'}
+
+    def refused(self, call, role='', cli=False, calls=None):
+        with mock.patch('UserDB.rights_manager.gui_role_of', return_value=role):
+            return ip_servers.radio_login_refused(call, cli_sysop=lambda c: cli, user_db=object(),
+                                                  calls=self.OWN if calls is None else calls)
 
     def test_own_call_every_form(self):
-        own = ('MD1BOX', 'MD1BOX.#NRW.DEU.EU')
         for call in ('MD1BOX', 'md1box', 'MD1BOX-1', 'MD1BOX-15', ' MD1BOX'):
             with self.subTest(call=call):
-                with mock.patch('UserDB.rights_manager.gui_role_of', return_value=''):
-                    self.assertFalse(ip_servers.role_allowed(radio.radio_role(call, own, lambda: object())))
+                self.assertIs(self.refused(call), True)
+        self.assertIs(self.refused('MD1ABC'), False, 'counter-check: a user')
 
     def test_gui_admin_and_unreadable(self):
-        for role in ('admin', 'Admin', ' admin '):
+        for role in ('admin', 'Admin', ' admin ', 'sysop', 'SYSOP'):
             with self.subTest(role=role):
-                with mock.patch('UserDB.rights_manager.gui_role_of', return_value=role):
-                    self.assertFalse(ip_servers.role_allowed(radio.radio_role('MD1ADM', (), lambda: object())))
+                self.assertIs(self.refused('MD1ADM', role=role), True)
+        for role in ('', 'operator', 'user', None):
+            self.assertIs(self.refused('MD1ABC', role=role), False, role)
         with mock.patch('UserDB.rights_manager.gui_role_of', side_effect=KeyError('x')):
-            self.assertFalse(ip_servers.role_allowed(radio.radio_role('MD1ABC', (), lambda: object())))
+            self.assertIs(ip_servers.radio_login_refused('MD1ABC', calls=self.OWN), True, 'unreadable: refused')
 
     def test_call_with_sysop_rights_refused(self):
-        """ 5a 'no login with admin or sysop rights over radio' - telnet refuses a call whose CLI rights reach
-            routing_sysop (6a); a mail login over radio must not let that call in either """
+        """ telnet 6a and mail alike: CLI rights routing_sysop / all """
+        self.assertIs(self.refused('MD1SYS', cli=True), True)
+        with mock.patch('UserDB.rights_manager.gui_role_of', return_value=''):
+            self.assertIs(ip_servers.radio_login_refused('MD1SYS', cli_sysop=lambda c: 1 / 0, calls=self.OWN),
+                          True, 'a broken rights check refuses')
+
+    def test_empty_or_junk_call_refused(self):
+        for call in ('', None, '   ', '-1'):
+            with self.subTest(call=call):
+                self.assertIs(self.refused(call), True)
+
+    def test_manager_uses_the_rule(self):
+        """ MailServers._radio_refused: the BBS user DB's CLI rights reach the rule """
         class Rights:
             def __init__(self, *a, **k):
                 pass
 
             def is_cli_right(self, call, right, login=True):
                 return str(call).upper().startswith('MD1SYS')
+        mgr = SimpleNamespace(user_db=lambda: object())
         with mock.patch('UserDB.rights_manager.gui_role_of', return_value=''), \
-                mock.patch('UserDB.rights_manager.PRPRightsManager', Rights, create=True):
-            role = radio.radio_role('MD1SYS', ('MD1BOX',), lambda: object())
-        self.assertFalse(ip_servers.role_allowed(role), f'role {role!r}')
+                mock.patch('UserDB.rights_manager.PRPRightsManager', Rights), \
+                mock.patch.object(ip_servers, 'own_calls', return_value={'MD1BOX'}):
+            self.assertIs(MailServers._radio_refused(mgr, 'MD1SYS'), True)
+            self.assertIs(MailServers._radio_refused(mgr, 'MD1BOX-3'), True)
+            self.assertIs(MailServers._radio_refused(mgr, 'MD1ABC'), False)
 
     def test_refused_like_a_wrong_password(self):
-        a = self.auth({'MD1ADM': 'admin', 'MD1BOX': 'sysop'}.get)
-        wrong = a.check('MD1ABC', 'falsch')
+        a = radio.RadioAuth(FakeAuth({c: (PW, True) for c in ('MD1ADM', 'MD1BOX', 'MD1ABC')}),
+                            {'MD1ADM', 'MD1BOX'}.__contains__)
         for call in ('MD1ADM', 'MD1BOX'):
             with self.subTest(call=call):
                 self.assertEqual(a.check(call, PW), (False, mail_auth.R_PASSWORD))
-        self.assertEqual(wrong[0], False)
         self.assertEqual(a.check('MD1ABC', PW), (True, 'ok'))
+        self.assertEqual(a.check('MD1ABC', 'falsch')[0], False)
+        for broken in (lambda c: 1 / 0, lambda c: None, lambda c: 'no', lambda c: 0):
+            with self.subTest(broken=broken):
+                b = radio.RadioAuth(FakeAuth({'MD1ABC': (PW, True)}), broken)
+                try:
+                    ok = b.check('MD1ABC', PW)[0]
+                except Exception:       # noqa: BLE001  a raise is no login either (hint to DEV-BBS: not caught)
+                    ok = False
+                self.assertIs(ok, False, 'only a clear False lets in')
 
 
 class Live(Base):
