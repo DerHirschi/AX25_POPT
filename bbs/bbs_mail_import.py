@@ -6,6 +6,7 @@ import time
 from collections import OrderedDict, namedtuple
 
 from bbs import bbs_submit as submit
+from bbs.bbs_charset import subject_from_bytes, subject_to_bytes
 from bbs.bbs_constant import GET_MSG_STRUC
 from bbs.bbs_private_files import open_new, private_dir, private_file
 from fnc.str_fnc import find_eol
@@ -264,7 +265,6 @@ def r_header(subject: str, lines: list, from_addr: str, to_addr: str) -> bytes:
         R72 hunt: the title line as the forward cuts it off again (bbs_main: subject_to_bytes(subject) + eol) and
         as bbs_fnc.build_msg_header writes it - it was UTF-8: a subject with an umlaut stayed in the sent text,
         above the R: lines, so the partner read no path """
-    from bbs.bbs_charset import subject_to_bytes
     crlf = b'\r\n'
     return (subject_to_bytes(subject) + crlf + b''.join(line + crlf for line in lines) + crlf
             + f'From: {from_addr}'.encode('ASCII', 'ignore') + crlf
@@ -280,6 +280,16 @@ def header_r_lines(header) -> list:
         if parse_r_line(line) is not None:
             out.append(line.decode('ASCII', 'ignore'))
     return out
+
+
+def subject_text(raw: bytes) -> str:
+    """ R72 (KOORDINATION F4, spec 2.): the subject line as stored - UTF-8 when it is valid UTF-8, else lossless as a
+        received subject (bbs_charset.subject_from_bytes, B0.11): old box files are latin-1 or CP437 and lost
+        their umlauts here ('Grüße' -> 'Gre'). display_text shows it, the forward sends the bytes back """
+    try:
+        return bytes(raw).decode('UTF-8')
+    except UnicodeDecodeError:
+        return subject_from_bytes(raw)
 
 
 def _parse(import_data: bytes):
@@ -311,7 +321,7 @@ def _parse(import_data: bytes):
             continue
         msg['_raw'] += line + eol
         if not has_subject:
-            msg['subject'], has_subject = dec_line or ' ', True
+            msg['subject'], has_subject = subject_text(line) or ' ', True
         elif line.strip().upper() == b'/EX':
             if not msg.get('msg'):
                 return [], f'line {head_no}: mail without text'

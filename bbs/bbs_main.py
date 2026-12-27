@@ -38,7 +38,7 @@ from bbs import bbs_empty_at
 from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
 # from bbs.bbs_email_server import BBSMailServer
-from bbs.bbs_charset import subject_to_bytes, prop_bid_ok, display_addr
+from bbs.bbs_charset import subject_to_bytes, prop_bid_ok, display_addr, display_text
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
@@ -2141,12 +2141,12 @@ class BBS:
             # R66 Fund 4 (a): a valid BID this box does not know goes out with the mail (no duplicate in the net);
             # a known or invalid one: the mail is refused (into '.failed', the reason in the PN)
             bid = str(mail.get('bid') or '').strip().upper()
+            what = f"{mail.get('receiver', '')} '{display_text(mail.get('subject', ''))[:30]}'"
             if bid and not (bid.isascii() and prop_bid_ok(bid)):
-                refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': invalid BID "
-                               f"{display_addr(bid)[:20]}")
+                refused.append(f"{what}: invalid BID {display_addr(bid)[:20]}")
                 return 0
             if bid and self.is_bid_in_db(bid) != FWD_RESP_OK:
-                refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': BID {bid} known")
+                refused.append(f"{what}: BID {bid} known")
                 return 0
             mail['bid'] = bid
             # Fund 4 (A): an R: line at the start of the text names the sender BBS
@@ -2157,7 +2157,7 @@ class BBS:
             BBS_LOG.info(log_tag + f"Import Mail: {format_number(mail.get('message_size', 0))} Bytes")
             BBS_LOG.info(log_tag + f"  From: {mail.get('sender', '')}")
             BBS_LOG.info(log_tag + f"  To  : {mail.get('receiver', '')} @ {mail.get('recipient_bbs', '')}")
-            BBS_LOG.info(log_tag + f"  Subj: {mail.get('subject', '')[:20]}..")
+            BBS_LOG.info(log_tag + f"  Subj: {display_text(mail.get('subject', ''))[:20]}..")
             BBS_LOG.info(log_tag + f"  Typ : {mail.get('message_type', '')}")
             BBS_LOG.info(log_tag + f"  BID : {mail.get('bid', '')}")
             mid = self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
@@ -2178,7 +2178,7 @@ class BBS:
             the reason in `refused`): the own box is in the block (a loop) or nothing is left of the text. """
         from bbs.bbs_net_data import parse_r_line
         moved, rest, found = r_block(mail.get('msg', b''))
-        what = f"{mail.get('receiver', '')} '{str(mail.get('subject', ''))[:30]}'"
+        what = f"{mail.get('receiver', '')} '{display_text(mail.get('subject', ''))[:30]}'"
         own = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
         if own and any((parse_r_line(line) or ('',))[0] == own for line in found):
             BBS_LOG.warning(log_tag + f"{what}: own BBS {own} in the R: lines (a loop), refused")
@@ -2229,7 +2229,7 @@ class BBS:
                 # a restart they have to be removed by hand
                 text += spn('bbs_spn_imp_whole', taken.failed, taken.failed_file, len(taken.mails))
                 text += ''.join(spn('bbs_spn_imp_stored', mail['mid'], mail.get('receiver', ''),
-                                    str(mail.get('subject', ''))[:30]) for mail in taken.mails)
+                                    display_text(mail.get('subject', ''))[:30]) for mail in taken.mails)
                 text += ''.join(spn('bbs_spn_imp_refused', why) for why in refused)
             elif taken.failed_file:
                 text += spn('bbs_spn_imp_failed', taken.failed, taken.failed_file, len(taken.mails))

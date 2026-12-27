@@ -6,7 +6,7 @@
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_mail_import.py` (file, parser; no Tk, no DB), `BBS._mail_import_task` in `bbs/bbs_main.py` (store, queue, sysop PN) |
 | Layer | a local file the sysop (or a program of the sysop) writes; never from the network |
-| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`, `tests/test_bbs_mail_import_gaps_r66.py` (B12, B13); independent tests by DEV-Testwache against this document |
+| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`, `tests/test_bbs_mail_import_gaps_r66.py` (B12, B13), `tests/test_bbs_import_subject_r72.py` (subject charset, R72); independent tests by DEV-Testwache against this document |
 
 Placeholders: calls `MD1BBS`, `MD5USR`, `MD6USR`.
 
@@ -46,8 +46,11 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
 
 ## 2. Format
 
-Bytes; the line end is the first of CR LF, CR, LF found in the file, the same for the whole file. Text is read as
-UTF-8 for the head and subject (bad bytes dropped), the mail text is kept as bytes.
+Bytes; the line end is the first of CR LF, CR, LF found in the file, the same for the whole file. The head is read
+as UTF-8 (bad bytes dropped), the mail text is kept as bytes. The subject (R72, KOORDINATION F4): UTF-8 when the
+line is valid UTF-8, else kept lossless like a received subject (`bbs_charset.subject_from_bytes`: one character
+per byte) - old box files are latin-1 or CP437. It is shown through `display_text` (guesses UTF-8 / CP437 /
+Windows-1252 / latin-1) and forwarded with the bytes of the file.
 
 ```
 SP MD6USR @ MD2BBS.#HH.DEU.EU < MD5USR $BID
