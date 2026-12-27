@@ -94,6 +94,7 @@ class TestFacadeRegistry(unittest.TestCase):
     def test_the_command_is_local_only(self):
         """the rule only runs for local_only commands (refusal returns '' for net-open ones)"""
         import schedule.sched_ui_port  # noqa: F401  registers the commands
+        import bbs.bbs_ui_port_mailsrv  # noqa: F401  bbs.mailsrv_apply (DEV-BBS, R71)
         from core.ui_port.commands import COMMANDS
         for name in net_admin.FACADE_ITEMS:
             with self.subTest(name=name):

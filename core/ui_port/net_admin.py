@@ -187,8 +187,15 @@ def _planner_items(args):
     return [('planner_cfg', normalize_planner_cfg(stored), cfg_with_options(stored, options))]
 
 
+def _mailsrv_items(args):
+    """ bbs.mailsrv_apply (DEV-BBS, R71): what apply_form writes; switching off counts as no change there """
+    from bbs.mail_server.cfg_apply import mailsrv_items
+    return mailsrv_items(args)
+
+
 FACADE_ITEMS = {
     'sched.set_options': _planner_items,
+    'bbs.mailsrv_apply': _mailsrv_items,
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'})}

@@ -141,13 +141,11 @@ class BypassCases(Base):
         self.assertNoBypass(Verdict.of('aprs.settings_save', {'ais': {'ais_host': ['192.0.2.7', 14580]}}),
                             Verdict.cfg_set('aprs_ais', _set('ais_host', ['192.0.2.7', 14580])))
 
-    @unittest.expectedFailure       # Testwache 27.12. (new, same kind): owner proposed DEV-BBS
-    def test_mailsrv_apply_tls_file(self):
+    def test_mailsrv_apply_tls_file(self):           # fixed: cfg_apply.mailsrv_items in net_admin.FACADE_ITEMS (R71)
         self.assertNoBypass(Verdict.of('bbs.mailsrv_apply', {'cfg': {'pop3': {'tls_cert': '/tmp/x.pem'}}}),
                             Verdict.cfg_set('bbs_mail_servers', _set('tls_cert', '/tmp/x.pem', 'pop3')))
 
-    @unittest.expectedFailure       # Testwache 27.12. (new, same kind): owner proposed DEV-BBS
-    def test_mailsrv_apply_listener(self):
+    def test_mailsrv_apply_listener(self):           # fixed: cfg_apply.mailsrv_items in net_admin.FACADE_ITEMS (R71)
         self.assertNoBypass(Verdict.of('bbs.mailsrv_apply', {'cfg': {'pop3': {'on': True, 'bind': '0.0.0.0'}}}),
                             Verdict.cfg_set('bbs_mail_servers', lambda d: d.setdefault('pop3', {}).update(
                                 on=True, bind='0.0.0.0')))
