@@ -201,6 +201,39 @@ class Cmd(_Base):
         self.assertIn(REFUSED, self.line('PACSAT news.txt'))
         self.assertEqual(self.out_names(), [])
 
+    def test_login_braked_refused(self):
+        """ R73 KOORDINATION: a braked SYS login refuses (anything but False); counter-check: False lets it through """
+        import cli.cli_main.BaycomLoginServer as bls
+        for braked in (True, 1, 'MD1TX', 30.0):
+            with self.subTest(braked=braked):
+                self.make()
+                with mock.patch.object(bls, 'login_braked', lambda call, v=braked: v):
+                    self.assertIn(REFUSED, self.fs('PACSAT', 'news.txt'))
+                self.assertEqual(self.out_names(), [])
+        with mock.patch.object(bls, 'login_braked', lambda call: False):
+            self.assertIn('In the PACSAT broadcast as', self.fs('PACSAT', 'news.txt'))
+
+    def test_login_braked_prompt_mode(self):
+        import cli.cli_main.BaycomLoginServer as bls
+        self.make()
+        self.fs()
+        with mock.patch.object(bls, 'login_braked', lambda call: True):
+            self.assertIn(REFUSED, self.line('PACSAT news.txt'))
+        self.assertEqual(self.out_names(), [])
+
+    def test_remote_lock_refused(self):
+        """ R73 KOORDINATION: an active remote lock refuses; counter-check: unlocked goes """
+        import UserDB.rights_manager as rm
+        self.make()
+        with mock.patch.object(rm, 'remote_control_locked', lambda: True):
+            self.assertIn(REFUSED, self.fs('PACSAT', 'news.txt'))
+            self.fs()
+            self.assertIn(REFUSED, self.line('PACSAT news.txt'))
+        self.assertEqual(self.out_names(), [])
+        self.line('QUIT')
+        with mock.patch.object(rm, 'remote_control_locked', lambda: False):
+            self.assertIn('In the PACSAT broadcast as', self.fs('PACSAT', 'news.txt'))
+
     def test_server_off(self):
         self.make(pb_tx_enabled=False)
         self.assertIn('PACSAT broadcast is not enabled', self.fs('PACSAT', 'news.txt'))
