@@ -353,11 +353,13 @@ def _l4_connect(core, client, own_call, dest):
     if admin:
         session, msg = engine.l4_connect(own, dest)
     else:
-        with blocked(client):
+        from core.ui_port.commands import owner_key
+        owner = owner_key(core, client)
+        with blocked(owner):
             session, msg = engine.l4_connect(own, dest)
         if session is not None:
             from core.auto_login_gate import mark
-            mark(session, client)           # its CLI may come later (cliMain._auto_login_allowed reads it)
+            mark(session, owner)           # its CLI may come later (cliMain._auto_login_allowed reads it)
     if session is None:
         raise JobFailed(str(msg or 'no connection'))
     ch = getattr(session, 'ch_index', None)

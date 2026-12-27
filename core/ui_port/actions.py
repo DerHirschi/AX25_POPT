@@ -16,7 +16,7 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
 All of them are local only for now (KOORDINATION>CORE-62 point 4: the network releases are Security's, S3).
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
-from core.ui_port.commands import _live_conn, check_writable, client_is_admin, command, write_refusal
+from core.ui_port.commands import _live_conn, check_writable, client_is_admin, command, owner_key, write_refusal
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -89,8 +89,9 @@ def _chan_disconnect_all(core, client):
     if client_is_admin(core, client):
         core.connection_manager.disco_all_Conn()
         return
+    owner = owner_key(core, client)
     for ch_id, conn in sorted(dict(core.get_all_connections()).items()):
-        if not write_refusal(conn, ch_id):
+        if not write_refusal(conn, ch_id, owner):
             conn.conn_disco()
 
 

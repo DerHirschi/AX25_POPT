@@ -1,6 +1,7 @@
 """
 SECURITY>CORE-86 (KOORDINATION R71): channel commands of a client below admin (unknown role: fail closed) only on
-connections a client below admin built (built_by_client) or incoming ones - never on a service channel, never after
+connections its own account built (built_by_client = commands.owner_key, R72) or incoming ones - never on a
+service channel, never after
 our SYS login (cli.sysop_priv) or while it runs (cli._sys_login). chan.send, chan.linkholder, chan.cli_remote,
 chan.disconnect, chan.disconnect_all (skips), chan.set_rnr (reachable from the net below admin). Admin and the
 local GUI (admin): unchanged. Invented calls MD<n>xxx.
@@ -17,12 +18,15 @@ from core.ui_port.jobs import JobFailed
 from log_assert import assert_no_logs
 
 
+OP = 'account:MD2OPS'       # commands.owner_key of the remote operator below
+
+
 class Conn:
     def __init__(self, incoming=False, own=False, sysop=False, login_running=False):
         self.is_incoming_conn = incoming
         if own:
             self.auto_login_off = True
-            self.built_by_client = 'net1'
+            self.built_by_client = OP
         self.cli = SimpleNamespace(sysop_priv=sysop, _sys_login=object() if login_running else None)
         self.sent, self.disco, self.rnr = [], 0, None
         self.cli_remote = True
@@ -138,25 +142,52 @@ class TestRule(Base):
             def cli(self):
                 raise RuntimeError('x')
         bad = Bad()
-        self.assertEqual(C.write_refusal(bad, 1), 'check failed')
+        self.assertEqual(C.write_refusal(bad, 1, OP), 'check failed')
 
     def test_auto_login_off_alone_frees_nothing(self):
         """ KANN 2 (KOORDINATION R71): only built_by_client frees; auto_login_off has other setters (the CLI) """
         conn = self.conns[3]
         conn.auto_login_off = True
-        self.assertEqual(C.write_refusal(conn, 3), 'not built by a client below admin')
+        self.assertEqual(C.write_refusal(conn, 3, OP), 'not built by this client')
         conn.built_by_client = ''
-        self.assertTrue(C.write_refusal(conn, 3))
-        conn.built_by_client = 'net7'
-        self.assertEqual(C.write_refusal(conn, 3), '')
+        self.assertTrue(C.write_refusal(conn, 3, OP))
+        conn.built_by_client = OP
+        self.assertEqual(C.write_refusal(conn, 3, OP), '')
+
+    def test_other_operator_refused(self):
+        """ R72 (SECURITY>CORE-91): operator B never uses the connection operator A built; incoming stay open """
+        other = self.core.ui_clients.register('net', 'operator', 'MD4OTH').id
+        for name, call in self.calls().items():
+            with self.subTest(name), self.assertRaises(JobFailed), self.assertLogs('PoPT'):
+                C._WRITE_THROTTLE._last.clear()
+                call(other, 1)
+            call(other, 2)                                          # incoming: open for every operator
+        self.assertEqual(self.conns[1].sent, [])
+        A._chan_disconnect_all(self.core, other)
+        self.assertEqual(self.conns[1].disco, 0)
+
+    def test_same_account_after_reconnect(self):
+        """ the account, not the client id: a new login of the same account keeps its connections """
+        again = self.core.ui_clients.register('net', 'operator', 'md2ops').id
+        self.assertNotEqual(again, self.op)
+        self.assertEqual(C.owner_key(self.core, again), OP)
+        A._chan_send(self.core, again, ch_id=1, text='hi', encoding='', use_prp=False)
+        self.assertEqual(len(self.conns[1].sent), 1)
+
+    def test_owner_key(self):
+        loc = self.core.ui_clients.register('local', 'operator').id
+        self.assertEqual(C.owner_key(self.core, loc), f'client:{loc}')     # a local client has no account
+        self.assertEqual(C.owner_key(self.core, 'net999'), '')
+        self.assertEqual(C.owner_key(self.core, None), '')
+        self.assertFalse(C._built_by(SimpleNamespace(built_by_client=''), ''))
 
     def test_remote_sysop_login_closed(self):
         """ SECURITY>CORE-89 SOLL 1: the other station logged in with SYS here """
         conn = self.conns[2]
         conn.cli._BaycomAuth_srv = SimpleNamespace(is_auth=True)
-        self.assertEqual(C.write_refusal(conn, 2), 'remote sysop login')
+        self.assertEqual(C.write_refusal(conn, 2, OP), 'remote sysop login')
         conn.cli._BaycomAuth_srv = SimpleNamespace(is_auth=False)
-        self.assertEqual(C.write_refusal(conn, 2), '')
+        self.assertEqual(C.write_refusal(conn, 2, OP), '')
 
     def test_rnr_both_ways(self):
         """ SECURITY>CORE-88 2: lifting a foreign RNR is refused too """
@@ -181,18 +212,16 @@ class TestSetRnrOverTheNet(unittest.TestCase):
         from tests.test_ui_port_s2_facade import Conn as FConn, Rec, fake_core
         self.tasker = __import__('tests.test_ui_port_s2_facade', fromlist=['tasker_round']).tasker_round
         own, fwd, svc, inc = FConn(3), FConn(4), FConn(11), FConn(5)
-        own.built_by_client = self_id = 'net1'                      # built by the remote operator
-        del self_id
         own.is_incoming_conn = fwd.is_incoming_conn = svc.is_incoming_conn = False
-        svc.built_by_client = 'net1'
         inc.is_incoming_conn = True
         fwd.cli = SimpleNamespace(sysop_priv=False, _sys_login=None)
         self.conns = {3: own, 4: fwd, 11: svc, 5: inc}
         self.core = fake_core(dict(self.conns))
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
         self.core.ui_tasker_thread = threading.current_thread()
-        self.op = NetSession(self.core, 'operator')
-        self.admin = NetSession(self.core, 'admin')
+        self.op = NetSession(self.core, 'operator', 'MD2OPS')
+        self.admin = NetSession(self.core, 'admin', 'MD2ADM')
+        own.built_by_client = svc.built_by_client = C.owner_key(self.core, self.op.client_id)    # the operator's
         self.rec = Rec()
         self.op.subscribe(self.rec, kinds={'job_done'})
         self.admin.subscribe(self.rec, kinds={'job_done'})

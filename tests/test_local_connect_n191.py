@@ -182,7 +182,9 @@ class TestFacade(Base):
         self.connect(client=self.operator)
         op = self.uplink()
         self.assertTrue(op.auto_login_off)
-        self.assertEqual((op.built_by_client, op._wire.built_by_client), (self.operator, self.operator))
+        from core.ui_port.commands import owner_key
+        key = owner_key(self.popt, self.operator)
+        self.assertEqual((op.built_by_client, op._wire.built_by_client), (key, key))
         self.assertFalse(self.auto_login_allowed(op))
         op.conn_disco()
         self.run_core()
@@ -240,34 +242,39 @@ if __name__ == '__main__':
     unittest.main()
 
 
+OWNER = 'account:MD2OPS'
+
+
 class TestChannelGuardOnLocalLinks(Base):
     """ SECURITY>CORE-89 MUSS 1: both ends of a local link are ours - the target end ('incoming') is free for a
     client below admin only if its uplink end was built by one (commands.write_refusal) """
     def refusals(self, uplink):
         from core.ui_port.commands import write_refusal
-        return write_refusal(uplink, 4), write_refusal(uplink._wire, 5)
+        return write_refusal(uplink, 4, OWNER), write_refusal(uplink._wire, 5, OWNER)
 
     def test_admin_link_closed_on_both_ends(self):
         uplink, err = self.local()
         self.assertEqual(err, '')
         up, target = self.refusals(uplink)
         self.assertTrue(up)
-        self.assertEqual(target, 'local link not built by a client below admin')
+        self.assertEqual(target, 'local link not built by this client')
 
     def test_operator_link_free_on_both_ends(self):
         from core import auto_login_gate
-        with auto_login_gate.blocked():
+        with auto_login_gate.blocked(OWNER):
             uplink, err = self.local()
         self.assertEqual(err, '')
         self.assertEqual(self.refusals(uplink), ('', ''))
+        from core.ui_port.commands import write_refusal
+        self.assertTrue(write_refusal(uplink._wire, 5, 'account:MD4OTH'))      # another operator: closed
 
     def test_target_without_other_end_closed(self):
         from core import auto_login_gate
-        with auto_login_gate.blocked():
+        with auto_login_gate.blocked(OWNER):
             uplink, _err = self.local()
         target = uplink._wire
-        self.assertEqual(target.built_by_client, auto_login_gate.UNKNOWN_CLIENT)   # built inside the gate too
+        self.assertEqual(target.built_by_client, OWNER)     # built inside the gate too
         target.built_by_client = ''                         # only the other end could free it now
         target._wire = None
         from core.ui_port.commands import write_refusal
-        self.assertTrue(write_refusal(target, 5))
+        self.assertTrue(write_refusal(target, 5, OWNER))

@@ -12,7 +12,8 @@ not touched. Thread local: the facade runs the command in the core thread, the C
 
 Two marks on such a connection (SECURITY>CORE-85 KANN 2, KOORDINATION R71): auto_login_off (no stored SYS password
 goes out; the CLI may set it too) and built_by_client = the id of the client below admin that built it - the one
-reason the channel guard (core/ui_port/commands.write_refusal) lets a client below admin use the connection.
+reason the channel guard (core/ui_port/commands.write_refusal) lets a client below admin use the connection
+(the caller's commands.owner_key: its login account, R72).
 """
 import contextlib
 import logging
