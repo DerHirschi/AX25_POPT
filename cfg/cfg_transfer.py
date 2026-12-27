@@ -820,6 +820,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     # own APRS bulletins (N128, SECURITY>RECHTE-27 MUSS 1): PoPT then sends by itself, user lines under the
     # user's call - switched on only locally; the sysop lines of a file arrive stopped (_bln_lines_stopped)
     'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',)),
+    # the file area (R73, SECURITY>KOORDINATION-593 S2): files of this computer for radio users, uploads onto its
+    # disk, private folders - a file may switch them off, never on
+    'ft_cfg': (('share_enabled',), ('share_upload_enabled',), ('share_private_enabled',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

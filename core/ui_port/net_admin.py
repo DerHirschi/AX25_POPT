@@ -223,7 +223,8 @@ FACADE_ITEMS = {
     'aprs.settings_save': _aprs_items,
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
-CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'})}
+CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
+                'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled'})}
 
 
 def _items3(name, args) -> list:
@@ -295,6 +296,9 @@ NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 
 NET_EXTRA_FIELDS = {
     'db_cfg': frozenset({'backend', 'host', 'port', 'name', 'user'}),
     'notify': frozenset({'chat_ids', 'api_url', 'call', 'type'}),
+    # the file area (R73, SECURITY>KOORDINATION-593 S2): it opens files of this computer to radio and net users,
+    # the upload writes to its disk - like a listener: step-up 'switch' and a notice, off always free
+    'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled'}),
 }
 # areas cfg.set never writes from the net, also with remote_system: they have a command of their own with
 # step-up and notice (SECURITY>KOORDINATION-527 MUSS 1)
@@ -380,8 +384,13 @@ def cfg_hits(area, old, new) -> tuple:
         return new_leaves(sub(old), sub(new), lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)
     keys = new_leaves(old, new, match)
+    extra = NET_EXTRA_FIELDS.get(area, ())
     if area in FILE_AREAS:
-        return keys + [k for k in combo_hits(old, new, match) if k not in keys], []
+        # an area of both kinds (ft_cfg: rx_dir a path, the share_* switches like a listener): its
+        # NET_EXTRA_FIELDS are endpoints - turning a CLOSE_ALWAYS switch off is none
+        files = [k for k in keys if k not in extra]
+        files += [k for k in combo_hits(old, new, match) if k not in files and k not in extra]
+        return files, [k for k in keys if k in extra and not _closing(area, k, new)]
     return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
 
 
