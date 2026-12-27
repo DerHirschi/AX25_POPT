@@ -14,6 +14,15 @@ the password is not sent.
 Log in with the call and the System-Web password (user DB, tab "Remote
 rights"). The role of the call holds: viewer only reads, operator runs the
 station, admin may do almost everything as here at the computer.
+An operator works only connections an operator built from a remote GUI
+and incoming ones. Connections of an admin, forward and
+sysop connections are locked: the core refuses writing, RNR, remote
+commands and disconnecting there with a message that only an admin may use
+this connection. "Disconnect all" ends only the allowed ones.
+Functions the own role may not use are greyed in the remote GUI. The list
+of the allowed queries comes with the login. A change of the role ends the
+login; other changes of the rights, such as the switch below, show from
+the next login on. The core checks every request by itself anyway.
 Only at the core's computer: address, port and TLS of the access, switching
 on the switches of this page, lifting the remote lock and a few more
 commands. From afar only what makes the access narrower (a switch off, a

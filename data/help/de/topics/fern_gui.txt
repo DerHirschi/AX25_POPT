@@ -14,6 +14,16 @@ nicht. Bis dahin geht das Passwort nicht hinaus.
 Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
 Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
 die Station, admin darf fast alles wie hier am Rechner.
+Als operator bedient man nur eigene Verbindungen (in der Fern-GUI von
+einem operator aufgebaut) und eingehende. Verbindungen eines admin, Forward-
+und Sysop-Verbindungen sind gesperrt: Schreiben, RNR, Fernbefehle und
+Trennen lehnt der Kern dann mit einer Meldung ab, dass nur ein admin diese
+Verbindung bedienen darf. „Alle trennen“ trennt nur die erlaubten.
+Funktionen, die die eigene Rolle nicht darf, sind in der Fern-GUI
+ausgegraut. Die Liste der erlaubten Abfragen kommt bei der Anmeldung. Eine
+Änderung der Rolle beendet die Anmeldung; andere Änderungen der Rechte,
+etwa des Schalters unten, wirken in der Anzeige ab der nächsten Anmeldung.
+Der Kern prüft jede Anfrage ohnehin selbst.
 Nur am Kernrechner: Adresse, Port und TLS des Zugangs, die Schalter dieser
 Seite einschalten, die Fernsperre aufheben und einige Befehle mehr. Fern
 geht nur, was den Zugang enger macht (ein Schalter aus, eine Grenze
