@@ -165,34 +165,51 @@ def connect(engine, conn, dest: str):
     return uplink, ''
 
 
-def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1):
+def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1, dest: str = None, popt=None):
     """R48 (KOORDINATION>BBS-74 c): the BBS forward 'over the own node' (as under TNN: box -> node -> 'C P').
     A local link from the station `own_call` (the box) into the node station, without a user connection: the
     uplink side is the box's own outgoing session (the forward task sends the connect script over it and the BBS
     forward runs on it), the target side runs the node CLI with the box as its user.
     port_id: the forward port of the partner (BBS limits per port); no frame goes out on it here.
-    Returns (uplink session, '') or (None, text)."""
+    N191 (R71, GUI 'local (internal)'): dest = a station of this PoPT (call or alias, find_station) instead of the
+    node; then no onward_detect (no connect script), and engine may be None (no node configured: popt given).
+    Refused: unknown target, switched off, without CLI (NO_TARGET_CLI), caller = target, a running local link of
+    the same pair. Returns (uplink session, '') or (None, text)."""
     from cfg.popt_config import POPT_CFG
-    stations = local_stations(POPT_CFG, node_routing_cfg(POPT_CFG), engine.node_call, engine.alias)
+    node_call = str(getattr(engine, 'node_call', '') or '') if engine is not None else ''
+    node_alias = str(getattr(engine, 'alias', '') or '') if engine is not None else ''
+    popt = engine.popt if engine is not None else popt
+    if popt is None:
+        return None, '*** No PoPT core'
+    stations = local_stations(POPT_CFG, node_routing_cfg(POPT_CFG), node_call, node_alias)
     own = norm_call(own_call)
-    node = find_station(stations, engine.node_call) if engine.node_call else None
-    if node is None:
-        return None, '*** No node station in this PoPT'
+    to_node = dest is None
+    if to_node:
+        node = find_station(stations, node_call) if node_call else None
+        if node is None:
+            return None, '*** No node station in this PoPT'
+    else:
+        node = find_station(stations, dest)
+        if node is None:
+            logger.info(f'Local connect {own or "-"} > {str(dest)[:12]}: refused, no station of this PoPT')
+            return None, f'*** {str(dest).strip().upper()[:12] or "-"} is no station of this PoPT'
     fail = f'*** Failure with {station_str(node)}'
     why = ''
     if find_station(stations, own) is None:
         why = f'{own or "-"} is no station of this PoPT'
     elif own == node['call']:
-        why = 'box and node are the same station'
+        why = 'box and node are the same station' if to_node else 'caller and target are the same station'
     elif not node['enabled']:
         why = 'switched off'
     elif node['cli'] in NO_TARGET_CLI:
         why = f"no CLI ({node['cli'] or '-'})"
+    elif not to_node and _pair_running(popt, own, node['call']):
+        why = 'busy, already linked'
     if why:
-        logger.info(f'Local link {own}>{node["call"]} (outgoing): refused, {why}')
+        what = '(outgoing)' if to_node else '(local connect)'
+        logger.info(f'Local link {own}>{node["call"]} {what}: refused, {why}')
         return None, fail
     from ax25.ax25_netrom.local_link import LocalLinkSession
-    popt = engine.popt
     try:
         # our own station: its call is proven (no claimed call, no guest)
         target = LocalLinkSession(popt, dest_call=own, own_call=node['call'], port_id=port_id, incoming=True)
@@ -203,7 +220,8 @@ def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1)
     target.local_chain = (own, node['call'])
     target._start_pending = True
     uplink.dest_alias = node['alias']
-    uplink.onward_detect = True         # the node's 'connected to' answers move the uplink on (connect script)
+    # R48: the node's 'connected to' answers move the uplink on (connect script); N191: a plain connect, never
+    uplink.onward_detect = to_node
     uplink._connect_pending = True
     target._wire, uplink._wire = uplink, target
     cm = popt.connection_manager
@@ -212,5 +230,21 @@ def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1)
     cm.insert_new_connection_PH(new_conn=target, ind=1, is_service=target._is_service_connection)
     cm.accept_new_connection(target)
     cm.insert_new_connection_PH(new_conn=uplink, ind=channel)
-    logger.info(f'Local link {own}>{node["call"]} (outgoing): connected')
+    if to_node:
+        logger.info(f'Local link {own}>{node["call"]} (outgoing): connected')
+    else:
+        # N191: nothing of it reaches the MH list - this line is the trace of it
+        logger.info(f'Local connect {own} > {node["call"]} (channel {getattr(uplink, "ch_index", channel)})')
     return uplink, ''
+
+
+def _pair_running(popt, own: str, dest: str) -> bool:
+    """ a local link own > dest that has not ended yet (one per pair, as an AX.25 connection) """
+    for session in list(getattr(popt.connection_manager, 'l4_sessions', {}).values()):
+        if getattr(session, 'net_label', '') != 'local' or session.is_disco():
+            continue
+        if getattr(session, 'is_incoming_conn', False):
+            continue
+        if norm_call(session.my_call_str) == own and norm_call(session.to_call_str) == dest:
+            return True
+    return False
