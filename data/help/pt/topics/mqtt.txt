@@ -15,12 +15,16 @@ Definições > Serviços > MQTT / Home Assistant:
   diferentes.
 - Home Assistant: discovery ligado/desligado, prefixo discovery
   (homeassistant), intervalo e o que é publicado: estado, portas,
-  estações, sensores, entradas e saídas GPIO, alarmes, mensagem ao sysop.
-  Indicativos de outras estações só vão para o broker com "Estações".
+  sensores, entradas e saídas GPIO, alarmes, mensagem ao sysop (saídas
+  GPIO e mensagem só com "Aceitar comandos").
 - Comandos: desligados de fábrica; primeiro vem uma pergunta. Só se
   aceitam saídas GPIO libertadas para MQTT por pino (Definições > GPIO) e
   uma mensagem na janela do sysop. Cada comando vai para o registo de
   segurança. Quem tem acesso ao broker pode desencadear estas ações.
+- Regras (Rede > Planeador, separador "Regras"): o gatilho MQTT reage a
+  <prefixo>/cmd/rule/<nome> (só com "Aceitar comandos"); a ação
+  "Mensagem MQTT" envia um texto, retido (retained), para
+  <prefixo>/rule/<nome>.
 "MQTT ligado" e "Aceitar comandos" só se ligam no computador do PoPT. Na
 GUI remota ficam cinzentos enquanto estiverem desligados; desligar é
 possível a partir dela. Falhas de início de sessão e erros TLS são

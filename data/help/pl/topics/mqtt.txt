@@ -11,13 +11,17 @@ Ustawienia > Usługi > MQTT / Home Assistant:
 - ID klienta i prefiks tematów: puste = automatycznie (popt/<znak>). Dwa
   PoPT przy tym samym brokerze potrzebują różnych prefiksów.
 - Home Assistant: discovery wł./wył., prefiks discovery (homeassistant),
-  interwał oraz co jest publikowane: status, porty, stacje, czujniki,
-  wejścia i wyjścia GPIO, alarmy, wiadomość do sysopa. Znaki innych stacji
-  trafiają do brokera tylko ze „Stacje”.
+  interwał oraz co jest publikowane: status, porty, czujniki, wejścia i
+  wyjścia GPIO, alarmy, wiadomość do sysopa (wyjścia GPIO i wiadomość
+  tylko z „Przyjmuj polecenia”).
 - Polecenia: domyślnie wyłączone; najpierw pojawia się pytanie.
   Przyjmowane są tylko wyjścia GPIO zwolnione dla MQTT na pinie
   (Ustawienia > GPIO) i wiadomość w oknie sysopa. Każde polecenie trafia
   do dziennika bezpieczeństwa. Kto ma dostęp do brokera, może je wywołać.
+- Reguły (Sieć > Planer, zakładka "Reguły"): wyzwalacz MQTT reaguje na
+  <prefiks>/cmd/rule/<nazwa> (tylko z „Przyjmuj polecenia”); akcja
+  „Komunikat MQTT” wysyła tekst, trwale (retained), do
+  <prefiks>/rule/<nazwa>.
 „MQTT włączone” i „Przyjmuj polecenia” można włączyć tylko na komputerze
 PoPT. W zdalnym GUI są szare, dopóki są wyłączone; wyłączyć można stamtąd.
 Nieudane logowania i błędy TLS PoPT zgłasza do bezpieczeństwa (usługa

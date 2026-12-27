@@ -84,14 +84,27 @@ class TestForm(unittest.TestCase):
         form = mm.form_from_cfg(getNew_mqtt_cfg())
         form.update(host=' broker.example ', port='8883', tls=True, prefix='popt/md2xyz', discovery_prefix='',
                     publish_interval_s='120', commands=True)
-        form['entities'] = dict(form['entities'], stations=True, sensors=False)
+        form['entities'] = dict(form['entities'], gpio_in=True, sensors=False)
         new, errors = mm.collect(getNew_mqtt_cfg(), form)
         self.assertEqual(errors, [])
         self.assertEqual((new['host'], new['port'], new['tls'], new['prefix'], new['publish_interval_s']),
                          ('broker.example', 8883, True, 'popt/md2xyz', 120))
         self.assertEqual(new['discovery_prefix'], 'homeassistant')      # empty: the default
         self.assertTrue(new['commands'])
-        self.assertEqual((new['entities']['stations'], new['entities']['sensors']), (True, False))
+        self.assertEqual((new['entities']['gpio_in'], new['entities']['sensors']), (True, False))
+
+    def test_stations_not_offered_and_kept(self):
+        """ KOORDINATION (R72 gap audit): 'stations' is not built - not on the page; a stored value stays """
+        self.assertNotIn('stations', mm.ENTITIES)
+        self.assertEqual(set(mm.ENTITIES) | set(mm.NOT_BUILT), set(ENTITY_GROUPS))
+        cfg = cfg_with(host='broker.example')
+        cfg['entities'] = dict(cfg['entities'], stations=True)
+        form = mm.form_from_cfg(cfg)
+        self.assertNotIn('stations', form['entities'])
+        form['entities'] = dict(form['entities'], stations=False)       # not offered: never taken from a form
+        new, errors = mm.collect(cfg, form)
+        self.assertEqual(errors, [])
+        self.assertIs(new['entities']['stations'], True)
 
     def test_has_changes_ignores_spaces_around(self):
         cfg = cfg_with(host='broker.example')
@@ -175,7 +188,8 @@ class TestTexts(unittest.TestCase):
         for name in ENTITY_GROUPS:
             self.assertIn(mm.label_key(f'entities.{name}'), STR_TABLE_MQTT)
             self.assertIn(mm.help_key(f'entities.{name}'), STR_TABLE_MQTT)
-        self.assertEqual(mm.ENTITIES, tuple(ENTITY_GROUPS))
+        self.assertEqual(mm.ENTITIES + mm.NOT_BUILT, tuple(g for g in ENTITY_GROUPS if g not in mm.NOT_BUILT)
+                         + mm.NOT_BUILT)
 
     def test_placeholders_kept(self):
         for key, row in STR_TABLE_MQTT.items():

@@ -12,13 +12,17 @@ Instellingen > Diensten > MQTT / Home Assistant:
 - Client-ID en topic-prefix: leeg = automatisch (popt/<roepnaam>). Twee
   PoPT aan dezelfde broker hebben verschillende prefixen nodig.
 - Home Assistant: discovery aan/uit, discovery-prefix (homeassistant),
-  interval, en wat wordt gemeld: status, poorten, stations, sensoren,
-  GPIO-ingangen en -uitgangen, alarmen, bericht aan de sysop. Roepnamen
-  van andere stations gaan alleen met "Stations" naar de broker.
+  interval, en wat wordt gemeld: status, poorten, sensoren, GPIO-ingangen
+  en -uitgangen, alarmen, bericht aan de sysop (GPIO-uitgangen en het
+  bericht alleen met "Opdrachten aannemen").
 - Opdrachten: standaard uit; eerst komt een vraag. Alleen aangenomen:
   GPIO-uitgangen die per pin voor MQTT zijn vrijgegeven (Instellingen >
   GPIO) en een bericht in het sysopvenster. Elke opdracht gaat in het
   securitylog. Wie toegang tot de broker heeft, kan deze acties starten.
+- Regels (Netwerk > Planner, tabblad "Regels"): de trigger MQTT reageert
+  op <prefix>/cmd/rule/<naam> (alleen met "Opdrachten aannemen"); de
+  actie "MQTT-melding" stuurt een tekst, retained, naar
+  <prefix>/rule/<naam>.
 "MQTT aan" en "Opdrachten aannemen" zijn alleen op de PoPT-computer in te
 schakelen. In de GUI op afstand zijn ze grijs zolang ze uit staan;
 uitschakelen kan daar wel. Mislukte aanmeldingen en TLS-fouten meldt PoPT

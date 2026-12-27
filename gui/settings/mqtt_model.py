@@ -33,7 +33,10 @@ DELETE = ''                     # collect(password=DELETE): the stored password 
 
 # the switches the net may never turn on (core/ui_port/net_admin.OPEN_LOCAL_ONLY['mqtt_cfg'], a test compares)
 OPEN_LOCAL_ONLY = ('enabled', 'commands')
-ENTITIES = tuple(ENTITY_GROUPS)             # order of the ticks
+# KOORDINATION (R72 gap audit): what is not built is not offered, not even grey - 'stations' has no entities in
+# mqtt_client/ha_discovery yet; its stored value stays as it is and is ignored
+NOT_BUILT = ('stations',)
+ENTITIES = tuple(g for g in ENTITY_GROUPS if g not in NOT_BUILT)      # order of the ticks
 TEXT_FIELDS = ('host', 'port', 'tls_ca', 'user', 'client_id', 'prefix', 'discovery_prefix', 'publish_interval_s')
 BOOL_FIELDS = ('enabled', 'tls', 'discovery', 'commands')
 
@@ -108,7 +111,8 @@ def collect(cfg, form: dict, password=KEEP):
     new['publish_interval_s'] = _int(errors, 'publish_interval_s', _text(form, 'publish_interval_s'),
                                      *INTERVAL_RANGE)
     entities = form.get('entities') or {}
-    new['entities'] = {name: bool(entities.get(name, old['entities'][name])) for name in ENTITIES}
+    new['entities'] = dict(old['entities'])         # a group not offered (NOT_BUILT) keeps its stored value
+    new['entities'].update({name: bool(entities.get(name, old['entities'][name])) for name in ENTITIES})
     if password is not KEEP:
         # a password is taken as it is (spaces may belong to it): only its length and control characters
         if not isinstance(password, str) or len(password) > PASS_MAX or _CTRL_RE.search(password):
