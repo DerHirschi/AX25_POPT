@@ -176,6 +176,24 @@ class TestFixedFindingGoes(unittest.TestCase):
         self.opened.append(top)
         return top
 
+    def _counting(self):
+        """ refresh replaced by a plain function that counts (not a Mock: tkinter's after() of Python 3.8 copies
+        func.__name__, a Mock has none - the callback failed inside Tk and nothing was counted) """
+        calls = []
+
+        def counted():
+            calls.append(1)
+        patch = mock.patch.object(self.win, 'refresh', new=counted)
+
+        class _Ctx:
+            def __enter__(self_):
+                patch.start()
+                return calls
+
+            def __exit__(self_, *exc):
+                patch.stop()
+        return _Ctx()
+
     def _settle(self):
         for _ in range(5):
             self.root.update()
@@ -201,19 +219,19 @@ class TestFixedFindingGoes(unittest.TestCase):
         self.win.refresh()
         self.win.tree.selection_set('0')
         self.win.fix()
-        with mock.patch.object(self.win, 'refresh') as ref:
+        with self._counting() as ref:
             self.opened[0].winfo_children()[0].destroy()
             self._settle()
-            ref.assert_not_called()
+            self.assertEqual(ref, [])
 
     def test_wizard_object_with_win(self):
         holder = mock.Mock()
         holder.win = self.tk.Toplevel(self.root)
         self.win._watch(holder)
-        with mock.patch.object(self.win, 'refresh') as ref:
+        with self._counting() as ref:
             holder.win.destroy()
             self._settle()
-            ref.assert_called_once()
+            self.assertEqual(ref, [1])
 
     def test_watched_once_and_not_self(self):
         top = self.tk.Toplevel(self.root)
@@ -223,20 +241,20 @@ class TestFixedFindingGoes(unittest.TestCase):
         self.win._watch(None)
         self.win._watch('x')
         self.assertEqual(self.win._watched, {str(top)})
-        with mock.patch.object(self.win, 'refresh') as ref:
+        with self._counting() as ref:
             top.destroy()
             self._settle()
-            ref.assert_called_once()
+            self.assertEqual(ref, [1])
         self.assertEqual(self.win._watched, set())
 
     def test_closed_center_does_not_check(self):
         top = self.tk.Toplevel(self.root)
         self.win._watch(top)
         self.win.close()
-        with mock.patch.object(self.win, 'refresh') as ref:
+        with self._counting() as ref:
             top.destroy()
             self._settle()
-            ref.assert_not_called()
+            self.assertEqual(ref, [])
 
 
 class TestTexts(unittest.TestCase):
