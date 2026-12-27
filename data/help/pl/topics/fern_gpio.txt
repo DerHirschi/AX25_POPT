@@ -1,0 +1,34 @@
+# PoPT CLI help (fern_gpio, pl) - lines <= 79 chars, see data/help/README.txt
+@short Zdalne GPIO: obsługa listwy GPIO innego PoPT (ramki UI)
+@see GPIO, PRP, AUTOMATION, RIGHTS
+Zdalne GPIO odczytuje i przełącza piny GPIO innego PoPT (np. Raspberry Pi)
+przez podpisane ramki UI z "PRP przez UI". Domyślnie wszystko jest
+wyłączone. W eterze jest to czytelne dla wszystkich (podpisane, nie
+szyfrowane).
+Ustawienie na Pi (Ustawienia > GPIO, ramka "Zdalne GPIO", tylko tam):
+1. Włączyć "Zezwól na zdalne GPIO" (najpierw pyta).
+2. Zwolnić dla każdego pinu: odczyt, przełączanie (tylko wyjścia), "wł
+   najwyżej" i "impuls najwyżej", nazwa (najwyżej 8 bajtów). Wartość
+   startowa jest wartością spoczynkową: po czasie, przy zamknięciu i po
+   restarcie pin do niej wraca. Magistral, ID EEPROM, pinów DCD, pinów
+   reguł i Dire Wolf PoPT nigdy nie zwalnia. "Stan pinu nieczytelny"
+   potwierdza tylko sysop na Pi przyciskiem "Zwolnij mimo to ...".
+3. Prawa gpio.read i gpio.set dla każdego znaku w edytorze praw.
+4. Klucz utworzyć w Ustawienia > PRP > "PRP przez UI".
+Ze zdalnego GUI można zwolnienia tylko wyłączyć lub obniżyć limity.
+Obsługa (Sieć > "Zdalne GPIO ...", lub prawy klik w MH lub UserDB na
+stacji z kluczem):
+- "Nowa stacja zdalna ...": wpisać znak, port, ścieżkę (najwyżej 2 digi)
+  i klucz z Pi.
+- Listwa jest narysowana jak na płytce, pin 1 na dole po lewej. Kolor
+  i znak każdego pinu pokazują rodzaj i stan (legenda na dole okna);
+  kliknięcie pokazuje go po prawej z limitami i przyciskami.
+- Przy otwarciu PoPT o nic nie pyta. "Odpytaj" najwyżej co 10 s,
+  "Automatycznie" (5, 15, 60 min) jest domyślnie wyłączone i działa tylko
+  przy otwartym oknie. Jedno odpytanie trwa przy 1200 Bd około 3 s, przez
+  2 digi około 9 s.
+- Przełączanie tylko po pytaniu, zawsze z wartością docelową: wł, wył,
+  "wł na ..." lub impuls, tylko w limitach Pi.
+- Brak odpowiedzi: zdalne GPIO na Pi wyłączone, klucz zły lub brak, poza
+  zasięgiem lub zła ścieżka. PoPT celowo tego nie rozróżnia.
+Zdalne GPIO nie działa przez zdalne GUI, tylko na komputerze rdzenia.

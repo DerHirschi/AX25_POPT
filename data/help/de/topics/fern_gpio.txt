@@ -1,0 +1,34 @@
+# PoPT CLI-Hilfe (fern_gpio, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Fern-GPIO: die GPIO-Leiste eines anderen PoPT bedienen (UI-Frames)
+@see GPIO, PRP, AUTOMATION, RIGHTS
+Fern-GPIO liest und schaltet die GPIO-Pins eines anderen PoPT (z. B. eines
+Raspberry Pi) über signierte UI-Frames von „PRP über UI“. Ab Werk ist alles
+aus. Lesbar ist es auf Funk für alle (signiert, nicht verschlüsselt).
+Einrichten am Pi (Einstellungen > GPIO, Rahmen „Fern-GPIO“, nur dort):
+1. „Fern-GPIO erlauben“ einschalten (fragt vorher nach).
+2. Je Pin freigeben: Lesen, Schalten (nur Ausgänge), „Ein höchstens“ und
+   „Puls höchstens“, Name (höchstens 8 Byte). Der Startwert ist der
+   Ruhewert: Nach der Zeit, beim Beenden und nach einem Neustart geht der
+   Pin dorthin zurück. Busse, ID-EEPROM, DCD-Pins, Pins von Regeln und von
+   Dire Wolf gibt PoPT nie frei. „Pin-Zustand nicht lesbar“ bestätigt nur
+   der Sysop am Pi mit „Trotzdem freigeben …“.
+3. Rechte gpio.read und gpio.set je Rufzeichen im Rechte-Editor.
+4. Den Schlüssel unter Einstellungen > PRP > „PRP über UI“ erzeugen.
+Von der Fern-GUI lassen sich Freigaben nur abschalten oder Grenzen senken.
+Bedienen (Netz > „Fern-GPIO …“, oder Rechtsklick im MH bzw. in der UserDB
+auf eine Station mit Schlüssel):
+- „Neue Gegenstation …“: Rufzeichen, Port, Pfad (höchstens 2 Digis) und
+  den Schlüssel vom Pi eintragen.
+- Die Leiste ist gezeichnet wie auf der Platine, Pin 1 unten links. Farbe
+  und Zeichen jedes Pins zeigen Art und Zustand (Legende unten im Fenster);
+  ein Klick zeigt ihn im Feld rechts mit Grenzen und Knöpfen.
+- Beim Öffnen fragt PoPT nichts ab. „Abfragen“ geht höchstens alle 10 s,
+  „Automatisch“ (5, 15, 60 min) ist ab Werk aus und läuft nur, solange
+  das Fenster offen ist. Eine Abfrage braucht bei 1200 Bd etwa 3 s, über
+  2 Digis etwa 9 s.
+- Schalten nur nach Rückfrage, immer mit dem Zielwert: Ein, Aus, „Ein
+  für …“ oder Puls, nur innerhalb der Grenzen des Pi.
+- Keine Antwort: Fern-GPIO am Pi aus, Schlüssel falsch oder fehlt, außer
+  Reichweite oder Pfad falsch. PoPT kann das absichtlich nicht
+  unterscheiden.
+Über die Fern-GUI geht Fern-GPIO nicht, nur am Rechner des Cores.

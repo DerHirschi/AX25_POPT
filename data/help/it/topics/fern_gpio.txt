@@ -1,0 +1,35 @@
+# PoPT CLI help (fern_gpio, it) - lines <= 79 chars, see data/help/README.txt
+@short GPIO remoto: comandare il connettore GPIO di un altro PoPT
+@see GPIO, PRP, AUTOMATION, RIGHTS
+Il GPIO remoto legge e commuta i pin GPIO di un altro PoPT (ad es. un
+Raspberry Pi) con frame UI firmati di "PRP via UI". Per impostazione
+predefinita è tutto spento. Via radio è leggibile da tutti (firmato, non
+cifrato).
+Impostare sul Pi (Impostazioni > GPIO, riquadro "GPIO remoto", solo lì):
+1. Attivare "Consenti GPIO remoto" (chiede prima).
+2. Rilasciare per pin: lettura, commutazione (solo uscite), "acceso al
+   massimo" e "impulso al massimo", nome (al massimo 8 byte). Il valore
+   iniziale è il valore di riposo: dopo il tempo, alla chiusura e dopo un
+   riavvio il pin vi ritorna. Bus, EEPROM ID, pin DCD, pin di regole e di
+   Dire Wolf PoPT non li rilascia mai. "Stato del pin non leggibile" lo
+   conferma solo il sysop sul Pi con "Rilascia comunque ...".
+3. Diritti gpio.read e gpio.set per nominativo nell'editor dei diritti.
+4. Creare la chiave in Impostazioni > PRP > "PRP via UI".
+Dalla GUI remota si possono solo togliere rilasci o abbassare limiti.
+Uso (Rete > "GPIO remoto ...", o clic destro in MH o UserDB su una
+stazione con chiave):
+- "Nuova stazione remota ...": nominativo, porta, percorso (al massimo 2
+  digi) e la chiave del Pi.
+- Il connettore è disegnato come sulla scheda, pin 1 in basso a sinistra.
+  Colore e segno di ogni pin mostrano tipo e stato (legenda in basso nella
+  finestra); un clic lo mostra a destra con limiti e pulsanti.
+- All'apertura PoPT non interroga nulla. "Interroga" al massimo ogni
+  10 s, "Automatico" (5, 15, 60 min) è spento per impostazione predefinita
+  e gira solo con la finestra aperta. Un'interrogazione dura circa 3 s a
+  1200 Bd, circa 9 s via 2 digi.
+- Commutare solo dopo una domanda, sempre con il valore finale: acceso,
+  spento, "acceso per ..." o impulso, solo entro i limiti del Pi.
+- Nessuna risposta: GPIO remoto spento sul Pi, chiave errata o mancante,
+  fuori portata o percorso errato. Apposta PoPT non li distingue.
+Il GPIO remoto non funziona tramite la GUI remota, solo sul computer del
+core.

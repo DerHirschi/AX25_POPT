@@ -1,0 +1,35 @@
+# PoPT CLI help (fern_gpio, nl) - lines <= 79 chars, see data/help/README.txt
+@short GPIO op afstand: de GPIO-strip van een andere PoPT bedienen
+@see GPIO, PRP, AUTOMATION, RIGHTS
+GPIO op afstand leest en schakelt de GPIO-pins van een andere PoPT (bijv.
+een Raspberry Pi) via ondertekende UI-frames van "PRP via UI". Standaard
+staat alles uit. Via de radio is het voor iedereen leesbaar (ondertekend,
+niet versleuteld).
+Instellen op de Pi (Instellingen > GPIO, kader "GPIO op afstand"):
+1. "GPIO op afstand toestaan" inschakelen (vraagt eerst).
+2. Per pin vrijgeven: lezen, schakelen (alleen uitgangen), "aan hoogstens"
+   en "puls hoogstens", naam (hoogstens 8 bytes). De startwaarde is de
+   rustwaarde: na de tijd, bij afsluiten en na een herstart gaat de pin
+   daarheen terug. Bussen, ID-EEPROM, DCD-pins, pins van regels en van
+   Dire Wolf geeft PoPT nooit vrij. "Pintoestand niet leesbaar" bevestigt
+   alleen de sysop op de Pi met "Toch vrijgeven ...".
+3. Rechten gpio.read en gpio.set per roepnaam in de rechteneditor.
+4. De sleutel maken onder Instellingen > PRP > "PRP via UI".
+Via de GUI op afstand kunnen vrijgaven alleen uit of grenzen lager.
+Bedienen (Net > "GPIO op afstand ...", of rechtsklik in MH of UserDB op
+een station met sleutel):
+- "Nieuwe tegenstation ...": roepnaam, poort, pad (hoogstens 2 digi's) en
+  de sleutel van de Pi invoeren.
+- De strip is getekend zoals op de print, pin 1 linksonder. Kleur en teken
+  van elke pin tonen soort en toestand (legenda onder in het venster); een
+  klik toont hem rechts met grenzen en knoppen.
+- Bij openen vraagt PoPT niets op. "Opvragen" hoogstens elke 10 s,
+  "Automatisch" (5, 15, 60 min) staat standaard uit en loopt alleen zolang
+  het venster open is. Een opvraging duurt bij 1200 Bd ongeveer 3 s, via
+  2 digi's ongeveer 9 s.
+- Schakelen alleen na een vraag, altijd met de doelwaarde: aan, uit, "aan
+  voor ..." of puls, alleen binnen de grenzen van de Pi.
+- Geen antwoord: GPIO op afstand op de Pi uit, sleutel fout of ontbreekt,
+  buiten bereik of verkeerd pad. PoPT kan dat bewust niet onderscheiden.
+Via de GUI op afstand werkt GPIO op afstand niet, alleen op de computer
+van de core.

@@ -1,0 +1,33 @@
+# PoPT CLI help (fern_gpio, en) - lines <= 79 chars, see data/help/README.txt
+@short Remote GPIO: operate the GPIO header of another PoPT (UI frames)
+@see GPIO, PRP, AUTOMATION, RIGHTS
+Remote GPIO reads and switches the GPIO pins of another PoPT (e.g. a
+Raspberry Pi) over signed UI frames of "PRP over UI". Everything is off by
+default. On the air it is readable for everyone (signed, not encrypted).
+Setting up at the Pi (Settings > GPIO, frame "Remote GPIO", only there):
+1. Switch on "Allow remote GPIO" (it asks first).
+2. Release per pin: read, switch (outputs only), "on at most" and "pulse
+   at most", name (at most 8 bytes). The start value is the rest value:
+   after the time, at the end and after a restart the pin goes back to it.
+   PoPT never releases buses, the ID EEPROM, DCD pins, pins of rules and
+   of Dire Wolf. "Pin state not readable" is confirmed only by the sysop
+   at the Pi with "Release anyway ...".
+3. Rights gpio.read and gpio.set per call in the rights editor.
+4. Make the key under Settings > PRP > "PRP over UI".
+From the remote GUI releases can only be switched off or limits lowered.
+Operating (Network > "Remote GPIO ...", or right click in MH or UserDB on
+a station with a key):
+- "New peer station ...": enter call, port, path (at most 2 digis) and
+  the key from the Pi.
+- The header is drawn as on the board, pin 1 bottom left. Colour and sign
+  of each pin show kind and state (legend at the bottom of the window); a
+  click shows it in the field on the right with limits and buttons.
+- Opening asks nothing. "Refresh" works at most every 10 s, "Automatic"
+  (5, 15, 60 min) is off by default and runs only while the window is
+  open. One refresh takes about 3 s at 1200 Bd, about 9 s over 2 digis.
+- Switching only after a question, always with the target value: on,
+  off, "on for ..." or pulse, only inside the limits of the Pi.
+- No answer: remote GPIO off at the Pi, key wrong or missing, out of range
+  or wrong path. On purpose PoPT cannot tell these apart.
+Remote GPIO does not work over the remote GUI, only at the core's
+computer.

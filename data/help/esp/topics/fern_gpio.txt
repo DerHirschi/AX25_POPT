@@ -1,0 +1,36 @@
+# PoPT CLI help (fern_gpio, esp) - lines <= 79 chars, see data/help/README.txt
+@short GPIO remoto: manejar el conector GPIO de otro PoPT (tramas UI)
+@see GPIO, PRP, AUTOMATION, RIGHTS
+El GPIO remoto lee y conmuta los pines GPIO de otro PoPT (p. ej. una
+Raspberry Pi) mediante tramas UI firmadas de "PRP por UI". Por defecto
+todo está apagado. En el aire lo puede leer cualquiera (firmado, no
+cifrado).
+Configurar en el Pi (Ajustes > GPIO, marco "GPIO remoto", solo allí):
+1. Activar "Permitir GPIO remoto" (pregunta antes).
+2. Liberar por pin: lectura, conmutación (solo salidas), "encender como
+   máximo" y "pulso como máximo", nombre (como máximo 8 bytes). El valor
+   inicial es el valor de reposo: tras el tiempo, al cerrar y tras un
+   reinicio el pin vuelve a él. Buses, EEPROM ID, pines DCD, pines de
+   reglas y de Dire Wolf PoPT nunca los libera. "Estado del pin ilegible"
+   solo lo confirma el sysop en el Pi con "Liberar de todos modos ...".
+3. Derechos gpio.read y gpio.set por indicativo en el editor de derechos.
+4. Crear la clave en Ajustes > PRP > "PRP por UI".
+Desde la GUI remota solo se pueden quitar liberaciones o bajar límites.
+Manejo (Red > "GPIO remoto ...", o clic derecho en MH o UserDB sobre una
+estación con clave):
+- "Nueva estación remota ...": indicativo, puerto, ruta (como máximo 2
+  digis) y la clave del Pi.
+- El conector está dibujado como en la placa, pin 1 abajo a la izquierda.
+  Color y signo de cada pin muestran tipo y estado (leyenda abajo en la
+  ventana); un clic lo muestra a la derecha con límites y botones.
+- Al abrir, PoPT no consulta nada. "Consultar" como máximo cada 10 s,
+  "Automático" (5, 15, 60 min) está apagado por defecto y solo funciona
+  con la ventana abierta. Una consulta tarda unos 3 s a 1200 Bd, unos 9 s
+  por 2 digis.
+- Conmutar solo tras una pregunta, siempre con el valor final: encender,
+  apagar, "encender durante ..." o pulso, solo dentro de los límites del
+  Pi.
+- Sin respuesta: GPIO remoto apagado en el Pi, clave errónea o ausente,
+  fuera de alcance o ruta errónea. A propósito PoPT no los distingue.
+El GPIO remoto no funciona por la GUI remota, solo en el ordenador del
+core.
