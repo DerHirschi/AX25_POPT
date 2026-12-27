@@ -686,6 +686,7 @@
     if (timer) { clearTimeout(timer); timer = null; }
     Object.keys(cache).forEach(function (k) { delete cache[k]; });
     shellOn(false);
+    $('pw-short').hidden = true;
     sudoOff();                     // the form sits outside the shell: hide it with the shell
     $('who').textContent = ''; $('role').textContent = '';
     status(text || '');
@@ -727,6 +728,7 @@
         csrf = r.data.csrf || csrf;
         status('');
         showApp(r.data.user, r.data.role);
+        $('pw-short').hidden = r.data.pw_short !== true;     // an admin password set before the 12-character rule
       } else if (r.status === 503) {
         status('Gerade viele Anmeldungen – bitte gleich noch einmal.');
       } else {
