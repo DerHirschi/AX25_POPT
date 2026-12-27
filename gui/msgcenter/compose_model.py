@@ -12,7 +12,7 @@ QUOTE_PREFIX = '> '
 SIG_SEPARATOR = '-- '
 # 'MD2ABC wrote:', 'MD2ABC schrieb am 23.12.:', 'On ... MD2ABC wrote:' - a line that introduces a quote
 _QUOTE_HEAD = re.compile(r'^\s*(?:am |on )?.{0,60}\b(?:schrieb|wrote|écrit|schreef|napsal|napisał|escreveu|'
-                         r'scrive|ha scritto|написал|написав|escribió)\b.{0,40}:\s*$', re.IGNORECASE)
+                         r'scrive|ha scritto|написал|написав|escribió)\b.{0,40}:\s*\Z', re.IGNORECASE)
 _SUBJ_PREFIX = re.compile(r'^\s*((?:re|aw|fwd?|wg)\s*(?:\[\d+\])?\s*:\s*)+', re.IGNORECASE)
 
 

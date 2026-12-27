@@ -17,7 +17,7 @@ from core.routing.config import AXIP_SHARE_ALLOW_MAX, AXIP_SHARE_LIMITS, AXIP_SH
 SWITCHES = ('enabled', 'lock', 'lock_fixed')
 VALUES = ('anomalies', 'window', 'recheck_1', 'recheck_2', 'recheck_3')
 KINDS = ('l3rtt_timeout', 'cross_down', 'foreign_l3')
-_ANOMALIES = re.compile(r'^\s*(\d+)\s+anomal(?:y|ies)\s*\((.*)\)\s*$')
+_ANOMALIES = re.compile(r'^\s*(\d+)\s+anomal(?:y|ies)\s*\((.*)\)\s*\Z')
 assert set(SWITCHES) == set(AXIP_SHARE_SWITCHES) and set(VALUES) == set(AXIP_SHARE_LIMITS)
 
 

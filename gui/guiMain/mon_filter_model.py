@@ -51,8 +51,8 @@ PID_NAMES = {
     '0x1':  'X.25',
 }
 
-_PID_RE = re.compile(r'^0x[0-9a-f]{1,2}$')
-_PATTERN_RE = re.compile(r'^[A-Z0-9*?]{1,9}(-[0-9*?]{1,2})?$')
+_PID_RE = re.compile(r'^0x[0-9a-f]{1,2}\Z')
+_PATTERN_RE = re.compile(r'^[A-Z0-9*?]{1,9}(-[0-9*?]{1,2})?\Z')
 
 
 def default_config() -> dict:

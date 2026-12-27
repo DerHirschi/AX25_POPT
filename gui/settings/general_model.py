@@ -61,8 +61,8 @@ SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schem
 SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
 # guestbook of the node CLI (DEV-CLI, config DEV-Config cfg/guestbook_cfg.py): form field -> config key
 GUESTBOOK_FIELDS = (('gb_interval', 'flood_interval_min'), ('gb_per_day', 'flood_per_day'), ('gb_keep', 'keep'))
-_LOCATOR = re.compile(r'^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$')
-_COLOR = re.compile(r'^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})$|^[A-Za-z][A-Za-z0-9 ]*$')
+_LOCATOR = re.compile(r'^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?\Z')
+_COLOR = re.compile(r'^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})\Z|^[A-Za-z][A-Za-z0-9 ]*\Z')
 # string keys of the field labels (error sentences name the field)
 FIELD_LABELS = dict(autosave='cfg_gen_autosave_min', gui_cfg_vor_tx_col='cfg_gen_color_sent',
                     gui_cfg_vor_col='cfg_gen_color_typed', gui_cfg_vor_bg_col='cfg_gen_color_bg',

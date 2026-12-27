@@ -60,7 +60,7 @@ def limit_box(key: str) -> int:
 
 def _split(text: str) -> list:
     return [part for part in re.split(r'[\s,;]+', text) if part]
-_HOURS = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')     # as cfg/ft_cfg (normalize_ft_cfg)
+_HOURS = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])\Z')     # as cfg/ft_cfg (normalize_ft_cfg)
 # the counters of pb_rx / pb_req / pb_tx with a short name (ft_pbc_<name>, 11 languages); another one shows its key
 COUNTERS = frozenset((
     'bad_request', 'bits', 'block_mode', 'crc_bad', 'crc_swapped', 'not_broadcast', 'overflow', 'short', 'version',

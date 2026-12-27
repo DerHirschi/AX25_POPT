@@ -695,7 +695,7 @@ class ConverseHost:
         return False
 
     def _h_cmsg(self, link, a):
-        frm = hp.clean(a.sender(lambda w: re.match(r'^[+-]?\d+$', w) is not None), hp.FROM_LEN)
+        frm = hp.clean(a.sender(lambda w: re.match(r'^[+-]?\d+\Z', w) is not None), hp.FROM_LEN)
         number = a.num(-1)
         text = hp.clean(a.all(), int(self.limits['line']))
         if not frm or not text or not hp.channel_ok(number):

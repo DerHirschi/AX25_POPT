@@ -74,7 +74,7 @@ _ERRORS = {
 NO_CORE = 'no connection to the core'
 
 
-_CODE = re.compile(r'cfg_(export|import)_([a-z_]+)$')
+_CODE = re.compile(r'cfg_(export|import)_([a-z_]+)\Z')
 
 
 def error_kind(error: str) -> str:
