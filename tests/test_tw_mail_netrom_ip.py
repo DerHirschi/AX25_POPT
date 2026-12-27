@@ -215,6 +215,31 @@ class Live(Base):
                 with self.assertRaises(OSError):
                     socket.create_connection(('127.0.0.1', self.rport[n]), timeout=1).close()
 
+    def test_mail_server_off_ends_radio_sessions(self):
+        """ 9a: the mail server off - no second instance; its radio sessions end and the port closes
+            (MailServers._radio_stop, not the routing switch) """
+        self.radio_on()
+        for n in NAMES:
+            with self.subTest(n=n):
+                s, f = self.connect(n)
+                self.assertNotEqual(f.readline(), b'')
+                self.cfg[n]['on'] = False
+                self.mgr.apply(n)
+                s.settimeout(3)
+                try:
+                    while s.recv(4096):
+                        pass
+                    closed = True
+                except socket.timeout:
+                    closed = False
+                except OSError:
+                    closed = True
+                self.assertTrue(closed, f'{n}: radio session still open with the mail server off')
+                self.assertEqual(self.mgr.state()[n]['radio']['state'], 'off')
+                self.assertNotIn(self.rport[n], ip_servers.listening_ports())
+                with self.assertRaises(OSError):
+                    socket.create_connection(('127.0.0.1', self.rport[n]), timeout=1).close()
+
 
 if __name__ == '__main__':
     unittest.main()
