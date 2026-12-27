@@ -379,7 +379,8 @@ class TestNetReach(unittest.TestCase):
     core/ui_port/net_chan.py (tests/test_net_chan_prio108.py) """
     NET_CHANNEL_COMMANDS = {'chan.bell_ack', 'chan.set_rnr',
                             'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
-                            'chan.set_t2', 'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set'}
+                            'chan.set_t2', 'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set',
+                            'chan.connect'}     # PRIO 108 c: its own rule, net_chan.connect_refusal
 
     @classmethod
     def setUpClass(cls):
@@ -416,6 +417,9 @@ class TestNetReach(unittest.TestCase):
         reach = {n for n, c in C.COMMANDS.items() if not c.local_only and c.role != 'admin'
                  and (n.startswith('chan.') or 'ch_id' in c.args)}
         self.assertEqual(reach, self.NET_CHANNEL_COMMANDS)
+        import inspect
+        from core.ui_port import conn_port
+        self.assertIn('net_chan.connect_refusal(', inspect.getsource(conn_port._chan_connect))
 
 
 if __name__ == '__main__':

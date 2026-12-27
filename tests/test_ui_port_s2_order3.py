@@ -45,8 +45,8 @@ class TestRegistered(unittest.TestCase):
         self.assertLessEqual(NEW_COMMANDS, set(COMMANDS))
         for name in NEW_QUERIES:
             self.assertTrue(QUERIES[name].local_only, name)
-        for name in NEW_COMMANDS:
-            self.assertTrue(COMMANDS[name].local_only, name)
+        for name in NEW_COMMANDS:       # PRIO 108 c: chan.connect from the net (below admin: net_chan)
+            self.assertEqual(COMMANDS[name].local_only, name != 'chan.connect', name)
         self.assertEqual((QUERIES['chan_priv'].role, COMMANDS['chan.priv_login'].role), ('admin', 'admin'))
         self.assertEqual(COMMANDS['chan.connect'].role, 'operator')
 
@@ -54,7 +54,7 @@ class TestRegistered(unittest.TestCase):
         core = fake_core({3: Conn(3)})
         self.addCleanup(core.ui_jobs.stop, 2.0)
         net = NetSession(core, 'operator')
-        for name in NEW_COMMANDS:
+        for name in NEW_COMMANDS - {'chan.connect'}:     # PRIO 108 c: tests/test_net_chan_prio108.TestConnect
             with self.subTest(name), self.assertRaises(CommandRefused):
                 net.call(name)
         for name in NEW_QUERIES:

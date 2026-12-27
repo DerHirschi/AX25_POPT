@@ -31,13 +31,14 @@ NET_NAMES = frozenset((
     'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote', 'chan.set_t2',
     'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set',     # commands, operator
     'qso',                                                  # query, operator
+    'chan.connect',     # command, operator: PRIO 108 c, below admin only the account's call with remote_system
 ))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote', 'chan.set_t2',
     'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
-             'qso': 'operator', **{n: 'operator' for n in PRIO108}}
+             'qso': 'operator', 'chan.connect': 'operator', **{n: 'operator' for n in PRIO108}}
 
 
 def _load_registry():

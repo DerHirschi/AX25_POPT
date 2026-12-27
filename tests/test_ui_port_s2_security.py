@@ -34,7 +34,8 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 # PRIO 108: the QSO of an operator, below admin only its own channels (core/ui_port/net_chan.py)
                 'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
                 'chan.set_t2',
-                'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set'}
+                'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set',
+                'chan.connect'}     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso'}                                      # PRIO 108, as above

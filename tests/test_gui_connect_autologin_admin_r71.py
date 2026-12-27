@@ -3,9 +3,12 @@ KOORDINATION R71 (SECURITY>CORE-84): a connect from the GUI never lets the store
 (UserDB sys_pw_autologin) unless the client's role is admin - every chan.connect, over a port too, not only
 local=True (N191, 9111b0011). A remote operator or an unknown client: blocked (fail closed). The local GUI is admin.
 Connects without a GUI client (forward, node links, scheduler) are not touched. Invented calls MD<n>xxx.
+Since PRIO 108 c a remote operator connects only with its account call (tests/test_net_chan_prio108.TestConnect):
+here that rule is passed (net_chan.connect_refusal ''), the auto login is what these tests check.
 """
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from cli.cli_main.cliMain import DefaultCLI
@@ -30,6 +33,13 @@ class TestChanConnect(unittest.TestCase):
         self.remote_op = reg.register('net', 'operator', 'MD2OPS').id
         self.remote_admin = reg.register('net', 'admin', 'MD2ADM').id
         self.local_gui = reg.register('local', 'admin').id
+        p = mock.patch('core.ui_port.net_chan.connect_refusal', side_effect=self.c_rule)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def c_rule(core, rec, *args, **kw):
+        return '' if rec is not None else 'no account'
 
     def connect(self, client):
         conn_port._chan_connect(self.core, client, ch_id=3, dest_call='MD3BOX', own_call='MD1NOD', via=[],
@@ -45,8 +55,12 @@ class TestChanConnect(unittest.TestCase):
         self.assertFalse(self.connect(self.local_gui))
 
     def test_unknown_client_fail_closed(self):
-        self.assertTrue(self.connect('net999'))
-        self.assertTrue(self.connect(None))
+        """ PRIO 108 c: an unknown client builds nothing at all now """
+        from core.ui_port.jobs import JobFailed
+        for client in ('net999', None):
+            with self.subTest(client), self.assertRaisesRegex(JobFailed, 'no account'):
+                self.connect(client)
+        self.assertEqual(self.core.connection_manager.calls, [])
 
     def test_mark_on_the_connection(self):
         seen = {}

@@ -195,6 +195,61 @@ def readable(core, client, ch_id) -> bool:
     return net_chan_refusal(core, rec, conn, ch_id) == ''
 
 
+# ------------------------------------------------------------------ c) chan.connect from the net
+CONNECT_OWN_CALL = 'own call: only your account call'
+CONNECT_PORT = 'own call: not a station of this port'
+CONNECT_TYPE = 'own call: station type'
+CONNECT_MAX = 'too many connections'
+CONNECT_LOCAL = 'local connect: not from the net'
+CONNECT_AXIP = 'AXIP address: only the known one of the destination'
+
+
+def own_conns(core, account: str) -> int:
+    """ connections the account built (built_by_client == 'account:<CALL>'), also those still connecting """
+    key = f'account:{account.upper()}'
+    return sum(1 for conn in core.get_all_connections().values()
+               if getattr(conn, 'built_by_client', None) == key)
+
+
+def connect_refusal(core, rec, ch_id, own_call, port_id, local=False, dest_call='', axip_host='', axip_port=0) -> str:
+    """ '' when a net client below admin may build this connection, else the reason (sketch c, SOLL 7). The switch
+    gui.remote_system, own_call exact with its SSID a station of that port with the account's base call and a user
+    station type, no local connect, a free (not service) channel number, at most NET_MAX_CONNS own connections; an
+    AXIP address only the one PoPT knows for the destination (no datagrams from the net to any address). Fail closed """
+    try:
+        from core.ui_port.net_admin import REMOTE_SYSTEM_TEXT, remote_system_on
+        account = base_call(getattr(rec, 'account', '') if rec is not None else '')
+        if not account:
+            return 'no account'
+        if not remote_system_on():
+            return REMOTE_SYSTEM_TEXT
+        if local:
+            return CONNECT_LOCAL
+        from cfg.constant import SERVICE_CH_START
+        if not isinstance(ch_id, int) or not 0 < ch_id < SERVICE_CH_START:
+            return 'service channel'
+        own = exact_call(own_call)
+        if not own or base_call(own) != account:
+            return CONNECT_OWN_CALL
+        stations = {exact_call(c) for c in (core.api.get_stat_calls_fm_port(port_id) or ())}
+        if own not in stations:
+            return CONNECT_PORT
+        from cfg.popt_config import POPT_CFG
+        cli = str((POPT_CFG.get_stat_CFG_fm_call(own) or {}).get('stat_parm_cli', 'NO-CLI') or 'NO-CLI').upper()
+        if cli not in USER_CLI_TYPES:
+            return CONNECT_TYPE
+        if own_conns(core, account) >= NET_MAX_CONNS:
+            return CONNECT_MAX
+        if axip_host or axip_port:
+            host, port = core.get_MH.get_AXIP_fm_DB_MH(dest_call)
+            if not host or (str(host), int(port or 0)) != (str(axip_host), int(axip_port)):
+                return CONNECT_AXIP
+        return ''
+    except Exception as ex:     # noqa: BLE001  fail closed: no connect
+        log_throttled(logger, logging.WARNING, ('net_chan_connect',), f'net chan: connect check failed: {ex!r}')
+        return 'check failed'
+
+
 # ------------------------------------------------------------------ limits (per account)
 class _Bucket:
     def __init__(self, rate: float, burst: float, clock=time.monotonic):

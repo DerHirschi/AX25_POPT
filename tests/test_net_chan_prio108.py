@@ -453,5 +453,97 @@ class TestBus(Base):
         self.assertEqual(got, [])
 
 
+
+class TestConnect(Base):
+    """ c) chan.connect from the net (sketch c, SECURITY>CORE-106 SOLL 7) """
+    def setUp(self):
+        super().setUp()
+        self.remote = True
+        p = mock.patch('core.ui_port.net_admin.remote_system_on', side_effect=lambda: self.remote)
+        p.start()
+        self.addCleanup(p.stop)
+        self.types = {'MD2OPS': 'USER', 'MD2OPS-8': 'NO-CLI', 'MD3OTH': 'USER'}
+        from cfg.popt_config import POPT_CFG
+        p = mock.patch.object(POPT_CFG, 'get_stat_CFG_fm_call',
+                              side_effect=lambda call: {'stat_parm_cli': self.types[call]} if call in self.types
+                              else {})
+        p.start()
+        self.addCleanup(p.stop)
+        self.built = []
+
+        def new_outgoing_connection(**kw):
+            conn = Conn(f'n{len(self.built)}', my_call=kw['own_call'])
+            self.built.append((kw, conn))
+            self.conns[kw['channel']] = conn
+            return conn, ''
+        self.core.connection_manager.new_outgoing_connection = new_outgoing_connection
+        self.core.get_MH = SimpleNamespace(get_AXIP_fm_DB_MH=lambda call: ('10.0.0.7', 10093))
+        for ch in (1, 2, 3, 4):            # free channels: only the account's own builds count
+            self.conns.pop(ch)
+
+    def connect(self, client=None, ch=5, own='MD2OPS-8', port=0, **kw):
+        from core.ui_port.conn_port import _chan_connect
+        args = dict(dest_call='MD5ABC', own_call=own, via=[], port_id=port, axip_host='', axip_port=0, local=False)
+        args.update(kw)
+        return _chan_connect(self.core, client or self.op, ch_id=ch, **args)
+
+    def refused(self, why, **kw):
+        with self.assertRaises(JobFailed) as ex:
+            self.connect(**kw)
+        self.assertIn(why, str(ex.exception))
+
+    def test_own_call_with_its_ssid(self):
+        self.connect()
+        kw, conn = self.built[-1]
+        self.assertEqual((kw['own_call'], kw['port_id']), ('MD2OPS-8', 0))
+        self.assertEqual(conn.built_by_client, f'account:{ACCOUNT}')     # it belongs to the account
+        self.assertEqual(self.why(5), '')                                  # and the QSO rule lets it in
+
+    def test_refused(self):
+        from core.ui_port.net_admin import REMOTE_SYSTEM_TEXT
+        self.refused(N.CONNECT_OWN_CALL, own='MD3OTH')                   # another station of this PoPT
+        self.refused(N.CONNECT_OWN_CALL, own='MD2OPSX')
+        self.refused(N.CONNECT_PORT, own='MD2OPS-3')                     # the base fits, but no station
+        self.calls.remove('MD2OPS-8')
+        self.refused(N.CONNECT_PORT)                                     # not on this port
+        self.calls.append('MD2OPS-8')
+        self.types['MD2OPS-8'] = 'NODE'
+        self.refused(N.CONNECT_TYPE)
+        self.types['MD2OPS-8'] = 'NO-CLI'
+        self.refused(N.CONNECT_LOCAL, local=True, port=-1)
+        from cfg.constant import SERVICE_CH_START
+        self.refused('service channel', ch=SERVICE_CH_START)
+        self.refused(N.CONNECT_AXIP, axip_host='192.0.2.9', axip_port=10093)
+        self.remote = False
+        self.refused(REMOTE_SYSTEM_TEXT)
+        self.assertEqual(self.built, [])
+        self.remote = True
+        self.connect(axip_host='10.0.0.7', axip_port=10093)              # the known address: fine
+        self.assertEqual(len(self.built), 1)
+
+    def test_at_most_max_connections(self):
+        for n in range(N.NET_MAX_CONNS):
+            self.connect(ch=5 + n)
+        self.refused(N.CONNECT_MAX, ch=9)
+        other = self.core.ui_clients.register('net', 'operator', 'MD2OPS')     # a second login of the account
+        self.refused(N.CONNECT_MAX, client=other.id, ch=9)
+        self.conns.pop(5)                                                   # one is gone
+        self.connect(ch=9)
+
+    def test_admin_and_local_as_before(self):
+        self.remote = False
+        self.connect(client=self.admin, own='MD3OTH', ch=5)
+        self.connect(client=self.local, own='MD3OTH', ch=6)
+        self.assertEqual(len(self.built), 2)
+
+    def test_unknown_client_fail_closed(self):
+        self.refused('no account', client='net999')
+
+    def test_check_error_fail_closed(self):
+        self.core.api = SimpleNamespace()
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.refused('check failed')
+
+
 if __name__ == '__main__':
     unittest.main()
