@@ -561,5 +561,93 @@ class TabTest(unittest.TestCase):
         self.assertEqual(cuts, [], what)
 
 
+
+class RemoteGuiTest(unittest.TestCase):
+    """ R73 R3/R4 (GUI-2>KOORDINATION-246): the FT manager in a remote GUI - a refused ft.uploads is no 'file area
+        off', PACSAT 'add file' sends no path of this computer, 'open folder' names the core's folder, the core's
+        refusals come in the GUI language. Counter checks: the local GUI is unchanged """
+    REFUSED = "ft.uploads: only from the local user interface"
+    setUp, manager = TabTest.setUp, TabTest.manager       # the scaffold of TabTest, not its tests
+
+    def remote(self, on=True):
+        p = mock.patch('gui.guiMain.ui_access.remote', lambda owner: on)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_refused_uploads_are_named(self):
+        win = self.manager()
+        win._show_share(False, None, error=self.REFUSED)
+        get = win._getTabStr
+        text = win._share_state.cget('text')
+        self.assertIn(get('ft_net_local'), text)
+        self.assertNotIn(get('ft_share_off'), text)
+        win._show_share(True, {'share_enabled': False, 'upload_enabled': False, 'uploads': []})
+        self.assertIn(get('ft_share_off'), win._share_state.cget('text'), 'counter check: really off')
+
+    def test_refused_private_named(self):
+        """ R74: the view 'private' (L1) names a net refusal in the GUI language too, not 'off' """
+        win = self.manager()
+        get = win._getTabStr
+        win._show_private(False, None, error=self.REFUSED)
+        text = win._upl_state.cget('text')
+        self.assertIn(get('ft_net_local'), text)
+        self.assertNotIn(get('ft_priv_off'), text)
+
+    def test_refresh_passes_the_refusal(self):
+        """ the refresh hands the core's error on to _show_share (the lambda of _refresh_share) """
+        win = self.manager()
+        win._upl_job = 0
+        with mock.patch('gui.ft.guiFT_Manager.ui_access.core_query_then',
+                        side_effect=lambda _o, name, done: done(False, self.REFUSED, None) or 0):
+            win._refresh_share()
+        self.assertIn(win._getTabStr('ft_net_local'), win._share_state.cget('text'))
+
+    def test_add_sends_no_path_from_remote(self):
+        self.remote()
+        tab = self.manager()._pacsat
+        before = len(self.facade.calls)
+        with mock.patch('gui.ft.ft_pacsat_tab.filedialog.askopenfilename', return_value='/gui/side.txt') as ask, \
+                mock.patch('gui.ft.ft_pacsat_tab.messagebox.showinfo') as info, \
+                mock.patch('gui.ft.ft_pacsat_tab.messagebox.showwarning'):
+            tab._add()
+        ask.assert_not_called()
+        self.assertEqual(info.call_args.args[1], tab._get('ft_pb_add_remote'))
+        self.assertEqual(len(self.facade.calls), before, 'nothing sent to the core')
+
+    def test_add_local_unchanged(self):
+        self.remote(False)
+        tab = self.manager()._pacsat
+        with mock.patch('gui.ft.ft_pacsat_tab.filedialog.askopenfilename', return_value='') as ask:
+            tab._add()
+        ask.assert_called_once()
+
+    def test_open_folder_from_remote(self):
+        self.remote()
+        win = self.manager()
+        tab = win._pacsat
+        tab._state = {'paths': {'out_dir': '/core/data/ft_pacsat/out'}}
+        with mock.patch('gui.ft.ft_view.open_folder') as opened, \
+                mock.patch('gui.ft.ft_pacsat_tab.messagebox.showinfo') as info:
+            tab._open('out_dir')
+        opened.assert_not_called()
+        self.assertIn('/core/data/ft_pacsat/out', info.call_args.args[1])
+        win._paths = {'upload_root': '/core/data/ft_share_upload'}
+        with mock.patch('gui.ft.ft_view.open_folder') as opened, \
+                mock.patch('gui.ft.guiFT_Manager.messagebox.showinfo') as info:
+            win._open_path('upload_root')
+        opened.assert_not_called()
+        self.assertIn('/core/data/ft_share_upload', info.call_args.args[1])
+
+    def test_refusals_translated(self):
+        get = get_de
+        for error, key in (("pacsat.delete_received: only from the local user interface", 'ft_net_local'),
+                           ("pacsat.out_add: needs the switch 'remote system' at the core's computer",
+                            'ft_net_remote_system'),
+                           ("x: only at the core's computer", 'ft_net_core_only')):
+            self.assertEqual(view.error_text(error, get), get(key))
+        self.assertEqual(view.error_text('pb_no_file', get), get('ft_pb_err_no_file'), 'counter check')
+        self.assertEqual(view.error_text('something else', get), 'something else')
+
+
 if __name__ == '__main__':
     unittest.main()

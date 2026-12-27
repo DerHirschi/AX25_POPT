@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
+  dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern
+  sagt, wie es geht; „Ordner öffnen“ nennt den Ordner am Kern-Rechner. Ablehnungen des Kerns kommen übersetzt.
 - PACSAT: Ein Nutzer mit dem neuen Recht pacsat_tx stellt im Dateibereich mit „FS PACSAT <datei>“ eine Datei in die
   eigene PACSAT-Rundsendung, auch PRIVAT/<datei> oder einen eigenen fertigen Upload (UPL/<datei>). „PACSAT LIST“
   zeigt die eigenen Rundsendungen, „PACSAT DEL <name>“ zieht eine zurück. Das Recht gibt es nur je Rufzeichen im

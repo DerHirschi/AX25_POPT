@@ -418,7 +418,17 @@ class PacsatTab:
             self._win._call('pacsat.delete_received', self._done(self._rx_msg, 'ft_pb_ok_delete', name),
                             call=call, name=name)
 
+    def _remote(self) -> bool:
+        from gui.guiMain import ui_access
+        return ui_access.remote(getattr(self._win, '_owner', None))
+
     def _add(self):
+        if self._remote():      # R73 R4: a path of this computer means nothing to the core
+            try:
+                messagebox.showinfo(self._get('ft_pb_btn_add'), self._get('ft_pb_add_remote'), parent=self._win)
+            except tk.TclError:
+                pass            # the window was closed meanwhile
+            return
         try:
             path = filedialog.askopenfilename(parent=self._win, title=self._get('ft_pb_btn_add'))
         except tk.TclError:
@@ -433,7 +443,15 @@ class PacsatTab:
             self._win._call('pacsat.out_remove', self._done(None, 'ft_pb_ok_remove', sel[0]), name=sel[0])
 
     def _open(self, which: str):
-        ft_view.open_folder(str((self._state.get('paths') or {}).get(which, '')))
+        path = str((self._state.get('paths') or {}).get(which, ''))
+        if self._remote():      # R73 R4: the folder is the core's
+            try:
+                messagebox.showinfo(self._get('ft_tab_pacsat'), self._get('ft_pb_open_remote').format(path or '?'),
+                                    parent=self._win)
+            except tk.TclError:
+                pass            # the window was closed meanwhile
+            return
+        ft_view.open_folder(path)
 
     def _help(self):
         try:
