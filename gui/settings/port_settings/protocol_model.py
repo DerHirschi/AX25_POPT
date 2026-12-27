@@ -52,7 +52,10 @@ EXPERT_RNR = (('rnr', 'parm_rnr_courtesy'), ('rnr_hold_s', 'parm_rnr_courtesy_ho
               ('rnr_own', 'parm_rnr_courtesy_own'))
 EXPERT_AX25 = EXPERT_ACK + EXPERT_GW + EXPERT_DIGI       # DEV-AX25 groups (not EAX/DAMA)
 EXPERT = EXPERT_EAX + EXPERT_SLAVE + EXPERT_MASTER + EXPERT_AX25
-FIELDS = MAIN + EXPERT + EXPERT_RNR     # RNR courtesy: shown on the main page (tab.py), not in the expert part
+# gap audit R71 (P99 B rule 7, DEV-AX25): T1 held on a foreign carrier (Dire Wolf DCD); on the AX.25 page beside the
+# T1 values (tab.py _build_ax25) - the expert page has no line left at 1280x720 (test_gui_port_expert_fit_themes)
+AX25_TIMER = (('t1_hold_dcd', 'parm_T1_hold_dcd'),)
+FIELDS = MAIN + EXPERT + EXPERT_RNR + AX25_TIMER    # RNR courtesy: on the main page (tab.py), not in the expert part
 KEY_OF = dict(FIELDS)
 CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES)
 FIELD_LABELS = {field: f't2e_{field}' for field, _key in FIELDS}

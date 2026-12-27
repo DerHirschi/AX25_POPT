@@ -664,6 +664,8 @@ class PortSetTab:
         t1_field('t1_min', 2, 0)
         t1_field('t1_max', 2, 2)
         t1_field('t1_jitter', 3, 0)
+        # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
+        self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
         label('pset_t2', 4, 0)
         self._t2_entry = entry('t2', 4, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
