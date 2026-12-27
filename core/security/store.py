@@ -27,11 +27,35 @@ from cfg.logger_config import logger
 
 MAX_EVENT_LINES_DAY = 100000    # event records per day (~15 MB) - flood of spoofed source IPs (review S4)
 MAX_AUDIT_LINES_DAY = 20000     # audit records per day
+# R73 (KOORDINATION after SECURITY>RECHTE-49 SOLL 1 b): one source - (service, action) of an audit record, e.g.
+# ('gui', 'net_command') - writes at most this share of MAX_AUDIT_LINES_DAY a day. A chatty remote GUI or a flood of
+# one kind (login_fail of one service) then never fills the day alone: the other lines (step_up, secret_read, a ban)
+# still reach the disk and audit_healthy() stays True. Over the quota: one 'audit_quota' line per source and day,
+# the rest of that source is dropped (counted in quota_dropped).
+AUDIT_SOURCE_SHARE = 0.25
 FLUSH_SEC = 5.0
 MIN_FREE_BYTES = 4 * 1024 * 1024    # audit_healthy(): less free space than this on the archive's disk = not healthy
 BEAT_MAX_S = 3 * FLUSH_SEC + 5.0    # the writer thread loops at least every FLUSH_SEC; older beat = stuck
 MAX_LOAD_LINES = 200000         # guard for one load_range() call
 NAMES = ('events', 'hours', 'actions', 'audit')
+
+
+def _source_limit() -> int:
+    """ audit records per source and day. Read at run time (tests change the constants). """
+    return max(1, int(MAX_AUDIT_LINES_DAY * AUDIT_SOURCE_SHARE))
+
+
+def _audit_source(obj) -> tuple:
+    """ (service, action) of an audit record; ('', '') for anything else (then one source of its own) """
+    if not isinstance(obj, dict):
+        return '', ''
+    return str(obj.get('service', ''))[:32], str(obj.get('action', ''))[:40]
+
+
+def _quota_line(source: tuple, limit: int, t: float) -> dict:
+    """ the one line per source and day when its quota is reached (service 'security', action 'audit_quota') """
+    return {'t': t, 'service': 'security', 'action': 'audit_quota', 'call': '', 'ip': '',
+            'detail': {'source': f'{source[0]}/{source[1]}', 'limit': int(limit)}}
 
 
 def _day_limit(name: str):
@@ -186,6 +210,8 @@ class SecurityStore:
         # audit_healthy() (SECURITY>PRP-67 SOLL 1): the last flush failed / the audit's day limit / writer alive
         self.write_ok = True
         self.audit_full_day = ''
+        self.quota_dropped = 0          # audit lines dropped by the quota per source (AUDIT_SOURCE_SHARE)
+        self.quota_full = set()         # today's sources over their quota: (service, action)
         self.beat = 0.0
 
     @property
@@ -227,7 +253,7 @@ class SecurityStore:
 
     def _writer(self):
         buffer, first, last_cleanup = {}, None, 0.0
-        day, day_lines, day_warned = '', {}, set()
+        day, day_lines, day_warned, src_lines = '', {}, set(), {}
         while True:
             self.beat = time.monotonic()        # before the wait: get() blocks at most FLUSH_SEC
             try:
@@ -243,9 +269,12 @@ class SecurityStore:
                     name, obj = item
                     today = time.strftime('%Y-%m-%d')
                     if today != day:
-                        day, day_lines, day_warned = today, {}, set()
+                        day, day_lines, day_warned, src_lines = today, {}, set(), {}
+                        self.quota_full = set()
                     limit = _day_limit(name)
-                    if limit is not None and day_lines.get(name, 0) >= limit:
+                    if name == 'audit' and self._over_quota(obj, src_lines, buffer, day_lines, limit):
+                        first = first or time.monotonic()
+                    elif limit is not None and day_lines.get(name, 0) >= limit:
                         self.dropped += 1
                         if name == 'audit':
                             self.audit_full_day = day
@@ -276,6 +305,29 @@ class SecurityStore:
                     buffer, first = {}, None        # do not retry a broken buffer forever
             if stop:
                 return
+
+    def _over_quota(self, obj, src_lines: dict, buffer: dict, day_lines: dict, limit) -> bool:
+        """ True when this audit record is dropped by its source's quota (the writer thread only). The first time
+        a source reaches it today, one 'audit_quota' line goes into the buffer instead - inside the day limit. """
+        source = _audit_source(obj)
+        count = src_lines.get(source, 0)
+        quota = _source_limit()
+        if count < quota:
+            src_lines[source] = count + 1
+            return False
+        self.dropped += 1
+        self.quota_dropped += 1
+        if source in self.quota_full:
+            return True
+        self.quota_full.add(source)
+        logger.warning(f'Security: audit quota of {quota} lines per day reached for {source[0]}/{source[1]}, '
+                       f'more of it are dropped today')
+        if limit is None or day_lines.get('audit', 0) < limit:
+            ent = _quota_line(source, quota, float(obj.get('t') or time.time()) if isinstance(obj, dict) else time.time())
+            line = json.dumps(ent, separators=(',', ':'), ensure_ascii=False, default=str)
+            buffer.setdefault(f'audit_{month_key(ent["t"])}.jsonl', []).append(line)
+            day_lines['audit'] = day_lines.get('audit', 0) + 1
+        return True
 
     def _flush(self, buffer: dict):
         try:
