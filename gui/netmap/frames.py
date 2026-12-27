@@ -22,6 +22,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
 from gui.netmap import model, styles
@@ -437,10 +438,7 @@ class LagebildFrame(_NetFrame):
         if not self._compact and self.near_var.get():
             menu.add_command(label=self.s('nm_f_near_clear'), command=self.near_clear)
         menu.add_command(label=self.s('nm_zoom_fit'), command=self.schema.zoom_fit)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)       # keeps the grab on X11: a click beside closes it
 
     def route_to(self, call: str):
         self.dest_var.set(call)

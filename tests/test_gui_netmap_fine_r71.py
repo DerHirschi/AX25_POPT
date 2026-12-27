@@ -407,6 +407,20 @@ class TestFwdC4(_Fwd):
         self.assertEqual(self.f.findings_btn.winfo_manager(), '')
 
 
+class TestStationMenuPopup(_Lagebild):
+    def test_right_click_menu_opens_through_the_popup_helper(self):
+        # test_gui_popup: every menu through guiCL_popup.popup_menu (X11 keeps the grab, a click beside closes it)
+        from unittest import mock
+        ev = type('E', (), {'x_root': 10, 'y_root': 20})()
+        with mock.patch('gui.netmap.frames.popup_menu') as pop:
+            self.f._station_menu('MD3NOD', ev)
+        menu, x, y = pop.call_args[0]
+        self.assertEqual((x, y), (10, 20))
+        labels = [menu.entrycget(i, 'label') for i in range(menu.index('end') + 1)]
+        self.assertIn(self.f.s('nm_zoom_fit'), labels)
+        self.assertTrue(any('MD3NOD' in label for label in labels))
+
+
 class TestLagebildMark(_Lagebild):
     def test_mark_shows_the_surroundings_and_empty_keeps_the_filter(self):
         self.loaded()
