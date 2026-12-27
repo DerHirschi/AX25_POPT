@@ -132,6 +132,22 @@ def loopback_address(host: str, port: int):
     return addrs[0]
 
 
+def plain_address(host: str, port: int):
+    """ N199 (home network without TLS): the address to connect to without TLS - the name resolved, and only if
+    every address it resolves to is a private one (core.security.private_source: loopback, 10/8, 172.16/12,
+    192.168/16, link-local, fc00::/7; never CGNAT or a public one), so the password never goes in clear text
+    to the internet; None otherwise (fail closed) """
+    try:
+        from core.security.private_source import is_private_source
+        infos = socket.getaddrinfo(str(host).strip().strip('[]'), port, type=socket.SOCK_STREAM)
+        addrs = [info[4][0] for info in infos]
+        if not addrs or not all(is_private_source(a) is True for a in addrs):
+            return None
+    except Exception:       # noqa: BLE001 - no name, no helper, any error: no plain connection
+        return None
+    return addrs[0]
+
+
 def _is_ip(host: str) -> bool:
     try:
         ipaddress.ip_address(str(host).strip('[]'))
@@ -156,9 +172,9 @@ class _Conn:
     def open(self, timeout: float = CONNECT_TIMEOUT_S):
         target = self.host.strip('[]')
         if not self.tls:
-            target = loopback_address(self.host, self.port)
-            if target is None:          # never plain to an address outside this computer
-                raise ConnectionRefusedError('plain HTTP only to this computer')
+            target = plain_address(self.host, self.port)
+            if target is None:          # N199: never plain to an address outside the home network
+                raise ConnectionRefusedError('plain HTTP only to this computer or the home network')
         sock = socket.create_connection((target, self.port), timeout=timeout)
         try:
             if self.tls:
@@ -366,8 +382,8 @@ class NetClient(UiClient):
 
     def _login_steps(self, gen, call, password) -> tuple:
         """ (info, '') or (info or None, 'Class: text'); nothing of the password in either """
-        if not self.tls and loopback_address(self.host, self.port) is None:
-            return None, 'Refused: TLS is needed outside this computer'
+        if not self.tls and plain_address(self.host, self.port) is None:
+            return None, 'Refused: without TLS only this computer or home network addresses'
         try:
             ctl = self._open()
         except CertProblem as ex:

@@ -90,9 +90,21 @@ def check(profile) -> list:
         errors.append(('port', 'rcon_err_port'))
     if not _valid_call(profile.get('call', '')):
         errors.append(('call', 'rcon_err_call'))
-    if host and valid_host(host) and not is_loopback(host) and not profile.get('tls'):
-        errors.append(('tls', 'rcon_err_tls'))      # fern_gui 2: another address only with TLS
+    if host and valid_host(host) and not is_loopback(host) and not profile.get('tls') and not _home_or_name(host):
+        errors.append(('tls', 'rcon_err_tls'))      # N199: without TLS only the home network (a name: at connect)
     return errors
+
+
+def _home_or_name(host: str) -> bool:
+    """ N199: without TLS a profile may name a private address or a host name; the client connects plain only if the
+    name resolves to private addresses (core/ui_port/net/client.plain_address). A public address: TLS needed """
+    import ipaddress
+    try:
+        ipaddress.ip_address(host.strip('[]').split('%')[0])
+    except ValueError:
+        return True
+    from core.security.private_source import is_private_source
+    return is_private_source(host.strip('[]')) is True
 
 
 def _valid_call(call) -> bool:

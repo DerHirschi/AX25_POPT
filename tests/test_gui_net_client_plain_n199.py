@@ -1,0 +1,63 @@
+"""
+N199 (home network without TLS), the client side: without TLS the remote GUI connects only to a target whose every
+address is a private one (core.security.private_source, the same list as the listener) - the password never goes
+in clear text to a public or CGNAT address. A profile without TLS may name a private address or a host name
+(resolved at the connect); a public address needs TLS. Addresses RFC 5737 / RFC 6598 / RFC 1918, port 10093.
+"""
+import unittest
+from unittest import mock
+
+from core.ui_port.net import client as nc
+from gui.remote_connect import connect_model as cm
+
+PORT = 10093
+
+
+class PlainAddress(unittest.TestCase):
+    def test_private_targets(self):
+        for host in ('127.0.0.1', '10.0.0.5', '192.168.1.20', '172.16.0.9', '[::1]'):
+            with self.subTest(host=host):
+                self.assertIsNotNone(nc.plain_address(host, PORT))
+
+    def test_public_and_cgnat_refused(self):
+        for host in ('203.0.113.5', '198.51.100.7', '100.64.0.1', '', 'not a host name!'):
+            with self.subTest(host=host):
+                self.assertIsNone(nc.plain_address(host, PORT))
+
+    def test_a_name_with_one_public_address_is_refused(self):
+        infos = [(2, 1, 6, '', ('10.0.0.5', PORT)), (2, 1, 6, '', ('203.0.113.5', PORT))]
+        with mock.patch('socket.getaddrinfo', return_value=infos):
+            self.assertIsNone(nc.plain_address('bbs.example', PORT))
+        with mock.patch('socket.getaddrinfo', return_value=infos[:1]):
+            self.assertEqual(nc.plain_address('bbs.example', PORT), '10.0.0.5')
+
+    def test_helper_error_fails_closed(self):
+        with mock.patch('core.security.private_source.is_private_source', side_effect=RuntimeError('x')):
+            self.assertIsNone(nc.plain_address('10.0.0.5', PORT))
+
+    def test_login_to_a_public_address_without_tls_sends_nothing(self):
+        client = nc.NetClient('203.0.113.5', PORT, tls=False)
+        with mock.patch('socket.create_connection', side_effect=AssertionError('no connection')):
+            info, error = client._login_steps(0, 'MD1ABC', 'not sent')
+        self.assertIsNone(info)
+        self.assertTrue(error.startswith('Refused'))
+
+
+class Profile(unittest.TestCase):
+    def errors(self, host, tls=False):
+        return [e[1] for e in cm.check({'host': host, 'port': PORT, 'tls': tls, 'call': 'MD1ABC'})]
+
+    def test_home_network_without_tls(self):
+        for host in ('10.0.0.5', '192.168.1.20', 'bbs.example', '127.0.0.1'):
+            with self.subTest(host=host):
+                self.assertNotIn('rcon_err_tls', self.errors(host))
+
+    def test_public_needs_tls(self):
+        for host in ('203.0.113.5', '100.64.0.1'):
+            with self.subTest(host=host):
+                self.assertIn('rcon_err_tls', self.errors(host))
+                self.assertNotIn('rcon_err_tls', self.errors(host, tls=True))
+
+
+if __name__ == '__main__':
+    unittest.main()
