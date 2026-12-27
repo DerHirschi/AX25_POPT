@@ -1,0 +1,47 @@
+# Nápověda CLI PoPT (fs, cz) - řádky <= 79 znaků, viz data/help/README.txt
+@short Oblast souborů: zobrazit a stáhnout soubory
+@syntax FS
+@syntax FS <příkaz> [název]
+FS otevře oblast souborů této stanice (pokud ji sysop povolí).
+Výzva FS:/složka> - příkazy jako u OpenBCM filesurf:
+ DIR [složka]   zobrazit soubory    CD <složka> | .. | /  změnit složku
+ GET <soubor>   stáhnout: DIDADIT, pokud ho tvá stanice hlásí, jinak AutoBIN
+ BGET <soubor>  AutoBIN (také RPRG)   YGET <soubor>  YAPP (také RYAPP)
+ DGET <soubor>  DIDADIT               INFO <soubor>  velikost a datum
+ NEW [dny]      nové soubory (výchozí 7 dní)
+ QUIT           opustit oblast        //<příkaz>  běžný příkaz CLI
+FS <příkaz> provede jeden příkaz bez režimu, např. FS GET ctime.txt
+Před YGET spusť příjem YAPP v terminálu. Počet souborů za hodinu a velikost
+omezuje sysop.
+Nahrávání (jen po přihlášení SYS, pokud to sysop povolí):
+ PUT [název]    poslat jeden soubor (YPUT/WYAPP, BPUT/WPRG, DPUT určují
+                protokol); pak do 120 s soubor poslat
+ UPL            vlastní nahrané soubory čekající na uvolnění
+ UDEL <soubor>  smazat vlastní nahraný soubor
+Nahrané soubory zůstávají v karanténě, dokud je sysop neuvolní příkazem
+RELEASE <call> <soubor> do aktuální složky.
+Server YAPP (pokud to sysop povolí): terminál YAPP může soubor vyžádat i bez
+FS ("Receive Init" s cestou od kořene, např. mapy/jo40.png). Platí stejné
+meze jako u YGET.
+Soukromé soubory (pokud je sysop nabízí, jen po přihlášení SYS):
+ PRIVAT/        složka se soubory jen pro tvou značku (bez SSID).
+                Název PRIVAT je ve všech jazycích stejný.
+ GET PRIVAT/<soubor>, INFO PRIVAT/<soubor>, UDEL PRIVAT/<soubor>, CD PRIVAT
+Soukromé znamená jen: není v seznamu ostatních. NEZNAMENÁ to důvěrné:
+rádio je otevřené a nešifrované, každý přenos (GET, BGET, YGET) lze číst
+jako prostý text. Server YAPP soukromé soubory nikdy nenabízí.
+Sysop: RELEASE <call> <soubor> TO <cílová značka> přesune nahraný soubor
+do složky PRIVAT cíle (data/ft_share_private/<CALL>/). Pozor: má-li SSID
+(např. MD1ABC-7) v UserDB vlastní heslo SYS jiné osoby, vidí tato osoba
+soukromé soubory MD1ABC.
+Vysílání PACSAT (jen s právem pacsat_tx, po přihlášení SYS):
+ PACSAT <soubor>          vložit soubor ze složky do vysílání
+ PACSAT PRIVAT/<soubor>   vlastní soukromý soubor
+ PACSAT UPL/<soubor>      vlastní dokončený soubor z karantény
+ PACSAT [LIST]  vlastní vysílání        PACSAT DEL <název>  stáhnout
+Server vysílá soubor s tvou značkou jako odesílatelem. Meze: velikost,
+počet za den, místo pro všechny uživatele (sysop: záložka PACSAT).
+Sysop: právo pacsat_tx se dává jen pro jednu značku v UserDB, nikdy přes
+úroveň ani přes "all" (ani pro adminy). Za obsah ve vysílání odpovídá
+stanice: kdo dá pacsat_tx, povoluje vysílání bez předchozí kontroly. Každé
+vysílání se hlásí (upozornění, log).

@@ -1,0 +1,49 @@
+# Aide CLI PoPT (fs, fr) - lignes <= 79 caractères, voir data/help/README.txt
+@short Zone de fichiers : lister et récupérer des fichiers
+@syntax FS
+@syntax FS <commande> [nom]
+FS ouvre la zone de fichiers de cette station (si le sysop l'autorise).
+Invite FS:/dossier> - les commandes comme le filesurf d'OpenBCM :
+ DIR [dossier]  lister les fichiers  CD <dossier> | .. | /  changer de dossier
+ GET <fichier>  récupérer : DIDADIT si ta station l'annonce, sinon AutoBIN
+ BGET <fichier> AutoBIN (aussi RPRG)   YGET <fichier>  YAPP (aussi RYAPP)
+ DGET <fichier> DIDADIT                INFO <fichier>  taille et date
+ NEW [jours]    nouveaux fichiers (7 jours par défaut)
+ QUIT           quitter la zone   //<commande>  commande CLI normale
+FS <commande> exécute une commande sans le mode, p. ex. FS GET lisezmoi.txt
+Lance la réception YAPP de ton terminal avant YGET. Le sysop limite les
+fichiers par heure et la taille des fichiers.
+Dépôt (seulement après le login SYS, si le sysop l'autorise) :
+ PUT [nom]      envoyer un fichier (YPUT/WYAPP, BPUT/WPRG, DPUT nomment le
+                protocole) ; puis l'envoyer dans les 120 s
+ UPL            propres dépôts en attente de libération
+ UDEL <fichier> effacer un propre dépôt
+Les dépôts restent en quarantaine jusqu'à ce que le sysop les libère avec
+RELEASE <call> <fichier> dans le dossier courant.
+Serveur YAPP (si le sysop l'autorise) : un terminal YAPP peut aussi demander
+un fichier sans FS (« Receive Init » avec le chemin depuis la racine, p. ex.
+cartes/jo40.png). Les mêmes limites que pour YGET s'appliquent.
+Fichiers privés (si le sysop les propose, seulement après le login SYS) :
+ PRIVAT/        dossier de fichiers pour ton seul indicatif (sans SSID).
+                Le nom PRIVAT reste le même dans toutes les langues.
+ GET PRIVAT/<fichier>, INFO PRIVAT/<fichier>, UDEL PRIVAT/<fichier>, CD PRIVAT
+Privé signifie seulement : pas dans la liste des autres. Cela ne signifie
+PAS confidentiel : la radio est ouverte et non chiffrée, tout transfert
+(GET, BGET, YGET) se lit en clair. Le serveur YAPP n'offre jamais de
+fichiers privés.
+Sysop : RELEASE <call> <fichier> TO <call cible> place un dépôt dans le
+dossier PRIVAT de la cible (data/ft_share_private/<CALL>/). Attention : si
+un SSID (p. ex. MD1ABC-7) a dans la UserDB son propre mot de passe SYS
+d'une autre personne, cette personne voit les fichiers privés de MD1ABC.
+Diffusion PACSAT (seulement avec le droit pacsat_tx, après le login SYS) :
+ PACSAT <fichier>         mettre un fichier du dossier en diffusion
+ PACSAT PRIVAT/<fichier>  propre fichier privé
+ PACSAT UPL/<fichier>     propre dépôt complet de la quarantaine
+ PACSAT [LIST]  propres diffusions      PACSAT DEL <nom>  retirer
+Le serveur envoie le fichier avec ton indicatif comme source. Limites :
+taille, nombre par jour, place pour tous les utilisateurs (sysop : onglet
+PACSAT).
+Sysop : le droit pacsat_tx n'existe que par indicatif dans la UserDB,
+jamais par un niveau ni par « all » (pas même pour les admins). La station
+répond du contenu sur les ondes : qui donne pacsat_tx autorise l'émission
+sans contrôle préalable. Chaque diffusion est signalée (notification, log).
