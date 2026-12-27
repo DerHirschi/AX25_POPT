@@ -142,19 +142,39 @@ class LiveNotReadable(Base):
 
 @unittest.skipUnless(there() and has_confirm(), 'remote_gpio.confirm_unknown not built yet')
 class LiveNotReadableConfirmed(Base):
-    """ the sysop takes 17, 18 and 0 despite the unknown state at the core's computer """
+    """ KOORDINATION 27.12.: the sysop's confirmation at the core's computer frees the pin, a usual bus pin too
+        (there is no bus pin list any more); BCM 0/1, pins PoPT holds (1-Wire, DCD, DW, automation) and a readable
+        live ALT stay locked """
     LIVE = 'broken'
-    CONFIRM = (PLAIN, 18, 0)
+    CONFIRM = (PLAIN, 18, 0, 4)
+    ONEWIRE = [4]
 
-    def test_confirmed_plain_pin_free(self):
-        self.assert_free(PLAIN, 'confirmed at the core')
+    def test_confirmed_pins_free(self):
+        for p in (PLAIN, 18):
+            with self.subTest(pin=p):
+                self.assert_free(p, 'confirmed at the core')
 
-    def test_confirmed_bus_and_fixed_pins_stay_locked(self):
-        self.assert_locked(18, 'usual bus pin, unknown live state')
+    def test_fixed_and_popt_pins_stay_locked(self):
         self.assert_locked(0, 'ID EEPROM')
+        self.assert_locked(4, '1-Wire of PoPT')
 
     def test_unconfirmed_stays_locked(self):
-        self.assert_locked(22 if 22 in self.PINS else 12, 'not confirmed')
+        self.assert_locked(12, 'not confirmed')
+
+
+class RemoteConfirmNever(unittest.TestCase):
+    """ a confirmation from the net never counts (DEV-Core R72): gpio_cfg with taken_despite over cfg.set from the
+        net is refused - the pin settings are local only """
+
+    def test_net_cannot_confirm(self):
+        from types import SimpleNamespace
+        from core.ui_port import net_admin as na
+        from core.ui_port.commands import COMMANDS
+        value = conf_for([PLAIN], confirm=(PLAIN,)) if has_confirm() else \
+            {f'pin_{PLAIN}': {'pin': PLAIN, 'taken_despite': ['unknown']}}
+        why = na.refusal(COMMANDS['cfg.set'], 'net', 'admin', {'area': 'gpio_cfg', 'value': value},
+                         SimpleNamespace(account='MD5ADM'))
+        self.assertTrue(why, 'cfg.set gpio_cfg from the net must be refused')
 
 
 @unittest.skipUnless(there() and has_confirm(), 'remote_gpio.confirm_unknown not built yet')
