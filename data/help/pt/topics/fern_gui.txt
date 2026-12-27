@@ -30,6 +30,11 @@ Entrada com o indicativo e a palavra-passe do System-Web (base de
 utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
 viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
 computador.
+Se várias pessoas entram com o mesmo indicativo (por exemplo um indicativo de
+clube, também com SSID diferentes), são para a GUI remota uma só conta. Veem e
+operam as mesmas ligações próprias e partilham os limites: no máximo 3 ligações
+e o mesmo travão de envio. Quem precisa de ligações e direitos separados recebe
+uma entrada própria com o seu indicativo.
 Na GUI remota só um admin opera ligações: escrever, ligar, desligar, linkholder
 e comandos remotos. Um operator só define RNR, e só em ligações próprias ou
 recebidas; em ligações de um admin, de forward e de sysop o núcleo recusa

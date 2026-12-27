@@ -27,6 +27,11 @@ ponownie.
 Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
 prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
 stację, admin może prawie wszystko jak tutaj przy komputerze.
+Jeśli kilka osób loguje się tym samym znakiem (np. znakiem klubowym, także z
+różnymi SSID), są dla zdalnego GUI jednym kontem. Widzą i obsługują te same
+własne połączenia i dzielą limity: najwyżej 3 połączenia i ten sam hamulec
+nadawania. Kto potrzebuje osobnych połączeń i praw, dostaje własny login z
+własnym znakiem.
 Połączenia obsługuje ze zdalnego GUI tylko admin: pisanie, łączenie,
 rozłączanie, linkholder i polecenia zdalne. Operator ustawia tam tylko RNR, i
 tylko przy własnych lub przychodzących połączeniach; przy połączeniach admina,

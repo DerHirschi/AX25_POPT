@@ -25,6 +25,11 @@ spojení i s otiskem, při dalším připojení se otisk potvrdí znovu.
 Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
 práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
 admin smí skoro vše jako zde u počítače.
+Přihlásí-li se více osob stejnou značkou (např. klubovou značkou, i s různými
+SSID), jsou pro vzdálené GUI jedním účtem. Vidí a obsluhují stejná vlastní
+spojení a sdílejí limity: nejvýše 3 spojení a stejnou brzdu vysílání. Kdo
+potřebuje oddělená spojení a práva, dostane vlastní přihlášení s vlastní
+značkou.
 Spojení obsluhuje ze vzdáleného GUI jen admin: psaní, spojení, odpojení,
 linkholder a vzdálené příkazy. Operator tam nastaví jen RNR, a jen u vlastních
 nebo příchozích spojení; u spojení admina, forwardu a sysopa jádro odmítne i

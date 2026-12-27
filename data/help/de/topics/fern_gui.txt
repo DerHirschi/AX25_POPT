@@ -29,6 +29,12 @@ er neu bestätigt.
 Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
 Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
 die Station, admin darf fast alles wie hier am Rechner.
+Melden sich mehrere Personen mit demselben Rufzeichen an (z. B. einem
+Klubrufzeichen, auch mit verschiedenen SSIDs), sind sie für die Fern-GUI ein
+Konto. Sie sehen und bedienen dieselben eigenen Verbindungen und teilen sich
+die Grenzen: höchstens 3 Verbindungen und dieselbe Sendedrossel. Wer getrennte
+Verbindungen und Rechte braucht, bekommt einen eigenen Login mit dem eigenen
+Rufzeichen.
 Verbindungen bedient aus der Fern-GUI nur ein admin: schreiben, verbinden,
 trennen, Linkholder und Fernbefehle. Ein operator setzt dort nur RNR, und nur
 bei eigenen oder eingehenden Verbindungen; bei Verbindungen eines admin,

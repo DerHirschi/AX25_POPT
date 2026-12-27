@@ -29,6 +29,11 @@ again.
 Log in with the call and the System-Web password (user DB, tab "Remote
 rights"). The role of the call holds: viewer only reads, operator runs the
 station, admin may do almost everything as here at the computer.
+If several people log in with the same call (for example a club call, also with
+different SSIDs), they are one account for the remote GUI. They see and work
+the same own connections and share the limits: at most 3 connections and the
+same send brake. Whoever needs separate connections and rights gets a login of
+their own with their own call.
 From a remote GUI only an admin works connections: writing, connecting,
 disconnecting, link holder and remote commands. An operator only sets RNR
 there, and only on own or incoming connections; on connections of an admin,

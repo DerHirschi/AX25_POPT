@@ -30,6 +30,11 @@ die opnieuw bevestigd.
 Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
 rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
 bedient het station, admin mag bijna alles zoals hier aan de computer.
+Melden meerdere personen zich aan met dezelfde roepnaam (bijv. een
+clubroepnaam, ook met verschillende SSID's), dan zijn ze voor de Fern-GUI één
+account. Ze zien en bedienen dezelfde eigen verbindingen en delen de grenzen:
+hoogstens 3 verbindingen en dezelfde zendrem. Wie aparte verbindingen en
+rechten nodig heeft, krijgt een eigen login met de eigen roepnaam.
 Verbindingen bedient vanuit de Fern-GUI alleen een admin: schrijven, verbinden,
 verbreken, linkholder en commando's op afstand. Een operator zet daar alleen
 RNR, en alleen bij eigen of inkomende verbindingen; bij verbindingen van een

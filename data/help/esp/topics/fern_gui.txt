@@ -29,6 +29,11 @@ Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
 pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
 operator maneja la estación, admin puede casi todo como aquí en el
 ordenador.
+Si varias personas entran con el mismo indicativo (por ejemplo un indicativo de
+club, también con SSID distintos), para la GUI remota son una sola cuenta. Ven
+y manejan las mismas conexiones propias y comparten los límites: como mucho 3
+conexiones y el mismo freno de envío. Quien necesita conexiones y derechos
+separados recibe un acceso propio con su propio indicativo.
 Desde la GUI remota solo un admin maneja las conexiones: escribir, conectar,
 desconectar, linkholder y comandos remotos. Un operator solo pone RNR allí, y
 solo en conexiones propias o entrantes; en conexiones de un admin, de forward y

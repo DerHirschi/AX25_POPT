@@ -31,6 +31,12 @@ Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
 onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
 seulement, operator conduit la station, admin peut presque tout comme ici à
 l’ordinateur.
+Si plusieurs personnes se connectent avec le même indicatif (par exemple un
+indicatif de club, aussi avec des SSID différents), elles forment un seul
+compte pour la GUI distante. Elles voient et conduisent les mêmes connexions
+propres et partagent les limites : au plus 3 connexions et le même frein
+d’envoi. Qui a besoin de connexions et de droits séparés reçoit un login propre
+avec son propre indicatif.
 Depuis la GUI distante, seul un admin conduit les connexions : écrire,
 connecter, déconnecter, linkholder et commandes à distance. Un operator n’y
 règle que RNR, et seulement sur ses connexions ou les entrantes ; sur les

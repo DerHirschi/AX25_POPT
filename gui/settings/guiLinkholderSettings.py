@@ -10,6 +10,7 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import core_link
 from gui.guiMain.chan_refusal import chan_call
 
@@ -74,6 +75,8 @@ class LinkHolderSettings(tk.Toplevel):
                                            )
 
         self.l_holder_chk.place(x=_x, y=_y)
+        # KOORDINATION R73: when it stays silent - a tooltip, no new line in the window (user N198)
+        Tooltip(self.l_holder_chk, lambda: self._getTabStr('linkholder_when_tip'), focus=False)
 
         # Intervall
         x = 320
