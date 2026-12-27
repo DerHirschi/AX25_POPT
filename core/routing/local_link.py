@@ -241,11 +241,13 @@ def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1,
 
 
 def _pair_running(popt, own: str, dest: str) -> bool:
-    """ a local link own > dest that has not ended yet (one per pair, as an AX.25 connection) """
+    """ a local link own > dest that has not ended yet (one per pair, as an AX.25 connection). The uplinks of the
+    BBS forward over the own node (onward_detect, connect_outgoing without dest) do not count: they are no local
+    connect, and while one ran or hung the sysop's local connect to the node was refused (PRIO 115, live 2.127.91) """
     for session in list(getattr(popt.connection_manager, 'l4_sessions', {}).values()):
         if getattr(session, 'net_label', '') != 'local' or session.is_disco():
             continue
-        if getattr(session, 'is_incoming_conn', False):
+        if getattr(session, 'is_incoming_conn', False) or getattr(session, 'onward_detect', False) is True:
             continue
         if norm_call(session.my_call_str) == own and norm_call(session.to_call_str) == dest:
             return True
