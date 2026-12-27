@@ -110,6 +110,46 @@ class TestLocalConnect(Base):
         self.assertTrue(uplink.onward_detect)
 
 
+class TestNoSysopByCall(Base):
+    """ SECURITY>CORE-83 SOLL 1: a local connect from an own station gives the target no sysop right by the call
+    alone - not even when the caller is the BBS sysop call: SYS only after the login (is_auth), rights only as
+    is_cli_right gives them without login (the same rule as on every other connect) """
+
+    def station_cli(self, session, rights):
+        from cli.cli_main.cliMain import DefaultCLI
+        probe = object.__new__(DefaultCLI)
+        probe._connection = session
+        probe._logTag = 'test: '
+        probe._BaycomAuth_srv = None            # no SYS login yet
+        probe.rights_manager = rights
+        return probe
+
+    def test_target_needs_the_login(self):
+        from unittest import mock
+        from cfg.popt_config import POPT_CFG
+        asked = []
+
+        class Rights:
+            def is_blocked(self, call):
+                return False
+
+            def is_cli_right(self, call, right, is_auth, level=''):
+                asked.append((call, right, is_auth))
+                return False
+        with mock.patch.object(POPT_CFG, 'get_BBS_cfg', return_value=dict(user=BOX, sysop=TERM)):
+            uplink, err = self.local(own=TERM, dest=BOX)      # the terminal call is the BBS sysop call
+            self.assertEqual(err, '')
+            target = uplink._wire
+            cli_ = self.station_cli(target, Rights())
+            self.assertFalse(cli_.conn_call_unproven())        # an own station: its call is proven
+            self.assertFalse(cli_.sysop_right())                # SYS: only after the login
+            self.assertFalse(cli_.is_sysop_login)
+            self.assertFalse(cli_.is_sysop_auth)
+        self.assertTrue(asked)
+        self.assertEqual({a[2] for a in asked}, {False})        # every right asked without login
+        self.assertEqual({a[0] for a in asked}, {TERM})
+
+
 class TestFacade(Base):
     def setUp(self):
         Base.setUp(self)
