@@ -655,8 +655,10 @@ class ConverseHost:
         if old == new:
             # personal text; '@' or empty clears (spec; TNN keeps the old text)
             ru.pers = '' if pers in ('', '@') else pers
+            self.pers_store.learn(name, host, pers=ru.pers, pers_max=hp.TEXT_LEN)
         elif new >= 0 and pers and pers != '@':
             ru.pers = pers
+            self.pers_store.learn(name, host, pers=pers, pers_max=hp.TEXT_LEN)
         if old >= 0 and old != new:
             ru.channels.pop(old, None)
             ru.join_time.pop(old, None)
@@ -888,6 +890,7 @@ class ConverseHost:
         if ru is None or ru.pers == text:
             return
         ru.pers = text
+        self.pers_store.learn(name, host, pers=text, pers_max=hp.TEXT_LEN)
         for number in list(ru.channels):
             self._user_change(ru, number, number, text or '@', when=self._clock(), src_link=link)
 
@@ -904,6 +907,8 @@ class ConverseHost:
             ru.nick = nick
         if text and text != '~~':
             ru.pers = text
+        self.pers_store.learn(name, host, nick=ru.nick or None, pers=(text if text and text != '~~' else None),
+                              pers_max=hp.TEXT_LEN)
         # TNN: not passed on
 
     def _h_dest(self, link, a):

@@ -9,16 +9,18 @@ Host links (V2b): configured partners (POPT_CFG converse 'host_links', master sw
 type 'convers'. Transport only; the protocol is in converse/hostcmds.py.
 """
 import logging
+import os
 import threading
 import time
 import weakref
 
 from cli.cli_send import send_cli
-from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
+from cfg.constant import CFG_data_path, LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.converse_const import HOST_LIMITS
 from converse.engine import ConverseEngine
+from converse.pers_store import FILE_NAME as PERS_FILE_NAME
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
     MAX_HOST_LINKS, converse_local_entry
 from converse.permlinks import PermLinks, LOOP_REASON
@@ -74,6 +76,8 @@ class ConverseShutdownStep(ShutdownStep):
 
 
 class LocalConverse:
+    PERS_FILE = os.path.join(CFG_data_path, PERS_FILE_NAME)
+
     def __init__(self, port_handler=None, hostname: str = '', limits: dict = None, clock=time.time):
         logger.info("Local-Converse: Init")
         self._port_handler = port_handler
@@ -87,6 +91,9 @@ class LocalConverse:
         self._engine.audit_hook = self._ban_audit
         self._engine.restart_hook = self.restart_links
         self._engine.host_learned = self._host_learned
+        if port_handler is not None:
+            # R73 user bug: nick and personal text over a restart (a facade without PoPT: memory only)
+            self._engine.set_pers_path(self.PERS_FILE)
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()

@@ -11,6 +11,7 @@ from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
 from converse.hostlink import RemoteUser
+from converse.pers_store import clean as pers_clean
 
 # Allowed per-session charsets (/charset); names as Python codecs
 CHARSETS = {
@@ -518,7 +519,10 @@ class ConverseCommands:
         if not nick:
             self._emit(user, f"*** Your nickname is {user.nick or '(none)'}.\r")
             return
-        nick = nick[:NAME_MAX]
+        nick = pers_clean(nick, NAME_MAX)
+        if not nick:
+            self._emit(user, f"*** Your nickname is {user.nick or '(none)'}.\r")
+            return
         other = self.find_user(nick)
         if other is None and self.name_of(nick) != nick.lower():
             other = self.find_login(self.name_of(nick))     # 'md2bbb-3' is md2bbb as well
@@ -526,11 +530,13 @@ class ConverseCommands:
             self._emit(user, f"*** Nickname {nick} is already in use.\r")
             return
         user.nick = nick
+        self.pers_store.set_local(user.name, nick=nick, nick_max=NAME_MAX)
         self._emit(user, f"*** Nickname set up: {nick}\r")
         self._links_nick(user)
 
     def _c_nonick(self, user, arg):
         user.nick = ''
+        self.pers_store.set_local(user.name, nick='')
         self._emit(user, "*** Nickname removed.\r")
 
     def _c_pers(self, user, arg):
@@ -547,9 +553,9 @@ class ConverseCommands:
             user.pers = ''
             self._emit(user, f"{ts}Personal text deleted.\r")
         else:
-            user.pers = arg[:PERS_MAX]
+            user.pers = pers_clean(arg, PERS_MAX)
             self._emit(user, f"{ts}Personal text and data set.\r")
-        self._pers_store[user.name] = user.pers
+        self.pers_store.set_local(user.name, pers=user.pers, pers_max=PERS_MAX)
         self._user_change(user, user.channel, user.channel, user.pers or '@')
 
     def _c_prompt(self, user, arg):
