@@ -2378,6 +2378,27 @@ _TR_FT = {
         'Порти',
         'Puertos',
     ),
+    'ft_tip_share_private_enabled': (
+        'Na de SYS-login ziet een station de bestanden van zijn map data/ft_share_private/<CALL>/ als PRIVAT/ (nooit '
+        'via YAPP RI). Privé is niet vertrouwelijk: op de radio kan elke overdracht worden meegelezen.',
+        'Après la connexion SYS, une station voit les fichiers de son dossier data/ft_share_private/<CALL>/ comme '
+        'PRIVAT/ (jamais via YAPP RI). Privé ne veut pas dire confidentiel : sur les ondes, tout transfert peut être '
+        'lu.',
+        'Po přihlášení SYS vidí stanice soubory své složky data/ft_share_private/<CALL>/ jako PRIVAT/ (nikdy přes '
+        'YAPP RI). Soukromé neznamená důvěrné: na rádiu lze každý přenos číst.',
+        'Po logowaniu SYS stacja widzi pliki swojego folderu data/ft_share_private/<CALL>/ jako PRIVAT/ (nigdy przez '
+        'YAPP RI). Prywatne nie znaczy poufne: w eterze każdą transmisję można odczytać.',
+        'Após o login SYS, uma estação vê os ficheiros da sua pasta data/ft_share_private/<CALL>/ como PRIVAT/ (nunca '
+        'por YAPP RI). Privado não é confidencial: no ar qualquer transferência pode ser lida.',
+        'Dopo il login SYS una stazione vede i file della sua cartella data/ft_share_private/<CALL>/ come PRIVAT/ (mai '
+        'via YAPP RI). Privato non vuol dire riservato: via radio ogni trasferimento si può leggere.',
+        'После входа SYS станция видит файлы своей папки data/ft_share_private/<CALL>/ как PRIVAT/ (никогда через '
+        'YAPP RI). Личное не значит конфиденциальное: в эфире любую передачу можно прочитать.',
+        'Після входу SYS станція бачить файли своєї теки data/ft_share_private/<CALL>/ як PRIVAT/ (ніколи через '
+        'YAPP RI). Приватне не означає конфіденційне: в ефірі будь-яку передачу можна прочитати.',
+        'Tras el login SYS, una estación ve los ficheros de su carpeta data/ft_share_private/<CALL>/ como PRIVAT/ '
+        '(nunca por YAPP RI). Privado no es confidencial: en el aire cualquier transferencia se puede leer.',
+    ),
     'ft_tip_pb_rx_ports': (
         "Poortnummers, gescheiden door komma's. Geen poort = geen ontvangst.",
         'Numéros de port, séparés par des virgules. Aucun port = aucune réception.',

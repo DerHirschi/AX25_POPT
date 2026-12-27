@@ -226,6 +226,13 @@ _DE_EN = {
     'ft_f_share_upload_max_file_kb': ('Upload: größte Datei', 'Upload: largest file'),
     'ft_f_share_private_enabled': ('Private Dateien je Rufzeichen (PRIVAT/, nur nach SYS-Login)',
                                    'Private files per call (PRIVAT/, only after the SYS login)'),
+    # R74 H6 (GUI audit R72): the tooltip of the switch, as the schema's help (cfg/schema/ft.py)
+    'ft_tip_share_private_enabled': ('Nach dem SYS-Login sieht eine Station die Dateien ihres Ordners '
+                                     'data/ft_share_private/<CALL>/ als PRIVAT/ (nie über YAPP RI). Privat heißt nicht '
+                                     'vertraulich: auf Funk ist jede Übertragung mitlesbar.',
+                                     'After the SYS login a station sees the files of its folder '
+                                     'data/ft_share_private/<CALL>/ as PRIVAT/ (never over YAPP RI). Private is not '
+                                     'confidential: every transfer on the air can be read.'),
     'ft_f_share_upload_call_kb': ('Upload: je Rufzeichen', 'Upload: per call'),
     'ft_f_share_upload_total_kb': ('Upload: Quarantäne gesamt', 'Upload: whole quarantine'),
     'ft_f_pb_rx_enabled': ('PACSAT-Dateien sammeln', 'Collect PACSAT files'),
