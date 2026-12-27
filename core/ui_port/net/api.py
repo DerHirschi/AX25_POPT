@@ -499,7 +499,7 @@ class GuiApi:
             if login.client_id == client_id and client_id:
                 why, fingerprint = self._account_fn(login.call)
                 if not why:
-                    login.fingerprint = fingerprint
+                    self.store.set_fingerprint(login, fingerprint)     # under the store's lock (WEB-47 KANN 1)
                 continue
             self.store.end(login, 'password_changed')
 

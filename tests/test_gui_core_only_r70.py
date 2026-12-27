@@ -97,6 +97,15 @@ class TestPasswordChanged(Admins):
         self.assertEqual(self.alive(), [ADM, OTHER])
         self.assertEqual(self.req('call', self.a1['token'], {'name': 'zzgui.mark'})[0], 200)      # still in
 
+    def test_fingerprint_set_under_the_lock(self):
+        """ SECURITY>WEB-47 KANN 1: through the store, and only for a login that is still there """
+        login = [lg for lg in self.api.store.logins() if lg.call == ADM][0]
+        with mock.patch.object(self.api.store, 'set_fingerprint', wraps=self.api.store.set_fingerprint) as spy:
+            clients.password_changed(ADM, self.a1['client_id'])
+        spy.assert_called_once()
+        self.api.store.end(login, 'test')
+        self.assertFalse(self.api.store.set_fingerprint(login, ('admin', 'h9')))
+
     def test_without_hook_every_login_of_the_account_ends(self):
         clients.set_password_changed_hook(None)
         self.acc.users[ADM][2] = self.acc.users[ADM2][2] = 'h4-new'

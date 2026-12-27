@@ -213,6 +213,14 @@ class TokenStore:
         with self._lock:
             self._end(login, why)
 
+    def set_fingerprint(self, login, fingerprint) -> bool:
+        """ under the lock (SECURITY>WEB-47 KANN 1): the new account fingerprint of a login that is still there """
+        with self._lock:
+            if self._logins.get(login.token_hash) is not login:
+                return False
+            login.fingerprint = fingerprint
+            return True
+
     def conn_closed(self, conn_key):
         """ a connection of the listener closed: its control connection ends the login, an event connection only
         loses its binding (a new ticket binds the next one, §4.2) """
