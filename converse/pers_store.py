@@ -46,12 +46,12 @@ def clean(text, limit: int) -> str:
 
 
 def looks_like_call(name: str) -> bool:
-    """ a valid AX.25 call without SSID, as the project's call check takes it (core.net_inventory.validate.
-        normalize_call: 1..6 letters/digits - CB calls without a digit and numbers like '12' too): only such names are
-        learned from the net (SECURITY>CORE-116 KANN 1, an invented name of a flood never fills the book) """
-    from core.net_inventory.validate import normalize_call
-    name = str(name or '')
-    return '-' not in name and bool(normalize_call(name))
+    """ a valid AX.25 call without SSID, by the call check of the login and the UserDB (fnc.ax25_fnc.
+        validate_ax25Call: CB calls without a digit and numbers like '12' too): only such names are learned from the
+        net (SECURITY>CORE-116 KANN 1, an invented name of a flood never fills the book) """
+    from fnc.ax25_fnc import validate_ax25Call
+    name = str(name or '').upper()
+    return '-' not in name and validate_ax25Call(name)
 
 
 def _key(name: str, host: str = '') -> str:
