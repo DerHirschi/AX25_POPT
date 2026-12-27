@@ -8,7 +8,7 @@
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
 | Code S3.1 | `core/ui_port/net/` (`tokens`, `stream`, `api`, `errors`), `web/gui_listener.py`, config `web.gui` (`cfg/web_cfg.py`), started by `web/service.py`; Security service `gui` |
 | Code R67 | settings page `gui/settings/guiRemoteGuiSettings.py` (logic Tk-free in `gui/settings/remote_gui_model.py`, written and applied over `gui/settings/web_apply.py`), core command `web.apply` and query `web.status` (`core/ui_port/settings_port.py`); `status()` of `web/service.py` with the area `gui` |
-| Code later | S3.2 `NetClient` (DEV-GUI) |
+| Code R71 | client `core/ui_port/net/client.py` (`NetClient`, §6.7); the remote GUI `gui/remote_connect/` - `PoPT.py --remote` (`remote_start.py`), the menu item "Connect to a remote PoPT …" of a local PoPT starts it as a second process (`remote_launch.py`) |
 | Tests | DEV-Testwache writes them from §13 before the merge of S3.1 |
 | Sources | `DEV-Plan-Headless/berichte/SKIZZE_FERN_GUI.md` (§4, §9.1 Security MUSS, §9.2 Core), `DEV-GUI/berichte/SKIZZE_S3_FERN_GUI_NETZ.md`, user decisions N152, N165 |
 

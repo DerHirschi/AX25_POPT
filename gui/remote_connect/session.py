@@ -8,8 +8,9 @@ connection, password_changed, remote_off, idle, max): the window stays and only 
 disconnected, and a click on it opens the connect dialog again for the password (KOORDINATION R71). events_lost
 heals itself in the client without a password.
 
-How a session starts (an argument, a choice at start or a menu item, still open - KOORDINATION R71) is not here:
-whoever starts it builds the client with the connect dialog and hands it in (start()).
+How a session starts is not here: `PoPT.py --remote` (remote_start.py; the menu item of a local PoPT starts that as
+a second process, remote_launch.py - KOORDINATION R71, N183) builds the client with the connect dialog and hands it
+in (start()).
 """
 from cfg.logger_config import logger
 from gui.gui_classes.ui_subscribe import subscribe_or_none
