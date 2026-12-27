@@ -211,6 +211,12 @@ class RemoteConflicts(unittest.TestCase):
         self.assertEqual(why(4, live='gpio', onewire=[4]), ['onewire'])
         self.assertEqual(why(4, live='gpio'), [])
 
+    def test_usual_bus_pins(self):
+        """ one place for the GUI warning (GUI-2>DIREWOLF-8); not a lock any more """
+        self.assertEqual(sorted(rg.USUAL_BUS_PINS), [2, 3, 7, 8, 9, 10, 11, 14, 15, 18, 19, 20, 21])
+        self.assertEqual(rg.USUAL_BUS_PINS[18], 'PCM/Audio')
+        self.assertEqual(es.remote_conflicts(18, {'pin_18': released(18)}, live='gpio', onewire=()), [])
+
     def test_onewire_pin_source(self):
         """ SECURITY>DIREWOLF-12 SOLL 2: the device tree decides; config.txt with includes only without it; in use
             with no known pin: unknown (every pin locked) """

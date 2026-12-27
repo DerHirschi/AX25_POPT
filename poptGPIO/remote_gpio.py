@@ -58,6 +58,11 @@ INT16 = 0x7FFF
 ONEWIRE_UNKNOWN = None              # onewire_pins: 1-Wire in use, its pin not known (every pin locked, 'unknown')
 _READ_ONEWIRE = object()            # release_problems: read onewire_pins() itself
 
+# the usual bus functions of the 40 pin header (for the warning when the sysop confirms 'unknown': KOORDINATION
+# 27.12.; the lock itself does not use the list any more - unknown locks every pin)
+USUAL_BUS_PINS = {2: 'I2C', 3: 'I2C', 7: 'SPI', 8: 'SPI', 9: 'SPI', 10: 'SPI', 11: 'SPI', 14: 'UART', 15: 'UART',
+                  18: 'PCM/Audio', 19: 'PCM/Audio', 20: 'PCM/Audio', 21: 'PCM/Audio'}
+
 # sensor kinds of PRP_GPIO.md 3.1 by the store name of automation/sensors.py
 _IIO_KINDS = {'temp': 2, 'hum': 3, 'press': 4}
 
@@ -548,4 +553,4 @@ def get_remote_gpio(core=None) -> Optional[RemoteGpio]:
 
 __all__ = ['RemoteGpio', 'get_remote_gpio', 'remote_pin_cfg', 'release_problems', 'released_sensors',
            'sensor_kind', 'clean_name', 'onewire_pins', 'confirm_unknown', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY',
-           'MIN_PULSE_MS', 'LIVE_GPIO', 'ONEWIRE_UNKNOWN']
+           'MIN_PULSE_MS', 'LIVE_GPIO', 'ONEWIRE_UNKNOWN', 'USUAL_BUS_PINS']
