@@ -35,6 +35,9 @@ class TestStallWatch(unittest.TestCase):
             watch.end()
         th = threading.Thread(target=task)
         th.start()
+        other = threading.Thread(target=gate.wait, args=(5.0,), name='OtherWorker')
+        other.start()
+        self.addCleanup(other.join, 5)
         self.addCleanup(th.join, 5)
         self.addCleanup(gate.set)
         self.assertTrue(ready.wait(2))
@@ -48,12 +51,33 @@ class TestStallWatch(unittest.TestCase):
         self.assertIn('_routing_task runs for 2.0 s', text)
         self.assertIn('hangs_here', text)
         self.assertIn('tests/test_core_stall_watch_r71.py', text)
+        self.assertIn('other threads:', text)
+        self.assertIn('[OtherWorker]', text)            # BBS>CORE-24: every other thread too
+        self.assertIn('full GC in this task', text)
         self.assertNotIn(W._ROOT + os.sep, text)
         self.assertFalse(watch.check())         # once per task run
         gate.set()
         th.join(5)
         self.assertIsNone(watch._task)
         self.assertFalse(watch.check())
+
+    def test_gc_clock(self):
+        clock = W.GcClock()
+        clock('start', {'generation': 1})
+        clock('stop', {'generation': 1})
+        self.assertEqual(clock.count, 0)            # only full collections
+        clock('start', {'generation': 2})
+        time.sleep(0.02)
+        clock('stop', {'generation': 2})
+        self.assertEqual(clock.count, 1)
+        self.assertGreater(clock.last, 0.01)
+        import gc
+        W._install_gc_clock()
+        W._install_gc_clock()
+        self.assertEqual(gc.callbacks.count(W.GC), 1)
+        before = W.GC.count
+        gc.collect()
+        self.assertEqual(W.GC.count, before + 1)
 
     def test_throttled_per_task_name(self):
         now = [0.0]
