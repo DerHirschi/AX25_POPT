@@ -90,7 +90,14 @@ class RadioAuth:
 
     def check(self, call: str, password) -> tuple:
         ok, reason = self._auth.check(call, password)
-        if ok and self._refused(call) is not False:     # fail closed: anything but a plain False refuses
+        if not ok:
+            return ok, reason
+        try:
+            refused = self._refused(call)
+        except Exception as ex:     # noqa: BLE001 - fail closed (TESTWACHE>BBS-23): no login, no broken session
+            logger.warning(f'Mail server over the NET/ROM IP: login check failed, refused ({type(ex).__name__})')
+            refused = True
+        if refused is not False:    # fail closed: anything but a plain False refuses
             return False, R_PASSWORD
         return ok, reason
 

@@ -128,6 +128,12 @@ class TestRoles(unittest.TestCase):
         broken = radio.RadioAuth(FakeAuth({'MD1ABC': (PW, True)}), lambda call: None)
         self.assertEqual(broken.check('MD1ABC', PW), (False, mail_auth.R_PASSWORD))     # not a clear no: refused
 
+        def raising(call):
+            raise RuntimeError('rights gone')
+        failing = radio.RadioAuth(FakeAuth({'MD1ABC': (PW, True)}), raising)
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(failing.check('MD1ABC', PW), (False, mail_auth.R_PASSWORD))   # TESTWACHE>BBS-23
+
 
 class TestSysopOverRadio(unittest.TestCase):
     """ KOORDINATION (a), sysop taken wide: MailServers._radio_refused through ip_servers.radio_login_refused """
