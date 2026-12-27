@@ -174,5 +174,113 @@ class Aggregate(unittest.TestCase):
         self.assertEqual(self.agg.take_dirty(), [])
 
 
+class _Inst:
+    def __init__(self, argv):
+        self.spec = type('S', (), {'argv': argv})()
+
+
+class _Manager:
+    def __init__(self, argv):
+        self.listeners = []
+        self.inst = {'dw1': _Inst(argv)}
+
+    def add_log_listener(self, cb):
+        self.listeners.append(cb)
+
+    def remove_log_listener(self, cb):
+        self.listeners.remove(cb)
+
+    def get_instance(self, name):
+        return self.inst.get(name)
+
+    def emit(self, name, *lines):
+        for line in lines:
+            for cb in list(self.listeners):
+                cb(name, line)
+
+
+CFGS = {1: {'parm_ext_instance': 'dw1', 'parm_kiss_channel': 0},
+        2: {'parm_ext_instance': 'dw1', 'parm_kiss_channel': 1},
+        3: {'parm_ext_instance': 'dw2', 'parm_kiss_channel': 0}}
+
+
+class Service(unittest.TestCase):
+    def make(self, argv=('direwolf', '-t', '0', '-d', 'o', '-q', 'd'), cfgs=CFGS):
+        self.mgr = _Manager(list(argv))
+        svc = rq.RxQualityService(self.mgr, lambda: cfgs, clock=lambda: 5.0)
+        self.assertTrue(svc.start())
+        return svc
+
+    def test_port_for(self):
+        self.assertEqual(rq.port_for(CFGS, 'dw1', 0), 1)
+        self.assertEqual(rq.port_for(CFGS, 'dw1', 1), 2)
+        self.assertIsNone(rq.port_for(CFGS, 'dw1', 2))
+        self.assertIsNone(rq.port_for(CFGS, '', 0))
+
+    def test_samples_go_to_the_bound_port(self):
+        svc = self.make()
+        self.mgr.emit('dw1', L_FX, *HIGH, R_DIRECT)
+        self.mgr.emit('dw1', L_PLAIN, '[1.2] MD1ABC>MD1DEF:(UI cmd, p=1)<payload 10>')
+        self.assertEqual(svc.aggregate.summary('MD1ABC', 1)['last_fec'], rq.FEC_FX25)
+        self.assertEqual(svc.aggregate.summary('MD1ABC', 2)['last_level'], 48)
+        self.assertEqual(svc.hints('dw1')['level_high'][0], 1)
+
+    def test_channel_without_port_gives_nothing(self):
+        svc = self.make()
+        self.mgr.emit('dw1', L_FX, '[5.2] MD1ABC>MD1DEF:(UI cmd, p=1)<payload 10>')
+        self.assertEqual(len(svc.aggregate), 0)
+
+    def test_instances_do_not_mix(self):
+        svc = self.make()
+        self.mgr.emit('dw1', L_FX)
+        self.mgr.emit('dw2', R_DIRECT)              # another instance: its own matcher, no level line there
+        self.mgr.emit('dw1', R_DIRECT)
+        self.assertEqual(svc.aggregate.summary('MD1ABC', 1)['rx_level']['n'], 1)
+        self.assertIsNone(svc.aggregate.summary('MD1ABC', 3))
+
+    def test_quiet_options_as_hints(self):
+        svc = self.make(argv=('direwolf', '-q', 'hx'))
+        self.mgr.emit('dw1', L_FX, R_DIRECT)
+        hints = svc.hints('dw1')
+        self.assertIn('no_level', hints)
+        self.assertIn('no_fx25', hints)
+        self.assertIsNone(svc.aggregate.summary('MD1ABC', 1)['last_fec'])
+
+    def test_broken_config_reader(self):
+        def broken():
+            raise KeyError('x')
+        self.mgr = _Manager(['direwolf'])
+        svc = rq.RxQualityService(self.mgr, broken)
+        svc.start()
+        self.mgr.emit('dw1', L_FX, R_DIRECT)
+        self.assertEqual(len(svc.aggregate), 0)
+
+    def test_stop_detaches(self):
+        svc = self.make()
+        svc.stop()
+        self.assertEqual(self.mgr.listeners, [])
+        self.assertFalse(rq.RxQualityService(None, dict).start())
+
+
+class CoreSetup(unittest.TestCase):
+    def test_start_get_stop(self):
+        from core.ext_process import core_setup
+        mgr = _Manager(['direwolf'])
+        mgr.get_names = lambda: ['dw1']
+        svc = core_setup.start_rx_quality(mgr, lambda: CFGS)
+        self.assertIs(core_setup.get_rx_quality(), svc)
+        self.assertEqual(len(mgr.listeners), 1)
+        core_setup.stop_rx_quality()
+        self.assertIsNone(core_setup.get_rx_quality())
+        self.assertEqual(mgr.listeners, [])
+
+    def test_no_instances(self):
+        from core.ext_process import core_setup
+        mgr = _Manager(['direwolf'])
+        mgr.get_names = lambda: []
+        self.assertIsNone(core_setup.start_rx_quality(mgr, lambda: CFGS))
+        self.assertIsNone(core_setup.start_rx_quality(None))
+
+
 if __name__ == '__main__':
     unittest.main()

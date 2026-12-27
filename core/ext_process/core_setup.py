@@ -77,3 +77,46 @@ def shutdown_ext_process(manager, timeout: Optional[float] = None, relinker=None
         manager.shutdown(timeout=timeout)
     except Exception as ex:
         logger.error(f"PH: Closing external programs failed: {ex!r}", exc_info=True)
+
+
+_rx_quality = None      # the running RxQualityService (DW_EMPFANGSGUETE), for the display and peer_params
+
+
+def start_rx_quality(manager, port_cfgs=None):
+    """ After create_ext_process: receive quality per station from the level lines of the managed instances
+        (spec DW_EMPFANGSGUETE). port_cfgs: callable -> dict of port configs (default POPT_CFG). None if there
+        are no instances. Never raises into the core start. """
+    global _rx_quality
+    if manager is None or not manager.get_names():
+        return None
+    try:
+        from core.ext_process.rx_quality import RxQualityService
+        if port_cfgs is None:
+            from cfg.popt_config import POPT_CFG
+            port_cfgs = POPT_CFG.get_port_CFGs
+        svc = RxQualityService(manager, port_cfgs)
+        svc.start()
+        _rx_quality = svc
+        return svc
+    except Exception as ex:
+        logger.error(f"PH: Receive quality start failed: {ex!r}", exc_info=True)
+        return None
+
+
+def get_rx_quality():
+    """ the running RxQualityService or None (display, peer_params writer) """
+    return _rx_quality
+
+
+def stop_rx_quality(svc=None):
+    """ At PoPT exit, before the manager ends its programs """
+    global _rx_quality
+    svc = svc if svc is not None else _rx_quality
+    if svc is None:
+        return
+    try:
+        svc.stop()
+    except Exception as ex:
+        logger.error(f"PH: Receive quality stop failed: {ex!r}", exc_info=True)
+    if svc is _rx_quality:
+        _rx_quality = None

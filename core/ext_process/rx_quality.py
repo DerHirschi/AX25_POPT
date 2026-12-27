@@ -255,3 +255,84 @@ class RxAggregate:
     def __len__(self):
         with self._lock:
             return len(self._entries)
+
+
+def port_for(port_cfgs: dict, instance: str, channel: int):
+    """ the PoPT port bound to this instance and KISS channel (spec 4 point 4), else None. A Multi-CH slave has
+        its own channel and is found by it. """
+    hits = [pid for pid, cfg in (port_cfgs or {}).items()
+            if isinstance(cfg, dict) and instance and cfg.get('parm_ext_instance', '') == instance
+            and int(cfg.get('parm_kiss_channel', 0) or 0) == int(channel)]
+    return min(hits) if hits else None
+
+
+class RxQualityService:
+    """ one log listener for all managed instances: a matcher per instance, samples into one RxAggregate.
+        port_cfgs: callable -> {port_id: cfg}. Instance hints (spec 5) per instance, counted, newest time. """
+
+    def __init__(self, manager, port_cfgs: Callable[[], dict], aggregate: Optional[RxAggregate] = None,
+                 clock: Callable[[], float] = time.monotonic):
+        self._manager = manager
+        self._port_cfgs = port_cfgs
+        self.aggregate = aggregate if aggregate is not None else RxAggregate()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._matchers: Dict[str, RxMatcher] = {}
+        self._hints: Dict[str, Dict[str, list]] = {}    # instance -> kind -> [count, last time, channel]
+        self._attached = False
+
+    def start(self) -> bool:
+        if self._manager is None or self._attached:
+            return False
+        self._manager.add_log_listener(self._on_line)
+        self._attached = True
+        return True
+
+    def stop(self):
+        if self._attached and self._manager is not None:
+            self._manager.remove_log_listener(self._on_line)
+        self._attached = False
+
+    def _matcher(self, name: str) -> RxMatcher:
+        with self._lock:
+            m = self._matchers.get(name)
+            if m is None:
+                inst = self._manager.get_instance(name) if self._manager is not None else None
+                argv = getattr(getattr(inst, 'spec', None), 'argv', None) or ()
+                quiet = quiet_args(argv)
+                m = RxMatcher(lambda s, n=name: self._on_sample(n, s), lambda k, ch, n=name: self._on_hint(n, k, ch),
+                              fec_known=not quiet['fx25'])
+                self._matchers[name] = m
+                for kind in ('level', 'fx25'):
+                    if quiet[kind]:
+                        self._hints.setdefault(name, {})['no_' + kind] = [1, self._clock(), -1]
+            return m
+
+    def _on_line(self, name: str, line: str):
+        self._matcher(name).feed(line, self._clock())
+
+    def _on_sample(self, name: str, sample: Sample):
+        try:
+            port = port_for(self._port_cfgs() if self._port_cfgs else {}, name, sample.channel)
+        except Exception:       # a config read must never stop the reader thread; no sample then
+            port = None
+        if port is not None:
+            self.aggregate.add(port, sample)
+
+    def _on_hint(self, name: str, kind: str, channel: int):
+        with self._lock:
+            h = self._hints.setdefault(name, {}).setdefault(kind, [0, 0.0, channel])
+            h[0] += 1
+            h[1] = self._clock()
+            h[2] = channel
+
+    def hints(self, name: str) -> Dict[str, Tuple[int, float, int]]:
+        """ {kind: (count, last time, channel)}: level_high, fx25_too_long, no_level ('-q h'), no_fx25 ('-q x') """
+        with self._lock:
+            return {k: tuple(v) for k, v in self._hints.get(name, {}).items()}
+
+    def forget_instance(self, name: str):
+        """ instance removed or its command line changed: the next line builds a new matcher """
+        with self._lock:
+            self._matchers.pop(name, None)
+            self._hints.pop(name, None)
