@@ -136,9 +136,9 @@ PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
 PB_MAX_DEST = 32                    # entries of pb_req_dest
 PB_MAX_PATH = 2                     # digipeaters of pb_tx_path
 PB_HOURS_KEEP = 16                  # characters of a broken pb_tx_hours kept (read as never, setup_check names it)
-_HOURS_RE = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')
-_CALL_SSID_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
-_CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
+_HOURS_RE = re.compile(r'([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])')      # all three: fullmatch, not '$'
+_CALL_SSID_RE = re.compile(r'(?=.*[A-Z])[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?')
+_CALL_RE = re.compile(r'(?=.*[A-Z])[A-Z0-9]{2,6}')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
 
 
 # (min, max) of every number key; normalize_ft_cfg clamps to these, a value outside falls back to the
@@ -301,7 +301,7 @@ def base_call(call) -> str:
     if not isinstance(call, str):
         return ''
     call = call.strip().upper().split('-')[0]
-    if _CALL_RE.match(call):
+    if _CALL_RE.fullmatch(call):
         return call
     return ''
 
@@ -459,7 +459,7 @@ def tx_hours(raw) -> str:
 def hours_ok(spec) -> bool:
     """ pb_tx_hours is '' or a valid 'HH-HH' (else the server never sends) """
     spec = str(spec or '').strip()
-    return not spec or bool(_HOURS_RE.match(spec))
+    return not spec or bool(_HOURS_RE.fullmatch(spec))
 
 
 def tx_path(raw) -> str:
@@ -467,7 +467,7 @@ def tx_path(raw) -> str:
     if not isinstance(raw, str):
         return ''
     calls = raw.upper().split()
-    if len(calls) > PB_MAX_PATH or not all(_CALL_SSID_RE.match(c) for c in calls):
+    if len(calls) > PB_MAX_PATH or not all(_CALL_SSID_RE.fullmatch(c) for c in calls):
         return ''
     return ' '.join(calls)
 
@@ -482,7 +482,7 @@ def dest_entries(raw) -> list:
         if not isinstance(item, str) or item.count('=') != 1:
             continue
         server, dest = (part.strip().upper() for part in item.split('='))
-        if not _CALL_SSID_RE.match(server) or not _CALL_SSID_RE.match(dest) or server in seen:
+        if not _CALL_SSID_RE.fullmatch(server) or not _CALL_SSID_RE.fullmatch(dest) or server in seen:
             continue
         seen.add(server)
         ret.append(f'{server}={dest}')
