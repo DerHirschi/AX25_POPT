@@ -14,6 +14,7 @@ from cfg.log_helpers import log_throttled
 logger = logging.getLogger(__name__)
 
 FILE_NAME = 'discovery_sent.json'
+_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)       # not on Windows: there O_EXCL alone
 TOPICS_MAX = 2000
 TOPIC_MAX = 256
 # SECURITY>WEB-59 KANN 4: only own discovery topics <levels>/<component>/popt_<node>/<group>_<key>/config - a spoilt
@@ -70,13 +71,28 @@ class SentStore:
         if not self._path:
             return
         tmp = self._path + '.tmp'
+        made = False
         try:
             os.makedirs(os.path.dirname(self._path), mode=0o700, exist_ok=True)
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            # SECURITY>KOORDINATION-540 K11: a tmp left by a crash (or a link someone put there) goes first, the new
+            # one is made only if nothing is there (O_EXCL) and never through a link (O_NOFOLLOW) - else not written
+            try:
+                os.unlink(tmp)          # a link itself is removed, never its target
+            except FileNotFoundError:
+                pass                    # the normal case: no tmp left
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600)
+            made = True
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(self._data, f, sort_keys=True)
             os.chmod(tmp, 0o600)
             os.replace(tmp, self._path)
+            made = False
         except OSError as exc:
             log_throttled(logger, logging.WARNING, ('mqtt', 'sent_store'), 'MQTT: %s not written (%s)', FILE_NAME,
                           type(exc).__name__)
+        finally:
+            if made:                    # ours, half written: not left behind
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass                # gone already; the next save removes it anyway
