@@ -13,6 +13,7 @@ from unittest import mock
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from core.ui_port import actions as A
 from core.ui_port import commands as C
+from core.ui_port import comp_port as P
 from core.ui_port.clients import ClientRegistry
 from core.ui_port.jobs import JobFailed
 from log_assert import assert_no_logs
@@ -44,6 +45,25 @@ class Conn:
 
     def unset_RNR(self):
         self.rnr = False
+
+    # the setters (SECURITY>CORE-94, R72)
+    parm_PacLen, parm_MaxFrame, modulo = 128, 3, 8
+    t2 = None
+
+    def set_T2auto(self, on):
+        self.t2 = 'auto' if on else self.t2
+
+    def set_T2var(self, ms):
+        self.t2 = ms
+
+    def calc_irtt(self):
+        pass
+
+    def set_courtesy(self, on):
+        self.courtesy = on
+
+    comp = SimpleNamespace(start=lambda family, force=False, refuse_busy=True: '', stop=lambda: '',
+                           snapshot=lambda: {'state': 'on', 'family': 'sp'})
 
 
 class Base(unittest.TestCase):
@@ -81,6 +101,11 @@ class Base(unittest.TestCase):
             'chan.cli_remote': lambda c, ch: A._chan_cli_remote(self.core, c, ch_id=ch, on=False),
             'chan.disconnect': lambda c, ch: A._chan_disconnect(self.core, c, ch_id=ch),
             'chan.set_rnr': lambda c, ch: C._chan_set_rnr(self.core, c, ch_id=ch, on=True),
+            'chan.set_t2': lambda c, ch: A._chan_set_t2(self.core, c, ch_id=ch, ms=0, auto=True),
+            'chan.set_paclen': lambda c, ch: A._chan_set_paclen(self.core, c, ch_id=ch, pac_len=64),
+            'chan.set_maxframe': lambda c, ch: A._chan_set_maxframe(self.core, c, ch_id=ch, max_frame=1),
+            'chan.set_courtesy': lambda c, ch: A._chan_set_courtesy(self.core, c, ch_id=ch, mode='off'),
+            'conn.comp_set': lambda c, ch: P._comp_set(self.core, c, ch_id=ch, on=False, family=None),
         }
 
 
@@ -99,6 +124,11 @@ class TestRule(Base):
         self.assertEqual(self.conns[3].disco, 0)
         self.assertIsNone(self.conns[11].rnr)
         self.assertTrue(self.conns[4].cli_remote)
+        for ch in self.DENIED:                                      # the setters left them alone (CORE-94)
+            conn = self.conns[ch]
+            self.assertEqual((conn.parm_PacLen, conn.parm_MaxFrame, conn.t2, hasattr(conn, 'courtesy')),
+                             (128, 3, None, False))
+        self.assertEqual((self.conns[1].parm_PacLen, self.conns[1].parm_MaxFrame, self.conns[1].t2), (64, 1, 'auto'))
 
     def test_admin_and_local_gui_unchanged(self):
         for client in (self.admin, self.local):
@@ -308,6 +338,17 @@ class TestNetReach(unittest.TestCase):
                     check('net', role, name, {})            # refused before its arguments are looked at
                 text = str(ex.exception)
                 self.assertTrue(net_admin.LOCAL_TEXT in text or 'needs role' in text, text)
+
+    # a command below admin with a channel that only reads or notes (no check of the connection's owner)
+    CHANNEL_READERS = frozenset({'chan.bell_ack', 'qso.note'})
+    # prp/prp_ui_port.py (PRP handshake / disconnect of the link): reported to the coordination with CORE-94
+    OTHER_OWNER = frozenset({'prp.handshake', 'prp.chan_handshake', 'prp.disco'})
+
+    def test_channel_setters_checked(self):
+        """ SECURITY>CORE-94: every command below admin that takes ch_id gets the caller (with_client) for
+        check_writable - a new one must be added to the check or to CHANNEL_READERS on purpose """
+        bare = {n for n, c in C.COMMANDS.items() if c.role != 'admin' and 'ch_id' in c.args and not c.with_client}
+        self.assertEqual(bare, set(self.CHANNEL_READERS | self.OTHER_OWNER))
 
     def test_net_channel_commands_known(self):
         self.assertGreater(len(C.COMMANDS), 150)                    # the area modules are there too

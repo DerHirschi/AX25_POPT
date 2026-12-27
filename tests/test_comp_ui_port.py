@@ -20,7 +20,8 @@ def _conn(offered=True, family='sp'):
     comp = ConnComp(family_default=family)
     if offered:
         comp.peer_offers(SID)
-    return SimpleNamespace(comp=comp, user_db_ent=None, to_call_str='MD2ABC')
+    # a station called us: an operator may switch it (conn.comp_set checks the owner, SECURITY>CORE-94)
+    return SimpleNamespace(comp=comp, user_db_ent=None, to_call_str='MD2ABC', is_incoming_conn=True)
 
 
 def _core(conn=None):
@@ -69,6 +70,18 @@ class _Base(unittest.TestCase):
         tasker_round(self.core)
         return self._client().query('conn.comp_state', ch_id=ch_id)
 
+
+
+class TestCompSetOwner(_Base):
+    """ SECURITY>CORE-94 (R72): below admin only on its own or incoming connections """
+    def test_operator_refused_on_a_connection_of_admin(self):
+        self.conn.is_incoming_conn = False
+        with self.assertLogs('PoPT', 'WARNING'):
+            done = self._call(ch_id=1, on=True)
+        self.assertFalse(done['ok'])
+        self.assertIn('only admin', done['error'])
+        self.assertEqual(self.conn.comp.snapshot()['state'], 'off')
+        self.assertTrue(self._call(role='admin', ch_id=1, on=True)['ok'])
 
 class TestCompState(_Base):
 
