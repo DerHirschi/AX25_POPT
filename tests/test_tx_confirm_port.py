@@ -447,6 +447,21 @@ class TestDcdSource(unittest.TestCase):
         with mock.patch.object(es, 'edge_busy_s', side_effect=RuntimeError('x')):
             self.assertIsNone(port.channel_busy_s())
 
+    def test_refused_gpio_falls_back_to_dw_lines(self):
+        """ 158a92a6e: the core refused the port's input (here a bus pin): dcd_source() says 'dw_lines' """
+        from poptGPIO import edge_service as es
+        from poptGPIO.pin_check import BUS_PINS
+        from tests.test_gpio_edge_service_p99 import FakeInputs
+        pin = sorted(BUS_PINS)[0]
+        port = self.start(parm_dcd_source='gpio', parm_dcd_gpio_pin=pin)
+        cfg = dict(parm_PortNr=port.port_id, parm_dcd_source='gpio', parm_dcd_gpio_pin=pin)
+        es.start_edge_inputs({port.port_id: cfg}, make_inputs=FakeInputs)
+        self.addCleanup(es.stop_edge_inputs, 0.1)
+        self.assertIn(port.port_id, es.dcd_fallbacks())
+        self.assertIsNone(port.channel_busy_s())
+        self.manager.log('DCD 0 = 1')
+        self.assertIsNotNone(port.channel_busy_s())                     # Dire Wolf's lines answer
+
     def test_off_is_never_busy(self):
         port = self.start(parm_dcd_source='off')
         self.manager.log('DCD 0 = 1')
