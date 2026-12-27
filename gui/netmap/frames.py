@@ -884,13 +884,26 @@ class FwdFrame(_NetFrame):
                             command=self._mode).pack(side=tk.LEFT)
         ttk.Button(bar, text=s('nm_reload'), command=lambda: self.ask(force=True)).pack(side=tk.RIGHT)
         ttk.Button(bar, text=s('nm_fwd_to_lagebild'), command=self.to_lagebild).pack(side=tk.RIGHT, padx=(0, 4))
-        self.kpi_lbl = ttk.Label(self, text='', anchor=tk.W)         # C1: boxes, edges, partners, run time, down
-        self.kpi_lbl.pack(fill=tk.X, padx=2)
+        kpi = ttk.Frame(self)
+        kpi.pack(fill=tk.X, padx=2)
+        self.kpi_lbl = ttk.Label(kpi, text='', anchor=tk.W)          # C1: boxes, edges, partners, run time, down
+        self.kpi_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # C4 (R71, DEV-BBS 0c9e5cd03 / 7b55215bc): the findings B1-B10 of this network, the way to one box
+        self.why_btn = ttk.Button(kpi, text=s('nm_fwd_why'), command=self.explain, state='disabled')
+        self.why_btn.pack(side=tk.RIGHT)
+        self.findings_btn = ttk.Button(kpi, text='', command=self.to_findings)
+        self.findings = (0, {})              # (n, {box: n}) of the open audit suggestions of kind 'bbs'
+        self.on_findings = None              # set by the route audit window: show its suggestions
+        self._why_ticket = 0
+        self.why = None                      # the last bbs.route_why_box answer
+        self.why_lbl = ttk.Label(self, text='', anchor=tk.W, justify=tk.LEFT)
+        self.why_lbl.bind('<Configure>', lambda e: self.why_lbl.configure(wraplength=max(200, e.width - 8)))
+        self.why_open = ttk.Button(self, text=s('nm_fwd_why_open'), command=self._why_partner)
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         self.body = ttk.Frame(self)
         self.body.pack(fill=tk.BOTH, expand=True)
         self.schema = NetCanvas(self.body, edge_colour=self.edge_colour, badge=self.net_state,
-                                on_double=self.open_partner, on_select=self._chosen)
+                                on_double=self.open_partner, on_select=self._chosen, count=self.finding_count)
         self._view = None
         self.list = _tree(self.body, [('call', s('nm_c_call'), 110), ('addr', s('nm_fwd_addr'), 160),
                                       ('n', s('nm_c_n'), 60, tk.E), ('bps', s('nm_c_bps'), 70, tk.E),
@@ -970,6 +983,99 @@ class FwdFrame(_NetFrame):
 
     def _chosen(self, call):
         self.chosen = call
+        self.why_btn.configure(state='normal' if call else 'disabled')
+
+    # ---------------------------------------------------------------- C4: findings and 'explain the route'
+    def set_findings(self, n: int, by_box: dict):
+        """ the route audit's open suggestions of kind 'bbs' (DEV-BBS: counted there, not in bbs.fwd_net) """
+        self.findings = (int(n or 0), dict(by_box or {}))
+        if self.findings[0]:
+            self.findings_btn.configure(text=self.s('nm_fwd_findings').format(n=self.findings[0]))
+            if not self.findings_btn.winfo_manager():
+                self.findings_btn.pack(side=tk.RIGHT, padx=(0, 4), before=self.why_btn)
+        else:
+            self.findings_btn.pack_forget()
+        if self._view is not None:
+            self.schema.show(self._view, selected=self.marked)
+
+    def finding_count(self, call) -> int:
+        return self.findings[1].get(call, 0)
+
+    def to_findings(self):
+        if self.on_findings is not None:
+            self.on_findings()
+
+    def why_address(self) -> str:
+        """ the chosen box as an address for bbs.route_why_box: its H address when known, else the call """
+        call = model.norm_call(self.chosen or self.marked)
+        st = self.net.graph.stations.get(call)
+        alias = str(getattr(st, 'alias', '') or '')
+        return alias.upper() if '.' in alias and len(alias) <= 40 else call
+
+    def explain(self):
+        at = self.why_address()
+        if not at or self._why_ticket:
+            return
+
+        def done(ok, error, value):
+            self._why_ticket = 0
+            if not self._alive:
+                return
+            self.why = value if ok and isinstance(value, Mapping) else None
+            self._show_why(self.why_text(self.why) if ok else self.s('nm_refused').format(error=error or '-'))
+        self._why_ticket = ui_access.core_query_async(self, 'bbs.route_why_box', done, address=at)
+        self._show_why(self.s('nm_waiting') if self._why_ticket else self.s('nm_no_core'))
+
+    def _rw(self, key: str) -> str:
+        """ DEV-BBS's reason texts bbs_rw_<reason> (cfg/string_tab_bbs.py); an unknown reason as it is """
+        text = get_strTab('bbs_rw_' + key, POPT_CFG.get_guiCFG_language(), warning=False)
+        return key if text == 'bbs_rw_' + key else text
+
+    def why_text(self, w) -> str:
+        if not isinstance(w, Mapping):
+            return ''
+        s = self.s
+        at, partner, reason = str(w.get('at') or ''), str(w.get('partner') or ''), str(w.get('reason') or '')
+        head = s('nm_fwd_why_to').format(at=at, partner=partner) if partner else \
+            s('nm_fwd_why_none').format(at=at)
+        if reason:
+            head += ' · ' + self._rw(reason)
+        if w.get('refused'):
+            head += ' · ' + get_strTab(str(w['refused']), POPT_CFG.get_guiCFG_language(), warning=False)
+        lines = [head]
+
+        def step(row, why_key):
+            if not isinstance(row, Mapping):
+                return ''
+            arg = str(row.get('arg') or '')
+            return f"{row.get('partner') or '-'}: {self._rw(str(row.get(why_key) or ''))}" + (f' ({arg})' if arg else '')
+        steps = [t for t in (step(r, 'reason') for r in w.get('steps') or ()) if t]
+        if steps:
+            lines.append(s('nm_fwd_why_steps') + ' ' + ' → '.join(steps))
+        alts = [t for t in (step(r, 'reason') for r in w.get('alternatives') or ()) if t]
+        if alts:
+            lines.append(s('nm_fwd_why_alt') + ' ' + ' · '.join(alts))
+        blocked = [t for t in (step(r, 'why') for r in w.get('blocked') or ()) if t]
+        if blocked:
+            lines.append(s('nm_fwd_why_blocked') + ' ' + ' · '.join(blocked))
+        return '\n'.join(lines)
+
+    def _show_why(self, text: str):
+        self.why_lbl.configure(text=text)
+        partner = str((self.why or {}).get('partner') or '') if text else ''
+        if text and not self.why_lbl.winfo_manager():
+            self.why_lbl.pack(fill=tk.X, padx=2, before=self.body)
+        elif not text:
+            self.why_lbl.pack_forget()
+        if partner and not self.why_open.winfo_manager():
+            self.why_open.pack(anchor=tk.W, padx=2, before=self.body)
+        elif not partner:
+            self.why_open.pack_forget()
+
+    def _why_partner(self):
+        partner = str((self.why or {}).get('partner') or '')
+        if partner:
+            self.open_partner(partner)
 
     def open_partner(self, call: str):
         """ C3: a double click on a partner opens the BBS forward window on it (DEV-BBS bbs_fwd_jump) """

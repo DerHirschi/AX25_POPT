@@ -118,6 +118,19 @@ class RouteAuditJump(_take.TakeTest):
         frame = self.win._net_frames['net_lagebild']
         self.assertEqual((frame.dest_var.get(), frame.near_var.get()), ('MD3NOD', 'MD3NOD'))
 
+    def test_bbs_findings_reach_the_fwd_frame(self):
+        # R71 C4: counted from the audit's open suggestions of kind 'bbs' by params['box']; hidden ones not
+        sug = lambda kind, box: SimpleNamespace(kind=kind, params={'box': box, 'partner': ''})
+        self.win._sug = {'open': [sug('bbs', 'MD2BBS'), sug('bbs', 'md2bbs'), sug('bbs', ''), sug('ax25', 'MD2BBS')],
+                         'hidden': [sug('bbs', 'MD3BBS')]}
+        self.assertEqual(self.win._bbs_findings(), (3, {'MD2BBS': 2}))
+        self.assertTrue(self.win.show_area('net_fwd'))
+        frame = self.win._net_frames['net_fwd']
+        self.assertEqual(frame.findings, (3, {'MD2BBS': 2}))
+        with mock.patch.object(self.win, 'show_area') as show:
+            frame.to_findings()
+        show.assert_called_once_with('suggestions')
+
 
 class TestQueueColumn(unittest.TestCase):
     def test_queue_text(self):

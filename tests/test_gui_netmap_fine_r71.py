@@ -20,6 +20,10 @@ C1 the FWD frame: KPI row (boxes, edges, partners, median run time, down), sub-v
 C2 edge colour by run time (green < 1 h, yellow < 6 h, red above), passive boxes hollow, a down partner crossed
 red, a held one with a lock. C3 a double click on a partner opens the BBS forward window on it (not on a box that
 is no partner), 'Network picture' opens the audit on the Lagebild around the chosen box (Lagebild.mark).
+C4 (DEV-BBS BBS>GUI-2-28) the open audit findings of kind 'bbs' as a button "n findings -> suggestions" and a small
+number at the box; 'Explain the route' asks bbs.route_why_box(address=<H address or call>; the answer names it at) for the chosen box and
+shows partner, reason, the checked partners, the others and the ones not taken (texts bbs_rw_<reason>), with a
+jump to the forwarding of the partner. Counter checks: no box chosen - no query; no route; a refusal.
 D1 the NET/ROM frame fills the connect dialog with the first link of the chain."""
 import tkinter as tk
 import unittest
@@ -277,7 +281,7 @@ class TestBbsLayer(_Lagebild):
         self.assertFalse([e for e in self.f.view.edges if e.layer == 'bbs'])
 
 
-class TestFwd(Base):
+class _Fwd(Base):
     def setUp(self):
         super().setUp()
         from gui.netmap.frames import FwdFrame
@@ -286,6 +290,8 @@ class TestFwd(Base):
         self.client.answer('bbs.fwd_net', frozen(_fwd_net()))
         self.root.update()
 
+
+class TestFwd(_Fwd):
     def test_kpi_row_and_sub_views(self):
         text = self.f.kpi_lbl.cget('text')
         for part in ('4 boxes', '3 edges', '2 partners', 'run time (median) 60 min', '1 down'):
@@ -334,6 +340,71 @@ class TestFwd(Base):
             self.f.to_lagebild()
         self.assertEqual(jump.call_args[0][1:], ('net_lagebild',))
         self.assertEqual(jump.call_args[1], {'call': 'MD3BBS'})
+
+
+WHY_BOX = {     # DEV-BBS BBS>GUI-2-28: made with the real bbs.route_why_box (spec bbs_forward 3.21)
+    "at": "MD5BBS.#BY.DEU.EU", "box": "MD5BBS", "kind": "pn", "partner": "MD4HUB", "reason": "rule_h",
+    "refused": "",
+    "steps": [{"partner": "MD7BLK", "reason": "h_block", "arg": "BY"}, {"partner": "MD2OFF", "reason": "pn_off",
+              "arg": ""}, {"partner": "MD4HUB", "reason": "rule_h", "arg": "DEU"},
+              {"partner": "MD6HUB", "reason": "after_pick", "arg": ""}],
+    "alternatives": [],
+    "blocked": [{"partner": "MD7BLK", "why": "h_block"}, {"partner": "MD2OFF", "why": "pn_off"},
+                {"partner": "MD2OFF", "why": "down"}, {"partner": "MD6HUB", "why": "held"}]}
+
+
+class TestFwdC4(_Fwd):
+    def test_explain_the_route_of_the_chosen_box(self):
+        self.assertEqual(str(self.f.why_btn.cget('state')), 'disabled')
+        n = len(self.client.asked)
+        self.f.explain()
+        self.assertEqual(len(self.client.asked), n)                   # counter check: no box chosen
+        self.f._chosen('MD3BBS')
+        self.assertEqual(self.f.why_address(), 'MD3BBS.#BAY.DEU.EU')   # its H address
+        self.f.explain()
+        self.assertEqual(self.client.asked[-1][:2], ('bbs.route_why_box', {'address': 'MD3BBS.#BAY.DEU.EU'}))
+        self.client.answer('bbs.route_why_box', frozen(WHY_BOX))
+        text = self.f.why_lbl.cget('text')
+        for part in ('A PM to MD5BBS.#BY.DEU.EU goes via MD4HUB', 'rule: H address',
+                     'MD7BLK: H address blocked (BY)', 'MD4HUB: rule: H address (DEU)'):
+            self.assertIn(part, text)
+        blocked = next(line for line in text.splitlines() if line.startswith('Not taken:'))
+        for call in ('MD7BLK', 'MD2OFF', 'MD6HUB'):      # held/down: DEV-BBS's new texts (or the key word before)
+            self.assertIn(call + ': ', blocked)
+        self.assertEqual(self.f.why_lbl.winfo_manager(), 'pack')
+        self.assertEqual(self.f.why_open.winfo_manager(), 'pack')
+        from unittest import mock
+        with mock.patch.object(self.f, 'open_partner') as op:
+            self.f._why_partner()
+        op.assert_called_once_with('MD4HUB')
+
+    def test_counter_check_no_route_and_refusal(self):
+        self.f._chosen('MD4BBS')
+        self.assertEqual(self.f.why_address(), 'MD4BBS')               # no H address: the call
+        self.f.explain()
+        self.client.answer('bbs.route_why_box', frozen({'at': 'MD4BBS', 'partner': '', 'reason': 'no_route',
+                                                        'steps': [], 'alternatives': [], 'blocked': []}))
+        self.assertIn('No route for a PM to MD4BBS', self.f.why_lbl.cget('text'))
+        self.assertEqual(self.f.why_open.winfo_manager(), '')
+        self.f.explain()
+        self.client.answer('bbs.route_why_box', None, ok=False)
+        self.assertIn('timeout', self.f.why_lbl.cget('text'))
+
+    def test_findings_button_and_number_at_the_box(self):
+        self.assertEqual(self.f.findings_btn.winfo_manager(), '')
+        jumped = []
+        self.f.on_findings = lambda: jumped.append(1)
+        self.f.set_findings(3, {'MD2BBS': 2})
+        self.assertEqual(self.f.findings_btn.cget('text'), '3 findings → suggestions')
+        self.assertEqual(self.f.findings_btn.winfo_manager(), 'pack')
+        self.f.findings_btn.invoke()
+        self.assertEqual(jumped, [1])
+        nc = self.f.schema
+        nc.draw()
+        nums = [nc.canvas.itemcget(i, 'text') for i in nc.canvas.find_withtag('badge_findings')]
+        self.assertEqual(nums, ['2'])
+        self.f.set_findings(0, {})
+        self.assertEqual(self.f.findings_btn.winfo_manager(), '')
 
 
 class TestLagebildMark(_Lagebild):

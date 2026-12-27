@@ -324,10 +324,26 @@ class RouteAuditWindow(PoPTToplevel):
         frame = self._net_frames.get(area)
         if frame is None:
             frame = self._net_frames[area] = frame_class(area)(self._net_box, self._root_win)
+            if hasattr(frame, 'set_findings'):       # FWD frame (R71 C4): the BBS findings, a jump to them
+                frame.on_findings = lambda: self.show_area(SUGGESTIONS)
+                frame.set_findings(*self._bbs_findings())
         self._audit_box.pack_forget()
         self._net_box.pack(fill=tk.BOTH, expand=True)
         frame.pack(fill=tk.BOTH, expand=True)
         frame.start()
+
+    def _bbs_findings(self) -> tuple:
+        """ R71 C4 (DEV-BBS BBS>GUI-2-28): the open suggestions of kind 'bbs' - (n, {box: n} by params['box']);
+            hidden ones do not count """
+        n, by_box = 0, {}
+        for sug in (self._sug or {}).get('open') or ():
+            if getattr(sug, 'kind', '') != 'bbs':
+                continue
+            n += 1
+            box = str((getattr(sug, 'params', None) or {}).get('box') or '').upper()
+            if box:
+                by_box[box] = by_box.get(box, 0) + 1
+        return n, by_box
 
     def _show_in_lagebild(self, iid):
         """ PRIO 101 R71 B1: the target of a route in the Lagebild frame of this window (its surroundings) """
@@ -534,6 +550,9 @@ class RouteAuditWindow(PoPTToplevel):
                 self._sug = result if isinstance(result, dict) else None
             self._show_tiles()
             self._show_suggestions()
+            for frame in self._net_frames.values():
+                if hasattr(frame, 'set_findings'):
+                    frame.set_findings(*self._bbs_findings())
 
     def _show_tiles(self):
         tiles = [pair for pairs in self._kpis.values() for pair in pairs]

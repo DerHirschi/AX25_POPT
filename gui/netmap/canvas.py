@@ -15,7 +15,7 @@ what it is given (no core access); redrawn after a resize (once per idle round) 
                                              gui/gui_classes/zoom_pan.ZoomPan, shared with the routing schema
 tip_text('station', call) / tip_text('edge', Edge) gives the tooltip ('' none); on_menu(call, event) for a
 right click on a station (call '' on the empty canvas).
-FWD frame (R71 C2/C3): edge_colour(edge) -> colour or None (the run time), badge(call) -> 'down' (red cross) /
+FWD frame (R71 C2/C3/C4): count(call) -> open audit findings of the box (a small number), edge_colour(edge) -> colour or None (the run time), badge(call) -> 'down' (red cross) /
 'held' (a lock) / '', on_double(call) for a double click on a station; a box with the flag 'passive' is hollow.
 """
 import math
@@ -71,8 +71,9 @@ class CanvasTip(Tooltip):
 
 class NetCanvas(ttk.Frame):
     def __init__(self, master, on_select=None, compact: bool = False, tip_text=None, on_menu=None,
-                 edge_colour=None, badge=None, on_double=None):
+                 edge_colour=None, badge=None, on_double=None, count=None):
         super().__init__(master)
+        self._count = count
         self._edge_colour = edge_colour
         self._badge = badge
         self._on_double = on_double
@@ -216,6 +217,10 @@ class NetCanvas(ttk.Frame):
         if call == self.nearest:          # A6: no way found - so far the search came
             c.create_oval(x - r - 7, y - r - 7, x + r + 7, y + r + 7, outline=MARK_COLOUR, width=2, dash=(4, 3),
                           tags=('station', 'nearest', 'st:' + call))
+        n = self._count(call) if self._count is not None else 0
+        if n:                                # C4: open audit findings of this box, a small orange number
+            c.create_text(x - r - 3, y - r - 3, text=str(n), anchor=tk.SE, fill=MARK_COLOUR,
+                          font='TkSmallCaptionFont', tags=('station', 'badge_findings', 'st:' + call))
         badge = self._badge(call) if self._badge is not None else ''
         if badge == 'down':
             c.create_line(x - r - 2, y - r - 2, x + r + 2, y + r + 2, fill=DOWN_COLOUR, width=3,
