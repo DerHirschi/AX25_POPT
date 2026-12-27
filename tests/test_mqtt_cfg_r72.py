@@ -238,7 +238,9 @@ class TestSetupCheck(unittest.TestCase):
         calls = []
         cfg = mock.MagicMock()
         cfg.get_mqtt_cfg.return_value = getNew_mqtt_cfg()
-        with mock.patch.object(paho_check, 'paho_state', lambda: calls.append(1) or 'no_paho'), \
+        # by path, not the module object of this file: a test before may have put a fresh mqtt_client.paho_check
+        # into sys.modules, and check_popt_cfg imports paho_state from there (paho installed or not)
+        with mock.patch('mqtt_client.paho_check.paho_state', lambda: calls.append(1) or 'no_paho'), \
                 mock.patch.object(setup_check, 'check_setup', lambda *a: a):
             # by name: check_setup has grown behind mqtt_paho (R72 PRIO 106 prp_cfg, gpio_cfg ...)
             at = list(inspect.signature(real_check).parameters).index('mqtt_paho')
