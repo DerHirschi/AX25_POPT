@@ -9,8 +9,11 @@ answers in PoPT's own words so that mqtt_client/mqtt_link.py never sees paho and
 
 No exception text leaves this module: paho and ssl messages may name the user or the host.
 """
+import logging
 import ssl
 import time
+
+from cfg.log_helpers import log_throttled
 
 RES_CONNECTED = 'connected'
 RES_AUTH = 'auth'           # CONNACK 4/5 (MQTT 5 reason codes 134/135): user or password refused
@@ -22,6 +25,17 @@ AUTH_CODES = frozenset((4, 5, 134, 135))
 CONNACK_TIMEOUT = 10.0
 INBOX_MAX = 64
 KEEPALIVE = 60
+
+
+logger = logging.getLogger(__name__)
+
+
+def _quiet(where, exc):
+    """ SECURITY>KOORDINATION-540 K7: no silent except - the class name only (paho and ssl texts may name the user
+    or the host), throttled; a refused subscription is a warning, the others are a lost connection the link logs """
+    level = logging.WARNING if where == 'subscribe' else logging.DEBUG
+    log_throttled(logger, level, ('mqtt', 'paho', where, type(exc).__name__), 'MQTT: paho %s failed (%s)', where,
+                  type(exc).__name__)
 
 
 def _code(reason_code) -> int:
@@ -74,7 +88,8 @@ class PahoAdapter:
         """ QoS 0: the broker keeps no flood of stored commands for us """
         try:
             return _code(self._client.subscribe(topic, qos=0)[0]) == 0
-        except Exception:       # noqa: BLE001 - no subscription is no commands, the link stays
+        except Exception as exc:       # noqa: BLE001 - no subscription: the link counts it as no connection (K7)
+            _quiet('subscribe', exc)
             return False
 
     def messages(self) -> list:
@@ -125,7 +140,8 @@ class PahoAdapter:
         """ network work; False when the connection is gone """
         try:
             rc = self._client.loop(timeout=timeout)
-        except Exception:       # noqa: BLE001 - a broken connection is 'gone', the link reconnects
+        except Exception as exc:       # noqa: BLE001 - a broken connection is 'gone', the link reconnects
+            _quiet('loop', exc)
             self._up = False
             return False
         return self._up and _code(rc) == 0
@@ -133,7 +149,8 @@ class PahoAdapter:
     def publish(self, topic: str, payload, qos: int = 0, retain: bool = False) -> bool:
         try:
             return _code(self._client.publish(topic, payload, qos=qos, retain=retain).rc) == 0
-        except Exception:       # noqa: BLE001 - not sent; the loop notices a dead connection
+        except Exception as exc:       # noqa: BLE001 - not sent; the loop notices a dead connection
+            _quiet('publish', exc)
             return False
 
     def disconnect(self):
@@ -141,5 +158,5 @@ class PahoAdapter:
             self._client.loop(timeout=0.2)        # the queued 'offline' goes out first
             self._client.disconnect()
             self._client.loop(timeout=0.2)
-        except Exception:       # noqa: BLE001 - ending never raises
-            pass
+        except Exception as exc:       # noqa: BLE001 - ending never raises
+            _quiet('disconnect', exc)

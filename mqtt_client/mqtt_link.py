@@ -153,13 +153,21 @@ class MqttLink:
                                        clock=self._clock)
         self.peer = adapter.peer_ip() or ''
         if result == RES_CONNECTED:
+            # SECURITY>KOORDINATION-540 K7: with commands on, a refused subscription is no connection - the link
+            # tries again after the backoff instead of showing 'connected' while no command can arrive
+            if self._commands is not None and not adapter.subscribe(self._commands.subscription()):
+                adapter.disconnect()
+                delay = self._next_backoff()
+                log_throttled(logger, logging.WARNING, ('mqtt', 'subscribe'),
+                              'MQTT: %s took no subscription for the commands, next try in %d s', self.broker, delay)
+                self._set_state(STATE_WAITING, 'subscribe')
+                self._wait(delay)
+                return
             self._adapter = adapter
             self.auth_fails = 0
             self.connected_at = self._clock()
             self._set_state(STATE_CONNECTED, '')
             adapter.publish(self.topic(AVAILABILITY), 'online', qos=1, retain=True)
-            if self._commands is not None:
-                adapter.subscribe(self._commands.subscription())
             logger.info('MQTT: connected to %s', self.broker)
             return
         adapter.disconnect()
@@ -239,6 +247,7 @@ class MqttLink:
                 for topic, payload, qos, retain in last:
                     adapter.publish(topic, payload, qos=qos, retain=retain)
                 adapter.publish(self.topic(AVAILABILITY), 'offline', qos=1, retain=True)
-        except Exception:       # noqa: BLE001 - the end goes on; the LWT says offline anyway
-            pass
+        except Exception as exc:       # noqa: BLE001 - the end goes on; the LWT says offline anyway
+            log_throttled(logger, logging.WARNING, ('mqtt', 'close', type(exc).__name__),
+                          'MQTT: last messages not sent on closing (%s)', type(exc).__name__)
         self._drop_adapter()

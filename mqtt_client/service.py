@@ -349,8 +349,9 @@ class MqttService:
                 with self._link_lock:
                     if stop is self._stop:      # K6: not restarted meanwhile - else the link is the new one
                         self._close_link()
-            except Exception:       # noqa: BLE001 - the thread ends anyway; the LWT says offline
-                pass
+            except Exception as exc:       # noqa: BLE001 - the thread ends anyway; the LWT says offline
+                log_throttled(logger, logging.WARNING, ('mqtt', 'end', type(exc).__name__),
+                              'MQTT: link not closed cleanly at the end (%s)', type(exc).__name__)
 
     def run_once(self):
         """ without a thread (threaded=False, tests): one turn; the sleep the thread would take (None = until woken) """
