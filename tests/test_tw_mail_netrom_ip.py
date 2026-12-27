@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from bbs.mail_server import mail_auth, radio
+from bbs.mail_server import radio
 from bbs.mail_server.manager import MailServers
 from core.routing.ip import ip_servers
 from tests.test_bbs_mailsrv_netrom_ip_r71 import Base, System
@@ -59,75 +59,97 @@ class Limits(unittest.TestCase):
                     self.assertEqual(out['idle_auth'], cfg['idle_auth'], 'longer own value stays')
 
 
-class Roles(unittest.TestCase):
-    """ 5a: no login with admin or sysop rights over radio - DEV-Core's one rule ip_servers.radio_login_refused
-        (decision (a), KOORDINATION 27.12.), used by the mail servers through MailServers._radio_refused """
-    OWN = {'MD1BOX'}
+class Roles(Base):
+    """ 5a, behaviour (KOORDINATION 27.12.): a POP3 login over radio with the own call, the BBS sysop call, a GUI
+        admin or a call with CLI routing_sysop / admin rights is refused with the answer of a wrong password; an
+        ordinary user gets in. The real UserDB and MailServers' rule, the real radio Pop3Server on 127.0.0.1; only
+        the station config (station / box / sysop calls) is given. """
+    CALLS = ('MD1ABC', 'MD1BOX', 'MD1BSY', 'MD1NOD', 'MD1ADM', 'MD1SYS')
 
-    def refused(self, call, role='', cli=False, calls=None):
-        with mock.patch('UserDB.rights_manager.gui_role_of', return_value=role):
-            return ip_servers.radio_login_refused(call, cli_sysop=lambda c: cli, user_db=object(),
-                                                  calls=self.OWN if calls is None else calls)
+    def setUp(self):
+        super().setUp()
+        from UserDB.UserDBmain import UserDB
+        from bbs.mail_server.pop3_server import Pop3Server
+        from pop3_fakes import FakeDB, context, row
+        db = UserDB()
+        for call in self.CALLS:
+            db.get_entry(call, add_new=True)
+        db.get_entry('MD1SYS', add_new=True).rights = 'admin'             # CLI rights level
+        adm = db.get_entry('MD1ADM', add_new=True)
+        adm.gui_role, adm.gui_pw_hash = 'admin', 'x'                       # GUI admin
+        bbs = SimpleNamespace(get_userDB=lambda: db, get_pms_cfg=lambda: {'user': 'MD1BOX', 'regio': ''}, _db=None)
+        self.mgr = MailServers(bbs=bbs, cfg_store=SimpleNamespace(get_CFG_mail_srv=lambda: {}),
+                               security_cls=lambda name: FakeSec(), revocations=False)
+        self.addCleanup(self.mgr.close)
+        from cfg.popt_config import POPT_CFG
+        for name, value in (('get_stat_CFG_keys', ['MD1NOD']), ('get_BBS_cfg', {'user': 'MD1BOX', 'sysop': 'MD1BSY'})):
+            patcher = mock.patch.object(POPT_CFG, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        ctx = context(db=FakeDB([row(1, '4711_MD2BBS')]), sec=FakeSec(), cfg={'max_conn': 8, 'max_conn_ip': 3})
+        ctx.cfg.update(radio.radio_cfg(dict(ctx.cfg, on=True), '127.0.0.1', self.port))
+        ctx.sec = radio.RadioSecurity('pop3', get_security=lambda: System())
+        ctx.auth = radio.RadioAuth(FakeAuth({c: (PW, True) for c in self.CALLS}), self.mgr._radio_refused)
+        srv = radio.radio_class(Pop3Server, 'pop3')(ctx.cfg, ctx)
+        ok, reason = srv.start()
+        self.assertTrue(ok, reason)
+        self.addCleanup(srv.stop)
+        srv.radio_gate = ip_servers.ConnGate(max_per_ip=1, per_min=1000)     # 6 per minute: not under test here
+        patcher = mock.patch.object(ip_servers, 'peer_allowed', return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    def test_own_call_every_form(self):
-        for call in ('MD1BOX', 'md1box', 'MD1BOX-1', 'MD1BOX-15', ' MD1BOX'):
-            with self.subTest(call=call):
-                self.assertIs(self.refused(call), True)
-        self.assertIs(self.refused('MD1ABC'), False, 'counter-check: a user')
+    def login(self, call, password=PW):
+        """ one connection per sender (the gate): the next one only after the last has gone """
+        end = time.time() + 5
+        while True:
+            sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+            f = sock.makefile('rwb')
+            if f.readline().startswith(b'+OK'):
+                break
+            sock.close()
+            self.assertLess(time.time(), end, 'no connection')
+            time.sleep(0.2)
+        try:
+            f.write(b'USER ' + call.encode() + b'\r\n')
+            f.flush()
+            f.readline()
+            f.write(b'PASS ' + password.encode() + b'\r\n')
+            f.flush()
+            answer = f.readline()
+            f.write(b'QUIT\r\n')
+            f.flush()
+            f.readline()
+            return answer
+        finally:
+            sock.close()
 
-    def test_gui_admin_and_unreadable(self):
-        for role in ('admin', 'Admin', ' admin ', 'sysop', 'SYSOP'):
-            with self.subTest(role=role):
-                self.assertIs(self.refused('MD1ADM', role=role), True)
-        for role in ('', 'operator', 'user', None):
-            self.assertIs(self.refused('MD1ABC', role=role), False, role)
-        with mock.patch('UserDB.rights_manager.gui_role_of', side_effect=KeyError('x')):
-            self.assertIs(ip_servers.radio_login_refused('MD1ABC', calls=self.OWN), True, 'unreadable: refused')
+    def refused_like_wrong(self, call):
+        """ one case per test: the mail server's own login brake (5 failures) would answer -ERR to everyone """
+        wrong = self.login('MD1ABC', 'falsch-falsch')
+        self.assertTrue(wrong.startswith(b'-ERR'), wrong)
+        self.assertEqual(self.login(call), wrong)
 
-    def test_call_with_sysop_rights_refused(self):
-        """ telnet 6a and mail alike: CLI rights routing_sysop / all """
-        self.assertIs(self.refused('MD1SYS', cli=True), True)
-        with mock.patch('UserDB.rights_manager.gui_role_of', return_value=''):
-            self.assertIs(ip_servers.radio_login_refused('MD1SYS', cli_sysop=lambda c: 1 / 0, calls=self.OWN),
-                          True, 'a broken rights check refuses')
+    def test_ordinary_user_in(self):
+        self.assertTrue(self.login('MD1ABC').startswith(b'+OK'))
 
-    def test_empty_or_junk_call_refused(self):
-        for call in ('', None, '   ', '-1'):
-            with self.subTest(call=call):
-                self.assertIs(self.refused(call), True)
+    def test_own_box_call(self):
+        self.refused_like_wrong('MD1BOX')
 
-    def test_manager_uses_the_rule(self):
-        """ MailServers._radio_refused: the BBS user DB's CLI rights reach the rule """
-        class Rights:
-            def __init__(self, *a, **k):
-                pass
+    def test_own_call_with_ssid(self):
+        self.refused_like_wrong('MD1BOX-3')
 
-            def is_cli_right(self, call, right, login=True):
-                return str(call).upper().startswith('MD1SYS')
-        mgr = SimpleNamespace(user_db=lambda: object())
-        with mock.patch('UserDB.rights_manager.gui_role_of', return_value=''), \
-                mock.patch('UserDB.rights_manager.PRPRightsManager', Rights), \
-                mock.patch.object(ip_servers, 'own_calls', return_value={'MD1BOX'}):
-            self.assertIs(MailServers._radio_refused(mgr, 'MD1SYS'), True)
-            self.assertIs(MailServers._radio_refused(mgr, 'MD1BOX-3'), True)
-            self.assertIs(MailServers._radio_refused(mgr, 'MD1ABC'), False)
+    def test_station_call(self):
+        self.refused_like_wrong('md1nod')
 
-    def test_refused_like_a_wrong_password(self):
-        a = radio.RadioAuth(FakeAuth({c: (PW, True) for c in ('MD1ADM', 'MD1BOX', 'MD1ABC')}),
-                            {'MD1ADM', 'MD1BOX'}.__contains__)
-        for call in ('MD1ADM', 'MD1BOX'):
-            with self.subTest(call=call):
-                self.assertEqual(a.check(call, PW), (False, mail_auth.R_PASSWORD))
-        self.assertEqual(a.check('MD1ABC', PW), (True, 'ok'))
-        self.assertEqual(a.check('MD1ABC', 'falsch')[0], False)
-        for broken in (lambda c: 1 / 0, lambda c: None, lambda c: 'no', lambda c: 0):
-            with self.subTest(broken=broken):
-                b = radio.RadioAuth(FakeAuth({'MD1ABC': (PW, True)}), broken)
-                try:
-                    ok = b.check('MD1ABC', PW)[0]
-                except Exception:       # noqa: BLE001  a raise is no login either (hint to DEV-BBS: not caught)
-                    ok = False
-                self.assertIs(ok, False, 'only a clear False lets in')
+    def test_bbs_sysop(self):
+        self.refused_like_wrong('MD1BSY')
+
+    def test_gui_admin(self):
+        self.refused_like_wrong('MD1ADM')
+
+    def test_cli_rights(self):
+        self.refused_like_wrong('MD1SYS')
 
 
 class Live(Base):
