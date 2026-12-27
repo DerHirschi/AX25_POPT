@@ -116,6 +116,7 @@ class poptGPIO_main:
         outputs run as rules in the rule core (automation/manager.py, DEV-Automation S4c). """
         if self._reinit_cfg is not None and not self._closed:
             self._apply_reinit()
+        self._worker.expire_due()       # R72: end times when the hardware thread does not run (it ends them itself)
 
     #####################################################################
     def init_pin(self, pin_conf:dict):
@@ -176,6 +177,29 @@ class poptGPIO_main:
             logger.error(self._logTag + f"{pin_name} not in Config")
             raise IOError(f"{pin_name} not in Config")
         return self._worker.write(pin_id, _level(self._pin_cfg.get(pin_name, {}), val))
+
+    def timed_write(self, pin_id: int, val: bool, dur_s=None, pulse: bool = False):
+        """ R72 remote GPIO (poptGPIO/remote_gpio.py): logical val now, back to the rest value (the pin's start
+        value 'value') after dur_s in the hardware thread itself (GpioWorker.write_until); pulse: back to the
+        level before it. -> (written, logical level read back or None); TimeoutError: no answer in 2 s """
+        pin_name = f"pin_{pin_id}"
+        if self._closed:
+            raise IOError("GPIO closed")
+        pin_conf = self._pin_cfg.get(pin_name)
+        if pin_conf is None:
+            raise IOError(f"{pin_name} not in Config")
+        rest = pin_conf.get('value', PIN_VALUE_DEFAULT)
+        if rest is None:
+            raise IOError(f"{pin_name}: no start value (no rest value)")
+        ok, back = self._worker.write_until(pin_id, _level(pin_conf, val), dur_s, _level(pin_conf, rest), pulse)
+        return ok, (None if back is None else _level(pin_conf, back))
+
+    def times_left(self) -> dict:
+        """ {pin: seconds left} of the running remote times and pulses (hardware thread) """
+        return self._worker.times_left()
+
+    def clear_times(self, pins=None) -> list:
+        return self._worker.clear_times(pins)
 
     def get_pin_level(self, pin_id: int):
         """ physical level from the snapshot, None if unknown (GPIO settings tab) """

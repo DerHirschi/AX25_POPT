@@ -253,6 +253,42 @@ def dcd_users(pin, port_cfgs) -> List[str]:
             and line_key(other) == key]
 
 
+def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=(), chips=None) -> List[str]:
+    """ R72 remote GPIO (PRP_GPIO.md section 9): why a released output must not be switched from remote now. []
+        = free. The same lines as automation_owners, without the released gpio_cfg entry itself: 'pin' (no line),
+        'bus', 'not_set_up' (no gpio_cfg entry), 'input', 'task' (its own alarm task), 'popt_gpio: <functions>'
+        (another GPIO tool entry, a rule), 'dire_wolf', 'port <n>' (GPIO DCD input). EBUSY is the caller's
+        (remote_gpio: the hardware thread does not hold the pin as output) """
+    key = line_key(pin, chips)
+    if key is None:
+        return ['pin']
+    why = []
+    if key[0] == SOC and key[1] in BUS_PINS:
+        why.append('bus')
+    own, others = [], {}
+    for name, pin_conf in _mapping(gpio_cfg, 'gpio_cfg').items():
+        if str(name).startswith('pin_') and isinstance(pin_conf, Mapping):
+            if line_key(pin_conf.get('pin'), chips) == key:
+                own.append(pin_conf)
+            else:
+                others[name] = pin_conf
+    if not own:
+        why.append('not_set_up')
+    if any(p.get('pin_dir_in') for p in own):
+        why.append('input')
+    if any(str(p.get('task_name') or '').strip() for p in own):
+        why.append('task')
+    owners = automation_owners(others, rules_cfg, chips).get(key)
+    if len(own) > 1:
+        owners = (owners or []) + [f'GPIO tool pin {key[1]} (twice)']
+    if owners:
+        why.append('popt_gpio: ' + ', '.join(owners))
+    if key in _keys(dw_pins, chips):
+        why.append('dire_wolf')
+    why += [f'port {p}' for p, other in sorted(dcd_pins(port_cfgs).items()) if line_key(other, chips) == key]
+    return why
+
+
 def _keys(pins, chips=None) -> set:
     return {k for k in (line_key(p, chips) for p in pins or ()) if k is not None}
 

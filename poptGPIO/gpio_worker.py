@@ -10,6 +10,12 @@ The worker lives as long as poptGPIO_main. A new pin configuration (reinit) is o
 queued step apply(), shutdown() sets the rest values for sure (review R18 S3).
 
 Levels are PHYSICAL levels, as in gpio_backend.
+
+R72 remote GPIO (PRP_GPIO.md section 9, SECURITY>PRP-75 KANN 2): write_until() is a write with an end time of
+its own. The hardware thread checks it itself in every round (monotonic clock) and writes the rest level, also
+when the core tasker hangs. A pulse is the same with a short time; it ends on the level from before the pulse
+and leaves a running time of the pin as it is. A reinit (apply) and the shutdown drop every time (they write
+the rest values themselves).
 """
 import logging
 import queue
@@ -27,8 +33,10 @@ _STOP = object()
 
 
 class GpioWorker:
-    def __init__(self, backend, poll_interval=POLL_INTERVAL):
+    def __init__(self, backend, poll_interval=POLL_INTERVAL, clock=time.monotonic):
         self.backend = backend
+        self._clock = clock
+        self._timed = {}            # pin: {'until', 'rest', 'p_until', 'p_back'} (write_until; under _lock)
         self._poll_interval = poll_interval
         self._lock = threading.Lock()
         self._pins = {}             # pin: dir_in (the pins the core may use)
@@ -78,6 +86,7 @@ class GpioWorker:
         are written directly. True if all rest values are set. """
         with self._lock:
             self._rest_done = {}
+            self._timed = {}            # the rest values below win
             combined = dict(self._rest_pending)
         combined.update(rest)
         rest = {pin: level for pin, level in combined.items() if self.backend.is_output(pin)}
@@ -120,8 +129,12 @@ class GpioWorker:
     def _loop(self):
         next_poll = time.monotonic()
         while True:
+            due = self._next_due()
+            wait = next_poll - time.monotonic()
+            if due is not None:
+                wait = min(wait, due - self._clock())
             try:
-                item = self._q.get(timeout=max(0.0, next_poll - time.monotonic()))
+                item = self._q.get(timeout=max(0.0, wait))
             except queue.Empty:
                 item = None
             if item is _STOP:
@@ -129,6 +142,7 @@ class GpioWorker:
             try:
                 if item is not None:
                     self._do(item)
+                self._end_due()
                 if time.monotonic() >= next_poll:
                     self.poll()
                     next_poll = time.monotonic() + self._poll_interval
@@ -248,6 +262,7 @@ class GpioWorker:
         with self._lock:
             old = set(self._pins) | set(rest)
             self._rest_pending.update({pin: bool(level) for pin, level in rest.items()})
+            self._timed = {}            # a reinit writes the rest values itself
         if not self.is_running():
             self._do_apply(rest, pins, old)
             return
@@ -274,6 +289,105 @@ class GpioWorker:
         for pin, (dir_in, level) in pins.items():
             if not self._setup_pin(pin, dir_in, level):
                 logger.error(LOG_TAG + f"reinit: pin {pin} not set up ({self.backend.info()})")
+
+    # ------------------------------------------------------------------ timed writes (R72 remote GPIO)
+    def write_until(self, pin: int, level: bool, dur_s, rest: bool, pulse: bool = False, timeout=CALL_TIMEOUT):
+        """ Writes level now and reads it back, in one job of the hardware thread; waits up to timeout.
+        dur_s: seconds until the hardware thread writes rest (None or 0: no end time, a running one ends).
+        pulse: the end goes back to the level before the pulse and a running time of the pin stays (then rest
+        is that time's). The end time is entered BEFORE the write (SECURITY>PRP-74 SOLL 3): if anything fails
+        after it, the pin still goes to rest. -> (written, physical level read back or None); raises
+        TimeoutError when the thread did not answer (its end time stays) """
+        level, rest = bool(level), bool(rest)
+        timed = bool(dur_s) and dur_s > 0
+        with self._lock:
+            if self._pins.get(pin, True):           # unknown pin or input
+                return False, None
+            if pulse:
+                if timed:
+                    before = self._snap.get(pin, (None, 0))[0]      # back to it (a running time stays)
+                    self._timed[pin] = dict(self._timed.get(pin) or {}, p_until=self._clock() + dur_s,
+                                            p_back=rest if before is None else bool(before))
+            else:                                   # a new write replaces the time and a running pulse
+                self._timed.pop(pin, None)
+                if timed:
+                    self._timed[pin] = dict(until=self._clock() + dur_s, rest=rest)
+        box = self.call(self._timed_write, pin, level, dur_s if timed else None, pulse, timeout=timeout)
+        if box is None:
+            raise TimeoutError(f'pin {pin}: hardware thread did not answer')
+        return box
+
+    def _timed_write(self, pin, level, dur_s, pulse):
+        ok = self.backend.write(pin, level)
+        now = self._clock()
+        with self._lock:
+            job = self._timed.get(pin)
+            if job is not None and dur_s is not None:       # the time runs from the real write on
+                if pulse and 'p_until' in job:
+                    job['p_until'] = now + dur_s
+                elif not pulse and 'until' in job:
+                    job['until'] = now + dur_s
+        if not ok:
+            log_throttled(logger, logging.ERROR, ('gpio_hw_write', pin),
+                          LOG_TAG + f"write pin {pin} = {int(level)} failed ({self.backend.name})",
+                          throttle=self._throttle)
+        back = self.backend.read(pin)
+        self._store(pin, back if back is not None else (level if ok else None))
+        return bool(ok), back
+
+    def _next_due(self):
+        with self._lock:
+            times = [t for job in self._timed.values() for t in (job.get('until'), job.get('p_until'))
+                     if t is not None]
+        return min(times) if times else None
+
+    def _end_due(self):
+        """ in the hardware thread: every time that is over writes its level (pulse back, rest) """
+        now = self._clock()
+        todo = []
+        with self._lock:
+            for pin, job in list(self._timed.items()):
+                if job.get('until') is not None and now >= job['until']:
+                    job.pop('until')
+                    rest = bool(job.pop('rest', False))
+                    if job.get('p_until') is not None:
+                        job['p_back'] = rest                # a pulse runs: it ends on rest
+                    else:
+                        todo.append((pin, rest))
+                if job.get('p_until') is not None and now >= job['p_until']:
+                    job.pop('p_until')
+                    todo.append((pin, bool(job.pop('p_back', False))))
+                if not job:
+                    del self._timed[pin]
+        for pin, level in todo:
+            if not self.backend.is_output(pin):
+                continue
+            if self.backend.write(pin, level):
+                self._store(pin, level)
+            else:
+                logger.error(LOG_TAG + f"end of time: pin {pin} = {int(level)} not set ({self.backend.name})")
+                self._store(pin, self.backend.read(pin))
+
+    def expire_due(self):
+        """ the end times when the hardware thread does not run (no thread, tests); with the thread a no-op """
+        if not self.is_running():
+            self._end_due()
+
+    def clear_times(self, pins=None) -> list:
+        """ drops the end times of pins (None: all) without writing; -> the pins that had one """
+        with self._lock:
+            gone = [p for p in list(self._timed) if pins is None or p in pins]
+            for pin in gone:
+                del self._timed[pin]
+        return gone
+
+    def times_left(self) -> dict:
+        """ {pin: seconds left} of the running times and pulses (the later end of the two) """
+        now = self._clock()
+        with self._lock:
+            return {pin: max(0.0, max(t for t in (job.get('until'), job.get('p_until')) if t is not None) - now)
+                    for pin, job in self._timed.items()
+                    if job.get('until') is not None or job.get('p_until') is not None}
 
     def write(self, pin: int, level: bool) -> bool:
         """ Queues the write and returns at once (False if the pin is no output). The snapshot
