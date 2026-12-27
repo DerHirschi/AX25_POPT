@@ -8,8 +8,8 @@ jiná adresa potřebuje certifikát a klíč TLS.
 Připojení z jiného počítače: nabídka Spojení › „Připojit ke vzdálenému PoPT
 …“ nebo PoPT.py --remote (vlastní okno bez vlastního jádra). Ptá se na
 počítač, port, značku a heslo GUI. S TLS se poprvé potvrdí otisk
-certifikátu; změní-li se, vzdálené GUI varuje a nepřipojí se, heslo pak
-neodejde.
+certifikátu; změní-li se, vzdálené GUI varuje a zeptá se znovu; bez
+potvrzení se nepřipojí. Do té doby se heslo neodesílá.
 Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
 práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
 admin smí skoro vše jako zde u počítače.

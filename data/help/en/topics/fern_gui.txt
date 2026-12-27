@@ -9,7 +9,8 @@ Connecting from another computer: menu Connections › "Connect to a remote
 PoPT …" or PoPT.py --remote (a window of its own without a core). It asks
 for host, port, call and GUI password. With TLS you confirm the
 certificate's fingerprint the first time; if it changes, the remote GUI
-warns and does not connect, the password is not sent then.
+warns and asks again; without a confirmation it does not connect. Until then
+the password is not sent.
 Log in with the call and the System-Web password (user DB, tab "Remote
 rights"). The role of the call holds: viewer only reads, operator runs the
 station, admin may do almost everything as here at the computer.

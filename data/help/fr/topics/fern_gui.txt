@@ -10,7 +10,8 @@ Se connecter depuis un autre ordinateur : menu Connexions › « Se connecter à
 un PoPT distant … » ou PoPT.py --remote (une fenêtre à part sans cœur
 propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on
 confirme la première fois l’empreinte du certificat ; si elle change, la GUI
-à distance avertit et ne se connecte pas, le mot de passe ne part pas alors.
+à distance avertit et redemande ; sans confirmation elle ne se connecte pas.
+Jusque-là, le mot de passe n’est pas envoyé.
 Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
 onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
 seulement, operator conduit la station, admin peut presque tout comme ici à

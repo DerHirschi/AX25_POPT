@@ -9,8 +9,8 @@ Verbinden vanaf een andere computer: menu Koppelingen › "Verbinden met een
 PoPT op afstand …" of PoPT.py --remote (een eigen venster zonder eigen
 kern). Gevraagd worden host, poort, roepnaam en GUI-wachtwoord. Met TLS
 bevestigt men de eerste keer de vingerafdruk van het certificaat; verandert
-die, dan waarschuwt de Fern-GUI en verbindt niet, het wachtwoord gaat dan
-niet weg.
+die, dan waarschuwt de Fern-GUI en vraagt opnieuw; zonder bevestiging
+verbindt ze niet. Tot dan wordt het wachtwoord niet verstuurd.
 Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
 rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
 bedient het station, admin mag bijna alles zoals hier aan de computer.

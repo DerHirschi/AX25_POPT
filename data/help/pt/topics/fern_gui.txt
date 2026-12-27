@@ -9,7 +9,8 @@ Ligar a partir de outro computador: menu Ligações › «Ligar a um PoPT remoto
 …» ou PoPT.py --remote (uma janela própria sem núcleo próprio). Pede
 anfitrião, porta, indicativo e palavra-passe GUI. Com TLS confirma-se na
 primeira vez a impressão digital do certificado; se mudar, a GUI remota
-avisa e não liga, a palavra-passe não sai então.
+avisa e pergunta de novo; sem confirmação não liga. Até lá a palavra-passe
+não é enviada.
 Entrada com o indicativo e a palavra-passe do System-Web (base de
 utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
 viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
