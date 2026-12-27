@@ -302,9 +302,7 @@ class PacsatReceiver:
         if entry.meta.get('state') == 'complete':
             self.count('after_complete')
             return
-        entry.meta['last'] = now
-        if self.planner is not None:
-            self.planner.on_piece(key)              # the server rotates again: no request needed now [PB-24]
+        entry.meta['last'] = now                # the server is on the air (timeouts, keep days)
         data, offset = frame.data, frame.offset
         size = entry.meta.get('file_size')
         if size is not None:
@@ -328,7 +326,10 @@ class PacsatReceiver:
         if conflict:
             self.count('conflict')
         if not added:
-            return
+            return                                  # held bytes again: no progress, a planned request stays
+        entry.meta['progress'] = now                # [PB-24]: new bytes - the idle time starts again
+        if self.planner is not None:
+            self.planner.on_piece(key)              # the server sends what we lack: no request needed now
         if entry.meta['state'] == 'provisional' and not self._try_header(cfg, entry, now):
             self._limit_provisional(key, int(cfg['rx_unknown_budget']))
         if entry.meta.get('state') == 'active' and entry.intervals.covers(0, int(entry.meta['file_size'])):

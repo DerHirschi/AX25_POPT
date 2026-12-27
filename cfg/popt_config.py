@@ -43,6 +43,7 @@ from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
 from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
+from cfg.mqtt_cfg import getNew_mqtt_cfg, normalize_mqtt_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_versions import AreaVersions, writer_areas
@@ -284,6 +285,9 @@ class Main_CFG:
             ##########################
             # -- Notifications (cfg/notify_cfg.py, Headless S2); off by default
             'notify': getNew_notify_cfg,
+            ##########################
+            # -- MQTT / Home Assistant (cfg/mqtt_cfg.py, PRIO 107); off by default, local only
+            'mqtt_cfg': getNew_mqtt_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -659,6 +663,15 @@ class Main_CFG:
     @_locked
     def set_notify_cfg(self, notify_cfg: dict):
         self._config['notify'] = normalize_notify_cfg(notify_cfg)
+
+    # MQTT / Home Assistant (cfg/mqtt_cfg.py, PRIO 107)
+    def get_mqtt_cfg(self) -> dict:
+        """ a normalized copy; the password is in it - never log the result (mqtt_cfg.public_view) """
+        return normalize_mqtt_cfg(self._config.get('mqtt_cfg', {}))
+
+    @_locked
+    def set_mqtt_cfg(self, mqtt_cfg: dict):
+        self._config['mqtt_cfg'] = normalize_mqtt_cfg(mqtt_cfg)
 
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:

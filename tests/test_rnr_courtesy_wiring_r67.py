@@ -44,8 +44,11 @@ class TestLinkRow(_Base):
 class TestCommand(_Base):
     def run_cmd(self, conn, mode):
         cmd = COMMANDS['chan.set_courtesy']
-        with mock.patch('core.ui_port.actions._live_conn', return_value=conn):
-            cmd.fnc(None, 1, mode)
+        with mock.patch('core.ui_port.actions._live_conn', return_value=conn), \
+                mock.patch('core.ui_port.actions.check_writable') as check:       # the owner: test_chan_write_guard
+            cmd.fnc(None, 'local1', 1, mode)
+        if mode in ('on', 'off', 'port'):
+            check.assert_called_once_with(None, 'local1', conn, 1, 'chan.set_courtesy')
 
     def test_registered(self):
         cmd = COMMANDS['chan.set_courtesy']

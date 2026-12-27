@@ -8,6 +8,10 @@ from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
+
+# the right column (CTL/RPT, Poll, active, type): 735 instead of 750 since the navigation row "MQTT / Home Assistant"
+# made the page 8 px narrower - "Ingeschakeld" (NL) was cut at 1200x660 with 10 % wider fonts (R72 full run 5)
+RIGHT_X = 735
 from gui.settings import core_link
 from gui.settings.port_settings.radio_ports import radio_cfg_ids, radio_row_ids
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
@@ -60,14 +64,14 @@ class BeaconTab:
         call_y = 20
         call_label = ttk.Label(self.own_tab, text='VIA:')
         call_label.place(x=call_x, y=call_y)
-        self.via = ttk.Entry(self.own_tab, width=35)
+        self.via = ttk.Entry(self.own_tab, width=33)       # 33: the right column moved 15 px left (RIGHT_X)
         self.via.place(x=call_x + 40, y=call_y)
         vias = ' '.join(beacon.get('via_calls', []))
         self.via.insert(tk.END, vias)
         #################
         #################
         # CTL or RPT
-        call_x = 750
+        call_x = RIGHT_X
         call_y = 20
         self.aprs_check_var = tk.IntVar(self.own_tab)
         self.aprs_check = ttk.Checkbutton(self.own_tab,
@@ -80,7 +84,7 @@ class BeaconTab:
         self.aprs_check.place(x=call_x + 55, y=call_y)
         #################
         # Poll
-        call_x = 750
+        call_x = RIGHT_X
         call_y = 55
         self.pool_check_var = tk.IntVar(self.own_tab)
         self.pool_check = ttk.Checkbutton(self.own_tab,
@@ -137,7 +141,7 @@ class BeaconTab:
         #################
         #################
         # Active Checkbox
-        call_x = 750
+        call_x = RIGHT_X
         call_y = 90
         self.active_check_var = tk.IntVar(self.own_tab)
         active_check = ttk.Checkbutton(self.own_tab,
@@ -152,7 +156,7 @@ class BeaconTab:
 
         ########################
         # Typ TEXT/MH/File bla .. .
-        call_x = 750
+        call_x = RIGHT_X
         call_y = 125
         ttk.Label(self.own_tab, text='Typ: ').place(x=call_x + 68, y=call_y)
         options = ["Text", "File", "MH"]

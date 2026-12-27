@@ -13,6 +13,8 @@ Imports only core.ui_port, core.wizard, the config (read) and the standard libra
 
     ports = client.query('wizard.port_cfgs')       -> {port_id: {key: value}} without bytes (cfg.get refuses the
                                                       area port_cfgs: KISS init strings are bytes)
+    rows = client.query('wizard.setup_check')     -> [[level, text_key, [args], fix, area], ...]: the setup check of
+                                                      this core's config (the setup center of a remote GUI)
 """
 import threading
 from collections import OrderedDict
@@ -202,6 +204,59 @@ def _wizard_build_args(core, wizard):
         value = _plain_only(BUILD_PARTS[part](POPT_CFG))
         out[part] = None if value is _DROP else value
     return out
+
+
+def _peer_query(core, query_name: str, /, **args):
+    """ the answer of another facade query, asked here in the core with the same core (its owner's check, its own
+    rules); None when it is not registered or fails - setup_check says nothing about that part then """
+    from core.ui_port.queries import QUERIES
+    q = QUERIES.get(query_name)
+    if q is None:
+        return None
+    try:
+        return q.fnc(core, **args)
+    except Exception:      # noqa: BLE001 - not known: the finding that needs it stays silent
+        return None
+
+
+def _wire_args(args) -> list:
+    """ the args of a finding as plain data (ints, floats, text) """
+    out = []
+    for a in args or ():
+        out.append(a if a is None or isinstance(a, (bool, int, float, str)) else str(a))
+    return out
+
+
+@query('wizard.setup_check', role='admin', local_only=True, args={})
+def _wizard_setup_check(core):
+    """ LISTEN_ABGLEICH / center hunt R72: the setup check of THIS core's config for a remote GUI (whose own
+    POPT_CFG is the config file of its computer, not the station's). [[level, text_key, [args], fix, area], ...],
+    errors first, as core.wizard.setup_check.check_popt_cfg gives them. The parts the local center asks the
+    facade for come from the same queries here: udbsync.partners, prp.ui_keys (only while remote GPIO is on),
+    rights.function_right (gpio_read of the peers), the beacon switch from the config. The PRP console's key pairs (prp.shell_state, core only) are
+    left out: its finding about a missing shell key stays silent from the net. Read only. """
+    from cfg.popt_config import POPT_CFG
+    from core.wizard import setup_check
+    partners = _peer_query(core, 'udbsync.partners')
+    pairs = None
+    prp_cfg = POPT_CFG.prp_cfg
+    if isinstance(prp_cfg, dict) and prp_cfg.get('ui_gpio_enabled') is True:
+        keys = _peer_query(core, 'prp.ui_keys')
+        if isinstance(keys, dict) and keys.get('usable') is True and isinstance(keys.get('pairs'), list):
+            pairs = [tuple(p[:2]) for p in keys['pairs'] if isinstance(p, (list, tuple)) and len(p) >= 2]
+
+    def has_read(call):
+        answer = _peer_query(core, 'rights.function_right', call=str(call), name='gpio_read')
+        return answer if isinstance(answer, bool) else None
+
+    try:            # the station's global beacon switch as last saved in its config (the main window's box)
+        switch = bool(POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'))
+    except Exception:  # noqa: BLE001 - not readable: that finding stays silent
+        switch = None
+    findings = setup_check.check_popt_cfg(beacon_switch=switch, uds_partners=partners if isinstance(partners, list) else None,
+                                          gpio_pairs=pairs, gpio_has_read=has_read)
+    return [[str(f.level), str(f.text_key), _wire_args(f.args), str(f.fix or ''), str(f.area or '')]
+            for f in findings]
 
 
 @query('wizard.access_info', role='admin', local_only=True, args={'call': str})

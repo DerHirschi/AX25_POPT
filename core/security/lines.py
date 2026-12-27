@@ -13,7 +13,8 @@ Tk-free, standard library and core.security only (Python >= 3.8).
 import time
 
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
-from core.security.rules import ANY, MAIL_GROUP, MAIL_SERVICES, RULE_DEFS, TCP_SERVICES
+from core.security.rules import (ANY, CLIENT_PROTO, CLIENT_STATES, MAIL_GROUP, MAIL_SERVICES, MQTT_EVENTS, RULE_DEFS,
+                                 TCP_SERVICES)
 
 BUSY_EVENTS_HOUR = 100          # more events in the last hour = "noticeable"
 WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
@@ -46,6 +47,9 @@ SERVICE_EVENTS = {
     # remote GUI (fern_gui, R66 S3.1): the web set plus the token and ticket misuse
     'gui': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client',
             'token_reuse', 'ticket_bad'),
+    # MQTT client (PRIO 107, SECURITY>WEB-53 MUSS 1): only its own kinds, so no rule for all services ('*') counts
+    # for its line; its rules warn, never ban
+    'mqtt': MQTT_EVENTS,
 }
 for _svc in TCP_SERVICES:
     SERVICE_EVENTS.setdefault(_svc, ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail'))
@@ -55,10 +59,16 @@ NOT_FULL_RULES = ('protocol_probe',)
 
 LEVELS = ('empty', 'half', 'full')
 ALARMS = ('calm', 'busy', 'alert')
-GROUPS = ('transport', 'radio', 'login', MAIL_GROUP, 'unwatched')   # mail: spec bbs_pop3 6.1
+GROUPS = ('transport', 'radio', 'login', MAIL_GROUP, 'unwatched',   # mail: spec bbs_pop3 6.1
+          'client')                     # PRIO 107: a registered outgoing client (proto tcp_client, MQTT)
 # reason keys of a line (string table keys of the window: cfg/string_tab_security)
 REASONS = ('sec_line_unwatched', 'sec_line_down', 'sec_line_off', 'sec_line_calls', 'sec_line_radio',
-           'sec_line_bans', 'sec_line_whitelist', 'sec_line_warns', 'sec_line_no_rule')
+           'sec_line_bans', 'sec_line_whitelist', 'sec_line_warns', 'sec_line_no_rule',
+           # outgoing clients (PRIO 107 MQTT, group 'client'): the state the client set (CLIENT_STATES)
+           'sec_line_client_connected', 'sec_line_client_waiting', 'sec_line_client_auth_failed',
+           'sec_line_client_tls_failed')
+# client state -> alarm of its line: a refused login or certificate needs the sysop, waiting is calm (it retries)
+CLIENT_ALARM = {'connected': 'calm', 'waiting': 'calm', 'auth_failed': 'alert', 'tls_failed': 'alert'}
 STATES = ('ok', 'busy', 'off', 'down')
 
 
@@ -129,7 +139,8 @@ def line_rows(snap: dict, cfg: dict, now=None, with_local: bool = False) -> list
     """ One dict per line of the system schema (read only, from the published snapshot):
 
         service, port_id, proto, group ('transport' | 'radio' | 'login' | 'mail' | 'unwatched'; mail: the mail
-                servers of the BBS, one line per registered server like transport),
+                servers of the BBS, one line per registered server like transport; client: an outgoing client
+                registered with proto 'tcp_client' (PRIO 107 MQTT), with 'client_state' and its reason),
         level   'empty' | 'half' | 'full'   what the system would do on this line
                 (full: a rule other than protocol_probe bans, or the whitelist is on; half: rules only
                 warn; empty: system off/not running, all rules off, or the service is not watched),
@@ -149,7 +160,8 @@ def line_rows(snap: dict, cfg: dict, now=None, with_local: bool = False) -> list
     regs = {(v.get('service', ''), v.get('port_id', -1)): v for v in snap.get('services', [])}
     keys = set(regs)
     keys |= {k for k in lines_cnt if k[0] not in LOGIN_SERVICES and k[0] != RADIO_SERVICE}
-    entries = [(k, MAIL_GROUP if k[0] in MAIL_SERVICES else 'transport')
+    entries = [(k, MAIL_GROUP if k[0] in MAIL_SERVICES else
+                ('client' if (regs.get(k) or {}).get('proto') == CLIENT_PROTO else 'transport'))
                for k in sorted(keys, key=lambda k: (k[0], k[1] if k[1] is not None else -1))]
     entries.append(((RADIO_SERVICE, -1), 'radio'))
     entries += [((svc, -1), 'login') for svc in LOGIN_SERVICES]
@@ -177,6 +189,12 @@ def line_rows(snap: dict, cfg: dict, now=None, with_local: bool = False) -> list
             level, reason, num = 'empty', 'sec_line_off', 0
         else:
             level, reason, num = line_level(service, rules, cfg, st.get('calls', 0))
+        client_state = ''
+        if group == 'client':
+            # the client's own state: no listener, no 'local' - never 'down' for the missing address (Q1)
+            client_state = reg.get('state') if reg.get('state') in CLIENT_STATES else ''
+            if running and enabled and client_state:
+                reason = f'sec_line_client_{client_state}'
         row = {
             'service': service, 'port_id': port_id, 'proto': reg.get('proto', ''), 'group': group,
             'level': level, 'alarm': 'alert' if alerts_1h else ('busy' if events_1h > BUSY_EVENTS_HOUR else 'calm'),
@@ -184,6 +202,10 @@ def line_rows(snap: dict, cfg: dict, now=None, with_local: bool = False) -> list
             'bans': bans_cnt.get(service, 0) if group != 'unwatched' else 0,
             'last_event': last, 'rules': rules, 'whitelist': white,
         }
+        if group == 'client':
+            row['client_state'] = client_state
+            if CLIENT_ALARM.get(client_state) == 'alert':
+                row['alarm'] = 'alert'
         if with_local:
             local = reg.get('local') or ()
             row['local'] = f'{local[0]}:{local[1]}' if len(local) >= 2 else ''

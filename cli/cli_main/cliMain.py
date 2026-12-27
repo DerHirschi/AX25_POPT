@@ -26,6 +26,7 @@ from cli.cli_commands.cli_cmd_ft import CliCmdFt
 from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_commands.cli_cmd_sched import CliCmdSched
 from cli.cli_commands.cli_cmd_beacon import CliCmdBeacon
+from cli.cli_commands.cli_cmd_gpio import CliCmdGpio
 from cli.cli_commands.cli_cmd_dxmode import CliCmdDxPipe
 from cli.cli_commands.cli_cmd_rule import CliCmdRule
 from cli.cli_main.BaycomLogin import BaycomLogin
@@ -265,6 +266,7 @@ class DefaultCLI(object):
         ('_beacon_cmds',     CliCmdBeacon,       'CLI_CMDS'),       # BEACON like TNN (PRIO 9 E3)
         ('_dxpipe_cmds',     CliCmdDxPipe,       'CLI_CMDS'),       # DXMODE (X-G1), PIPE (D2), sysop
         ('_rule_cmds',       CliCmdRule,         'CLI_CMDS'),       # RULE FIRE (B2/A19, automation), sysop
+        ('_gpio_cmds',       CliCmdGpio,         'CLI_CMDS'),       # GPIO remote GPIO (PRIO 106), sysop
         ('_aprs_bln_cmds',   CliCmdAprsBln,      'CLI_CMDS'),       # ABLN ABTX (APRS bulletins, N128)
     )
 

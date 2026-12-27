@@ -1,7 +1,8 @@
 """
 Gap audit A8-A11 (KOORDINATION>PRP-39/-40): PRP over UI has no service yet (OPT 40) and objects (OPT 41/42)
-stay off until R43. The settings section must not offer switches that then drop every frame quietly: until R43
-every input is greyed out and the hint row says 'comes with R43'. Stored values are kept as they are.
+stay off until R43. The settings section must not offer switches that then drop every frame quietly: while the
+switch is off every input is greyed out and the hint row says 'comes with R43'. Stored values are kept as they are.
+R72: the datagrams are open (remote GPIO); the object part stays greyed out with its own hint (A8-A10).
 Needs DISPLAY (xvfb-run).
 """
 import os
@@ -24,6 +25,9 @@ class TextTest(unittest.TestCase):
         self.assertEqual(len(texts), 11)
         self.assertTrue(all(texts))
         self.assertTrue(all('R43' in t for t in texts))
+        texts = STR_TABLE['prp_ui_obj_closed']
+        self.assertEqual(len(texts), 11)
+        self.assertTrue(all(texts))
 
 
 class SectionTest(unittest.TestCase):
@@ -51,7 +55,8 @@ class SectionTest(unittest.TestCase):
         return out
 
     def test_greyed_out_with_hint(self):
-        sec = self._section()
+        with mock.patch.object(prp_ui_section, 'AVAILABLE', False):
+            sec = self._section()
         inputs = self._inputs(sec)
         self.assertGreaterEqual(len(inputs), 8)         # switch, mode, own, peer, key, 3 buttons
         self.assertTrue(all(w.instate(['disabled']) for w in inputs))
@@ -64,9 +69,30 @@ class SectionTest(unittest.TestCase):
         sec.save_into(cfg)
         self.assertEqual(cfg, {'ui_enabled': True, 'ui_mode': 'passive'})
 
+    def test_r72_datagrams_open_objects_closed(self):
+        self.assertTrue(prp_ui_section.AVAILABLE)
+        self.assertFalse(prp_ui_section.OBJ_AVAILABLE)
+        sec = self._section()
+        off = [w for w in self._inputs(sec) if w.instate(['disabled'])]
+        self.assertEqual(len(off), 4)                   # objects on, passive, object mode, broadcast senders
+        self.assertIn(str(sec.obj_enabled_var), [str(w.cget('variable')) for w in off
+                                                 if isinstance(w, ttk.Checkbutton)])
+        self.assertEqual(sec.hint.cget('text'), STR_TABLE['prp_ui_hint'][0])
+        labels = [w.cget('text') for w in self._all(sec) if isinstance(w, ttk.Label)]
+        self.assertIn(STR_TABLE['prp_ui_obj_closed'][0], labels)
+
+    @staticmethod
+    def _all(widget):
+        out = []
+        for w in widget.winfo_children():
+            out.append(w)
+            out.extend(SectionTest._all(w))
+        return out
+
     def test_counter_check_available(self):
-        """ R43 switch: with AVAILABLE the inputs work and the normal hint is back """
-        with mock.patch.object(prp_ui_section, 'AVAILABLE', True):
+        """ both switches open: the inputs work and the normal hint is back """
+        with mock.patch.object(prp_ui_section, 'AVAILABLE', True), \
+                mock.patch.object(prp_ui_section, 'OBJ_AVAILABLE', True):
             sec = self._section()
         self.assertFalse(any(w.instate(['disabled']) for w in self._inputs(sec) if not isinstance(w, ttk.Combobox)))
         self.assertEqual(sec.hint.cget('text'), STR_TABLE['prp_ui_hint'][0])

@@ -31,7 +31,7 @@ from collections import deque
 from bbs.bbs_constant import FWD_RESP_OK, FWD_RESP_HLD
 from bbs.bbs_hold import passive_reason
 from bbs.bbs_fnc import parse_forward_header, parse_fs_line, decode_fa_header
-from bbs.bbs_fwd_connection import split_next_mail, parse_rx_mail
+from bbs.bbs_fwd_connection import MailSplitter, parse_rx_mail, rx_size, RX_ABS_MAX
 from bbs.bbs_fwd_pw import split_sid_line
 from bbs.bbs_fwd_w0rli import parse_send_cmd, parse_response, is_prompt
 from cfg.constant import KISSDEVICES
@@ -147,6 +147,7 @@ class _Dir:
                                     # frames: the sender may have missed the confirmation)
         self.order    = deque()     # N(S) of hist, oldest first
         self.buf      = b''
+        self.splitter = MailSplitter()      # R72: an I frame reads the buffer on, not again
         self.broken   = False       # gap: drop everything until the other side's next block / FF / FQ
         self.features = ''          # SID features
         self.sid      = False       # a SID was heard from this side (stage 1b needs both)
@@ -413,12 +414,10 @@ class PassiveForward:
         while here.buf and not here.broken:
             if here.mails:
                 entry = here.mails[0]
-                mail, rest = split_next_mail(here.buf, bin_mode=bool(entry.prop.get('bin_mode')))
+                mail, rest = here.splitter.split(here.buf, bin_mode=bool(entry.prop.get('bin_mode')))
                 if not mail:
-                    try:
-                        limit = int(entry.prop.get('message_size', 0) or 0) * 2 + MAIL_SLACK
-                    except (TypeError, ValueError):
-                        limit = MAIL_SLACK
+                    size = rx_size(entry.prop)       # SECURITY>BBS-82: bounded whatever the proposal says
+                    limit = min(max(size, 0), RX_ABS_MAX) * 2 + MAIL_SLACK
                     if entry.plain:
                         limit = PLAIN_MAX
                     if len(here.buf) > limit:
@@ -534,6 +533,8 @@ class PassiveForward:
         bid = str(prop.get('bid_mid', ''))
         if typ not in ('P', 'B') or not bid:
             return False, False
+        if not 0 <= rx_size(prop) <= RX_ABS_MAX:
+            return False, False                 # SECURITY>BBS-82: as the box itself refuses it
         if typ == 'P' and not self._for_us(prop):
             return False, False
         try:

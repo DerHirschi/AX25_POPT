@@ -104,7 +104,9 @@ class StepUpDialog(tk.Toplevel):
             self._accepted = True
             self.destroy()              # _gone sends every waiting request again
             return
-        refused = error_kind(error) == 'refused'
+        # only the listener's refusal ('Refused: step-up failed', the class in front) counts as a try: no
+        # connection, a limit or another error is no wrong password (R72 hunt)
+        refused = error_kind(error) == 'refused' and str(error or '').startswith('Refused')
         self._failed += 1 if refused else 0
         self._state.configure(text=self._tr('secret_step_up_failed' if refused else 'secret_failed'))
         if self._failed >= MAX_TRIES:

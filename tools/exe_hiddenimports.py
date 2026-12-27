@@ -63,8 +63,13 @@ DATAS = (
     ('doc/meshtastic_install.txt', 'doc'),
 )
 
-# third-party modules PyInstaller's own hooks may miss (none needed so far; keep the list short and explained)
-EXTRA_HIDDEN = ()
+# third-party modules PyInstaller's own hooks may miss (keep the list short and explained)
+# paho-mqtt 2.1 (PRIO 107, user release via KOORDINATION): optional at run time, imported only inside the MQTT
+# client - bundled into PoPT.exe, so its modules are named here (the build machine needs paho-mqtt 2.1 installed)
+PAHO_MODULES = ('paho', 'paho.mqtt', 'paho.mqtt.client', 'paho.mqtt.enums', 'paho.mqtt.matcher',
+                'paho.mqtt.packettypes', 'paho.mqtt.properties', 'paho.mqtt.publish', 'paho.mqtt.reasoncodes',
+                'paho.mqtt.subscribe', 'paho.mqtt.subscribeoptions')
+EXTRA_HIDDEN = PAHO_MODULES
 
 _MOD_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$')
 

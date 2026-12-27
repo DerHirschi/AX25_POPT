@@ -546,6 +546,9 @@ IMPORT_LOCAL_PATHS = {
     # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
     'prp_cfg': (('admin_run_cmd_whitelist',), ('ui_obj_bc_from',), ('ui_obj_mode',),
                 ('admin_shell_calls',)),   # PRIO 104: who may open the shell (spec D.2)   # CONFIG>PRP-23
+    # remote GPIO (SECURITY>KOORDINATION-540 SOLL 6, R72): a pin used here although it is taken (bus, ALT, busy)
+    # is a decision at this computer - a file neither adds nor removes such a mark
+    'gpio_cfg': (('*', 'taken_despite'),),
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
     'bbs_main': (('web_bl_dist',),
@@ -796,11 +799,15 @@ IMPORT_NEVER_SWITCHED_ON = {
     'stat_audit_export': (('enabled',),),
     # station dump (PRIO 65 D2c): writes to the disk at an interval, a decision of the local sysop (CONFIG>LOGS-5)
     'log_cfg': (('dump_on',),),
+    # remote GPIO and MQTT per pin (SECURITY>KOORDINATION-540 SOLL 6, R72): a file never releases a pin for the
+    # remote GPIO or MQTT, like prp_cfg.ui_gpio_enabled; the sensor releases: _gpio_import_never_opens
+    'gpio_cfg': (('*', 'remote_read'), ('*', 'remote_set'), ('*', 'mqtt_read'), ('*', 'mqtt_switch')),
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',),
                 # PRIO 104 (spec D.2): the console and its root/transcript switches only locally
-                ('admin_shell',), ('admin_shell_root_ok',), ('admin_shell_transcript',)),
+                ('admin_shell',), ('admin_shell_root_ok',), ('admin_shell_transcript',),
+                ('ui_gpio_enabled',)),     # PRIO 106: remote GPIO only by the local sysop (PRP_GPIO.md section 5)
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
     # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
     # System-Web actions (stage B, SECURITY>WEB-30 1): switched on only locally in the GUI
@@ -885,6 +892,96 @@ def _bln_lines_stopped(old, new, kept):
             stopped = True
     if stopped:
         kept.append('aprs_ais.aprs_bln_tx.active')
+
+
+def _limit_value(cfg, key, default, low, high) -> int:
+    """ a console limit as prp_shell.limits counts it: clamped to its range, unreadable or missing = default """
+    value = cfg.get(key, default) if isinstance(cfg, dict) else default
+    try:
+        value = int(value) if not isinstance(value, bool) else default
+    except (TypeError, ValueError):     # unreadable: the default, as prp_shell.limits
+        value = default
+    return min(high, max(low, value))
+
+
+def _shell_limits_only_lowered(old, new, kept):
+    """ KOORDINATION D5 (R72, spec prp.md D.2): an import may only lower the four console limits of prp_cfg, never
+    raise them. A value of the file that would count higher than the local one (also a missing or unreadable one,
+    which counts as the default) is set back to the local value; kept gets the path when the file had one. """
+    if not isinstance(new, dict):
+        return
+    from prp.prp_shell_const import LIMITS     # standard library only; the ranges of D.2
+    old = old if isinstance(old, dict) else {}
+    for key, (default, low, high) in LIMITS.items():
+        if _limit_value(new, key, default, low, high) <= _limit_value(old, key, default, low, high):
+            continue                    # lower or the same (a missing value counts as the default)
+        if key in new and not _same_value(new[key], old.get(key, _MISSING)):
+            kept.append(f'prp_cfg.{key}')
+        if key in old:
+            new[key] = copy.deepcopy(old[key])
+        else:
+            new.pop(key, None)          # nothing stored here: the default stays
+
+
+def _gpio_sensor_released(entry) -> bool:
+    return entry is True or (isinstance(entry, dict) and entry.get('remote_read') is True)
+
+
+def _gpio_import_never_opens(old, new, kept):
+    """ SECURITY>KOORDINATION-540 SOLL 6 (R72, PRP_GPIO.md 5): what an import of gpio_cfg may not open for the
+    remote GPIO and MQTT, besides the switches (IMPORT_NEVER_SWITCHED_ON) and taken_despite (IMPORT_LOCAL_PATHS):
+    - the limits remote_max_s, remote_pulse_ms and mqtt_max_s are only lowered (the rule of the remote GUI,
+      core.ui_port.net_admin.gpio_limit_raised: 0 of remote_max_s = no limit, an invalid value = raised; a pin
+      new here compares with the default); a raised one keeps the local value, else the default;
+    - a release does not move along (SECURITY>PRP-76 SOLL 1, KOORDINATION): while a pin entry is released here or
+      after the import (cfg.gpio_fields.gpio_released: any of the four switches, the read ones too - a moved read
+      release makes another line readable), its line fields (GPIO_LINE_FIELDS: pin, direction, start value,
+      polarity, task, reset_on_close) stay local; the list is the one of the remote GUI (net_admin, DEV-Rechte);
+    - a sensor of remote_sensors is never released or changed while released: the local entry stays (none: the
+      sensor stays out).
+    kept gets 'gpio_cfg.<pin>.<field>' / 'gpio_cfg.remote_sensors.<name>' for every value set back. """
+    if not isinstance(new, dict):
+        return
+    from cfg.gpio_fields import GPIO_LINE_FIELDS, gpio_released
+    from core.ui_port.net_admin import GPIO_LOWER_ONLY, GPIO_SENSORS_KEY, gpio_limit_raised
+    old = old if isinstance(old, dict) else {}
+    for pin, conf in new.items():
+        if pin == GPIO_SENSORS_KEY or not isinstance(conf, dict):
+            continue
+        was = old.get(pin) if isinstance(old.get(pin), dict) else {}
+        if (pin in old and gpio_released(old[pin])) or gpio_released(conf):
+            for key in sorted(GPIO_LINE_FIELDS):
+                if _same_value(conf.get(key, _MISSING), was.get(key, _MISSING)):
+                    continue
+                kept.append(f'gpio_cfg.{pin}.{key}')
+                if key in was:
+                    conf[key] = copy.deepcopy(was[key])
+                else:
+                    conf.pop(key, None)     # not set here: the default of the GPIO side stays
+        for key in sorted(GPIO_LOWER_ONLY):
+            if key not in conf or not gpio_limit_raised(key, was.get(key), conf[key]):
+                continue
+            kept.append(f'gpio_cfg.{pin}.{key}')
+            if key in was:
+                conf[key] = copy.deepcopy(was[key])
+            else:
+                conf.pop(key)               # the default of the GPIO side counts
+    sensors = new.get(GPIO_SENSORS_KEY)
+    if sensors is None:
+        return
+    before = old.get(GPIO_SENSORS_KEY) if isinstance(old.get(GPIO_SENSORS_KEY), dict) else {}
+    if not isinstance(sensors, dict):       # unknown shape: the local entry stays
+        kept.append(f'gpio_cfg.{GPIO_SENSORS_KEY}')
+        new[GPIO_SENSORS_KEY] = copy.deepcopy(before)
+        return
+    for name in list(sensors):
+        if not _gpio_sensor_released(sensors[name]) or _same_value(sensors[name], before.get(name, _MISSING)):
+            continue
+        kept.append(f'gpio_cfg.{GPIO_SENSORS_KEY}.{name}')
+        if name in before:
+            sensors[name] = copy.deepcopy(before[name])
+        else:
+            sensors.pop(name)
 
 
 def _converse_links_never_switched_on(old, new):
@@ -1626,6 +1723,10 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
                 _never_switched_on(old.get(key), new[key], path)
     if not local and 'security' in new and 'security' in payload:
         _incoming_mode_never_opens(old.get('security'), new['security'], kept if kept is not None else [])
+    if not local and 'prp_cfg' in new and 'prp_cfg' in payload:
+        _shell_limits_only_lowered(old.get('prp_cfg'), new['prp_cfg'], kept if kept is not None else [])
+    if not local and 'gpio_cfg' in new and 'gpio_cfg' in payload:
+        _gpio_import_never_opens(old.get('gpio_cfg'), new['gpio_cfg'], kept if kept is not None else [])
     if local and pipes_refused and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
         refused_pipes = {k: v for k, v in new['pipe_cfgs'].items() if k in pipes_refused}
         _keep_local_fields('pipe_cfgs', old.get('pipe_cfgs'), refused_pipes, LOCAL_FIELDS['pipe_cfgs'],

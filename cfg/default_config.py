@@ -614,6 +614,9 @@ def getNew_maniGUI_parm():
         gui_aprs_mon_filter         = {},
         # Routing > Netz, options of schema and map (DEV-GUI, gui/routing/topology.normalize_view_cfg); {} = off
         gui_routing_net_view        = {},
+        # Netz > Lagebild, the filters and layers of the big window (R72 list check #14, gui/netmap/model.py
+        # normalize_filters); {} = the factory values
+        gui_netmap_filters          = {},
         # Overall system window: the connection table beside the schema shown (DEV-GUI R50, user)
         gui_schema_table            = True,
         # Routing window, tab Check: filter of the list of ways all / no_ok / locked (NETROM-119, R50)
@@ -888,6 +891,7 @@ def getNew_PRP_cfg():
         ui_obj_passive=False,       # collect pieces of others' transfers (C.10)
         ui_obj_mode='passive',      # burst planner mode for object pieces (D3)
         ui_obj_bc_from=[],          # broadcast senders accepted (calls without SSID)
+        ui_gpio_enabled=False,      # PRIO 106: remote GPIO as PRP-UI service 1 (off; local only; PRP_GPIO.md)
         admin_shell=False,          # PRIO 104: line shell over PRP-Admin (off; local only, shell key per pair; spec D)
         admin_shell_calls=[],       # admin calls with SSID allowed to open it ('all'/'*' do not count)
         admin_shell_root_ok=False,  # PRIO 104 K-3: allow the shell while PoPT runs as root (off; local only)

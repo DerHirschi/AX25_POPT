@@ -253,6 +253,63 @@ def dcd_users(pin, port_cfgs) -> List[str]:
             and line_key(other) == key]
 
 
+REMOTE_FIXED = (0, 1)               # ID EEPROM of the HAT: never switched from remote
+LIVE_GPIO = 'gpio'                  # live state of a pin: plain GPIO (in, out)
+
+
+def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=(), chips=None, live=None,
+                     onewire=()) -> List[str]:
+    """ R72 remote GPIO (PRP_GPIO.md section 5 and 9, KOORDINATION decision 27.12.): why a released output must
+        not be switched from remote now. [] = free. live: what the kernel shows for the pin now - LIVE_GPIO, the
+        ALT function ('a0 PWM0'), None = not known (fail closed). Reasons:
+        'pin' (no line); 'id_eeprom' (BCM 0/1, always); 'alt' (live ALT function, or the pin setup took it from
+        one after a yes: pin_conf['taken_despite']), 'busy' (taken from another holder after a yes); 'unknown'
+        (live state not readable: every pin, unless the sysop released it so at the core's computer,
+        taken_despite 'unknown' - KOORDINATION 27.12.; also onewire None: 1-Wire in use, its pin not known);
+        'onewire' (the 1-Wire pin); 'not_set_up' (no
+        gpio_cfg entry), 'input', 'task' (its own alarm task), 'popt_gpio: <functions>' (another GPIO tool entry,
+        a rule), 'dire_wolf', 'port <n>' (GPIO DCD input). The same lines as automation_owners, without the
+        released gpio_cfg entry itself. A usual bus pin the kernel shows as plain GPIO is an ordinary output.
+        EBUSY now is the caller's (remote_gpio: the hardware thread does not hold the pin as output) """
+    key = line_key(pin, chips)
+    if key is None:
+        return ['pin']
+    why = []
+    soc = key[0] == SOC
+    if soc and key[1] in REMOTE_FIXED:
+        why.append('id_eeprom')
+    if live is not None and live != LIVE_GPIO:
+        why.append('alt')
+    if onewire is not None and key in _keys(onewire, chips):
+        why.append('onewire')
+    own, others = [], {}
+    for name, pin_conf in _mapping(gpio_cfg, 'gpio_cfg').items():
+        if str(name).startswith('pin_') and isinstance(pin_conf, Mapping):
+            if line_key(pin_conf.get('pin'), chips) == key:
+                own.append(pin_conf)
+            else:
+                others[name] = pin_conf
+    if not own:
+        why.append('not_set_up')
+    if any(p.get('pin_dir_in') for p in own):
+        why.append('input')
+    if any(str(p.get('task_name') or '').strip() for p in own):
+        why.append('task')
+    taken = {str(k) for p in own for k in (p.get('taken_despite') if _seq(p.get('taken_despite')) else ())}
+    why += [k for k in ('alt', 'busy') if k in taken and k not in why]
+    if (live is None or onewire is None) and 'unknown' not in taken:     # onewire None: in use, pin unknown
+        why.append('unknown')
+    owners = automation_owners(others, rules_cfg, chips).get(key)
+    if len(own) > 1:
+        owners = (owners or []) + [f'GPIO tool pin {key[1]} (twice)']
+    if owners:
+        why.append('popt_gpio: ' + ', '.join(owners))
+    if key in _keys(dw_pins, chips):
+        why.append('dire_wolf')
+    why += [f'port {p}' for p, other in sorted(dcd_pins(port_cfgs).items()) if line_key(other, chips) == key]
+    return why
+
+
 def _keys(pins, chips=None) -> set:
     return {k for k in (line_key(p, chips) for p in pins or ()) if k is not None}
 

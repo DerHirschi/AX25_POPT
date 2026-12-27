@@ -20,6 +20,7 @@ from collections.abc import Mapping
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_popup import popup_menu
@@ -189,6 +190,7 @@ class LagebildFrame(_NetFrame):
         return ui_access.core_query_async(self, 'net.graph', done, **args)
 
     VIEWS = ('all', 'ax25', 'netrom', 'live')
+    KEEP_FILTERS = False                     # R72 #14: LagebildWinFrame (the Netz window) keeps them
     MODES = ('schema', 'map', 'list')
     COMPACT_MODES = ('schema', 'list')       # the MH window has its own map below the tabs
     POS_SRC = ('userdb', 'aprs', 'locator', 'inventory')    # spec 3: the order of the origins
@@ -262,7 +264,54 @@ class LagebildFrame(_NetFrame):
                                       ('last', s('nm_c_last'), 100), ('pos', s('nm_c_pos'), 70)])
         self.list.bind('<<TreeviewSelect>>', self._list_selected)
         self.netmap = None                   # built on the first choice of "Karte" (no tile before)
+        self._keep = False                   # R72 #14: only the Netz window keeps its filters (LagebildWinFrame)
+        if self.KEEP_FILTERS and not compact:
+            self._load_filters()
         self._mode()
+        self._keep = self.KEEP_FILTERS and not compact
+
+    # ---------------------------------------------------------------- kept filters (R72 list check #14)
+    def _load_filters(self):
+        try:
+            area = ui_access.mirror_of(self).get_CFG_by_key('gui_main_parm') or {}
+            kept = model.normalize_filters(area.get(model.FILTER_CFG_KEY))
+        except Exception as ex:     # noqa: BLE001 - no config: the factory values
+            logger.warning(f'Lagebild: filters not read: {ex!r}')
+            return
+        self.view_var.set(kept['view'])
+        self.mode_var.set(kept['mode'])
+        self.uncertain_var.set(kept['uncertain'])
+        self.netrom_var.set(kept['netrom'])
+        self.bbs_var.set(kept['bbs'])
+        self.span_var.set(kept['span'])
+        self.depth_var.set(kept['depth'])
+        if kept['port'] >= 0:
+            self._ports.add(kept['port'])
+            self.port_var.set(str(kept['port']))
+            self.port_box.configure(values=(self.s('nm_f_port_all'),) + tuple(str(p) for p in sorted(self._ports)))
+        if kept['legend']:
+            self.legend_var.set(True)
+            self.toggle_legend()
+
+    def current_filters(self) -> dict:
+        port = self.port_id()
+        return model.normalize_filters({
+            'view': self.view_var.get(), 'mode': self.mode_var.get(), 'uncertain': bool(self.uncertain_var.get()),
+            'netrom': bool(self.netrom_var.get()), 'bbs': bool(self.bbs_var.get()), 'span': int(self.span_var.get()),
+            'port': port if port >= 0 else -1, 'depth': self.depth_var.get(),
+            'legend': bool(getattr(self, 'legend_var', None) and self.legend_var.get())})
+
+    def keep_filters(self):
+        """ the filters into the GUI config (mirror), only when they changed; the MH tab keeps nothing """
+        if not self._keep:
+            return
+        now = self.current_filters()
+        try:
+            area = ui_access.mirror_of(self).get_CFG_by_key('gui_main_parm') or {}
+            if model.normalize_filters(area.get(model.FILTER_CFG_KEY)) != now:
+                ui_access.gui_cfg_merge(self, 'gui_main_parm', {model.FILTER_CFG_KEY: now})
+        except Exception as ex:     # noqa: BLE001 - not kept: only this window has them
+            logger.warning(f'Lagebild: filters not kept: {ex!r}')
 
     def _build_filters(self):
         """ A1 (R71, SKIZZE_PRIO101 1.1/1.4): time span, port, surroundings of a call with depth - net.graph's
@@ -305,6 +354,7 @@ class LagebildFrame(_NetFrame):
             self.legend.show()
         else:
             self.legend.hide()
+        self.keep_filters()
 
     def reload(self):
         self.ask(force=True)
@@ -354,6 +404,7 @@ class LagebildFrame(_NetFrame):
         return out
 
     def filter_changed(self):
+        self.keep_filters()
         self.ask(force=True)
 
     def near_clear(self):
@@ -519,6 +570,7 @@ class LagebildFrame(_NetFrame):
                                 max_nodes=60 if self._compact else model.MAX_NODES)
 
     def redraw(self):
+        self.keep_filters()                 # view, layers: kept when they changed
         graph = self.bbs_layer(self.graph) if self.bbs_var.get() else self.graph
         self.view = model.build_view(graph, self.flt())
         self.schema.show(self.view, marked=self._marked(), nearest=self._nearest())
@@ -589,6 +641,7 @@ class LagebildFrame(_NetFrame):
     # ---------------------------------------------------------------- view
     def _mode(self):
         mode = self.mode_var.get()
+        self.keep_filters()
         for widget in (self.schema, self.list, self.netmap):
             if widget is not None:
                 widget.pack_forget()
@@ -639,6 +692,13 @@ def _args_text(args: dict) -> str:
             value = _fmt_time(value)
         out.append(f'{key} {value}')
     return ', '.join(out)
+
+
+class LagebildWinFrame(LagebildFrame):
+    """ R72 list check #14: the Lagebild of the Netz window - its filters and layers are kept in the GUI config
+        (gui_main_parm.gui_netmap_filters) and the next window starts with them; the MH tab and other hosts keep
+        nothing """
+    KEEP_FILTERS = True
 
 
 class NetromFrame(_NetFrame):

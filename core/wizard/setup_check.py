@@ -407,6 +407,174 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
     return out
 
 
+def _check_mqtt(mqtt_cfg, paho=None) -> list:
+    """ PRIO 107 (SKIZZE_MQTT_HA §2): MQTT switched on but it cannot work - paho-mqtt missing or older than 2.1,
+    no broker - or the password goes in plain text over a network. Only while MQTT is on; no address in the texts.
+    paho: mqtt_client.paho_check state ('ok' / 'no_paho' / 'paho_old'), None = not known. Each opens the settings
+    page MQTT / Home Assistant (fix FIX_SETTINGS, area 'mqtt': gui/wizard/center_app.SETTINGS_PAGES, R72 step 6). """
+    if not isinstance(mqtt_cfg, Mapping) or mqtt_cfg.get('enabled') is not True:
+        return []
+    out = []
+    if paho == 'no_paho':
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_paho', (), FIX_SETTINGS, 'mqtt'))
+    elif paho == 'paho_old':
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_paho_old', (), FIX_SETTINGS, 'mqtt'))
+    host = str(mqtt_cfg.get('host') or '').strip()
+    if not host:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_no_host', (), FIX_SETTINGS, 'mqtt'))
+    elif mqtt_cfg.get('tls') is not True and mqtt_cfg.get('mqtt_pass') and not _is_loopback_host(host):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_mqtt_plain_pass', (), FIX_SETTINGS, 'mqtt'))
+    return out
+
+
+RGPIO_MAX_LISTED = 4        # remote GPIO: pins without a time limit named one by one, the rest as a count
+
+
+def _rgpio_pin(pin_conf):
+    """ the BCM number of a gpio_cfg pin entry, None if not readable """
+    try:
+        pin = pin_conf.get('pin')
+        return pin if type(pin) is int else int(str(pin).strip())
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _check_remote_gpio(prp_cfg, gpio_cfg, pairs=None, has_read=None, own_calls=()) -> list:
+    """ R72 PRIO 106 (SKIZZE_FERN_GPIO §7, PRP_GPIO.md 5/6): remote GPIO switched on but nobody can use it, or a pin
+    switchable without a time limit. Only while prp_cfg['ui_gpio_enabled'] is exactly True (off by default).
+      - 'PRP over UI' off: the service never answers (WARN);
+      - no pair key at all (pairs == []): nobody can read or switch (WARN, rule 3); None = not known: nothing said;
+      - keys, but no peer of a pair has gpio.read (has_read(call) -> True/False/None, None = not known; rule 1);
+      - a pin with remote_set and remote_max_s 0: stays on until someone switches it off (INFO, rule 2; the
+        settings asked before 0 was stored).
+    Read fail closed like poptGPIO.remote_gpio.remote_pin_cfg: only exactly True releases. No call in the texts
+    except the pin numbers; no key, no file name. """
+    if not isinstance(prp_cfg, Mapping) or prp_cfg.get('ui_gpio_enabled') is not True:
+        return []
+    out = []
+    if prp_cfg.get('ui_enabled') is not True:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_rgpio_ui_off', (), FIX_SETTINGS, 'prp'))
+    if isinstance(pairs, (list, tuple)):
+        if not pairs:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_rgpio_no_key', (), FIX_SETTINGS, 'prp'))
+        elif callable(has_read):
+            own = {checks.clean_call(c) for c in own_calls or ()}
+            peers = set()
+            for pair in pairs:
+                calls = [checks.clean_call(c) for c in pair[:2]] if isinstance(pair, (list, tuple)) else []
+                peers.update(c for c in calls if c and c not in own)
+            answers = []
+            for call in sorted(peers):
+                try:
+                    answers.append(has_read(call))
+                except Exception:   # noqa: BLE001 - not known: nothing said about this call
+                    answers.append(None)
+            if answers and all(a is False for a in answers):
+                out.append(Finding(LEVEL_WARN, 'wz_ck_rgpio_no_right', (), FIX_SETTINGS, 'gpio'))
+    unlimited = []
+    for pin_conf in (gpio_cfg.values() if isinstance(gpio_cfg, Mapping) else ()):
+        if not isinstance(pin_conf, Mapping):
+            continue
+        if pin_conf.get('remote_set') is True and pin_conf.get('remote_read') is True \
+                and type(pin_conf.get('remote_max_s')) is int and pin_conf.get('remote_max_s') == 0:
+            pin = _rgpio_pin(pin_conf)
+            if pin is not None:
+                unlimited.append(pin)
+    unlimited = sorted(set(unlimited))
+    if unlimited:
+        shown = ', '.join(str(p) for p in unlimited[:RGPIO_MAX_LISTED])
+        if len(unlimited) > RGPIO_MAX_LISTED:
+            shown += f' (+{len(unlimited) - RGPIO_MAX_LISTED})'
+        out.append(Finding(LEVEL_INFO, 'wz_ck_rgpio_unlimited', (shown,), FIX_SETTINGS, 'gpio'))
+    return out
+
+
+def _check_rx_quality(ports, ext_cfg) -> list:
+    """ R72 (P99 receive quality, LISTEN_ABGLEICH_R72 D4): a Dire Wolf instance that PoPT starts for a port, whose
+    command line has no '-q d': PoPT does not read it (DW_EMPFANGSGUETE 6), the column 'quality' of the MH list
+    stays empty without a word. '-q h': the level lines are suppressed, no level either. The command line is
+    built as at the start (core.ext_process.direwolf_gen.build_argv: '-q d' comes with the TX confirmation of
+    the instance or with '-d o' in its extra arguments). INFO, one finding per port; foreign instances (not in
+    ext_process) are not PoPT's to read and say nothing. """
+    if not isinstance(ext_cfg, (list, tuple)) or not isinstance(ports, Mapping):
+        return []
+    by_name = {}
+    for inst in ext_cfg:
+        if isinstance(inst, Mapping) and isinstance(inst.get('name'), str) and inst.get('name'):
+            by_name[inst['name']] = inst
+    if not by_name:
+        return []
+    from core.ext_process.direwolf_gen import build_argv      # pure: builds a list, starts nothing
+    from core.ext_process.rx_quality import quiet_args
+    out = []
+    for port_id in sorted(ports, key=str):
+        cfg = ports.get(port_id)
+        name = cfg.get('parm_ext_instance') if isinstance(cfg, Mapping) else None
+        inst = by_name.get(name) if isinstance(name, str) else None
+        if inst is None:
+            continue
+        try:
+            quiet = quiet_args(build_argv(dict(inst, exe=str(inst.get('exe') or ''), conf=str(inst.get('conf') or ''))))
+        except Exception:   # noqa: BLE001 - a broken instance is the port settings' error, not said here
+            continue
+        if not quiet['decode']:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_rxq_not_read', (port_id,), FIX_SETTINGS, 'port'))
+        elif quiet['level']:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_rxq_no_level', (port_id,), FIX_SETTINGS, 'port'))
+    return out
+
+
+SHELL_CALLS_LISTED = 3      # PRP console: calls without a shell key named one by one, the rest as a count
+
+
+def _check_prp_shell(prp_cfg, shell_pairs=None) -> list:
+    """ R72 (PRIO 104, LISTEN_ABGLEICH_R72 D6): the PRP console switched on (prp_cfg admin_shell exactly True), but
+      - no admin call may open it (admin_shell_calls empty; 'all' / '*' never count) - WARN;
+      - a call in the list has no shell key with this station (shell_pairs: [(call, call)] of prp.shell_state,
+        None = not known: nothing said) - WARN;
+      - it may run while PoPT runs as root (admin_shell_root_ok) - WARN;
+      - a limit in the file outside its range: PoPT uses the nearest bound (prp.prp_shell.limits) - INFO.
+    Same reading as prp.prp_shell (exactly True, the call list through norm_calls). """
+    if not isinstance(prp_cfg, Mapping) or prp_cfg.get('admin_shell') is not True:
+        return []
+    from prp.prp_shell import LIMITS, norm_calls        # pure: settings and their ranges, no store, no host
+    out = []
+    calls = norm_calls(prp_cfg.get('admin_shell_calls'))
+    if not calls:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_shell_no_call', (), FIX_SETTINGS, 'prp'))
+    elif isinstance(shell_pairs, (list, tuple)):
+        keyed = set()
+        for pair in shell_pairs:
+            if isinstance(pair, (list, tuple)):
+                keyed.update(str(c).strip().upper() for c in pair[:2])
+        missing = [c for c in calls if c not in keyed]
+        if missing:
+            shown = ', '.join(missing[:SHELL_CALLS_LISTED])
+            if len(missing) > SHELL_CALLS_LISTED:
+                shown += f' (+{len(missing) - SHELL_CALLS_LISTED})'
+            out.append(Finding(LEVEL_WARN, 'wz_ck_shell_no_key', (shown,), FIX_SETTINGS, 'prp'))
+    if prp_cfg.get('admin_shell_root_ok') is True:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_shell_root', (), FIX_SETTINGS, 'prp'))
+    for key, (_default, low, high) in LIMITS.items():
+        if key not in prp_cfg:
+            continue
+        value = prp_cfg.get(key)
+        if type(value) is int and not low <= value <= high:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_shell_limit', (key, value, min(high, max(low, value))),
+                               FIX_SETTINGS, 'prp'))
+    return out
+
+
+def _is_loopback_host(host: str) -> bool:
+    host = host.strip('[]').lower()
+    if host == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def host_ip_forward():
     """ True / False from /proc (Linux), None when not known """
     try:
@@ -419,7 +587,9 @@ def host_ip_forward():
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
-                pb_out_files=None, ip_cfg: dict = None, ip_forward=None) -> list:
+                pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
+                mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
+                gpio_has_read=None, ext_cfg=None, shell_pairs=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -428,7 +598,12 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     routing_on: routing.enabled (UI frames on AXIP then go to the routing links); web_cfg: the web config
     (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5); pb_out_files: files in the PACSAT out folder
     (int) or None = not known (R71 M4); ip_cfg: routing['ip'] (or None), ip_forward: the host's IP forwarding
-    (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105).
+    (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105); mqtt_cfg: the MQTT config
+    (or None), mqtt_paho: the paho state (mqtt_client.paho_check, None = not known) - PRIO 107; prp_cfg / gpio_cfg:
+    the PRP and GPIO configs (or None), gpio_pairs: the PRP-UI key pairs [(call, call)] (prp.ui_keys) or None = not
+    known, gpio_has_read(call) -> True / False / None: the right gpio.read, None = not known - remote GPIO (PRIO 106);
+    ext_cfg: the 'ext_process' list (Dire Wolf instances PoPT starts, or None) - receive quality (P99); shell_pairs:
+    the PRP console's key pairs [(call, call)] (prp.shell_state) or None = not known - PRP console (PRIO 104).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -483,12 +658,19 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_pacsat(ft, ports, pb_out_files)
     out += _check_remote_gui(web_cfg)
     out += _check_netrom_ip(ip_cfg, ip_forward)
+    out += _check_mqtt(mqtt_cfg, mqtt_paho)
+    out += _check_remote_gpio(prp_cfg, gpio_cfg, gpio_pairs, gpio_has_read, calls)
+    out += _check_rx_quality(ports, ext_cfg)
+    out += _check_prp_shell(prp_cfg, shell_pairs)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
 
-def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
-    """ check_setup() with the values of POPT_CFG (or a config object with the same getters). """
+def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=None, gpio_has_read=None,
+                   shell_pairs=None) -> list:
+    """ check_setup() with the values of POPT_CFG (or a config object with the same getters). gpio_pairs /
+    gpio_has_read / shell_pairs: from the caller (the key stores and the rights are the core's, asked over the
+    facade), None = not known: nothing is said about them. """
     if cfg is None:
         from cfg.popt_config import POPT_CFG as cfg
     if beacon_switch is None:
@@ -526,6 +708,25 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
             pb_out_files = len(out_files())
         except Exception:   # noqa: BLE001 - not known: nothing is said about the files
             pb_out_files = None
+    try:
+        mqtt_cfg = cfg.get_mqtt_cfg()
+    except Exception:       # a config object without the MQTT section
+        mqtt_cfg = None
+    mqtt_paho = None
+    if isinstance(mqtt_cfg, Mapping) and mqtt_cfg.get('enabled') is True:
+        from mqtt_client.paho_check import paho_state       # only looks, opens nothing
+        mqtt_paho = paho_state()
+    try:
+        prp_cfg = cfg.prp_cfg
+        gpio_cfg = cfg.get_gpio_cfg() if isinstance(prp_cfg, Mapping) and prp_cfg.get('ui_gpio_enabled') is True \
+            else None
+    except Exception:       # a config object without PRP or GPIO: nothing is said about remote GPIO
+        prp_cfg, gpio_cfg = None, None
+    try:
+        ext_cfg = cfg.get_ext_process_cfg()
+    except Exception:       # a config object without external programs
+        ext_cfg = None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
-                       pb_out_files, ip_cfg, ip_forward)
+                       pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
+                       gpio_has_read, ext_cfg, shell_pairs)

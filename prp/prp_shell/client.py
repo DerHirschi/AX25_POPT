@@ -217,6 +217,9 @@ class ShellClient:
                 self._add('err', clean_output(result.get('reason', 'refused'))[:200])
                 if op == 'open':
                     self.state = STATE_IDLE
+                elif result.get('reason') == 'no shell' and self.state == STATE_OPEN:
+                    self._ended('no shell')     # A1: a server without the end reason (signed: really gone)
+                    return
                 self._schedule(False)
                 return
             self._ok(op, result)
@@ -246,6 +249,8 @@ class ShellClient:
             return
         if op == 'intr':
             self._add('intr', result.get('n', 0))
+            if result.get('end'):
+                self._ended(result.get('end'))
             return
         if op == 'close':
             self._ended(result.get('end') or 'close')

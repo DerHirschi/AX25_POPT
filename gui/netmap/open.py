@@ -14,7 +14,7 @@ PRIO 101 (N177.4): where the network frames open from outside -
 from cfg.logger_config import logger
 
 NET_LAGEBILD, NET_NETROM, NET_FWD = 'net_lagebild', 'net_netrom', 'net_fwd'
-NET_AREAS = ((NET_LAGEBILD, 'nm_nav_lagebild', 'LagebildFrame'), (NET_NETROM, 'nm_nav_netrom', 'NetromFrame'),
+NET_AREAS = ((NET_LAGEBILD, 'nm_nav_lagebild', 'LagebildWinFrame'), (NET_NETROM, 'nm_nav_netrom', 'NetromFrame'),
              (NET_FWD, 'nm_nav_fwd', 'FwdFrame'))
 AUDIT_WIN_KEY = 'route_audit'
 

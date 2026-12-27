@@ -17,7 +17,7 @@ from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_access import UserDbAccess
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
-from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
+from gui.gui_classes.guiCL_row_menu import RowMenu, remote_gpio_entry, station_monitor_entry
 
 
 def udb_heading_font(widget):
@@ -242,6 +242,8 @@ class UserDB(tk.Toplevel):
         tabControl.add(tab7, text=self._getTabStr('prp_options'))
         tabControl.add(tab6, text=self._getTabStr('connection_history'))
 
+        self._tab_ctl, self._rights_page = tabControl, tab5      # R72: show_rights() (Settings > GPIO, "Rights ...")
+
         # ====== Rights Level Editor Tab 5
         self._rights_tab = GUI_PRP_Rights(tab5, self)
         self._rights_tab.pack(fill="both", expand=True)
@@ -426,7 +428,8 @@ class UserDB(tk.Toplevel):
     def _init_RClick_menu(self):
         """ PRIO 67 stage 2 (N5): the menu only shows/copies - deleting is the button with its question """
         if self._tree:
-            self._row_menu = RowMenu(self._tree, (station_monitor_entry(self._root_win, 'call'),), self._getTabStr)
+            self._row_menu = RowMenu(self._tree, (station_monitor_entry(self._root_win, 'call'),
+                                                  remote_gpio_entry(self._root_win, 'call')), self._getTabStr)
 
     ######################################################
     # MAP
@@ -1190,6 +1193,11 @@ class UserDB(tk.Toplevel):
             return
         self._withdrawn = True
         self.withdraw()
+
+    def show_rights(self):
+        """ R72 (list check #4/D2): the tab "Remote Rights" in front - the only place where gpio.read / gpio.set
+        are granted (not in the level editor) """
+        self._tab_ctl.select(self._rights_page)
 
     def lift(self, ent_key=''):
         self._withdrawn = False

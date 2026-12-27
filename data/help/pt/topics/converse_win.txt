@@ -1,0 +1,25 @@
+# PoPT CLI help (converse_win, pt) - lines <= 79, see data/help/README.txt
+@short Janela converse: links de host, canais, utilizadores e direitos
+@see CONV, CSTAT
+A janela converse (Rede › Converse) mostra à esquerda uma árvore: plano
+da rede, links de host, canais, destinos, utilizadores, direitos,
+proteção, estatística, registo. Botões com cadeado precisam de direitos
+de sysop, os vermelhos cortam algo. O que vai para outros hosts é
+mostrado uma vez antes do envio.
+Página do canal: membros, "Dar op", "Expulsar" (só utilizadores deste
+host), um texto com "Definir tópico" e "Enviar ao canal".
+Linha de comando da página do canal: escolher o comando, escrever o
+parâmetro, Enviar. Por baixo do campo diz-se que parâmetro se espera.
+  Modo          flags com + ou -, p. ex. +t ou +sp-m; +o <nome> torna
+                <nome> operador do canal. Os botões +s … +l mostram as
+                flags do canal; alterná-los preenche o parâmetro.
+                s secreto, p privado (só com convite), t tópico só por
+                operadores, i invisível, m moderado (só operadores
+                escrevem), l local (não pelos links de host). O canal 0
+                não tem flags.
+  Convidar      nome de um utilizador, também noutros hosts.
+  Para todos    texto para todos os utilizadores deste host.
+  Banir         host|call|channel <nome> [minutos] [motivo]; 0 = sem fim.
+  Desbanir      host|call|channel <nome>.
+Sem o parâmetro necessário a janela não envia nada e diz o que falta.
+No converse os comandos são /mode, /invite, /wall, /ban e /unban.

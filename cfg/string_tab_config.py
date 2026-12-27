@@ -100,6 +100,7 @@ _DE_EN = {
     'cfg_sec_database': ('Datenbank', 'Database'),
     'cfg_sec_web': ('Web-Oberfläche', 'Web interface'),
     'cfg_sec_notify': ('Benachrichtigungen', 'Notifications'),
+    'cfg_sec_mqtt': ('MQTT / Home Assistant', 'MQTT / Home Assistant'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -397,6 +398,7 @@ _TR_CONFIG = {
                     'Interfaccia web', 'Веб-интерфейс', 'Веб-інтерфейс', 'Interfaz web'),
     'cfg_sec_notify': ('Meldingen', 'Notifications', 'Oznámení', 'Powiadomienia', 'Notificações', 'Notifiche',
                        'Уведомления', 'Сповіщення', 'Notificaciones'),
+    'cfg_sec_mqtt': ('MQTT / Home Assistant',) * 9,
 }
 
 
@@ -1201,7 +1203,7 @@ _TR_K7C = {
     'cfg_digi_max_n2': ('Herhalingen (N2) tot RNR', 'Répétitions (N2) jusqu’à RNR', 'Opakování (N2) do RNR',
                         'Powtórzenia (N2) do RNR', 'Repetições (N2) até RNR', 'Ripetizioni (N2) fino a RNR',
                         'Повторы (N2) до RNR', 'Повтори (N2) до RNR', 'Reintentos (N2) hasta RNR'),
-    'cfg_digi_rx_fail': ('Opgeven zonder antwoord na', 'Abandonner sans réponse après', 'Vzdát bez odpovědi po',
+    'cfg_digi_rx_fail': ('Opgeven zonder antwoord na', 'Abandon sans réponse après', 'Vzdát bez odpovědi po',
                          'Zrezygnuj bez odpowiedzi po', 'Desistir sem resposta após', 'Rinunciare senza risposta dopo',
                          'Сдаться без ответа через', 'Здатися без відповіді через', 'Abandonar sin respuesta tras'),
     'cfg_digi_limits_hint': (

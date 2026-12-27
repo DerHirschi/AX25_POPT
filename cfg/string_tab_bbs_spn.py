@@ -53,6 +53,10 @@ SPN = {
         'MAIL ABGELEHNT', 'REJECTED MAIL', 'MAIL GEWEIGERD', 'MAIL REFUSÉ', 'ZPRÁVA ODMÍTNUTA',
         'WIADOMOSC ODRZUCONA', 'MAIL RECUSADO', 'MAIL RIFIUTATO', 'REJECTED MAIL', 'REJECTED MAIL',
         'MAIL RECHAZADO'),
+    'bbs_spn_t_rx_big': (
+        'MAIL ZU GROSS', 'MAIL TOO BIG', 'MAIL TE GROOT', 'MAIL TROP GRAND', 'ZPRÁVA PRÍLIS VELKÁ',
+        'WIADOMOSC ZA DUZA', 'MAIL GRANDE DEMAIS', 'MAIL TROPPO GRANDE', 'MAIL TOO BIG', 'MAIL TOO BIG',
+        'MAIL DEMASIADO GRANDE'),
     'bbs_spn_t_rx_error': (
         'EMPFANGSFEHLER MAIL', 'RX MAIL ERROR', 'ONTVANGSTFOUT MAIL', 'ERREUR DE RÉCEPTION', 'CHYBA PRÍJMU ZPRÁVY',
         'BLAD ODBIORU WIADOMOSCI', 'ERRO DE RECEÇÃO', 'ERRORE DI RICEZIONE', 'RX MAIL ERROR',
@@ -512,6 +516,28 @@ SPN = {
         'MSG: {0}\rFWD-ID: {1}\rErro em {2}', 'MSG: {0}\rFWD-ID: {1}\rErrore presso {2}',
         'MSG: {0}\rFWD-ID: {1}\rОшибка у {2}', 'MSG: {0}\rFWD-ID: {1}\rПомилка у {2}',
         'MSG: {0}\rFWD-ID: {1}\rError en {2}'),
+    'bbs_spn_rx_big': (
+        'Mail {1} von {0} wurde größer als {2} Bytes (Vorschlag {3} Bytes).\rSitzung abgebrochen, die Mail bleibt '
+        'beim Partner.\r',
+        'Mail {1} from {0} grew past {2} bytes (proposal {3} bytes).\rSession aborted, the mail stays at the '
+        'partner.\r',
+        'Mail {1} van {0} werd groter dan {2} bytes (voorstel {3} bytes).\rSessie afgebroken, de mail blijft bij '
+        'de partner.\r',
+        'Le mail {1} de {0} a dépassé {2} octets (proposition {3} octets).\rSession interrompue, le mail reste '
+        'chez le partenaire.\r',
+        'Zpráva {1} od {0} přesáhla {2} bajtů (návrh {3} bajtů).\rRelace přerušena, zpráva zůstává u partnera.\r',
+        'Wiadomość {1} od {0} przekroczyła {2} bajtów (propozycja {3} bajtów).\rSesja przerwana, wiadomość '
+        'zostaje u partnera.\r',
+        'O mail {1} de {0} ultrapassou {2} bytes (proposta {3} bytes).\rSessão interrompida, o mail fica no '
+        'parceiro.\r',
+        'Il mail {1} da {0} ha superato {2} byte (proposta {3} byte).\rSessione interrotta, il mail resta al '
+        'partner.\r',
+        'Письмо {1} от {0} превысило {2} байт (предложение {3} байт).\rСеанс прерван, письмо остаётся у '
+        'партнёра.\r',
+        'Лист {1} від {0} перевищив {2} байт (пропозиція {3} байт).\rСеанс перервано, лист залишається у '
+        'партнера.\r',
+        'El mail {1} de {0} superó {2} bytes (propuesta {3} bytes).\rSesión interrumpida, el mail queda en el '
+        'socio.\r'),
     'bbs_spn_rx_error': (
         'Mail von {0} konnte nicht gespeichert werden.\rBID: {1}\rGrund: {2}\rRohtext: {3}\r',
         'Mail from {0} could not be stored.\rBID: {1}\rReason: {2}\rRaw text: {3}\r',
@@ -571,6 +597,10 @@ SPN = {
     'bbs_spn_gate_c_no_route': (
         'PN ohne Weg', 'PN without a way', 'PN zonder route', 'PN sans route', 'PN bez cesty', 'PN bez trasy',
         'PN sem rota', 'PN senza percorso', 'PN без маршрута', 'PN без маршруту', 'PN sin ruta'),
+    'bbs_spn_gate_c_rx_big': (
+        'Mail zu groß', 'mail too big', 'mail te groot', 'mail trop grand', 'zpráva příliš velká',
+        'wiadomość za duża', 'mail grande demais', 'mail troppo grande', 'письмо слишком большое',
+        'лист завеликий', 'mail demasiado grande'),
     'bbs_spn_gate_c_rx_error': (
         'Mail nicht gespeichert', 'mail not stored', 'mail niet opgeslagen', 'mail non enregistré',
         'zpráva neuložena', 'wiadomość niezapisana', 'mail não guardado', 'mail non salvato', 'письмо не сохранено',

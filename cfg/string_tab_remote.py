@@ -28,6 +28,48 @@ _REMOTE = {
                      'Подключить', 'Підключити', 'Conectar'),
     'rcon_cancel': ('Abbrechen', 'Cancel', 'Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla',
                     'Отмена', 'Скасувати', 'Cancelar'),
+    # KOORDINATION D8: forget a stored connection (profile and TLS pin)
+    'rcon_delete': ('Löschen …', 'Delete …', 'Verwijderen …', 'Supprimer …', 'Smazat …', 'Usuń …', 'Apagar …',
+                    'Elimina …', 'Удалить …', 'Видалити …', 'Borrar …'),
+    'rcon_delete_title': ('Gespeicherte Verbindung löschen', 'Delete stored connection',
+                          'Opgeslagen verbinding verwijderen', 'Supprimer la connexion enregistrée',
+                          'Smazat uložené spojení', 'Usuń zapisane połączenie', 'Apagar ligação guardada',
+                          'Elimina connessione salvata', 'Удалить сохранённое подключение',
+                          'Видалити збережене підключення', 'Borrar conexión guardada'),
+    'rcon_delete_ask': ('Gespeicherte Verbindung {} löschen (Rechner, Port, TLS, Rufzeichen)?',
+                        'Delete the stored connection {} (host, port, TLS, call)?',
+                        'Opgeslagen verbinding {} verwijderen (host, poort, TLS, roepnaam)?',
+                        'Supprimer la connexion enregistrée {} (hôte, port, TLS, indicatif) ?',
+                        'Smazat uložené spojení {} (počítač, port, TLS, značka)?',
+                        'Usunąć zapisane połączenie {} (host, port, TLS, znak)?',
+                        'Apagar a ligação guardada {} (anfitrião, porta, TLS, indicativo)?',
+                        'Eliminare la connessione salvata {} (host, porta, TLS, nominativo)?',
+                        'Удалить сохранённое подключение {} (хост, порт, TLS, позывной)?',
+                        'Видалити збережене підключення {} (хост, порт, TLS, позивний)?',
+                        '¿Borrar la conexión guardada {} (equipo, puerto, TLS, indicativo)?'),
+    'rcon_delete_pin': ('Auch der gespeicherte TLS-Fingerabdruck wird gelöscht: Bei der nächsten Verbindung '
+                        'muss er neu verglichen und bestätigt werden.',
+                        'The stored TLS fingerprint is deleted too: at the next connect it must be compared and '
+                        'confirmed again.',
+                        'Ook de opgeslagen TLS-vingerafdruk wordt verwijderd: bij de volgende verbinding moet hij '
+                        'opnieuw vergeleken en bevestigd worden.',
+                        'L\'empreinte TLS enregistrée est aussi supprimée : à la prochaine connexion, il faudra la '
+                        'comparer et la confirmer à nouveau.',
+                        'Smaže se i uložený otisk TLS: při příštím připojení je nutné ho znovu porovnat a potvrdit.',
+                        'Zapisany odcisk TLS też zostanie usunięty: przy następnym połączeniu trzeba go ponownie '
+                        'porównać i potwierdzić.',
+                        'A impressão digital TLS guardada também é apagada: na próxima ligação tem de ser de novo '
+                        'comparada e confirmada.',
+                        'Viene eliminata anche l\'impronta TLS salvata: alla prossima connessione va di nuovo '
+                        'confrontata e confermata.',
+                        'Сохранённый отпечаток TLS тоже удаляется: при следующем подключении его нужно снова '
+                        'сравнить и подтвердить.',
+                        'Збережений відбиток TLS теж видаляється: під час наступного підключення його треба знову '
+                        'порівняти й підтвердити.',
+                        'También se borra la huella TLS guardada: en la próxima conexión habrá que compararla y '
+                        'confirmarla de nuevo.'),
+    'rcon_deleted': ('{} gelöscht.', '{} deleted.', '{} verwijderd.', '{} supprimée.', '{} smazáno.', '{} usunięto.',
+                     '{} apagada.', '{} eliminata.', '{} удалено.', '{} видалено.', '{} borrada.'),
     'rcon_connecting': ('Verbinde …', 'Connecting …', 'Verbinden …', 'Connexion …', 'Připojuji …', 'Łączenie …',
                         'A ligar …', 'Connessione …', 'Подключение …', 'Підключення …', 'Conectando …'),
     'rcon_again_hint': ('Die Verbindung ist getrennt: {} Bitte das GUI-Passwort erneut eingeben.',
@@ -299,6 +341,46 @@ _REMOTE = {
                      'Foi atingido o tempo máximo de sessão.', 'È stata raggiunta la durata massima di accesso.',
                      'Достигнута максимальная длительность входа.', 'Досягнуто найдовшої тривалості входу.',
                      'Se alcanzó el tiempo máximo de sesión.'),
+    'rcon_why_replaced': ('Dasselbe Rufzeichen hat sich an anderer Stelle angemeldet.',
+                          'The same call logged in somewhere else.',
+                          'Dezelfde roepnaam heeft zich elders aangemeld.',
+                          'Le même indicatif s\'est connecté ailleurs.',
+                          'Stejná značka se přihlásila jinde.',
+                          'Ten sam znak zalogował się gdzie indziej.',
+                          'O mesmo indicativo entrou noutro lugar.',
+                          'Lo stesso nominativo ha effettuato l\'accesso altrove.',
+                          'Тот же позывной вошёл в другом месте.',
+                          'Той самий позивний увійшов в іншому місці.',
+                          'El mismo indicativo ha entrado en otro lugar.'),
+    'rcon_why_unavailable': ('Die Station hat den Fernzugang beendet oder fährt herunter.',
+                             'The station ended remote access or is shutting down.',
+                             'Het station heeft de toegang op afstand beëindigd of sluit af.',
+                             'La station a arrêté l\'accès distant ou s\'arrête.',
+                             'Stanice ukončila vzdálený přístup nebo se vypíná.',
+                             'Stacja zakończyła zdalny dostęp lub się wyłącza.',
+                             'A estação terminou o acesso remoto ou está a desligar.',
+                             'La stazione ha terminato l\'accesso remoto o si sta spegnendo.',
+                             'Станция завершила удалённый доступ или выключается.',
+                             'Станція завершила віддалений доступ або вимикається.',
+                             'La estación terminó el acceso remoto o se está apagando.'),
+    'rcon_why_cert': ('Das Zertifikat der Station hat sich geändert. Ein Klick öffnet ein neues Fenster; dort den '
+                      'Fingerabdruck mit dem Sysop vergleichen.',
+                      'The certificate of the station changed. A click opens a new window; compare the fingerprint '
+                      'with the sysop there.',
+                      'Het certificaat van het station is gewijzigd. Een klik opent een nieuw venster; vergelijk daar '
+                      'de vingerafdruk met de sysop.',
+                      'Le certificat de la station a changé. Un clic ouvre une nouvelle fenêtre ; comparez-y '
+                      'l\'empreinte avec le sysop.',
+                      'Certifikát stanice se změnil. Klik otevře nové okno; tam porovnejte otisk se sysopem.',
+                      'Certyfikat stacji się zmienił. Kliknięcie otwiera nowe okno; tam porównaj odcisk z sysopem.',
+                      'O certificado da estação mudou. Um clique abre uma nova janela; compare lá a impressão '
+                      'digital com o sysop.',
+                      'Il certificato della stazione è cambiato. Un clic apre una nuova finestra; lì confronta '
+                      'l\'impronta con il sysop.',
+                      'Сертификат станции изменился. Щелчок открывает новое окно; сверьте там отпечаток с сисопом.',
+                      'Сертифікат станції змінився. Клік відкриває нове вікно; звірте там відбиток із сисопом.',
+                      'El certificado de la estación cambió. Un clic abre una ventana nueva; compare allí la huella '
+                      'con el sysop.'),
     'rcon_why_other': ('Die Anmeldung ist beendet.', 'The login has ended.', 'De aanmelding is beëindigd.',
                        'La session est terminée.', 'Přihlášení skončilo.', 'Logowanie zakończone.',
                        'A sessão terminou.', 'L\'accesso è terminato.', 'Вход завершён.', 'Вхід завершено.',

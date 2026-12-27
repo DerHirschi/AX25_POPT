@@ -24,6 +24,8 @@ KIND_LABEL = {
     'prp_ui_bad_tag': 'PRP-UI bad tag', 'fwd_refused': 'BBS forward refused',
     'axip_block': 'AXIP TX held back', 'cmd_binary': 'binary data at the CLI',
     'token_reuse': 'GUI token reused', 'ticket_bad': 'GUI ticket bad',
+    'mqtt_auth_fail': 'MQTT login refused', 'mqtt_tls_fail': 'MQTT TLS check failed',
+    'mqtt_flood': 'MQTT command flood', 'mqtt_cmd_denied': 'MQTT command refused',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}
 

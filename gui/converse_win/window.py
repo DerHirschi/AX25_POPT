@@ -401,19 +401,14 @@ class ConverseWin(PoPTToplevel):
         self._chan_topic.pack(fill='x', pady=(0, 4))
         self._chan_topic.bind('<Configure>', lambda e: self._chan_topic.configure(wraplength=max(200, e.width - 8)),
                               add='+')
-        self._members = self._table(tab, MEMBER_COLS, height=8)
+        self._members = self._table(tab, MEMBER_COLS, height=5)       # R72: room for the command line (min size)
         self._members.pack(fill='both', expand=True)
         flow = self._flow(tab, gap=4)               # wraps at the minimum size (vps DejaVu)
         flow.frame.pack(fill='x', pady=(4, 0))
         flow.add(self._button(flow.frame, 'cw_give_op', self._give_op, lock=True))
         flow.add(self._button(flow.frame, 'cw_kick', self._kick_member, lock=True, danger=True))
-        mode = ttk.Frame(flow.frame)
-        ttk.Label(mode, text=tr('cw_mode_label')).pack(side='left', padx=(12, 4))
-        self._mode_entry = ttk.Entry(mode, width=8)
-        self._mode_entry.pack(side='left')
-        self._button(mode, 'cw_mode_set', self._set_mode, lock=True).pack(side='left', padx=4)
-        flow.add(mode)
         flow.start()
+        self._build_cmd(tab)
         row = ttk.Frame(tab)
         row.pack(fill='x', pady=(4, 0))
         # buttons first: when the width is short the text field shrinks, not the buttons
@@ -423,6 +418,87 @@ class ConverseWin(PoPTToplevel):
         self._chan_text = ttk.Entry(row, width=10)
         self._chan_text.pack(side='left', fill='x', expand=True)
         return tab
+
+    def _build_cmd(self, tab):
+        """ R72 (user wish): "Befehl: [Dropdown] Parameter: [Feld] [Senden]" - the console commands without topic
+        and say (model.COMMANDS), a hint what parameter is expected, for mode the flags to tick (tooltip: their
+        meaning). Sent over _console with the question and the lock as before """
+        tr = self._tr
+        flow = self._flow(tab, gap=10)              # two groups that wrap at the minimum size
+        flow.frame.pack(fill='x', pady=(4, 0))
+        cmd = ttk.Frame(flow.frame)
+        ttk.Label(cmd, text=tr('cw_cmd_label')).pack(side='left', padx=(0, 4))
+        texts = [tr(model.CMD_KEY[c]) for c in model.COMMANDS]
+        self._cmd_var = tk.StringVar(self, value=texts[0])
+        self._cmd_box = ttk.Combobox(cmd, textvariable=self._cmd_var, values=texts, state='readonly',
+                                     width=max(12, min(34, max(len(t) for t in texts))))
+        self._cmd_box.pack(side='left')
+        self._cmd_box.bind('<<ComboboxSelected>>', lambda _e: self._cmd_changed())
+        flow.add(cmd)
+        par = ttk.Frame(flow.frame)
+        ttk.Label(par, text=tr('cw_par_label')).pack(side='left', padx=(0, 4))
+        self._par_entry = ttk.Entry(par, width=16)
+        self._par_entry.pack(side='left', padx=(0, 4))
+        self._par_entry.bind('<Return>', lambda _e: self._send_cmd())
+        self._button(par, 'cw_cmd_send', self._send_cmd, lock=True).pack(side='left')
+        flow.add(par)
+        flow.start()
+        under = ttk.Frame(tab)
+        under.pack(fill='x')
+        self._flag_box = ttk.Frame(under)
+        self._flag_vars = {}
+        for flag in model.FLAGS:
+            var = tk.BooleanVar(self, value=False)
+            btn = ttk.Checkbutton(self._flag_box, text=f'+{flag}', variable=var, style='Toolbutton',
+                                  command=self._flags_ticked)
+            btn.pack(side='left', padx=(0, 2))
+            Tooltip(btn, lambda f=flag: self._tr(model.FLAG_KEY[f]))
+            self._flag_vars[flag] = var
+        self._par_hint = ttk.Label(under, anchor='w', justify='left')
+        self._par_hint.pack(side='left', fill='x', expand=True, padx=(4, 0))
+        self._par_hint.bind('<Configure>', lambda e: self._par_hint.configure(wraplength=max(200, e.width - 8)),
+                            add='+')
+        self._flag_chan = None              # the channel the ticks show (set again on a channel or command change)
+        self._cmd_changed()
+
+    def _cmd(self) -> str:
+        texts = [self._tr(model.CMD_KEY[c]) for c in model.COMMANDS]
+        text = self._cmd_var.get()
+        return model.COMMANDS[texts.index(text)] if text in texts else model.COMMANDS[0]
+
+    def _cmd_changed(self):
+        cmd = self._cmd()
+        self._par_hint.configure(text=self._tr(model.PAR_KEY[cmd]))
+        self._par_entry.delete(0, 'end')
+        if cmd == 'mode':
+            self._flag_box.pack(side='left', before=self._par_hint)
+            self._sync_flags(force=True)
+        else:
+            self._flag_box.pack_forget()
+
+    def _sync_flags(self, force=False):
+        """ the ticks show the flags the channel has (on a new channel or command, not while ticking) """
+        if self._cmd() != 'mode' or (not force and self._flag_chan == self._channel):
+            return
+        self._flag_chan = self._channel
+        have = model.channel_flags(self._data, self._channel)
+        for flag, var in self._flag_vars.items():
+            var.set(flag in have)
+        self._par_entry.delete(0, 'end')
+
+    def _flags_ticked(self):
+        have = model.channel_flags(self._data, self._channel)
+        wanted = ''.join(f for f, var in self._flag_vars.items() if var.get())
+        self._par_entry.delete(0, 'end')
+        self._par_entry.insert(0, model.flag_param(have, wanted))
+
+    def _send_cmd(self):
+        line, why = model.console_line(self._cmd(), self._channel, self._par_entry.get())
+        if why:
+            self._say_status(why)
+            return
+        if self._console(line):
+            self._par_entry.delete(0, 'end')     # the ticks stay: once the picture has the flags they are no change
 
     def _build_dests(self, parent):
         tab = ttk.Frame(parent)
@@ -765,6 +841,7 @@ class ConverseWin(PoPTToplevel):
         topic = model.channel_topic(data, number)
         self._chan_topic.configure(text=f"{tr('cw_col_topic')}: {topic}" if topic else '')
         self._fill(self._members.tree, model.member_rows(data, number))
+        self._sync_flags()
 
     def _on_select(self, _event=None):
         sel = self._links.tree.selection()
@@ -887,11 +964,6 @@ class ConverseWin(PoPTToplevel):
         if messagebox.askyesno(self._tr('cw_kick'), self._tr('cw_kick_ask').format(call), parent=self) \
                 and self._confirm_send(f'USER {converse_name(call)} -1'):
             self._run(call, 'kick_user', call, '', plain=True)
-
-    def _set_mode(self):
-        mode = self._mode_entry.get().strip()
-        if mode and self._channel is not None:
-            self._console(f'mode {self._channel} {mode}')
 
     def _set_topic(self):
         if self._channel is not None:

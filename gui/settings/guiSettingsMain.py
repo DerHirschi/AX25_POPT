@@ -32,6 +32,7 @@ from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiRemoteGuiSettings import RemoteGuiSettings
 from gui.settings.guiNotifySettings import NotifySettings
+from gui.settings.guiMqttSettings import MqttSettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
 from gui.settings.guiNetInventorySettings import NetInventorySettings
@@ -102,6 +103,7 @@ class SettingsMain(tk.Toplevel):
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
             'remote_gui_settings': RemoteGuiSettings,   # DEV-GUI, remote GUI listener (S3.1), local only
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
+            'mqtt_settings'     : MqttSettings,         # DEV-Web R72 PRIO 107 (N195), switching on local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
             'db_settings'       : DBSettings,           # DEV-DB R42 U2 (database, nightly job), local only

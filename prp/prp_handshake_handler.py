@@ -28,6 +28,7 @@ class PRPHandshakeHandler:
 
         self._pending       = False  # Warte auf Response?
         self._pending_since = None
+        self._done          = False  # B3: a valid identity was exchanged (answer or request of the peer)
 
     @property
     def is_pending(self):
@@ -35,7 +36,10 @@ class PRPHandshakeHandler:
 
     @property
     def is_completed(self):
-        return self._state_manager.get_remote('stat_identy') is not None and not self._pending
+        """ B3 (R72 bug hunt, spec section 4): done after a valid answer or a valid request of the peer; a new
+        attempt of ours does not end it while it runs (the peer's login would be refused 'no handshake' in
+        between), only its timeout or NACK does """
+        return getattr(self, '_done', False) is True and self._state_manager.get_remote('stat_identy') is not None
 
     def tasker(self):
         if not self._pending or self._pending_since is None:
@@ -44,9 +48,18 @@ class PRPHandshakeHandler:
         if time.monotonic() - self._pending_since < timeout:
             return
         logger.warning(f"PRP: Handshake-Timeout nach {timeout}s – UID: {self._prp_root.uid}")
+        self._attempt_failed()
+
+    def _attempt_failed(self):
+        """ our attempt ended without success (timeout, NACK) """
         self._pending = False
         self._pending_since = None
+        self._done = False
         self._set_remote_identy(None)
+        # B4 (R72 bug hunt): "no auto login after this handshake" belonged to this attempt only; left standing it
+        # would silently skip the auto login of the next good handshake
+        if getattr(self._prp_root, 'no_auto_login_once', False):
+            self._prp_root.no_auto_login_once = False
         self._notify_gui()
 
     # ===================================================================
@@ -104,11 +117,8 @@ class PRPHandshakeHandler:
                           f"PRP: handshake answer without own request ignored - UID: {self._prp_root.uid}")
             return False
         if payload == PRP_NACK:
-            self._pending = False
-            self._pending_since = None
             logger.warning(f"PRP: Handshake abgelehnt von {self._prp_root.uid}")
-            self._set_remote_identy(None)
-            self._notify_gui()
+            self._attempt_failed()
             return False
 
         if b'\x00' not in payload:
@@ -165,6 +175,7 @@ class PRPHandshakeHandler:
 
         logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
         self._set_remote_identy(remote_identy)
+        self._done = True
 
         if not is_response:
             self._send_response(True, short_format=True)
@@ -191,13 +202,15 @@ class PRPHandshakeHandler:
             return False
 
         self._set_remote_identy(remote_identy)
+        self._done = True
         logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
 
         # States verarbeiten
         if states_part:
             updates = self._state_manager.decode_payload(states_part)
             if updates:
-                self._state_manager.update_remote(updates)
+                # the peer's initial states: never one of our subscriptions switched on (B2, SOLL-2)
+                updates = self._state_manager.update_remote_unasked(updates)
                 logger.debug(f"PRP: initial remote states: {updates}")
 
         if not is_response:
@@ -244,5 +257,8 @@ class PRPHandshakeHandler:
 
         logger.info(f"PRP: handshake forced for {self._prp_root.to_call_str}")
         self._set_remote_identy(remote_identy)
-        self.initiate(short_format=False)
+        if not self.initiate(short_format=False):
+            # B5 (R72 bug hunt): nothing sent (no own identity): the identity from the CLI alone is no handshake -
+            # left set, is_completed would be True without any PRP exchange
+            self._set_remote_identy(None)
         self._notify_gui()

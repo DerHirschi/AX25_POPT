@@ -72,7 +72,7 @@ class HubTest(unittest.TestCase):
         store.set_key(own, peer, KEY)
         hub = PRPDatagramHub(store, lambda *f, _n=name: self.air.append((_n,) + f), lambda port: 100.0,
                              enabled=lambda: self.on, cfg=lambda: {'mode': 'aggressive'}, clock=self.clock,
-                             rng=lambda: 0.0)
+                             rng=lambda: 0.0, req_id_start=lambda: 0)      # fixed: frames built by hand below
         return hub
 
     def _service(self, peer, data):
@@ -124,6 +124,69 @@ class HubTest(unittest.TestCase):
         self._run(rounds=8)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.done, [(True, b'state:17=1')])
+
+    def test_never_left_the_planner_given_up(self):
+        """ R72 bug hunt C1: the channel is never quiet (a NEVER_QUIET port, a port gone): the request cannot leave;
+        after QUEUE_WAIT_S it ends with "no answer", the peer is free and the planner empty """
+        hub = PRPDatagramHub(self.a._store, lambda *f: self.air.append(('a',) + f), lambda port: 0.0,
+                             enabled=lambda: True, cfg=lambda: {'mode': 'aggressive'}, clock=self.clock,
+                             rng=lambda: 0.0, req_id_start=lambda: 0)
+        self.assertTrue(hub.request(A, B, 0, 1, b'17=1', lambda ok, ans: self.done.append((ok, ans))))
+        with self.assertLogs(level='INFO') as logs:
+            for _ in range(int(hub_mod.QUEUE_WAIT_S // 10) + 2):
+                hub.process()
+                self.clock.now += 10.0
+        self.assertEqual(self.done, [(False, None)])
+        self.assertFalse(hub.busy(B))
+        self.assertEqual(hub._planner(0).waiting, 0)
+        self.assertEqual(self.air, [])
+        self.assertTrue(any('not sent' in line for line in logs.output))
+        self.assertTrue(hub.request(A, B, 0, 1, b'17=0', lambda ok, ans: None))    # the peer is free again
+
+    def test_no_repeat_after_the_answer_cache_window(self):
+        """ C2: a repeat would reach the other end after its answer cache forgot the request (a SET or PULSE run
+        twice): none leaves later than REPEAT_UNTIL_S after the first send; the caller gets "no answer" """
+        sent = []
+        with mock.patch.object(hub_mod, 'RETRY_BASE_S', 60.0):
+            self._request()
+        for _ in range(60):
+            self.a.process()
+            sent.extend(self.clock.now for f in self.air if f[0] == 'a')
+            self.air.clear()                            # everything lost
+            self.clock.now += 5.0
+        self.assertTrue(sent)
+        self.assertLessEqual(max(sent) - sent[0], hub_mod.REPEAT_UNTIL_S)
+        self.assertLess(len(sent), 1 + hub_mod.RETRY_MAX)   # the late repeats were not sent
+        self.assertEqual(self.done, [(False, None)])
+
+    def test_answer_takes_back_a_queued_repeat(self):
+        """ the answer comes while a repeat waits in the planner: that repeat does not go out afterwards """
+        self._request()
+        self.a.process()                                # the first send is out
+        self.air.clear()
+        p = self.a._pending[B]
+        planner = self.a._planner(0)
+        planner.put(p.out)                              # a repeat waiting
+        self.a._finish(p, True, b'x')
+        self.assertEqual(planner.waiting, 0)
+
+    def test_repeat_waits_for_the_answer_side_quiet_time(self):
+        """ C3 (R72 bug hunt, KOORDINATION): the first repeat is due no earlier than quiet_s of the mode + 2 x air
+        time + 4 s per digi (normal mode: 10 s quiet) - before, 6 s + ..., due before the answer could leave """
+        hub = PRPDatagramHub(self.a._store, lambda *f: self.air.append(('n',) + f), lambda port: 100.0,
+                             enabled=lambda: True, cfg=lambda: {'mode': 'normal'}, clock=self.clock,
+                             rng=lambda: 0.0, req_id_start=lambda: 0)
+        quiet = hub._planner(0).limits['quiet_s']
+        self.assertGreater(quiet, hub_mod.RETRY_BASE_S)
+        for vias in ((), ('MD7A', 'MD7B')):
+            with self.subTest(vias=vias):
+                self.assertTrue(hub.request(A, B, 0, 1, b'17=1', lambda ok, ans: None, vias=vias))
+                p = hub._pending[B]
+                self.assertGreaterEqual(p.wait, quiet + hub_mod.RETRY_DIGI_S * len(vias))
+                hub._finish(p, False)
+        aggressive = self.a._planner(0).limits['quiet_s']          # a short quiet time: the 6 s floor stays
+        self._request()
+        self.assertGreaterEqual(self.a._pending[B].wait, max(hub_mod.RETRY_BASE_S, aggressive))
 
     def test_gives_up(self):
         self.b.unregister_service(1)
@@ -267,11 +330,11 @@ class HubTest(unittest.TestCase):
         self.b.unregister_service(1)
         self._request()
         sent = []
-        for _ in range(12):
+        for _ in range(30):                             # 10 s steps: all repeats inside REPEAT_UNTIL_S (C2)
             self.a.process()
             sent += [f for f in self.air if f[0] == 'a']
             self.air.clear()
-            self.clock.now += 60.0
+            self.clock.now += 10.0
         dgs = [dgram.decode(f[5]) for f in sent]
         self.assertEqual(len(dgs), 1 + hub_mod.RETRY_MAX)
         self.assertEqual(len({d.counter for d in dgs}), len(dgs))
@@ -319,6 +382,26 @@ class HubTest(unittest.TestCase):
         self.a.rx(0, self._conf(B, A, late[5]))
         self.a.process()
         self.assertEqual(self.done, [(True, b'state:17=1')])
+
+    def test_req_id_starts_random_per_peer(self):
+        """ SECURITY>KOORDINATION-540 K5: the first REQ_ID per peer is random (secrets), then it counts on and wraps
+        at 255 - after a restart a request does not meet the peer's answer cache with an old REQ_ID """
+        from unittest import mock
+        store = UISigStore(os.path.join(self.dir, 'r.json'), clock=self.clock, security=lambda: self.sec)
+        store.set_key(A, B, KEY)
+        out = []
+        with mock.patch.object(hub_mod.secrets, 'randbelow', return_value=254) as rand:
+            hub = PRPDatagramHub(store, lambda *f: out.append(f), lambda port: 100.0, enabled=lambda: True,
+                                 cfg=lambda: {'mode': 'aggressive'}, clock=self.clock, rng=lambda: 0.0)
+            self.assertTrue(hub.request(A, B, 0, 1, b'1', lambda *_a: None))
+            self.assertEqual(hub._pending[B].req_id, 254)
+            hub._pending.clear()                                # answered: the next request may go
+            self.assertTrue(hub.request(A, B, 0, 1, b'2', lambda *_a: None))
+            self.assertEqual(hub._pending[B].req_id, 255)
+            hub._pending.clear()
+            self.assertTrue(hub.request(A, B, 0, 1, b'3', lambda *_a: None))
+            self.assertEqual(hub._pending[B].req_id, 0)        # wraps at 255
+        rand.assert_called_once_with(256)                       # once per peer, then it counts on
 
     def test_same_req_id_other_data_is_new(self):
         """ B.4.7: same REQ_ID with other DATA is a new request """
@@ -370,6 +453,25 @@ class HubTest(unittest.TestCase):
         self.b.process()
         self.assertEqual(len(self.calls), 2)
 
+    def test_verified_repeat_keeps_the_cache_entry(self):
+        """ SECURITY>PRP-79 KANN 1: a repeat with a valid new counter keeps the entry DUP_TTL_S from then on, so a
+        repeat later than DUP_TTL_S after the first answer still finds it: stored answer, service not run again """
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.clock.now += hub_mod.DUP_TTL_S - 20
+        for _ in range(2):
+            ctr, tag = self.a._store.sign(A, B, 1, 0, b'17=1')
+            self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, ctr, b'17=1', tag))))
+            self.b.process()
+            self.clock.now += 40                        # the second one is 200 s after the first answer
+        self.assertEqual(len(self.calls), 1)
+        self.clock.now += hub_mod.DUP_TTL_S             # after that the entry is gone
+        ctr, tag = self.a._store.sign(A, B, 1, 0, b'17=1')
+        self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, ctr, b'17=1', tag))))
+        self.b.process()
+        self.assertEqual(len(self.calls), 2)
+
     def test_answers_again_never_same_bytes(self):
         """ T17g: every answer sent again is signed anew: no two answer frames alike """
         info = self._recorded_request()
@@ -409,6 +511,105 @@ class HubTest(unittest.TestCase):
         conf = self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, 1, b'', b'\0' * 6)))
         conf['pid_hex'] = '0xcf'
         self.assertFalse(self.b.rx(0, conf))
+
+
+
+class ServiceOptionsTest(unittest.TestCase):
+    """ PRP_GPIO.md section 2: max_digis, handler(peer, data, info), None = no answer, enabled() """
+    setUp = HubTest.setUp
+    _hub, _service, _conf, _run = HubTest._hub, HubTest._service, HubTest._conf, HubTest._run
+    _request, _recorded_request, _out_of = HubTest._request, HubTest._recorded_request, HubTest._out_of
+
+    def _counters(self):
+        with open(os.path.join(self.dir, 'b.json'), 'rb') as f:
+            return f.read()
+
+    def _new_style(self, answer=b'ok', **kw):
+        got = []
+
+        def handler(peer, data, info):
+            got.append((peer, data, info))
+            return answer
+        self.b.register_service(1, 'GPIO', handler, **kw)
+        return got
+
+    def test_info_has_digis_and_port(self):
+        got = self._new_style(max_digis=2)
+        self._request()
+        self._run()
+        self.assertEqual(got, [(A, b'17=1', {'digis': 0, 'port_id': 0})])
+        self.assertEqual(self.done, [(True, b'ok')])
+
+    def test_two_digis_taken(self):
+        got = self._new_style(max_digis=2)
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info, [('MD7DIG', True), ('MD8DIG', True)]))
+        self.b.process()
+        self.assertEqual([g[2]['digis'] for g in got], [2])
+
+    def test_three_digis_dropped_before_tag_check(self):
+        got = self._new_style(max_digis=2)
+        info = self._recorded_request()
+        before = self._counters()
+        vias = [('MD7DIG', True), ('MD8DIG', True), ('MD9DIG', True)]
+        self.b.rx(0, self._conf(A, B, info, vias))
+        self.b.process()
+        self.assertEqual((got, self._out_of('b')), ([], []))
+        self.assertEqual(self._counters(), before)              # no counter written
+        self.assertFalse(self.sec.notice.called)
+        # counter-check: the same frame over 2 digis runs
+        self.b.rx(0, self._conf(A, B, info, vias[:2]))
+        self.b.process()
+        self.assertEqual(len(got), 1)
+
+    def test_forged_tag_over_three_digis_not_even_checked(self):
+        self._new_style(max_digis=2)
+        info = dgram.encode(dgram.Datagram(1, 0, 1, b'17=1', b'\0' * 6))
+        self.b.rx(0, self._conf(A, B, info, [('MD7DIG', True), ('MD8DIG', True), ('MD9DIG', True)]))
+        self.b.process()
+        self.assertFalse(self.sec.notice.called)
+
+    def test_none_answer_sends_nothing_and_is_not_cached(self):
+        got = self._new_style(answer=None, max_digis=2)
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual(self._out_of('b'), [])
+        self.assertEqual(self.b._answered.get(A, {}), {})
+        self.assertEqual(len(got), 1)
+
+    def test_old_style_handler_none_is_empty_answer(self):
+        self.b.register_service(1, 'GPIO', lambda peer, data: None)
+        self._request()
+        self._run()
+        self.assertEqual(self.done, [(True, b'')])
+
+    def test_enabled_off_is_not_registered(self):
+        on = [False]
+        got = self._new_style(max_digis=2, enabled=lambda: on[0])
+        info = self._recorded_request()
+        before = self._counters()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual((got, self._out_of('b'), self._counters()), ([], [], before))
+        on[0] = True
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual(len(got), 1)
+
+    def test_enabled_error_or_not_true_is_off(self):
+        info = self._recorded_request()
+        for enabled in (mock.Mock(side_effect=OSError('cfg')), lambda: 1, lambda: 'yes'):
+            with self.subTest(enabled=enabled):
+                got = self._new_style(max_digis=2, enabled=enabled)
+                self.b.rx(0, self._conf(A, B, info))
+                self.b.process()
+                self.assertEqual(got, [])
+
+    def test_bad_max_digis(self):
+        for bad in (-1, 8):
+            with self.assertRaises(ValueError):
+                self.b.register_service(1, 'GPIO', self._service, max_digis=bad)
 
 
 if __name__ == '__main__':

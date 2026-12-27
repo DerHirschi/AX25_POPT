@@ -1,0 +1,24 @@
+# PoPT CLI help (converse_win, cz) - lines <= 79, see data/help/README.txt
+@short Okno converse: host-linky, kanály, uživatelé a práva v programu
+@see CONV, CSTAT
+Okno converse (Síť › Converse) ukazuje vlevo strom: plán sítě, host-linky,
+kanály, cíle, uživatele, práva, ochranu, statistiku, záznam. Tlačítka se
+zámkem potřebují práva sysopa, červená něco odpojují. Co jde na jiné
+hosty, okno jednou ukáže před odesláním.
+Stránka kanálu: účastníci, „Dát op", „Vyhodit" (jen uživatelé tohoto
+hostu), text s „Nastavit téma" a „Poslat do kanálu".
+Příkazový řádek stránky kanálu: zvolit příkaz, zadat parametr, Odeslat.
+Pod polem stojí, jaký parametr se očekává.
+  Režim         příznaky s + nebo -, např. +t nebo +sp-m; +o <jméno>
+                udělá z <jméno> operátora kanálu. Tlačítka +s … +l
+                ukazují příznaky kanálu; přepnutí vyplní parametr.
+                s tajný, p soukromý (jen s pozvánkou), t téma jen
+                operátoři, i neviditelný, m moderovaný (píší jen
+                operátoři), l místní (ne přes host-linky). Kanál 0 nemá
+                příznaky.
+  Pozvat        jméno uživatele, i na jiných hostech.
+  Všem          text všem uživatelům tohoto hostu.
+  Zakázat       host|call|channel <jméno> [minuty] [důvod]; 0 = bez konce.
+  Odblokovat    host|call|channel <jméno>.
+Bez potřebného parametru okno nic neodešle a řekne, co chybí.
+V converse jsou to příkazy /mode, /invite, /wall, /ban a /unban.

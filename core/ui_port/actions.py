@@ -16,7 +16,7 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
 All of them are local only for now (KOORDINATION>CORE-62 point 4: the network releases are Security's, S3).
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
-from core.ui_port.commands import _live_conn, check_writable, client_is_admin, command, write_refusal
+from core.ui_port.commands import _live_conn, check_writable, client_is_admin, command, owner_key, write_refusal
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -89,15 +89,20 @@ def _chan_disconnect_all(core, client):
     if client_is_admin(core, client):
         core.connection_manager.disco_all_Conn()
         return
+    owner = owner_key(core, client)
     for ch_id, conn in sorted(dict(core.get_all_connections()).items()):
-        if not write_refusal(conn, ch_id):
+        if not write_refusal(conn, ch_id, owner):
             conn.conn_disco()
 
 
-@command('chan.set_t2', role='operator', local_only=True, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)})
-def _chan_set_t2(core, ch_id, ms, auto):
+# The setters of a connection below: below admin only its own or incoming connections, as chan.send
+# (SECURITY>CORE-94 KANN, KOORDINATION R72): T2, PacLen, MaxFrame, RNR courtesy (and conn.comp_set)
+@command('chan.set_t2', role='operator', local_only=True, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)},
+         with_client=True)
+def _chan_set_t2(core, client, ch_id, ms, auto):
     """ T2 of a channel: automatic, or ms (10-5000, kept in range by the connection) """
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.set_t2')
     conn.set_T2auto(bool(auto))
     if not auto:
         if ms <= 0:
@@ -106,18 +111,21 @@ def _chan_set_t2(core, ch_id, ms, auto):
     conn.calc_irtt()
 
 
-@command('chan.set_paclen', role='operator', local_only=True, args={'ch_id': int, 'pac_len': int})
-def _chan_set_paclen(core, ch_id, pac_len):
+@command('chan.set_paclen', role='operator', local_only=True, args={'ch_id': int, 'pac_len': int}, with_client=True)
+def _chan_set_paclen(core, client, ch_id, pac_len):
     """ PacLen of a channel (1-256) """
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.set_paclen')
     conn.parm_PacLen = min(max(pac_len, 1), 256)
     conn.calc_irtt()
 
 
-@command('chan.set_maxframe', role='operator', local_only=True, args={'ch_id': int, 'max_frame': int})
-def _chan_set_maxframe(core, ch_id, max_frame):
+@command('chan.set_maxframe', role='operator', local_only=True, args={'ch_id': int, 'max_frame': int},
+         with_client=True)
+def _chan_set_maxframe(core, client, ch_id, max_frame):
     """ MaxFrame of a channel (1-7, with modulo 128 up to 127) """
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.set_maxframe')
     top = 127 if getattr(conn, 'modulo', 8) == 128 else 7
     if not 1 <= max_frame <= top:
         raise ValueError(f'max_frame 1-{top}')
@@ -127,12 +135,13 @@ def _chan_set_maxframe(core, ch_id, max_frame):
 COURTESY_MODES = ('on', 'off', 'port')
 
 
-@command('chan.set_courtesy', role='operator', local_only=True, args={'ch_id': int, 'mode': str})
-def _chan_set_courtesy(core, ch_id, mode):
+@command('chan.set_courtesy', role='operator', local_only=True, args={'ch_id': int, 'mode': str}, with_client=True)
+def _chan_set_courtesy(core, client, ch_id, mode):
     """ RNR courtesy of a channel's link (AX25_RNR_HOEFLICHKEIT 9): on, off, or port (the port's setting again) """
     if mode not in COURTESY_MODES:
         raise ValueError(f"mode {'/'.join(COURTESY_MODES)}")
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.set_courtesy')
     on = {'on': True, 'off': False}.get(mode)
     job = getattr(conn, '_port_job', None)
     if callable(job):

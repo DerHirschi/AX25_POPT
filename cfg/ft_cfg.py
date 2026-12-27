@@ -53,6 +53,9 @@ share_upload_enabled uploads to the file area (FS PUT/YPUT/BPUT/DPUT): only afte
 share_upload_max_file_kb largest uploaded file, 1..MAX_SIZE_KB
 share_upload_call_kb uploads of one call in the quarantine together, 1..MAX_SIZE_KB
 share_upload_total_kb whole quarantine, 1..MAX_SIZE_KB
+share_private_enabled private files (PRIO 109): FS shows a station the files of data/ft_share_private/<CALL>/ as
+                    PRIVAT/ - only after the SYS login with a proven call, never over YAPP RI; the sysop fills the
+                    folders (FS RELEASE <call> <file> TO <target>). Private is not confidential. Off by default
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -239,6 +242,7 @@ def getNew_ft_cfg() -> dict:
         share_gets_per_hour=10,
         share_yapp_ri=False,
         share_upload_enabled=False,
+        share_private_enabled=False,
         share_upload_max_file_kb=1024,
         share_upload_call_kb=4096,
         share_upload_total_kb=32768,
@@ -380,6 +384,8 @@ def normalize_ft_cfg(raw) -> dict:
         else default['share_yapp_ri']
     ret['share_upload_enabled'] = raw.get('share_upload_enabled') \
         if isinstance(raw.get('share_upload_enabled'), bool) else default['share_upload_enabled']
+    ret['share_private_enabled'] = raw.get('share_private_enabled') \
+        if isinstance(raw.get('share_private_enabled'), bool) else default['share_private_enabled']
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])

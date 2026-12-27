@@ -29,6 +29,7 @@ WRAP = 760
 STATUS_POLL_MS = 1000           # after the test button: ask notify.status this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
 NOTE_HEIGHT = 3
+TABLE_SPLIT = 12                # B-0572: this many event rows or more: the table goes into two blocks side by side
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
 
@@ -116,15 +117,27 @@ class NotifySettings(SettingsTab):
                 self._vars[(name, key)] = var
                 ttk.Checkbutton(frame, variable=var, command=lambda n=name, k=key: self._on_target(n, k)).grid(
                     row=row, column=col)
-        ttk.Separator(frame).grid(row=3, column=0, columnspan=len(self._targets) + 1, sticky='we', pady=4)
-        for row, cat in enumerate(nm.categories(), start=4):
+        width = len(self._targets) + 1
+        ttk.Separator(frame).grid(row=3, column=0, columnspan=width, sticky='we', pady=4)
+        # B-0572 (PRIO 109): from TABLE_SPLIT categories on, the rest goes into a second block on the right with its
+        # own head row (one column of 18+ rows no longer fits 1280x720 with wider fonts)
+        cats = list(nm.categories())
+        first = (len(cats) + 1) // 2 if len(cats) >= TABLE_SPLIT else len(cats)
+        if first < len(cats):
+            base = width + 1
+            frame.columnconfigure(width, minsize=24)            # gap between the two blocks
+            ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=base, sticky='w')
+            for col, name in enumerate(self._targets, start=1):
+                ttk.Label(frame, text=self._title(name)).grid(row=0, column=base + col, padx=8)
+        for n, cat in enumerate(cats):
+            row, base = (4 + n, 0) if n < first else (1 + n - first, width + 1)
             lbl = ttk.Label(frame, text=nm.category_label(cat, lang))
-            lbl.grid(row=row, column=0, sticky='w')
+            lbl.grid(row=row, column=base, sticky='w')
             self._tip(lbl, nm.category_help(cat, lang))
             for col, name in enumerate(self._targets, start=1):
                 var = tk.BooleanVar(self, value=self._form['targets'][name]['categories'][cat])
                 self._vars[(name, 'cat', cat)] = var
-                ttk.Checkbutton(frame, variable=var, command=self._changed).grid(row=row, column=col)
+                ttk.Checkbutton(frame, variable=var, command=self._changed).grid(row=row, column=base + col)
 
     def _build_channels(self, parent):
         """ Telegram and PR mail side by side """

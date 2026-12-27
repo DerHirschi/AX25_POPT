@@ -74,9 +74,11 @@ class Base(unittest.TestCase):
         self.client = _Client()
         self.main = SimpleNamespace(ui_client=self.client)
         from cfg.popt_config import POPT_CFG
-        lang = POPT_CFG.get_guiCFG_language
-        POPT_CFG.get_guiCFG_language = lambda: 1          # English
-        self.addCleanup(setattr, POPT_CFG, 'get_guiCFG_language', lang)
+        # English; patch.object removes the attribute again (setattr of the bound method left it on the object:
+        # test_zzzz_lang_leak_guard red in full run 4, R72)
+        lang = mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 1)
+        lang.start()
+        self.addCleanup(lang.stop)
 
     def frame(self, cls, **kw):
         frame = cls(self.root, self.main, **kw)

@@ -76,6 +76,12 @@ def _dx_mode_win(root_win):
     return DxModeWin(root_win)
 
 
+def _remote_gpio_win(root_win):
+    """ R72 PRIO 106: the window "Fern-GPIO" (gui/automation/guiRemoteGpio.py, DEV-GUI-2) """
+    from gui.automation.guiRemoteGpio import RemoteGpioWin
+    return RemoteGpioWin(root_win)
+
+
 def _guarded_call(name: str, fn):
     """ R46: one window's tasker; an error is logged (throttled) and does not stop the other windows' updates """
     try:
@@ -172,6 +178,7 @@ class ToplevelManager:
         self.port_group_win         = None   # PRIO 12 port group window
         self.dama_diag_win          = None   # PRIO 46 DAMA diagnosis window
         self.dx_mode_win            = None   # PRIO 53 DX mode window (gui/automation/guiDxMode.py, DEV-Plan-Automation)
+        self.remote_gpio_win        = None   # R72 PRIO 106 window "Fern-GPIO" (gui/automation/guiRemoteGpio.py)
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
@@ -405,6 +412,7 @@ class ToplevelManager:
             'port_group': (self.port_group_win, PortGroupWin),
             'dama_diag': (self.dama_diag_win, DamaDiagWin),
             'dx_mode': (self.dx_mode_win, _dx_mode_win),
+            'remote_gpio': (self.remote_gpio_win, _remote_gpio_win),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
@@ -429,6 +437,15 @@ class ToplevelManager:
         if callable(win_list[1]):
             _build_window(self, win_key, lambda: win_list[1](self._gui_root))
 
+    def open_remote_gpio(self, peer: str = ''):
+        """ R72 PRIO 106: the window "Fern-GPIO" with this peer chosen (right click in MH / UserDB); nothing is sent
+        on the air (the peer's cached layout shows '?' until "Abfragen") """
+        self.open_window('remote_gpio')
+        win = _forget_dead(self, self.remote_gpio_win)
+        if win is not None and peer and hasattr(win, 'select_peer'):
+            win.select_peer(peer)
+        return win
+
     def open_msg_center(self, folder: str = 'pms_in'):
         """ PRIO 86: the message center at a folder (side panel, 'open at ...') """
         self.open_window('pms_msg_center')
@@ -437,17 +454,20 @@ class ToplevelManager:
             win.show(folder)
 
     # UserDB
-    def open_user_db_win(self, event=None, ent_key=''):
+    def open_user_db_win(self, event=None, ent_key='', tab=''):
+        """ tab 'rights': with the tab "Remote Rights" in front (R72, Settings > GPIO "Rights ...") """
         if self.userdb_win is not None:
             if hasattr(self.userdb_win, 'lift'):
                 self.userdb_win.lift(ent_key)
-            return
-        if not ent_key:
-            row = channel_row(self._gui_root, self._gui_root.channel_index)
-            if row is not None:
-                ent_key = row['to_call']
-        #self.main_win.update_idletasks()
-        self.userdb_win = UserDB(self._gui_root, ent_key)
+        else:
+            if not ent_key:
+                row = channel_row(self._gui_root, self._gui_root.channel_index)
+                if row is not None:
+                    ent_key = row['to_call']
+            #self.main_win.update_idletasks()
+            self.userdb_win = UserDB(self._gui_root, ent_key)
+        if tab == 'rights' and hasattr(self.userdb_win, 'show_rights'):
+            self.userdb_win.show_rights()
 
     # New Connection WIN
     def open_new_conn_win(self):
@@ -597,6 +617,7 @@ class ToplevelManager:
             self.port_group_win,
             self.dama_diag_win,
             self.dx_mode_win,
+            self.remote_gpio_win,
             self.converse_win,
             self.mesh_chat_win,
             self.tnc_term_win,

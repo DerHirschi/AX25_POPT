@@ -60,7 +60,7 @@ from core.notify import create_notify, install as install_notify, uninstall as u
 from core.statistics.hub import StatisticsHub
 from automation.manager import AutomationManager
 from automation.sensors import SensorManager, default_sources
-from cfg.constant import CFG_data_path
+from cfg.constant import CFG_data_path, VER
 
 
 def _load_sound(gui_app: bool):
@@ -93,7 +93,7 @@ CORE_PART_SLOTS = (
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
     '_core_tasker', '_qso_store', '_net_inventory', '_peer_params', '_dx_mode', '_conn_hist_worker',
-    '_peer_params_writer',
+    '_peer_params_writer', '_mqtt',
 )
 
 
@@ -141,6 +141,8 @@ class PoPTCore(object):
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
     _block_notify_detach = None     # CORE-105: removes the block list listener from POPT_CFG
+    _mqtt = None            # PRIO 107: MQTT client (mqtt_client/service.py); class default for tests (__new__)
+    _mqtt_detach = None     # PRIO 107: removes its mqtt_cfg listener from POPT_CFG
     ui_clients = None       # S2: client ids issued by the core, limits per client (core/ui_port/clients)
     ui_dualport = None      # S2: port group monitor rings, made at the first read (core/ui_port/dualport)
     ui_streams = None       # S2: QSO and monitor streams, switched on by their first read (core/ui_port/streams)
@@ -193,6 +195,8 @@ class PoPTCore(object):
         self._gui_app       = bool(gui_app)
         # S1: the core never calls a user interface, it publishes (first: every part may publish from its init on)
         self.ui_events      = UiEvents()
+        from core.ui_port.net_chan import readable as _chan_readable
+        self.ui_events.channel_gate = lambda client, ch_id: _chan_readable(self, client, ch_id)     # PRIO 108
         self.ui_jobs        = JobRunner(self.ui_events)
         self.ui_snapshots   = Snapshots(self, self.ui_events)
         self.ui_clients     = ClientRegistry()
@@ -364,10 +368,36 @@ class PoPTCore(object):
             self._sensors = None
         # Rule core (DEV-Automation S4c), ticked by the core tasker; same error rule as above
         try:
-            self._automation = AutomationManager(get_gpio=self.get_GPIO, get_port_handler=lambda: self)
+            self._automation = AutomationManager(get_gpio=self.get_GPIO, get_port_handler=lambda: self,
+                                                 get_mqtt=lambda: getattr(self, '_mqtt', None))
         except Exception as ex:
             logger.error(f"PH: Automation Init: {ex}")
             self._automation = None
+        # MQTT / Home Assistant (PRIO 107): after the automation; off by default, paho optional (only the service
+        # imports it). An error here must not stop the core start.
+        self._mqtt = None
+        try:
+            from mqtt_client.collect import collect as mqtt_collect
+            from mqtt_client.gpio_bridge import core_gate as mqtt_core_gate
+            from mqtt_client.service import MqttService
+            self._mqtt = MqttService(POPT_CFG.get_mqtt_cfg, self._security,
+                                     call_getter=lambda: (POPT_CFG.get_stat_CFG_keys() or [''])[0],
+                                     collect_fn=lambda: mqtt_collect(self, self._security, version=VER),
+                                     version=VER, data_dir=os.path.join(CFG_data_path, 'mqtt'),
+                                     fire_fn=lambda kind, key: self._automation.engine.fire(kind, key),
+                                     notify_fn=lambda text: self.api.sysmsg_to_gui(text),
+                                     gpio_fns=mqtt_core_gate(self))
+        except Exception as ex:
+            logger.error(f"PH: MQTT Init: {ex}", exc_info=True)
+        if self._mqtt is not None:
+            try:
+                self._mqtt_detach = self._mqtt.attach(POPT_CFG)
+            except Exception as ex:
+                logger.error(f"PH: MQTT listener: {ex}", exc_info=True)
+            try:
+                self._mqtt.start()
+            except Exception as ex:
+                logger.error(f"PH: MQTT start: {ex}", exc_info=True)
 
         #######################################################
         # Core Tasker
@@ -575,6 +605,14 @@ class PoPTCore(object):
         logger.info("PH: Closing APRS-Client")
         self._close_msg("Closing APRS-Client")
         step('APRS', self._close_aprs_ais)
+        # MQTT (PRIO 107): 'offline' and disconnect while the rest still runs; before the automation
+        if self._mqtt_detach is not None:
+            step('mqtt listener', self._mqtt_detach)
+            self._mqtt_detach = None
+        mqtt = getattr(self, '_mqtt', None)
+        if mqtt is not None:
+            step('mqtt', mqtt.stop, timeout=3.0)
+            self._mqtt = None
         # Rule core: no more actions before GPIO sets the rest values
         automation = getattr(self, '_automation', None)
         if automation is not None:

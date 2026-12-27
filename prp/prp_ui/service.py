@@ -22,12 +22,13 @@ import weakref
 from cfg.constant import CFG_data_path
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
+from prp.prp_ui.answer_keep import AnswerKeep, FILE_NAME as ANSWERS_FILE
+from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT, DUP_TTL_S
 from prp.prp_ui.obj_cfg import obj_cfg
 from prp.prp_ui.obj_store import ObjStore, DIR_NAME
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
-# R43 switch (gap audit A8-A11) in ui_const: the settings page reads it there (R61)
-from prp.prp_ui.ui_const import UI_AVAILABLE
+# R43 switches (gap audit A8-A11) in ui_const: the settings page reads them there (R61)
+from prp.prp_ui.ui_const import UI_AVAILABLE, UI_OBJ_AVAILABLE
 
 _HUBS = weakref.WeakKeyDictionary()     # core -> hub
 _LOCK = threading.RLock()                # get_hub -> _make_hub -> get_store take it again
@@ -45,7 +46,17 @@ def ui_enabled() -> bool:
 
 
 def ui_obj_enabled() -> bool:
-    return UI_AVAILABLE and _prp_cfg().get('ui_obj_enabled', False) is True
+    return UI_OBJ_AVAILABLE is True and _prp_cfg().get('ui_obj_enabled', False) is True
+
+
+def _obj_prp_cfg() -> dict:
+    """ the settings as the hub's object side sees them: objects off while UI_OBJ_AVAILABLE is False (A8-A10),
+    also with an old 'ui_obj_enabled' = True in the file (send_object, receiving and broadcasts check it) """
+    cfg = dict(_prp_cfg())
+    if UI_OBJ_AVAILABLE is not True:
+        cfg['ui_obj_enabled'] = False
+        cfg['ui_obj_bc_auto'] = False
+    return cfg
 
 
 def _file_handover():
@@ -109,10 +120,23 @@ def _make_hub(core) -> PRPDatagramHub:
         return own_station_calls()
 
     budget = lambda: obj_cfg(_prp_cfg())['ui_obj_store_max']     # noqa: E731
-    return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
-                          own_calls=own_calls, obj_cfg=_prp_cfg,
-                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
-                          handover=_file_handover(), port_call=port_call)
+    hub = PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
+                         own_calls=own_calls, obj_cfg=_obj_prp_cfg,
+                         obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
+                         handover=_file_handover(), port_call=port_call,
+                         answer_keep=AnswerKeep(os.path.join(CFG_data_path, ANSWERS_FILE), DUP_TTL_S))
+    _register_services(hub, core)
+    return hub
+
+
+def _register_services(hub, core):
+    """ the services of this station (PRIO 106: remote GPIO, service 1, switch prp_cfg 'ui_gpio_enabled') """
+    try:
+        from prp.prp_gpio.wiring import register
+    except ImportError as ex:
+        logger.warning(f"PRP-UI: GPIO service not available ({ex})")
+        return
+    register(hub, core)
 
 
 def get_hub(core, create=True):

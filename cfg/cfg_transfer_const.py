@@ -25,6 +25,9 @@ SECTIONS = OrderedDict([
     ('security', ('security',)),
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
     ('notify',   ('notify',)),      # notifications (core/notify); a bot token only with secrets (SECRET_KEY)
+    # MQTT / Home Assistant (PRIO 107): the broker password only with secrets; an import keeps broker, login,
+    # prefix and the switches local (cfg/schema LOCAL_FIELDS)
+    ('mqtt',     ('mqtt_cfg',)),
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('automation', ('automation_rules_cfg',)),    # own rules: checked by automation/rules_store.for_import

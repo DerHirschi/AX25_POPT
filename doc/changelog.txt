@@ -1,6 +1,63 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Dateibereich (FS): Private Dateien je Rufzeichen. Der Sysop legt Dateien in data/ft_share_private/<CALL>/ oder
+  gibt einen Upload mit „RELEASE <call> <datei> TO <ziel-call>“ dorthin weiter. Die Station sieht sie nach dem
+  SYS-Login als PRIVAT/ (DIR, CD, GET, INFO, NEW, UDEL), andere sehen sie nie, und über den YAPP-Server gibt es sie
+  nicht. Bei Remote-Sperre oder Login-Bremse ist PRIVAT/ weg. Schalter „Private Dateien je Rufzeichen“ auf der Seite
+  Dateiübertragung, ab Werk aus. Privat heißt nicht vertraulich: Auf Funk ist jede Übertragung mitlesbar.
+- Benachrichtigungen: Neue Art „Upload wartet (Dateibereich)“, ab Werk an. Ein fertiger Upload in die Quarantäne
+  meldet sich beim Sysop; Rufzeichen und Dateiname stehen nur mit „Details“ darin, viele Uploads kommen gesammelt.
+- Fern-GPIO: GPIO und Sensoren eines entfernten PoPT lesen und schalten, über signierte PRP-UI-Frames (Dienst 1, auf
+  Funk lesbar, nicht verschlüsselt). Fenster Netz › „Fern-GPIO …“ und Rechtsklick „Fern-GPIO …“ im MH-Fenster und in
+  der User-DB: die 40-Pin-Leiste wie auf der Platine mit Zustand, Schaltbarkeit und Sensorwerten, Knöpfe „Abfragen“,
+  „Automatisch“ (höchstens alle 10 s, ab Werk aus) und „Neue Gegenstation …“. Beim Öffnen wird nichts gesendet, jedes
+  Schalten fragt vorher. Auf der Gegenstation: Einstellungen › GPIO, Rahmen „Fern-GPIO (Gegenstationen)“ mit
+  „Fern-GPIO erlauben“ (ab Werk aus) und je Pin „Lesen von fern“, „Schalten von fern“, „Ein höchstens“ (3600 s, 0 =
+  ohne Grenze nur nach Rückfrage), „Puls höchstens“ und Name; Bus-Pins, DCD- und PTT-Pins und Pins von Regeln sind
+  nie freigebbar, aus der Ferne nichts einschaltbar. Schlüssel je Stationspaar unter Einstellungen › PRP, „PRP über
+  UI“. Rechte gpio_read und gpio_set nur je Rufzeichen im Rechte-Reiter der User-DB. 30 Anfragen je Gegenstation und
+  Stunde, höchstens 2 Digis, jedes Schalten im Sicherheits-Audit. CLI GPIO (Sysop): GPIO, GPIO <Pin>, GPIO SET, GPIO
+  PULSE, GPIO SENS. Hilfe HELP GPIO, HELP FERN_GPIO.
+- Server über NET/ROM-IP: Telnet, POP3, NNTP, SMTP und die Web-BBS (/lite) lassen sich zusätzlich über die interne IP
+  über NET/ROM anbieten, je Server mit Schalter und TCP-Port (alle ab Werk aus), unter Routing › Konfiguration › IP,
+  Abschnitt „Server über NET/ROM-IP“. Absenderfilter „Absendernetze“ (leer = eigenes Netz), 2 Verbindungen je Server,
+  1 je Absender. Alles geht im Klartext über Funk (Warnung im Abschnitt); kein Admin- oder Sysop-Login auf diesem
+  Weg. Fern-GUI und System-Web gibt es über NET/ROM-IP bewusst nicht. Die Einrichtungsprüfung meldet fehlende
+  Kernel-Schnittstelle, Netz, Port und IP-Forwarding.
+- Dire Wolf, Empfangsgüte: PoPT liest bei selbst gestarteten Dire-Wolf-Instanzen den Pegel jeder Station mit („audio
+  level“, FX.25 und IL2P). Neue Spalte „Güte“ im MH-Fenster (letzter Pegel, „FX“/„IL2P“); in der User-DB unter
+  „Gelernte Verbindungsparameter“ Median, Bereich und Anteil FX.25, mit einem Hinweis, wenn eine Station FX.25 oder
+  IL2P sendet und das eigene Senden aus ist (Knopf zur Port-Einstellung, PoPT schaltet nie selbst). Nötig ist „-q d“
+  in der Kommandozeile; PoPT setzt es mit der Sendebestätigung. Fehlt es oder unterdrückt „-q h“ die Pegel, sagt es
+  die Einrichtungsprüfung. Nur für den Sysop.
+- AX.25, Quelle „Kanal belegt“: Auf dem Reiter „AX.25“ eines KISS-Ports wählt man unter „T1 halten bei fremdem
+  Träger“, woher PoPT weiß, dass der Kanal belegt ist: „Dire-Wolf-DCD-Zeilen“ (ab Werk), „GPIO-Eingang“ oder „aus“.
+  Mit GPIO: Pin, aktiv-tief, Entprellen und Nachhalten; gelesen werden Flanken des Kernels (ohne Flankenunterstützung
+  alle 10 ms), ohne sudo über die Gruppe gpio. Der Pin darf kein Pin der GPIO-Automation, von Dire Wolf oder eines
+  anderen Ports sein; ist er belegt, fällt der Port auf die Dire-Wolf-Zeilen zurück (Hinweis in der
+  Einrichtungsprüfung). Wirkt nur zusammen mit „T1 halten bei fremdem Träger“.
+- Verbindungsdialog: Knopf „Lokal (intern)“ verbindet eine eigene Station direkt mit der CLI einer anderen eigenen
+  Station dieser PoPT-Instanz, ohne Port und ohne Funk; nichts in der MH-Liste. Ein gespeichertes SYS-Passwort wird
+  nur mit der GUI-Rolle admin genutzt. Hilfe über „?“ im Dialog.
+- NET/ROM, STAB: Der Node-Befehl STAB zeigt die instabilsten Ziele der letzten 24 Stunden (wie oft verloren und
+  wiedergefunden, über welchen Nachbarn) und auffällige Nachbarn der laufenden Stunde; STAB D, STAB N, STAB
+  <Rufzeichen>. Nur lesen, höchstens 20 Zeilen, ein Aufruf je 10 s. Erlaubt dem eigenen Sysop, Nachbarknoten und den
+  Sysops eines Nachbarknotens laut User-DB; in einer Rechtestufe freigebbar. Hilfe HELP STAB.
+- PR-Mail, Fußzeile: Unter jede hier geschriebene Mail kommt ein kurzer Block: Trennlinie, „** This message is
+  generated with PoPT <Version>“ und eine Maschinenzeile „PoPT: v=1 …“ für andere PoPT-Stationen (Zeichensatz, 7PLUS,
+  FWDNEG). Fremde und weitergeleitete Mails bleiben unverändert. BBS-Einstellungen › „Allgemein“, Schalter
+  „Mail-Fußzeile“ und „Bearbeiten …“: volle Version, Maschinenzeile, auch bei Bulletins und automatischen Mails
+  (alles ab Werk an), eine eigene Zeile (höchstens 79 Zeichen). Eine PoPT-Box merkt sich aus der Maschinenzeile, was
+  die Absender-BBS kann; die User-DB zeigt es als unbestätigten Hinweis.
+- Hilfe: HELP (H, ?) zeigt nur noch die Namen der erlaubten Befehle, je Gruppe in Spalten (etwa ein Viertel der Bytes
+  von vorher); HELP ALL zeigt wie bisher alle mit Kurztext.
+- Listen am Prompt ohne Leerzeichen am Zeilenende und mit Spalten so breit wie nötig: MH, LMH, AXIP, DX sowie NODES
+  und DEST am Node-Prompt (Reihenfolge wie TNN). Das spart bei 20 Einträgen 10 bis 35 % der Bytes.
+- Einrichtungsprüfung, neu in R72: Fern-GPIO an, aber „PRP über UI“ aus, ohne Paarschlüssel oder ohne Gegenstation
+  mit Recht gpio_read; fernschaltbare Pins ohne Zeitgrenze; Dire-Wolf-Instanzen ohne „-q d“ oder mit „-q h“
+  (Empfangsgüte wird nicht gemessen); PRP-Konsole an ohne freigegebenes Rufzeichen, ohne Shell-Schlüssel, mit root
+  erlaubt oder mit einer Grenze außerhalb ihres Bereichs. Je Hinweis ein Knopf zur Seite.
 - PRP-Admin, Linux-Konsole: Über eine PRP-Admin-Verbindung lässt sich eine Shell der Gegenstation bedienen
   (PRP-Admin-Fenster, Reiter „Konsole“, Modus „Linux-Shell“: Öffnen, Zeile, Strg-C, Schließen, Verlauf). Ab Werk
   aus, nur Linux (macOS ungetestet). Einschalten nur an der Station selbst: Einstellungen › PRP › Optionen,
@@ -19,8 +76,8 @@ Neu:
   eigenen Kern. Mit TLS bestätigt man beim ersten Mal den Fingerabdruck des Zertifikats; ändert er sich, verbindet
   das Fenster nicht. Es schreibt nichts in die eigene Konfiguration, hat ein eigenes Haupt-Log
   (popt-remote<Datum>.log) und im Titel Station, Rufzeichen und Rolle; Profile ohne Passwort in
-  remote_gui.json, auch für mehrere Fenster zugleich. Nicht mit --nogui. Der Netz-Client folgt: bis dahin meldet
-  das Fenster „Diese PoPT-Version hat noch keinen Netz-Client für die Fern-GUI. Nichts gestartet.“
+  remote_gui.json, auch für mehrere Fenster zugleich. Nicht mit --nogui. Ohne TLS verbindet das Fenster nur zu
+  einem Rechner, der auf die eigene Maschine zeigt (Loopback, z. B. über einen SSH-Tunnel).
 - Netz-Lagebild: Menü Netz › „Netz-Lagebild“ öffnet das Routen-Audit gleich auf dem Lagebild. „Im Lagebild zeigen“
   (Rechtsklick) in den Tabellen des MH-Fensters, in den Routing-Menüs und in der Routentabelle des Audits springt zu
   der Station und zeigt ihre Umgebung. Filterzeile (24 h, 7 Tage, 30 Tage; Port; Umgebung eines Rufzeichens mit
@@ -256,6 +313,13 @@ Neu:
   in 11 Sprachen.
 - Dateiübertragung, PACSAT-Server: Eine ungültige Sendezeit (z. B. 22:00-06:00 statt 22-06) heißt jetzt „nie
   senden“ statt „immer senden“. Verzeichnis-Frames gehen auch bei PACLEN 128 hinaus (kürzerer Dateikopf).
+- Dateiübertragung, Reiter PACSAT, „Grenzen“: Neue Gruppe „Empfang“ mit „Nur von“ und „Nie von“ (Rufzeichen der
+  Server), größter Datei, gesperrten Dateitypen, Dateien gleichzeitig, Speicher höchstens, Unfertige behalten und
+  „PACSAT im Monitor erklären“. Beim eigenen Server neu: Anforderungen je Station und Stunde, Verzeichnis mitsenden.
+  Nur noch zwei Feinwerte des Protokolls stehen allein in der Konfigurationsdatei. Hilfe PACSAT ergänzt.
+- Dateiübertragung, PACSAT: Fehlende Stücke werden jetzt auch bei Servern nachgefordert, die ihre Dateien
+  verschränkt senden (wie PoPT selbst). Vorher hielten schon vorhandene Stücke jede Anforderung zurück, und eine
+  Lücke wartete eine ganze Runde. Im Testlauf mit 30 % Verlust waren drei Dateien so deutlich früher vollständig.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
@@ -1835,7 +1899,7 @@ Neu:
   aufgezeichnete Anfrage wird nicht noch einmal ausgeführt. Gesendet wird nur, wenn auf dem Kanal eine Weile
   niemand anderes gesendet hat, in kleinen Bursts mit festen Obergrenzen (mindestens 3 s Ruhe, höchstens 7
   Frames je Burst und 30 je Minute und Port); die Sendeart (zurückhaltend, normal, zügig) ist einstellbar. Der
-  Monitor zeigt diese Frames lesbar an. Noch ohne Dienst: der erste (Fern-GPIO) folgt. Beschreibung:
+  Monitor zeigt diese Frames lesbar an. Der erste Dienst ist Fern-GPIO (siehe oben). Beschreibung:
   doc/protokolle/prp.md, Anhang B.
 - Statistik: Die Kennzahl-Kacheln passen sich der Fensterbreite an (mehr Spalten, flacher). Die Übersicht passt
   so auch bei 1280×720 ohne abgeschnittene Teile ins Fenster.

@@ -12,15 +12,22 @@ from tkinter import ttk
 
 from fnc.ax25_fnc import validate_ax25Call
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from prp.prp_ui.ui_const import (MODES, DEFAULT_MODE, BC_FROM_MAX, UI_AVAILABLE, format_key, new_key, parse_key,
-                                 norm_call, FILE_NAME)
+from prp.prp_ui.ui_const import (MODES, DEFAULT_MODE, BC_FROM_MAX, UI_AVAILABLE, UI_OBJ_AVAILABLE, format_key,
+                                 new_key, parse_key, norm_call, FILE_NAME)
 
 MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
 # Gap audit A8-A11 (KOORDINATION>PRP-39/-40): no service uses PRP datagrams (OPT 40) yet and objects (OPT 41/42)
 # stay off until R43. Until then the section only shows what is stored, greyed out with a hint, so nothing is
 # switched on that would then drop every frame quietly. The core holds the switch (KOORDINATION>PRP-43: a value
-# saved before r42 counts as off there too). R43: set prp/prp_ui/ui_const.UI_AVAILABLE True.
+# saved before r42 counts as off there too). R72: the datagrams are open (remote GPIO is their user); objects
+# (A8-A10) stay greyed out with their own hint while ui_const.UI_OBJ_AVAILABLE is False.
 AVAILABLE = UI_AVAILABLE
+OBJ_AVAILABLE = UI_OBJ_AVAILABLE
+# R72 fit (KOORDINATION, test_gui_settings_pages_fit_p5): wide wraps keep the hint and the closed-objects note
+# at one or two lines, so the section fits 1280x720 with 10 % wider fonts in every theme without a scroll bar.
+# The page is at least 1000 px wide there: hint (padx 30) and the box right of the mode (from ~270 px) fit.
+HINT_WRAP = 860
+CLOSED_WRAP = 640
 
 
 def check_pair(own, peer, key_text):
@@ -75,7 +82,7 @@ class PRPUISection(ttk.LabelFrame):
             row=0, column=0, columnspan=4, sticky='w', padx=15, pady=(8, 2))
         # until R43 the hint row says why everything is greyed out (A8-A11)
         self.hint = ttk.Label(self, text=get_str('prp_ui_hint') if AVAILABLE else get_str('prp_ui_r43'),
-                              wraplength=600, foreground='' if AVAILABLE else '#b00020')
+                              wraplength=HINT_WRAP, foreground='' if AVAILABLE else '#b00020')
         self.hint.grid(row=1, column=0, columnspan=4, sticky='w', padx=30, pady=(0, 6))
         ttk.Label(self, text=get_str('prp_ui_mode')).grid(row=2, column=0, sticky='w', padx=15, pady=4)
         ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
@@ -141,9 +148,14 @@ class PRPUISection(ttk.LabelFrame):
         for widget, key in tips:
             text = self._get(key)
             Tooltip(widget, text.format(BC_FROM_MAX) if '{}' in text else text)
+        if not OBJ_AVAILABLE:
+            ttk.Label(box, text=self._get('prp_ui_obj_closed'), wraplength=CLOSED_WRAP,
+                      foreground='#b00020').grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+            self._grey_out(box)
+            self._grey_out(bc)
 
     def _grey_out(self, parent):
-        """ until R43 (A8-A11): every input disabled, the list and the messages stay readable """
+        """ inputs of a part that is not open yet disabled (A8-A11); the list and the messages stay readable """
         for w in parent.winfo_children():
             if isinstance(w, (ttk.Checkbutton, ttk.Entry, ttk.Button)):     # ttk.Combobox is an Entry
                 w.state(['disabled'])

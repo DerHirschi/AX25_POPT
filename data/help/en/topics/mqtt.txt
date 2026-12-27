@@ -1,0 +1,24 @@
+# PoPT CLI help (mqtt, en) - lines <= 79 chars, see data/help/README.txt
+@short MQTT / Home Assistant: connect PoPT to an MQTT broker
+@see GPIO, AUTOMATION
+PoPT publishes states to an MQTT broker; Home Assistant finds them there by
+itself (discovery). Everything is off by default. Needs paho-mqtt 2.1.
+Settings > Services > MQTT / Home Assistant:
+- Connection: broker, port (1883, with TLS 8883), TLS, CA file, user,
+  password. The password is never shown, only "set"; "Change ..." asks
+  with hidden input. With TLS the broker's certificate is always checked.
+  Without TLS user and password go through the network in plain text.
+- Client ID and topic prefix: empty = automatic (popt/<call>). Two PoPT
+  at the same broker need different prefixes.
+- Home Assistant: discovery on/off, discovery prefix (homeassistant),
+  interval, and what is published: status, ports, stations, sensors,
+  GPIO inputs and outputs, alarms, message to the sysop. Calls of other
+  stations go to the broker only with "Stations".
+- Commands: off by default; a question comes first. Only these are taken:
+  GPIO outputs released for MQTT per pin (Settings > GPIO) and a message
+  into the sysop window. Every command goes into the security log.
+  Whoever has access to the broker can trigger these actions.
+"MQTT on" and "Accept commands" can be switched on only at the PoPT
+computer. In the remote GUI they are grey while they are off; switching
+off works from there. Failed logins and TLS errors are reported to
+security (service "mqtt"); nobody is banned for them.

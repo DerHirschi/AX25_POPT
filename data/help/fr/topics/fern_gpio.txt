@@ -1,0 +1,46 @@
+# PoPT CLI help (fern_gpio, fr) - lines <= 79 chars, see data/help/README.txt
+@short GPIO à distance : commander le connecteur GPIO d'un autre PoPT
+@see GPIO, PRP, AUTOMATION, RIGHTS
+Le GPIO à distance lit et commute les broches GPIO d'un autre PoPT (p. ex.
+un Raspberry Pi) par des trames UI signées de « PRP par UI ». Par défaut
+tout est désactivé. Sur les ondes c'est lisible par tous (signé, non
+chiffré).
+Réglage sur le Pi (Paramètres > GPIO, cadre « GPIO à distance ») :
+1. Activer « Autoriser le GPIO à distance » (demande d'abord).
+2. Libérer par broche : lecture, commutation (sorties seulement),
+   « marche au maximum » et « impulsion au maximum », nom (8 octets au
+   plus). La valeur de départ est la valeur de repos : après le temps, à
+   l'arrêt et après un redémarrage la broche y revient. PoPT ne libère
+   jamais les bus, l'EEPROM ID, les broches DCD, celles des règles et de
+   Dire Wolf. « État de la broche illisible » n'est confirmé que par le
+   sysop sur le Pi avec « Libérer quand même ... ».
+   Capteurs dans la ligne « Capteur » : « Lecture à distance » par capteur,
+   pour 1-Wire la broche du bus ; 12 capteurs au plus.
+3. Droits gpio.read et gpio.set par indicatif : base de données
+   utilisateur, onglet « Droits à distance » (pas dans l'éditeur de
+   niveaux).
+4. Créer la clé sous Paramètres > PRP > « PRP par UI ».
+Depuis la GUI distante on peut seulement retirer une libération ou baisser
+une limite.
+Utilisation (Réseau > « GPIO à distance ... », ou clic droit dans MH ou
+UserDB sur une station avec clé) :
+- « Nouvelle station distante ... » : indicatif, port, chemin (2 digis au
+  plus) et la clé du Pi.
+- Le connecteur est dessiné comme sur la carte, broche 1 en bas à gauche.
+  Couleur et signe de chaque broche montrent type et état (légende en bas
+  de la fenêtre) ; un clic l'affiche à droite avec limites et boutons.
+- L'ouverture n'interroge rien. « Interroger » au plus toutes les 10 s,
+  « Automatique » (5, 15, 60 min) est désactivé par défaut et ne tourne
+  que tant que la fenêtre est ouverte. Une interrogation dure environ 3 s
+  à 1200 Bd, environ 9 s via 2 digis.
+- La fenêtre pilote les requêtes : la fermer arrête « Automatique » et
+  abandonne les commutations pas encore envoyées. Une mise en marche temporisée
+  en cours continue sur le Pi.
+- Commutation seulement après une question, toujours avec la valeur
+  voulue : marche, arrêt, « marche pendant ... » ou impulsion, dans les
+  limites du Pi.
+- Pas de réponse : GPIO à distance désactivé sur le Pi, clé fausse ou
+  absente, hors de portée ou mauvais chemin. Exprès, PoPT ne peut pas les
+  distinguer.
+Le GPIO à distance ne passe pas par la GUI distante, seulement sur
+l'ordinateur du core.

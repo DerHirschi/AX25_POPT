@@ -8,8 +8,9 @@ connection, password_changed, remote_off, idle, max): the window stays and only 
 disconnected, and a click on it opens the connect dialog again for the password (KOORDINATION R71). events_lost
 heals itself in the client without a password.
 
-How a session starts (an argument, a choice at start or a menu item, still open - KOORDINATION R71) is not here:
-whoever starts it builds the client with the connect dialog and hands it in (start()).
+How a session starts is not here: `PoPT.py --remote` (remote_start.py; the menu item of a local PoPT starts that as
+a second process, remote_launch.py - KOORDINATION R71, N183) builds the client with the connect dialog and hands it
+in (start()).
 """
 from cfg.logger_config import logger
 from gui.gui_classes.ui_subscribe import subscribe_or_none
@@ -56,6 +57,8 @@ class RemoteSession:
     def logged_in_again(self, info=None):
         """ the connect dialog got the login back (relogin_async on the same client) """
         info = info if isinstance(info, dict) else {}
+        from gui.guiMain.ui_access import forget_login
+        forget_login(self.client)       # nothing of the login before is taken for this one (R72 hunt)
         if info.get('role'):
             self.role = str(info['role'])
         if 'remote_system' in info:
@@ -73,6 +76,8 @@ class RemoteSession:
 
     def status(self, tr) -> tuple:
         short, full = cm.status_text(tr, self.state, self.profile['call'], self.role, self.remote_system, self.server)
+        if self.state == 'lost':
+            full += '\n' + tr(cm.why_key(self.why))        # R72 hunt: why it ended (cert_changed asks no password)
         if self.warn:
             full += '\n' + tr('rcon_warn_version').format(self.popt_ver or self.warn)
         return short, full

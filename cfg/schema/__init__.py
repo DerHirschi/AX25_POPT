@@ -30,6 +30,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
     'automation_rules_cfg',     # own rules: radio and GPIO actions, PRP/web never write them (R40)
+    'mqtt_cfg',         # broker login, an endpoint data goes to, commands from outside (PRIO 107, SECURITY>WEB-53)
 ))
 
 
@@ -72,6 +73,10 @@ LOCAL_FIELDS = {
     'planner_cfg':  frozenset(('history_file', 'history_file_max_kb', 'cmd_enabled')),
     # printer: device, port, file, queue and the kind of target stay local (CONFIG>TNC-5)
     'printer_cfg':  frozenset(('device', 'serial_port', 'file', 'lpr_queue', 'target', 'custom_init', 'custom_exit')),
+    # MQTT (PRIO 107): an import never switches it or its commands on, never moves the broker, the login, the CA
+    # file or the prefix of this instance (sketch §1; SECURITY>WEB-53 Q2: commands only at the core's computer)
+    'mqtt_cfg':     frozenset(('enabled', 'host', 'port', 'tls', 'tls_ca', 'user', 'mqtt_pass', 'client_id',
+                               'prefix', 'commands')),
 }
 
 # Config keys that hold runtime data or state, never configuration: not exported, not imported, not written

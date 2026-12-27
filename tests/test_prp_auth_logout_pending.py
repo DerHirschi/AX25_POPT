@@ -75,6 +75,33 @@ class LogoutPendingTest(unittest.TestCase):
         self.assertIs(states.remote['login_ok'], False)
         self.assertNotIn(PRP_OPT_LOGIN_RESP, states.pending)
 
+    def test_refusal_before_the_challenge_ends_our_login(self):
+        """ B3 (R72 bug hunt): the server refuses the request at once ('no handshake'): its NACK ends our
+        login, so it does not wait LOGIN_WAIT_S and the next login is free; it only sets False """
+        auth, states, _sent, keys = self._auth()
+        auth._login_since = None
+        auth.request_login('test-passwort-123')
+        self.assertIn(PRP_OPT_LOGIN_RESP, states.pending)
+        auth.handle_login_resp(False, PRP_NACK)
+        self.assertIs(states.remote['login_ok'], False)
+        self.assertNotIn(PRP_OPT_LOGIN_RESP, states.pending)
+        self.assertIsNone(auth._login_since)
+        self.assertIsNone(auth._password_hash)
+        self.assertTrue(all(k is None for k in keys), keys)
+
+    def test_ack_before_the_challenge_still_dropped(self):
+        """ counter-check: an ACK counts only after our response (SECURITY>PRP-57), a NACK without any login of
+        ours is still dropped """
+        auth, states, _sent, _keys = self._auth()
+        auth._login_since = None
+        with self.assertLogs(level='WARNING'):                # one warning: the same key is throttled after it
+            auth.handle_login_resp(False, PRP_NACK)
+            self.assertNotIn('login_ok', states.remote)
+            auth.request_login('test-passwort-123')
+            auth.handle_login_resp(False, PRP_ACK)
+        self.assertNotEqual(states.remote.get('login_ok'), True)
+        self.assertIn(PRP_OPT_LOGIN_RESP, states.pending)          # still waiting for the challenge
+
     def test_finalize_logout_ends_a_login_on_its_way(self):
         auth, states, _sent, _keys = self._auth()
         self._login_until_response(auth)

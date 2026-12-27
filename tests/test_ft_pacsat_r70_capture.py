@@ -212,6 +212,8 @@ class TestNotCoveredByTheRun(unittest.TestCase):
         for i in range(len(times) - 6):
             self.assertGreaterEqual(times[i + 6] - times[i], 3600, (i, times))
         self.assertGreater(rx.counters.get('req_hour_limit', 0), 0)
+        # counted once per plan that waits at the limit, not on every tick (R72: thousands before)
+        self.assertLessEqual(rx.counters['req_hour_limit'], 8 * 3)
         self.assertEqual(len({info[1:5] for _d, _p, info in self.requests()[:6]}), 6, 'six different files')
 
     def test_own_session_first_for_requests(self):

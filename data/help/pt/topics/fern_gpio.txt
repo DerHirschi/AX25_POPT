@@ -1,0 +1,39 @@
+# PoPT CLI help (fern_gpio, pt) - lines <= 79 chars, see data/help/README.txt
+@short GPIO remoto: operar o conector GPIO de outro PoPT (tramas UI)
+@see GPIO, PRP, AUTOMATION, RIGHTS
+O GPIO remoto lê e comuta os pinos GPIO de outro PoPT (p. ex. um Raspberry
+Pi) por tramas UI assinadas de "PRP por UI". Por defeito está tudo
+desligado. No ar é legível para todos (assinado, não cifrado).
+Configurar no Pi (Definições > GPIO, quadro "GPIO remoto", só aí):
+1. Ligar "Permitir GPIO remoto" (pergunta antes).
+2. Libertar por pino: leitura, comutação (só saídas), "ligar no máximo" e
+   "pulso no máximo", nome (no máximo 8 bytes). O valor inicial é o valor
+   de repouso: depois do tempo, ao terminar e após um reinício o pino
+   volta a ele. Barramentos, EEPROM ID, pinos DCD, pinos de regras e do
+   Dire Wolf o PoPT nunca liberta. "Estado do pino ilegível" só o sysop
+   no Pi confirma com "Libertar mesmo assim ...".
+   Sensores na linha "Sensor": "Ler à distância" por sensor, para 1-Wire
+   o pino do barramento; no máximo 12 sensores.
+3. Direitos gpio.read e gpio.set por indicativo: database do
+   utilizador, separador "Direitos Remotos" (não no editor de níveis).
+4. Criar a chave em Definições > PRP > "PRP por UI".
+Pela GUI remota só se pode desligar libertações ou baixar limites.
+Operar (Rede > "GPIO remoto ...", ou clique direito no MH ou na UserDB
+numa estação com chave):
+- "Nova estação remota ...": indicativo, porta, caminho (no máximo 2
+  digis) e a chave do Pi.
+- O conector é desenhado como na placa, pino 1 em baixo à esquerda. Cor e
+  sinal de cada pino mostram tipo e estado (legenda em baixo na janela);
+  um clique mostra-o à direita com limites e botões.
+- Ao abrir, o PoPT não consulta nada. "Consultar" no máximo a cada 10 s,
+  "Automático" (5, 15, 60 min) está desligado por defeito e só corre com
+  a janela aberta. Uma consulta leva cerca de 3 s a 1200 Bd, cerca de 9 s
+  por 2 digis.
+- A janela comanda as consultas: fechá-la termina o "Automático" e descarta
+  comutações ainda não enviadas. Uma ligação temporizada em curso continua no
+  Pi.
+- Comutar só depois de uma pergunta, sempre com o valor final: ligar,
+  desligar, "ligar por ..." ou pulso, só dentro dos limites do Pi.
+- Sem resposta: GPIO remoto desligado no Pi, chave errada ou em falta,
+  fora de alcance ou caminho errado. De propósito o PoPT não os distingue.
+O GPIO remoto não funciona pela GUI remota, só no computador do core.

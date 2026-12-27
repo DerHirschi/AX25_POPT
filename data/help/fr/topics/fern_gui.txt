@@ -12,6 +12,9 @@ propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on
 confirme la première fois l’empreinte du certificat ; si elle change, la GUI
 à distance avertit et redemande ; sans confirmation elle ne se connecte pas.
 Jusque-là, le mot de passe n’est pas envoyé.
+Les connexions enregistrées se choisissent dans le champ hôte ; « Supprimer … »
+efface après confirmation la connexion avec son empreinte, la prochaine
+connexion la fait confirmer à nouveau.
 Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
 onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
 seulement, operator conduit la station, admin peut presque tout comme ici à

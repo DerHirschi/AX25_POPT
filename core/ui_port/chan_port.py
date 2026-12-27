@@ -63,6 +63,15 @@ def _comp(conn):
     return None
 
 
+def _prp_handshake(conn) -> bool:
+    """ the PRP handshake with the remote station is done (PRPremote.is_handshake; read only, no prp import in
+    the core: a link without PRP or a stub without the property is False) """
+    try:
+        return getattr(getattr(conn, 'prp', None), 'is_handshake', False) is True
+    except Exception:       # noqa: BLE001 - a broken PRP object must not stop the status bar
+        return False
+
+
 def _courtesy_row(conn) -> dict:
     """ {active, own (True/False/None = the port's), holding, time_s, starts, max_ends}; {} for a link without the
     courtesy (stand-ins, other link types) """
@@ -121,6 +130,8 @@ def state_row(conn) -> dict:
         'sysop_priv': bool(getattr(cli, 'sysop_priv', False)),
         'link_holder': bool(getattr(conn, 'link_holder_on', False)),
         'comp': _comp(conn),
+        # KOORDINATION R72 (user wish): 'P' in the QSO state field of the status bar
+        'prp_handshake': _prp_handshake(conn),
         # Security SOLL 2 (SECURITY>CORE-32): the remote call is a node's word only (alias, reconnect, short command)
         'call_unproven': getattr(conn, 'call_unproven', False) is True,
     }

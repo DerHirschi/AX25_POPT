@@ -10,6 +10,9 @@ albo PoPT.py --remote (osobne okno bez własnego rdzenia). Pyta o host, port,
 znak i hasło GUI. Z TLS za pierwszym razem potwierdza się odcisk
 certyfikatu; gdy się zmieni, zdalne GUI ostrzega i pyta ponownie; bez
 potwierdzenia nie łączy. Do tego czasu hasło nie jest wysyłane.
+Zapisane połączenia wybiera się w polu host; „Usuń …” po pytaniu usuwa
+połączenie razem z odciskiem, przy następnym połączeniu potwierdza się go
+ponownie.
 Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
 prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
 stację, admin może prawie wszystko jak tutaj przy komputerze.

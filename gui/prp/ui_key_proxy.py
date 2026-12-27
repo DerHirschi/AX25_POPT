@@ -54,6 +54,7 @@ class UiKeyProxy:
     def _send(self, name, done, **args):
         def answered(ok, error, _result=None):
             self._answer = None
+            core_link.fresh(self._win, 'prp.ui_keys')     # the kept pairs (core_link.KEPT): read anew at once
             done(bool(ok), str(error or ''))
         job, reason = core_link.call_result(self._win, name, answered, **args)
         args.clear()        # the key text: no reference kept here

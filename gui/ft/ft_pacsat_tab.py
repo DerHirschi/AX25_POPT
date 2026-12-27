@@ -250,38 +250,53 @@ class PacsatTab:
         self._btn_remove.configure(state='normal' if self._tree_own.selection() else 'disabled')
 
     def _build_limits(self, page):
-        """ the limits area in the place of the tables: own server left, requests and channel right; tooltips
-        on the fields with a format; save button and message below """
+        """ the limits area in the place of the tables: own server, requests and channel, receive (R72) side by
+        side; switches as check boxes; tooltips on the fields with a format; save button and message under the
+        middle box """
         g = self._get
         frame = ttk.Frame(page)
-        frame.columnconfigure(0, weight=1, uniform='lim')
-        frame.columnconfigure(1, weight=1, uniform='lim')
-        tips = {'pb_tx_hours': 'ft_pb_tip_hours', 'pb_tx_path': 'ft_pb_tip_path', 'pb_req_dest': 'ft_pb_tip_dest'}
+        tips = {'pb_tx_hours': 'ft_pb_tip_hours', 'pb_tx_path': 'ft_pb_tip_path', 'pb_req_dest': 'ft_pb_tip_dest',
+                'pb_rx_allow_calls': 'ft_pb_tip_allow', 'pb_rx_deny_calls': 'ft_pb_tip_deny',
+                'pb_rx_deny_types': 'ft_pb_tip_types', 'pb_tx_dir': 'ft_pb_tip_dir',
+                'pb_tx_req_per_call_h': 'ft_pb_tip_per_call', 'pb_store_budget_mb': 'ft_pb_tip_budget'}
+        wide = {'path': 15, 'dest': 15, 'calls': 15, 'types': 8}
         boxes = []
-        for col, title in enumerate(('ft_pb_lim_srv', 'ft_pb_lim_req')):
+        for col, title in enumerate(view.LIMIT_BOXES):
+            frame.columnconfigure(col, weight=1, uniform='lim')
             box = ttk.LabelFrame(frame, text=g(title), padding=(6, 4))
-            box.grid(row=0, column=col, sticky='nsew', padx=(0, 4) if col == 0 else (4, 0))
+            box.grid(row=0, column=col, rowspan=1 if col == 1 else 2, sticky='new' if col == 1 else 'nsew',
+                     padx=(0 if col == 0 else 3, 0 if col == 2 else 3))
             box.columnconfigure(0, weight=1)
             boxes.append(box)
-        rows = [0, 0]
+        rows = [0] * len(boxes)
         for key, kind, unit in view.LIMITS:
-            col = 0 if key.startswith('pb_tx_') else 1
+            col = view.limit_box(key)
             box, row = boxes[col], rows[col]
             rows[col] += 1
+            label = ttk.Label(box, text=g('ft_pbl_' + key), wraplength=WRAP // 4 + 6)
+            label.grid(row=row, column=0, sticky='w', pady=1)
+            if kind == 'bool':                  # ttk check boxes do not wrap: the text is the label left of it
+                var = self._lim_vars[key] = tk.BooleanVar()
+                entry = ttk.Checkbutton(box, variable=var)
+                entry.grid(row=row, column=1, sticky='w', padx=(4, 0), pady=1)
+                if key in tips:
+                    Tooltip(label, g(tips[key]))
+                    Tooltip(entry, g(tips[key]))
+                continue
             var = self._lim_vars[key] = tk.StringVar()
-            label = ttk.Label(box, text=g('ft_pbl_' + key), wraplength=WRAP // 2)
-            label.grid(row=row, column=0, sticky='w', pady=2)
-            entry = ttk.Entry(box, textvariable=var, width=24 if kind in ('path', 'dest') else 8)
-            entry.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
-            ttk.Label(box, text=unit).grid(row=row, column=2, sticky='w', padx=(3, 0))
+            entry = ttk.Entry(box, textvariable=var, width=wide.get(kind, 6))
+            entry.grid(row=row, column=1, sticky='w', padx=(4, 0), pady=1)
+            ttk.Label(box, text=g(unit) if unit.startswith('ft_') else unit).grid(row=row, column=2, sticky='w',
+                                                                                padx=(2, 0))
             if key in tips:
                 Tooltip(label, g(tips[key]))
                 Tooltip(entry, g(tips[key]))
+        # save button and message under the short middle box, where the two others are still longer
         side = ttk.Frame(frame)
-        side.grid(row=1, column=0, columnspan=2, sticky='w', pady=(6, 0))
-        ttk.Button(side, text=g('ft_pb_btn_limits_save'), command=self._save_limits).pack(side=tk.LEFT)
-        self._lim_msg = ttk.Label(side, wraplength=2 * WRAP - 200, justify=tk.LEFT)
-        self._lim_msg.pack(side=tk.LEFT, padx=(8, 0))
+        side.grid(row=1, column=1, sticky='nw', padx=3, pady=(8, 0))
+        ttk.Button(side, text=g('ft_pb_btn_limits_save'), command=self._save_limits).pack(anchor='w')
+        self._lim_msg = ttk.Label(side, wraplength=WRAP * 2 // 3, justify=tk.LEFT)
+        self._lim_msg.pack(anchor='w', pady=(4, 0))
         return frame
 
     def _ft_cfg(self) -> dict:

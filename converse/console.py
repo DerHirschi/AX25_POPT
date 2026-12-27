@@ -126,6 +126,17 @@ class ConverseConsole:
                 rest = rest2
                 op.channels[channel] = True
                 op.channel = channel
+            elif word == 'invite':
+                # 'invite <name> <channel>': like /invite of a member of that channel (_c_invite asks for it);
+                # op is never logged in, so it is in the channel for this one command only
+                words = rest.split()
+                if len(words) != 2:
+                    return False, "*** Usage: invite <name> <channel>\r"
+                channel = self._parse_channel(words[1])
+                if channel is None or channel not in self._channels:
+                    return False, f"*** Channel {words[1]} non existent.\r"
+                op.channels[channel] = True
+                op.channel = channel
             if word == 'say':
                 if not rest.strip():
                     return False, ''

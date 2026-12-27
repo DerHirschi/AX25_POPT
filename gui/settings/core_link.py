@@ -31,7 +31,10 @@ WAITERS_MAX = 64            # the same bound as ui_access.JOB_WAITERS_MAX
 # its GPIO and 1-Wire tabs are there (12 waits each in the smoke), netinv.running and settings.rx_echo at every
 # open of their page (12 each) - kept too. After an own change the page reads them fresh (fresh()): the GPIO tab's
 # update button, the net inventory's state after its reload, the RX echo rules after their apply
-KEPT = ('notify.status', 'mcast.state', 'gpio.state', 'onewire.available', 'netinv.running', 'settings.rx_echo')
+# R72 review (Fern-GPIO): prp.ui_keys decides at every right click in MH / UserDB whether the line "Fern-GPIO ..."
+# is there - kept too; gui/prp/ui_key_proxy.py forgets it (fresh()) once prp.ui_key_set / _remove answered
+KEPT = ('notify.status', 'mcast.state', 'gpio.state', 'onewire.available', 'netinv.running', 'settings.rx_echo',
+        'prp.ui_keys')
 _KEPT_ATTR = '_core_link_kept'      # on the main window: (client, QueryCache) - a new client starts empty
 
 
@@ -97,7 +100,16 @@ def query(win, name: str, /, **args):
     cache = _kept(owner) if name in KEPT else None
     if cache is None:
         return ui_access.core_query(owner, name, **args)
-    return copy.deepcopy(cache.get(name, None, **args))     # the reader may change its copy
+    return _copy(cache.get(name, None, **args))             # the reader may change its copy
+
+
+def _copy(value):
+    """ a copy the reader may change; a frozen answer (MappingProxyType, tuples: no deepcopy) as plain data """
+    try:
+        return copy.deepcopy(value)
+    except TypeError:
+        from core.ui_port.plain import plain
+        return plain(value)
 
 
 def query_async(win, name: str, done, /, **args) -> int:

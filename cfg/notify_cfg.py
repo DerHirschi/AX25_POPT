@@ -46,6 +46,9 @@ CATEGORIES = {
     # O2 (DEV-Security): own call heard from a foreign way; off by default (the Security Center always lists it)
     'own_call_suspect': False,  # suspect: our exact call comes in over a foreign way
     'own_call_check':   False,  # check: our base call with a foreign SSID
+    # PRIO 109 (b, DEV-FileTransfer): an upload waits in the quarantine of the file area (FS PUT); only comes while
+    # ft_cfg share_upload_enabled is on. On by default: without it the upload stays unnoticed
+    'ft_upload':  True,
 }
 
 WINDOW_RANGE = (5, 3600)

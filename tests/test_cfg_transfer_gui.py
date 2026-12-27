@@ -290,6 +290,23 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             self.wait()                             # a second request after the question
         return question
 
+    def test_modes_hint_behind_the_info_icon_at_the_mode_choice(self):
+        from tkinter import ttk
+        """ GUI-2>WEB-3 (R72): the modes hint is no line of its own, an info icon right after the mode box """
+        hint = self.tab._get('cfg_modes_hint')
+        row_ctl = self.tab._mode_box.master
+        icons = [w for w in row_ctl.winfo_children() if getattr(w, 'info_text', None) == hint]
+        self.assertEqual(len(icons), 1)
+        self.assertEqual(int(icons[0].grid_info()['column']), int(self.tab._mode_box.grid_info()['column']) + 1)
+        labels = []
+        stack = [self.tab]
+        while stack:
+            w = stack.pop()
+            stack += w.winfo_children()
+            if isinstance(w, ttk.Label) and w.cget('text') == hint:
+                labels.append(w)
+        self.assertEqual(labels, [])
+
     def test_export_via_the_core(self):
         path = os.path.abspath('exp.json')
         self.tab._secrets_var.set(True)

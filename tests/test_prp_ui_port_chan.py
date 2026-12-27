@@ -64,43 +64,43 @@ class TestChanHandshake(_Chan):
         self.assertTrue(self.a.prp.is_handshake)
         P._CHAN_HS.clear()
         with self.assertRaises(JobFailed) as ctx:
-            P._chan_handshake(self.core, 1, self.uid)
+            P._chan_handshake(self.core, None, 1, self.uid)
         self.assertIn('done or running', str(ctx.exception))
 
     def test_throttle(self):
         P._CHAN_HS[1] = __import__('time').monotonic()
         with self.assertRaises(JobFailed) as ctx:
-            P._chan_handshake(self.core, 1, self.uid)
+            P._chan_handshake(self.core, None, 1, self.uid)
         self.assertIn('wait', str(ctx.exception))
         self.assertFalse(self.a.prp.is_handshake_pending, 'nothing started')
         P._CHAN_HS[1] -= P.CHAN_HS_MIN_S
-        P._chan_handshake(self.core, 1, self.uid)
+        P._chan_handshake(self.core, None, 1, self.uid)
         self.assertTrue(self.a.prp.is_handshake_pending or self.a.prp.is_handshake)
 
     def test_refused(self):
         from cfg.constant import SERVICE_CH_START
         with self.assertRaises(JobFailed):
-            P._chan_handshake(self.core, 1, 'MD9XXX-other')                 # station changed
+            P._chan_handshake(self.core, None, 1, 'MD9XXX-other')                 # station changed
         with self.assertRaises(JobFailed):
-            P._chan_handshake(self.core, 7, self.uid)                       # no PRP there
+            P._chan_handshake(self.core, None, 7, self.uid)                       # no PRP there
         with self.assertRaises(ValueError):
-            P._chan_handshake(self.core, -1, self.uid)
+            P._chan_handshake(self.core, None, -1, self.uid)
         for ch in (0, SERVICE_CH_START, SERVICE_CH_START + 5):
             self.core.conns[ch] = self.a
             with self.subTest(ch=ch), self.assertRaises(JobFailed) as ctx:
-                P._chan_handshake(self.core, ch, self.uid)
+                P._chan_handshake(self.core, None, ch, self.uid)
             self.assertIn('user channel', str(ctx.exception))
             del self.core.conns[ch]
         self.a.ch_index = SERVICE_CH_START
         with self.assertRaises(JobFailed) as ctx:
-            P._chan_handshake(self.core, 1, self.uid)
+            P._chan_handshake(self.core, None, 1, self.uid)
         self.assertIn('user channel', str(ctx.exception))
         self.assertEqual(P._CHAN_HS, {}, 'a refusal does not count against the throttle')
 
     def test_unlisted_link_takes_the_handshake_only(self):
         """ KOORDINATION option b: the node side (not in the station list) - handshake yes, nothing else """
         b_ch, b_uid = int(self.b.ch_index), str(self.b.prp.uid)
-        P._chan_handshake(self.core, b_ch, b_uid)
+        P._chan_handshake(self.core, None, b_ch, b_uid)
         self.assertTrue(self.b.prp.is_handshake_pending or self.b.prp.is_handshake)
         with self.assertRaises(JobFailed):
             P._target(self.core, b_ch, b_uid)                                 # the other commands: refused
@@ -108,7 +108,7 @@ class TestChanHandshake(_Chan):
     def test_no_login_after_it(self):
         """ SECURITY 25.12.: the handshake only - an auto login configured for the call does not follow """
         self.a.prp._rights.get_prp_auto_login = lambda call: True
-        P._chan_handshake(self.core, 1, self.uid)
+        P._chan_handshake(self.core, None, 1, self.uid)
         self.pump(20)
         self.assertTrue(self.a.prp.is_handshake)
         self.assertFalse(self.a.prp.get_rem_state_by_key('login_ok'), 'no login')

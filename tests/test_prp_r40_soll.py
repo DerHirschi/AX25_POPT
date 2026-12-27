@@ -64,6 +64,50 @@ class TestMonitorNeedsOwnSubscription(_Base):
         with self.assertLogs(level='WARNING'):
             self.assertEqual(self._feed(), 0)
 
+    def test_unasked_answer_does_not_subscribe(self):
+        """ R72 bug hunt B2: an OPT 26 answer we never asked for (no pending request) must not switch on our
+        subscriptions; switching off is taken """
+        sm = self.p.prp_state_manager
+        payload = sm.encode_updates({'gui_rem_mon': True, 'log_stream': True, 'cli_rem_mon': True, 'batch_wait': 30})
+        with self.assertLogs(level='WARNING'):
+            sm.rx_resp_remote_state_update(payload)
+        for key in ('gui_rem_mon', 'log_stream', 'cli_rem_mon'):
+            self.assertIs(sm.get_remote(key), False, key)
+        self.assertEqual(sm.get_remote('batch_wait'), 30)                  # other states as before
+        with self.assertLogs(level='WARNING'):
+            self.assertEqual(self._feed(), 0)
+
+    def test_answer_beyond_our_request_does_not_subscribe(self):
+        """ asked for the log stream only: the answer's gui_rem_mon=True is not taken, log_stream is """
+        sm = self.p.prp_state_manager
+        sm.add_pending(26, {'log_stream': True})
+        with self.assertLogs(level='WARNING'):
+            sm.rx_resp_remote_state_update(sm.encode_updates({'gui_rem_mon': True, 'log_stream': True}))
+        self.assertIs(sm.get_remote('gui_rem_mon'), False)
+        self.assertIs(sm.get_remote('log_stream'), True)
+
+    def test_asked_answer_subscribes_and_off_is_taken(self):
+        sm = self.p.prp_state_manager
+        sm.add_pending(26, {'gui_rem_mon': True})
+        sm.rx_resp_remote_state_update(sm.encode_updates({'gui_rem_mon': True}))
+        self.assertIs(sm.get_remote('gui_rem_mon'), True)
+        self.assertEqual(self._feed(), 1)
+        sm.rx_resp_remote_state_update(sm.encode_updates({'gui_rem_mon': False}))   # unasked off: taken
+        self.assertIs(sm.get_remote('gui_rem_mon'), False)
+
+    def test_handshake_states_do_not_subscribe(self):
+        """ the long handshake form carries the peer's states: none of our subscriptions comes on by it """
+        sm = self.p.prp_state_manager
+        states = sm.encode_updates({'gui_rem_mon': True, 'log_stream': True, 'batch_wait': 45})
+        with self.assertLogs(level='WARNING'):
+            self.p.prp_handshake._handle_long_format(b'{PoPT-2.127.12-4}\x00' + states)
+        self.assertIs(sm.get_remote('gui_rem_mon'), False)
+        self.assertIs(sm.get_remote('log_stream'), False)
+        self.assertEqual(sm.get_remote('batch_wait'), 45)
+        self.assertIsNotNone(sm.get_remote('stat_identy'))
+        with self.assertLogs(level='WARNING'):
+            self.assertEqual(self._feed(), 0)
+
     def test_unreadable_state_drops(self):
         with mock.patch.object(self.h._state_manager, 'get_remote', side_effect=RuntimeError('x')), \
                 self.assertLogs(level='WARNING') as logs:

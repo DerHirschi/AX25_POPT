@@ -30,6 +30,11 @@ geprüft. Empfangene Namen: kein UTF-8 → mit Bytes 0xC0–0xFF CP1252 (Windows
 sonst Latin-1; ein `:` ist nur als
 Laufwerk am Anfang (`A:`) Trenner, sonst wird es `_`.
 Neu (G2, `fix/ft-r51-g2`, R51): Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station.
+Neu (PRIO 109, R72): private Dateien je Rufzeichen. Ab Werk ist das aus (`share_private_enabled`). Nach dem
+SYS-Login mit bewiesenem Rufzeichen sieht eine Station ihren Ordner `data/ft_share_private/<CALL>/` als `PRIVAT/`;
+das gilt nicht bei Remote-Sperre oder Login-Bremse und nie über YAPP RI. Der Sysop füllt den Ordner mit
+`RELEASE <call> <datei> TO <ziel>`. Privat heißt nicht vertraulich: Auf Funk ist alles mitlesbar. Ein fertiger
+Upload meldet dem Sysop `ft_upload`; der Text enthält kein Rufzeichen und keinen Namen.
 
 ## 1. Purpose
 
@@ -93,6 +98,9 @@ command   = cmd-name [SP argument]
 | `RELEASE`, `REL` | `<call> <file>` | file sysop only; moves the upload into the **current** directory of the area |
 | `UDEL` | `<file>` | delete an own upload (SYS login needed) |
 | `UDEL` | `<call> <file>` | delete an upload of `<call>`; file sysop only |
+| `RELEASE`, `REL` | `<call> <file> TO <target>` | file sysop only, `share_private_enabled`; moves the upload into the private folder of `<target>` (base call) (PRIO 109) |
+| `CD`, `DIR`, `GET`, `INFO` | `PRIVAT` / `PRIVAT/<file>` | the own private folder; only for a proven call (3.1 private files) |
+| `UDEL` | `PRIVAT/<file>` / `PRIVAT <call> <file>` | delete an own private file / (file sysop) a private file of `<call>` |
 | `HELP`, `H`, `?` | | help |
 | `QUIT`, `EXIT`, `Q` | | leave the mode |
 | `//<cmd>` | | normal CLI command |
@@ -170,7 +178,32 @@ MD2XYZ <- MD1ABC   #BIN#812#|12345#$5A3C6B20#readme.txt     ; continues as AutoB
 Uploads (`PUT` …) are accepted only with `share_upload_enabled` and after SYS login; each grant allows exactly one
 incoming file, which must start within 120 s (`share_upload.GRANT_WAIT_S`). Uploaded files go to the quarantine
 `data/ft_share_upload/<CALL>/` and reach the area only after `RELEASE` by the file sysop (SYS login and right
-`file_sysop`), into the current directory of the area.
+`file_sysop`), into the current directory of the area. A complete upload sends the notice `ft_upload` to the
+sysop (notify hub, on by default): its text has no call and no file name; both go only into the detail (targets
+with details on), the name cut to 64 characters; one key for all calls, so the hub groups a burst.
+
+Private files (PRIO 109, `ft_cfg.share_private_enabled`, off by default; `ax25/ax25_ft/share_private.py`): one
+folder per base call, `data/ft_share_private/<CALL>/` (created with 0700, never a link, a direct child of the root;
+no sub folders offered). Only the sysop fills it (`RELEASE <call> <file> TO <target>`, the facade
+`ft.private_release`, or by hand); nobody uploads into it, nothing is deleted after a GET. The CLI shows the folder
+as the fixed name `PRIVAT/` (not translated) only to its own call and only when all of these hold
+(`cli_cmd_share.private_call`, SECURITY>FILETRANSFER-23): SYS login on this connection; the call proven by the
+common rule (`core.routing.local_link.call_unproven` and the CLI's `call_unproven` are False: no alias or
+reconnect claim, no Telnet guest); no remote lock; no SYS login brake on the call. Any error counts as not proven.
+The folder comes from that call (without SSID), never from an input. Foreign folders are never visible, not even
+that they exist (`No such file` / `No such directory` as for a missing name). For such a station a public folder
+`PRIVAT` in the root of the area is hidden. YAPP RI never serves private files (no login). **Private is not
+confidential**: every transfer on the air can be read by anyone. A SSID with its own SYS password of another
+person in the user DB sees the files of the base call (sysop note in the help).
+
+```
+MD1ABC -> MD2XYZ   FS DIR                     ; after //SYS
+MD1ABC <- MD2XYZ    /:
+MD1ABC <- MD2XYZ    PRIVAT                                     <DIR>  27.12.26 09:30
+MD1ABC <- MD2XYZ    readme.txt                                   812  27.12.26 10:00
+MD1ABC -> MD2XYZ   FS GET PRIVAT/plan.txt
+MD1ABC <- MD2XYZ   # Sending plan.txt (2048 bytes) with AutoBin
+```
 
 ### 3.2 Asking the operator (delayed answer)
 
@@ -271,6 +304,7 @@ drive prefix (one letter + `:` at the start, `A:DATEI.TXT`) goes, any other `:` 
 | fetches per call and hour | 10 (1–1000) | `share_gets_per_hour` |
 | YAPP RI | off | `share_yapp_ri` |
 | uploads | off | `share_upload_enabled` |
+| private files (`PRIVAT/`) | off | `share_private_enabled` |
 | upload per file / per call / total | 1024 / 4096 / 32768 KiB (1–MAX_SIZE_KB) | `share_upload_max_file_kb`, `share_upload_call_kb`, `share_upload_total_kb` |
 | upload grant must start within | 120 s (fixed) | `share_upload.GRANT_WAIT_S` |
 | depth / entries per directory / name length | 8 / 500 / 120 (fixed) | `share_area.MAX_DEPTH`, `MAX_ENTRIES`, `MAX_NAME` |
@@ -290,6 +324,10 @@ Error texts of the share area: section 2.2.
   path, only compared with listed names. No symlinks, hard links, hidden names, partial files or special files;
   opening step by step with `O_NOFOLLOW` and inode comparison (TOCTOU, R19e FT-S6). Read only.
 - Uploads only after SYS login, into the quarantine; into the area only after `RELEASE` by a sysop.
+- Private files (3.1) only for a proven call after SYS login, not with remote lock or login brake, never over
+  YAPP RI; fail closed. Private only means "not in the list of others", not confidential. The facade
+  `ft.private`, `ft.private_release`, `ft.private_discard` is admin and local_only (a network admin passes, N172);
+  names are plain names and base calls only, compared with listings inside the private root.
 - Callsigns are not authentic (can be forged); the right `FS` depends on the L2 call. Everything is clear text.
 - A telnet guest (call without password) never counts as a known station for file reception (3.2;
   G2, `fix/ft-r51-g2`, R51).

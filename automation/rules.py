@@ -264,6 +264,9 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: subject missing")
         elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
+        elif kind == 'mqtt_publish' and not _VAR_NAME.match(str(act.get('name', ''))):
+            # PRIO 107 sketch Q4: published only under <prefix>/rule/<name> (mqtt_client/service.publish_rule)
+            errors.append(f"action {idx + 1}: MQTT name must be 1-16 letters/digits/_ (topic <prefix>/rule/<name>)")
         elif kind == 'sysop_msg' and not (_finite(act.get('hold_s', 0))
                                           and 0 <= float(act.get('hold_s', 0)) <= SYSMSG_HOLD_MAX):
             errors.append(f"action {idx + 1}: hold_s must be 0 to {SYSMSG_HOLD_MAX} s (0 = every message)")

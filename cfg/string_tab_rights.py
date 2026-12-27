@@ -139,6 +139,10 @@ _DE_EN = {
     'func_right_beacon_sysop': ('Baken setzen und ändern ohne SYS (beacon_sysop)',
                                 'Set and change beacons without SYS (beacon_sysop)'),
     'func_right_udb_get': ('User-DB als Datei holen: UDB GET (udb_get)', 'Fetch the user DB as a file: UDB GET (udb_get)'),
+    # R72 PRIO 106 Fern-GPIO: only in the rights tab of one entry (cli_const.CLI_EXPLICIT_RIGHTS)
+    'func_right_gpio_read': ('GPIO lesen, nur dieses Rufzeichen (gpio_read)', 'Read GPIO, this call only (gpio_read)'),
+    'func_right_gpio_set': ('GPIO schalten, nur dieses Rufzeichen, mit gpio_read (gpio_set)',
+                            'Switch GPIO, this call only, with gpio_read (gpio_set)'),
     # ------------------------------------------------------------ System-Web sysop access (KOORDINATION>RECHTE-18)
     'sysweb_title': (
         'System-Web (Sysop-Zugang)',
@@ -750,6 +754,22 @@ _TR_RIGHTS = {
         'Отримати базу користувачів файлом: UDB GET (udb_get)',
         'Obtener la base de usuarios como archivo: UDB GET (udb_get)',
     ),
+    'func_right_gpio_read': (
+        'GPIO lezen, alleen deze roepnaam (gpio_read)', 'Lire les GPIO, cet indicatif seulement (gpio_read)',
+        'Číst GPIO, jen tato značka (gpio_read)', 'Odczyt GPIO, tylko ten znak (gpio_read)',
+        'Ler GPIO, só este indicativo (gpio_read)', 'Leggere GPIO, solo questo nominativo (gpio_read)',
+        'Чтение GPIO, только этот позывной (gpio_read)', 'Читання GPIO, лише цей позивний (gpio_read)',
+        'Leer GPIO, solo este indicativo (gpio_read)'),
+    'func_right_gpio_set': (
+        'GPIO schakelen, alleen deze roepnaam, met gpio_read (gpio_set)',
+        'Commuter les GPIO, cet indicatif seulement, avec gpio_read (gpio_set)',
+        'Spínat GPIO, jen tato značka, s gpio_read (gpio_set)',
+        'Przełączanie GPIO, tylko ten znak, z gpio_read (gpio_set)',
+        'Comutar GPIO, só este indicativo, com gpio_read (gpio_set)',
+        'Commutare GPIO, solo questo nominativo, con gpio_read (gpio_set)',
+        'Переключение GPIO, только этот позывной, с gpio_read (gpio_set)',
+        'Перемикання GPIO, лише цей позивний, з gpio_read (gpio_set)',
+        'Conmutar GPIO, solo este indicativo, con gpio_read (gpio_set)'),
     'func_right_beacon_sysop': (
         'Bakens instellen en wijzigen zonder SYS (beacon_sysop)',
         'Définir et modifier les balises sans SYS (beacon_sysop)',

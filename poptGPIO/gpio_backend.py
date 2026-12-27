@@ -23,7 +23,7 @@ import threading
 
 from cfg.constant import GPIO_PATH
 from cfg.logger_config import logger
-from poptGPIO.pin_check import pinctrl_alt
+from poptGPIO.pin_check import pin_function, pinctrl_alt, pinctrl_func
 
 LOG_TAG = 'poptGPIO: '
 CMD_TIMEOUT = 2.0           # s, one pinctrl call normally takes ~3 ms
@@ -94,8 +94,22 @@ class GpioBackend:
         return self.name
 
     def pin_state(self, pin: int) -> dict:
-        """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None} """
-        return dict(alt=pinctrl_alt(pin), used_by=None)
+        """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None}
+            (pinctrl; without it raspi-gpio or the debugfs pinmux) """
+        alt = pinctrl_alt(pin)
+        if alt is None:                     # the other ways: an ALT any of them shows counts (as pin_live)
+            alt = pin_function(pin, ways=('raspi-gpio', 'debugfs'))[1]
+        return dict(alt=alt, used_by=None)
+
+    def pin_readable(self, pin: int) -> bool:
+        """ True if the function of the pin can be read now (pinctrl, raspi-gpio or debugfs) """
+        return self.pin_live(pin)[0]
+
+    def pin_live(self, pin: int):
+        """ R72 remote GPIO: (readable, ALT function or None) from one read of all ways (pinctrl, raspi-gpio,
+            debugfs; an ALT from any of them wins) - readability and function never from two separate queries
+            (SECURITY>DIREWOLF-13 SOLL 1) """
+        return pin_function(pin)
 
 
 # ---------------------------------------------------------------------------- pinctrl
@@ -317,6 +331,15 @@ class FakeBackend(GpioBackend):
             return False
         self.level[pin] = bool(level)
         return True
+
+    def pin_readable(self, pin):
+        return True             # the fake knows its pins (pin_state: alt None = plain GPIO)
+
+    def pin_live(self, pin):
+        """ the fake: from pin_state and pin_readable (tests set those) """
+        state = self.pin_state(pin)
+        alt = state.get('alt') if isinstance(state, dict) else None
+        return (self.pin_readable(pin) is True or bool(alt)), alt
 
     def read_many(self, pins):
         pins = list(pins)

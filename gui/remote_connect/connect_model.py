@@ -33,9 +33,14 @@ ERROR_KINDS = {'AuthFailed': 'auth', 'ProtocolMismatch': 'proto', 'Unavailable':
                'Refused': 'refused', 'NoConnection': 'no_conn', 'CertUnknown': 'cert_unknown',
                'CertChanged': 'cert_changed'}
 # why a login ended (client_state, state lost); anything else: the general text
+# (R72 hunt: the listener says 'max_age', not 'max'; the client adds cert_changed, unavailable and ended -
+# core/ui_port/net/api.ENDED_WHY and NetClient._lost, a test keeps them covered)
 WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_why_password',
             'account_changed': 'rcon_why_account', 'remote_off': 'rcon_why_remote_off', 'idle': 'rcon_why_idle',
-            'max': 'rcon_why_max'}
+            'max': 'rcon_why_max', 'max_age': 'rcon_why_max', 'replaced': 'rcon_why_replaced',
+            'listener_stop': 'rcon_why_unavailable', 'unavailable': 'rcon_why_unavailable',
+            'cert_changed': 'rcon_why_cert'}
+WHY_OTHER = ('logout', 'check_failed', 'ended')     # said with the general text (rcon_why_other)
 _FP = re.compile(r'^[0-9a-f]{64}$')
 LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)
 LOCK_STALE_S = 10.0         # a lock older than this was left by a process that died: taken over
@@ -48,6 +53,26 @@ def key_of(host: str, port) -> str:
     if ':' in host and not host.startswith('['):
         host = f'[{host}]'
     return f'{host}:{int(port)}'
+
+
+def address_of(key: str) -> tuple:
+    """ (host, port) of a key of key_of ('host:port', '[::1]:port'); ('', 0) for anything else """
+    host, _sep, port = str(key or '').rpartition(':')
+    try:
+        port = int(port)
+    except ValueError:
+        return '', 0
+    return host[1:-1] if host.startswith('[') and host.endswith(']') else host, port
+
+
+def profile_of(store, key: str) -> dict:
+    """ the stored profile of a core address for the dialog; only a pin there: its address with TLS (a pin is a
+        TLS certificate) """
+    prof = store.profiles.get(key)
+    if prof:
+        return dict(prof)
+    host, port = address_of(key)
+    return {'host': host, 'port': port or DEFAULT_PORT, 'tls': True, 'call': ''}
 
 
 def check(profile) -> list:
@@ -110,8 +135,10 @@ def why_key(why) -> str:
 
 def asks_password(state: str, why: str = '') -> bool:
     """ the dialog must ask for the password again: the login is gone (fern_gui 4.2 - the token died with the
-        control connection); events_lost heals itself, closed was the user's own logout """
-    return state == 'lost'
+        control connection); events_lost heals itself, closed was the user's own logout. Not after cert_changed:
+        logging in again on this client never takes a certificate (SECURITY-448 SOLL 1) - the click opens a new
+        connect instead, where the user compares the new fingerprint """
+    return state == 'lost' and why != 'cert_changed'
 
 
 SHORT_MAX = 28                  # characters of the status line entry (the bar must not grow at 1280x720)
@@ -145,7 +172,7 @@ class ProfileStore:
     """ the remote GUI's own file (fern_gui 11): {'profiles': {key: profile}, 'pins': {key: fingerprint},
         'last': key}. load() never raises (a broken file: empty, logged by the caller); save() writes it whole.
         Two --remote windows may run at once (KOORDINATION GUI-437 A): save() reads the file again and lays only this
-        window's own changes over it (put, set_pin, drop_pin) - a pin the other window took is never lost """
+        window's own changes over it (put, set_pin, drop_pin, remove) - a pin the other window took is never lost """
 
     def __init__(self, path: str = ''):
         if not path:
@@ -154,6 +181,7 @@ class ProfileStore:
         self.path = path
         self.profiles, self.pins, self.last = {}, {}, ''
         self._put, self._pinned, self._dropped = set(), set(), set()     # this window's changes since load()
+        self._removed = set()           # profiles deleted in this window (KOORDINATION D8)
 
     def load(self) -> bool:
         try:
@@ -183,7 +211,28 @@ class ProfileStore:
         self.profiles[key] = prof
         self.last = key
         self._put.add(key)
+        self._removed.discard(key)
         return key
+
+    def keys(self) -> list:
+        """ the stored core addresses (profiles and pins), sorted """
+        return sorted(set(self.profiles) | set(self.pins))
+
+    def has(self, key: str) -> bool:
+        return key in self.profiles or key in self.pins
+
+    def remove(self, key: str) -> bool:
+        """ KOORDINATION D8: the profile and the pinned fingerprint of one core address forgotten (the user
+            confirmed it); the next connect there asks for the certificate again like the first. False: nothing
+            stored for it """
+        had = self.has(key)
+        self.profiles.pop(key, None)
+        self._put.discard(key)
+        self._removed.add(key)
+        self.drop_pin(key)
+        if self.last == key:
+            self.last = ''
+        return had
 
     def last_profile(self) -> dict:
         return dict(self.profiles.get(self.last) or {'host': '127.0.0.1', 'port': DEFAULT_PORT, 'tls': False,
@@ -215,6 +264,8 @@ class ProfileStore:
         profiles, pins = dict(disk.profiles), dict(disk.pins)
         for key in self._put:
             profiles[key] = self.profiles[key]
+        for key in self._removed:
+            profiles.pop(key, None)
         for key in self._pinned:
             pins[key] = self.pins[key]
         for key in self._dropped:
@@ -222,6 +273,8 @@ class ProfileStore:
         self.profiles, self.pins = profiles, pins
         if self.last not in self._put:
             self.last = disk.last or self.last
+        if self.last not in self.profiles:
+            self.last = ''              # removed here (or the other window's last is gone)
 
     def save(self):
         """ the whole file, atomically (raises OSError: the caller says it was not kept). Reading it again and

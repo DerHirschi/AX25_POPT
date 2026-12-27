@@ -81,6 +81,10 @@ class TestGpioRule(unittest.TestCase):
         self.assertEqual(net_admin.onewire_device_hits({}, None), ['1wire_cfg'])
 
 
+# R72 (KOORDINATION>CORE-147 B): what opens the remote GPIO is only for the core's computer - a stricter answer
+OPENS = "remote system|only at the core's computer"
+
+
 class TestGpioFromTheNet(Base):
     """ the real way: NetSession -> commands.dispatch -> net_admin refusal """
     def setUp(self):
@@ -100,12 +104,13 @@ class TestGpioFromTheNet(Base):
 
     def test_opening_needs_the_switch(self):
         on = self.value('gpio_cfg', lambda v: v['pin_27'].update(remote_set=True))
-        direction = self.value('gpio_cfg', lambda v: v['pin_17'].update(pin_dir_in=True))
+        # an unreleased pin (a released one's line is core_only, SECURITY>KOORDINATION-540 SOLL 3)
+        direction = self.value('gpio_cfg', lambda v: v.update(pin_22={'pin': 22, 'pin_dir_in': True}))
         sensor = self.value('1wire_cfg', lambda v: v.update(loop_timer=1))
         for area, value in (('gpio_cfg', on), ('gpio_cfg', direction), ('1wire_cfg', sensor)):
-            with self.subTest(area), self.assertRaisesRegex(CommandRefused, 'remote system'):
+            with self.subTest(area), self.assertRaisesRegex(CommandRefused, OPENS):
                 self.adm.call(self.set, area=area, value=value)
-        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+        with self.assertRaisesRegex(CommandRefused, OPENS):
             self.adm.call(self.many, items=[{'area': 'gpio_cfg', 'value': on}])
         self.run_jobs()
         self.assertEqual(self.ran, [])
@@ -118,18 +123,18 @@ class TestGpioFromTheNet(Base):
 
     def test_unknown_mark(self):
         """ SECURITY>CORE-95: 'unknown' opens a pin for the remote GPIO; removing it closes """
-        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+        with self.assertRaisesRegex(CommandRefused, OPENS):
             self.adm.call(self.set, area='gpio_cfg',
                           value=self.value('gpio_cfg', lambda v: v['pin_27'].update(taken_despite=['unknown'])))
         self.stored['gpio_cfg']['pin_27']['taken_despite'] = ['unknown']
-        self.adm.call(self.set, area='gpio_cfg',
-                      value=self.value('gpio_cfg', lambda v: v['pin_27'].update(taken_despite=['alt'])))
-        self.run_jobs()
-        self.assertEqual(len(self.ran), 1)
+        with self.assertRaisesRegex(CommandRefused, "only at the core's computer"):     # R72: no change at all
+            self.adm.call(self.set, area='gpio_cfg',
+                          value=self.value('gpio_cfg', lambda v: v['pin_27'].update(taken_despite=['alt'])))
+        self.assertFalse(net_admin.gpio_device_hits(           # the R71 rule alone: closing
+            self.stored['gpio_cfg'], self.value('gpio_cfg', lambda v: v['pin_27'].update(taken_despite=['alt']))))
 
     def test_closing_goes_without_the_switch(self):
-        off = self.value('gpio_cfg', lambda v: v['pin_17'].update(remote_set=False, remote_max_s=5,
-                                                                    taken_despite=['bus', 'alt']))
+        off = self.value('gpio_cfg', lambda v: v['pin_17'].update(remote_set=False, remote_max_s=5))
         for area, value in (('gpio_cfg', off), ('gpio_cfg', self.value('gpio_cfg', lambda v: v.pop('pin_27'))),
                             ('1wire_cfg', self.value('1wire_cfg', lambda v: v['sensor_cfg'].clear()))):
             self.adm.call(self.set, area=area, value=value)

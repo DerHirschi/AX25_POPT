@@ -42,6 +42,7 @@ AREA_MODULES = (
     'prp.prp_ui_port_files',                 # DEV-PRP (R56 2a): prp.file_save
     'prp.prp_ui_port_keys',                  # DEV-PRP (R61): prp.ui_keys, prp.ui_key_set/_remove
     'prp.prp_shell.ui_port',                 # DEV-PRP (PRIO 104 K1b): prp.shell_* (console switch, shell keys)
+    'prp.prp_gpio.ui_port',                  # DEV-PRP (PRIO 106): prp.gpio_client* (remote GPIO window)
     'core.printer.printer_ui_port',          # DEV-Config (R58): printer.test_page (printer settings page)
     'core.onewire_ui_port',                  # DEV-Config (R58): onewire.available / onewire.sensors
     'core.station_text_ui_port',             # DEV-Config (R58): stat.texts / stat.texts_save

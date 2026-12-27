@@ -1,0 +1,25 @@
+# PoPT CLI help (converse_win, esp) - lines <= 79, see data/help/README.txt
+@short Ventana converse: enlaces de host, canales, usuarios y derechos
+@see CONV, CSTAT
+La ventana converse (Red › Converse) muestra a la izquierda un árbol:
+plano de la red, enlaces de host, canales, destinos, usuarios, derechos,
+protección, estadística, traza. Los botones con candado requieren
+derechos de sysop, los rojos cortan algo. Lo que va a otros hosts se
+muestra una vez antes de enviarlo.
+Página del canal: miembros, "Dar op", "Expulsar" (solo usuarios de este
+host), un texto con "Fijar tema" y "Enviar al canal".
+Línea de órdenes de la página del canal: elegir el comando, escribir el
+parámetro, Enviar. Bajo el campo se indica qué parámetro se espera.
+  Modo          flags con + o -, p. ej. +t o +sp-m; +o <nombre> hace de
+                <nombre> operador del canal. Los botones +s … +l muestran
+                las flags del canal; cambiarlos rellena el parámetro.
+                s secreto, p privado (solo con invitación), t tema solo
+                por operadores, i invisible, m moderado (solo escriben
+                los operadores), l local (no por los enlaces de host).
+                El canal 0 no tiene flags.
+  Invitar       nombre de un usuario, también en otros hosts.
+  A todos       texto a todos los usuarios de este host.
+  Bloquear      host|call|channel <nombre> [minutos] [motivo]; 0 = sin fin.
+  Desbloquear   host|call|channel <nombre>.
+Sin el parámetro necesario la ventana no envía nada y dice qué falta.
+En el converse los comandos son /mode, /invite, /wall, /ban y /unban.

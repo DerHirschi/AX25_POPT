@@ -1,8 +1,9 @@
 """
 Remote GUI (R71): the stand-in of gui/guiMain/core_boot.CoreBoot when the main window runs without a core of its own,
 on a network client logged in to a station (RemoteSession). Same methods, so the window takes either
-(PoPT_GUI_Main(..., core_boot=RemoteBoot(session))); how that is chosen (an argument, a choice at start or a menu
-item) is not here and still open (KOORDINATION R71).
+(PoPT_GUI_Main(..., core_boot=RemoteBoot(session))). Chosen at start (KOORDINATION R71, N183): `PoPT.py --remote`
+(gui/remote_connect/remote_start.py) builds it after the connect dialog; the menu item "Connect to a remote PoPT …"
+of a local PoPT starts that as a second process (remote_launch.py).
 
 - make_client: the session's client. No core of this process: no UI event bus (ui_events None - the client's
   events come in its poll()), no shutdown coordinator, attach does nothing.

@@ -10,6 +10,9 @@ Conectar desde otro ordenador: menú Conecxiones › «Conectar a un PoPT remoto
 puerto, indicativo y contraseña GUI. Con TLS se confirma la primera vez la
 huella del certificado; si cambia, la GUI remota avisa y vuelve a preguntar;
 sin confirmación no conecta. Hasta entonces la contraseña no se envía.
+Las conexiones guardadas se eligen en el campo equipo; "Borrar …" elimina tras
+una pregunta la conexión con su huella, en la próxima conexión se confirma de
+nuevo.
 Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
 pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
 operator maneja la estación, admin puede casi todo como aquí en el

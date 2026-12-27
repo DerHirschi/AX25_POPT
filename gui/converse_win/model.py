@@ -403,3 +403,65 @@ def mask_line(line: str) -> str:
     if not rest.strip() or rest.strip() == '~~':
         return line
     return '/..' + ' '.join(words[:keep + 1]) + ' ' + HIDDEN
+
+
+# ------------------------------------------------------------------------------------- the command line (R72)
+# User wish R72 (KOORDINATION): "Befehl: [Dropdown] Parameter: [Feld] [Senden]" instead of the free mode field.
+# The console commands of converse/console.CONSOLE_COMMANDS without topic and say (they have their own buttons);
+# a copy (the GUI imports no core module at run time), tests/test_gui_converse_cmd_r72 keeps it equal.
+CONSOLE_COMMANDS = ('topic', 'mode', 'invite', 'wall', 'ban', 'unban', 'say')
+OWN_BUTTONS = ('topic', 'say')
+COMMANDS = tuple(c for c in CONSOLE_COMMANDS if c not in OWN_BUTTONS)     # mode, invite, wall, ban, unban
+# the keys written out: test_converse_window.TestTexts finds the keys of the window by their quotes
+CMD_KEY = {'mode': 'cw_cmd_mode', 'invite': 'cw_cmd_invite', 'wall': 'cw_cmd_wall',      # dropdown text
+           'ban': 'cw_cmd_ban', 'unban': 'cw_cmd_unban'}
+PAR_KEY = {'mode': 'cw_par_mode', 'invite': 'cw_par_invite', 'wall': 'cw_par_wall',      # hint under the field
+           'ban': 'cw_par_ban', 'unban': 'cw_par_unban'}
+NEED_KEY = {'mode': 'cw_cmd_need_mode', 'invite': 'cw_cmd_need_invite', 'wall': 'cw_cmd_need_wall',
+            'ban': 'cw_cmd_need_ban', 'unban': 'cw_cmd_need_unban'}                     # parameter missing
+FLAGS = 'sptiml'                                        # converse/texts.flags_str order (TNN)
+FLAG_KEY = {'s': 'cw_flag_s', 'p': 'cw_flag_p', 't': 'cw_flag_t', 'i': 'cw_flag_i', 'm': 'cw_flag_m',
+            'l': 'cw_flag_l'}                           # tooltip: the meaning (data/help/<lang>/converse/mode.txt)
+BAN_KINDS = ('host', 'call', 'channel')                 # converse/commands._c_ban / _c_unban
+
+
+def channel_flags(data, number) -> str:
+    """ the flags of a channel in the picture ('' unknown) """
+    if not data or number is None:
+        return ''
+    c = next((c for c in data['snapshot'].get('channels', []) if c['number'] == number), None)
+    return ''.join(f for f in FLAGS if c is not None and f in str(c.get('flags') or ''))
+
+
+def flag_param(current: str, wanted) -> str:
+    """ the mode parameter from the flags the channel has and the ones ticked: '+st-m'; '' = no change """
+    have, want = set(current or '') & set(FLAGS), set(wanted or '') & set(FLAGS)
+    plus = ''.join(f for f in FLAGS if f in want and f not in have)
+    minus = ''.join(f for f in FLAGS if f in have and f not in want)
+    return (f'+{plus}' if plus else '') + (f'-{minus}' if minus else '')
+
+
+def console_line(cmd: str, channel, param: str) -> tuple:
+    """ (line, '') for converse.console, or ('', text key) why nothing is sent: an unknown command, no channel
+    where one is needed, a missing or wrong parameter. The lines are those of the /-commands """
+    param = ' '.join(str(param or '').split())
+    if cmd not in COMMANDS:
+        return '', 'cw_cmd_unknown'
+    if cmd in ('mode', 'invite') and channel is None:
+        return '', 'cw_cmd_no_channel'
+    if not param:
+        return '', NEED_KEY[cmd]
+    words = param.split()
+    if cmd == 'mode':
+        if not words[0].startswith(('+', '-')):
+            return '', NEED_KEY['mode']
+        return f'mode {channel} {param}', ''
+    if cmd == 'invite':
+        return f'invite {words[0]} {channel}', ''
+    if cmd == 'wall':
+        return f'wall {param}', ''
+    if words[0].lower() not in BAN_KINDS or len(words) < 2:
+        return '', NEED_KEY[cmd]
+    if cmd == 'unban':
+        return f'unban {words[0].lower()} {words[1]}', ''
+    return f'ban {words[0].lower()} ' + ' '.join(words[1:]), ''

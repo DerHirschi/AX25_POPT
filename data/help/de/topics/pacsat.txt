@@ -20,8 +20,18 @@ Eigener Server: Dateien mit "Datei hinzufügen ..." in den Ausgangsordner
 (data/ft_pacsat/out/) kopieren. Nur Amateurfunk-Inhalte, nichts verschlüsselt:
 Alles geht öffentlich auf Sendung. Ein Port ohne Baudrate sendet nie.
 Verbindungen gehen vor, gesendet wird nur bei freiem Kanal.
-"Grenzen" im Reiter: Sendezeit (z. B. 22-06, leer = immer), Digi-Pfad
-(höchstens zwei, leer = ohne), Luftzeit höchstens (% je 10 Minuten), größte
-Datei, Dateien im Umlauf; Ruhezeit vor Senden, Anforderungen je Stunde (je
-Port), Abstand je Datei, Anforderungsziel (SERVER=ZIEL). Weitere Grenzen stehen
-nur in der Konfigurationsdatei.
+"Grenzen" im Reiter, drei Gruppen. Eigener Server: Sendezeit (z. B. 22-06, leer
+= immer, ein ungültiger Wert heißt nie), Digi-Pfad (höchstens zwei, leer =
+ohne), Luftzeit höchstens (% je 10 Minuten), größte Datei, Dateien im Umlauf,
+Anforderungen je Station und Stunde (mehr werden verworfen und dem
+Sicherheitssystem gemeldet), Verzeichnis mitsenden. Nachfordern und Kanal:
+Ruhezeit vor Senden, Anforderungen je Stunde (je Port), Abstand je Datei,
+Anforderungsziel (SERVER=ZIEL).
+Empfang: "Nur von" und "Nie von" (Rufzeichen der Server ohne SSID, "Nie von"
+gilt zuerst), größte Datei, Dateitypen nie (Typnummer im Dateikopf, ab Werk 6
+und 7 = MS-DOS .exe/.com), Dateien gleichzeitig, Speicher höchstens (unfertige
+und fertige zusammen), Unfertige behalten (Tage ohne neues Stück), PACSAT im
+Monitor erklären.
+Nur in der Konfigurationsdatei: wie oft der eigene Server den Dateikopf
+wiederholt und der kleinste Abstand, bevor ein angefordertes Stück erneut
+gesendet wird. Beides ist Feinabstimmung des Protokolls.

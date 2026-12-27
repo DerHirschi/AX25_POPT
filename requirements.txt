@@ -23,5 +23,6 @@ requests>=2.32.3
 # gpiod
 # MySQL database backend
 # mysql-connector-python~=8.1.0
-# MQTT client (mqtt_client/): optional, not connected to PoPT yet
-# paho-mqtt
+# MQTT client / Home Assistant (mqtt_client/, PRIO 107): optional, off by default. 2.1.x is the last release for
+# Python 3.8 (2.2 needs 3.9); PoPT uses the 2.x API. Bundled into PoPT.exe.
+# paho-mqtt>=2.1,<2.2

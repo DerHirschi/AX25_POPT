@@ -11,6 +11,9 @@ for host, port, call and GUI password. With TLS you confirm the
 certificate's fingerprint the first time; if it changes, the remote GUI
 warns and asks again; without a confirmation it does not connect. Until then
 the password is not sent.
+Stored connections are chosen in the host field; "Delete …" removes a
+connection with its fingerprint after a question, the next connect confirms it
+again.
 Log in with the call and the System-Web password (user DB, tab "Remote
 rights"). The role of the call holds: viewer only reads, operator runs the
 station, admin may do almost everything as here at the computer.

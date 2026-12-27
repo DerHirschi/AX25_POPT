@@ -116,6 +116,7 @@ class poptGPIO_main:
         outputs run as rules in the rule core (automation/manager.py, DEV-Automation S4c). """
         if self._reinit_cfg is not None and not self._closed:
             self._apply_reinit()
+        self._worker.expire_due()       # R72: end times when the hardware thread does not run (it ends them itself)
 
     #####################################################################
     def init_pin(self, pin_conf:dict):
@@ -177,6 +178,29 @@ class poptGPIO_main:
             raise IOError(f"{pin_name} not in Config")
         return self._worker.write(pin_id, _level(self._pin_cfg.get(pin_name, {}), val))
 
+    def timed_write(self, pin_id: int, val: bool, dur_s=None, pulse: bool = False):
+        """ R72 remote GPIO (poptGPIO/remote_gpio.py): logical val now, back to the rest value (the pin's start
+        value 'value') after dur_s in the hardware thread itself (GpioWorker.write_until); pulse: back to the
+        level before it. -> (written, logical level read back or None); TimeoutError: no answer in 2 s """
+        pin_name = f"pin_{pin_id}"
+        if self._closed:
+            raise IOError("GPIO closed")
+        pin_conf = self._pin_cfg.get(pin_name)
+        if pin_conf is None:
+            raise IOError(f"{pin_name} not in Config")
+        rest = pin_conf.get('value', PIN_VALUE_DEFAULT)
+        if rest is None:
+            raise IOError(f"{pin_name}: no start value (no rest value)")
+        ok, back = self._worker.write_until(pin_id, _level(pin_conf, val), dur_s, _level(pin_conf, rest), pulse)
+        return ok, (None if back is None else _level(pin_conf, back))
+
+    def times_left(self) -> dict:
+        """ {pin: seconds left} of the running remote times and pulses (hardware thread) """
+        return self._worker.times_left()
+
+    def clear_times(self, pins=None) -> list:
+        return self._worker.clear_times(pins)
+
     def get_pin_level(self, pin_id: int):
         """ physical level from the snapshot, None if unknown (GPIO settings tab) """
         return self._worker.read(pin_id)
@@ -196,6 +220,21 @@ class poptGPIO_main:
         except Exception as ex:
             logger.warning(self._logTag + f"check_pin {pin_id}: DCD inputs not checked: {ex!r}")
         return out
+
+    def pin_live(self, pin_id: int):
+        """ R72 remote GPIO: what the kernel shows for the pin now - 'gpio' (plain in/out), its ALT function
+            ('a0 PWM0'), None = not known (no pinctrl, error, no answer: the caller locks fail closed). Read only,
+            in the CALLER's thread (up to 2 s per way): pinctrl / raspi-gpio / debugfs never touch a GPIO line, and
+            in the hardware thread they would hold up the emergency brake of the remote times (write_until) """
+        live = getattr(self._backend, 'pin_live', None)
+        try:
+            res = live(int(pin_id)) if callable(live) else None     # one read of all ways
+        except Exception as ex:     # not readable: the caller locks fail closed
+            logger.warning(self._logTag + f"pin {pin_id}: live state not read ({type(ex).__name__})")
+            res = None
+        if not isinstance(res, tuple) or len(res) != 2 or res[0] is not True:
+            return None
+        return str(res[1]) if res[1] else 'gpio'
 
     def get_backend_info(self):
         return self._backend.info()

@@ -384,8 +384,8 @@ class TestTypeCheckM1(Base):
 class TestCommands(Base):
     def setUp(self):
         super().setUp()
-        self.c3.built_by_client = 'net1'    # built by a client below admin: the operator may use it (CORE-86)
         self.a = RoundTripClient(self.core, 'operator')
+        self.c3.built_by_client = commands.owner_key(self.core, self.a.client_id)   # its own (CORE-86, R72)
         self.b = RoundTripClient(self.core, 'operator')
         self.b_direct = NetSession(self.core, 'operator')
         self.got_a, self.got_b, self.got_bd = Rec(), Rec(), Rec()

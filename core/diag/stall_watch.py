@@ -118,22 +118,33 @@ class StallWatch:
         self._task = None       # (name, start, thread ident, reported) of the running task, None between tasks
         self._stop = threading.Event()
         self._thread = None
+        # begin() makes and starts the thread under it, stop() reads it under it: stop() never sees a thread that
+        # is made but not started yet (join raised RuntimeError on a SIGTERM right after the start, R72 full run)
+        self._start_lock = threading.Lock()
         self.reports = 0
         self.throttle = Throttle(REPORT_EVERY_S, clock=clock)
 
     def begin(self, name: str):
         self._task = [str(name), self._clock(), threading.get_ident(), False, GC.total]
         if self._thread is None and not self._stop.is_set():
+            self._start_thread()
+
+    def _start_thread(self):
+        with self._start_lock:
+            if self._thread is not None or self._stop.is_set():
+                return
             _install_gc_clock()
-            self._thread = threading.Thread(target=self._run, name='CoreStallWatch', daemon=True)
-            self._thread.start()
+            th = threading.Thread(target=self._run, name='CoreStallWatch', daemon=True)
+            th.start()
+            self._thread = th
 
     def end(self):
         self._task = None
 
     def stop(self):
-        self._stop.set()
-        th = self._thread
+        with self._start_lock:
+            self._stop.set()
+            th = self._thread
         if th is not None and th is not threading.current_thread():
             th.join(1.0)
 

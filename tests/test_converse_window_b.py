@@ -188,9 +188,11 @@ class TestWindowB(_Stations, unittest.TestCase):
             self.assertTrue(self.done(win))
             self.wire.pump()
             self.assertEqual(self.B.lc.engine._channels[5].topic, 'Wartung')
-            win._mode_entry.insert(0, '+t')
+            win._cmd_var.set(tr('cw_cmd_mode'))                   # R72: the command line instead of the mode field
+            win._cmd_changed()
+            win._par_entry.insert(0, '+t')
             win._action.configure(text='')
-            win._set_mode()
+            win._send_cmd()
             self.assertTrue(self.done(win))
             self.assertEqual(ask.call_count, 1)
         self.wire.pump()

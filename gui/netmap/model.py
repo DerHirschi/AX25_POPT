@@ -70,6 +70,36 @@ def norm_call(call) -> str:
     return call[:-2] if call.endswith('-0') else call
 
 
+# ------------------------------------------------------------------------------------------------ kept filters
+FILTER_CFG_KEY = 'gui_netmap_filters'       # POPT_CFG gui_main_parm (R72 list check #14)
+FILTER_DEFAULT = {'view': 'all', 'mode': 'schema', 'uncertain': True, 'netrom': False, 'bbs': False,
+                  'span': 24, 'port': -1, 'depth': '1', 'legend': False}
+FILTER_CHOICES = {'view': ('all', 'ax25', 'netrom', 'live'), 'mode': ('schema', 'map', 'list'),
+                  'span': (24, 168, 720), 'depth': ('1', '2', '3')}
+
+
+def normalize_filters(raw) -> dict:
+    """ the kept filters of the Lagebild -> complete dict: unknown keys dropped, a wrong type or value the factory
+    value. The surroundings of a call (a search) are not kept """
+    out = dict(FILTER_DEFAULT)
+    if not isinstance(raw, Mapping):
+        return out
+    for key, default in FILTER_DEFAULT.items():
+        value = raw.get(key)
+        if isinstance(default, bool):
+            ok = isinstance(value, bool)
+        elif isinstance(default, int):
+            ok = isinstance(value, int) and not isinstance(value, bool)
+        else:
+            ok = isinstance(value, str)
+        if ok and key in FILTER_CHOICES:
+            ok = value in FILTER_CHOICES[key]
+        if ok and key == 'port':
+            ok = value >= -1
+        if ok:
+            out[key] = value
+    return out
+
 @dataclass
 class Station:
     call: str

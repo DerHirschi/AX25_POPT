@@ -77,11 +77,14 @@ class ShellServer:
         self._transcript = None
         self._clock = clock
         self._lock = threading.RLock()
+        self._send_lock = threading.Lock()  # A8: sign and hand over as one step - answers leave in counter order
         self._signer = None
         self._signer_login = None       # the login material the signer belongs to
         self._key_fp = None             # SHA-256 of the shell key the signer was made with (SOLL 1: key changed)
         self._next_check = 0.0
         self.session = None
+        self._end_login = None          # the login material of the last shell opened (A1, A5)
+        self._last_end = ''             # A1: the end reason of the last shell of this login, for the next request
         self._busy = False              # one line/poll answer in work (answers leave in counter order)
         self._next_send = 0.0           # K4: no output answer before this time (air time share)
         self.client = self.server = ''
@@ -210,6 +213,13 @@ class ShellServer:
                 self._open(client, server, answer)
                 return
             if self.session is None:
+                if self._last_end and self._last_login_same():
+                    # A1 (R72 bug hunt): the shell ended between two requests (idle, time, exit, off, revoked):
+                    # the client gets the reason as D.6 'end' and stops (before: 'no shell' and polls forever)
+                    end = END_CLOSE if op == 'close' else self._last_end
+                    answer({'status': 'ok', 'end': end} if op == 'close' else
+                           {'status': 'ok', 'd': '', 'more': False, 'end': end})
+                    return
                 answer({'status': 'error', 'reason': 'no shell'})
                 return
             if op != 'close':
@@ -256,14 +266,15 @@ class ShellServer:
 
     def _signed_reply(self, signer, code, req_counter, reply):
         def answer(body):
-            try:
-                counter, tag = signer.sign(code, canonical(body, ('c', 'rc', 't')), req_counter=req_counter)
-            except RuntimeError as ex:
-                log_throttled(logger, logging.WARNING, ('prp_shell_sign', type(ex).__name__),
-                              f"PRP shell: answer not signed ({ex}), not sent")
-                return
-            out = dict(body, c=counter, rc=req_counter, t=tag.hex())
-            reply(out)
+            with self._send_lock:           # A8: the output thread and the receive thread both answer
+                try:
+                    counter, tag = signer.sign(code, canonical(body, ('c', 'rc', 't')), req_counter=req_counter)
+                except RuntimeError as ex:
+                    log_throttled(logger, logging.WARNING, ('prp_shell_sign', type(ex).__name__),
+                                  f"PRP shell: answer not signed ({ex}), not sent")
+                    return
+                out = dict(body, c=counter, rc=req_counter, t=tag.hex())
+                reply(out)
             return len(json.dumps(out, separators=(',', ':')).encode('utf-8')) + FRAME_OVERHEAD
         return answer
 
@@ -278,10 +289,14 @@ class ShellServer:
         if not call_allowed(cfg, client):
             self._audit_refusal('call not released for the shell', 'open', count=True)
             reason = 'call not released for the shell'
-        elif self.session is not None:
+        elif self.session is not None and not self._same_owner(client):
             reason = 'shell already open'
         else:
             reason = ''
+        if not reason and self.session is not None:
+            # A5 (R72 bug hunt): the same signed-in owner opens again - its open answer got lost and the client
+            # cannot close what it does not know: the old shell ends, a fresh one starts
+            self.close(END_CLOSE)
         if reason:
             self._log_refusal(reason)
             answer({'status': 'error', 'reason': reason})
@@ -300,13 +315,18 @@ class ShellServer:
                                lim['admin_shell_out_kb'] * 1024, clock=self._clock)
         try:
             session.start()
-        except OSError as ex:
+        except Exception as ex:             # A9: any error, not only OSError, frees the one shell slot
             log_throttled(logger, logging.WARNING, ('prp_shell_start', type(ex).__name__),
                           f"PRP shell: shell not started ({type(ex).__name__})")
+            try:
+                session.close(END_ERROR)    # a process already started does not stay behind
+            except Exception as ex2:        # nothing started: nothing to end
+                logger.debug(f"PRP shell: nothing to end after the failed start ({type(ex2).__name__})")
             self._release()
             answer({'status': 'error', 'reason': 'shell not started'})
             return
         self.session, self.client, self.server = session, client, server
+        self._last_end, self._end_login = '', self._signer_login
         try:
             body = self._opened(client, server, cfg, lim)
         except Exception as ex:             # a started shell never stays without its audit and notice
@@ -399,6 +419,8 @@ class ShellServer:
         with self._lock:
             session, self.session = self.session, None
             nid, self._notice_id, self._transcript = self._notice_id, 0, None
+            if session is not None:
+                self._last_end = reason
         if session is not None:
             try:
                 session.close(reason)
@@ -502,6 +524,15 @@ class ShellServer:
         auth = getattr(self._admin.prp_root, 'prp_auth', None)
         if auth is not None:
             auth.revoke_admin_login()
+
+    def _same_owner(self, client) -> bool:
+        """ A5: the running shell belongs to this call and to the login that signed this request """
+        session = self.session
+        return session is not None and session.owner == client and self._end_login == self._signer_login
+
+    def _last_login_same(self) -> bool:
+        """ A1: the ended shell was opened by the login that signs now (a new login has no shell to end) """
+        return self._end_login is not None and self._end_login == self._signer_login
 
     def task(self):
         """ idle, session length, shell gone, switched off locally """

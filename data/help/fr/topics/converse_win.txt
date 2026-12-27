@@ -1,0 +1,26 @@
+# PoPT CLI help (converse_win, fr) - lines <= 79, see data/help/README.txt
+@short Fenêtre converse : liens d'hôte, canaux, utilisateurs et droits
+@see CONV, CSTAT
+La fenêtre converse (Réseau › Converse) montre à gauche un arbre : plan du
+réseau, liens d'hôte, canaux, destinations, utilisateurs, droits,
+protection, statistiques, trace. Les boutons à cadenas demandent les
+droits sysop, les rouges coupent quelque chose. Ce qui part vers d'autres
+hôtes est montré une fois avant l'envoi.
+Page du canal : membres, « Donner op », « Expulser » (seulement les
+utilisateurs de cet hôte), un texte avec « Définir le sujet » et
+« Envoyer au canal ».
+Ligne de commande de la page du canal : choisir la commande, saisir le
+paramètre, Envoyer. Sous le champ figure le paramètre attendu.
+  Mode          drapeaux avec + ou -, p. ex. +t ou +sp-m ; +o <nom> fait
+                de <nom> un opérateur du canal. Les boutons +s … +l
+                montrent les drapeaux du canal ; les basculer remplit le
+                paramètre. s secret, p privé (sur invitation), t sujet
+                par les opérateurs seulement, i invisible, m modéré
+                (seuls les opérateurs écrivent), l local (pas par les
+                liens d'hôte). Le canal 0 n'a pas de drapeaux.
+  Inviter       nom d'un utilisateur, aussi sur d'autres hôtes.
+  À tous        texte à tous les utilisateurs de cet hôte.
+  Bannir        host|call|channel <nom> [minutes] [raison] ; 0 = sans fin.
+  Débannir      host|call|channel <nom>.
+Sans paramètre nécessaire, la fenêtre n'envoie rien et dit ce qui manque.
+Dans le converse : /mode, /invite, /wall, /ban et /unban.

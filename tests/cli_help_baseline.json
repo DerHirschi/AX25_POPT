@@ -244,6 +244,10 @@
    "GE": "\r # The system does not know this command !\r",
    "GEB": "GEB",
    "GEBX": "\r # The system does not know this command !\r",
+   "GP": "\r # The system does not know this command !\r",
+   "GPI": "\r # The system does not know this command !\r",
+   "GPIO": "\r # The system does not know this command !\r",
+   "GPIOX": "\r # The system does not know this command !\r",
    "H": "HELP",
    "HE": "HELP",
    "HEL": "HELP",
@@ -645,6 +649,10 @@
    "GE": "\r # The system does not know this command !\r",
    "GEB": "GEB",
    "GEBX": "\r # The system does not know this command !\r",
+   "GP": "\r # The system does not know this command !\r",
+   "GPI": "\r # The system does not know this command !\r",
+   "GPIO": "\r # The system does not know this command !\r",
+   "GPIOX": "\r # The system does not know this command !\r",
    "H": "HELP",
    "HE": "HELP",
    "HEL": "HELP",
@@ -1305,6 +1313,12 @@
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
    ],
    [
+    "GPIO",
+    3,
+    false,
+    "Remote GPIO of this station (Sysop) [<pin>|SET|PULSE|SENS]"
+   ],
+   [
     "ABLN",
     4,
     false,
@@ -1696,6 +1710,10 @@
    "GE": "\r # The system does not know this command !\r",
    "GEB": "GEB",
    "GEBX": "\r # The system does not know this command !\r",
+   "GP": "\r # The system does not know this command !\r",
+   "GPI": "\r # The system does not know this command !\r",
+   "GPIO": "\r # The system does not know this command !\r",
+   "GPIOX": "\r # The system does not know this command !\r",
    "H": "HELP",
    "HE": "HELP",
    "HEL": "HELP",
@@ -2038,6 +2056,10 @@
    "GE": "\r # The system does not know this command !\r",
    "GEB": "GEB",
    "GEBX": "\r # The system does not know this command !\r",
+   "GP": "\r # The system does not know this command !\r",
+   "GPI": "\r # The system does not know this command !\r",
+   "GPIO": "\r # The system does not know this command !\r",
+   "GPIOX": "\r # The system does not know this command !\r",
    "H": "HELP",
    "HE": "HELP",
    "HEL": "HELP",
@@ -2645,6 +2667,12 @@
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
    ],
    [
+    "GPIO",
+    3,
+    false,
+    "Remote GPIO of this station (Sysop) [<pin>|SET|PULSE|SENS]"
+   ],
+   [
     "ABLN",
     4,
     false,
@@ -2749,6 +2777,7 @@
    "DXMODE",
    "PIPE",
    "RULE",
+   "GPIO",
    "ABLN",
    "ABTX",
    "NODES",
@@ -2777,7 +2806,7 @@
    "DAMA",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        LOGOUT\r MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT      TNLOG\r WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        GPIO\r LOGOUT    MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT\r TNLOG     WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # Invalid command. Try HELP.\r",
@@ -2952,6 +2981,10 @@
    "GE": "\r # Invalid command. Try HELP.\r",
    "GEB": "GEB",
    "GEBX": "\r # Invalid command. Try HELP.\r",
+   "GP": "\r # Invalid command. Try HELP.\r",
+   "GPI": "\r # Invalid command. Try HELP.\r",
+   "GPIO": "\r # Invalid command. Try HELP.\r",
+   "GPIOX": "\r # Invalid command. Try HELP.\r",
    "GU": "\r # Invalid command. Try HELP.\r",
    "GUE": "\r # Invalid command. Try HELP.\r",
    "GUES": "\r # Invalid command. Try HELP.\r",
@@ -3404,7 +3437,7 @@
    "FSX": "\r # Invalid command. Try HELP.\r",
    "FT": "FT",
    "FTX": "\r # Invalid command. Try HELP.\r",
-   "G": "GAME",
+   "G": "\r # The system does not know this command !\r # GAME GPIO ?\r",
    "GA": "GAME",
    "GAM": "GAME",
    "GAME": "GAME",
@@ -3412,6 +3445,10 @@
    "GE": "\r # Invalid command. Try HELP.\r",
    "GEB": "GEB",
    "GEBX": "\r # Invalid command. Try HELP.\r",
+   "GP": "GPIO",
+   "GPI": "GPIO",
+   "GPIO": "GPIO",
+   "GPIOX": "\r # Invalid command. Try HELP.\r",
    "GU": "\r # Invalid command. Try HELP.\r",
    "GUE": "\r # Invalid command. Try HELP.\r",
    "GUES": "\r # Invalid command. Try HELP.\r",
@@ -3698,7 +3735,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # Invalid command. Try HELP.\r"
   },
-  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON \r # BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT \r # DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME HELP INFO IPADDR IPROUTE IPSTAT KERNELIF \r # L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH LOC \r # LOGOUT MESH MH MONITOR NAME NEWS NODES OP PARMS PATH PING \r # PIPE POKER POPT PORT PRMAIL PSTAT QTH QUIT ROUTES ROUTING \r # RTT RULE SCHED SEC STAT SYS TALK TEXT TIME TNLOG UDB \r # UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON \r # BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT \r # DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME GPIO HELP INFO IPADDR IPROUTE IPSTAT \r # KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH \r # LOC LOGOUT MESH MH MONITOR NAME NEWS NODES OP PARMS PATH \r # PING PIPE POKER POPT PORT PRMAIL PSTAT QTH QUIT ROUTES \r # ROUTING RTT RULE SCHED SEC STAT SYS TALK TEXT TIME TNLOG \r # UDB UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -4127,6 +4164,12 @@
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
    ],
    [
+    "GPIO",
+    3,
+    false,
+    "Remote GPIO of this station (Sysop) [<pin>|SET|PULSE|SENS]"
+   ],
+   [
     "ABLN",
     4,
     false,
@@ -4526,6 +4569,10 @@
    "GE": "\r # The system does not know this command !\r",
    "GEB": "GEB",
    "GEBX": "\r # The system does not know this command !\r",
+   "GP": "\r # The system does not know this command !\r",
+   "GPI": "\r # The system does not know this command !\r",
+   "GPIO": "\r # The system does not know this command !\r",
+   "GPIOX": "\r # The system does not know this command !\r",
    "H": "HELP",
    "HE": "HELP",
    "HEL": "HELP",
@@ -4850,6 +4897,10 @@
    "GE": "\r # The system does not know this command !\r",
    "GEB": "GEB",
    "GEBX": "\r # The system does not know this command !\r",
+   "GP": "\r # The system does not know this command !\r",
+   "GPI": "\r # The system does not know this command !\r",
+   "GPIO": "\r # The system does not know this command !\r",
+   "GPIOX": "\r # The system does not know this command !\r",
    "H": "HELP",
    "HE": "HELP",
    "HEL": "HELP",
@@ -5440,6 +5491,12 @@
     4,
     false,
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
+   ],
+   [
+    "GPIO",
+    3,
+    false,
+    "Remote GPIO of this station (Sysop) [<pin>|SET|PULSE|SENS]"
    ],
    [
     "ABLN",

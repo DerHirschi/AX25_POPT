@@ -10,6 +10,8 @@ Připojení z jiného počítače: nabídka Spojení › „Připojit ke vzdále
 počítač, port, značku a heslo GUI. S TLS se poprvé potvrdí otisk
 certifikátu; změní-li se, vzdálené GUI varuje a zeptá se znovu; bez
 potvrzení se nepřipojí. Do té doby se heslo neodesílá.
+Uložená spojení se vybírají v poli počítač; „Smazat …“ po dotazu odstraní
+spojení i s otiskem, při dalším připojení se otisk potvrdí znovu.
 Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
 práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
 admin smí skoro vše jako zde u počítače.

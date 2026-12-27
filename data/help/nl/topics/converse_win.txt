@@ -1,0 +1,25 @@
+# PoPT CLI help (converse_win, nl) - lines <= 79, see data/help/README.txt
+@short Converse-venster: host-links, kanalen, gebruikers en rechten
+@see CONV, CSTAT
+Het converse-venster (Netwerk › Converse) toont links een boom: netplan,
+host-links, kanalen, bestemmingen, gebruikers, rechten, bescherming,
+statistiek, trace. Knoppen met een slot vragen sysop-rechten, rode
+verbreken iets. Wat naar andere hosts gaat, toont het venster eenmaal
+vooraf.
+Kanaalpagina: deelnemers, „Op geven", „Eruit zetten" (alleen gebruikers
+van deze host), een tekst met „Topic instellen" en „Naar kanaal sturen".
+Opdrachtregel van de kanaalpagina: opdracht kiezen, parameter invullen,
+Verzenden. Onder het veld staat welke parameter verwacht wordt.
+  Modus         flags met + of -, bijv. +t of +sp-m; +o <naam> maakt
+                <naam> kanaaloperator. De knoppen +s … +l tonen de flags
+                van het kanaal; omschakelen vult de parameter.
+                s geheim, p privé (alleen met uitnodiging), t onderwerp
+                alleen door operators, i onzichtbaar, m gemodereerd
+                (alleen operators schrijven), l lokaal (niet via
+                host-links). Kanaal 0 heeft geen flags.
+  Uitnodigen    naam van een gebruiker, ook op andere hosts.
+  Aan iedereen  tekst aan alle gebruikers van deze host.
+  Blokkeren     host|call|channel <naam> [minuten] [reden]; 0 = geen einde.
+  Deblokkeren   host|call|channel <naam>.
+Zonder nodige parameter verzendt het venster niets en zegt wat ontbreekt.
+In de converse heten de opdrachten /mode, /invite, /wall, /ban en /unban.

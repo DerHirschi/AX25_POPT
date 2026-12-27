@@ -22,9 +22,18 @@ Serveur propre : copier des fichiers dans le dossier de sortie
 uniquement, rien de chiffré : tout part en public sur les ondes. Un port sans
 débit en bauds n'émet jamais. Les connexions passent d'abord, PoPT n'émet que
 sur un canal libre.
-"Limites" dans l'onglet : fenêtre d'envoi (p. ex. 22-06, vide = toujours),
-chemin digi (deux au plus, vide = aucun), temps d'antenne max. (% par 10
-minutes), fichier le plus gros, fichiers en rotation ; silence avant envoi,
-demandes par heure (par port), écart par fichier, destination des demandes
-(SERVEUR=DEST). Les autres limites ne sont que dans le fichier de
-configuration.
+"Limites" dans l'onglet, trois groupes. Serveur propre : fenêtre d'envoi (p.
+ex. 22-06, vide = toujours, une valeur invalide signifie jamais), chemin digi
+(deux au plus, vide = aucun), temps d'antenne max. (% par 10 minutes), plus
+grand fichier, fichiers en rotation, demandes par station et heure (au-delà
+rejetées et signalées au système de sécurité), envoyer les trames de
+répertoire. Demandes et canal : silence avant envoi, demandes par heure (par
+port), écart par fichier, destination des demandes (SERVEUR=DEST).
+Réception : « Seulement de » et « Jamais de » (indicatifs des serveurs sans
+SSID, « Jamais de » passe avant), plus grand fichier, types de fichier jamais
+(numéro de type dans l'en-tête, par défaut 6 et 7 = MS-DOS .exe/.com), fichiers
+à la fois, stockage au plus (incomplets et complets ensemble), garder les
+incomplets (jours sans nouveau morceau), expliquer PACSAT dans le moniteur.
+Seulement dans le fichier de configuration : la fréquence à laquelle le serveur
+propre répète l'en-tête et l'écart minimal avant qu'un morceau demandé ne
+reparte. Les deux sont du réglage fin du protocole.

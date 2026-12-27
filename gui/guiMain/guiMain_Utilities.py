@@ -358,6 +358,7 @@ class GuiUtilities:
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
             'dama_diag':             lambda: win('dama_diag'),                  # PRIO 46
             'dx_mode':               lambda: win('dx_mode'),                    # PRIO 53 (DEV-Plan-Automation)
+            'remote_gpio':           lambda: win('remote_gpio'),                # R72 PRIO 106 (DEV-GUI-2)
             'right_level_editor':    lambda: win('right_level_editor'),
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
             'keybinds':              lambda: sett('keybinds'),

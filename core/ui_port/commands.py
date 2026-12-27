@@ -496,8 +496,9 @@ def _live_conn(core, ch_id: int):
 
 
 # ------------------------------------------------- channel commands of a client below admin (SECURITY>CORE-86, R71)
-# A client below admin (or of an unknown role: fail closed) writes to, sets or ends a connection only if a client
-# below admin built it (built_by_client, chan.connect / routing.l4_connect, 83ded1b70) or a station called us - never
+# A client below admin (or of an unknown role: fail closed) writes to, sets or ends a connection only if its own
+# account built it (built_by_client = owner_key, chan.connect / routing.l4_connect; R72: not one of another remote
+# operator) or a station called us - never
 # a service channel, never a connection on which we logged in with SYS (cli.sysop_priv) or still do (cli._sys_login)
 # or the other station did here (cli._BaycomAuth_srv.is_auth); a local link only by the mark of its uplink end.
 # Else it might use the sysop session of admin, a forward or a scheduler run, or stop or end them. Reading stays.
@@ -527,15 +528,29 @@ def client_is_admin(core, client) -> bool:
         return False
 
 
-def _built_below_admin(conn) -> bool:
-    """ the connection carries the id of the client below admin that built it (auto_login_gate, KANN 2: not
+def owner_key(core, client) -> str:
+    """ R72 (SECURITY>CORE-91, KOORDINATION): who a connection built by a client below admin belongs to - its
+    login account ('account:<CALL>', the same after the remote GUI connects again), else the client id
+    ('client:<id>', a local client below admin has no account); '' for an unknown client (owns nothing) """
+    try:
+        rec = registry(core).get(client)
+        if rec is None:
+            return ''
+        account = str(getattr(rec, 'account', '') or '').strip().upper()
+        return f'account:{account}' if account else f'client:{rec.id}'
+    except Exception:       # noqa: BLE001  fail closed: an unknown owner owns nothing
+        return ''
+
+
+def _built_by(conn, owner: str) -> bool:
+    """ the connection carries the owner key of the caller (auto_login_gate.blocked(owner), KANN 2: not
     auto_login_off, which also has other setters) """
     who = getattr(conn, 'built_by_client', '')
-    return isinstance(who, str) and who != ''
+    return isinstance(who, str) and isinstance(owner, str) and owner != '' and who == owner
 
 
-def write_refusal(conn, ch_id) -> str:
-    """ '' if a client below admin may use the connection, else why not (for the audit) """
+def write_refusal(conn, ch_id, owner: str) -> str:
+    """ '' if the client below admin with owner_key owner may use the connection, else why not (for the audit) """
     from cfg.constant import SERVICE_CH_START
     try:
         if not isinstance(ch_id, int) or ch_id >= SERVICE_CH_START:
@@ -547,19 +562,19 @@ def write_refusal(conn, ch_id) -> str:
             return 'sysop login running'
         if getattr(getattr(cli, '_BaycomAuth_srv', None), 'is_auth', False) is not False:
             return 'remote sysop login'         # the other station logged in with SYS here (SECURITY>CORE-89 SOLL 1)
-        if _built_below_admin(conn):
+        if _built_by(conn, owner):
             return ''
         from ax25.ax25_netrom.local_link import LocalLinkSession
         if isinstance(conn, LocalLinkSession):
             # both ends are ours (CORE-89 MUSS 1): the target end is 'incoming' for whoever built the link - free
             # only if the other end (the uplink) was built by a client below admin; no other end: closed
             wire = getattr(conn, '_wire', None)
-            if wire is not None and _built_below_admin(wire):
+            if wire is not None and _built_by(wire, owner):
                 return ''
-            return 'local link not built by a client below admin'
+            return 'local link not built by this client'
         if getattr(conn, 'is_incoming_conn', False) is True:
             return ''
-        return 'not built by a client below admin'
+        return 'not built by this client'
     except Exception:       # noqa: BLE001  fail closed
         return 'check failed'
 
@@ -568,7 +583,7 @@ def check_writable(core, client, conn, ch_id, action: str):
     """ raises JobFailed(WRITE_DENIED) when a client below admin may not use conn; audit (throttled per client) """
     if client_is_admin(core, client):
         return
-    why = write_refusal(conn, ch_id)
+    why = write_refusal(conn, ch_id, owner_key(core, client))
     if not why:
         return
     rec = None

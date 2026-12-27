@@ -20,6 +20,7 @@ import ipaddress
 import logging
 import os
 import queue
+import re
 import threading
 import time
 from collections import OrderedDict, deque
@@ -38,7 +39,7 @@ from core.security.notices import Notices
 from core.security.own_calls import OwnCallGuard
 from core.security.port_allow import PortAllow
 from core.security import setup_check
-from core.security.rules import NO_PROXY_SERVICES, build_rules, rules_for
+from core.security.rules import CLIENT_STATES, NO_BAN_SERVICES, NO_PROXY_SERVICES, build_rules, rules_for
 from core.security.store import (SecurityStore, write_json_atomic, read_json, make_private_dir, secure_dir,
                                  load_problems)
 from core.security.traffic import TrafficMonitor
@@ -78,6 +79,25 @@ NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'ca
                            'mcast_member_rate'))
 
 
+# PRIO 107 (SECURITY>WEB-53 MUSS 1): one notice per MQTT trouble that stays until acknowledged (counted, not
+# repeated); kind -> (notice kind, text key, severity). Only these detail keys go into the notice (no topic text, no
+# host, no user: a notice may reach the remote admin)
+MQTT_NOTICES = {
+    'mqtt_auth_fail': ('mqtt_auth', 'sec_ntc_mqtt_auth', 'warn'),
+    'mqtt_tls_fail': ('mqtt_tls', 'sec_ntc_mqtt_tls', 'warn'),
+    'mqtt_flood': ('mqtt_cmds', 'sec_ntc_mqtt_cmds', 'warn'),
+    'mqtt_cmd_denied': ('mqtt_cmds', 'sec_ntc_mqtt_cmds', 'warn'),
+}
+MQTT_NOTICE_ARGS = ('rc', 'series', 'err', 'dropped', 'limit', 'pin')
+_MQTT_ARG_RE = re.compile(r'^[A-Za-z0-9_.-]{1,32}$')      # a text value: a reason name or pin label, nothing else
+
+
+def _mqtt_arg(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, str) and bool(_MQTT_ARG_RE.match(value)))
+
+
 def hour_floor(ts: float) -> float:
     return ts - ts % 3600
 
@@ -99,6 +119,13 @@ def _netrom_ip_peer(ip) -> bool:
     from core.routing.ip.ip_servers import is_netrom_ip_peer
     return is_netrom_ip_peer(ip)
 
+
+
+def _merged(extra: dict, /, **own) -> dict:
+    """ the caller's report detail with the engine's own fields over it (no TypeError for a doubled key) """
+    out = dict(extra)
+    out.update(own)
+    return out
 
 class SecurityEngine:
     def __init__(self, cfg: dict, data_path: str, call_cfg_get=None, call_cfg_set=None, port_ids=None,
@@ -295,12 +322,28 @@ class SecurityEngine:
                     self.ip_logins.fail(service, ip)
             else:
                 self.ip_logins.ok(service, ip)
+        if kind in MQTT_NOTICES:
+            self._mqtt_notice(service, kind, detail)
         if not self._cfg['enabled']:
             return
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
             self.dropped_events += 1
             return
         self._q.put((self._clock(), str(service), ip or '', str(kind), int(port_id), detail))
+
+    def _mqtt_notice(self, service: str, kind: str, detail: dict):
+        """ PRIO 107: the MQTT client's trouble as one notice per kind group, open until acknowledged (Notices.add
+            counts the same key instead of adding one) - also while the system is off, like every notice. Never
+            raises into the client. """
+        try:
+            ntc_kind, text_key, severity = MQTT_NOTICES[kind]
+            args = {k: detail[k] for k in MQTT_NOTICE_ARGS if _mqtt_arg(detail.get(k))}
+            self.notices.add('security', ntc_kind, text_key=text_key, args=dict(args, service=str(service)[:32]),
+                             severity=severity, ref=f'service:{service}', key=f'security|{ntc_kind}|{service}')
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_mqtt_notice', type(ex).__name__),
+                          f'Security: MQTT notice failed: {ex!r}')
 
     def audit(self, service: str, action: str, call: str = '', ip='', **detail):
         """ Audit channel (A5): what a user did (web admin, config change, login ...). No rules, no bans,
@@ -565,26 +608,29 @@ class SecurityEngine:
                           f'Security: incoming mode unreadable, taken as ignore: {ex!r}')
             return INCOMING_FAIL_MODE
 
-    def accept(self, service: str, ip, port_id: int = -1) -> bool:
+    def accept(self, service: str, ip, port_id: int = -1, **detail) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
             not on the service whitelist - the latter is reported as 'not_whitelisted').
-            Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood). """
+            Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood).
+            detail (e.g. via='netrom_ip', PRIO 105) goes with both reports, as report(**detail) takes it. """
         ip = hot_ip(ip)
         if not ip or not self._cfg['enabled']:
             return True
         if self.bans.is_banned(ip):
             self._banned_hits[ip] = self._banned_hits.get(ip, 0) + 1
             return False
-        self.report(service, ip, 'tcp_connect', port_id)
+        self.report(service, ip, 'tcp_connect', port_id, **detail)
         if not self.is_whitelisted(service, ip):
-            self.report(service, ip, 'not_whitelisted', port_id)
+            self.report(service, ip, 'not_whitelisted', port_id, **detail)
             return False
         return True
 
-    def check_data(self, service: str, ip, data: bytes, expect: str = 'any', port_id: int = -1) -> bool:
+    def check_data(self, service: str, ip, data: bytes, expect: str = 'any', port_id: int = -1, **detail) -> bool:
         """ First bytes of a TCP session. A foreign protocol (HTTP, TLS, SSH ...) is always reported as
             'protocol_probe'. False = close the session: only if the rule protocol_probe is in mode
-            'ban' (default; it then also bans). Modes 'off'/'warn' only report (user decision S2). """
+            'ban' (default; it then also bans). Modes 'off'/'warn' only report (user decision S2).
+            detail (e.g. via='netrom_ip') goes with the report; its own fields (reason, probe, detail, head) win.
+            Whether a session over radio closes on any foreign protocol is the caller's decision. """
         if not data or not self._cfg['enabled']:
             return True
         name = probe(data, expect)
@@ -592,10 +638,10 @@ class SecurityEngine:
             return True
         if name in SOFT:
             # e.g. https:// typed for a plain web port: no attack, no ban; the session cannot go on anyway
-            self.report(service, ip, 'http_bad', port_id, reason=name)
+            self.report(service, ip, 'http_bad', port_id, **_merged(detail, reason=name))
             return False
-        self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
-                     head=bytes(data[:32]).hex())
+        self.report(service, ip, 'protocol_probe', port_id,
+                    **_merged(detail, probe=name, detail=describe(name), head=bytes(data[:32]).hex()))
         rule = self.rules.get('protocol_probe')
         return not (rule is not None and rule.matches(service, 'protocol_probe') and rule.at(service).mode == 'ban')
 
@@ -604,9 +650,26 @@ class SecurityEngine:
         if self._cfg['enabled']:
             self.traffic.count(service, ip or '', rx, tx, port_id, packets)
 
-    def register_service(self, service: str, proto: str = '', port_id: int = -1, local=None):
+    def register_service(self, service: str, proto: str = '', port_id: int = -1, local=None, state: str = ''):
+        """ A service that reports to the security system, for the lines of the schema. proto 'tcp_client' is an
+            outgoing client (PRIO 107 MQTT: local=(), port_id -1); its state (CLIENT_STATES) comes from the client,
+            set_service_state() changes it. """
         self._services[(str(service), int(port_id))] = {'proto': proto, 'local': tuple(local or ()),
-                                                        'since': self._clock()}
+                                                        'since': self._clock(),
+                                                        'state': state if state in CLIENT_STATES else ''}
+
+    def set_service_state(self, service: str, state: str, port_id: int = -1) -> bool:
+        """ PRIO 107: the state of a registered client ('connected', 'waiting', 'auth_failed', 'tls_failed').
+            False when the service is not registered or the state is unknown (then '' - never a stale 'connected').
+            Never raises. """
+        try:
+            ent = self._services.get((str(service), int(port_id)))
+            if ent is None:
+                return False
+            ent['state'] = state if state in CLIENT_STATES else ''
+            return bool(ent['state'])
+        except (TypeError, ValueError):
+            return False
 
     def unregister_service(self, service: str, port_id: int = -1):
         self._services.pop((str(service), int(port_id)), None)
@@ -792,7 +855,10 @@ class SecurityEngine:
                   f"({service}{'' if port_id < 0 else f', port {port_id}'})")
         if rule.rule_id == 'flood':
             reason = f'packet rate above {rule.pps}/s over {rule.pps_window} s ({service})'
-        if rule.mode == 'ban' and not protected and not self.bans.is_banned(ip):
+        # PRIO 107 (SECURITY>WEB-53 MUSS 1): an MQTT event never bans - the broker is our own target, a ban would
+        # cut the station off from it (and from every other service of that IP). Also when a rule for all services
+        # ('*') or an edited config would say 'ban': only the alert below.
+        if rule.mode == 'ban' and not protected and service not in NO_BAN_SERVICES and not self.bans.is_banned(ip):
             ban = self.bans.ban(ip, None, reason=reason, rule=rule.rule_id, source='auto', service=service,
                                 evidence=self._evidence(ip))
             if ban:
@@ -817,9 +883,10 @@ class SecurityEngine:
         self._hour['alerts'] += 1
         self._svc_count(service, port_id, ts, alert=True)
         self.store.put('actions', dict(alert, action='alert'))
-        self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
-                         args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
-                         severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
+        if service not in NO_BAN_SERVICES:     # MQTT: its own notice per kind (report), not one more per broker IP
+            self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
+                             args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
+                             severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
         # a security event (logging guide rule 7): the IP stays, but one line per rule and minute (LOGS S1)
         log_throttled(logger, logging.INFO, ('sec_alert', rule.rule_id),
                       f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")

@@ -7,6 +7,7 @@ import os
 import threading
 import time
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from cfg import log_helpers
@@ -150,6 +151,49 @@ class TestStallWatch(unittest.TestCase):
         tasker.stop()
         self.assertFalse(watch._thread.is_alive())
         self.assertTrue(tasker._stall_off)
+
+
+    def test_stop_while_the_thread_starts(self):
+        """ KOORDINATION (R72 full run): SIGTERM right after the start - stop() in another thread while begin() makes
+        the watch thread; join must not meet a thread made but not started (RuntimeError) """
+        watch = W.StallWatch()
+        made, go = threading.Event(), threading.Event()
+        real = threading.Thread
+
+        class SlowStart(real):
+            def start(self):
+                made.set()
+                go.wait(2.0)                    # stop() comes now, between making and starting
+                super().start()
+
+        errors = []
+        with mock.patch.object(W.threading, 'Thread', SlowStart):
+            starter = real(target=lambda: watch.begin('t'))
+            starter.start()
+            self.assertTrue(made.wait(2.0))
+            stopper = real(target=lambda: self._call(watch.stop, errors))
+            stopper.start()
+            time.sleep(0.05)
+            go.set()
+            starter.join(2.0)
+            stopper.join(2.0)
+        self.assertEqual(errors, [])
+        self.assertFalse(stopper.is_alive())
+        watch._thread.join(2.0)
+        self.assertFalse(watch._thread.is_alive())       # the stop is set: the watch ends at once
+
+    def test_stop_before_any_task(self):
+        watch = W.StallWatch()
+        watch.stop()
+        watch.begin('t')                                  # after stop: no thread any more
+        self.assertIsNone(watch._thread)
+
+    @staticmethod
+    def _call(fnc, errors):
+        try:
+            fnc()
+        except Exception as ex:     # noqa: BLE001  collected for the assert
+            errors.append(ex)
 
 
 def task_name_of(fnc):

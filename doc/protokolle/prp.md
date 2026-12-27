@@ -94,7 +94,8 @@ Code: `prp/prp_rx_processor.py`.
    otherwise the 0x8D is plain text and the search continues at the next byte.
 3. Frame incomplete → keep the rest, continue with the next block (`_rest_buffer`).
 4. CRC wrong → `EncodingWarning`, the 0x8D is plain text, search continues at the next byte (nothing dropped).
-5. If a block ends with 0x8D, this byte is held back (it could be the start of a flag).
+5. If a block ends with a raw 0x8D, this byte is held back (it could be the start of a flag). Text unpacked from
+   a frame (CLI-ESC) that ends in 0x8D (UTF-8, e.g. `D1 8D`) goes out at once and is never parsed again (R72).
 
 - Non-PRP bytes between frames keep their order and go to the CLI.
 - If the PRP-ABORT pattern appears inside a frame that has been started, the started frame is dropped
@@ -560,9 +561,10 @@ There is no single state machine; the state is held in several objects per conne
 |---|---|---|---|
 | no handshake | `PRPHandshakeHandler` (remote `stat_identy` = None) | start of the connection | handshake answer |
 | handshake running | `_pending` = True, `_pending_since` | `initiate()` | answer, `F`, timeout |
-| handshake done | `is_completed`: peer identification known, not pending | valid answer **or** valid request of the peer | timeout of a new attempt, end of connection |
+| handshake done | `is_completed`: `_done` and peer identification known; stays while a new attempt of ours runs (R72 B3: before, our attempt ended it and the peer's login got 'no handshake' in between) | valid answer **or** valid request of the peer (an identity alone, e.g. from the CLI, is not done) | timeout or `F` of a new attempt, end of connection |
 | challenge open (server) | `PRPAuthHandler._srv_nonce` + `_NonceRegistry` | OPT 23 CMD | answer, new challenge, logout, 600 s |
 | logged in (server view) | own `login_ok` | correct answer | logout, 3 consecutive wrong signatures, wrong answer, end of connection |
+| login of ours waiting (client) | `PRPAuthHandler._login_since`, pending OPT 24 | `request_login()` | `O`, `F` (also the server's `F` at once on the request, e.g. 'no handshake', R72 B3), logout, `LOGIN_WAIT_S` |
 | logged in (client view) | remote `login_ok` | `O` on OPT 24 | `F`, logout answer |
 | signature required | `AdminSigner._rx_sig_required` | login of a station able to sign, or first valid signature | logout / new login |
 | services on/off | `PRPStateManager._own_states` (server: what it delivers) / `_remote_states` (client: what the peer confirmed) | OPT 26 | OPT 26, disconnect, logout (`log_stream`) |
@@ -628,8 +630,15 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
 - Remote monitor frames (OPT 0–19) are taken only while our own subscription runs (the peer has ACKed our
   `gui_rem_mon` request); other monitor frames are dropped. The PRP monitor decoder unpacks at most 256 KiB in
   at most 10 s per 60 s and decoder; above that it shows the frame as not unpacked.
+- Our subscriptions at the peer (remote `gui_rem_mon`, `cli_rem_mon`, `log_stream`) come on only by the peer's
+  ACK or answer to our own OPT 26 request for that value. The states of a handshake (long form) and an OPT 26
+  answer without our request, or beyond it, may switch them off, never on (R72, `OWN_REQUEST_ONLY`).
 - A handshake answer (OPT 20, F1 = 0) without our own handshake request is ignored; it never starts the
   automatic login.
+- Our attempt ends without success (timeout, NACK): "no automatic login after this handshake" (side bar,
+  `prp.chan_handshake`) ends with it, so the next good handshake logs in as configured (R72). A handshake the
+  CLI starts (`handshake_always`) that could not be sent (no own identity) leaves no remote identity: it is not
+  "done" without a PRP exchange (R72).
 - The drop is logged at most once per minute and connection. Before the login a frame the sender provably forged
   (announced length above 64 KiB, no length head, input ending before the announced length; no PoPT sends one) is
   reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP (direct AXIP) the rule
@@ -1072,7 +1081,9 @@ ordinary PRP frame (section 2), never compressed:
       VER (1) = 1 | SERVICE (1) | REQ_ID (1) | COUNTER (4, big endian)
       | REQ_COUNTER (4, big endian, answers only) | DATA (0–200) | TAG (6)
 
-- SERVICE 1–255: the service at the other station; REQ_ID: running number of the sender per peer.
+- SERVICE 1–255: the service at the other station; REQ_ID: running number of the sender per peer. It starts at
+  a random value per peer after every start of PoPT (SECURITY>KOORDINATION-540 K5, R72): a request after a restart
+  then rarely meets an old answer in the peer's cache (B.4 point 7) with the same REQ_ID and DATA.
 - COUNTER: per key and direction, strictly rising; the receiver keeps the last one (B.4).
 - REQ_COUNTER: in the answer, the COUNTER of the request it answers.
 - One request may be open per peer (stop-and-wait).
@@ -1110,18 +1121,31 @@ ordinary PRP frame (section 2), never compressed:
    Limits (SECURITY>PRP-41):
    - "at most 3 times, at least 6 s apart" counts per cache entry for both matches together;
    - a cache entry lives `UI_DUP_TTL_S` = 180 s from the first answer (covers the sender's 3 repeats of B.5 up
-     to 2 digis); after that a repeat is no longer known: the first kind runs as a new request (valid tag, new
-     counter), the second kind fails the counter check of point 5 and is dropped;
+     to 2 digis), and again 180 s from each repeat of the first kind (valid new counter; SECURITY>PRP-79 KANN 1,
+     R72: a late repeat still finds it, not only the sender's limit protects); after that a repeat is no longer
+     known: the first kind runs as a new request (valid tag, new counter), the second kind fails the counter
+     check of point 5 and is dropped;
    - every answer sent again takes a new answer counter of the server (C.3.1); a stored answer frame is never sent
-     unchanged.
+     unchanged;
+   - a service registered with `keep=` (GPIO: SET and PULSE) has its entries also on disk, so a repeat after a
+     restart of the answering station still finds them; an unreadable file means BUSY for `UI_DUP_TTL_S` after the
+     start (PRP_GPIO.md 3.4, R72 L1).
 
 ### B.5 Send
 
 - Request: the burst planner queues it; the counter is taken and written to disk when the planner releases the
   frame for sending (C.3.1; before appendix C: when it was queued).
-- Repeat when no answer: after 6 s + 4 s per digi + 2 × air time, doubled each time, plus up to 25 % random,
-  at most 3 repeats; then the caller is told "no answer". A repeat keeps REQ_ID and DATA and gets a new counter
+- Repeat when no answer: after max(6 s, `quiet_s`) + 4 s per digi + 2 × air time, doubled each time, plus up to
+  25 % random, at most 3 repeats (R72, KOORDINATION: the answer side waits for a quiet channel as well, B.6, and
+  our request is a foreign frame there; its `quiet_s` is taken as ours, the modes are the same); then the caller
+  is told "no answer". A repeat keeps REQ_ID and DATA and gets a new counter
   and tag on release (C.3.1); an answer counts if its REQ_COUNTER is the counter of any send of this request.
+- No repeat leaves later than `UI_REPEAT_UNTIL_S` = `UI_DUP_TTL_S` - 40 s = 140 s after the first send (R72):
+  the other end must still know the request in its cache (B.4 point 7), else a SET or PULSE would run twice.
+  A repeat due later is not sent; the caller is told "no answer".
+- A request or repeat that cannot leave the burst planner (B.6: a channel that is never quiet, a port gone) is
+  given up after `UI_QUEUE_WAIT_S` = 120 s in the planner: "no answer", the peer is free for the next request
+  (R72). When a request ends (answer or "no answer"), a repeat still waiting in the planner is taken back.
 - Answer: signed with a new counter of its own and the request counter, back over the reversed digi path,
   with priority.
 - If signing the answer fails (disk full), the service has run but no answer goes out; the sender's repeat is
@@ -1160,7 +1184,14 @@ shows the reason (`not a valid datagram (crc)`).
     hub.register_service(service_id, name, handler)   # handler(peer_call, data) -> answer bytes (<= 200)
     hub.request(own, peer, port_id, service_id, data, on_done, vias=())   # on_done(ok, data)
 
-The handler runs in the hub thread and checks its own rights per call (for GPIO e.g. `gpio_read`/`gpio_sysop`).
+The handler runs in the hub thread and checks its own rights per call (for GPIO `gpio.read`/`gpio.set`).
+
+    hub.register_service(service_id, name, handler, max_digis=2, enabled=switch)   # PRP_GPIO.md section 2
+
+- `max_digis`: a request over more digipeaters is dropped before the tag check (no answer, no counter written).
+  Such a handler is called `handler(peer_call, data, info)` with `info = {'digis': n, 'port_id': p}`; an answer
+  of `None` sends nothing and is not cached.
+- `enabled()`: unless it gives `True` the service counts as not registered (point 4 of B.4); errors count as off.
 
 ## Appendix C: PRP over UI – objects in bursts, selective acknowledgement, passive collection (OPT 41, 42)
 
@@ -1612,12 +1643,24 @@ Never written remotely:
 - Remote GUI `cfg.set`/`set_many`: `prp.admin_shell*` is `CORE_ONLY` in `core/ui_port/net_admin.py`, also with
   `gui.remote_system` on.
 - Import (`cfg_transfer`): `admin_shell`, `admin_shell_root_ok` and `admin_shell_transcript` in
-  `IMPORT_NEVER_SWITCHED_ON`, `admin_shell_calls` in `IMPORT_LOCAL_PATHS`, the key file in `DENIED_NAMES`.
+  `IMPORT_NEVER_SWITCHED_ON`, `admin_shell_calls` in `IMPORT_LOCAL_PATHS`, the key file in `DENIED_NAMES`. The
+  four limits are only lowered by a file (`_shell_limits_only_lowered`): a value that counts higher than the local
+  one (also a missing or unreadable one, which counts as the default) keeps the local value and is reported as
+  kept. `--local` (the sysop's own file) takes them as they are.
 
 The only way to switch on: the settings page PRP › Options at the core's computer (the switch beside
 RUN_COMMAND, the calls, keys and brake in its dialog "Set up the console …"). Switching on shows the warning first
 and asks; it goes to the core at once (`prp.shell_set`, local only) and writes the audit line `prp_shell`. There is
 no command line for it (user decision N190). An upgrade never switches anything on.
+
+The four limits (R72, KOORDINATION D5) are set in the same dialog, beside the three switches, and go with
+"Apply" through `prp.shell_set` (arguments `idle_min`, `session_h`, `out_kb`, `rate_pct`; local only,
+`CORE_ONLY`):
+- Only a whole number inside the range of the table counts. Anything else is refused and nothing is written; the
+  dialog names the range. Here nothing is clamped; clamping (`prp_shell.limits`) is for values already stored.
+- `prp.shell_state` gives them as `limits`, and the audit line `prp_shell` carries them.
+- Without the core (a remote GUI) the fields are greyed out like the rest of the dialog. Saving the PRP tab
+  writes the core's values, never its own copy (`keep_console_values`).
 
 ### D.3 Shell key
 
@@ -1727,6 +1770,12 @@ Procedure:
 - Output is UTF-8. An incomplete character at the end of an answer waits for the next answer; invalid bytes
   are replaced by U+FFFD.
 - `end` in an answer: the shell is gone (reasons D.10); the client shows it and sends nothing more.
+- A shell that ended between two requests (D.10: idle, time, exit, off, revoked) is still told: the next
+  `line`, `poll` or `intr` of the same login gets `{"status":"ok","d":"","more":false,"end":<reason>}`, a
+  `close` gets `end: close`, both signed. Only without an ended shell of this login the answer is `no shell`; a
+  client that gets a signed `no shell` while open ends as well (servers before R72).
+- `open` while a shell of the same call and login runs (its open answer got lost): the old shell ends
+  (`close`) and a new one starts. Another call, or another login, still gets `shell already open`.
 
 Line rules (server, D.5 passed):
 - At most 256 characters; no control characters except TAB; otherwise `line too long` / `control characters`.
@@ -1743,7 +1792,8 @@ Line rules (server, D.5 passed):
 - The rate comes from the port of the connection (`parm_baud`); over NET/ROM from the entry port. Unknown rate:
   300 Bd, with a log line. AXIP, Telnet and internal links: 4 KB per 2 s.
 - Output above `admin_shell_out_kb` per command line is dropped; the next answer says `drop: N`. Dropped
-  output is never sent later.
+  output is never sent later. Each dropped byte is reported once: `drop` counts the bytes dropped since the
+  previous answer, so later answers of the same line carry 0 (R72).
 
 | Port | B at 30 % |
 |---|---|
@@ -1800,13 +1850,18 @@ Notices (warn) at the core's computer:
 - The user is the PoPT user; PoPT never uses sudo, su or setuid. The working folder is the user's home.
 - The environment is only `PATH`, `HOME`, `LANG`, `USER`, `TERM=dumb`.
 - At most **one** shell per PoPT.
-- `intr`: SIGINT to the processes of the group except the shell. `close` and every end: SIGKILL to the whole
-  group.
+- `intr`: SIGINT to the processes of the group except the shell. Output of the interrupted command not sent
+  yet is dropped and reported as `drop` (R72); without `/proc` (macOS) the group is read with `ps`, an error
+  there signals nothing. `close` and every end: SIGKILL to the whole group.
+- Input does not wait: a command that does not read its input fills the pipe, then a `line` gets
+  `input not read` at once (R72); the receive side never blocks on it. A line goes to the shell whole or not at
+  all: one that is longer in UTF-8 than the pipe's PIPE_BUF (macOS: 512 bytes) is refused as `line too long`; a
+  write in part (never seen below PIPE_BUF) ends the shell with `error` (SECURITY>PRP-79 SOLL 1, R72).
 
 | End reason | When |
 |---|---|
 | `close` | client `close` |
-| `idle` | no request for `admin_shell_idle_min` |
+| `idle` | no `line` or `intr`, and no answer with output, for `admin_shell_idle_min` (a `poll` without output does not count; R72, KOORDINATION) |
 | `time` | `admin_shell_session_h` reached |
 | `exit` | the shell ended by itself |
 | `off` | `admin_shell` switched off locally (at once, not with the next line) |

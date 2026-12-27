@@ -64,6 +64,9 @@ class NullSecurity:
     def unregister_service(self, *args, **kwargs):
         pass
 
+    def set_service_state(self, *args, **kwargs) -> bool:
+        return False
+
     def allow(self, service, ip) -> bool:
         return True
 
@@ -76,10 +79,10 @@ class NullSecurity:
     def is_banned(self, ip) -> bool:
         return False
 
-    def accept(self, service, ip, port_id=-1) -> bool:
+    def accept(self, service, ip, port_id=-1, **detail) -> bool:
         return True
 
-    def check_data(self, service, ip, data, expect='any', port_id=-1) -> bool:
+    def check_data(self, service, ip, data, expect='any', port_id=-1, **detail) -> bool:
         return True
 
     def is_protected(self, ip) -> bool:
@@ -206,6 +209,7 @@ class SecurityAPI:
         self.check_data = engine.check_data
         self.register_service = engine.register_service
         self.unregister_service = engine.unregister_service
+        self.set_service_state = engine.set_service_state
 
     @property
     def engine(self):

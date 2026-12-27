@@ -62,4 +62,28 @@ STR_TABLE_QSOMENU = {
         'Позывной, имя и тип взяты из ответа узла и не подтверждены',
         'Позивний, ім’я і тип узято з відповіді вузла, вони не підтверджені',
         'Indicativo, nombre y tipo vienen de la respuesta del nodo y no están confirmados'),
+    # KOORDINATION R72: the QSO state field of the status bar (guiMain_ConnStatusFrame, gui/guiMain/frames/qso_state)
+    'qso_state_tip': (
+        'S = Sysop-Rechte, L = Link-Halter an, R = RNR (nicht empfangsbereit),\n'
+        'C = Komprimierung aktiv, P = PRP-Handshake erfolgt, - = aus oder unbekannt',
+        'S = sysop rights, L = link holder on, R = RNR (not ready to receive),\n'
+        'C = compression active, P = PRP handshake done, - = off or unknown',
+        'S = sysop-rechten, L = linkhouder aan, R = RNR (niet ontvangstgereed),\n'
+        'C = compressie actief, P = PRP-handshake gedaan, - = uit of onbekend',
+        'S = droits sysop, L = maintien de lien actif, R = RNR (pas prêt à recevoir),\n'
+        'C = compression active, P = handshake PRP effectué, - = désactivé ou inconnu',
+        'S = práva sysopa, L = držení linku zap., R = RNR (nepřipraven k příjmu),\n'
+        'C = komprese aktivní, P = PRP handshake proběhl, - = vyp. nebo neznámo',
+        'S = prawa sysopa, L = podtrzymanie łącza wł., R = RNR (niegotowy do odbioru),\n'
+        'C = kompresja aktywna, P = handshake PRP wykonany, - = wył. lub nieznane',
+        'S = direitos de sysop, L = manutenção de ligação ativa, R = RNR (não pronto a receber),\n'
+        'C = compressão ativa, P = handshake PRP feito, - = desligado ou desconhecido',
+        'S = diritti sysop, L = mantenimento link attivo, R = RNR (non pronto a ricevere),\n'
+        'C = compressione attiva, P = handshake PRP eseguito, - = spento o sconosciuto',
+        'S = права сисопа, L = удержание линка вкл., R = RNR (не готов к приёму),\n'
+        'C = сжатие активно, P = PRP-рукопожатие выполнено, - = выкл. или неизвестно',
+        'S = права сисопа, L = утримання лінка увімк., R = RNR (не готовий до прийому),\n'
+        'C = стиснення активне, P = PRP-рукостискання виконано, - = вимк. або невідомо',
+        'S = derechos de sysop, L = mantenimiento de enlace activo, R = RNR (no listo para recibir),\n'
+        'C = compresión activa, P = handshake PRP hecho, - = apagado o desconocido'),
 }

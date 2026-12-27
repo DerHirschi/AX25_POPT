@@ -8,6 +8,10 @@ from cfg.logger_config import logger
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_OPT_LOGOUT, PRP_ACK, PRP_NACK, PRP_IS_ACK
 
 RIGHTS_RECHECK_S = 2.0     # s: running subscriptions are checked against lock and rights again (P3/P4)
+# our subscriptions at the peer (remote state True = the peer sends us that stream): switched on only by the
+# peer's ACK of our own request (SECURITY>PRP-38 SOLL-2); a handshake or an answer we did not ask for may switch
+# them off, never on (R72 bug hunt B2)
+OWN_REQUEST_ONLY = ('gui_rem_mon', 'cli_rem_mon', 'log_stream')
 LOG_VALUE_MAX = 40          # characters of a state value in a log line
 
 
@@ -200,6 +204,23 @@ class PRPStateManager:
 
     def update_remote(self, cfg: dict):
         self._remote_states.update(cfg)
+
+    def update_remote_unasked(self, cfg: dict, asked=None) -> dict:
+        """ remote states the peer sent on its own (handshake states, an answer beyond our request): a
+        subscription of OWN_REQUEST_ONLY is taken only when it ends it, or when asked (our pending request) holds
+        that very value; -> what was taken """
+        asked = asked if isinstance(asked, dict) else {}
+        taken = {}
+        for key, value in (cfg or {}).items():
+            if key in OWN_REQUEST_ONLY and value is not False and asked.get(key) != value:
+                log_throttled(logger, logging.WARNING, ('prp_state_unasked', str(getattr(self._prp_root, 'uid', '-')),
+                                                         key),
+                              f"PRP: remote {key}={safe_value(value)} without our request ignored "
+                              f"({getattr(self._prp_root, 'uid', '-')})")
+                continue
+            taken[key] = value
+        self._remote_states.update(taken)
+        return taken
 
     # ===================================================================
     # Pending ACKs
@@ -415,8 +436,8 @@ class PRPStateManager:
         confirmed_states = self.decode_payload(payload)
         logger.debug(f"PRP: state update confirmed: {safe_value(confirmed_states, 200)}")
 
-        # Immer remote_states mit bestätigten Werten aktualisieren
-        self.update_remote(confirmed_states)
+        # remote_states with the confirmed values; a subscription only as far as we asked for it (B2)
+        self.update_remote_unasked(confirmed_states, asked=pending)
 
         if not pending:
             logger.debug("PRP: no pending update")

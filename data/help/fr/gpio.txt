@@ -1,0 +1,34 @@
+# Aide CLI PoPT (gpio, fr) - lignes <= 79, voir data/help/README.txt
+# AI-generated translation of en/gpio.txt (README.md, Supported languages)
+@short GPIO de cette station à distance (sysop) [<pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <pin>
+@syntax GPIO SET <pin> 0|1 [s]
+@syntax GPIO PULSE <pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO affiche les broches libérées de cette station : numéro BCM, broche du
+connecteur, nom, entrée/sortie et niveau (? = inconnu). GPIO <pin> affiche
+une broche avec ses limites. Seulement après SYS, et l'indicatif a besoin
+de son propre droit gpio_read (commuter : aussi gpio_set). Le sysop libère
+broches et limites en local dans les réglages GPIO ; la commande n'existe
+que si le GPIO à distance y est activé. Chaque SET et PULSE va dans l'audit
+de sécurité.
+Exemples :
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <pin> 0|1 [s] règle une sortie libérée et affiche le résultat et
+le niveau relu. [s] : secondes avant le retour à la valeur de repos ;
+nécessaire si la broche a une limite de temps. Résultats :
+DONE, NOT_RELEASED, TOO_LONG, CONFLICT, HW_ERROR.
+BUSY : l'audit n'est pas prêt, rien commuté.
+Après le délai, la broche revient à sa valeur de repos, sa valeur de
+départ : avec la valeur de départ 1 elle revient à 1.
+@sub PULSE
+GPIO PULSE <pin> <ms> donne une impulsion de <ms> millisecondes, au plus
+la limite de la broche. TOO_LONG : trop longue ou aucune impulsion libérée.
+@sub SENS
+GPIO SENS affiche les capteurs libérés : numéro, source, type, broche et
+valeur en unités métriques (C, %, hPa) ; (old) = dernière lecture ratée,
+dernière bonne valeur.

@@ -22,7 +22,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # start paths: file -> what runs there; they call setup_logging before every other PoPT import
-START_PATHS = ('PoPT.py', 'setup_wizard/wguiSetup_app.py', 'mqtt_client/popt_mqtt_client.py')
+START_PATHS = ('PoPT.py', 'setup_wizard/wguiSetup_app.py')
 # scripts with a __main__ block that are no start path, with the reason
 NO_START_PATH = {
     'PoPT_core.py': 'runs PoPT.main_guarded: importing PoPT sets the logging up',

@@ -18,7 +18,7 @@ context menu of the QSO window.
 Local only, role operator. Tk-free (Python >= 3.8).
 """
 from cfg.logger_config import logger
-from core.ui_port.commands import command
+from core.ui_port.commands import check_writable, command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 from ax25.ax25_comp.comp_link import FAMILIES
@@ -73,13 +73,14 @@ def _audit(ch_id, action, family, result):
 
 
 @command('conn.comp_set', role='operator', local_only=True, result=True,
-         args={'ch_id': int, 'on': bool, 'family': (str, None)}, choices={'family': FAMILIES})
-def _comp_set(core, ch_id, on, family):
+         args={'ch_id': int, 'on': bool, 'family': (str, None)}, choices={'family': FAMILIES}, with_client=True)
+def _comp_set(core, client, ch_id, on, family):
     """ switches compression of a connection on (family sp/top, default: the setting comp_family) or off, as the
         CLI command COMP; SP only after the peer offered //COMP. Answers conn.comp_state """
     conn, comp = _comp(core, ch_id)
     if conn is None:
         raise JobFailed(f'no connection on channel {ch_id}')
+    check_writable(core, client, conn, ch_id, 'conn.comp_set')     # below admin: own or incoming (CORE-94)
     if comp is None:
         raise JobFailed('this connection has no compression')
     action = 'comp_on' if on else 'comp_off'

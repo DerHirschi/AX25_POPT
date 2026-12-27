@@ -103,6 +103,7 @@ class TestSameObjects(unittest.TestCase):
         self.assertIs(burst.DEFAULT_MODE, ui_const.DEFAULT_MODE)
         self.assertIs(obj_cfg.BC_FROM_MAX, ui_const.BC_FROM_MAX)
         self.assertIs(service.UI_AVAILABLE, ui_const.UI_AVAILABLE)
+        self.assertIs(service.UI_OBJ_AVAILABLE, ui_const.UI_OBJ_AVAILABLE)
         self.assertIs(service.FILE_NAME, ui_const.FILE_NAME)
         for name in ('KEY_LEN', 'FILE_NAME', 'new_key', 'parse_key', 'format_key', 'norm_call'):
             self.assertIs(getattr(ui_sig, name), getattr(ui_const, name), name)
@@ -112,9 +113,9 @@ class TestSameObjects(unittest.TestCase):
     def test_r43_switch_still_works_in_service(self):
         from prp.prp_ui import service
         with mock.patch.object(service, '_prp_cfg', lambda: {'ui_enabled': True}):
-            self.assertFalse(service.ui_enabled())
-            with mock.patch.object(service, 'UI_AVAILABLE', True):
-                self.assertTrue(service.ui_enabled())
+            self.assertTrue(service.ui_enabled())                       # R72: open
+            with mock.patch.object(service, 'UI_AVAILABLE', False):
+                self.assertFalse(service.ui_enabled())
 
     def test_run_cmd(self):
         from prp.prp_admin.prp_admin_modules import run_cmd_const as R

@@ -1,0 +1,28 @@
+# PoPT CLI help (mqtt, fr) - lines <= 79 chars, see data/help/README.txt
+@short MQTT / Home Assistant : relier PoPT à un broker MQTT
+@see GPIO, AUTOMATION
+PoPT publie des états vers un broker MQTT ; Home Assistant les y trouve
+tout seul (discovery). Tout est désactivé par défaut. Nécessite
+paho-mqtt 2.1.
+Paramètres > Services > MQTT / Home Assistant :
+- Connexion : broker, port (1883, avec TLS 8883), TLS, fichier CA,
+  utilisateur, mot de passe. Le mot de passe n'est jamais affiché, seulement
+  « défini » ; « Modifier ... » le demande masqué. Avec TLS, le certificat
+  du broker est toujours vérifié. Sans TLS, utilisateur et mot de passe
+  circulent en clair sur le réseau.
+- ID client et préfixe des topics : vide = automatique (popt/<indicatif>).
+  Deux PoPT sur le même broker ont besoin de préfixes différents.
+- Home Assistant : discovery activé/désactivé, préfixe discovery
+  (homeassistant), intervalle, et ce qui est publié : état, ports,
+  stations, capteurs, entrées et sorties GPIO, alarmes, message au sysop.
+  Les indicatifs d'autres stations ne vont au broker qu'avec « Stations ».
+- Commandes : désactivées par défaut ; une question vient d'abord. Seuls
+  sont acceptés : les sorties GPIO autorisées pour MQTT par broche
+  (Paramètres > GPIO) et un message dans la fenêtre du sysop. Chaque
+  commande va dans le journal de sécurité. Quiconque a accès au broker
+  peut déclencher ces actions.
+« MQTT activé » et « Accepter les commandes » ne s'activent que sur
+l'ordinateur PoPT. Dans l'interface à distance, ils sont grisés tant
+qu'ils sont désactivés ; les désactiver y reste possible. Les échecs de
+connexion et erreurs TLS sont signalés à la sécurité (service « mqtt ») ;
+personne n'est bloqué pour cela.

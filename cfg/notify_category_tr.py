@@ -199,6 +199,31 @@ CATEGORY_TR = {
          'El indicativo base propio se oye con un SSID ajeno. La entrada en el Security Center aparece '
          'siempre de todos modos, en cuanto los avisos están activos en Seguridad > Reglas > Sistema.'),
     ),
+    # PRIO 109 (b, DEV-FileTransfer): upload waiting in the quarantine of the file area
+    'ft_upload': (
+        ('Upload wacht (bestandsgebied)', 'Dépôt en attente (zone de fichiers)', 'Upload čeká (oblast souborů)',
+         'Upload czeka (obszar plików)', 'Upload à espera (área de ficheiros)', 'Upload in attesa (area file)',
+         'Загрузка ждёт (файловая область)', 'Завантаження чекає (файлова область)',
+         'Subida en espera (área de archivos)'),
+        ('Een station heeft een bestand naar het bestandsgebied geüpload; het wacht in de quarantaine op '
+         'vrijgave (FS RELEASE). Roepnaam en bestandsnaam alleen met details. Standaard aan.',
+         'Une station a déposé un fichier dans la zone de fichiers ; il attend en quarantaine sa libération '
+         '(FS RELEASE). Indicatif et nom de fichier seulement avec les détails. Activé par défaut.',
+         'Stanice nahrála soubor do oblasti souborů; čeká v karanténě na uvolnění (FS RELEASE). Značka a '
+         'název souboru jen s podrobnostmi. Ve výchozím stavu zapnuto.',
+         'Stacja wysłała plik do obszaru plików; czeka w kwarantannie na zwolnienie (FS RELEASE). Znak i '
+         'nazwa pliku tylko ze szczegółami. Domyślnie włączone.',
+         'Uma estação enviou um ficheiro para a área de ficheiros; espera na quarentena pela libertação '
+         '(FS RELEASE). Indicativo e nome do ficheiro só com detalhes. Ligado de fábrica.',
+         'Una stazione ha caricato un file nell\'area file; attende in quarantena il rilascio (FS RELEASE). '
+         'Nominativo e nome del file solo con i dettagli. Attivo di default.',
+         'Станция загрузила файл в файловую область; он ждёт в карантине разрешения (FS RELEASE). Позывной '
+         'и имя файла только с подробностями. По умолчанию включено.',
+         'Станція завантажила файл у файлову область; він чекає в карантині на дозвіл (FS RELEASE). '
+         'Позивний і назва файлу лише з подробицями. Типово увімкнено.',
+         'Una estación subió un archivo al área de archivos; espera en la cuarentena su liberación '
+         '(FS RELEASE). Indicativo y nombre del archivo solo con detalles. Activado de fábrica.'),
+    ),
     # L18 (STATISTIK>CONFIG-18) and L2 (DEV-Core, key 'db_lost')
     'database': (
         ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Base de dados', 'Database',

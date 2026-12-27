@@ -199,6 +199,37 @@ class TestConsole(_Two):
         self.assertTrue(self.a.find_login('md1aaa').channels[5])
         self.assertIn('OPER md1sys 5 md1aaa', self.wire_from('md1nod'))
 
+    def test_invite_from_console(self):
+        """ R72 (GUI-2, command line of the window): the console operator joined no channel, _c_invite answered
+        "You have not joined channel 5" and nobody got the invitation """
+        uc = User(self.a, 'MD1CCC')                 # on this host, not in channel 5
+        ud = User(self.b, 'MD2DDD')                 # on the other host
+        self.net.pump()
+        uc.out(), ud.out()
+        members = self.a.count_users(5)
+        ok, reply = self.a.console('MD1SYS', 'invite md1ccc 5')
+        self.assertTrue(ok)
+        self.assertIn('Invitation sent to md1ccc', reply)
+        self.assertIn('Please join convers channel 5', uc.out())
+        self.assertEqual(self.a.find_login('md1ccc').invitation, 5)
+        ok, reply = self.a.console('MD1SYS', 'invite md2ddd 5')
+        self.net.pump()
+        self.assertIn('Invitation sent to md2ddd@md2nod', reply)
+        self.assertIn('Please join convers channel 5', ud.out())
+        # the operator stays no user and no member of the channel
+        self.assertIsNone(self.a.find_login('md1sys'))
+        self.assertNotIn('md1sys', [u['name'] for u in self.a.snapshot()['users']])
+        self.assertEqual(self.a.count_users(5), members)
+
+    def test_invite_refused(self):
+        uc = User(self.a, 'MD1CCC')
+        uc.out()
+        for line in ('invite md1ccc', 'invite md1ccc 99', 'invite md1ccc x', 'invite', 'invite md1ccc 5 6'):
+            with self.subTest(line=line):
+                self.assertFalse(self.a.console('MD1SYS', line)[0])
+        self.assertEqual(uc.out(), '')
+        self.assertNotEqual(self.a.find_login('md1ccc').invitation, 5)
+
     def test_refused(self):
         self.assertFalse(self.a.console('MD1SYS', 'quit')[0])
         self.assertFalse(self.a.console('MD1SYS', 'hostname evil')[0])

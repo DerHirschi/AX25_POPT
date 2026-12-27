@@ -1,0 +1,30 @@
+# PoPT CLI help (gpio, en) - lines <= 79 chars, see data/help/README.txt
+@short Remote GPIO of this station (Sysop) [<pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <pin>
+@syntax GPIO SET <pin> 0|1 [s]
+@syntax GPIO PULSE <pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO shows the released pins of this station: BCM number, header pin, name,
+in/out and level (? = unknown). GPIO <pin> shows one pin with its limits.
+Only after SYS, and the call needs its own right gpio_read (switching:
+gpio_set too). The sysop releases pins and limits locally in the GPIO
+settings; the command exists only while remote GPIO is switched on there.
+Every SET and PULSE goes into the security audit.
+Examples:
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <pin> 0|1 [s] sets a released output and shows the result and the
+level read back. [s]: seconds until the pin goes back to its rest value;
+needed when the pin has a time limit. Results: DONE, NOT_RELEASED,
+TOO_LONG, CONFLICT, HW_ERROR. BUSY: the audit is not ready, nothing switched.
+After the time the pin goes to its rest value, the start value of the pin:
+with start value 1 it goes back to 1.
+@sub PULSE
+GPIO PULSE <pin> <ms> gives one pulse of <ms> milliseconds, at most the
+limit of the pin. TOO_LONG: longer than allowed or no pulse released.
+@sub SENS
+GPIO SENS shows the released sensors: number, source, kind, pin and value
+in metric units (C, %, hPa); (old) = the last read failed, last good value.

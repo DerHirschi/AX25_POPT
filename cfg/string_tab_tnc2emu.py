@@ -1813,39 +1813,40 @@ _ACKW = {
                         "Reter T1 com portadora alheia (DCD)", "Blocca T1 con portante estranea (DCD)",
                         "Держать T1 при чужой несущей (DCD)", "Тримати T1 при чужій несучій (DCD)",
                         "Retener T1 con portadora ajena (DCD)"),
-    't2e_t1_hold_dcd_tip': (
-        "Meldet die DCD-Quelle (Dire Wolf), dass eine andere Station sendet, läuft T1 nicht ab, solange der Träger "
-        "da ist. Wirkt nur mit Dire Wolf als DCD-Quelle, sonst ohne Wirkung. Höchstens 30 s je T1-Start, "
-        "120 s gesamt. Ab Werk aus.",
-        "While the DCD source (Dire Wolf) reports another station sending, T1 does not run out as long as the "
-        "carrier is there. Works only with Dire Wolf as DCD source, else without effect. At most 30 s per T1 "
-        "start, 120 s in total. Factory off.",
-        "Meldt de DCD-bron (Dire Wolf) dat een ander station zendt, dan loopt T1 niet af zolang de draaggolf er "
-        "is. Werkt alleen met Dire Wolf als DCD-bron, anders zonder effect. Hoogstens 30 s per T1-start, 120 s "
-        "totaal. Standaard uit.",
-        "Tant que la source DCD (Dire Wolf) signale une autre station en émission, T1 n’expire pas. Agit "
-        "seulement avec Dire Wolf comme source DCD, sinon sans effet. Au plus 30 s par départ de T1, 120 s au "
-        "total. Désactivé par défaut.",
-        "Hlásí-li zdroj DCD (Dire Wolf), že vysílá jiná stanice, T1 nevyprší, dokud je nosná přítomna. Působí "
-        "jen s Dire Wolf jako zdrojem DCD, jinak bez účinku. Nejvýše 30 s na start T1, celkem 120 s. Výchozí "
-        "vypnuto.",
-        "Gdy źródło DCD (Dire Wolf) zgłasza nadawanie innej stacji, T1 nie wygasa, dopóki jest nośna. Działa "
-        "tylko z Dire Wolf jako źródłem DCD, inaczej bez efektu. Najwyżej 30 s na start T1, łącznie 120 s. "
-        "Domyślnie wyłączone.",
-        "Enquanto a fonte DCD (Dire Wolf) indicar que outra estação transmite, T1 não expira. Só funciona com o "
-        "Dire Wolf como fonte DCD, caso contrário sem efeito. No máximo 30 s por arranque de T1, 120 s no total. "
-        "Desligado por predefinição.",
-        "Finché la sorgente DCD (Dire Wolf) segnala un’altra stazione in trasmissione, T1 non scade. Funziona "
-        "solo con Dire Wolf come sorgente DCD, altrimenti senza effetto. Al massimo 30 s per avvio di T1, 120 s "
-        "in totale. Disattivo di default.",
-        "Пока источник DCD (Dire Wolf) сообщает о передаче другой станции, T1 не истекает. Действует только с "
-        "Dire Wolf как источником DCD, иначе без эффекта. Не более 30 с на запуск T1, всего 120 с. По умолчанию "
-        "выключено.",
-        "Поки джерело DCD (Dire Wolf) повідомляє про передачу іншої станції, T1 не спливає. Діє лише з Dire Wolf "
-        "як джерелом DCD, інакше без ефекту. Не більше 30 с на запуск T1, загалом 120 с. Типово вимкнено.",
-        "Mientras la fuente DCD (Dire Wolf) indique que otra estación transmite, T1 no vence. Solo funciona con "
-        "Dire Wolf como fuente DCD, si no sin efecto. Como mucho 30 s por arranque de T1, 120 s en total. "
-        "Desactivado por defecto."),
+    't2e_t1_hold_dcd_tip': (     # KOORDINATION 27.12. D7: also with the source GPIO input
+        "Meldet die Quelle „Kanal belegt“ des Ports (DCD-Zeilen von Dire Wolf oder ein GPIO-Eingang), dass eine "
+        "andere Station sendet, läuft T1 nicht ab, solange der Träger da ist. Ist die Quelle aus, ohne Wirkung. "
+        "Höchstens 30 s je T1-Start, 120 s gesamt. Ab Werk aus.",
+        "While the port's source \"channel busy\" (DCD lines of Dire Wolf or a GPIO input) reports another "
+        "station sending, T1 does not run out as long as the carrier is there. With the source off, no effect. "
+        "At most 30 s per T1 start, 120 s in total. Factory off.",
+        "Meldt de bron „kanaal bezet” van de poort (DCD-regels van Dire Wolf of een GPIO-ingang) dat een ander "
+        "station zendt, dan loopt T1 niet af zolang de draaggolf er is. Staat de bron uit, dan zonder effect. "
+        "Hoogstens 30 s per T1-start, 120 s totaal. Standaard uit.",
+        "Tant que la source « canal occupé » du port (lignes DCD de Dire Wolf ou une entrée GPIO) signale une "
+        "autre station en émission, T1 n’expire pas. Source désactivée : sans effet. Au plus 30 s par départ "
+        "de T1, 120 s au total. Désactivé par défaut.",
+        "Hlásí-li zdroj „kanál obsazen“ portu (řádky DCD z Dire Wolf nebo vstup GPIO), že vysílá jiná stanice, "
+        "T1 nevyprší, dokud je nosná přítomna. Je-li zdroj vypnut, bez účinku. Nejvýše 30 s na start T1, "
+        "celkem 120 s. Výchozí vypnuto.",
+        "Gdy źródło „kanał zajęty” portu (linie DCD z Dire Wolf lub wejście GPIO) zgłasza nadawanie innej "
+        "stacji, T1 nie wygasa, dopóki jest nośna. Przy wyłączonym źródle bez efektu. Najwyżej 30 s na start "
+        "T1, łącznie 120 s. Domyślnie wyłączone.",
+        "Enquanto a fonte «canal ocupado» da porta (linhas DCD do Dire Wolf ou uma entrada GPIO) indicar que "
+        "outra estação transmite, T1 não expira. Com a fonte desligada, sem efeito. No máximo 30 s por "
+        "arranque de T1, 120 s no total. Desligado por predefinição.",
+        "Finché la sorgente «canale occupato» della porta (righe DCD di Dire Wolf o un ingresso GPIO) segnala "
+        "un’altra stazione in trasmissione, T1 non scade. Con la sorgente spenta, senza effetto. Al massimo "
+        "30 s per avvio di T1, 120 s in totale. Disattivo di default.",
+        "Пока источник «канал занят» порта (строки DCD от Dire Wolf или вход GPIO) сообщает о передаче другой "
+        "станции, T1 не истекает. Если источник выключен, без эффекта. Не более 30 с на запуск T1, всего "
+        "120 с. По умолчанию выключено.",
+        "Поки джерело «канал зайнятий» порту (рядки DCD від Dire Wolf або вхід GPIO) повідомляє про передачу "
+        "іншої станції, T1 не спливає. Якщо джерело вимкнено, без ефекту. Не більше 30 с на запуск T1, "
+        "загалом 120 с. Типово вимкнено.",
+        "Mientras la fuente «canal ocupado» del puerto (líneas DCD de Dire Wolf o una entrada GPIO) indique que "
+        "otra estación transmite, T1 no vence. Con la fuente apagada, sin efecto. Como mucho 30 s por "
+        "arranque de T1, 120 s en total. Desactivado por defecto."),
     't2e_kernel_out_monitor': ("nur Monitor", "monitor only", "alleen monitor", "moniteur seulement",
                                "jen monitor", "tylko monitor", "só monitor", "solo monitor", "только монитор",
                                "лише монітор", "solo monitor"),

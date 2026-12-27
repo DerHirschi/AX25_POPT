@@ -1,0 +1,24 @@
+# PoPT CLI help (converse_win, pl) - lines <= 79, see data/help/README.txt
+@short Okno converse: łącza hostów, kanały, użytkownicy i prawa w programie
+@see CONV, CSTAT
+Okno converse (Sieć › Converse) pokazuje po lewej drzewo: plan sieci,
+łącza hostów, kanały, cele, użytkowników, prawa, ochronę, statystykę,
+zapis. Przyciski z kłódką wymagają praw sysopa, czerwone coś rozłączają.
+To, co idzie do innych hostów, okno pokazuje raz przed wysłaniem.
+Strona kanału: uczestnicy, „Daj op", „Wyrzuć" (tylko użytkownicy tego
+hosta), tekst z „Ustaw temat" i „Wyślij na kanał".
+Linia poleceń strony kanału: wybrać polecenie, wpisać parametr, Wyślij.
+Pod polem widać, jakiego parametru się oczekuje.
+  Tryb          flagi z + lub -, np. +t lub +sp-m; +o <nazwa> robi z
+                <nazwa> operatora kanału. Przyciski +s … +l pokazują
+                flagi kanału; przełączenie wypełnia parametr.
+                s tajny, p prywatny (tylko z zaproszeniem), t temat
+                tylko przez operatorów, i niewidoczny, m moderowany
+                (piszą tylko operatorzy), l lokalny (nie przez łącza
+                hostów). Kanał 0 nie ma flag.
+  Zaproś        nazwa użytkownika, także na innych hostach.
+  Do wszystkich tekst do wszystkich użytkowników tego hosta.
+  Zablokuj      host|call|channel <nazwa> [minuty] [powód]; 0 = bez końca.
+  Odblokuj      host|call|channel <nazwa>.
+Bez potrzebnego parametru okno nic nie wysyła i mówi, czego brakuje.
+W converse polecenia to /mode, /invite, /wall, /ban i /unban.

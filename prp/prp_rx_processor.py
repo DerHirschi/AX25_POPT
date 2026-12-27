@@ -54,6 +54,7 @@ class PRP_RX_Processor:
             self._rest_buffer = bytearray()
 
         rest_data = bytearray()  # Sammelt den Non-Remote-Monitor-Stream
+        tail_raw = False           # B6: the last byte of rest_data is the raw last byte of data
         data_len  = len(data)
         i = 0
 
@@ -109,6 +110,7 @@ class PRP_RX_Processor:
                 # folgenden Klartext bis zur vermeintlichen Länge zu verschlucken.
                 if opt_id not in range(30, 40) and not _escaping_ok(data, i + 5, min(data_len, i + 5 + length)):
                     self._next_pack_meta = None
+                    tail_raw = i == data_len - 1      # B6: the last input byte, raw
                     rest_data.append(data[i])
                     i += 1
                     continue
@@ -126,6 +128,7 @@ class PRP_RX_Processor:
                 try:
                     # == Process PRP-Frame
                     rest_data += self._prp_root.prp_rx_process(rem_mon_pack)
+                    tail_raw = False               # unpacked text (CLI-ESC) may end in 8D: never a flag start
                 except (AttributeError, TypeError, ValueError, KeyError, IndexError, OSError) as ex:
                     # Fehler beim Verarbeiten eines gültigen Frames: Frame verwerfen, weiterlesen.
                     # Darf nie bis in den Port-Thread durchschlagen (der Port würde sterben).
@@ -138,6 +141,7 @@ class PRP_RX_Processor:
                     # weitersuchen (vorher ging der ganze Block samt Klartext und Folge-Frames verloren).
                     logger.debug(f"PRP: CRC-Fehler, Resync ab Byte {i + 1}: {bytearray2hexstr(data[i:frame_end])}")
                     self._next_pack_meta = None
+                    tail_raw = i == data_len - 1      # B6: the last input byte, raw
                     rest_data.append(data[i])
                     i += 1
                     continue
@@ -148,11 +152,14 @@ class PRP_RX_Processor:
                 continue
 
             # =================== KEIN FRAME ===================
+            tail_raw = i == data_len - 1      # B6: the last input byte, raw
             rest_data.append(data[i])
             i += 1
 
         # Wenn Rest nach letztem Frame übrig zu rest_data hinzufügen (aber hier schon in Schleife gehandhabt)
-        if rest_data[-1:] == PRP_FEND:  # == 8D ?
+        # R72 bug hunt B6: only a raw last input byte 8D may be the start of a flag split over two chunks; unpacked
+        # CLI-ESC text ending in 8D (UTF-8 of e.g. 'э' D1 8D) goes out now and is never parsed again as raw input
+        if tail_raw and rest_data[-1:] == PRP_FEND:  # == 8D ?
             self._rest_buffer = rest_data[-1:]
             logger.debug(
                 f"PRP_RX-!!!: Potenzieller Flag-Start (letztes Byte) gepuffert: {bytearray2hexstr(rest_data[-1:])}")

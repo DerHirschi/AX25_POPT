@@ -503,7 +503,8 @@ class TestMainWindowCommands(Base):
     def setUp(self):
         super().setUp()
         self.conn = self.core.conns[3] = _ActConn()
-        self.conn.built_by_client = 'net1'  # built by a client below admin: the operator may use it (CORE-86)
+        from core.ui_port.commands import owner_key
+        self.conn.built_by_client = owner_key(self.core, self.client.client_id)     # its own (CORE-86, R72)
         self.core.connection_manager = mock.Mock()
         self.port = mock.Mock()
         self.core.port_manager = SimpleNamespace(ax25_ports={1: self.port}, unblock_all_ports=mock.Mock(),

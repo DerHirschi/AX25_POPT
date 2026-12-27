@@ -14,7 +14,9 @@ Commands (names as OpenBCM filesurf, PLAN_DATEI Anhang A6):
     PUT [name]         upload one file (any protocol; YPUT/WYAPP, BPUT/WPRG, DPUT name it) - SYS login only
     UPL                own uploads waiting in the quarantine (file sysop: all)
     RELEASE <call> <file>  file sysop: move an upload into the current directory of the area
+    RELEASE <call> <file> TO <target>  file sysop: move an upload into the private folder of the target call
     UDEL <file> / UDEL <call> <file>  delete an own upload / (file sysop) any upload
+    UDEL PRIVAT/<file> / UDEL PRIVAT <call> <file>  delete an own private file / (file sysop) any private file
     HELP / ?           this help
     QUIT / EXIT / Q    leave the mode;  //<cmd> runs a normal CLI command
 
@@ -24,6 +26,10 @@ others needs the SYS login and the right 'file_sysop' (RIGHT_FILE_SYSOP; level a
 Rights: the CLI right 'FS'. It is in the levels basic and
 extended, not in the guest list: unknown stations (N54 guest) cannot use FS unless the sysop grants it
 (decision DEV-Koordination, review R19e FT-S8).
+Private files (PRIO 109, share_private.py, ft_cfg share_private_enabled, off by default): the folder of the own
+base call shows up as PRIVAT/ in DIR, CD, GET, INFO, NEW and UDEL - only for private_call() (SYS login, proven
+call, no remote lock, no login brake; SECURITY>FILETRANSFER-23), never over YAPP RI. Foreign folders are never
+visible; for such a station a public folder called PRIVAT in the root is hidden. Private is not confidential.
 YAPP RI (serve_yapp_ri, ft_cfg share_yapp_ri, off by default): a YAPP terminal asks for a file by its path from
 the root without FS; same checks as YGET (right 'FS', limits), answered with the YAPP TX or NR.
 Files are opened without following links and must be the listed ones (share_area.ShareOpener), read up to
@@ -37,7 +43,8 @@ from cfg.log_helpers import safe_text
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from ax25.ax25_ft.share_area import ShareArea, ShareOpener, rel_text
-from ax25.ax25_ft import share_upload
+from ax25.ax25_ft import share_upload, share_private
+from ax25.ax25_ft.share_private import PRIVATE_DIR
 from cfg.ft_cfg import SHARE_MAX_KB
 
 PROTO_AUTOBIN, PROTO_YAPP, PROTO_DIDADIT = 'AutoBin', 'Yapp', 'DIDADIT'
@@ -58,6 +65,54 @@ RIGHT_FILE_SYSOP = 'file_sysop'     # user right: release / delete uploads (with
 LEAVE_CMDS = ('QUIT', 'EXIT', 'Q')
 NEW_LIMIT = 30
 _gets = {}          # base call -> [time of each GET] (all connections, rate limit)
+
+
+def private_call(cli_main, conn) -> str:
+    """
+    PRIO 109 (SECURITY>FILETRANSFER-23 SOLL 1/2): the base call whose private folder this connection may see, ''
+    if none. All of: ft_cfg share_enabled and share_private_enabled; the SYS login of this connection (BaycomAuth,
+    which itself ends with the remote lock and a changed password); the call proven by the common rule
+    (core.routing.local_link.call_unproven and the CLI's call_unproven both False: no alias or reconnect claim, no
+    Telnet guest); no remote lock; no SYS login brake on the call. The folder comes from that call only, never
+    from an input. Fail closed: an error gives ''.
+    """
+    try:
+        cfg = _load_cfg()
+        if not cfg.get('share_enabled') or not cfg.get('share_private_enabled'):
+            return ''
+        auth = getattr(cli_main, '_BaycomAuth_srv', None)
+        if getattr(auth, 'is_auth', False) is not True:
+            return ''
+        from core.routing.local_link import call_unproven
+        if call_unproven(conn) is not False:
+            return ''
+        check = getattr(cli_main, 'call_unproven', None)
+        if not callable(check) or check() is not False:
+            return ''
+        from UserDB.rights_manager import remote_control_locked
+        if remote_control_locked() is not False:
+            return ''
+        call = str(getattr(conn, 'to_call_str', '') or '')
+        from cli.cli_main import BaycomLoginServer
+        if BaycomLoginServer._braked(call) is not False:     # the login brake of the call is on (or unknown)
+            return ''
+        return share_upload.call_dir_name(call)
+    except Exception as ex:
+        logger.warning(f"FT-SHARE: private files refused, proof check failed: {type(ex).__name__}")
+        return ''
+
+
+def _private_name(name: str):
+    """ (True, file name) for 'PRIVAT/<file>' (also '/PRIVAT/<file>', any case), else (False, name) """
+    text = (name or '').strip().replace('\\', '/').lstrip('/')
+    head, sep, rest = text.partition('/')
+    if sep and head.upper() == PRIVATE_DIR:
+        return True, rest.strip()
+    return False, name
+
+
+def _is_private_dir(arg: str) -> bool:
+    return (arg or '').strip().replace('\\', '/').strip('/').upper() == PRIVATE_DIR
 
 
 def _base(call: str) -> str:
@@ -183,6 +238,7 @@ class CliCmdShare(CliModulBase):
             ' BGET <file>   AutoBIN        YGET <file>  YAPP        DGET <file>  DIDADIT\r'
             ' INFO <file>   size and date  NEW [days]   new files\r'
             ' PUT [name]    upload (after SYS login)    UPL          own uploads\r'
+            ' PRIVAT/       own private files (after SYS login, if offered)\r'
             ' QUIT          leave          //<cmd>      CLI command\r')
 
     def __init__(self, cli_main, area=None):
@@ -190,11 +246,43 @@ class CliCmdShare(CliModulBase):
         self._own_state_id = self.STATE_ID
         self._area = area or ShareArea()
         self._rel = ()
+        self._priv = False          # in the own private folder (PRIVAT/), self._rel is () then
         self._prev_state = 1
 
     # ---------------------------------------------------------------- helpers
     def _prompt(self) -> str:
+        if self._priv:
+            return f"\rFS:/{PRIVATE_DIR}>"
         return f"\rFS:{rel_text(self._rel)}>"
+
+    def _mine(self) -> str:
+        """ the proven base call of private files, '' if none (private_call) """
+        return private_call(self._cliMain, self._connection)
+
+    def _private_shown(self, call: str) -> bool:
+        """ PRIVAT/ is listed and can be entered: proven call and at least one file in its folder """
+        return bool(call) and bool(share_private.files(call))
+
+    def _in_private(self) -> str:
+        """ in PRIVAT/: the proven call; '' and back to / when the proof is gone (logout, remote lock ...) """
+        call = self._mine()
+        if not call:
+            self._priv = False
+            self._rel = ()
+        return call
+
+    def _resolve(self, name: str):
+        """ (area, rel, Entry) of a file name (PRIVAT/<file> or in PRIVAT/: the own private folder), or None """
+        private, rest = _private_name(name)
+        if private or self._priv:
+            call = self._in_private() if self._priv else self._mine()
+            if not call:
+                return None
+            area = share_private.area(call)
+            e = area.find_file((), rest if private else name)
+            return (area, (), e) if e is not None else None
+        e = self._area.find_file(self._rel, name)
+        return (self._area, self._rel, e) if e is not None else None
 
     def _enabled(self):
         """ '' or the reason why the area cannot be used """
@@ -276,18 +364,38 @@ class CliCmdShare(CliModulBase):
         return f" # Unknown command {safe_text(cmd)[:12]!r}, HELP for help\r"
 
     def _dir(self, sub: str) -> str:
+        if self._priv:
+            call = self._in_private()
+            if not call:
+                return ' # Directory gone, back to /\r'
+            if sub and sub.strip() not in ('.', '/' + PRIVATE_DIR):
+                return ' # No such directory\r'
+            return self._list(f"/{PRIVATE_DIR}", share_private.files(call))
+        call = self._mine()
+        if call and not self._rel and _is_private_dir(sub):
+            return self._list(f"/{PRIVATE_DIR}", share_private.files(call))
         rel = self._rel
         if sub:
             rel = self._area.cd(rel, sub)
-            if rel is None:
+            if rel is None or (call and rel and _is_private_dir(rel[0])):
                 return ' # No such directory\r'
         entries = self._area.listdir(rel)
         if entries is None:
             self._rel = ()
             return ' # Directory gone, back to /\r'
+        if call and not rel:
+            # PRIO 109: a public folder called PRIVAT is hidden for a station with private files on
+            entries = [e for e in entries if not (e.is_dir and _is_private_dir(e.name))]
+            mine = share_private.files(call)
+            if mine:
+                from ax25.ax25_ft.share_area import Entry
+                entries = [Entry(PRIVATE_DIR, True, 0, max(e.mtime for e in mine), '', 0, 0)] + entries
+        return self._list(rel_text(rel), entries)
+
+    def _list(self, where: str, entries) -> str:
         if not entries:
-            return f" {rel_text(rel)}: empty\r"
-        lines = [f" {rel_text(rel)}:"]
+            return f" {where}: empty\r"
+        lines = [f" {where}:"]
         for e in entries:
             name = e.name if len(e.name) <= 40 else e.name[:39] + '~'
             size = '<DIR>' if e.is_dir else _fmt_size(e.size)
@@ -296,16 +404,30 @@ class CliCmdShare(CliModulBase):
         return '\r'.join(lines) + '\r'
 
     def _cd(self, arg: str) -> str:
+        if self._priv:
+            if (arg or '').strip() in ('..', '/', '\\', ''):
+                self._priv = False
+                self._rel = ()
+                return ' /\r'
+            return ' # No such directory\r'
+        call = self._mine()
+        if call and (not self._rel or (arg or '').strip().startswith('/')) and _is_private_dir(arg):
+            if not self._private_shown(call):
+                return ' # No such directory\r'
+            self._priv = True
+            self._rel = ()
+            return f" /{PRIVATE_DIR}\r"
         rel = self._area.cd(self._rel, arg)
-        if rel is None:
+        if rel is None or (call and rel and _is_private_dir(rel[0])):
             return ' # No such directory\r'
         self._rel = rel
         return f" {rel_text(rel)}\r"
 
     def _info(self, name: str) -> str:
-        e = self._area.find_file(self._rel, name) if name else None
-        if e is None:
+        found = self._resolve(name) if name else None
+        if found is None:
             return ' # No such file\r'
+        e = found[2]
         return f" {e.name}\r Size: {e.size} bytes\r Date: {_fmt_date(e.mtime)}\r"
 
     def _new(self, days: str) -> str:
@@ -313,27 +435,35 @@ class CliCmdShare(CliModulBase):
             d = max(1, min(365, int(days))) if days else 7
         except ValueError:
             d = 7
-        found = self._area.new_files(d, NEW_LIMIT)
+        call = self._mine()
+        found = [(rel_text(rel).rstrip('/'), e) for rel, e in self._area.new_files(d, NEW_LIMIT)
+                 if not (call and rel and _is_private_dir(rel[0]))]
+        if call:
+            since = time.time() - d * 86400
+            found += [(f"/{PRIVATE_DIR}", e) for e in share_private.files(call) if e.mtime >= since]
+            found.sort(key=lambda x: -x[1].mtime)
+            found = found[:NEW_LIMIT]
         if not found:
             return f" # No new files in the last {d} days\r"
         lines = [f" New in the last {d} days:"]
-        for rel, e in found:
-            lines.append(f" {(rel_text(rel).rstrip('/') + '/' + e.name)[:50]:<50} {_fmt_size(e.size):>7}  "
+        for where, e in found:
+            lines.append(f" {(where + '/' + e.name)[:50]:<50} {_fmt_size(e.size):>7}  "
                          f"{_fmt_date(e.mtime)}")
         return '\r'.join(lines) + '\r'
 
     def _get(self, name: str, proto) -> str:
         if not name:
             return ' # File name missing\r'
-        e = self._area.find_file(self._rel, name)
-        if e is None:
+        found = self._resolve(name)
+        if found is None:
             return ' # No such file\r'
+        area, rel, e = found
         conn = self._connection
         if getattr(conn, 'ft_obj', None) is not None:
             return ' # A transfer is running, try again later\r'
         if proto is None:
             proto = PROTO_DIDADIT if getattr(self._stat_identifier, 'didadit', False) else PROTO_AUTOBIN
-        ft, problem = send_entry(self._area, self._rel, e, proto, conn, self._to_call_str)
+        ft, problem = send_entry(area, rel, e, proto, conn, self._to_call_str)
         if ft is None:
             return f" # {problem}\r"
         return f" # Sending {e.name} ({e.size} bytes) with {proto}\r"
@@ -380,7 +510,15 @@ class CliCmdShare(CliModulBase):
         if not self._file_sysop():
             return ' # Only for the file sysop (SYS login)\r'
         if len(parts) < 2:
-            return ' # RELEASE <call> <file>\r'
+            return ' # RELEASE <call> <file> [TO <call>]\r'
+        if len(parts) >= 4 and parts[-2].upper() == 'TO':
+            if not _load_cfg().get('share_private_enabled'):
+                return ' # Private files are not enabled\r'
+            target = share_upload.call_dir_name(parts[-1])
+            ok, text = share_private.release_to(parts[0], self._rest(parts[1:-2]), target)
+            if not ok:
+                return f" # {text}\r"
+            return f" # Released for {target} as {PRIVATE_DIR}/{text}\r"
         ok, text = share_upload.release(parts[0], self._rest(parts[1:]), self._area, self._rel)
         if not ok:
             return f" # {text}\r"
@@ -389,6 +527,9 @@ class CliCmdShare(CliModulBase):
     def _udel(self, parts) -> str:
         if not parts:
             return ' # UDEL <file>\r'
+        private, rest = _private_name(self._rest(parts))
+        if private or self._priv or (len(parts) >= 3 and parts[0].upper() == PRIVATE_DIR):
+            return self._udel_private(parts, rest if private else '')
         if self._file_sysop() and len(parts) >= 2 and share_upload.call_dir_name(parts[0]) \
                 and share_upload.list_uploads(parts[0]):
             call, name = parts[0], self._rest(parts[1:])
@@ -398,6 +539,22 @@ class CliCmdShare(CliModulBase):
             return ' # Only after the login (SYS)\r'
         ok, text = share_upload.discard(call, name)
         return ' # Deleted\r' if ok else f" # {text}\r"
+
+    def _udel_private(self, parts, name: str) -> str:
+        """ UDEL PRIVAT/<file> (or UDEL <file> in PRIVAT/): own private file; UDEL PRIVAT <call> <file>: file sysop """
+        if not name and not self._priv and parts[0].upper() == PRIVATE_DIR:
+            if not self._file_sysop() or not _load_cfg().get('share_private_enabled'):
+                return ' # Only for the file sysop (SYS login)\r'
+            call, name = share_upload.call_dir_name(parts[1]), self._rest(parts[2:])
+            if not call:
+                return ' # UDEL PRIVAT <call> <file>\r'
+        else:
+            call = self._in_private() if self._priv else self._mine()
+            if not call:
+                return ' # No such file\r'
+            name = name or self._rest(parts)
+        ok, _text = share_private.discard(call, name)
+        return ' # Deleted\r' if ok else ' # No such file\r'
 
     # ----------------------------------------------------------- CLI state 30
     def share_state(self):
@@ -431,6 +588,7 @@ class CliCmdShare(CliModulBase):
 
     def cleanup(self):
         self._rel = ()
+        self._priv = False
         if self._connection is not None:
             share_upload.cancel_grant(self._connection)
         self._leave()

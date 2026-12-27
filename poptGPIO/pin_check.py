@@ -35,23 +35,92 @@ OWN_CONSUMER = 'popt'
 _PINCTRL_FUNC = re.compile(r'^\s*(\d+):\s*(\S+).*?//\s*(.*?)\s*$')
 
 
-def pinctrl_alt(pin: int, run=subprocess.run):
-    """ 'a0 SDA1' if pinctrl shows an ALT function for the pin, else None. Read only. """
+def pinctrl_func(pin: int, run=subprocess.run):
+    """ (readable, ALT function or None) as pinctrl shows the pin: (True, 'a0 SDA1'), (True, None) = plain GPIO
+        (in, out, none), (False, None) = not known (no pinctrl, no answer). Read only. """
     if not shutil.which('pinctrl'):
-        return None
+        return False, None
     try:
         proc = run(['pinctrl', 'get', str(int(pin))], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                    universal_newlines=True, timeout=2.0)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return None
+        return False, None
     m = _PINCTRL_FUNC.match(proc.stdout or '')
     if not m or int(m.group(1)) != int(pin):
-        return None
+        return False, None
     func = m.group(2)
+    if func in ('ip', 'op', 'no'):          # input, output, none: plain GPIO
+        return True, None
     if not re.match(r'^a\d$', func):
-        return None
+        return False, None                  # an answer it cannot read is never plain GPIO (KOORDINATION 27.12.)
     name = m.group(3).split('=', 1)[-1].strip()
-    return f"{func} {name}".strip()
+    return True, f"{func} {name}".strip()
+
+
+_RASPI_GPIO = re.compile(r'^\s*GPIO\s+(\d+):.*?\bfunc=(\S+)')
+_PINMUX = re.compile(r'^pin\s+(\d+)\s+\([^)]*\):\s*(.*)$')
+PINMUX_GLOB = '/sys/kernel/debug/pinctrl/*bcm2*/pinmux-pins'     # SoC pin controller of the Pi (debugfs)
+
+
+def raspi_gpio_func(pin: int, run=subprocess.run):
+    """ (readable, ALT function or None) from 'raspi-gpio get <pin>' (older Pi OS): func=INPUT/OUTPUT is plain
+        GPIO, any other func (PWM0, SDA1, PCM_CLK) the ALT function. Read only. """
+    if not shutil.which('raspi-gpio'):
+        return False, None
+    try:
+        proc = run(['raspi-gpio', 'get', str(int(pin))], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   universal_newlines=True, timeout=2.0)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False, None
+    m = _RASPI_GPIO.match(proc.stdout or '')
+    if not m or int(m.group(1)) != int(pin):
+        return False, None
+    func = m.group(2)
+    return (True, None) if func.upper() in ('INPUT', 'OUTPUT') else (True, func)
+
+
+def debugfs_func(pin: int, pattern=PINMUX_GLOB):
+    """ (readable, ALT function or None) from the kernel's pinmux-pins in debugfs (only if readable without
+        root): only 'function <f>' other than gpio counts, as the ALT function. pinmux-pins knows only what a
+        kernel driver claimed: an ALT the firmware set (config.txt gpio=12=a0, HAT EEPROM) shows as UNCLAIMED, so
+        an unclaimed mux is not readable (SECURITY>DIREWOLF-13 SOLL 2). Read only. """
+    import glob
+    for path in sorted(glob.glob(pattern))[:2]:
+        try:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                text = f.read(256 * 1024)
+        except OSError:
+            continue
+        for line in text.splitlines():
+            m = _PINMUX.match(line.strip())
+            if not m or int(m.group(1)) != int(pin):
+                continue
+            func = re.search(r'\bfunction\s+(\S+)', m.group(2))
+            if func and not func.group(1).startswith('gpio'):
+                return True, func.group(1)
+            return False, None
+    return False, None
+
+
+def pin_function(pin: int, run=subprocess.run, pinmux=PINMUX_GLOB, ways=('pinctrl', 'raspi-gpio', 'debugfs')):
+    """ (readable, ALT function or None) from ALL ways that read the pin: pinctrl, raspi-gpio, debugfs pinmux
+        (KOORDINATION 27.12.). Any way that shows an ALT function wins; plain GPIO only if at least one way read
+        the pin and none shows an ALT; a way with an error or an answer it cannot parse counts as not readable,
+        never as GPIO. Read only, fixed commands and paths """
+    read = dict(pinctrl=lambda: pinctrl_func(pin, run), debugfs=lambda: debugfs_func(pin, pinmux))
+    read['raspi-gpio'] = lambda: raspi_gpio_func(pin, run)
+    readable = False
+    for way in ways:
+        ok, alt = read[way]()
+        if ok and alt:
+            return True, alt
+        readable = readable or ok is True
+    return readable, None
+
+
+def pinctrl_alt(pin: int, run=subprocess.run):
+    """ 'a0 SDA1' if pinctrl shows an ALT function for the pin, else None. Read only. """
+    return pinctrl_func(pin, run)[1]
 
 
 def pin_warnings(pin: int, state=None) -> list:
@@ -70,6 +139,14 @@ def pin_warnings(pin: int, state=None) -> list:
 
 
 REFUSE_KINDS = ('dcd',)     # P99 B: the GPIO DCD input of a port - the pin setup refuses, no question
+TAKEN_KINDS = ('bus', 'alt', 'busy', 'unknown')    # R72: taken after a yes (pin_conf['taken_despite']); 'unknown':
+#                                                    the sysop released it for remote GPIO with its state not readable
+
+
+def taken_despite(warnings) -> list:
+    """ the kinds of warnings the sysop said yes to (pin setup), for pin_conf['taken_despite']: a pin taken from
+        an ALT function or another holder is never switched from remote (edge_service.remote_conflicts) """
+    return sorted({w[0] for w in warnings or () if w and w[0] in TAKEN_KINDS})
 
 
 def refused(warnings) -> bool:

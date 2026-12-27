@@ -283,13 +283,14 @@ def _measure(core, call, port_id):
     _post(core, 'measure', _call(call), _port(port_id))
 
 
-@command('routing.disconnect', role='operator', key='call', local_only=True, args={'call': str, 'port_id': int})
+# node links and L4 circuits concern the whole net, not one operator's session: admin only (KOORDINATION F3, R72)
+@command('routing.disconnect', role='admin', key='call', local_only=True, args={'call': str, 'port_id': int})
 def _disconnect(core, call, port_id):
     """ disconnect the link to a neighbour """
     _post(core, 'disconnect', _call(call), _port(port_id))
 
 
-@command('routing.circuit_disc', role='operator', key='circuit', local_only=True, args={'circuit': int})
+@command('routing.circuit_disc', role='admin', key='circuit', local_only=True, args={'circuit': int})
 def _circuit_disc(core, circuit):
     """ disconnect an L4 circuit (its index in the snapshot's circuits) """
     if isinstance(circuit, bool) or not 0 <= circuit < 4096:
@@ -353,11 +354,13 @@ def _l4_connect(core, client, own_call, dest):
     if admin:
         session, msg = engine.l4_connect(own, dest)
     else:
-        with blocked(client):
+        from core.ui_port.commands import owner_key
+        owner = owner_key(core, client)
+        with blocked(owner):
             session, msg = engine.l4_connect(own, dest)
         if session is not None:
             from core.auto_login_gate import mark
-            mark(session, client)           # its CLI may come later (cliMain._auto_login_allowed reads it)
+            mark(session, owner)           # its CLI may come later (cliMain._auto_login_allowed reads it)
     if session is None:
         raise JobFailed(str(msg or 'no connection'))
     ch = getattr(session, 'ch_index', None)

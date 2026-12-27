@@ -180,13 +180,15 @@ class TestWindowCommands(unittest.TestCase):
         admin = {'routing.axip_unlock', 'routing.check_set', 'routing.flap_damp_set', 'routing.debug_set',
                  'routing.check_block', 'routing.link_set', 'routing.link_put', 'routing.link_delete',
                  'routing.peer_l4para', 'routing.config_apply',
-                 'routing.debug_bundle', 'routing.audit_set'}
+                 'routing.debug_bundle', 'routing.audit_set',
+                 'routing.disconnect', 'routing.circuit_disc'}     # node links / L4 circuits: admin (R72 F3)
         mine = {n: c for n, c in COMMANDS.items() if n.startswith('routing.')}
         self.assertTrue(admin <= set(mine))
         for name, cmd in mine.items():
             self.assertEqual(cmd.role, 'admin' if name in admin else 'operator', name)
             self.assertTrue(cmd.local_only, name)
-        for name in admin - {'routing.axip_unlock'} | {'routing.trace', 'routing.ip_ping', 'routing.l4_connect'}:
+        quick = {'routing.axip_unlock', 'routing.disconnect', 'routing.circuit_disc'}
+        for name in admin - quick | {'routing.trace', 'routing.ip_ping', 'routing.l4_connect'}:
             self.assertTrue(mine[name].slow, name)
 
     def test_simple_actions_post_to_the_worker(self):

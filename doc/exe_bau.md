@@ -39,6 +39,9 @@ geprüft ist, oder wenn die Vorlage nicht mehr zum Code passt.
 
 1. Python 3.8 oder neuer installieren und im PoPT-Ordner die Pakete aus `requirements.txt` einrichten, so wie
    für den normalen Betrieb. PoPT muss mit `python PoPT.py` laufen, bevor man die exe baut.
+   Für MQTT / Home Assistant kommt paho-mqtt mit in die exe: auf dem Baurechner zusätzlich
+   `pip install "paho-mqtt>=2.1,<2.2"` (2.1 ist die letzte Version für Python 3.8). Die Vorlage nennt die
+   paho-Module; fehlt paho beim Bauen, läuft die exe ohne MQTT (Hinweis in der Einstellungsprüfung).
 2. `pyinstaller` und `auto-py-to-exe` mit pip installieren.
 3. Im PoPT-Ordner `python tools/exe_hiddenimports.py --write-local` ausführen.
 4. auto-py-to-exe starten, unter „Settings“ die Funktion „Import Config From JSON File“ wählen und
@@ -71,6 +74,10 @@ ausführen. Das Ergebnis liegt in `dist/PoPT/`. Die Ordner `build/` und `dist/` 
 - Kurztest: starten, Einrichtung durchlaufen, mit einem Port verbinden, in der Node-CLI `H` eingeben, die
   Statistik öffnen, ein Spiel starten, die Weboberfläche einschalten und ihre Startseite aufrufen. Läuft das,
   sind die dynamisch geladenen Teile und die Dateien drin.
+- Fern-GUI (nur Windows, auf der Win-VM): Im laufenden PoPT „Mit entferntem PoPT verbinden …“ wählen. Das
+  Fernfenster muss weiterlaufen, wenn das lokale PoPT endet. Dasselbe aus den Quellen in einer Konsole
+  (`python PoPT.py`): Das Fernfenster muss Strg+C in dieser Konsole und das Schließen der Konsole überleben
+  (eigene Prozessgruppe ohne Konsole, `gui/remote_connect/remote_launch.py`).
 - Optionale Pakete (z. B. für Meshtastic, Sprachausgabe oder MySQL) kommen nur in die exe, wenn sie beim Bau
   installiert waren.
 

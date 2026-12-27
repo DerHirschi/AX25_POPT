@@ -40,6 +40,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'DXMODE':  '',                          # DX mode on/off/state (PRIO 53 X-G1, DEV-Core)
     'PIPE':    '',                          # pipe state, read only (PRIO 60 D2, DEV-Core)
     'RULE':    '',                          # fire 'cli' automation rules (B2/A19, DEV-Plan-Automation)
+    'GPIO':    '',                          # remote GPIO (PRIO 106, DEV-PRP); the handler needs gpio_read/_set too
     # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1): HOLD OK/DEL/UNDO check release/discard in the handler
     'HOLD':    'bbs_hold_view',
     'LH':      'bbs_hold_view',
@@ -71,6 +72,14 @@ CLI_FUNCTION_RIGHTS = {
     'sched_admin':            'Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
     'beacon_sysop':           'Baken setzen und ändern ohne SYS (beacon_sysop)',
     'udb_get':                'User-DB als Datei holen: UDB GET (udb_get)',     # PRIO 91 S3f
+}
+
+# R72 PRIO 106 Fern-GPIO (KOORDINATION): rights given only to one call - in the rights tab of its user DB entry,
+# never in a level (the level editor does not offer them, a level that names them gives nothing: core/rights
+# explicit_only), only after the login. Switching needs both
+CLI_EXPLICIT_RIGHTS = {
+    'gpio_read': 'GPIO lesen, nur dieses Rufzeichen (gpio_read)',
+    'gpio_set':  'GPIO schalten, nur dieses Rufzeichen, mit gpio_read (gpio_set)',
 }
 
 CLI_DEF_CMD_CONV  = []     # the converse engine reads every line itself (TNN names, R42 gap audit)

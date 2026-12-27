@@ -24,7 +24,7 @@ from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
-from prp.prp_shell import host, keys, root_allowed, shell_enabled, transcript_on
+from prp.prp_shell import host, keys, limits, root_allowed, shell_enabled, transcript_on
 from prp.prp_shell import switch
 
 AREA = 'prp_cfg'
@@ -78,7 +78,8 @@ def shell_state(core):
     out = {'on': shell_enabled(cfg), 'calls': [str(c) for c in (cfg.get('admin_shell_calls') or [])
                                                if isinstance(c, str)],
            'root_ok': root_allowed(cfg), 'transcript': transcript_on(cfg), 'platform_ok': host.platform_ok(),
-           'macos': host.is_macos(), 'root': host.is_root(), 'warnings': _warnings(False)}
+           'macos': host.is_macos(), 'root': host.is_root(), 'warnings': _warnings(False),
+           'limits': limits(cfg)}
     try:
         store = _store()
         out['usable'] = bool(store.usable)
@@ -119,13 +120,18 @@ def shell_check(core):
 
 
 @command('prp.shell_set', role='admin', slow=True, local_only=True, key='', result=True,
-         args={'on': (bool, None), 'calls': (list, None), 'root_ok': (bool, None), 'transcript': (bool, None)})
-def shell_set(core, on=None, calls=None, root_ok=None, transcript=None):
-    """ the console switches and the call list (D.2: only here and on the command line); audit prp_shell """
+         args={'on': (bool, None), 'calls': (list, None), 'root_ok': (bool, None), 'transcript': (bool, None),
+               'idle_min': (int, None), 'session_h': (int, None), 'out_kb': (int, None), 'rate_pct': (int, None)})
+def shell_set(core, on=None, calls=None, root_ok=None, transcript=None, idle_min=None, session_h=None, out_kb=None,
+              rate_pct=None):
+    """ the console switches, the call list and the four limits (D.2: only here); audit prp_shell """
     from core.ui_port.cfg_port import _cfg_set
     version, old = _cfg().get_area(AREA)
+    given = {'admin_shell_idle_min': idle_min, 'admin_shell_session_h': session_h, 'admin_shell_out_kb': out_kb,
+             'admin_shell_rate_pct': rate_pct}
     try:
-        new = switch.changed(old, on=on, calls=calls, root_ok=root_ok, transcript=transcript)
+        new = switch.changed(old, on=on, calls=calls, root_ok=root_ok, transcript=transcript,
+                             limits={k: v for k, v in given.items() if v is not None})
     except ValueError as ex:
         raise JobFailed(f'prp.shell_set: {ex}') from None
     _cfg_set(core, AREA, new, version)

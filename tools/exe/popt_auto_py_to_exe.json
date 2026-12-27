@@ -323,6 +323,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.gpio_fields"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.guestbook_cfg"
     },
     {
@@ -340,6 +344,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.mail_srv_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.mqtt_cfg"
     },
     {
       "optionDest": "hiddenimports",
@@ -464,6 +472,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.mh"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.mqtt"
     },
     {
       "optionDest": "hiddenimports",
@@ -607,6 +619,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_mqtt"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_msgcenter"
     },
     {
@@ -676,6 +692,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_wizard_check"
     },
     {
       "optionDest": "hiddenimports",
@@ -772,6 +792,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cli.cli_commands.cli_cmd_game"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_gpio"
     },
     {
       "optionDest": "hiddenimports",
@@ -1303,6 +1327,50 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "paho"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.client"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.enums"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.matcher"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.packettypes"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.properties"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.publish"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.reasoncodes"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.subscribe"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "paho.mqtt.subscribeoptions"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "poptGPIO.gpio_ui_port"
     },
     {
@@ -1311,7 +1379,15 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "prp.prp_gpio.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "prp.prp_shell.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "prp.prp_ui.hub"
     },
     {
       "optionDest": "hiddenimports",

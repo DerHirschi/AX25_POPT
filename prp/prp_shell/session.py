@@ -63,9 +63,13 @@ def shell_env() -> dict:
 
 
 def group_members(pgid: int, exclude: int) -> list:
-    """ pids of the processes in process group pgid (Linux /proc), without exclude """
+    """ pids of the processes in process group pgid (Linux /proc; elsewhere ps, A6), without exclude """
+    try:
+        names = os.listdir('/proc')
+    except OSError:                     # no /proc (macOS, BSD): ps lists the groups
+        return _group_members_ps(pgid, exclude)
     out = []
-    for name in os.listdir('/proc'):
+    for name in names:
         if not name.isdigit() or int(name) == exclude:
             continue
         try:
@@ -80,6 +84,39 @@ def group_members(pgid: int, exclude: int) -> list:
     return out
 
 
+def _group_members_ps(pgid: int, exclude: int) -> list:
+    """ A6 (R72 bug hunt): the members of pgid from 'ps -A -o pid=,pgid=' (POSIX); an error: none (nothing is
+    signalled, the shell is never hit by mistake) """
+    try:
+        listing = subprocess.run(['ps', '-A', '-o', 'pid=,pgid='], capture_output=True, timeout=5,
+                                 check=False).stdout.decode('ascii', 'replace')
+    except (OSError, subprocess.SubprocessError) as ex:
+        log_throttled(logger, logging.WARNING, ('prp_shell_ps', type(ex).__name__),
+                      f"PRP shell: processes not listed ({type(ex).__name__}), nothing interrupted")
+        return []
+    out = []
+    for row in listing.splitlines():
+        parts = row.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            pid, grp = int(parts[0]), int(parts[1])
+            if grp == pgid and pid != exclude:
+                out.append(pid)
+    return out
+
+
+PIPE_BUF_MIN = 512                  # POSIX minimum (macOS, BSD); Linux has 4096
+
+
+def pipe_buf(fd) -> int:
+    """ SECURITY>PRP-79 SOLL 1: the bytes one write to the pipe fd puts in whole or not at all; unknown: the
+    POSIX minimum """
+    try:
+        n = int(os.fpathconf(fd, 'PC_PIPE_BUF'))
+    except (OSError, ValueError, TypeError, AttributeError):    # no pathconf there: the safe minimum
+        return PIPE_BUF_MIN
+    return n if n >= PIPE_BUF_MIN else PIPE_BUF_MIN
+
+
 class ShellSession:
     def __init__(self, owner: str, idle_s: float, session_s: float, out_max: int, clock=time.monotonic):
         self.owner = owner
@@ -91,6 +128,7 @@ class ShellSession:
         self._buf = bytearray()
         self._line_out = 0              # bytes of the current command line taken into the buffer
         self.dropped = 0                # bytes dropped for the current command line
+        self._drop_told = 0             # A2: of these, already reported in an answer
         self.started = self.last_input = clock()
         self.ended = ''                 # reason once the shell ended
         self.proc = None
@@ -102,6 +140,9 @@ class ShellSession:
         self.proc = subprocess.Popen(SHELL_ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, cwd=os.path.expanduser('~'), env=shell_env(),
                                      start_new_session=True, close_fds=True, bufsize=0)
+        # A7 (R72 bug hunt): a command that never reads its input must not block the receive thread (the server
+        # writes under its lock): input does not wait; a line goes whole or not at all (write_line: at most PIPE_BUF)
+        os.set_blocking(self.proc.stdin.fileno(), False)
         self._reader = threading.Thread(target=self._read, name='PRP-Shell-Read', daemon=True)
         self._reader.start()
         return self
@@ -160,16 +201,33 @@ class ShellSession:
             return reason
         if self.ended:
             return 'shell ended'
+        data = line.encode('utf-8') + b'\n'
+        try:
+            fd = self.proc.stdin.fileno()
+        except (OSError, ValueError, AttributeError):
+            return 'shell not reachable'
+        # SECURITY>PRP-79 SOLL 1: only up to PIPE_BUF a non-blocking write is whole or nothing (macOS: 512 bytes,
+        # 256 characters of UTF-8 may be 1025): a longer line is refused, never half of it written
+        if len(data) > pipe_buf(fd):
+            return 'line too long'
         with self._lock:
             self._line_out = 0
-            self.dropped = 0
+            self.dropped = self._drop_told = 0
         try:
-            self.proc.stdin.write(line.encode('utf-8') + b'\n')
-            self.proc.stdin.flush()
+            n = os.write(fd, data)
+        except BlockingIOError:
+            return 'input not read'          # A7: the running command does not read its input; ctrl-C helps
         except (OSError, ValueError) as ex:
             log_throttled(logger, logging.INFO, ('prp_shell_write', type(ex).__name__),
                           f"PRP shell: input not written ({type(ex).__name__})")
             return 'shell not reachable'
+        if n != len(data):
+            # cannot happen below PIPE_BUF; if it does, half a line is in the shell and the next input would
+            # complete it to another command: the shell ends (fail closed)
+            log_throttled(logger, logging.WARNING, 'prp_shell_part_write',
+                          f"PRP shell: input written in part ({n} of {len(data)} bytes), shell ends")
+            self.close(END_ERROR)
+            return 'shell ended'
         self.last_input = self._clock()
         return ''
 
@@ -177,6 +235,9 @@ class ShellSession:
         """ SIGINT to the running commands (group members except the shell); -> number signalled """
         if self.ended or self.proc is None:
             return 0
+        with self._lock:                # A4: what the interrupted command wrote and is not sent yet is dropped
+            self.dropped += len(self._buf)
+            self._buf.clear()
         n = 0
         for pid in group_members(self.proc.pid, exclude=self.proc.pid):
             try:
@@ -197,11 +258,15 @@ class ShellSession:
             return len(self._buf)
 
     def take(self, max_bytes: int) -> tuple:
-        """ -> (output bytes up to max_bytes, more waiting, bytes dropped for the current line) """
+        """ -> (output bytes up to max_bytes, more waiting, bytes dropped since the last answer (A2: each drop is
+        reported once, D.7)); output taken counts as activity for the idle time (A3, D.10) """
         with self._lock:
             data = bytes(self._buf[:max(0, int(max_bytes))])
             del self._buf[:len(data)]
-            return data, bool(self._buf), self.dropped
+            new_drop, self._drop_told = self.dropped - self._drop_told, self.dropped
+            if data:
+                self.last_input = self._clock()
+            return data, bool(self._buf), new_drop
 
     # ------------------------------------------------------------------ limits
     def timeouts(self) -> str:
