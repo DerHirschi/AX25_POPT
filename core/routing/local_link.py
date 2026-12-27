@@ -165,7 +165,8 @@ def connect(engine, conn, dest: str):
     return uplink, ''
 
 
-def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1, dest: str = None, popt=None):
+def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1, dest: str = None, popt=None,
+                     auto_login: bool = True):
     """R48 (KOORDINATION>BBS-74 c): the BBS forward 'over the own node' (as under TNN: box -> node -> 'C P').
     A local link from the station `own_call` (the box) into the node station, without a user connection: the
     uplink side is the box's own outgoing session (the forward task sends the connect script over it and the BBS
@@ -174,7 +175,8 @@ def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1,
     N191 (R71, GUI 'local (internal)'): dest = a station of this PoPT (call or alias, find_station) instead of the
     node; then no onward_detect (no connect script), and engine may be None (no node configured: popt given).
     Refused: unknown target, switched off, without CLI (NO_TARGET_CLI), caller = target, a running local link of
-    the same pair. Returns (uplink session, '') or (None, text)."""
+    the same pair. auto_login False: the uplink never sends a stored SYS password (a GUI operator, N191: sysop
+    rights at the target only by the normal login there). Returns (uplink session, '') or (None, text)."""
     from cfg.popt_config import POPT_CFG
     node_call = str(getattr(engine, 'node_call', '') or '') if engine is not None else ''
     node_alias = str(getattr(engine, 'alias', '') or '') if engine is not None else ''
@@ -213,7 +215,7 @@ def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1,
     try:
         # our own station: its call is proven (no claimed call, no guest)
         target = LocalLinkSession(popt, dest_call=own, own_call=node['call'], port_id=port_id, incoming=True)
-        uplink = LocalLinkSession(popt, dest_call=node['call'], own_call=own, port_id=port_id)
+        uplink = LocalLinkSession(popt, dest_call=node['call'], own_call=own, port_id=port_id, auto_login=auto_login)
     except Exception as ex:
         logger.error(f'Local link {own}>{node["call"]} (outgoing): cannot create session: {ex}', exc_info=True)
         return None, fail

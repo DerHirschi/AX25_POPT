@@ -89,11 +89,12 @@ def _userdb_set_encoding(core, call, encoding):
 
 @command('chan.connect', role='operator', local_only=True,
          args={'ch_id': int, 'dest_call': str, 'own_call': str, 'via': (list, []), 'port_id': int,
-               'axip_host': (str, ''), 'axip_port': (int, 0), 'local': (bool, False)})
-def _chan_connect(core, ch_id, dest_call, own_call, via, port_id, axip_host, axip_port, local):
+               'axip_host': (str, ''), 'axip_port': (int, 0), 'local': (bool, False)}, with_client=True)
+def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_host, axip_port, local):
     """ outgoing connection on a channel, path as given (exclusive: no MH lookup), like the connect dialog.
         A refusal ('Busy', invalid port, no AXIP address, a digi twice ...) is JobFailed with the core's text.
-        local: over the local interlink to another station of this PoPT (N191), same role as any connect """
+        local: over the local interlink to another station of this PoPT (N191), same role as any connect; only the
+        GUI role admin lets the uplink send a stored SYS password (auto login), an operator logs in by hand there """
     if ch_id < 1:
         raise ValueError(f'channel {ch_id}: from 1')
     if local:
@@ -101,7 +102,8 @@ def _chan_connect(core, ch_id, dest_call, own_call, via, port_id, axip_host, axi
             raise ValueError('local connect: no port, via or AXIP address (port_id -1)')
         from core.routing.local_link import connect_outgoing
         engine = getattr(core, 'get_routing_engine', lambda: None)()
-        uplink, msg = connect_outgoing(engine, own_call, channel=ch_id, dest=dest_call, popt=core)
+        uplink, msg = connect_outgoing(engine, own_call, channel=ch_id, dest=dest_call, popt=core,
+                                       auto_login=_client_role(core, client) == 'admin')
         if uplink is None:
             raise JobFailed(str(msg or 'local connect refused').strip())
         return
@@ -112,6 +114,16 @@ def _chan_connect(core, ch_id, dest_call, own_call, via, port_id, axip_host, axi
         axip_add=(axip_host, axip_port) if axip_host else ('', 0), exclusive=True, link_conn=None, channel=ch_id)
     if not conn:
         raise JobFailed(str(msg or 'connect refused').strip())
+
+
+def _client_role(core, client) -> str:
+    """ the role the core gave the calling client ('' if unknown: then no auto login, fail closed) """
+    try:
+        from core.ui_port.clients import registry
+        rec = registry(core).get(client)
+        return str(getattr(rec, 'role', '') or '') if rec is not None else ''
+    except Exception:     # noqa: BLE001  fail closed: no role known means no stored password goes out
+        return ''
 
 
 @query('local_stations', role='operator', local_only=True)

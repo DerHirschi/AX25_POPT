@@ -24,8 +24,11 @@ class LocalLinkSession(NetRomL4Session):
     net_label = 'local'
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, incoming: bool = False,
-                 fixed_rights_level: str = '', call_unproven: bool = False):
+                 fixed_rights_level: str = '', call_unproven: bool = False, auto_login: bool = True):
         self._call_unproven = call_unproven is True     # C5: the user's call was only claimed before this link
+        # N191 (KOORDINATION, SECURITY>CORE-83): a local connect of a GUI operator never sends the stored SYS
+        # password (UserDB sys_pw_autologin) - set before the CLI is built, cliMain._auto_login_allowed reads it
+        self.auto_login_off = auto_login is not True
         self._wire = None                   # the other side of the local link
         self._wire_rx = ByteArrayBuffer()   # data from the other side (any thread -> cron)
         self._wire_end = ''                 # set by the other side when it has ended

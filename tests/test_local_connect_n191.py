@@ -154,11 +154,51 @@ class TestFacade(Base):
     def setUp(self):
         Base.setUp(self)
         self.popt.get_routing_engine = lambda: self.eng
+        from core.ui_port.clients import ClientRegistry
+        self.popt.ui_clients = ClientRegistry()
+        self.operator = self.popt.ui_clients.register('local', 'operator').id
+        self.admin = self.popt.ui_clients.register('local', 'admin').id
 
-    def connect(self, **kw):
+    def connect(self, client=None, **kw):
         args = dict(ch_id=4, dest_call=BOX, own_call=TERM, via=[], port_id=-1, axip_host='', axip_port=0, local=True)
         args.update(kw)
-        return conn_port._chan_connect(self.popt, **args)
+        return conn_port._chan_connect(self.popt, client or self.operator, **args)
+
+    def uplink(self):
+        return [s for s in self.channels if not s.is_incoming_conn][-1]
+
+    def auto_login_allowed(self, session):
+        """ what the CLI of our side decides about sending a stored SYS password (cliMain._auto_login_allowed) """
+        from cli.cli_main.cliMain import DefaultCLI
+        probe = object.__new__(DefaultCLI)
+        probe._connection = session
+        probe._logTag = 'test: '
+        probe._to_call_str = session.to_call_str
+        return probe._auto_login_allowed()
+
+    def test_operator_no_auto_login_admin_with(self):
+        """ KOORDINATION decision (SECURITY>CORE-83): only the GUI role admin lets the stored SYS password go out
+        (UserDB sys_pw_autologin); an operator arrives as a normal user and logs in by hand """
+        self.connect(client=self.operator)
+        op = self.uplink()
+        self.assertTrue(op.auto_login_off)
+        self.assertFalse(self.auto_login_allowed(op))
+        op.conn_disco()
+        self.run_core()
+        self.connect(client=self.admin)
+        adm = self.uplink()
+        self.assertIsNot(adm, op)
+        self.assertFalse(adm.auto_login_off)
+        self.assertTrue(self.auto_login_allowed(adm))
+
+    def test_unknown_client_no_auto_login(self):
+        self.connect(client='local999')
+        self.assertTrue(self.uplink().auto_login_off)
+
+    def test_other_ways_keep_auto_login(self):
+        """ the BBS forward over the node and a node CLI local link are not touched """
+        uplink, _err = local_link.connect_outgoing(self.eng, BOX, channel=11)
+        self.assertFalse(uplink.auto_login_off)
 
     def test_chan_connect_local(self):
         self.connect()

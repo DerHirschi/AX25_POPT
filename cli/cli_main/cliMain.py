@@ -1123,6 +1123,8 @@ class DefaultCLI(object):
             r18 rule (review R19 MUSS 1). """
         if not self._is_outgoing():
             return False
+        if getattr(self._connection, 'auto_login_off', False) is True:
+            return False                # N191: local connect of a GUI operator (not admin): login by hand only
         if self.conn_call_unproven():   # R43: call taken over by an alias or a 'reconnected to' line
             return False
         try:                            # WEITER_CONNECT 3.4 step 5: after any switch by a node line, never
