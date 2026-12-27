@@ -258,6 +258,9 @@ class PRPSettings(ttk.Frame):
         self.ui_section.save_into(cfg)
         keep_console_values(self._shell_proxy, cfg)     # PRIO 104: the tab never changes the console
         with cfg_tx(self) as tx:
+            # R72 PRIO 106: the switch of remote GPIO belongs to the GPIO page - the value of this transaction (that
+            # page may have set it in the same OK), never the mirror's older copy
+            cfg['ui_gpio_enabled'] = dict(tx.prp_cfg or {}).get('ui_gpio_enabled', cfg.get('ui_gpio_enabled', False))
             tx.set_prp_cfg(cfg)
         return True
 

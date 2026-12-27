@@ -1,0 +1,418 @@
+"""
+R72 PRIO 106 (sketch SKIZZE_FERN_GPIO.md 1 and 7, PRP_GPIO.md 5 and 6): frame "Remote GPIO (peer stations)" on the
+settings page GPIO (gui/settings/guiGPIO_Settings.py). Logic and checks: the Tk-free gui/settings/gpio_remote_model.py.
+
+- "Allow remote GPIO" = prp_cfg['ui_gpio_enabled'] (off by default), a warning question before it goes on.
+- One pin at a time (a pin chooser, no table: no scrolling at 1280 x 720): read / switch remotely, the limits, the
+  name, and the same for MQTT; next to it that the start value is the rest value.
+- Why remote_set / mqtt_switch cannot be ticked: remote_gpio.release_problems with the inputs of the core's computer
+  from the facade - gpio.pin_live per pin and ext.dw_gpio_pins, both slow queries, asked asynchronously
+  (core_link.query_then; test_gui_slow_query_async). Until they answered the line says not checked yet, and only the
+  reasons already known refuse a tick.
+- 'unknown' (pin state not readable) can be confirmed at the core's computer: "Release anyway ..." with a clear
+  warning, stronger for the usual bus pins (remote_gpio.USUAL_BUS_PINS); saved as taken_despite 'unknown'
+  (remote_gpio.confirm_unknown). taken_despite is otherwise kept exactly as stored.
+- From the remote GUI only closing (core rule net_admin.gpio_local_only_hits): what is off stays greyed, limits may
+  only go down; the one-line reason says so.
+- Keys and rights stay where they are: buttons to Settings > PRP ("PRP over UI") and to the rights editor.
+Saved with the settings window (save, OK) through the window's config transaction (cfg_tx).
+"""
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+from cfg.logger_config import logger
+from gui.settings import core_link
+from gui.settings import gpio_remote_model as model
+from gui.settings.cfg_write import cfg_tx
+from gui.settings.port_settings.common import state_color
+
+STATUS_WRAP = 900
+ENTRY_NUM = 7
+ENTRY_NAME = 10
+GAP = 8                 # between the columns of the pin grid (Ukrainian in the narrow room, vps fonts)
+
+
+class RemoteGpioFrame(ttk.LabelFrame):
+    def __init__(self, parent, tab, has_device=True):
+        self._tab = tab
+        self._get = tab._get
+        ttk.LabelFrame.__init__(self, parent, text=self._get('rg_s_frame'), padding=(8, 4))
+        self._has_device = bool(has_device)
+        self._remote = self._is_remote()
+        self._forms = {}                    # entry name -> form (the pins the user looked at)
+        self._confirmed = set()             # entry names released despite 'unknown' in this window
+        self._live = {}                     # BCM -> answer of gpio.pin_live or model.LIVE_PENDING
+        self._dw_report = None
+        self._current = ''
+        self.errors = []
+        self.reinit_sent = False
+        cfg = tab.cfg_view()
+        self._gpio_cfg = dict(cfg.get_gpio_cfg() or {})
+        self._prp_cfg = dict(cfg.prp_cfg or {})
+        self._pins = model.pins(self._gpio_cfg)
+        self._labels = {f'BCM {bcm}' + ('' if [b for _n, b in self._pins].count(bcm) == 1 else f' ({name})'): name
+                        for name, bcm in self._pins}
+        self._onewire = () if self._remote else self._read_onewire()
+        self._build()
+        self._ask_dw_report()
+        if self._pins:
+            self._pin_box.current(0)
+            self._load(self._pins[0][0])
+        self._show_status()
+
+    # ------------------------------------------------------------------ build
+    def _build(self):
+        get = self._get
+        self.columnconfigure(0, weight=1)
+        top = ttk.Frame(self)
+        top.grid(row=0, column=0, sticky='ew')
+        self._enable_var = tk.BooleanVar(value=self._prp_cfg.get('ui_gpio_enabled') is True)
+        self._enable_chk = ttk.Checkbutton(top, text=get('rg_s_enable'), variable=self._enable_var,
+                                           command=self._enable_clicked)
+        self._enable_chk.grid(row=0, column=0, sticky='w')
+        ttk.Button(top, text=get('rg_s_keys'), command=self._open_keys).grid(row=0, column=1, padx=(12, 0))
+        ttk.Button(top, text=get('rg_s_rights'), command=self._open_rights).grid(row=0, column=2, padx=(6, 0))
+        self._ui_off = ttk.Label(self, text='', foreground=state_color(self, 'wait'), wraplength=STATUS_WRAP,
+                                 justify='left')
+        if self._prp_cfg.get('ui_enabled') is not True:
+            self._ui_off.configure(text=get('rg_s_ui_off'))
+            self._ui_off.grid(row=7, column=0, sticky='w')
+
+        grid = ttk.Frame(self)
+        grid.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        self._vars = {key: tk.BooleanVar(value=False) for key in model.SWITCHES}
+        self._vars.update({key: tk.StringVar(value='') for key in model.NUMBERS + model.NAMES})
+        ttk.Label(grid, text=get('rg_s_pin')).grid(row=0, column=0, sticky='w')
+        self._pin_box = ttk.Combobox(grid, values=list(self._labels), state='readonly', width=12)
+        self._pin_box.grid(row=0, column=1, sticky='w', padx=(4, GAP))
+        self._pin_box.bind('<<ComboboxSelected>>', self._pin_chosen)
+        self._checks = {}
+        self._entries = {}
+        for col, (key, text) in enumerate((('remote_read', 'rg_s_read'), ('remote_set', 'rg_s_set'))):
+            self._checks[key] = ttk.Checkbutton(grid, text=get(text), variable=self._vars[key],
+                                                command=lambda k=key: self._switch_clicked(k))
+            self._checks[key].grid(row=0, column=2 + col, sticky='w', padx=(0, GAP))
+        self._field(grid, 0, 4, 'remote_name', ENTRY_NAME)
+        self._field(grid, 1, 0, 'remote_max_s', ENTRY_NUM)
+        self._field(grid, 1, 2, 'remote_pulse_ms', ENTRY_NUM)
+        for col, (key, text) in enumerate((('mqtt_read', 'rg_s_mqtt_read'), ('mqtt_switch', 'rg_s_mqtt_switch'))):
+            self._checks[key] = ttk.Checkbutton(grid, text=get(text), variable=self._vars[key],
+                                                command=lambda k=key: self._switch_clicked(k))
+            self._checks[key].grid(row=2, column=col, sticky='w', padx=(0, GAP), columnspan=1 + (1 - col))
+        self._field(grid, 2, 2, 'mqtt_max_s', ENTRY_NUM)
+        self._field(grid, 2, 4, 'mqtt_name', ENTRY_NAME)
+
+        self._rest = ttk.Label(self, text='', wraplength=STATUS_WRAP, justify='left')
+        self._rest.grid(row=2, column=0, sticky='w', pady=(4, 0))
+        ttk.Label(self, text=get('rg_s_zero_hint'), wraplength=STATUS_WRAP, justify='left',
+                  foreground=state_color(self, 'off')).grid(row=3, column=0, sticky='w')
+        bottom = ttk.Frame(self)
+        bottom.grid(row=4, column=0, sticky='ew', pady=(2, 0))
+        bottom.columnconfigure(0, weight=1)
+        self._status = ttk.Label(bottom, text='', wraplength=STATUS_WRAP - 180, justify='left')
+        self._status.grid(row=0, column=0, sticky='w')
+        self._confirm_btn = ttk.Button(bottom, text=get('rg_s_confirm'), command=self._confirm_unknown)
+        self._confirm_btn.grid(row=0, column=1, sticky='e', padx=(8, 0))
+        self._errors = ttk.Label(self, text='', wraplength=STATUS_WRAP, justify='left')
+        self._errors.grid(row=5, column=0, sticky='w')
+        self._tab.set_error_label(self._errors)
+        if self._remote:
+            ttk.Label(self, text=get('rg_s_remote'), wraplength=STATUS_WRAP, justify='left',
+                      foreground=state_color(self, 'wait')).grid(row=6, column=0, sticky='w')
+        if not self._pins:
+            self._pin_box.configure(values=[get('rg_s_no_pins')])
+            self._pin_box.current(0)
+            for widget in list(self._checks.values()) + list(self._entries.values()) + [self._pin_box]:
+                widget.state(['disabled'])
+        self._greys()
+
+    def _field(self, grid, row, col, key, width):
+        ttk.Label(grid, text=self._get(model.FIELD_KEY[key])).grid(row=row, column=col, sticky='w')
+        entry = ttk.Entry(grid, textvariable=self._vars[key], width=width)
+        entry.grid(row=row, column=col + 1, sticky='w', padx=(4, GAP), pady=1)
+        entry.bind('<FocusOut>', lambda _e: self._show_status())
+        self._entries[key] = entry
+
+    def _greys(self):
+        """ remote GUI: what is off cannot be switched on (the core refuses it); the global switch the same """
+        if not self._remote:
+            return
+        if not self._enable_var.get():
+            self._enable_chk.state(['disabled'])
+        if self._pins:
+            for key in model.SWITCHES:
+                self._checks[key].state(['disabled'] if not self._vars[key].get() else ['!disabled'])
+        self._confirm_btn.state(['disabled'])
+
+    # ------------------------------------------------------------------ core's computer
+    def _is_remote(self) -> bool:
+        try:
+            return bool(core_link.remote(self._tab))
+        except Exception:       # noqa: BLE001 - no client: this computer
+            return False
+
+    @staticmethod
+    def _read_onewire():
+        """ the 1-Wire pins of this computer (the GUI runs at the core's); not readable: None = every pin unknown """
+        try:
+            from poptGPIO.remote_gpio import onewire_pins
+            return onewire_pins()
+        except Exception as ex:     # noqa: BLE001 - fail closed: 'unknown'
+            logger.warning(f'GPIO settings: 1-Wire pins not read ({type(ex).__name__})')
+            return None
+
+    def _ask_dw_report(self):
+        """ ext.dw_gpio_pins, a slow query: asynchronously (its answer is job_done.result) """
+        def done(ok, error, answer=None):
+            self._dw_report = answer if ok and answer is not None and hasattr(answer, 'get') \
+                else str(error or core_link.NO_CORE)
+            self._show_status()
+        if not core_link.query_then(self._tab, 'ext.dw_gpio_pins', done):
+            self._dw_report = core_link.NO_CORE
+
+    def _ask_live(self, bcm):
+        """ gpio.pin_live, a slow query: once per pin, asynchronously; no answer = not known ('unknown') """
+        if bcm in self._live:
+            return
+        self._live[bcm] = model.LIVE_PENDING
+
+        def done(ok, _error, answer=None):
+            self._live[bcm] = answer if ok and isinstance(answer, str) else None
+            self._show_status()
+        if not core_link.query_then(self._tab, 'gpio.pin_live', done, pin=bcm):
+            self._live[bcm] = None
+
+    # ------------------------------------------------------------------ pins
+    def _bcm(self, name):
+        return dict(self._pins).get(name)
+
+    def _stored(self, name) -> dict:
+        conf = self._gpio_cfg.get(name)
+        return dict(conf) if hasattr(conf, 'get') else {}
+
+    def _conf(self, name) -> dict:
+        """ the entry as it would be saved: with the confirmation of this window """
+        from poptGPIO.remote_gpio import confirm_unknown
+        conf = self._stored(name)
+        return confirm_unknown(conf) if name in self._confirmed else conf
+
+    def _read_form(self) -> dict:
+        return {key: var.get() for key, var in self._vars.items()}
+
+    def _load(self, name):
+        self._current = name
+        form = self._forms.get(name) or model.form_of(self._stored(name))
+        for key, var in self._vars.items():
+            var.set(form.get(key, model.DEFAULTS.get(key)))
+        self._ask_live(self._bcm(name))
+        self._rest.configure(text=self._get(model.rest_key(self._stored(name))))
+        self._greys()
+
+    def _keep(self):
+        if self._current:
+            self._forms[self._current] = self._read_form()
+
+    def _pin_chosen(self, _event=None):
+        name = self._labels.get(self._pin_box.get())
+        if not name or name == self._current:
+            return
+        self._keep()
+        self._load(name)
+        self._show_status()
+
+    def select_bcm(self, bcm):
+        """ the page's table selected a pin: show it here too """
+        for label, name in self._labels.items():
+            if self._bcm(name) == bcm:
+                self._pin_box.set(label)
+                self._pin_chosen()
+                return
+
+    # ------------------------------------------------------------------ checks
+    def _problems(self):
+        """ (pending, remote reasons, mqtt reasons) of the pin shown, as the form has it now """
+        name = self._current
+        values = {key: bool(self._vars[key].get()) for key in model.SWITCHES}
+        cfg = self._tab.cfg_view()
+        gpio_cfg = dict(self._gpio_cfg)
+        gpio_cfg[name] = model.merged(self._conf(name), values)
+        try:
+            return model.problems(self._conf(name), values, gpio_cfg, cfg.get_automation_rules_cfg(),
+                                  cfg.get_port_CFGs(), cfg.get_ext_process_cfg(), self._dw_report,
+                                  self._live.get(self._bcm(name), model.LIVE_PENDING), self._onewire)
+        except Exception as ex:     # noqa: BLE001 - a config not readable: the GPIO side checks again
+            logger.warning(f'GPIO settings: remote release not checked: {ex!r}')
+            return True, [], []
+
+    def _switch_clicked(self, key):
+        """ a release ticked: refused at once for a known reason; switch needs read (and is cleared with it) """
+        var = self._vars[key]
+        pair = {'remote_read': 'remote_set', 'mqtt_read': 'mqtt_switch'}
+        if key in pair and not var.get():
+            self._vars[pair[key]].set(False)
+        if key in ('remote_set', 'mqtt_switch') and var.get():
+            need = {'remote_set': 'remote_read', 'mqtt_switch': 'mqtt_read'}[key]
+            had = self._vars[need].get()
+            self._vars[need].set(True)
+            _pending, why, mqtt = self._problems()
+            if why if key == 'remote_set' else [w for w in mqtt if w != 'mqtt_no_read']:
+                var.set(False)                  # a known reason: not ticked (the line below says why)
+                self._vars[need].set(had)
+        self._show_status()
+
+    def _show_status(self):
+        if not self._pins or not self._current:
+            self._status.configure(text='')
+            self._confirm_btn.grid_remove()
+            return
+        pending, why, mqtt = self._problems()
+        lines = []
+        if why:
+            lines.append(self._get('rg_s_why').format(model.why_text(why, self._get)))
+        else:
+            lines.append(self._get('rg_s_free'))
+        if self._vars['mqtt_read'].get() and [w for w in mqtt if w != 'mqtt_no_read']:
+            lines.append(self._get('rg_s_why_mqtt').format(model.why_text(mqtt, self._get)))
+        if self._current in self._confirmed:
+            lines.append(self._get('rg_s_confirmed'))
+        if pending:
+            lines.append(self._get('rg_s_wait'))
+        self._status.configure(text='  '.join(lines),
+                               foreground=state_color(self, 'down' if why else ('wait' if pending else 'up')))
+        if 'unknown' in why and not self._remote:
+            self._confirm_btn.grid()
+        else:
+            self._confirm_btn.grid_remove()
+
+    def _confirm_unknown(self):
+        """ the sysop releases the pin although its state cannot be read (only here, at the core's computer) """
+        name, bcm = self._current, self._bcm(self._current)
+        if self._remote or not name:
+            return
+        text = self._get('rg_s_confirm_warn').format(pin=bcm)
+        bus = model.bus_of(bcm)
+        if bus:
+            text = self._get('rg_s_confirm_bus').format(pin=bcm, bus=bus) + '\n\n' + text
+        if not self._ask(text, icon='warning'):
+            return
+        self._confirmed.add(name)
+        self._show_status()
+
+    def _enable_clicked(self):
+        if self._enable_var.get() and self._prp_cfg.get('ui_gpio_enabled') is not True:
+            if not self._ask(self._get('rg_s_enable_warn'), icon='warning'):
+                self._enable_var.set(False)
+
+    def _ask(self, text, icon='question') -> bool:
+        try:
+            return bool(messagebox.askyesno(self._get('rg_s_frame'), text, icon=icon, parent=self))
+        except tk.TclError:
+            return False
+
+    # ------------------------------------------------------------------ elsewhere
+    def _open_keys(self):
+        """ the pair keys of PRP over UI: Settings > PRP (no second key store) """
+        win = getattr(self._tab, '_root_win_ref', None)
+        show = getattr(win, 'show_tab', None)
+        if callable(show):
+            show('prp_settings')
+
+    def _open_rights(self):
+        """ gpio.read / gpio.set: the rights editor (no second list of rights) """
+        win = getattr(self._tab, '_root_win_ref', None)
+        main = getattr(win, '_root_win', None)
+        manager = getattr(main, 'toplevel_manager', None)
+        if manager is not None:
+            manager.open_window('right_level_editor')
+
+    # ------------------------------------------------------------------ save
+    def _all_forms(self) -> dict:
+        self._keep()
+        return dict(self._forms)
+
+    def has_changes(self) -> bool:
+        if bool(self._enable_var.get()) != (self._prp_cfg.get('ui_gpio_enabled') is True):
+            return True
+        if self._confirmed:
+            return True
+        for name, form in self._all_forms().items():
+            values, _errors = model.check(form, self._bcm(name), self._stored(name), self._remote)
+            if model.changed(self._stored(name), {k: v for k, v in values.items() if v is not None}):
+                return True
+        return False
+
+    def errors_of(self, stored_gpio) -> tuple:
+        """ ({entry name: new entry}, errors) of every pin the user looked at, against the stored entries """
+        new, errors = {}, []
+        for name, form in self._all_forms().items():
+            bcm = self._bcm(name)
+            old = stored_gpio.get(name) if hasattr(stored_gpio.get(name), 'get') else {}
+            values, errs = model.check(form, bcm, old, self._remote)
+            errors += errs
+            if errs:
+                continue
+            before = model.form_of(old)
+            conf = self._conf(name)
+            if (values['remote_set'] and not before['remote_set']) or \
+                    (values['mqtt_switch'] and not before['mqtt_switch']) or name in self._confirmed:
+                gpio_cfg = dict(stored_gpio)
+                gpio_cfg[name] = model.merged(conf, values)
+                cfg = self._tab.cfg_view()
+                _pending, why, mqtt = model.problems(
+                    conf, values, gpio_cfg, cfg.get_automation_rules_cfg(), cfg.get_port_CFGs(),
+                    cfg.get_ext_process_cfg(), self._dw_report, self._live.get(bcm, model.LIVE_PENDING),
+                    self._onewire)
+                block = (why if values['remote_set'] and not before['remote_set'] else []) + \
+                        ([w for w in mqtt if w != 'mqtt_no_read'] if values['mqtt_switch'] and
+                         not before['mqtt_switch'] else [])
+                if block:
+                    errors.append(('remote_set', 'rg_s_err_why', (bcm, model.why_text(
+                        sorted(set(block), key=block.index), self._get))))
+                    continue
+            if model.changed(old, values) or name in self._confirmed:
+                new[name] = model.merged(conf if name in self._confirmed else old, values)
+        return new, errors
+
+    def save(self) -> bool:
+        """ writes the releases and the switch into the window's transaction; False: nothing changed or errors
+            (self.errors, shown on the page) """
+        self.errors = []
+        self.reinit_sent = False
+        with cfg_tx(self._tab) as tx:
+            stored_gpio = dict(tx.get_gpio_cfg() or {})
+            new, errors = self.errors_of(stored_gpio)
+            for name, conf in new.items():
+                if model.unlimited_question(stored_gpio.get(name), conf) and not self._ask(
+                        self._get('rg_s_unlimited').format(pin=self._bcm(name)), icon='warning'):
+                    errors.append(('remote_max_s', 'rg_s_err_unlimited', (self._bcm(name),)))
+            if errors:
+                self.errors = errors
+                return False
+            saved = False
+            prp = dict(tx.prp_cfg or {})
+            want = bool(self._enable_var.get())
+            if (prp.get('ui_gpio_enabled') is True) != want:
+                prp['ui_gpio_enabled'] = want
+                tx.set_prp_cfg(prp)
+                saved = True
+            if new:
+                stored_gpio.update(new)
+                tx.set_gpio_cfg(stored_gpio)
+                if self._has_device:
+                    tx.call('gpio.reinit')          # the GPIO part reads its pins at the (re)init
+                    self.reinit_sent = True
+                saved = True
+        if saved:
+            self._after_save(stored_gpio, prp)
+        return saved
+
+    def _after_save(self, gpio_cfg, prp_cfg):
+        """ the saved state is the new base (the mirror has it once the core answered): nothing pending, the
+            confirmations are in the entries now """
+        self._gpio_cfg = dict(gpio_cfg)
+        self._prp_cfg = dict(prp_cfg)
+        self._forms.clear()
+        self._confirmed.clear()
+        if self._current:
+            self._load(self._current)
+        self._show_status()

@@ -9,6 +9,9 @@ methods the pin setup window uses (get_gpio, update_gpio_tree, pin_setup_win) st
 R56 (KOORDINATION>CONFIG-76): the running GPIO part only over the facade - device, levels and alarm pin errors
 from gpio.state, re-init with gpio.reinit (poptGPIO/gpio_ui_port.py); get_gpio() gives the pin setup window
 the state (None without a device).
+R72 PRIO 106: below the table the frame "Remote GPIO (peer stations)" (gui/settings/gpio_remote_frame.py): the
+releases of the pins for remote GPIO and MQTT and the switch prp_cfg.ui_gpio_enabled, saved with the window.
+The table is lower for it (no scrolling at 1280 x 720).
 """
 import sys
 import tkinter as tk
@@ -17,6 +20,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings import core_link
 from gui.settings import gpio_model as model
+from gui.settings.gpio_remote_frame import RemoteGpioFrame
 from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
@@ -39,6 +43,7 @@ COLUMNS = (('pin', 'cfg_gpio_col_pin', 60), ('dir', 'cfg_gpio_col_dir', 85), ('p
            ('init', 'cfg_gpio_col_init', 75), ('val', 'cfg_gpio_col_val', 75), ('blink', 'cfg_gpio_col_blink', 75),
            ('hold', 'cfg_gpio_col_hold', 75), ('fnc', 'cfg_gpio_col_fnc', 190), ('err', 'gpio_col_err', 180))
 STRETCH = ('fnc', 'err')
+TREE_ROWS = 6         # R72: room for the remote GPIO frame below the table
 
 
 class GPIOSettings(SettingsTab):
@@ -76,7 +81,7 @@ class GPIOSettings(SettingsTab):
         body.grid(row=2, column=0, sticky='nsew')
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
-        self._tree = ttk.Treeview(body, columns=[c[0] for c in COLUMNS], show='headings', height=10)
+        self._tree = ttk.Treeview(body, columns=[c[0] for c in COLUMNS], show='headings', height=TREE_ROWS)
         for col, key, width in COLUMNS:
             self._tree.heading(col, text=self._get(key), command=lambda c=col: self._sort_entry(c))
             self._tree.column(col, width=width, minwidth=40, stretch=col in STRETCH,
@@ -87,6 +92,8 @@ class GPIOSettings(SettingsTab):
         self._tree.configure(yscrollcommand=scroll.set)
         self._tree.bind('<<TreeviewSelect>>', self._select_entry)
         self._update_data_fm_cfg()
+        self.remote_frame = RemoteGpioFrame(self, self, has_device=self._gpio is not None)
+        self.remote_frame.grid(row=3, column=0, sticky='ew', pady=(8, 0))
 
     # ------------------------------------------------------------------ table
     def _update_data_fm_cfg(self, event=None):
@@ -126,14 +133,15 @@ class GPIOSettings(SettingsTab):
             self._tree.move(k, '', int(index))
 
     def _select_entry(self, event=None):
-        if self._gpio is None:
-            return                          # L22: no device, the pin setup window needs one
         for selected_item in self._tree.selection():
             record = self._tree.item(selected_item)['values']
             try:
                 pin_id = int(record[0])
             except (ValueError, IndexError):
                 return
+            self.remote_frame.select_bcm(pin_id)       # R72: the remote releases of the same pin
+            if self._gpio is None:
+                return                      # L22: no device, the pin setup window needs one
             if self.pin_setup_win is None:
                 self.pin_setup_win = GPIO_pinSetup(self, pin_id)
                 self.pin_setup_win.setup_pin_btn()
@@ -156,12 +164,17 @@ class GPIOSettings(SettingsTab):
 
     # ------------------------------------------------------------------ settings window
     def has_changes(self) -> bool:
-        # the pin setup window has already written its changes; only the re-init is pending
-        return False
+        # the pin setup window has already written its changes; only the re-init is pending - and the remote frame
+        return self.remote_frame.has_changes()
 
     def save_config(self) -> bool:
+        saved = self.remote_frame.save()                # R72: its own reinit goes with its transaction
+        self.errors = list(self.remote_frame.errors)
+        self.show_errors()
+        if self.remote_frame.reinit_sent:
+            self._need_reinit_gpio = False              # the frame's transaction re-inits after its cfg.set
         if not self._need_reinit_gpio:
-            return False
+            return saved
         if self._gpio is not None:
             core_link.call(self._root_win_ref, 'gpio.reinit')    # the core takes the stored pins next round
         self._need_reinit_gpio = False
