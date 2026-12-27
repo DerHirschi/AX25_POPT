@@ -23,6 +23,9 @@ class FakeUdb:
                    'MD4DDD': SimpleNamespace(rights='basic', blocked=True)}
         self.saved = 0
 
+    def get_entry(self, call_str, add_new=True, with_ssid=False):     # rights.function_right (real check)
+        return self.db.get(str(call_str).upper().split('-')[0])
+
     def get_calls_by_right_level(self, level):
         return sorted(c for c, e in self.db.items() if e.rights == level)
 
@@ -52,7 +55,7 @@ class TestRightsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'UserDB.rights_ui_port'
     AREA = 'rights'
     SAMPLE_ARGS = {'level': 'basic', 'levels': LEVELS, 'glb_rights': {'default_level': 'basic'},
-                   'old': 'basic', 'new': 'user'}
+                   'old': 'basic', 'new': 'user', 'call': 'MD1AAA', 'name': 'gpio_read'}
 
     def make_core(self):
         return make_core(FakeUdb())

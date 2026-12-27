@@ -7,6 +7,9 @@ the global rights are config areas (right_level_tab, glb_rights): the window wri
                                                 a delete: who is affected)
     query   rights.report(levels, glb_rights)   who gets rights through 'all' (core.rights.legacy.all_report) for
                                                 the levels and global rights as the window shows them
+    query   rights.function_right(call, name)   bool: the call would have this function right (FUNCTION_RIGHTS,
+                                                e.g. gpio_read) after the login - its own rights included, which
+                                                userdb.access does not show (setup check, R72 PRIO 106)
     command rights.level_rename(old, new)       every entry with level old gets new; the User-DB is saved soon;
                                                 audited (level_renamed: old, new, changed calls, by)
     command rights.level_clear(level)           a deleted level: its entries get 'not set'; saved soon;
@@ -23,6 +26,7 @@ import copy
 import logging
 import os
 import re
+from types import SimpleNamespace
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -95,6 +99,22 @@ def _report(core, levels, glb_rights):
     return {'no_login': [[str(c), str(n)] for c, n in report['no_login']],
             'with_login': [[str(c), str(n)] for c, n in report['with_login']],
             'default': [str(report['default'][0]), int(report['default'][1])]}
+
+
+@query('rights.function_right', role='admin', args={'call': str, 'name': str}, local_only=True)
+def _function_right(core, call, name):
+    """ True if this call gets the function right name with the login (is_cli_right(call, name, True), the check
+        of prp_gpio/wiring.make_has_right): level, own rights of the entry, block list. Only the names of
+        core.rights FUNCTION_RIGHTS (no CLI command), a valid call; else ValueError. Never writes. """
+    from core.rights.registry import FUNCTION_RIGHTS
+    if not isinstance(name, str) or name not in FUNCTION_RIGHTS:
+        raise ValueError('name: a function right (FUNCTION_RIGHTS)')
+    text = call.strip().upper() if isinstance(call, str) else ''
+    if not _valid_call(text):
+        raise ValueError('call: not a valid call')
+    from UserDB.rights_manager import PRPRightsManager
+    rights = PRPRightsManager(SimpleNamespace(userDB=_udb(core)))
+    return rights.is_cli_right(text, name, True) is True
 
 
 @command('rights.level_rename', role='admin', slow=True, local_only=True, key='old',
