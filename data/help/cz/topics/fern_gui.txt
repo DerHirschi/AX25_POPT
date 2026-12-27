@@ -27,3 +27,5 @@ přitom i u citlivých příkazů zeptá na heslo znovu; platí 10 minut na
 přihlášení.
 Každá role mění na dálku své heslo se starým heslem; ostatní přihlášení
 téhož účtu pak skončí.
+Tento přepínač nikdy neuvolní linuxovou konzoli přes PRP admin: zapíná
+se jen na počítači jádra (HELP PRP SHELL).

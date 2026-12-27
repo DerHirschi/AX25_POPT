@@ -31,3 +31,8 @@ Uso: janela admin PRP, separador "Consola", modo "Shell Linux": Abrir,
 enviar linha, Ctrl-C, Fechar. Tudo continua legível no ar, cada linha fica
 na auditoria de segurança. Nunca escreva palavras-passe (su, passwd e sudo
 sem -n são recusados).
+Se o PoPT corre como root, a shell só abre com "Permitir também quando o
+PoPT corre como root" (não recomendado). Um registo local da saída
+(desligado por omissão) fica em data/prp_shell, só para o utilizador PoPT.
+As definições avisam de root, sudo sem palavra-passe, grupos como docker e
+lista vazia.

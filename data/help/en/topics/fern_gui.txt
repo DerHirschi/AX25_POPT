@@ -29,3 +29,5 @@ asks for the password once more there and for delicate commands; that holds
 10 minutes per login.
 Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
+This switch never releases the Linux console over PRP admin: it is
+switched on only at the core's computer (HELP PRP SHELL).

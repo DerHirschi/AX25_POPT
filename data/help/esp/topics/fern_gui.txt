@@ -29,3 +29,5 @@ auditoría. Con «Pedir de nuevo la contraseña» encendido (apagado de fábrica
 otra vez; vale 10 minutos por sesión.
 Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
+Este interruptor nunca libera la consola Linux por admin PRP: solo se
+activa en el ordenador del núcleo (HELP PRP SHELL).

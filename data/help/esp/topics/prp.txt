@@ -33,3 +33,8 @@ Uso: ventana admin PRP, pestaña "Consola", modo "Shell de Linux": Abrir,
 enviar línea, Ctrl-C, Cerrar. Todo sigue legible en el aire, cada línea
 queda en la auditoría de seguridad. No teclees nunca contraseñas (su,
 passwd y sudo sin -n se rechazan).
+Si PoPT se ejecuta como root, la shell solo se abre con "Permitir también
+si PoPT se ejecuta como root" (no recomendado). Un registro local de la
+salida (desactivado de fábrica) queda en data/prp_shell, solo para el
+usuario de PoPT. Los ajustes avisan de root, sudo sin contraseña, grupos
+como docker y lista vacía.

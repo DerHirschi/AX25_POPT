@@ -34,3 +34,8 @@ Gebruik: PRP-adminvenster, tab "Console", modus "Linux-shell": Openen,
 regel sturen, Ctrl-C, Sluiten. Alles blijft in de lucht leesbaar, elke
 regel staat in de beveiligingsaudit. Typ nooit wachtwoorden (su, passwd en
 sudo zonder -n worden geweigerd).
+Draait PoPT als root, dan opent de shell alleen met "Ook toestaan als PoPT
+als root draait" (niet aanbevolen). Een lokaal logboek van de uitvoer
+(standaard uit) staat in data/prp_shell, alleen voor de PoPT-gebruiker. De
+instellingen waarschuwen bij root, sudo zonder wachtwoord, groepen als
+docker en een lege lijst.

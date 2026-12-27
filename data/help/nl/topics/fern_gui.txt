@@ -30,3 +30,5 @@ Fern-GUI daarbij en bij gevoelige opdrachten het wachtwoord nog eens; dat
 geldt 10 minuten per login.
 Elke rol wijzigt het eigen wachtwoord op afstand met het oude wachtwoord; de
 andere logins van hetzelfde account eindigen dan.
+Deze schakelaar geeft de Linux-console via PRP-admin nooit vrij: die gaat
+alleen op de kerncomputer aan (HELP PRP SHELL).

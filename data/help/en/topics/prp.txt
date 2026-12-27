@@ -30,3 +30,7 @@ Use: PRP admin window, tab "Console", mode "Linux shell": Open, send a
 line, Ctrl-C, Close. Everything stays readable on the air, every line is
 in the security audit. Never type passwords (su, passwd and sudo without
 -n are refused).
+If PoPT runs as root, the shell opens only with "Also allow when PoPT runs
+as root" (not recommended). A local transcript of the output (off by
+default) is kept in data/prp_shell, for the PoPT user only. The settings
+warn about root, sudo without password, groups like docker, an empty list.

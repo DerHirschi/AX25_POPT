@@ -27,3 +27,5 @@ audycie. Z włączonym „Ponownie pytać o hasło” (domyślnie wyłączone,
 raz o hasło; obowiązuje 10 minut na logowanie.
 Każda rola zmienia zdalnie własne hasło starym hasłem; pozostałe logowania
 tego samego konta wtedy się kończą.
+Ten przełącznik nigdy nie zwalnia konsoli Linux przez admina PRP:
+włącza się ją tylko na komputerze rdzenia (HELP PRP SHELL).

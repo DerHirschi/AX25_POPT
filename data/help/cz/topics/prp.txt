@@ -31,3 +31,7 @@ Použití: okno PRP admin, záložka „Konzole“, režim „Linuxový shell“
 Otevřít, poslat řádek, Ctrl-C, Zavřít. Vše zůstává ve vzduchu čitelné,
 každý řádek je v bezpečnostním auditu. Nikdy nepište hesla (su, passwd
 a sudo bez -n jsou odmítnuty).
+Běží-li PoPT jako root, shell se otevře jen s „Povolit i když PoPT běží
+jako root“ (nedoporučeno). Místní záznam výstupu (výchozí vypnuto) je
+v data/prp_shell, jen pro uživatele PoPT. Nastavení varuje při root, sudo
+bez hesla, skupinách jako docker a prázdném seznamu.

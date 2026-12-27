@@ -33,3 +33,5 @@ mot de passe, ainsi que pour les commandes délicates ; valable 10 minutes
 par connexion.
 Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
 autres connexions du même compte se terminent alors.
+Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle
+ne s'active que sur l'ordinateur du noyau (HELP PRP SHELL).

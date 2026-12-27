@@ -31,3 +31,5 @@ com «Mostrar», no máximo 30 vezes por hora; cada vez fica na auditoria. Com
 outra vez; vale 10 minutos por sessão.
 Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
+Este interruptor nunca liberta a consola Linux via admin PRP: ela só se
+liga no computador do núcleo (HELP PRP SHELL).

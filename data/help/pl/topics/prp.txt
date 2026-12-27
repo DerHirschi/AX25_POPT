@@ -31,3 +31,7 @@ Użycie: okno admina PRP, karta „Konsola”, tryb „Powłoka Linux”: Otwór
 wyślij wiersz, Ctrl-C, Zamknij. Wszystko pozostaje czytelne w eterze,
 każdy wiersz trafia do audytu bezpieczeństwa. Nigdy nie wpisuj haseł (su,
 passwd i sudo bez -n są odrzucane).
+Gdy PoPT działa jako root, powłoka otwiera się tylko z „Zezwól także, gdy
+PoPT działa jako root” (niezalecane). Lokalny zapis wyjścia (domyślnie
+wyłączony) leży w data/prp_shell, tylko dla użytkownika PoPT. Ustawienia
+ostrzegają przy root, sudo bez hasła, grupach jak docker i pustej liście.

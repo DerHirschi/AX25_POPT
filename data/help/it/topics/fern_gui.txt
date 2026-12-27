@@ -29,3 +29,5 @@ remota chiede lì e per i comandi delicati di nuovo la password; vale 10
 minuti per accesso.
 Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
+Questo interruttore non abilita mai la console Linux via admin PRP: si
+attiva solo sul computer del nucleo (HELP PRP SHELL).

@@ -29,3 +29,5 @@ die Fern-GUI dabei und bei heiklen Befehlen das Passwort noch einmal; das
 gilt 10 Minuten je Anmeldung.
 Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
 anderen Anmeldungen desselben Kontos enden dann.
+Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie
+wird nur am Kernrechner eingeschaltet (HELP PRP SHELL).
