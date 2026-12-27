@@ -78,11 +78,29 @@ class Remote(unittest.TestCase):
             return na.refusal(COMMANDS['cfg.set'], 'net', 'admin', args, REC)
 
     def test_gpio_source_and_pin_need_remote_system(self):
-        for change in ({'parm_dcd_source': 'gpio'}, {'parm_dcd_gpio_pin': 26},
-                       {'parm_dcd_source': 'gpio', 'parm_dcd_gpio_pin': 26}):
-            with self.subTest(change=change):
-                self.assertEqual(self.verdict(change), na.REMOTE_SYSTEM_TEXT)
-                self.assertEqual(self.verdict(change, switch=True), '')
+        """ the device is the input pin of a port with source 'gpio' (net_admin.port_devices): source and pin
+            together need the switch; one of them alone takes no line yet """
+        change = {'parm_dcd_source': 'gpio', 'parm_dcd_gpio_pin': 26}
+        self.assertEqual(self.verdict(change), na.REMOTE_SYSTEM_TEXT)
+        self.assertEqual(self.verdict(change, switch=True), '')
+        for alone in ({'parm_dcd_source': 'gpio'}, {'parm_dcd_gpio_pin': 26}):
+            with self.subTest(alone=alone):
+                self.assertEqual(self.verdict(alone), '')
+
+    def stepped(self, stored_change, change):
+        stored = {1: getNew_port_cfg()}
+        stored[1].update(stored_change)
+        new = copy.deepcopy(stored)
+        new[1].update(change)
+        return self._run({}, new, False, stored)
+
+    def test_the_step_that_completes_the_input_needs_the_switch(self):
+        """ set in two steps from the net: the second step is refused, and so is moving a running input """
+        for stored, change in (({'parm_dcd_gpio_pin': 26}, {'parm_dcd_source': 'gpio'}),
+                               ({'parm_dcd_source': 'gpio'}, {'parm_dcd_gpio_pin': 26}),
+                               ({'parm_dcd_source': 'gpio', 'parm_dcd_gpio_pin': 26}, {'parm_dcd_gpio_pin': 27})):
+            with self.subTest(stored=stored, change=change):
+                self.assertEqual(self.stepped(stored, change), na.REMOTE_SYSTEM_TEXT)
 
     def test_other_dcd_values_are_not_hardware(self):
         """ counter-check: the timing values touch no pin """
