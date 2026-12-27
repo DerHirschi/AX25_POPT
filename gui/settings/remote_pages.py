@@ -70,6 +70,9 @@ REMOTE_PAGES = {
                                    'machen'),
     'notify_settings': _p('core', ('guiNotifySettings.py',), {'notify.test'}, {'notify'},
                           note='Ziele sind Netz-Endpunkte: Notice und Step-up nach Schalter'),
+    'mqtt_settings': _p('core', ('guiMqttSettings.py', 'mqtt_model.py'), (), {'mqtt_cfg'},
+                        note='Broker ist Netz-Endpunkt: Notice und Step-up nach Schalter; MQTT und Befehle '
+                             'einschalten nur lokal (OPEN_LOCAL_ONLY), fern nur ausschalten'),
     'ft_settings': _p('core', ('guiFTSettings.py',), (), {'ft_cfg', 'log_cfg'},
                       note='ft_cfg ist Dateibereich: Pfade nur mit remote_system'),
     'printer_settings': _p('core', ('guiPrinterSettings.py',), {'printer.test_page'}, {'printer_cfg'},
