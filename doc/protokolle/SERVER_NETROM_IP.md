@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **core built** (DEV-Core, feature/core-r71-netrom-ip-servers): config, router rule, helper "second listener", status, setup check. The servers (web.bbs, mail, telnet) follow in their own branches once the helper is merged. F1 (TLS on radio) and root for `popt0` on a test computer: with the user (KOORDINATION, 2026-12-27) |
+| Status | **core built** (DEV-Core, feature/core-r71-netrom-ip-servers): config, router rule, helper "second listener", status, setup check. The servers (web.bbs, mail, telnet) follow in their own branches once the helper is merged. Open with the user (KOORDINATION, 2026-12-27): N184 = F1 (no TLS on radio), N185 = root for `popt0` on a test computer, N186 = web BBS over the NET/ROM IP read only, without login. DEV-Web `/lite` approved as its own step after the helper |
 | Version | – (plain IPv4/TCP over NET/ROM, RFC 791/793; no PoPT-own format) |
 | Owner | DEV-Core (core, telnet), DEV-Web (`web.bbs`), DEV-BBS (POP3, NNTP, SMTP) |
 | Code | `core/routing/ip/ip_config.py` (`servers`, `allowed_nets`, `SERVER_NAMES`, `server_name_ok`, `norm_net`), `core/routing/ip/ip_servers.py` (the helper), `core/routing/ip/ip_router.py` (rule 4), `core/routing/ip/ip_service.py` (`kernel_ip`, `kernel_host_only`, snapshot), `core/routing/ip/ip_view.py` (status lines), `core/routing/admin.py` (`ip_set_server`, `ip_set_allowed_nets`), `core/core_tasker.py` (`_netrom_ip_servers_task`, every 10 s), `core/wizard/setup_check.py` (`_check_netrom_ip`) |
