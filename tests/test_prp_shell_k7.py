@@ -64,6 +64,15 @@ class RegisterTest(unittest.TestCase):
         with open(os.path.join(ROOT, 'core', 'popt_core.py'), encoding='utf-8') as f:
             src = f.read()
         self.assertIn('register_run_cmd_check(self._security)', src)
+        head = src[:src.index('register_run_cmd_check(self._security)')]
+        # a failing import never stops the start: the block is inside its own try
+        self.assertGreater(head.rindex('try:'), head.rindex('own_calls.register_sessions('))
+
+    def test_empty_whitelist_allows_nothing(self):
+        from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
+        with mock.patch.object(AdminSystemModule, 'run_command_policy', return_value=(True, [])):
+            _args, why = AdminSystemModule.check_run_command('uptime')
+        self.assertIn('empty whitelist', why)
 
     def test_default_config_comment(self):
         with open(os.path.join(ROOT, 'cfg', 'default_config.py'), encoding='utf-8') as f:

@@ -277,8 +277,11 @@ class PoPTCore(object):
         self._security = create_security(POPT_CFG, CFG_data_path + 'security', user_db=USER_DB)
         install_security(self._security)
         self._security.own_calls.register_sessions(own_call_sessions(self))     # PRIO 61 A4 (DEV-Security)
-        from prp.prp_admin.run_cmd_check import register as register_run_cmd_check
-        register_run_cmd_check(self._security)          # PRIO 104 K7 (DEV-PRP): RUN_COMMAND WARN in the setup check
+        try:            # PRIO 104 K7 (DEV-PRP): RUN_COMMAND WARN in the setup check; never stops the start
+            from prp.prp_admin.run_cmd_check import register as register_run_cmd_check
+            register_run_cmd_check(self._security)
+        except Exception as ex:
+            logger.warning(f"PRP: RUN_COMMAND setup check not registered ({type(ex).__name__})")
         self._security.start()
         load_remote_lock()      # global switch 'lock remote control' (KOORDINATION>SECURITY-43 5): before the ports
         #######################################################
