@@ -140,6 +140,29 @@ def fixed_rights_level(conn) -> str:
         return TELNET_GUEST_LEVEL
 
 
+def _is_explicit_item(item) -> bool:
+    """ a legacy item whose right is explicit_only (only from the entry's own rights); errors: True (fail closed) """
+    try:
+        from core.rights.legacy import _explicit_only
+        return right_of(item) in _explicit_only(shared_registry())
+    except Exception as ex:     # noqa: BLE001 - counts as explicit: an opening is reported rather than missed
+        log_throttled(logger, logging.WARNING, ('rights_explicit_item', type(ex).__name__),
+                      f'PoPT Rights: explicit check failed ({type(ex).__name__})')
+        return True
+
+
+def _without_explicit(rights: dict, registry) -> dict:
+    """ the custom rights without the items of explicit_only rights (core/rights registry); a copy """
+    from core.rights.legacy import _explicit_only
+    explicit = _explicit_only(registry)
+    out = dict(rights)
+    for key in ('no_login', 'with_login'):
+        items = rights.get(key)
+        if isinstance(items, (list, tuple)):
+            out[key] = [item for item in items if right_of(item) not in explicit]
+    return out
+
+
 def _explicit_rights(entry):
     """ R17 M2: rights the sysop has set on this entry, else None (None, '' and {} = not set). """
     rights = getattr(entry, 'rights', None) if entry is not None else None
@@ -766,12 +789,17 @@ def _opened(old_sets, new_sets) -> list:
     old_wo, old_w, old_admin = old_sets
     new_wo, new_w, new_admin = new_sets
     opened = []
+
+    def covered(item, old) -> bool:
+        # SECURITY>KOORDINATION-540 K2: 'all' never gives an explicit_only right (gpio_*), so it covers none
+        return item in old or ('all' in old and not _is_explicit_item(item))
+
     for item in sorted(new_w - {'prp_admin'}):
-        if item not in old_w and 'all' not in old_w:
+        if not covered(item, old_w):
             opened.append(item)
     for item in sorted(new_wo):
         if item not in old_wo and item not in opened:
-            opened.append(f'{item} (without login)' if item in old_w or 'all' in old_w else item)
+            opened.append(f'{item} (without login)' if covered(item, old_w) else item)
     if new_admin and not old_admin:
         opened.append('prp_admin')
     return opened
@@ -1279,6 +1307,12 @@ class PRPRightsManager:
             custom = None
         else:
             level, custom = self._get_user_level(call_str)
+        if _is_explicit_item(right):
+            # SECURITY>KOORDINATION-540 K3: as core/rights - only the call's own rights, only after the login,
+            # never a level and never 'all'
+            own = custom if isinstance(custom, dict) else {}
+            items = list(own.get('no_login') or []) + list(own.get('with_login') or [])
+            return bool(is_auth) and right in items
         rights = custom or self._level_rights(level)
         allowed = granted(rights, is_auth, self._predefined_levels)
         return right in allowed or 'all' in allowed
@@ -1610,6 +1644,10 @@ class PRPRightsManager:
                 # merged in for the check; the rights tab stores them with the marker when the sysop saves)
                 rights = copy.deepcopy(rights)
                 merge_routing_cmds(rights)
+                if src is base and self._base_call(call_str) != str(call_str or '').upper().strip():
+                    # SECURITY>KOORDINATION-540 K1: explicit rights (gpio_*) count for exactly this call - an
+                    # SSID never takes them from the base call's entry
+                    rights = _without_explicit(rights, self._core_registry())
                 return 'custom', rights  # Benutzerdefiniert
             if rights:
                 return rights, None  # Vordefiniertes Level

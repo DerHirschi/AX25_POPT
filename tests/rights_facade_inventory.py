@@ -221,7 +221,7 @@ INVENTORY = {
     'ft.wait': 'C:operator:local',
     'ft_offer': 'Q:operator:local',
     'gpio.check_pin': 'Q:admin:admin',
-    'gpio.init_pin': 'C:admin:admin',
+    'gpio.init_pin': 'C:admin:remote_system+step_up',
     'gpio.pin_live': 'Q:admin:admin',
     'gpio.pin_val': 'Q:admin:admin',
     'gpio.reinit': 'C:admin:admin',

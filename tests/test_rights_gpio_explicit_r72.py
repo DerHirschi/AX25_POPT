@@ -53,7 +53,7 @@ class TestWhoGetsGpio(RightsCase):
         rm = self.make({'MD1GPI': entry(rights={'no_login': ['gpio_read'], 'with_login': ['gpio_set']}),
                         'MD2RD': entry(rights={'no_login': [], 'with_login': ['gpio_read']})})
         self.assertEqual(self.gpio(rm, 'MD1GPI'), list(GPIO))
-        self.assertEqual(self.gpio(rm, 'MD1GPI-5'), list(GPIO), 'SSID: the base call\'s own rights')
+        self.assertEqual(self.gpio(rm, 'MD1GPI-5'), [], 'SSID: only this call (SECURITY>KOORDINATION-540 K1)')
         self.assertEqual(self.gpio(rm, 'MD2RD'), ['gpio_read'])
         self.assertEqual(self.gpio(rm, 'MD1GPI', auth=False), [], 'without the login: nothing, also from no_login')
 

@@ -55,6 +55,7 @@ REMOTE_SYSTEM = frozenset({
     'bbs.import_state',                 # the absolute mail import folder of the core's computer
     'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
     'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
+    'gpio.init_pin',                    # a new pin: direction and start value drive hardware (SECURITY-540 SOLL 8)
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
@@ -458,6 +459,8 @@ GPIO_ZERO_UNLIMITED = frozenset({'remote_max_s'})       # 0 = no time limit; rem
 GPIO_SENSORS_KEY = 'remote_sensors'     # {sensor name: True or {'remote_read': True, 'pin': n}} (R72 remote GPIO)
 GPIO_GROW_ONLY = frozenset({'taken_despite'})
 GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
+# SOLL 3 (SECURITY>KOORDINATION-540): the line of a released pin - changed only at the core's computer
+GPIO_LINE_FIELDS = frozenset({'pin', 'pin_dir_in', 'value', 'polarity_high', 'task_name', 'reset_on_close'})
 GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
 
 
@@ -518,12 +521,20 @@ def gpio_sensor_hits(old, new) -> list:
             if _sensor_released(new[name]) and new[name] != before.get(name)]
 
 
+def _gpio_released(conf) -> bool:
+    """ a pin entry with a remote or MQTT switch on (any value but False; left out = off) """
+    return any(conf.get(key, False) is not False for key in GPIO_CLOSE_SWITCHES)
+
+
 def gpio_local_only_hits(old, new) -> list:
     """ R72 (KOORDINATION>CORE-147 B, PRP_GPIO.md 5): what of gpio_cfg new opens for the remote GPIO - only at the
     core's computer, also with gui.remote_system: remote_read / remote_set / mqtt_read / mqtt_switch on (any value
     but False; left out = off), remote_max_s / remote_pulse_ms / mqtt_max_s raised (0 of remote_max_s = no limit,
     of the others: closed; SECURITY>CORE-97), taken_despite changed at
-    all (SECURITY>CORE-95: the safest form), a sensor released. Closing stays open. Unknown shape: opens """
+    all (SECURITY>CORE-95: the safest form), a sensor released. SECURITY>KOORDINATION-540 SOLL 3: while a pin is
+    released (a switch of GPIO_CLOSE_SWITCHES on before or after), any change of its line (GPIO_LINE_FIELDS) moves
+    the release to a line never released at the core, or turns an input into a switchable output.
+    Closing stays open. Unknown shape: opens """
     if not isinstance(new, dict):
         return ['gpio_cfg']
     before = old if isinstance(old, dict) else {}
@@ -546,6 +557,9 @@ def gpio_local_only_hits(old, new) -> list:
         for key in sorted(GPIO_GROW_ONLY):
             if conf.get(key, None) != was.get(key, None) or (key in conf) != (key in was):
                 hits.append(f'{pin}.{key}')
+        if _gpio_released(was) or _gpio_released(conf):         # SOLL 3: the line of a released pin
+            hits.extend(f'{pin}.{key}' for key in sorted(GPIO_LINE_FIELDS)
+                        if conf.get(key, None) != was.get(key, None) or (key in conf) != (key in was))
     return hits
 
 
