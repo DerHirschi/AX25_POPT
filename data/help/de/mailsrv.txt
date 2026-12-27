@@ -27,6 +27,12 @@ selben Rechner, nur Text. Es zaehlt dieselbe Bulletin-Grenze wie bei SMTP.
 TLS-Dateien, Grenzen, POST und ausgeblendete Rubriken stellt der Sysop in
 den BBS-Einstellungen, Reiter "Mail-Server", ein. Laufende Sitzungen
 bleiben bei einer Aenderung bis zu ihrem Ende; AUS beendet sie.
+Ueber Funk (NET/ROM-IP, Linux mit popt0): Ist der Server an und in den
+Routing-Einstellungen fuer NET/ROM-IP eingeschaltet, hoert er zusaetzlich
+auf der Host-Adresse von popt0. Dort gibt es KEIN TLS: Passwoerter gehen im
+Klartext ueber Funk. Nur Absender aus den erlaubten Netzen, hoechstens 2
+Sitzungen, 1 je Absender. Kein Login mit Admin-Rolle und nicht mit dem
+Rufzeichen der Box; NNTP-POST bleibt dort zu. Eigenes Mail-Passwort nehmen!
 Nur mit SYS-Login.
 Beispiel:
   MAILSRV SMTP PORT 10095

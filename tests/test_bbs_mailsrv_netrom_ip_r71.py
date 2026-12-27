@@ -1,0 +1,314 @@
+"""PRIO 105: POP3 / NNTP / SMTP over the NET/ROM IP (bbs/mail_server/radio.py, SERVER_NETROM_IP.md 5a, 6).
+Own tests of DEV-BBS. A false kernel interface (ip_servers.set_provider) whose kernel.ip is 127.0.0.1, so the
+radio instance binds for real; invented calls, the passwords are invented test values."""
+import socket
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from bbs.mail_server import mail_auth, radio
+from bbs.mail_server.manager import MailServers
+from bbs.mail_server.pop3_server import Pop3Server
+from core.routing.ip import ip_servers
+from pop3_fakes import FakeAuth, FakeDB, FakeSec, context, row
+
+PW = 'geheim-beispiel'
+PORTS = range(600, 640)
+
+
+def free_port():
+    for n in PORTS:
+        sock = socket.socket()
+        try:
+            sock.bind(('127.0.0.1', 10093 + n))
+            return 10093 + n
+        except OSError:
+            continue
+        finally:
+            sock.close()
+    raise AssertionError('no free test port')
+
+
+class Kernel:
+    def __init__(self, port, on=True, exists=True):
+        self.cfg = dict(my_ip='10.0.0.1', my_bits=24, kernel=dict(enabled=True, dev='popt0', ip='127.0.0.1', bits=32),
+                        servers={name: {'on': on, 'port': port} for name in ('pop3', 'nntp', 'smtp')},
+                        allowed_nets=[])
+        self.dev = dict(exists=exists, operstate='unknown')
+
+    def __call__(self):
+        return self.cfg, self.dev
+
+
+class System:
+    """ core.security's object, switched on, recording the reports """
+
+    def __init__(self):
+        self.active = True
+        self.reports = []
+
+    def report(self, service, ip, kind, port_id=-1, **detail):
+        self.reports.append((service, kind, detail))
+
+    def __getattr__(self, name):
+        if name in ('accept', 'check_data', 'allow', 'allow_tx'):
+            return lambda *a, **k: True
+        if name in ('login_wait', 'login_wait_ip'):
+            return lambda *a, **k: 0.0
+        if name in ('count', 'register_service', 'unregister_service', 'audit'):
+            return lambda *a, **k: None
+        raise AttributeError(name)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.port = free_port()
+        self.kernel = Kernel(self.port)
+        ip_servers.set_provider(self.kernel)
+        self.addCleanup(ip_servers.set_provider, None)
+        self.addCleanup(ip_servers._reset_for_tests)
+        from cfg import log_helpers         # the listener's throttled warnings: the next test sees its own
+        self.addCleanup(log_helpers._THROTTLE.reset)
+
+
+class TestRadioCfg(unittest.TestCase):
+    def test_no_tls_plain_fixed_limits_and_idle(self):
+        cfg = dict(bind='0.0.0.0', port=10093, tls_cert='/etc/popt/a.pem', tls_key='/etc/popt/a.key',
+                   allow_plain=False, max_conn=8, max_conn_ip=3, idle_auth=60, idle_trans=600)
+        out = radio.radio_cfg(cfg, '10.0.0.2', 10094)
+        self.assertEqual((out['bind'], out['port'], out['tls_cert'], out['tls_key'], out['allow_plain']),
+                         ('10.0.0.2', 10094, '', '', True))
+        self.assertEqual((out['max_conn'], out['max_conn_ip']), (2, 1))
+        self.assertGreaterEqual(out['idle_auth'], 120)
+        self.assertEqual(out['idle_trans'], radio.RADIO_IDLE_TRANS)
+        self.assertEqual(cfg['bind'], '0.0.0.0')                    # the normal settings stay
+
+
+class TestRadioSecurity(unittest.TestCase):
+    def sec(self):
+        system = System()
+        return radio.RadioSecurity('pop3', get_security=lambda: system), system
+
+    def test_every_report_says_via_netrom_ip(self):
+        sec, system = self.sec()
+        sec.login_ok('10.0.0.5', 'MD1ABC')
+        sec.login_fail('10.0.0.5', 'MD1ABC', 'password')
+        sec.report('10.0.0.5', 'first_line')
+        self.assertEqual([r[2].get('via') for r in system.reports], ['netrom_ip'] * 3)
+
+    def test_no_registration(self):
+        sec, system = self.sec()
+        with mock.patch.object(system, 'register_service', create=True) as reg:
+            sec.register(('10.0.0.2', 10094))
+            sec.unregister()
+        reg.assert_not_called()
+
+    def test_own_brake_also_with_the_security_system_on(self):
+        sec, _system = self.sec()
+        self.assertTrue(sec.external)
+        for n in range(5):
+            sec.login_fail('10.0.0.5', 'MD1ABC', 'password', attempt=n)
+        self.assertGreater(sec.login_wait('10.0.0.5', ''), 0)          # the engine says 0 (protect list)
+        normal = radio.MailSecurity('pop3', get_security=lambda: System())
+        for n in range(5):
+            normal.login_fail('10.0.0.5', 'MD1ABC', 'password', attempt=n)
+        self.assertEqual(normal.login_wait('10.0.0.5', ''), 0.0)       # the counter-check: the normal instance
+
+
+class TestRoles(unittest.TestCase):
+    def test_admin_and_sysop_fail_like_a_wrong_password(self):
+        roles = {'MD1ADM': 'admin', 'MD1BOX': 'sysop', 'MD1ABC': 'user', 'MD1OPR': 'operator'}
+        auth = radio.RadioAuth(FakeAuth({c: (PW, True) for c in roles}), roles.get)
+        self.assertEqual(auth.check('MD1ADM', PW), (False, mail_auth.R_PASSWORD))
+        self.assertEqual(auth.check('MD1BOX', PW), (False, mail_auth.R_PASSWORD))
+        self.assertEqual(auth.check('MD1ABC', PW), (True, 'ok'))
+        self.assertEqual(auth.check('MD1OPR', PW), (True, 'ok'))
+        self.assertEqual(auth.check('MD1ABC', 'falsch'), (False, 'password'))
+        self.assertEqual(auth.fingerprint('MD1ABC'), 'fp-MD1ABC')      # the rest as the normal login
+
+    def test_radio_role(self):
+        entries = {'MD1ADM': SimpleNamespace(gui_role='admin', gui_pw_hash='x'),
+                   'MD1OPR': SimpleNamespace(gui_role='operator', gui_pw_hash='x')}
+        db = SimpleNamespace(get_entry=lambda call, add_new=False: entries.get(call))
+        with mock.patch('UserDB.rights_manager.blocked_reason', return_value=''):
+            self.assertEqual(radio.radio_role('MD1ADM-3', (), lambda: db), 'admin')
+            self.assertEqual(radio.radio_role('MD1OPR', (), lambda: db), 'operator')
+            self.assertEqual(radio.radio_role('MD1ABC', (), lambda: db), 'user')
+        self.assertEqual(radio.radio_role('MD1BOX-1', ('MD1BOX', 'MD1BOX.#NRW.DEU.EU'), lambda: db), 'sysop')
+
+        def broken():
+            raise OSError('db gone')
+        with mock.patch('UserDB.rights_manager.gui_role_of', side_effect=OSError('db gone')):
+            self.assertEqual(radio.radio_role('MD1ABC', (), broken), 'admin')     # fail closed
+
+
+class TestServer(Base):
+    """ the radio class of the real Pop3Server on 127.0.0.1 """
+
+    def serve(self, system=None):
+        self.system = system or System()
+        ctx = context(db=FakeDB([row(1, '4711_MD2BBS')]), sec=FakeSec(), cfg={'max_conn': 8, 'max_conn_ip': 3})
+        ctx.cfg.update(radio.radio_cfg(dict(ctx.cfg, on=True), '127.0.0.1', self.port))
+        ctx.sec = radio.RadioSecurity('pop3', get_security=lambda: self.system)
+        ctx.auth = radio.RadioAuth(FakeAuth({'MD1XYZ': (PW, True), 'MD1ADM': (PW, True)}),
+                                   {'MD1ADM': 'admin'}.get)
+        srv = radio.radio_class(Pop3Server, 'pop3')(ctx.cfg, ctx)
+        ok, reason = srv.start()
+        self.assertTrue(ok, reason)
+        self.addCleanup(srv.stop)
+        return srv
+
+    def connect(self):
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        self.addCleanup(sock.close)
+        return sock.makefile('rwb')
+
+    @staticmethod
+    def talk(file, line):
+        file.write(line + b'\r\n')
+        file.flush()
+        return file.readline()
+
+    def test_loopback_never(self):
+        self.serve()
+        with mock.patch('core.security.get_security', return_value=self.system):
+            file = self.connect()
+            self.assertEqual(file.readline(), b'')                     # closed without a byte
+            time.sleep(0.1)
+        self.assertEqual([r[1] for r in self.system.reports], ['not_whitelisted'])
+        self.assertEqual(self.system.reports[0][2]['via'], 'netrom_ip')
+
+    def test_session_without_stls_and_no_admin(self):
+        self.serve()
+        with mock.patch.object(ip_servers, 'peer_allowed', return_value=True):
+            file = self.connect()
+            self.assertTrue(file.readline().startswith(b'+OK'))
+            file.write(b'CAPA\r\n')
+            file.flush()
+            capa = []
+            while True:
+                line = file.readline()
+                capa.append(line.strip())
+                if line in (b'.\r\n', b''):
+                    break
+            self.assertNotIn(b'STLS', capa)
+            self.assertIn(b'USER', capa)
+            self.assertTrue(self.talk(file, b'USER MD1ADM').startswith(b'+OK'))
+            bad = self.talk(file, b'PASS ' + PW.encode())
+            self.assertTrue(bad.startswith(b'-ERR'), bad)
+            self.talk(file, b'QUIT')
+            other = self.connect_later()
+            self.assertTrue(self.talk(other, b'USER MD1ADM').startswith(b'+OK'))
+            self.assertEqual(self.talk(other, b'PASS falsch'), bad)     # the same answer as a wrong password
+
+    def connect_later(self):
+        """ the gate: 1 connection per sender; wait until the first one is gone """
+        end = time.time() + 5
+        while time.time() < end:
+            file = self.connect()
+            line = file.readline()
+            if line.startswith(b'+OK'):
+                return file
+            time.sleep(0.2)
+        raise AssertionError('no second connection')
+
+    def test_gate_one_per_sender(self):
+        srv = self.serve()
+        with mock.patch.object(ip_servers, 'peer_allowed', return_value=True):
+            first = self.connect()
+            self.assertTrue(first.readline().startswith(b'+OK'))
+            second = self.connect()
+            self.assertEqual(second.readline(), b'')                   # no word, no security event
+            self.assertEqual(srv.counts['busy'], 1)
+            self.assertEqual(self.system.reports, [])
+            self.assertTrue(self.talk(first, b'QUIT').startswith(b'+OK'))
+            self.connect_later()                                       # left: free again
+
+    def test_idle_clock_stands_while_the_answer_is_out(self):
+        srv = self.serve()
+        client = SimpleNamespace(closed=False, outbuf=bytearray(b'x' * 100), sock=None, ip='10.0.0.5', port=1,
+                                 conn=None)
+        conn_ticks = []
+        fake = SimpleNamespace(tick=lambda now=None: conn_ticks.append(now), last=0.0, _clock=lambda: 50.0)
+        with mock.patch.object(Pop3Server, '_new_conn', lambda self, c: setattr(c, 'conn', fake)):
+            srv._new_conn(client)
+        client.conn.tick(1000.0)
+        self.assertEqual(fake.last, 1000.0)                            # still sending: not idle
+        client.outbuf.clear()
+        with mock.patch.object(ip_servers, 'unsent_bytes', return_value=0):
+            client.conn.tick(2000.0)
+        self.assertEqual(fake.last, 1000.0)
+        self.assertEqual(conn_ticks, [1000.0, 2000.0])
+
+
+class TestManager(Base):
+    def manager(self, on=True):
+        cfg = {'pop3': {'on': on, 'bind': '127.0.0.1', 'port': free_port_other(self.port)}}
+        store = SimpleNamespace(get_CFG_mail_srv=lambda: cfg, set_CFG_mail_srv=cfg.update, request_save=lambda: None)
+        bbs = SimpleNamespace(get_userDB=lambda: None, get_pms_cfg=lambda: {'user': 'MD1BOX', 'regio': ''}, _db=None)
+        mgr = MailServers(bbs=bbs, cfg_store=store, security_cls=lambda name: FakeSec(), revocations=False,
+                          get_security=lambda: System())
+        self.addCleanup(mgr.close)
+        return mgr, cfg
+
+    def test_radio_instance_follows_switch_and_server(self):
+        mgr, cfg = self.manager()
+        self.assertEqual(mgr.apply('pop3'), (True, ''))
+        self.assertEqual(mgr.state()['pop3']['radio'], {'state': 'listening', 'reason': '', 'port': self.port})
+        self.assertIn(self.port, ip_servers.listening_ports())
+        radio_srv = mgr._radio_server('pop3')
+        self.assertEqual(radio_srv.cfg['bind'], '127.0.0.1')
+        self.assertTrue(radio_srv.cfg['allow_plain'])
+        self.assertIsNone(radio_srv.ctx.ssl)
+        self.assertIs(radio_srv.ctx.locks, mgr.locks)                  # one session per call over both
+        self.kernel.cfg['servers']['pop3']['on'] = False               # the routing switch off
+        ip_servers.tick_all()
+        self.assertEqual(mgr.state()['pop3']['radio']['state'], 'off')
+        self.assertNotIn(self.port, ip_servers.listening_ports())
+        self.assertFalse(radio_srv.running)
+        self.kernel.cfg['servers']['pop3']['on'] = True
+        ip_servers.tick_all()
+        self.assertEqual(mgr.state()['pop3']['radio']['state'], 'listening')
+        cfg['pop3']['on'] = False                                      # the mail server off: no radio either
+        mgr.apply('pop3')
+        self.assertEqual(mgr.state()['pop3']['radio']['state'], 'off')
+        self.assertNotIn(self.port, ip_servers.listening_ports())
+
+    def test_waits_for_popt0(self):
+        self.kernel.dev['exists'] = False
+        mgr, _cfg = self.manager()
+        mgr.apply('pop3')
+        self.assertEqual(mgr.state()['pop3']['radio'], {'state': 'waiting', 'reason': 'no_device', 'port': 0})
+        self.kernel.dev['exists'] = True
+        ip_servers.tick_all()
+        self.assertEqual(mgr.state()['pop3']['radio']['state'], 'listening')
+
+    def test_port_taken_waits(self):
+        blocker = socket.socket()
+        blocker.bind(('127.0.0.1', self.port))
+        blocker.listen(1)
+        self.addCleanup(blocker.close)
+        mgr, _cfg = self.manager()
+        self.assertEqual(mgr.apply('pop3'), (True, ''))                # the normal instance runs anyway
+        self.assertEqual(mgr.state()['pop3']['radio']['state'], 'waiting')
+
+
+def free_port_other(taken):
+    for n in PORTS:
+        port = 10093 + n
+        if port == taken:
+            continue
+        sock = socket.socket()
+        try:
+            sock.bind(('127.0.0.1', port))
+            return port
+        except OSError:
+            continue
+        finally:
+            sock.close()
+    raise AssertionError('no free test port')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -403,13 +403,19 @@ class Pop3Server:
                           f'{self.NAME}: accept failed ({type(ex).__name__}), paused')
             return
         ip = str(addr[0])
+        if not self._admit(ip):
+            self.counts['refused'] += 1
+            self._drop_sock(sock)
+            return
         if not self.sec.admit(ip):
+            self._left(ip)
             self.counts['refused'] += 1
             self._drop_sock(sock)
             return
         total = len(self._clients)
         same = sum(1 for c in self._clients.values() if c.ip == ip)
         if total >= int(self._cfg.get('max_conn', 8)) or same >= int(self._cfg.get('max_conn_ip', 3)):
+            self._left(ip)
             self.counts['busy'] += 1        # a limit of spec 5: no security event (6.5)
             try:
                 sock.setblocking(False)
@@ -425,6 +431,14 @@ class Pop3Server:
         self._sel.register(sock, selectors.EVENT_READ, client)
         client.registered = True
         self._jobs.put(('open', client, None))
+
+    def _admit(self, ip) -> bool:
+        """ before the security system and the limits: the server's own say (radio.RadioMixin, PRIO 105); True
+        here. A True is followed by exactly one _left(ip) (a refusal after it or the end of the connection) """
+        return True
+
+    def _left(self, ip):
+        """ the counterpart of a True _admit (radio.RadioMixin) """
 
     @staticmethod
     def _drop_sock(sock):
@@ -622,6 +636,7 @@ class Pop3Server:
             client.sock.close()
         except OSError:
             pass    # closing anyway
+        self._left(client.ip)
         if not client.lost:
             client.lost = True
             self._jobs.put(('lost', client, None))
