@@ -24,7 +24,8 @@ COLUMNS = (
     (('ra_th_g_netrom', ('n1_changes', 'n3_dead_h', 'n4_changes', 'n4_dests', 'n5_changes', 'n5_diff_pct')),
      ('ra_th_g_aprs', ('p1_max_hops', 'p2_share_pct', 'p2_silent_min'))),
     (('ra_th_g_bbs', ('b1_path_days', 'b1_partner_days', 'b2_max_hops', 'b2_gain', 'b4_err_h', 'b4_bad_pct',
-                      'b4_min_tries', 'b5_queue_h', 'b5_tries', 'b5_queue_n')),),
+                      'b4_min_tries', 'b5_queue_h', 'b5_tries', 'b5_queue_n', 'b9_slow_h', 'b9_min_n',
+                      'b10_wait_h')),),
 )
 KEYS = tuple(key for column in COLUMNS for _group, keys in column for key in keys)
 

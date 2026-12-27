@@ -344,6 +344,24 @@ Regeln (Schwellen in route_audit_cfg, ab Werk):
   B5 bbs  Queue staut: offener Eintrag älter als b5_queue_h (24) h, ein
           Eintrag mit >= b5_tries (5) Versuchen, oder mehr als b5_queue_n
           (20) offene Einträge; Hinweis                           niedrig
+BBS-Forward-Netz (R71, PRIO 101 c; DEV-BBS nach KOORDINATION>BBS-402, nur
+Hinweise, nie Übernehmen; params['box'] und params['partner'] nennen Box und
+Partner, '' wenn keiner; Daten aus bbs/fwd_route_data: suggestions,
+bl_groups, edges_in, fwdneg, partners balance_pn/measured/down):
+  B6 bbs  ein Partner-Vorschlag der BBS (58c: direct, second, partner_bad),
+          dieselbe Liste und derselbe Ruhe-Zustand wie in den
+          Forward-Einstellungen (abgelehnt 91 Tage, angenommen nie)  niedrig
+  B7 bbs  ein Mitglied einer bestätigten BL-Gruppe bekam 30 Tage lang kein
+          Bulletin über die anderen Mitglieder (58d)              niedrig
+  B8 bbs  PN-Verteilung (58d): alle Partner mit dem Schalter sind
+          ausgefallen (mittel), oder ein Partner mit dem Schalter wurde nie
+          gemessen (niedrig)
+  B9 bbs  Mails eines Partners brauchen im Median b9_slow_h (6) h oder
+          länger bis hier (58c-Kante Partner -> eigene Box, 30 Tage, ab
+          b9_min_n (5) Mails)                                      niedrig
+  B10 bbs ein ausgehandelter FWDNEG-Entwurf wartet b10_wait_h (24) h auf
+          den Sysop (Speicher: ab dem Start)                       niedrig
+Der Bericht an fremde Sysops (8.) bleibt bei B1–B5.
 Übernehmen (Nutzerentscheid N146): apply = {owner 'bbs', action
 'route_rule' | 'pause_partner', args, undo_hint_key}. Der BBS-Dialog öffnet
 damit als vorausgefüllter Entwurf; gespeichert wird nur vom Sysop. Nie

@@ -757,6 +757,21 @@ class BBS:
                           self._logTag + f"fwd_net: queue not readable, left out ({ex!r})")
             return {}
 
+    def get_fwd_edges_in(self, now: float = None) -> list:
+        """ R71 (rule B9): the 58c edges partner -> own box of the last 30 days, [{src, dst, n, n_bl, med_s,
+            last_day}] summed (bbs_fwd_net.sum_edges); [] without the 58c tables. DB: off the Tk thread. """
+        from bbs import bbs_fwd_net
+        db = self._net_db()
+        own = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+        if db is None or not own:
+            return []
+        now = time.time() if now is None else now
+        with self._net_lock:
+            self._net.flush(db, now)
+        rows = db.bbs_net_edges_since(net_data.utc_day(now - (net_data.WINDOW_DAYS - 1) * 86400)) or ()
+        partners = {str(c).upper().split('-')[0] for c in (self._fwd_cfg or {})}
+        return [e for e in bbs_fwd_net.sum_edges(rows) if e['dst'] == own and e['src'] in partners]
+
     def get_bl_group_warnings(self, now: float = None) -> list:
         """ PRIO 58d: [(group, member), ...] - members of a confirmed bulletin group that in the last 30 days
             never got a bulletin from another member (58c network data). Runs DB queries: off the Tk thread. """
