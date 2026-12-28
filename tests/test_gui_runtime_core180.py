@@ -154,6 +154,72 @@ class TestService(Base):
         self.assertFalse(made[0].stopped)
 
 
+class TestEndedBySave(Base):
+    """ SOLL 1 of SECURITY>KOORDINATION-722: a saved change of the gui section ends the override """
+    def setUp(self):
+        super().setUp()
+        self.value = web()
+        made = []
+
+        def factory(area, area_cfg):
+            made.append(FakeListener(area, area_cfg))
+            return made[-1]
+        self.made = made
+        self.svc = WebService(get_cfg=lambda: self.value, listener_factory=factory, accounts=object())
+        self.addCleanup(self.svc.stop)
+        sec = mock.patch('core.security.get_security')
+        self.engine = sec.start().return_value
+        self.addCleanup(sec.stop)
+
+    def test_saved_port_changed_ends_it(self):
+        gr.choose(gr.LOOPBACK, web(), admin_ok=True)
+        self.assertEqual(self.svc.start()['gui'], '')
+        self.value = web(port=PORT + 1)                         # the sysop saved the remote GUI anew
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(self.svc.apply('GUI')['gui'], 'off')
+        self.assertEqual(gr.current(), '')
+        self.assertTrue(self.made[0].stopped)
+        self.assertEqual(self.svc.status()['gui']['runtime'], '')
+        self.engine.audit.assert_any_call('gui', 'runtime_ended', variant='loopback', reason='saved_changed')
+        self.engine.audit.assert_any_call('web', 'area_off', call='GUI', area='gui')     # the switch itself
+
+    def test_ended_for_good(self):
+        gr.choose(gr.STORED, web(), admin_ok=True)
+        self.svc.start()
+        self.value = web(port=PORT + 1)
+        self.svc.apply('GUI')
+        self.value = web()                                      # back to the old values: stays off
+        self.svc.apply('GUI')
+        self.assertEqual(gr.current(), '')
+        self.assertNotIn('gui', self.svc.listeners)
+
+    def test_saved_on_keeps_it_running(self):
+        gr.choose(gr.LOOPBACK, web(), admin_ok=True)
+        self.svc.start()
+        self.value = web(enabled=True, host='127.0.0.1')        # saved on for good
+        self.svc.apply('GUI')
+        self.assertEqual(gr.current(), '')
+        self.assertIn('gui', self.svc.listeners)
+
+    def test_unchanged_save_keeps_it(self):
+        gr.choose(gr.LOOPBACK, web(), admin_ok=True)
+        self.svc.start()
+        self.value = dict(web(), bbs={'enabled': False})        # another area saved
+        self.svc.apply('GUI')
+        self.assertEqual(gr.current(), 'loopback')
+        self.engine.audit.assert_not_called()
+
+    def test_without_engine_offline_line(self):
+        self.engine.audit.side_effect = RuntimeError('no engine')
+        gr.choose(gr.LOOPBACK, web(), admin_ok=True)
+        self.audit.reset_mock()
+        self.svc.start()
+        self.value = web(port=PORT + 1)
+        self.svc.apply('GUI')
+        self.audit.assert_called_once_with('gui', 'runtime_ended', by='core', variant='loopback',
+                                           reason='saved_changed')
+
+
 class TestHeadlessReady(Base):
     """ MUSS 6: the countdown starts without GUI only when all holds - never with the override """
     def ready(self, saved, admin_ok=True, busy=False):

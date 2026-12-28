@@ -20,6 +20,9 @@ Rules:
 - MUSS 4: one audit line when switched on: service gui, action enabled_runtime, by start_choice, port, tls,
   variant; the host only when it is not the saved one (loopback variant). No password, no path.
 - MUSS 5: only with at least one usable remote GUI login with role admin (own password, not blocked).
+- SOLL 1 (SECURITY>KOORDINATION-722): the gui section saved at choose() is kept; once the saved section differs
+  (a save of the remote GUI settings, also from the remote GUI), the override ends for good: audit runtime_ended,
+  from then on the saved value counts.
 Tk-free, standard library only.
 """
 import socket
@@ -35,6 +38,7 @@ LOOPBACK_HOST = '127.0.0.1'
 AUDIT_SERVICE = 'gui'               # = core.console_web.SERVICE['gui']
 AUDIT_ACTION = 'enabled_runtime'
 AUDIT_BY = 'start_choice'
+AUDIT_ENDED = 'runtime_ended'
 
 ALREADY_ON = 'the remote GUI is already switched on in the settings'
 SEALED = 'only before the core starts (local start choice)'
@@ -44,7 +48,7 @@ NOT_ON = 'the remote GUI is off in the settings'
 PORT_BUSY = 'port {port} is in use'
 
 _LOCK = threading.Lock()
-_STATE = {'variant': None, 'sealed': False}
+_STATE = {'variant': None, 'sealed': False, 'saved': None}     # saved: the gui section at choose()
 
 
 def _saved_web_cfg() -> dict:
@@ -170,6 +174,7 @@ def choose(variant: str, web: dict = None, user_db=None, admin_ok=None) -> str:
         if _STATE['sealed']:
             return SEALED
         _STATE['variant'] = variant
+        _STATE['saved'] = _stored_form(saved)
     area = effective_area(saved, variant)
     if not _audit(area, variant, saved.get('host', LOOPBACK_HOST)):
         logger.error('Remote GUI: switched on for this start, audit line missing (see log)')
@@ -189,11 +194,55 @@ def current() -> str:
         return _STATE['variant'] or ''
 
 
+def _stored_form(saved_area: dict) -> dict:
+    from web.web_cfg import clean_area_cfg
+    return clean_area_cfg(GUI_AREA, dict(saved_area or {}))
+
+
+def _audit_ended(variant: str):
+    """ SOLL 1 of SECURITY-722; never raises. The core's security system runs by now, else audit_offline """
+    try:
+        from core.security import get_security
+        get_security().audit(AUDIT_SERVICE, AUDIT_ENDED, variant=variant, reason='saved_changed')
+        return
+    except Exception as ex:     # noqa: BLE001 - no engine: the offline line below
+        logger.info(f"Remote GUI: audit engine not used ({type(ex).__name__})")
+    try:
+        from core.security.audit_file import audit_offline
+        if audit_offline(AUDIT_SERVICE, AUDIT_ENDED, by='core', variant=variant, reason='saved_changed'):
+            return
+    except Exception as ex:     # noqa: BLE001 - the end holds anyway; one ERROR line
+        logger.error(f"Remote GUI: audit line {AUDIT_ENDED} not written ({type(ex).__name__})")
+        return
+    logger.error(f"Remote GUI: audit line {AUDIT_ENDED} not written (see log)")
+
+
+def _ended_by_save(web: dict) -> str:
+    """ SOLL 1 (SECURITY>KOORDINATION-722): the saved gui section differs from the one at choose() - the sysop
+        saved the remote GUI anew, from now on that counts: the override ends. -> the variant that ended, '' """
+    now = _stored_form(_saved_area(web))
+    with _LOCK:
+        variant, saved = _STATE['variant'], _STATE['saved']
+        if not variant or saved is None or now == saved:
+            return ''
+        _STATE['variant'], _STATE['saved'] = None, None
+    return variant
+
+
 def effective_web_cfg(web: dict) -> dict:
     """ the section web as the listeners take it: unchanged without override; with it a copy whose gui section
-        is effective_area() - the saved dict itself is never changed (MUSS 1) """
+        is effective_area() - the saved dict itself is never changed (MUSS 1). A saved change of the gui section
+        since choose() ends the override for good (SOLL 1 of 722): the saved value counts """
+    if not isinstance(web, dict) or not current():
+        return web
+    ended = _ended_by_save(web)
+    if ended:
+        logger.warning(f"Remote GUI: 'for this start' ({ended}) ended - the saved remote GUI settings changed, "
+                       f"they count from now on")
+        _audit_ended(ended)
+        return web
     variant = current()
-    if not variant or not isinstance(web, dict):
+    if not variant:
         return web
     out = dict(web)
     out[GUI_AREA] = effective_area(_saved_area(web), variant)
@@ -204,3 +253,4 @@ def reset_for_tests():
     with _LOCK:
         _STATE['variant'] = None
         _STATE['sealed'] = False
+        _STATE['saved'] = None
