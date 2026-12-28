@@ -67,8 +67,12 @@ PROTO_BODY = ['gui/1']
 CALL_BODY = ('name', 'args')        # W2: the only keys of a call body (no reveal)
 # W2: the facade commands a page of System-Web sends, with the least GUI role of its page (the facade checks the
 # role again). Added area by area, each with Security (KOORDINATION: every new use of the facade by post)
+# The one config write of System-Web (KOORDINATION>WEB-44): never written here - sent as a facade command (admitted by
+# the ActionGate, checked by the core's net admin rules and its step-up); the guards of the tests allow this one
+# name at this one place only (the routing guards of the tests: no config write in web/)
+FORM_COMMAND = 'cfg.set'
 CALLS = {
-    'cfg.set': 'admin',             # settings form of an area: the whole area with base_version (W2 Web)
+    FORM_COMMAND: 'admin',          # settings form of an area: the whole area with base_version (W2 Web)
 }
 CALL_TARGET_KEYS = ('area',)        # the args shown in the audit (names, never values)
 TARGET_MAX = 32                     # characters of a target name in the audit
@@ -334,15 +338,15 @@ class SysBridge:
                           f'SYS-Web bridge: form {name} not built ({ex.__class__.__name__})')
             return json_response({'error': 500, 'key': 'form'}, 500)
         return self._answer(200, {'ok': True, 'form': name, 'title': FORMS[name][2], 'version': got['version'],
-                                  'fields': fields, 'writable': 'cfg.set' in self.calls_for(req, entry)}, name)
+                                  'fields': fields, 'writable': FORM_COMMAND in self.calls_for(req, entry)}, name)
 
     def form_save(self, req):
         """ POST: the changed fields of a form -> cfg.set of the area with the version the page showed """
         from web import sys_forms
         gate = self.gate
-        if gate is None or 'cfg.set' not in CALLS:
+        if gate is None or FORM_COMMAND not in CALLS:
             return json_response({'error': 404, 'key': 'call'}, 404)
-        refused = gate.admit(req, 'ui:cfg.set', CALLS['cfg.set'])
+        refused = gate.admit(req, 'ui:' + FORM_COMMAND, CALLS[FORM_COMMAND])
         if refused is not None:
             return refused
         body = req.json()
@@ -369,7 +373,7 @@ class SysBridge:
         if not checked:
             return json_response({'ok': True, 'unchanged': True})
         value = sys_forms.apply(name, got['value'], checked)
-        return self._send(req, entry, 'cfg.set', {'area': area, 'value': value, 'base_version': got['version']})
+        return self._send(req, entry, FORM_COMMAND, {'area': area, 'value': value, 'base_version': got['version']})
 
     def step_up(self, req):
         """ W2: the password once more for the facade's step-up (sketch §5: step-up instead of sudo) """

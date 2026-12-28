@@ -215,6 +215,11 @@ class TestNoRemoteWay(unittest.TestCase):
         for path in glob.glob(os.path.join(root, 'web', '**', '*.py'), recursive=True):
             with open(path, encoding='utf-8') as f:
                 text = f.read()
+            if os.path.relpath(path, root) == os.path.join('web', 'sys_bridge.py'):
+                # KOORDINATION>WEB-44 (R76, P100 W2): the settings form SENDS cfg.set as a facade command - one
+                # line, FORM_COMMAND; its way (ActionGate, facade 'call') checks test_proto_routing_stability_e_tw
+                self.assertEqual(text.count("FORM_COMMAND = 'cfg.set'"), 1)
+                text = text.replace("FORM_COMMAND = 'cfg.set'", '')
             for word in bad:
                 with self.subTest(file=os.path.relpath(path, root), word=word):
                     self.assertNotIn(word, text)
