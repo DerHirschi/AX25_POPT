@@ -18,19 +18,29 @@ from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.settings.port_settings.common import state_color
 
 NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
-# NNTP: the numbers in rows of two; audit R78 A9: max_size (kB) and render_budget (MB) too, every limit is here
+# NNTP: the numbers in rows of two; audit R78 A9: max_size (kB) and render_budget (MB) too, every limit has its way (connections: the dialog, GUI-2-105)
 NNTP_NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans', 'max_size',
                    'render_budget')
 NNTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key', 'group_prefix')
-# SMTP: the numbers in rows of two; audit R78 A9: connections and idle times too, every limit is here
+# SMTP: the numbers in rows of two; audit R78 A9: connections and idle times too, every limit has its way (connections: the dialog, GUI-2-105)
 SMTP_NUM_FIELDS = ('day_pn', 'day_bl', 'max_rcpt', 'max_size', 'max_conn', 'max_conn_ip', 'idle_auth', 'idle_trans')
 SMTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key')
 KB = 1024
 MB = 1024 * 1024
 UNITS = {'max_size': KB, 'render_budget': MB}    # the form shows these in kB / MB, the config keeps bytes
 # label of an NNTP / SMTP number: its own text where the POP3 one ('mailsrv_' + key) does not fit
+FLAG_WRAP = 170         # GUI-2-101: NNTP plain login / posting, px
+# KOORDINATION>GUI-2-105 (with DEV-BBS, BBS>GUI-2-31): the connection limits (protection against misuse) in the
+# dialog 'More limits ...' - on the page the tab was 22-27 px too tall in awdark/awlight (+10 % fonts) and too wide
+# in RU; the limits a sysop sets for the operation stay on the page. Same variables, same checks and saving.
+POP3_MORE = ('max_conn', 'max_conn_ip', 'idle_auth', 'idle_trans')
+NNTP_MORE = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans')
+SMTP_MORE = ('max_conn', 'max_conn_ip', 'idle_auth', 'idle_trans')
+MORE_LABEL_WRAP = 150   # px, the names in the dialog (three columns; RU +10 % was 1265 px wide at 190)
+LIM_LABEL_WRAP = 110    # px, the names of the POP3 limits on the page (two rows, lower than POP3)
 NNTP_LEFT = ('max_size', 'render_budget')       # NNTP numbers in the left part (the frame keeps its height)
 NNTP_LABELS = {'max_size': 'mailsrv_smtp_max_size', 'render_budget': 'mailsrv_nntp_render_budget'}
 SMTP_LABELS = {'max_conn_ip': 'mailsrv_max_conn_ip'}     # the other SMTP labels are short ones of their own (width)
@@ -67,6 +77,9 @@ class BBSMailSrvSettings(ttk.Frame):
         self._nvars = {}
         self._svars = {}
         self._tips = []
+        self._core_errors = []          # the last refusal of bbs.mailsrv_apply (field, key, value)
+        self._more_win = None
+        self._more_tips = 0
         self._build()
         self._fill(self._cfg)
         self._fill_nntp(self._ncfg)
@@ -122,16 +135,20 @@ class BBSMailSrvSettings(ttk.Frame):
                       'dele_' + mode).pack(side=tk.LEFT, padx=(6, 0))
         srv.columnconfigure(1, weight=1)
 
-        for row, key in enumerate(NUM_FIELDS):
+        for key in NUM_FIELDS:
             v[key] = tk.StringVar(self)
+        for row, key in enumerate([k for k in NUM_FIELDS if k not in POP3_MORE]):
             _default, low, high = POP3_NUMBERS[key]
             if key == 'max_size':
                 low, high = low // KB, high // KB
-            ttk.Label(lim, text=t('mailsrv_' + key)).grid(row=row, column=0, sticky=tk.W, padx=6, pady=1)
+            # GUI-2-101: rows without spacing (awdark); the names wrap - RU was 7 px too wide (classic/awthemes, vps)
+            ttk.Label(lim, text=t('mailsrv_' + key), wraplength=LIM_LABEL_WRAP, justify=tk.LEFT).grid(
+                row=row, column=0, sticky=tk.W, padx=6)
             self._tip(ttk.Spinbox(lim, from_=low, to=high, width=7, textvariable=v[key]), key) \
                 .grid(row=row, column=1, sticky=tk.W, padx=(0, 6))
         self._build_nntp(body)
         self._build_smtp(body)
+        self._build_more(body)
 
     def _build_nntp(self, body):
         """ the NNTP server (bulletins as newsgroups, read only): a compact frame under POP3 - the settings left in
@@ -141,8 +158,8 @@ class BBSMailSrvSettings(ttk.Frame):
         frm = ttk.LabelFrame(body, text=t('mailsrv_nntp'))
         frm.grid(row=1, column=0, columnspan=2, sticky='nsew', pady=(0, 2))
         left, right = ttk.Frame(frm), ttk.Frame(frm)
-        left.grid(row=0, column=0, sticky='nsew', padx=6, pady=(0, 2))
-        right.grid(row=0, column=1, sticky='ne', padx=6, pady=(0, 2))
+        left.grid(row=0, column=0, sticky='nsew', padx=6)      # GUI-2-101: no gap below (awdark height)
+        right.grid(row=0, column=1, sticky='ne', padx=6)
         frm.columnconfigure(0, weight=1)
         v = self._nvars
         v['on'] = tk.BooleanVar(self)
@@ -159,11 +176,13 @@ class BBSMailSrvSettings(ttk.Frame):
             .grid(row=0, column=4, sticky=tk.W)
         flags = ttk.Frame(right)
         flags.grid(row=0, column=0, columnspan=4, sticky=tk.W)
-        self._tip(ttk.Checkbutton(flags, text=t('mailsrv_nntp_plain'), variable=v['allow_plain'],
-                                  command=self._plain_note), 'allow_plain').pack(side=tk.LEFT)
+        # GUI-2-101: the two switches with texts that wrap (a ttk.Checkbutton cannot) - side by side they made the
+        # right part 60 px too wide (RU/PT, every theme, vps); short texts stay on one line
+        self._wrap_check(flags, t('mailsrv_nntp_plain'), v['allow_plain'], 'allow_plain', self._plain_note) \
+            .pack(side=tk.LEFT, anchor='n')
         # R70 (N176): posting through the acceptance of SMTP, off from the factory (bbs_nntp.md 10)
-        self._tip(ttk.Checkbutton(flags, text=t('mailsrv_nntp_post'), variable=v['allow_post']), 'nntp_allow_post') \
-            .pack(side=tk.LEFT, padx=(10, 0))
+        self._wrap_check(flags, t('mailsrv_nntp_post'), v['allow_post'], 'nntp_allow_post') \
+            .pack(side=tk.LEFT, anchor='n', padx=(10, 0))
         # small widths: the entries grow with the window (expand), the fit test at +10 % fonts needs the room
         for row, pairs in ((1, (('group_prefix', 'nntp_group_prefix', 6), ('hide_rubrics', 'hide_rubrics', 8))),
                            (2, (('tls_cert', 'tls_cert', 6), ('tls_key', 'tls_key', 6)))):
@@ -183,6 +202,8 @@ class BBSMailSrvSettings(ttk.Frame):
         sizes.grid(row=3, column=0, columnspan=5, sticky=tk.W, pady=1)     # its height (right: 4 rows already)
         for n, key in enumerate(NNTP_NUM_FIELDS):
             v[key] = tk.StringVar(self)
+            if key in NNTP_MORE:
+                continue                    # in the dialog 'More limits ...'
             _default, low, high = NNTP_NUMBERS[key]
             low, high = low // UNITS.get(key, 1), high // UNITS.get(key, 1)
             label = t(NNTP_LABELS.get(key, 'mailsrv_' + key))
@@ -194,7 +215,7 @@ class BBSMailSrvSettings(ttk.Frame):
                 continue
             row, col = 1 + n // 2, (n % 2) * 2
             ttk.Label(right, text=label).grid(row=row, column=col, sticky=tk.W, padx=(0 if col == 0 else 8, 2))
-            self._tip(spin, 'nntp_' + key).grid(row=row, column=col + 1, sticky=tk.W, pady=1)
+            self._tip(spin, 'nntp_' + key).grid(row=row, column=col + 1, sticky=tk.W)
 
     def _build_smtp(self, body):
         """ the SMTP server (mail program sends PN and bulletins, R70): on, address and port, then TLS left; plain
@@ -203,8 +224,8 @@ class BBSMailSrvSettings(ttk.Frame):
         frm = ttk.LabelFrame(body, text=t('mailsrv_smtp'))
         frm.grid(row=2, column=0, columnspan=2, sticky='nsew', pady=(0, 2))
         left, right = ttk.Frame(frm), ttk.Frame(frm)
-        left.grid(row=0, column=0, sticky='nsew', padx=6, pady=(0, 2))
-        right.grid(row=0, column=1, sticky='ne', padx=6, pady=(0, 2))
+        left.grid(row=0, column=0, sticky='nsew', padx=6)
+        right.grid(row=0, column=1, sticky='ne', padx=6)
         frm.columnconfigure(0, weight=1)
         v = self._svars
         v['on'] = tk.BooleanVar(self)
@@ -230,14 +251,120 @@ class BBSMailSrvSettings(ttk.Frame):
             self._tip(ttk.Entry(line, textvariable=v[key], width=6), 'smtp_' + key) \
                 .pack(side=tk.LEFT, fill=tk.X, expand=True)
         left.columnconfigure(2, weight=1)
-        for n, key in enumerate(SMTP_NUM_FIELDS):
+        for n, key in enumerate([k for k in SMTP_NUM_FIELDS if k not in SMTP_MORE]):
             _default, low, high = SMTP_NUMBERS[key]
             low, high = low // UNITS.get(key, 1), high // UNITS.get(key, 1)
             row, col = n // 2, (n % 2) * 2
             ttk.Label(right, text=t(SMTP_LABELS.get(key, 'mailsrv_smtp_' + key))).grid(row=row, column=col, sticky=tk.W,
                                                                  padx=(0 if col == 0 else 8, 2))
             self._tip(ttk.Spinbox(right, from_=low, to=high, width=6, textvariable=v[key]), 'smtp_' + key) \
-                .grid(row=row, column=col + 1, sticky=tk.W, pady=1)
+                .grid(row=row, column=col + 1, sticky=tk.W)
+
+    # ------------------------------------------------------------------ more limits (dialog)
+    def _more_specs(self):
+        """ (server name, prefix of errors, variables, keys, numbers, label key, tip key) per server """
+        return (('POP3', '', self._vars, POP3_MORE, POP3_NUMBERS,
+                 lambda k: 'mailsrv_' + k, lambda k: k),
+                ('NNTP', 'nntp:', self._nvars, NNTP_MORE, NNTP_NUMBERS,
+                 lambda k: NNTP_LABELS.get(k, 'mailsrv_' + k), lambda k: 'nntp_' + k),
+                ('SMTP', 'smtp:', self._svars, SMTP_MORE, SMTP_NUMBERS,
+                 lambda k: SMTP_LABELS.get(k, 'mailsrv_smtp_' + k), lambda k: 'smtp_' + k))
+
+    def _build_more(self, body):
+        """ the button to the dialog and the note beside it: how many values differ from the default, or that a
+        field in the dialog has an error (BBS>GUI-2-31: the sysop must see it) """
+        row = ttk.Frame(body)
+        row.grid(row=3, column=0, columnspan=2, sticky='we', pady=(2, 0))
+        self._more_btn = ttk.Button(row, text=self._getTabStr('mailsrv_more_btn'), command=self.open_more_limits)
+        self._more_btn.pack(side=tk.LEFT)
+        self._more_lbl = ttk.Label(row, text='', justify=tk.LEFT)
+        self._more_lbl.pack(side=tk.LEFT, padx=(8, 0))
+        self._follow_width(row, self._more_lbl, 260)
+        for _title, _prefix, variables, keys, _numbers, _label, _tip in self._more_specs():
+            for key in keys:
+                variables[key].trace_add('write', lambda *_a: self._more_note())
+
+    def more_errors(self) -> list:
+        """ the errors (check here and refusal of the core) of a field in the dialog """
+        fields = {prefix + key for _t, prefix, _v, keys, _n, _l, _tip in self._more_specs() for key in keys}
+        return [e for e in self.errors + self._core_errors if e[0] in fields]
+
+    def more_changed(self) -> int:
+        """ how many values of the dialog differ from the default """
+        return sum(variables[key].get().strip() != to_form(key, numbers[key][0])
+                   for _t, _p, variables, keys, numbers, _l, _tip in self._more_specs() for key in keys)
+
+    def _more_note(self):
+        try:
+            errors = self.more_errors()
+            if errors:
+                self._more_lbl.configure(text=self._getTabStr('mailsrv_more_error'), foreground=state_color(self, 'down'))
+            else:
+                n = self.more_changed()
+                self._more_lbl.configure(text=self._getTabStr('mailsrv_more_changed').format(n=n) if n else '',
+                                         foreground='')
+            if self._more_win is not None:
+                self._more_err.configure(text='\n'.join(self._lines(errors)))
+        except tk.TclError:
+            pass        # closed meanwhile
+
+    def open_more_limits(self):
+        """ the dialog: the connection limits of POP3, NNTP and SMTP side by side; the spin boxes hold the
+        variables of the page, so OK / Save of the window takes them as before """
+        if self._more_win is not None:
+            self._more_win.lift()
+            return self._more_win
+        t = self._getTabStr
+        win = tk.Toplevel(self)
+        win.title(t('mailsrv_more_title'))
+        win.transient(self.winfo_toplevel())
+        self._more_win = win
+        tips0 = len(self._tips)
+        frame = ttk.Frame(win, padding=8)
+        frame.pack(fill=tk.BOTH, expand=True)
+        for col, (title, _prefix, variables, keys, numbers, label, tip) in enumerate(self._more_specs()):
+            # the short server name: the titles of the page side by side were too wide (RU +10 %: 1265 px)
+            box = ttk.LabelFrame(frame, text=title, padding=(6, 2))
+            box.grid(row=0, column=col, sticky='nsew', padx=(0 if col == 0 else 6, 0))
+            for row, key in enumerate(keys):
+                _default, low, high = numbers[key]
+                ttk.Label(box, text=t(label(key)), wraplength=MORE_LABEL_WRAP, justify=tk.LEFT).grid(
+                    row=row, column=0, sticky=tk.W)
+                self._tip(ttk.Spinbox(box, from_=low, to=high, width=6, textvariable=variables[key]), tip(key)) \
+                    .grid(row=row, column=1, sticky=tk.W, padx=(4, 0), pady=1)
+        ttk.Label(frame, text=t('mailsrv_more_hint'), justify=tk.LEFT).grid(row=1, column=0, columnspan=3,
+                                                                           sticky=tk.W, pady=(6, 0))
+        self._more_err = ttk.Label(frame, text='', justify=tk.LEFT, foreground=state_color(self, 'down'),
+                                   wraplength=MORE_LABEL_WRAP * 3)
+        self._more_err.grid(row=2, column=0, columnspan=3, sticky=tk.W)
+        ttk.Button(frame, text=t('mailsrv_more_close'), command=self.close_more_limits).grid(
+            row=3, column=0, columnspan=3, sticky=tk.E, pady=(6, 0))
+        self._more_tips = len(self._tips) - tips0
+        win.protocol('WM_DELETE_WINDOW', self.close_more_limits)
+        self._more_note()
+        return win
+
+    def close_more_limits(self):
+        win, self._more_win = self._more_win, None
+        if self._more_tips:
+            del self._tips[-self._more_tips:]
+            self._more_tips = 0
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+    def _wrap_check(self, parent, text: str, var, tip_key: str, command=None) -> ttk.Frame:
+        """ GUI-2-101: a switch whose text wraps at FLAG_WRAP (a click on the text switches too) """
+        cell = ttk.Frame(parent)
+        box = ttk.Checkbutton(cell, variable=var, command=command)
+        box.pack(side=tk.LEFT, anchor='n')
+        label = ttk.Label(cell, text=text, wraplength=FLAG_WRAP, justify=tk.LEFT)
+        label.pack(side=tk.LEFT, anchor='n')
+        label.bind('<Button-1>', lambda _e: box.invoke())
+        self._tip(label, tip_key)          # one tip per field: on the text (the larger target)
+        return cell
 
     @staticmethod
     def _follow_width(frame, label, pad: int):
@@ -350,6 +477,7 @@ class BBSMailSrvSettings(ttk.Frame):
         changed server with its own bbs.mailsrv_apply after the window's apply (BBS-hunt R65) """
         self.errors = []
         if not self.has_changes():
+            self._more_note()
             return
         pop3, nntp = dict(self._cfg, **self.form()), dict(self._ncfg, **self.nntp_form())
         smtp = dict(self._scfg, **self.smtp_form())
@@ -359,6 +487,7 @@ class BBSMailSrvSettings(ttk.Frame):
             self.errors += [('nntp:' + field, key, '') for field, key in check_nntp(nntp, [pop3, smtp])]
         if self._smtp_changed():
             self.errors += [('smtp:' + field, key, '') for field, key in check_smtp(smtp, [pop3, nntp])]
+        self._more_note()
 
     def save_own(self, done):
         """ BBS-hunt R65: the window's checks and bbs.cfg_apply went through - now each changed server goes with its
@@ -410,9 +539,13 @@ class BBSMailSrvSettings(ttk.Frame):
             return text
         if not res[1].get('ok'):
             errors = [(prefix + e[0], e[1], '') for e in res[1].get('errors') or ()]
+            self._core_errors = [e for e in self._core_errors if not e[0].startswith(prefix or ':')] + errors
+            self._more_note()
             text = '; '.join(self._lines(errors)) or '-'
             self._show_state_text(text)
             return text
+        self._core_errors = [e for e in self._core_errors if e[0].rpartition(':')[0] != prefix.rstrip(':')]
+        self._more_note()
         self.reload()
         return ''
 

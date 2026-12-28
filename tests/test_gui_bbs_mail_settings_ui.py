@@ -94,6 +94,8 @@ class TestMailTabUi(_TkCase):
         from cfg.string_tab_bbs import STR_TABLE_BBS
         for lang in (0, 1):
             page = self.page(lang)
+            page.open_more_limits()         # GUI-2-105: the connection limits are in the dialog 'More limits ...'
+            self.addCleanup(page.close_more_limits)
             texts = {tip[0]._text for tip in page._tips if tip[0] is not None}
             self.assertEqual(len(page._tips), len(TIP_FIELDS) + len(NNTP_TIP_FIELDS) + len(SMTP_TIP_FIELDS))
             for key in TIP_FIELDS + NNTP_TIP_FIELDS + SMTP_TIP_FIELDS:
