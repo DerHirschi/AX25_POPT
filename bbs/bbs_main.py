@@ -109,6 +109,7 @@ def _fwd_backoff_held(call) -> bool:
 # PRIO 158: the way of a forward session (bbs_fwd_partner.conn_way) -> the way of the reachability profile
 _REACH_WAY = {'AXIP': 'a', 'TELNET': 'a', 'PORT': 'r', 'LOCAL': 'n', 'L4': 'n'}
 
+
 class BBS:
     def __init__(self, port_handler):
         self._logTag        = "BBS-Main: "
@@ -2036,9 +2037,6 @@ class BBS:
             return 'outside the call window'
         if self._st().is_blocked(call):
             return 'blocked by the sysop'
-        from bbs.bbs_fwd_backoff import BACKOFF
-        if not BACKOFF.may_start(str(call).split('-')[0]):
-            return 'connect script failed, waiting (backoff)'
         if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
             return 'waiting for the retry time'
         if _fwd_backoff_held(call):
