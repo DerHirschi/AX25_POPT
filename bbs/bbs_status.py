@@ -15,6 +15,7 @@ import threading
 import time
 from collections import deque
 
+from bbs.bbs_events import EventLog
 from cli import cli_status_fmt as fmt
 
 PENDING_FLAGS = ('F', 'S=', '$', 'SW')   # queue entries still to send (bbs_main.FWD_Q_PENDING is this tuple)
@@ -67,13 +68,16 @@ class BBSStatus:
         self._last_good = {}        # partner -> end of its last clean session (PRIO 87 route audit)
         self._touched = {}          # partner -> time of its last session or error (R70: what the store keeps)
         self._speed_changed = False
+        self.log = EventLog()       # PRIO 119 (b): the longer BBS event log (bbs_events), the overview events too
 
     # ---- fed by the BBS -------------------------------------------------------------------------------------
     def event(self, kind: str, partner: str = '', text: str = '', severity: str = 'info', now=None):
+        now = time.time() if now is None else now
         with self._lock:
-            self._events.append({'ts': time.time() if now is None else now, 'kind': str(kind),
+            self._events.append({'ts': now, 'kind': str(kind),
                                  'partner': str(partner or ''), 'text': str(text or '')[:60],
                                  'severity': severity})
+        self.log.add(kind, partner, text, severity=severity, now=now, detail=kind)
 
     def note_error(self, partner: str, text: str, now=None):
         now = time.time() if now is None else now

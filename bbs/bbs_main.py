@@ -1015,7 +1015,7 @@ class BBS:
 
     def get_hold(self) -> BBSHold:
         """ R41: the facade for held mails (DB calls: not from the port/RX thread) """
-        return BBSHold(self.get_db)
+        return BBSHold(self.get_db, on_event=self.note_event)
 
     def get_mail_trash(self) -> BBSMailTrash:
         """ R43: incoming mails to the trash and back, with log (DB calls: not from the port/RX thread) """
@@ -2310,6 +2310,10 @@ class BBS:
         self._import_last = dict(time=time.time(), stored=len(taken.mails), failed=int(taken.failed or 0),
                                  skipped=int(taken.skipped or 0), bad=bool(taken.bad_file),
                                  not_queued=len(not_queued))
+        last = self._import_last          # PRIO 119 (b)
+        self.note_event('import', '', f"stored {last['stored']}, failed {last['failed']}, skipped {last['skipped']}"
+                                      f"{', file refused' if last['bad'] else ''}",
+                        severity='warn' if last['failed'] or last['bad'] or last['not_queued'] else 'info')
 
     def import_state(self) -> dict:
         """ R66: the import folder (absolute, on this computer), the file name and the last import ({} none yet) """
@@ -5001,6 +5005,18 @@ class BBS:
         self._st().note_error(bbs_call, text)
 
     # PRIO 58b: status overview and the sysop actions of its partner lines
+    def note_event(self, kind: str, partner: str = '', text: str = '', bid: str = '', severity: str = 'info'):
+        """ PRIO 119 (b): one event of the BBS event log (bbs_events; memory, any thread, never raises) """
+        try:
+            self._st().log.add(kind, partner, text, bid, severity)
+        except Exception as ex:     # noqa: BLE001 - the log is a view, never a reason to stop
+            log_throttled(BBS_LOG, logging.WARNING, ('bbs_event', type(ex).__name__), self._logTag + f'event: {ex!r}')
+
+    def get_events(self, **query) -> dict:
+        """ PRIO 119 (b): the event log (bbs_events.EventLog.query: kinds, partner, severity, since_seq, limit);
+            ValueError for a wrong argument """
+        return self._st().log.query(**query)
+
     def _st(self) -> BBSStatus:
         """ The overview model; created on first use for BBS objects built without __init__ (tests) """
         status = getattr(self, '_status', None)

@@ -7,7 +7,7 @@
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_fnc.py` (`generate_sid`, `fs_answer`, `parse_fs_line`, `build_fwd_proposal`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`, `guard_text_eom`), `bbs/bbs_main.py` (`features_flag`, `get_bbs_next_fwd_header_fm_next_q`, `_build_new_fwd_Q_task`, `note_refused_fwd`, `_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`), `bbs/bbs_fwd_connection.py` (`BBSConnection`, `_check_feature_flags`, `_is_b1_mode`, `_parse_msg`, `_EOM_RE`, `_check_conn_timeout`), `bbs/bbs_fwd_w0rli.py` (`choose_mode`, `sid_features`), `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`), `bbs/bbs_fwd_pw.py` (`sf_pw_cfg`, `split_sid_line`, `parse_challenge`, `make_answer`), `bbs/bbs_mail_beacon.py` (`render`), `bbs/bbs_bid.py` (`OwnBids`, `make_fmt`), `bbs/bbs_passive_fwd.py`, `bbs/bbs_status.py` (`format_cli`), `bbs/bbs_main.py` (`get_status_snapshot`), `bbs/bbs_submit.py` (`check_address`, `check_text`), `cli/cli_frontends/cliBOX.py` (`_s0`, `_s9`, `_is_fwd_partner`, `_input_has_bbs_sid`, `_refuse_fwd`, `_fwd_pw_challenge`, `_fwdinfo_status`), `cli/cliStationIdent.py` (`get_station_id_obj`), `cfg/constant.py` (`BBS_SW_ID`, `BBS_FEATURE_FLAGS`, `BBS_REVERS_FWD_CMD`), `bbs/bbs_fwd_backoff.py` (`FwdBackoff`, connect back-off, 5), `bbs/bbs_fwd_window.py` (time windows per partner, 3.14) |
 | Layer | AX.25 L7, text and binary data in I frames (PID 0xF0); also over AXIP, Telnet and NET/ROM L4. MAIL beacon: UI frames (PID 0xF0) |
-| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_passive_held_original_p121.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py`, `tests/test_bbs_fwd_backoff_r63.py`, `tests/test_bbs_fwd_window.py`, `tests/test_gui_bbs_fwdwindow.py` |
+| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_passive_held_original_p121.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py`, `tests/test_bbs_fwd_backoff_r63.py`, `tests/test_bbs_fwd_window.py`, `tests/test_gui_bbs_fwdwindow.py`, `tests/test_bbs_hold_reason_events_p119.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -1137,6 +1137,26 @@ args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H addres
 * Only BBS calls, H addresses, text keys and numbers: no user call, BID, subject, IP or port (`arg` is the
   matching rule value of the partner settings: a call, BBS or H part, at most 40 characters).
 * BBS off: the job fails (`BBS is off`).
+
+### 3.22 Hold reasons in words and the BBS event log (PRIO 119, R75)
+
+- **Log:** a held mail gets one INFO line with the reason in words and the way to the release
+  (`bbs_hold.reason_log`), e.g. `501_MD2AAA held: heard in the passive forward without CRC16 (text forward or B
+  without B1/B2), never goes on by itself - release by the sysop: message center > Hold (right click) or BOX RE
+  <no>`. Before, the passive forward wrote only `stored <BID> (..., held)` and the regular forward `Hold : BID-MID`.
+- **GUI:** the way line of a held mail in the message center keeps its short form (`held: heard PN`); its tooltip
+  has the reason in plain text, the switch or rule by the name of its tab and the menu item of the release
+  (`hold_view.reason_help`, texts `bbs_hold_l_*` in 11 languages).
+- **Event log (core part, `bbs/bbs_events.py`):** a ring buffer in memory (`EVENTS_LOG_MAX` 500, gone after a
+  restart) next to the 50 events of the overview (2.7). Every entry `{seq, ts, kind, partner, bid, text,
+  severity, detail}`; text at most 200, partner and BID at most 12 printable characters. Kinds: `fwd` (start/end),
+  `error`, `block` (from the overview events), `hold` (regular and passive forward), `release` / `discard` /
+  `restore` (`BBSHold.apply` with `on_event`), `reject` (reject table), `passive` (a mail taken over), `import`.
+  `BBS.note_event` never raises; `BBS.get_events(kinds, partner, severity, since_seq, limit<=500)` answers
+  `{events (oldest first), last_seq, more, kinds}` and raises `ValueError` for a wrong argument.
+- **Facade:** the query `bbs.events` (admin, local only) waits for the release of DEV-Security / DEV-Rechte
+  (inventory of the facade, KOORDINATION). The view itself comes with the BBS window (PRIO 120, sketch first).
+- Tests: `tests/test_bbs_hold_reason_events_p119.py`.
 
 ## 4. States
 

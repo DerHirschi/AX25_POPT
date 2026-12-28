@@ -7,7 +7,7 @@ from bbs.bbs_cfg_check import dead_conn_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, FWD_RESP_N_OK, EOT, SOH, LF, STX
-from bbs.bbs_hold import rule_reason
+from bbs.bbs_hold import reason_log, reason_words, rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_sysop_text import spn
@@ -1648,6 +1648,7 @@ class BBSConnection:
             else:
                 self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
                 BBS_LOG.info(logTag + f"Rejected : BID-MID: {bid}")
+                self._event('reject', 'proposal refused by the reject table', bid)
                 for k, val in msg.items():
                     if _head_log_value(k, val):
                         BBS_LOG.info(logTag + f"{k} : {val}")
@@ -1687,6 +1688,8 @@ class BBSConnection:
         msg['hold'] = bool(hold)
         if hold:
             msg['hold_reason'] = rule_reason(self._bbs, msg)       # R41: shown to the sysop
+            BBS_LOG.info(logTag + f"BID-MID {bid} {reason_log(msg['hold_reason'])}")      # PRIO 119 (a)
+            self._event('hold', reason_words(msg['hold_reason']), bid)
         BBS_LOG.info(logTag + f"Add : BID-MID: {bid}")
         for k, val in msg.items():
             if _head_log_value(k, val):
@@ -1857,6 +1860,16 @@ class BBSConnection:
             replace(bid, copy_id, logTag)
         except Exception:       # noqa: BLE001 - the original is stored, the copy only stays held
             logger.exception(logTag + f"BID {bid}: passive copy not replaced")
+
+    def _event(self, kind: str, text: str, bid: str = ''):
+        """ PRIO 119 (b): one entry of the BBS event log (BBS.note_event), never raises """
+        note = getattr(self._bbs, 'note_event', None)
+        if not callable(note):
+            return
+        try:
+            note(kind, self._dest_bbs_call, text, bid)
+        except Exception as ex:     # noqa: BLE001 - the event log never stops a session
+            logger.debug(self._logTag + f"event: {ex!r}")
 
     def _after_rx_stored(self, bid: str, path_data, logTag: str):
         """ R42 hunt (review 4): the mail is in the DB. An error in these side notes was caught by _parse_msg_safe

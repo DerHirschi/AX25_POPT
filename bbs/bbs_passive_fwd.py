@@ -29,7 +29,7 @@ import time
 from collections import deque
 
 from bbs.bbs_constant import FWD_RESP_OK, FWD_RESP_HLD
-from bbs.bbs_hold import passive_reason
+from bbs.bbs_hold import passive_reason, reason_log, reason_words
 from bbs.bbs_fnc import parse_forward_header, parse_fs_line, decode_fa_header
 from bbs.bbs_fwd_connection import MailSplitter, parse_rx_mail, rx_size, RX_ABS_MAX
 from bbs.bbs_fwd_pw import split_sid_line
@@ -68,6 +68,17 @@ _B1_RE = re.compile(r'B[12]')
 
 
 MARK_HEARD = 'PF_HEARD:'          # pms_in_mark: a station of the heard session already has the mail
+
+
+def _event(bbs, kind: str, partner: str, text: str, bid: str):
+    """ PRIO 119 (b): one entry of the BBS event log (BBS.note_event), never raises """
+    note = getattr(bbs, 'note_event', None)
+    if not callable(note):
+        return
+    try:
+        note(kind, partner, text, bid)
+    except Exception as ex:     # noqa: BLE001 - the event log never stops the passive forward
+        logger.debug(_LOG_TAG + f"event: {ex!r}")
 
 
 def heard_marks(*calls) -> list:
@@ -625,6 +636,12 @@ class PassiveForward:
         self.stored = (self.stored + [bid])[-50:]
         BBS_LOG.info(_LOG_TAG + f"stored {bid} ({prop.get('message_type', '')}, {len(text)} bytes, "
                                 f"{here.call}>{there.call}, port {sess.port_id}{', held' if hold else ''})")
+        if hold:        # PRIO 119 (a): the reason in words, not only 'held'
+            BBS_LOG.info(_LOG_TAG + f"{bid} {reason_log(msg.get('hold_reason', ''))}")
+        _event(bbs, 'passive', here.call, f"{here.call}>{there.call}: stored {prop.get('message_type', '')}, "
+                                          f"{len(text)} bytes, port {sess.port_id}", bid)
+        if hold:
+            _event(bbs, 'hold', here.call, reason_words(msg.get('hold_reason', '')), bid)
         try:
             bbs.get_port_handler().api.set_pmsMailAlarm(True)
         except Exception as ex:         # no GUI/core in headless or tests: the mail is stored anyway

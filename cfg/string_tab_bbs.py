@@ -637,6 +637,21 @@ _DE_EN = {
                          'no CRC'),
     'bbs_hold_r_old': ('alt',
                       'old'),
+    # PRIO 119 (a): the reason in plain text with the way to the release and to the switch (tooltip of the way line)
+    'bbs_hold_l_rule': ('Gehalten durch Regel {} (Aktion H) im Reiter „{}“ der BBS-Einstellungen.',
+                        'Held by rule {} (action H) in the tab "{}" of the BBS settings.'),
+    'bbs_hold_l_passive_pn': ('Private Mail, im passiven Forward mitgehört. Absender lassen sich über AX.25 '
+                              'fälschen, darum hält PoPT sie (Schalter „{}“ im Reiter „{}“).',
+                              'Private mail heard in the passive forward. AX.25 senders can be forged, so PoPT '
+                              'holds it (switch "{}" in the tab "{}").'),
+    'bbs_hold_l_no_crc': ('Im passiven Forward ohne CRC16 mitgehört (Text-Forward oder B ohne B1/B2). Sie geht nie '
+                          'von selbst weiter.',
+                          'Heard in the passive forward without CRC16 (text forward or B without B1/B2). It never '
+                          'goes on by itself.'),
+    'bbs_hold_l_old': ('Vor R41 gehalten, Grund unbekannt.',
+                       'Held before R41, reason unknown.'),
+    'bbs_hold_l_release': ('Freigeben: Rechtsklick › „{}“ (BOX: RE <Nr>). Verwerfen legt sie in den Papierkorb.',
+                           'Release: right click › "{}" (BOX: RE <no>). Discard puts it into the trash.'),
     'bbs_hold_view_head': ('Gehalten: {reason}, seit {since}',
                           'Held: {reason}, since {since}'),
     'bbs_hold_view_addr': ('Von: {frm}   An: {to}   BID: {bid}   {size} Bytes',
@@ -2881,6 +2896,67 @@ _TR_BBS = {
         'правило {}',
         'правило {}',
         'regla {}'),
+    'bbs_hold_l_rule': (
+        'Vastgehouden door regel {} (actie H) in het tabblad "{}" van de BBS-instellingen.',
+        'Retenu par la règle {} (action H) dans l\'onglet « {} » des réglages BBS.',
+        'Zadrženo pravidlem {} (akce H) na kartě „{}“ nastavení BBS.',
+        'Zatrzymane przez regułę {} (akcja H) w zakładce „{}” ustawień BBS.',
+        'Retido pela regra {} (ação H) no separador "{}" das definições da BBS.',
+        'Trattenuto dalla regola {} (azione H) nella scheda «{}» delle impostazioni BBS.',
+        'Задержано правилом {} (действие H) на вкладке «{}» настроек BBS.',
+        'Затримано правилом {} (дія H) на вкладці «{}» налаштувань BBS.',
+        'Retenido por la regla {} (acción H) en la pestaña «{}» de los ajustes de la BBS.'),
+    'bbs_hold_l_passive_pn': (
+        'Privébericht, meegeluisterd in de passieve forward. Afzenders zijn via AX.25 te vervalsen, daarom houdt '
+        'PoPT het vast (schakelaar "{}" in het tabblad "{}").',
+        'Message privé entendu dans le forward passif. Les expéditeurs AX.25 peuvent être falsifiés, PoPT le '
+        'retient donc (option « {} » dans l\'onglet « {} »).',
+        'Soukromá zpráva odposlechnutá v pasivním forwardu. Odesílatele lze přes AX.25 podvrhnout, proto ji PoPT '
+        'zadrží (přepínač „{}“ na kartě „{}“).',
+        'Prywatna wiadomość podsłuchana w pasywnym forwardzie. Nadawców AX.25 można podrobić, dlatego PoPT ją '
+        'zatrzymuje (przełącznik „{}” w zakładce „{}”).',
+        'Mensagem privada ouvida no forward passivo. Os remetentes AX.25 podem ser falsificados, por isso o PoPT '
+        'retém-na (opção "{}" no separador "{}").',
+        'Messaggio privato ascoltato nel forward passivo. I mittenti AX.25 si possono falsificare, perciò PoPT lo '
+        'trattiene (opzione «{}» nella scheda «{}»).',
+        'Личное письмо, перехваченное в пассивном forward. Отправителя AX.25 можно подделать, поэтому PoPT его '
+        'задерживает (переключатель «{}» на вкладке «{}»).',
+        'Приватний лист, перехоплений у пасивному forward. Відправника AX.25 можна підробити, тому PoPT його '
+        'затримує (перемикач «{}» на вкладці «{}»).',
+        'Mensaje privado escuchado en el forward pasivo. Los remitentes AX.25 se pueden falsificar, por eso PoPT '
+        'lo retiene (opción «{}» en la pestaña «{}»).'),
+    'bbs_hold_l_no_crc': (
+        'Meegeluisterd in de passieve forward zonder CRC16 (tekst-forward of B zonder B1/B2). Het gaat nooit '
+        'vanzelf verder.',
+        'Entendu dans le forward passif sans CRC16 (forward texte ou B sans B1/B2). Il ne repart jamais tout seul.',
+        'Odposlechnuto v pasivním forwardu bez CRC16 (textový forward nebo B bez B1/B2). Nikdy nepokračuje sama.',
+        'Podsłuchane w pasywnym forwardzie bez CRC16 (forward tekstowy lub B bez B1/B2). Nigdy nie idzie dalej '
+        'samo.',
+        'Ouvida no forward passivo sem CRC16 (forward de texto ou B sem B1/B2). Nunca segue sozinha.',
+        'Ascoltato nel forward passivo senza CRC16 (forward di testo o B senza B1/B2). Non prosegue mai da solo.',
+        'Перехвачено в пассивном forward без CRC16 (текстовый forward или B без B1/B2). Само дальше не уходит.',
+        'Перехоплено в пасивному forward без CRC16 (текстовий forward або B без B1/B2). Само далі не йде.',
+        'Escuchado en el forward pasivo sin CRC16 (forward de texto o B sin B1/B2). Nunca sigue solo.'),
+    'bbs_hold_l_old': (
+        'Vastgehouden vóór R41, reden onbekend.',
+        'Retenu avant R41, raison inconnue.',
+        'Zadrženo před R41, důvod neznámý.',
+        'Zatrzymane przed R41, powód nieznany.',
+        'Retido antes da R41, motivo desconhecido.',
+        'Trattenuto prima di R41, motivo sconosciuto.',
+        'Задержано до R41, причина неизвестна.',
+        'Затримано до R41, причина невідома.',
+        'Retenido antes de R41, motivo desconocido.'),
+    'bbs_hold_l_release': (
+        'Vrijgeven: rechtsklik › "{}" (BOX: RE <nr>). Verwerpen zet het in de prullenbak.',
+        'Libérer : clic droit › « {} » (BOX : RE <n°>). Rejeter le met à la corbeille.',
+        'Uvolnit: pravé tlačítko › „{}“ (BOX: RE <č.>). Zahodit ji přesune do koše.',
+        'Zwolnij: prawy klik › „{}” (BOX: RE <nr>). Odrzuć przenosi do kosza.',
+        'Libertar: clique direito › "{}" (BOX: RE <n.º>). Descartar põe-na no lixo.',
+        'Rilascia: clic destro › «{}» (BOX: RE <n.>). Scarta lo mette nel cestino.',
+        'Освободить: правый клик › «{}» (BOX: RE <№>). «Отклонить» кладёт его в корзину.',
+        'Звільнити: правий клік › «{}» (BOX: RE <№>). «Відхилити» кладе його в кошик.',
+        'Liberar: clic derecho › «{}» (BOX: RE <n.º>). Descartar lo pone en la papelera.'),
     'bbs_hold_r_passive_pn': (
         'gehoorde PN',
         'PN entendu',

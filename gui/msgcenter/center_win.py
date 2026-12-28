@@ -21,7 +21,7 @@ import cfg.pms_compose_cfg as pcc            # pure (IMPORT_PURE, R62)
 from cfg.constant import DEF_TEXTSIZE
 from cfg.schema.gui import MSGC_TEXT_SIZE_RANGE
 from cfg.popt_config import POPT_CFG
-from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_text
+from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_help, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_popup import popup_menu
@@ -100,6 +100,14 @@ COLUMNS = (('star', '', 26, 'center'), ('new', '', 26, 'center'), ('bid', 'mc_c_
            ('subject', 'mc_c_subject', 330, 'w'), ('time', 'mc_c_date', 110, 'w'), ('size', 'mc_c_size', 60, 'e'))
 # forward queue (sketch 2.3): other headings and the address column takes the free width
 QUEUE_HEADINGS = {'to': 'mc_c_to_bbs', 'time': 'mc_c_waiting'}
+
+
+def hold_help(folder: str, row: dict, mail: dict, get) -> str:
+    """ PRIO 119 (a): the tooltip text of a held mail's way line (hold_view.reason_help), '' in other folders """
+    if folder != 'hold':
+        return ''
+    key = str(mail.get('reason') or row.get('reason') or 'old')
+    return reason_help(get, key, str(mail.get('reason_arg') or row.get('reason_arg') or ''))
 
 
 def fmt_time(row: dict) -> str:
@@ -470,7 +478,8 @@ class MessageCenter(PoPTToplevel):
         self._way.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(2, 0))
         self._way.grid_remove()
         self.way_text = ''
-        self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text,
+        self.way_help = ''          # PRIO 119 (a): a held mail - the reason in plain text and the way to release it
+        self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text, self.way_help,
                                                                          self._getTabStr('mc_tip_way')) if t)))
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
@@ -1087,6 +1096,7 @@ class MessageCenter(PoPTToplevel):
                              lambda k, a: reason_text(self._getTabStr, k, a), fmt_time(row or {})) if mail else []
         # stage B: the why on a line of its own (at the end of the way line it was cut at 1280x720)
         why = wy.SEP.join(wy.why_parts(getattr(self, 'why', None), self._getTabStr)) if parts else ''
+        self.way_help = hold_help(folder, row or {}, mail or {}, self._getTabStr) if parts else ''
         self.way_text = wy.SEP.join(parts) + (f"\n{self._getTabStr('mc_w_why_title')} {why}" if why else '')
         if parts:
             self._way.configure(text=f"{self._getTabStr('mc_w_title')} {self.way_text}")
