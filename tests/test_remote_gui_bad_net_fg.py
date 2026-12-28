@@ -180,6 +180,30 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
         self.assertEqual(self.read()[0], {'name': 'userdb.calls', 'v': 0})
         self.assertEqual(len(self.client.sync), 1)
 
+    def test_failed_fetch_not_sent_again_every_read(self):
+        self.read()
+        with self.later(self.ua.QUERY_FRESH_S + 1):
+            self.read()
+        name, done = self.client.pending.pop()
+        done(False, 'QueryRefused: too many open queries', None)
+        with self.later(self.ua.QUERY_FRESH_S + 2):
+            for _ in range(5):
+                self.read()
+        self.assertEqual(self.client.asked, ['userdb.calls'])      # no new fetch per read
+        with self.later(self.ua.QUERY_PENDING_MAX_S + self.ua.QUERY_FRESH_S + 5):
+            self.read()
+        self.assertEqual(len(self.client.asked), 2)               # later again
+
+    def test_bounded(self):
+        self.client.DELAY_S = 0
+        with mock.patch.object(self.ua, 'QUERIES_KEPT_MAX', 3):
+            for ch in range(5):
+                self.read('channel', ch_id=ch)
+        kept = self.client.__dict__['_gui_queries']
+        self.assertEqual(len(kept), 3)
+        from gui.guiMain.ui_query_cache import args_key
+        self.assertEqual([k[1] for k in kept], [args_key({'ch_id': c}) for c in (2, 3, 4)])    # the oldest went
+
     def test_args_kept_apart(self):
         self.read('channel', ch_id=1)
         self.read('channel', ch_id=2)

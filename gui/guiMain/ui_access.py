@@ -572,7 +572,8 @@ def core_query(owner, name: str, /, **args):
 # can open with 'loading ...' there (per window, the owners). Every command the GUI sends forgets the kept answers:
 # a read after a write never shows the value from before it. Locally and in other threads: as before.
 QUERY_FRESH_S = 2.0
-QUERY_PENDING_MAX_S = 15.0
+QUERY_PENDING_MAX_S = 15.0      # a fetch without its answer - or a failed one (no hammering) - waits this long
+QUERIES_KEPT_MAX = 256          # (name, args) kept per login; beyond it the oldest go (paging, filters, calls)
 COMMAND_WAYS = ('call', 'call_async')
 
 
@@ -602,7 +603,9 @@ def _query_kept(owner, client, name: str, args: dict):
         entry = mine.get(key) if mine is not None else None
         if entry is None:
             return              # forgotten meanwhile (a command, a new login): the next read asks again
-        mine[key] = (time.monotonic(), answer, 0.0) if ok else (entry[0], entry[1], 0.0)
+        # WEB>GUI-2-12 SOLL 1: a failed fetch keeps its 'sent' - asked again only after QUERY_PENDING_MAX_S, not in
+        # every tasker round of a core that refuses (429, QueryRefused)
+        mine[key] = (time.monotonic(), answer, 0.0) if ok else (entry[0], entry[1], time.monotonic())
     kept[key] = (stamp, value, now)
     if core_query_async(owner, name, done, **args) <= 0:
         kept[key] = (stamp, value, 0.0)
@@ -613,7 +616,12 @@ def _query_kept(owner, client, name: str, args: dict):
 def _query_keep(owner, client, name: str, args: dict, value):
     if remote(owner) and threading.current_thread() is threading.main_thread():
         from gui.guiMain.ui_query_cache import args_key
-        client.__dict__.setdefault('_gui_queries', {})[(name, args_key(args))] = (time.monotonic(), value, 0.0)
+        kept = client.__dict__.setdefault('_gui_queries', {})
+        key = (name, args_key(args))
+        kept.pop(key, None)
+        kept[key] = (time.monotonic(), value, 0.0)
+        while len(kept) > QUERIES_KEPT_MAX:     # WEB>GUI-2-12 SOLL 2: the oldest first (dict keeps the order)
+            kept.pop(next(iter(kept)))
 
 
 def core_query_why(owner, name: str, /, **args) -> tuple:
