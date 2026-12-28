@@ -93,6 +93,14 @@ class Sizes(TmpDataDirMixin, unittest.TestCase):
                 points = ask(core, 'userdb.map_points', limit=up.MAP_LIMIT_MAX)
                 self.assertLess(size(points), LIMIT)
                 self.assertEqual(len(points['points']) + points['cut'], min(points['total'], up.MAP_LIMIT_MAX))
+                one = []
+                for start in (0, len(rows) // 2):
+                    t1 = time.monotonic()
+                    ask(core, 'userdb.overview_page', sort='call', start=start)
+                    one.append(time.monotonic() - t1)
+                if factor <= 20:     # a job query answers within JOB_WAIT_S (0.5 s); x50: printed only
+                    self.assertLess(max(one), 0.5, 'one page in the time of a job query')
+                print('P147-2 x%d page %.3f s' % (factor, max(one)))
                 print('P147-2 x%d: %d rows in %d pages, %.2f s' % (factor, len(rows), len(sizes),
                                                                 time.monotonic() - t))
                 if factor == 1:

@@ -591,16 +591,18 @@ def _item_bytes(item) -> int:
     return len(wire.dumps(item).encode('utf-8')) + 1
 
 
-def _page(items: list, start: int, budget: int = PAGE_BYTES) -> tuple:
-    """ (items[start:k], next): as many as fit into budget, at least one; next = k, -1 at the end """
+def _page(items: list, start: int, budget: int = PAGE_BYTES, conv=None) -> tuple:
+    """ (items[start:k], next): as many as fit into budget, at least one; next = k, -1 at the end.
+        conv(item) -> the item as answered, made only for the page (the 0.5 s of a job query, JOB_WAIT_S) """
     if start < 0:
         raise ValueError('start >= 0')
     used, out, pos = 0, [], start
     while pos < len(items):
-        size = _item_bytes(items[pos])
+        item = conv(items[pos]) if conv is not None else items[pos]
+        size = _item_bytes(item)
         if out and used + size > budget:
             break
-        out.append(items[pos])
+        out.append(item)
         used += size
         pos += 1
     return out, (pos if pos < len(items) else -1)
@@ -641,9 +643,13 @@ def _overview_rows(core, sort, reverse) -> list:
 def _overview_page(core, sort, reverse, start):
     """ R75: one page of userdb.overview in the same order - {rows, next, total}. The order is made anew for each
         page: an entry added in between can shift the rest by one (the window shows the whole list again after) """
-    rows = _overview_rows(core, sort, reverse)
-    page, nxt = _page(rows, start)
-    return dict(rows=page, next=nxt, total=len(rows))
+    if sort not in SORT_FLAGS:
+        raise ValueError(f'sort {sort!r}')
+    from fnc.str_fnc import conv_time_DE_str
+    from UserDB.overview_rows import tree_row
+    entries = list(core.get_userDB().get_sort_entr(flag_str=sort, reverse=reverse).values())
+    page, nxt = _page(entries, start, conv=lambda ent: list(tree_row(ent, conv_time_DE_str)) + [str(ent.Name or '')])
+    return dict(rows=page, next=nxt, total=len(entries))
 
 
 def _symbol(core, call: str):
