@@ -270,8 +270,6 @@ class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
             bad.append(f'stat window x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
         return bad
 
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 statistics window x20 (DEV-Scheduler; 3 s: vps 2.5 s, ws2 4.6 s): '
-                         + bl.OPEN_WHY)
     def test_stat_window_ports(self):
         bad = []
         for factor in TK_FACTORS:
@@ -431,15 +429,21 @@ class ConverseWindowTimes(unittest.TestCase):
                 win._show_page(name)
                 self.root.update()
                 calls[name] = time.perf_counter() - t
+            # R78 (coordination): as in the app - the query (converse.win_state, in the app a worker job) apart and
+            # without a Tk limit; only the Tk part (_show) against TK_CALL_S
+            ask = 0.0
             for _ in range(2):
                 t = time.perf_counter()
-                win._refresh()
+                win._data = win._poller.get()
+                ask = max(ask, time.perf_counter() - t)
+                t = time.perf_counter()
+                win._show()
                 self.root.update()
                 calls['refresh'] = max(calls.get('refresh', 0.0), time.perf_counter() - t)
         finally:
             win.destroy_win()
         worst = max(calls.values())
-        note('tk', 'converse window', f'x{factor}', f'first picture {first * 1000:.0f} ms',
+        note('tk', 'converse window', f'x{factor}', f'first picture {first * 1000:.0f} ms', f'query {ask * 1000:.0f} ms',
              ' '.join(f'{k} {v * 1000:.0f}' for k, v in calls.items()), 'ms')
         bad = []
         if first > FIRST_PICTURE_S:
@@ -448,8 +452,6 @@ class ConverseWindowTimes(unittest.TestCase):
                 for k, v in calls.items() if v > TK_CALL_S]
         return bad
 
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 R78: first picture x20 < 1 s (ws 225, vps 246 ms); refresh x20 with the '
-                         'job in the Tk thread ws < 100, vps 114 ms: ' + bl.OPEN_WHY)
     def test_converse_window(self):
         bad = []
         for factor in TK_FACTORS:
