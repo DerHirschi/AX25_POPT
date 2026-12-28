@@ -448,9 +448,7 @@ class ConverseWindowTimes(unittest.TestCase):
                 for k, v in calls.items() if v > TK_CALL_S]
         return bad
 
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 converse x20 first picture 1.1 s on a slow host (green on ws): '
-                         + bl.OPEN_WHY)
-    def test_converse_window(self):
+    def test_converse_window(self):           # R78 (DEV-BBS, P147-8): fit() sums, nav width once - open mark removed
         bad = []
         for factor in TK_FACTORS:
             bad += self.measure(factor)
