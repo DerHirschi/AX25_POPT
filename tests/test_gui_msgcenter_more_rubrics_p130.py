@@ -5,7 +5,6 @@ clicked itself it still shows all of them. The window moves a rubric between the
 another rubric comes or goes, in name order. Window parts over the fake facade of test_gui_msgcenter_window.
 Invented rubric names, calls MD<n>xxx only."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
-import gc
 import unittest
 
 from gui.msgcenter import data_model as dm
@@ -53,7 +52,6 @@ class ManyRubrics(FakeFacade):
 
 class TestWindow(_Base):
     def setUp(self):
-        gc.collect()        # Tk variables of the last window go in this thread, not in the reader's helper thread
         super().setUp()
         ManyRubrics.names = [f'R{i:02d}' for i in range(35)]
         self.read_cls = ManyRubrics

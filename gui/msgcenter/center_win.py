@@ -1289,7 +1289,7 @@ class MessageCenter(PoPTToplevel):
                 except tk.TclError:
                     pass                    # already ran or window gone
                 setattr(self, attr, None)
-        self._runner.stop()
+        self._runner.stop(self)             # jobs on their way are dropped in the Tk thread
         if self._port:
             self._facade.close()            # a slow answer after this calls nothing
 

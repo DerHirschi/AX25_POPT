@@ -18,6 +18,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body
 from gui import fonts
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
+REAP_TRIES  = 600           # after stop(widget): take back late jobs for up to 60 s (a slow DB call)
 COUNT_MS    = 5000          # Tk thread: 'Hold (n)' and the counter from held_summary()
 LOG_SIZE    = '820x420'
 VIEW_SIZE   = '820x560'
@@ -49,9 +50,10 @@ class HoldRunner:
         delivered = False
         while limit:
             try:
-                on_done, result, error = self._done.get_nowait()
+                job, result, error = self._done.get_nowait()
             except queue.Empty:
                 break
+            on_done = job[3]
             limit -= 1
             delivered = True
             self._busy = max(0, self._busy - 1)
@@ -63,8 +65,29 @@ class HoldRunner:
                 logger.exception(f'BBS hold GUI: callback error: {ex}')
         return delivered
 
-    def stop(self):
+    def stop(self, widget=None):
+        """ Tk thread: end the helper thread. widget (a widget of the closing window): until the thread has ended,
+        jobs still on their way are taken back in the Tk thread and dropped there, without their callback """
         self._jobs.put(None)
+        if widget is None:
+            return
+        try:
+            root = widget._root()
+        except (AttributeError, tk.TclError):
+            return
+        self._reap(root, REAP_TRIES)
+
+    def _reap(self, root, tries: int):
+        while True:
+            try:
+                self._done.get_nowait()         # the job's last references go here, in the Tk thread
+            except queue.Empty:
+                break
+        if tries > 0 and self._thread.is_alive():
+            try:
+                root.after(POLL_MS, self._reap, root, tries - 1)
+            except tk.TclError:
+                pass                            # PoPT is closing: Tk goes as a whole
 
     def is_alive(self) -> bool:
         return self._thread.is_alive()
@@ -74,13 +97,17 @@ class HoldRunner:
             job = self._jobs.get()
             if job is None:
                 break
-            fnc, args, kwargs, on_done = job
+            fnc, args, kwargs, _on_done = job
             try:
                 result, error = fnc(*args, **kwargs), None
             except Exception as ex:
                 result, error = None, ex
                 logger.warning(f'BBS hold GUI: {getattr(fnc, "__name__", fnc)} failed: {ex!r}')
-            self._done.put((on_done, result, error))
+            # the whole job goes back and this thread keeps nothing of it: the last reference to a closed
+            # window (bound methods, callbacks) must go in the Tk thread - here its Tk variables would be freed
+            # outside the Tk thread ('main thread is not in main loop', each call waits; the reads hung)
+            self._done.put((job, result, error))
+            job = fnc = args = kwargs = _on_done = result = error = None
 
 
 # --- Tk-free helpers --------------------------------------------------------------------------------------------
