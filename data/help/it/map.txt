@@ -1,0 +1,54 @@
+# Aiuto PoPT CLI (map, it) - righe <= 79 caratteri, vedi data/help/README.txt
+# AI-generated translation of en/map.txt (README.md, Supported languages)
+@short Mappa stazione: porte, link, partner FWD, accessi
+@syntax MAP [PORTS|LINKS|FWD|ACCESS|SCHEMA]
+@see INFO, PORT, LINKS, FWDINFO
+Mostra questa stazione su una pagina: sysop, locator e QTH, un'immagine
+con le porte a sinistra, la stazione al centro e i partner di link
+(NET/ROM, INP, FlexNet, link locali) a destra, poi i partner di forward
+della BBS con locator, QTH, distanza e direzione, e gli accessi che il
+sysop ha reso pubblici (Telnet, AXIP, web, FTP, ...).
+Le liste lunghe sono tagliate nella panoramica ('+3 more (MAP LINKS)');
+MAP con una parte la mostra intera. La parte si può abbreviare: MAP L,
+MAP F.
+Gli accessi raggiungibili solo nella rete di casa non compaiono mai, né
+alcun indirizzo della configurazione della stazione: solo l'indirizzo
+pubblico inserito dal sysop.
+Un MAP per connessione ogni 10 secondi; prima arriva 'please wait'.
+Un alias MAP della stazione è nascosto da questo comando.
+Esempi:
+  MAP
+  MAP LINKS
+@sysop
+Dopo SYS vedi anche i partner di link nascosti e disattivati, da quando
+un partner di forward fallisce, e ogni accesso con la colonna 'Shown to'.
+Quale accesso è pubblico: Impostazioni > Generale, scheda 'Posizione e
+unità', pulsante 'Mappa stazione (MAP): accessi'. Predefinito per ogni
+accesso: solo rete di casa.
+L'indirizzo pubblico è un nome host con TLD o un indirizzo IP pubblico,
+con porta facoltativa (telnet.example.org:10094). PoPT non risolve mai un
+nome host: dove punta lo decidi tu. Un indirizzo della rete di casa viene
+rifiutato.
+MAP SCHEMA (solo sysop) mostra lo schema del sistema in breve, vedi sotto.
+@sub PORTS
+MAP PORTS elenca ogni porta: numero, nome, tipo, radio o ip, attiva o no.
+Nessun parametro della porta (indirizzi, dispositivi).
+@sub LINKS
+MAP LINKS elenca i partner di link del nodo: nominativo, tipo (I INP,
+N/N+/N- NET/ROM, F FlexNet, L locale), qualità, porta e stato. I partner
+nascosti li vede solo il sysop.
+@sub FWD
+MAP FWD elenca i partner di forward della BBS: locator e QTH dal database
+utenti, distanza e direzione (N NE E SE S SW W NW) dal locator di questa
+stazione, e la porta del forward. Raggiungibilità di un partner via AXIP,
+radio o nodo (sysop): FWDINFO <call> REACH.
+@sub ACCESS
+MAP ACCESS elenca gli accessi pubblici di questa stazione con l'indirizzo
+inserito dal sysop. Un accesso spento non compare.
+@sub SCHEMA
+MAP SCHEMA (solo sysop) mostra lo schema del sistema della stazione in
+breve: a sinistra le porte radio, al centro gli stadi dell'host
+(security, router, digi, forward BBS, CLI/nodo, APRS, converse ...), a
+destra il lato IP (AXIP, Telnet, web, MCast, APRS-IS, mail ...). Una riga
+per riquadro con il suo stato: ok, up (traffico), off, warn, FAULT, n/a
+(nessun dato). Gli stessi stati della finestra dello schema del sistema.

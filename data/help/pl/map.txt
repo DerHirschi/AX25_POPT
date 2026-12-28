@@ -1,0 +1,53 @@
+# Pomoc PoPT CLI (map, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/map.txt (README.md, Supported languages)
+@short Mapa stacji: porty, linki, partnerzy FWD, dostępy
+@syntax MAP [PORTS|LINKS|FWD|ACCESS|SCHEMA]
+@see INFO, PORT, LINKS, FWDINFO
+Pokazuje tę stację na jednej stronie: sysop, lokator i QTH, obraz z
+portami po lewej, stacją pośrodku i partnerami linków (NET/ROM, INP,
+FlexNet, linki lokalne) po prawej, potem partnerów forwardu BBS z
+lokatorem, QTH, odległością i kierunkiem, oraz dostępy, które sysop
+upublicznił (Telnet, AXIP, web, FTP, ...).
+Długie listy są w przeglądzie skracane ('+3 more (MAP LINKS)'); MAP z
+częścią pokazuje ją całą. Część można skrócić: MAP L, MAP F.
+Dostępy osiągalne tylko w sieci domowej nigdy się nie pojawiają, ani
+żaden adres z konfiguracji stacji: tylko adres publiczny wpisany przez
+sysopa.
+Jeden MAP na połączenie co 10 sekund; wcześniej przychodzi 'please wait'.
+Alias MAP stacji jest przez to polecenie zasłonięty.
+Przykłady:
+  MAP
+  MAP LINKS
+@sysop
+Po SYS widzisz też ukrytych i wyłączonych partnerów linków, od kiedy
+partner forwardu zawodzi, oraz każdy dostęp z kolumną 'Shown to'.
+Który dostęp jest publiczny: Ustawienia > Ogólne, karta 'Lokalizacja i
+jednostki', przycisk 'Mapa stacji (MAP): dostępy'. Domyślnie dla każdego
+dostępu: tylko sieć domowa.
+Adres publiczny to nazwa hosta z TLD lub publiczny adres IP, opcjonalnie
+z portem (telnet.example.org:10094). PoPT nigdy nie rozwiązuje nazwy
+hosta: dokąd wskazuje, decydujesz ty. Adres z sieci domowej jest
+odrzucany.
+MAP SCHEMA (tylko sysop) pokazuje schemat systemu w skrócie, zob. niżej.
+@sub PORTS
+MAP PORTS wypisuje każdy port: numer, nazwa, typ, radio lub ip, wł. lub
+wył. Bez parametrów portu (adresy, urządzenia).
+@sub LINKS
+MAP LINKS wypisuje partnerów linków węzła: znak, typ (I INP, N/N+/N-
+NET/ROM, F FlexNet, L lokalny), jakość, port i stan. Ukrytych partnerów
+widzi tylko sysop.
+@sub FWD
+MAP FWD wypisuje partnerów forwardu BBS: lokator i QTH z bazy
+użytkowników, odległość i kierunek (N NE E SE S SW W NW) od lokatora tej
+stacji oraz port forwardu. Osiągalność partnera przez AXIP, radio lub
+węzeł (sysop): FWDINFO <call> REACH.
+@sub ACCESS
+MAP ACCESS wypisuje publiczne dostępy tej stacji z adresem wpisanym przez
+sysopa. Wyłączonego dostępu brak.
+@sub SCHEMA
+MAP SCHEMA (tylko sysop) pokazuje schemat systemu stacji w skrócie: po
+lewej porty radiowe, pośrodku stopnie hosta (security, router, digi,
+forward BBS, CLI/węzeł, APRS, converse ...), po prawej strona IP (AXIP,
+Telnet, web, MCast, APRS-IS, mail ...). Jeden wiersz na pole ze stanem:
+ok, up (ruch), off, warn, FAULT, n/a (brak danych).
+Te same stany co w oknie schematu systemu.

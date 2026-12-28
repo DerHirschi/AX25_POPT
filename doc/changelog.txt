@@ -1,6 +1,18 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Stationskarte MAP (CLI, P159): MAP zeigt die Station auf einer Seite als ASCII-Bild: Sysop, Locator, QTH,
+  Ports links, Link-Partner rechts, dann die BBS-Forward-Partner mit Locator, QTH, Entfernung und Richtung (8
+  Himmelsrichtungen) und die öffentlichen Zugänge. Teile: MAP PORTS | LINKS | FWD | ACCESS. Für alle Nutzer, auch
+  Gäste; ein MAP je Verbindung alle 10 Sekunden. Höchstens 79 Spalten, 7 Bit.
+  Neue Einstellung „Stationskarte (MAP): Zugänge …“ unter Einstellungen › Allgemein › Standort & Einheiten: je
+  Zugang (Telnet, AXIP, Web, FTP, Mail, APRS-Server, Server über die NET/ROM-IP) „öffentlich“ und eine
+  öffentliche Adresse (Hostname mit TLD oder öffentliche IP, wahlweise mit Port; wird nie aufgelöst). Ab Werk ist
+  jeder Zugang „nur Heimnetz“ und erscheint nur beim Sysop. Adressen aus der Konfiguration zeigt MAP nie.
+  Aus dem Netz braucht jedes Öffnen (öffentlich an, neue Adresse) die Bestätigung (Step-up) und meldet sich;
+  das Audit nennt nie die Adresse. Die Einstellung wird nicht exportiert und nicht importiert.
+  MAP SCHEMA (nur Sysop) zeigt das Systemschema kurz: Funk | Host-Stufen | IP mit denselben Zuständen wie das
+  Fenster „Gesamtsystem“. Hilfe in 11 Sprachen (HELP MAP).
 - APRS-Monitor: Das Fenster zeigt die ersten Pakete sofort und lädt den Rest des RX-Puffers und der Stationstabellen
   im Hintergrund nach, ohne die Oberfläche zu blockieren. Ein Filterwechsel baut die Anzeige aus der Kopie im
   Fenster neu auf, statt den Puffer erneut beim Kern abzufragen.
