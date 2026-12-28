@@ -157,6 +157,8 @@ class ConnPathsPlot(ttk.Frame):
         self._steps_gen = 0             # R76: the first draw in steps
         self._steps_job = None
         self._steps_busy = False        # the worker makes the picture: the Tk canvas does not draw meanwhile
+        from gui.guiMain.ask_again import AskAgain
+        self._steps_again = AskAgain()  # mh.by_port without an answer: asked again (NETMAP-LEER R73)
         self._opts = None               # the settings the worker uses (read in the Tk thread)
         self._canvas_draw_real = self._canvas.draw
         self._canvas.draw = self._canvas_draw
@@ -226,6 +228,7 @@ class ConnPathsPlot(ttk.Frame):
                 if not ask(nxt):
                     self._steps_fail()
                 return
+            self._steps_again.answered()
             self._steps_job = self.after(0, self._steps_convert, gen, pages, 0, {})
 
         def ask(offset) -> bool:
@@ -243,10 +246,18 @@ class ConnPathsPlot(ttk.Frame):
             return True
 
     def _steps_fail(self):
-        """ no answer: drawn the old way once (it asks and waits) """
+        """ no answer (timeout, refusal, lost connection): unknown, never 'no data' - asked again after the wait
+            of ask_again (NETMAP-LEER R73); the graph stays empty meanwhile """
+        from gui.guiMain.ask_again import after_again
         self._steps_busy = False
         if not self._steps_dead():
-            self._update_Graph()
+            after_again(self, self._steps_again, self._steps_retry)
+
+    def _steps_retry(self):
+        if self.first_drawn or self._steps_busy or self._steps_dead():
+            return
+        if not self._start_steps():
+            self._update_Graph()            # no client that asks so (any more): drawn at once
             self.first_drawn = True
 
     def _steps_convert(self, gen, rows, pos, data):

@@ -196,6 +196,33 @@ class GraphInSteps(unittest.TestCase):
             graph._first_draw()
         self.assertTrue(one.called)
 
+    def test_no_answer_asked_again(self):
+        """ NETMAP-LEER (R73): mh.by_port without an answer is asked again after the wait, nothing drawn as empty """
+        win = self.window()
+        graph = win._mh_graph
+        self.pump(lambda: graph.first_drawn)        # the window's own first draw is done: none pending
+        asked = []
+
+        real = __import__('gui.guiMain.ui_access', fromlist=['x']).core_query_async
+
+        def ask(owner, name, done, **args):
+            if name != 'mh.by_port':
+                return real(owner, name, done, **args)
+            asked.append(dict(args))
+            n = len(asked)                  # answered later, as the collector does: the first one a timeout
+            self.root.after(5, lambda: done(n > 1, '' if n > 1 else 'timeout',
+                                            {'rows': [], 'next': -1, 'total': 0} if n > 1 else None))
+            return n
+        with mock.patch('gui.guiMain.ui_access.core_query_async', side_effect=ask), \
+                mock.patch.object(graph._steps_again, 'failed', return_value=0.0), \
+                mock.patch.object(type(graph), '_update_Graph', side_effect=AssertionError('asked waiting')):
+            graph._first_job = None
+            graph.first_drawn = False
+            graph._first_draw()
+            self.pump(lambda: graph.first_drawn, timeout=5)
+        self.assertEqual(len(asked), 2, 'asked again after the timeout')
+        self.assertTrue(graph.first_drawn)
+
     def test_closed_while_steps_run(self):
         win = self.window()
         graph = win._mh_graph
