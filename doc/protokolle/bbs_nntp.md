@@ -477,10 +477,11 @@ they are built:
      `References` from the last (the direct parent) back, at most 10 message-ids (`mail_submit.article_refs`);
      only own message-ids (`<BID@OWN.popt.invalid>`) of an offered article count (`Newsfeed.dist_of`; a hidden
      rubric or a foreign id does not);
-  3. else the first entry of `web_bl_dist` (the sysop's order).
-  Only distributors of `web_bl_dist` are taken: another one → `441 posting failed: distributor NA not allowed
-  for bulletins (Settings > BBS > General > Bulletin distributors for the web)`, the list empty → `441 ... the
-  sysop list is empty (...)` (no bulletins from outside). The refusal names the place in the GUI
+  3. else the first entry of the list: `web_bl_dist` (the sysop's order), then `local_dist`.
+  Only distributors of the list are taken (KOORDINATION decision A, R75: `web_bl_dist` ∪ `local_dist`, the local
+  distributors stay in the box; no setting of its own): another one → `441 posting failed: distributor NA not
+  allowed for bulletins (Settings > BBS > General > Bulletin distributors for the web and mail clients)`, the list
+  empty → `441 ... the sysop list is empty (...)` (no bulletins from outside). The refusal names the place in the GUI
   (`mail_submit.DIST_PATH`), the text of a `441` up to 200 characters.
 - The day limit is that of SMTP (`smtp.day_bl`, read live, 0 = unlimited) on one day counter for SMTP and
   `POST` (`bbs_smtp.md` 6); the audit `post` names call, group, recipient and size, never subject or text.

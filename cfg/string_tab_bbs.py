@@ -372,12 +372,14 @@ _DE_EN = {
     'bbs_err_text_ctrl': ('Zeile {}: Steuerzeichen im Text', 'line {}: control characters in the text'),
     'bbs_err_web_bl_dist': ("Bulletins aus dem Web nur in freigegebene Verteiler (Sysop-Liste); nicht erlaubt: '{}'",
                             "Bulletins from the web only to allowed distributors (sysop list); not allowed: '{}'"),
-    'bbs_lbl_web_bl_dist': ('Bulletin-Verteiler fürs Web',
-                            'Bulletin distributors for the web'),
-    'bbs_tip_web_bl_dist': ('Verteiler, in die Nutzer über das Web Bulletins schreiben dürfen (z. B. DEU EU). '
-                            'Leer: keine Bulletins aus dem Web.',
-                            'Distributors web users may write bulletins to (e.g. DEU EU). '
-                            'Empty: no bulletins from the web.'),
+    'bbs_lbl_web_bl_dist': ('Bulletin-Verteiler fürs Web und für Mail-Clients',
+                            'Bulletin distributors for the web and mail clients'),
+    'bbs_tip_web_bl_dist': ('Verteiler, in die Nutzer über das Web und über Mail-Clients (SMTP, NNTP) Bulletins '
+                            'schreiben dürfen (z. B. DEU EU). Leer: keine Bulletins aus dem Web. Die lokalen Verteiler '
+                            'sind für Mail-Clients immer erlaubt.',
+                            'Distributors users may write bulletins to over the web and mail clients (SMTP, NNTP), '
+                            'e.g. DEU EU. Empty: no bulletins from the web. The local distributors are always '
+                            'allowed for mail clients.'),
     'bbs_err_fwd': ('Mail gespeichert, aber kein Forward-Weg gefunden. Der Sysop ist informiert.',
                     'Mail stored, but no forward route found. The sysop has been told.'),
     'bbs_grp_web': ('Web', 'Web'),
@@ -2497,25 +2499,37 @@ _TR_BBS = {
         "Бюллетени из веба только в разрешённые рассылки (список сисопа); не разрешено: '{}'",
         "Бюлетені з вебу лише до дозволених розсилок (список сисопа); не дозволено: '{}'",
         "Boletines desde la web solo a distribuciones permitidas (lista del sysop); no permitido: '{}'"),
-    'bbs_lbl_web_bl_dist': ('Bulletin-verdelers voor het web', 'Distributions de bulletins pour le web',
-                            'Distribuce bulletinů pro web', 'Dystrybucje biuletynów dla sieci',
-                            'Distribuições de boletins para a web', 'Distribuzioni bollettini per il web',
-                            'Рассылки бюллетеней для веба', 'Розсилки бюлетенів для вебу',
-                            'Distribuciones de boletines para la web'),
+    'bbs_lbl_web_bl_dist': ('Bulletin-verdelers voor het web en mailclients',
+                            'Distributions de bulletins pour le web et les clients mail',
+                            'Distribuce bulletinů pro web a poštovní klienty',
+                            'Dystrybucje biuletynów dla sieci i klientów poczty',
+                            'Distribuições de boletins para a web e clientes de correio',
+                            'Distribuzioni bollettini per il web e i client di posta',
+                            'Рассылки бюллетеней для веба и почтовых клиентов',
+                            'Розсилки бюлетенів для вебу та поштових клієнтів',
+                            'Distribuciones de boletines para la web y los clientes de correo'),
     'bbs_tip_web_bl_dist': (
-        'Verdelers waarin webgebruikers bulletins mogen schrijven (bijv. DEU EU). Leeg: geen bulletins vanaf het web.',
-        'Distributions dans lesquelles les utilisateurs web peuvent écrire des bulletins (p. ex. DEU EU). '
-        'Vide : pas de bulletins depuis le web.',
-        'Distribuce, do kterých smějí uživatelé webu psát bulletiny (např. DEU EU). Prázdné: žádné bulletiny z webu.',
-        'Dystrybucje, do których użytkownicy sieci mogą pisać biuletyny (np. DEU EU). Puste: brak biuletynów z sieci.',
-        'Distribuições para as quais os utilizadores web podem escrever boletins (p. ex. DEU EU). '
-        'Vazio: sem boletins da web.',
-        'Distribuzioni in cui gli utenti web possono scrivere bollettini (ad es. DEU EU). '
-        'Vuoto: nessun bollettino dal web.',
-        'Рассылки, в которые веб-пользователи могут писать бюллетени (напр. DEU EU). Пусто: бюллетеней из веба нет.',
-        'Розсилки, до яких веб-користувачі можуть писати бюлетені (напр. DEU EU). Порожньо: бюлетенів з вебу немає.',
-        'Distribuciones en las que los usuarios web pueden escribir boletines (p. ej. DEU EU). '
-        'Vacío: sin boletines desde la web.'),
+        'Verdelers waarin gebruikers via het web en mailclients (SMTP, NNTP) bulletins mogen schrijven (bijv. DEU EU). '
+        'Leeg: geen bulletins vanaf het web. De lokale verdelers zijn voor mailclients altijd toegestaan.',
+        'Distributions dans lesquelles les utilisateurs peuvent écrire des bulletins par le web et les clients mail '
+        '(SMTP, NNTP), p. ex. DEU EU. Vide : pas de bulletins depuis le web. Les distributions locales sont '
+        'toujours permises pour les clients mail.',
+        'Distribuce, do kterých smějí uživatelé psát bulletiny přes web a poštovní klienty (SMTP, NNTP), např. DEU EU. '
+        'Prázdné: žádné bulletiny z webu. Místní distribuce jsou pro poštovní klienty vždy povoleny.',
+        'Dystrybucje, do których użytkownicy mogą pisać biuletyny przez sieć i klientów poczty (SMTP, NNTP), np. DEU '
+        'EU. Puste: brak biuletynów z sieci. Lokalne dystrybucje są dla klientów poczty zawsze dozwolone.',
+        'Distribuições para as quais os utilizadores podem escrever boletins pela web e clientes de correio (SMTP, '
+        'NNTP), p. ex. DEU EU. Vazio: sem boletins da web. As distribuições locais são sempre permitidas para '
+        'clientes de correio.',
+        'Distribuzioni in cui gli utenti possono scrivere bollettini via web e client di posta (SMTP, NNTP), ad es. '
+        'DEU EU. Vuoto: nessun bollettino dal web. Le distribuzioni locali sono sempre ammesse per i client di posta.',
+        'Рассылки, в которые пользователи могут писать бюллетени через веб и почтовые клиенты (SMTP, NNTP), напр. '
+        'DEU EU. Пусто: бюллетеней из веба нет. Локальные рассылки для почтовых клиентов разрешены всегда.',
+        'Розсилки, до яких користувачі можуть писати бюлетені через веб і поштові клієнти (SMTP, NNTP), напр. DEU '
+        'EU. Порожньо: бюлетенів з вебу немає. Локальні розсилки для поштових клієнтів дозволені завжди.',
+        'Distribuciones en las que los usuarios pueden escribir boletines por la web y los clientes de correo (SMTP, '
+        'NNTP), p. ej. DEU EU. Vacío: sin boletines desde la web. Las distribuciones locales siempre se permiten '
+        'para los clientes de correo.'),
     'bbs_grp_web': ('Web', 'Web', 'Web', 'Sieć', 'Web', 'Web', 'Веб', 'Веб', 'Web'),
     'bbs_web_bl_dist_empty': ('Leeg = geen bulletins vanaf het web.', 'Vide = pas de bulletins depuis le web.',
                               'Prázdné = žádné bulletiny z webu.', 'Puste = brak biuletynów z sieci.',

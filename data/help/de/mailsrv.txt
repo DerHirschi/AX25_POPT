@@ -25,11 +25,11 @@ Sysop Anhaenge erlaubt (siehe HELP ATTACHMENTS).
 NNTP ist ab Werk nur zum Lesen. Mit dem Schalter "Posten erlauben" schreibt
 ein Newsreader auch Bulletins (POST): nur nach Login, nur mit TLS oder vom
 selben Rechner, nur Text. Es zaehlt dieselbe Bulletin-Grenze wie bei SMTP.
-Bulletins (SMTP und POST) gehen nur in Verteiler der Sysop-Liste:
-Einstellungen > BBS > Allgemein > "Bulletin-Verteiler fuers Web".
-Leer = keine Bulletins aus Mailprogrammen. Eine Antwort in einer Gruppe
-geht in den Verteiler des Originals (sonst Distribution-Kopf, sonst der
-erste der Liste) - nur wenn er in der Liste steht.
+Bulletins (SMTP und POST) gehen nur in Verteiler der Sysop-Liste
+Einstellungen > BBS > Allgemein > "Bulletin-Verteiler fuers Web und fuer
+Mail-Clients" und in die lokalen Verteiler (sie bleiben in der Box). Eine
+Antwort in einer Gruppe geht in den Verteiler ihres Distribution-Kopfs,
+sonst des Originals, sonst den ersten der Liste - nur wenn er erlaubt ist.
 TLS-Dateien, Grenzen, POST und ausgeblendete Rubriken stellt der Sysop in
 den BBS-Einstellungen, Reiter "Mail-Server", ein. Laufende Sitzungen
 bleiben bei einer Aenderung bis zu ihrem Ende; AUS beendet sie.

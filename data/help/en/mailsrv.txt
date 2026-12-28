@@ -25,11 +25,11 @@ Limits per call and day: 100 PN and 500 bulletins (0 = no limit), at most
 NNTP is read only by default. With the switch "allow posting" a newsreader
 also writes bulletins (POST): only after login, only with TLS or from the
 same computer, text only. The same bulletin limit as for SMTP counts.
-Bulletins (SMTP and POST) go only into distributors of the sysop list:
-Settings > BBS > General > "Bulletin distributors for the web".
-Empty = no bulletins from mail programs. A reply in a group goes into the
-distributor of the original (else the Distribution header, else the first
-of the list) - only when it is in the list.
+Bulletins (SMTP and POST) go only into distributors of the sysop list
+Settings > BBS > General > "Bulletin distributors for the web and mail
+clients" and into the local distributors (they stay in the box). A reply
+in a group goes into the distributor of its Distribution header, else of
+the original, else the first of the list - only when it is allowed.
 TLS files, limits, POST and hidden rubrics are set in the BBS settings,
 tab "Mail-Server". Running sessions stay to their end after a change; OFF
 ends them.

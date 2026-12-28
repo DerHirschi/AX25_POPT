@@ -41,7 +41,7 @@ TEXT_MAX = 32768                                        # bbs_submit.WEB_MAX_BYT
 LOG_TEXT = 40
 FALLBACK_ENC = 'cp437'
 # R74: where the sysop opens the distributors for mail clients (the refusals name it, NNTP / SMTP answer)
-DIST_PATH = 'Settings > BBS > General > Bulletin distributors for the web'
+DIST_PATH = 'Settings > BBS > General > Bulletin distributors for the web and mail clients'
 _BOUNDARY_RE = re.compile(rb'boundary\s*=\s*(?:"([^"\r\n]{1,70})"|([0-9A-Za-z\'()+_,./:=?-]{1,70}))', re.I)
 
 Rcpt = namedtuple('Rcpt', 'typ to at text')             # typ 'P'/'B', to and at for submit_user_msg, text for logs
@@ -90,7 +90,8 @@ def classify(local: str, domain: str, bl_dists, known_bbs=(), own: str = '', the
         bulletin. known_bbs: the own call and the forward partners (a CB BBS without a digit). A rubric (ALL,
         INFO, local_theme, one of the bulletin DB; rubric/is_user as BBS.is_rubric / is_user_call) to the own
         box (own, also with its H route) is a bulletin of the own box, like 'S ALL@<own box>' at the BOX - only
-        while bulletins over SMTP are on (bl_dists not empty). Raises Refused """
+        while bulletins over SMTP are on (bl_dists not empty); another name to the own box needs the own box in
+        bl_dists (SECURITY>BBS-86). Raises Refused """
     from bbs.bbs_submit import mail_type, is_packet_bbs
     text = safe_text(f'{local}@{domain}' if domain else local, LOG_TEXT)
     if len(local) <= 6 and mail_type(local, domain, bl_dists, known_bbs, themes, rubric, is_user) == 'P':
@@ -100,7 +101,10 @@ def classify(local: str, domain: str, bl_dists, known_bbs=(), own: str = '', the
     if not domain:
         raise Refused('550', '5.1.3', 'a bulletin needs @distributor')
     own = str(own or '').upper().split('-')[0]
-    if own and domain.split('.')[0].split('-')[0] == own and not domain.startswith('#'):
+    from bbs.bbs_submit import is_rubric_name
+    # SECURITY>BBS-86: only a rubric goes to the own box - any other name would make a new rubric past the list
+    if own and domain.split('.')[0].split('-')[0] == own and not domain.startswith('#') \
+            and is_rubric_name(local, themes, rubric, is_user):
         if not bl_dists:
             raise Refused('550', '5.7.1', f'no distributor for bulletins, the sysop list is empty ({DIST_PATH})')
         return Rcpt('B', local, own, text)                  # the local distribution of the own box
@@ -389,7 +393,8 @@ class Submitter:
 
     def bulletin(self, call: str, rubric: str, distribution: str = '') -> Rcpt:
         """ NNTP POST (bbs_smtp.md 7, bbs_nntp.md 10): the rubric of the one group, the distributor of the
-            Distribution header if one is given, else the first of web_bl_dist (the sysop's order). Raises Refused """
+            Distribution header if one is given, else the first of the list (_dists: web_bl_dist, then local_dist).
+            Raises Refused """
         bbs = self._bbs()
         dists = _dists(bbs)
         dist = str(distribution or '').strip().upper()
@@ -511,9 +516,16 @@ def _known_bbs(bbs) -> list:
 
 
 def _dists(bbs) -> list:
-    """ web_bl_dist of the box in capitals, in the sysop's order """
+    """ the distributors of mail clients (SMTP, NNTP POST; KOORDINATION decision A, R75): web_bl_dist, then
+        local_dist (they stay in the box), in capitals, in the sysop's order, each once """
     cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
-    return [str(x).upper() for x in ((cfg or {}).get('web_bl_dist') or [])]
+    cfg = cfg if isinstance(cfg, dict) else {}
+    out = []
+    for x in list(cfg.get('web_bl_dist') or []) + list(cfg.get('local_dist') or []):
+        x = str(x).strip().upper()
+        if x and x not in out:
+            out.append(x)
+    return out
 
 
 def article_heads(raw: bytes) -> tuple:
