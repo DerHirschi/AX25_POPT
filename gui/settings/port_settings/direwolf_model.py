@@ -39,8 +39,10 @@ FIELD_LABELS = dict(
 # stage 2: form fields of the generated conf (form key g_<key>)
 GEN_INT_FIELDS  = ('arate', 'modem', 'ptt_gpio', 'dcd_gpio', 'txdelay', 'txtail', 'slottime', 'persist', 'dwait',
                    'fx25tx', 'il2ptx')
-GEN_STR_FIELDS  = ('adevice', 'ptt_type', 'ptt_device', 'ptt_line')
-GEN_BOOL_FIELDS = ('ptt_invert', 'fulldup')
+GEN_STR_FIELDS  = ('adevice', 'adevice_out', 'ptt_type', 'ptt_device', 'ptt_line')
+GEN_BOOL_FIELDS = ('ptt_invert', 'dcd_invert', 'fulldup')
+# R77: the stored audio value as it was read (form key, never stored): unchanged it may keep the old rule
+ADEVICE_OLD_KEY = 'g_adevice_old'
 FIELD_LABELS.update({f'dw_g_{key}': f'dw_g_{key}' for key in GEN_INT_FIELDS + GEN_STR_FIELDS + GEN_BOOL_FIELDS})
 NUMBER_FIELDS = ('ready_timeout', 'restart_max', 'restart_window', 'stop_timeout')
 
@@ -114,7 +116,17 @@ def gen_form(cfg: dict) -> dict:
         out[f'g_{key}'] = gen[key]
     for key in GEN_BOOL_FIELDS:
         out[f'g_{key}'] = bool(gen[key])
+    # R77: an old 'A B' in adevice shows as RX A and TX B; a value the new check refuses stays as it is
+    out['g_adevice'], out['g_adevice_out'], _ok = dwg.split_adevice(gen['adevice'], gen['adevice_out'])
+    out[ADEVICE_OLD_KEY] = '' if _ok else gen['adevice']
     return out
+
+
+def adevice_kept(form: dict) -> bool:
+    """ the RX field still holds the stored value the R77 check refuses, and TX is empty: it is kept """
+    old = str(form.get(ADEVICE_OLD_KEY, '') or '')
+    return bool(old) and str(form.get('g_adevice', '') or '').strip() == old and \
+        not str(form.get('g_adevice_out', '') or '').strip()
 
 
 def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
@@ -176,6 +188,13 @@ def gen_from_form(form: dict, port_cfg=None, from_port_kiss: bool = True):
             gen[key] = int(val)
     for key in GEN_STR_FIELDS:
         gen[key] = str(form.get(f'g_{key}', gen[key]) or '').strip()
+    if not adevice_kept(form):          # R77: a new or changed device only by the per-device rule
+        if not dwg.DEVICE_RE.fullmatch(gen['adevice']):
+            errors.append(('dw_g_adevice', 'dw_err_text',
+                           ("gen.adevice: receive audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =)",)))
+        if gen['adevice_out'] and not dwg.DEVICE_RE.fullmatch(gen['adevice_out']):
+            errors.append(('dw_g_adevice_out', 'dw_err_text',
+                           ("gen.adevice_out: transmit audio device, e.g. plughw:2,0, or empty (same as RX)",)))
     for key in GEN_BOOL_FIELDS:
         if not (from_port_kiss and key in FROM_PORT_KISS):
             gen[key] = bool(form.get(f'g_{key}', gen[key]))
@@ -300,7 +319,8 @@ def gen_preview(form: dict, port_cfg=None):
     """ (text of the generated conf, errors [str]) for the preview """
     gen, errs = gen_from_form(form or {}, port_cfg)
     if errs:
-        return '', ['{}: number'.format(field[5:]) for field, _k, _a in errs]
+        return '', [args[0] if key == 'dw_err_text' and args else '{}: number'.format(field[5:])
+                    for field, key, args in errs]
     kiss = port_tcp(port_cfg)
     errors = dwg.check_gen(gen, kiss)
     if errors:
@@ -350,6 +370,8 @@ def conf_hints(form: dict, port_cfg=None, conf=None):
     answer = conf if isinstance(conf, dict) else None
     if dwf.get('conf_mode') == dwg.CONF_MODE_POPT:
         hints = [('up', 'dw_hint_gen', ())]
+        if adevice_kept(dwf):
+            hints.append(('wait', 'dw_hint_adevice_old', (dwf.get(ADEVICE_OLD_KEY, ''),)))
         if not port_mycall(port_cfg):
             hints.append(('down', 'dw_hint_gen_nocall', ()))
         if dwf.get('g_ptt_type', 'none') == 'none':
@@ -373,6 +395,35 @@ def conf_hints(form: dict, port_cfg=None, conf=None):
     if info.gpio_pins:
         pins = ', '.join(str(p) for _c, p, _l in info.gpio_pins)
         hints.append(('wait', 'dw_hint_gpio', (pins,)))
+    return hints
+
+
+def _gen_pins(gen) -> list:
+    """ pins a generated conf drives: PTT GPIO, DCD GPIO """
+    g = dwg.normalize_gen(gen)
+    pins = [g['ptt_gpio']] if g['ptt_type'] == 'gpio' else []
+    return pins + ([g['dcd_gpio']] if g['dcd_gpio'] >= 0 else [])
+
+
+def gpio_clash_hints(form: dict, ext_cfgs=None) -> list:
+    """ R77 (SECURITY>DIREWOLF-30 SOLL 2): [(tag, key, (pin, instance))] for a PTT or DCD pin of this generated
+        conf that another managed instance's generated conf drives too. Own confs of other instances are read only
+        by the core (ext.dw_gpio_pins, the port's DCD check), never here. """
+    dwf = form or {}
+    if dwf.get('conf_mode') != dwg.CONF_MODE_POPT:
+        return []
+    gen, errors = gen_from_form(dwf)
+    if errors:
+        return []
+    mine = set(_gen_pins(gen))
+    name = str(dwf.get('name', '') or '').strip()
+    hints = []
+    for inst in ext_cfgs or []:
+        if not isinstance(inst, dict) or inst.get('name') == name or inst.get('conf_mode') != dwg.CONF_MODE_POPT:
+            continue
+        for pin in _gen_pins(inst.get('gen')):
+            if pin in mine:
+                hints.append(('down', 'dw_hint_gpio_clash', (pin, str(inst.get('name', '')))))
     return hints
 
 

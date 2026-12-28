@@ -27,9 +27,9 @@ from cfg.constant import CFG_data_path
 from core.ext_process.direwolf_gen import (  # noqa: F401  (moved there, CONFIG-94; the names stay here)
     CONF_MODE_OWN, CONF_MODE_POPT, CONF_MODES, GEN_HEADER, MODEMS, ARATES, PTT_TYPES, LINUX_ONLY_PTT,
     SERIAL_LINES, FX25_VALUES, IL2P_VALUES, DW_TCP_PORT_MIN, DW_TCP_PORT_MAX, TIMING_KEYS, PORT_KISS_KEYS,
-    PORT_KISS_DUPLEX, GEN_DEFAULTS, ADEVICE_RE, CALL_RE, SERIAL_RE, HIDRAW_RE, ARECORD_RE,
+    PORT_KISS_DUPLEX, GEN_DEFAULTS, ADEVICE_RE, DEVICE_RE, CALL_RE, SERIAL_RE, HIDRAW_RE, ARECORD_RE,
     new_gen, _is_int, normalize_gen, ptt_types, check_gen, build_conf, conf_channels, conf_digest,
-    port_kiss_values, with_port_kiss, parse_arecord)
+    port_kiss_values, with_port_kiss, parse_arecord, split_adevice, adevice_value)
 
 GEN_DIR = 'ext_process'
 GEN_FILE = 'direwolf.conf'

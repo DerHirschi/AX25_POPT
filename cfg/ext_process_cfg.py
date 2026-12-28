@@ -90,3 +90,25 @@ def normalize_ext_process_cfg(raw) -> list:
         if len(ret) >= EXT_PROCESS_MAX:
             break
     return ret
+
+
+def keep_checked_adevice(new_list: list, old_list) -> list:
+    """ R77 (SECURITY>DIREWOLF-30 SOLL 1): an audio value of the old one-field form that the per-device rule
+        refuses (e.g. with '@') stays only when it is the stored value of the same instance, checked here against
+        the stored config - never by what a client or form says. Set new (window, cfg.set, import, a new
+        instance): the stored value of that instance comes back, without one the factory value. Lists normalized. """
+    stored = {i.get('name'): i.get('gen') or {} for i in old_list or [] if isinstance(i, dict)}
+    out = []
+    for inst in new_list:
+        gen = inst.get('gen') or {}
+        _rx, _tx, ok = dwc.split_adevice(gen.get('adevice', ''), gen.get('adevice_out', ''))
+        was = stored.get(inst.get('name'))
+        if not ok and not (was is not None and was.get('adevice') == gen.get('adevice')
+                           and not was.get('adevice_out') and not gen.get('adevice_out')):
+            inst = copy.deepcopy(inst)
+            back = was if was is not None and dwc.split_adevice(was.get('adevice', ''),
+                                                                 was.get('adevice_out', ''))[2] else None
+            inst['gen']['adevice'] = back['adevice'] if back else dwc.GEN_DEFAULTS['adevice']
+            inst['gen']['adevice_out'] = back['adevice_out'] if back else dwc.GEN_DEFAULTS['adevice_out']
+        out.append(inst)
+    return out

@@ -38,7 +38,7 @@ from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.mail_srv_cfg import getNew_mail_srv_cfg, normalize_mail_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
-from cfg.ext_process_cfg import normalize_ext_process_cfg
+from cfg.ext_process_cfg import keep_checked_adevice, normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
@@ -593,8 +593,11 @@ class Main_CFG:
 
     @_locked
     def set_ext_process_cfg(self, ext_process_cfg: list):
-        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
-        self._config['ext_process'] = normalize_ext_process_cfg(ext_process_cfg)
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. An old audio value
+        the R77 check refuses stays only unchanged (keep_checked_adevice, against the stored list) """
+        self._config['ext_process'] = keep_checked_adevice(normalize_ext_process_cfg(ext_process_cfg),
+                                                           normalize_ext_process_cfg(
+                                                               self._config.get('ext_process', [])))
 
     # File transfer (DEV-FileTransfer; cfg/ft_cfg.py)
     def get_ft_cfg(self) -> dict:

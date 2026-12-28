@@ -42,7 +42,8 @@ PORT_KISS_KEYS = (('txdelay', 'parm_kiss_TXD'), ('persist', 'parm_kiss_Pers'),
 PORT_KISS_DUPLEX = 'parm_kiss_F_Duplex'
 
 GEN_DEFAULTS = dict(
-    adevice='plughw:1,0',
+    adevice='plughw:1,0',   # receive device (R77); an old 'A B' (receive transmit) is split by split_adevice
+    adevice_out='',         # transmit device, '' = the receive device (one ADEVICE value)
     arate=44100,
     mycall='',              # from the PoPT port (GUI)
     modem=1200,
@@ -52,6 +53,7 @@ GEN_DEFAULTS = dict(
     ptt_gpio=17,
     ptt_invert=False,
     dcd_gpio=-1,            # -1 = off
+    dcd_invert=False,       # 'DCD GPIO -n' (R77: by analogy to PTT, not yet tried on a real Dire Wolf)
     txdelay=30,             # units of 10 ms (Dire Wolf)
     txtail=10,
     slottime=10,
@@ -65,6 +67,8 @@ GEN_DEFAULTS = dict(
 # one device for receive and transmit, or two: 'ADEVICE stdin plughw:1,0' (example of the Dire Wolf sample conf),
 # 'ADEVICE 1 3' (device numbers). A name with spaces is not possible (Lücken-Audit P16).
 ADEVICE_RE = re.compile(r'^[A-Za-z0-9_:,.=@-]{1,64}( [A-Za-z0-9_:,.=@-]{1,64})?$')
+# R77: each device on its own (receive, transmit): no space, no '#', no '@', no control character
+DEVICE_RE  = re.compile(r'^[A-Za-z0-9_:,.=-]{1,64}$')
 CALL_RE    = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
 # /dev/cu.* is the usual serial device for outgoing use on macOS, next to /dev/tty.*
 SERIAL_RE  = re.compile(r'^/dev/(tty|cu)[A-Za-z0-9._-]{1,32}$|^COM[0-9]{1,3}$')
@@ -98,6 +102,41 @@ def normalize_gen(raw) -> dict:
     return out
 
 
+def split_adevice(adevice: str, adevice_out: str = '') -> Tuple[str, str, bool]:
+    """ (receive, transmit, ok) of the stored values. An old value 'A B' (both devices in adevice) becomes A and B
+        when both pass DEVICE_RE and no transmit device is stored. ok False: the stored value does not pass the
+        R77 check (e.g. with '@'); it is given back unchanged, the window says so and keeps it. """
+    rx, tx = str(adevice or ''), str(adevice_out or '')
+    if not tx and ' ' in rx:
+        parts = rx.split(' ')
+        if len(parts) == 2 and all(DEVICE_RE.fullmatch(x) for x in parts):
+            return parts[0], parts[1], True
+        return rx, tx, False
+    return rx, tx, bool(DEVICE_RE.fullmatch(rx)) and (not tx or bool(DEVICE_RE.fullmatch(tx)))
+
+
+def adevice_value(gen: dict) -> str:
+    """ value of the ADEVICE line: 'rx' or 'rx tx' (one value when both are the same) """
+    g = normalize_gen(gen)
+    rx, tx = g['adevice'], g['adevice_out']
+    return rx if not tx or tx == rx else f'{rx} {tx}'
+
+
+def _adevice_errors(g: dict) -> List[str]:
+    rx, tx = g['adevice'], g['adevice_out']
+    if not tx and ADEVICE_RE.fullmatch(rx):
+        # a value stored before R77 (one field, maybe 'A B' or with '@') still starts: the old rule, nothing new
+        # possible. The window takes a new or changed value only by DEVICE_RE (direwolf_model.collect_gen_form)
+        return []
+    errors = []
+    if not DEVICE_RE.fullmatch(rx):
+        errors.append("gen.adevice: receive audio device, e.g. plughw:1,0 or stdin (letters, digits, : , . _ - =; "
+                      "no names with spaces: on Windows and macOS the number of the device)")
+    if tx and not DEVICE_RE.fullmatch(tx):
+        errors.append("gen.adevice_out: transmit audio device, e.g. plughw:2,0, or empty (same as receive)")
+    return errors
+
+
 def ptt_types(platform: str = None) -> tuple:
     """ PTT types offered on this system: GPIO only on Linux (platform: sys.platform, read at call time) """
     if (platform or sys.platform).startswith('linux'):
@@ -111,10 +150,7 @@ def check_gen(gen: dict, kiss_port, platform: str = None) -> List[str]:
     if not isinstance(gen, dict):
         return ['gen: settings missing']
     g = normalize_gen(gen)
-    if not ADEVICE_RE.fullmatch(g['adevice']):
-        errors.append("gen.adevice: audio device, e.g. plughw:1,0, or two (receive transmit) like '1 3' "
-                      "(letters, digits, : , . _ - =; no names with spaces: on Windows and macOS the number "
-                      "of the device)")
+    errors.extend(_adevice_errors(g))
     if g['arate'] not in ARATES:
         errors.append(f"gen.arate: one of {', '.join(map(str, ARATES))}")
     if not CALL_RE.fullmatch(g['mycall'].upper()):
@@ -164,7 +200,7 @@ def build_conf(gen: dict, kiss_port: int) -> str:
         GEN_HEADER,
         "# Edit the values in PoPT (port settings, port type DIREWOLF) or switch to 'own direwolf.conf'.",
         '',
-        f"ADEVICE {g['adevice']}",
+        f"ADEVICE {adevice_value(g)}",
         f"ARATE {g['arate']}",
         'ACHANNELS 1',
         '',
@@ -181,7 +217,7 @@ def build_conf(gen: dict, kiss_port: int) -> str:
     else:
         lines.append('# PTT: none (VOX)')
     if g['dcd_gpio'] >= 0:
-        lines.append(f"DCD GPIO {g['dcd_gpio']}")
+        lines.append(f"DCD GPIO {'-' if g['dcd_invert'] else ''}{g['dcd_gpio']}")
     lines += [
         f"TXDELAY {g['txdelay']}",
         f"TXTAIL {g['txtail']}",

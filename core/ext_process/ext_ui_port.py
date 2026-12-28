@@ -17,8 +17,8 @@ For the Dire Wolf page, so it touches no file and runs no program on the compute
     ext.dw_env     query, admin: PTT types and platform of the core's computer
     ext.dw_check   query, admin, slow (inst): the file checks of an instance (program there, executable, nobody
                    else may change it; the conf readable) - only the reasons, no resolved paths
-    ext.dw_audio   query, admin, slow: the capture devices ('arecord -l', fixed argv, no shell, 3 s); one at a time,
-                   the answer is kept a few seconds
+    ext.dw_audio   query, admin, slow: the capture devices ('arecord -l') and, for the TX device (R77), the playback
+                   devices ('aplay -l'): fixed argv, no shell, 3 s each; one at a time, the answer is kept a few seconds
 
 Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the station view (DEV-GUI-2):
     ext.rx_quality query, admin (call, port): RxAggregate.summary() of that station on that port, or None
@@ -433,19 +433,23 @@ def _bounded_run(argv, **_kw):
 
 @query('ext.dw_audio', role='admin', slow=True, local_only=True)
 def _dw_audio(core):
-    """ capture devices of the core's computer: {devices: [[device, label]], error: '' | 'not_found' | 'failed'} """
+    """ audio devices of the core's computer: {devices: [[device, label]], error: '' | 'not_found' | 'failed'} for
+        capture (RX), out_devices / out_error the same for playback (TX, R77) """
     from core.ext_process import direwolf_conf as dwc
     scan = _audio_scan()
-    if not scan.lock.acquire(timeout=AUDIO_TIMEOUT_S + 2.0):
+    if not scan.lock.acquire(timeout=2 * AUDIO_TIMEOUT_S + 2.0):     # arecord and aplay
         raise JobFailed('ext.dw_audio: another scan is still running')
     try:
         now = time.monotonic()
         if scan.answer is not None and now - scan.at < AUDIO_CACHE_S:
             return scan.answer
-        devices, error = dwc.list_audio_devices(run=_bounded_run, which=shutil.which, timeout=AUDIO_TIMEOUT_S,
-                                                tool='arecord')
-        scan.answer = {'devices': [[str(d)[:128], str(label)[:200]] for d, label in devices][:AUDIO_DEVICES_MAX],
-                       'error': error}
+        answer = {}
+        for tool, dev_key, err_key in (('arecord', 'devices', 'error'), ('aplay', 'out_devices', 'out_error')):
+            devices, error = dwc.list_audio_devices(run=_bounded_run, which=shutil.which, timeout=AUDIO_TIMEOUT_S,
+                                                    tool=tool)
+            answer[dev_key] = [[str(d)[:128], str(label)[:200]] for d, label in devices][:AUDIO_DEVICES_MAX]
+            answer[err_key] = error
+        scan.answer = answer
         scan.at = time.monotonic()
         return scan.answer
     finally:
