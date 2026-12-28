@@ -3,6 +3,7 @@ Fern-GUI S2 order 5 (SKIZZE_FERN_GUI §6): how the APRS windows reach the core -
 (core/ui_port, area module ax25aprs/aprs_ui_port.py) and the config mirror, through gui/guiMain/ui_access.
 
     query(win, 'aprs.tracer_rows')          a copy of plain data, None without client or answer (waits)
+    all_pages(win, 'aprs.rx_buffer')        a paged table (aprs_pages.PAGED, R75) page by page, merged (waits)
     kept(win, 'aprs.msg_pool', None, redraw) the last answer at once, asked again without waiting; redraw()
                                             when a new one differs (R68, aprs_kept.py; the old way without
                                             query_async)
@@ -52,6 +53,13 @@ def main_gui(win, depth: int = 6):
 
 def query(win, name: str, /, **args):
     return ui_access.core_query(main_gui(win), name, **args)
+
+
+def all_pages(win, name: str, /, **args):
+    """ R75: every page of a paged APRS table, merged in the form of one answer; None without client or answer """
+    from gui.aprs.aprs_pages import collect
+    owner = main_gui(win)
+    return collect(lambda n, **a: ui_access.core_query(owner, n, **a), name, **args)
 
 
 _KEPT_ATTR = '_aprs_kept_answers'

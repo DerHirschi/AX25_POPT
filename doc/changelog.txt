@@ -25,6 +25,9 @@ Neu:
   steht: Liste, Holen mit Fortsetzen (auch über die Stundengrenze des Servers), Hochladen in die Quarantäne,
   Abbrechen. Im FT-Fenster gibt es ihn noch nicht.
   Andere Befehle während einer Übertragung beantwortet der Server danach, statt sie zu verwerfen.
+- APRS in der Fern-GUI: Monitor, Nachrichten und Tracer laden große Tabellen (RX-Puffer, Stations- und
+  Objekttabelle, Nachrichten-Pool, Tracer) in Seiten von höchstens 160 KB nach, statt an der Grenze einer
+  Netzantwort zu scheitern. Die Seitenleiste „Tracer“ zeigt die neuesten Spuren, die in eine Antwort passen.
 - FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
   dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern
   sagt, wie es geht; „Ordner öffnen“ nennt den Ordner am Kern-Rechner. Ablehnungen des Kerns kommen übersetzt.

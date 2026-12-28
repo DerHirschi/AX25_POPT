@@ -356,7 +356,7 @@ class AISmonitor(tk.Toplevel):
                 self._table_add(table_id, pack)
 
     def _init_station_tables(self):
-        tables = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.mon_tables')) or {}
+        tables = aprs_ui.unpacked(aprs_ui.all_pages(self, 'aprs.mon_tables')) or {}
         for ent in tables.get('nodes') or []:
             if ent.get('node_id'):
                 self._symbols.node(ent)
@@ -475,7 +475,7 @@ class AISmonitor(tk.Toplevel):
     # Obj Tree
     #############################################################
     def init_ais_mon(self, init_tree=True):
-        rx = aprs_ui.query(self, 'aprs.rx_buffer')
+        rx = aprs_ui.all_pages(self, 'aprs.rx_buffer')
         if rx is None:
             self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
             logger.error("*** ERROR: No AIS found ***")
