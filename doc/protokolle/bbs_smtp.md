@@ -62,9 +62,11 @@ Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter Bauschri
 | `RSET`, `NOOP` | any | `250 2.0.0` |
 | `QUIT` | any | `221 2.0.0` |
 | `VRFY`, `EXPN` | any | `252 2.1.5` / `502 5.5.1` (no address disclosure) |
-| `BDAT`, `ETRN`, `TURN`, others | any | `502 5.5.1` |
+| `BDAT`, `ETRN`, `TURN`, others | logged in; before `AUTH` see below | `502 5.5.1` |
 
-- Before `AUTH` only `EHLO`/`HELO`, `STARTTLS`, `AUTH`, `NOOP`, `RSET`, `QUIT`; others `530 5.7.0`.
+- Before `AUTH` only `EHLO`/`HELO`, `STARTTLS`, `AUTH`, `NOOP`, `RSET`, `QUIT`, `VRFY`: `MAIL`, `RCPT`, `DATA`,
+  `EXPN`, `HELP` and `BDAT` get `530 5.7.0`, any other command (`ETRN`, `TURN`, unknown) `502 5.5.1` (R78,
+  KOORDINATION>BBS-192: the spec follows the code).
 - **AUTH (65 SOLL 4):** the login call is the authcid (PLAIN) or the user (LOGIN), normalized to the base call and
   checked with `validate_ax25Call`; a PLAIN authzid must be empty or the same call, else `535` with the one text.
   The brake per base call (group `mail`) as POP3.

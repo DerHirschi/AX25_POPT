@@ -23,12 +23,17 @@ class Commands(unittest.TestCase):
                 self.assertTrue(reply.startswith(b'502 5.5.1'), reply)
         self.assertEqual(code(say(s, 'NOOP')), b'250')                  # the session goes on
 
-    def test_bdat_before_auth_530(self):
-        """ 2.1: before AUTH only EHLO/HELO, STARTTLS, AUTH, NOOP, RSET, QUIT; BDAT -> 530 5.7.0 """
+    def test_before_auth_530_or_502(self):
+        """ 2.1 (R78, KOORDINATION>BBS-192): before AUTH MAIL/RCPT/DATA, EXPN, HELP, BDAT -> 530 5.7.0, any other
+            command (ETRN, TURN, unknown) -> 502 5.5.1 """
         ctx, _b = world()
         s = ss.SmtpSession(ctx, '127.0.0.1')
         say(s, 'EHLO client.invalid')
-        self.assertTrue(say(s, 'BDAT 10 LAST').data.startswith(b'530 5.7.0'))
+        for line, want in (('BDAT 10 LAST', b'530 5.7.0'), ('EXPN list', b'530 5.7.0'), ('HELP', b'530 5.7.0'),
+                           ('MAIL FROM:<x>', b'530 5.7.0'), ('ETRN MD1BOX', b'502 5.5.1'), ('TURN', b'502 5.5.1'),
+                           ('XFOO bar', b'502 5.5.1')):
+            with self.subTest(line):
+                self.assertTrue(say(s, line).data.startswith(want), line)
 
 
 def mail_with(subject: str = 'Hallo', depth: int = 1) -> bytes:
@@ -94,6 +99,7 @@ class SessionMax(Conn):
         c.last = t0 + pop3_conn.SESSION_MAX
         c.tick(t0 + pop3_conn.SESSION_MAX + 1)
         self.assertTrue(c.closed)
+        self.assertEqual(out[-1], ss.E_TIMEOUT)                         # SMTP's own line, not the POP3 one
 
 
 class SafeText(unittest.TestCase):
