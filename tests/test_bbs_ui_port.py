@@ -54,6 +54,12 @@ class FakeBbs:
     def get_status_snapshot(self):
         return self.status
 
+    def get_events(self, **kw):                         # PRIO 119: bbs.events, the real event log
+        from bbs.bbs_events import EventLog
+        log = EventLog()
+        log.add('hold', 'MD2BBS', 'held: no route', severity='warning')
+        return log.query(**kw)
+
     def fwd_start(self, call):
         self.done.append(('now', call))
         return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')
