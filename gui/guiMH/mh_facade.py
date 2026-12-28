@@ -310,6 +310,7 @@ class FacadeMH:
                     done(True, '', thaw(value))     # plain dicts and lists, kept once
                 else:
                     self._log_failed(name, error)   # no done: the last answer stays, sent again after REFRESH_MAX_S
+            answer.logs_failure = True              # P131: _log_failed writes the line, the async gate not
             return ui_access.core_query_async(owner, name, answer, **args)
         return QueryCache(lambda name, default, **args: self._ask_now(name, default, **args), ask_async,
                           lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S)
@@ -319,8 +320,10 @@ class FacadeMH:
         from gui.guiMain import ui_access
 
         def ask_async(name, args, done):
-            return ui_access.core_query_async(owner, name, lambda ok, error='', value=None: done(
-                ok, error, thaw(value) if ok else None), **args)
+            def answer(ok, error='', value=None):
+                done(ok, error, thaw(value) if ok else None)
+            answer.logs_failure = True              # P131: ConnHistMirror's on_failed logs it, the async gate not
+            return ui_access.core_query_async(owner, name, answer, **args)
         return ConnHistMirror(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
                               on_failed=self._log_failed)
 
