@@ -7,7 +7,8 @@ S2 (Fern-GUI), settings windows of the ports (KOORDINATION>CORE-65, CONFIG>KOORD
                                                    (R56: the port settings page says a restart disconnected)
     command port.reinit(port_id)                   restart a port with its saved config (also: start a new one)
     command port.delete(port_id)                   disconnect, close, remove config and port file, release its
-                                                   Dire Wolf instance (slow: closing waits for the device)
+                                                   Dire Wolf instance and GPIO inputs (slow: closing waits for
+                                                   the device)
     event   port_cfg_applied(port_id, result, connections, effect, keys)
             result: 'none' | 'live' | 'reinit' (restart started) | 'reinit_needed' (reinit=False) | 'deleted';
             connections: the port's connections before (a restart disconnects them);
@@ -105,6 +106,11 @@ def _port_delete(core, port_id):
     connections = _connections(pm.ax25_ports.get(port_id))
     core.connection_manager.disco_conn_fm_port(port_id)
     pm.close_port(port_id)
+    try:        # KOORDINATION>DIREWOLF-37: free its GPIO DCD / PTT inputs now, not at the next PoPT start
+        from poptGPIO.edge_service import release_port_inputs
+        release_port_inputs(port_id)
+    except Exception as ex:
+        logger.error(f'UI port.delete: GPIO inputs of port {port_id} not released: {ex!r}')
     if not cfg.del_port_CFG_fm_id(port_id):
         raise JobFailed(f'port {port_id}: config not deleted (see the log)')
     try:

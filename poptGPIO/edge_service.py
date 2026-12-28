@@ -642,6 +642,20 @@ def reload_port_inputs(port_id, port_cfgs=None, dw_pins=None, popt_pins=None,
         return {'dcd': None, 'ptt': None}
 
 
+def release_port_inputs(port_id) -> None:
+    """ KOORDINATION>DIREWOLF-37: the port is deleted - its DCD and PTT inputs are released now (not only at the next
+        PoPT start) and its fallbacks forgotten (no setup hint for a port that is gone). Never raises """
+    try:
+        with _reload_lock:
+            svc = _service
+            if svc is not None:
+                svc.drop_port(port_id)
+            _fallback.pop(port_id, None)
+            _ptt_fallback.pop(port_id, None)
+    except Exception as ex:
+        logger.error(LOG_TAG + f"edge input: port {port_id}: release failed: {ex!r}")
+
+
 def _reload(port_id, port_cfgs, dw_pins, popt_pins, make_inputs):
     global _service
     if port_cfgs is None or dw_pins is None or popt_pins is None:
