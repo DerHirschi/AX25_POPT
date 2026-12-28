@@ -98,6 +98,13 @@ def _fixed_axip(add):
         return None
     return host, port
 
+
+def _fwd_backoff_held(call) -> bool:
+    """ KOORDINATION>BBS-204: the backoff of the connect script (R63 b, bbs/bbs_fwd_backoff.py) holds call """
+    from bbs.bbs_fwd_backoff import BACKOFF
+    return BACKOFF.held(call)
+
+
 class BBS:
     def __init__(self, port_handler):
         self._logTag        = "BBS-Main: "
@@ -1909,6 +1916,8 @@ class BBS:
             return 'blocked by the sysop'
         if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
             return 'waiting for the retry time'
+        if _fwd_backoff_held(call):
+            return 'connect script failed, waiting (backoff)'       # KOORDINATION>BBS-204
         if self._is_bbs_connected(call) or self._is_bbs_connected(str(cfg.get('dest_call', '') or '')):
             return 'already connected'
         if self._autoconn_running(call):
@@ -3707,6 +3716,11 @@ class BBS:
                 if self._st().is_blocked(to_bbs_call):
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} forward blocked by the sysop.")
                     continue
+                if _fwd_backoff_held(to_bbs_call):
+                    # KOORDINATION>BBS-204: the connect script failed in a row, the next try waits (R63 b); before,
+                    # mail in the queue started a new try after every BBS timeout (5 min) past the backoff
+                    BBS_LOG.debug(log_tag + f"{to_bbs_call} connect script failed, next try after the backoff.")
+                    continue
                 if noConnect:
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} no outgoing connect. Skipping.")
                     continue
@@ -3987,6 +4001,11 @@ class BBS:
             return None
         if not force and not fwd_window.conn_open(fwd_bbs_cfg):
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
+            return None
+        if not force and _fwd_backoff_held(fwd_bbs):
+            # KOORDINATION>BBS-204: no automatic way past the backoff; the sysop's start (force) goes
+            BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs}: connect script failed, next try after the "
+                                        f"backoff")
             return None
         return self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 

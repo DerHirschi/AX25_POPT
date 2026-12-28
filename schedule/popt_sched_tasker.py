@@ -291,6 +291,11 @@ class PoPTSchedule_Tasker:
         task_fnc = self._scheduled_tasks.get(typ, None)
         if not callable(task_fnc):
             return ERROR, 'unknown_type'
+        if not restart and typ == TASK_TYP_FWD:
+            # KOORDINATION>BBS-204: a catch-up is automatic - the backoff holds it like the plan's own start
+            from bbs.bbs_fwd_backoff import BACKOFF
+            if BACKOFF.held(conf.get('dest_call', '')):
+                return SKIPPED, 'backoff'
         if restart and hasattr(sched, 'manual_trigger'):
             sched.manual_trigger()
         reason = self._gate_reason(typ, conf)
@@ -423,7 +428,7 @@ class PoPTSchedule_Tasker:
             # R63 b: a partner whose connect script kept failing is tried further apart (bbs/bbs_fwd_backoff.py);
             # a start by hand (no sched_conf) always goes
             from bbs.bbs_fwd_backoff import BACKOFF
-            if not BACKOFF.may_start(str(k).split('-')[0]):
+            if BACKOFF.held(k):
                 logger.debug(f"Sched-Tasker: {k}: connect script failed {BACKOFF.fails(str(k).split('-')[0])} "
                              f"times in a row, this slot skipped")
                 return None

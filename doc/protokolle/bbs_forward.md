@@ -1254,6 +1254,12 @@ not part of this specification; they change.
   then 20, 40, and at most 60 min (`BASE_S * 2 ** (k - 2)` up to `MAX_S`). The scheduler skips the partner until
   then (`popt_sched_tasker`, `BACKOFF.may_start`). A try that reaches the forward resets it (`BACKOFF.ok`). The
   log line says the failure count and the wait. At most 256 partners are kept (`KEYS_MAX`).
+  **Every automatic way** asks `BACKOFF.held(call)` (KOORDINATION>BBS-204, live log: tries every 5 min past "next
+  try not before 60 min"): the plan slot, the forward queue (`_exec_fwdQ_task`, mail waiting; skipped without an
+  error count), the MAIL beacon (`_beacon_fwd_blocker`: "connect script failed, waiting (backoff)"), every
+  `start_autoFwd` without `force`, and the planner's catch-up (history reason `backoff`). Only a start by hand
+  goes (`fwd_now` / "start forward", the planner's "run now", the scheduler's manual start). The 1st failure
+  waits for the plan only, so its log line has no "next try" (wanted).
 - Mails after an abort or a refusal:
   - A mail counts as done only after the partner accepted it (`+` and sent completely). `-` means the partner
     already has it.
