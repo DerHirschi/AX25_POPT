@@ -61,7 +61,8 @@ class PinnedTest(TmpDataDirMixin, unittest.TestCase):
         from gui.UserDB.guiUserDBoverview import UserDBtreeview
         win = UserDBtreeview(self.rw)
         self.addCleanup(lambda: (win._map_widget.destroy(), tk.Toplevel.destroy(win)))
-        return win
+        from userdb_facade_bench import map_now
+        return map_now(win)         # R75 TW-P147-7: the markers come after the first picture
 
     def _rows(self, win):
         return [tuple(str(v) for v in win._tree.item(i)['values']) for i in win._tree.get_children()]

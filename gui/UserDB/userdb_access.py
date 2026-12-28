@@ -164,6 +164,27 @@ class UserDbAccess:
     def overview(self, sort: str, reverse: bool) -> list:
         return [list(r) for r in _pages(self._owner, 'userdb.overview_page', 'rows', sort=sort, reverse=bool(reverse))]
 
+    def overview_page(self, sort: str, reverse: bool, start: int, lead: bool = False) -> tuple:
+        """ R75 TW-P147-7: (rows of one page, start of the next or -1); a missing answer ends the list """
+        got = _query(self._owner, 'userdb.overview_page', sort=sort, reverse=bool(reverse), start=int(start),
+                     lead=bool(lead))
+        if not isinstance(got, dict):
+            return [], -1
+        nxt = got.get('next')
+        if not isinstance(nxt, int) or isinstance(nxt, bool) or nxt <= start:
+            nxt = -1
+        return [list(r) for r in got.get('rows') or []], nxt
+
+    def map_points_async(self, limit: int, done) -> int:
+        """ R75 TW-P147-7: map_points without waiting in the Tk thread - done(points, total) in a later round of
+            the collector (not on a failure); 0 without a client that asks so (the caller asks map_points) """
+        from gui.guiMain import ui_access
+
+        def got(ok, _error, value):
+            if ok and isinstance(value, dict):
+                done([list(p) for p in value.get('points') or []], int(value.get('total') or 0))
+        return int(ui_access.core_query_async(self._owner, 'userdb.map_points', got, limit=int(limit)) or 0)
+
     def map_points(self, limit: int) -> tuple:
         """ ([[call, lat, lon, typ, symbol]], total with a place) """
         got = _query(self._owner, 'userdb.map_points', limit=int(limit)) or {}

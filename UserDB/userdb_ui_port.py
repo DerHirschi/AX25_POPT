@@ -32,17 +32,19 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
                                               newest first by page (skip the skip newest), plain rows (CONN_HIST_FIELDS,
                                               texts bounded; slow: the MH database); the tab loads all pages
     query userdb.symbols(calls)               {call: APRS symbol} for the overview list
-    query userdb.overview_page(sort, reverse, start=0) / calls_page(typ='', start=0)
+    query userdb.overview_page(sort, reverse, start=0, lead=False) / calls_page(typ='', start=0)
                                               R75 (TW-P147-2): {rows|calls, next, total} - one page of at most
                                               PAGE_BYTES on the wire from position start; next = start of the next
                                               page, -1 at the end. userdb.overview / calls refuse an answer larger
                                               than PAGE_BYTES (the window loads pages); map_points cuts its points
-                                              to PAGE_BYTES ('cut': how many left out)
+                                              to PAGE_BYTES ('cut': how many left out). lead=True: a page of at
+                                              most LEAD_BYTES (the first picture of the window, TW-P147-7)
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
+import json
 import logging
 
 from cfg.log_helpers import log_throttled
@@ -582,20 +584,27 @@ def _sysweb_password_clear(core, call):
 # -- R75 (TW-P147-2): answers bounded in bytes - a wire message holds at most wire.MAX_TEXT_BYTES (256 KiB); the
 # overview of ~2300 entries broke the line. A page stays below PAGE_BYTES (< 192 KiB, room for the frame).
 PAGE_BYTES = 184 * 1024     # x1 of the live form (1500 entries, ~170 KB) still in one answer
+LEAD_BYTES = 32 * 1024     # overview_page(lead=True): the pages of the window (~300 rows), each well under 0.1 s
 TOO_LARGE = 'answer too large for one message: ask {}'
 
 
 def _item_bytes(item) -> int:
     """ bytes of item in the wire text, plus its comma """
+    if isinstance(item, (list, tuple)) and all(type(v) is str for v in item):
+        # rows and calls: text only, as wire.dumps writes it (no plain() round, TW-P147-7)
+        return len(json.dumps(list(item), ensure_ascii=False, separators=(',', ':')).encode('utf-8')) + 1
+    if type(item) is str:
+        return len(json.dumps(item, ensure_ascii=False).encode('utf-8')) + 1
     from core.ui_port import wire
     return len(wire.dumps(item).encode('utf-8')) + 1
 
 
-def _page(items: list, start: int, budget: int = PAGE_BYTES, conv=None) -> tuple:
+def _page(items: list, start: int, budget: int = 0, conv=None) -> tuple:
     """ (items[start:k], next): as many as fit into budget, at least one; next = k, -1 at the end.
         conv(item) -> the item as answered, made only for the page (the 0.5 s of a job query, JOB_WAIT_S) """
     if start < 0:
         raise ValueError('start >= 0')
+    budget = budget or PAGE_BYTES
     used, out, pos = 0, [], start
     while pos < len(items):
         item = conv(items[pos]) if conv is not None else items[pos]
@@ -625,7 +634,11 @@ MAP_LIMIT_MAX = 20000       # overview_model.MAP_MAX_LIMITS
 def _overview(core, sort, reverse):
     """ the rows of the overview list in the order of get_sort_entr(sort, reverse): [call, sysop, typ, locator,
         distance ('n/a' below 0), QTH, country, last connection, name] - all text """
-    return _whole(_overview_rows(core, sort, reverse), 'userdb.overview_page')
+    # rows made only up to the page budget: a refusal of a large list costs one page, not all rows (TW-P147-7)
+    got = _overview_page(core, sort, reverse, 0)
+    if got['next'] != -1:
+        raise JobFailed(TOO_LARGE.format('userdb.overview_page'))
+    return got['rows']
 
 
 def _overview_rows(core, sort, reverse) -> list:
@@ -638,17 +651,40 @@ def _overview_rows(core, sort, reverse) -> list:
             for ent in udb.get_sort_entr(flag_str=sort, reverse=reverse).values()]
 
 
-@query('userdb.overview_page', role='operator', args={'sort': (str, 'call'), 'reverse': (bool, False), 'start': (int, 0)},
+ORDER_KEEP_S = 10.0         # the order of the pages after the first is kept this long (TW-P147-7)
+_order = {}                 # {'key': (id(db), sort, reverse, size), 'at': monotonic, 'entries': [...]}
+
+
+def _sorted_entries(udb, sort: str, reverse: bool, start: int) -> list:
+    """ the entries in the order of get_sort_entr; a page after the first of the same list (same database, sort,
+        direction and size, asked within ORDER_KEEP_S) takes the order made for the first page instead of sorting
+        all again (x20: 50 ms a page); the entries themselves are the live ones """
+    import time
+    key = (id(udb), sort, bool(reverse), len(udb.db))
+    now = time.monotonic()
+    if start > 0 and _order.get('key') == key and now - _order.get('at', 0) < ORDER_KEEP_S:
+        return _order['entries']
+    entries = list(udb.get_sort_entr(flag_str=sort, reverse=reverse).values())
+    _order.clear()
+    _order.update(key=key, at=now, entries=entries)
+    return entries
+
+
+@query('userdb.overview_page', role='operator', args={'sort': (str, 'call'), 'reverse': (bool, False), 'start': (int, 0),
+                                                     'lead': (bool, False)},
        local_only=True)
-def _overview_page(core, sort, reverse, start):
+def _overview_page(core, sort, reverse, start, lead=False):
     """ R75: one page of userdb.overview in the same order - {rows, next, total}. The order is made anew for each
-        page: an entry added in between can shift the rest by one (the window shows the whole list again after) """
+        page: an entry added in between can shift the rest by one (the window shows the whole list again after).
+        lead: a small page (LEAD_BYTES): the window asks so, its first rows at once and each page in a short
+        Tk call (TW-P147-7) """
     if sort not in SORT_FLAGS:
         raise ValueError(f'sort {sort!r}')
     from fnc.str_fnc import conv_time_DE_str
     from UserDB.overview_rows import tree_row
-    entries = list(core.get_userDB().get_sort_entr(flag_str=sort, reverse=reverse).values())
-    page, nxt = _page(entries, start, conv=lambda ent: list(tree_row(ent, conv_time_DE_str)) + [str(ent.Name or '')])
+    entries = _sorted_entries(core.get_userDB(), sort, reverse, start)
+    page, nxt = _page(entries, start, LEAD_BYTES if lead else 0,
+                      conv=lambda ent: list(tree_row(ent, conv_time_DE_str)) + [str(ent.Name or '')])
     return dict(rows=page, next=nxt, total=len(entries))
 
 
