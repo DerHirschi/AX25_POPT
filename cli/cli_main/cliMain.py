@@ -395,6 +395,7 @@ class DefaultCLI(object):
         self._parameter         = []
         self._env_var_cmd       = False
         self.skip_prompt        = False
+        self.log_via            = ''        # command log 'via' (the converse sets 'converse' for '!' commands)
         self._alias_running     = False     # command alias is being run (no alias chains)
 
         self._sys_login         = None
@@ -1508,8 +1509,11 @@ class DefaultCLI(object):
             meta = self._cmd_meta.get(cmd)
             words = [w.decode(self._encoding[0], 'ignore') if isinstance(w, bytes) else str(w)
                      for w in self._parameter]
-            cmd_log.emit(cmd_log.make_event(self._connection, self.cli_name, cmd, words, res,
-                                            self.is_sysop_auth, meta.log_args if meta else ''))
+            event = cmd_log.make_event(self._connection, self.cli_name, cmd, words, res,
+                                       self.is_sysop_auth, meta.log_args if meta else '')
+            if self.log_via:
+                event['via'] = self.log_via         # e.g. 'converse': a '!' command from the converse (R75 F3)
+            cmd_log.emit(event)
         except Exception as ex:
             logger.debug(self._logTag + f"CLI: command log failed: {ex!r}")
 

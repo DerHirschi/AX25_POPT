@@ -6,3 +6,7 @@ Hilfe, z. B. /help join. Befehle lassen sich abkürzen (/j = /join).
 Text ohne / am Anfang geht an den aktuellen Kanal.
 Mit „Sysop:“ markierte Befehle darf der Sysop des Knotens und jeder
 Converse-Admin dieses Hosts (Converse-Fenster › Rechte).
+!<Knotenbefehl> am Zeilenanfang führt einen Knotenbefehl aus (z. B. !MH), mit
+deinen Rechten im Knoten, ohne den Converse zu verlassen; die Antwort geht
+nur an dich. Befehle, die die Sitzung wechseln (QUIT, CONV, SYS ...), und
+Aliase werden abgelehnt; !C <call> verlässt erst den Converse, dann Connect.

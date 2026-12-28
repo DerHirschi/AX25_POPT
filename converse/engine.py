@@ -376,6 +376,19 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
         with self._lock:
             return handle in self._users
 
+    def node_cmd_ok(self, handle) -> bool:
+        """ A '!' node command of this user (R75 converse interop F3): the same flood protection as a line of
+            text (rate_lines in rate_window). Nothing else of the line reaches the engine (no channel, no link,
+            no trace). False: not logged in or too many lines (the user got the warning). """
+        with self._lock:
+            user = self._users.get(handle)
+            if user is None:
+                return False
+            user.last_input = self._clock()
+            ok = self._rate(user)
+        self._flush()
+        return ok
+
     def get_user(self, handle):
         with self._lock:
             return self._users.get(handle)

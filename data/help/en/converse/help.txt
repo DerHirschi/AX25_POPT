@@ -6,3 +6,7 @@ its help, e.g. /help join. Commands may be abbreviated (/j = /join).
 Text without / at the start goes to the current channel.
 Commands marked "sysop:" are for the node sysop and every converse
 admin of this host (converse window › Rights).
+!<node command> at the start of a line runs one node command (e.g. !MH) with
+your rights in the node, without leaving the converse; the answer is for you
+only. Commands that change the session (QUIT, CONV, SYS ...) and aliases are
+refused; !C <call> first leaves the converse, then connects.

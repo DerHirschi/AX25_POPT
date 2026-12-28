@@ -188,6 +188,10 @@ name are refused instead of being treated as a loop; no `/zap`; `/name <call> [c
 User-visible, after the TNN 1.79 and (X)NET 1.20 manuals (R75 converse interop): `/who` with the options
 `a l q * u <users>`, the greeting with a stored personal text ends in a line `***`, a new channel tells the user
 `conversd made you a channel operator for channel N` like (X)NET; `/me` shows `name@host` (the manuals: name only).
+`!<command>` at the start of a line runs one node command like TNN, with the rights of the user's node CLI and
+the answer only to the user; never from a host link, never into a channel, a link or the trace. Unlike TNN:
+an allowlist of commands that only show something (`cliConv.NODE_CMDS_OK`), aliases refused, commands that
+change the session (QUIT, CONV, SYS ...) refused, `!C` first logs the user out of the converse, then connects.
 
 Note for sysops: TNN accepts HOST only from partners in its link list (in the TNN converse as sysop
 `/l <hostname> <port> [via]`). Otherwise PoPT becomes a silent user there; PoPT disconnects after `host_timeout`

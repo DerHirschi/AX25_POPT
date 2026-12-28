@@ -126,7 +126,8 @@ def _file_line(event: dict) -> str:
     line = f"{ctx} {event['cli_type']} cmd={helpers.safe_text(event['cmd'], max_len=UNKNOWN_MAX + 10)}"
     if args:
         line += f' args="{args}"'
-    return line + f" res={event['res']} sysop={int(event['sysop'])}"
+    line += f" res={event['res']} sysop={int(event['sysop'])}"
+    return line + (f" via={event['via']}" if event.get('via') else '')
 
 
 def emit(event: dict):
