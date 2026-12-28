@@ -152,6 +152,10 @@ class TestSysopLocalConnect(Base):
         uplink = self.connect()
         target = uplink._wire
         self.assertFalse(cliMain.script_session(target))      # a person at the box's terminal
+        # PRIO 116: an own station never pages - here the other end counts as a foreign station
+        stop = mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', lambda: [NODE])
+        stop.start()
+        self.addCleanup(stop.stop)
         before = len(uplink.rx_buf_rawData)
         target.cli.send_output('\r'.join(f'output line {i}' for i in range(1, 41)) + '\r', env_vars=False)
         self.run_core()

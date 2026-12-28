@@ -207,6 +207,33 @@ def script_session(conn) -> bool:
         return False
 
 
+def _base_call(call) -> str:
+    return str(call or '').strip().upper().split('-')[0]
+
+
+def known_station_why(call: str, user_entries=(), popt_cfg=None, node_call: str = '') -> str:
+    """ PRIO 116 (user 28.12.): why the side stop is off for this station whatever its cli_sidestop says, '' for
+        none. Base call, any SSID: one of our own stations (station configs, the node call - also a local
+        link), a partner in the BBS forward config, or an entry in the user DB with TYP 'BBS'. user_entries: the
+        session's entry and the one of the base call. An error: '' (the side stop stays) """
+    base = _base_call(call)
+    if not base:
+        return ''
+    cfg = POPT_CFG if popt_cfg is None else popt_cfg
+    try:
+        own = {_base_call(c) for c in list(cfg.get_stat_CFG_keys() or ())}
+        if base in own or (node_call and base == _base_call(node_call)):
+            return 'own station'
+        if cfg.get_BBS_FWD_cfg(str(call).strip().upper()) or cfg.get_BBS_FWD_cfg(base):
+            return 'forward partner'
+        for ent in user_entries:
+            if ent is not None and str(getattr(ent, 'TYP', '') or '').strip().upper() == 'BBS':
+                return 'BBS in the user DB'
+    except Exception as ex:     # noqa: BLE001  config not readable: no special case, the side stop stays
+        logger.debug(f'side stop check {base}: {type(ex).__name__}')
+    return ''
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -812,7 +839,36 @@ class DefaultCLI(object):
             over the own node landed in that stop and was swallowed. The stop of command output stays. """
         if self.__dict__.get('_ctext_sending', False):
             return True
-        return script_session(self._connection)
+        if script_session(self._connection):
+            return True
+        return self._known_station_off() != ''
+
+    def _known_station_off(self) -> str:
+        """ PRIO 116: the reason the side stop is off for the other station (known_station_why), '' for none;
+            one log line per session for a reason. A known reason holds for the session; none is looked up
+            again (the user DB may learn TYP BBS from the station ID during the session) """
+        why = self.__dict__.get('_sidestop_off_why', '')
+        if why:
+            return why
+        call = str(getattr(self._connection, 'to_call_str', '') or '')
+        entries = [self._user_db_ent]
+        get_entry = getattr(self._user_db, 'get_entry', None)
+        if callable(get_entry) and _base_call(call) != call.strip().upper():
+            try:
+                entries.append(get_entry(_base_call(call), add_new=False))
+            except Exception:       # noqa: BLE001  user DB not readable: the session's entry only
+                pass
+        node_call = ''
+        try:
+            engine = self._port_handler.get_routing_engine()
+            node_call = str(getattr(engine, 'node_call', '') or '') if engine is not None else ''
+        except Exception:           # noqa: BLE001  no routing engine (early start, tests): station configs only
+            node_call = ''
+        why = known_station_why(call, entries, node_call=node_call)
+        if why:
+            self._sidestop_off_why = why
+            logger.info(self._logTag + f'{call}: side stop off: {why}')
+        return why
 
     def ctext_unpaged(self, fnc):
         """ runs fnc (a C-text state, _s0) with the side stop off for all it sends """
