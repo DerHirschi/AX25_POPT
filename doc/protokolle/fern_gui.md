@@ -637,8 +637,9 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   order, one request at a time, `n` from 1 (from 0 for a `job_done`) to N-1, and sends `cancel` when the result is
   whole or broken (`cancel` is idempotent: `{"ok": true}` also for a transfer that is gone). A part outside 0..N-1,
   a transfer of another login or one that is gone: 410 `Gone` ("transfer gone", 410 and not 404: an unknown way
-  stays 404) - for a query the client asks the whole result again as a new request; it never mixes parts of two
-  transfers.
+  stays 404). The client then ends the call with `JobFailed` 'transfer gone' and **never asks again by itself**
+  (PLAN-PROTOKOLL>CORE-3 N1: with S1 a third large query would drop the oldest transfer, which would ask again and
+  drop the next - a loop); the caller (the GUI) loads anew when it wants to. It never mixes parts of two transfers.
 - **Checks of the client, before it keeps anything** (SECURITY>CORE-122 SOLL 1; `core/ui_port/net/assemble.py`):
   (a) `bytes` at most its own limit and `parts == ceil(bytes / part_bytes)` of the login answer - checked before a
   buffer is made, else `cancel` and 'transfer broken'; (b) each part answer: the same `transfer`, exactly the `n`
@@ -670,11 +671,12 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   fetching, or the stand-in of §6.1) the `job_done` keeps `ok` and `error` as they were, `result` is `null` and
   `"result_lost": "<why>"` says why - never `ok: false`, which would invite sending the command again (§5.2a). A
   query (job name `<client>:?<query>:<n>`) fails with `ok: false` and the reason: asking again is harmless.
-- **Reconnect:** a new login has no transfers of the old one; the client asks again (an open `query_async` ends with
+- **Reconnect:** a new login has no transfers of the old one; the caller loads anew (an open `query_async` ends with
   `done(False, 'no connection to the core')` as before, §5.1a).
 - **Resume** (TB-FG-2, §4.2a): the login goes on, its open transfers do not - the client resyncs, a part asked
-  again is 410 `Gone` and it asks the query again (a command's result: `result_lost`, above). The new event stream
-  shapes `job_done` as the old one; the resume answer carries `caps`/`parts` again when the login had them.
+  again is 410 `Gone` and the call ends with 'transfer gone' (a command's result: `result_lost`, above). The new
+  event stream shapes `job_done` as the old one; the resume answer carries `caps`/`parts` again when the login had
+  them.
 
 **Limits.**
 - `result_max`: the largest result in parts, setting `web.gui.result_max` (bytes, default 16 MiB, at most 64 MiB,
@@ -883,8 +885,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 | `TooLarge` | 413 | body over 256 KiB |
 | `Refused` | 403 | Origin header, host not on the list |
 | `Unavailable` | 503 | listener closing, "remote off", core shutting down |
-| `Gone` | 410 | `part`: the transfer is unknown, gone (end, timeout, rights) or of another login (§5.3); the client asks again |
-| `JobFailed` | (error answer) | `result too large` over `result_max` or for a client without `parts`; `busy, too many large results open` (429); the connection stays (§5.3) |
+| `Gone` | 410 | `part`: the transfer is unknown, gone (end, timeout, rights) or of another login (§5.3); the call fails 'transfer gone', no new request by itself |
+| `JobFailed` | 400 / 429 (§5.3) | `result too large` over `result_max` or for a client without `parts`; `busy, too many large results open` (429); the connection stays (§5.3) |
 
 - **Answers over the wire limit** (TW-P147-1, R75, 8470e313a; `core/ui_port/net/size_guard.py`): one wire message
   is at most `wire.MAX_TEXT_BYTES` (256 KiB), the client takes nothing larger. An answer to a query, a command, the

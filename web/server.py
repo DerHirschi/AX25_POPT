@@ -569,10 +569,19 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------ writing
     def _send(self, resp: Response, head_only: bool = False):
+        # resp.sent(ok) on every way out - sent, refused by the tx limit, a failed write, an error while building
+        # the head (PLAN-PROTOKOLL>CORE-3 N3: a transfer is never left 'on its way')
+        ok = False
+        try:
+            ok = self._write(resp, head_only)
+        finally:
+            _after_send(resp, ok)
+
+    def _write(self, resp: Response, head_only: bool) -> bool:
         listener = self.server.listener
         if not listener.security.allow_tx(self.ip):
             self.close_connection = True
-            return
+            return False
         lines = [f'HTTP/1.1 {resp.status} {REASONS.get(resp.status, "Unknown")}',
                  f'Date: {email.utils.formatdate(usegmt=True)}',
                  'Server: PoPT']
@@ -595,20 +604,18 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             st.phase = 'send'
             rate = listener.send_min_rate or SEND_MIN_RATE
             st.deadline = time.monotonic() + listener.cfg['body_timeout'] + len(data) / rate
-        ok = False
         try:
             self.wfile.write(data)
             self.wfile.flush()
-            ok = True
         except OSError:
             self.close_connection = True
-            return
+            return False
         finally:
             if st is not None and not st.timed_out:
                 st.deadline = 0.0           # sent (or failed): no deadline until the next request
                 st.phase = 'work'
-            _after_send(resp, ok)
         listener.security.count(self.ip, tx=len(data), packets=0)
+        return True
 
 
 def _after_send(resp, ok: bool):

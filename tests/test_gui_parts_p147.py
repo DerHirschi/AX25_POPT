@@ -345,6 +345,21 @@ class TestOverTheLine(unittest.TestCase):
         self.assertEqual((status, answer.get('n')), (200, 1))
         self.assertTrue(settled())
 
+    def test_gone_is_never_asked_again(self):
+        """ PLAN-PROTOKOLL>CORE-3 N1: a 410 on a part ends the call with 'transfer gone' - one query, no new
+        request by itself (with S1 a loop of three large queries dropping each other) """
+        c = self.client()
+        calls = []
+        queries.query('zzgui.counted', role='operator', local_only=False, args={'n': (int, 0)})(
+            lambda core, n: calls.append(n) or 'c' * n)
+        self.addCleanup(QUERIES.pop, 'zzgui.counted', None)
+        with mock.patch.object(self.api.transfers, 'part', side_effect=Gone('transfer gone')):
+            with self.assertRaises(JobFailed) as cm:
+                c.query('zzgui.counted', n=300 * KIB)
+        self.assertIn('transfer gone', str(cm.exception))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(c.state, 'connected')
+
     def test_parts_of_an_ended_login_are_gone(self):
         c = self.client()
         meta, _ = self.api.transfers.offer('nobody', 'zzgui.big', b'x' * (300 * KIB))
@@ -377,6 +392,52 @@ class TestOverTheLine(unittest.TestCase):
             took[factor] = time.monotonic() - t0
         self.assertLess(took[50], 20.0, took)
 
+
+
+class TestAfterSend(unittest.TestCase):
+    """ PLAN-PROTOKOLL>CORE-3 N3: resp.sent is called on every way out of WebHandler._send """
+    def handler(self, allow=True, write=None):
+        from types import SimpleNamespace
+        from web.server import WebHandler
+        h = WebHandler.__new__(WebHandler)
+        security = SimpleNamespace(allow_tx=lambda ip: allow, count=lambda *a, **kw: None)
+        h.server = SimpleNamespace(listener=SimpleNamespace(security=security, security_headers=[], cfg={
+            'body_timeout': 5}, send_min_rate=1000))
+        h.ip, h.close_connection, h.st = '192.0.2.5', False, None
+        h.wfile = mock.Mock()
+        if write is not None:
+            h.wfile.write.side_effect = write
+        return h
+
+    def send(self, h):
+        from web.app import Response
+        got = []
+        resp = Response(200, b'{}')
+        resp.sent = got.append
+        h._send(resp)
+        return got
+
+    def test_every_way_out(self):
+        self.assertEqual(self.send(self.handler()), [True])
+        self.assertEqual(self.send(self.handler(allow=False)), [False])          # the tx limit
+        self.assertEqual(self.send(self.handler(write=OSError('gone'))), [False])
+
+        def boom(_data):
+            raise ValueError('unexpected')
+        with self.assertRaises(ValueError):
+            got = []
+            from web.app import Response
+            resp = Response(200, b'{}')
+            resp.sent = got.append
+            self.handler(write=boom)._send(resp)
+        self.assertEqual(got, [False])
+
+    def test_a_raising_hook_is_logged_not_raised(self):
+        from web.app import Response
+        resp = Response(200, b'{}')
+        resp.sent = lambda ok: 1 / 0
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.handler()._send(resp)
 
 
 class TestResume(unittest.TestCase):
