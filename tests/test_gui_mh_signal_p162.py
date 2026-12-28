@@ -160,6 +160,34 @@ class TestWindowParts(unittest.TestCase):
         self.assertIn('mh_rxq', self.stand_in(NO_DW, cells_any=True))
         self.assertNotIn('mh_rxq', self.stand_in(DW, cells_any=True, port_filter='2'))
 
+    def test_row_tip_without_answer_asks_again_after_the_wait(self):
+        """ R78 (test_gui_ask_again_r73): a refused / timed-out ask is never 'nothing' for good """
+        from tkinter import ttk
+        from gui.guiMH import guiMH as g
+        tree = ttk.Treeview(self.root, columns=('mh_call', 'mh_port', 'mh_rxq'))
+        iid = tree.insert('', 'end', values=('MD2ABC', '1 AX', '▆ 52'))
+        win = NS(_tree=tree, _rxq_tip=NS(column='#3'), _rxq_tips={}, _getTabStr=tr, _rx_cells=None)
+        win._rxq_ask = lambda call, port: g.MHWin._rxq_ask(win, call, port)
+        asked, clock = [], [100.0]
+        with mock.patch.object(g.ui_access, 'core_query_async',
+                               lambda _o, name, done, **a: asked.append((name, a, done)) or len(asked)), \
+                mock.patch.object(g.time, 'monotonic', lambda: clock[0]):
+            self.assertEqual(g.MHWin._rxq_tip_text(win, iid), '')
+            self.assertEqual([(n, a) for n, a, _d in asked], [('mh.rxq', {'call': 'MD2ABC', 'port_id': 1}),
+                                                             ('ext.rx_quality', {'call': 'MD2ABC', 'port': 1})])
+            for _n, _a, done in asked:
+                done(False, 'query timed out', None)
+            self.assertEqual(g.MHWin._rxq_tip_text(win, iid), '')
+            self.assertEqual(len(asked), 2, 'the wait first')
+            clock[0] += g.RXQ_TIP_S + 1
+            g.MHWin._rxq_tip_text(win, iid)
+            self.assertEqual(len(asked), 4, 'asked again after the wait')
+            asked[2][2](True, '', {'ts': 1767000000.0, 'last': 52, 'fec': 0, 'dec': 80, 'days': []})
+            asked[3][2](False, 'refused', None)                             # below admin: the stored rows
+            self.assertIn(f"{tr('dw_rxq_dec')}: 80 %", g.MHWin._rxq_tip_text(win, iid))
+            win._rxq_tip = NS(column='#1')
+            self.assertEqual(g.MHWin._rxq_tip_text(win, iid), '', 'only over the column')
+
     def test_limits_dialog_has_the_row_and_fits(self):
         for lang in range(11):
             with self.subTest(lang=lang):

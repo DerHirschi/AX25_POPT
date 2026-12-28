@@ -62,6 +62,8 @@ INVENTORY = {
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
     'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
+    'gui/guiMH/guiMH.py': (USER, 'PRIO 162 row tooltip Signal: mh.rxq + ext.rx_quality per hover, without answer '
+                                 'asked again at the next hover after RXQ_TIP_S (test_gui_mh_signal_p162)'),
     'gui/guiMH/gui_ConnPath_plot.py': (AGAIN, 'mh.by_port pages of the first graph draw (R76): after_again'),
     'gui/guiMH/mh_facade.py': (AGAIN, 'mh.conn_hist_page (ConnHistPager)'),
     'gui/guiMH/rx_cells.py': (AGAIN, 'ext.rx_cells'),

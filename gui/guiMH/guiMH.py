@@ -1153,6 +1153,8 @@ class MHWin(PoPTToplevel):
     def _rxq_tip_text(self, iid) -> str:
         """ the row tooltip of the column 'Signal': read once per row and RXQ_TIP_S (mh.rxq, ext.rx_quality) """
         cols = tuple(self._tree.cget('displaycolumns'))
+        if cols in ((), ('#all',)):
+            cols = tuple(self._tree.cget('columns'))
         if 'mh_rxq' not in cols or self._rxq_tip.column != f"#{cols.index('mh_rxq') + 1}":
             return ''                   # only over the column 'Signal'
         call = str(self._tree.set(iid, 'mh_call') or '')
