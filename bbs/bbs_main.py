@@ -106,6 +106,9 @@ def _fwd_backoff_held(call) -> bool:
     return BACKOFF.held(call)
 
 
+# PRIO 163: the bulletins the views show (= bbs_center_facade TYP_BL / IN_HIDDEN: not trashed, not held)
+TYP_BL = 'B'
+BL_HIDDEN = ('DL', 'H')
 # PRIO 158: the way of a forward session (bbs_fwd_partner.conn_way) -> the way of the reachability profile
 _REACH_WAY = {'AXIP': 'a', 'TELNET': 'a', 'PORT': 'r', 'LOCAL': 'n', 'L4': 'n'}
 
@@ -480,6 +483,9 @@ class BBS:
         reach = self.__dict__.get('_fwd_reach')
         if reach is not None:
             self._step('fwd_reach_store', reach.save, True)
+        unassigned = self.__dict__.get('_themes_unassigned')
+        if unassigned is not None:
+            self._step('themes_store', unassigned.save, True)
 
     # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
     # and writes the file (tests building one without it never touch the data folder)
@@ -613,7 +619,7 @@ class BBS:
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
                 ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
-                ('net_data', self._net_task),
+                ('themes', self._themes_task), ('net_data', self._net_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
 
@@ -931,6 +937,78 @@ class BBS:
         return wp_out
 
     # PRIO 158 (bbs/bbs_fwd_reach.py): reachability profile per partner -> a call window suggestion
+    # ------------------------------------------------------------------ PRIO 163: bulletin themes
+    THEMES_EVERY_S = 60
+    THEMES_FIRST_S = 30
+
+    def get_themes(self):
+        """ the bulletin themes of this config (bbs_themes.Assignment; .on False without themes), cached per
+            config and local_theme list; any thread """
+        from bbs import bbs_themes
+        pms = self.__dict__.get('_pms_cfg') or {}
+        cfg = bbs_themes.of_cfg(pms)
+        local = tuple(pms.get('local_theme') or ())
+        key = (repr(cfg), local)
+        cached = self.__dict__.get('_themes_cache')
+        if cached is None or cached[0] != key:
+            cached = self._themes_cache = (key, bbs_themes.Assignment(cfg, local))
+        return cached[1]
+
+    def get_themes_unassigned(self):
+        unassigned = self.__dict__.get('_themes_unassigned')
+        if unassigned is None:
+            from bbs.bbs_themes import Unassigned
+            from cfg.constant import CFG_bbs_data_path
+            unassigned = self._themes_unassigned = Unassigned(
+                CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
+        return unassigned
+
+    def _themes_task(self, now=None):
+        """ once a minute: rubrics of the box that no theme takes -> one warning each (BBS log, event log, notify
+            'bbs_theme'), one summary when themes were switched on (KOORDINATION>BBS-212). Returns the warnings. """
+        now = time.time() if now is None else now
+        due = self.__dict__.get('_themes_next')
+        if due is None:
+            self._themes_next = now + self.THEMES_FIRST_S
+            return []
+        if now < due:
+            return []
+        self._themes_next = now + self.THEMES_EVERY_S
+        themes = self.get_themes()
+        unassigned = self.get_themes_unassigned()
+        counts = (self._db.bbs_web_rubrics(TYP_BL, exclude_flags=BL_HIDDEN, limit=1000) or []) if themes.on else []
+        warn, summary = unassigned.sync(themes, counts, self._themes_newest)
+        default = themes.default
+        if summary:
+            text = f'{summary} rubrics have no theme, their bulletins go to {default} - see the theme dialog'
+            BBS_LOG.warning(self._logTag + f'themes: {text}')
+            self.note_event('theme', text=text, severity='warn')
+            self._themes_notify('bbs_theme_many', 'summary', '', n=summary, default=default)
+        for rubric, bid, box in warn:
+            text = f'Bulletin {bid or "?"} / rubric {rubric} has no theme (-> {default})'
+            BBS_LOG.warning(self._logTag + f'themes: {text}' + (f', from {box}' if box else ''))
+            self.note_event('theme', partner=box, text=text, bid=bid, severity='warn')
+            self._themes_notify('bbs_theme', rubric, f'{bid} {box}'.strip(), rubric=rubric, default=default)
+        if warn or summary:
+            events = getattr(getattr(self._port_handler, 'ui_events', None), 'publish', None)
+            if callable(events):
+                events('bbs_changed', what='themes')
+        unassigned.save()
+        return warn
+
+    def _themes_newest(self, rubric: str) -> tuple:
+        rows = self._db.bbs_web_in_page(TYP_BL, to_call=rubric, exclude_flags=BL_HIDDEN, limit=1) or []
+        return (str(rows[0][1] or ''), str(rows[0][3] or '')) if rows else ('', '')
+
+    @staticmethod
+    def _themes_notify(text_key: str, key: str, detail: str, **fmt):
+        """ notify 'bbs_theme': short text of the GUI language (rubric, count); BID and box only as detail """
+        try:
+            from core import notify
+            notify.publish('bbs_theme', notify.message(text_key, **fmt), detail=detail, key=f'theme_{key}')
+        except Exception as ex:     # the log line is written; the popup is a view
+            log_throttled(BBS_LOG, logging.WARNING, 'themes_notify', f'themes: notify: {ex!r}')
+
     FWD_REACH_EVERY_S = 600
 
     def get_fwd_reach(self):

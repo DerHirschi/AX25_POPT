@@ -296,5 +296,94 @@ class CheckAndK1(unittest.TestCase):
         self.assertEqual(conf._config, {})
 
 
+class Wiring(unittest.TestCase):
+    """ the BBS cron step: once a minute, one warning per rubric in the BBS log, the event log and notify """
+    def setUp(self):
+        from unittest import mock
+        from bbs import bbs_main
+        from tests import test_bbs_status as ts
+        self.mock = mock
+        self.box = ts.bare_bbs()
+        self.box._pms_cfg = dict(self.box._pms_cfg, bl_themes=cfg(), local_theme=['TEST'])
+        self.box._themes_unassigned = th.Unassigned(persist=False)
+        self.rubrics = [('AMSAT', 3), ('QTC', 2)]
+        self.box._db = mock.Mock()
+        self.box._db.bbs_web_rubrics.side_effect = lambda *a, **k: list(self.rubrics)
+        self.box._db.bbs_web_in_page.side_effect = lambda typ, to_call, **k: [
+            (9, f'{to_call}9_MD2BBS', 'MD5USR', 'MD2BBS.#HH.DEU.EU', to_call, 'DL', 'x', 1, 0, 0, 1)]
+        self.box._port_handler = mock.Mock()
+        self.published = []
+        p = mock.patch('core.notify.publish', side_effect=lambda *a, **k: self.published.append((a, k)))
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(bbs_main, 'BBS_LOG')
+        self.log = p.start()
+        self.addCleanup(p.stop)
+
+    def run_task(self, now):
+        return self.box._themes_task(now)
+
+    def test_summary_then_one_warning_per_rubric_once_a_minute(self):
+        self.assertEqual(self.run_task(1000), [], 'the first call only sets the time')
+        self.assertEqual(self.run_task(1029), [])
+        self.box._db.bbs_web_rubrics.assert_not_called()
+        self.assertEqual(self.run_task(1030), [])                       # switched on: the summary
+        self.assertIn('1 rubrics have no theme', self.log.warning.call_args[0][0])
+        self.assertEqual(self.published[-1][0][0], 'bbs_theme')
+        self.rubrics.append(('NEU', 1))
+        self.assertEqual(self.run_task(1060), [], 'not yet a minute')
+        self.assertEqual(self.run_task(1090), [('NEU', 'NEU9_MD2BBS', 'MD2BBS')])
+        self.assertIn('Bulletin NEU9_MD2BBS / rubric NEU has no theme (-> DIVERS), from MD2BBS',
+                      self.log.warning.call_args[0][0])
+        (cat, text), kw = self.published[-1]
+        self.assertEqual((cat, kw['detail'], kw['key']), ('bbs_theme', 'NEU9_MD2BBS MD2BBS', 'theme_NEU'))
+        self.assertNotIn('MD2BBS', text, 'foreign calls only in the detail')
+        events = self.box.get_events(kinds='theme')['events']
+        self.assertEqual([e['severity'] for e in events], ['warn', 'warn'])
+        self.assertEqual(events[-1]['bid'], 'NEU9_MD2BBS')
+        self.box._port_handler.ui_events.publish.assert_called_with('bbs_changed', what='themes')
+        n = len(self.published)
+        self.assertEqual(self.run_task(1150), [])
+        self.assertEqual(len(self.published), n, 'no warning twice')
+
+    def test_without_themes_no_db_no_warning(self):
+        self.box._pms_cfg.pop('bl_themes')
+        self.run_task(0)
+        self.assertEqual(self.run_task(100), [])
+        self.box._db.bbs_web_rubrics.assert_not_called()
+        self.assertEqual(self.published, [])
+
+    def test_local_rubrics_and_cache_follow_the_config(self):
+        a1 = self.box.get_themes()
+        self.assertIs(self.box.get_themes(), a1)
+        self.box._pms_cfg = dict(self.box._pms_cfg, bl_themes=cfg({'id': 'LOKAL', 'match': ['@LOCAL']}, DIV))
+        a2 = self.box.get_themes()
+        self.assertIsNot(a2, a1)
+        self.assertEqual(a2.theme_of('TEST'), 'LOKAL')
+        self.box._pms_cfg['local_theme'] = ['POPTST']
+        self.assertEqual(self.box.get_themes().theme_of('POPTST'), 'LOKAL')
+
+    def test_notify_error_does_not_stop_the_step(self):
+        self.mock.patch.stopall()
+        from bbs import bbs_main
+        p = self.mock.patch('core.notify.publish', side_effect=RuntimeError('x'))
+        p.start()
+        self.addCleanup(p.stop)
+        p = self.mock.patch.object(bbs_main, 'BBS_LOG')
+        p.start()
+        self.addCleanup(p.stop)
+        self.run_task(0)
+        self.run_task(100)
+        self.rubrics.append(('NEU', 1))
+        self.assertEqual(len(self.run_task(200)), 1)
+
+    def test_close_saves_the_list(self):
+        box = self.box
+        box._themes_unassigned = self.mock.Mock()
+        for name in ('_finish_fwd_check_backlog', '_save_bbs_statistic', '_speed_store_flush', '_fwdneg_flush'):
+            setattr(box, name, lambda *a: None)
+        box.close()
+        box._themes_unassigned.save.assert_called_once_with(True)
+
 if __name__ == '__main__':
     unittest.main()
