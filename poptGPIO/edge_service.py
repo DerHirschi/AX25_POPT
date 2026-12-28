@@ -31,6 +31,7 @@ input: the port runs without TX confirmation ('off', today's behaviour), WARNING
 A line with more than gpio_edges.FLOOD_PER_S level changes per second for FLOOD_S s is dropped (DCD: 'dw_lines').
 """
 import re
+import threading
 from collections.abc import Mapping, Sequence
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -44,6 +45,7 @@ BUSY_MAX_S = 120.0          # = tx_confirm.MAX_HOLD_S: a carrier longer than thi
 PIN_MAX = 511
 
 _service = None
+_reload_lock = threading.Lock()      # a port restart reloads its inputs one at a time (port_manager threads)
 _fallback: Dict[int, dict] = {}      # port id -> {'pin', 'why'}: configured 'gpio', running on 'dw_lines'
 _ptt_fallback: Dict[int, dict] = {}  # port id -> {'pin', 'why'}: TX confirmation 'gpio', running without it
 PTT = 'ptt'                          # key (port id, PTT) of a PTT input in the pin maps; label 'port <n> PTT'
@@ -471,6 +473,28 @@ class EdgeService:
             logger.debug(LOG_TAG + f"edge input: port {port_id} PTT: {ex!r}")
             return None
 
+    @property
+    def inputs(self):
+        return self._inputs
+
+    def drop_port(self, port_id):
+        """ KOORDINATION>DIREWOLF-36: the port restarts - its DCD and PTT inputs are released (reload_port_inputs
+            requests them again as set now) """
+        for mapping, kind in ((self._port_pin, 'DCD'), (self._port_ptt, 'PTT')):
+            pin = mapping.pop(port_id, None)
+            if pin is None:
+                continue
+            try:
+                self._inputs.remove(pin)
+            except Exception as ex:
+                logger.error(LOG_TAG + f"edge input: port {port_id}: release of {kind} GPIO {pin}: {ex!r}")
+
+    def take_port(self, port_id, dcd_pin=None, ptt_pin=None):
+        if dcd_pin is not None:
+            self._port_pin[port_id] = dcd_pin
+        if ptt_pin is not None:
+            self._port_ptt[port_id] = ptt_pin
+
     def ports(self) -> Dict[int, int]:
         return dict(self._port_pin)
 
@@ -571,6 +595,18 @@ def _start(port_cfgs, dw_pins, popt_pins, make_inputs):
             _ptt_fall_back(port_id, g['pin'], ['no_gpio'])
         return None
     port_pin, port_ptt = {}, {}
+    _take(inputs, wanted, wanted_ptt, pins, dw_pins, popt_pins, port_pin, port_ptt)
+    if not port_pin and not port_ptt:
+        inputs.stop(0.1)
+        return None
+    inputs.start()
+    _service = EdgeService(inputs, port_pin, port_ptt)
+    return _service
+
+
+def _take(inputs, wanted, wanted_ptt, pins, dw_pins, popt_pins, port_pin, port_ptt):
+    """ request the wanted DCD and PTT inputs (pin checks first); taken ones go to port_pin / port_ptt, the others
+        fall back (WARNING, setup check) """
     jobs = [(port_id, port_id, g, g['hold_ms'], port_pin, _fall_back) for port_id, g in wanted.items()]
     jobs += [(port_id, (port_id, PTT), g, 0, port_ptt, _ptt_fall_back) for port_id, g in wanted_ptt.items()]
     for port_id, key, g, hold_ms, taken, fall_back in jobs:
@@ -588,12 +624,88 @@ def _start(port_cfgs, dw_pins, popt_pins, make_inputs):
         else:
             err = getattr(inputs, 'last_error', None)
             fall_back(port_id, g['pin'], ['busy' if err == 'EBUSY' else 'kernel'])
-    if not port_pin and not port_ptt:
-        inputs.stop(0.1)
-        return None
-    inputs.start()
-    _service = EdgeService(inputs, port_pin, port_ptt)
-    return _service
+
+
+def reload_port_inputs(port_id, port_cfgs=None, dw_pins=None, popt_pins=None,
+                       make_inputs: Optional[Callable[[], object]] = None) -> Dict[str, Optional[int]]:
+    """ KOORDINATION>DIREWOLF-36 (CORE-366): the port restart (port_manager._reinit_port, between close_port and
+        init_port) reads the GPIO inputs of this one port again - DCD and PTT pin, polarity, debounce, hold and the
+        sources - instead of only at the core start. Its old inputs are released first, then the new ones are
+        requested with the same checks as at the start (bus, automation, Dire Wolf's pins, the other ports' inputs,
+        EBUSY); a refused one falls back as there. None arguments: read from POPT_CFG as the core start does.
+        -> {'dcd': pin or None, 'ptt': pin or None} taken now. Never raises (a failure: no input, as before) """
+    try:
+        with _reload_lock:
+            return _reload(port_id, port_cfgs, dw_pins, popt_pins, make_inputs)
+    except Exception as ex:
+        logger.error(LOG_TAG + f"edge input: port {port_id}: reload failed: {ex!r}")
+        return {'dcd': None, 'ptt': None}
+
+
+def _reload(port_id, port_cfgs, dw_pins, popt_pins, make_inputs):
+    global _service
+    if port_cfgs is None or dw_pins is None or popt_pins is None:
+        from cfg.popt_config import POPT_CFG
+        if port_cfgs is None:
+            port_cfgs = POPT_CFG.get_port_CFGs()
+        if dw_pins is None:
+            from core.ext_process.core_setup import dw_gpio_pins
+            dw_pins = dw_gpio_pins(POPT_CFG.get_ext_process_cfg())
+        if popt_pins is None:
+            popt_pins = automation_owners(POPT_CFG.get_gpio_cfg(), POPT_CFG.get_automation_rules_cfg())
+    cfgs = _mapping(port_cfgs, 'port_cfgs')
+    cfg = cfgs.get(port_id, cfgs.get(str(port_id)))
+    cfg = cfg if isinstance(cfg, Mapping) else {}
+    svc = _service
+    if svc is not None:
+        svc.drop_port(port_id)
+    _fallback.pop(port_id, None)
+    _ptt_fallback.pop(port_id, None)
+    wanted, wanted_ptt = {}, {}
+    g = dcd_gpio_cfg(cfg)
+    if g is not None:
+        wanted[port_id] = g
+    elif configured_dcd_source(cfg) == 'gpio':
+        _fall_back(port_id, cfg.get('parm_dcd_gpio_pin'), ['pin'])
+    g = ptt_gpio_cfg(cfg)
+    if g is not None:
+        wanted_ptt[port_id] = g
+    elif str(cfg.get('parm_tx_confirm', '') or '').strip().lower() == 'gpio':
+        _ptt_fall_back(port_id, cfg.get('parm_ptt_gpio_pin'), ['pin'])
+    if not wanted and not wanted_ptt:
+        return {'dcd': None, 'ptt': None}
+    dw_pins = list(dw_pins or ())
+    popt_pins = popt_pins if isinstance(popt_pins, Mapping) else list(popt_pins or ())
+    pins = input_pins(cfgs)
+    pins.update({p: g['pin'] for p, g in wanted.items()})
+    pins.update({(p, PTT): g['pin'] for p, g in wanted_ptt.items()})
+    new = svc is None
+    if new:
+        try:
+            if make_inputs is None:
+                from poptGPIO.gpio_edges import EdgeInputs      # late: fcntl, Linux only
+                make_inputs = EdgeInputs
+            inputs = make_inputs()
+        except Exception as ex:
+            logger.error(LOG_TAG + f"edge input: not available: {ex!r}")
+            for p, g in wanted.items():
+                _fall_back(p, g['pin'], ['no_gpio'])
+            for p, g in wanted_ptt.items():
+                _ptt_fall_back(p, g['pin'], ['no_gpio'])
+            return {'dcd': None, 'ptt': None}
+        svc = EdgeService(inputs, {}, {})
+    port_pin, port_ptt = {}, {}
+    _take(svc.inputs, wanted, wanted_ptt, pins, dw_pins, popt_pins, port_pin, port_ptt)
+    svc.take_port(port_id, port_pin.get(port_id), port_ptt.get(port_id))
+    if new:
+        if port_pin or port_ptt:
+            svc.inputs.start()
+            _service = svc
+        else:
+            svc.inputs.stop(0.1)
+    else:
+        svc.inputs.start()          # a running reader sees the new line in its next round; else it starts now
+    return {'dcd': port_pin.get(port_id), 'ptt': port_ptt.get(port_id)}
 
 
 def get_edge_inputs() -> Optional[EdgeService]:
