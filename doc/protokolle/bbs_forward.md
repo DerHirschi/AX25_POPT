@@ -1177,6 +1177,30 @@ args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H addres
 
 - Tests: `tests/test_bbs_hold_reason_events_p119.py`.
 
+### 3.23 Kept settings stay valid (K1, MUSS, user 28.12. KOORDINATION>BBS-198/199)
+
+Binding for every new forward or routing automatic (PRIO 153/154, NETX, route audit):
+
+- Every forward and routing setting of an older version is taken over **unchanged** and stays usable: partner
+  config, call, BBS and H rules, `pn_auto_path`/`pn_fwd_auto_path`, `bl_dist_out`/`bl_dist_not_out`, topics,
+  BL groups, time windows, `route_auto`. No migration overwrites or deletes an old value; no old switch goes.
+  The sysop's rules always win over an automatic.
+- **Rule K1 – "missing" means "as before":** a new key that a kept config lacks counts as **off** (or as the
+  old behaviour), even when a new installation has it on from the factory. New installations and newly added
+  partners get the factory value **written explicitly**; so the loader tells "old, missing" (off) from "new, on"
+  without a version field. An import of an old config follows the same rule.
+- Helper `bbs/bbs_cfg_compat.py`: `new_key(cfg, key, old)` returns the value of `key` or `old` when it is missing;
+  `factory_new_partner(cfg)` / `factory_new_install(cfg)` write the factory values of all new keys. Each new key
+  is listed once in `NEW_KEYS` with its old and its factory value and the stage that brought it.
+- Keys so far (see the stage): `wp_out` (T1, old `off`, factory `off`), `wp_out_interval` (T1, old `daily`,
+  factory `daily`). Later: `pn_back_route`, `pn_region_lookup`, `fwd_tiebreak`, `pn_reroute_on_refuse`,
+  `wp_server` (old off, factory on, with a one-time sysop note after the update), `bl_region_out`,
+  `bl_transit`, `pn_auto_path_max_age_d` (sketch 4.4).
+- **Tests (MUSS):** a fixture of an older config (partners `MD1BBS`–`MD4BBS`, rules, AutoPath, `bl_dist_out`,
+  windows) loads and gives the same route choice as before for a fixed table of PN and bulletin cases while the
+  new keys are missing; load and save keep every old key and value; import old → new: missing keys off; a new
+  partner in a kept config gets the factory values written, the old partners not.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

@@ -21,6 +21,7 @@ Example calls: MD1BBS (own box), MD2BBS and MD3BBS (PoPT partners), MD4FBB (FBB 
 - **NETX-Block** (wie der Block des Monatsberichts, `key=value`, 64 Zeichen, CRC): Arten `routes` (FWD-Wege nach Box/Region), `links` (eigene Nachbarn: BBS, Node, Digi) und `ask` (einmalige Anfrage). Absender `NETX@<eigene Box>`, Empfänger `NETX@<Partner>`, nur an Boxen, die sich zuletzt mit der PoPT-SID gemeldet haben.
 - **PRIO 127:** (a) FWDNEG wird durchgängig: Auslösen im BBS-Fenster, Status je Lauf, Protokoll der Zeilen ohne Geheimnisse, Entwürfe überleben einen Neustart, B nennt nach `NEG ACCEPT` seine H-Adresse (`NEG BADDR`, alte A ignorieren es). (b) Regelmäßiger Austausch `routes`/`links` (und auf Wunsch User-DB) mit PoPT-Partnern, wöchentlich oder monatlich, ab Werk aus.
 - **PRIO 129:** (a) Empfangene POPTST-Berichte werden mit `parse_block` gelesen und gespeichert (je Station und Zeitraum, mit Grenzen), nur als „gemeldet von …“, nie über eigene Beobachtungen. (b) Neue Schlüssel `fr.<i>` (FWD-Wege) im Bericht, Positivliste geändert (Security). (e) Wahlweise wöchentlich, BID `PW<JJWW><Call>` (12 Zeichen). (c) Lagebild und neue Vorschlagsregel B11. (d) Automodus in Stufen, ab Werk aus, mit harten Grenzen, Rücknahme und Audit.
+- **WP (S1/T1, R79, Nutzer 28.12.):** Dienst-Mails an `NETX@`/`WP@` der eigenen Box nur aus der Forward-Sitzung eines Partners, in einem verborgenen Dienstordner (Dateien, 7 Tage). WP rein mit neuem Parser: PN von Partnern Rang `W`, WP-Bulletins Rang `B`, nie beantwortet. Heimat-BBS per WP erst nach zwei Ursprüngen. WP raus je Partner Aus/Ein/Auto, ab Werk Aus, 100 Zeilen, 1x am Tag (3.9). Alte Einstellungen bleiben gültig (K1, `bbs_forward.md` 3.23).
 - **PRIO 122:** `UDB GET` nur noch über Telnet und AXIP (Telnet über IP über AX.25 ist Telnet). Per Mail: FBB-Partner bekommen Standard-WP-Zeilen (`/U`) an `WP@<Box>`, PoPT-Partner ein UDS1-Delta im NETX-Umschlag mit Locator, Typ, zuletzt gehört (`G`) und, nur mit Freigabe der Station selbst, ihrer AXIP-Adresse (`A`). Private Einträge nie.
 - **Lesung Security (SECURITY>PLAN-PROTOKOLL-1) eingearbeitet:**
   - Herkunft: unterste R:-Zeile und From-H-Adresse; nur per Forward von einem Partner, nie lokal eingeliefert.
@@ -49,7 +50,7 @@ Not the purpose: a new routing protocol, remote control of another box, any auto
 
 - A NETX message is one **private mail (PN)**: from `NETX@<own H address>` to `NETX@<H address of the partner>`, subject `NETX <kind> <seq36>`, BID `N<seq:4><part:1><base call:6>` (12 characters at most, like the BID of the monthly report): `seq` upper case and left-padded with `0` to 4 characters, `part` the digit 1–8 (1 for a run of one part), so every part has its own BID and the forward dupe check never drops parts 2–8 (TESTWACHE B4). Example: run `1k2`, part 2 of MD2BBS → `N01K22MD2BBS`. It travels with the normal forward of both boxes, so every hop may compress it (B1/B2).
 - **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when the partner's PoPT version is at least `NETX_MIN_VER` (from the SID). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
-- **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. **Only mails that came in by forward from a configured partner** count (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a); a mail to `NETX` or `WP` handed in locally (BOX `S`, SMTP, webmail, NNTP `POST`, PMS) never reaches the reader and is refused at hand-in with the answer of an unknown user. The origin box is never the own box. The service folder is invisible to users: not in `L`/`R`/`LM`, POP3, NNTP, webmail, search or the bulletin list (SOLL 5, test). The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer.
+- **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. **Only mails that came in by forward from a configured partner** count (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a); a mail to `NETX` or `WP` handed in locally (BOX `S`, SMTP, webmail, NNTP `POST`, PMS) never reaches the reader and is refused at hand-in with the answer of an unknown user. The origin box is never the own box. The service folder is invisible to users: not in `L`/`R`/`LM`, POP3, NNTP, webmail, search or the bulletin list (SOLL 5, test). The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer. The exact rules of the intake (where it hooks, what is kept, the PoPT mark per partner) are in 3.9.1 (S1, R79).
 - A mail through a foreign box (FBB between two PoPT boxes) is fine: the body is plain 7-bit ASCII, lines ≤ 64 characters.
 
 ### 2.2 The NETX block
@@ -246,13 +247,98 @@ Hard limits of stage 2 (not configurable in v1):
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
 - **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. An AXIP connection with via calls (a digi at the AXIP partner) is refused too: it may go on over radio (N9 strict, KOORDINATION>USERDB-98). A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
-- **FBB partners** (configured forward partners whose last SID is not PoPT; rule I, never the user DB type alone): standard WP update lines (2.6), PN from `WP@<own box>` to `WP@<partner>`, subject `WP Update`, at most 100 lines per mail, at most one mail a day per partner, only changes since the cursor `wp_sent` of that partner. Switch per partner `wp_out` (default off), interval daily/weekly **[N10]**.
+- **WP out to partners:** standard WP update lines (3.8), switch per partner `wp_out` **Off / On / Auto** (user 28.12., KOORDINATION>BBS-196, replaces the first N10): details and limits in 3.9.4.
 - **PoPT partners:** a NETX run of kind `udb` (2.2) instead of WP lines, never both to one partner.
 - Rank on receipt: a signed UDS1 part gets the partner's rank cap (`userdb_sync.md` 3.2a, `W` by default); unsigned gets `C` (as the file of case b). Preview and apply stay as in UDS1 case (a) offer: nothing is written without the sysop, unless the sysop set "apply mail data without preview" for that partner (default off) **[N11]**.
 
 ### 3.8 FBB WP lines out (2.6)
 
 `On <yymmdd> <CALL>/U @ <home H address> zip <zip|?> <name|?> <qth|?>` (FBB documentation `docwp.htm`: `/U` = given by the user). PoPT sends `/U` only for fields of source `U` (the user) or `M` (the sysop) of users whose home BBS is the own box; never `/G` or `/I` (FBB makes those itself from R: lines). Name ≤ 12, QTH ≤ 30 characters (cut), 7-bit ASCII. No locator (FBB WP has no field for it).
+
+### 3.9 Service intake and WP in/out (S1 + T1, R79; PRIO 153, user 28.12. BBS-196/197)
+
+Stage plan: S1 (intake) and T1 (WP in with a new parser, ranks, WP out Off/On/Auto) of the sketch
+`SKIZZE_P153_P154_FWD_ROUTING.md` 4.3. Settings follow K1 (`bbs_forward.md` 3.17): a key a kept config lacks
+means "as before".
+
+#### 3.9.1 Intake (S1)
+
+- **Hook:** the regular forward session (`BBSConnection`), after a mail is complete and before it is stored. A
+  **private** mail whose user is a service user (`NETX`, `WP`) and whose BBS is the own box (base call of the H
+  address = own BBS call) never goes into `pms_in_msg`: it goes to the intake (`bbs/bbs_service_mail.py`).
+  Its BID is entered in the BID table like any received mail (status `S`), so a second offer gets `-`.
+- **Only from a partner session:** the forward session exists only with a configured partner (an unknown box
+  gets `*** No forward partner here`), so every mail of the hook came by forward from a partner. The partner
+  of the session (`fromBBS` of the session, never an R: line) is kept with it.
+- **Never from elsewhere** (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a):
+  - local hand-in (BOX `S`, SMTP, NNTP `POST`, webmail, message center, PMS, import): `BBS.check_address` answers
+    a service user at the own box like an unknown user (`bbs_submit` text `no_user`); nothing is stored;
+  - passive forward (3.6 of `bbs_forward.md`): a heard PN to a service user of the own box is not stored at all
+    (one DEBUG line); the passive forward never feeds the intake;
+  - a mail to a service user at **another** box is a normal PN (it passes through).
+- **Service folder:** the mail is kept as a file `data/bbs_service/<kind>/<BID>.msg` (header, R: lines, text, the
+  partner and the time; mode 0600, written atomically) for 7 days, then deleted (BBS cron, once an hour). At most
+  2000 files and 32 MiB in all: above it the oldest go first (one INFO line). It is never in the mail tables,
+  so it is not in `L`/`R`/`LM`, POP3, NNTP, webmail, the search, the bulletin list or the message center
+  (test per way). The BBS window shows it later (S6).
+- **Readers:** `NETX` → the NETX reader (S3/S4; until then the mail is only kept, one INFO line);
+  `WP` → the WP reader (3.9.2). A reader runs in the BBS worker, never in the forward session or Tk thread.
+  A reader error never loses the mail (it stays in the folder, one ERROR line).
+- **NETX off:** a NETX mail is kept and not read; one INFO line a day per sender.
+- **PoPT mark per partner** (for 2.1 and `NETX_MIN_VER`): each forward session stores the SID of the partner
+  (`software`, `version`, time) in `data/bbs_partner_sid.json` (mode 0600, atomic, only configured partners,
+  at most 500). `is_popt(partner)` is true when the last SID was `PoPTBOX`; `popt_version(partner)` gives the
+  version. Read only by NETX and WP out; nothing else changes.
+
+#### 3.9.2 WP in (T1)
+
+- **Parser** (`bbs/bbs_wp.py`, replaces the unused `extract_wp_data`): one line per entry,
+  `On <yymmdd> <CALL>/<U|G|I> @ <haddr> zip <zip> <name> <qth>` (FBB `docwp.htm`), a missing `/X` is read as `/G`.
+  Fields: call (call pattern, SSID dropped), `haddr` (H address pattern, ≤ 64), `zip` (`[A-Za-z0-9-]{1,10}` or
+  `?`), name (first word, ≤ 12), qth (rest, ≤ 30); `?` = unknown, an unknown field is never stored. 7-bit
+  printable only; a line over 120 characters or with any other shape is skipped (counted). Query lines (`… ?`)
+  are recognised and counted, answered only by the WP server (T4, R80). At most 64 KiB and 1000 lines per mail.
+  The date may not be more than 1 day ahead (else skipped); it is the time of the fields.
+- **Sources and ranks** (`userdb_sync.md` 5.2, applied by DEV-UserDB's merge, never written by the BBS itself):
+  - WP PN of a partner (3.9.1): rank `W`;
+  - **WP bulletin** (a bulletin to `WP`, user 28.12.: sent by mistake as a bulletin): read at rank `B`, **never
+    answered**, the bulletin stays a normal visible bulletin. Read only when it came by forward from a partner
+    (not passive, not local);
+  - never over `U` or `M`, never over an own observation; the own calls are never changed (5.2 rule 0).
+- **Home BBS** (`PRmail`, used by the PN lookup, SECURITY 4.1/1 of the sketch): WP fills an empty `PRmail`.
+  A different home BBS from WP replaces a kept `W`/`B` value only when **two different origins** (the BBS of the
+  WP mail: lowest R: line) state the same new home within 30 days; otherwise it is shown as a hint (UDB window)
+  and not used. Never over `U`/`M`.
+- Per mail one INFO line: partner, lines read / skipped / queries, fields taken.
+
+#### 3.9.3 Rate
+
+- WP PNs read: at most 20 a day per partner, more are kept and not read (one INFO line a day).
+- WP bulletins read: at most 50 a day in all.
+
+#### 3.9.4 WP out (T1)
+
+- Per forward partner `wp_out` = `off` | `on` | `auto`, interval `wp_out_interval` = `daily` | `weekly` (for `on`).
+  Default `off`; a new partner gets `off` written (K1). `auto`: sends (daily at most) while this partner sent a
+  WP PN to us in the last 30 days (3.9.1); never an answer per WP mail.
+- Content: `/U` lines (3.8) of the users whose home BBS is the own box, fields of source `U` or `M`, changed since
+  the cursor `wp_sent` of that partner (`data/bbs_wp_out.json`, mode 0600, atomic); never a private entry
+  (`udb_private`), never the field `A`, never a locator. Order: oldest change first. At most 100 lines a mail,
+  at most one mail a day per partner; the rest goes the next day. The data function comes from DEV-UserDB.
+- Mail: PN from `WP@<own H address>` to `WP@<partner H address>`, subject `WP Update`, own BID, into the
+  forward queue of that partner only (never routed elsewhere). The cursor moves when the mail is queued.
+- A PoPT partner with the NETX kind `udb` on gets no WP lines (never both, 3.7).
+- No line to send: no mail.
+
+#### 3.9.5 Tests (S1/T1)
+
+Intake per way (forward partner → folder; BOX `S`/SMTP/NNTP/webmail/message center → unknown user; passive →
+nothing; mail to `NETX` of another box → normal PN); the folder never in `L`/`R`/`LM`, POP3, NNTP, webmail,
+search; second offer `-`; 7 days, 2000 files, 32 MiB; reader error keeps the mail; PoPT mark. Parser: `/U`,
+`/G`, `/I`, no suffix, `?` fields, zip without `D-`, too long, control characters, future date, query lines,
+mixed mail, 64 KiB/1000 lines. Ranks: `W` never over `U`/`M`, `B` never over `W`, own calls unchanged, home BBS
+needs two origins. WP out: off/on/auto, interval, 100 lines, 1 a day, cursor, private never, PoPT partner with
+`udb` none. K1 fixture (old config without the keys: no WP out, no change of the forward).
 
 ## 4. States
 
@@ -398,7 +484,7 @@ B: NEG SUMMARY A<B …
 | N7 | IP information | **decided:** `A` only for the own station with its opt-in ("AXIP address / domain when known"), never relayed; `medium=I` only with a switch (default off) |
 | N8 | `G` last heard | **decided (user):** infrastructure only – nodes, BBS, digis, APRS IGates, APRS digis; no sysop stations, no users; the type only by rule I (2.5), APRS kinds from own observation, never from self-report |
 | N9 | `UDB GET` via NET/ROM over an AXIP neighbour | **decided:** refused (counts as AX.25) |
-| N10 | WP out to FBB | **decided:** per partner, daily or weekly, `/U` only, default off |
+| N10 | WP out to FBB | **decided:** per partner, daily or weekly, `/U` only, default off; **changed (user 28.12., BBS-196):** per forward partner Off / On / Auto (Auto = send once this partner sends WP PNs to us), default Off; WP bulletins are read at a low rank, never answered (3.9) |
 | N11 | UDS1 by mail without preview | **decided:** possible per partner, default off |
 | N12 | Order of the build | **decided:** 127 a (FWDNEG) → 129 a/b/e (report) → 122 (UDB GET, WP out, UDS1 mail) → 127 b (NETX) → 129 c → 129 d |
 
