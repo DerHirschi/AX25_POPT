@@ -599,10 +599,26 @@ class SideTabbedFrame:
         return False
 
     def _bbs_action(self, action: str, call: str):
-        """Right-click on a partner: forward now / block / release (as the FWD queue window does); command
-        bbs.action, the view follows when the core ran it"""
+        """Right-click on a partner: forward now / block / release (as the FWD queue window does). Block and
+        release: command bbs.action, the view follows when the core ran it. Forward now (A6, R75: bbs.action knows
+        only block/unblock, 'now' was refused): bbs.fwd_start of that partner over StartWatch, its answer as a
+        note in the view"""
+        from gui.bbs_gui.bbs_status_view import ACT_NOW
+        if action == ACT_NOW:
+            self._bbs_fwd_now(call)
+            return
         core_call_then(self._root_class, 'bbs.action', lambda _ok, _err: self._update_bbs_status(),
                        action=action, call=call)
+
+    def _bbs_fwd_now(self, call: str):
+        from gui.bbs_gui.guiBBS_fwd_start import StartWatch, result_text
+        watch = getattr(self, '_bbs_start_watch', None)
+        if watch is None:
+            watch = self._bbs_start_watch = StartWatch(self._bbs_status, self._root_class)
+        def done(results):
+            self._bbs_status.set_note(result_text(results, self._getTabStr))
+            self._update_bbs_status()
+        watch.start([call], done)       # False: a start still runs (its answer comes) or no core (done said so)
 
     def _open_bbs(self, area: str, key: str):
         """Click on a line: new mail and hold -> message center at that folder (PRIO 86), partner -> FWD queue

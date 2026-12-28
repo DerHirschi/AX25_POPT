@@ -25,6 +25,7 @@ STATE_LOOK = {bs.ST_IDLE: ('off', 'off'), bs.ST_WAIT: ('off', 'off'), bs.ST_OFF:
               bs.ST_BLOCKED: ('down', 'down')}
 SIDE_PARTNERS = 8
 SIDE_EVENTS = 5
+NOTE_S = 20.0           # A6 (R75): how long the answer of 'forward now' stays as the first line
 ACT_NOW, ACT_BLOCK, ACT_UNBLOCK = 'now', 'block', 'unblock'
 
 
@@ -117,12 +118,20 @@ class BBSStatusView(ttk.Frame):
         self._targets = {}
         self._snap = None
         self._menu = None
+        self._note, self._note_until = '', 0.0
         self.text.bind('<Button-1>', self._click)
         self.text.bind('<Button-3>', self._context)
 
-    def update_snapshot(self, snap):
+    def set_note(self, text: str, clock=time.monotonic):
+        """ A6 (R75): a short answer (forward now: started / why not) as the first line for NOTE_S """
+        self._note, self._note_until = str(text or ''), clock() + NOTE_S
+        self.update_snapshot(self._snap, clock)
+
+    def update_snapshot(self, snap, clock=time.monotonic):
         self._snap = snap
         lines = build_lines(snap, self._tr)
+        if self._note and clock() < self._note_until:
+            lines = [([(self._note, 'muted')], None)] + lines
         content = tuple(tuple(segments) for segments, _target in lines)
         if content == self._content:
             return
