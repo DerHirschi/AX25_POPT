@@ -679,8 +679,9 @@ included. PoPT deviates (63a4336dd, `ax25/ax25_netrom/netrom_l3.py` `_rtt_due`, 
 
 - The fixed quality applies at the first L3 measurement after the link up (`_rtt_due`), not only after a first
   UI broadcast. Before, the link stayed at quality 0 and `getquality()` made the neighbour unreachable.
-- `obs_tick` keeps the route to the neighbour itself when a fixed quality is set. It is refreshed by the L2
-  SRTT measurement every `L3_RTT_TIME` while the link is up.
+- `obs_tick` keeps the route to the neighbour itself when a fixed quality is set, and renews it every minute
+  (TW-R77-1): it never runs out with `ROUTE_TIMEOUT`, also on a link on demand (`constatus` 1, the default),
+  which gets no L3 measurement. Before, it ran out after 60 minutes without a broadcast.
 
 Limits:
 

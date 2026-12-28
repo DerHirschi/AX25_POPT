@@ -753,18 +753,24 @@ class NetRomL3:
         """OBSinitTimer() per minute: a N- neighbour without UI broadcast for obcbro
         minutes loses all routes (its quality stays: THENETMOD update_peer_quality()).
         TB-NR-1 (PoPT): a N- neighbour with a fixed quality (ROUTES <call> QUAL=) keeps the route to
-        itself - only what it reported ages out. TNN drops that one too, so a neighbour that never
+        itself, renewed every minute - only what it reported ages out. TNN drops that one too, so a neighbour that never
         broadcasts (Linux kernel NET/ROM without netromd) lost its route every minute while the link stood."""
         for peer in self.db.peers:
             if peer.typ != THENET:
                 continue
+            keep = (peer.call,) if getattr(peer, 'cfg_quality', 0) else ()
             if peer.obscnt == 0:
-                keep = (peer.call,) if getattr(peer, 'cfg_quality', 0) else ()
                 if peer.my_quality or any(call not in keep for call in peer.routes):
                     self.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
                     self.db.clear_peer(peer, keep=keep)
             else:
                 peer.obscnt -= 1
+            if keep and peer.call in peer.routes:
+                # TW-R77-1: renewed every minute, without a time limit - a link on demand (constatus 1, the
+                # default) gets no L3 measurement, and its route ran out with ROUTE_TIMEOUT (in the same
+                # minute as obscnt, both 60)
+                if self.db.add_route(peer, peer.call, 1) is not None:
+                    self.db.update_lt(peer, peer.call, 1)
 
 
 def _stab(engine):

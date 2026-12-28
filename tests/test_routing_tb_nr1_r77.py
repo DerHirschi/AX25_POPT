@@ -8,7 +8,8 @@ what it reported still ages out; without a fixed quality TNN behaviour is unchan
 """
 import unittest
 
-from core.routing.constants import THENET, DG
+from ax25.ax25_netrom import codec
+from core.routing.constants import THENET, DG, OBC_BRO, ROUTE_TIMEOUT
 from tests.test_routing_sim import WIRE, ENGINES, make_engine, link, pump, run_seconds
 
 
@@ -66,6 +67,31 @@ class SilentThenetNeighbour(unittest.TestCase):
         self.assertNotIn('MD9XYZ', self.peer.routes)
         self.assertIsNone(self.a.db.iscall('MD9XYZ', DG)[1])
         self.assertIn('MD9IPN', self.peer.routes)
+
+
+class SilentThenetNeighbourOnDemand(SilentThenetNeighbour):
+    """ TW-R77-1: the default N- link (constatus 1, on demand) gets no L3 measurement; after broadcasts that
+    stopped, the route to the neighbour with QUAL stayed only until ROUTE_TIMEOUT (60 min) """
+
+    def setUp(self):
+        super().setUp()
+        self.peer.constatus = True
+        self.a.l3.rx_ui_broadcast(self.peer, codec.encode_nodes_header('NODEB'))   # it spoke once
+        self.assertTrue(self.peer.on_demand)
+        self.assertIn('MD9IPN', self.peer.routes)
+
+    def test_fixed_quality_from_the_link_up(self):
+        list(self.minutes(1))
+        self.assertEqual(self.peer.quality, 200)
+
+    def test_reported_destinations_still_age_out(self):
+        self.peer.obscnt = 1                                    # its broadcast lifetime runs out now
+        super().test_reported_destinations_still_age_out()
+
+    def test_route_outlives_the_route_timeout(self):
+        for _node, best, quality in self.minutes(ROUTE_TIMEOUT + OBC_BRO + 5):
+            self.assertIs(best, self.peer)
+            self.assertTrue(quality)
 
 
 class SilentThenetNeighbourWithoutFixedQuality(SilentThenetNeighbour):
