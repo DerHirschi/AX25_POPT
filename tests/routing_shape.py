@@ -120,8 +120,7 @@ def publish(eng: RoutingEngine, parts=None) -> float:
         parts = sorted({'status'} | set(NetworkTab.parts))
     eng.want_snapshot(*parts)
     t0 = time.perf_counter()
-    with eng.db.lock:
-        eng._publish_snapshot(time.monotonic())
+    eng._publish_snapshot(time.monotonic())     # as the worker after its round (PRIO 131: it takes the lock)
     return time.perf_counter() - t0
 
 
