@@ -16,3 +16,17 @@ Tipp für Verbindungen über MCast:
   die Daten werden falsch. Das ist eine Grenze von AX.25, nicht des
   Servers. Abhilfe: Modulo 128 (Extended AX.25, SABME/EAX) nutzen,
   wenn beide Seiten es können.
+Einstellungen des Servers (Werkswert in Klammern):
+  Neue Teilnehmer melden sich an (ein): Neue Teilnehmer melden sich erst
+  beim Server an. Aus: Nur der Sysop trägt sie ein.
+  Teilnehmer-Zeitlimit (60 min, 1-10080): ohne Lebenszeichen gilt ein
+  Teilnehmer danach als weg. Zeitlimit nach Neustart (5 min, 0-1440): so
+  lange gelten bekannte Teilnehmer nach einem Neustart als erreichbar.
+  Feste Adressen (leer): Rufzeichen mit fester Adresse (Sysop, SETAXIP).
+  Ratenlimit je Teilnehmer (20 Frames/s, 0 = aus): mehr nimmt der Server
+  von einem Teilnehmer nicht an; der Rest wird verworfen und gemeldet.
+  Willkommenstext (leer = Standardtext DE/EN): Variablen $serverCall,
+  $destCall, $ownCall und die Bakenvariablen; danach höchstens ein
+  UI-Frame mit 256 Bytes, der Rest wird abgeschnitten.
+  Willkommen: Pause (10 min, 0 = bei jedem Frame) je Station und
+  Willkommen: Höchstzahl (20 je Minute insgesamt, 0 = aus) bremsen ihn.

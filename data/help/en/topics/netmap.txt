@@ -28,3 +28,7 @@ Reported NET/ROM routes carry the port of the neighbour that reports them,
 so they show also with a port chosen.
 FWD routes: boxes, edges (colour by run time), partners (red cross =
 down, lock = held), a double click opens the forwarding window.
+Route audit, Report to sysops automatically (off): sends the sysops of the
+boxes involved their open BBS suggestions as PN to SYSOP@box, per box at
+most once per Report to sysops: interval (30 days, 1-365) and only after
+changes.

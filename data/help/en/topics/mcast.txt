@@ -15,3 +15,17 @@ Tip for connections over MCast:
   AX.25 with modulo 8 (sequence numbers 0-7), and the data gets wrong.
   This is a limit of AX.25, not of the server. Remedy: use modulo 128
   (extended AX.25, SABME/EAX) if both sides support it.
+Settings of the server (default value in brackets):
+  New members register (on): new members have to register with the
+  server first. Off: only the sysop adds them.
+  Member timeout (60 min, 1-10080): without a sign of life a member counts
+  as gone after this time. Timeout after restart (5 min, 0-1440): known
+  members count as reachable this long after a restart.
+  Fixed addresses (empty): calls with a fixed address (sysop, SETAXIP).
+  Rate limit per member (20 frames/s, 0 = off): the server takes no more
+  from one member; the rest is dropped and reported.
+  Welcome text (empty = standard text DE/EN): variables $serverCall,
+  $destCall, $ownCall and the beacon variables; then at most one UI frame
+  of 256 bytes, the rest is cut off.
+  Welcome: cooldown (10 min, 0 = on every frame) per station and
+  Welcome: maximum (20 per minute in total, 0 = off) slow it down.

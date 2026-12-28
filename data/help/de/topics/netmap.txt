@@ -29,3 +29,7 @@ erscheinen darum auch bei gewähltem Port.
 FWD-Routen: Boxen, Kanten (Farbe nach Laufzeit), Partner (rotes Kreuz =
 ausgefallen, Schloss = angehalten), Doppelklick öffnet die
 Forward-Einstellungen.
+Routen-Audit, Bericht an Sysops automatisch (aus): schickt den Sysops der
+beteiligten Boxen ihre offenen BBS-Vorschläge als PN an SYSOP@box, je Box
+höchstens einmal je Bericht an Sysops: Intervall (30 Tage, 1-365) und nur
+nach Änderungen.
