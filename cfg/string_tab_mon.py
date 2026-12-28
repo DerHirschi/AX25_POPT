@@ -242,6 +242,11 @@ _DE_EN = {
     'sy_aprs': ('APRS', 'APRS'),
     'sy_ports': ('Ports', 'Ports'),
     'sy_no_data': ('keine Daten', 'no data'),
+    'sy_masked': ('verborgen', 'hidden'),
+    'sy_masked_hint': ('Die Station gibt diesen Teil über das Netz nicht heraus. Ein admin auf sicherem Transport '
+                       '(TLS oder lokal) sieht ihn.',
+                       'The station does not hand this part out over the network. An admin on a safe transport '
+                       '(TLS or local) sees it.'),
     'sy_off': ('aus', 'off'),
     'sy_on': ('an', 'on'),
     'sy_running': ('läuft', 'running'),
@@ -1418,6 +1423,8 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'sy_masked': ('verborgen', 'masqué', 'skryto', 'ukryte', 'oculto', 'nascosto', 'скрыто', 'приховано', 'oculto'),
+    'sy_masked_hint': ('Het station geeft dit deel niet via het netwerk vrij. Een admin op een veilig transport (TLS of lokaal) ziet het.', 'La station ne transmet pas cette partie par le réseau. Un admin sur un transport sûr (TLS ou local) la voit.', 'Stanice tuto část po síti nevydává. Admin na bezpečném přenosu (TLS nebo lokálně) ji vidí.', 'Stacja nie udostępnia tej części przez sieć. Admin na bezpiecznym transporcie (TLS lub lokalnie) ją widzi.', 'A estação não entrega esta parte pela rede. Um admin num transporte seguro (TLS ou local) vê-a.', 'La stazione non fornisce questa parte in rete. Un admin su un trasporto sicuro (TLS o locale) la vede.', 'Станция не выдаёт эту часть по сети. Админ на безопасном транспорте (TLS или локально) её видит.', 'Станція не видає цю частину мережею. Адмін на безпечному транспорті (TLS або локально) її бачить.', 'La estación no entrega esta parte por la red. Un admin en un transporte seguro (TLS o local) la ve.'),
     'nm_layer_netrom': ('NET/ROM (vergelijking)', 'NET/ROM (comparaison)', 'NET/ROM (srovnání)', 'NET/ROM (porównanie)', 'NET/ROM (comparação)', 'NET/ROM (confronto)', 'NET/ROM (сравнение)', 'NET/ROM (порівняння)', 'NET/ROM (comparación)'),
     'nm_c_reason': ('Reden', 'Raison', 'Důvod', 'Powód', 'Motivo', 'Motivo', 'Причина', 'Причина', 'Motivo'),
     'nm_reason_no_route': ('geen weg binnen de grenzen', 'aucun chemin dans les limites', 'žádná cesta v mezích', 'brak drogi w granicach', 'nenhum caminho dentro dos limites', 'nessun percorso entro i limiti', 'нет пути в пределах', 'немає шляху в межах', 'ningún camino dentro de los límites'),

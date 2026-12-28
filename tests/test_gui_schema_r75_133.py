@@ -139,14 +139,15 @@ class TestServiceColumn(unittest.TestCase):
             self.assertNotIn(sid, view.nodes)
 
     def test_redacted_source_is_a_box_without_data(self):
-        """ a network client gets '***' (or another non-dict) for a redacted part: MQTT a box with state unknown,
-            the IP servers no box (P151, as without data); never an exception """
-        for odd in ('***', ['***'], 5):
-            with self.subTest(odd=odd):
-                nodes = view_of('demo', ip_srv=odd, mqtt=odd).nodes
-                self.assertEqual(nodes['mqtt'].state, m.NODATA)
-                self.assertEqual(nodes['mqtt'].lines, ['sy_no_data'])
-                self.assertNotIn('ip_srv', nodes)
+        """ R78 (KOORDINATION>GUI-2-98): every box looks the same for an odd part - MQTT, the IP servers, FTP: a
+            box with state unknown ('***' masked: 'hidden' with its hint; another form: no data); no exception """
+        for odd, line in (('***', 'sy_masked'), (['***'], 'sy_no_data'), (5, 'sy_no_data')):
+            for sid in ('mqtt', 'ip_srv', 'ftp'):
+                with self.subTest(odd=odd, sid=sid):
+                    nodes = view_of('demo', **{sid: odd}).nodes
+                    self.assertEqual(nodes[sid].state, m.NODATA)
+                    self.assertEqual(nodes[sid].lines, [line])
+                    self.assertEqual('sy_masked_hint' in nodes[sid].notes, odd == '***')
 
     def test_old_cases_unchanged(self):
         """ before PRIO 133 the column held web, mcast, aprsis (+ mail): those cases fold nothing """

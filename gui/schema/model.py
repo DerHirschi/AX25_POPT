@@ -232,12 +232,51 @@ def port_side(typ: str) -> str:
     return 'ip' if typ in IP_TYPES else 'radio'
 
 
+# R78 (KOORDINATION>GUI-2-98): a part of schema.state a remote GUI gets masked (leaks.redact_result puts '***' for a
+# key like host / ip_*, PRIO 137) looks the same in every box: there, state unknown, 'hidden' - never an empty box
+# here and no box there. The sections get None for it (none reads a '***'); the boxes that exist only with data
+# (MASKED_BOXES) are made for it. Locally nothing is masked - the same rule holds there.
+MASKED = '***'
+MASKED_BOXES = {'mqtt': 'MQTT', 'ip_srv': 'sy_ip_srv', 'ftp': 'FTP', 'prp': 'PRP', 'fs': 'FS/PACSAT',
+                'mail': 'MAIL', 'web': 'WEB', 'mcast': 'MCAST'}
+
+
+def masked_parts(inputs: dict) -> set:
+    return {k for k, v in inputs.items() if isinstance(v, str) and v == MASKED}
+
+
+def _show_masked(node: SchemaNode, tr):
+    node.state, node.lines = NODATA, [tr('sy_masked')]
+    node.notes = [n for n in node.notes if n != tr('sy_masked_hint')] + [tr('sy_masked_hint')]
+
+
+def _masked_boxes(view: SchemaView, masked: set, tr):
+    """ before place_services: the service box of a masked part, where the section made none """
+    for sid, title in MASKED_BOXES.items():
+        if sid in masked and sid not in view.nodes:
+            view.nodes[sid] = SchemaNode(sid, 'service', tr(title) if title.startswith('sy_') else title, (4, 0), 'ip')
+
+
+def _mark_masked(view: SchemaView, masked: set, tr):
+    for sid in masked:
+        node = view.nodes.get(sid)
+        if node is not None:
+            _show_masked(node, tr)
+    if 'ports' in masked:
+        for sid in ('none:radio', 'none:ip'):
+            if sid in view.nodes:
+                _show_masked(view.nodes[sid], tr)
+
+
 def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[str], str] = lambda k: k) -> SchemaView:
+    masked = masked_parts(inputs)
+    if masked:
+        inputs = {k: (None if k in masked else v) for k, v in inputs.items()}
     ts = float(inputs.get('ts') or 0.0)
     view = SchemaView(ts)
     for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'rx_echo', 'telnet', 'mcast',
                 'aprs', 'bbs', 'web', 'converse'):
-        view.sources[src] = 'none' if inputs.get(src) is None else 'ok'
+        view.sources[src] = 'masked' if src in masked else 'none' if inputs.get(src) is None else 'ok'
 
     # ---- stages
     for sid, slot in STAGES.items():
@@ -287,6 +326,8 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _ip_srv(view, inputs.get('ip_srv'), tr)
     for sid, title in (('ftp', 'FTP'), ('prp', 'PRP'), ('fs', 'FS/PACSAT')):
         _plain_service(view, sid, title, inputs.get(sid), tr)
+    _masked_boxes(view, masked, tr)
+    _mark_masked(view, masked, tr)
     place_services(view, ip_row, tr)
     _rgui(view, inputs.get('web'), tr, inputs.get('security_state'))
 
@@ -365,7 +406,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
 
 def _host(view: SchemaView, host: Optional[dict], tr):
     node = view.nodes['host']
-    if not isinstance(host, dict):      # PRIO 137: None, or redacted for a network client ('***' under key 'host')
+    if not isinstance(host, dict):      # None; masked ('***', PRIO 137): build_view shows it as hidden (R78)
         node.state, node.lines = NODATA, [tr('sy_no_data')]
         return
     call = str(host.get('call', ''))
@@ -676,7 +717,7 @@ def _mqtt(view: SchemaView, q: Optional[dict], tr):
         return                              # no source (an older core): no box, nothing guessed
     node = SchemaNode('mqtt', 'service', 'MQTT', (4, 0), 'ip')
     view.nodes['mqtt'] = node
-    if not isinstance(q, dict):             # redacted for a network client: there, but nothing known
+    if not isinstance(q, dict):             # another form: there, but nothing known (masked: build_view, R78)
         node.state, node.lines = NODATA, [tr('sy_no_data')]
         return
     state = str(q.get('state') or 'off')
@@ -691,11 +732,14 @@ def _mqtt(view: SchemaView, q: Optional[dict], tr):
 
 def _ip_srv(view: SchemaView, d: Optional[dict], tr):
     """ PRIO 105/133: PoPT's servers over the NET/ROM IP (counts of core/routing/ip/ip_servers.state). A remote
-    GUI may get it masked ('***', PRIO 137): no box, as without data - it never stops the schema """
-    if not isinstance(d, dict):
+    GUI may get it masked ('***', PRIO 137): build_view gives None here and shows the box as hidden (R78) """
+    if d is None:
         return
     node = SchemaNode('ip_srv', 'service', tr('sy_ip_srv'), (4, 0), 'ip')
     view.nodes['ip_srv'] = node
+    if not isinstance(d, dict):             # another form: there, but nothing known - as MQTT (R78)
+        node.state, node.lines = NODATA, [tr('sy_no_data')]
+        return
     on, up = _as_int(d.get('on')), _as_int(d.get('listening'))
     wait, err = _as_int(d.get('waiting')), _as_int(d.get('error'))
     if not on:
@@ -712,10 +756,13 @@ def _ip_srv(view: SchemaView, d: Optional[dict], tr):
 def _plain_service(view: SchemaView, sid: str, title: str, d: Optional[dict], tr):
     """ PRIO 133: the place of a service whose owner delivers schema.state[sid] = {running, sessions, problem}
     (FTP 145/148, PRP console / remote GPIO 104/106, FS/PACSAT); without that part no box """
-    if not isinstance(d, dict):
+    if d is None:
         return
     node = SchemaNode(sid, 'service', title, (4, 0), 'ip')
     view.nodes[sid] = node
+    if not isinstance(d, dict):             # another form: there, but nothing known - as MQTT (R78)
+        node.state, node.lines = NODATA, [tr('sy_no_data')]
+        return
     problem = str(d.get('problem') or '')
     if d.get('running'):
         n = _as_int(d.get('sessions'))
