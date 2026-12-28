@@ -9,6 +9,7 @@ User-DB > Eintrag > Rechte > Zugang, Zeile "FTP-Code".
                  in die Authenticator-App übernehmen und dem Nutzer
                  sicher übergeben (nie per Funk).
   Code löschen   kein Code-Login mehr für dieses Rufzeichen.
+Das Fenster schließt sich nach 5 min selbst.
 Nur am PoPT selbst, nicht über die Fern-GUI: das Geheimnis geht nie
 über das Netz. Gesperrte Rufzeichen können sich nie per Code anmelden.
 Das Geheimnis steht in data/UserDB.json: die Datei nie weitergeben.

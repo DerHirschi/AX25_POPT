@@ -20,6 +20,9 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain import ui_access
 
 
+SHOW_S = 300            # SECURITY>KOORDINATION-704: the secret window closes itself after 5 min (unattended screen)
+
+
 def otpauth_text(call: str, secret_b32: str) -> str:
     """ the otpauth line of an authenticator app (as ftp_auth.otpauth_line, from the Base32 text the core sends) """
     from ax25.ax25_ft.ftp.ftp_auth import DIGITS, STEP_S
@@ -147,7 +150,7 @@ class FtpCodeRow:
         self.dialog = win
         win.title(self._get('ftp_code_label') + ' ' + call)
         win.transient(self._gui)
-        ttk.Label(win, text=self._get('ftp_code_once'), wraplength=420, justify='left').pack(padx=10, pady=(8, 4),
+        ttk.Label(win, text=self._get('ftp_code_once').format(SHOW_S // 60), wraplength=420, justify='left').pack(padx=10, pady=(8, 4),
                                                                                            anchor='w')
         for text in (secret, otpauth_text(call, secret)):
             box = tk.Text(win, height=2 if len(text) > 60 else 1, width=64, wrap='char')
@@ -156,6 +159,12 @@ class FtpCodeRow:
             box.pack(padx=10, pady=2, fill='x')
         ttk.Button(win, text=self._get('ftp_code_close'), command=self._close_dialog).pack(pady=(4, 8))
         win.protocol('WM_DELETE_WINDOW', self._close_dialog)
+        win.after(int(SHOW_S * 1000), lambda: self._close_if(win))
+
+    def _close_if(self, win):
+        """ the time is up: closes this window (not a later one) """
+        if self.dialog is win:
+            self._close_dialog()
 
     def _close_dialog(self):
         win, self.dialog = self.dialog, None

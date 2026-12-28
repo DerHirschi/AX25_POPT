@@ -30,9 +30,9 @@ _DE_EN = {
     'ftp_code_failed': ('Nicht ausgeführt: {}', 'Not done: {}'),
     'ftp_code_once': ('Das Geheimnis wird nur jetzt gezeigt. In die Authenticator-App übernehmen (Text oder '
                       'otpauth-Zeile) und dem Nutzer sicher übergeben, nie per Funk. Nach dem Schließen ist es '
-                      'nicht mehr abrufbar.',
+                      'nicht mehr abrufbar. Es schließt sich nach {} min selbst.',
                       'The secret is shown only now. Put it into the authenticator app (text or otpauth line) and '
-                      'hand it to the user safely, never over the air. After closing it cannot be shown again.'),
+                      'hand it to the user safely, never over the air. After closing it cannot be shown again. It closes itself after {} min.'),
     'rights_pw_refused': ('Das Passwort wurde nicht gespeichert: {}. Das bisherige gilt weiter.',
                           'The password was not stored: {}. The previous one still applies.'),
     # ------------------------------------------------------------ R68 (SECURITY S6): one of the two N169 passwords left

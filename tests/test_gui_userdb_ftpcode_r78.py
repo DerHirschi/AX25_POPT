@@ -108,6 +108,31 @@ class FtpCodeRowTest(unittest.TestCase):
         self.assertIsNone(row.dialog)
         self.assertFalse(win.winfo_exists())
 
+    def test_secret_window_closes_itself(self):
+        row = self.row()
+        row.load('MD2xxx')
+        with mock.patch.object(self.fc, 'SHOW_S', 0.05):
+            row.make()
+            first = row.dialog
+            text = [w for w in first.winfo_children() if isinstance(w, ttk.Label)][0].cget('text')
+        self.assertNotIn('{}', text)
+        import time
+        end = time.monotonic() + 3
+        while row.dialog is not None and time.monotonic() < end:
+            self.root.update()
+            time.sleep(0.01)
+        self.assertIsNone(row.dialog)
+        self.assertFalse(first.winfo_exists())
+
+    def test_old_timer_leaves_a_new_window(self):
+        row = self.row()
+        row.load('MD2xxx')
+        row.make()
+        first = row.dialog
+        row.make()
+        row._close_if(first)
+        self.assertIsNotNone(row.dialog)
+
     def test_make_refused_shows_error_no_window(self):
         row = self.row()
         row.load('MD2xxx')
