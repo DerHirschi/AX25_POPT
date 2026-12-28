@@ -40,7 +40,7 @@ class RealRightsMigrationTest(TmpDataDirMixin, unittest.TestCase):
     def test_old_guest_level_gets_the_tnn_commands(self):
         """ Audit T1: an installation from before gets TIME/STAT/TALK/CQ/BEACON for the level guest once;
             basic and extended are not touched by that entry, a guest level the sysop trimmed stays trimmed """
-        self.assertEqual(sorted(GUEST), ['ABLN', 'BEACON', 'CQ', 'MAP', 'PARAMETER', 'STAT', 'TALK', 'TIME'])   # ABLN: N128 v20, MAP: P159 v22
+        self.assertEqual(sorted(GUEST), ['ABLN', 'BEACON', 'CQ', 'LT', 'MAP', 'PARAMETER', 'STAT', 'TALK', 'TIME'])   # ABLN: N128 v20, MAP: P159 v22, LT: P163 v23
         cfg = Main_CFG()
         for cmd in GUEST:
             if cmd in self.no_login(cfg, 'guest'):

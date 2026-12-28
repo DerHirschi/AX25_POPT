@@ -26,8 +26,8 @@ CLI_TAGS = {
     # CQ sends a UI frame, BEACON may set beacons (T1 / KOORDINATION>CLI-74: never for the telnet guest)
     TAG_AIR: ('CONNECT', 'C!', 'AXIP', 'SETAXIP', 'PING', 'ACHAT', 'ABTX', 'CQ', 'BEACON'),
     TAG_MONITOR: ('MONITOR',),
-    TAG_MAIL: ('LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB', 'K', 'KM', 'MR', 'ALTER',
-               'PRMAIL', 'EMAIL', 'WEBCODE'),
+    TAG_MAIL: ('LB', 'LT', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB', 'K', 'KM', 'MR',
+               'ALTER', 'PRMAIL', 'EMAIL', 'WEBCODE'),        # LT: PRIO 163, like LB (RECHTE>BBS-8)
     TAG_CONVERSE: ('CONV', 'CONVERS', 'L', 'H', 'U', 'CH', 'CHLIST', 'CHINFO', 'BELL', 'TALK'),  # TALK: to a user
     TAG_PROFILE: ('LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP'),
     TAG_USERINFO: ('USER', 'UDB', 'PATH', 'CSTAT', 'CHIST', 'LCSTATUS', 'RTT', 'ATR', 'KERNELIF'),

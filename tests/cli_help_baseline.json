@@ -56,6 +56,7 @@
    "ABLN",
    "ABTX",
    "LB",
+   "LT",
    "LN",
    "LM",
    "LL",
@@ -73,7 +74,7 @@
    "ALTER",
    "WEBCODE"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      HELP      QUIT\r-- Node / connect --\r ALIAS     CH        CONV      LCSTATUS  USER\r-- MH / heard --\r PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT\r-- Info --\r INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- BBS / mail --\r ALTER     FWDINFO   K         KM        L         L<        L>        L@\r LB        LL        LM        LN        MR        R         S         SB\r SP        SR\r-- Sysop --\r LOGOUT    SYS\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      HELP      QUIT\r-- Node / connect --\r ALIAS     CH        CONV      LCSTATUS  USER\r-- MH / heard --\r PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT\r-- Info --\r INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- BBS / mail --\r ALTER     FWDINFO   K         KM        L         L<        L>        L@\r LB        LL        LM        LN        LT        MR        R         S\r SB        SP        SR\r-- Sysop --\r LOGOUT    SYS\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -317,6 +318,8 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
+   "LT": "LT",
+   "LTX": "\r # The system does not know this command !\r",
    "LX": "\r # The system does not know this command !\r",
    "M": "MR",
    "MA": "\r # The system does not know this command !\r",
@@ -724,6 +727,8 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
+   "LT": "LT",
+   "LTX": "\r # The system does not know this command !\r",
    "LX": "\r # The system does not know this command !\r",
    "M": "MR",
    "MA": "\r # The system does not know this command !\r",
@@ -888,7 +893,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE \r # CH CHIST COMP CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP \r # INFO K KM L L< L> L@ LANG LB LCSTATUS LINFO LL LM LN \r # LOC LOGOUT MR NAME NEWS OP PATH POKER POPT PRMAIL PSTAT \r # QTH QUIT R RTT S SB SP SR SYS UDB UMLAUT USER VERSION WEB \r # WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE \r # CH CHIST COMP CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP \r # INFO K KM L L< L> L@ LANG LB LCSTATUS LINFO LL LM LN \r # LOC LOGOUT LT MR NAME NEWS OP PATH POKER POPT PRMAIL PSTAT \r # QTH QUIT R RTT S SB SP SR SYS UDB UMLAUT USER VERSION \r # WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -1357,6 +1362,12 @@
     2,
     false,
     "Lists all bulletin messages."
+   ],
+   [
+    "LT",
+    2,
+    false,
+    "Bulletins by theme [<no>|<id>|ALL]"
    ],
    [
     "LN",
