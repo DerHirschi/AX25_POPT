@@ -210,8 +210,12 @@ class LinkholderTest(unittest.TestCase):
         win.l_holder_chk_var.set(True)
         win.intervall_var.set(20)
         win.ok_btn_cmd()
-        self.assertEqual(self.root.ui_client.calls, [('chan.linkholder', {'ch_id': 1, 'on': True, 'interval_min': 20,
-                                                                          'text': 'hold\nline 2'})])
+        # R78 F2 (fad241fe0): it goes with the connection reference of the channel shown (uid / gen, P151)
+        from gui.guiMain import ui_access
+        ref = ui_access.conn_ref(self.root, 1)
+        self.assertTrue(ref)
+        self.assertEqual(self.root.ui_client.calls, [('chan.linkholder', dict(
+            {'ch_id': 1, 'on': True, 'interval_min': 20, 'text': 'hold\nline 2'}, **ref))])
         self.assertEqual((self.conn.link_holder_on, self.conn.link_holder_interval, self.conn.link_holder_text),
                          (True, 20, 'hold\rline 2'))
         self.assertTrue(self.root.link_holder_var.get())
