@@ -154,10 +154,42 @@ class TestWindow(unittest.TestCase):
         self.real_tasker = BBS_fwd_Q.tasker
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
                       mock.patch.object(BBS_fwd_Q, 'tasker', lambda _self: None),
-                      mock.patch.object(BBS_fwd_Q, '_state', lambda _self: self.state),
+                      # TW-P147-3: the state has {call: port}, the rest comes by bbs.fwd_q_partner / _stats pages
+                      mock.patch.object(BBS_fwd_Q, '_state', lambda _self: self.slim()),
+                      mock.patch.object(BBS_fwd_Q, '_counters_of', lambda _self, call: self.counters(call)),
+                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.PageReader.start',
+                                 lambda reader, args, on_page=None, done=None: self.pages(reader, args, on_page, done)),
                       mock.patch.object(BBS_fwd_Q, '_read_conn_his', lambda _self: None)):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def slim(self):
+        return {'ports': self.state['ports'],
+                'partners': {c: v['port_id'] for c, v in self.state['partners'].items()}}
+
+    def counters(self, call):
+        var = self.state['partners'].get(call)
+        if not var:
+            return {}
+        return dict({k: v for k, v in var.items() if k not in ('queue', 'next_q')},
+                    queue_n=len(var['queue']), next_n=len(var['next_q']), queue_bytes=0)
+
+    def pages(self, reader, args, on_page=None, done=None):
+        """ PageReader.start answered at once from self.state """
+        parts = self.state['partners']
+        if reader._name == 'bbs.fwd_q_stats':
+            rows = [[c, v['statistic']] for c, v in sorted(parts.items())]
+        elif reader._name == 'bbs.fwd_q_partner':
+            var = parts.get(args.get('call'), {})
+            rows = [list(r) for r in var.get('queue', ())] if args.get('view') == 'queue' else \
+                [[b] for b in var.get('next_q', ())]
+        else:
+            rows = []
+        page = {'rows': rows, 'more': False, 'active_only': True, 'ts': 0}
+        if on_page is not None and on_page(rows, page) is False:
+            return
+        if done is not None:
+            done(rows, page)
 
     def build(self, width=1280, height=720):
         from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
