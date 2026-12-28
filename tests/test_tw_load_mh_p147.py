@@ -107,21 +107,49 @@ class _Net(unittest.TestCase):
 
 
 class OverTheLine(_Net):
+    def check_page(self, c, page, offset, limit):
+        """ the page contract since TW-P147-1 (DEV-Core 8470e313a): at most limit rows, cut by bytes, next = the
+            offset of the following page (None at the end), the connection stays """
+        self.assertEqual(c.state, 'connected')
+        self.assertEqual(page['offset'], offset)
+        self.assertTrue(0 < len(page['rows']) <= limit, len(page['rows']))
+        end = offset + len(page['rows'])
+        self.assertIn('next', page, 'a page names the offset of the following one')
+        self.assertEqual(page['next'], end if end < page['total'] else None)
+
+    def read_all(self, c, limit):
+        """ all pages from offset 0 on, by next: [rows], pages """
+        rows, offset, pages = [], 0, 0
+        while offset is not None:
+            try:
+                page = c.query('mh.list', offset=offset, limit=limit)
+            except Exception as ex:     # noqa: BLE001
+                self.fail(f'mh.list offset={offset} limit={limit} at x{bl.NET_FACTOR} over the line: '
+                          f'{type(ex).__name__}: {ex} (client {c.state})')
+            self.check_page(c, page, offset, limit)
+            rows += page['rows']
+            offset = page['next']
+            pages += 1
+            self.assertLess(pages, 1000, 'pages do not end')
+        return rows, pages
+
     def test_facade_page_arrives_and_client_stays(self):
+        """ limit 1000 at x20 (2240 stations, ~322 KB a page before): every page arrives, together all rows,
+            each station once """
         c = self.client()
-        try:
-            page = c.query('mh.list', limit=fm.LIST_MAX)
-        except Exception as ex:     # noqa: BLE001
-            self.fail(f'mh.list limit={fm.LIST_MAX} at x{bl.NET_FACTOR} over the line: {type(ex).__name__}: {ex} '
-                      f'(client {c.state})')
-        self.assertEqual(len(page['rows']), min(fm.LIST_MAX, bl.BASE['mh'] * bl.NET_FACTOR))
+        rows, pages = self.read_all(c, fm.LIST_MAX)
+        n = bl.BASE['mh'] * bl.NET_FACTOR
+        calls = [(r['call'], r['port_id']) for r in rows]
+        note('mh.list pages', f'limit {fm.LIST_MAX}', f'x{bl.NET_FACTOR}', f'{pages} pages', f'{len(rows)} rows')
+        self.assertEqual(len(rows), n)
+        self.assertEqual(len(set(calls)), n, 'a station twice')
         self.assertEqual(c.state, 'connected')
 
     def test_smaller_page_arrives(self):
-        """ counter-check: the same list in pages of 500 goes through """
+        """ counter-check: the same list in pages of 500 goes through, the same rows """
         c = self.client()
-        page = c.query('mh.list', limit=500)
-        self.assertEqual(len(page['rows']), 500)
+        rows, _pages = self.read_all(c, 500)
+        self.assertEqual(len(rows), bl.BASE['mh'] * bl.NET_FACTOR)
         self.assertEqual(c.state, 'connected')
 
     def test_remote_mh_window_gets_every_row(self):
