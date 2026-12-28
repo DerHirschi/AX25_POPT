@@ -3,6 +3,8 @@ F2: bbs.fwdneg_status - the running negotiations (call, side, state, seconds) an
 F3: one BBS log and one monitor line per end; side B with 'NO auth': one sysop PN a day per call, more only counted.
 Invented calls MD<n>xxx, invented secrets."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import json
+import re
 import time
 import unittest
 from unittest import mock
@@ -89,6 +91,67 @@ class TestStatus(store_tests.Folder):
         neg.no_sid()
         b.fwdneg_begin(neg, 'A')
         self.assertEqual(b.fwdneg_end(neg, 'A'), '')
+
+    def test_foreign_reason_is_never_kept_raw(self):
+        """ SECURITY>BBS-90 1 / RECHTE>BBS-5 1: a NEG NO reason of the other side is only taken from REASONS """
+        b = self.box(persist=False)
+        for value, want in (('auth', 'NO auth'), ('RATE extra words', 'NO rate'), ('kaputt<qzx>', 'NO other'),
+                            ('', 'NO proto'), ('x' * 150, 'NO other')):
+            with self.subTest(value=value):
+                a = fn.NegA(B, {}, ('AUTH', PW), now=0)
+                a.greeting('[PoPTBOX-2.1-B$]', 0)
+                a.feed(f'NEG NO {value}'.rstrip(), 1)
+                b.fwdneg_begin(a, 'A')
+                self.assertEqual(b.fwdneg_end(a, 'A'), want)
+        shown = json.dumps(b.get_fwdneg_status())
+        self.assertNotIn('kaputt', shown)
+        self.assertNotIn('qzx', shown)
+
+    def test_only_checked_calls(self):
+        """ SECURITY>BBS-90 2: a peer that is no valid call is neither shown nor kept; the SSID goes """
+        b = self.box(persist=False)
+        for peer in ('NOCALL!', 'M-D2BBS', 'X' * 12, ''):
+            with self.subTest(peer=peer):
+                neg = fn.NegB(peer, env_b(), now=0)
+                b.fwdneg_begin(neg, 'B')
+                neg.close()
+                self.assertEqual(b.fwdneg_end(neg, 'B'), '')
+        neg = fn.NegB('md3bbs-5', env_b(), now=0)
+        b.fwdneg_begin(neg, 'B')
+        self.assertEqual(b.get_fwdneg_status()['running'][0]['call'], 'MD3BBS')
+        status = b.get_fwdneg_status()
+        self.assertEqual(status['results'], [])
+        self.assertIsNone(fn.checked_call('NOCALL!') or None)
+
+    def test_auth_tries_bounded(self):
+        """ SECURITY>BBS-90 3 / RECHTE>BBS-5 2: many invented calls do not grow the counter or the answer """
+        b = self.box(persist=False)
+        calls = [f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}X' for i in range(260)]
+        for _ in range(3):
+            b._fwdneg_auth_pn(calls[0])
+        for call in calls[1:]:
+            b._fwdneg_auth_pn(call)
+        seen = b._fwdneg_shared()['auth_pn']
+        self.assertEqual(len(seen), b.FWDNEG_AUTH_KEPT)
+        self.assertIn(calls[-1], seen)                          # the newest stays
+        tries = b.get_fwdneg_status()['auth_tries']
+        self.assertEqual(len(tries), b.FWDNEG_AUTH_SHOWN)
+        self.assertEqual(tries.get(calls[0]), 3)                # the most tries first
+
+    def test_no_secret_in_the_answer(self):
+        """ SECURITY>BBS-90 4: neither an AUTH/CODE value nor the challenge in bbs.fwdneg_status """
+        b = self.box(persist=False)
+        p = Pair().run()
+        for neg, side in ((p.a, 'A'), (p.b, 'B')):
+            b.fwdneg_begin(neg, side)
+            b.fwdneg_end(neg, side)
+        status = b.get_fwdneg_status()
+        shown = json.dumps(status)
+        self.assertNotIn(PW, shown)
+        self.assertIsNone(re.search(r'[0-9a-f]{32}', shown))
+        lines = json.dumps([t['lines'] for t in status['transcripts']])   # 'time' is an epoch of 10 digits
+        self.assertIsNone(re.search(r'\b\d{10}\b', lines))
+        self.assertIn('NEG AUTH ***', shown)
 
 
 class TestLink(unittest.TestCase):

@@ -21,6 +21,8 @@ class TestMask(unittest.TestCase):
                  'NEG auth 0123': 'NEG AUTH ***', 'NEG AUTH OK': 'NEG AUTH OK', 'NEG CODE': 'NEG CODE',
                  'NEG HELLO 1 0115244939': 'NEG HELLO 1 **********', 'NEG HELLO 0115244939': 'NEG HELLO **********',
                  'NEG ACCEPT': 'NEG ACCEPT', 'FWDNEG 1': 'FWDNEG 1', 'Willkommen bei MD2BBS': '(other line)',
+                 'NEG NO auth': 'NEG NO auth', 'NEG NO Kaputt <b>': 'NEG NO other', 'NEG NO': 'NEG NO',
+                 'NEG XYZ geheim': '(unknown NEG line)', 'NEG HADDR MD2BBS.#AB': 'NEG HADDR MD2BBS.#AB',
                  'NEG PN\x07yes': '(broken line)', 'x' * 300: '(broken line)', None: '(broken line)'}
         for line, want in cases.items():
             with self.subTest(line=line):

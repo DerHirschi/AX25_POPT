@@ -1335,12 +1335,18 @@ class BBS:
     # PRIO 127 a F2/F3 (bbs_netx.md 3.1): the running negotiations and their results
     FWDNEG_AUTH_PN_DAY = 1      # F3 (SECURITY SOLL 6): PNs about a wrong secret per peer call and UTC day
     FWDNEG_TRANSCRIPTS = 10     # F6: transcripts of the last runs, memory only (masked, bbs_fwdneg.masked)
+    FWDNEG_AUTH_KEPT = 200      # SECURITY>BBS-90 / RECHTE>BBS-5: calls counted for wrong accesses, in memory
+    FWDNEG_AUTH_SHOWN = 50      # ... and in the status answer (the most tries first)
 
     def fwdneg_begin(self, neg, side: str):
-        """ a negotiation runs (A: fwdneg_start, B: cliBOX); for bbs.fwdneg_status """
+        """ a negotiation runs (A: fwdneg_start, B: cliBOX); for bbs.fwdneg_status. A peer that is no valid
+            call is not shown (SECURITY>BBS-90 2) """
+        call = fwdneg.checked_call(getattr(neg, 'peer', ''))
+        if not call:
+            return
         shared = self._fwdneg_shared()
         with shared['lock']:
-            shared.setdefault('running', {})[(str(neg.peer), side)] = neg
+            shared.setdefault('running', {})[(call, side)] = neg
 
     def fwdneg_end(self, neg, side: str, lost: bool = False) -> str:
         """ a negotiation ended (or its link went): the result kept (file, status), one BBS log line and one
@@ -1355,10 +1361,10 @@ class BBS:
 
     def _fwdneg_end(self, neg, side: str, lost: bool) -> str:
         shared = self._fwdneg_shared()
-        call = str(getattr(neg, 'peer', '') or '').upper()
+        call = fwdneg.checked_call(getattr(neg, 'peer', ''))
         with shared['lock']:
             running = shared.setdefault('running', {})
-            if running.get((call, side)) is not neg:
+            if not call or running.get((call, side)) is not neg:
                 return ''                       # ended before (done, then the link went): one result per run
             running.pop((call, side), None)
         result = fwdneg.result_of(neg, lost)
@@ -1372,7 +1378,8 @@ class BBS:
         return self._fwdneg_result(call, side, result)
 
     def _fwdneg_result(self, call: str, side: str, result: str) -> str:
-        if not result:
+        call = fwdneg.checked_call(call)
+        if not result or not call:
             return ''
         self._fwdneg_shared()['store'].add_result(call, side, result)
         BBS_LOG.info(self._logTag + f'FWDNEG {call} (side {side}): {result}')
@@ -1400,8 +1407,9 @@ class BBS:
             seen = shared.setdefault('auth_pn', {})
             n = seen[call][1] + 1 if call in seen and seen[call][0] == day else 1
             seen[call] = (day, n)
-            if len(seen) > 500:                 # bounded: the oldest days go
-                for old in sorted(seen, key=lambda c: seen[c][0])[:len(seen) - 500]:
+            if len(seen) > self.FWDNEG_AUTH_KEPT:      # bounded: the oldest days, then the fewest tries go
+                others = sorted((c for c in seen if c != call), key=lambda c: seen[c])
+                for old in others[:len(seen) - self.FWDNEG_AUTH_KEPT]:
                     seen.pop(old, None)
         if n > self.FWDNEG_AUTH_PN_DAY:
             return
@@ -1421,7 +1429,9 @@ class BBS:
                             seconds=max(0, int(now - float(getattr(neg, 'state_since', now) or now))))
                        for (call, side), neg in sorted(shared.get('running', {}).items())]
             today = int(now // 86400)
-            tries = {c: n for c, (d, n) in shared.get('auth_pn', {}).items() if d == today}
+            today_tries = sorted(((n, c) for c, (d, n) in shared.get('auth_pn', {}).items() if d == today),
+                                 reverse=True)[:self.FWDNEG_AUTH_SHOWN]
+            tries = {c: n for n, c in today_tries}
             transcripts = [dict(t, lines=list(t['lines'])) for t in reversed(shared.get('transcripts', []))]
         last = {}
         for res in shared['store'].results():

@@ -276,7 +276,8 @@ MASK, MASK_CHALLENGE = '***', '**********'
 def masked(line) -> str:
     """ F6 (bbs_netx.md 3.1): a line for the transcript - the answer of NEG AUTH / NEG CODE becomes ***, the
         challenge of NEG HELLO **********; a line that is no FWDNEG line (C-text, a prompt, the answer of a box
-        without FWDNEG) or that breaks the line rules is not kept, only named """
+        without FWDNEG), an unknown keyword or a broken line is not kept, only named; NEG NO keeps only a known
+        reason (else 'other') """
     if not isinstance(line, str) or not line_ok(line):
         return '(broken line)'
     if line.upper().startswith('FWDNEG '):
@@ -285,6 +286,11 @@ def masked(line) -> str:
     if neg is None:
         return '(other line)'
     key, value = neg
+    if key not in _KNOWN:
+        return '(unknown NEG line)'         # SECURITY>BBS-90 1: foreign keywords and their values never raw
+    if key == 'NO':
+        reason = value.split(' ')[0].lower()
+        return f'NEG NO {reason if reason in REASONS else "other"}' if value else 'NEG NO'
     if key in ('AUTH', 'CODE') and value.upper() != 'OK':
         return f'NEG {key} {MASK}' if value else f'NEG {key}'
     if key == 'HELLO':
@@ -684,6 +690,7 @@ class NegA(_Neg):
 
 # ---------------------------------------------------------------------------------------------------------- result
 RESULT_DONE, RESULT_TIMEOUT, RESULT_FOREIGN, RESULT_NO_CONN = 'done', 'timeout', 'foreign', 'no connection'
+R_OTHER = 'other'           # a reason in a received NEG NO that is not in REASONS (foreign text, never kept raw)
 
 
 def result_of(neg, lost: bool = False) -> str:
@@ -701,7 +708,13 @@ def result_of(neg, lost: bool = False) -> str:
         return RESULT_FOREIGN
     if reason == R_TIMEOUT:
         return RESULT_TIMEOUT
-    return f'NO {reason if reason in REASONS or reason == R_ERROR else R_PROTO}'
+    return f'NO {reason if reason in REASONS or reason == R_ERROR else R_OTHER}'
+
+
+def checked_call(call) -> str:
+    """ a peer call for the status and the file: a valid call without SSID (at most 6+3 characters), else '' """
+    base = str(call or '').strip().upper().split('-')[0]
+    return base if 0 < len(base) <= 9 and _call_ok(base) else ''
 
 
 # ---------------------------------------------------------------------------------------------------------- draft

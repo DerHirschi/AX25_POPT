@@ -15,6 +15,7 @@ import os
 import threading
 import time
 
+from bbs.bbs_fwdneg import checked_call
 from cfg.logger_config import BBS_LOG
 
 FILE_NAME = 'bbs_fwdneg.json'
@@ -54,7 +55,7 @@ def clean(entry, keys: dict) -> dict:
     if not isinstance(entry, dict):
         return {}
     out = {key: _value(entry.get(key), kind) for key, kind in keys.items()}
-    out['call'] = out['call'].upper()
+    out['call'] = checked_call(out['call'])            # SECURITY>BBS-90 2: only a valid call, without SSID
     return out if out['call'] else {}
 
 
