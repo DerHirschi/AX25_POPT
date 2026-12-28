@@ -72,7 +72,7 @@ class RedrawTest(unittest.TestCase):
         p = self.panel(options={'by_entity': True, 'events': True})
         p.set_data(sset())
         changes = (
-            lambda: setattr(p, 'result', sset(2.0)),                        # a refresh: a new object
+            lambda: setattr(p, 'result', sset(2.0)),                        # a refresh with new values
             lambda: setattr(p, 'compare', sset(0.5)),
             lambda: setattr(p, 'events', [('x', Event(T0 + 600.0, 'link_down', 'k', {}, '1', 'alarm'))]),
             lambda: setattr(p, 'entity_labels', {'1': 'Port 1', '2': 'Port B'}),
@@ -86,6 +86,15 @@ class RedrawTest(unittest.TestCase):
                 p.set_data(keep=True)
                 p.set_data(keep=True)
                 self.assertEqual(draw.call_count, 1)
+
+    def test_same_values_new_object_skips(self):
+        """ the facade makes a new object with every answer: equal values draw nothing (DEV-GUI review) """
+        p = self.panel()
+        p.set_data(sset())
+        p.result = sset()
+        with mock.patch.object(p, 'draw', wraps=p.draw) as draw:
+            p.set_data(keep=True)
+            self.assertEqual(draw.call_count, 0)
 
     def test_without_keep_always_draws(self):
         p = self.panel('pie', ('t',), {})

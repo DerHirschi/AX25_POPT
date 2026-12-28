@@ -175,8 +175,7 @@ class ChartPanel(ttk.Frame, _Themed):
         self.draw()
 
     def _draw_state(self) -> tuple:
-        """ everything a draw() depends on besides the panel definition: the result objects themselves (a
-        refresh hands in new ones), events, entity labels and order, figure size, theme and title """
+        """ everything a draw() depends on besides the panel definition: the results, events, entity labels and order, figure size, theme and title """
         size = tuple(round(v, 3) for v in self.fig.get_size_inches())
         order = tuple(self.entity_order) if self.entity_order is not None else None
         return (self.result, self.compare, tuple(self.events or ()), tuple(self.entity_labels.items()), order,
@@ -184,8 +183,11 @@ class ChartPanel(ttk.Frame, _Themed):
 
     @staticmethod
     def _same_draw(old: tuple, new: tuple) -> bool:
-        """ results by identity (never compared deep), the rest by value """
-        return old[0] is new[0] and old[1] is new[1] and old[2:] == new[2:]
+        """ by value: the facade hands in a new object with every answer (DEV-GUI review); the same object is
+        the same at once. A NaN never equals itself: that result just draws again """
+        def same(a, b):
+            return a is b or a == b
+        return same(old[0], new[0]) and same(old[1], new[1]) and old[2:] == new[2:]
 
     def _empty(self, ax, text):
         ax.text(0.5, 0.5, text, color=self.fg, ha='center', va='center', transform=ax.transAxes)
