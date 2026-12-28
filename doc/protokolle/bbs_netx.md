@@ -352,6 +352,10 @@ means "as before".
 - No line to send: no mail.
 - The help text at the switch says that name, QTH and zip of the own users go public into the net (entries marked
   `udb_private` never; SECURITY>BBS-94 KANN 1).
+- **GUI** (KOORDINATION>BBS-201): window "NETX exchange" of the chosen partner, button in the partner tab (no new
+  tab, no scrolling); so far the WP part (off / on / auto, interval only for on, the help text above); the NETX
+  kinds follow with S2/S6. OK writes into the settings window's config (saved with it) and writes a key only when
+  its value changed, so an untouched older partner keeps it missing (K1). Help: `HELP BBS_SETTINGS`.
 
 #### 3.9.5 Tests (S1/T1)
 

@@ -476,6 +476,30 @@ _DE_EN = {
                                'ausgefallen ist. Ab Werk aus.',
                                'If several taking part partners fit, the personal mail goes to the fastest one '
                                'that is not down. Off by default.'),
+    # NETX T1 (bbs_netx.md 3.9.4, KOORDINATION>BBS-201): window 'NETX exchange' of a partner, so far WP out
+    'bbs_netx_btn': ('NETX-Austausch …', 'NETX exchange …'),
+    'bbs_netx_tip': ('WP-Updates (später auch Netzdaten) mit dem gewählten Partner austauschen',
+                     'Exchange WP updates (later also network data) with the chosen partner'),
+    'bbs_netx_title': ('NETX-Austausch – {}', 'NETX exchange – {}'),
+    'bbs_netx_hint': ('Was diese Box mit dem Partner selbst austauscht. Bisher nur WP-Updates; die Netzdaten '
+                      '(NETX) kommen später dazu.',
+                      'What this box exchanges with the partner by itself. So far only WP updates; the network '
+                      'data (NETX) follow later.'),
+    'bbs_netx_wp_group': ('WP-Update an diesen Partner', 'WP update to this partner'),
+    'bbs_netx_wp_off': ('Aus', 'Off'),
+    'bbs_netx_wp_on': ('Ein', 'On'),
+    'bbs_netx_wp_auto': ('Auto', 'Auto'),
+    'bbs_netx_interval': ('Abstand', 'Interval'),
+    'bbs_netx_daily': ('täglich', 'daily'),
+    'bbs_netx_weekly': ('wöchentlich', 'weekly'),
+    'bbs_netx_wp_help': ('Schickt die eigenen Nutzer (Name, QTH, PLZ, Heimat-BBS) als FBB-WP-Zeilen an diesen '
+                         'Partner, höchstens 100 Zeilen und eine Mail am Tag. Diese Angaben werden damit im '
+                         'Packet-Netz öffentlich; als privat markierte Einträge gehen nie raus. Auto: nur solange '
+                         'der Partner uns selbst WP-Mails schickt (30 Tage). Ab Werk aus.',
+                         'Sends the own users (name, QTH, zip, home BBS) as FBB WP lines to this partner, at most '
+                         '100 lines and one mail a day. These details become public in the packet network; entries '
+                         'marked private never go out. Auto: only while the partner sends WP mails to us (30 days). '
+                         'Off by default.'),
     # PRIO 58e FWDNEG (partner tab button, code, drafts; general switches)
     'bbs_fwdneg_btn': (
         'Partner aushandeln …',
@@ -4990,6 +5014,90 @@ _TR_BBS = {
         'затримано',
         'retenido'),
     # PRIO 58e FWDNEG (AI translated by DEV-BBS)
+    # NETX T1: NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'bbs_netx_btn': ('NETX-uitwisseling …', 'Échange NETX …', 'Výměna NETX …', 'Wymiana NETX …', 'Troca NETX …',
+                     'Scambio NETX …', 'Обмен NETX …', 'Обмін NETX …', 'Intercambio NETX …'),
+    'bbs_netx_tip': ('WP-updates (later ook netwerkgegevens) met de gekozen partner uitwisselen',
+                     'Échanger les mises à jour WP (plus tard aussi les données réseau) avec le partenaire choisi',
+                     'Vyměňovat WP aktualizace (později i síťová data) se zvoleným partnerem',
+                     'Wymieniać aktualizacje WP (później też dane sieci) z wybranym partnerem',
+                     'Trocar atualizações WP (mais tarde também dados de rede) com o parceiro escolhido',
+                     'Scambiare aggiornamenti WP (in seguito anche dati di rete) con il partner scelto',
+                     'Обмен обновлениями WP (позже и сетевыми данными) с выбранным партнёром',
+                     'Обмін оновленнями WP (пізніше й мережевими даними) з вибраним партнером',
+                     'Intercambiar actualizaciones WP (más adelante también datos de red) con el socio elegido'),
+    'bbs_netx_title': ('NETX-uitwisseling – {}', 'Échange NETX – {}', 'Výměna NETX – {}', 'Wymiana NETX – {}',
+                       'Troca NETX – {}', 'Scambio NETX – {}', 'Обмен NETX – {}', 'Обмін NETX – {}',
+                       'Intercambio NETX – {}'),
+    'bbs_netx_hint': ('Wat deze box zelf met de partner uitwisselt. Tot nu toe alleen WP-updates; de '
+                      'netwerkgegevens (NETX) volgen later.',
+                      'Ce que cette boîte échange elle-même avec le partenaire. Pour l’instant seulement les mises '
+                      'à jour WP ; les données réseau (NETX) suivront.',
+                      'Co si tato schránka s partnerem vyměňuje sama. Zatím jen WP aktualizace; síťová data (NETX) '
+                      'přibudou později.',
+                      'Co ta skrzynka sama wymienia z partnerem. Na razie tylko aktualizacje WP; dane sieci (NETX) '
+                      'dojdą później.',
+                      'O que esta caixa troca sozinha com o parceiro. Por enquanto só atualizações WP; os dados de '
+                      'rede (NETX) virão depois.',
+                      'Ciò che questa box scambia da sola con il partner. Per ora solo aggiornamenti WP; i dati di '
+                      'rete (NETX) seguiranno.',
+                      'Чем этот ящик сам обменивается с партнёром. Пока только обновления WP; сетевые данные '
+                      '(NETX) появятся позже.',
+                      'Чим ця скринька сама обмінюється з партнером. Поки лише оновлення WP; мережеві дані '
+                      '(NETX) з’являться пізніше.',
+                      'Lo que este buzón intercambia por sí solo con el socio. Por ahora solo actualizaciones WP; '
+                      'los datos de red (NETX) llegarán más tarde.'),
+    'bbs_netx_wp_group': ('WP-update naar deze partner', 'Mise à jour WP vers ce partenaire',
+                          'WP aktualizace pro tohoto partnera', 'Aktualizacja WP do tego partnera',
+                          'Atualização WP para este parceiro', 'Aggiornamento WP verso questo partner',
+                          'Обновление WP для этого партнёра', 'Оновлення WP для цього партнера',
+                          'Actualización WP a este socio'),
+    'bbs_netx_wp_off': ('Uit', 'Arrêt', 'Vyp', 'Wył.', 'Desl.', 'Off', 'Выкл', 'Вимк', 'Apag.'),
+    'bbs_netx_wp_on': ('Aan', 'Marche', 'Zap', 'Wł.', 'Lig.', 'On', 'Вкл', 'Увім', 'Enc.'),
+    'bbs_netx_wp_auto': ('Auto', 'Auto', 'Auto', 'Auto', 'Auto', 'Auto', 'Авто', 'Авто', 'Auto'),
+    'bbs_netx_interval': ('Interval', 'Intervalle', 'Interval', 'Odstęp', 'Intervalo', 'Intervallo', 'Интервал',
+                          'Інтервал', 'Intervalo'),
+    'bbs_netx_daily': ('dagelijks', 'quotidien', 'denně', 'codziennie', 'diário', 'giornaliero', 'ежедневно',
+                       'щодня', 'diario'),
+    'bbs_netx_weekly': ('wekelijks', 'hebdomadaire', 'týdně', 'co tydzień', 'semanal', 'settimanale',
+                        'еженедельно', 'щотижня', 'semanal'),
+    'bbs_netx_wp_help': ('Stuurt de eigen gebruikers (naam, QTH, postcode, thuis-BBS) als FBB-WP-regels naar deze '
+                         'partner, hoogstens 100 regels en één mail per dag. Deze gegevens worden zo openbaar in het '
+                         'packetnet; als privé gemarkeerde items gaan nooit mee. Auto: alleen zolang de partner ons '
+                         'zelf WP-mails stuurt (30 dagen). Standaard uit.',
+                         'Envoie les utilisateurs propres (nom, QTH, code postal, BBS d’attache) en lignes WP FBB à '
+                         'ce partenaire, au plus 100 lignes et un mail par jour. Ces données deviennent ainsi '
+                         'publiques sur le réseau packet ; les entrées marquées privées ne partent jamais. Auto : '
+                         'seulement tant que le partenaire nous envoie lui-même des mails WP (30 jours). Arrêt par '
+                         'défaut.',
+                         'Posílá vlastní uživatele (jméno, QTH, PSČ, domovská BBS) jako řádky FBB WP tomuto '
+                         'partnerovi, nejvýše 100 řádků a jeden mail denně. Tyto údaje se tím stanou v packetové '
+                         'síti veřejnými; záznamy označené jako soukromé nikdy neodejdou. Auto: jen dokud nám '
+                         'partner sám posílá WP maily (30 dní). Výchozí vyp.',
+                         'Wysyła własnych użytkowników (imię, QTH, kod, BBS domowy) jako linie FBB WP do tego '
+                         'partnera, najwyżej 100 linii i jeden mail dziennie. Te dane stają się przez to publiczne w '
+                         'sieci packet; wpisy oznaczone jako prywatne nigdy nie wychodzą. Auto: tylko dopóki partner '
+                         'sam wysyła nam maile WP (30 dni). Domyślnie wył.',
+                         'Envia os utilizadores próprios (nome, QTH, código postal, BBS de origem) como linhas FBB '
+                         'WP a este parceiro, no máximo 100 linhas e um mail por dia. Estes dados ficam assim '
+                         'públicos na rede packet; entradas marcadas como privadas nunca saem. Auto: só enquanto o '
+                         'parceiro nos envia ele próprio mails WP (30 dias). Desligado de fábrica.',
+                         'Invia gli utenti propri (nome, QTH, CAP, BBS di casa) come righe FBB WP a questo partner, '
+                         'al massimo 100 righe e una mail al giorno. Questi dati diventano così pubblici nella rete '
+                         'packet; le voci segnate come private non escono mai. Auto: solo finché il partner stesso '
+                         'ci invia mail WP (30 giorni). Spento di fabbrica.',
+                         'Отправляет своих пользователей (имя, QTH, индекс, домашняя BBS) строками FBB WP этому '
+                         'партнёру, не более 100 строк и одного письма в день. Эти данные становятся публичными в '
+                         'пакетной сети; записи с отметкой «личное» не уходят никогда. Авто: только пока партнёр сам '
+                         'шлёт нам письма WP (30 дней). По умолчанию выкл.',
+                         'Надсилає власних користувачів (ім’я, QTH, індекс, домашня BBS) рядками FBB WP цьому '
+                         'партнерові, не більше 100 рядків і одного листа на день. Ці дані стають публічними в '
+                         'пакетній мережі; записи з позначкою «приватне» не виходять ніколи. Авто: лише поки партнер '
+                         'сам надсилає нам листи WP (30 днів). Типово вимк.',
+                         'Envía los usuarios propios (nombre, QTH, código postal, BBS de origen) como líneas FBB WP a '
+                         'este socio, como máximo 100 líneas y un correo al día. Estos datos se vuelven así públicos '
+                         'en la red packet; las entradas marcadas como privadas nunca salen. Auto: solo mientras el '
+                         'socio nos envía él mismo correos WP (30 días). Apagado de fábrica.'),
     'bbs_fwdneg_btn': (
         'Partner onderhandelen …',
         'Négocier le partenaire …',
