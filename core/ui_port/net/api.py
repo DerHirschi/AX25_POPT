@@ -226,7 +226,7 @@ class GuiApi:
                           f'GUI listener: security report {kind} failed ({ex.__class__.__name__})')
 
     TLS_AUDIT = ('login_ok', 'login_fail', 'step_up', 'step_up_fail', 'secret_refused',      # N199: tls=True/False
-                 'secret_plain')
+                 'secret_plain', 'secret_plain_session')
 
     def _audit(self, action, call='', ip='', **detail):
         if action in self.TLS_AUDIT:
@@ -376,6 +376,10 @@ class GuiApi:
             rec = registry(self.core).get(session.client_id)
             if rec is not None:
                 rec.peer = str(ip or '')        # S4: for the core's secret_read audit line (SKIZZE §3)
+                if role == 'admin':
+                    rec.plain = self._transport_plain       # PRIO 137: read at each answer (the switch may change)
+                    if self._transport_plain():
+                        self._audit('secret_plain_session', call=call, ip=ip)
         except Exception as ex:     # noqa: BLE001 - only an audit detail; the login goes on
             log_throttled(logger, logging.WARNING, ('gui_peer', ex.__class__.__name__),
                           f'GUI listener: peer address not handed to the core ({ex.__class__.__name__})')
@@ -487,6 +491,11 @@ class GuiApi:
         job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id,
                                    reveal=reveal)
         return {'ok': True, 'job_id': job_id}
+
+    def _transport_plain(self) -> bool:
+        """ PRIO 137 (secret_gate.standing): may this listener carry what an admin sees unredacted - TLS or
+        loopback (no clear_net), or the local switch N201 'secrets without TLS' on. Never raises """
+        return (not self.clear_net) or self._secrets_plain()
 
     def _secrets_plain(self) -> bool:
         """ N201: the switch 'show secrets without TLS'; only exactly True counts, an error counts as off """

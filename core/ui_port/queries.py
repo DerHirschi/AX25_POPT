@@ -272,6 +272,8 @@ def _check(core, origin, role, name, args, client, reveal=False):
             raise QueryRefused(f'{secret_gate.STEP_UP_REQUIRED}: {name}: enter the password again')
         gate = secret_gate.open_gate(rec, origin, role, q, args, reveal=reveal)
         refuse_secret(q, origin, gate)
+        if gate is None:
+            gate = secret_gate.standing(rec, origin, role)      # PRIO 137: an admin on a safe transport: plain
     except (CommandRefused, secret_gate.Refused) as ex:
         raise QueryRefused(str(ex)) from None
     return rec, q, args, gate

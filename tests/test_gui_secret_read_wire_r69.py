@@ -61,7 +61,19 @@ class Wire(Env):
 
 
 class TestReveal(Wire):
+    def no_plain(self):
+        """ PRIO 137: this api has no clear_net (loopback), so an admin login gets answers plain without reveal
+        (secret_gate.standing); the tests of the redacted way take the transport's permission away """
+        self.rec().plain = False
+
+    def test_admin_plain_without_reveal_on_a_safe_transport(self):
+        status, a = self.q(Q)
+        self.assertEqual((status, a['value']), (200, VALUE))     # PRIO 137 (user decision): admin sees everything
+        self.assertNotIn('secret', a)
+        self.assertEqual(self.sec.audits('secret_read'), [])     # no line per answer (one per login instead)
+
     def test_without_reveal_redacted_no_mark(self):
+        self.no_plain()
         status, a = self.q(Q)
         self.assertEqual(status, 200, a)
         self.assertEqual(a['value'], MASKED)
@@ -76,6 +88,7 @@ class TestReveal(Wire):
         self.assertEqual(len(self.sec.audits('secret_read')), 1)
 
     def test_reveal_false_same_as_without(self):
+        self.no_plain()
         status, a = self.q(Q, reveal=False)
         self.assertEqual((status, a['value']), (200, MASKED))
         self.assertNotIn('secret', a)
@@ -94,6 +107,7 @@ class TestReveal(Wire):
         self.assertEqual((status, a['value'], a['secret']), (200, VALUE, True))
         status, a = self.q(SNAP, reveal=True, **{'async': True})
         self.assertEqual((status, a['value'], a['secret']), (200, VALUE, True))
+        self.no_plain()
         status, a = self.q(SNAP, **{'async': True})
         self.assertEqual(a['value'], MASKED)
         self.assertNotIn('secret', a)

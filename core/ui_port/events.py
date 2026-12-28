@@ -104,8 +104,10 @@ class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
     def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
-                 kinds=None, role=None, origin='net', gate=None):
+                 kinds=None, role=None, origin='net', gate=None, record=None):
         self.handler = handler
+        # PRIO 137: the client's ClientRecord - an admin on a safe transport gets its events plain (secret_gate.standing)
+        self.record = record
         # PRIO 108 (SECURITY>CORE-106 MUSS 1/2): bus -> its channel_gate(client, ch_id) for a net client below admin
         self._gate = gate
         self.name = str(name)
@@ -192,7 +194,9 @@ class Subscription:
             # S4 (SECURITY>CORE-70 SOLL B): what a network client gets of an event is redacted like an answer (421);
             # a revealed job_done (secret_read) stays as it is. Events have no reveal: ask with a query
             try:
-                fields = leaks.redact_result(fields)
+                from core.ui_port import secret_gate
+                shown = secret_gate.standing(self.record, self.origin, self.role)     # PRIO 137, read at each event
+                fields = shown.out(fields) if shown is not None else leaks.redact_result(fields)
             except Exception as ex:     # noqa: BLE001  fail-closed: an event that cannot be redacted is not sent
                 log_throttled(logger, logging.ERROR, ('ui_events_redact', kind),
                               f"UI events: '{kind}' not delivered to a network client: {ex!r}")
@@ -310,12 +314,12 @@ class UiEvents:
         self.published = 0
 
     def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
-                  kinds=None, role=None, origin='net') -> Subscription:
+                  kinds=None, role=None, origin='net', record=None) -> Subscription:
         """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
         and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
         (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
-                           kinds=kinds, role=role, origin=origin, gate=lambda: self.channel_gate)
+                           kinds=kinds, role=role, origin=origin, gate=lambda: self.channel_gate, record=record)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")

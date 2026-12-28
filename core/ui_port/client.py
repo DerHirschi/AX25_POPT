@@ -118,7 +118,7 @@ class _CoreSideClient(UiClient):
         if rec is None:
             raise RuntimeError(f'{self.client_id}: closed')
         sub = events.subscribe(handler, name=name or self.client_id, client=self.client_id, kinds=kinds,
-                               role=rec.role, origin=rec.origin)
+                               role=rec.role, origin=rec.origin, record=rec)     # PRIO 137 (secret_gate)
         self._subs.append(sub)
         return sub
 

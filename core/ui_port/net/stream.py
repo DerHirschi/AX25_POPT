@@ -117,7 +117,7 @@ class EventStream:
 
         def subscribe():
             return events.subscribe(self._on_event, name=f'{client_id}:gui', client=client_id, role=rec.role,
-                                    origin=rec.origin)
+                                    origin=rec.origin, record=rec)       # PRIO 137: admin plain (secret_gate)
         self._sub = collector.run_in_thread(subscribe)
         collector.add(self)
 

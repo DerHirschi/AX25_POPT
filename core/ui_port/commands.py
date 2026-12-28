@@ -300,7 +300,9 @@ def _reveal_gate(rec, origin, role, cmd, args, reveal):
     """ S4: the gate of a reveal (None: none asked or local); its refusal as CommandRefused """
     from core.ui_port import secret_gate
     try:
-        return secret_gate.open_gate(rec, origin, role, cmd, args, reveal=reveal)
+        gate = secret_gate.open_gate(rec, origin, role, cmd, args, reveal=reveal)
+        # PRIO 137: an admin on a safe transport gets the result plain (check() refused a secret_result already)
+        return gate if gate is not None else secret_gate.standing(rec, origin, role)
     except secret_gate.Refused as ex:
         raise CommandRefused(str(ex)) from None
 
