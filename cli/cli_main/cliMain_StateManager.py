@@ -52,6 +52,12 @@ class CliStateManager(CliModulBase):
         if self._state_index not in self._state_exec.keys():
             logger.error(f"CLI State-Manager: State-Index({self._state_index}) not in _state_exec")
             return ''
-        return self._state_exec[self._state_index]()
+        fnc = self._state_exec[self._state_index]
+        if self._state_index == 0:
+            # PRIO 115: the C-text of a connect never stops for the side stop (cliMain.no_sidestop)
+            unpaged = getattr(self._cliMain, 'ctext_unpaged', None)
+            if callable(unpaged):
+                return unpaged(fnc)
+        return fnc()
     # ================================
 
