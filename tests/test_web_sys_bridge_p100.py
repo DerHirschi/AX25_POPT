@@ -345,6 +345,19 @@ class TestViews(Env):
         view = self.body(resp)['view']
         self.assertEqual((view['total'], view['offset'], len(view['rows']), view['more']), (450, 400, 50, False))
 
+    def test_auto_view_shapes(self):
+        from web.sys_views import areas as view_areas
+        fnc = FORMATS['udbsync.partners']
+        rows = fnc([{'call': 'MD2BBS', 'state': 'ok'}, {'call': 'MD3BBS', 'cursor': 4}], 0)
+        self.assertEqual(rows['cols'], ['call', 'state', 'cursor'])
+        self.assertEqual(rows['rows'][1], ['MD3BBS', '', '4'])
+        keyed_rows = fnc({'MD2BBS': {'state': 'ok'}}, 0)
+        self.assertEqual((keyed_rows['cols'], keyed_rows['rows']), (['Partner', 'state'], [['MD2BBS', 'ok']]))
+        flat = fnc({'keys_load_failed': False}, 0)
+        self.assertEqual(flat['cols'], ['Feld', 'Wert'])
+        wide = fnc([{('k%d' % i): i for i in range(30)}], 0)
+        self.assertEqual(len(wide['cols']), view_areas.AUTO_COLS)
+
     def test_list_rows_and_keyed_rows(self):
         q = FORMATS['bbs.fwd_queue']({'rows': [['F1', 'BID1', 'MD1A', 'MD1BBS', 'MD2B', 'MD2BBS', 'MD3BBS', 'P',
                                                  'Hallo', '120', 'N', '']]}, 0)

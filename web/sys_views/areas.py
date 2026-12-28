@@ -3,7 +3,7 @@ System-Web W1 views of the areas (PRIO 100, SKIZZE_SYSWEB_P100 §4): read only, 
 Which login sees a view decides the facade (names_for('net', role) and each query's own check). Only queries whose
 read changes nothing (test: READ_ONLY_FREE).
 """
-from web.sys_views import FORMATS, PAGE_ROWS, add, cell, fmt, rows_view
+from web.sys_views import FORMATS, PAGE_ROWS, add, cell, fmt, keyed, rows_view, table
 
 T, I, B, TIME, L = 'text', 'int', 'bool', 'time', 'list'
 
@@ -25,6 +25,34 @@ def state(name, titles=None):
         return {'cols': ['Feld', 'Wert'], 'rows': rows, 'total': len(keys), 'offset': first,
                 'more': first + len(page) < len(keys)}
     fmt(name)(fnc)
+    return fnc
+
+
+AUTO_COLS = 10      # columns of an automatic table: the keys in the order they first come
+
+
+def auto(name, key_title='Schlüssel'):
+    """ a view without a fixed shape: a list of dicts as a table (columns: the keys as they come), a dict of dicts
+    as a table with its key first, anything else as field / value """
+    as_state = state(name)
+
+    def fnc(value, offset=0):
+        rows = None
+        if isinstance(value, list) and value and all(isinstance(r, dict) for r in value[:50]):
+            rows = value
+        elif isinstance(value, dict) and value and all(isinstance(v, dict) for v in list(value.values())[:50]):
+            rows = keyed(value, '_key')
+        if rows is None:
+            return as_state(value, offset)
+        keys = ['_key'] if rows and '_key' in rows[0] else []
+        for row in rows[:50]:
+            for k in (row if isinstance(row, dict) else ()):
+                if k not in keys and len(keys) < AUTO_COLS:
+                    keys.append(k)
+        cols = tuple((k, key_title if k == '_key' else str(k), 'time' if str(k).endswith(('_ts', 'since', 'until'))
+                      else 'text') for k in keys)
+        return table(rows, cols, offset)
+    FORMATS[name] = fnc
     return fnc
 
 
@@ -124,6 +152,31 @@ state('sched.next', {'available': 'Verfügbar', 'running': 'Läuft', 'paused': '
 rows_view('sched.plan', (('eid', 'Nr', T), ('kind', 'Art', T), ('title', 'Titel', T), ('enabled', 'Ein', B),
                          ('next_due', 'Fällig', TIME), ('last_run', 'Zuletzt', TIME), ('last_result', 'Ergebnis', T),
                          ('run_count', 'Läufe', I), ('error_count', 'Fehler', I)), path=('entries',))
+
+# ------------------------------------------------------------------ Links und Ports
+add('ui_linkprobe', 'Linkprobe', 'Netz', ('linkprobe.settings', 'linkprobe.requests', 'linkprobe.known',
+                                          'linkprobe.blocked'))
+state('linkprobe.settings')
+rows_view('linkprobe.requests', (('call', 'Rufzeichen', T), ('port_id', 'Port', I), ('digis', 'Digis', L),
+                                 ('t', 'Zeit', TIME), ('mess', 'Messung', T)))
+rows_view('linkprobe.known', (('call', 'Messer', T), ('port_id', 'Port', I), ('since', 'Seit', TIME), ('by', 'Von', T)))
+rows_view('linkprobe.blocked', (('call', 'Gesperrt', T), ('until', 'Bis', TIME)))
+add('ui_routing_ports', 'Routing-Ports', 'Netz', ('routing.ports',))
+auto('routing.ports', 'Port')
+add('ui_dama', 'DAMA', 'Betrieb', ('dama.ports',))
+rows_view('dama.ports', (('port_id', 'Port', I), ('name', 'Name', T), ('slave', 'Slave', T), ('master', 'Master', T)))
+add('ui_courtesy', 'RNR-Höflichkeit', 'Betrieb', ('port.courtesy',))
+auto('port.courtesy', 'Port')
+
+# ------------------------------------------------------------------ Converse, Sync, GPIO
+add('ui_converse', 'Converse', 'Dienste', ('converse.win_view',))
+auto('converse.win_view')
+add('ui_udbsync', 'User-DB-Abgleich', 'User-DB', ('udbsync.status', 'udbsync.partners', 'udbsync.reviews'))
+state('udbsync.status')
+auto('udbsync.partners', 'Partner')
+auto('udbsync.reviews')
+add('ui_gpio', 'GPIO', 'System', ('gpio.state',))
+auto('gpio.state')
 
 # ------------------------------------------------------------------ System
 add('ui_web', 'Web-Bereiche', 'System', ('web.status',))

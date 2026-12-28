@@ -67,10 +67,14 @@ def rows_of(value) -> list:
     return []
 
 
-def table(value, cols, offset: int = 0, total=None) -> dict:
+def table(value, cols, offset: int = 0, total=None, conv=None) -> dict:
     """ cols: ((key, title, kind), ...); a row that is no dict gives one cell per column with '?'. total given:
-    value is already the page from offset (a query that pages itself) """
+    value is already the page from offset (a query that pages itself). conv(row) -> row: applied to the rows of
+    the page only (P147: a big table is not converted as a whole) """
     rows = rows_of(value)
+
+    def one(row):
+        return _row_cells(conv(row) if conv is not None else row, cols)
     try:
         offset = max(int(offset), 0)
     except (TypeError, ValueError):
@@ -78,15 +82,15 @@ def table(value, cols, offset: int = 0, total=None) -> dict:
     if total is not None:
         page = rows[:PAGE_ROWS]
         total = total if type(total) is int and total >= offset + len(page) else offset + len(page)
-        return {'cols': [title for _key, title, _kind in cols], 'rows': [_cells(row, cols) for row in page],
+        return {'cols': [title for _key, title, _kind in cols], 'rows': [one(row) for row in page],
                 'total': total, 'offset': offset, 'more': offset + len(page) < total}
     page = rows[offset:offset + PAGE_ROWS]
-    out = [_cells(row, cols) for row in page]
+    out = [one(row) for row in page]
     return {'cols': [title for _key, title, _kind in cols], 'rows': out, 'total': len(rows), 'offset': offset,
             'more': offset + len(page) < len(rows)}
 
 
-def _cells(row, cols) -> list:
+def _row_cells(row, cols) -> list:
     if isinstance(row, dict):
         return [cell(row.get(key), kind) for key, _title, kind in cols]
     return ['?' if i == 0 else '' for i in range(len(cols))]
@@ -101,10 +105,11 @@ def pick(value, path):
 
 def listed(rows, keys):
     """ rows given as lists (bbs.fwd_queue, net.live_edges, userdb.overview) as dicts by keys """
-    out = []
-    for row in rows_of(rows):
-        out.append(dict(zip(keys, row)) if isinstance(row, (list, tuple)) else row)
-    return out
+    return [as_dict(row, keys) for row in rows_of(rows)]
+
+
+def as_dict(row, keys):
+    return dict(zip(keys, row)) if isinstance(row, (list, tuple)) else row
 
 
 def keyed(value, key):
@@ -169,18 +174,18 @@ def add(name, title, group, queries):
 def rows_view(name, cols, path=(), keys=None, key=None, paged=False):
     """ the usual view: the rows at path of the answer (as dicts: keys for list rows, key for a dict of rows),
     cols ((key, title, kind), ...); paged: the query pages itself (offset/limit, its total at path[:-1] 'total') """
+    conv = (lambda row: as_dict(row, keys)) if keys is not None else None
+
     def fnc(value, offset=0):
         rows = pick(value, path)
-        if keys is not None:
-            rows = listed(rows, keys)
-        elif key is not None:
+        if key is not None:
             rows = keyed(rows, key)
         if paged:
             head = pick(value, path[:-1]) if path else value
             head = head if isinstance(head, dict) else {}
             got = head.get('offset', offset)
-            return table(rows, cols, got if type(got) is int else offset, head.get('total'))
-        return table(rows, cols, offset)
+            return table(rows, cols, got if type(got) is int else offset, head.get('total'), conv)
+        return table(rows, cols, offset, conv=conv)
     fmt(name)(fnc)
     if paged:
         PAGED[name] = True
