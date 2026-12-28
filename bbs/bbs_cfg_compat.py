@@ -20,8 +20,11 @@ NEW_KEYS = {
     'reach_probe':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='P158',
                             write_new=False),
     'reach_window':    dict(scope='partner', old=None, factory=None, values='window', stage='P158', write_new=False),
+    # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
+    'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),
 }
 WINDOW = 'window'
+THEMES = 'themes'           # values: bbs_themes.norm; factory: bbs_themes.factory()
 
 
 def new_key(cfg, key: str, old=None):
@@ -31,6 +34,10 @@ def new_key(cfg, key: str, old=None):
     if not isinstance(cfg, dict) or key not in cfg:
         return fallback
     value = cfg.get(key)
+    if spec['values'] == THEMES:
+        from bbs import bbs_themes
+        themes, err = bbs_themes.norm(value)
+        return fallback if err else themes
     if spec['values'] == WINDOW:
         if not isinstance(value, dict):
             return fallback
@@ -45,7 +52,11 @@ def new_key(cfg, key: str, old=None):
 def _factory(target: dict, scope: str) -> dict:
     for key, spec in NEW_KEYS.items():
         if spec['scope'] == scope and spec.get('write_new', True):
-            target[key] = spec['factory']
+            if spec['factory'] == THEMES:
+                from bbs import bbs_themes
+                target[key] = bbs_themes.factory()
+            else:
+                target[key] = spec['factory']
     return target
 
 

@@ -283,7 +283,16 @@ def check_general(pms_cfg: dict) -> tuple:
     if pms.get('pn_auto_path', 1) not in (0, 1, 2):
         warnings.append(('pn_auto_path', 'bbs_warn_unknown_value', pms.get('pn_auto_path')))
     errors += check_attach(pms)
+    errors += check_themes(pms)
     return errors, warnings
+
+
+def check_themes(pms_cfg: dict) -> list:
+    """ PRIO 163: the bulletin themes (bl_themes, bbs/bbs_themes.norm); missing or None = no themes, no error """
+    from bbs import bbs_themes
+    if (pms_cfg or {}).get(bbs_themes.KEY) is None:
+        return []
+    return bbs_themes.norm(pms_cfg[bbs_themes.KEY])[1]
 
 
 ATTACH_BOOLS = ('attach_bl', 'attach_unzip')

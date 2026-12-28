@@ -1,0 +1,297 @@
+"""
+PRIO 163 step 1 (KOORDINATION>BBS-210/212): bulletin themes - the check of bl_themes, the factory themes, the
+assignment rubric -> theme (first theme wins, exact before prefix inside a theme, @LOCAL, the default theme for the
+rest), the list of unassigned rubrics (one warning per rubric, kept over a restart) and K1 (a kept box has no
+themes, a new installation gets the factory themes). Invented rubrics and calls (MD<n>xxx).
+"""
+import json
+import os
+import shutil
+import tempfile
+import time
+import unittest
+
+from bbs import bbs_cfg_check as chk
+from bbs import bbs_cfg_compat as k1
+from bbs import bbs_themes as th
+
+SAT = {'id': 'SAT', 'label': 'Satellit', 'match': ['AMSAT', 'KEPS', 'SAT*']}
+DX = {'id': 'DX', 'label': '', 'match': ['DX*', 'CONTEST']}
+DIV = {'id': 'DIVERS', 'label': '', 'match': []}
+
+
+def cfg(*themes, default='DIVERS'):
+    return {'themes': [dict(t) for t in (themes or (SAT, DX, DIV))], 'default': default}
+
+
+class Norm(unittest.TestCase):
+    def test_valid_and_normalised(self):
+        got, errors = th.norm({'themes': [{'id': ' sat ', 'label': ' Satellit ', 'match': ['amsat', 'Sat*',
+                                                                                         'AMSAT']},
+                                          DIV], 'default': 'divers'})
+        self.assertEqual(errors, [])
+        self.assertEqual(got, {'themes': [{'id': 'SAT', 'label': 'Satellit', 'match': ['AMSAT', 'SAT*']},
+                                          {'id': 'DIVERS', 'label': '', 'match': []}], 'default': 'DIVERS'})
+
+    def test_none_and_empty_are_no_themes(self):
+        for value in (None, {}, [], {'themes': [], 'default': ''}):
+            self.assertEqual(th.norm(value), (None, []), value)
+
+    def test_errors(self):
+        long_list = {'themes': [{'id': f'T{n}', 'match': []} for n in range(51)], 'default': 'T0'}
+        for value, key in ((['x'], 'bbs_err_themes_form'),
+                           (long_list, 'bbs_err_themes_many'),
+                           (cfg({'id': 'S A', 'match': []}, default='S A'), 'bbs_err_themes_id'),
+                           (cfg({'id': 'X' * 13, 'match': []}), 'bbs_err_themes_id'),
+                           (cfg(SAT, dict(SAT), DIV), 'bbs_err_themes_id_twice'),
+                           (cfg({'id': 'A', 'label': 'x' * 25, 'match': []}, DIV), 'bbs_err_themes_label'),
+                           (cfg({'id': 'A', 'label': 'a\nb', 'match': []}, DIV), 'bbs_err_themes_label'),
+                           (cfg({'id': 'A', 'match': ['R'] * 65}, DIV), 'bbs_err_themes_match_many'),
+                           (cfg({'id': 'A', 'match': ['S?T']}, DIV), 'bbs_err_themes_match'),
+                           (cfg({'id': 'A', 'match': ['*']}, DIV), 'bbs_err_themes_match'),
+                           (cfg({'id': 'A', 'match': ['S*T*']}, DIV), 'bbs_err_themes_match'),
+                           (cfg({'id': 'A', 'match': ['ABCDEFGHI']}, DIV), 'bbs_err_themes_match'),
+                           (cfg({'id': 'A', 'match': ['A.*']}, DIV), 'bbs_err_themes_match'),
+                           (cfg(SAT, DX), 'bbs_err_themes_default')):
+            with self.subTest(key=key, value=str(value)[:60]):
+                got, errors = th.norm(value)
+                self.assertIsNone(got)
+                self.assertIn(key, [e[1] for e in errors])
+                self.assertEqual({e[0] for e in errors}, {th.KEY}, 'no dotted field (the window reads a.b as a '
+                                                                   'partner)')
+                self.assertTrue(all(len(e[2]) <= 48 for e in errors))
+
+    def test_error_names_the_theme(self):
+        _got, errors = th.norm(cfg(SAT, {'id': 'DX', 'match': ['D X']}, DIV))
+        self.assertEqual(errors, [('bl_themes', 'bbs_err_themes_match', '2 DX: D X')])
+
+    def test_factory_is_valid_and_has_the_default(self):
+        got, errors = th.norm(th.factory())
+        self.assertEqual(errors, [])
+        self.assertEqual(got['default'], 'DIVERS')
+        self.assertEqual([t['id'] for t in got['themes']], list(th.FACTORY_IDS))
+        self.assertIsNot(th.factory()['themes'], th.factory()['themes'])
+
+    def test_factory_labels_in_every_language(self):
+        from cfg.string_tab_bbs import STR_TABLE_BBS
+        for tid in th.FACTORY_IDS:
+            row = STR_TABLE_BBS[th.label_key(tid)]
+            self.assertEqual(len(row), 11, tid)
+            self.assertTrue(all(row) and all(len(t) <= th.LABEL_MAX for t in row), tid)
+        for key in ('form', 'many', 'id', 'id_twice', 'label', 'match_many', 'match', 'default'):
+            row = STR_TABLE_BBS[f'bbs_err_themes_{key}']
+            self.assertEqual(len(row), 11, key)
+            self.assertTrue(all('{}' in t for t in row), key)
+
+    def test_label_of(self):
+        text = {'bbs_theme_sat': 'Satellite'}.get
+        self.assertEqual(th.label_of({'id': 'SAT', 'label': 'Sats'}, text), 'Sats')
+        self.assertEqual(th.label_of({'id': 'SAT', 'label': ''}, text), 'Satellite')
+        self.assertEqual(th.label_of({'id': 'SAT', 'label': ''}), 'SAT')
+        self.assertEqual(th.label_of({'id': 'MYOWN', 'label': ''}, text), 'MYOWN')
+        self.assertEqual(th.label_of({'id': 'DX', 'label': ''}, lambda k: 1 / 0), 'DX')
+        self.assertEqual(th.label_of({'id': 'DX', 'label': ''}, lambda k: k), 'DX', 'a missing text is the key')
+
+    def test_of_cfg(self):
+        self.assertIsNone(th.of_cfg({}))
+        self.assertIsNone(th.of_cfg({'bl_themes': {'themes': 'x'}}))
+        self.assertEqual(th.of_cfg({'bl_themes': cfg()})['default'], 'DIVERS')
+
+
+class Assign(unittest.TestCase):
+    def test_first_theme_wins_exact_before_prefix(self):
+        a = th.Assignment(cfg({'id': 'A', 'match': ['SAT*']}, {'id': 'B', 'match': ['SATNEWS', 'DX']},
+                              {'id': 'C', 'match': ['DX*', 'SATNEWS']}, DIV))
+        self.assertEqual(a.theme_of('SATNEWS'), 'A', 'the first theme, even by prefix')
+        self.assertEqual(a.theme_of('dx'), 'B')
+        self.assertEqual(a.theme_of('DXNEWS'), 'C')
+        self.assertEqual(a.theme_of('QTC'), 'DIVERS')
+        self.assertTrue(a.is_assigned('DXNEWS'))
+        self.assertFalse(a.is_assigned('QTC'))
+
+    def test_local_entry(self):
+        a = th.Assignment(cfg({'id': 'LOKAL', 'match': ['@LOCAL']}, DIV), local=['test', 'POPTST'])
+        self.assertEqual((a.theme_of('TEST'), a.theme_of('POPTST'), a.theme_of('OTHER')), ('LOKAL', 'LOKAL',
+                                                                                          'DIVERS'))
+
+    def test_default_may_have_rubrics_itself(self):
+        a = th.Assignment(cfg(SAT, {'id': 'INFO', 'match': ['INFO']}, default='INFO'))
+        self.assertEqual((a.theme_of('INFO'), a.theme_of('QTC')), ('INFO', 'INFO'))
+        self.assertTrue(a.is_assigned('INFO'))
+        self.assertFalse(a.is_assigned('QTC'))
+
+    def test_no_themes(self):
+        a = th.Assignment(None)
+        self.assertFalse(a.on)
+        self.assertEqual((a.theme_of('AMSAT'), a.is_assigned('AMSAT'), a.group({'AMSAT': 3}), a.unassigned(['X'])),
+                         ('', False, [], []))
+
+    def test_group(self):
+        a = th.Assignment(cfg())
+        got = a.group({'KEPS': 7, 'AMSAT': 80, 'QTC': 4, 'DXNEWS': 2, 'amsat2': 0})
+        self.assertEqual(got, [
+            {'id': 'SAT', 'label': 'Satellit', 'rubrics': [('AMSAT', 80), ('KEPS', 7)], 'count': 87, 'default': False},
+            {'id': 'DX', 'label': '', 'rubrics': [('DXNEWS', 2)], 'count': 2, 'default': False},
+            {'id': 'DIVERS', 'label': '', 'rubrics': [('AMSAT2', 0), ('QTC', 4)], 'count': 4, 'default': True}])
+        self.assertEqual(a.group([('KEPS', 1)])[0]['id'], 'SAT')
+        self.assertEqual(a.unassigned(['QTC', 'AMSAT', 'qtc', '']), ['QTC'])
+
+    def test_theme_lookup(self):
+        a = th.Assignment(cfg())
+        self.assertEqual(a.theme('sat')['label'], 'Satellit')
+        self.assertEqual(a.theme('NONE'), {})
+
+    def test_load_500_rubrics_50_themes_64_patterns(self):
+        """ the live size x10 with invented rubrics: 50 themes of 64 patterns, half of them prefixes """
+        themes = [{'id': f'T{n}', 'match': [f'R{n}X{m}' if m % 2 else f'P{n}Y{m}*'[:8] for m in range(64)]}
+                  for n in range(49)] + [DIV]
+        a = th.Assignment(th.norm({'themes': themes, 'default': 'DIVERS'})[0])
+        rubrics = {f'Q{n:04d}': n for n in range(500)}
+        start = time.perf_counter()
+        a.group(rubrics)
+        self.assertLess(time.perf_counter() - start, 0.5)
+        self.assertEqual(a.theme_of('R48X63'), 'T48')
+
+
+class UnassignedList(unittest.TestCase):
+    """ KOORDINATION>BBS-212: one warning per rubric, a counter, kept over a restart, one summary on switching on """
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.now = 1_800_000_000
+        self.a = th.Assignment(cfg())
+        self.asked = []
+
+    def newest(self, rubric):
+        self.asked.append(rubric)
+        return f'{rubric}1_MD2BBS', 'MD2BBS.#HH.DEU.EU'
+
+    def make(self):
+        return th.Unassigned(self.dir, clock=lambda: self.now)
+
+    def test_switching_on_gives_one_summary_then_one_warning_per_new_rubric(self):
+        u = self.make()
+        self.assertEqual(u.sync(self.a, {'AMSAT': 3, 'QTC': 2, 'XYZ': 1}, self.newest), ([], 2))
+        self.assertEqual(self.asked, [], 'the summary asks the DB for nothing')
+        self.assertEqual(u.sync(self.a, {'AMSAT': 3, 'QTC': 2, 'XYZ': 1}, self.newest), ([], 0))
+        warn, summary = u.sync(self.a, {'QTC': 3, 'XYZ': 1, 'NEU': 1}, self.newest)
+        self.assertEqual((warn, summary), ([('NEU', 'NEU1_MD2BBS', 'MD2BBS')], 0))
+        self.assertEqual(u.sync(self.a, {'QTC': 4, 'XYZ': 1, 'NEU': 5}, self.newest), ([], 0), 'only counts now')
+        self.assertEqual({r['rubric']: r['n'] for r in u.rows()}, {'QTC': 4, 'XYZ': 1, 'NEU': 5})
+
+    def test_kept_over_a_restart(self):
+        u = self.make()
+        u.sync(self.a, {'QTC': 1}, self.newest)
+        u.sync(self.a, {'QTC': 1, 'NEU': 1}, self.newest)
+        self.assertTrue(u.save(force=True))
+        self.assertEqual(os.stat(os.path.join(self.dir, th.FILE_NAME)).st_mode & 0o777, 0o600)
+        u = self.make()
+        self.assertEqual(u.sync(self.a, {'QTC': 2, 'NEU': 1}, self.newest), ([], 0), 'no warning again, no summary')
+        self.assertIn('NEU', u)
+
+    def test_assigned_or_gone_leaves_and_warns_again(self):
+        u = self.make()
+        u.sync(self.a, {}, self.newest)
+        u.sync(self.a, {'QTC': 1, 'KEPSX': 1}, self.newest)
+        a2 = th.Assignment(cfg(dict(SAT, match=['AMSAT', 'KEPS*']), DX, DIV))
+        self.assertEqual(u.sync(a2, {'QTC': 1, 'KEPSX': 1}, self.newest), ([], 0))
+        self.assertNotIn('KEPSX', u)
+        self.assertEqual(u.sync(a2, {'KEPSX': 1}, self.newest), ([], 0))
+        self.assertNotIn('QTC', u, 'no bulletin left')
+        warn, _s = u.sync(a2, {'QTC': 1}, self.newest)
+        self.assertEqual([w[0] for w in warn], ['QTC'], 'back without a theme: a new warning')
+
+    def test_themes_off_clears_and_next_on_is_a_summary(self):
+        u = self.make()
+        u.sync(self.a, {'QTC': 1}, self.newest)
+        self.assertEqual(u.sync(th.Assignment(None), {'QTC': 1}, self.newest), ([], 0))
+        self.assertEqual(u.rows(), [])
+        self.assertEqual(u.sync(self.a, {'QTC': 1, 'NEU': 1}, self.newest), ([], 2))
+
+    def test_limits_and_bad_values(self):
+        u = self.make()
+        u.sync(self.a, {}, self.newest)
+        counts = {f'R{n}': 1 for n in range(th.UNASSIGNED_MAX + 5)}
+        counts.update({'A B': 1, 'ZERO': 0, '': 3})
+        warn, _s = u.sync(self.a, counts, self.newest)
+        self.assertEqual(len(warn), th.UNASSIGNED_MAX)
+        self.assertEqual(len(u.rows()), th.UNASSIGNED_MAX)
+        self.assertNotIn('ZERO', u)
+        u = th.Unassigned(persist=False)
+        u.sync(self.a, {}, None)
+        warn, _s = u.sync(self.a, {'Q': 1}, lambda r: ('B' * 40 + '<x>', 'md2bbs\n.#HH'))
+        self.assertEqual(warn, [('Q', 'B' * th.TEXT_MAX, 'MD2BBS')])
+        with self.assertLogs('BBS', 'WARNING'):
+            warn, _s = u.sync(self.a, {'Q': 1, 'W': 1}, lambda r: 1 / 0)
+        self.assertEqual(warn, [('W', '', '')], 'the warning goes out without the bulletin')
+
+    def test_broken_or_too_big_file_set_aside(self):
+        path = os.path.join(self.dir, th.FILE_NAME)
+        for content in ('{not json', json.dumps(['x']), ' ' * (th.FILE_MAX + 1)):
+            with open(path, 'w') as f:
+                f.write(content)
+            with self.assertLogs('BBS', 'WARNING'):
+                u = self.make()
+            self.assertEqual(u.rows(), [])
+            self.assertTrue(os.path.exists(path + '.bad'))
+            self.assertFalse(os.path.exists(path))
+
+    def test_foreign_entries_dropped_on_load(self):
+        with open(os.path.join(self.dir, th.FILE_NAME), 'w') as f:
+            json.dump({'r': {'QTC': {'n': 2, 'first': 1, 'last': 2, 'bid': 'B1', 'box': 'MD2BBS'}, 'a b': {},
+                             'X': 'y', 'Y': {'n': 'many'}}, 'on': True}, f)
+        u = self.make()
+        self.assertEqual([r['rubric'] for r in u.rows()], ['QTC'])
+        self.assertEqual(u.sync(self.a, {'QTC': 2, 'NEU': 1}, self.newest)[0][0][0], 'NEU', 'on was kept')
+
+    def test_save_once_a_minute(self):
+        u = self.make()
+        u.sync(self.a, {'QTC': 1}, self.newest)
+        self.assertTrue(u.save())
+        u.sync(self.a, {'QTC': 2}, self.newest)
+        self.assertFalse(u.save())
+        self.now += th.SAVE_EVERY_S
+        self.assertTrue(u.save())
+        self.assertFalse(u.save(), 'nothing changed')
+        self.assertFalse(th.Unassigned('', persist=True).save(force=True), 'no folder: memory only')
+
+
+class CheckAndK1(unittest.TestCase):
+    def test_check_general_refuses_bad_themes(self):
+        base = {'user': 'MD1BOX'}
+        errors, _w = chk.check_general(dict(base))
+        self.assertNotIn('bl_themes', [e[0] for e in errors])
+        errors, _w = chk.check_general(dict(base, bl_themes=None))
+        self.assertNotIn('bl_themes', [e[0] for e in errors])
+        errors, _w = chk.check_general(dict(base, bl_themes=cfg(SAT, DX)))
+        self.assertIn(('bl_themes', 'bbs_err_themes_default', 'DIVERS'), errors)
+        errors, _w = chk.check_general(dict(base, bl_themes=th.factory()))
+        self.assertNotIn('bl_themes', [e[0] for e in errors])
+
+    def test_errors_go_to_the_general_tab(self):
+        from gui.bbs_gui.bbs_settings import bbs_settings_save as save
+        _got, errors = th.norm(cfg(SAT, {'id': 'DX', 'match': ['D X']}, DIV))
+        self.assertEqual(save.tab_of(errors[0][0]), 'general_settings')
+
+    def test_kept_box_has_no_themes_new_install_the_factory(self):
+        self.assertIsNone(k1.new_key({}, 'bl_themes'))
+        self.assertIsNone(k1.new_key({'bl_themes': {'themes': 'x'}}, 'bl_themes'), 'not valid: the old value')
+        self.assertEqual(k1.new_key({'bl_themes': cfg()}, 'bl_themes')['default'], 'DIVERS')
+        new = k1.factory_new_install({})
+        self.assertEqual(new['bl_themes'], th.factory())
+        self.assertNotIn('bl_themes', k1.factory_new_partner({}))
+        self.assertEqual(k1.missing_keys({}, 'box'), ['bl_themes'])
+
+    def test_first_start_writes_the_factory_themes(self):
+        from cfg import popt_config as pc
+        conf = object.__new__(type(pc.POPT_CFG))
+        conf._config = {'bbs_main': {'user': 'NOCALL'}}
+        conf._factory_new_install()
+        self.assertEqual(conf._config['bbs_main']['bl_themes'], th.factory())
+        conf._config = {}
+        conf._factory_new_install()             # no BBS part: nothing, no error
+        self.assertEqual(conf._config, {})
+
+
+if __name__ == '__main__':
+    unittest.main()

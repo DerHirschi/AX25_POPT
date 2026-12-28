@@ -750,6 +750,8 @@ class Main_CFG:
                 # the expected first start (LOGS>CONFIG-11)
                 logger.info('Main CFG: no main config yet, defaults created (first start)')
             self._set_all_default_CFGs()
+            if not os.path.exists(CFG_data_path + CFG_MAIN_data_file):
+                self._factory_new_install()
         """
         logger.debug('-----------------------------')
         for cfg_name, cfg in self._config.get('bbs_main', {}).items():
@@ -757,6 +759,17 @@ class Main_CFG:
         # self._config.read(self._config_filename)
         logger.debug('-----------------------------')
         """
+
+    def _factory_new_install(self):
+        """ K1 (bbs_forward.md 3.23): only a new installation gets the factory value of the new BBS keys written
+            (PRIO 163: the bulletin themes); a kept or unreadable config keeps their old value """
+        try:
+            from bbs.bbs_cfg_compat import factory_new_install
+            bbs_cfg = self._config.get('bbs_main')
+            if isinstance(bbs_cfg, dict):
+                factory_new_install(bbs_cfg)
+        except Exception as ex:     # a new install starts without them then (as a kept box): never stop the start
+            logger.error(f'Main CFG: factory BBS keys not written: {ex!r}')
 
     def _copy_on_version_change(self):
         """ Another PoPT version wrote the main config (VERSION_KEY; missing = before R43, or an older PoPT that

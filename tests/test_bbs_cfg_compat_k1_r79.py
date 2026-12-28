@@ -88,7 +88,8 @@ class Load(unittest.TestCase):
             for key, value in old.items():
                 with self.subTest(call=call, key=key):
                     self.assertEqual(loaded[call][key], value)
-            self.assertEqual(k1.missing_keys(loaded[call]), sorted(k1.NEW_KEYS))
+            self.assertEqual(k1.missing_keys(loaded[call]),
+                             sorted(k for k, spec in k1.NEW_KEYS.items() if spec['scope'] == 'partner'))
             self.assertEqual(k1.new_key(loaded[call], 'wp_out'), 'off')
             self.assertEqual(k1.new_key(loaded[call], 'wp_out_interval'), 'daily')
 
@@ -122,7 +123,7 @@ class Helpers(unittest.TestCase):
         for key, spec in k1.NEW_KEYS.items():
             with self.subTest(key=key):
                 self.assertIn(spec['scope'], ('partner', 'box'))
-                if spec['values'] != k1.WINDOW:
+                if spec['values'] not in (k1.WINDOW, k1.THEMES):
                     self.assertIn(spec['old'], spec['values'])
                     self.assertIn(spec['factory'], spec['values'])
                 self.assertTrue(spec['stage'])
