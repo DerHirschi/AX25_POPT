@@ -861,6 +861,13 @@ _DE_EN = {
                              'kein eigenes Login, ist das GUI-Passwort von {call} vermutlich bekannt: ändern.',
                              'Remote GUI: a new login of {call} (from {ip}) replaced the previous one. If that was '
                              'not your own login, the GUI password of {call} is probably known: change it.'),
+    # TB-FG-2 (SECURITY>WEB-81): a login resumed over TLS from another address
+    'sec_ntc_gui_resume_ip': ('Fern-GUI: Die Anmeldung von {call} wurde nach einer Unterbrechung von einer anderen '
+                              'Adresse ({ip}) fortgesetzt. War das nicht dein eigenes Gerät (z. B. Wechsel ins '
+                              'Mobilnetz), Anmeldung beenden und das GUI-Passwort von {call} ändern.',
+                              'Remote GUI: the login of {call} went on from another address ({ip}) after a break. '
+                              'If that was not your own device (e.g. a switch to the mobile network), end the login '
+                              'and change the GUI password of {call}.'),
 
     # PRIO 107 (MQTT client): own kinds, rules warn only, a notice per trouble until acknowledged
     'sec_kind_mqtt_auth_fail': ('MQTT: Broker lehnt Login ab', 'MQTT: broker refused the login'),
@@ -6340,6 +6347,17 @@ _OTHER = {
         'Удалённый GUI: новый вход {call} (с {ip}) заменил предыдущий. Если это были не вы, пароль GUI для {call}, вероятно, известен: смените его.',
         'Віддалений GUI: новий вхід {call} (з {ip}) замінив попередній. Якщо це були не ви, пароль GUI для {call}, ймовірно, відомий: змініть його.',
         'GUI remota: un nuevo inicio de sesión de {call} (desde {ip}) reemplazó al anterior. Si no fue usted, la contraseña GUI de {call} probablemente es conocida: cámbiela.',
+    ),
+    'sec_ntc_gui_resume_ip': (
+        'Remote-GUI: de login van {call} is na een onderbreking voortgezet vanaf een ander adres ({ip}). Was dat niet uw eigen apparaat (bijv. overgang naar het mobiele netwerk), beëindig dan de login en wijzig het GUI-wachtwoord van {call}.',
+        'GUI distante : la connexion de {call} a repris après une coupure depuis une autre adresse ({ip}). Si ce n’était pas votre propre appareil (p. ex. passage au réseau mobile), terminez la connexion et changez le mot de passe GUI de {call}.',
+        'Vzdálené GUI: přihlášení {call} pokračovalo po přerušení z jiné adresy ({ip}). Pokud to nebylo vaše zařízení (např. přechod na mobilní síť), ukončete přihlášení a změňte heslo GUI pro {call}.',
+        'Zdalne GUI: logowanie {call} zostało wznowione po przerwie z innego adresu ({ip}). Jeśli to nie było Twoje urządzenie (np. przejście do sieci komórkowej), zakończ logowanie i zmień hasło GUI {call}.',
+        'GUI remota: o login de {call} continuou após uma interrupção a partir de outro endereço ({ip}). Se não foi o seu próprio dispositivo (p. ex. mudança para a rede móvel), termine o login e altere a senha GUI de {call}.',
+        'GUI remota: l’accesso di {call} è proseguito dopo un’interruzione da un altro indirizzo ({ip}). Se non era il tuo dispositivo (ad es. passaggio alla rete mobile), termina l’accesso e cambia la password GUI di {call}.',
+        'Удалённый GUI: вход {call} после перерыва продолжен с другого адреса ({ip}). Если это было не ваше устройство (например, переход в мобильную сеть), завершите вход и смените пароль GUI для {call}.',
+        'Віддалений GUI: вхід {call} після перерви продовжено з іншої адреси ({ip}). Якщо це був не ваш пристрій (наприклад, перехід у мобільну мережу), завершіть вхід і змініть пароль GUI для {call}.',
+        'GUI remota: el inicio de sesión de {call} continuó tras una interrupción desde otra dirección ({ip}). Si no fue su propio dispositivo (p. ej. cambio a la red móvil), termine la sesión y cambie la contraseña GUI de {call}.',
     ),
     # PRIO 107 (MQTT client)
     'sec_kind_mqtt_auth_fail': (
