@@ -385,5 +385,126 @@ class Wiring(unittest.TestCase):
         box.close()
         box._themes_unassigned.save.assert_called_once_with(True)
 
+class Lt(unittest.TestCase):
+    """ CLI LT [<no>|<id>|ALL] (F1): 7-bit, <= 79 columns, header in one line, no address """
+    COUNTS = {'AMSAT': 80, 'KEPS': 7, 'SATNEWS': 3, 'DX': 120, 'DXNEWS': 85, 'QTC': 4, 'XYZ': 1,
+              'AFU': 1, 'AFU2': 2, 'AFU3': 3, 'AFU4': 4, 'AFU5': 5, 'AFU6': 6, 'AFU7': 7, 'AFU8': 8, 'AFU9': 9}
+
+    def a(self):
+        return th.Assignment(cfg(SAT, {'id': 'AFU', 'label': 'Amateurfunk allgemein', 'match': ['AFU*']},
+                                 {'id': 'EMPTY', 'label': 'Leer', 'match': ['NONE']}, DX, DIV))
+
+    def check(self, lines):
+        for line in lines:
+            self.assertLessEqual(len(line), 79, line)
+            self.assertTrue(all(' ' <= c <= '~' for c in line), line)
+            self.assertNotIn('192.0.2', line)
+
+    def test_overview(self):
+        lines = th.format_lt(self.a(), self.COUNTS, box='md1box', text_of={'bbs_theme_divers': 'Divers'}.get,
+                             unassigned=2)
+        self.check(lines)
+        self.assertEqual(lines[0], 'Bulletin themes of MD1BOX - 4 themes, 16 rubrics, 345 bulletins')
+        self.assertEqual(lines[1], ' No Theme                 Bull  Rubrics')
+        self.assertEqual(lines[3], ' 1  Satellit                90  AMSAT KEPS SATNEWS')
+        self.assertEqual(lines[4], ' 2  Amateurfunk allgeme~    45  AFU AFU2 AFU3 AFU4 AFU5 AFU6 AFU7 AFU8 AFU9')
+        self.assertEqual(lines[5], ' 4  DX                     205  DX DXNEWS')
+        self.assertEqual(lines[6], ' 5* Divers                   5  QTC XYZ')
+        self.assertNotIn('Leer', '\n'.join(lines), 'a theme without bulletins only with ALL')
+        self.assertEqual(lines[-2], '* default theme: 2 rubrics have no theme of their own')
+        self.assertEqual(lines[-1], th.CLI_HINT)
+
+    def test_long_rubric_list_cut_with_plus(self):
+        counts = {f'RUB{n:05d}': 1 for n in range(30)}
+        lines = th.format_lt(th.Assignment(cfg({'id': 'R', 'match': ['RUB*']}, DIV)), counts)
+        self.check(lines)
+        self.assertRegex(lines[3], r'^ 1  R +30  RUB00000 RUB00001 .* \+\d+$')
+        shown = len(lines[3].split('  ')[-1].split()) - 1
+        self.assertEqual(int(lines[3].rsplit('+', 1)[1]), 30 - shown)
+
+    def test_all_shows_empty_themes(self):
+        lines = th.format_lt(self.a(), self.COUNTS, arg='all')
+        self.assertIn(' 3  Leer                     0', lines)
+
+    def test_one_theme_by_number_or_id(self):
+        for arg in ('1', 'sat'):
+            lines = th.format_lt(self.a(), self.COUNTS, arg=arg)
+            self.check(lines)
+            self.assertEqual(lines[0], 'Theme 1 Satellit (SAT) - 3 rubrics, 90 bulletins')
+            self.assertEqual(lines[1], 'AMSAT       80  KEPS         7  SATNEWS      3')
+        lines = th.format_lt(self.a(), self.COUNTS, arg='2')
+        self.assertEqual(len(lines), 1 + 3 + 1, 'four cells a line')
+        lines = th.format_lt(self.a(), self.COUNTS, arg='5')
+        self.assertIn('Default theme', lines[1])
+        self.assertEqual(th.format_lt(self.a(), self.COUNTS, arg='3')[1], '(no bulletins)')
+        for arg in ('9', 'NOPE', '0'):
+            self.assertEqual(th.format_lt(self.a(), self.COUNTS, arg=arg),
+                             [f'LT: no theme {arg} - LT shows the list'])
+
+    def test_without_themes_all_rubrics(self):
+        lines = th.format_lt(th.Assignment(None), {'QTC': 4, 'AMSAT': 80}, box='MD1BOX')
+        self.check(lines)
+        self.assertEqual(lines[:2], ['No bulletin themes set up at MD1BOX - 2 rubrics, 84 bulletins',
+                                     'AMSAT       80  QTC          4'])
+
+    def test_labels_transliterated_and_cut(self):
+        a = th.Assignment(cfg({'id': 'WX', 'label': 'Wetter für Grünstädter Füchse', 'match': ['WX']}, DIV))
+        lines = th.format_lt(a, {'WX': 2})
+        self.check(lines)
+        self.assertIn(' 1  Wetter fuer Gruenst~     2  WX', lines)
+        a = th.Assignment(cfg({'id': 'RU', 'label': 'Погода', 'match': ['WX']}, DIV))
+        self.check(th.format_lt(a, {'WX': 2}))
+
+    def test_cli_command(self):
+        from unittest import mock
+        from cli.cli_frontends import cliBOX
+        cli_box = cliBOX.BoxCLI.__new__(cliBOX.BoxCLI)
+        cli_box._logTag = 'T '
+        bbs = mock.Mock()
+        bbs.themes_lt.return_value = ['a', 'b']
+        cli_box._port_handler = mock.Mock(get_bbs=mock.Mock(return_value=bbs))
+        cli_box._getTabStr_CLI = lambda k: k
+        for raw, arg in (([], ''), (['sat'], 'sat'), (['2', 'x'], '2')):
+            cli_box._parameter = raw
+            with mock.patch.object(cli_box, '_decode_param', create=True):
+                self.assertEqual(cli_box._cmd_box_lt(), '\ra\rb\r\r')
+            self.assertEqual(bbs.themes_lt.call_args[0][0], arg)
+        cli_box._parameter = ['X' * 13]
+        with mock.patch.object(cli_box, '_decode_param', create=True):
+            self.assertEqual(cli_box._cmd_box_lt(), 'box_parameter_error')
+        bbs.themes_lt.side_effect = RuntimeError('db')
+        cli_box._parameter = []
+        with mock.patch.object(cli_box, '_decode_param', create=True), self.assertLogs(level='ERROR'):
+            self.assertIn('not available', cli_box._cmd_box_lt())
+
+    def test_box_reads_visible_bulletins(self):
+        from unittest import mock
+        from tests import test_bbs_status as ts
+        box = ts.bare_bbs()
+        box._pms_cfg = dict(box._pms_cfg, bl_themes=cfg())
+        box._db = mock.Mock()
+        box._db.bbs_web_rubrics.return_value = [('AMSAT', 3)]
+        lines = box.themes_lt('')
+        box._db.bbs_web_rubrics.assert_called_once_with('B', exclude_flags=('DL', 'H'), limit=1000)
+        self.assertIn(' 1  Satellit                 3  AMSAT', lines)
+
+    def test_rights_and_help(self):
+        from cli import cli_const as cc
+        self.assertIn('LT', cc.CLI_DEF_CMD_ALL)
+        self.assertIn('LT', cc.CLI_GUEST_CMDS)
+        self.assertNotIn('LT', cc.CLI_TELNET_GUEST_CMDS)
+        last = max(cc.CLI_RIGHTS_MIGRATION, key=lambda e: e[0])
+        self.assertEqual(last, (21, 'no_login', ['LT'], ('basic', 'extended', 'guest')))
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for lang in ('de', 'en'):
+            with open(os.path.join(here, 'data', 'help', lang, 'lt.txt'), encoding='utf-8') as f:
+                text = f.read()
+            self.assertTrue(all(len(line) <= 79 for line in text.splitlines()), lang)
+            self.assertIn('@syntax LT', text)
+        from cfg.string_tab_bbs import STR_TABLE_BBS
+        self.assertEqual(len(STR_TABLE_BBS['cmd_lt']), 11)
+        self.assertTrue(all(len(t) <= 73 for t in STR_TABLE_BBS['cmd_lt']))
+
+
 if __name__ == '__main__':
     unittest.main()

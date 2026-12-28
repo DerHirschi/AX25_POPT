@@ -996,6 +996,15 @@ class BBS:
         unassigned.save()
         return warn
 
+    def themes_lt(self, arg: str = '', text_of=None) -> list:
+        """ PRIO 163: the lines of the CLI command LT [<no>|<id>|ALL] (read only, the rubric counts of the box) """
+        from bbs import bbs_themes
+        counts = self._db.bbs_web_rubrics(TYP_BL, exclude_flags=BL_HIDDEN, limit=1000) or []
+        unassigned = self.__dict__.get('_themes_unassigned')
+        n = len(unassigned.rows()) if unassigned is not None else 0
+        return bbs_themes.format_lt(self.get_themes(), counts, box=(self._pms_cfg or {}).get('user', ''), arg=arg,
+                                    text_of=text_of, unassigned=n)
+
     def _themes_newest(self, rubric: str) -> tuple:
         rows = self._db.bbs_web_in_page(TYP_BL, to_call=rubric, exclude_flags=BL_HIDDEN, limit=1) or []
         return (str(rows[0][1] or ''), str(rows[0][3] or '')) if rows else ('', '')

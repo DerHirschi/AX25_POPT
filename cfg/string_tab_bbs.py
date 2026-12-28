@@ -7,6 +7,7 @@ DE/EN written by hand; a key missing in _TR_BBS falls back to English.
 """
 
 _DE_EN = {
+    'cmd_lt': ('Bulletins nach Themen [<Nr>|<Kürzel>|ALL]', 'Bulletins by theme [<no>|<id>|ALL]'),
     # PRIO 163: bulletin themes - errors of bl_themes (value: '<no> <id>: <entry>') and factory theme names
     'bbs_err_themes_form': ('Themen: unbekanntes Format {}', 'Themes: unknown format {}'),
     'bbs_err_themes_many': ('Themen: zu viele ({})', 'Themes: too many ({})'),
@@ -1314,6 +1315,17 @@ _DE_EN = {
 
 _TR_BBS = {
     # PRIO 163: bulletin themes (AI translated, short)
+    'cmd_lt': (
+        "Bulletins per thema [<nr>|<code>|ALL]",
+        "Bulletins par thème [<no>|<code>|ALL]",
+        "Bulletiny podle témat [<č>|<kód>|ALL]",
+        "Biuletyny wg tematów [<nr>|<kod>|ALL]",
+        "Boletins por tema [<n>|<código>|ALL]",
+        "Bollettini per tema [<n>|<codice>|ALL]",
+        "Бюллетени по темам [<№>|<код>|ALL]",
+        "Бюлетені за темами [<№>|<код>|ALL]",
+        "Boletines por tema [<n>|<código>|ALL]",
+    ),
     'bbs_err_themes_form': (
         "Thema's: onbekend formaat {}",
         'Thèmes : format inconnu {}',

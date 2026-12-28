@@ -82,6 +82,7 @@ class BoxCLI(DefaultCLI):
         CliCmd('L',       1, '_cmd_box_l',       short_key='cmd_l',       area='bbs'),
         CliCmd('S',       1, '_cmd_box_s',       short_key='cmd_s',       area='bbs'),
         CliCmd('LB',      2, '_cmd_box_lb',      short_key='cmd_lb',      area='bbs'),
+        CliCmd('LT',      2, '_cmd_box_lt',      short_key='cmd_lt',      area='bbs'),     # PRIO 163
         CliCmd('LN',      2, '_cmd_box_ln',      short_key='cmd_ln',      area='bbs'),
         CliCmd('LM',      2, '_cmd_box_lm',      short_key='cmd_lm',      area='bbs'),
         CliCmd('LL',      2, '_cmd_box_ll',      short_key='cmd_ll',      area='bbs'),
@@ -1327,6 +1328,24 @@ class BoxCLI(DefaultCLI):
             except IndexError:
                 BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
+
+    def _cmd_box_lt(self):
+        """ PRIO 163: LT [<no>|<id>|ALL] - the bulletins of the box by theme (KOORDINATION>BBS-212), read only """
+        bbs = self._port_handler.get_bbs()
+        if not hasattr(bbs, 'themes_lt'):
+            logger.error("CLI: _cmd_box_lt: No BBS available")
+            return "\r # Error: No Mail-Box available !\r\r"
+        self._decode_param(defaults=[''])
+        params = [str(p) for p in (self._parameter or []) if p]
+        arg = params[0] if params else ''
+        if len(arg) > 12:
+            return self._getTabStr_CLI('box_parameter_error')
+        try:
+            lines = bbs.themes_lt(arg, text_of=self._getTabStr_CLI)
+        except Exception as ex:
+            logger.error(self._logTag + f"LT: {ex!r}")
+            return "\r # LT: not available\r\r"
+        return '\r' + '\r'.join(lines) + '\r\r'
 
     def _cmd_box_ln(self):
         bbs = self._port_handler.get_bbs()

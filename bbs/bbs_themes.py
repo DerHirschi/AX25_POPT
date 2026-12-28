@@ -236,7 +236,7 @@ class Assignment:
         for theme in self.themes:
             rubrics = sorted(per.get(theme['id'], ()))
             if rubrics:
-                out.append({'id': theme['id'], 'label': theme['label'], 'rubrics': rubrics,
+                out.append({'id': theme['id'], 'label': theme.get('label', ''), 'rubrics': rubrics,
                             'count': sum(c for _r, c in rubrics), 'default': theme['id'] == self.default})
         return out
 
@@ -394,3 +394,94 @@ def _clean(raw) -> dict:
         except (TypeError, ValueError):
             continue
     return out
+
+
+# ---------------------------------------------------------------------------------------------- CLI 'LT'
+# LT [<no>|<id>|ALL] (user F1, KOORDINATION>BBS-212): 7-bit, at most 79 columns, header in one line, no address
+CLI_WIDTH = 79
+CLI_LABEL_W = 20
+CLI_COL_W = 16              # one rubric cell 'AMSAT       80  '
+CLI_HINT = "LT <no|id>: rubrics of a theme   L> <rubric>: its bulletins"
+
+
+def _ascii(text: str) -> str:
+    from cli.cli_help.help_render import transliterate
+    text = transliterate(' '.join(str(text or '').split()), 'ascii')
+    return ''.join(c if ' ' <= c <= '~' else '?' for c in text)
+
+
+def _cut(text: str, width: int) -> str:
+    return text if len(text) <= width else text[:width - 1] + '~'
+
+
+def _rubric_cells(rubrics) -> list:
+    """ [(rubric, count)] -> lines of 4 cells (rubric 8, count 5) """
+    cells = [f'{r:<8} {c:>5}' for r, c in rubrics]
+    return [('  '.join(cells[i:i + 4])).rstrip() for i in range(0, len(cells), 4)]
+
+
+def find_theme(assignment: Assignment, word: str) -> int:
+    """ the list index of the theme a CLI argument names (its number 1.. or its id), -1 if none """
+    word = str(word or '').strip().upper()
+    if word.isdigit():
+        n = int(word) - 1
+        return n if 0 <= n < len(assignment.themes) else -1
+    for n, theme in enumerate(assignment.themes):
+        if theme['id'] == word:
+            return n
+    return -1
+
+
+def format_lt(assignment: Assignment, counts, box: str = '', arg: str = '', text_of=None,
+              unassigned: int = 0) -> list:
+    """ the lines of LT [<no>|<id>|ALL]; counts {rubric: bulletins} of the box (only visible bulletins) """
+    counts = {str(r).upper(): int(c or 0) for r, c in (counts.items() if isinstance(counts, dict) else counts or ())
+              if r and int(c or 0) > 0}
+    box = _ascii(str(box or '').upper())[:9]
+    arg = str(arg or '').strip().upper()
+    if not assignment.on:
+        lines = [_cut(f'No bulletin themes set up at {box} - {len(counts)} rubrics, '
+                      f'{sum(counts.values())} bulletins', CLI_WIDTH)]
+        lines += _rubric_cells(sorted(counts.items())) or ['(no bulletins)']
+        lines.append('L> <rubric>: its bulletins')
+        return lines
+    groups = {g['id']: g for g in assignment.group(counts)}
+    if arg and arg != 'ALL':
+        n = find_theme(assignment, arg)
+        if n < 0:
+            return [_cut(f'LT: no theme {_ascii(arg)} - LT shows the list', CLI_WIDTH)]
+        theme = assignment.themes[n]
+        group = groups.get(theme['id']) or {'rubrics': [], 'count': 0}
+        label = _ascii(label_of(theme, text_of))
+        head = f"Theme {n + 1} {label} ({theme['id']}) - {len(group['rubrics'])} rubrics, {group['count']} bulletins"
+        lines = [_cut(head, CLI_WIDTH)]
+        if theme['id'] == assignment.default:
+            lines.append('Default theme: takes every rubric no other theme takes')
+        lines += _rubric_cells(group['rubrics']) or ['(no bulletins)']
+        lines.append('L> <rubric>: its bulletins')
+        return lines
+    shown = [(n, t) for n, t in enumerate(assignment.themes) if arg == 'ALL' or t['id'] in groups]
+    lines = [_cut(f'Bulletin themes of {box} - {len(groups)} themes, {len(counts)} rubrics, '
+                  f'{sum(counts.values())} bulletins', CLI_WIDTH),
+             f"{'No':>3} {'Theme':<{CLI_LABEL_W}} {'Bull':>5}  Rubrics",
+             f"{'-' * 3} {'-' * CLI_LABEL_W} {'-' * 5}  {'-' * (CLI_WIDTH - 32)}"]
+    rest_w = CLI_WIDTH - 32
+    for n, theme in shown:
+        group = groups.get(theme['id']) or {'rubrics': [], 'count': 0}
+        names = [r for r, _c in group['rubrics']]
+        text = ''
+        for k, name in enumerate(names):
+            more = f' +{len(names) - k}'
+            cand = (text + ' ' + name).strip()
+            if len(cand) + (len(more) if k < len(names) - 1 else 0) > rest_w:
+                text += more
+                break
+            text = cand
+        mark = '*' if theme['id'] == assignment.default else ' '
+        label = _cut(_ascii(label_of(theme, text_of)), CLI_LABEL_W)
+        lines.append(f"{n + 1:>2}{mark} {label:<{CLI_LABEL_W}} {group['count']:>5}  {text}".rstrip())
+    if not shown:
+        lines.append('(no bulletins)')
+    lines.append('* default theme' + (f': {unassigned} rubrics have no theme of their own' if unassigned else ''))
+    lines.append(CLI_HINT)
+    return [line[:CLI_WIDTH] for line in lines]

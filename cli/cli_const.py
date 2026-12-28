@@ -289,6 +289,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               ## User Info
                               'BELL',
                               'FWDINFO',
+                              'LT',             # PRIO 163: bulletins by theme
                               'ALTER',
                               'WEBCODE',
                               'INFO',
@@ -447,6 +448,7 @@ CLI_GUEST_CMDS = [
     # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
     # L18 fix (first password only with a proven call) - until then the sysop sets it
     'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
+    'LT',                       # PRIO 163: bulletins by theme, read only like LB
     # confirm the own BBS-Web registration by radio (DEV-Web B-0230; refused over Telnet without password)
     'WEBCODE',
     # own session and own profile (R2a-2)
@@ -496,4 +498,5 @@ CLI_RIGHTS_MIGRATION = (
     (20, 'no_login', ['ABLN'], ('guest',)),         # reading the board only (KOORDINATION Q2)
     (21, 'no_login', ['MAP']),                      # station map (P159, DEV-Web): basic and extended
     (22, 'no_login', ['MAP'], ('guest', 'telnet_guest')),   # KOORDINATION>WEB-49 F2: guests like INFO/PORT
+    (23, 'no_login', ['LT'], ('basic', 'extended', 'guest')),   # PRIO 163 (DEV-BBS): bulletins by theme, like LB
 )

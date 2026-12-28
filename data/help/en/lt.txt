@@ -1,0 +1,11 @@
+# PoPT CLI help (lt, en) - lines <= 79 chars, see data/help/README.txt
+@short Bulletins by theme
+@syntax LT [<number>|<id>|ALL]
+@see LB, L>, R
+Shows the bulletins of the mail box ordered by theme (like the themes of
+FBB): per theme the number of bulletins and its rubrics.
+LT <number> or LT <id> shows the rubrics of one theme with the number of
+their bulletins; L> <rubric> lists the bulletins of a rubric.
+LT ALL also shows themes without bulletins.
+Rubrics without a theme of their own are in the default theme (marked *).
+Without themes set up by the sysop, LT lists all rubrics.
