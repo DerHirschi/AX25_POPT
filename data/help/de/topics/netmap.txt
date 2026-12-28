@@ -13,7 +13,19 @@ nennen Ebene, Sicherheit und Quelle. Kräftig = selbst gesehen, hell =
 gemeldet, grau mit ? = nur vermutet. „Legende“ zeigt alle Zeichen.
 Wegsuche: Ziel eingeben, Suchen. „Verbinden …“ füllt den Verbinden-Dialog
 mit Ziel, Digis und Port vor; gesendet wird erst nach deiner Bestätigung.
-Ohne Weg wird der nächste erreichte Knoten markiert.
-NET/ROM-Netz: Kette von Node zu Node, „Erstes Glied verbinden …“.
+Ohne Weg wird der nächste erreichte Node markiert. Neben reinen AX.25-Wegen
+über Digis zeigt die Suche gemischte Ketten: per AX.25 zu einem Node, dort
+mit C weiter, auch über mehrere Nodes. Jede Stufe nennt die Art des Links
+(Digi, Node-Connect, NET/ROM) und den Text, den man dort tippt. „Verbinden
+…“ füllt nur die erste Stufe vor; die weiteren tippt man im QSO.
+Bei mehreren Stationen am selben Ort stehen alle Namen untereinander am
+ersten (höchstens 4, sonst +n). Port und Suchfeld des Audits filtern nur
+dessen Tabellen; im Netzrahmen sind sie grau, dort gelten eigene Filter.
+NET/ROM-Netz: Kette von Node zu Node, „Erstes Glied verbinden …“. Die
+Node-Liste zeigt gleich alle bekannten Nodes (Rufzeichen, Alias, km, Hops,
+Laufzeit in ms), wenige Hops zuerst; mit einem Ziel nach Entfernung.
+Gemeldete NET/ROM-Routen tragen den Port des meldenden Nachbarn und
+erscheinen darum auch bei gewähltem Port.
 FWD-Routen: Boxen, Kanten (Farbe nach Laufzeit), Partner (rotes Kreuz =
-ausgefallen, Schloss = angehalten), Doppelklick öffnet die Weiterleitung.
+ausgefallen, Schloss = angehalten), Doppelklick öffnet die
+Forward-Einstellungen.

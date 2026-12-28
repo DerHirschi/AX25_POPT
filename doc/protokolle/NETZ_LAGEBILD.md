@@ -241,6 +241,20 @@ A neighbour link that is not `up`, a route with quality 0 (or at HORIZON) and a 
 - A destination is resolved as a known call first (an alias often looks like a call), then as an alias: one node with it gives its call, several give `ambiguous`.
 - Per pair of nodes the strongest link counts: an NRR way (`proven`) over the same pair beats the reported route.
 
+### 6.4a The audit window (PRIO 143, R75, 6abebd405)
+
+- A reported NET/ROM route edge carries the port of the neighbour that reports it and its transport time
+  (`core/netgraph/sources.add_netrom`), so `net.graph` with a chosen port shows NET/ROM routes too, not only with
+  "all".
+- Map: stations at one place (about 100 m, locator centres) get one label at the first, one call per line, at most
+  4, then `+n`.
+- The audit's port and search fields filter its own tables only; while a network frame with its own filters is
+  shown they are grey, with a tooltip.
+- NET/ROM network: the node list shows every known node before any search (call, alias, km, hops, transport time
+  in ms), fewest hops first; with a target it is ordered by distance and the target leads; a hint line says so.
+- Routing events in the statistics audit (and CLI `AUDIT`) are named `Link down`, `Link up`, `RTT-Timeout`
+  (`stat_e_routing_*`, PRIO 140: the English terms stay in German too).
+
 ### 6.5 What it does not do
 
 No automatic connect, no command at a node, no NRR without a click, no change of a route, a lock or a setting. It does not know whether a distant node lets the user connect onwards; the chain is a suggestion ("probably works").
