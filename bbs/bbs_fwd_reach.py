@@ -20,9 +20,11 @@ letter 'A' + (axip * 9 + radio * 3 + node) - 1 with 0 = no try, 1 = failed, 2 = 
 weeks stay well under FILE_MAX.
 """
 import datetime
+import hashlib
 import json
 import logging
 import os
+import random
 import tempfile
 import time
 
@@ -42,6 +44,7 @@ DECLINE_DAYS = 91           # a declined suggestion stays quiet 3 months (like b
 CALLS_MAX = 256             # partners kept (only configured partners are noted)
 FILE_MAX = 2 * 1024 * 1024
 SAVE_EVERY_S = 60
+PROBE_EVERY_S = 7 * 86400   # the weekly probe outside an adopted window (KOORDINATION>BBS-207 F3, SECURITY>BBS-98)
 
 WAYS = ('a', 'r', 'n')      # AXIP, radio, own node
 WAY_AXIP, WAY_RADIO, WAY_NODE = WAYS
@@ -87,9 +90,17 @@ def cell_state(n: int, k: int) -> str:
 
 
 def window_key(win: dict) -> str:
-    """ a short stable key of a suggested window (apply / decline compare it) """
+    """ a short stable key of a suggested window (decline compares it) """
     days = ''.join(str(d) for d in win.get('window_days') or ())
     return f"{win.get('window_from', '')}-{win.get('window_to', '')}-{days or 'all'}"
+
+
+def apply_key(call, win: dict) -> str:
+    """ the key a client sends back to take a suggestion over (SECURITY>BBS-98 MUSS 1): window + partner, checked in
+        the core against the suggestion computed anew at that moment - a client never sends a window """
+    wkey = window_key(win)
+    digest = hashlib.sha256(f'{_base(call)}|{wkey}'.encode('ascii', 'replace')).hexdigest()[:12]
+    return f'{wkey}#{digest}'
 
 
 class FwdReach:
@@ -205,19 +216,56 @@ class FwdReach:
             out['state'] = NO_WINDOW
             return out
         win, inside, outside = best
-        key = window_key(win)
-        until = self._data.get(_base(call), {}).get('d', {}).get(key, 0)
-        out.update(window=win, key=key, inside=inside, outside=outside, state=DECLINED if until > now else SUGGEST)
+        until = self._data.get(_base(call), {}).get('d', {}).get(window_key(win), 0)
+        out.update(window=win, key=apply_key(call, win), inside=inside, outside=outside,
+                   state=DECLINED if until > now else SUGGEST)
         return out
 
+    def check_key(self, call, key: str, now=None):
+        """ the window to take over if key is the CURRENT suggestion of call (all ways), else None """
+        got = self.suggest(call, now=now)
+        if got['state'] != SUGGEST or not key or str(key) != got['key']:
+            return None
+        return dict(got['window'])
+
     def decline(self, call, key: str, now=None) -> bool:
-        ent = self._data.get(_base(call))
-        if not ent or not key:
-            return False
+        """ only the current suggestion can be declined (the same check as taking it over) """
         now = self._clock() if now is None else now
-        ent.setdefault('d', {})[str(key)[:40]] = now + DECLINE_DAYS * 86400
+        win = self.check_key(call, key, now)
+        ent = self._data.get(_base(call))
+        if win is None or not ent:
+            return False
+        ent.setdefault('d', {})[window_key(win)] = now + DECLINE_DAYS * 86400
         self._dirty = True
         return True
+
+    # ------------------------------------------------------------------ weekly probe (F3, SECURITY>BBS-98 MUSS 2)
+    def probe_due(self, call, now=None) -> bool:
+        """ True once a week per partner, also over a restart (the time is in the file); the first time is drawn
+            at random within the week so not all partners are probed in the same hour. The caller asks this only
+            for a partner with an adopted suggestion and keeps every other gate (switches, block, backoff, ...). """
+        call = _base(call)
+        if not call:
+            return False
+        now = self._clock() if now is None else now
+        ent = self._data.get(call)
+        if ent is None:
+            if len(self._data) >= CALLS_MAX:
+                return False
+            ent = self._data[call] = {'h': {}, 'd': {}}
+        nxt = ent.get('p')
+        if not isinstance(nxt, (int, float)) or isinstance(nxt, bool) or nxt > now + PROBE_EVERY_S:
+            ent['p'] = now + random.uniform(0, PROBE_EVERY_S)
+            self._dirty = True
+            return False
+        return now >= nxt
+
+    def probe_done(self, call, now=None):
+        """ a probe was started: the next one not before a week """
+        ent = self._data.get(_base(call))
+        if ent is not None:
+            ent['p'] = (self._clock() if now is None else now) + PROBE_EVERY_S
+            self._dirty = True
 
     # ------------------------------------------------------------------ file
     def _path(self) -> str:
@@ -234,8 +282,14 @@ class FwdReach:
                 raw = json.load(f)
             self._data = _clean(raw)
         except (OSError, ValueError, TypeError, AttributeError) as ex:
-            BBS_LOG.warning(f'BBS reach: {FILE_NAME} not read, the profile starts empty ({ex!r})')
+            # SECURITY>BBS-98 SOLL 2: never half taken over - the file is set aside, the profile starts empty
+            BBS_LOG.warning(f'BBS reach: {FILE_NAME} not read, set aside as {FILE_NAME}.bad, the profile starts '
+                            f'empty ({ex!r})')
             self._data = {}
+            try:
+                os.replace(path, path + '.bad')
+            except OSError:
+                pass            # cannot move it: the next save overwrites it, nothing of it was taken over
 
     def save(self, force: bool = False) -> bool:
         """ at most once a minute (force: at the end); False if nothing was written """
@@ -284,6 +338,9 @@ def _clean(raw) -> dict:
         declined = {str(k)[:40]: float(v) for k, v in list((ent.get('d') or {}).items())[:50]
                     if isinstance(v, (int, float)) and not isinstance(v, bool)}
         out[call] = {'h': days, 'd': declined}
+        probe = ent.get('p')
+        if isinstance(probe, (int, float)) and not isinstance(probe, bool):
+            out[call]['p'] = float(probe)
     return out
 
 

@@ -10,6 +10,7 @@ import shutil
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  (import order)
 from bbs import bbs_fwd_reach as fr
@@ -124,6 +125,20 @@ class Suggest(unittest.TestCase):
         self.assertEqual(self.reach.suggest('MD5BOX', now=now)['state'], fr.SUGGEST, 'another window')
         self.assertFalse(self.reach.decline('MD9ZZZ', key, now=now))
 
+    def test_key_checked_against_the_current_suggestion(self):
+        """ SECURITY>BBS-98 MUSS 1: the client sends only partner + key; the core computes the window anew """
+        now = fill(self.reach, 'MD5BOX', 6, night)
+        fill(self.reach, 'MD6BOX', 6, evening)
+        key = self.reach.suggest('MD5BOX', now=now)['key']
+        self.assertEqual(self.reach.check_key('MD5BOX-1', key, now=now),
+                         {'window_from': '22:00', 'window_to': '06:00', 'window_days': []})
+        self.assertIsNone(self.reach.check_key('MD6BOX', key, now=now), 'the key of another partner')
+        self.assertIsNone(self.reach.check_key('MD5BOX', '22:00-06:00-all', now=now), 'no hand-made key')
+        self.assertIsNone(self.reach.check_key('MD5BOX', '', now=now))
+        self.assertTrue(self.reach.decline('MD5BOX', key, now=now))
+        self.assertIsNone(self.reach.check_key('MD5BOX', key, now=now), 'a declined suggestion')
+        self.assertFalse(self.reach.decline('MD5BOX', key, now=now))
+
 
 class Encoding(unittest.TestCase):
     def test_all_27_states_round_trip(self):
@@ -186,6 +201,37 @@ class Cells(unittest.TestCase):
         self.assertEqual(self.reach.calls(), ['MD1B000', 'MD2B001'])
 
 
+class Probe(unittest.TestCase):
+    """ F3 / SECURITY>BBS-98 MUSS 2: at most one probe a week and partner, also over a restart """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_reach_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def test_first_time_drawn_then_weekly_and_over_a_restart(self):
+        now = ts(START)
+        r = fr.FwdReach(self.dir, clock=lambda: now)
+        with mock.patch.object(fr.random, 'uniform', return_value=3600.0):
+            self.assertFalse(r.probe_due('MD5BOX', now), 'the first time is drawn, not now')
+        self.assertFalse(r.probe_due('MD5BOX', now + 3599))
+        self.assertTrue(r.probe_due('MD5BOX', now + 3600))
+        r.probe_done('MD5BOX', now + 3600)
+        self.assertTrue(r.save(force=True))
+        again = fr.FwdReach(self.dir, clock=lambda: now)
+        self.assertFalse(again.probe_due('MD5BOX', now + 3600 + fr.PROBE_EVERY_S - 1))
+        self.assertTrue(again.probe_due('MD5BOX', now + 3600 + fr.PROBE_EVERY_S))
+
+    def test_a_time_far_ahead_is_drawn_again(self):
+        r = fr.FwdReach(persist=False)
+        r._data['MD5BOX'] = {'h': {}, 'd': {}, 'p': ts(START) + 99 * 86400}
+        with mock.patch.object(fr.random, 'uniform', return_value=60.0):
+            self.assertFalse(r.probe_due('MD5BOX', ts(START)))
+        self.assertTrue(r.probe_due('MD5BOX', ts(START) + 60))
+
+    def test_no_call(self):
+        self.assertFalse(fr.FwdReach(persist=False).probe_due('', ts(START)))
+
+
 class File(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix='popt_reach_')
@@ -210,11 +256,16 @@ class File(unittest.TestCase):
         self.assertEqual(again._data, r._data)
         self.assertEqual([f for f in os.listdir(self.dir) if f != fr.FILE_NAME], [], 'no temp file left')
 
-    def test_broken_file_starts_empty(self):
-        with open(os.path.join(self.dir, fr.FILE_NAME), 'w') as f:
+    def test_broken_file_set_aside_and_starts_empty(self):
+        """ SECURITY>BBS-98 SOLL 2: never half taken over """
+        path = os.path.join(self.dir, fr.FILE_NAME)
+        with open(path, 'w') as f:
             f.write('{"MD5BOX": ')
         with self.assertLogs('BBS', 'WARNING'):
             self.assertEqual(self.reach().calls(), [])
+        self.assertFalse(os.path.exists(path))
+        with open(path + '.bad') as f:
+            self.assertEqual(f.read(), '{"MD5BOX": ')
 
     def test_bad_values_dropped_on_read(self):
         good = 'U' + '.' * 23
