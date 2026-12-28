@@ -69,6 +69,14 @@ Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
 Este interruptor nunca libera la consola Linux por admin PRP: solo se
 activa en el ordenador del núcleo (HELP PRP SHELL).
+«Nombres de host permitidos» (Ajustes › Servicios › GUI remota): nombre o
+dirección de ESTA estación tal como se escribe en el cliente como host, p. ej.
+popt.home - no la dirección del cliente. Quién puede entrar lo deciden
+indicativo y contraseña. Una entrada sin puerto vale para el puerto del acceso.
+La estación anota un nombre rechazado en el registro (direcciones solo
+ocultas). El cliente indica el motivo de un rechazo: nombre no permitido, sin
+TLS solo red de casa, inicio rechazado (contraseña, cuenta o freno) o ya
+demasiadas GUI remotas.
 @sub START
 Inicio: local o sesión remota. Con una conexión remota guardada, PoPT
 pregunta al iniciar con GUI: "Conectar …" (guardada), "Nueva conexión …" o

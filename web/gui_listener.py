@@ -91,6 +91,8 @@ def _bad(resp: Response, reason: str) -> Response:
     return resp
 
 
+# PRIO 135: the text of a refused Host header (core/ui_port/net/client and gui/remote_connect/connect_model read it)
+HOST_REFUSED = 'host name not allowed'
 _STATUS_CLASS = {400: WireError, 403: Refused, 411: WireError, 413: TooLarge, 415: WireError, 503: Unavailable}
 
 
@@ -292,11 +294,13 @@ class GuiListener(WebListener):
         if api is not None:
             api.conn_closed(state.key)
 
-    def refusal(self, status: int) -> Response:
+    def refusal(self, status: int, reason: str = '') -> Response:
         cls = _STATUS_CLASS.get(status)
+        # PRIO 135: the client tells a refused Host header apart (its own text, not "refused (403)")
+        msg = HOST_REFUSED if reason == 'host' else f'refused ({status})'
         if cls is None:
-            return wire_response(status, {'error': 'Refused', 'msg': f'refused ({status})'}, keep=False)
-        return wire_response(status, {'error': cls.__name__, 'msg': f'refused ({status})'}, keep=False)
+            return wire_response(status, {'error': 'Refused', 'msg': msg}, keep=False)
+        return wire_response(status, {'error': cls.__name__, 'msg': msg}, keep=False)
 
     def _api_health(self, req):     # no /api/health on this listener (no route)
         return error_wire(Refused('unknown way'))

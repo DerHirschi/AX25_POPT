@@ -23,6 +23,7 @@ from tkinter import messagebox, ttk
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.popt_logo import logo_label, set_window_icon
 from gui.remote_connect import connect_model as cm
 
 POLL_MS = 50
@@ -46,6 +47,7 @@ class ConnectDialog(tk.Toplevel):
         self._done_ok = False
         self._poll_job = None
         self.title(tr('rcon_title_again' if self._again else 'rcon_title'))
+        set_window_icon(self)               # PRIO 136: the PoPT logo in the title bar
         self.resizable(False, False)
         try:
             top = parent.winfo_toplevel()
@@ -63,6 +65,9 @@ class ConnectDialog(tk.Toplevel):
         if self._again:
             ttk.Label(page, text=tr('rcon_again_hint').format(tr(cm.why_key(why))), wraplength=WRAP,
                       justify=tk.LEFT).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 6))
+            logo = logo_label(page)         # PRIO 136: the login mask shows the logo small in the window
+            if logo is not None:
+                logo.grid(row=0, column=2, rowspan=4, sticky='ne', padx=(10, 0))
         state = 'disabled' if self._again else 'normal'
         self._host_box = ttk.Combobox(page, textvariable=self._host, width=24, values=store.keys(),
                                       state=state)
@@ -216,6 +221,9 @@ class ConnectDialog(tk.Toplevel):
         log_throttled(logger, logging.INFO, ('rcon_login', kind), f'Remote GUI: login refused: {kind}')
         if kind in ('cert_unknown', 'cert_changed'):
             self._certificate(kind, key, info.get('fingerprint', ''))
+            return
+        if kind == 'refused_host':      # PRIO 135: the name of the field to fill in at the station
+            self.say(cm.error_key(error), self._tr('rgui_f_hosts'))
             return
         self.say(cm.error_key(error))
 

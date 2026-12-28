@@ -75,6 +75,13 @@ Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
 autres connexions du même compte se terminent alors.
 Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle
 ne s'active que sur l'ordinateur du noyau (HELP PRP SHELL).
+« Noms d’hôte permis » (Réglages › Services › GUI à distance) : nom ou adresse
+de CETTE station tel que saisi comme hôte dans le client, p. ex. popt.home -
+pas l'adresse du client. Qui peut se connecter dépend de l'indicatif et du mot
+de passe. Une entrée sans port vaut pour le port de l'accès. La station note un
+nom refusé dans le journal (adresses masquées). Le client donne la raison d'un
+refus : nom non permis, sans TLS seulement le réseau domestique, connexion
+refusée (mot de passe, compte ou frein) ou déjà trop de GUI à distance.
 @sub START
 Démarrage : local ou session distante. Avec une connexion distante
 enregistrée, PoPT demande au démarrage avec GUI : « Se connecter … »

@@ -512,11 +512,25 @@ _DE_EN = {
     'rgui_tip_host': (
         '127.0.0.1: nur dieser Rechner. Jede andere Adresse braucht TLS-Zertifikat und -Schlüssel.',
         '127.0.0.1: this computer only. Any other address needs a TLS certificate and key.'),
+    # PRIO 135: the name or address of THIS station as the client types it; without a port: the listener's port
     'rgui_tip_hosts': (
-        'Host-Namen, unter denen die Station erreichbar ist (zusätzlich zur Adresse oben), mit Komma '
-        'getrennt. Sie legen nicht fest, wer sich verbinden darf.',
-        'Host names the station is reached by (in addition to the address above), separated by commas. '
-        'They do not decide who may connect.'),
+        'Name oder Adresse DIESER Station, wie der Client sie als Rechner eingibt (zusätzlich zur Adresse oben), '
+        'mit Komma getrennt - nicht die Adresse des Clients. Ohne Port gilt der Eintrag für den Port oben. '
+        'Die Namen legen nicht fest, wer sich verbinden darf.',
+        'Name or address of THIS station as the client types it as host (in addition to the address above), '
+        'separated by commas - not the address of the client. Without a port the entry is for the port above. '
+        'The names do not decide who may connect.'),
+    'rgui_help_hosts': (
+        'Erlaubte Host-Namen: Die Fern-GUI schickt mit jeder Anfrage den Namen oder die Adresse, die man im '
+        'Client als Rechner eingegeben hat. Die Station nimmt nur ihre eigene Adresse oben und die Namen dieser '
+        'Liste an. Hier also eintragen, wie die Clients DIESE Station ansprechen, z. B. popt.home oder '
+        '10.0.0.5 - nicht die Adressen der Clients; wer sich anmelden darf, regeln Rufzeichen und Passwort. '
+        'Ohne Port gilt ein Eintrag für den Port oben. Ein abgelehnter Name steht im Log der Station.',
+        'Allowed host names: the remote GUI sends with every request the name or address typed in the client as '
+        'host. The station only takes its own address above and the names of this list. So enter here how the '
+        'clients address THIS station, e.g. popt.home or 10.0.0.5 - not the addresses of the clients; who may '
+        'log in is decided by call and password. Without a port an entry is for the port above. A refused name '
+        'is in the station\'s log.'),
     'rgui_tip_tls': (
         'Pfad zur Datei (PEM). Die Schlüsseldatei darf für andere nicht lesbar sein.',
         'Path to the file (PEM). The key file must not be readable by others.'),
@@ -2982,21 +2996,72 @@ _TR_MON = {
         '127.0.0.1: лише цей комп’ютер. Інша адреса потребує сертифіката й ключа TLS.',
         '127.0.0.1: solo este ordenador. Otra dirección necesita certificado y clave TLS.'),
     'rgui_tip_hosts': (
-        'Hostnamen waarmee het station bereikt wordt (naast het adres hierboven), gescheiden door '
-        'komma’s. Ze bepalen niet wie mag verbinden.',
-        'Noms d’hôte de la station (en plus de l’adresse ci-dessus), séparés par des virgules. Ils ne '
-        'décident pas qui peut se connecter.',
-        'Jména hostitele stanice (navíc k adrese výše), oddělená čárkou. Neurčují, kdo se smí připojit.',
-        'Nazwy hosta stacji (oprócz adresu powyżej), oddzielone przecinkami. Nie decydują, kto może się '
+        'Naam of adres van DIT station zoals de client het als host invoert (naast het adres hierboven), '
+        'gescheiden door komma’s - niet het adres van de client. Zonder poort geldt de regel voor de poort hierboven. '
+        'Ze bepalen niet wie mag verbinden.',
+        'Nom ou adresse de CETTE station tel que le client le saisit comme hôte (en plus de l’adresse ci-dessus), '
+        'séparés par des virgules - pas l’adresse du client. Sans port, l’entrée vaut pour le port ci-dessus. '
+        'Ils ne décident pas qui peut se connecter.',
+        'Název nebo adresa TÉTO stanice, jak ji klient zadá jako hostitele (navíc k adrese výše), oddělené čárkou '
+        '- ne adresa klienta. Bez portu platí záznam pro port výše. Neurčují, kdo se smí připojit.',
+        'Nazwa lub adres TEJ stacji, jak klient wpisuje go jako host (oprócz adresu powyżej), oddzielone '
+        'przecinkami - nie adres klienta. Bez portu wpis dotyczy portu powyżej. Nie decydują, kto może się '
         'połączyć.',
-        'Nomes de host da estação (além do endereço acima), separados por vírgulas. Não decidem quem se '
-        'pode ligar.',
-        'Nomi host della stazione (oltre all’indirizzo sopra), separati da virgole. Non decidono chi '
-        'può collegarsi.',
-        'Имена хоста станции (кроме адреса выше), через запятую. Они не решают, кто может подключиться.',
-        'Імена хоста станції (крім адреси вище), через кому. Вони не вирішують, хто може під’єднатися.',
-        'Nombres de host de la estación (además de la dirección de arriba), separados por comas. No '
-        'deciden quién puede conectarse.'),
+        'Nome ou endereço DESTA estação como o cliente o introduz como host (além do endereço acima), separados '
+        'por vírgulas - não o endereço do cliente. Sem porta, a entrada vale para a porta acima. Não decidem '
+        'quem se pode ligar.',
+        'Nome o indirizzo di QUESTA stazione come il client lo inserisce come host (oltre all’indirizzo sopra), '
+        'separati da virgole - non l’indirizzo del client. Senza porta la voce vale per la porta sopra. Non '
+        'decidono chi può collegarsi.',
+        'Имя или адрес ЭТОЙ станции, как клиент вводит его как хост (кроме адреса выше), через запятую - не адрес '
+        'клиента. Без порта запись действует для порта выше. Они не решают, кто может подключиться.',
+        'Імʼя або адреса ЦІЄЇ станції, як клієнт вводить її як хост (крім адреси вище), через кому - не адреса '
+        'клієнта. Без порту запис діє для порту вище. Вони не вирішують, хто може під’єднатися.',
+        'Nombre o dirección de ESTA estación tal como el cliente la escribe como host (además de la dirección de '
+        'arriba), separados por comas - no la dirección del cliente. Sin puerto, la entrada vale para el puerto '
+        'de arriba. No deciden quién puede conectarse.'),
+    'rgui_help_hosts': (
+        'Toegestane hostnamen: de GUI op afstand stuurt bij elk verzoek de naam of het adres dat in de client als '
+        'host is ingevoerd. Het station neemt alleen zijn eigen adres hierboven en de namen in deze lijst aan. Vul '
+        'hier dus in hoe de clients DIT station aanspreken, bv. popt.home of 10.0.0.5 - niet de adressen van de '
+        'clients; wie mag aanmelden bepalen roepnaam en wachtwoord. Zonder poort geldt een regel voor de poort '
+        'hierboven. Een geweigerde naam staat in het log van het station.',
+        'Noms d’hôte permis : la GUI distante envoie à chaque requête le nom ou l’adresse saisi comme hôte dans le '
+        'client. La station n’accepte que sa propre adresse ci-dessus et les noms de cette liste. Saisissez donc '
+        'ici comment les clients s’adressent à CETTE station, p. ex. popt.home ou 10.0.0.5 - pas les adresses des '
+        'clients ; qui peut se connecter dépend de l’indicatif et du mot de passe. Sans port, une entrée vaut pour '
+        'le port ci-dessus. Un nom refusé figure dans le journal de la station.',
+        'Povolená jména hostitelů: vzdálené GUI posílá s každým požadavkem název nebo adresu, kterou v klientu '
+        'zadáte jako hostitele. Stanice přijme jen svou adresu výše a názvy z tohoto seznamu. Zadejte sem tedy, '
+        'jak klienti oslovují TUTO stanici, např. popt.home nebo 10.0.0.5 - ne adresy klientů; kdo se smí '
+        'přihlásit, určuje značka a heslo. Bez portu platí záznam pro port výše. Odmítnutý název je v logu stanice.',
+        'Dozwolone nazwy hostów: zdalne GUI wysyła z każdym żądaniem nazwę lub adres wpisany w kliencie jako host. '
+        'Stacja przyjmuje tylko własny adres powyżej i nazwy z tej listy. Wpisz więc, jak klienci zwracają się do '
+        'TEJ stacji, np. popt.home lub 10.0.0.5 - nie adresy klientów; kto może się zalogować, decydują znak i '
+        'hasło. Bez portu wpis dotyczy portu powyżej. Odrzucona nazwa jest w logu stacji.',
+        'Nomes de host permitidos: a GUI remota envia em cada pedido o nome ou endereço introduzido no cliente como '
+        'host. A estação só aceita o seu endereço acima e os nomes desta lista. Introduza aqui como os clientes '
+        'se dirigem a ESTA estação, p. ex. popt.home ou 10.0.0.5 - não os endereços dos clientes; quem pode '
+        'entrar decidem indicativo e palavra-passe. Sem porta, uma entrada vale para a porta acima. Um nome '
+        'recusado fica no registo da estação.',
+        'Nomi host permessi: la GUI remota invia con ogni richiesta il nome o l’indirizzo inserito nel client come '
+        'host. La stazione accetta solo il proprio indirizzo sopra e i nomi di questo elenco. Inserisci quindi come '
+        'i client chiamano QUESTA stazione, p. es. popt.home o 10.0.0.5 - non gli indirizzi dei client; chi può '
+        'accedere lo decidono nominativo e password. Senza porta una voce vale per la porta sopra. Un nome '
+        'rifiutato compare nel log della stazione.',
+        'Разрешённые имена хоста: удалённый GUI отправляет с каждым запросом имя или адрес, введённый в клиенте '
+        'как хост. Станция принимает только свой адрес выше и имена из этого списка. Впишите сюда, как клиенты '
+        'обращаются к ЭТОЙ станции, напр. popt.home или 10.0.0.5 - не адреса клиентов; кто может войти, решают '
+        'позывной и пароль. Без порта запись действует для порта выше. Отклонённое имя есть в журнале станции.',
+        'Дозволені імена хоста: віддалений GUI надсилає з кожним запитом імʼя або адресу, введену в клієнті як '
+        'хост. Станція приймає лише свою адресу вище та імена з цього списку. Впишіть сюди, як клієнти звертаються '
+        'до ЦІЄЇ станції, напр. popt.home або 10.0.0.5 - не адреси клієнтів; хто може увійти, вирішують позивний '
+        'і пароль. Без порту запис діє для порту вище. Відхилене імʼя є в журналі станції.',
+        'Nombres de host permitidos: la GUI remota envía con cada petición el nombre o la dirección escrita en el '
+        'cliente como host. La estación solo acepta su propia dirección de arriba y los nombres de esta lista. '
+        'Escriba aquí cómo llaman los clientes a ESTA estación, p. ej. popt.home o 10.0.0.5 - no las direcciones '
+        'de los clientes; quién puede entrar lo deciden indicativo y contraseña. Sin puerto, una entrada vale para '
+        'el puerto de arriba. Un nombre rechazado figura en el registro de la estación.'),
     'rgui_tip_tls': (
         'Pad naar het bestand (PEM). Het sleutelbestand mag niet leesbaar zijn voor anderen.',
         'Chemin du fichier (PEM). Le fichier de clé ne doit pas être lisible par les autres.',

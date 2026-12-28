@@ -69,6 +69,13 @@ Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
 Questo interruttore non abilita mai la console Linux via admin PRP: si
 attiva solo sul computer del nucleo (HELP PRP SHELL).
+«Nomi host consentiti» (Impostazioni › Servizi › GUI remota): nome o indirizzo
+di QUESTA stazione come inserito nel client come host, p. es. popt.home - non
+l'indirizzo del client. Chi può accedere lo decidono nominativo e password. Una
+voce senza porta vale per la porta dell'accesso. La stazione scrive un nome
+rifiutato nel log (indirizzi solo mascherati). Il client indica il motivo di un
+rifiuto: nome non permesso, senza TLS solo rete di casa, accesso rifiutato
+(password, account o freno) o già troppe GUI remote.
 @sub START
 Avvio: locale o sessione remota. Con una connessione remota salvata PoPT
 chiede all'avvio con GUI: "Connetti …" (salvata), "Nuova connessione …" o

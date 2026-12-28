@@ -61,6 +61,12 @@ Každá role mění na dálku své heslo se starým heslem; ostatní přihláše
 téhož účtu pak skončí.
 Tento přepínač nikdy neuvolní linuxovou konzoli přes PRP admin: zapíná
 se jen na počítači jádra (HELP PRP SHELL).
+„Povolená jména hostitelů“ (Nastavení › Služby › Vzdálené GUI): název nebo
+adresa TÉTO stanice, jak ji v klientu zadáte jako hostitele, např. popt.home -
+ne adresa klienta. Kdo se smí přihlásit, určuje značka a heslo. Záznam bez
+portu platí pro port přístupu. Odmítnutý název zapíše stanice do logu (adresy
+jen skrytě). Klient uvede důvod odmítnutí: název nepovolen, bez TLS jen domácí
+síť, přihlášení odmítnuto (heslo, účet nebo brzda) nebo už příliš mnoho GUI.
 @sub START
 Start: místně nebo vzdálená relace. S uloženým vzdáleným spojením se PoPT
 při startu s GUI zeptá: „Připojit …“ (uložené), „Nové spojení …“ nebo

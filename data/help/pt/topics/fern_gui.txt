@@ -70,6 +70,13 @@ Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
 Este interruptor nunca liberta a consola Linux via admin PRP: ela só se
 liga no computador do núcleo (HELP PRP SHELL).
+«Nomes de host permitidos» (Definições › Serviços › GUI remota): nome ou
+endereço DESTA estação como introduzido no cliente como host, p. ex. popt.home
+- não o endereço do cliente. Quem pode entrar decidem indicativo e
+palavra-passe. Uma entrada sem porta vale para a porta do acesso. A estação
+regista um nome recusado no registo (endereços só ocultos). O cliente indica o
+motivo de uma recusa: nome não permitido, sem TLS só rede doméstica, sessão
+recusada (palavra-passe, conta ou travão) ou já demasiadas GUI remotas.
 @sub START
 Início: local ou sessão remota. Com uma ligação remota guardada, o PoPT
 pergunta ao iniciar com GUI: "Ligar …" (guardada), "Nova ligação …" ou

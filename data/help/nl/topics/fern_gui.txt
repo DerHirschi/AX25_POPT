@@ -71,6 +71,13 @@ Elke rol wijzigt het eigen wachtwoord op afstand met het oude wachtwoord; de
 andere logins van hetzelfde account eindigen dan.
 Deze schakelaar geeft de Linux-console via PRP-admin nooit vrij: die gaat
 alleen op de kerncomputer aan (HELP PRP SHELL).
+"Toegestane hostnamen" (Instellingen › Diensten › Fern-GUI): naam of adres van
+DIT station zoals in de client als host ingevoerd, bv. popt.home - niet het
+adres van de client. Wie mag aanmelden bepalen roepnaam en wachtwoord. Een
+regel zonder poort geldt voor de poort van de toegang. Een geweigerde naam
+schrijft het station in het log (adressen alleen gemaskeerd). De client noemt
+de reden van een weigering: naam niet toegestaan, zonder TLS alleen thuisnet,
+aanmelding geweigerd (wachtwoord, account of rem) of al te veel GUI's.
 @sub START
 Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
 afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),

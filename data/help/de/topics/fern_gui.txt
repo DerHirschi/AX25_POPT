@@ -70,6 +70,14 @@ Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
 anderen Anmeldungen desselben Kontos enden dann.
 Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie
 wird nur am Kernrechner eingeschaltet (HELP PRP SHELL).
+„Erlaubte Host-Namen“ (Einstellungen › Dienste › Fern-GUI): Name oder Adresse
+DIESER Station, so wie man sie im Client als Rechner eingibt, z. B. popt.home -
+nicht die Adresse des Clients. Wer sich anmelden darf, regeln Rufzeichen und
+Passwort. Ein Eintrag ohne Port gilt für den Port des Zugangs. Einen
+abgelehnten Namen schreibt die Station ins Log (Adressen nur verdeckt). Der
+Client nennt den Grund einer Ablehnung: Name nicht erlaubt, ohne TLS nur
+Heimnetz, Anmeldung abgelehnt (Passwort, Konto oder Bremse) oder schon zu viele
+Fern-GUIs.
 @sub START
 Start: lokal oder Fernsitzung. Gibt es eine gespeicherte Fernverbindung,
 fragt PoPT beim Start mit GUI: „Verbinden …“ (gespeichert), „Neue

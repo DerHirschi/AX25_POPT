@@ -23,7 +23,6 @@
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
@@ -34,19 +33,10 @@ CLOSE_METHODS = ('destroy_win', '_destroy_win', 'close', '_close')
 
 
 def set_popt_icon(win):
-    """ favicon.ico (Windows), fallback popt.png (Linux/macOS). Never raises. """
-    try:
-        win.iconbitmap(bundled('favicon.ico'))
-    except tk.TclError:
-        try:
-            # PRIO 33: the cached 64 px logo - was popt.png (1024 px, 2.4 MB) decoded anew for every window
-            from gui.popt_logo import logo_image, ICON_SIZE
-            icon = logo_image(win, ICON_SIZE)
-            if icon is None:
-                raise OSError('no logo file')           # the warning below, as before
-            win.iconphoto(False, icon)
-        except Exception as ex:
-            logger.warning(f"Window icon: {ex}")
+    """ favicon.ico (Windows), fallback the cached logo (Linux/macOS). Never raises. PRIO 136: one helper for every
+    window icon - gui/popt_logo.set_window_icon """
+    from gui.popt_logo import set_window_icon
+    set_window_icon(win)
 
 
 # tk (not ttk) widget classes that only fill space: they must carry the theme background, else they show as

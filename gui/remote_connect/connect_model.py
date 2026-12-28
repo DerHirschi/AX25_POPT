@@ -32,6 +32,10 @@ WORKING = ('connected', 'events_lost')
 ERROR_KINDS = {'AuthFailed': 'auth', 'ProtocolMismatch': 'proto', 'Unavailable': 'unavailable',
                'Refused': 'refused', 'NoConnection': 'no_conn', 'CertUnknown': 'cert_unknown',
                'CertChanged': 'cert_changed'}
+# PRIO 135: 'Refused' by what the listener or the client says - each its own text instead of "host name not
+# allowed" for all (web/gui_listener.HOST_REFUSED, NetClient's plain-address refusal, api 'too many remote GUIs')
+REFUSED_KINDS = (('host name not allowed', 'refused_host'), ('without TLS only', 'refused_plain'),
+                 ('too many remote GUIs', 'refused_full'))
 # why a login ended (client_state, state lost); anything else: the general text
 # (R72 hunt: the listener says 'max_age', not 'max'; the client adds cert_changed, unavailable and ended -
 # core/ui_port/net/api.ENDED_WHY and NetClient._lost, a test keeps them covered)
@@ -133,8 +137,13 @@ def show_fingerprint(fp: str) -> str:
 
 def error_kind(error) -> str:
     """ the kind of a login error of the client (its class in front, 'Class: text'); 'other' for the rest """
-    head = str(error or '').split(':', 1)[0].strip()
-    return ERROR_KINDS.get(head, 'other')
+    head, _sep, text = str(error or '').partition(':')
+    kind = ERROR_KINDS.get(head.strip(), 'other')
+    if kind == 'refused':
+        for marker, sub in REFUSED_KINDS:
+            if marker in text:
+                return sub
+    return kind
 
 
 def error_key(error) -> str:

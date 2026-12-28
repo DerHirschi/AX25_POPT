@@ -118,6 +118,39 @@ def _norm_ip(ip: str) -> str:
     return ip
 
 
+def _with_port(entry, port: int) -> list:
+    """ PRIO 135: the Host header values an allowed_hosts entry stands for - one without a port also for the
+    listener's port (a client always sends the port it connects to: 'popt.home' never matched 'popt.home:10083');
+    IPv6 in brackets. Lower case; [] for an empty entry """
+    host = str(entry or '').strip().lower()
+    if not host:
+        return []
+    if host.startswith('['):
+        return [host] if ']:' in host else [host, f'{host}:{port}']
+    if host.count(':') > 1:             # a bare IPv6 address: the Host header has it in brackets
+        return [f'[{host}]', f'[{host}]:{port}']
+    if ':' in host:
+        return [host]
+    return [host, f'{host}:{port}']
+
+
+def host_shown(host) -> str:
+    """ PRIO 135: a refused Host header for the log - a name as it came (safe_text), an address only masked
+    (mask_host: no address in clear text in a log) """
+    import ipaddress
+    text = str(host or '').strip()
+    name = text
+    if name.startswith('['):
+        name = name[1:].split(']', 1)[0]
+    elif name.count(':') == 1:
+        name = name.split(':', 1)[0]
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return safe_text(text, 64) if text else '(none)'
+    return mask_host(name)
+
+
 def _host_names(host: str) -> list:
     names = ['127.0.0.1', 'localhost', '[::1]']
     host = str(host or '').strip()
@@ -470,6 +503,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 self._refuse(400, 'dup_header', rx=rx)
                 return
         if not listener.host_allowed(self.headers.get('Host', '')):
+            listener.host_refused(self.headers.get('Host', ''), self.ip)
             self._refuse(listener.host_status, 'host', rx=rx)
             return
         if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
@@ -531,7 +565,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             listener.security.count(self.ip, rx=rx, packets=1)
         listener.security.bad_request(self.ip, reason)
         self.close_connection = True
-        self._send(listener.refusal(status))
+        self._send(listener.refusal(status, reason))
 
     # ------------------------------------------------------------------ writing
     def _send(self, resp: Response, head_only: bool = False):
@@ -754,11 +788,19 @@ class WebListener:
     # ------------------------------------------------------------------ checks
     def _make_allowed_hosts(self, port: int) -> set:
         hosts = {f'{name}:{port}' for name in _host_names(self.cfg['host'])}
-        hosts.update(h.lower() for h in self.cfg['allowed_hosts'])
+        for entry in self.cfg['allowed_hosts']:
+            hosts.update(_with_port(entry, port))         # PRIO 135: an entry without a port: the listener's port
         return hosts
 
     def host_allowed(self, host: str) -> bool:
         return str(host or '').strip().lower() in self._allowed_hosts
+
+    def host_refused(self, host, ip: str):
+        """ PRIO 135: one log line (throttled per listener) for a Host header not on the list - the name as it came,
+        an address and the client masked (host_shown, mask_host); the sysop sees what to add to allowed_hosts """
+        log_throttled(logger, logging.WARNING, ('web_host_refused', self.area),
+                      f'Web {self.security.service}: Host {host_shown(host)} is not an allowed host name - '
+                      f'{mask_host(ip)} refused (allowed_hosts: the name or address of this station)')
 
     def origin_allowed(self, headers) -> bool:
         site = headers.get('Sec-Fetch-Site')
@@ -968,8 +1010,9 @@ class WebListener:
         return json_response({'csrf': token, 'user': ''},
                              headers=[self.cookie_header(token, name=self.pre_cookie_name)])
 
-    def refusal(self, status: int) -> Response:
-        """ the body of a refusal of the transport (the gui listener answers in its own wire form) """
+    def refusal(self, status: int, reason: str = '') -> Response:
+        """ the body of a refusal of the transport (the gui listener answers in its own wire form; reason: the
+        check that refused, e.g. 'host') """
         return error_response(status)
 
     def conn_closed(self, state):

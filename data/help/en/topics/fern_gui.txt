@@ -67,6 +67,13 @@ Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
 This switch never releases the Linux console over PRP admin: it is
 switched on only at the core's computer (HELP PRP SHELL).
+"Allowed host names" (Settings › Services › Remote GUI): name or address of
+THIS station as typed in the client as host, e.g. popt.home - not the address
+of the client. Who may log in is decided by call and password. An entry without
+a port is for the port of the listener. The station logs a refused name
+(addresses only masked). The client names the reason of a refusal: name not
+allowed, without TLS only home network, login refused (password, account or
+brake) or too many remote GUIs already.
 @sub START
 Start: local or remote session. With a stored remote connection PoPT asks
 at a start with GUI: "Connect …" (stored), "New connection …" or "Start

@@ -237,9 +237,31 @@ _REMOTE = {
                      'Без TLS только этот компьютер или домашняя сеть: публичный адрес только с TLS.',
                      'Без TLS лише цей компʼютер або домашня мережа: публічна адреса лише з TLS.',
                      'Sin TLS solo este equipo o la red de casa: una dirección pública solo con TLS.'),
-    'rcon_err_auth': ('Anmeldung abgelehnt.', 'Login refused.', 'Aanmelding geweigerd.', 'Connexion refusée.',
-                      'Přihlášení odmítnuto.', 'Logowanie odrzucone.', 'Início de sessão recusado.',
-                      'Accesso rifiutato.', 'Вход отклонён.', 'Вхід відхилено.', 'Inicio de sesión rechazado.'),
+    # PRIO 135: wrong password and brake are one answer of the station on purpose (no hint which accounts exist)
+    'rcon_err_auth': ('Anmeldung abgelehnt: Rufzeichen oder GUI-Passwort falsch, Konto gesperrt oder ohne '
+                      'Fern-GUI-Recht - oder nach Fehlversuchen kurz gebremst (einige Minuten warten).',
+                      'Login refused: call or GUI password wrong, account blocked or without remote GUI right - '
+                      'or briefly braked after failed tries (wait a few minutes).',
+                      'Aanmelding geweigerd: roepnaam of GUI-wachtwoord fout, account geblokkeerd of zonder '
+                      'recht op GUI op afstand - of na mislukte pogingen even geremd (enkele minuten wachten).',
+                      'Connexion refusée : indicatif ou mot de passe GUI faux, compte bloqué ou sans droit GUI '
+                      'distante - ou freinée un moment après des échecs (attendez quelques minutes).',
+                      'Přihlášení odmítnuto: značka nebo heslo GUI chybné, účet zablokovaný nebo bez práva na '
+                      'vzdálené GUI - nebo po neúspěšných pokusech krátce bržděno (počkejte pár minut).',
+                      'Logowanie odrzucone: znak lub hasło GUI błędne, konto zablokowane lub bez prawa do '
+                      'zdalnego GUI - albo po nieudanych próbach chwilowo hamowane (poczekaj kilka minut).',
+                      'Início de sessão recusado: indicativo ou palavra-passe GUI errados, conta bloqueada ou sem '
+                      'direito a GUI remota - ou travado um pouco após falhas (espere alguns minutos).',
+                      'Accesso rifiutato: nominativo o password GUI errati, account bloccato o senza diritto alla '
+                      'GUI remota - oppure frenato per un po\' dopo tentativi falliti (attendi qualche minuto).',
+                      'Вход отклонён: позывной или пароль GUI неверны, учётная запись заблокирована или без '
+                      'права на удалённый GUI - или после неудачных попыток временно приторможен (подождите '
+                      'несколько минут).',
+                      'Вхід відхилено: позивний або пароль GUI хибні, обліковий запис заблоковано або без права '
+                      'на віддалений GUI - або після невдалих спроб тимчасово пригальмовано (зачекайте кілька '
+                      'хвилин).',
+                      'Inicio de sesión rechazado: indicativo o contraseña GUI incorrectos, cuenta bloqueada o sin '
+                      'derecho a GUI remota - o frenado un rato tras intentos fallidos (espere unos minutos).'),
     'rcon_err_proto': ('Die Station spricht eine andere Protokollversion.',
                        'The station speaks another protocol version.',
                        'Het station spreekt een andere protocolversie.',
@@ -259,17 +281,68 @@ _REMOTE = {
                              'Станция сейчас не принимает удалённый GUI. Попробуйте позже.',
                              'Станція зараз не приймає віддалений GUI. Спробуйте пізніше.',
                              'La estación no acepta ahora GUI remota. Inténtelo más tarde.'),
-    'rcon_err_refused': ('Die Station lässt diesen Rechnernamen nicht zu (Einstellung am Rechner der Station).',
-                         'The station does not allow this host name (a setting on the station\'s computer).',
-                         'Het station staat deze hostnaam niet toe (instelling op de computer van het station).',
-                         'La station n\'autorise pas ce nom d\'hôte (réglage sur l\'ordinateur de la station).',
-                         'Stanice tento název počítače nepovoluje (nastavení na počítači stanice).',
-                         'Stacja nie dopuszcza tej nazwy hosta (ustawienie na komputerze stacji).',
-                         'A estação não permite este nome de anfitrião (definição no computador da estação).',
-                         'La stazione non ammette questo nome host (impostazione sul computer della stazione).',
-                         'Станция не допускает это имя хоста (настройка на компьютере станции).',
-                         'Станція не допускає це імʼя хоста (налаштування на компʼютері станції).',
-                         'La estación no admite este nombre de equipo (ajuste en el equipo de la estación).'),
+    # PRIO 135: the kinds of 'Refused' (connect_model.REFUSED_KINDS); refused_host gets the field name ({})
+    'rcon_err_refused': ('Die Station hat die Anmeldung abgelehnt.', 'The station refused the login.',
+                         'Het station heeft de aanmelding geweigerd.', 'La station a refusé la connexion.',
+                         'Stanice přihlášení odmítla.', 'Stacja odrzuciła logowanie.',
+                         'A estação recusou o início de sessão.', 'La stazione ha rifiutato l\'accesso.',
+                         'Станция отклонила вход.', 'Станція відхилила вхід.',
+                         'La estación rechazó el inicio de sesión.'),
+    'rcon_err_refused_host': ('Die Station lässt den Namen oder die Adresse nicht zu, mit der du verbindest. Am '
+                              'Rechner der Station unter „{}“ (Fern-GUI) genau diesen Namen eintragen.',
+                              'The station does not allow the name or address you connect with. On the station\'s '
+                              'computer enter exactly this name under "{}" (remote GUI).',
+                              'Het station staat de naam of het adres waarmee je verbindt niet toe. Voer op de '
+                              'computer van het station precies deze naam in onder "{}" (GUI op afstand).',
+                              'La station n\'admet pas le nom ou l\'adresse avec lesquels vous vous connectez. Sur '
+                              'l\'ordinateur de la station, saisissez exactement ce nom sous « {} » (GUI distante).',
+                              'Stanice nepovoluje název nebo adresu, se kterou se připojujete. Na počítači stanice '
+                              'zadejte přesně tento název do „{}“ (vzdálené GUI).',
+                              'Stacja nie dopuszcza nazwy ani adresu, z którym się łączysz. Na komputerze stacji '
+                              'wpisz dokładnie tę nazwę w „{}” (zdalne GUI).',
+                              'A estação não permite o nome ou endereço com que liga. No computador da estação '
+                              'introduza exatamente este nome em «{}» (GUI remota).',
+                              'La stazione non ammette il nome o l\'indirizzo con cui ti colleghi. Sul computer '
+                              'della stazione inserisci esattamente questo nome in «{}» (GUI remota).',
+                              'Станция не допускает имя или адрес, по которому вы подключаетесь. На компьютере '
+                              'станции впишите именно это имя в «{}» (удалённый GUI).',
+                              'Станція не допускає імʼя чи адресу, за якою ви підключаєтесь. На компʼютері станції '
+                              'впишіть саме це імʼя в «{}» (віддалений GUI).',
+                              'La estación no admite el nombre o la dirección con que conecta. En el equipo de la '
+                              'estación escriba exactamente este nombre en «{}» (GUI remota).'),
+    'rcon_err_refused_plain': ('Ohne TLS nur Heimnetz-Adressen: die Station ist unter diesem Namen keine '
+                               'Heimnetz-Adresse. TLS einschalten oder ihre Adresse im Heimnetz eingeben.',
+                               'Without TLS only home network addresses: under this name the station is no home '
+                               'network address. Switch TLS on or enter its address in the home network.',
+                               'Zonder TLS alleen thuisnetadressen: onder deze naam is het station geen '
+                               'thuisnetadres. Zet TLS aan of voer zijn adres in het thuisnet in.',
+                               'Sans TLS seulement des adresses du réseau domestique : sous ce nom la station n\'en '
+                               'a pas. Activez TLS ou saisissez son adresse dans le réseau domestique.',
+                               'Bez TLS jen adresy domácí sítě: pod tímto názvem stanice není adresou domácí sítě. '
+                               'Zapněte TLS nebo zadejte její adresu v domácí síti.',
+                               'Bez TLS tylko adresy sieci domowej: pod tą nazwą stacja nie jest adresem sieci '
+                               'domowej. Włącz TLS lub wpisz jej adres w sieci domowej.',
+                               'Sem TLS só endereços da rede doméstica: com este nome a estação não o é. Ligue o '
+                               'TLS ou introduza o endereço dela na rede doméstica.',
+                               'Senza TLS solo indirizzi della rete di casa: con questo nome la stazione non lo è. '
+                               'Attiva TLS o inserisci il suo indirizzo nella rete di casa.',
+                               'Без TLS только адреса домашней сети: под этим именем станция не в домашней сети. '
+                               'Включите TLS или введите её адрес в домашней сети.',
+                               'Без TLS лише адреси домашньої мережі: під цим імʼям станція не в домашній мережі. '
+                               'Увімкніть TLS або введіть її адресу в домашній мережі.',
+                               'Sin TLS solo direcciones de la red de casa: con este nombre la estación no lo es. '
+                               'Active TLS o escriba su dirección en la red de casa.'),
+    'rcon_err_refused_full': ('Bei der Station sind schon so viele Fern-GUIs angemeldet, wie sie zulässt.',
+                              'As many remote GUIs as the station allows are logged in already.',
+                              'Er zijn al zoveel GUI\'s op afstand aangemeld als het station toelaat.',
+                              'Autant de GUI distantes que la station en admet sont déjà connectées.',
+                              'U stanice je už přihlášeno tolik vzdálených GUI, kolik dovoluje.',
+                              'W stacji zalogowano już tyle zdalnych GUI, ile dopuszcza.',
+                              'Já estão ligadas tantas GUI remotas quantas a estação permite.',
+                              'Sono già collegate tante GUI remote quante la stazione ne ammette.',
+                              'На станции уже вошло столько удалённых GUI, сколько она допускает.',
+                              'На станції вже увійшло стільки віддалених GUI, скільки вона допускає.',
+                              'Ya hay tantas GUI remotas conectadas como admite la estación.'),
     'rcon_err_no_conn': ('Keine Verbindung zur Station.', 'No connection to the station.',
                          'Geen verbinding met het station.', 'Pas de connexion à la station.',
                          'Žádné spojení se stanicí.', 'Brak połączenia ze stacją.', 'Sem ligação à estação.',
