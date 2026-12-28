@@ -131,7 +131,7 @@ class TestDataListener(unittest.TestCase):
             states = [p.start() for p in ports]
             self.assertEqual(states.count(ip_servers.LISTENING), ip_servers.DATA_PORTS_MAX)
             self.assertEqual(ports[-1].reason, 'too_many')
-            for bad in (0, 70000, True, 'x'):
+            for bad in (0, 22, 1023, 70000, True, 'x'):
                 d = ip_servers.DataListener('ftp', bad, self.data.open)
                 self.assertEqual((d.start(), d.reason), (ip_servers.ERROR, 'no_port'))
         self.assertTrue(log.called)

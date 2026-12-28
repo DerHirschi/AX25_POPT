@@ -11,7 +11,7 @@ sender stays the real NET/ROM address (no NAT), so bans, rates and "local" (loop
                             on tick) while the address is not there (popt0 down, EADDRNOTAVAIL)
     DataListener(owner, port, open_fn, close_fn)   PRIO 145 (ftp_ipoax25.md §2): a data port of a server (passive
                             FTP) on kernel.ip, bound only while the owner's SecondListener listens; at most
-                            DATA_PORTS_MAX per owner, never a port of another listener
+                            DATA_PORTS_MAX per owner, never a port of another listener, never below 1024
     data_ports_listening()  the data ports listening right now (the router opens them with the owner's port)
     tick_all()              the core tasker every 10 s: switches, a changed target, retries (owners first)
     state()                 popt0 and every listener, for the status (local only: it holds addresses)
@@ -52,6 +52,7 @@ _lock = threading.RLock()
 _listeners = {}         # name -> SecondListener
 _data = {}              # (owner, port) -> DataListener
 DATA_PORTS_MAX = 4      # data ports per owner (ftp_server.DATA_PORTS_MAX)
+DATA_PORT_MIN = 1024    # a data port below it is refused
 
 
 def set_provider(fnc):
@@ -405,8 +406,8 @@ class DataListener:
         return owner.bound
 
     def _refusal(self, owner_bound) -> str:
-        if not 0 < self.port < 65536:
-            return 'no_port'
+        if not DATA_PORT_MIN <= self.port < 65536:
+            return 'no_port'        # never a system port (22, 25, 80 ...) on kernel.ip (SECURITY>CORE-123 KANN 1)
         if self.port == owner_bound[1]:
             return 'port_taken'
         with _lock:

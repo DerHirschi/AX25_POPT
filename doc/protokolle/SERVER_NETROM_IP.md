@@ -66,7 +66,7 @@ moves an open port and never points the kernel side into the LAN (SECURITY>CORE-
 - `DataListener(owner, port, open_fn, close_fn)` (PRIO 145, FILETRANSFER>CORE-4): a data port of a server (the
   passive FTP data connection) on `kernel.ip`. It binds only while the owner's `SecondListener` listens, on the
   owner's address, and closes when the owner stops (at once) or no longer listens (on the next tick). Refused
-  (`error`, one WARNING): port outside 1–65535 (`no_port`), the owner's port or a port of another listener
+  (`error`, one WARNING): port outside 1024–65535 (`no_port`, never a system port; SECURITY>CORE-123 KANN 1), the owner's port or a port of another listener
   (`port_taken`), more than `DATA_PORTS_MAX` (4) per owner (`too_many`). Same states and interface as
   `SecondListener` (`start`, `stop(forget)`, `tick`, `snapshot`). Who may connect there is the server's decision
   (FTP: only the sender of the control connection while a passive command waits, 60 s).
