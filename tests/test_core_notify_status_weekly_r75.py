@@ -208,3 +208,48 @@ class TestWeekly(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPreviewAndTexts(unittest.TestCase):
+    def test_preview_period_follows_the_form(self):
+        cfg = {'status_report': {'enabled': True, 'interval': 'monthly'}}
+        now = datetime(2027, 1, 6, 12).timestamp()
+        job = sr.StatusReportJob(lambda: cfg, None, lambda: None, clock=lambda: now, threaded=False)
+        self.assertEqual(job.preview_period(), (2026, 12))
+        self.assertEqual(job.preview_period('weekly'), (2026, 53, 'W'))
+        self.assertEqual(job.preview_period('monthly'), (2026, 12))
+
+    def test_preview_query_interval(self):
+        from core.notify import notify_ui_port as nu
+        seen = []
+
+        class Job:
+            def preview_period(self, interval=None):
+                seen.append(interval)
+                return (2026, 53, 'W')
+
+            def build(self, period, note=None, dist=None):
+                return 'S', 'T'
+        orig = sr._current
+        try:
+            sr.set_current_job(Job())
+            self.assertTrue(nu._report_preview(None, '', '', 'weekly')['ok'])
+            self.assertTrue(nu._report_preview(None, '', '')['ok'])
+            self.assertEqual(seen, ['weekly', None])
+            with self.assertRaises(ValueError):
+                nu._report_preview(None, '', '', 'daily')
+        finally:
+            sr.set_current_job(orig)
+
+    def test_interval_texts_in_11_languages(self):
+        from gui.settings import notify_model as nm
+        path = 'notify.status_report.interval'
+        labels = {nm.label(path, lang) for lang in range(11)}
+        self.assertEqual(len([nm.help_text(path, lang) for lang in range(11)]), 11)
+        self.assertGreaterEqual(len(labels), 5)
+        for lang in range(11):
+            values = [v for v, _t in nm.choices(path, lang)]
+            self.assertEqual(values, ['monthly', 'weekly'])
+            self.assertTrue(all(t for _v, t in nm.choices(path, lang)))
+        self.assertEqual(nm.choices(path, 7)[1][1], 'settimanale')
+        self.assertEqual(nm.label(path, 1), 'Interval')

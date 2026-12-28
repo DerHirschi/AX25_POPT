@@ -25,7 +25,7 @@ from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, 
                             clean_dist, clean_topic, normalize_notify_cfg, split_calls, sysop_of, valid_call,
                             valid_token)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
-from cfg.notify_category_tr import CATEGORY_TR
+from cfg.notify_category_tr import CATEGORY_TR, FIELD_TR
 
 KEEP = object()                 # collect(token=KEEP): the stored token stays
 DELETE = ''                     # collect(token=DELETE): the stored token is removed
@@ -61,17 +61,25 @@ def entry(path: str) -> dict:
     raise KeyError(path)
 
 
+def _tr(texts, lang: int):
+    """ the text of language index 2..10 from a FIELD_TR tuple, None if there is none """
+    i = lang - 2 if isinstance(lang, int) else -1
+    return texts[i] if texts and 0 <= i < len(texts) and texts[i] else None
+
+
 def label(path: str, lang: int) -> str:
-    return text_of(entry(path)['label'], lang)
+    return _tr(FIELD_TR.get(path, {}).get('label'), lang) or text_of(entry(path)['label'], lang)
 
 
 def help_text(path: str, lang: int) -> str:
-    return text_of(entry(path)['help'] or entry(path)['label'], lang)
+    return (_tr(FIELD_TR.get(path, {}).get('help'), lang)
+            or text_of(entry(path)['help'] or entry(path)['label'], lang))
 
 
 def choices(path: str, lang: int) -> list:
     """ [(value, text)] of a choice entry """
-    return [(value, text_of(texts, lang)) for value, texts in entry(path)['choices']]
+    tr = FIELD_TR.get(path, {}).get('choices', {})
+    return [(value, _tr(tr.get(value), lang) or text_of(texts, lang)) for value, texts in entry(path)['choices']]
 
 
 def group_title(group: str, lang: int) -> str:

@@ -270,7 +270,8 @@ class NotifySettings(SettingsTab):
             return                          # one preview at a time
         job = core_link.query_then(self, 'notify.report_preview', self._preview_done,
                                    note=self._note_text()[:nm.REPORT_NOTE_MAX],
-                                   dist=self._vars['report_dist'].get().strip()[:nm.REPORT_DIST_MAX])
+                                   dist=self._vars['report_dist'].get().strip()[:nm.REPORT_DIST_MAX],
+                                   interval=self._interval_value())
         if not job:
             self._preview_info('notify_report_no_core')
             return

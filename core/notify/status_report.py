@@ -798,8 +798,10 @@ class StatusReportJob:
         data['dist'] = cfg['dist'] if dist is None else dist
         return render(data, self._lang(), now=self._clock())
 
-    def preview_period(self) -> tuple:
-        return prev_period(datetime.fromtimestamp(self._clock()), self.cfg()['interval'] == 'weekly')
+    def preview_period(self, interval: str = None) -> tuple:
+        """ interval: the one of the form (PRIO 129 e), None = the stored one """
+        interval = interval or self.cfg()['interval']
+        return prev_period(datetime.fromtimestamp(self._clock()), interval == 'weekly')
 
     def run(self, period: tuple) -> bool:
         cfg = self.cfg()
