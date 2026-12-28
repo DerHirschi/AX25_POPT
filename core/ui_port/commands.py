@@ -623,10 +623,25 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
 ALARMS = ('dx', 'aprs_mail', 'pms_mail', 'pms_fwd', 'tracer', 'diesel')     # the bell: chan.bell_ack
 
 
-def _live_conn(core, ch_id: int):
+CONN_CHANGED = 'the connection on this channel changed'      # P151: a uid given and another connection there
+
+
+def _live_conn(core, ch_id: int, uid: str = '', what: str = '', gen: int = 0):
+    """ the connection of the channel; uid / gen given (P151): only if it is that one - else JobFailed
+    CONN_CHANGED and a WARNING (the command was meant for a connection that left the channel: twin repair, move,
+    reconnect; gen tells a reconnect of the same pair from the first connection, core/ui_port/conn_gen.py) """
     conn = core.get_all_connections().get(ch_id)
     if conn is None:
         raise LookupError(f'no connection on channel {ch_id}')
+    if uid or gen:
+        from core.ui_port.conn_gen import gen as conn_gen
+        now = str(getattr(conn, 'uid', '') or '')
+        if (uid and now != str(uid)) or (gen and conn_gen(conn) != gen):
+            from cfg.log_helpers import log_throttled, safe_text
+            log_throttled(logger, logging.WARNING, ('ui_conn_changed', what, ch_id),
+                          f"UI commands: {what or 'command'} for channel {ch_id} refused: meant for "
+                          f"{safe_text(str(uid), 80)}, the channel holds {safe_text(now, 80)} now")
+            raise JobFailed(f'{CONN_CHANGED} (channel {ch_id})')    # JobFailed: the reason reaches a net client
     return conn
 
 

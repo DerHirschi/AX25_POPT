@@ -15,6 +15,16 @@ from core import auto_login_gate
 from core.boxmail.hub import boxmail_tap
 from cli.conv_detect import conv_tap
 
+
+def _ch_of(conn) -> int:
+    """ P151: the channel of a QSO line when it is written (core/ui_port/streams.pump_qso files it there, also when
+        the connection moved before the pump) """
+    try:
+        return int(conn.ch_index or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
 # conn_disco(): text still in the session buffers (BBS 'FQ', CLI quit text) goes out first,
 # DISREQ follows. If the circuit cannot take it in this time, disconnect anyway.
 L4_DISC_FLUSH_MAX = 60.0    # s
@@ -492,17 +502,17 @@ class NetRomL4Session:
             return
         boxmail_tap(self, 'TX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'TX', data)         # PRIO 113: converse mark of the channel button
-        self.rx_tx_buf_guiData.buffer_write(('TX', data))
+        self.rx_tx_buf_guiData.buffer_write(('TX', data, _ch_of(self)))
 
     def _send_gui_QSO_rx(self, data: bytes):
         if self.ft_obj or self.pipe:
             return
         boxmail_tap(self, 'RX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'RX', data)         # PRIO 113: converse mark of the channel button
-        self.rx_tx_buf_guiData.buffer_write(('RX', data))
+        self.rx_tx_buf_guiData.buffer_write(('RX', data, _ch_of(self)))
 
     def _send_gui_QSO_sysMsg(self, data: str):
-        self.rx_tx_buf_guiData.buffer_write(('SYS', data))
+        self.rx_tx_buf_guiData.buffer_write(('SYS', data, _ch_of(self)))
 
     def send_sys_Msg_to_gui(self, data: str):
         if not data:
@@ -514,7 +524,7 @@ class NetRomL4Session:
         tag = TAG_QSO_PRP_STATUS_TX if tx else TAG_QSO_PRP_STATUS_RX
         if no_eol:
             data = '\n' + data
-        self.rx_tx_buf_guiData.buffer_write((tag, data))
+        self.rx_tx_buf_guiData.buffer_write((tag, data, _ch_of(self)))
 
     def rx_to_link(self, data: bytes) -> bool:
         """Routing worker: bytes for a linked AX.25 connection (bridge, downlink, 'C <node>') go

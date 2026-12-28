@@ -48,6 +48,16 @@ from fnc.loc_fnc import locator_distance
 from core.boxmail.hub import boxmail_tap
 from cli.conv_detect import conv_tap
 
+
+def _ch_of(conn) -> int:
+    """ P151: the channel of a QSO line when it is written (core/ui_port/streams.pump_qso files it there, also when
+        the connection moved before the pump) """
+    try:
+        return int(conn.ch_index or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
 AXIP_IRTT_MIN    = 500
@@ -1833,9 +1843,7 @@ class AX25Conn:
             return
         boxmail_tap(self, 'TX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'TX', data)         # PRIO 113: converse mark of the channel button
-        self.rx_tx_buf_guiData.buffer_write(
-            ('TX', data)
-        )
+        self.rx_tx_buf_guiData.buffer_write(('TX', data, _ch_of(self)))
 
 
     def _send_gui_QSO_rx(self, data: bytes):
@@ -1844,15 +1852,11 @@ class AX25Conn:
             return
         boxmail_tap(self, 'RX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'RX', data)         # PRIO 113: converse mark of the channel button
-        self.rx_tx_buf_guiData.buffer_write(
-            ('RX', data)
-        )
+        self.rx_tx_buf_guiData.buffer_write(('RX', data, _ch_of(self)))
 
     def _send_gui_QSO_sysMsg(self, data: str):
         """ Sys Msg to QSO with Timestamp """
-        self.rx_tx_buf_guiData.buffer_write(
-            ('SYS', data)
-        )
+        self.rx_tx_buf_guiData.buffer_write(('SYS', data, _ch_of(self)))
 
     def send_sys_Msg_to_gui(self, data: str):
         """ to QSO Connect Status (Link Setup, Disconnected, ...)"""
@@ -1873,9 +1877,7 @@ class AX25Conn:
 
         if no_eol:
             data = '\n' + data
-        self.rx_tx_buf_guiData.buffer_write(
-            (tag, data)
-        )
+        self.rx_tx_buf_guiData.buffer_write((tag, data, _ch_of(self)))
 
     #############################
     # Crone

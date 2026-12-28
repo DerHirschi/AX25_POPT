@@ -41,9 +41,10 @@ RESULTS_WAITING_MAX = 2     # job_done with a slow query's result waiting unread
 # Event kinds and their fields (WEB>CORE-5 W5). Fields are plain data. Optional fields in brackets in the comment.
 KINDS = {
     'alarm':           ('name', 'on'),                      # [ch_id, text] for name='bell'
-    'sysmsg':          ('text', 'target'),                  # target 'monitor'|'qso', [ch_id] for qso
+    'sysmsg':          ('text', 'target'),                  # target 'monitor'|'qso', [ch_id] for qso; [uid, gen]
+                                                            # of the connection it is about (P151)
     'channel_changed': ('what',),                           # 'status'|'buttons'|'channel'
-    'livepath':        ('ch_id',),                          # node, port_id, path | reset=True
+    'livepath':        ('ch_id',),                          # node, port_id, path | reset=True [uid, gen: P151]
     'port_block_hit':  ('port_id',),
     'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
                                                                 # the Tk window shows none on purpose; [result]

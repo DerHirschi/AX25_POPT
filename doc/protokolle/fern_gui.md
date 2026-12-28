@@ -59,6 +59,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - `idle_minutes` hat beim Listener `gui` keine Wirkung. Eine Anmeldung endet nach `idle_s` ohne Anfrage, spätestens
   nach `max_s`. Nur in der Konfigurationsdatei, nicht auf der Seite: `login_deadline_s` (Standardwert 10 s),
   `max_body` (256 KiB), `keepalive` (960 s) und `idle_minutes` (15, ohne Wirkung, `idle_s` gilt).
+- Kanalwechsel (P151, §6.6a): Kanalzeilen, QSO-Einträge und „*** Disconnected“ tragen `uid` und `gen` der
+  Verbindung. Eine QSO-Zeile bleibt auf dem Kanal, auf dem sie geschrieben wurde. `chan.send` und
+  `chan.disconnect` mit `uid`/`gen` lehnt der Kern ab, wenn inzwischen eine andere Verbindung auf dem Kanal ist.
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -630,6 +633,26 @@ another connection), then steps 2–5; with `seq` of the tail no event is lost, 
   - `monitor` from role operator (it shows AXIP, Telnet and TCP traffic that is not public); entries of ports
     that are not radio only from admin.
   - Both with the throttle above.
+
+### 6.6a Which connection a line, a channel row or a command belongs to (P151, R75)
+
+A channel can change its connection between two reads (twin repair, channel move, a reconnect). The GUI files
+by the connection, not by the channel number alone:
+
+- `uid`: the AX.25 call chain (`from:to[:via]`, the key frames find their connection by) or the L4 session id.
+  The same pair on a reconnect, or on two ports, has the same uid.
+- `gen` (int > 0): this connection object, unique for the life of the core process (`core/ui_port/conn_gen.py`).
+  A reconnect of the same pair gets a new gen. 0 = unknown.
+- The `channels` snapshot rows carry `uid` and `gen`; every `qso` entry carries `uid` and `gen`; the `qso`
+  answer carries `uid` / `gen` of the connection on the channel now (a new one: the window starts again).
+- A QSO line is filed on the channel it was written on (the connection stores its channel with each line):
+  lines of a connection that moved stay on the old channel, the next lines go to the new one. The core logs a
+  WARNING when it files lines on another channel than the one the connection sits on now.
+- `chan.send` and `chan.disconnect` take optional `uid` (str) and `gen` (int) - the connection the user typed
+  for. Another connection on the channel by now: refused with `the connection on this channel changed (channel
+  N)` and a WARNING; nothing is sent, nothing ends. Without them as before.
+- `sysmsg` (`*** Disconnected ...`) and `livepath` with `reset` carry `uid` and `gen` of the connection that
+  ended: the event can come after the channel holds the next connection (the core logs a WARNING then).
 
 ### 6.7 The client: `NetClient` (R71, `core/ui_port/net/client.py`, GUI>WEB-11 / WEB>GUI-9)
 

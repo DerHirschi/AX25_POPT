@@ -26,10 +26,14 @@ such a client only for those (events.Subscription._channel_ok); monitor and qso.
 Tk-free (Python >= 3.8).
 """
 import datetime
+import logging
 import threading
 import time
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from core.ui_port.commands import command
+from core.ui_port.conn_gen import gen as conn_gen
 from core.ui_port.jobs import JobFailed
 from core.ui_port.dualport import SeqRing, mon_distances, mon_pacsat
 from core.ui_port.queries import query
@@ -132,20 +136,33 @@ class Streams:
             if not ch_id or buf is None or buf.is_empty:
                 continue
             uid = str(getattr(conn, 'uid', '') or '')
-            entries = []
+            gen = conn_gen(conn)
+            if _ch(getattr(conn, 'ch_index', 0)) != int(ch_id):
+                # P151 diagnosis: the table and the connection disagree (moved between the scan and now)
+                log_throttled(logger, logging.WARNING, ('qso_pump_ch', int(ch_id)),
+                              f'UI streams: channel {ch_id} holds {uid}, which says channel '
+                              f'{getattr(conn, "ch_index", "?")} - its lines go to the channel they were written on')
+            by_ch = {}
             for item in buf.buffer_read_all():
                 try:
                     tag, data = item[0], item[1]
                 except (TypeError, IndexError):
                     continue
-                entry = {'dir': _qso_dir(tag), 'uid': uid, 'time': now}
+                # P151: the channel the line was written on (a third field since R75); 0 or none: this channel
+                written = _ch(item[2]) if len(item) > 2 else 0
+                target = written or int(ch_id)
+                entry = {'dir': _qso_dir(tag), 'uid': uid, 'gen': gen, 'time': now}
                 if isinstance(data, (bytes, bytearray)):
                     entry['raw'] = bytes(data).hex()
                 else:
                     entry['text'] = str(data)
-                entries.append(entry)
-            if entries:
-                self.qso_ring(int(ch_id)).extend(entries)
+                by_ch.setdefault(target, []).append(entry)
+            for target, entries in by_ch.items():
+                if target != int(ch_id):
+                    log_throttled(logger, logging.WARNING, ('qso_pump_moved', target, int(ch_id)),
+                                  f'UI streams: {len(entries)} line(s) of {uid} written on channel {target}, the '
+                                  f'connection is on channel {ch_id} now - kept on channel {target}')
+                self.qso_ring(target).extend(entries)
                 n += len(entries)
         return n
 
@@ -162,6 +179,13 @@ class Streams:
         if self.mon_on and seq != self._told.get(('mon', None)):
             self._told[('mon', None)] = seq
             events.publish('mon_new', seq=seq)
+
+
+def _ch(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _qso_dir(tag) -> str:
@@ -256,11 +280,13 @@ def _qso(core, client, ch_id, since):
     got = st.qso_ring(ch_id).read(since)
     now = conn if conn is not None else core.get_all_connections().get(ch_id)
     # G2 (GUI>CORE-27): the connection there now - a new uid means a new QSO, the window starts again
-    got = dict(got, uid=str(getattr(now, 'uid', '') or '') if now is not None else '')
+    got = dict(got, uid=str(getattr(now, 'uid', '') or '') if now is not None else '',
+               gen=conn_gen(now))       # P151: a reconnect of the same pair has the same uid, a new gen
     if conn is not None:
-        uid = str(getattr(conn, 'uid', '') or '')
+        uid, gen = str(getattr(conn, 'uid', '') or ''), conn_gen(conn)
         got = dict(got, dropped=0,     # how much of other connections there was: not said either
-                   entries=[e for e in got.get('entries', ()) if uid and e.get('uid') == uid])
+                   entries=[e for e in got.get('entries', ()) if uid and e.get('uid') == uid
+                            and e.get('gen', gen) == gen])
     return got
 
 

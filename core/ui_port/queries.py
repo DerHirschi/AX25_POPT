@@ -636,10 +636,16 @@ def _conn_row(ch_id, conn) -> dict:
         'port_name': str(getattr(conn, 'port_name', '') or ''),
         # GUI>KOORDINATION-301 (3): the QSO lines of a connection without channel/channel_detail jobs
         'uid': str(getattr(conn, 'uid', '') or ''),
+        'gen': _conn_gen(conn),         # P151: this connection object (a reconnect of the same pair: a new gen)
         'incoming': _incoming(conn),
         # PRIO 113 (R75): the remote station in a converse - 'detected' (its node), 'here' (ours), '' none
         'conv': conv_state(conn),
     }
+
+
+def _conn_gen(conn) -> int:
+    from core.ui_port.conn_gen import gen
+    return gen(conn)
 
 
 def _incoming(conn):

@@ -48,14 +48,16 @@ def _check_encoding(name: str):
 # not); a client below admin gets the
 # stricter rule and the limits of core/ui_port/net_chan.py there (commands.check_writable), admin as before
 @command('chan.send', role='operator', local_only=False,
-         args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True)}, with_client=True)
-def _chan_send(core, client, ch_id, text, encoding, use_prp):
+         args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True), 'uid': (str, ''),
+               'gen': (int, 0)}, with_client=True)
+def _chan_send(core, client, ch_id, text, encoding, use_prp, uid='', gen=0):
     """ text from the input field to the station of a channel, in its encoding (UserDB); below admin only on its
     own or incoming connections (commands.check_writable; from the net: net_chan, with the byte limit). The text
-    goes out as it is: no variables or macros are expanded here """
+    goes out as it is: no variables or macros are expanded here. uid / gen (P151): the connection the text was
+    typed for (channels snapshot); another one on the channel by now - refused, never sent to it """
     if len(text) > MAX_TEXT:
         raise ValueError(f'text longer than {MAX_TEXT}')
-    conn = _live_conn(core, ch_id)
+    conn = _live_conn(core, ch_id, uid, 'chan.send', gen)
     enc = _encoding(conn, encoding)
     _check_encoding(enc)
     data = text.replace('\n', '\r').encode(enc, 'ignore')
@@ -84,11 +86,13 @@ def _ui_send(core, port_id, own_call, dest, text, cmd, poll, pid):
                            pid=pid)
 
 
-@command('chan.disconnect', role='operator', local_only=False, args={'ch_id': int}, with_client=True)
-def _chan_disconnect(core, client, ch_id):
+@command('chan.disconnect', role='operator', local_only=False, args={'ch_id': int, 'uid': (str, ''), 'gen': (int, 0)},
+         with_client=True)
+def _chan_disconnect(core, client, ch_id, uid='', gen=0):
     """ disconnects the connection of a channel; below admin only its own or incoming connections (ending a
-    forward or sysop session were sabotage, KOORDINATION R71) """
-    conn = _live_conn(core, ch_id)
+    forward or sysop session were sabotage, KOORDINATION R71). uid (P151): only that connection - a newer one on
+    the channel is refused, never ended """
+    conn = _live_conn(core, ch_id, uid, 'chan.disconnect', gen)
     check_writable(core, client, conn, ch_id, 'chan.disconnect')
     conn.conn_disco()
 
