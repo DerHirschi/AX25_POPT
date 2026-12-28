@@ -39,6 +39,7 @@ from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
 WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
@@ -124,7 +125,6 @@ class ConfigTab(ttk.Frame):
         side.pack(side=tk.RIGHT, fill=tk.Y, padx=4, pady=4)
         btn = ttk.Frame(side)
         btn.pack(side=tk.TOP, fill=tk.X)
-        self._build_stability(side)
         check = ttk.LabelFrame(side, text=s('rt_cfg_check'))
         check.pack(side=tk.TOP, fill=tk.BOTH, expand=True, pady=(6, 0))
         self._check = tk.Text(check, width=26, height=5, wrap=tk.WORD, font='TkFixedFont')
@@ -256,14 +256,13 @@ class ConfigTab(ttk.Frame):
         self._build_beacon(frame)
 
     def _build_stability(self, frame):
-        """ PRIO 96 9.2 (frame: the right column): routing.stability.mode and .trusted - shown to all, changed by a
-        local admin only (9.4), saved with the routing config like the other keys; the other stability keys stay in
-        the parameter list """
+        """ PRIO 96 9.2: routing.stability.mode and .trusted - shown to all, changed by a local admin only (9.4),
+        saved with the routing config like the other keys; the other stability keys stay in the parameter list.
+        PRIO 124 (user 28.12.): in the Autorouting tab below the filter - in the right column beside the save
+        buttons it looked like a part of every sub tab (IP ...); the parameter tab has no free height at 1280x720 """
         s = self._getTabStr
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=4)
-        # in the right column (save buttons, check list): the parameter tab has no free height at 1280x720 (RU/PL,
-        # +10 % fonts: 6-70 px too high below the boxes, 220 px too wide beside them); the check list gives way
-        box.pack(side=tk.TOP, fill=tk.X, pady=(6, 0))
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(4, 2))
+        box.pack(side=tk.TOP, fill=tk.X, pady=(4, 0))     # tight: 10 % wider fonts at 1280x720 (fit test)
         box.columnconfigure(1, weight=1)
         ttk.Label(box, text=s('rt_cfg_stab_mode')).grid(row=0, column=0, sticky='w', padx=2, pady=1)
         self._stab_modes = list(stab_model.MODES)
@@ -272,11 +271,12 @@ class ConfigTab(ttk.Frame):
         self._stab_mode.grid(row=0, column=1, sticky='w', padx=4)
         self._stab_mode.bind('<<ComboboxSelected>>', lambda _e: self._mark())
         info_icon(box, s('rt_cfg_stab_hint')).grid(row=0, column=2, sticky='e')
-        ttk.Label(box, text=s('rt_cfg_stab_trusted')).grid(row=1, column=0, columnspan=3, sticky='w', padx=2)
+        # label and entry on one row: the column below the filter has no height for a third (FR, 10 % fonts)
+        ttk.Label(box, text=s('rt_cfg_stab_trusted')).grid(row=1, column=0, sticky='w', padx=2, pady=1)
         self._stab_trusted = tk.StringVar(self)
         trace_owned(self, self._stab_trusted, 'write', lambda *_a: self._mark())
         self._stab_entry = ttk.Entry(box, textvariable=self._stab_trusted, width=20)
-        self._stab_entry.grid(row=2, column=0, columnspan=3, sticky='we', padx=2, pady=(0, 2))
+        self._stab_entry.grid(row=1, column=1, columnspan=2, sticky='we', padx=4, pady=1)
         self._stab_edit = stab_model.can_edit(ui_client_of(self._win))
         if not self._stab_edit:
             self._stab_mode.state(['disabled'])
@@ -714,8 +714,11 @@ class ConfigTab(ttk.Frame):
             ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
-        limits = ttk.LabelFrame(row, text=s('rt_auto_filter'), padding=6)
-        limits.pack(side=tk.LEFT, anchor='n', padx=8)
+        column = ttk.Frame(row)
+        column.pack(side=tk.LEFT, anchor='n', padx=8)
+        limits = ttk.LabelFrame(column, text=s('rt_auto_filter'), padding=6)
+        limits.pack(side=tk.TOP, fill=tk.X)
+        self._build_stability(column)       # PRIO 124: routing as a whole, not a part of every sub tab
         self._auto_vals = {}
         for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
@@ -739,13 +742,13 @@ class ConfigTab(ttk.Frame):
             lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
             param_tip(pt.auto_key(key), lock)
             self._auto_locks[key] = var
-        ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=380,
+        ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
         locator = POPT_CFG.get_guiCFG_locator()
-        self._auto_loc = ttk.Label(limits, wraplength=380, justify=tk.LEFT,
+        self._auto_loc = ttk.Label(limits, wraplength=WRAP_AUTO, justify=tk.LEFT,
                                    text=s('rt_auto_locator').format(loc=locator) if locator
                                    else s('rt_auto_no_locator'))
-        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(3, 0))
         if not locator:
             self._auto_loc.configure(foreground=palette(self)['wait'])
 
