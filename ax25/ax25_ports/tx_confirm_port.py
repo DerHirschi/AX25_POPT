@@ -193,6 +193,36 @@ class TxConfirmPortMixin:
             logger.debug(f"Port {self.port_id}: channel_busy_s: {ex!r}")
             return None
 
+    def dcd_known(self) -> bool:
+        """ P99 (2): does channel_busy_s() have a source at all (DCD source not 'off', GPIO or a tracker that
+            tells the carrier)? False: None from channel_busy_s says nothing about the channel. Never raises """
+        try:
+            from poptGPIO.edge_service import dcd_source
+            source = dcd_source(getattr(self, '_port_cfg', None))
+            if source == 'off':
+                return False
+            if source == 'gpio':
+                return True
+            tracker = self._txc
+            return tracker is not None and callable(getattr(tracker, 'channel_busy', None))
+        except Exception as ex:     # noqa: BLE001  read only: no source known
+            logger.debug(f"Port {self.port_id}: dcd_known: {ex!r}")
+            return False
+
+    def link_timing_stats(self) -> list:
+        """ P99 (2) (DEV-Direwolf, timing advice): per link of this port one dict of ax25.ax25_l3.link_timing.stats -
+            call, answers_s (last 50 answer times from the end of our transmission, 'ptt' only), i_sent, repeats,
+            polls_t1, rr_in_busy (only with a DCD source), maxframe, paclen. Read only, no timer changes; a link
+            that cannot be read is left out """
+        from ax25.ax25_l3 import link_timing
+        out = []
+        for conn in list(dict(getattr(self, 'connections', None) or {}).values()):
+            try:
+                out.append(link_timing.stats(conn))
+            except Exception as ex:     # noqa: BLE001  a half built link: left out (read only)
+                logger.debug(f"Port {self.port_id}: link_timing_stats: {ex!r}")
+        return out
+
     def _txc_deliver(self):
         """ port thread (port loop round): the tracker's results to the links """
         tracker = self._txc

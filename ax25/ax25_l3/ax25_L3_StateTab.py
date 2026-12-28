@@ -248,10 +248,15 @@ class DefaultStat(object):
                 pass                                # TX confirmation rule 6: the T1 anchor is still at the TNC
             elif time.time() > t1:
                 diag = self._ax25conn.__dict__.get('diag')
-                if diag is None:
-                    self._t1_fail()
-                else:
-                    self._diag_t1(diag, t1)
+                firing = self._ax25conn.__dict__
+                firing['_t1_firing'] = bool(t1)     # P99 (2): a poll now is one because T1 ran out (link_timing)
+                try:
+                    if diag is None:
+                        self._t1_fail()
+                    else:
+                        self._diag_t1(diag, t1)
+                finally:
+                    firing['_t1_firing'] = False
             if time.time() > self._ax25conn.t3 and not getattr(self, '_left', False):
                 # R41: not when T1 just changed the state (its poll already went out; before, a T1 poll and a
                 # T3 poll went out in the same tick). The new state sees T3 at its next cron
