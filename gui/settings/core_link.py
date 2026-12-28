@@ -235,6 +235,9 @@ def call_result(win, name: str, done, /, **args) -> tuple:
 
     def cancel():
         done(False, f'{ui_access.STEP_UP}: {name}: no password given', None)
+    refused = ui_access.command_refused_before(client, name)
+    if refused:
+        return 0, refused       # PRIO 137: not offered to this login (core only) - not sent each tick, no audit flood
     guarded = ui_access.guard_step_up(owner, done, retry)
     ticket = ui_access.call_async_try(owner, client, name, args, guarded, retry, cancel)  # R68 (5.2b): no wait
     if ticket:
@@ -246,6 +249,7 @@ def call_result(win, name: str, done, /, **args) -> tuple:
         if ui_access.needs_step_up(ex) and ui_access.ask_step_up(win, retry, cancel):     # over the settings window
             return ui_access.STEP_UP_PENDING, ''
         # R65 (GUI-2): throttled - a closed client refuses every tick (notify.popup_take each second, no end)
+        ui_access.note_command_refused(client, name, ex)
         log_throttled(logger, logging.WARNING, ('settings_refused', name, str(ex)),
                       f"Settings: {name} refused: {ex}")
         return 0, str(ex)

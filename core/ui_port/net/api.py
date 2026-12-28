@@ -127,6 +127,18 @@ def _query_names(role: str) -> list:
         return []
 
 
+def _command_names(role: str) -> list:
+    """ PRIO 137: the commands this login may send (core/ui_port/commands.names_for): the remote GUI sends no other
+    (no clock-driven refusal, no audit line each tick); [] if the table cannot be read (the GUI then takes its own
+    base table, the core checks each command by itself anyway) """
+    try:
+        from core.ui_port.commands import names_for
+        return names_for('net', role)
+    except Exception as ex:     # noqa: BLE001 - a login never fails on the list
+        logger.warning(f'GUI listener: command list not built ({ex!r})')
+        return []
+
+
 def _status_of(ex) -> int:
     if isinstance(ex, GuiError):
         return ex.status
@@ -392,7 +404,7 @@ class GuiApi:
         return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
                 'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
-                'queries': _query_names(role)}
+                'queries': _query_names(role), 'commands': _command_names(role)}
 
     # ------------------------------------------------------------------ the other ways
     def request(self, way: str, token, body, conn_key, ip: str, query: dict = None, still_bound=None) -> tuple:

@@ -310,6 +310,7 @@ class NetClient(UiClient):
         self.client_id = ''
         self.remote_system = False
         self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
+        self.command_names = None               # PRIO 137: commands the core lets this login send (login answer)
         self.state = 'closed'
         self.why = ''
         self._since = time.time()
@@ -424,6 +425,9 @@ class NetClient(UiClient):
             self.remote_system = answer.get('remote_system') is True
             names = answer.get('queries')
             self.query_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else None
+            names = answer.get('commands')
+            self.command_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) \
+                else None
             self._seq, self._versions = 0, {}
         try:
             self._attach(gen, answer.get('ticket'))
@@ -534,17 +538,20 @@ class NetClient(UiClient):
         if not isinstance(reveal, bool):
             raise TypeError('reveal must be a bool')
         q = queries.QUERIES.get(name)
-        if q is None:
+        offered = self.query_names
+        if q is None and not (isinstance(offered, frozenset) and name in offered):
             log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
                           "NetClient: query_async '(unregistered)' refused: unknown query")
             return 0
         # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
-        # round must not let it run out), never shorter than one request
-        deadline = queries.SLOW_DEADLINE_S if q.slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
+        # round must not let it run out), never shorter than one request. PRIO 137: an area query this process does
+        # not know (only in the login's list) may be slow: the long deadline
+        slow = q.slow if q is not None else True
+        deadline = queries.SLOW_DEADLINE_S if slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
         ticket = self._tickets.new(name, done, owner, deadline)
         if not ticket:
-            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', q.name),
-                          f"NetClient: '{q.name}' refused: too many open queries")
+            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', name),
+                          f"NetClient: '{name}' refused: too many open queries")
             return 0
         body = {'name': name, 'args': dict(args or {}), 'async': True}
         if reveal:
@@ -619,7 +626,9 @@ class NetClient(UiClient):
     def call_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False) -> int:
         if not isinstance(reveal, bool):
             raise TypeError('reveal must be a bool')
-        if name not in commands.COMMANDS:
+        offered = self.command_names
+        if name not in commands.COMMANDS and not (isinstance(offered, frozenset) and name in offered):
+            # PRIO 137: an area command is in the login's list (this process has only the base table)
             log_throttled(logger, logging.WARNING, ('ui_call_async_refused', 'net', '(unregistered)'),
                           "NetClient: call_async '(unregistered)' refused: unknown command")
             return 0

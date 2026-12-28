@@ -13,7 +13,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from gui.guiMain.ui_access import _collector_of
+from gui.guiMain.ui_access import _collector_of, remote
 from gui.guiToplevelBase import set_popt_icon
 from gui.notify_popup_model import PopupList
 from gui.settings import core_link
@@ -33,6 +33,8 @@ _busy = {'job': 0, 'ticks': 0, 'asked': None}   # the notify.popup_take in fligh
 def tasker(master):
     """ GUI tasker (1 s): ask the core for new notifications (notify.popup_take, R62b). Never raises.
         master: the main window object (it carries the core's client); the popup opens on its Tk root main_win """
+    if remote(master):
+        return      # PRIO 137: notify.popup_take is the core's computer's alone - a remote GUI never asks it each tick
     if _busy['job']:
         _busy['ticks'] += 1
         if _busy['ticks'] < BUSY_TICKS:

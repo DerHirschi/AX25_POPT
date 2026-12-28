@@ -341,7 +341,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
 
 def _host(view: SchemaView, host: Optional[dict], tr):
     node = view.nodes['host']
-    if host is None:
+    if not isinstance(host, dict):      # PRIO 137: None, or redacted for a network client ('***' under key 'host')
         node.state, node.lines = NODATA, [tr('sy_no_data')]
         return
     call = str(host.get('call', ''))

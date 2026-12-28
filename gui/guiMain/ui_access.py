@@ -225,6 +225,9 @@ def _core_call_try(owner, name: str, args: dict, retry=None, cancel=None) -> tup
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
         return 0, NO_CONNECTION
+    refused = command_refused_before(client, name)
+    if refused:
+        return 0, refused               # PRIO 137: not offered to this login - not sent (no round trip, no audit)
     if name in FIRE_AND_FORGET:
         ticket = _fire_and_forget(owner, client, name, args)
         if ticket is not None:
@@ -238,6 +241,7 @@ def _core_call_try(owner, name: str, args: dict, retry=None, cancel=None) -> tup
                 return STEP_UP_PENDING, ''
             if retry is None:
                 ask_step_up(owner)      # the password again; the caller says the command was refused
+        note_command_refused(client, name, ex)
         log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
         return 0, str(ex) or NO_CONNECTION
     return job, '' if job else NO_CONNECTION
@@ -670,7 +674,30 @@ def local_only_refused(client) -> set:
     return client.__dict__.setdefault('_gui_local_only', set())
 
 
-PER_LOGIN = ('_gui_local_only', '_gui_snapshots')
+CORE_ONLY = "only at the core's computer"     # net_admin.CORE_ONLY_TEXT: refused to every network client
+
+
+def command_refused_before(client, name: str) -> str:
+    """ PRIO 137: '' when the command name may go to the core, else why not - a remote GUI does not send a command
+    its login does not offer (NetClient.command_names, the core's commands.names_for; this process has only the base
+    commands in its own table) or one refused as local / core only before in this login. A clock-driven caller
+    (notify.popup_take each second) then costs neither a round trip nor an audit line at the core """
+    if name in getattr(client, '__dict__', {}).get('_gui_cmd_refused', ()):
+        return LOCAL_ONLY
+    names = getattr(client, 'command_names', None)
+    if isinstance(names, frozenset) and name not in names:
+        return LOCAL_ONLY
+    return ''
+
+
+def note_command_refused(client, name: str, why) -> None:
+    """ PRIO 137: a refusal as local / core only is kept for the login (not asked again, forget_login drops it) """
+    text = str(why)
+    if (LOCAL_ONLY in text or CORE_ONLY in text) and hasattr(client, '__dict__'):
+        client.__dict__.setdefault('_gui_cmd_refused', set()).add(name)
+
+
+PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused')
 
 
 def forget_login(client):

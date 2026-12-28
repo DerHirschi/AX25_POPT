@@ -240,6 +240,27 @@ def check_client(core, origin: str, role: str, client):
     return rec
 
 
+def names_for(origin: str, role: str) -> list:
+    """ PRIO 137: the commands a client of this origin and role may send (the checks of check() that need no
+    arguments: role, local_only below admin, the net_admin table's CORE_ONLY); sorted. The remote GUI gets them with
+    its login: its own process has only the base commands in COMMANDS (the core loads the area modules), so its
+    call_async took every area command for unknown. A REMOTE_SYSTEM name stays in the list (the switch may change
+    during the login; the core checks each command anyway) """
+    from core.ui_port import net_admin
+    out = []
+    for name, cmd in COMMANDS.items():
+        try:
+            if role_rank(role) < role_rank(cmd.role):
+                continue
+        except CommandRefused:
+            continue
+        if origin != 'local' and cmd.local_only and net_admin.refusal(cmd, origin, role, probe=True) in (
+                net_admin.LOCAL_TEXT, net_admin.CORE_ONLY_TEXT):
+            continue
+        out.append(name)
+    return sorted(out)
+
+
 def check(origin: str, role: str, name: str, args=None, reveal: bool = False, rec=None) -> tuple:
     """ (Command, checked args) or CommandRefused - nothing runs. local_only from the net (S4, net_admin.py): shut
     below admin; for admin open but for the core's table (CORE_ONLY, REMOTE_SYSTEM, ARG_RULES on the checked

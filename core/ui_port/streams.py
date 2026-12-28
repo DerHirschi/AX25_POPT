@@ -210,11 +210,23 @@ def decode_mon(entry) -> dict:
         return {}
     conf['tx'] = bool(entry.get('tx', False))
     conf['port'] = int(entry.get('port', -1))
-    if entry.get('axip'):
-        conf['axip_add'] = (entry['axip'][0], int(entry['axip'][1]))
+    axip = _axip_of(entry.get('axip'))
+    if axip is not None:
+        conf['axip_add'] = axip
     if entry.get('prp') is not None:
         conf['prp_mon'] = unpack(entry['prp'])
     return conf
+
+
+def _axip_of(value):
+    """ PRIO 137: [host, port] -> (host, port); None for anything else - a network client below the reveal gets the
+    address redacted ('***', leaks.redact_result): the frame is shown without it """
+    if not isinstance(value, (list, tuple)) or len(value) != 2 or not isinstance(value[0], str) or not value[0]:
+        return None
+    port = value[1]
+    if isinstance(port, bool) or not isinstance(port, int):
+        return None
+    return value[0], port
 
 
 def decode_qso(entry, encoding: str = 'UTF-8') -> str:
