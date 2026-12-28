@@ -36,6 +36,8 @@ ROLE_SYSOP = 'sysop'
 
 
 class SysApi:
+    bridge = None       # W1 (PRIO 100): set by install_bridge; the login and logout run without it too
+
     def __init__(self, listener, accounts=None, facade=None):
         self.listener = listener
         self.accounts = accounts or SysAccounts()
@@ -85,7 +87,9 @@ class SysApi:
             return error_response(503)
         if result != RESULT_OK:
             return error_response(401)
-        self.bridge.close(req.session, req.ip)          # W1: the old session's facade login ends with it
+        bridge = self.bridge                            # None: no bridge (a test, W1 not installed)
+        if bridge is not None:
+            bridge.close(req.session, req.ip)           # W1: the old session's facade login ends with it
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_SYSOP, req.ip)
         self.listener.security.audit('login', account.call, req.ip)
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
@@ -93,7 +97,7 @@ class SysApi:
         sess.data['rlock_gen'] = lock_generation()
         sess.data['auth_at'] = time.monotonic()        # the sudo window of stage B starts with the login (§10 4)
         short = self._short_password(account, password)
-        facade = self.bridge.open(sess, account.call, password, req.ip)     # W1; False: views not available
+        facade = bridge.open(sess, account.call, password, req.ip) if bridge is not None else False   # W1
         password = None
         return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf, 'pw_short': short,
                               'facade': facade},
@@ -103,7 +107,8 @@ class SysApi:
         sess = req.session
         if sess is not None and sess.user:
             self.listener.security.audit('logout', sess.user, req.ip)
-        self.bridge.close(sess, req.ip)
+        if self.bridge is not None:
+            self.bridge.close(sess, req.ip)
         self.listener.sessions.drop(req.cookie)
         return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
 
