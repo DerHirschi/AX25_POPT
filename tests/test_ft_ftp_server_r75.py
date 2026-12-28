@@ -28,6 +28,22 @@ def free_port() -> int:
     return port
 
 
+def free_ports(n: int) -> list:
+    """ n distinct free ports: all are held at the same time, so the kernel cannot hand out
+    one of them twice (single free_port() calls did, under load: the control port was one of
+    the PASV ports and the "no listener" check met our own control listener) """
+    socks = []
+    try:
+        for _ in range(n):
+            s = socket.socket()
+            socks.append(s)
+            s.bind((HOST, 0))
+        return [s.getsockname()[1] for s in socks]
+    finally:
+        for s in socks:
+            s.close()
+
+
 class FakeListener:
     """ the SecondListener of the helper: binds at once on HOST """
     port = 0
@@ -96,8 +112,7 @@ class Base(unittest.TestCase):
         self.data = os.urandom(20000)
         with open(os.path.join(self.share, 'big.bin'), 'wb') as fh:
             fh.write(self.data)
-        self.port = free_port()
-        self.pasv = [free_port(), free_port()]
+        self.port, *self.pasv = free_ports(3)
         self.cfg = dict(share_enabled=True, share_upload_enabled=True, share_private_enabled=False,
                         ftp_anon_enabled=True, share_max_file_kb=1024, share_gets_per_hour=10, ftp_idle_s=300,
                         ftp_pasv_ports=self.pasv, ftp_call_kb_per_hour=256, ftp_anon_kb_per_hour=64,
@@ -569,7 +584,7 @@ class TestLan(Base):
 
     def setUp(self):
         super().setUp()
-        self.lan_port = free_port()
+        self.lan_port = next(p for p in iter(free_port, None) if p not in self.pasv)   # the PASV ports are not held
         self.cfg.update(ftp_lan_enabled=True, ftp_lan_bind=HOST, ftp_lan_port=self.lan_port)
         self.lan = ftp_server.FtpServer(auth=self.auth, cfg_fn=lambda: dict(self.cfg), share_root=self.share,
                                         upload_root=self.upl, private_root=os.path.join(self.tmp, 'priv'),
