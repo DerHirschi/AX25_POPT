@@ -40,7 +40,6 @@ NETZSTOER = next((p for p in (os.environ.get('POPT_FUNK_NETZSTOER', ''),
                               os.path.join(os.path.dirname(os.path.abspath(__file__)), 'netzstoer.py'),
                               '/home/masto/PoPT-DEV/AGENTS/tools/netzstoer.py') if p and os.path.exists(p)), '')
 OTHER = 'MD5GUI'
-OPEN = bool(os.environ.get('POPT_FUNK_TW_PARTS_OPEN'))     # findings TW-R77-2/3 not fixed yet
 
 
 def big(size: int, seed: int = 0) -> list:
@@ -250,7 +249,6 @@ class ResultLost(_Parts):
         transfers.set_result_max(self.extra['result_max'])
         self.addCleanup(transfers.set_result_max, transfers.RESULT_MAX_DEFAULT)
 
-    @unittest.skipUnless(OPEN, 'TW-R77-2 (4d80e1f28: ok false, no result_lost) - set POPT_FUNK_TW_PARTS_OPEN=1')
     def test_command_keeps_ok_result_lost(self):
         c = self.conn()
         a = self.login_parts(c)
@@ -432,7 +430,6 @@ class PoPTClient(_Parts):
         self.assertEqual(len(asked), 1, f'asked {len(asked)} times ({cm.exception!r})')
         self.assertEqual(nc.state, 'connected')
 
-    @unittest.skipUnless(OPEN, 'TW-R77-3 (4d80e1f28: done(True, "", None), no hint) - set POPT_FUNK_TW_PARTS_OPEN=1')
     def test_command_after_410_ran_once_result_not_received(self):
         """ a command whose result transfer is gone: it ran once, the caller learns 'ran, result not received' """
         ran = []
