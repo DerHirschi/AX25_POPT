@@ -122,7 +122,8 @@ def _fwdneg_drafts(core):
 @query('bbs.fwdneg_status', role='admin', local_only=True)
 def _fwdneg_status(core):
     """ PRIO 127 a F2 (bbs_netx.md 3.1): {running [{call, side, state, seconds}], results [{call, side, result,
-        time}] (the last per call and side, at most 50), auth_tries {call: wrong accesses today}} """
+        time}] (the last per call and side, at most 50), auth_tries {call: wrong accesses today}, transcripts
+        [{call, side, result, time, lines}] (F6: the last 10 runs, NEG AUTH / CODE and the challenge masked)} """
     return plain_out(dict(_bbs(core).get_fwdneg_status() or {}))
 
 

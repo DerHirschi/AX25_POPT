@@ -1334,6 +1334,7 @@ class BBS:
 
     # PRIO 127 a F2/F3 (bbs_netx.md 3.1): the running negotiations and their results
     FWDNEG_AUTH_PN_DAY = 1      # F3 (SECURITY SOLL 6): PNs about a wrong secret per peer call and UTC day
+    FWDNEG_TRANSCRIPTS = 10     # F6: transcripts of the last runs, memory only (masked, bbs_fwdneg.masked)
 
     def fwdneg_begin(self, neg, side: str):
         """ a negotiation runs (A: fwdneg_start, B: cliBOX); for bbs.fwdneg_status """
@@ -1361,6 +1362,13 @@ class BBS:
                 return ''                       # ended before (done, then the link went): one result per run
             running.pop((call, side), None)
         result = fwdneg.result_of(neg, lost)
+        lines = getattr(neg, 'transcript_lines', None)
+        if result and callable(lines):
+            entry = dict(call=call, side=side, result=result, time=time.time(), lines=list(lines()))
+            with shared['lock']:
+                kept = shared.setdefault('transcripts', [])
+                kept.append(entry)
+                del kept[:-self.FWDNEG_TRANSCRIPTS]
         return self._fwdneg_result(call, side, result)
 
     def _fwdneg_result(self, call: str, side: str, result: str) -> str:
@@ -1404,7 +1412,8 @@ class BBS:
 
     def get_fwdneg_status(self, now: float = None) -> dict:
         """ F2: {running [{call, side, state, seconds}], results [{call, side, result, time}] (the last per call
-            and side, newest first), auth_tries {call: tries today} } """
+            and side, newest first), auth_tries {call: tries today}, transcripts [{call, side, result, time,
+            lines}] (F6: the last 10 runs, newest first, masked) } """
         now = time.time() if now is None else now
         shared = self._fwdneg_shared()
         with shared['lock']:
@@ -1413,11 +1422,12 @@ class BBS:
                        for (call, side), neg in sorted(shared.get('running', {}).items())]
             today = int(now // 86400)
             tries = {c: n for c, (d, n) in shared.get('auth_pn', {}).items() if d == today}
+            transcripts = [dict(t, lines=list(t['lines'])) for t in reversed(shared.get('transcripts', []))]
         last = {}
         for res in shared['store'].results():
             last[(res['call'], res['side'])] = res
         results = sorted(last.values(), key=lambda r: r['time'], reverse=True)
-        return dict(running=running, results=results, auth_tries=tries)
+        return dict(running=running, results=results, auth_tries=tries, transcripts=transcripts)
 
     def get_fwdneg_drafts(self) -> list:
         """ the drafts not expired (14 days), oldest first """

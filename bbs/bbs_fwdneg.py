@@ -268,6 +268,31 @@ class OneTimeCodes:
         return False
 
 
+# ---------------------------------------------------------------------------------------------------------- transcript
+TRANSCRIPT_LINES = 48       # PRIO 127 a F6: lines kept per run (a run has about 20, with a counter offer about 30)
+MASK, MASK_CHALLENGE = '***', '**********'
+
+
+def masked(line) -> str:
+    """ F6 (bbs_netx.md 3.1): a line for the transcript - the answer of NEG AUTH / NEG CODE becomes ***, the
+        challenge of NEG HELLO **********; a line that is no FWDNEG line (C-text, a prompt, the answer of a box
+        without FWDNEG) or that breaks the line rules is not kept, only named """
+    if not isinstance(line, str) or not line_ok(line):
+        return '(broken line)'
+    if line.upper().startswith('FWDNEG '):
+        return line
+    neg = split_neg(line)
+    if neg is None:
+        return '(other line)'
+    key, value = neg
+    if key in ('AUTH', 'CODE') and value.upper() != 'OK':
+        return f'NEG {key} {MASK}' if value else f'NEG {key}'
+    if key == 'HELLO':
+        version = value.split(' ')[0]
+        return f'NEG HELLO {version} {MASK_CHALLENGE}' if ' ' in value else f'NEG HELLO {MASK_CHALLENGE}'
+    return line
+
+
 # ---------------------------------------------------------------------------------------------------------- base
 class _Neg:
     def __init__(self, peer: str, now: float):
@@ -277,6 +302,8 @@ class _Neg:
         self.draft = None
         self.disconnect = False
         self.log_lines = []         # steps for the BBS log, never with answer or code
+        self.transcript = []        # F6: (seconds since the start, '<' in / '>' out, masked line), bounded
+        self._cut = 0               # lines beyond TRANSCRIPT_LINES
         self._start = now
         self._step = now
         self._step_lines = 0        # lines within the current step (block), BLOCK_MAX at most (spec 2.2)
@@ -293,6 +320,22 @@ class _Neg:
     def _log(self, text: str):
         self.log_lines.append(text)
 
+    def _rec(self, way: str, lines, now: float = None):
+        """ F6: lines in ('<') or out ('>') into the transcript, masked; never the secret, never foreign text """
+        for line in [lines] if isinstance(lines, str) else lines or ():
+            if len(self.transcript) >= TRANSCRIPT_LINES:
+                self._cut += 1
+                continue
+            at = max(0, int((self._step if now is None else now) - self._start))
+            self.transcript.append((at, way, masked(line)))
+
+    def transcript_lines(self) -> list:
+        """ the transcript as text lines: '+12s > NEG ACCEPT' """
+        out = [f'+{at}s {way} {text}' for at, way, text in self.transcript]
+        if self._cut:
+            out.append(f'(+{self._cut} more lines)')
+        return out
+
     def _abort(self, reason: str, send: bool = True) -> list:
         self.state, self.reason, self.disconnect = S_ABORT, reason, True
         self._log(f'abort: {reason}')
@@ -305,12 +348,20 @@ class _Neg:
         if self.state == S_CONNECT:         # no PoPT SID within a step: end without a word (spec 3.1, FWD-F1)
             return self._abort(R_TIMEOUT, send=False) if now - self._step > STEP_S else []
         if now - self._step > STEP_S or now - self._start > TOTAL_S:
-            return self._abort(R_TIMEOUT)
+            out = self._abort(R_TIMEOUT)
+            self._rec('>', out, now)
+            return out
         return []
 
     def feed(self, line: str, now: float) -> list:
         if self.done:
             return []
+        self._rec('<', line, now)
+        out = self._feed_checked(line, now)
+        self._rec('>', out, now)
+        return out
+
+    def _feed_checked(self, line: str, now: float) -> list:
         if not line_ok(line):
             return self._broken(line)
         state = self.state
@@ -525,6 +576,7 @@ class NegA(_Neg):
         self.state = S_HELLO
         self._start = self._step = now
         self._log('PoPT SID seen, start')
+        self._rec('>', f'FWDNEG {VERSION}', now)
         return [f'FWDNEG {VERSION}']
 
     def no_sid(self) -> list:
