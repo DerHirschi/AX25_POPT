@@ -293,9 +293,12 @@ class FacadeEvents(unittest.TestCase):
         self.box.note_event('reject', 'MD2AAA', 'proposal refused by the reject table', '7_MD2AAA')
         new = self.ask(self.core, since_seq=last)
         self.assertEqual(([e['kind'] for e in new['events']], new['more']), (['reject'], False))
-        got = self.ask(self.core, kinds=['hold'], partner='md3bbs-3', severity='warn', limit=ev.QUERY_MAX)
+        # a partner with a 'hold' warning in full_box (taken from its pattern: a new kind changes which one)
+        i = next(i for i in range(ev.EVENTS_LOG_MAX) if ev.KINDS[i % len(ev.KINDS)] == 'hold' and i % 3)
+        partner = f'MD{i % 10}BBS-{i % 16}'
+        got = self.ask(self.core, kinds=['hold'], partner=partner.lower(), severity='warn', limit=ev.QUERY_MAX)
         self.assertTrue(got['events'])
-        self.assertTrue(all(e['kind'] == 'hold' and e['partner'] == 'MD3BBS-3' and e['severity'] == 'warn'
+        self.assertTrue(all(e['kind'] == 'hold' and e['partner'] == partner and e['severity'] == 'warn'
                             for e in got['events']))
 
     def test_wrong_arguments_and_off(self):
