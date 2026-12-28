@@ -218,6 +218,46 @@ class TestNetworkTabBig(unittest.TestCase):
                 self.assertEqual(len([v for v in self.tab._f_link['values'] if v]), 25)
 
 
+class TestEmptyProtocolKeepsAll(unittest.TestCase):
+    def test_empty_protocol_and_link_filter_nothing(self):
+        """ live screenshot: 'Protokoll' and 'Link' combos empty - '' is 'all' (TYPES[0]), not a filter """
+        from gui.routing.tab_network import TYPES
+        from gui.routing.topology import NetFilter, build_network
+        self.assertEqual(TYPES[0], '')
+        snap = core.routing.routing_ui_port._routing_snapshot(SimpleCore(big_engine(odd=True)), PARTS)
+        net = build_network(snap, flt=NetFilter(link='', protocol=''))
+        self.assertEqual(sum(1 for n in net.nodes.values() if n.kind == 'dest'), 150)
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestRealTabThroughWindow(_World):
+    """ live screenshot: no count line, link combo empty - update_snapshot never ran. The real network tab as the
+    visible tab of the window, the big table on the real way: count line and link choice filled """
+
+    def test_count_line_and_link_combo_filled(self):
+        import tkinter as tk
+        from types import SimpleNamespace
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        p = mock.patch('gui.routing.tab_network.POPT_CFG.get_guiPARM_main_param_by_key', return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
+        tab = NetworkTab(root, SimpleNamespace(own_station_calls=lambda: ['MD1ABC'], popt=None))
+        tab.pack(fill='both', expand=True)
+        root.update()
+        self.assertEqual(tab._count.cget('text'), '')               # before the first snapshot: as live
+        self.assertEqual(tuple(tab._f_link['values']), ('',))
+        self.assertEqual(tab._f_proto.get(), '')
+        w = self.world(big_engine())
+        win = routing_window(w, tab)
+        ok = run_window(w, win, lambda: len(tab._f_link['values']) > 1)
+        root.update()
+        self.assertTrue(ok, f'link combo stayed empty: {tuple(tab._f_link["values"])!r}')
+        self.assertEqual(len(tab._f_link['values']), 26)
+        self.assertNotEqual(tab._count.cget('text'), '')
+        self.assertGreaterEqual(len(tab._list.tree.get_children()), 150)       # the list: every destination
+
+
 class FakeLog:
     def __init__(self):
         self.lines = []
