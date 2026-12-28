@@ -148,6 +148,13 @@ class BbsStub:
                 self.q[c]['bbs_fwd_next_q'].append(self.q[c]['bbs_fwd_q'][i]['bid'])
         self.paths_n, self.path_len = paths, path_len
 
+    def get_active_fwd_q_tab(self, active_only=None):
+        """ the forward queue table (bbs.fwd_queue_load reads it in the worker) """
+        rows = getattr(self, 'queue_rows', None)
+        if rows is None:
+            rows = self.queue_rows = fwd_queue_rows(sum(len(v['bbs_fwd_q']) for v in self.q.values()))
+        return rows if not active_only else [r for r in rows if r[10] in ('F', 'S=')]
+
     def sevenplus_inbox(self):
         return None
 
@@ -277,12 +284,19 @@ class ConvStub:
                   'topic_by': 'md1own', 'topic_time': 1.7e9, 'members': local // channels} for c in range(channels)]
         snap = {'hostname': 'md1own', 'uptime': 3600.0, 'closed': False, 'stats': {'lines': 1000},
                 'users': users, 'channels': chans, 'remote_users': remote_users,
-                'links': [{'id': f'link{k}', 'name': f'link{k}', 'state': 'up'} for k in range(links)],
-                'dests': [{'name': f'md{d % 10}cnv{d}', 'via': f'link{d % links}', 'hops': d % 5}
+                'links': [{'id': f'link{k}', 'peer': f'link{k}', 'host': f'md{k % 10}cnv', 'state': 'up', 'rev': 'pp',
+                           'features': '', 'outgoing': bool(k % 2), 'since': 1.7e9, 'age': 60.0, 'rxtime': 1.7e9,
+                           'txtime': 1.7e9, 'lines_rx': k, 'lines_tx': k, 'bytes_rx': 100 * k, 'bytes_tx': 100 * k,
+                           'dropped': 0, 'net': '', 'on_air': True, 'users': remote // max(links, 1),
+                           'pong_time': 0.1} for k in range(links)],  # converse/hostcmds.link_items
+                'dests': [{'name': f'md{d % 10}cnv{d}', 'rtt': d % 30, 'rev': 'pp', 'via': f'link{d % links}'}
                           for d in range(remote // 2 + 1)]}
         self.engine = type('E', (), {'snapshot': lambda _s: snap, '_clock': lambda _s: 1.7e9})()
-        self._rows = [{'name': f'link{k}', 'host': f'cnv{k}.example', 'port': 3600, 'state': 'up'}
-                      for k in range(links)]
+        self._rows = [{'name': f'link{k}', 'call': f'MD{k % 10}CNV', 'mode': 'tcp', 'port_id': 0, 'via': [],
+                       'enabled': True, 'state': 'up', 'locked': False, 'tries': 0, 'next_try': None, 'loops': 0,
+                       'reason': '', 'since': 1.7e9, 'no_l4': False, 'host': f'cnv{k}.example', 'addr': '',
+                       'tcp_port': 3600, 'fallback': '', 'to_radio': False, 'way': 'tcp', 'ups_24h': 1,
+                       'pong_time': 0.1} for k in range(links)]     # cli/LocalConverse.link_rows
 
     def link_rows(self):
         return self._rows
@@ -294,7 +308,7 @@ class ConvStub:
         return []
 
     def link_history(self, name):
-        return [{'time': 1.7e9 + n, 'event': 'up'} for n in range(50)]
+        return [{'time': 1.7e9 + n, 'event': 'up', 'reason': ''} for n in range(50)]   # LocalConverse.link_history
 
     def guard_state(self):
         return {}
@@ -341,8 +355,10 @@ class PortStatMH:
         return [r for r in self.rows.get(port_id, ()) if lo <= r[1] < hi]
 
 
-def conn_hist_entries(n: int, targets: int) -> list:
-    """ ConnHistory entries in live form: connect + disconnect pairs, 0-2 digis, over targets stations """
+def conn_hist_entries(n: int, targets: int, t0=None) -> list:
+    """ ConnHistory entries in live form: connect + disconnect pairs, 0-2 digis, over targets stations; from t0
+        (default T0) on, two minutes apart """
+    t0 = T0 if t0 is None else t0
     from cfg.default_config import getNew_ConnHistory_struc
     out = []
     for i in range(n):
@@ -352,7 +368,7 @@ def conn_hist_entries(n: int, targets: int) -> list:
         disco = bool(i % 2)
         out.append(getNew_ConnHistory_struc(
             ch_id=k % 10 + 1, port_id=k % 3, from_call=tgt, own_call='MD1OWN', via=via, locator='JO40AB',
-            distance=12, typ='USER', conn_incoming=bool(k % 2), time=T0 + timedelta(minutes=k * 2 + disco),
+            distance=12, typ='USER', conn_incoming=bool(k % 2), time=t0 + timedelta(minutes=k * 2 + disco),
             disco=disco, inter_connect=False, duration=timedelta(seconds=75) if disco else 0,
             tx_bytes_n=1000, rx_bytes_n=2000, tx_pack_n=10, rx_pack_n=20, image_typ='USER'))
     return out
