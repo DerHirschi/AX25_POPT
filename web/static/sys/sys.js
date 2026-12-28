@@ -47,7 +47,8 @@
     if (poll) { opt.headers['X-Poll'] = '1'; }      // also on POST /api/ui/query: a poll is no activity (W1)
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
-      if (path.indexOf('/api/act/') === 0 || ACT_WAYS.indexOf(path) >= 0) { opt.headers['X-Act'] = '1'; }  // stage B
+      if (path.indexOf('/api/act/') === 0) { opt.headers['X-Act'] = '1'; }   // stage B
+      if (ACT_WAYS.indexOf(path) >= 0) { opt.headers['X-Act'] = '1'; }      // W2: the facade ways too
       opt.headers['Content-Type'] = 'application/json';
       opt.body = JSON.stringify(body || {});
     }

@@ -6,6 +6,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import json
 import time
 import os
+import re
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -268,7 +269,9 @@ class TestHoldPage(unittest.TestCase):
         self.assertIn('window.confirm(text)', js)                       # the question before every release
         self.assertIn("act('bbs_hold_release', bids, fps,", js)
         self.assertIn('<input id="sudo-pw" type="password"', html)
-        self.assertIn("$('sudo-pw').value = '';\n    api('POST', '/api/sudo'", js)   # cleared before it is sent
+        # cleared before it is sent; W2 (PRIO 100): the same form sends to /api/sudo or the facade's step-up
+        self.assertIn("$('sudo-pw').value = '';\n    api('POST', pendingWay", js)
+        self.assertEqual(set(re.findall(r"pendingWay = '([^']+)'", js)), {'/api/sudo', '/api/ui/step_up'})
         self.assertIn('id="sel-acts" hidden', html)                     # only when /api/me offers the action
         self.assertIn("actions.indexOf(SEL_ACT[bbsPart][0]) >= 0", js)
         self.assertIn("act('bbs_mail_trash', { typ: bbsPart, before: bbsBefore, bids: bids }", js)
