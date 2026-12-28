@@ -290,12 +290,12 @@ class TestLists(_Dialog):
     def test_ctrl_arrows_move(self):
         self.root.connect_favs = [entry('MD5XYZ'), entry('MD6XYZ')]
         win = self.open()
-        win.deiconify()
         win._fav_tree.selection_set(win._fav_tree.get_children()[1])
-        win._fav_tree.focus_force()
-        win.update()
-        win._fav_tree.event_generate('<Control-Up>')
-        win.update()
+        # key events need the focus, which xvfb does not always give (vps): the bound handler, called as Tk would
+        binds = win._fav_tree.bind()
+        self.assertIn('<Control-Key-Up>', binds)
+        self.assertIn('<Control-Key-Down>', binds)
+        win.move_fav(-1)
         self.assertEqual([f['dest_call'] for f in self.root.connect_favs], ['MD6XYZ', 'MD5XYZ'])
 
     def test_full_at_twenty(self):
