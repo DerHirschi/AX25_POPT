@@ -31,7 +31,7 @@ LIMITS_RANGE = dict(arp_per_min=(1, 60), icmp_per_sec=(0, 100), netrom_queue=(0,
                     ax25_mtu=(0, 4096), reasm_timeout=(5, 255))
 AX25_MTU_MIN = 68              # RFC 791: every host must take a datagram of 68 bytes unfragmented
 # PRIO 105: the servers that may listen on the NET/ROM IP (telnet.<port id>: a telnet port of PoPT)
-SERVER_NAMES = ('web.bbs', 'pop3', 'nntp', 'smtp')
+SERVER_NAMES = ('web.bbs', 'pop3', 'nntp', 'smtp', 'ftp')     # ftp: PRIO 145 (doc/protokolle/ftp_ipoax25.md)
 SERVER_TELNET = re.compile(r'^telnet\.(\d{1,3})\Z')
 ALLOWED_NETS_MAX = 32
 

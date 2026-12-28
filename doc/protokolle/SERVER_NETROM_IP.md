@@ -5,7 +5,7 @@
 | Status | **built in R71** (PRIO 105): core with config, router rule, helper "second listener", status and setup check (DEV-Core); telnet per telnet port (0b7097aae, DEV-Core), POP3 / NNTP / SMTP (DEV-BBS) and web BBS `/lite` (DEV-Web) as second listeners; GUI section "Server über NET/ROM-IP" on Routing › Configuration › IP (`gui/routing/tab_config.py`). Off by default. User decisions (via KOORDINATION, 2026-12-27): N184 - no remote GUI and no system web over the NET/ROM IP, no switch; telnet, POP3, NNTP, SMTP and web BBS `/lite` in plain text with a warning; N185 - `popt0` set up on the test computer ws2; N186 - web BBS `/lite` with login and warning, as telnet. Security (SECURITY-454): variant A ok, MUSS 1 / MUSS 2 / SOLL in §4, §6. DEV-Web `/lite` approved as its own step after the helper |
 | Version | – (plain IPv4/TCP over NET/ROM, RFC 791/793; no PoPT-own format) |
 | Owner | DEV-Core (core, telnet), DEV-Web (`web.bbs`), DEV-BBS (POP3, NNTP, SMTP) |
-| Code | `core/routing/ip/ip_config.py` (`servers`, `allowed_nets`, `SERVER_NAMES`, `server_name_ok`, `norm_net`), `core/routing/ip/ip_servers.py` (the helper), `core/routing/ip/ip_router.py` (rule 4), `core/routing/ip/ip_service.py` (`kernel_ip`, `kernel_host_only`, snapshot), `core/routing/ip/ip_view.py` (status lines), `core/routing/admin.py` (`ip_set_server`, `ip_set_allowed_nets`), `core/core_tasker.py` (`_netrom_ip_servers_task`, every 10 s), `core/wizard/setup_check.py` (`_check_netrom_ip`) |
+| Code | `core/routing/ip/ip_config.py` (`servers`, `allowed_nets`, `SERVER_NAMES`, `server_name_ok`, `norm_net`), `core/routing/ip/ip_servers.py` (the helper), `core/routing/ip/ip_router.py` (rule 4), `core/routing/ip/ip_service.py` (`kernel_ip`, `kernel_host_only`, snapshot), `core/routing/ip/ip_view.py` (status lines), `core/routing/admin.py` (`ip_set_server`, `ip_set_allowed_nets`), `core/core_tasker.py` (`_netrom_ip_servers_task`, every 10 s; `_ftp_task` makes the FTP servers once, PRIO 145), `core/wizard/setup_check.py` (`_check_netrom_ip`) |
 | Layer | IPv4 over NET/ROM (PID 0x0C) and AX.25 (PID 0xCC) to the Linux TUN `popt0` (KERNELIF); TCP from the host's stack |
 | Reference | TNN manual KERNELIF / IPROUTE; `netrom_popt_deviations.md` §3.6; RFC 1812 5.2.7.1 (ICMP 3/13) |
 | Tests | `tests/test_netrom_ip_servers_r71.py` (false kernel interface, no TUN), `tests/test_netrom_ip_popt0_integ_r71.py` (the real `popt0` on ws2, else skipped) |
@@ -39,7 +39,7 @@ connection would look local to the server (sketch §2, KOORDINATION 2026-12-27).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `servers` | `{name: {on, port}}` | `{}` | servers on the NET/ROM IP. `on` only with `True`. Names: `web.bbs`, `pop3`, `nntp`, `smtp`, `telnet.<port id>` (0–255). Any other name (`web.gui`, `web.sys`, …) is dropped when read |
+| `servers` | `{name: {on, port}}` | `{}` | servers on the NET/ROM IP. `on` only with `True`. Names: `web.bbs`, `pop3`, `nntp`, `smtp`, `ftp` (PRIO 145, `doc/protokolle/ftp_ipoax25.md`), `telnet.<port id>` (0–255). Any other name (`web.gui`, `web.sys`, …) is dropped when read |
 | `allowed_nets` | list of `a.b.c.d/bits` | `[]` | senders a second listener takes; normalized (host bits cleared), at most 32, duplicates dropped. Empty: `my_ip/my_bits`; without `my_ip` nobody |
 | `kernel.ip`, `kernel.bits` | (KERNELIF) | | the address the second listeners bind to; `/32` recommended (setup check) |
 
@@ -63,7 +63,16 @@ moves an open port and never points the kernel side into the LAN (SECURITY>CORE-
   - `open_fn` raises `OSError` (the address is not there yet, EADDRNOTAVAIL): `waiting` / `bind`, again after 10 s;
   - any other exception: `error` / `open_failed`, logged with traceback, again after 10 s;
   - a changed port or address closes and binds again; one name holds one listener (a new one stops the old).
-- `tick_all()` runs every 10 s from the core tasker and never raises.
+- `DataListener(owner, port, open_fn, close_fn)` (PRIO 145, FILETRANSFER>CORE-4): a data port of a server (the
+  passive FTP data connection) on `kernel.ip`. It binds only while the owner's `SecondListener` listens, on the
+  owner's address, and closes when the owner stops (at once) or no longer listens (on the next tick). Refused
+  (`error`, one WARNING): port outside 1–65535 (`no_port`), the owner's port or a port of another listener
+  (`port_taken`), more than `DATA_PORTS_MAX` (4) per owner (`too_many`). Same states and interface as
+  `SecondListener` (`start`, `stop(forget)`, `tick`, `snapshot`). Who may connect there is the server's decision
+  (FTP: only the sender of the control connection while a passive command waits, 60 s).
+- `listening_ports()` counts the data ports too; `data_ports_listening()` gives only those whose owner listens.
+- `tick_all()` runs every 10 s from the core tasker and never raises; it ticks the owners first, then the data
+  ports.
 - `peer_allowed(ip)` / `is_netrom_ip_peer(ip)`: only a sender in the allowed nets, also without a server on
   (KERNELIF alone lets radio reach the host; the security engine uses `is_netrom_ip_peer` for its protect list,
   SECURITY>KOORDINATION-463); loopback, `0.0.0.0`, `::` and
@@ -95,6 +104,7 @@ port and whose route leads to `KERNEL` passes only so (`IpRouter._kernel_refused
 | destination not `ip.kernel.ip` (the LAN behind the host) | refused (`kernel_not_host`) |
 | ICMP to `ip.kernel.ip` | passes (ping, errors) |
 | TCP to `ip.kernel.ip`, destination port of a switched-on server whose second listener listens now (`ip_servers.listening_ports()`) | passes |
+| TCP to `ip.kernel.ip`, a data port of such a server that listens now (`ip_servers.data_ports_listening()`, PRIO 145) | passes |
 | TCP to another port (a host server bound to all addresses, ssh …), or a switched-on port whose listener does not listen | refused (`kernel_port_shut`) |
 | a later fragment (no TCP header) or a TCP header under 4 bytes | refused (`kernel_fragment`) |
 | any other protocol (UDP …) | refused (`kernel_not_tcp`) |

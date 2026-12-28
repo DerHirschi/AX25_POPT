@@ -289,6 +289,7 @@ class PoPTCoreTasker:
         """ 10 Sec """
         if time.monotonic() > self._task_timer_10sec:
             self._add_task_to_q(self._pacsat_task)
+            self._add_task_to_q(self._ftp_task)
             self._add_task_to_q(self._netrom_ip_servers_task)
             self._task_timer_10sec = time.monotonic() + 10
             return True
@@ -306,6 +307,16 @@ class PoPTCoreTasker:
         where no PACSAT frame was heard yet (an own server). Cheap and idempotent (a config read), never raises. """
         try:
             from ax25.ax25_ft.pacsat.pb_rx import start_service
+        except ImportError:
+            return
+        start_service(self._popt_handler)
+
+    def _ftp_task(self):
+        """ PRIO 145 (DEV-FileTransfer, ftp_ipoax25.md §2): makes the FTP servers once (the radio way's
+        SecondListener('ftp') and the LAN way); switching on and off is then ip_servers.tick_all (the next task) and
+        the server's own tick. Cheap and idempotent, never raises (start_service catches its own errors). """
+        try:
+            from ax25.ax25_ft.ftp.ftp_server import start_service
         except ImportError:
             return
         start_service(self._popt_handler)

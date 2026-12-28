@@ -3,7 +3,7 @@ PRIO 105 R71 (gap audit, KOORDINATION): Routing > Configuration > IP, section 'S
 routing['ip']['servers'] and ['allowed_nets'] (core/routing/ip/ip_config.py, doc/protokolle/SERVER_NETROM_IP.md).
 Saved with the draft over routing.config_apply (RoutingAdmin.apply_config), like the rest of the page.
 
-    rows(port_cfgs, servers)            [(name, label)]: pop3, nntp, smtp, web.bbs, then telnet.<id> of every
+    rows(port_cfgs, servers)            [(name, label)]: pop3, nntp, smtp, web.bbs, ftp, then telnet.<id> of every
                                         TELNET port (and a telnet.<id> of the config whose port is gone)
     telnet_name(port_cfgs, name)        the port name of telnet.<id> for its tooltip
     form_of(servers, names)             {name: (on, port text)}
@@ -18,8 +18,8 @@ from collections.abc import Mapping
 
 from core.routing.ip.ip_config import ALLOWED_NETS_MAX, SERVER_TELNET, norm_net, server_name_ok
 
-ORDER = ('pop3', 'nntp', 'smtp', 'web.bbs')          # the order of the window (KOORDINATION PRIO 105)
-LABELS = {'pop3': 'POP3', 'nntp': 'NNTP', 'smtp': 'SMTP', 'web.bbs': 'Web-BBS'}
+ORDER = ('pop3', 'nntp', 'smtp', 'web.bbs', 'ftp')   # the order of the window (KOORDINATION PRIO 105; ftp PRIO 145)
+LABELS = {'pop3': 'POP3', 'nntp': 'NNTP', 'smtp': 'SMTP', 'web.bbs': 'Web-BBS', 'ftp': 'FTP'}
 PORT_MAX = 65535
 _SPLIT = re.compile(r'[\s,;]+')
 

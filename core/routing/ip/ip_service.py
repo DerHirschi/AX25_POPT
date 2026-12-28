@@ -140,7 +140,8 @@ class IpService:
         (another program of the host could hold it) """
         from core.routing.ip import ip_servers
         wanted = {entry['port'] for entry in self.cfg.get('servers', {}).values() if entry['on'] and entry['port']}
-        return frozenset(wanted & ip_servers.listening_ports())
+        # PRIO 145: and the data ports of such a server (passive FTP) while they and their owner listen
+        return frozenset(wanted & ip_servers.listening_ports()) | ip_servers.data_ports_listening()
 
     def forwarding_allowed(self, iface) -> bool:
         if iface == NETROM or iface == KERNEL:
