@@ -1620,6 +1620,9 @@ while the connection serves a link, transfer, forward or pipe and closing at mos
 Station. Er schickt eine Eingabezeile nach der anderen; ein Terminal gibt es nicht. Die Ausgabe kommt gedrosselt,
 passend zur Sendezeit des Ports. Ab Werk ist die Shell aus. Einschalten geht nur am Rechner des Kerns: unter
 Einstellungen › PRP › Optionen, mit Warnung und Audit. Aus der Ferne oder per Import geht das nie.
+Ein Knoten ohne Bildschirm kann sie deshalb nicht selbst einschalten. Dort startet man PoPT einmal mit GUI auf
+demselben Rechner und mit demselben Datenordner, richtet die Konsole ein und startet den Knoten wieder ohne GUI
+(D.2).
 Nötig sind drei Dinge:
 - das Rufzeichen mit SSID in der Liste;
 - ein Schlüssel je Paar, an beiden Enden von Hand eingetragen und nie gesendet;
@@ -1678,6 +1681,14 @@ The only way to switch on: the settings page PRP › Options at the core's compu
 RUN_COMMAND, the calls, keys and brake in its dialog "Set up the console …"). Switching on shows the warning first
 and asks; it goes to the core at once (`prp.shell_set`, local only) and writes the audit line `prp_shell`. There is
 no command line for it (user decision N190). An upgrade never switches anything on.
+
+A node without a screen (`PoPT_core.py`, `PoPT.py --nogui`) cannot switch the console on, on purpose (R78 gap audit
+A4): the remote GUI, the web, PRP `SET_CONFIG`, an import and the CLI never write `admin_shell*` or a shell key.
+To set it up there, stop the node and start PoPT once with the GUI on that computer with the same data folder (a
+desktop session there, or X forwarding such as `ssh -X`). Then switch the console on under PRP › Options, set its
+calls and exchange the keys, quit, and start the node without GUI again. The settings stay in `prp_cfg` and the key
+file `data/prp_shell_keys.json`. Switching off and removing keys work the same way. The brake (D.8) is lifted
+there as well, or it runs out by its time.
 
 The four limits (R72, KOORDINATION D5) are set in the same dialog, beside the three switches, and go with
 "Apply" through `prp.shell_set` (arguments `idle_min`, `session_h`, `out_kb`, `rate_pct`; local only,

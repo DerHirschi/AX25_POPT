@@ -221,7 +221,8 @@ Local only (not visible):
 - Several stations report the same network: the first keeps route or ARP entry, the others wait and take over
   when it goes. In TNN the last one wins (`ip_inp.py`).
 - A new own IP takes effect at once on the known node IPs (`ip_inp.py`).
-- Routes into the host network are always masqueraded (`ip_tables.py`).
+- A route destination is always cut to its netmask when the entry is added (e.g. KERNELIF SETKIP); TNN adds it
+  unmasked and the route never matches. This is address masking only, no NAT or masquerading (`ip_tables.py`).
 - TUN: persistent TUN without root, MTU 236 (`ip_kernel.py`).
 
 Visible:
@@ -753,7 +754,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 - A link to one of our own calls (node call, any station or port call with exact SSID) or to the own alias is a
   config error (`config_check.validate`, GUI, CLI `LINKS +`, console): it would make a loop, and over AXIP it
   would bind our call to a foreign address (from R42).
-- IP: TUN off by default; routes into the host network always masqueraded.
+- IP: TUN off by default; route destinations are always cut to their netmask (no NAT, no masquerading).
 
 ## 7. Versions
 

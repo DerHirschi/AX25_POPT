@@ -19,6 +19,7 @@ from core.routing.config import get_node_stations, get_own_calls, resolve_node_c
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
+from core.routing import param_doc
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
@@ -41,6 +42,7 @@ WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wid
 WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
+WRAP_STAB = 300            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 LOCAL_TYP_NEXT = {'L': 'L+', 'L+': 'L-', 'L-': 'L'}    # button 'Type L / L+ / L-' of the local stations
 WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
@@ -317,6 +319,42 @@ class ConfigTab(ttk.Frame):
                 for widget in (label, spin):
                     Tooltip(widget, lambda k=key: am.help_text(k, POPT_CFG.get_guiCFG_language()))
                 self._audit[key] = var
+        self._build_stab_values(frame)
+
+    def _build_stab_values(self, frame):
+        """ R78 audit A8: the number settings of routing.stability (were in the config file only), beside the route
+        audit thresholds (the audit counts what they limit, 9.3). Like mode / trusted a local admin only (9.4);
+        saved with the routing config """
+        s = self._getTabStr
+        lang = POPT_CFG.get_guiCFG_language()
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(6, 2))
+        # under the threshold groups, two columns of five, rows without spacing (a third group column was too wide
+        # at 1280x720; UK with 10 % wider fonts was 9 px too high with the spacing of the groups above)
+        box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4, pady=(0, 2))
+        self._stab_values = {}          # stability key -> StringVar
+        half = (len(stab_model.VALUES) + 1) // 2
+        for index, key in enumerate(stab_model.VALUES):
+            line, col = index % half, 3 * (index // half)
+            low, high = stab_model.limits(key)
+            doc_key = stab_model.doc_key(key)
+            label = ttk.Label(box, text=param_doc.title(doc_key, lang), wraplength=WRAP_STAB, justify=tk.LEFT)
+            label.grid(row=line, column=col, sticky='w', padx=(2 + 10 * bool(col), 2))
+            var = tk.StringVar(self)
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
+            spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=6)
+            spin.grid(row=line, column=col + 1, padx=4)
+            ttk.Label(box, text=f'{low}…{high}').grid(row=line, column=col + 2, sticky='w')
+            param_tip(doc_key, label, spin)
+            if not self._stab_edit:
+                spin.state(['disabled'])
+                Tooltip(spin, s('rt_cfg_stab_ro'))
+            self._stab_values[key] = var
+
+    def _collect_stab_values(self) -> tuple:
+        """ ({key: number}, bad keys); nothing to check when the fields are read only """
+        if not self._stab_edit or not getattr(self, '_stab_values', None):
+            return {}, []
+        return stab_model.collect_values({key: var.get() for key, var in self._stab_values.items()})
 
     def _build_share(self, frame):
         """NETROM-107 (R48): several node programs behind one AXIP address - detection, lock, rechecks."""
@@ -754,6 +792,8 @@ class ConfigTab(ttk.Frame):
         mode = stab.get('mode') if stab.get('mode') in self._stab_modes else 'observe'
         self._stab_mode.current(self._stab_modes.index(mode))
         self._stab_trusted.set(stab_model.trusted_text(cfg))
+        for key, text in stab_model.value_texts(cfg).items():
+            self._stab_values[key].set(text)
         for (src, dst), var in self._bridge.items():
             var.set(cfg['bridge'][src][dst])
         beacon = normalize_beacon_cfg(cfg.get('beacon'))
@@ -867,6 +907,7 @@ class ConfigTab(ttk.Frame):
             stab = cfg.setdefault('stability', {})
             stab['mode'] = self._stab_modes[max(0, self._stab_mode.current())]
             stab['trusted'] = stab_model.trusted_list(self._stab_trusted.get())
+            stab.update(self._collect_stab_values()[0])     # a bad value keeps the stored one (save is blocked)
         for (src, dst), var in self._bridge.items():
             cfg['bridge'][src][dst] = bool(var.get())
         beacon = cfg.setdefault('beacon', normalize_beacon_cfg(None))
@@ -1008,12 +1049,18 @@ class ConfigTab(ttk.Frame):
         if audit_bad:
             names = ', '.join(self._getTabStr(am.label_key(key)) for key in audit_bad)
             text.insert(tk.END, self._getTabStr('rt_audit_invalid').format(keys=names) + '\n', ERROR)
+        stab_bad = self._collect_stab_values()[1]
+        if stab_bad:
+            names = ', '.join(param_doc.title(stab_model.doc_key(key), POPT_CFG.get_guiCFG_language())
+                              for key in stab_bad)
+            text.insert(tk.END, self._getTabStr('rt_audit_invalid').format(keys=names) + '\n', ERROR)
         srv_bad = self._collect_ip_servers()[2] if getattr(self, '_srv_vars', None) is not None else []
         if srv_bad:
             text.insert(tk.END, self._getTabStr('rt_ip_servers_invalid').format(keys=', '.join(srv_bad)) + '\n',
                         ERROR)
         text.configure(state=tk.DISABLED)
-        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad or srv_bad else ['!disabled'])
+        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad or stab_bad or srv_bad
+                             else ['!disabled'])
         return problems
 
     # ================================================================ links
@@ -1190,7 +1237,7 @@ class ConfigTab(ttk.Frame):
             return
         draft = self._collect()
         audit, audit_bad = self._collect_audit()
-        if audit_bad or self._collect_ip_servers()[2]:
+        if audit_bad or self._collect_stab_values()[1] or self._collect_ip_servers()[2]:
             self._run_check()
             return
         audit_old = self._audit_base

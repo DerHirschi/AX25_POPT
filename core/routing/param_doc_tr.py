@@ -6584,6 +6584,17 @@ TR = {
         'Дві програми вузла, що ділять один IP і один UDP-порт, отримують кадри по черзі й обривають свої лінки. PoPT виявляє це за розсилками, попереджає і блокує відповідні автолінки з повторними перевірками. Екземпляр PoPT з вузлом і боксом на одній адресі не враховується: лише сусіди, що надсилають розсилки.',
         'Dos programas de nodo que comparten una IP y un puerto UDP reciben las tramas por turnos y rompen sus enlaces. PoPT lo detecta por las difusiones, avisa y bloquea los enlaces automáticos afectados, con recomprobaciones. Una instancia PoPT con nodo y buzón en una dirección no cuenta: solo vecinos que envían difusiones.',
     ),
+    'Configuration › Route audit': (
+        'Configuratie › Route-audit',
+        'Configuration › Audit des routes',
+        'Konfigurace › Audit tras',
+        'Konfiguracja › Audyt tras',
+        'Configuração › Auditoria de rotas',
+        'Configurazione › Audit dei percorsi',
+        'Конфигурация › Аудит маршрутов',
+        'Конфігурація › Аудит маршрутів',
+        'Configuración › Auditoría de rutas',
+    ),
     'Configuration › AXIP address': (
         'Configuratie › AXIP-adres',
         'Configuration › Adresse AXIP',

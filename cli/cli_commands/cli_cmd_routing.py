@@ -22,7 +22,7 @@ core.routing.admin (config + engine reload / worker thread events).
 import functools
 import time
 
-from ax25.ax25_netrom.codec import norm_call
+from ax25.ax25_netrom.codec import is_valid_call, norm_call
 from cfg.logger_config import logger
 from cli.cli_modulBase import CliModulBase
 from cli.cli_help.registry import CliCmd
@@ -680,14 +680,29 @@ class CliCmdRouting(CliModulBase):
                 admin.check_set(recheck_min=int(words[1]))
             elif words[0] == 'CYCLICGAP' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 86400:
                 admin.check_set(cyclic_gap=int(words[1]))     # NETROM-113: own gap of the cyclic checks
+            elif words[0] == 'LINKS' and self._check_links(engine, words[1:]):
+                pass                                            # R78 audit A8: check.links was file only
             else:
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
                         'ON|OFF | RECHECK <0..240 min, 0 = automatic> | CYCLICGAP <0..86400 s, 0 = minimum gap> '
-                        '| LOCKLOG [1..500]]\r')
+                        '| LINKS ALL|+|- <call> ... | LOCKLOG [1..500]]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with read_lock(engine.db, 'cli', CLI_WAIT):
             snap = engine.check.snapshot()
         return note + cli_view.show_check(snap)
+
+    @staticmethod
+    def _check_links(engine, words: list) -> bool:
+        """ROUTING CHECK LINKS ALL | + <call> ... | - <call> ...: the links whose ways the check tests (empty: all,
+        param_doc check.links). False: syntax (nothing changed)."""
+        if words == ['ALL']:
+            engine.admin.check_set(links=[])
+            return True
+        calls = [norm_call(w) for w in words[1:]]
+        if not words or words[0] not in ('+', '-') or not calls or not all(map(is_valid_call, calls)):
+            return False
+        engine.admin.check_links(calls, add=words[0] == '+')
+        return True
 
     def _routing_change(self, engine, sub: str, words: list) -> str:
         admin = engine.admin

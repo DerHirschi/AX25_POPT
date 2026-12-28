@@ -65,7 +65,7 @@ class ParamDocTranslationTest(unittest.TestCase):
         from cfg.string_tab_routing import STR_TABLE_ROUTING as T
         area = T['rt_area_config']
         tabs = [T[k] for k in ('rt_cfg_node_links', 'rt_cfg_auto', 'rt_cfg_params', 'rt_cfg_bridge', 'rt_cfg_ip',
-                                'rt_cfg_axip_share')]
+                                'rt_cfg_axip_share', 'rt_cfg_audit')]
         seen = 0
         for key, d in D.DOC.items():
             if not d.gui[1].startswith(area[1] + ' › '):
