@@ -224,8 +224,20 @@ The stored nicks and personal texts of the converse (`converse.user_store` query
 
 ## 5. Versions
 
-All 14 names belong to `gui/1` (`fern_gui.md` §3). Optional arguments were added without a new version (P151
-`uid`/`gen`). A client that does not send them gets the old behaviour.
+All these names belong to `gui/1` (`fern_gui.md` §3). Optional arguments were added without a new version (P151
+`uid`/`gen`, R78 F2 also for `chan.linkholder` and `chan.cli_remote`). A client that does not send them gets the
+old behaviour, with three changes of R78 that an older GUI meets (it shows the core's error text; the protocol
+version stays `gui/1`):
+
+- **F2:** `chan.cli_remote` with `on` from the net (a net admin) without `uid` is now `JobFailed`
+  `chan.cli_remote: on from the net only with the uid of the connection (P151)`. Off, and the local GUI, as before.
+- **F5:** from the net below admin, a channel without a connection answers `<name>: WRITE_DENIED` instead of
+  `LookupError` (`no connection on channel N`). A `uid`/`gen` that no longer fits gives `WRITE_DENIED` too, when
+  the rule refuses the connection now on the channel. `chan.send` with characters the encoding does not hold is
+  `JobFailed` (before: they were dropped and the rest was sent).
+- **F6:** a refusal of `converse.user_store_set` / `_del` is `JobFailed` with the store's text; before, it was a
+  job with `ok: true` and `{ok: false, text}` as its result. A GUI that only looked at the result's `ok` now gets
+  the error path.
 
 ## 6. Findings (code against expectation; reported to DEV-KOORDINATION)
 
