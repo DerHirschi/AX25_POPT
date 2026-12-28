@@ -21,6 +21,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.bundled import bundled
+from cfg.logger_config import logger
 from cfg.constant import SERVICE_CH_START
 from core.ui_port.plain import thaw
 from gui.guiMain.ui_access import core_query, snapshot, snapshot_version
@@ -60,6 +61,9 @@ class PRPAdminWindow(tk.Toplevel):
         self.geometry(f'1100x720+{main.winfo_x() + 60}+{main.winfo_y() + 60}')
         self.minsize(760, 460)          # 7"-Display am Raspberry Pi: 800x480
         self.protocol('WM_DELETE_WINDOW', self.destroy_win)
+        # R77: whatever destroys the window (Tk destroy, its master, a failed close): it leaves the manager, else
+        # the manager's 250 ms tasker kept calling the dead window (TclError 'bad window path name', ~94/min)
+        self.bind('<Destroy>', self._on_destroy, add='+')
         try:
             self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
@@ -637,19 +641,30 @@ class PRPAdminWindow(tk.Toplevel):
                 # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
                 self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
 
+    def _unregister(self):
+        """ the manager stops calling this window (only if it still holds this one, not a newer window) """
+        manager = getattr(self._gui_root, 'toplevel_manager', None)
+        if getattr(manager, 'prp_admin_win', None) is self:
+            manager.prp_admin_win = None
+
+    def _on_destroy(self, event):
+        if event.widget is self:        # <Destroy> also comes for every child widget
+            self._unregister()
+
     def destroy_win(self):
-        for tab, _k in self._tabs:
-            closing = getattr(tab, 'on_close', None)
-            if callable(closing):
-                try:
-                    closing()
-                except tk.TclError:
-                    pass
         try:
-            self._gui_root.toplevel_manager.prp_admin_win = None
-        except AttributeError:
-            pass
-        tk.Toplevel.destroy(self)
+            for tab, _k in self._tabs:
+                closing = getattr(tab, 'on_close', None)
+                if callable(closing):
+                    try:
+                        closing()
+                    except tk.TclError:
+                        pass        # the tab's widgets are gone already: nothing left to stop there
+                    except Exception as ex:     # noqa: BLE001 - one tab's close must not keep the window open
+                        logger.error(f"PRP-Admin: closing tab {type(tab).__name__} failed: {ex!r}", exc_info=True)
+        finally:
+            self._unregister()
+            tk.Toplevel.destroy(self)
 
     def close(self):
         self.destroy_win()
