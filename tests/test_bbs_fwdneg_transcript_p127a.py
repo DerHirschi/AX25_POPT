@@ -23,10 +23,28 @@ class TestMask(unittest.TestCase):
                  'NEG ACCEPT': 'NEG ACCEPT', 'FWDNEG 1': 'FWDNEG 1', 'Willkommen bei MD2BBS': '(other line)',
                  'NEG NO auth': 'NEG NO auth', 'NEG NO Kaputt <b>': 'NEG NO other', 'NEG NO': 'NEG NO',
                  'NEG XYZ geheim': '(unknown NEG line)', 'NEG HADDR MD2BBS.#AB': 'NEG HADDR MD2BBS.#AB',
+                 'NEG WINDOW 22:00-06:00': 'NEG WINDOW 22:00-06:00',
                  'NEG PN\x07yes': '(broken line)', 'x' * 300: '(broken line)', None: '(broken line)'}
         for line, want in cases.items():
             with self.subTest(line=line):
                 self.assertEqual(fn.masked(line), want)
+
+
+class TestAddresses(unittest.TestCase):
+    """ SECURITY>BBS-91: an IP address in a line of the other side is masked (the transcript goes to a remote admin
+        past leaks.ADDR_KEY) """
+    def test_ip_masked(self):
+        for line in ('NEG PATH 192.0.2.17', 'NEG HADDR 198.51.100.7.#AB.DEU', 'NEG DIST 2001:db8::5,EU',
+                     'NEG SUMMARY A<B PN=yes DIST=203.0.113.9'):
+            with self.subTest(line=line):
+                out = fn.masked(line)
+                for ip in ('192.0.2.17', '198.51.100.7', '2001:db8::5', '203.0.113.9'):
+                    self.assertNotIn(ip, out)
+                self.assertTrue(out.startswith(line.split(' ')[0] + ' ' + line.split(' ')[1]))
+
+    def test_no_false_mask(self):
+        for line in ('NEG HELLO 1 **********', 'NEG BIN B,B1,B2', 'NEG HADDR MD2BBS.#AB.DEU.EU', 'FWDNEG 1'):
+            self.assertEqual(fn.masked(line), line)
 
 
 class TestTranscript(unittest.TestCase):

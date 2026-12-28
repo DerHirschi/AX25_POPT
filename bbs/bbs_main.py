@@ -1334,6 +1334,7 @@ class BBS:
 
     # PRIO 127 a F2/F3 (bbs_netx.md 3.1): the running negotiations and their results
     FWDNEG_AUTH_PN_DAY = 1      # F3 (SECURITY SOLL 6): PNs about a wrong secret per peer call and UTC day
+    FWDNEG_AUTH_PN_ALL = 3      # SECURITY>BBS-91: ... and over all peers a day; more only counted (window)
     FWDNEG_TRANSCRIPTS = 10     # F6: transcripts of the last runs, memory only (masked, bbs_fwdneg.masked)
     FWDNEG_AUTH_KEPT = 200      # SECURITY>BBS-90 / RECHTE>BBS-5: calls counted for wrong accesses, in memory
     FWDNEG_AUTH_SHOWN = 50      # ... and in the status answer (the most tries first)
@@ -1400,7 +1401,8 @@ class BBS:
                           self._logTag + f'FWDNEG: monitor line not shown ({type(ex).__name__})')
 
     def _fwdneg_auth_pn(self, call: str):
-        """ F3: someone tried a wrong secret for call - one PN a day per call, further tries only counted """
+        """ F3: someone tried a wrong secret for call - one PN a day per call and at most FWDNEG_AUTH_PN_ALL a day
+            over all calls (SECURITY>BBS-91: changing calls make no flood of PNs), further tries only counted """
         shared = self._fwdneg_shared()
         day = int(time.time() // 86400)
         with shared['lock']:
@@ -1411,8 +1413,15 @@ class BBS:
                 others = sorted((c for c in seen if c != call), key=lambda c: seen[c])
                 for old in others[:len(seen) - self.FWDNEG_AUTH_KEPT]:
                     seen.pop(old, None)
-        if n > self.FWDNEG_AUTH_PN_DAY:
-            return
+            if n > self.FWDNEG_AUTH_PN_DAY:
+                return
+            sent_day, sent = shared.get('auth_pn_all', (day, 0))
+            sent = sent if sent_day == day else 0
+            if sent >= self.FWDNEG_AUTH_PN_ALL:
+                held_day, held = shared.get('auth_pn_held', (day, 0))
+                shared['auth_pn_held'] = (day, (held if held_day == day else 0) + 1)
+                return
+            shared['auth_pn_all'] = (day, sent + 1)
         try:
             self.send_sysop_msg(spn('bbs_spn_t_fwdneg_auth', call), spn('bbs_spn_fwdneg_auth', call))
         except Exception as ex:     # noqa: BLE001
@@ -1421,7 +1430,8 @@ class BBS:
     def get_fwdneg_status(self, now: float = None) -> dict:
         """ F2: {running [{call, side, state, seconds}], results [{call, side, result, time}] (the last per call
             and side, newest first), auth_tries {call: tries today}, transcripts [{call, side, result, time,
-            lines}] (F6: the last 10 runs, newest first, masked) } """
+            lines}] (F6: the last 10 runs, newest first, masked), auth_pn_held: PNs about a wrong access not sent
+            today (more than FWDNEG_AUTH_PN_ALL) } """
         now = time.time() if now is None else now
         shared = self._fwdneg_shared()
         with shared['lock']:
@@ -1433,11 +1443,13 @@ class BBS:
                                  reverse=True)[:self.FWDNEG_AUTH_SHOWN]
             tries = {c: n for n, c in today_tries}
             transcripts = [dict(t, lines=list(t['lines'])) for t in reversed(shared.get('transcripts', []))]
+            held_day, held = shared.get('auth_pn_held', (today, 0))
         last = {}
         for res in shared['store'].results():
             last[(res['call'], res['side'])] = res
         results = sorted(last.values(), key=lambda r: r['time'], reverse=True)
-        return dict(running=running, results=results, auth_tries=tries, transcripts=transcripts)
+        return dict(running=running, results=results, auth_tries=tries, transcripts=transcripts,
+                    auth_pn_held=held if held_day == today else 0)
 
     def get_fwdneg_drafts(self) -> list:
         """ the drafts not expired (14 days), oldest first """

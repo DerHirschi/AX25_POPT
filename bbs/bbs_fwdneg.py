@@ -271,17 +271,25 @@ class OneTimeCodes:
 # ---------------------------------------------------------------------------------------------------------- transcript
 TRANSCRIPT_LINES = 48       # PRIO 127 a F6: lines kept per run (a run has about 20, with a counter offer about 30)
 MASK, MASK_CHALLENGE = '***', '**********'
+_IPV4_LOOSE_RE = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)')   # also '10.0.0.5.#AB' (an H address)
+
+
+def _no_addresses(text: str) -> str:
+    """ SECURITY>BBS-91: an IP address in a line of the other side (HADDR, PATH ...) masked like in the log """
+    from core.notify.targets import mask_ips
+    from cfg.log_helpers import mask_host
+    return mask_ips(_IPV4_LOOSE_RE.sub(lambda m: mask_host(m.group(0)), text))
 
 
 def masked(line) -> str:
     """ F6 (bbs_netx.md 3.1): a line for the transcript - the answer of NEG AUTH / NEG CODE becomes ***, the
         challenge of NEG HELLO **********; a line that is no FWDNEG line (C-text, a prompt, the answer of a box
         without FWDNEG), an unknown keyword or a broken line is not kept, only named; NEG NO keeps only a known
-        reason (else 'other') """
+        reason (else 'other'); an IP address is masked (SECURITY>BBS-91) """
     if not isinstance(line, str) or not line_ok(line):
         return '(broken line)'
     if line.upper().startswith('FWDNEG '):
-        return line
+        return _no_addresses(line)
     neg = split_neg(line)
     if neg is None:
         return '(other line)'
@@ -296,7 +304,7 @@ def masked(line) -> str:
     if key == 'HELLO':
         version = value.split(' ')[0]
         return f'NEG HELLO {version} {MASK_CHALLENGE}' if ' ' in value else f'NEG HELLO {MASK_CHALLENGE}'
-    return line
+    return _no_addresses(line)
 
 
 # ---------------------------------------------------------------------------------------------------------- base

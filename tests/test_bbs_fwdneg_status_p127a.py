@@ -123,6 +123,24 @@ class TestStatus(store_tests.Folder):
         self.assertEqual(status['results'], [])
         self.assertIsNone(fn.checked_call('NOCALL!') or None)
 
+    def test_pns_bounded_over_all_calls(self):
+        """ SECURITY>BBS-91: 10 calls with a wrong secret give at most 3 PNs, the counter says 10 """
+        b = self.box(persist=False)
+        calls = [f'MD{i + 1}AUX' for i in range(9)] + ['MD1AUY']
+        for call in calls:
+            p = fn.NegB(call, env_b(), now=0)
+            p.state, p.reason = fn.S_ABORT, fn.R_AUTH
+            b.fwdneg_begin(p, 'B')
+            self.assertEqual(b.fwdneg_end(p, 'B'), 'NO auth')
+        self.assertEqual(b.send_sysop_msg.call_count, b.FWDNEG_AUTH_PN_ALL)
+        status = b.get_fwdneg_status()
+        self.assertEqual(sum(status['auth_tries'].values()), 10)
+        self.assertEqual(status['auth_pn_held'], 10 - b.FWDNEG_AUTH_PN_ALL)
+        with mock.patch('bbs.bbs_main.time.time', return_value=time.time() + 86400):
+            b._fwdneg_auth_pn('MD3AUZ')                     # the next day: again
+            self.assertEqual(b.get_fwdneg_status()['auth_pn_held'], 0)
+        self.assertEqual(b.send_sysop_msg.call_count, b.FWDNEG_AUTH_PN_ALL + 1)
+
     def test_auth_tries_bounded(self):
         """ SECURITY>BBS-90 3 / RECHTE>BBS-5 2: many invented calls do not grow the counter or the answer """
         b = self.box(persist=False)

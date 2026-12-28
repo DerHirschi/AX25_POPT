@@ -194,11 +194,15 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
   this state}], `results` (the last per call and side, newest first), `auth_tries` {call: wrong accesses at B today}.
 - **Hints** (F3): every end gives one BBS log line and one monitor line (`*** FWDNEG <call> (side A|B): <result>`).
   At side B a `NO auth` (a wrong S&F password or code) gives one sysop PN a day per peer call
-  (`bbs_spn_fwdneg_auth`); further cases that day are only counted (`auth_tries`). The PN never names the secret.
+  (`bbs_spn_fwdneg_auth`), and at most 3 a day over all calls; further cases that day are only counted
+  (`auth_tries`, `auth_pn_held`: PNs not sent today). The PN never names the secret. Only checked calls without SSID
+  are kept; a received `NEG NO` reason only from the list of 5.1, else `other`; at most 200 calls are counted
+  in memory, 50 shown.
 - **Transcript** (F6): each run records its lines (`<` in, `>` out, seconds since the start), at most 48 per run
   (`bbs_fwdneg.TRANSCRIPT_LINES`, then `(+n more lines)`). The value of `NEG AUTH` / `NEG CODE` becomes `***`, the
   challenge of `NEG HELLO` `**********`; a line that is no FWDNEG line (C-text, a prompt) is kept only as
-  `(other line)`, a broken one as `(broken line)`. The BBS keeps the last 10 in memory (never in the file); they are
+  `(other line)`, a broken one as `(broken line)`, an unknown keyword as `(unknown NEG line)`; an IP address in a
+  line is masked like in the log. The BBS keeps the last 10 in memory (never in the file); they are
   `transcripts` in `bbs.fwdneg_status`, newest first.
 
 ## 4. States
