@@ -91,13 +91,13 @@ class TestPeers(unittest.TestCase):
         """ F9: the home network only for a private address outside the NET/ROM IP nets; errors: radio """
         from core.routing.ip import ip_servers
         with mock.patch.object(ip_servers, 'is_netrom_ip_peer', return_value=False):
-            self.assertEqual(ftp_peers.way('192.168.1.5'), 'lan')
+            self.assertEqual(ftp_peers.way('10.0.0.5'), 'lan')
             self.assertEqual(ftp_peers.way('127.0.0.1'), 'lan')
             self.assertEqual(ftp_peers.way('44.1.2.3'), 'radio')
         with mock.patch.object(ip_servers, 'is_netrom_ip_peer', return_value=True):
             self.assertEqual(ftp_peers.way('10.0.0.7'), 'radio', 'a NET/ROM IP in 10.x is radio')
         with mock.patch.object(ip_servers, 'is_netrom_ip_peer', side_effect=RuntimeError('x')):
-            self.assertEqual(ftp_peers.way('192.168.1.5'), 'radio')
+            self.assertEqual(ftp_peers.way('10.0.0.5'), 'radio')
 
 
 class SessionBase(Base):

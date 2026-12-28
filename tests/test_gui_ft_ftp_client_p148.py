@@ -37,7 +37,7 @@ class WinTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.send = os.path.join(self.tmp, 'send')
         self.remote = False
-        self.ways = {'192.168.1.5': 'lan'}
+        self.ways = {'10.0.0.5': 'lan'}
         for p in (mock.patch.object(ftp_peers, 'PEERS_FILE', os.path.join(self.tmp, 'peers.json')),
                   mock.patch.object(ftp_peers, 'way', lambda host: self.ways.get(host, 'radio')),
                   mock.patch.object(ftp_client_session, 'SEND_DIR', self.send),
@@ -49,7 +49,7 @@ class WinTest(unittest.TestCase):
             self.addCleanup(p.stop)
         ftp_peers.set_peer('radio-peer', '192.0.2.7', 10093, 'MD1ABC')
         ftp_peers.set_key('radio-peer', SECRET_B32)
-        ftp_peers.set_peer('home-nas', '192.168.1.5', 2121, '')
+        ftp_peers.set_peer('home-nas', '10.0.0.5', 2121, '')
         self.facade = Facade().__enter__()
         self.addCleanup(self.facade.__exit__)
         tm = SimpleNamespace(open_window=lambda *a: None, settings_win=None, FileSend_win=None)
