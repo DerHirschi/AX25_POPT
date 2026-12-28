@@ -113,8 +113,11 @@ class TestAx25Route(unittest.TestCase):
         g.add_edge('MD1NOD', 'MD9DIG', 'live', 'proven', 'live', kind='digi')
         g.add_edge('MD9DIG', 'MD7USR', 'live', 'uncertain', 'live', kind='node_ax25')
         res = ax25_route.search(g, {'MD1NOD'}, 'MD7USR', now=NOW)
-        self.assertEqual(res['paths'], [])
-        self.assertEqual(res['nearest']['reason'], 'no_route')
+        # PRIO 144 (§5.4): no AX.25 way, but a mixed chain - over the digi, there 'C' (the onward connect from
+        # MD1NOD and NET/ROM of MD2NBA stay out: the first stage is AX.25 and MD2NBA is reached by none)
+        self.assertEqual([p['kind'] for p in res['paths']], ['mixed'])
+        self.assertEqual([s['connect'] for s in res['paths'][0]['stages']], ['C MD9DIG', 'C MD7USR'])
+        self.assertIsNone(res['nearest'])
 
     def test_too_many_digis(self):
         g = Graph()

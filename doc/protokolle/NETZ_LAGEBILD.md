@@ -19,6 +19,7 @@ Example calls: MD1NOD (own node, alias NOD1), MD2NBA and MD3NBB (NET/ROM neighbo
 - **Die gelernten Pacman-Pfade wandern in den Kern** (D4). Eine Kantenliste mit Art, Zeit und Zähler ersetzt `gui_pacman`. Die alten Daten werden einmal übernommen.
 - **Zwei Routensuchen, beide nur lesend:**
   - `net.route` findet einen AX.25-Weg und schlägt `C ZIEL via D1 D2` vor.
+    Seit PRIO 144 findet es auch gemischte Ketten über Nodes: zuerst AX.25 bis zu einem Node, dort `C` weiter, auch über mehrere Nodes. Jede Stufe hat ihren eigenen Text zum Tippen (§5.4). Gesendet wird nichts.
   - `net.nr_route` findet über NET/ROM eine Kette von Hand-Connects (`C MD2NBA`, dann `C MD4DST`, dann `C MD7USR`). Sie hat höchstens 8 Glieder und keine Schleifen, und jedes Glied hat Gewissheit und Begründung.
 - Es gibt **keinen automatischen Connect**. NRR läuft nur auf Klick, über den vorhandenen Befehl `routing.trace`.
 - In Stufe 1 ist alles nur lokal (`local_only`). Für Fern-GUI und Web braucht es die Lesung durch Security.
@@ -154,10 +155,45 @@ Layers `ax25` and `live` with kind `digi` only: real AX.25 hops. Onward connects
 ### 5.3 Result
 
 ```
-{dest, dest_known, paths: [{mode, cost, hops: [[a, b, cert, cost, reason]], connect}], nearest, truncated}
+{dest, dest_known, paths: [{mode, kind, cost, hops: [[a, b, cert, cost, reason, link]], connect, stages}], nearest,
+ truncated}
 ```
 - `connect`: `C MD7USR via MD9DIG` on the port of the first hop (`port_id`); at most 8 digis (AX.25), longer ways are left out with the reason `too_many_digis`.
 - Not found: `paths` empty, `nearest` = `{call, reason}` with `reason` in `no_route`, `limit` (search room full), `no_start`, `no_dest`. Stage 1 names the start; a "closest reached station" needs a distance the graph does not have (a later stage with positions).
+
+### 5.4 Mixed chains over nodes (PRIO 144, R75)
+
+`net.route` also finds chains that leave AX.25 at a node: AX.25 (over digis) to node X, there `C Y`, and on over
+more nodes. No new arguments; the graph of `net.route` carries all layers (`ROUTE_LAYERS`, NET/ROM included).
+Contract with DEV-GUI (A1 ChainPanel, GUI>PRP-11).
+
+- **Links** (`ax25_route.link_kind`): `digi` = an AX.25 hop (layer `ax25`, live `digi`; also the last hop);
+  `node_connect` = a connect at a node (layer `onward`, live `node_ax25` / `uncertain`); `netrom` = NET/ROM at a
+  node (layer `netrom`, live `netrom`). Node links have a direction (`dir` of the edge: from the node onward).
+- **Stages:** stage 1 is always AX.25 from the own station, at least one hop, at most `AX25_DIGIS_MAX` (8) digis.
+  Each node link after it is a stage of its own, typed at the node it starts from. A node link never starts at the
+  own station (our NET/ROM link to a neighbour is stage 1 as AX.25), and an AX.25 hop never follows a node link.
+- **Limits:** at most `max_hops` (12) links in all; no loops (a call once per chain, also across the two phases);
+  search room `SEARCH_NODES_MAX` (2000) states (call, phase), reached it sets `truncated`.
+- **Cost:** `hop_cost` (§5.2) for every link, plus `STAGE_COST` (50) per stage after the first: an AX.25 way of the
+  same cost wins. `short` counts links; `safe` takes `proven` links only (skipped when the `best` chain is all
+  `proven`: the same chain).
+- **Order:** the AX.25 ways first, as before; then the mixed chains (mode short / best / safe), only with at least
+  one node link and when not already in the list. No search for mixed chains when no node link leads into the
+  destination.
+- **Result**, per path, new fields beside the old ones:
+  - `kind`: `ax25` | `mixed`;
+  - `hops`: a 6th column, the link kind (`digi` | `node_connect` | `netrom`); readers of 5 columns keep working;
+  - `stages`: always there (an AX.25 way has one stage): `[{at, kind, to, via, port, cert, connect, span}]` -
+    `at` where it is typed (stage 1: the own call), `kind` `ax25` | `node_connect` | `netrom`, `via` the digis
+    (stage 1 only), `port` (stage 1, else -1), `cert` the weakest of its links (values of the hops), `connect` the
+    text to type (`C MD2NBA via MD9DIG`, then `C MD7USR`; empty with `too_many_digis`), `span` = `[i, j]` its links
+    in `hops` (j exclusive);
+  - `connect`: for `mixed` the text of stage 1 (what a "Connect..." dialog fills in); the further stages are hints.
+- **Nothing is sent**, nothing is connected; like §6.5 the chain is a suggestion: whether a node lets the user
+  connect onwards is not known.
+- **Computing time** (test `test_netgraph_route_p144`, x20 graph: 2000 stations, ~5000 edges of every kind): under
+  100 ms CPU per search in mode `all` (measured ~35 ms).
 
 ## 6. NET/ROM route search `net.nr_route`
 

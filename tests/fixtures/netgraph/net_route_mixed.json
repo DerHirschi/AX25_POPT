@@ -1,0 +1,75 @@
+{
+ "answer": {
+  "dest": "MD8USR",
+  "dest_known": true,
+  "nearest": null,
+  "paths": [
+   {
+    "connect": "C MD2NBA via MD9DIG",
+    "cost": 750,
+    "hops": [
+     [
+      "MD1NOD",
+      "MD9DIG",
+      "proven",
+      100,
+      "mh",
+      "digi"
+     ],
+     [
+      "MD9DIG",
+      "MD2NBA",
+      "reported",
+      150,
+      "mh",
+      "digi"
+     ],
+     [
+      "MD2NBA",
+      "MD8USR",
+      "uncertain",
+      450,
+      "fwd",
+      "node_connect"
+     ]
+    ],
+    "kind": "mixed",
+    "mode": "short",
+    "port": 1,
+    "reason": "",
+    "stages": [
+     {
+      "at": "MD1NOD",
+      "cert": "reported",
+      "connect": "C MD2NBA via MD9DIG",
+      "kind": "ax25",
+      "port": 1,
+      "span": [
+       0,
+       2
+      ],
+      "to": "MD2NBA",
+      "via": [
+       "MD9DIG"
+      ]
+     },
+     {
+      "at": "MD2NBA",
+      "cert": "uncertain",
+      "connect": "C MD8USR",
+      "kind": "node_connect",
+      "port": -1,
+      "span": [
+       2,
+       3
+      ],
+      "to": "MD8USR",
+      "via": []
+     }
+    ]
+   }
+  ],
+  "truncated": false
+ },
+ "format": 1
+}

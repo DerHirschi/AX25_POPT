@@ -37,6 +37,14 @@ def picture() -> Graph:
     return g
 
 
+def picture_mixed() -> Graph:
+    """ PRIO 144 (§5.4): the picture with MD2NBA also heard over the digi - a mixed chain to MD8USR: AX.25 over
+    MD9DIG to the node MD2NBA, there 'C MD8USR' (the onward connect) """
+    g = picture()
+    g.add_edge('MD9DIG', 'MD2NBA', 'ax25', 'reported', 'mh', last=NOW - 60, n=8, port=1)
+    return g
+
+
 def graph_answer(layers) -> dict:
     ans = picture().answer(own={'MD1NOD'}, layers=layers)
     return dict({'version': 7, 'built': NOW}, **ans)
@@ -60,6 +68,7 @@ def build() -> dict:
         'net_graph_with_netrom.json': graph_answer(DEFAULT_LAYERS + ('netrom',)),
         'net_route_ax25.json': ax25_route.search(picture(), {'MD1NOD'}, 'MD7USR', now=NOW),
         'net_route_not_found.json': ax25_route.search(picture(), {'MD1NOD'}, 'MD4DST', now=NOW),
+        'net_route_mixed.json': ax25_route.search(picture_mixed(), {'MD1NOD'}, 'MD8USR', now=NOW),
         'net_nr_route_chain.json': nr_route.search(nr_sources(), 'MD7USR', now=NOW),
         'net_nr_route_ambiguous.json': nr_route.search(nr_sources(), 'DST', now=NOW),
         'net_nr_route_not_found.json': nr_route.search(nr_sources(), 'MD8USR', now=NOW),

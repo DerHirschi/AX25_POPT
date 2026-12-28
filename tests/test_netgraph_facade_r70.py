@@ -289,9 +289,9 @@ class TestSources(_Base):
     def test_cache_and_version(self):
         core = fake_core()
         with mock.patch.object(sources, 'build_graph', wraps=sources.build_graph) as build:
-            ng._net_graph(core, 24, [], -1, '', 1, 1500, 4000)
+            ng._net_graph(core, 24, list(ng.ROUTE_LAYERS), -1, '', 1, 1500, 4000)
             ng._net_route(core, 'MD7USR', 'all', 24, 12)            # same since_h and layers: from the cache
-            self.assertEqual(build.call_count, 1)
+            self.assertEqual(build.call_count, 1)                   # (PRIO 144: net.route takes all layers)
             core.ui_snapshots = SimpleNamespace(get=lambda name: (5, None))
             ng._net_graph(core, 24, [], -1, '', 1, 1500, 4000)      # net.version moved: built again
             self.assertEqual(build.call_count, 2)
