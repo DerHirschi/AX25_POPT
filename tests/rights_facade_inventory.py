@@ -300,6 +300,7 @@ INVENTORY = {
     'mh.netplan_add': 'C:operator:local',
     'mh.paths': 'Q:operator:local',
     'mh.reset': 'C:admin:admin',
+    'mh.rxq': 'Q:operator:local',
     'mh.set_alarm_cfg': 'C:admin:admin',
     'mh.station': 'Q:operator:local',
     'mh_axip': 'Q:operator:local',
