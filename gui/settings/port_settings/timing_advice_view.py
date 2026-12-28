@@ -59,6 +59,9 @@ class TimingAdviceView:
         self._lines = ttk.Frame(self.frame)
         self._lines.grid(row=0, column=0, sticky='we')
         info_icon(self.frame, self._get('dw_adv_info')).grid(row=0, column=1, sticky='ne', padx=(6, 0))
+        if not getattr(tab, '_remote', False):      # the automatic is set at the core's computer only
+            ttk.Button(self.frame, text=self._get('dw_auto_btn'), command=self._open_auto
+                       ).grid(row=0, column=2, sticky='ne', padx=(6, 0))
         self._poll()
 
     def _port(self):
@@ -146,6 +149,10 @@ class TimingAdviceView:
         var = (getattr(self._tab, '_vars', {}) or {}).get(row['field'])
         if var is not None:
             var.set(str(row['proposed']))
+
+    def _open_auto(self):
+        from gui.settings.port_settings.timing_auto_dialog import TimingAutoDialog
+        self._auto = TimingAutoDialog(self.frame, self._tab)
 
     def stop(self):
         self._alive = False

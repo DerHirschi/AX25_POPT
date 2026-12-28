@@ -242,10 +242,70 @@ _DE_EN = {
     'dw_adv_why_mf_repeats': ('Über 20 % der I-Frames wurden wiederholt.', 'Over 20 % of the I frames were repeated.'),
     'dw_adv_why_mf_burst': ('Ein volles Bündel dauert länger als die Hälfte von T1.',
                             'A full burst takes longer than half of T1.'),
+    # P99 (2) step 2: dialog "Automatic..." (gui/settings/port_settings/timing_auto_dialog.py)
+    'dw_auto_btn': ('Automatik…', 'Automatic…'),
+    'dw_auto_title': ('Timing-Automatik', 'Timing automatic'),
+    'dw_auto_on': ('Vorschläge automatisch übernehmen', 'Apply the proposals automatically'),
+    'dw_auto_hint': ('Nur TXD, T1 mindestens und Maxframe, nur zwischen den Grenzen (leer = nie), höchstens eine '
+                     'Änderung je Wert und Stunde. Wirksam nach „Speichern“.',
+                     'Only TXD, T1 at least and Maxframe, only between the limits (empty = never), at most one '
+                     'change per value and hour. Takes effect after "Save".'),
+    'dw_auto_low': ('kleinster', 'lowest'),
+    'dw_auto_high': ('größter', 'highest'),
+    'dw_auto_log': ('Änderungen der Automatik', 'Changes of the automatic'),
+    'dw_auto_undo': ('zurücknehmen', 'undo'),
+    'dw_auto_none': ('keine', 'none'),
+    'dw_auto_err': ('{}: beide leer oder {} bis {}, kleinster ≤ größter',
+                    '{}: both empty or {} to {}, lowest ≤ highest'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_DIREWOLF = {
+    # P99 (2) step 2: dialog "Automatic..." (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+    'dw_auto_btn': ('Automatisch…', 'Automatique…', 'Automatika…', 'Automatyka…', 'Automático…', 'Automatico…',
+                    'Автоматика…', 'Автоматика…', 'Automático…'),
+    'dw_auto_title': ('Timing-automatiek', 'Timing automatique', 'Automatika časování', 'Automatyka czasów',
+                      'Temporização automática', 'Temporizzazione automatica', 'Автоматика таймингов',
+                      'Автоматика таймінгів', 'Temporización automática'),
+    'dw_auto_on': ('Voorstellen automatisch overnemen', 'Appliquer les propositions automatiquement',
+                   'Převzít návrhy automaticky', 'Przejmuj propozycje automatycznie', 'Aplicar as propostas '
+                   'automaticamente', 'Applica le proposte automaticamente', 'Применять предложения автоматически',
+                   'Застосовувати пропозиції автоматично', 'Aplicar las propuestas automáticamente'),
+    'dw_auto_hint': (
+        'Alleen TXD, T1 minstens en Maxframe, alleen tussen de grenzen (leeg = nooit), hoogstens één wijziging per '
+        'waarde en uur. Geldt na "Opslaan".',
+        'Seulement TXD, T1 au moins et Maxframe, seulement entre les limites (vide = jamais), au plus un changement '
+        'par valeur et par heure. Effectif après « Enregistrer ».',
+        'Jen TXD, T1 nejméně a Maxframe, jen mezi mezemi (prázdné = nikdy), nejvýše jedna změna na hodnotu a '
+        'hodinu. Platí po „Uložit“.',
+        'Tylko TXD, T1 co najmniej i Maxframe, tylko w granicach (puste = nigdy), najwyżej jedna zmiana na wartość '
+        'i godzinę. Działa po „Zapisz”.',
+        'Só TXD, T1 no mínimo e Maxframe, só entre os limites (vazio = nunca), no máximo uma alteração por valor e '
+        'hora. Válido após "Guardar".',
+        'Solo TXD, T1 almeno e Maxframe, solo entro i limiti (vuoto = mai), al massimo una modifica per valore e '
+        'ora. Valido dopo "Salva".',
+        'Только TXD, T1 не меньше и Maxframe, только в пределах границ (пусто = никогда), не более одного '
+        'изменения на значение в час. Действует после «Сохранить».',
+        'Лише TXD, T1 щонайменше і Maxframe, лише в межах (порожньо = ніколи), не більше однієї зміни на значення '
+        'за годину. Діє після «Зберегти».',
+        'Solo TXD, T1 como mínimo y Maxframe, solo entre los límites (vacío = nunca), como máximo un cambio por '
+        'valor y hora. Vale tras «Guardar».'),
+    'dw_auto_low': ('kleinste', 'minimum', 'nejmenší', 'najmniejsza', 'mínimo', 'minimo', 'наименьшее',
+                    'найменше', 'mínimo'),
+    'dw_auto_high': ('grootste', 'maximum', 'největší', 'największa', 'máximo', 'massimo', 'наибольшее',
+                     'найбільше', 'máximo'),
+    'dw_auto_log': ('Wijzigingen van de automatiek', 'Changements de l\'automatique', 'Změny automatiky',
+                    'Zmiany automatyki', 'Alterações do automático', 'Modifiche dell\'automatico',
+                    'Изменения автоматики', 'Зміни автоматики', 'Cambios del automático'),
+    'dw_auto_undo': ('terugdraaien', 'annuler', 'vrátit', 'cofnij', 'desfazer', 'annulla', 'отменить',
+                     'скасувати', 'deshacer'),
+    'dw_auto_none': ('geen', 'aucun', 'žádné', 'brak', 'nenhuma', 'nessuna', 'нет', 'немає', 'ninguno'),
+    'dw_auto_err': ('{}: beide leeg of {} tot {}, kleinste ≤ grootste', '{} : les deux vides ou {} à {}, minimum ≤ '
+                    'maximum', '{}: obě prázdné nebo {} až {}, nejmenší ≤ největší', '{}: obie puste lub {} do {}, '
+                    'najmniejsza ≤ największa', '{}: ambos vazios ou {} a {}, mínimo ≤ máximo', '{}: entrambi vuoti '
+                    'o da {} a {}, minimo ≤ massimo', '{}: оба пусты или от {} до {}, наименьшее ≤ наибольшее',
+                    '{}: обидва порожні або від {} до {}, найменше ≤ найбільше', '{}: ambos vacíos o de {} a {}, '
+                    'mínimo ≤ máximo'),
     # P99 (2) timing proposal (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
     'dw_adv_grp': ('Timingvoorstel', 'Proposition de timing', 'Návrh časování', 'Propozycja czasów',
                    'Proposta de temporização', 'Proposta di temporizzazione', 'Предложение таймингов',

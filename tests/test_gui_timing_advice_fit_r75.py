@@ -74,5 +74,58 @@ class TimingFrameFits(_Tk):
         self.assertEqual(worst, {})
 
 
+class AutoDialogFits(_Tk):
+    """ the dialog "Automatic..." (P99 (2) step 2) fits into the small room in every language and theme at +10 %;
+        OK puts the checked values into the port's settings only, wrong limits keep the dialog open """
+    def test_dialog(self):
+        import tkinter.font as tkfont
+        from tkinter import ttk
+        from gui.gui_classes import guiCL_fit
+        from gui.settings import core_link
+        from gui.settings.port_settings.timing_auto_dialog import TimingAutoDialog
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        style = ttk.Style(self.root)
+        old_theme = style.theme_use()
+        log = [{'t': 0, 'key': k, 'old': 30000, 'new': 30000, 'undo': False, 'undone': False}
+               for k in ('txd', 't1_min', 'maxframe') * 3]
+
+        def fake(win, name, **args):
+            return log if name == 'ext.timing_auto_log' else None
+        too_big = []
+        try:
+            for theme in ('default', 'clam', 'alt', 'classic'):
+                for name, size in sizes.items():
+                    tkfont.nametofont(name).configure(size=size)
+                guiCL_fit.scale_fonts(self.root, 1.1)
+                style.theme_use(theme)
+                for lang in sorted(set(LANG_IND.values())):
+                    with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang), \
+                            mock.patch.object(core_link, 'query', fake):
+                        top = self.window(*ROOMS[0])
+                        tab = self.tab_in(top, 'DIREWOLF')
+                        dlg = TimingAutoDialog(top, tab)
+                        self.settle(dlg.win)
+                        w, h = dlg.win.winfo_reqwidth(), dlg.win.winfo_reqheight()
+                        if w > ROOMS[0][0] or h > ROOMS[0][1]:
+                            too_big.append((theme, lang, w, h))
+                        too_big += [(theme, lang, r) for r in guiCL_fit.overflow(dlg.win)]
+                        dlg._vars['txd_min'].set('900')
+                        dlg._vars['txd_max'].set('800')
+                        self.assertFalse(dlg.ok())                  # lowest > highest: stays open
+                        self.assertNotIn('parm_timing_auto_txd_min', {k: v for k, v in tab.port_setting.items()
+                                                                       if v != -1})
+                        dlg._vars['txd_min'].set('200')
+                        dlg._on.set(True)
+                        self.assertTrue(dlg.ok())
+                        self.assertEqual(tab.port_setting['parm_timing_auto_txd_min'], 200)
+                        self.assertIs(tab.port_setting['parm_timing_auto'], True)
+                        top.destroy()
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+            style.theme_use(old_theme)
+        self.assertEqual(too_big, [])
+
+
 if __name__ == '__main__':
     unittest.main()

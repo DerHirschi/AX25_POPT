@@ -272,6 +272,37 @@ class Race(unittest.TestCase):
         self.assertTrue(hasattr(lock, 'acquire') and hasattr(lock, '_is_owned'))      # an RLock
 
 
+class DialogForm(unittest.TestCase):
+    """ the Tk-free part of the dialog "Automatic..." """
+    def test_round_trip(self):
+        form = tauto.form_from_cfg(dict(ON))
+        self.assertEqual(form, {'on': True, 'txd_min': '200', 'txd_max': '800', 't1_min_min': '2000',
+                                't1_min_max': '8000', 'maxframe_min': '', 'maxframe_max': ''})
+        values, errors = tauto.collect_form(form)
+        self.assertEqual(errors, [])
+        self.assertEqual(values['parm_timing_auto_maxframe_min'], -1)
+        self.assertEqual(values['parm_timing_auto_txd_max'], 800)
+        self.assertIs(values['parm_timing_auto'], True)
+
+    def test_errors(self):
+        for txd_min, txd_max in (('100', ''), ('x', '5'), ('900', '800'), ('-5', '10'), ('0', '99999'),
+                                 ('1\n2', '5')):
+            with self.subTest(pair=(txd_min, txd_max)):
+                values, errors = tauto.collect_form({'on': True, 'txd_min': txd_min, 'txd_max': txd_max})
+                self.assertEqual(errors, [('txd', tauto.HARD['txd'])])
+                self.assertNotIn('parm_timing_auto_txd_min', values)
+
+    def test_dialog_texts(self):
+        from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF as T
+        from gui.settings.port_settings.timing_auto_dialog import log_line
+        for key in ('dw_auto_btn', 'dw_auto_title', 'dw_auto_on', 'dw_auto_hint', 'dw_auto_low', 'dw_auto_high',
+                    'dw_auto_log', 'dw_auto_undo', 'dw_auto_none', 'dw_auto_err'):
+            self.assertEqual(len(T[key]), 11, key)
+        get = lambda k: T[k][1]                 # noqa: E731
+        line = log_line(get, {'t': 0, 'key': 't1_min', 'old': 3000, 'new': 4500, 'undo': False, 'undone': True})
+        self.assertTrue(line.endswith('T1 at least 3000 → 4500 ✗'))
+
+
 class Facade(unittest.TestCase):
     def test_log_and_undo(self):
         from core.ext_process import core_setup, ext_ui_port
