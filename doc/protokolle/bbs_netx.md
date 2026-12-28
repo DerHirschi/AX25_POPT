@@ -258,37 +258,49 @@ Hard limits of stage 2 (not configurable in v1):
 ### 3.9 Service intake and WP in/out (S1 + T1, R79; PRIO 153, user 28.12. BBS-196/197)
 
 Stage plan: S1 (intake) and T1 (WP in with a new parser, ranks, WP out Off/On/Auto) of the sketch
-`SKIZZE_P153_P154_FWD_ROUTING.md` 4.3. Settings follow K1 (`bbs_forward.md` 3.17): a key a kept config lacks
+`SKIZZE_P153_P154_FWD_ROUTING.md` 4.3. Settings follow K1 (`bbs_forward.md` 3.23): a key a kept config lacks
 means "as before".
 
 #### 3.9.1 Intake (S1)
 
+- **One check** (SECURITY>BBS-94 SOLL 1): `bbs_service_mail.is_service_address(user, bbs, own)` alone decides
+  what a service address is: the user without SSID, any case, is `NETX` or `WP`, and the BBS is empty or its base
+  call (H address up to the first dot, without SSID) is the own BBS call (`netx@`, `NETX-1@`, `WP@<own>.#XX`).
+  The hook, `check_address`, the local store and the passive forward call this one function.
 - **Hook:** the regular forward session (`BBSConnection`), after a mail is complete and before it is stored. A
-  **private** mail whose user is a service user (`NETX`, `WP`) and whose BBS is the own box (base call of the H
-  address = own BBS call) never goes into `pms_in_msg`: it goes to the intake (`bbs/bbs_service_mail.py`).
+  **private** mail to a service address never goes into `pms_in_msg`: it goes to the intake
+  (`bbs/bbs_service_mail.py`).
   Its BID is entered in the BID table like any received mail (status `S`), so a second offer gets `-`.
 - **Only from a partner session:** the forward session exists only with a configured partner (an unknown box
   gets `*** No forward partner here`), so every mail of the hook came by forward from a partner. The partner
   of the session (`fromBBS` of the session, never an R: line) is kept with it.
 - **Never from elsewhere** (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a):
   - local hand-in (BOX `S`, SMTP, NNTP `POST`, webmail, message center, PMS, import): `BBS.check_address` answers
-    a service user at the own box like an unknown user (`bbs_submit` text `no_user`); nothing is stored;
+    a service user at the own box like an unknown user (text `bbs_err_unknown_user`); nothing is stored. Behind
+    it the local store (`add_local_msg_to_fwd_by_id`, `add_cli_msg_to_fwd_by_id`, system PNs) refuses such a PN
+    too (one WARNING line), so no local way can put it into `pms_in_msg`;
   - passive forward (3.6 of `bbs_forward.md`): a heard PN to a service user of the own box is not stored at all
-    (one DEBUG line); the passive forward never feeds the intake;
+    (counted as drop `service` with one INFO line, like every drop); the passive forward never feeds the intake;
   - a mail to a service user at **another** box is a normal PN (it passes through).
-- **Service folder:** the mail is kept as a file `data/bbs_service/<kind>/<BID>.msg` (header, R: lines, text, the
-  partner and the time; mode 0600, written atomically) for 7 days, then deleted (BBS cron, once an hour). At most
-  2000 files and 32 MiB in all: above it the oldest go first (one INFO line). It is never in the mail tables,
+- **Service folder:** the mail is kept as a file `data/bbs_service/<kind>/<name>.msg` (header, R: lines, text, the
+  BID, the partner and the time; mode 0600, written atomically) for 7 days, then deleted (BBS cron, once an hour).
+  `<kind>` only from the fixed list (`NETX`, `WP`); `<name>` is the BID only when it matches `[A-Za-z0-9_-]{1,12}`,
+  else `h` + the first 16 hex digits of its SHA-256: no `../`, `/` or `\` ever reaches a path (SECURITY>BBS-94
+  MUSS 3, tests with `../x` and `a/b`). An empty BID is refused. The text is cut to 64 KiB and 1000 lines when it
+  is kept, before any reader (SOLL 4). At most 2000 files and 32 MiB in all, the waiting (unread) files included:
+  above it the oldest go first (one INFO line). It is never in the mail tables,
   so it is not in `L`/`R`/`LM`, POP3, NNTP, webmail, the search, the bulletin list or the message center
   (test per way). The BBS window shows it later (S6).
 - **Readers:** `NETX` → the NETX reader (S3/S4; until then the mail is only kept, one INFO line);
   `WP` → the WP reader (3.9.2). A reader runs in the BBS worker, never in the forward session or Tk thread.
   A reader error never loses the mail (it stays in the folder, one ERROR line).
-- **NETX off:** a NETX mail is kept and not read; one INFO line a day per sender.
+- **NETX off** (the switch comes with S2): a NETX mail is kept and not read; one INFO line a day per sender.
 - **PoPT mark per partner** (for 2.1 and `NETX_MIN_VER`): each forward session stores the SID of the partner
   (`software`, `version`, time) in `data/bbs_partner_sid.json` (mode 0600, atomic, only configured partners,
-  at most 500). `is_popt(partner)` is true when the last SID was `PoPTBOX`; `popt_version(partner)` gives the
-  version. Read only by NETX and WP out; nothing else changes.
+  at most 500). Both values come from the partner: only printable characters are kept, `software` cut to 16 and
+  `version` to 24; the version is read leniently (a part that is no number counts 0). `is_popt(partner)` is true
+  when the last SID was `PoPTBOX`; `popt_version(partner)` gives the version. **Only a hint** for NETX and WP out,
+  never for rights or anything else (SECURITY>BBS-94 SOLL 2).
 
 #### 3.9.2 WP in (T1)
 
@@ -303,18 +315,25 @@ means "as before".
   - WP PN of a partner (3.9.1): rank `W`;
   - **WP bulletin** (a bulletin to `WP`, user 28.12.: sent by mistake as a bulletin): read at rank `B`, **never
     answered**, the bulletin stays a normal visible bulletin. Read only when it came by forward from a partner
-    (not passive, not local);
+    (not passive, not local). Rank `B` may fill fields of low rank but **never sets `PRmail`** (not even an empty
+    one) and never counts as an origin of the home BBS rule; at most a hint (SECURITY>BBS-94 MUSS 2: anybody in
+    the net can write a bulletin);
   - never over `U` or `M`, never over an own observation; the own calls are never changed (5.2 rule 0).
-- **Home BBS** (`PRmail`, used by the PN lookup, SECURITY 4.1/1 of the sketch): WP fills an empty `PRmail`.
-  A different home BBS from WP replaces a kept `W`/`B` value only when **two different origins** (the BBS of the
-  WP mail: lowest R: line) state the same new home within 30 days; otherwise it is shown as a hint (UDB window)
-  and not used. Never over `U`/`M`.
+- **Home BBS** (`PRmail`, used by the PN lookup, SECURITY 4.1/1 of the sketch): only rank `W` touches it. A WP PN
+  fills an empty `PRmail`. A different home BBS replaces a kept `W` value only when **two different configured
+  partners** (the partner of the forward session, 3.9.1, never an R: line: the sender writes those himself) state
+  the same new home within 30 days; otherwise it is a hint (UDB window) and not used. With only one partner a
+  change is therefore always only a hint (fail safe). Never over `U`/`M` (SECURITY>BBS-94 MUSS 1).
+- **Hint table** (open "new home BBS" candidates, 30 days): at most 4 per call and 5000 in all, the oldest go
+  first (SOLL 3).
 - Per mail one INFO line: partner, lines read / skipped / queries, fields taken.
 
 #### 3.9.3 Rate
 
 - WP PNs read: at most 20 a day per partner, more are kept and not read (one INFO line a day).
-- WP bulletins read: at most 50 a day in all.
+- WP bulletins read: at most 50 a day in all and 10 a day per origin box (lowest R: line; KANN 2), so one source
+  cannot use up the day.
+- The limits count **before** the parser runs (SOLL 4).
 
 #### 3.9.4 WP out (T1)
 
@@ -329,16 +348,21 @@ means "as before".
   forward queue of that partner only (never routed elsewhere). The cursor moves when the mail is queued.
 - A PoPT partner with the NETX kind `udb` on gets no WP lines (never both, 3.7).
 - No line to send: no mail.
+- The help text at the switch says that name, QTH and zip of the own users go public into the net (entries marked
+  `udb_private` never; SECURITY>BBS-94 KANN 1).
 
 #### 3.9.5 Tests (S1/T1)
 
 Intake per way (forward partner → folder; BOX `S`/SMTP/NNTP/webmail/message center → unknown user; passive →
 nothing; mail to `NETX` of another box → normal PN); the folder never in `L`/`R`/`LM`, POP3, NNTP, webmail,
-search; second offer `-`; 7 days, 2000 files, 32 MiB; reader error keeps the mail; PoPT mark. Parser: `/U`,
+search; second offer `-`; 7 days, 2000 files, 32 MiB; reader error keeps the mail; PoPT mark; one check with
+`netx@`, `NETX-1@`, `WP@<own>.#XX`; file names for BIDs `../x` and `a/b`; SID values cut. Parser: `/U`,
 `/G`, `/I`, no suffix, `?` fields, zip without `D-`, too long, control characters, future date, query lines,
 mixed mail, 64 KiB/1000 lines. Ranks: `W` never over `U`/`M`, `B` never over `W`, own calls unchanged, home BBS
-needs two origins. WP out: off/on/auto, interval, 100 lines, 1 a day, cursor, private never, PoPT partner with
-`udb` none. K1 fixture (old config without the keys: no WP out, no change of the forward).
+needs two partners (two R: lines of one partner: hint only), `B` never sets `PRmail`, hint table bounded;
+limits before the parser, per origin box for `B`. WP out: off/on/auto, interval, 100 lines, 1 a day, cursor,
+private never, PoPT partner with `udb` none. K1 fixture (old config
+without the keys: no WP out, no change of the forward).
 
 ## 4. States
 
