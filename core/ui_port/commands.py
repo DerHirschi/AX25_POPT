@@ -44,7 +44,7 @@ from cfg.logger_config import logger
 from core.ui_port import leaks
 from core.ui_port.actor import running, who_of
 from core.ui_port.clients import ORIGINS, registry
-from core.ui_port.jobs import JobFailed
+from core.ui_port.jobs import JobFailed, ResultLost, lost_text
 from core.ui_port.plain import plain
 from core.ui_port.roles import ROLES, rank  # noqa: F401  (ROLES: re-exported)
 
@@ -512,7 +512,10 @@ def _with_result(name: str, fnc, net: bool = False, gate=None, limit=None):
         value = plain(fnc())
         if net:
             value = gate.out(value) if gate is not None else leaks.redact_result(value)
-        return _sized(name, value, limit=limit)
+        try:
+            return _sized(name, value, limit=limit)
+        except JobFailed as ex:     # it ran: ok stays, result_lost says why (fern_gui.md §5.3 M1, TW-R77-2)
+            raise ResultLost(str(ex)) from None
     return run
 
 
@@ -555,6 +558,9 @@ def _with_end(fnc, on_end, with_result: bool):
     def run():
         try:
             result = fnc()
+        except ResultLost as ex:        # it ran: never 'failed', but the caller learns why there is no result
+            end(True, lost_text(str(ex)), None)
+            raise
         except JobFailed as ex:
             end(False, str(ex), None)
             raise

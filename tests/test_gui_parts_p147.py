@@ -394,6 +394,45 @@ class TestOverTheLine(unittest.TestCase):
 
 
 
+class TestResultLost(unittest.TestCase):
+    """ TW-R77-2/-3 (fern_gui.md §5.3 M1): a command that ran but whose result cannot travel - ok stays,
+    result_lost in job_done, the caller's done gets (True, 'ran, result not received: <why>', None) """
+    def test_command_over_the_limit(self):
+        from core.ui_port.jobs import ResultLost
+        run = commands._with_result('zz.cmd', lambda: 'x' * 5000, limit=1000)
+        with self.assertLogs('PoPT', 'WARNING'), self.assertRaises(ResultLost) as cm:
+            run()
+        self.assertIn('result too large', str(cm.exception))
+
+    def test_runner_and_local_done(self):
+        from core.ui_port.jobs import JobRunner, ResultLost, RESULT_LOST
+
+        class Bus:
+            got = []
+
+            def publish(self, kind, **fields):
+                self.got.append((kind, fields))
+        ends = []
+
+        def fnc():
+            raise ResultLost('zz.cmd: result too large')
+        bus = Bus()
+        JobRunner(events=bus)._run('MD5XXX:zz.cmd', commands._with_end(fnc, lambda *a: ends.append(a), True),
+                                   job_id=3, tag='t', with_result=True)
+        kind, fields = bus.got[-1]
+        self.assertEqual((kind, fields['ok'], fields['error'], fields['result']), ('job_done', True, '', None))
+        self.assertIn('result too large', fields['result_lost'])
+        self.assertEqual(ends, [(True, f'{RESULT_LOST}: zz.cmd: result too large', None)])
+
+    def test_net_client_done_text(self):
+        from core.ui_port.jobs import RESULT_LOST
+        from core.ui_port.net.client import NetClient
+        self.assertEqual(NetClient._job_end({'ok': True, 'error': '', 'result': None, 'result_lost': 'transfer gone'}),
+                         (True, f'{RESULT_LOST}: transfer gone', None))
+        self.assertEqual(NetClient._job_end({'ok': True, 'error': '', 'result': 5}), (True, '', 5))
+        self.assertFalse(NetClient._job_end({'ok': False, 'error': 'x', 'result_lost': 'y'})[0])
+
+
 class TestAfterSend(unittest.TestCase):
     """ PLAN-PROTOKOLL>CORE-3 N3: resp.sent is called on every way out of WebHandler._send """
     def handler(self, allow=True, write=None):

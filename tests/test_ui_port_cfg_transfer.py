@@ -422,8 +422,8 @@ class TestCommandResult(unittest.TestCase):
         sub = a.subscribe(rec, kinds={'job_done'})
         with assert_no_logs(self, 'PoPT', level='ERROR'):
             done = self.wait(sub, rec, a.call(self.NAME, size=RESULT_MAX_BYTES))
-        self.assertFalse(done['ok'])
-        self.assertIn('result too large', done['error'])
+        self.assertTrue(done['ok'])                 # it ran: never ok False (fern_gui.md §5.3 M1, TW-R77-2)
+        self.assertIn('result too large', done['result_lost'])
         self.assertIsNone(done.get('result'))
         done = self.wait(sub, rec, a.call(self.NAME, fail=True))
         self.assertEqual((done['ok'], done['error'], done.get('result')), (False, 'refused here', None))

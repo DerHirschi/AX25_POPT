@@ -50,7 +50,7 @@ from core.ui_port.call_book import RESULT_UNKNOWN, PendingCalls
 from core.ui_port.client import CALL_TICKET_BASE, UiClient
 from core.ui_port.clients import MAX_OPEN_ASYNC, MAX_OPEN_CALLS
 from core.ui_port.commands import CommandRefused
-from core.ui_port.jobs import JobFailed
+from core.ui_port.jobs import JobFailed, lost_text
 from core.ui_port.net import PROTOS, assemble
 from core.ui_port.net.size_guard import is_query_job
 from core.ui_port.queries import QueryRefused, QueryTimeout
@@ -944,7 +944,12 @@ class NetClient(UiClient):
 
     @staticmethod
     def _job_end(fields) -> tuple:
+        """ (ok, error, result) for done(); a command that ran but whose result did not arrive (result_lost,
+            §5.3 M1): done(True, 'ran, result not received: <why>', None) - never ok False (TW-R77-3) """
         ok = fields.get('ok') is True
+        lost = fields.get('result_lost')
+        if ok and lost:
+            return True, lost_text(safe_text(str(lost), 200)), None
         error = '' if ok else (_error_text('JobFailed', fields.get('error')) if fields.get('error') else 'JobFailed')
         return ok, error, fields.get('result') if ok else None
 

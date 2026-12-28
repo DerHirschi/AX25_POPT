@@ -60,6 +60,18 @@ class JobFailed(Exception):
     error, logged as INFO without a traceback - not a fault of the core """
 
 
+RESULT_LOST = 'ran, result not received'      # the caller's text: done(True, f'{RESULT_LOST}: {why}', None)
+
+
+def lost_text(why) -> str:
+    return f'{RESULT_LOST}: {why}' if why else RESULT_LOST
+
+
+class ResultLost(Exception):
+    """ fern_gui.md §5.3 M1 (TW-R77-2): the job ran, but its result cannot reach the caller (too large) - job_done
+    keeps ok True, result None and result_lost says why; never ok False, which would invite sending it again """
+
+
 class JobRunner:
 
     def __init__(self, events=None, maxlen: int = JOBS_MAX):
@@ -185,9 +197,12 @@ class JobRunner:
                         return
 
     def _run(self, name: str, fnc, job_id: int = 0, tag=None, notify: bool = True, with_result: bool = False):
-        ok, error, result = True, '', None
+        ok, error, result, lost = True, '', None, ''
         try:
             result = fnc()
+        except ResultLost as ex:
+            lost = str(ex) or 'result not received'
+            logger.info(f"UI jobs: '{name}' ran, result not received: {lost}")
         except JobFailed as ex:
             ok, error, result = False, str(ex), None
             logger.info(f"UI jobs: '{name}' refused: {error}")
@@ -196,7 +211,10 @@ class JobRunner:
             _log_failure(name, ex)
         if self._events is not None and notify:
             # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
-            if with_result and getattr(fnc, 'secret', False):     # S4 secret_read: a revealed answer
+            if with_result and lost:
+                self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag, result=None,
+                                     result_lost=lost)
+            elif with_result and getattr(fnc, 'secret', False):     # S4 secret_read: a revealed answer
                 self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag, result=result,
                                      secret=True)
             elif with_result:

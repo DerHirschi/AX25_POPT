@@ -636,8 +636,9 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   on its way, and `part_max_s` bounds the whole - parallel requests cannot stretch it. The PoPT client asks them in
   order, one request at a time, `n` from 1 (from 0 for a `job_done`) to N-1, and sends `cancel` when the result is
   whole or broken (`cancel` is idempotent: `{"ok": true}` also for a transfer that is gone). A part outside 0..N-1,
-  a transfer of another login or one that is gone: 410 `Gone` ("transfer gone", 410 and not 404: an unknown way
-  stays 404). The client then ends the call with `JobFailed` 'transfer gone' and **never asks again by itself**
+  a transfer of another login or one that is gone: 410 `Gone` ("transfer gone"; 410 so that it differs from an
+  unknown way, which the listener refuses 403 `Refused` 'unknown way', KOORDINATION>CORE-164). The client then
+  ends the call with `JobFailed` 'transfer gone' and **never asks again by itself**
   (PLAN-PROTOKOLL>CORE-3 N1: with S1 a third large query would drop the oldest transfer, which would ask again and
   drop the next - a loop); the caller (the GUI) loads anew when it wants to. It never mixes parts of two transfers.
 - **Checks of the client, before it keeps anything** (SECURITY>CORE-122 SOLL 1; `core/ui_port/net/assemble.py`):
@@ -667,10 +668,12 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   closed control connection, "remote off", `part_idle_s`, `part_max_s`. The core then frees its bytes at once and
   sends nothing more of it: the core never pushes parts, the client pulls.
 - **A command's result** (PLAN-PROTOKOLL>CORE-2 M1): the command ran when its `job_done` comes. When its result
-  cannot reach the client (too large for `result_max`, busy, `Gone`, 'transfer broken', no connection while
-  fetching, or the stand-in of §6.1) the `job_done` keeps `ok` and `error` as they were, `result` is `null` and
-  `"result_lost": "<why>"` says why - never `ok: false`, which would invite sending the command again (§5.2a). A
-  query (job name `<client>:?<query>:<n>`) fails with `ok: false` and the reason: asking again is harmless.
+  cannot reach the client (too large for `result_max` - already in the core, `jobs.ResultLost` -, busy, `Gone`,
+  'transfer broken', no connection while fetching, or the stand-in of §6.1) the `job_done` keeps `ok` and `error`
+  as they were, `result` is `null` and `"result_lost": "<why>"` says why - never `ok: false`, which would invite
+  sending the command again (§5.2a). The caller's `done` gets `(True, 'ran, result not received: <why>', None)`
+  (`NetClient` and `LocalClient` alike, TW-R77-2/-3). A query (job name `<client>:?<query>:<n>`) fails with
+  `ok: false` and the reason: asking again is harmless.
 - **Reconnect:** a new login has no transfers of the old one; the caller loads anew (an open `query_async` ends with
   `done(False, 'no connection to the core')` as before, §5.1a).
 - **Resume** (TB-FG-2, §4.2a): the login goes on, its open transfers do not - the client resyncs, a part asked
