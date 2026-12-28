@@ -27,7 +27,7 @@ def busy_until_closed(h, line, step, limit):
 @unittest.skipUnless(N.SESSION_BUILT, N.SKIP_TEXT)
 class NntpSessionLength(N.WorldCase):
     def test_busy_session_closed_after_2_h(self):
-        """ bbs_nntp.md 5: max session length 2 h -> close with a 400 line """
+        """ bbs_nntp.md 5: max session length 2 h -> close with '400 session too long' (R78, BBS-192) """
         self.assertEqual(pop3_conn.SESSION_MAX, HOURS_2)
         h = self.login()
         step = float(self.w.cfg['idle_trans']) / 2
@@ -35,8 +35,13 @@ class NntpSessionLength(N.WorldCase):
         self.assertTrue(h.closed)
         self.assertGreater(lived, HOURS_2 - step)
         self.assertLessEqual(lived, HOURS_2 + step)
-        last = bytes(h.raw).rstrip(b'\r\n').rsplit(b'\r\n', 1)[-1]
-        self.assertTrue(last.startswith(b'400 '), last)
+        self.assertTrue(bytes(h.raw).endswith(b'\r\n400 session too long\r\n'), bytes(h.raw)[-80:])
+
+    def test_idle_still_timeout(self):
+        h = self.login()
+        h.tick(float(self.w.cfg['idle_trans']) + 5)
+        self.assertTrue(h.closed)
+        self.assertTrue(bytes(h.raw).endswith(b'\r\n400 timeout, closing connection\r\n'), bytes(h.raw)[-80:])
 
 
 @unittest.skipUnless(P.SESSION_BUILT, P.SKIP_TEXT)
@@ -52,6 +57,7 @@ class Pop3SessionLength(P.WorldCase):
         self.assertGreater(lived, HOURS_2 - step)
         self.assertLessEqual(lived, HOURS_2 + step)
         self.assertEqual(P.pn_row(self.w.db, bids[0])['flag'], 'IN')
+        self.assertTrue(bytes(h.raw).endswith(b'\r\n' + pop3_conn.E_TIMEOUT), bytes(h.raw)[-80:])
 
 
 class OutputBuffer(unittest.TestCase):

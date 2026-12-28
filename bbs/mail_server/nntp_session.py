@@ -62,6 +62,7 @@ E_REVOKED = b'400 access revoked\r\n'
 E_LONG = b'501 line too long\r\n'
 E_BUSY = b'400 too many connections\r\n'
 E_TIMEOUT = b'400 timeout, closing connection\r\n'
+E_TOO_LONG = b'400 session too long\r\n'          # SESSION_MAX (bbs_nntp.md 5); idle stays E_TIMEOUT
 
 # answers that are no error of the client and reset nothing (spec 4, 5, 6.3; 280 K3)
 NOT_COUNTED = (b'403', b'440')

@@ -41,6 +41,7 @@ class Pop3Conn:
     NAME = 'POP3'
     LINE_MAX = LINE_MAX
     E_TIMEOUT = E_TIMEOUT
+    E_TOO_LONG = None           # the line at SESSION_MAX; None: the service's E_TIMEOUT (NNTP has its own, nntp.md 5)
 
     def __init__(self, ctx, ip: str, port: int = 0, send=None, close=None, start_tls=None, call_later=None,
                  clock=None):
@@ -112,8 +113,11 @@ class Pop3Conn:
         idle = float(self.ctx.cfg.get('idle_trans' if trans else 'idle_auth', 600 if trans else 60))
         # L4b (KOORDINATION>BBS-136): the limits hold while waiting for the TLS handshake too; then the line is in
         # the middle of a handshake, so it is closed without the plain -ERR
-        if now - self.last > idle or now - self.started > SESSION_MAX:
+        if now - self.last > idle:
             self._time_up('timeout')
+            return
+        if now - self.started > SESSION_MAX:
+            self._time_up('timeout', self.E_TOO_LONG)
             return
         if self.session.state == self.PROTO.AUTHORIZATION and now - self.started > max(AUTH_MAX, idle):
             self._time_up('auth_deadline')
@@ -127,9 +131,9 @@ class Pop3Conn:
             if not self.ctx.auth.still_allowed(self.session.call, self.session.fingerprint):
                 self.revoke()
 
-    def _time_up(self, reason: str):
+    def _time_up(self, reason: str, line: bytes = None):
         if not self.tls_wait:
-            self._send(self.E_TIMEOUT)
+            self._send(self.E_TIMEOUT if line is None else line)
         self._close(reason)
 
     def tls_ready(self):

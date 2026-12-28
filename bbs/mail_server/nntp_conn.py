@@ -18,6 +18,7 @@ class NntpConn(Pop3Conn):
     PROTO = ns
     NAME = 'NNTP'
     E_TIMEOUT = ns.E_TIMEOUT
+    E_TOO_LONG = ns.E_TOO_LONG
 
     @property
     def LINE_MAX(self) -> int:     # noqa: N802 - the class attribute of Pop3Conn, per line here
