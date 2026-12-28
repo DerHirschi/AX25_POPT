@@ -1,24 +1,23 @@
 """
-PRIO 145 F3 (FILETRANSFER>USERDB-5/6, RECHTE>FILETRANSFER-2, KOORDINATION): the secret of the one-time code login
-of FTP over IP over AX.25 (doc/protokolle/ftp_ipoax25.md §3). Tk-free.
+PRIO 145 F3 (FILETRANSFER>USERDB-5/6/8, RECHTE>FILETRANSFER-2, KOORDINATION): the secret of the one-time code login
+of FTP over IP over AX.25 (doc/protokolle/ftp_ipoax25.md §3). Tk-free. The form is the FTP server's
+(FILETRANSFER>USERDB-8, ftp_auth.py): it reckons with the raw secret, so it is stored readable, not hashed.
 
-User-DB fields of the BASE call only (local only: never in sync/UDS, export, snapshot, the remote GUI, the log):
-  ftp_code_secret  str or None - Base32 (RFC 4648, upper case, no '='), exactly 32 characters = 20 random bytes;
-                   None: no code login
-  ftp_code_set     str         - date the sysop made it
+User-DB fields of the BASE call only (local only: never in sync/UDS, export, snapshot, the remote GUI, the log,
+never copied to another entry):
+  ftp_code_secret  str or None - hex, exactly 40 characters = 20 random bytes; None: no code login
+  ftp_code_set     str or None - when it was made, ISO, UTC
 
-ftp_code_make(call) makes a new secret, saves it and gives it back ONCE (the local window shows it);
-ftp_code_delete(call) removes it (saved at once); ftp_code_state(call) says whether, never what;
-ftp_code_secret_of(base_call) -> the 20 bytes for the FTP server, None for none or a broken value (WARNING, no
-value). An entry with SSID never holds one. Changing the SYS password never touches it. Every change is audited
-without the value.
+ftp_code_make(base) -> the 20 new bytes (saved at once, an old secret is gone; the entry made if missing;
+ValueError for a call that is not a base call); ftp_code_delete(base) -> None (both fields None, no error without
+an entry); ftp_code_secret_of(base) -> the 20 bytes, None for no entry, no or a broken value (WARNING without the
+value) or a blocked call; ftp_code_state(base) says whether, never what. Every change is audited without the value.
+The facade is DEV-FileTransfer's (ftp/ftp_ui_port.py, FILETRANSFER>USERDB-7).
 """
-import base64
-import binascii
 import logging
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -26,8 +25,8 @@ from cfg.logger_config import logger
 SECRET_FIELD = 'ftp_code_secret'
 SET_FIELD = 'ftp_code_set'
 SECRET_BYTES = 20
-SECRET_CHARS = 32
-_B32_RE = re.compile(r'[A-Z2-7]{%d}' % SECRET_CHARS)
+SECRET_CHARS = 40
+_HEX_RE = re.compile(r'[0-9a-fA-F]{%d}' % SECRET_CHARS)
 _BASE_RE = re.compile(r'[A-Z0-9]{1,6}')
 
 
@@ -46,47 +45,42 @@ def _audit(action: str, call: str, by: str):
 
 
 def decode(value):
-    """ the stored text -> 20 bytes, or None (no secret or not exactly 32 Base32 characters) """
-    if not isinstance(value, str) or not _B32_RE.fullmatch(value):
+    """ the stored text -> 20 bytes, or None (no secret or not exactly 40 hex characters) """
+    if not isinstance(value, str) or not _HEX_RE.fullmatch(value):
         return None
-    try:
-        raw = base64.b32decode(value)
-    except (binascii.Error, ValueError):
-        return None
-    return raw if len(raw) == SECRET_BYTES else None
+    return bytes.fromhex(value)
 
 
-def ftp_code_make(user_db, call, by: str = '') -> tuple:
-    """ (secret Base32, '') - a new secret of the base call, saved at once (a replaced one is revoked); or
-        ('', error key): ftp_code_ssid (a call with SSID or no call), ftp_code_no_entry """
-    base = _base_only(call)
-    if not base:
-        return '', 'ftp_code_ssid'
-    ent = user_db.get_entry(base, add_new=False)
+def ftp_code_make(user_db, base, by: str = '') -> bytes:
+    """ the 20 bytes of a new secret of the base call, saved at once (an old one is gone); the entry is made if
+        there is none (as a telnet password); ValueError for a call with SSID or no call """
+    call = _base_only(base)
+    if not call:
+        raise ValueError('ftp_code: a base call (no SSID)')
+    ent = user_db.get_entry(call, add_new=True)
     if ent is None:
-        return '', 'ftp_code_no_entry'
-    secret = base64.b32encode(secrets.token_bytes(SECRET_BYTES)).decode('ascii').rstrip('=')
+        raise ValueError('ftp_code: no entry')
+    raw = secrets.token_bytes(SECRET_BYTES)
     replaced = bool(getattr(ent, SECRET_FIELD, None))
-    setattr(ent, SECRET_FIELD, secret)
-    setattr(ent, SET_FIELD, datetime.now().strftime('%Y-%m-%d'))
+    setattr(ent, SECRET_FIELD, raw.hex())
+    setattr(ent, SET_FIELD, datetime.now(timezone.utc).isoformat(timespec='seconds'))
     from UserDB.rights_manager import _save_change
     _save_change(user_db, revoke=True)
-    _audit('ftp_code_renewed' if replaced else 'ftp_code_made', base, by)
-    return secret, ''
+    _audit('ftp_code_renewed' if replaced else 'ftp_code_made', call, by)
+    return raw
 
 
-def ftp_code_delete(user_db, call, by: str = '') -> bool:
-    """ removes the secret of the base call (saved at once); True if there was one """
-    base = _base_only(call)
-    ent = user_db.get_entry(base, add_new=False) if base else None
-    if ent is None or not getattr(ent, SECRET_FIELD, None):
-        return False
+def ftp_code_delete(user_db, base, by: str = '') -> None:
+    """ both fields None, saved at once; no entry or no secret is no error """
+    call = _base_only(base)
+    ent = user_db.get_entry(call, add_new=False) if call else None
+    if ent is None or (getattr(ent, SECRET_FIELD, None) is None and getattr(ent, SET_FIELD, None) is None):
+        return
     setattr(ent, SECRET_FIELD, None)
-    setattr(ent, SET_FIELD, '')
+    setattr(ent, SET_FIELD, None)
     from UserDB.rights_manager import _save_change
     _save_change(user_db, revoke=True)
-    _audit('ftp_code_removed', base, by)
-    return True
+    _audit('ftp_code_removed', call, by)
 
 
 def ftp_code_state(user_db, call) -> dict:
@@ -98,7 +92,8 @@ def ftp_code_state(user_db, call) -> dict:
 
 
 def ftp_code_secret_of(user_db, base_call):
-    """ the 20 bytes for the FTP server, or None (no entry, an SSID, no or a broken secret: WARNING, no value) """
+    """ the 20 bytes for the FTP server, or None (no entry, an SSID, a blocked call, no or a broken secret:
+        WARNING, no value); never makes an entry """
     base = _base_only(base_call)
     if not base:
         return None
@@ -109,8 +104,8 @@ def ftp_code_secret_of(user_db, base_call):
                       f"User-DB: FTP code secret not readable ({type(ex).__name__})")
         return None
     value = getattr(ent, SECRET_FIELD, None) if ent is not None else None
-    if not value:
-        return None
+    if not value or getattr(ent, 'blocked', False):
+        return None             # blocked: no code login, as on the plain way
     raw = decode(value)
     if raw is None:
         log_throttled(logger, logging.WARNING, ('ftp_code_broken', base),

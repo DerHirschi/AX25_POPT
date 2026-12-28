@@ -253,8 +253,8 @@ class Client(object):
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # SYS password (clear text; N169: SYS only)
     prp_pw_sha256: str or None          = None              # N169: PRP secret, hex SHA256(pw) (UserDB/prp_secret)
-    ftp_code_secret: str or None        = None              # P145 F3: FTP one-time code secret, Base32 (UserDB/ftp_code)
-    ftp_code_set: str                   = ''                # P145 F3: date it was made
+    ftp_code_secret: str or None        = None              # P145 F3: FTP one-time code secret, 40 hex (UserDB/ftp_code)
+    ftp_code_set: str or None           = None              # P145 F3: when it was made, ISO UTC
     prp_pw_len_ok: bool or None         = None              # K-4: the PRP password had >= 10 characters; None unknown
     blocked                             = False             # Allow remote Access
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
@@ -1383,12 +1383,12 @@ class UserDB:
         return info
 
     # P145 F3 (FILETRANSFER>USERDB-5/6): the FTP one-time code secret of a base call (UserDB/ftp_code)
-    def ftp_code_make(self, call, by: str = '') -> tuple:
+    def ftp_code_make(self, call, by: str = '') -> bytes:
         from UserDB.ftp_code import ftp_code_make
         with self._lock:
             return ftp_code_make(self, call, by=by)
 
-    def ftp_code_delete(self, call, by: str = '') -> bool:
+    def ftp_code_delete(self, call, by: str = '') -> None:
         from UserDB.ftp_code import ftp_code_delete
         with self._lock:
             return ftp_code_delete(self, call, by=by)
