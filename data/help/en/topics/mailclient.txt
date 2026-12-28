@@ -47,8 +47,8 @@ STARTTLS. Without TLS a login from other computers is allowed only with
 "plain login from outside" on; then passwords travel the network in the
 clear. Delete in the mail program moves a PN to the trash of the box or only
 marks it read, depending on "DELE in the mail program".
-Limits on the same tab: all of POP3, NNTP connections, overview and idle
-times, SMTP mails per day (PN, bulletin), recipients per mail and size.
-NNTP size and render budget, SMTP connections and idle times are only in
-the configuration file (sensible defaults).
+Every limit is on the same tab: connections (in all, per address), idle
+before and after the login, size per mail; NNTP also sessions per call,
+overview and buffer (MB a minute); SMTP also mails per day (PN, bulletin)
+and recipients per mail. The defaults fit.
 Over the NET/ROM IP: see HELP POPT0.

@@ -446,7 +446,7 @@ nntp = {
 - **GUI:** the tab "Mail-Server" gets a second section "NNTP (Bulletins)" under POP3 (the user list stays one, it
   is the mail access of all servers; since R70 in the tab "Mail-Zugang", N179; the NNTP section has the switch
   "allow posting", 10); no sub-tab, no scroll bar; fit test in the
-  real window (BBS-134 test). `max_size` and `render_budget` are not in the form (config file only). OK / Save
+  real window (BBS-134 test). Since R79 (audit R78 A9) `max_size` (kB) and `render_budget` (MB) are in the form too, as the 4th row left. OK / Save
   send one `bbs.mailsrv_apply` per changed server.
 - **Console:** `MAILSRV NNTP ON|OFF`, `MAILSRV NNTP PORT <n>`, `MAILSRV NNTP BIND <addr>` – only on the ways
   `local` and `gui` (M1); `MAILSRV` shows both servers.

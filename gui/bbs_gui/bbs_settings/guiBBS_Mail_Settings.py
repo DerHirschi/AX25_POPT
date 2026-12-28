@@ -20,13 +20,32 @@ from gui.guiMain.ask_again import AskAgain, after_again
 from gui.gui_classes.guiCL_tooltip import attach_texts
 
 NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
-# NNTP: the numbers in one row; max_size and render_budget keep their defaults here (config file)
-NNTP_NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans')
+# NNTP: the numbers in rows of two; audit R78 A9: max_size (kB) and render_budget (MB) too, every limit is here
+NNTP_NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans', 'max_size',
+                   'render_budget')
 NNTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key', 'group_prefix')
-# SMTP: the numbers a sysop changes; max_conn, max_conn_ip and the idle times keep their defaults (config file)
-SMTP_NUM_FIELDS = ('day_pn', 'day_bl', 'max_rcpt', 'max_size')
+# SMTP: the numbers in rows of two; audit R78 A9: connections and idle times too, every limit is here
+SMTP_NUM_FIELDS = ('day_pn', 'day_bl', 'max_rcpt', 'max_size', 'max_conn', 'max_conn_ip', 'idle_auth', 'idle_trans')
 SMTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key')
 KB = 1024
+MB = 1024 * 1024
+UNITS = {'max_size': KB, 'render_budget': MB}    # the form shows these in kB / MB, the config keeps bytes
+# label of an NNTP / SMTP number: its own text where the POP3 one ('mailsrv_' + key) does not fit
+NNTP_LEFT = ('max_size', 'render_budget')       # NNTP numbers in the left part (the frame keeps its height)
+NNTP_LABELS = {'max_size': 'mailsrv_smtp_max_size', 'render_budget': 'mailsrv_nntp_render_budget'}
+SMTP_LABELS = {'max_conn_ip': 'mailsrv_max_conn_ip'}     # the other SMTP labels are short ones of their own (width)
+
+
+def to_form(key: str, value) -> str:
+    return str(int(value) // UNITS.get(key, 1))
+
+
+def from_form(key: str, text: str):
+    """ a field of the form -> the config value; a field that is no number stays text (the check names it) """
+    try:
+        return int(text) * UNITS.get(key, 1)
+    except ValueError:
+        return text
 CASE_TEXTS = ('afu', 'AFU')          # GROUP_CASES lower / upper: the example rubric as shown
 
 
@@ -116,7 +135,8 @@ class BBSMailSrvSettings(ttk.Frame):
 
     def _build_nntp(self, body):
         """ the NNTP server (bulletins as newsgroups, read only): a compact frame under POP3 - the settings left in
-        three rows, plain login and the numbers right (three rows of two); no sub-tab, no scroll bar """
+        four rows (the 4th: size and render budget), plain login and the numbers right (three rows of two); no
+        sub-tab, no scroll bar """
         t = self._getTabStr
         frm = ttk.LabelFrame(body, text=t('mailsrv_nntp'))
         frm.grid(row=1, column=0, columnspan=2, sticky='nsew', pady=(0, 2))
@@ -159,18 +179,26 @@ class BBSMailSrvSettings(ttk.Frame):
                                                   state='readonly')
                     self._tip(self._case_box, 'nntp_group_case').pack(side=tk.LEFT, padx=(2, 0))
         left.columnconfigure(2, weight=1)
+        sizes = ttk.Frame(left)             # R79 A9: the two size limits as the 4th row left, so the frame keeps
+        sizes.grid(row=3, column=0, columnspan=5, sticky=tk.W, pady=1)     # its height (right: 4 rows already)
         for n, key in enumerate(NNTP_NUM_FIELDS):
             v[key] = tk.StringVar(self)
             _default, low, high = NNTP_NUMBERS[key]
+            low, high = low // UNITS.get(key, 1), high // UNITS.get(key, 1)
+            label = t(NNTP_LABELS.get(key, 'mailsrv_' + key))
+            spin = ttk.Spinbox(right if key not in NNTP_LEFT else sizes, from_=low, to=high, width=5,
+                               textvariable=v[key])
+            if key in NNTP_LEFT:
+                ttk.Label(sizes, text=label).pack(side=tk.LEFT, padx=(8 if key != NNTP_LEFT[0] else 0, 2))
+                self._tip(spin, 'nntp_' + key).pack(side=tk.LEFT)
+                continue
             row, col = 1 + n // 2, (n % 2) * 2
-            ttk.Label(right, text=t('mailsrv_' + key)).grid(row=row, column=col, sticky=tk.W, padx=(0 if col == 0
-                                                                                                  else 8, 2))
-            self._tip(ttk.Spinbox(right, from_=low, to=high, width=5, textvariable=v[key]), 'nntp_' + key) \
-                .grid(row=row, column=col + 1, sticky=tk.W, pady=1)
+            ttk.Label(right, text=label).grid(row=row, column=col, sticky=tk.W, padx=(0 if col == 0 else 8, 2))
+            self._tip(spin, 'nntp_' + key).grid(row=row, column=col + 1, sticky=tk.W, pady=1)
 
     def _build_smtp(self, body):
         """ the SMTP server (mail program sends PN and bulletins, R70): on, address and port, then TLS left; plain
-        login and four numbers right (rows of two); no sub-tab, no scroll bar """
+        login and the numbers right (rows of two); no sub-tab, no scroll bar """
         t = self._getTabStr
         frm = ttk.LabelFrame(body, text=t('mailsrv_smtp'))
         frm.grid(row=2, column=0, columnspan=2, sticky='nsew', pady=(0, 2))
@@ -203,10 +231,9 @@ class BBSMailSrvSettings(ttk.Frame):
         left.columnconfigure(2, weight=1)
         for n, key in enumerate(SMTP_NUM_FIELDS):
             _default, low, high = SMTP_NUMBERS[key]
-            if key == 'max_size':
-                low, high = low // KB, high // KB
+            low, high = low // UNITS.get(key, 1), high // UNITS.get(key, 1)
             row, col = 1 + n // 2, (n % 2) * 2
-            ttk.Label(right, text=t('mailsrv_smtp_' + key)).grid(row=row, column=col, sticky=tk.W,
+            ttk.Label(right, text=t(SMTP_LABELS.get(key, 'mailsrv_smtp_' + key))).grid(row=row, column=col, sticky=tk.W,
                                                                  padx=(0 if col == 0 else 8, 2))
             self._tip(ttk.Spinbox(right, from_=low, to=high, width=6, textvariable=v[key]), 'smtp_' + key) \
                 .grid(row=row, column=col + 1, sticky=tk.W, pady=1)
@@ -244,7 +271,7 @@ class BBSMailSrvSettings(ttk.Frame):
         self._nvars['hide_rubrics'].set(' '.join(cfg.get('hide_rubrics') or ()))
         self._case_var.set(CASE_TEXTS[1] if cfg.get('group_case') == 'upper' else CASE_TEXTS[0])
         for key in NNTP_NUM_FIELDS:
-            self._nvars[key].set(str(int(cfg.get(key, NNTP_NUMBERS[key][0]))))
+            self._nvars[key].set(to_form(key, cfg.get(key, NNTP_NUMBERS[key][0])))
         self._plain_note()
 
     def _fill_smtp(self, cfg: dict):
@@ -254,24 +281,17 @@ class BBSMailSrvSettings(ttk.Frame):
             self._svars[key].set(str(cfg.get(key, '')))
         self._svars['port'].set(str(cfg.get('port', 0)))
         for key in SMTP_NUM_FIELDS:
-            value = int(cfg.get(key, SMTP_NUMBERS[key][0]))
-            self._svars[key].set(str(value // KB if key == 'max_size' else value))
+            self._svars[key].set(to_form(key, cfg.get(key, SMTP_NUMBERS[key][0])))
         self._plain_note()
 
     def smtp_form(self) -> dict:
-        """ the SMTP values of the form; max_size in kB as POP3 """
+        """ the SMTP values of the form; max_size in kB as POP3 (UNITS) """
         v = self._svars
         out = {key: bool(v[key].get()) for key in ('on', 'allow_plain')}
         for key in SMTP_TEXT_FIELDS:
             out[key] = v[key].get().strip()
         for key in ('port',) + SMTP_NUM_FIELDS:
-            text = v[key].get().strip()
-            try:
-                value = int(text)
-            except ValueError:
-                out[key] = text
-                continue
-            out[key] = value * KB if key == 'max_size' else value
+            out[key] = from_form(key, v[key].get().strip())
         return out
 
     def nntp_form(self) -> dict:
@@ -284,11 +304,7 @@ class BBSMailSrvSettings(ttk.Frame):
             if self._case_var.get() in CASE_TEXTS else 'lower'
         out['hide_rubrics'] = sorted({w for w in v['hide_rubrics'].get().replace(',', ' ').upper().split()})
         for key in ('port',) + NNTP_NUM_FIELDS:
-            text = v[key].get().strip()
-            try:
-                out[key] = int(text)
-            except ValueError:
-                out[key] = text
+            out[key] = from_form(key, v[key].get().strip())
         return out
 
     def form(self) -> dict:

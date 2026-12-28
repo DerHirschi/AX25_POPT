@@ -254,7 +254,8 @@ smtp = {
 - `check_smtp` as `check_pop3`: ports 1024–65535, no port of POP3/NNTP on an overlapping address, numbers in range.
 - Export: `smtp` bind and TLS paths in `cfg_transfer.NOT_EXPORTED_PATHS` as for `pop3`/`nntp`.
 - GUI (built R70): tab "Mail-Server", a third section "SMTP" (on, address, port, TLS; plain login, PN and
-  bulletins per day, recipients, kB per mail); the users moved to the tab "Mail-Zugang" (user decision N179) for
+  bulletins per day, recipients, kB per mail; since R79, audit R78 A9, also sessions, per address, idle at login
+  and idle); the users moved to the tab "Mail-Zugang" (user decision N179) for
   the room. NNTP got the switch "allow posting" (`allow_post`). No sub-tab, no scroll bar; fit tests
   (`test_gui_bbs_mail_settings_fit`, the real window in `test_gui_bbs_settings_window_fit`).
 - Console: `MAILSRV SMTP ON|OFF`, `PORT <n>`, `BIND <addr>`.

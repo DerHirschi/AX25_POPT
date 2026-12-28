@@ -994,6 +994,27 @@ _DE_EN = {
                                 'password could send bulletins without limit.'),
     'mailsrv_tip_smtp_max_rcpt': ('Höchstens so viele Empfänger je Mail.', 'At most this many recipients per mail.'),
     'mailsrv_tip_smtp_max_size': ('Größte Mail in kB, die SMTP annimmt.', 'Largest mail in kB that SMTP takes.'),
+    # audit R78 A9: the limits that were only in the config file
+    'mailsrv_tip_smtp_max_conn': ('Höchstzahl gleichzeitiger SMTP-Verbindungen.', 'Most SMTP connections at a time.'),
+    'mailsrv_tip_smtp_max_conn_ip': ('Höchstzahl gleichzeitiger Verbindungen von einer Adresse.',
+                                     'Most connections at a time from one address.'),
+    'mailsrv_tip_smtp_idle_auth': ('Sekunden ohne Eingabe vor dem Login.', 'Seconds without input before the login.'),
+    'mailsrv_tip_smtp_idle_trans': ('Sekunden ohne Eingabe nach dem Login (RFC 5321 erlaubt bis 10 Minuten je '
+                                    'Schritt).',
+                                    'Seconds without input after the login (RFC 5321 allows up to 10 minutes a '
+                                    'step).'),
+    'mailsrv_nntp_render_budget': ('Puffer (MB):', 'Buffer (MB):'),
+    'mailsrv_smtp_max_conn': ('Sitzungen:', 'Sessions:'),
+    'mailsrv_smtp_idle_auth': ('Login (s):', 'Login (s):'),
+    'mailsrv_smtp_idle_trans': ('Leerlauf (s):', 'Idle (s):'),
+    'mailsrv_tip_nntp_max_size': ('Größter Artikel in kB: so groß darf ein POST sein und ein aufbereiteter '
+                                  'Artikel werden (größere Anhänge fallen mit einem Hinweis weg).',
+                                  'Largest article in kB: the most a POST may be and a prepared article may grow '
+                                  '(larger attachments are left out with a note).'),
+    'mailsrv_tip_nntp_render_budget': ('So viele MB darf eine Sitzung je Minute an Artikeln aufbereiten (ARTICLE, '
+                                       'BODY); darüber antwortet NNTP bis zur nächsten Minute mit 403.',
+                                       'MB one session may prepare per minute (ARTICLE, BODY); above it NNTP '
+                                       'answers 403 until the next minute.'),
     'mailsrv_group_prefix': ('Präfix:', 'Prefix:'),
     'mailsrv_hide_rubrics': ('Rubriken ausblenden:', 'Hide rubrics:'),
     'mailsrv_tip_nntp_group_case': ('Schreibweise der Rubrik im Gruppennamen: afu = bbs.afu (ab Werk), AFU = '
