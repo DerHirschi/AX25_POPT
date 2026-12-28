@@ -222,6 +222,9 @@ class ConverseCLI(DefaultCLI):
         if not text:
             self._conv_out("*** Usage: !<node command>, e.g. !MH\r")
             return
+        # flood protection before anything that answers or logs (SECURITY>TNC-11 KANN): refused lines too
+        if not self._converse.node_cmd_ok(self._connection):
+            return                              # the engine told the user
         word = text.split(' ', 1)[0]
         if self._node_is_alias(prev, word):
             self._conv_out("*** An alias works only outside the converse.\r")
@@ -233,8 +236,6 @@ class ConverseCLI(DefaultCLI):
             self._node_log(prev, cmd, text, cmd_log.RES_DENIED)
             self._conv_out(f"*** {cmd} is not possible from the converse.\r")
             return
-        if not self._converse.node_cmd_ok(self._connection):
-            return                              # flood protection: the engine told the user
         line = text.encode(enc, 'ignore') + b'\r'
         if cmd in NODE_CMDS_CONNECT:
             # KOORDINATION>TNC-36 (1): clean logout (channel and links see it), back to the node CLI, then C

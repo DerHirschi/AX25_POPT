@@ -170,6 +170,14 @@ class Refused(_Base):
         self.assertEqual([c for c, _r, _v in self.logged()], ['TIME', 'TIME'])
         self.assertIn('Too many lines', text(self.sent))
 
+    def test_flood_also_for_refused_lines(self):
+        self.lc._engine.limits['rate_lines'] = 2
+        for _n in range(5):
+            self.conv.cli_exec(b'!sys\r')
+            self.conv.cli_exec(b'!zzzz\r')
+        self.assertEqual(len(self.logged()), 2)
+        self.assertIn('Too many lines', text(self.sent))
+
     def test_allowlist_has_no_state_change(self):
         for cmd in ('QUIT', 'BYE', 'CONV', 'CONVERS', 'SYS', 'LOGOUT', 'ECHO', 'CONNECT', 'C!', 'ALIAS', 'GAME',
                     'POKER', 'MONITOR', 'TALK', 'FT', 'SHOUT', 'OP'):
