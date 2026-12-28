@@ -23,6 +23,7 @@ The PoPT FTP client over the NET/ROM IP (PRIO 148, doc/protokolle/ftp_ipoax25.md
 - One transfer at a time; stall STALL_S without a byte ends it. Small socket buffers as the server's.
 No PoPT import beyond ftp_auth: the tests run it against the PoPT server and against a stdlib peer.
 """
+import errno
 import os
 import re
 import socket
@@ -31,9 +32,11 @@ import threading
 import time
 
 from ax25.ax25_ft.ftp import ftp_auth
+from fnc.socket_fnc import set_listen_reuse
 
 STALL_S = 180.0
 CONNECT_S = 60.0
+PORT_TRIES = 4          # fixed client ports of the core tried in turn when one still sits in TIME_WAIT (13.2)
 CHUNK = 1024
 BUF = 8192
 LINE_MAX = 2048
@@ -48,6 +51,14 @@ NO_CHALLENGE = 'ftp_no_challenge'   # the server offered no PoPT challenge and t
 PLAIN_RADIO = 'ftp_plain_radio'     # F9: a password never goes over a radio way
 DISK_FULL = 'ftp_disk_full'         # the file would leave less than the FT minimum free on the disk
 NOT_REGULAR = 'ftp_not_regular'     # an upload that is no regular file (a link is never followed)
+
+
+def _release(held):
+    """ gives a reservation of the core back; never stops the client """
+    try:
+        held.release()
+    except Exception:   # noqa: BLE001  a reservation of the core
+        pass        # the core drops it after its own time anyway
 
 
 class FtpError(Exception):
@@ -149,22 +160,37 @@ class FtpClient:
 
     # ------------------------------------------------------------ sockets
     def _open(self, port: int, data: bool = False) -> socket.socket:
-        """ a TCP connection to self.host:port, bound as §13.2 says """
-        bind = None
+        """ a TCP connection to self.host:port, bound as §13.2 says. A fixed client port of the core whose last
+            connection to the same end still sits in TIME_WAIT (EADDRINUSE / EADDRNOTAVAIL: the server lends its
+            data ports from a small range) is kept aside while the next one is tried, then given back """
         fnc = self._client_port
-        if callable(fnc):
-            held = fnc('ftp', self.host, port)
-            if held is None:
-                raise FtpError(425, 'no client port free')
-            if data:
-                self._data_held = held
-            else:
-                self._held.append(held)
-            bind = (self.source_ip, int(held.port))
-        else:
+        if not callable(fnc):
             self.port_note = 'free_port'
-            if self.source_ip:
-                bind = (self.source_ip, 0)
+            return self._connect_from((self.source_ip, 0) if self.source_ip else None, port)
+        spoiled = []
+        try:
+            for attempt in range(PORT_TRIES):
+                held = fnc('ftp', self.host, port)
+                if held is None:
+                    raise FtpError(425, 'no client port free')
+                try:
+                    sock = self._connect_from((self.source_ip, int(held.port)), port)
+                except OSError as ex:
+                    spoiled.append(held)
+                    if ex.errno in (errno.EADDRINUSE, errno.EADDRNOTAVAIL) and attempt + 1 < PORT_TRIES:
+                        continue
+                    raise
+                if data:
+                    self._data_held = held
+                else:
+                    self._held.append(held)
+                return sock
+            raise FtpError(425, 'no client port free')      # not reached: the last attempt raises
+        finally:
+            for held in spoiled:
+                _release(held)
+
+    def _connect_from(self, bind, port: int) -> socket.socket:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             for opt, value in ((socket.SO_SNDBUF, BUF), (socket.SO_RCVBUF, BUF)):
@@ -173,24 +199,22 @@ class FtpClient:
                 except OSError:
                     pass        # the defaults work too
             if bind is not None:
+                if bind[1]:
+                    # a fixed client port of the core (13.2): the last connection on it may sit in TIME_WAIT
+                    set_listen_reuse(sock)
                 sock.bind(bind)
             sock.settimeout(min(self.timeout, CONNECT_S))
             sock.connect((self.host, port))
             sock.settimeout(self.timeout)
         except OSError:
             sock.close()
-            if data:
-                self._release_data()
             raise
         return sock
 
     def _release_data(self):
         held, self._data_held = self._data_held, None
         if held is not None:
-            try:
-                held.release()
-            except Exception:   # noqa: BLE001  a reservation of the core: never stops the client
-                pass        # the core drops it with the socket anyway
+            _release(held)
 
     def _data_close(self, data):
         try:

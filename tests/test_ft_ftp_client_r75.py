@@ -179,6 +179,85 @@ class TestTransfers(WithServer):
         self.assertEqual(os.listdir(self.dl), [])
 
 
+class TestPortInUse(WithServer):
+    """ 13.2: a client port of the core that is still in use (TIME_WAIT towards the same end, here a listener)
+        is kept aside, the next one is tried, and the spoiled one is given back """
+
+    def test_next_port_then_the_spoiled_one_back(self):
+        busy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(busy.close)
+        busy.bind((HOST, 0))
+        busy.listen(1)
+        taken = busy.getsockname()[1]
+        book = self.book
+        first = []
+
+        def client_port(owner, ip, port):
+            if not first:
+                first.append(taken)
+                book.log.append(('take', owner, ip, port, taken))
+                return Held(book.log, taken)
+            return book(owner, ip, port)
+        cl = self.make(client_port=client_port, source_ip=HOST)
+        self.assertEqual(cl.login(), 'h1')
+        self.assertIn(('release', taken), book.log, 'the spoiled port given back at once')
+        takes = [e for e in book.log if e[0] == 'take']
+        self.assertEqual(len(takes), 2)
+
+    def test_gives_up_after_the_tries(self):
+        busy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(busy.close)
+        busy.bind((HOST, 0))
+        busy.listen(1)
+        taken = busy.getsockname()[1]
+        log = []
+        with self.assertRaises(OSError):
+            self.make(client_port=lambda o, i, p: (log.append('take'), Held(log, taken))[1], source_ip=HOST)
+        self.assertEqual(log.count('take'), ftp_client.PORT_TRIES)
+        self.assertEqual(log.count(('release', taken)), ftp_client.PORT_TRIES, 'all given back')
+
+
+def _core_client_port():
+    try:
+        from core.routing.ip import ip_servers
+    except Exception:       # noqa: BLE001  no Core helper in this tree: the test is skipped
+        return None
+    return getattr(ip_servers, 'client_port', None)
+
+
+@unittest.skipIf(_core_client_port() is None, 'needs ip_servers.client_port of DEV-Core (CORE-5)')
+class TestRealClientPort(WithServer):
+    """ CORE-5: the core's fixed client ports - the connection before on the same port sits in TIME_WAIT, so every
+        socket bound to one sets SO_REUSEADDR (set_listen_reuse); two rounds in a row, all ports given back """
+
+    def test_many_transfers_on_the_core_ports(self):
+        from core.routing.ip import ip_servers
+        src = os.path.join(self.tmp, 'mine.txt')
+        with open(src, 'wb') as fh:
+            fh.write(b'x' * 3000)
+        for round_ in range(2):
+            cl = self._make_when_free(client_port=ip_servers.client_port, source_ip=HOST)
+            cl.login()
+            for i in range(4):
+                res = cl.stor(src, f'/UPLOAD/m{round_}{i}.txt')
+                self.assertTrue(res.ok, (round_, i, res))
+                cl.listing('/')
+            self.assertEqual([o for o, _p in ip_servers.client_ports()], ['ftp'], 'only the control port held')
+            cl.close()
+            self.assertEqual(ip_servers.client_ports(), [])
+
+    def _make_when_free(self, **kw):
+        """ the server lets one session per address in: the one before ends a moment after QUIT """
+        end = time.monotonic() + 5
+        while True:
+            try:
+                return self.make(**kw)
+            except FtpError as ex:
+                if ex.code != 421 or time.monotonic() > end:
+                    raise
+                time.sleep(0.05)
+
+
 class TestNames(unittest.TestCase):
     def test_local_name(self):
         n = ftp_client.local_name

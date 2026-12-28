@@ -399,8 +399,8 @@ Sketch: `SKIZZE_PRIO148_FTP_CLIENT.md` (KOORDINATION notes). Built: the server s
 `ax25/ax25_ft/ftp/ftp_client.py`, the key ring `ftp_peers.py`, the core's session `ftp_client_session.py`, the
 facade `ftp_client_ui_port.py` and the window `gui/ft/ftp_client_win.py`. Tests: `tests/test_ft_ftp_client_r75.py`
 (against the PoPT server and a foreign peer of the standard library), `tests/test_ft_ftp_client_session_p148.py`
-(key ring, session, F9, facade rules), `tests/test_gui_ft_ftp_client_p148.py` (window). Open: the client ports
-of §13.2 (DEV-Core, CORE-5 after P151).
+(key ring, session, F9, facade rules), `tests/test_gui_ft_ftp_client_p148.py` (window). The client ports of §13.2
+are DEV-Core's (CORE-5).
 
 ### 13.1 How both ways arrive
 
@@ -411,14 +411,22 @@ host socket; the host needs a route into the radio net over `popt0` (with a `/32
 `ip route add 192.0.2.0/24 dev popt0`, a point for the setup check of DEV-Core), and PoPT's router sends the
 datagram over NET/ROM or AX.25 as its own route says.
 
-### 13.2 Client ports (DEV-Core)
+### 13.2 Client ports (DEV-Core, built: CORE-5)
 
 While a server is on, rule 4 passes TCP to `kernel.ip` only to listening server ports, so the answers to a client
-socket on a free port are dropped (`kernel_port_shut`). Proposal to DEV-Core:
-`ip_servers.client_port(owner, remote_ip, remote_port)` reserves a port of a small local range and lets TCP pass
-to it only from exactly that `remote_ip:remote_port` while the reservation lives. The client binds control and
-data connections to `kernel.ip:<reserved port>`. Without it the client takes a free port and its status says
-that it works only while no server is on.
+socket on a free port are dropped (`kernel_port_shut`). DEV-Core's `ip_servers.client_port(owner, remote_ip,
+remote_port)` (CORE>FILETRANSFER-4) reserves a port of `CLIENT_PORTS` (30400-30415) and lets TCP pass to it only
+from exactly that `remote_ip:remote_port`, on both ways; `release()` gives it back (a forgotten one after 6 h). The
+client binds control and data connections to `kernel.ip:<reserved port>`; without the helper it takes a free port
+and its status says that it works only while no server is on.
+
+- The ports are few and fixed, so the connection before on the same port often still sits in TIME_WAIT: every
+  socket bound to one sets `SO_REUSEADDR` (`set_listen_reuse`, Windows `SO_EXCLUSIVEADDRUSE`). When the whole
+  address pair is still in TIME_WAIT (the server lends its data ports from a small range; `EADDRNOTAVAIL` /
+  `EADDRINUSE`), the client keeps that port aside, takes the next one (at most `PORT_TRIES` = 4) and then gives the
+  spoiled ones back.
+- IP over AX.25 has its own switch per server (`routing.ip.servers[name]['ax25']`, for `ftp` off by default);
+  rule 4 drops the way with `kernel_way_off`, and the data ports follow their owner's switch.
 
 ### 13.3 Client
 
