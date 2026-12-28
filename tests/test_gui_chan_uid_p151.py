@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.guiMain import chan_refusal, ui_access
-from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame as Side
+from gui.guiMain.frames.guiMain_TabbedSideFrame import undo_on
 
 
 class _Main:
@@ -91,13 +91,13 @@ class ChanCall(Base):
 class SideUndo(unittest.TestCase):
 
     def test_undo_only_while_the_channel_is_shown(self):
-        side = SimpleNamespace(_root_class=SimpleNamespace(channel_index=3))
+        root = SimpleNamespace(channel_index=3)
         hits = []
-        undo = Side._undo_on(side, 3, lambda: hits.append(1))
-        side._root_class.channel_index = 5
+        undo = undo_on(root, 3, lambda: hits.append(1))
+        root.channel_index = 5
         undo()
         self.assertEqual(hits, [])
-        side._root_class.channel_index = 3
+        root.channel_index = 3
         undo()
         self.assertEqual(hits, [1])
 

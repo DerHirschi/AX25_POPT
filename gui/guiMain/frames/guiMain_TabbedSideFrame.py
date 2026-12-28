@@ -47,6 +47,15 @@ def grey_for_operator(side, ch_id) -> bool:
     return not free
 
 
+def undo_on(root, ch_id, undo):
+    """ P151-7: the undo of a side frame check box only while its channel is shown - the boxes are shared by
+    all channels, after a switch they show the new one (its own values come with the next status round) """
+    def run():
+        if int(getattr(root, 'channel_index', 0) or 0) == int(ch_id):
+            undo()
+    return run
+
+
 class SideTabbedFrame:
     def __init__(self, main_cl, frame, plot_frame=None, path_frame=None):
         """ plot_frame / path_frame: a frame, or a factory fnc(notebook) -> frame (B11: the plot frame is a
@@ -463,16 +472,9 @@ class SideTabbedFrame:
         ch_id = self._root_class.channel_index
         if channel_row(self._root_class, ch_id) is not None:
             on = bool(self._rnr_var.get())
+            # refused: the box as the core has it
             chan_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=on,
-                      undo=self._undo_on(ch_id, lambda: self._rnr_var.set(not on)))  # refused: the box as the core has
-
-    def _undo_on(self, ch_id, undo):
-        """ P151-7: the undo of a channel box only while its channel is shown - the boxes are shared by all
-        channels, after a switch they show the new one (its own values come with the next status round) """
-        def run():
-            if int(self._root_class.channel_index or 0) == int(ch_id):
-                undo()
-        return run
+                      undo=undo_on(self._root_class, ch_id, lambda: self._rnr_var.set(not on)))
 
     def _ch_with_link(self):
         """ S2: the channel of the window if it has a connection (the setters below did nothing without), else 0 """
@@ -486,7 +488,7 @@ class SideTabbedFrame:
             var = self._root_class.link_holder_var
             on = bool(var.get())
             chan_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=on,
-                      undo=self._undo_on(ch_id, lambda: var.set(not on)))
+                      undo=undo_on(self._root_class, ch_id, lambda: var.set(not on)))
             self._root_class.on_channel_status_change()
 
     def _chk_cliRemote(self):
@@ -497,7 +499,7 @@ class SideTabbedFrame:
             return
         on = bool(self._cliRemote_var.get())
         chan_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=on,
-                  undo=self._undo_on(ch_id, lambda: self._cliRemote_var.set(not on)))
+                  undo=undo_on(self._root_class, ch_id, lambda: self._cliRemote_var.set(not on)))
 
     def _chk_t2auto(self):
         # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)
