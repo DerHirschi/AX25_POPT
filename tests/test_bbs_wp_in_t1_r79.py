@@ -141,12 +141,22 @@ class Wiring(unittest.TestCase):
         svc.run()
         return box, udb
 
-    def test_pn_of_a_user_to_wp_never_rank_w(self):
+    def test_pn_of_a_user_to_wp_rank_b_never_w(self):
+        """ KOORDINATION>BBS-203: read at rank B (never PRmail, never an origin), never counts for 'auto' """
         for sender in ('MD2USR', 'md2usr-7', 'WPX', ''):
             box, udb = self.intake(sender)
-            udb.wp_apply.assert_not_called()
-            self.assertEqual((box.get_wp_in().stats['pn'], box.get_wp_in().stats['not_wp']), (0, 1), sender)
+            rows, rank, partner, _now = udb.wp_apply.call_args[0]
+            self.assertEqual((rank, partner), ('B', 'MD2BBS'), sender)
+            stats = box.get_wp_in().stats
+            self.assertEqual((stats['pn'], stats['bl'], stats['not_wp']), (0, 1, 1), sender)
             self.assertFalse(box.get_wp_out()._data.get('MD2BBS', {}).get('rx'), 'never counts for auto')
+
+    def test_user_pns_under_the_bulletin_limit_of_their_box(self):
+        wp = wi.WpIn(own_calls=[OWN], apply=lambda *a: {'taken': 1}, clock=lambda: T0 + 3600)
+        rec = {'sender': 'MD2USR', 'sender_bbs': 'MD3BBS.#AB.DEU.EU', 'partner': 'MD2BBS', 'msg': LINE}
+        got = [wp.read_pn(dict(rec)) for _ in range(wi.BL_DAY_PER_ORIGIN + 1)]
+        self.assertEqual(got.count(True), wi.BL_DAY_PER_ORIGIN)
+        self.assertFalse(got[-1])
 
     def test_pn_of_wp_of_the_partner_box_rank_w(self):
         for sender in ('WP', 'wp-1'):

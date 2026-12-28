@@ -314,7 +314,8 @@ means "as before".
 - **Sources and ranks** (`userdb_sync.md` 5.2, applied by DEV-UserDB's merge, never written by the BBS itself):
   - WP PN of a partner (3.9.1): rank `W`, **only when its sender (without SSID) is `WP`** - the WP update of a
     box (SECURITY>BBS-96 MUSS 1: any user can write `SP WP@<our box>`). A PN to WP from anyone else stays in the
-    service folder and is not read (no rank, never `PRmail`, never an origin, never counts for WP out `auto`);
+    service folder and is read like a WP bulletin (KOORDINATION>BBS-203): rank `B` (never `PRmail`, never an
+    origin), under the bulletin day limits with its sender BBS as the box; it never counts for WP out `auto`;
   - **WP bulletin** (a bulletin to `WP`, user 28.12.: sent by mistake as a bulletin): read at rank `B`, **never
     answered**, the bulletin stays a normal visible bulletin. Read only when it came by forward from a partner
     (not passive, not local). Rank `B` may fill fields of low rank but **never sets `PRmail`** (not even an empty

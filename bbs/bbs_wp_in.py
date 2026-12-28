@@ -72,10 +72,12 @@ class WpIn:
         if not partner:
             return False
         if not is_wp_sender(record):
-            # SECURITY>BBS-96 MUSS 1: any user of any box can write 'SP WP@<our box>'; only a box sends as WP
+            # SECURITY>BBS-96 MUSS 1, KOORDINATION>BBS-203: any user of any box can write 'SP WP@<our box>'; only
+            # a box sends as WP. A user's PN is read like a WP bulletin: rank B (never PRmail, never an origin),
+            # under the bulletin day limits, its box (sender BBS, else the lowest R: line) as the origin of the limit
             self.stats['not_wp'] += 1
-            self._limit(f'not_wp_{partner}', f'PN to WP from a user (not WP) via {partner}: kept, not read')
-            return False
+            origin = _base(record.get('sender_bbs', '')) or origin_box(record.get('path')) or '?'
+            return self._read_b(record.get('msg', b''), partner, origin, record.get('bid', ''))
         self._new_day()
         if self._pn.get(partner, 0) >= PN_DAY_PER_PARTNER:
             self._limit(f'pn_{partner}', f'more than {PN_DAY_PER_PARTNER} WP PNs today from {partner}: kept, '
@@ -92,8 +94,12 @@ class WpIn:
         partner = _base(partner)
         if not partner:
             return False
-        self._new_day()
         origin = origin_box(msg.get('path')) or _base(msg.get('sender_bbs', '')) or '?'
+        return self._read_b(msg.get('msg', b''), partner, origin, msg.get('bid_mid', ''))
+
+    def _read_b(self, text, partner: str, origin: str, bid) -> bool:
+        """ rank B under the bulletin day limits (50 in all, 10 per origin box) """
+        self._new_day()
         if self._bl_all >= BL_DAY or self._bl.get(origin, 0) >= BL_DAY_PER_ORIGIN:
             self._limit(f'bl_{origin}', f'WP bulletin day limit reached ({BL_DAY} in all, {BL_DAY_PER_ORIGIN} '
                                         f'from {origin}): not read')
@@ -101,7 +107,7 @@ class WpIn:
         self._bl_all += 1
         self._bl[origin] = self._bl.get(origin, 0) + 1
         self.stats['bl'] += 1
-        self._read(msg.get('msg', b''), RANK_BL, partner, msg.get('bid_mid', ''))
+        self._read(text, RANK_BL, partner, bid)
         return True
 
     # ------------------------------------------------------------------ common
