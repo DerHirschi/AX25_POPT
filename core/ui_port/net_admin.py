@@ -67,6 +67,10 @@ REMOTE_SYSTEM = frozenset({
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # PRIO 158 (SECURITY>BBS-98): the core checks the key against its own current suggestion, writes only the call
+    # window keys of that one configured partner; no file, no program
+    'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
+    'bbs.reach_decline': 'keeps the current call window suggestion of one forward partner quiet',
     # PRIO 148 (SECURITY>FILETRANSFER-35): the FTP client window
     'ft.ftp_cwd': 'path is a folder on the FTP peer, never one of this computer; Session.cwd refuses CR, LF, NUL '
                   'and more than 500 characters',

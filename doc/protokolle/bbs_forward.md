@@ -1239,7 +1239,7 @@ Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATIO
   of the time; ONE call window in the block A format (3.14: over midnight, the part after midnight belongs to the
   day it started) with >= 80 % reached inside and <= 20 % outside - the one covering the most reached minus failed
   hours. A pattern that fits no single window gives none. Constants, no config.
-- **Taking it over** (`bbs.reach_apply(call, key)`): the client names the suggestion by its key only; the core
+- **Taking it over** (`bbs.reach_apply(call, suggestion)`): the client names the suggestion by its key only; the core
   computes the suggestion anew and refuses a key that is not the current one (SECURITY>BBS-98 MUSS 1). It writes
   `conn_window`, `reach_window` (the window taken over) and `reach_probe = True` of that one configured partner
   through the one save path (`apply_cfg`) and nothing else. `bbs.reach_decline` keeps that window quiet 91 days.

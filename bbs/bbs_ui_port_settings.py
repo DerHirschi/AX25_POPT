@@ -27,9 +27,9 @@ Write (admin, job_done; result where the window needs the answer):
 PRIO 158 (reachability profile, SECURITY>BBS-98):
     query   bbs.reach_profile(call, way)  (memory)     the profile of one partner (BBS.reach_profile): times and
                                                        counts only, no address
-    command bbs.reach_apply(call, key)  result         [ok, reason]: the CURRENT suggestion taken over (the core
-                                                       computes the window anew, the client names it by its key)
-    command bbs.reach_decline(call, key)  result       bool: the suggestion quiet for 91 days
+    command bbs.reach_apply(call, suggestion)  result        [ok, reason]: the CURRENT suggestion taken over (the core
+                                                       computes the window anew, the client names it by its key, not secret)
+    command bbs.reach_decline(call, suggestion)  result      bool: the suggestion quiet for 91 days
 Answers are plain (tuples as lists, times as epoch, other objects as text). Everything local only. Tk-free.
 """
 from bbs.bbs_ui_port_center import plain_out
@@ -253,7 +253,7 @@ REACH_KEY_MAX = 64
 def _reach_key(key) -> str:
     key = str(key or '')
     if not 0 < len(key) <= REACH_KEY_MAX or not key.isascii() or not key.isprintable():
-        raise ValueError(f'key: 1-{REACH_KEY_MAX} printable characters')
+        raise ValueError(f'suggestion: 1-{REACH_KEY_MAX} printable characters')
     return key
 
 
@@ -265,15 +265,15 @@ def _reach_profile(core, call, way):
     return plain_out(_bbs(core).reach_profile(_call(call), way))
 
 
-@command('bbs.reach_apply', role='admin', slow=True, local_only=True, result=True, args={'call': str, 'key': str})
-def _reach_apply(core, call, key):
+@command('bbs.reach_apply', role='admin', slow=True, local_only=True, result=True, args={'call': str, 'suggestion': str})
+def _reach_apply(core, call, suggestion):
     """ [ok, reason]: the current suggestion of call taken over as its call window, weekly probe on """
-    ok, reason = _bbs(core).reach_apply(_call(call), _reach_key(key))
+    ok, reason = _bbs(core).reach_apply(_call(call), _reach_key(suggestion))
     core.ui_events.publish('bbs_changed', what='partners')
     return [bool(ok), str(reason)]
 
 
-@command('bbs.reach_decline', role='admin', local_only=True, result=True, args={'call': str, 'key': str})
-def _reach_decline(core, call, key):
+@command('bbs.reach_decline', role='admin', local_only=True, result=True, args={'call': str, 'suggestion': str})
+def _reach_decline(core, call, suggestion):
     """ bool: the current suggestion of call quiet for 91 days """
-    return bool(_bbs(core).reach_decline(_call(call), _reach_key(key)))
+    return bool(_bbs(core).reach_decline(_call(call), _reach_key(suggestion)))
