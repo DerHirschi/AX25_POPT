@@ -437,10 +437,14 @@ class TestQueueWindow(unittest.TestCase):
     def test_state(self):
         state = thaw(self.admin.query('bbs.fwd_q_state'))
         self.assertEqual(state['ports'], {1: {'block_timer': 1.5, 'block_byte_c': 2048, 'block_tasks': 2}})
-        self.assertEqual(state['partners']['MD4BBS'], {
+        self.assertEqual(state['partners'], {'MD4BBS': 1})          # TW-P147-3: the port, the rest apart
+        got = thaw(self.admin.query('bbs.fwd_q_partner', call='MD4BBS', view='counters'))
+        self.assertEqual(got['partner'], {
             'port_id': 1, 'byte_c': 100, 'error_c': 2, 'timeout': 9.5,
-            'queue': [['B1', 'P', 10, 5], ['B2', 'B', 0, 0]], 'done': 4, 'next_q': ['B1'],
+            'queue_n': 2, 'queue_bytes': 5, 'done': 4, 'next_n': 1,
             'statistic': {'mail_pn_rx': 4, 'bad': 0}, 'info': {}})       # PRIO 101 c: no values from a fake
+        page = thaw(self.admin.query('bbs.fwd_q_partner', call='MD4BBS'))
+        self.assertEqual(page['rows'], [['B1', 'P', 10, 5], ['B2', 'B', 0, 0]])
 
     def test_queue_load_and_table(self):
         self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['ts'], 0)        # never loaded

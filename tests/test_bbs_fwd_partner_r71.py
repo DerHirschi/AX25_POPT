@@ -65,9 +65,8 @@ class Snapshot(unittest.TestCase):
             bbs.fwd_partner_info.side_effect = info
         else:
             bbs.fwd_partner_info.return_value = info
-        with mock.patch.object(port, '_bbs', return_value=bbs):
-            return port._fwd_q_state.__wrapped__(None) if hasattr(port._fwd_q_state, '__wrapped__') \
-                else port._fwd_q_state(None)
+        with mock.patch.object(port, '_bbs', return_value=bbs):     # TW-P147-3: the counters of one partner
+            return {'partners': {'MD2BBS': port._fwd_q_partner(None, 'MD2BBS', view='counters')['partner']}}
 
     def test_plain_values(self):
         out = self.snap({'MD2BBS': {'bps': 120, 'measured': 3, 'runs': 4, 'aborts': 1, 'fail_since': None,
@@ -101,15 +100,21 @@ class Window(unittest.TestCase):
     def test_tab_and_values(self):
         from cfg.popt_config import POPT_CFG
         from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q, NO_VALUE
-        state = {'ports': {1: {'block_timer': 0, 'block_byte_c': 0, 'block_tasks': 0}},
-                 'partners': {'MD2BBS': {'port_id': 1, 'queue': [], 'next_q': [], 'statistic': {},
-                                         'info': {'bps': 120, 'runs': 4, 'aborts': 1, 'fail_since': None,
-                                                  'last_good': 1.8e9, 'balance_pn': True, 'bl_group': ''}}}}
+        state = {'ports': {1: {'block_timer': 0, 'block_byte_c': 0, 'block_tasks': 0}}, 'partners': {'MD2BBS': 1}}
+        counters = {'port_id': 1, 'queue_n': 0, 'next_n': 0, 'statistic': {},       # TW-P147-3: bbs.fwd_q_partner
+                    'info': {'bps': 120, 'runs': 4, 'aborts': 1, 'fail_since': None, 'last_good': 1.8e9,
+                             'balance_pn': True, 'bl_group': ''}}
+
+        def query(_w, name, **args):
+            if name == 'bbs.fwd_q_partner' and args.get('view') == 'counters':
+                return {'call': args['call'], 'view': 'counters', 'partner': counters}
+            return {'rows': [], 'more': False}
         root_win = mock.MagicMock(main_win=self.root, style=None)
         with mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0), \
                 mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None), \
                 mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: False), \
-                mock.patch('gui.bbs_gui.guiBBS_fwd_q.ui_access.snapshot', lambda _w, _k: state):
+                mock.patch('gui.bbs_gui.guiBBS_fwd_q.ui_access.snapshot', lambda _w, _k: state), \
+                mock.patch('gui.bbs_gui.bbs_async_snap.ui_access.core_query', query):
             win = BBS_fwd_Q(root_win)
             self.addCleanup(win.destroy)
             self.assertEqual(win._tabctl.tab(1, 'text'), get_strTab('bbs_fwdw_partner', 0))

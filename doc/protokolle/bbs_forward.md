@@ -1393,4 +1393,5 @@ MD3BBS   P2   -- idle        0/1      13:40 fail    14:10     2 <reason>
 - FBB forward protocol (FBB documentation, chapters on forwarding and compressed transfer); OpenBCM
   documentation on the S&F password (SFPWTYPE); FBB documentation on the beacon file BEACONx.SYS. Described here
   only in own words.
+- `bbs_fwd_queue_facade.md`: the forward queue window in pages over the facade (TW-P147-3, R75).
 - Content: DEV-BBS, internal contribution.
