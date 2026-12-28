@@ -696,9 +696,6 @@ def _ip_srv(view: SchemaView, d: Optional[dict], tr):
         return
     node = SchemaNode('ip_srv', 'service', tr('sy_ip_srv'), (4, 0), 'ip')
     view.nodes['ip_srv'] = node
-    if not isinstance(d, dict):             # redacted for a network client ('***'): there, but nothing known
-        node.state, node.lines = NODATA, [tr('sy_no_data')]
-        return
     on, up = _as_int(d.get('on')), _as_int(d.get('listening'))
     wait, err = _as_int(d.get('waiting')), _as_int(d.get('error'))
     if not on:
