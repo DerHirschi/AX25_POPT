@@ -4,6 +4,7 @@ only into /UPLOAD/, DELE only of own uploads."""
 import os
 import shutil
 import tempfile
+import time
 import unittest
 
 from ax25.ax25_ft.ftp import ftp_session as F
@@ -18,8 +19,9 @@ class FakeAuth:
     def __init__(self):
         self.asked = []
 
-    def check(self, user, code):
+    def check(self, user, code, ip=''):
         self.asked.append((user, code))
+        self.ip = ip
         return ('MD1ABC', '') if (user.upper().startswith('MD1ABC') and code == '123456') else ('', 'code')
 
 
@@ -32,7 +34,8 @@ class Ctx:
         self.tmp = tmp
         self.conf = dict(share_enabled=True, share_upload_enabled=True, share_private_enabled=False,
                          ftp_anon_enabled=False, share_max_file_kb=1024, share_gets_per_hour=10,
-                         ftp_call_kb_per_hour=256, ftp_anon_kb_per_hour=64, ftp_total_kb_per_hour=512)
+                         ftp_call_kb_per_hour=256, ftp_anon_kb_per_hour=64, ftp_total_kb_per_hour=512,
+                         ftp_call_up_kb_per_hour=128)
         self.conf.update(cfg)
         self.auth = FakeAuth()
         self.budget = Budget()
@@ -115,6 +118,11 @@ class TestBeforeLogin(Base):
     def test_pass_without_user(self):
         self.assertTrue(self.first('PASS 123456').startswith('503'))
 
+    def test_help_before_login_lists_only_those(self):
+        text = ' '.join(self.say('HELP'))
+        self.assertIn('USER PASS', text)
+        self.assertNotIn('RETR', text)
+
     def test_feat(self):
         lines = self.say('FEAT')
         for feat in ('EPSV', 'PASV', 'SIZE', 'MDTM', 'REST STREAM', 'MLSD', 'UTF8'):
@@ -125,6 +133,7 @@ class TestBeforeLogin(Base):
 class TestLogin(Base):
     def test_code_login(self):
         self.assertEqual(self.login(), '230 Logged in as MD1ABC.')
+        self.assertEqual(self.ctx.auth.ip, PEER, 'the brake counts per sender')
         self.assertEqual(self.s.call, 'MD1ABC')
         self.assertIn(('login', 'MD1ABC', {}), self.ctx.audits)
 
@@ -196,6 +205,29 @@ class TestPassive(Base):
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.first(cmd), '502 Only passive mode (EPSV, PASV) over radio.')
 
+    def test_list_time_is_utc_and_english(self):
+        from ax25.ax25_ft.ftp import ftp_session as FS
+        old = os.environ.get('TZ')
+        os.environ['TZ'] = 'Asia/Kolkata'
+        time.tzset()
+        try:
+            ts = time.time() - 86400
+            t = time.gmtime(ts)
+            want = f'{FS._MONTHS[t.tm_mon - 1]} {t.tm_mday:02d} {t.tm_hour:02d}:{t.tm_min:02d}'
+            self.assertEqual(FS._month_day_time(ts), want)
+            self.assertEqual(FS._month_day_time(0), 'Jan 01  1970')
+        finally:
+            if old is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = old
+            time.tzset()
+
+    def test_epsv_all_then_no_pasv(self):
+        self.assertTrue(self.first('EPSV ALL').startswith('200'))
+        self.assertTrue(self.first('PASV').startswith('503'))
+        self.assertTrue(self.first('EPSV').startswith('229'))
+
     def test_epsv_ipv6_refused(self):
         self.assertTrue(self.first('EPSV 2').startswith('522'))
 
@@ -264,20 +296,35 @@ class TestRetr(Base):
         self.ctx.conf['share_max_file_kb'] = 2
         self.assertTrue(self.first('RETR a.txt').startswith('552'))
 
-    def test_budget(self):
-        self.ctx.conf['ftp_call_kb_per_hour'] = 2
-        self.assertTrue(self.first('RETR a.txt').startswith('452 Budget'))
+    def test_budget_used_up(self):
+        self.ctx.budget.spend('MD1ABC', 256 * 1024)
+        self.assertTrue(self.first('RETR a.txt').startswith('450 Budget'))
         self.assertIsNone(self.s.transfer)
         self.assertEqual(self.ctx.audits[-1][0], 'budget')
-        self.say('REST 1000')
-        self.assertTrue(self.first('RETR a.txt').startswith('150'), 'counter check: the rest fits')
+
+    def test_bigger_than_the_budget_starts_and_stops_at_it(self):
+        """ PLAN-PROTOKOLL S4: a file bigger than the hour's budget goes in parts (426, then REST) """
+        self.ctx.conf['ftp_call_kb_per_hour'] = 2
+        self.assertIn('then go on with REST', self.first('RETR a.txt'))
+        self.assertEqual(self.s.transfer.limit, 2048)
+        self.assertEqual(self.s.finish(False, 2048, 'budget'),
+                         ['426 Budget for this hour reached after 2048 bytes; go on later with REST 2048.'])
+        self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD1ABC'), 0)
+
+    def test_budget_is_booked_at_the_start(self):
+        """ PLAN-PROTOKOLL S3: two sessions cannot both start with the same rest """
+        self.ctx.conf['ftp_total_kb_per_hour'] = 4
+        self.say('RETR a.txt')
+        self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD2DEF'), 4096 - 3000)
+        self.s.finish(False, 1000, 'broken')
+        self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD2DEF'), 4096 - 1000, 'the rest is given back')
 
     def test_fetches_per_hour(self):
         self.ctx.conf['share_gets_per_hour'] = 1
         self.assertTrue(self.first('RETR a.txt').startswith('150'))
         self.s.finish(True, 3000)
         self.say('EPSV')
-        self.assertTrue(self.first('RETR a.txt').startswith('452 Limit'))
+        self.assertTrue(self.first('RETR a.txt').startswith('450 Limit'))
 
     def test_broken_counts_what_was_sent(self):
         self.say('RETR a.txt')
@@ -301,6 +348,17 @@ class TestTree(Base):
         self.assertEqual(self.first('PWD'), '257 "/docs" is the current directory.')
         self.assertTrue(self.first('CDUP').startswith('250'))
         self.assertTrue(self.first('CWD nope').startswith('550'))
+
+    def test_cwd_privat_says_not_confidential(self):
+        os.makedirs(os.path.join(self.tmp, 'priv', 'MD1ABC'))
+        with open(os.path.join(self.tmp, 'priv', 'MD1ABC', 'p.txt'), 'wb') as fh:
+            fh.write(b'p')
+        self.ctx.conf['share_private_enabled'] = True
+        self.login()
+        lines = self.say('CWD /PRIVAT')
+        self.assertTrue(lines[0].startswith('250-') and 'Not confidential' in lines[0])
+        self.assertEqual(lines[-1], '250 "/PRIVAT".')
+        self.assertEqual(len(self.say('CWD /docs')), 1, 'counter check: elsewhere one line')
 
     def test_refused_commands(self):
         self.login()
@@ -339,6 +397,21 @@ class TestUpload(Base):
             with self.subTest(path=path):
                 self.assertTrue(self.first(f'STOR {path}').startswith('553'))
         self.assertEqual(self.ctx.uploads, [])
+
+    def test_upload_budget(self):
+        self.ctx.budget.spend_up('MD1ABC', 128 * 1024)
+        self.assertTrue(self.first('STOR /UPLOAD/new.txt').startswith('450 Upload budget'))
+        self.assertEqual(self.ctx.uploads, [])
+
+    def test_upload_is_booked_and_given_back(self):
+        self.say('STOR /UPLOAD/new.txt')
+        self.assertEqual(self.s.transfer.limit, 128 * 1024)
+        self.assertEqual(self.ctx.budget.room_up(self.ctx.cfg(), 'MD1ABC'), 0)
+        self.s.finish(True, 1000)
+        self.assertEqual(self.ctx.budget.room_up(self.ctx.cfg(), 'MD1ABC'), 128 * 1024 - 1000)
+        self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD1ABC'), 256 * 1024, 'uploads only in the total')
+        self.ctx.conf['ftp_total_kb_per_hour'] = 2
+        self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD1ABC'), 2048 - 1000)
 
     def test_stor_resume_refused(self):
         self.say('REST 10')

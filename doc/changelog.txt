@@ -11,6 +11,10 @@ Neu:
   Login gibt es PRIVAT/ des eigenen Rufzeichens und UPLOAD/ (Hochladen in die Quarantäne, eigene Uploads löschen).
   Anonym nur lesend und nur mit eigenem Schalter. Nur passiv, Grenzen je Stunde gegen zu viel Luftzeit, Fortsetzen
   mit REST. Kein Sysop-Login über Funk. Erreichbar erst, wenn Kern und UserDB ihren Teil haben.
+  Nach der Protokoll-Prüfung: Benutzte Codes überstehen einen Neustart. Die Bremse zählt je Absender, damit ein
+  Mithörer niemanden aussperren kann. Eine fremde Datenverbindung bricht die Übertragung ab und wird gemeldet.
+  Größere Dateien als das Stundenbudget kommen in Teilen (REST in der nächsten Stunde). Hochladen hat ein eigenes
+  Stundenbudget. Der Status zeigt die Serverzeit in UTC und warnt bei nicht gestellter Uhr.
 - FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
   dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern
   sagt, wie es geht; „Ordner öffnen“ nennt den Ordner am Kern-Rechner. Ablehnungen des Kerns kommen übersetzt.

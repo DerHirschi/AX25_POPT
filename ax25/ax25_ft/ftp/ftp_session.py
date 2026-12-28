@@ -18,6 +18,7 @@ ft_cfg ftp_anon_enabled; its PASS text is ignored and never kept. No PORT / EPRT
 """
 import time
 
+from ax25.ax25_ft.ftp import ftp_view
 from ax25.ax25_ft.share_area import MAX_ENTRIES
 
 ANON_USERS = ('anonymous', 'ftp')
@@ -28,6 +29,7 @@ FEATURES = ('EPSV', 'PASV', 'SIZE', 'MDTM', 'REST STREAM', 'MLSD', 'UTF8')
 BEFORE_LOGIN = frozenset(('USER', 'PASS', 'QUIT', 'NOOP', 'SYST', 'FEAT', 'OPTS', 'HELP'))
 REFUSED = frozenset(('PORT', 'EPRT', 'SITE', 'MKD', 'XMKD', 'RMD', 'XRMD', 'RNFR', 'RNTO', 'APPE', 'STOU', 'ACCT',
                      'SMNT', 'REIN', 'ALLO'))
+BUDGET_MIN = 1024               # a transfer starts only with at least this much budget left
 GREETING = '220 PoPT FTP over radio: no encryption, readable by anyone. Password field: one-time code.'
 R_530 = '530 Login incorrect.'
 
@@ -40,16 +42,23 @@ class Transfer:
         self.located = kw.get('located')
         self.offset = int(kw.get('offset', 0))
         self.size = int(kw.get('size', 0))
+        self.limit = int(kw.get('limit', 0))     # bytes this transfer may move (the budget); 0 = the whole
+        self.reserved = int(kw.get('reserved', 0))   # booked at the start, the rest goes back in finish()
         self.data = kw.get('data', b'')
         self.rx = kw.get('rx')
         self.name = kw.get('name', '')
 
 
+_MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+
+
 def _month_day_time(ts: float) -> str:
-    t = time.localtime(ts or 0)
+    """ the ls -l time in UTC with English month names: neither the zone nor the locale of the station goes out """
+    t = time.gmtime(ts or 0)
+    month = _MONTHS[t.tm_mon - 1]
     if abs(time.time() - (ts or 0)) > 180 * 86400:
-        return time.strftime('%b %d  %Y', t)
-    return time.strftime('%b %d %H:%M', t)
+        return f'{month} {t.tm_mday:02d}  {t.tm_year}'
+    return f'{month} {t.tm_mday:02d} {t.tm_hour:02d}:{t.tm_min:02d}'
 
 
 def list_line(e) -> str:
@@ -79,12 +88,14 @@ class FtpSession:
         self.call = ''              # logged-in base call ('' and anonymous False: not logged in)
         self.anonymous = False
         self.view = None
+        self.epsv_all = False
         self.rest = 0
         self.passive_port = 0
         self.transfer = None
         self.delay = 0.0
         self.closing = False
         self.binary = True
+        self.data_refused = False   # the server: a foreign data connection stopped the transfer
 
     # ------------------------------------------------------------- state
     @property
@@ -150,7 +161,7 @@ class FtpSession:
             self.view = self.ctx.view('')
             self.ctx.audit('login', 'anonymous')
             return ['230 Anonymous: the file area, read only.']
-        call, reason = self.ctx.auth.check(user, arg)
+        call, reason = self.ctx.auth.check(user, arg, self.peer_ip)
         if not call:
             self.ctx.login_failed(user, reason)
             return self._refused(user, reason)
@@ -184,6 +195,9 @@ class FtpSession:
         return ['501 Option not known.']
 
     def _c_HELP(self, _arg):
+        if not self.logged_in:
+            return ['214-Commands before the login: USER PASS QUIT NOOP SYST FEAT OPTS HELP',
+                    '214 Password field: a one-time code from your authenticator app, never your password.']
         return ['214-Commands: USER PASS QUIT NOOP SYST FEAT OPTS PWD CWD CDUP TYPE MODE STRU EPSV PASV',
                 '214-LIST NLST MLSD SIZE MDTM REST RETR STOR DELE ABOR STAT HELP',
                 '214 Passive only. Password: one-time code.']
@@ -219,6 +233,10 @@ class FtpSession:
     def _c_CWD(self, arg):
         self.view.refresh()
         if self.view.cwd(arg.strip() or '/'):
+            if self.view.pwd().startswith('/' + ftp_view.share_private.PRIVATE_DIR):
+                # F8 (PLAN-PROTOKOLL): private is not confidential - every byte on air can be read
+                return ['250-Private means: not in the lists of others. Not confidential: radio is open.',
+                        f'250 "{self.view.pwd()}".']
             return [f'250 "{self.view.pwd()}".']
         return ['550 No such directory.']
 
@@ -252,6 +270,7 @@ class FtpSession:
     # ------------------------------------------------------------- data
     def _c_EPSV(self, arg):
         if arg.strip().upper() == 'ALL':
+            self.epsv_all = True        # RFC 2428 4: from now on only EPSV
             return ['200 EPSV ALL.']
         if arg.strip() and arg.strip() != '1':
             return ['522 Only IPv4 (1).']
@@ -262,6 +281,8 @@ class FtpSession:
         return [f'229 Entering Extended Passive Mode (|||{port}|)']
 
     def _c_PASV(self, _arg):
+        if self.epsv_all:
+            return ['503 EPSV ALL was sent: only EPSV.']
         port, reason = self.ctx.passive(self)
         if not port:
             return [f'425 No data port free ({reason}).']
@@ -313,13 +334,19 @@ class FtpSession:
             return ['554 REST beyond the end of the file.']
         need = size - offset
         room = self.ctx.budget.room(cfg, self.call)
-        if need > room:
+        if need and room < min(need, BUDGET_MIN):
             self.ctx.audit('budget', self.who, need=need, room=room)
-            return [f'452 Budget for this hour used up ({room // 1024} KB left).']
+            return [f'450 Budget for this hour used up ({room // 1024} KB left), try again later.']
         key = self.call or f'anon:{self.peer_ip}'
         if not self.ctx.budget.fetch_ok(cfg, key):
-            return ['452 Limit of fetches per hour reached, try again later.']
-        self.transfer = Transfer('retr', located=found, offset=offset, size=size)
+            return ['450 Limit of fetches per hour reached, try again later.']
+        # PLAN-PROTOKOLL S3 / S4: the part that fits is booked now; a bigger file stops at the budget (426) and
+        # goes on later with REST
+        limit = min(need, room)
+        self.ctx.budget.spend(self.call, limit)
+        self.transfer = Transfer('retr', located=found, offset=offset, size=size, limit=limit, reserved=limit)
+        if limit < need:
+            return [f'150 {found.entry.name} ({need} bytes; {limit} this hour, then go on with REST).']
         return [f'150 {found.entry.name} ({need} bytes).']
 
     def _c_STOR(self, arg):
@@ -334,11 +361,17 @@ class FtpSession:
         name = self.view.store_name(arg.strip())
         if not name:
             return ['553 Uploads only into /UPLOAD/.']
+        cfg = self.ctx.cfg()
+        room = self.ctx.budget.room_up(cfg, self.call)
+        if room < BUDGET_MIN:
+            self.ctx.audit('budget_up', self.who, room=room)
+            return [f'450 Upload budget for this hour used up ({room // 1024} KB left), try again later.']
         rx, reason = self.ctx.open_upload(self, name)
         if rx is None:
             return [f'552 {reason}.']
-        self.transfer = Transfer('stor', rx=rx, name=name)
-        return ['150 Send the file.']
+        self.ctx.budget.spend_up(self.call, room)      # booked; finish() gives back what was not sent
+        self.transfer = Transfer('stor', rx=rx, name=name, limit=room, reserved=room)
+        return [f'150 Send the file (at most {room // 1024} KB this hour).']
 
     def _c_DELE(self, arg):
         if self.anonymous:
@@ -357,8 +390,11 @@ class FtpSession:
         tr, self.transfer, self.passive_port = self.transfer, None, 0
         if tr is None:
             return []
+        if tr.kind == 'retr':
+            self.ctx.budget.refund(self.call, tr.reserved - sent)
+        if tr.kind == 'stor':
+            self.ctx.budget.refund_up(self.call, tr.reserved - sent)
         if tr.kind == 'retr' and sent:
-            self.ctx.budget.spend(self.call, sent)
             self.ctx.audit('retr', self.who, path=tr.located.path[:120], size=tr.size, sent=sent,
                            offset=tr.offset, ok=bool(ok))
         if tr.kind == 'stor' and ok:
@@ -369,6 +405,12 @@ class FtpSession:
             return ['226 Done.']
         if error == 'no_data':
             return ['425 No data connection.']
+        if error == 'budget':
+            return [f'426 Budget for this hour reached after {sent} bytes; go on later with REST {tr.offset + sent}.']
+        if error == 'budget_up':
+            return ['552 Upload budget for this hour reached; the upload is dropped.']
+        if error == 'foreign':
+            return ['425 A second data connection came: transfer stopped (reported).']
         if error == 'abort':
             return ['426 Aborted.', '226 Abort done.']
         if error in ('size', 'space', 'store'):

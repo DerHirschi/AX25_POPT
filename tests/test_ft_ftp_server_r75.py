@@ -3,6 +3,7 @@ standard library's ftplib as the client. The NET/ROM IP is not there: a false Se
 127.0.0.1 (as kernel.ip), a false DataListener stands for DEV-Core's data ports, peer_allowed is patched."""
 import ftplib
 import io
+import logging
 import os
 import shutil
 import socket
@@ -12,6 +13,7 @@ import unittest
 from unittest import mock
 
 from ax25.ax25_ft.ftp import ftp_auth, ftp_server
+from ax25.ax25_ft.ftp.ftp_limits import Budget
 from core.routing.ip import ip_servers
 
 SECRET = bytes(range(1, 21))
@@ -88,7 +90,7 @@ class Base(unittest.TestCase):
         self.cfg = dict(share_enabled=True, share_upload_enabled=True, share_private_enabled=False,
                         ftp_anon_enabled=True, share_max_file_kb=1024, share_gets_per_hour=10, ftp_idle_s=300,
                         ftp_pasv_ports=self.pasv, ftp_call_kb_per_hour=256, ftp_anon_kb_per_hour=64,
-                        ftp_total_kb_per_hour=512, share_upload_max_file_kb=64, share_upload_call_kb=128,
+                        ftp_total_kb_per_hour=512, ftp_call_up_kb_per_hour=128, share_upload_max_file_kb=64, share_upload_call_kb=128,
                         share_upload_total_kb=1024, rx_min_free_mb=0)
         self.reports = []
         self.allowed = {HOST}
@@ -100,7 +102,8 @@ class Base(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.clock = Clock()
-        self.auth = ftp_auth.CodeAuth(secret_of={'MD1ABC': SECRET}.get, refused=lambda c: False, clock=self.clock)
+        self.auth = ftp_auth.CodeAuth(secret_of={'MD1ABC': SECRET}.get, refused=lambda c: False, clock=self.clock,
+                                      steps_file=os.path.join(self.tmp, 'steps.json'))
         self.clock.t += 120
         self.sec = FakeSecurity()
         FakeListener.port = self.port
@@ -162,6 +165,75 @@ class TestFlow(Base):
         buf = io.BytesIO()
         ftp.retrbinary('RETR big.bin', buf.write, rest=15000)
         self.assertEqual(buf.getvalue(), self.data[15000:])
+
+    def test_bigger_than_the_budget_in_two_hours(self):
+        """ PLAN-PROTOKOLL S4: 426 at the budget, the next hour REST goes on; together the whole file """
+        mono = Clock()
+        self.server.budget = Budget(mono)
+        self.server.auth = self.auth
+        self.cfg['ftp_call_kb_per_hour'] = 10
+        ftp = self.client()
+        self.login(ftp)
+        first = io.BytesIO()
+        with self.assertRaises(ftplib.error_temp) as cm:
+            ftp.retrbinary('RETR big.bin', first.write)
+        self.assertIn('REST 10240', str(cm.exception))
+        self.assertEqual(first.getvalue(), self.data[:10240])
+        mono.t += 3601
+        rest = io.BytesIO()
+        ftp.retrbinary('RETR big.bin', rest.write, rest=10240)
+        self.assertEqual(first.getvalue() + rest.getvalue(), self.data)
+
+    def test_state_has_the_clock(self):
+        """ M4: the status shows the server time in UTC and, where known, whether the clock is synchronised """
+        st = self.server.state()
+        self.assertTrue(st['utc'].endswith(' UTC'))
+        self.assertIn(st['clock_synced'], (True, False, None))
+        with mock.patch.object(ftp_server.os.path, 'exists', return_value=False), \
+                mock.patch.object(ftp_server.subprocess, 'run', side_effect=OSError('none')):
+            ftp_server._CLOCK['t'] = -1e9
+            self.assertIsNone(ftp_server.clock_synced())
+        ftp_server._CLOCK['t'] = -1e9
+
+    def test_long_transfer_is_no_idle_time(self):
+        """ PLAN-PROTOKOLL S5: a transfer longer than the idle time; the session answers afterwards """
+        self.server._idle_s = lambda: 2
+        slow = ftp_server._aborted
+
+        def aborted(conn):
+            time.sleep(0.6)             # 5 blocks: about 3 s, longer than the idle time
+            return slow(conn)
+        p = mock.patch.object(ftp_server, '_aborted', aborted)
+        p.start()
+        self.addCleanup(p.stop)
+        ftp = self.client()
+        self.login(ftp)
+        buf = io.BytesIO()
+        ftp.retrbinary('RETR big.bin', buf.write)
+        self.assertEqual(len(buf.getvalue()), len(self.data))
+        time.sleep(1.4)                 # a quiet control connection: the idle check runs (every second)
+        self.assertTrue(ftp.voidcmd('NOOP').startswith('200'))
+
+    def test_pass_text_never_in_a_log(self):
+        """ RECHTE>FILETRANSFER-2 (4): a PASS that is no code (a password typed by mistake) is never logged """
+        records = []
+
+        class Keep(logging.Handler):
+            def emit(self, record):
+                records.append(record.getMessage())
+        keep = Keep(logging.DEBUG)
+        loggers = [logging.getLogger(), logging.getLogger(ftp_server.logger.name)]
+        for lg in loggers:
+            lg.addHandler(keep)
+            self.addCleanup(lg.removeHandler, keep)
+        ftp = self.client()
+        for secret in ('MeinGeheimesPasswort1', '987654321', ''):
+            with self.assertRaises(ftplib.error_perm):
+                ftp.login('MD1ABC', secret)
+        time.sleep(0.2)
+        text = repr(records) + repr(self.sec.audits) + repr(self.reports)
+        self.assertNotIn('MeinGeheimesPasswort1', text)
+        self.assertNotIn('987654321', text)
 
     def test_mlsd(self):
         ftp = self.client()
@@ -272,8 +344,26 @@ class TestDataPorts(Base):
         self.assertIn(port, self.pasv)
         c = socket.create_connection((HOST, port), timeout=5)
         self.addCleanup(c.close)
-        self.assertIsNone(self.server.take_data(session, wait=1.5))
+        t0 = time.monotonic()
+        self.assertIsNone(self.server.take_data(session, wait=5))
+        self.assertLess(time.monotonic() - t0, 2.0, 'M2: stopped at once, not waiting on')
+        self.assertTrue(session.data_refused)
         self.assertIn('data_foreign', self.actions())
+        self.assertIn(('ftp', 'data_foreign'), self.sec.notices)
+
+    def test_queued_connection_dropped_before_the_port_is_handed_out(self):
+        class S:
+            peer_ip = HOST
+            who = 'MD1ABC'
+        first, second = S(), S()
+        port, _r = self.server.passive(first)
+        stale = socket.create_connection((HOST, port), timeout=5)    # nobody takes it
+        self.addCleanup(stale.close)
+        time.sleep(0.2)
+        self.server._release(first)
+        self.assertEqual(self.server.passive(second)[0], port)
+        self.assertIn('data_foreign', self.actions())
+        self.assertIsNone(self.server.take_data(second, wait=0.5), 'the stale one is not the data connection')
 
     def test_own_address_taken(self):
         class S:

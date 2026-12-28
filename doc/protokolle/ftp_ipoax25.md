@@ -3,14 +3,14 @@
 | | |
 |---|---|
 | Status | **draft, phase 1 built in R75 (off, not reachable yet)** on `fix/filetransfer-r75-145`: everything that does not wait for F1 / F5 (§12). Not reachable until DEV-Core adds the server name `ftp`, `ip_servers.DataListener` and the tasker hook (§11); no code login until DEV-UserDB has the secret field. Read by Security and Testwache pending |
-| Version | – (FTP, RFC 959 / 2428 / 3659 subset; login by RFC 6238 one-time codes; no PoPT-own wire format) |
+| Version | FTP subset (RFC 959 / 2428 / 3659), PoPT login profile 1 (`USER` = base call, `PASS` = RFC 6238 one-time code, the welcome line, the view of §4) |
 | Owner | DEV-FileTransfer (server, file view, login); DEV-Core (IP helper `ip_servers`, router rule, server name); DEV-Rechte / UserDB owner (the code secret per call); DEV-GUI-2 (settings page, secret shown once) |
 | Code | `ax25/ax25_ft/ftp/ftp_server.py` (listener, one thread per session), `ftp_session.py` (pure command state machine), `ftp_view.py` (virtual tree over `share_area` / `share_upload` / `share_private`), `ftp_auth.py` (RFC 6238 codes, replay store, brake), `ftp_limits.py` (budgets), `cfg/ft_cfg.py` and `cfg/schema/ft.py` (`ftp_*` keys), `cfg/cfg_transfer.py` / `core/ui_port/net_admin.py` (import and net rules, §7) |
 | Layer | TCP over IPv4 over NET/ROM (PID 0x0C) and AX.25 (PID 0xCC), host TCP stack via the TUN `popt0` (`SERVER_NETROM_IP.md`) |
 | Reference | RFC 959 (FTP), RFC 2428 (EPSV), RFC 3659 (SIZE, MDTM, REST STREAM, MLSD), RFC 2640 (UTF8), RFC 6238 / RFC 4226 (TOTP / HOTP), RFC 2577 (FTP security considerations) |
 | Tests | `tests/test_ft_ftp_auth_r75.py` (RFC 6238 Appendix B vectors, replay, brake), `tests/test_ft_ftp_view_r75.py` (tree, budgets), `tests/test_ft_ftp_session_r75.py` (no sockets), `tests/test_ft_ftp_server_r75.py` (real sockets on 127.0.0.1, `ftplib` as the client, false listeners), `tests/test_ft_share_switches_r73.py` (import / net rules); later the PRIO 146 test setup for the real IPoAX25 path |
 
-Placeholders: own IP `10.0.0.1/24`, host side of the TUN `10.0.0.2/32`, calls `MD1ABC`, `MD2DEF`, ports from 10093.
+Placeholders: own IP `192.0.2.1/24`, host side of the TUN `192.0.2.2/32`, calls `MD1ABC`, `MD2DEF`, ports from 10093.
 
 ## Kurzfassung (Deutsch)
 
@@ -55,18 +55,28 @@ listener on the LAN or loopback (§12 F5), a PoPT FTP client.
 - Data listener: passive only. A small fixed range `ftp_pasv_ports` (default: control port + 1 and + 2, at most 4,
   local only). Each data port is its own `SecondListener('ftp.data.<n>', …)`, so it is in
   `ip_servers.listening_ports()` and the router rule (`SERVER_NETROM_IP.md` §4) passes it without a new rule.
-- A data port takes a connection only while a session waits for it (`EPSV`/`PASV` sent, at most 60 s) and only
-  from the control connection's peer address (RFC 2577 "port stealing"); anything else is closed at once and
-  counted (`ftp_data_foreign`).
+- A data port takes exactly one connection, only while a session waits for it (`EPSV`/`PASV` sent, at most 60 s) and
+  only from the control connection's peer address (RFC 2577 "port stealing"). On radio a sender address is not
+  proven: who hears the channel can fake it and complete the handshake. So a connection from another address stops
+  the transfer (`425`), goes into the audit (`data_foreign`) and to the sysop (notice); connections still queued on
+  a port are dropped (and reported) before the port is handed to a session. At worst a thief gets one file that
+  went over the air unencrypted anyway, and the session sees it.
+- `EPSV ALL` (RFC 2428 §4): `200`, then `PASV` gets `503`.
 - `EPSV` (RFC 2428) is the main form: `229 Entering Extended Passive Mode (|||10094|)`. `PASV` answers with
   `ip.kernel.ip` (never another address). `PORT` and `EPRT` are refused with `502` (no bounce, no outgoing
   connection from PoPT, RFC 2577).
 - `ConnGate`: FTP needs control + data from one sender. The control listener keeps the default gate (2 sessions at
   once, 1 per sender, 6 per minute); data connections are counted per session (1 at a time), not by the gate.
-- Radio tuning: `SO_SNDBUF` small (8 KiB) so `ABOR` and the budget react quickly; the idle clock starts only when
-  `ip_servers.unsent_bytes()` is 0 (BBS>CORE-19); idle timeout `ftp_idle_s` (default 300, at least 120); a `RETR`
-  that makes no progress for 180 s is closed. MSS 196 (MTU 236): about 50–80 B/s at 1200 Bd, a 100 KB file needs
-  about 25 minutes. `REST STREAM` (resume) is part of phase 1 for that reason.
+- Radio tuning: `SO_SNDBUF` and `SO_RCVBUF` small (8 KiB) so `ABOR` and the budget react quickly; on Linux
+  `TCP_WINDOW_CLAMP` about 4 MSS, so the AX.25 queue below does not fill (no RTO storms). The MTU comes from
+  `popt0` (DEV-Core); the server does not set `TCP_MAXSEG`. The numbers are measured with the PRIO 146 setup.
+- Idle: the idle clock starts only when `ip_servers.unsent_bytes()` is 0 (BBS>CORE-19) and runs again only after a
+  transfer has ended - a `RETR` of 25 minutes is no idle time on the control connection. Idle timeout `ftp_idle_s`
+  (default 300, at least 120); a `RETR` or `STOR` that makes no progress for 180 s is closed. `unsent_bytes` exists
+  only on Linux (else `-1`: the idle clock then just runs); `popt0` is Linux only anyway.
+- MSS 196 (MTU 236): an estimate of about 50–80 B/s of payload at 1200 Bd including the NET/ROM header, to be
+  measured (PRIO 146); a 100 KB file needs about 25 minutes. `REST STREAM` (resume) is part of phase 1 for that
+  reason.
 
 ## 3. Login (no plain password over radio)
 
@@ -103,14 +113,27 @@ Rejected:
 
 - Every accepted code is used: the server stores per base call the last accepted step (`last_step`); a code of a
   step `<= last_step` is refused. A heard code can therefore not be used again, also not within its 30 s.
+- The store survives a restart: `last_step` of all calls is written atomically to `ftp_code_steps.json` in the
+  data folder (mode 0600) before `230` is sent. If it cannot be written, the login is refused (audit reason
+  `store`). After every start no step up to `START_STEPS` (2) ahead of the start is taken - this also covers a lost
+  or unreadable file (about 60–90 s without code logins).
+- Clients with more than one connection (FileZilla and others open a second control connection with the same
+  login) fail: the code is used, and `ConnGate` allows one session per sender. The help says: set the client to one
+  connection (FileZilla: at most 1 transfer at once). After `QUIT` a new login waits for the next code (30 s).
 - Race: a listener who hears `PASS 123456` and is faster at the server than the user could log in once with it. On
   a shared channel the user's frame reaches the server first in nearly all cases; the user then sees
   `530` and knows. PoPT notifies the sysop of a second use of an already used step (`ftp_code_reuse`, audit). The
   challenge variant (§3.1) closes the race; F2.
-- Brake: 3 wrong codes for a call within 15 minutes stop code logins of that call for 15 minutes (all senders);
-  6 wrong codes from one sender within an hour lead to the security system's normal ban path
-  (`ip_servers.report(..., via='netrom_ip')`). The code space is 10^6 and three steps are valid at once; with the brake
-  an online guess has about 10^-5 per 15 minutes.
+- Brake, per sender so a listener cannot lock a user out: 3 wrong codes for a call from one sender within 15
+  minutes stop that pair for 15 minutes; 10 wrong codes for a call from all senders within an hour stop the call for
+  an hour (the guess space). 6 wrong logins from one sender within an hour lead to the security system's normal
+  ban path (`ip_servers.report(..., via='netrom_ip')`). The code space is 10^6 and three steps are valid at once:
+  10 guesses an hour hit with about 10 × 3 / 10^6 = 3·10^-5 per hour, about 0.26 a year at the full rate - and
+  every hour of it is in the audit and the sysop's notices.
+- The clock: codes need a right clock (±30 s). Many stations run on a computer without a real-time clock and
+  without NTP. The status (§8) shows the server time in UTC and warns when the system says its clock is not
+  synchronised (read only; unknown: no warning). HOTP (RFC 4226, a counter instead of the clock) as a second kind
+  per call is F7.
 
 ### 3.4 Who may log in
 
@@ -158,9 +181,19 @@ e-mail address: never logged, never stored). Anonymous sees only `/` (file area)
 | `ftp_anon_kb_per_hour` | 64 | bytes anonymous may get per hour (all senders together) |
 | `ftp_total_kb_per_hour` | 512 | bytes the server sends per hour in all (airtime of the channel) |
 
+| `ftp_call_up_kb_per_hour` | 128 | bytes a call may upload per hour; counted into the total too |
+
 Plus the FS limits that already exist: `share_max_file_kb` (largest file for `RETR`), `share_gets_per_hour` (`RETR`
-per call), the upload limits for `STOR`. A `RETR` whose file does not fit the remaining budget is refused before it
-starts (`452 Budget for this hour used up (… KB left)`); a running one is not cut. `REST` counts only the rest.
+per call), the upload limits for `STOR`.
+
+- The hour is a sliding window of the last 60 minutes.
+- A `RETR` books the part of the file that fits the budget when it starts; when it ends, what was not sent goes
+  back. Two sessions can therefore not both start with the same rest.
+- A file bigger than the rest (or than the whole hourly budget) starts with the rest and ends at the budget with
+  `426 Budget for this hour reached after … bytes; go on later with REST …`; the client goes on with `REST` later.
+  With less than 1 KB left a `RETR` does not start: `450 Budget for this hour used up (… KB left), try again later.`
+- `STOR` books the upload budget the same way; an upload that goes past it is dropped (`552`).
+- `REST` counts only the rest.
 
 ## 6. Commands
 
@@ -171,13 +204,13 @@ starts (`452 Budget for this hour used up (… KB left)`); a running one is not 
 | `FEAT` | `EPSV`, `PASV`, `SIZE`, `MDTM`, `REST STREAM`, `MLSD`, `UTF8` |
 | `OPTS UTF8 ON` | `200` |
 | `PWD`, `CWD`, `CDUP` | in the view (§4) |
-| `TYPE A`/`I`, `MODE S`, `STRU F` | others `504` |
-| `EPSV`, `PASV` | §2 |
-| `LIST`, `NLST`, `MLSD` | `LIST` in the usual `ls -l` form, sizes and times only |
-| `SIZE`, `MDTM`, `REST <n>` | RFC 3659 |
+| `TYPE A`/`I`, `MODE S`, `STRU F` | others `504`. `TYPE A` converts nothing: files go as in `TYPE I` |
+| `EPSV`, `EPSV ALL`, `PASV` | §2 |
+| `LIST`, `NLST`, `MLSD` | `LIST` in the usual `ls -l` form, sizes and times only, owner and group fixed `popt popt` |
+| `SIZE`, `MDTM`, `REST <n>` | RFC 3659; `SIZE` and `REST` count bytes of the file (no conversion in any type); `REST` is for `RETR` only, `STOR` after `REST` gets `504`. `MDTM` and `MLSD modify=` in UTC (`YYYYMMDDHHMMSS`) |
 | `RETR` | §4, §5 |
 | `STOR` | only in `/UPLOAD/` (§4) |
-| `ABOR`, `STAT`, `HELP` | |
+| `ABOR`, `STAT`, `HELP` | `ABOR` is read as a plain line also during a transfer (the control connection is read on); Telnet IP/Synch bytes before it are skipped. During a transfer: `426` for it, then `226`; without one only `226`. `HELP` before the login lists only the commands before the login |
 | `DELE` | only in `/UPLOAD/` (§4) |
 | `PORT`, `EPRT`, `SITE`, `MKD`, `RMD`, `RNFR`, `RNTO`, `APPE`, `STOU`, `ACCT`, `SMNT`, `REIN` | `502` |
 
@@ -186,11 +219,20 @@ Before the login only `USER`, `PASS`, `QUIT`, `NOOP`, `SYST`, `FEAT`, `OPTS`, `H
 
 ## 7. Security and audit
 
+- Remaining risks on radio, said plainly: without encryption everyone hears the TCP sequence numbers. After a valid
+  login a listener can inject segments into the control connection (`RETR` from `/PRIVAT/`, `STOR` into
+  `/UPLOAD/`); the one-time code protects the login, not the session (Telnet has the same risk,
+  `SERVER_NETROM_IP.md` §6). Contents of `/PRIVAT/` are not confidential on radio (the welcome line says so, and so
+  does `CWD /PRIVAT`). Writing therefore stays in the quarantine `/UPLOAD/`: nothing written over FTP is released or
+  run without the sysop. `DELE` there (F6) can be misused by such an injection to delete the own uploads of that
+  session's call - never those of other calls (see §12 F6).
 - Rules of `SERVER_NETROM_IP.md` §6 apply in full: bind only on `ip.kernel.ip`, `peer_allowed` and the gate before
   any byte, never local, no protect list, every report through `ip_servers.report(..., via='netrom_ip')`.
 - Audit (`get_security().audit('ftp', action, call, ip, …)`): `login` (call or `anonymous`), `login_refused`
-  (reason: `code`, `code_form`, `no_secret`, `code_reuse`, `brake`, `who`, `share_off`, `anon_off` – the reason only in the audit, never to the
-  client), `retr` (path in the view, size), `stor` (name, size), `dele` (name), `code_reuse` (also a notice), `data_foreign`, `budget`.
+  (reason: `code`, `code_form`, `no_secret`, `code_reuse`, `brake`, `who`, `store`, `share_off`, `anon_off` – the reason only in the audit, never to the
+  client), `retr` (path in the view, size), `stor` (name, size), `dele` (name), `code_reuse` (also a notice), `data_foreign` (also a notice), `budget`, `budget_up`.
+- `ftp_code_secret` is a key of `leaks.redact` (DEV-Security / DEV-UserDB), so it never reaches a log line, also not
+  in a logged dict.
 - No password, code, secret or `PASS` text in any log or audit line.
 - Config import (B-0578, built): `ftp_anon_enabled` joins `IMPORT_NEVER_SWITCHED_ON['ft_cfg']` (a file may only
   switch it off); `ftp_pasv_ports` joins `IMPORT_LOCAL_PATHS['ft_cfg']` (ports of this computer, as the server
@@ -200,8 +242,9 @@ Before the login only `USER`, `PASS`, `QUIT`, `NOOP`, `SYST`, `FEAT`, `OPTS`, `H
 
 ## 8. Status and GUI
 
-- FT manager tab "File area": one line `FTP over NET/ROM IP: off / waiting / listening (port …)` and the sessions now
-  (call or `anonymous`, bytes this hour), without addresses in a remote snapshot.
+- FT manager tab "File area": one line `FTP over NET/ROM IP: off / waiting / listening (port …)`, the server time in
+  UTC (with a warning when the clock is not synchronised, §3.3) and the sessions now (call or `anonymous`, bytes
+  this hour), without addresses in a remote snapshot. Source: `FtpServer.state()`.
 - Settings › File transfer: `ftp_anon_enabled`, the budgets, idle time, with the radio warning. The server switch
   and port stay in Routing › Configuration › IP (as the other second listeners).
 - User DB entry (local GUI only): "FTP code: make / show once / delete" (§3.2).
@@ -213,7 +256,7 @@ Before the login only `USER`, `PASS`, `QUIT`, `NOOP`, `SYST`, `FEAT`, `OPTS`, `H
   `REST`.
 - `popt0` gone: the listeners go to `waiting` (helper), open sessions end.
 
-## 10. Tests (planned)
+## 10. Tests
 
 1. Auth: RFC 6238 Appendix B vectors (SHA1, 8 digits there, then 6), drift ±1 step, replay of the same step refused,
    older step refused, brake after 3, same answer and delay for every refusal, non-digit `PASS` not looked up.
@@ -249,11 +292,19 @@ Decided (KOORDINATION, 2026-12-28):
 - F3: the secret lives in a user DB field of the base call; DEV-UserDB builds it, DEV-Rechte checks the rights
   (field description sent: `ftp_code_secret`, `ftp_code_set`, reader `ftp_code_secret_of(base) -> bytes | None`).
 - F4: the PACSAT store comes in phase 2 as `/PACSAT/`, read only.
-- F6: `DELE` of own uploads in `/UPLOAD/` is part of phase 1 (built).
+- F6: `DELE` of own uploads in `/UPLOAD/` is part of phase 1 (built). DEV-Plan-Protokoll (M1) advises against it:
+  an injected `DELE` can delete the uploads of the session's call. Asked again at KOORDINATION; the code stays until
+  then.
 
 Open (with the user):
 - F1: one-time codes (RFC 6238) as the only login (proposal; built so) - or something besides?
 - F5: only the radio listener (proposal; built so) - or also a LAN listener (then with the same code login)?
+- F7: HOTP (RFC 4226, counter) as a second kind per call for stations without a set clock? Proposal: yes, chosen
+  per call (`otpauth://hotp/`, look-ahead window 3–5, the counter is the `last_step` store).
+- F8: is "private, not confidential" of `/PRIVAT/` clear enough? Built: the welcome line and a `250-` line on
+  `CWD /PRIVAT`.
 
 Notes of the build: the fetches per hour (`share_gets_per_hour`) are counted by FTP on its own, not together with
-FS; the replay store is in memory, so after a start no code is taken for about 60 s (§3.3, `START_STEPS`).
+FS; the replay store is a file (§3.3), and after a start no code is taken for about 60 s (`START_STEPS`).
+Review DEV-Plan-Protokoll 2026-12-28 (`REVIEW_PRIO145_FTP.md`): M2, M3, M4 (a, b), S1–S13, K1–K5 and both NITs
+taken over; M1 (a, b) taken over, M1 (c) is F6 above; M4 (c) is F7.

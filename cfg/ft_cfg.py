@@ -63,6 +63,7 @@ ftp_idle_s          idle time of an FTP session, 120..3600 s (radio: never short
 ftp_pasv_ports      the passive data ports (1..65535, at most 4); empty: control port + 1 and + 2
 ftp_call_kb_per_hour  KB one logged-in call may fetch per hour over FTP (airtime)
 ftp_anon_kb_per_hour  KB all anonymous FTP sessions together may fetch per hour
+ftp_call_up_kb_per_hour  KB one call may upload per hour over FTP (counted into the total too)
 ftp_total_kb_per_hour KB the FTP server sends per hour in all
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
@@ -206,6 +207,7 @@ RANGES = {
     'ftp_idle_s': (120, 3600),
     'ftp_call_kb_per_hour': (1, MAX_SIZE_KB),
     'ftp_anon_kb_per_hour': (1, MAX_SIZE_KB),
+    'ftp_call_up_kb_per_hour': (1, MAX_SIZE_KB),
     'ftp_total_kb_per_hour': (1, MAX_SIZE_KB),
     # PACSAT broadcast reception (doc/protokolle/PACSAT_BROADCAST.md, stage 1)
     'pb_rx_max_size_kb': (1, PB_MAX_SIZE_KB),
@@ -275,6 +277,7 @@ def getNew_ft_cfg() -> dict:
         ftp_pasv_ports=[],
         ftp_call_kb_per_hour=256,   # 1200 Bd: about an hour of airtime
         ftp_anon_kb_per_hour=64,
+        ftp_call_up_kb_per_hour=128,   # uploads of one call (PLAN-PROTOKOLL S7), in the total too
         ftp_total_kb_per_hour=512,
         comp_allow_peer=True,       # the peer may switch COMP on (like WinSTOP); per station: UserDB comp_peer
         comp_family='sp',           # COMP without a name: 'sp' (//COMP) or 'top' (#HUF#)
@@ -424,7 +427,8 @@ def normalize_ft_cfg(raw) -> dict:
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
     ret['ftp_anon_enabled'] = raw.get('ftp_anon_enabled') is True
-    for key in ('ftp_idle_s', 'ftp_call_kb_per_hour', 'ftp_anon_kb_per_hour', 'ftp_total_kb_per_hour'):
+    for key in ('ftp_idle_s', 'ftp_call_kb_per_hour', 'ftp_anon_kb_per_hour', 'ftp_call_up_kb_per_hour',
+                'ftp_total_kb_per_hour'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
     ret['ftp_pasv_ports'] = _int_list(raw.get('ftp_pasv_ports'), 1, 65535, FTP_PASV_MAX)
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])

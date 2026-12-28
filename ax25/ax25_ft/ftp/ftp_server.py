@@ -4,10 +4,12 @@ The FTP server over IP over AX.25 / NET/ROM (PRIO 145, ftp_ipoax25.md §2, §7):
 - control: ip_servers.SecondListener('ftp'), bound by the core tasker on ip.kernel.ip only; switch and port in
   routing['ip']['servers']['ftp'] (DEV-Core). Off by default.
 - data: passive only, on fixed ports (ft_cfg ftp_pasv_ports, empty: control port + 1 and + 2), each an
-  ip_servers.DataListener of the owner 'ftp' (DEV-Core) so the router rule lets it through. A data port takes a
-  connection only for the session that asked for it (EPSV / PASV, DATA_WAIT_S) and only from that session's
-  address (RFC 2577 port stealing); anything else is closed at once. Without DataListener there are no data
-  ports (EPSV: 425) - fail closed.
+  ip_servers.DataListener of the owner 'ftp' (DEV-Core) so the router rule lets it through. A data port takes
+  exactly one connection for the session that asked for it (EPSV / PASV, DATA_WAIT_S), only from that session's
+  address (RFC 2577 port stealing). A sender address is unproven on radio (PLAN-PROTOKOLL M2): a connection from
+  another address, or a second one, stops the transfer (425), goes into the audit and to the sysop; connections
+  left in the queue are dropped before a port is handed out. Without DataListener there are no data ports
+  (EPSV: 425) - fail closed.
 - before any protocol byte: ip_servers.peer_allowed, the ban list and a ConnGate (2 sessions, 1 per sender, 6 per
   sender and minute); every security report through ip_servers.report (via='netrom_ip').
 - one thread per session (at most RADIO_MAX_CONN); the idle clock stands still while the host's TCP still has
@@ -23,6 +25,7 @@ import logging
 import os
 import select
 import socket
+import subprocess
 import threading
 import time
 
@@ -42,6 +45,8 @@ IDLE_MIN_S, IDLE_MAX_S = 120, 3600
 LINE_MAX = 512
 CHUNK = 4096
 SNDBUF = 8192
+RCVBUF = 8192
+WINDOW_CLAMP = 4 * 196          # about 4 MSS of popt0 (MTU 236): no full AX.25 queue (PLAN-PROTOKOLL S6)
 LISTEN_BACKLOG = 4
 DATA_PORTS_MAX = 4
 
@@ -169,8 +174,34 @@ class FtpServer:
             for dp in self._data.values():
                 if dp.sock is not None and dp.owner is None:
                     dp.owner, dp.until = session, now + DATA_WAIT_S
-                    return dp.port, ''
-        return 0, 'none' if not any(dp.sock is not None for dp in self._data.values()) else 'busy'
+                    sock = dp.sock
+                    break
+            else:
+                return 0, 'none' if not any(dp.sock is not None for dp in self._data.values()) else 'busy'
+        self._drain(sock, session)
+        return dp.port, ''
+
+    def _drain(self, sock, session):
+        """ connections still queued on a data port belong to nobody: closed (and reported) before it is
+            handed out """
+        while True:
+            try:
+                ready, _w, _x = select.select([sock], [], [], 0)
+                if not ready:
+                    return
+                conn, addr = sock.accept()
+            except (OSError, ValueError):
+                return
+            _close(conn)
+            self._foreign(session, str(addr[0]), 'queued')
+
+    def _foreign(self, session, ip: str, why: str):
+        self.audit('data_foreign', getattr(session, 'who', ''), ip=ip, why=why)
+        try:
+            self._sec().notice(SERVICE, 'data_foreign', severity='warn',
+                               text='FTP: a foreign data connection was refused (radio: the sender is unproven)')
+        except Exception as ex:     # noqa: BLE001  the notice is extra
+            log_throttled(logger, logging.WARNING, ('ftp_notice',), f'FTP: notice failed: {ex!r}')
 
     def _release(self, session):
         with self._lock:
@@ -195,9 +226,10 @@ class FtpServer:
                     continue
                 conn, addr = dp.sock.accept()
                 if str(addr[0]) != session.peer_ip:
-                    self.audit('data_foreign', session.who, ip=str(addr[0]))
                     _close(conn)
-                    continue
+                    self._foreign(session, str(addr[0]), 'address')
+                    session.data_refused = True     # M2: the transfer stops, it does not wait on
+                    return None
                 conn.settimeout(STALL_S)
                 _small_buffer(conn)
                 return conn
@@ -373,12 +405,12 @@ class FtpServer:
                 return
             if not chunk:
                 return
-            last = time.monotonic()
             buf += chunk
             while b'\n' in buf:
                 raw, buf = buf.split(b'\n', 1)
                 if not self._line(session, conn, raw):
                     return
+            last = time.monotonic()     # also after a transfer of many minutes (PLAN-PROTOKOLL S5)
             if len(buf) > LINE_MAX:
                 _send(conn, '500 Line too long.')
                 buf = b''
@@ -404,11 +436,12 @@ class FtpServer:
 
     def _transfer(self, session, conn) -> list:
         tr = session.transfer
+        session.data_refused = False
         data = self.take_data(session)
         if data is None:
             if tr.kind == 'stor':
                 _drop_upload(tr.rx)
-            return session.finish(False, 0, 'no_data')
+            return session.finish(False, 0, 'foreign' if session.data_refused else 'no_data')
         try:
             if tr.kind == 'list':
                 data.sendall(tr.data)
@@ -425,9 +458,10 @@ class FtpServer:
 
     def _retr(self, session, conn, data, tr) -> list:
         sent = 0
+        want = tr.size - tr.offset
         with tr.located.area.open_entry(tr.located.rel, tr.located.entry) as fh:
             fh.seek(tr.offset)
-            left = tr.size - tr.offset
+            left = min(want, tr.limit) if tr.limit else want
             while left > 0:
                 if _aborted(conn):
                     return session.finish(False, sent, 'abort')
@@ -440,7 +474,11 @@ class FtpServer:
                     return session.finish(False, sent, 'broken')
                 sent += len(block)
                 left -= len(block)
-        return session.finish(sent == tr.size - tr.offset, sent, '' if sent == tr.size - tr.offset else 'broken')
+        if sent == want:
+            return session.finish(True, sent)
+        if tr.limit and sent == tr.limit:
+            return session.finish(False, sent, 'budget')     # S4: the rest later with REST
+        return session.finish(False, sent, 'broken')
 
     def _stor(self, session, conn, data, tr) -> list:
         rx, got = tr.rx, 0
@@ -451,6 +489,9 @@ class FtpServer:
             block = data.recv(CHUNK)
             if not block:
                 break
+            if tr.limit and got + len(block) > tr.limit:
+                _drop_upload(rx)
+                return session.finish(False, got, 'budget_up')
             if not rx.write(block):
                 _drop_upload(rx)
                 return session.finish(False, got, _reason_kind(rx))
@@ -469,7 +510,32 @@ class FtpServer:
                         for s in self._sessions]
             ports = sorted(p for p, dp in self._data.items() if dp.sock is not None)
             listener = self._listener.snapshot() if self._listener is not None else dict(state='off')
-        return dict(listener=listener, data_ports=ports, sessions=sessions)
+        return dict(listener=listener, data_ports=ports, sessions=sessions,
+                    utc=time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()), clock_synced=clock_synced())
+
+
+_CLOCK = {'t': -1e9, 'v': None}
+CLOCK_CHECK_S = 300.0
+
+
+def clock_synced():
+    """ PLAN-PROTOKOLL M4: True / False when the system says whether its clock is synchronised, None when it
+        cannot tell. Read only (/run/systemd/timesync, else timedatectl), checked at most every CLOCK_CHECK_S. """
+    now = time.monotonic()
+    if now - _CLOCK['t'] < CLOCK_CHECK_S:
+        return _CLOCK['v']
+    value = None
+    if os.path.exists('/run/systemd/timesync/synchronized'):
+        value = True
+    else:
+        try:
+            out = subprocess.run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'],
+                                 capture_output=True, text=True, timeout=2, check=False).stdout.strip()
+            value = {'yes': True, 'no': False}.get(out)
+        except (OSError, subprocess.SubprocessError) as ex:
+            logger.debug(f'FTP: clock state not readable: {ex}')    # None: unknown, no warning either way
+    _CLOCK['t'], _CLOCK['v'] = now, value
+    return value
 
 
 class _Ctx:
@@ -519,10 +585,16 @@ def _listen_socket(addr, port):
 
 
 def _small_buffer(sock):
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SNDBUF)
-    except OSError as ex:
-        logger.debug(f'FTP: send buffer not set: {ex}')     # works with the default size too
+    """ small buffers and (Linux) a clamped window: the AX.25 queue below stays short """
+    opts = [(socket.SOL_SOCKET, socket.SO_SNDBUF, SNDBUF), (socket.SOL_SOCKET, socket.SO_RCVBUF, RCVBUF)]
+    clamp = getattr(socket, 'TCP_WINDOW_CLAMP', None)
+    if clamp is not None:
+        opts.append((socket.IPPROTO_TCP, clamp, WINDOW_CLAMP))
+    for level, opt, value in opts:
+        try:
+            sock.setsockopt(level, opt, value)
+        except OSError as ex:
+            logger.debug(f'FTP: socket option {opt} not set: {ex}')     # works with the defaults too
 
 
 def _send(sock, line: str) -> bool:

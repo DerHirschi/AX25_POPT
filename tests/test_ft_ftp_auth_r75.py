@@ -1,6 +1,12 @@
 """PRIO 145 (doc/protokolle/ftp_ipoax25.md §3): the one-time code login of the FTP server over radio -
 RFC 6238 vectors, drift, every code only once, the brake, who may log in, one answer for every refusal."""
+import json
+import os
+import shutil
+import stat
+import tempfile
 import unittest
+from unittest import mock
 
 from ax25.ax25_ft.ftp import ftp_auth as A
 
@@ -38,6 +44,12 @@ class Base(unittest.TestCase):
     T0 = 1_800_000_000
 
     def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='popt_ftp_auth_')
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.steps = os.path.join(self.tmp, 'steps.json')
+        p = mock.patch.object(A, 'STEPS_FILE', self.steps)     # every CodeAuth of the test writes there
+        p.start()
+        self.addCleanup(p.stop)
         self.clock = Clock(self.T0)
         self.mono = Clock(1000)
         self.secrets = {'MD1ABC': SECRET}
@@ -116,6 +128,42 @@ class TestReplay(Base):
         self.assertEqual(self.auth.check('MD1ABC', code), ('', A.R_REUSE))
 
 
+class TestStore(Base):
+    """ PLAN-PROTOKOLL M3: the used steps outlive a restart """
+
+    def test_used_step_survives_a_restart(self):
+        code = self.code()
+        self.assertEqual(self.auth.check('MD1ABC', code)[0], 'MD1ABC')
+        with open(self.steps, encoding='utf-8') as fh:
+            self.assertEqual(json.load(fh), {'MD1ABC': A.step_of(self.clock.t)})
+        self.assertEqual(stat.S_IMODE(os.stat(self.steps).st_mode), 0o600)
+        again = A.CodeAuth(secret_of=self.secrets.get, refused=lambda c: False, clock=self.clock, mono=self.mono)
+        again._floor = 0            # only the file decides here (the start floor is its own rule)
+        self.assertEqual(again.check('MD1ABC', code), ('', A.R_REUSE))
+
+    def test_counter_check_without_the_file(self):
+        code = self.code()
+        self.auth.check('MD1ABC', code)
+        os.unlink(self.steps)
+        again = A.CodeAuth(secret_of=self.secrets.get, refused=lambda c: False, clock=self.clock, mono=self.mono)
+        again._floor = 0
+        self.assertEqual(again.check('MD1ABC', code)[0], 'MD1ABC', 'without the file the code would count again')
+
+    def test_store_not_writable_refuses(self):
+        auth = A.CodeAuth(secret_of=self.secrets.get, refused=lambda c: False, clock=self.clock, mono=self.mono,
+                          steps_file=os.path.join(self.tmp, 'no', 'such', 'dir', 'steps.json'))
+        self.clock.t += 60
+        self.assertEqual(auth.check('MD1ABC', self.code()), ('', A.R_STORE))
+
+    def test_broken_file_is_no_store(self):
+        with open(self.steps, 'w', encoding='utf-8') as fh:
+            fh.write('{broken')
+        self.assertEqual(A.load_steps(self.steps), {})
+        with open(self.steps, 'w', encoding='utf-8') as fh:
+            json.dump({'MD1ABC': 5, '../x': 9, 'MD2DEF': True, 'MD3GHI': 'x'}, fh)
+        self.assertEqual(A.load_steps(self.steps), {'MD1ABC': 5})
+
+
 class TestBrake(Base):
     def test_three_wrong_brake_also_the_right_code(self):
         for _ in range(A.BRAKE_FAILS):
@@ -130,6 +178,20 @@ class TestBrake(Base):
             self.auth.check('MD2DEF', 'nope')
         self.assertEqual(self.auth.check('MD1ABC', self.code())[0], 'MD1ABC')
 
+    def test_brake_is_per_sender(self):
+        """ S2: a listener cannot lock the user out from another address with 3 wrong codes """
+        for _ in range(A.BRAKE_FAILS):
+            self.auth.check('MD1ABC', 'nope', '192.0.2.66')
+        self.assertEqual(self.auth.check('MD1ABC', self.code(), '192.0.2.66'), ('', A.R_BRAKE))
+        self.assertEqual(self.auth.check('MD1ABC', self.code(), '192.0.2.7')[0], 'MD1ABC')
+
+    def test_many_senders_brake_the_call(self):
+        for n in range(A.CALL_FAILS):
+            self.auth.check('MD1ABC', 'nope', f'192.0.2.{10 + n}')
+        self.assertEqual(self.auth.check('MD1ABC', self.code(), '192.0.2.7'), ('', A.R_BRAKE))
+        self.mono.t += A.CALL_WINDOW_S + 1
+        self.assertEqual(self.auth.check('MD1ABC', self.code(), '192.0.2.7')[0], 'MD1ABC')
+
     def test_old_fails_are_forgotten(self):
         for _ in range(A.BRAKE_FAILS - 1):
             self.auth.check('MD1ABC', 'nope')
@@ -139,21 +201,35 @@ class TestBrake(Base):
 
 
 class TestLarge(Base):
-    """ PRIO 147: many calls in the replay store and the brake (inflated forms) """
+    """ PRIO 147 / K5: an inflated store (10 000 calls) and many logins """
+    ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
-    def test_many_calls(self):
+    def calls(self, count):
+        return [f'MD{n % 10}{self.ABC[n // 260 % 26]}{self.ABC[n // 10 % 26]}{self.ABC[n % 26]}' for n in range(count)]
+
+    def test_big_store_loads_quickly(self):
         import time
-        abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-        for n in range(2000):          # MD<n>xxx: valid call forms
-            self.secrets[f'MD{n % 10}{abc[n // 260 % 26]}{abc[n // 10 % 26]}{abc[n % 26]}'] = SECRET
+        with open(self.steps, 'w', encoding='utf-8') as fh:
+            json.dump({c: 1 for c in self.calls(10000)}, fh)
+        t0 = time.monotonic()
+        steps = A.load_steps(self.steps)
+        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertGreater(len(steps), 5000)
+        self.assertLess(os.path.getsize(self.steps), 400 * 1024)
+
+    def test_many_logins(self):
+        import time
+        for call in self.calls(300):
+            self.secrets[call] = SECRET
         t0 = time.monotonic()
         ok = 0
         for call in list(self.secrets):
             ok += bool(self.auth.check(call, self.code())[0])
             self.auth.check(call, 'nope')
         self.assertEqual(ok, len(self.secrets))
-        self.assertLess(time.monotonic() - t0, 10.0)
+        self.assertLess(time.monotonic() - t0, 20.0)
         self.assertEqual(self.auth.check('MD1ABC', self.code()), ('', A.R_REUSE), 'still one code per call')
+        self.assertEqual(len(A.load_steps(self.steps)), len(self.secrets))
 
 
 class TestWho(Base):

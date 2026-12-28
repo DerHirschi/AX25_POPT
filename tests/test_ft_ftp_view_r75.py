@@ -243,6 +243,14 @@ class TestBudget(unittest.TestCase):
         self.clock.t += 3601
         self.assertTrue(self.b.fetch_ok(self.CFG, 'MD1ABC'))
 
+    def test_refund_never_outlives_its_booking(self):
+        self.b.spend('MD1ABC', 8 * 1024)
+        self.clock.t += 3000
+        self.b.refund('MD1ABC', 6 * 1024)
+        self.assertEqual(self.b.used('MD1ABC'), 2 * 1024)
+        self.clock.t += 700         # the booking left the window
+        self.assertEqual(self.b.room(self.CFG, 'MD1ABC'), 10 * 1024, 'never more than the budget')
+
     def test_never_negative(self):
         self.b.spend('MD1ABC', 50 * 1024)
         self.assertEqual(self.b.room(self.CFG, 'MD1ABC'), 0)
