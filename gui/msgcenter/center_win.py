@@ -297,6 +297,8 @@ class MessageCenter(PoPTToplevel):
         self._list_error = None             # why the last list read failed (shown with 'no data')
         self._build()
         self._bind_keys()
+        # R78 TB-FG-1: the reads come later (query_async, never a wait in the Tk thread) - 'loading ...' till then
+        self._status.configure(text=self._getTabStr('mc_loading'))
         self._refresh_tree()
         self._load_list()
         self._refresh_id = self.after(REFRESH_MS, self._tick)
