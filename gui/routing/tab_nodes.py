@@ -10,6 +10,7 @@ from gui.routing.common import SortableTree, fmt_ms, fmt_age
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.gui_classes.guiCL_tooltip import CellTip
 from gui.routing import locks_model
+from gui.routing.topology import ways_count
 
 NODE_COLUMNS = [
     ('node', 'rt_col_alias_call', 150),
@@ -112,11 +113,12 @@ class NodesTab(ttk.Frame):
             rows.append((node['call'], (
                 name, fmt_ms(node['best_quality']), rtt2qual(node['best_quality']) if node['best_quality'] else 0,
                 node['hops'], node['best_peer'] or '-', port,
-                sum(1 for r in node['routes'] if r['quality']),
+                ways_count(node),
                 locks_model.dest_codes(snap.get('locks'), node['call']), node['ip'], fmt_age(node['first_seen']),
             ), (tag,)))
         self.nodes.set_rows(rows)
-        self._count.configure(text=s('rt_nodes_count').format(shown=len(rows), total=len(snap.get('nodes', []))))
+        total = snap.get('nodes_total', len(snap.get('nodes', [])))     # P131: a remote GUI's list may be cut
+        self._count.configure(text=s('rt_nodes_count').format(shown=len(rows), total=total))
         self._show_routes()
 
     def _lock_tip(self, iid: str, column: str) -> str:
@@ -125,13 +127,21 @@ class NodesTab(ttk.Frame):
             return ''
         return '\n'.join(locks_model.dest_lines(self._snap.get('locks'), iid, self._getTabStr))
 
+    def _full_routes(self):
+        """ P131: the full routes of a slim node row (remote GUI), asked on click (gui/routing/full_routes) """
+        full = getattr(self, '_full', None)
+        if full is None:
+            from gui.routing.full_routes import FullRoutes
+            full = self._full = FullRoutes(self._win, self._show_routes)
+        return full
+
     def _show_routes(self):
         call = self.nodes.selected()
         rows = []
         for node in self._snap.get('nodes', []):
             if node['call'] != call:
                 continue
-            for route in node['routes']:
+            for route in self._full_routes().routes(node):     # P131: a remote GUI loads them on click
                 best = node['best_peer'] == route['peer']
                 tag = 'own' if best else ('up' if route['quality'] else 'off')
                 rows.append((f"{route['peer']}|{route['port_id']}", (

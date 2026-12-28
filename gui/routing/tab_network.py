@@ -200,6 +200,14 @@ class NetworkTab(ttk.Frame):
             return 0
 
     # ---- update ------------------------------------------------------------------------------
+    def _full_routes(self):
+        """ P131: the full routes of a slim node row (remote GUI), asked on click (gui/routing/full_routes) """
+        full = getattr(self, '_full', None)
+        if full is None:
+            from gui.routing.full_routes import FullRoutes
+            full = self._full = FullRoutes(self._win, self._show_detail)
+        return full
+
     def query_failed(self, text: str):
         """ P131: routing.snapshot failed - the count line says so, short (the whole text: the window's status
         line); the next snapshot writes it again """
@@ -221,7 +229,7 @@ class NetworkTab(ttk.Frame):
             view_prune(self._net, snap, measured_only=self._v_measured.get(), hide_no_route=self._v_no_route.get())
         dests = sum(1 for n in self._net.nodes.values() if n.kind == 'dest')
         self._count.configure(text=self._getTabStr('rt_net_count').format(
-            dests=dests, total=len(snap.get('nodes', [])), links=len(snap.get('peers', []))))
+            dests=dests, total=snap.get('nodes_total', len(snap.get('nodes', []))), links=len(snap.get('peers', []))))
         if view == 0:
             self._fill_list()
         elif view == 1:
@@ -618,7 +626,7 @@ class NetworkTab(ttk.Frame):
                 hops=node['hops'], ip=node['ip'] or '-', since=fmt_age(node['first_seen']),
                 changed=fmt_age(node['changed'])))
             lines.append(s('rt_all_ways') + ':')
-            for route in node['routes']:
+            for route in self._full_routes().routes(node):     # P131: a remote GUI loads them on click
                 lines.append(f"  {route['peer']:<9} {fmt_ms(route['quality']):>6} ms  hops {route['lt']:<2} "
                              f"timeout {route['timeout']}  rep {route['reported']}")
         pos = self._location(call)
