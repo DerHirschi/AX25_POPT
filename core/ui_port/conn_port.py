@@ -113,8 +113,11 @@ def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_h
                                        axip_host=axip_host, axip_port=axip_port)
         if why:
             raise JobFailed(f'chan.connect: {why}')
-        if not net_chan.take_action(net_chan.account_key(rec.account)):
-            raise JobFailed(f'chan.connect: {net_chan.SEND_LIMIT}')
+        key = net_chan.account_key(rec.account)
+        if not net_chan.take_action(key):
+            # R78 F3: the text of REFUSAL_KEYS (the GUI translates it) and the wait time, as the other chan commands
+            from core.ui_port.commands import RETRY_MARK, SEND_LIMIT_DENIED
+            raise JobFailed(f'chan.connect: {SEND_LIMIT_DENIED} ({RETRY_MARK}{net_chan.retry_s(key)})')
     if local:
         if via or axip_host or axip_port or port_id != -1:
             raise ValueError('local connect: no port, via or AXIP address (port_id -1)')

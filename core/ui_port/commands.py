@@ -656,6 +656,21 @@ def _live_conn(core, ch_id: int, uid: str = '', what: str = '', gen: int = 0):
     return conn
 
 
+def net_live_conn(core, client, ch_id: int, uid: str = '', what: str = '', gen: int = 0):
+    """ _live_conn for the chan.* names of the net. R78 F5: from the net below admin the rights come first - an
+    empty channel and a connection the client may not use give the same WRITE_DENIED (with its audit), so neither
+    LookupError nor CONN_CHANGED tells a net operator which channels hold a connection. Admin and local: as
+    _live_conn """
+    from core.ui_port import net_chan
+    rec = net_chan.client_rec(core, client)
+    if net_chan.net_below_admin(rec):
+        conn = core.get_all_connections().get(ch_id)
+        if conn is None or net_chan.net_chan_refusal(core, rec, conn, ch_id):
+            check_writable(core, client, conn, ch_id, what)     # audits and raises WRITE_DENIED
+            raise JobFailed(f'{what}: {WRITE_DENIED}')          # fail closed if the rule said yes by now
+    return _live_conn(core, ch_id, uid, what, gen)
+
+
 # ------------------------------------------------- channel commands of a client below admin (SECURITY>CORE-86, R71)
 # A client below admin (or of an unknown role: fail closed) writes to, sets or ends a connection only if its own
 # account built it (built_by_client = owner_key, chan.connect / routing.l4_connect; R72: not one of another remote
@@ -831,8 +846,8 @@ def _chan_bell_ack(core, ch_id):
 @command('chan.set_rnr', role='operator', local_only=False, args={'ch_id': int, 'on': bool}, with_client=True)
 def _chan_set_rnr(core, client, ch_id, on):
     """ receive not ready on a channel (the side frame's RNR switch); below admin only on its own or incoming
-    connections (check_writable) """
-    conn = _live_conn(core, ch_id)
+    connections (check_writable); from the net below admin the rights before the lookup (R78 F5) """
+    conn = net_live_conn(core, client, ch_id, '', 'chan.set_rnr')
     check_writable(core, client, conn, ch_id, 'chan.set_rnr')
     if on:
         conn.set_RNR()

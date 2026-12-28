@@ -613,25 +613,46 @@ def _user_store(core, kind, offset, limit, match):
     return _lists(rows(kind, offset, limit, match))
 
 
-@command('converse.user_store_set', role='admin', local_only=False, result=True,
+def _store_run(core, client, fnc, *args):
+    """ R78 F1 (SECURITY): the audit of a store change names who did it - from the net the GUI account and its
+        address (by = origin, ip = address; as linkprobe._by), at the core's window the console call as before.
+        F6: a refusal of the store is JobFailed with its text, as every other command here """
+    conv = _need(core)
+    who, by = conv.console_call(), None
+    try:
+        from core.ui_port.clients import registry
+        rec = registry(core).get(client)
+    except Exception:     # noqa: BLE001 - only the audit's who: an unknown client is not the local window
+        rec = None
+    if rec is None or getattr(rec, 'origin', '') != 'local':
+        account = str(getattr(rec, 'account', '') or '')[:32]
+        who = account or f'client:{str(client)[:32]}'
+        by = {'by': str(getattr(rec, 'origin', '') or 'unknown')[:16], 'ip': str(getattr(rec, 'peer', '') or '')}
+    res = _answer(getattr(conv, fnc)(*args, who=who, by=by))
+    if not res['ok']:
+        raise JobFailed(res['text'] or f'{fnc}: refused')
+    return res
+
+
+@command('converse.user_store_set', role='admin', local_only=False, result=True, with_client=True,
          args={'name': str, 'host': (str, ''), 'nick': (str, None), 'pers': (str, None)})
-def _user_store_set(core, name, host, nick, pers):
+def _user_store_set(core, client, name, host, nick, pers):
     """ change a stored entry: nick / pers None = kept, '' = cleared (host '' = the local entry of the login
         name) """
     if nick is not None:
         nick = _text(nick, STORE_HOST_MAX, 'nick')
     if pers is not None:
         pers = _text(pers, STORE_TEXT_MAX, 'pers')
-    return _run(core, 'user_store_set', _store_name(name), _store_host(host), nick, pers, with_who=True)
+    return _store_run(core, client, 'user_store_set', _store_name(name), _store_host(host), nick, pers)
 
 
-@command('converse.user_store_del', role='admin', local_only=False, result=True,
+@command('converse.user_store_del', role='admin', local_only=False, result=True, with_client=True,
          args={'name': (str, ''), 'host': (str, ''), 'all_net': (bool, False)})
-def _user_store_del(core, name, host, all_net):
+def _user_store_del(core, client, name, host, all_net):
     """ delete one stored entry (host '' = the local one); all_net: every entry learned from the net (name and
         host empty then) """
     if all_net:
         if name or host:
             raise JobFailed('all_net: no name or host')
-        return _run(core, 'user_store_clear_net', with_who=True)
-    return _run(core, 'user_store_del', _store_name(name), _store_host(host), with_who=True)
+        return _store_run(core, client, 'user_store_clear_net')
+    return _store_run(core, client, 'user_store_del', _store_name(name), _store_host(host))

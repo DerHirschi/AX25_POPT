@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | as built (read from the code of `integration/2026-12-28-r77`, d3b5b49eb); PoPT-internal (S2 facade over the remote GUI, `fern_gui.md`) |
+| Status | as built (read from the code of `integration/2026-12-28-r77`, d3b5b49eb; findings F1-F3, F5, F6 built in R78, §6); PoPT-internal (S2 facade over the remote GUI, `fern_gui.md`) |
 | Code | `core/ui_port/actions.py` (`chan.send`, `chan.disconnect`, `chan.disconnect_all`, `chan.linkholder`, `chan.cli_remote`), `core/ui_port/conn_port.py` (`chan.connect`), `core/ui_port/commands.py` (`check_writable`, `_live_conn`), `core/ui_port/net_chan.py` (rule and limits below admin), `core/link_probe_ui_port.py` (`linkprobe.*`), `converse/converse_ui_port.py`, `cli/LocalConverse.py` (`converse.user_store_*`) |
-| Tests | `tests/test_net_chan_prio108.py`, `tests/test_chan_write_guard_r71.py`, `tests/test_gui_chan_refusal_r71.py`, `tests/test_gui_chan_uid_p151.py`, `tests/test_gui_connect_autologin_admin_r71.py`, `tests/test_ui_port_s2_security.py`, `tests/test_linkprobe_facade_p112.py`, `tests/test_converse_pers_store_r73.py`, `tests/test_gui_converse_user_store_r73.py`, `tests/rights_facade_inventory.py` |
+| Tests | `tests/test_net_facade_r78_core165.py`, `tests/test_net_chan_prio108.py`, `tests/test_chan_write_guard_r71.py`, `tests/test_gui_chan_refusal_r71.py`, `tests/test_gui_chan_uid_p151.py`, `tests/test_gui_connect_autologin_admin_r71.py`, `tests/test_ui_port_s2_security.py`, `tests/test_linkprobe_facade_p112.py`, `tests/test_converse_pers_store_r73.py`, `tests/test_gui_converse_user_store_r73.py`, `tests/rights_facade_inventory.py` |
 | Owner | DEV-Core (chan, linkprobe), DEV-Converse/DEV-Core (converse); spec DEV-Plan-Protokoll |
 
 ## Kurzfassung (Deutsch)
@@ -16,8 +16,7 @@ Diese Spec beschreibt die 14 Fassaden-Befehle aus dem Auftrag (und `linkprobe.re
 - zwei Converse-Befehle für den Nick- und Text-Speicher.
 
 Zu jedem Befehl stehen Name, Argumente mit Typen, Rolle, Antwort, Fehler und Grenzen, so wie der Code sie heute
-umsetzt. Abweichungen gegenüber dem, was man erwarten würde, stehen in §6 als Funde; sie sind an die
-Koordination gemeldet und hier nicht behoben.
+umsetzt. Die Funde aus §6 sind in R78 gebaut (F1–F3, F5, F6); F4 bleibt wie es ist (N172), F7 ist ein Doku-Hinweis.
 
 ## 1. Common rules
 
@@ -37,6 +36,9 @@ Koordination gemeldet und hier nicht behoben.
     ` (retry_s=N)` (`commands.RETRY_MARK`; N = -1: never, shorten the text);
   - `channel not readable`;
   - and `CONN_CHANGED` = `the connection on this channel changed`, which has no key.
+
+  Every action limit of the `chan.*` names (also `chan.connect` and `chan.disconnect_all`, R78 F3) is refused
+  with `<name>: SEND_LIMIT_DENIED (retry_s=N)`.
 - **Channel commands below admin** (`commands.check_writable`, fail closed; an unknown client counts as below admin):
   - **local client below admin:** `commands.write_refusal`. It is free only on a connection this client's
     account built (`built_by_client`) or on an incoming one. It is never free on a service channel or on a
@@ -62,9 +64,15 @@ Koordination gemeldet und hier nicht behoben.
 
   An account is the base call of the login (`net_chan.account_key`, `account:<CALL>`; every SSID is the same
   account).
-- **P151 (`uid`, `gen`):** where a command takes them, they name the connection the user acted on (channels
-  snapshot). Another connection on the channel by now: `JobFailed` `CONN_CHANGED (channel N)`, a WARNING, nothing
-  done (`commands._live_conn`).
+- **P151 (`uid`, `gen`):** where a command takes them (`chan.send`, `chan.disconnect`, `chan.linkholder`,
+  `chan.cli_remote`), they name the connection the user acted on (channels snapshot); the GUI sends them for these
+  four (`gui/guiMain/chan_refusal.CONN_BOUND`). Another connection on the channel by now: `JobFailed`
+  `CONN_CHANGED (channel N)`, a WARNING, nothing done (`commands._live_conn`).
+- **No channel oracle (R78 F5):** from the net below admin the rights come before the lookup
+  (`commands.net_live_conn`, for `chan.send`, `chan.disconnect`, `chan.linkholder`, `chan.cli_remote`,
+  `chan.set_rnr`): an empty channel and a connection the client may not use both give `<name>: WRITE_DENIED`
+  (audit reason `no connection` or the rule's reason), never `LookupError` or `CONN_CHANGED`. Admin and the local
+  GUI get `LookupError` for an empty channel as before.
 - **Audit:** a refusal below admin writes `gui chan_write_denied` (account, address, command, channel, reason;
   throttled per client). `chan.send` from the net below admin writes `gui chan_send` with account, channel and
   bytes, never the text; at most one line per client and channel every 60 s, the bytes in between summed.
@@ -82,9 +90,11 @@ Koordination gemeldet und hier nicht behoben.
 | `uid`, `gen` | str, int | `''`, `0` | P151 |
 
 Role `operator`, no result. Sequence:
-1. Length check, then the connection (`LookupError` / `CONN_CHANGED`).
-2. Encoding: `'\n'` becomes `'\r'`, and the text is encoded. Characters the encoding does not hold are
-   **dropped** (`'ignore'`).
+1. Length check, then the connection (`commands.net_live_conn`: from the net below admin the rights first,
+   then `LookupError` / `CONN_CHANGED`).
+2. Encoding: `'\n'` becomes `'\r'`, and the text is encoded. Characters the encoding does not hold refuse the
+   whole text, nothing is sent (R78 F5): `JobFailed`
+   `chan.send: characters the encoding does not hold (<encoding>): U+20AC U+2603` (each one once, at most 8).
 3. `check_writable` with the bytes (from the net: action, byte bucket and send buffer), then the audit.
 4. `conn.send_data`.
 
@@ -101,7 +111,7 @@ No arguments. Role `operator`, no result.
 - **Admin:** `disco_all_Conn()`, every connection, also those without a channel.
 - **Below admin:** only the connections the rule of §1 allows, the others stay. Every connection is checked
   with the net rule (net) or `write_refusal` (local). From the net the call takes **one** action of the limit
-  (`SEND_LIMIT_DENIED` without `retry_s` when it is used up); skipped connections write no audit line.
+  (`SEND_LIMIT_DENIED (retry_s=N)` when it is used up, R78 F3); skipped connections write no audit line.
 
 ### 2.4 `chan.linkholder` - link holder on or off
 
@@ -111,9 +121,10 @@ No arguments. Role `operator`, no result.
 | `on` | bool | - | on / off |
 | `interval_min` | int | `0` | 0 = unchanged; 0..1440, else `ValueError` |
 | `text` | str or null | `null` | null = unchanged; 1..512 characters (`LINK_HOLDER_TEXT_MAX`), `'\n'` / `'\r\n'` become `'\r'` |
+| `uid`, `gen` | str, int | `''`, `0` | P151 (R78 F2) |
 
 Role `operator`, no result.
-- `check_writable` (without `uid`/`gen`, see §6 F2).
+- `net_live_conn` (P151), then `check_writable`.
 - From the net below admin with `on`, the interval becomes at least 10 minutes: the given one, or the current one
   when 0 is given.
 - With `on` the first text goes out in the next round (`link_holder_timer = 0`).
@@ -121,10 +132,13 @@ Role `operator`, no result.
 
 ### 2.5 `chan.cli_remote` - remote commands of the other station
 
-Arguments `ch_id` int, `on` bool. Role `operator`, no result.
-- `check_writable` (without `uid`/`gen`, §6 F2).
+Arguments `ch_id` int, `on` bool, `uid` str `''`, `gen` int `0` (P151, R78 F2). Role `operator`, no result.
+- `net_live_conn` (P151), then `check_writable`.
 - From the net below admin only **off**: switching on a connection where it is off is `JobFailed`
   `chan.cli_remote: WRITE_DENIED`, because it opens our CLI to the other station.
+- From the net (a net admin) **on** needs the `uid`: without it `JobFailed`
+  `chan.cli_remote: on from the net only with the uid of the connection (P151)` (`actions.CLI_REMOTE_NEEDS_UID`),
+  so it never reaches a station that came onto the channel after the click. Off, and the local GUI, need none.
 
 ### 2.6 `chan.connect` - outgoing connection on a channel
 
@@ -158,7 +172,11 @@ Role `operator`, no result.
   - an AXIP address other than the one PoPT knows for `dest_call` →
     `AXIP address: only the known one of the destination`.
 
-  After that one action of the limit is taken. When it is used up: `chan.connect: send limit` (see §6 F3).
+  After that one action of the limit is taken. When it is used up: `chan.connect: SEND_LIMIT_DENIED (retry_s=N)`
+  (R78 F3; before: the short `send limit`, untranslated).
+- **Audit (F4):** every `chan.connect` from the net, also from a net admin, is a `gui net_command` line with the
+  account, the address of the GUI and the arguments (`own_call`, `dest_call`, `via`, `port_id`; `axip_host` and
+  `axip_port` as `***`, the general address redaction of the audit).
 
 ## 3. Link probe (`linkprobe.*`, `linkprobe_lmin.md`)
 
@@ -187,16 +205,17 @@ already been counted elsewhere. This spec covers all seven, so it describes 15 n
 ## 4. Converse user store (`converse.user_store_*`)
 
 The stored nicks and personal texts of the converse (`converse.user_store` query, KOORDINATION>CORE-152).
-- **Role and result:** role `admin`, result `{ok: bool, text: str}` (text at most 400 characters).
-- **Refusals:** a refusal of the store comes as `ok: false` **inside the result**, with the job `ok: true`.
-  Bad arguments and a missing converse are `JobFailed`.
+- **Role and result:** role `admin`, result `{ok: true, text: str}` (text at most 400 characters).
+- **Refusals:** a refusal of the store is `JobFailed` with its text, as everywhere here (R78 F6; before: `ok: false`
+  inside the result). Bad arguments and a missing converse are `JobFailed` too.
 - **Without a running converse:** `JobFailed` `no converse running`.
 - **Names and hosts:** `^[A-Za-z0-9._-]{1,15}$` (`bad name` / `bad host`); `host` `''` = the local entry of the
   login name. Nick at most 15 characters, personal text at most 256, else `JobFailed` `<what> longer than <n>
   characters`.
 - **Audit:** `LocalConverse._role_audit` (`user_store_set` / `user_store_del`, target, book `local`/`net`, host,
-  result; nick and text cut to 80 characters). `who` is the converse console call (the node call), **not** the
-  GUI account (§6 F1).
+  result; nick and text cut to 80 characters). Declared `with_client` (R78 F1): from the net `call` is the GUI
+  account (`client:<id>` without one), with `by` = origin and `ip` = the GUI's address; at the core's window
+  `call` is the converse console call (the node call) as before, without an address.
 
 | Name | Arguments | Effect |
 |---|---|---|
@@ -208,7 +227,10 @@ The stored nicks and personal texts of the converse (`converse.user_store` query
 All 14 names belong to `gui/1` (`fern_gui.md` §3). Optional arguments were added without a new version (P151
 `uid`/`gen`). A client that does not send them gets the old behaviour.
 
-## 6. Findings (code against expectation; reported to DEV-KOORDINATION, not fixed here)
+## 6. Findings (code against expectation; reported to DEV-KOORDINATION)
+
+Built in R78 (KOORDINATION>CORE-165): F1, F2, F3, F5, F6 (the sections above describe the new state). F4 stays
+(N172; the audit is checked, §2.6). The texts below are the findings as reported.
 
 - **F1 (SOLL, Security):** `converse.user_store_set` / `_del` are declared without `with_client`. The audit's `who`
   is the node call (`console_call`), so a change by a remote admin cannot be told from one at the core's window

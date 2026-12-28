@@ -423,10 +423,12 @@ class TestCommands(Base):
         self.assertEqual(self.got_bd.got, [])
 
     def test_failed_net_command_general_text_as_direct(self):
-        with self.assertLogs('PoPT', 'ERROR'):
+        # an error inside the core (R78 F5: an empty channel is WRITE_DENIED for a net operator now, not an error)
+        broken = mock.patch.object(self.core, 'get_all_connections', side_effect=OSError('channel 9: inner detail'))
+        with broken, self.assertLogs('PoPT', 'ERROR'):
             done = self.run_a('chan.set_rnr', ch_id=9, on=True)
         self.b_direct.call('chan.set_rnr', ch_id=9, on=True)
-        with self.assertLogs('PoPT', 'ERROR'):
+        with broken, self.assertLogs('PoPT', 'ERROR'):
             tasker_round(self.core)
         direct = [f for k, f in self.got_bd.got if k == 'job_done'][-1]
         self.assertEqual((done['ok'], done['error']), (False, commands.NET_ERROR))

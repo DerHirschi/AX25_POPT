@@ -220,7 +220,8 @@ class TestM4Origin(Base):
 
 class TestS1ErrorTexts(Base):
     def test_net_command_failure_is_general(self):
-        net, loc = NetSession(self.core, 'operator'), LocalClient(self.core)
+        # admin: below admin the net gets WRITE_DENIED for an empty channel before the lookup (R78 F5)
+        net, loc = NetSession(self.core, 'admin'), LocalClient(self.core)
         got_net, got_loc = Rec(), Rec()
         net.subscribe(got_net, kinds={'job_done'})
         loc.subscribe(got_loc, kinds={'job_done'})

@@ -1263,23 +1263,24 @@ class LocalConverse:
     def user_store_rows(self, kind: str, offset: int = 0, limit: int = 200, match: str = '') -> dict:
         return self._engine.pers_rows(kind, offset, limit, match)
 
-    def user_store_set(self, name: str, host: str = '', nick=None, pers=None, who: str = '') -> tuple:
+    # by (R78 F1): a remote GUI's origin and address ({'ip': ..., 'by': ...}); who is then its account
+    def user_store_set(self, name: str, host: str = '', nick=None, pers=None, who: str = '', by=None) -> tuple:
         from converse.pers_store import clean
         ok, text = self._engine.pers_set(name, host, nick=nick, pers=pers)
         detail = {k: clean(v, AUDIT_TEXT_MAX) for k, v in (('nick', nick), ('pers', pers)) if v is not None}
         self._role_audit('user_store_set', who, target=self._engine.name_of(name), book='net' if host else 'local',
-                         host=str(host or '')[:15], result='ok' if ok else 'refused', **detail)
+                         host=str(host or '')[:15], result='ok' if ok else 'refused', **detail, **dict(by or {}))
         return ok, text
 
-    def user_store_del(self, name: str, host: str = '', who: str = '') -> tuple:
+    def user_store_del(self, name: str, host: str = '', who: str = '', by=None) -> tuple:
         ok, text = self._engine.pers_delete(name, host)
         self._role_audit('user_store_del', who, target=self._engine.name_of(name), book='net' if host else 'local',
-                         host=str(host or '')[:15], result='ok' if ok else 'refused')
+                         host=str(host or '')[:15], result='ok' if ok else 'refused', **dict(by or {}))
         return ok, text
 
-    def user_store_clear_net(self, who: str = '') -> tuple:
+    def user_store_clear_net(self, who: str = '', by=None) -> tuple:
         count = self._engine.pers_store.clear_net()
-        self._role_audit('user_store_del', who, target='*', book='net', count=count, result='ok')
+        self._role_audit('user_store_del', who, target='*', book='net', count=count, result='ok', **dict(by or {}))
         return True, f'{count} deleted'
 
     def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:

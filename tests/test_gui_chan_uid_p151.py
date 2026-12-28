@@ -69,9 +69,17 @@ class ChanCall(Base):
             self.assertEqual((args['uid'], args['gen']), ('MD1AAA>MD2BBB:1', 7))
 
     def test_other_commands_unchanged(self):
-        chan_refusal.chan_call(self.main, 'chan.linkholder', ch_id=3, on=True)
+        chan_refusal.chan_call(self.main, 'chan.set_rnr', ch_id=3, on=True)
         chan_refusal.chan_call(self.main, 'chan.disconnect_all')
-        self.assertEqual(self.calls, [('chan.linkholder', {'ch_id': 3, 'on': True}), ('chan.disconnect_all', {})])
+        self.assertEqual(self.calls, [('chan.set_rnr', {'ch_id': 3, 'on': True}), ('chan.disconnect_all', {})])
+
+    def test_linkholder_and_cli_remote_carry_the_connection(self):
+        """ R78 F2 (KOORDINATION>CORE-165): both reach the connection the user acted on only """
+        chan_refusal.chan_call(self.main, 'chan.linkholder', ch_id=3, on=True)
+        chan_refusal.chan_call(self.main, 'chan.cli_remote', ch_id=3, on=True)
+        ref = {'uid': 'MD1AAA>MD2BBB:1', 'gen': 7}
+        self.assertEqual(self.calls, [('chan.linkholder', dict({'ch_id': 3, 'on': True}, **ref)),
+                                      ('chan.cli_remote', dict({'ch_id': 3, 'on': True}, **ref))])
 
     def test_no_connection_known_sends_as_before(self):
         chan_refusal.chan_call(self.main, 'chan.send', ch_id=4, text='hi')
