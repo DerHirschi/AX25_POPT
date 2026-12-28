@@ -104,6 +104,7 @@ class ChartPanel(ttk.Frame, _Themed):
         self.events = None                  # [(provider id, Event)] for options['events'] marks
         self.entity_labels = {}             # entity id -> label (window, from the entity list)
         self.entity_order = None            # selected entity ids (None: all, provider order)
+        self._drawn = None                  # _draw_state() of the last draw (TW-P147-8)
 
     def _opt(self, name, default=None):
         return (self.panel.get('options') or {}).get(name, default)
@@ -139,6 +140,7 @@ class ChartPanel(ttk.Frame, _Themed):
     def dispose(self):
         """ free the figure and its Tk image (window close, Tk thread) """
         self._selector = None
+        self._drawn = None
         self.fig.clear()
         self.canvas.get_tk_widget().destroy()
 
@@ -168,7 +170,22 @@ class ChartPanel(ttk.Frame, _Themed):
         if not keep:
             self.result = result
             self.compare = compare
+        elif self._drawn is not None and self._same_draw(self._drawn, self._draw_state()):
+            return                          # TW-P147-8: nothing the chart shows changed - no rebuild
         self.draw()
+
+    def _draw_state(self) -> tuple:
+        """ everything a draw() depends on besides the panel definition: the result objects themselves (a
+        refresh hands in new ones), events, entity labels and order, figure size, theme and title """
+        size = tuple(round(v, 3) for v in self.fig.get_size_inches())
+        order = tuple(self.entity_order) if self.entity_order is not None else None
+        return (self.result, self.compare, tuple(self.events or ()), tuple(self.entity_labels.items()), order,
+                size, self.bg, self.fg, tuple(self.colors), self.title())
+
+    @staticmethod
+    def _same_draw(old: tuple, new: tuple) -> bool:
+        """ results by identity (never compared deep), the rest by value """
+        return old[0] is new[0] and old[1] is new[1] and old[2:] == new[2:]
 
     def _empty(self, ax, text):
         ax.text(0.5, 0.5, text, color=self.fg, ha='center', va='center', transform=ax.transAxes)
@@ -211,6 +228,7 @@ class ChartPanel(ttk.Frame, _Themed):
         self.toolbar.reset(views if key == self._view_key else None)
         self._toolbar_mode(self.toolbar.mode_name())
         self.canvas.draw_idle()
+        self._drawn = self._draw_state()
 
     def _reset_margins(self):
         """ fig.clear() keeps the margins of the last tight_layout: every draw starts from the defaults, so
