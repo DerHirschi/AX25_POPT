@@ -252,3 +252,46 @@ def mon_conf(i: int) -> dict:
     raw = bytes((i + k) % 256 for k in range(16 + size))
     return {'port': i % 4, 'tx': bool(i % 5 == 0), 'ax25_raw': raw, 'rx_time': T0 + timedelta(seconds=i),
             'modulo': 8, 'axip_add': addr(i) if i % 3 == 0 else ('', 0), 'prp_mon': None}
+
+
+BASE.update({'conv_local': 25, 'conv_remote': 25, 'conv_channels': 20, 'conv_links': 5})
+
+
+class ConvStub:
+    """ a running converse as converse.win_state reads it: engine.snapshot in the form of converse/engine.py """
+    def __init__(self, local, remote, channels, links):
+        users = [{'name': call(i, ssid=False).lower(), 'call': call(i), 'nick': f'Nick{i}', 'host': 'md1own',
+                  'channel': i % channels, 'channels': sorted({i % channels, 0}), 'ops': [], 'since': 1.7e9,
+                  'idle': 12.0, 'away': False, 'encoding': 'CP437', 'sysop': i == 0, 'rx': i, 'tx': i,
+                  'dropped': 0} for i in range(local)]
+        remote_users = [{'name': call(10000 + i, ssid=False).lower(), 'host': f'md{i % 10}cnv', 'nick': f'R{i}',
+                         'channels': [i % channels], 'ops': [], 'away': False, 'operator': False,
+                         'via': f'link{i % links}'} for i in range(remote)]
+        chans = [{'number': c, 'flags': '', 'topic': f'Thema des Kanals {c}: Packet-Radio Runde', 'topic_set': True,
+                  'topic_by': 'md1own', 'topic_time': 1.7e9, 'members': local // channels} for c in range(channels)]
+        snap = {'hostname': 'md1own', 'uptime': 3600.0, 'closed': False, 'stats': {'lines': 1000},
+                'users': users, 'channels': chans, 'remote_users': remote_users,
+                'links': [{'id': f'link{k}', 'name': f'link{k}', 'state': 'up'} for k in range(links)],
+                'dests': [{'name': f'md{d % 10}cnv{d}', 'via': f'link{d % links}', 'hops': d % 5}
+                          for d in range(remote // 2 + 1)]}
+        self.engine = type('E', (), {'snapshot': lambda _s: snap, '_clock': lambda _s: 1.7e9})()
+        self._rows = [{'name': f'link{k}', 'host': f'cnv{k}.example', 'port': 3600, 'state': 'up'}
+                      for k in range(links)]
+
+    def link_rows(self):
+        return self._rows
+
+    def host_status(self):
+        return {}
+
+    def conditions(self):
+        return []
+
+    def link_history(self, name):
+        return [{'time': 1.7e9 + n, 'event': 'up'} for n in range(50)]
+
+    def guard_state(self):
+        return {}
+
+    def roles(self):
+        return {'admins': [], 'chanops': []}
