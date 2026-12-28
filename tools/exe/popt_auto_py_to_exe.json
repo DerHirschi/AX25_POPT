@@ -1007,6 +1007,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.conv_detect"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.conv_detect_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.converse_help"
     },
     {

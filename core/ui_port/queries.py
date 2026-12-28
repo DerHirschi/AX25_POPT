@@ -43,6 +43,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from cli.conv_detect import conv_state
 from core.ui_port import leaks, secret_gate
 from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
 from core.ui_port.jobs import JobFailed
@@ -618,6 +619,8 @@ def _conn_row(ch_id, conn) -> dict:
         # GUI>KOORDINATION-301 (3): the QSO lines of a connection without channel/channel_detail jobs
         'uid': str(getattr(conn, 'uid', '') or ''),
         'incoming': _incoming(conn),
+        # PRIO 113 (R75): the remote station in a converse - 'detected' (its node), 'here' (ours), '' none
+        'conv': conv_state(conn),
     }
 
 

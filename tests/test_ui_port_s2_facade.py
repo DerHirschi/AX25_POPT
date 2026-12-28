@@ -290,6 +290,7 @@ class TestSnapshots(unittest.TestCase):
                                           'is_link': False, 'digi_call': '', 'cli_type': 'PoPT', 'bell': False,
                                           'rnr': False, 'time_start': None, 'link_ch': None, 'pipe': False,
                                           'port_name': '', 'uid': '', 'incoming': True,
+                                          'conv': '',    # PRIO 113 (R75): converse mark of the channel button
                                       'path': []}})      # R70 NETZ_LAGEBILD 4.2: the live path of the channel
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
