@@ -331,6 +331,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.lang_packs"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.log_files"
     },
     {
