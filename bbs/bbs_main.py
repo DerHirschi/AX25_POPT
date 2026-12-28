@@ -21,6 +21,7 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import copy
 import logging
 import re
 import threading
@@ -104,6 +105,9 @@ def _fwd_backoff_held(call) -> bool:
     from bbs.bbs_fwd_backoff import BACKOFF
     return BACKOFF.held(call)
 
+
+# PRIO 158: the way of a forward session (bbs_fwd_partner.conn_way) -> the way of the reachability profile
+_REACH_WAY = {'AXIP': 'a', 'TELNET': 'a', 'PORT': 'r', 'LOCAL': 'n', 'L4': 'n'}
 
 class BBS:
     def __init__(self, port_handler):
@@ -472,6 +476,9 @@ class BBS:
         self._save_bbs_statistic()
         self._step('speed_store', self._speed_store_flush, True)
         self._step('fwdneg_store', self._fwdneg_flush)
+        reach = self.__dict__.get('_fwd_reach')
+        if reach is not None:
+            self._step('fwd_reach_store', reach.save, True)
 
     # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
     # and writes the file (tests building one without it never touch the data folder)
@@ -604,7 +611,7 @@ class BBS:
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
-                ('wp_out', self._wp_out_task),
+                ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
                 ('net_data', self._net_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
@@ -921,6 +928,115 @@ class BBS:
             from cfg.constant import CFG_bbs_data_path
             wp_out = self._wp_out = WpOut(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
         return wp_out
+
+    # PRIO 158 (bbs/bbs_fwd_reach.py): reachability profile per partner -> a call window suggestion
+    FWD_REACH_EVERY_S = 600
+
+    def get_fwd_reach(self):
+        reach = self.__dict__.get('_fwd_reach')
+        if reach is None:
+            from bbs.bbs_fwd_reach import FwdReach
+            from cfg.constant import CFG_bbs_data_path
+            reach = self._fwd_reach = FwdReach(CFG_bbs_data_path,
+                                               persist=bool(self.__dict__.get('_service_persist')))
+        return reach
+
+    def note_fwd_reach(self, call, ok: bool, way: str) -> bool:
+        """ one real try of a configured partner (AutoConnTask) or a forward session it opened; never raises """
+        try:
+            base = str(call or '').upper().split('-')[0]
+            if base not in (self._fwd_cfg or {}):
+                return False
+            return self.get_fwd_reach().note(base, ok, way)
+        except Exception as ex:         # noqa: BLE001 - the profile must never stop a forward
+            log_throttled(BBS_LOG, logging.ERROR, 'fwd_reach_note', self._logTag + f'reach: {ex!r}')
+            return False
+
+    @staticmethod
+    def reach_probe_on(cfg: dict) -> bool:
+        """ the weekly probe runs only for a partner whose call window is the adopted suggestion (F3): reach_probe
+            on and conn_window == reach_window (a window changed by hand ends it) """
+        from bbs.bbs_cfg_compat import new_key
+        adopted = new_key(cfg, 'reach_window')
+        if new_key(cfg, 'reach_probe') is not True or not adopted:
+            return False
+        return fwd_window.norm((cfg or {}).get('conn_window'))[0] == adopted
+
+    def reach_profile(self, call: str, way: str = '') -> dict:
+        """ PRIO 158: the profile of one configured partner for the BBS window / CLI / facade - times and counts only,
+            no address (SECURITY>BBS-98): {call, grid {n, k}, hours, reached, since, suggestion, conn_window,
+            adopted, probe} or {} for an unknown partner """
+        base = str(call or '').upper().split('-')[0]
+        cfg = (self._fwd_cfg or {}).get(base)
+        if not cfg:
+            return {}
+        from bbs.bbs_cfg_compat import new_key
+        reach = self.get_fwd_reach()
+        grid = reach.grid(base, way or None)
+        return {'call': base, 'way': way or '', 'grid': {'n': grid['n'], 'k': grid['k']}, 'hours': grid['hours'],
+                'reached': grid['reached'], 'since': grid['since'].timestamp() if grid['since'] else None,
+                'suggestion': reach.suggest(base, way or None),
+                'conn_window': fwd_window.norm(cfg.get('conn_window'))[0],
+                'adopted': new_key(cfg, 'reach_window'), 'probe': self.reach_probe_on(cfg)}
+
+    def reach_apply(self, call: str, key: str) -> tuple:
+        """ PRIO 158, SECURITY>BBS-98 MUSS 1: takes the CURRENT suggestion of a configured partner over - the window is
+            computed here anew, the caller only names it by its key. Writes conn_window, reach_window and reach_probe
+            of this one partner through the one save path (apply_cfg) and nothing else. -> (ok, reason) """
+        base = str(call or '').upper().split('-')[0]
+        if base not in (self._fwd_cfg or {}):
+            return False, 'unknown partner'
+        win = self.get_fwd_reach().check_key(base, key)
+        if win is None:
+            return False, 'not the current suggestion'
+        new = copy.deepcopy(POPT_CFG.get_BBS_cfg() or {})
+        entry = (new.get('fwd_bbs_cfg') or {}).get(base)
+        if not isinstance(entry, dict):
+            return False, 'unknown partner'
+        old = fwd_window.text(entry.get('conn_window')) or 'always'
+        entry['conn_window'] = dict(win)
+        entry['reach_window'] = dict(win)
+        entry['reach_probe'] = True
+        ok, errors, _pending = self.apply_cfg(new)
+        if not ok:
+            return False, f'not saved: {errors[:1]}'
+        BBS_LOG.info(self._logTag + f'reach: call window of {base} taken over from the suggestion: {old} -> '
+                                    f'{fwd_window.text(win)}, weekly probe on')
+        return True, ''
+
+    def reach_decline(self, call: str, key: str) -> bool:
+        base = str(call or '').upper().split('-')[0]
+        if base not in (self._fwd_cfg or {}):
+            return False
+        ok = self.get_fwd_reach().decline(base, key)
+        if ok:
+            BBS_LOG.info(self._logTag + f'reach: suggestion for {base} declined, quiet for 91 days')
+        return ok
+
+    def _fwd_reach_task(self, now=None):
+        """ every 10 min: drop partners no longer configured, the weekly probe outside an adopted window, save """
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_fwd_reach_next', 0):
+            return 0
+        self._fwd_reach_next = now + self.FWD_REACH_EVERY_S
+        reach, probed = self.get_fwd_reach(), 0
+        reach.keep_only(list(self._fwd_cfg or {}))
+        for call, cfg in list((self._fwd_cfg or {}).items()):
+            if not self.reach_probe_on(cfg) or fwd_window.conn_open(cfg, now):
+                continue
+            if not reach.probe_due(call, now):
+                continue
+            reason = self._auto_fwd_blocker(call, cfg, window=False)
+            if reason:
+                BBS_LOG.debug(self._logTag + f'reach probe {call}: not now ({reason})')
+                continue
+            reach.probe_done(call, now)
+            BBS_LOG.info(self._logTag + f'reach probe {call}: weekly try outside the call window')
+            if self.start_autoFwd(call, probe=True) is not None:
+                probed += 1
+                self.set_bbs_timeout(call)
+        reach.save()
+        return probed
 
     def _netx_udb_on(self, _call: str) -> bool:
         """ a PoPT partner with the NETX kind udb on gets no WP lines (3.7); the NETX switches come with S2 """
@@ -1897,6 +2013,12 @@ class BBS:
             return 'no partner'
         if not cfg.get('fwd_on_beacon', False):
             return 'forward on beacon off'
+        return self._auto_fwd_blocker(call, cfg, window=True)
+
+    def _auto_fwd_blocker(self, call: str, cfg: dict, window: bool = True) -> str:
+        """ '' if an automatic forward start may connect `call` now, else the reason. window=False only for the
+            weekly reachability probe (PRIO 158): it passes the call window and nothing else (SECURITY>BBS-98
+            MUSS 2: switches, block, backoff, shutdown / DX stop and port send limits all hold) """
         if not self.is_fwd_enabled():
             return 'forward paused'
         if not self._pms_cfg.get('enable_fwd', True):
@@ -1910,10 +2032,13 @@ class BBS:
             return 'no outgoing connect'
         if not self.outgoing_calls_on():
             return 'outgoing calls off'
-        if not fwd_window.conn_open(cfg):
+        if window and not fwd_window.conn_open(cfg):
             return 'outside the call window'
         if self._st().is_blocked(call):
             return 'blocked by the sysop'
+        from bbs.bbs_fwd_backoff import BACKOFF
+        if not BACKOFF.may_start(str(call).split('-')[0]):
+            return 'connect script failed, waiting (backoff)'
         if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
             return 'waiting for the retry time'
         if _fwd_backoff_held(call):
@@ -3908,6 +4033,7 @@ class BBS:
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:
             return None
+        self.note_fwd_reach(cfg.get('dest_call', ''), True, _REACH_WAY.get(conn_way(ax25_conn), 'r'))   # PRIO 158
         self._fwd_connections.append(conn)
         self._update_fwd_alarm()
         return conn
@@ -3990,8 +4116,9 @@ class BBS:
 
     ###################################
     # Auto FWD
-    def start_autoFwd(self, fwd_bbs: str, force: bool = False):
-        """ force: a start by the sysop (fwd_now), also outside the partner's call window (Block A) """
+    def start_autoFwd(self, fwd_bbs: str, force: bool = False, probe: bool = False):
+        """ force: a start by the sysop (fwd_now), also outside the partner's call window (Block A).
+            probe: the weekly reachability probe (PRIO 158) - passes the call window only """
         fwd_bbs_cfg = self._fwd_cfg.get(fwd_bbs, {})
         if not fwd_bbs_cfg:
             BBS_LOG.error(f"AutoFWD start: No cfg for {fwd_bbs}")
@@ -3999,7 +4126,7 @@ class BBS:
         if not force and not self.outgoing_calls_on():
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs}: outgoing calls switched off, no connect")
             return None
-        if not force and not fwd_window.conn_open(fwd_bbs_cfg):
+        if not force and not probe and not fwd_window.conn_open(fwd_bbs_cfg):
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
             return None
         if not force and _fwd_backoff_held(fwd_bbs):

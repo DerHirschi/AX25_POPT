@@ -122,9 +122,23 @@ class Helpers(unittest.TestCase):
         for key, spec in k1.NEW_KEYS.items():
             with self.subTest(key=key):
                 self.assertIn(spec['scope'], ('partner', 'box'))
-                self.assertIn(spec['old'], spec['values'])
-                self.assertIn(spec['factory'], spec['values'])
+                if spec['values'] != k1.WINDOW:
+                    self.assertIn(spec['old'], spec['values'])
+                    self.assertIn(spec['factory'], spec['values'])
                 self.assertTrue(spec['stage'])
+
+    def test_reach_keys_missing_means_off_and_none(self):
+        """ PRIO 158 (SECURITY>BBS-98 SOLL 1): reach_probe / reach_window missing = off / nothing taken over """
+        self.assertIs(k1.new_key({}, 'reach_probe'), False)
+        self.assertIs(k1.new_key({'reach_probe': 1}, 'reach_probe'), False)
+        self.assertIs(k1.new_key({'reach_probe': True}, 'reach_probe'), True)
+        self.assertIsNone(k1.new_key({}, 'reach_window'))
+        self.assertIsNone(k1.new_key({'reach_window': {'window_from': '25:00', 'window_to': '01:00'}}, 'reach_window'))
+        self.assertEqual(k1.new_key({'reach_window': {'window_from': '22:00', 'window_to': '06:00'}}, 'reach_window'),
+                         {'window_from': '22:00', 'window_to': '06:00', 'window_days': []})
+
+    def test_reach_keys_not_written_for_a_new_partner(self):
+        self.assertFalse({'reach_probe', 'reach_window'} & set(k1.factory_new_partner({})))
 
     def test_factory_install_writes_box_keys_only(self):
         cfg = k1.factory_new_install({})

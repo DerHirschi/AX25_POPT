@@ -24,6 +24,12 @@ Write (admin, job_done; result where the window needs the answer):
     command bbs.fwdneg_start(call, kind, code, port_id)  slow, result  [ok, text] (BBS.fwdneg_start: connects)
     command bbs.fwdneg_code(call)    result            the one-time code for the other sysop (BBS.fwdneg_issue_code),
                                                        only to the asking window, never logged here
+PRIO 158 (reachability profile, SECURITY>BBS-98):
+    query   bbs.reach_profile(call, way)  (memory)     the profile of one partner (BBS.reach_profile): times and
+                                                       counts only, no address
+    command bbs.reach_apply(call, key)  result         [ok, reason]: the CURRENT suggestion taken over (the core
+                                                       computes the window anew, the client names it by its key)
+    command bbs.reach_decline(call, key)  result       bool: the suggestion quiet for 91 days
 Answers are plain (tuples as lists, times as epoch, other objects as text). Everything local only. Tk-free.
 """
 from bbs.bbs_ui_port_center import plain_out
@@ -237,3 +243,37 @@ def _fwdneg_start(core, call, kind, code, port_id):
 def _fwdneg_code(core, call):
     """ a one-time code for the sysop of the other box ('' if none): only in the answer to this window """
     return str(_bbs(core).fwdneg_issue_code(_call(call)) or '')
+
+
+# PRIO 158: reachability profile of a forward partner -> a call window suggestion (bbs/bbs_fwd_reach.py)
+REACH_WAYS = ('', 'a', 'r', 'n')
+REACH_KEY_MAX = 64
+
+
+def _reach_key(key) -> str:
+    key = str(key or '')
+    if not 0 < len(key) <= REACH_KEY_MAX or not key.isascii() or not key.isprintable():
+        raise ValueError(f'key: 1-{REACH_KEY_MAX} printable characters')
+    return key
+
+
+@query('bbs.reach_profile', role='admin', local_only=True, args={'call': str, 'way': (str, '')})
+def _reach_profile(core, call, way):
+    """ {call, way, grid {n, k} 7x24, hours, reached, since, suggestion, conn_window, adopted, probe}; {} unknown """
+    if way not in REACH_WAYS:
+        raise ValueError(f'way: one of {REACH_WAYS}')
+    return plain_out(_bbs(core).reach_profile(_call(call), way))
+
+
+@command('bbs.reach_apply', role='admin', slow=True, local_only=True, result=True, args={'call': str, 'key': str})
+def _reach_apply(core, call, key):
+    """ [ok, reason]: the current suggestion of call taken over as its call window, weekly probe on """
+    ok, reason = _bbs(core).reach_apply(_call(call), _reach_key(key))
+    core.ui_events.publish('bbs_changed', what='partners')
+    return [bool(ok), str(reason)]
+
+
+@command('bbs.reach_decline', role='admin', local_only=True, result=True, args={'call': str, 'key': str})
+def _reach_decline(core, call, key):
+    """ bool: the current suggestion of call quiet for 91 days """
+    return bool(_bbs(core).reach_decline(_call(call), _reach_key(key)))

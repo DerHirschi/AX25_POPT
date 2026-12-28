@@ -1222,6 +1222,39 @@ Binding for every new forward or routing automatic (PRIO 153/154, NETX, route au
   new keys are missing; load and save keep every old key and value; import old → new: missing keys off; a new
   partner in a kept config gets the factory values written, the old partners not.
 
+### 3.24 Reachability profile and call window suggestion (PRIO 158, R80)
+
+Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATION>BBS-207, SECURITY>BBS-98. Code
+`bbs/bbs_fwd_reach.py` (pure), `BBS.note_fwd_reach` / `reach_profile` / `reach_apply` / `reach_decline` /
+`_fwd_reach_task`, `AutoConnTask._reach_note`. No protocol change: it only decides when we call a partner.
+
+- **Data:** every real connect try to a configured partner (`AutoConnTask`: reached = the forward started, failed =
+  the task ended before; a task that never went on air is not noted) and every forward session a partner opens
+  with us (reached). Starts held back by backoff, window, block or a switch are no try. One state per partner,
+  calendar hour (local time) and way (AXIP / radio / own node); reached wins over failed, so the number of tries
+  does not bend the profile. 8 weeks, at most 256 partners, `data/bbs/fwd_reach.json` (0600, atomic, at most
+  once a minute and at the end); a broken or too big file is set aside as `.bad`, the profile starts empty.
+  Partners no longer configured are dropped.
+- **Suggestion:** grid weekday x hour; only from 3 weeks and 60 observed hours, never for a partner reached 90 %
+  of the time; ONE call window in the block A format (3.14: over midnight, the part after midnight belongs to the
+  day it started) with >= 80 % reached inside and <= 20 % outside - the one covering the most reached minus failed
+  hours. A pattern that fits no single window gives none. Constants, no config.
+- **Taking it over** (`bbs.reach_apply(call, key)`): the client names the suggestion by its key only; the core
+  computes the suggestion anew and refuses a key that is not the current one (SECURITY>BBS-98 MUSS 1). It writes
+  `conn_window`, `reach_window` (the window taken over) and `reach_probe = True` of that one configured partner
+  through the one save path (`apply_cfg`) and nothing else. `bbs.reach_decline` keeps that window quiet 91 days.
+  Both are admin and local_only, allowed to a remote admin (N172); network commands are audited by the facade.
+- **Weekly probe** (F3, MUSS 2): only while `reach_probe` is on and `conn_window == reach_window` (a window changed
+  by hand ends it); at most once a week per partner, the time kept in the file (also over a restart), the first
+  one drawn at random in the week. It passes the call window and nothing else: switches, pause, PMS mode, DX /
+  shutdown, port send limit, no connect, block, retry time, running session or connect, port limit and backoff
+  all hold. A probe counts for the profile.
+- **K1:** `reach_probe` / `reach_window` are new partner keys (`bbs_cfg_compat.NEW_KEYS`, `write_new=False`):
+  missing = off / nothing taken over; they are written only by taking a suggestion over.
+- **View:** BBS window (PRIO 120) › Betrieb › Partner, fourth view "Erreichbarkeit" (with A5); CLI for the sysop.
+
+Tests: `tests/test_bbs_fwd_reach_p158.py`, `tests/test_bbs_fwd_reach_wiring_p158.py`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

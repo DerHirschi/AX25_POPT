@@ -11,11 +11,17 @@ fills those into every kept record): they are listed here once, and only these h
     factory_new_install(pms_cfg) -> pms_cfg with the factory value of every new box key written (a new install)
 """
 
-# key -> scope ('partner': fwd_bbs_cfg.<call>, 'box': bbs_main), old value, factory value, allowed values, stage
+# key -> scope ('partner': fwd_bbs_cfg.<call>, 'box': bbs_main), old value, factory value, allowed values (a tuple,
+# or 'window' = a call window of block A, bbs_fwd_window.norm), stage; write_new=False: not written for a new partner
+# either - the key is set by one action only (PRIO 158: 'take over' of a reachability suggestion, SECURITY>BBS-98)
 NEW_KEYS = {
     'wp_out':          dict(scope='partner', old='off', factory='off', values=('off', 'on', 'auto'), stage='T1'),
     'wp_out_interval': dict(scope='partner', old='daily', factory='daily', values=('daily', 'weekly'), stage='T1'),
+    'reach_probe':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='P158',
+                            write_new=False),
+    'reach_window':    dict(scope='partner', old=None, factory=None, values='window', stage='P158', write_new=False),
 }
+WINDOW = 'window'
 
 
 def new_key(cfg, key: str, old=None):
@@ -25,12 +31,20 @@ def new_key(cfg, key: str, old=None):
     if not isinstance(cfg, dict) or key not in cfg:
         return fallback
     value = cfg.get(key)
+    if spec['values'] == WINDOW:
+        if not isinstance(value, dict):
+            return fallback
+        from bbs import bbs_fwd_window
+        win, err = bbs_fwd_window.norm(value)
+        return fallback if err else win
+    if isinstance(value, bool) != isinstance(spec['old'], bool):
+        return fallback                         # 1 is not True, 'on' is not a bool
     return value if value in spec['values'] else fallback
 
 
 def _factory(target: dict, scope: str) -> dict:
     for key, spec in NEW_KEYS.items():
-        if spec['scope'] == scope:
+        if spec['scope'] == scope and spec.get('write_new', True):
             target[key] = spec['factory']
     return target
 
