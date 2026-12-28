@@ -9,6 +9,7 @@ import re
 PREFIX      = '/\xff\x80'               # as str after latin-1 decoding
 PREFIX_B    = b'/\xff\x80'
 REV         = 'PoPT-cv2'                # software string, at most 8 characters (spec)
+PERS_FOREIGN_MAX = 118                  # TNN keeps a personal text of at most 118 characters (R75 interop F5)
 FEATURES    = 'Admpun'                  # as TNN: Away new, dest, modes, ping, udat/user, nick
 LINK_ENCODING = 'ISO-8859-1'
 
@@ -126,3 +127,15 @@ def clean(text: str, limit: int) -> str:
     """ Removes line ends and control characters from a field that is shown to users """
     text = ''.join(c for c in str(text) if c >= ' ' or c == '\t')
     return text[:limit]
+
+
+def pers_for(rev: str, pers: str) -> str:
+    """ the personal text for a host with this REV: whole to a PoPT, else at most PERS_FOREIGN_MAX characters,
+        cut at the last blank so no word is cut in the middle (R75 converse interop F5) """
+    pers = pers or ''
+    if len(pers) <= PERS_FOREIGN_MAX or str(rev or '').startswith('PoPT'):
+        return pers
+    cut = pers[:PERS_FOREIGN_MAX + 1]
+    blank = cut.rfind(' ')
+    cut = cut[:blank] if blank > 0 else pers[:PERS_FOREIGN_MAX]
+    return cut.rstrip()

@@ -650,9 +650,11 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
         self._user_change(user, -1, channel, user.pers)
         if op:
             self._lflood(hp.fmt('oper', 'conversd', channel, user.name))
+            self._emit(user, texts.op_text(ts, channel))
         self._links_nick(user)
         if user.pers:
-            self._emit(user, f"*** Personal text and data set.\rHello, {user.pers}\r")
+            # TNN: the stored text on its own line, a closing '***' (R75 converse interop F4)
+            self._emit(user, f"*** Personal text and data set.\r{user.pers}\r***\r")
         else:
             self._emit(user, "*** Please set your personal text. ( /H PERS )\r")
 
@@ -782,3 +784,4 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
             self._emit(user, "*** Queried user left convers.\r")
         else:
             self._send_to_user(user, target, text)
+

@@ -413,8 +413,9 @@ class ConverseHost:
         if not self._links:
             return
         host = user.host if isinstance(user, RemoteUser) else self.hostname
-        line = hp.fmt('user', user.name, host, self._wire_time(when), old, new, pers or '')
-        self._lflood(line, exclude=src_link)
+        when = self._wire_time(when)
+        for link in self._host_links(src_link):
+            self._lsend(link, hp.fmt('user', user.name, host, when, old, new, hp.pers_for(link.rev, pers)))
 
     def _links_channel(self, sender, number: int, text: str, conversd: bool, src_link=None):
         """ CMSG to the links that have members on the channel; never for +l channels """
@@ -440,7 +441,8 @@ class ConverseHost:
             return
         for link in self._host_links():
             if link.nick_ok:
-                self._lsend(link, hp.fmt('uadd', user.name, self.hostname, user.nick, -1, user.pers or '~~'))
+                self._lsend(link, hp.fmt('uadd', user.name, self.hostname, user.nick, -1,
+                                         hp.pers_for(link.rev, user.pers) or '~~'))
 
     def _links_umsg(self, frm: str, target, text: str, src_link=None):
         link = self._links.get(target.link_id)
@@ -599,18 +601,20 @@ class ConverseHost:
             if u.local_only:
                 continue                # web user: stays on this host (PRIO 42)
             for number, op in u.channels.items():
-                put(hp.fmt('user', u.name, self.hostname, int(u.login_time), -1, number, u.pers))
+                put(hp.fmt('user', u.name, self.hostname, int(u.login_time), -1, number,
+                           hp.pers_for(link.rev, u.pers)))
                 if op:
                     put(hp.fmt('oper', 'conversd', number, u.name))
             if link.nick_ok and u.nick:
-                put(hp.fmt('uadd', u.name, self.hostname, u.nick, -1, u.pers or '~~'))
+                put(hp.fmt('uadd', u.name, self.hostname, u.nick, -1, hp.pers_for(link.rev, u.pers) or '~~'))
             if u.away:
                 put(hp.fmt('away', u.name, self.hostname, int(u.away_time), u.away))
         for ru in self._remote.values():
             if ru.link_id == link.link_id:
                 continue
             for number, op in ru.channels.items():
-                put(hp.fmt('user', ru.name, ru.host, int(ru.join_time.get(number, 0)), -1, number, ru.pers))
+                put(hp.fmt('user', ru.name, ru.host, int(ru.join_time.get(number, 0)), -1, number,
+                           hp.pers_for(link.rev, ru.pers)))
                 if op:
                     put(hp.fmt('oper', 'conversd', number, ru.name))
             if ru.away:

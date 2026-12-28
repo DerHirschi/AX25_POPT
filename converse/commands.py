@@ -23,6 +23,9 @@ CHARSETS = {
 
 NAME_MAX = 9     # TNN NAMESIZE for nicknames
 PERS_MAX = 256
+WHO_OPTIONS = ('a', 'l', 'q', '*', 'u')     # /who options (TNN, (X)NET; R75 converse interop F2)
+WHO_LINES_MAX = 300         # lines of one /who answer at most
+WHO_U_MAX = 10              # users of one /who u
 TOPIC_MAX = 512
 
 
@@ -63,8 +66,9 @@ class ConverseCommands:
         ('mode',         '_c_mode',     'MODE', False),
         ('name',         '_c_name',     'NAME', False),
         ('nickname',     '_c_nick',     'NICK', False),
-        ('nonickname',   '_c_nonick',   'NONICK', False),
+        # TNN manual: /NOtify before /NONickname ('/no' = notify, '/non' = nonickname; R75 converse interop F1)
         ('notify',       '_c_notify',   'NOTI', False),
+        ('nonickname',   '_c_nonick',   'NONICK', False),
         ('note',         '_c_pers',     'PERS', False),
         ('online',       '_c_list',     'WHO',  False),
         ('personal',     '_c_pers',     'PERS', False),
@@ -218,6 +222,7 @@ class ConverseCommands:
             self._emit(user, f"{ts}You need an invitation to join the private channel {new}.\r")
             self._channel_notice(new, f"{ts}{user.display_name()}@{user.host} try to join your privat channel.\r")
             return
+        made_op = False
         if not joined:
             existed = ch is not None
             op = not existed or not self._has_op(new) or self._fixed_op(user, new)
@@ -226,6 +231,7 @@ class ConverseCommands:
             self._user_change(user, -1, new, user.pers)
             if op:
                 self._lflood(hp.fmt('oper', 'conversd', new, user.name))
+                made_op = True
             user.invitation = -1 if user.invitation == new else user.invitation
         user.channel = new
         cnt = self.count_users(new)
@@ -233,6 +239,8 @@ class ConverseCommands:
         msg += "You're alone.\r" if cnt == 1 else f"There are {cnt} users.\r"
         self._emit(user, msg)
         self._show_topic_short(user, self._channels[new])
+        if made_op:
+            self._emit(user, texts.op_text(ts, new))
 
     def _c_charset(self, user, arg):
         if arg:
@@ -403,7 +411,104 @@ class ConverseCommands:
             self._emit(user, f"{self._ts()}Default channel is now {user.channel}.\r")
 
     def _c_list(self, user, arg):
+        """ /who [a|l|q|*|u <users>] (TNN, (X)NET; R75 converse interop F2); without an option the channel list """
+        words = arg.split()
+        opt = words[0].lower() if words else ''
+        if opt in WHO_OPTIONS:
+            self._emit(user, self._who_option(user, opt, words[1:]))
+            return
         self._emit(user, self._list_text(user))
+
+    def _who_channels(self, viewer, who) -> list:
+        """ the channels of who as viewer may see them, as in the channel list: secret ones as '---', invisible
+            ones left out (viewer on the channel or sysop: all) """
+        out = []
+        for number in who.channels:
+            ch = self._channels.get(number)
+            flags = ch.flags if ch is not None else ''
+            if number in viewer.channels or viewer.sysop or not ('s' in flags or 'i' in flags):
+                out.append(str(number))
+            elif 'i' not in flags:
+                out.append('---')
+        return out
+
+    def _who_users(self, viewer) -> list:
+        """ (user, channel labels) of every user viewer may see, local first, then remote; sorted by name """
+        rows = []
+        for group in (self._users.values(), self._remote.values()):
+            for u in sorted(group, key=lambda x: (x.name, getattr(x, 'host', ''))):
+                seen = self._who_channels(viewer, u)
+                if seen or not u.channels:
+                    rows.append((u, seen))
+        return rows
+
+    def _who_option(self, viewer, opt: str, names) -> str:
+        now = self._clock()
+        if opt == 'q':
+            out = ["Users\r"]
+            line = ''
+            for u, _seen in self._who_users(viewer):
+                entry = f"{u.display_name()}@{u.host}"
+                if line and len(line) + 1 + len(entry) > max(viewer.width, 40) - 1:
+                    out.append(line + '\r')
+                    line = ''
+                line = f"{line} {entry}" if line else entry
+            if line:
+                out.append(line + '\r')
+            return self._who_cut(out)
+        if opt == 'a':
+            rows = [(u, seen) for u, seen in self._who_users(viewer) if u.away]
+            if not rows:
+                return "*** Nobody is away.\r"
+            out = [f"{u.display_name() + '@' + u.host:<28.28} {texts.ts(u.away_time, now)} {u.away}\r"
+                   for u, _seen in rows]
+            return self._who_cut(["User@Host                    Since  Away\r"] + out)
+        if opt == 'l':
+            out = ["User         Host         Via          Chan.  Login  Queue    RX    TX\r"]
+            for u, seen in self._who_users(viewer):
+                link = self._links.get(getattr(u, 'link_id', None))
+                via = (link.name or '?') if link is not None else '-'
+                rx = str(getattr(u, 'lines_rx', '')) if hasattr(u, 'lines_rx') else '-'
+                tx = str(getattr(u, 'lines_tx', '')) if hasattr(u, 'lines_tx') else '-'
+                out.append(f"{u.display_name():<12.12} {u.host:<12.12} {via:<12.12} {','.join(seen) or '-':<6.6}"
+                           f"{texts.ts(u.login_time, now)} {'-':>6} {rx:>5.5} {tx:>5.5}\r")
+            return self._who_cut(out)
+        if opt == '*':
+            number = viewer.channel
+            out = [f"Channel {number}\r"]
+            for u in sorted(self._members(number), key=lambda x: x.name):
+                last = getattr(u, 'last_input', None)
+                idle = texts.fmt_idle(now - last) if last else '   -'
+                mark = '!' if u.sysop else ('@' if u.channels.get(number) else '')
+                mark += 'G' if u.away else ''
+                out.append(f"{u.display_name() + ('(' + mark + ')' if mark else ''):<20.20} {u.host:<12.12} "
+                           f"{idle} {u.pers}\r")
+            return self._who_cut(out)
+        # 'u <users>'
+        if not names:
+            return "*** Usage: /who u <user> [<user> ...]\r"
+        out = []
+        for name in names[:WHO_U_MAX]:
+            name = name.lower()
+            found = [(u, seen) for u, seen in self._who_users(viewer)
+                     if u.name == name or (u.nick and u.nick.lower() == name)]
+            if not found:
+                out.append(f"*** No such user: {name}.\r")
+            for u, seen in found:
+                out.append(f"*** {u.display_name()}@{u.host}: channels {','.join(seen) or '-'}, "
+                           f"login{texts.ts(u.login_time, now)}\r")
+                if u.pers:
+                    out.append(f"    {u.pers}\r")
+                if u.away:
+                    out.append(f"    away: {u.away}\r")
+        return self._who_cut(out)
+
+    @staticmethod
+    def _who_cut(lines) -> str:
+        """ at most WHO_LINES_MAX lines (a big converse: see TW-P147-6), then how many are left out """
+        if len(lines) <= WHO_LINES_MAX:
+            return ''.join(lines)
+        return ''.join(lines[:WHO_LINES_MAX]) + f"*** {len(lines) - WHO_LINES_MAX} more lines not shown.\r"
 
     def _list_text(self, user) -> str:
         """ TNN /who (list_command); user only decides what hidden channels it may see """

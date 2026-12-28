@@ -38,6 +38,9 @@ host-line = "/" %xFF %x80 name *(SP argument) CR    ; the last argument (text) m
 - Line end CR. On receive LF also ends a line, empty lines are dropped, BS deletes, ESC is dropped
   (`LineAssembler` in `cliConvLink.py`). Over Telnet (TNN) there is no IAC escaping; 0xFF goes raw.
 - Lengths: names 15 (`NAME_LEN`, cut), sender 64, away/personal text 255, topic 511, channels 0..32767.
+  Deviation from TNN: TNN keeps a personal text of at most 118 characters, PoPT 256 (`PERS_MAX`). To a host
+  whose REV does not start with `PoPT` the personal text in USER and UADD is cut to 118 characters at the last
+  blank (`hostproto.pers_for`), so TNN does not cut it in the middle of a word.
 - Command names: lower case, prefix match, the first table entry wins (like TNN). Commands (`COMMANDS`):
   `away cmsg dest host invi link mode oper ping pong rout topi uadd udat umsg user`. Unknown host commands are
   passed on, throttled (`link_fwd_lines`, `link_fwd_len`).
@@ -163,14 +166,16 @@ Repeated error lines in the log at most every 10 min.
 |---|---|---|
 | `PoPT-cv2` | 2.127.x (Dec 2026) | first host link version: AX.25, NET/ROM, route check, name takeover; line format unchanged since |
 
-## 8. Compatibility with FBB, TNN and BPQ
+## 8. Compatibility with FBB, TNN, (X)NET and BPQ
 
 | System | Status | Notes |
 |---|---|---|
 | TNN | compatible (same host protocol), end to end not yet tested | deviations below |
 | ping-pong conversd 3.14t | tested live over AX.25 | a host name with capitals is taken over in lower case |
 | FBB | not affected | no converse host protocol known |
-| BPQ | not tested | – |
+| (X)NET 1.20 | compatible by its manual (same DK5SG host protocol as TNN, FlexNet, WAMPES), not tested | link with `/l <host> [port [via]]` there |
+| FlexNet conversd | compatible by the (X)NET manual (same host protocol), not tested | – |
+| BPQ32 / LinBPQ Chat | not compatible: own chat protocol with named topics, no ping-pong host lines | only through a bridge (e.g. XRouter, which links BPQ chat and ping-pong as two networks) |
 | PoPT over TCP | tested with unit tests on 127.0.0.1 (2026-12-21), ok | appendix A |
 | Linux conversd over TCP (port 3600) | not tested (only a scripted fake conversd that answers HOST) | appendix A |
 | TNN 1.79 with IP links over TCP | not tested | open: does TNN expect `convers` before HOST over TCP? |
@@ -178,7 +183,11 @@ Repeated error lines in the log at most every 10 min.
 Deliberate deviations from TNN: throttles and limits; trace off; `/hostname` sysop only; AWAY of an unknown user
 dropped; the partner's prompt before the handshake is discarded; host names of foreign hosts from 1 character (TNN
 wants 4 in USER lines); the converse name is stored (TNN keeps it in memory only); two partners with the same
-name are refused instead of being treated as a loop; no `/zap`, no `/name`; no TCP user access (IPCONV).
+name are refused instead of being treated as a loop; no `/zap`; `/name <call> [channel]` only changes the channel
+(the user keeps the login name); no TCP user access (IPCONV); personal text 256 instead of 118 characters (see §2).
+User-visible, after the TNN 1.79 and (X)NET 1.20 manuals (R75 converse interop): `/who` with the options
+`a l q * u <users>`, the greeting with a stored personal text ends in a line `***`, a new channel tells the user
+`conversd made you a channel operator for channel N` like (X)NET; `/me` shows `name@host` (the manuals: name only).
 
 Note for sysops: TNN accepts HOST only from partners in its link list (in the TNN converse as sysop
 `/l <hostname> <port> [via]`). Otherwise PoPT becomes a silent user there; PoPT disconnects after `host_timeout`

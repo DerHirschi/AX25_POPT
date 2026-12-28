@@ -1,6 +1,11 @@
 # PoPT-Converse-Hilfe (who, de) - /help im Converse, Zeilen <= 79 Zeichen
 @short wer ist in welchem Kanal (auch /users, /list, /online)
-@syntax /who
-Zeigt jeden Kanal mit Thema und den Nutzern darin.
+@syntax /who [a|l|q|*|u <name> ...]
+Ohne Option: jeder Kanal mit Thema und den Nutzern darin.
 Zeichen hinter dem Namen: ! Sysop, @ Kanal-Operator, G abwesend (/away),
 (web) schreibt über die Webseite dieses Hosts.
+  a        wer abwesend ist, mit Text
+  l        lang: Nutzer, Host, Link, Kanäle, Login, RX/TX
+  q        kurz: nur Name@Host
+  *        eigener Kanal mit Leerlaufzeit und Personal-Text
+  u <name> Kanäle, Personal-Text und Abwesenheit dieser Nutzer

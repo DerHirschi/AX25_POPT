@@ -27,6 +27,20 @@ def ts(then: float, now: float) -> str:
     return f"{time.strftime('%b', tm)[:3]:<3} {tm.tm_mday:2d}"
 
 
+def op_text(ts: str, channel: int) -> str:
+    """ (X)NET: the user is told when conversd makes it a channel operator (R75 converse interop F6) """
+    return f"{ts}conversd made you a channel operator for channel {channel}\r"
+
+
+def fmt_idle(seconds: float) -> str:
+    """ idle time in 4 characters for /who *: '  5s', ' 12m', '  3h', ' 2d' (R75 converse interop F2) """
+    seconds = int(max(0, seconds))
+    for size, unit in ((86400, 'd'), (3600, 'h'), (60, 'm')):
+        if seconds >= size:
+            return f"{min(seconds // size, 999):3d}{unit}"
+    return f"{seconds:3d}s"
+
+
 def duration(seconds: float) -> str:
     """ TNN ts4(): '1 day, 2 hours, 3 minutes' style (approx.) """
     seconds = int(max(0, seconds))
