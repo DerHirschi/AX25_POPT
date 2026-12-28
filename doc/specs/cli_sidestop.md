@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft** 2026-12-28 (R75, PRIO 139 b), written from the code, for review by DEV-Core (owner of `cli/cli_main`) and DEV-BBS (`cliBOX`) |
+| Status | Reviewed by DEV-Core 28.12. (CORE>PLAN-AUTOMATION-20: default 20, O2-O4 confirmed). **draft** 2026-12-28 (R75, PRIO 139 b), written from the code, for review by DEV-Core (owner of `cli/cli_main`) and DEV-BBS (`cliBOX`) |
 | Code base | `integration/2026-12-28-r75` (PRIO 115 185f08cbd, PRIO 116 847743170, FWDNEG 3a9e03cf4) |
 | Code | `cli/cli_main/cliMain.py` (`script_session`, `known_station_why`, `DefaultCLI.no_sidestop`, `_known_station_off`, `ctext_unpaged`, `_send_out_sidestop`, `_s7`, `cli_sidestop`, `set_cli_sidestop`), `cli/cli_frontends/cliBOX.py` (`BoxCLI.send_output`, `can_sidestop` switches), `cli/cli_main/cliMain_StateManager.py` (C-text through `ctext_unpaged`) |
 | Help | `data/help/<lang>/op.txt` (command OP) |
@@ -12,7 +12,8 @@
 
 Ein Nutzer kann mit `OP <zeilen>` einstellen, dass lange Ausgaben nach so vielen Zeilen anhalten. Dann wartet
 PoPT auf Return (nächste Seite), `O` (Rest ohne Stopp) oder `A` (Abbruch); in Mail-Listen auf Return, `R <nr>`
-oder `A`. `OP` ohne Zahl schaltet den Stopp aus. Der Wert steht im User-DB-Eintrag des Rufzeichens.
+oder `A`. `OP` ohne Zahl schaltet den Stopp aus. Der Wert steht im User-DB-Eintrag des Rufzeichens; ein neuer
+Eintrag hat 20 Zeilen, ohne Eintrag gilt 0 (aus). Genau dieser Wert 20 war die Ursache von P115.
 
 Wo kein Mensch liest, darf es nie einen Stopp geben. Sonst bleibt ein Programm in der Seitenabfrage hängen, und
 seine nächste Zeile wird verschluckt. Live 2.127.91: Der Forward der Box über den eigenen Node schickte
@@ -28,7 +29,9 @@ Der gespeicherte OP-Wert bleibt dabei unverändert.
 
 ## 1. Setting
 
-- `cli_sidestop`: lines per page, an int in the user DB entry of the call (`0` = off, the default). The command
+- `cli_sidestop`: lines per page, an int in the user DB entry of the call (`0` = off). A new user DB entry
+  gets `20` (`UserDB/UserDBmain.py`); `0` applies only without an entry (`cliMain.cli_sidestop`). That default 20
+  was the cause of P115 (a node C text longer than 20 lines). The command
   `OP <n>` sets it, `OP` without a number sets 0.
 - The session's own value: while the call is not proven (claimed call, U3) or there is no entry, `OP` sets
   `_session_sidestop` for this session only, never the entry of the claimed call.
@@ -90,7 +93,7 @@ of the same pair is still refused.
 - **O1, dropped input in state 7** (table in 2, "anything else"): a line that is neither Return, `A`, `O` nor
   `R` is dropped, and the stop stays. For a person that is a lost command; for a program that 3 did not catch it
   is the PRIO 115 failure again. Proposal: end the stop (drop the buffer) and run the line as a command, as `R`
-  already does in mail lists. TNN does that too. DEV-Core decides; needs a test with a foreign station.
+  already does in mail lists. DEV-Coordination decides (open for the TNN comparison), DEV-Core is for it; needs a test with a foreign station.
 - **O2, "known" by the user DB:** TYP BBS is a claim of the user DB (from the station ID or entered by hand).
   It switches only the paging off, no right and no trust; so no security question. Security may confirm.
 - **O3, MCAST:** has a side stop, but no session type of its own is excluded; probably correct (people read it).
