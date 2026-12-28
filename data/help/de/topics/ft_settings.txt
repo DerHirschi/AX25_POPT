@@ -1,0 +1,60 @@
+# PoPT CLI-Hilfe (ft_settings, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Dateiübertragung: Empfang, Protokolle, Dateibereich (Einstellungen)
+@see FT, FS, FS_SHARE, PACSAT_SETTINGS
+Einstellungen der Dateiübertragung, Werkswert in Klammern.
+Empfang:
+ Dateiübertragungen erkennen (ein): erkennt ankommende Übertragungen
+   (#BIN#, YAPP). Aus: Die Daten bleiben normaler QSO-Text.
+ Annehmen (nachfragen): immer annehmen, nachfragen, nur bekannte
+   Rufzeichen oder nie annehmen.
+ Annehmen ohne Rückfrage (nur bekannte Rufzeichen): gilt für „nachfragen“,
+   wenn niemand gefragt werden kann (ohne GUI).
+ Zeit zum Antworten (60 s, 10-600): So lange wartet die Frage, dann gilt
+   „Annehmen ohne Rückfrage“.
+ Bekannte Rufzeichen (leer): Rufzeichen ohne SSID für „nur bekannte“.
+   Geprüft wird das L2-Rufzeichen; über einen Node ist die Gegenstelle
+   unbekannt. Ein Filter, keine Anmeldung.
+ Gesperrte Rufzeichen (leer): nie angenommen, vor jeder anderen Regel.
+ Größte Datei (1024 KiB, 0 = ohne Grenze), Freier Platz (50 MB; 10 MB
+   bleiben immer frei), Dateien je Sitzung (20, 1-1000; YAPP sendet
+   mehrere hintereinander), Menge je Sitzung (4096 KiB, 0 = nur die Grenze
+   je Datei): darüber wird abgelehnt oder abgebrochen.
+ Zielordner (leer = ft_downloads im PoPT-Ordner): wird nicht exportiert.
+ Zeitlimit ohne Fortschritt (600 s, 0 = nie): eine Übertragung ohne jeden
+   Fortschritt bricht ab; eine angehaltene läuft nicht ab.
+Verlauf und Abbrüche:
+ Verlauf: Einträge (200, 10-5000), Verlauf: Tage (30, 1-365): so viele
+   Übertragungen bleiben im Verlauf, ältere gehen.
+ Abgebrochene fortsetzen (ein): setzt an der Abbruchstelle fort (gleiche
+   Station, Name, Größe, Datum, Prüfsumme). Bei YAPP prüft das Fortsetzen
+   nur das Ende.
+ Abgebrochene Dateien aufheben (14 Tage, 0 = behalten), Höchstens
+   Teildateien (50, 0 = ohne Grenze; die ältesten gehen zuerst).
+Protokolle:
+ #BIN#: Abschlusszeile (automatisch): „BIN-TX OK“ am Ende beim Senden;
+   automatisch heißt: nicht an BBS oder Nodes.
+ #BIN#/DIDADIT: Rest nach Abbruch verwerfen (15 s, 0-300, 0 = aus): Nach
+   eigenem Abbruch sendet manche Gegenstelle (FBB) den Rest trotzdem; er
+   wird verworfen statt im QSO gezeigt.
+ YAPP: YappC (ein): bietet YappC als Empfänger an (Prüfsumme je Paket).
+ YAPP: Zeitlimit (120 s, 0 = nie): keine Antwort so lange, dann Abbruch.
+ DIDADIT: Zeitlimit Funk (120 s) und DIDADIT: Zeitlimit IP (60 s), 0 = nie:
+   Block neu anfordern (5 Mal), dann Abbruch.
+ DIDADIT: Blockgröße Funk (2048) und DIDADIT: Blockgröße IP (4096):
+   64-8192 Bytes je Block; die Gegenstelle darf weniger verlangen.
+ DIDADIT: Wiederholungsbytes (512): setzt DIDADIT ein abgebrochenes
+   AutoBIN fort, kommen so viele Bytes am Ende noch einmal.
+ DIDADIT: komprimieren (ein), DIDADIT: Kompressionsarten (gzip):
+   gespeichert wird immer die Originaldatei.
+ COMP: Gegenstation darf einschalten (ein): Die Gegenstation darf die
+   Kompression einschalten (wie WinSTOP), je Station in der User-DB.
+   Ausschalten durch die Gegenstation wirkt immer.
+ COMP: Verfahren (SP //COMP, sonst TOP #HUF#): für COMP ohne Namen.
+Dateibereich (HELP FS_SHARE):
+ Dateibereich freigeben (aus): Verbundene Stationen listen und holen
+   Dateien aus data/ft_share, nur lesen.
+ Abrufe je Stunde (10, 1-1000): so viele Dateien je Station.
+ YAPP-Server (RI) (aus): holt eine Datei über ihren Pfad mit YAPP RI; es
+   gelten die Grenzen von FS YGET.
+ Hochladen: größte Datei (1024 KiB), Hochladen: je Rufzeichen (4096 KiB),
+   Hochladen: Quarantäne gesamt (32768 KiB): Grenzen der Quarantäne.

@@ -1,0 +1,58 @@
+# PoPT CLI help (ft_settings, en) - lines <= 79, see data/help/README.txt
+@short File transfer: receiving, protocols, file area (settings)
+@see FT, FS, FS_SHARE, PACSAT_SETTINGS
+Settings of the file transfer, default value in brackets.
+Receiving:
+ Detect file transfers (on): detects incoming transfers (#BIN#, YAPP).
+   Off: the data stays normal QSO text.
+ Accept (ask): always accept, ask, known calls only or never accept.
+ Accept without asking (known calls only): applies to "ask" when nobody
+   can be asked (without GUI).
+ Time to answer (60 s, 10-600): the question waits this long, then
+   "Accept without asking" applies.
+ Known calls (empty): calls without SSID for "known calls only". The L2
+   call is checked; via a node the peer is unknown. A filter, no
+   authentication.
+ Blocked calls (empty): never accepted, before every other rule.
+ Largest file (1024 KiB, 0 = no limit), Free space (50 MB; 10 MB always
+   stay free), Files per session (20, 1-1000; YAPP sends several in a
+   row), Amount per session (4096 KiB, 0 = only the limit per file): above
+   them the transfer is refused or stopped.
+ Target folder (empty = ft_downloads in the PoPT folder): not exported.
+ Timeout without progress (600 s, 0 = never): a transfer without any
+   progress is aborted; a paused one does not time out.
+History and aborts:
+ History: entries (200, 10-5000), History: days (30, 1-365): this many
+   transfers stay in the history, older ones go.
+ Resume aborted transfers (on): continues where it stopped (same station,
+   name, size, date, checksum). With YAPP, resuming checks only the end.
+ Keep aborted files (14 days, 0 = keep), Partial files at most (50, 0 =
+   no limit; the oldest go first).
+Protocols:
+ #BIN#: closing line (automatic): "BIN-TX OK" at the end when sending;
+   automatic means: not to BBS or nodes.
+ #BIN#/DIDADIT: discard rest after abort (15 s, 0-300, 0 = off): after our
+   own abort some peers (FBB) send the rest anyway; it is discarded
+   instead of shown in the QSO.
+ YAPP: YappC (on): offers YappC as receiver (checksum per data packet).
+ YAPP: timeout (120 s, 0 = never): no answer for this long, then cancel.
+ DIDADIT: timeout radio (120 s) and DIDADIT: timeout IP (60 s), 0 = never:
+   ask for the block again (5 times), then abort.
+ DIDADIT: block size radio (2048) and DIDADIT: block size IP (4096):
+   64-8192 bytes per block; the peer may ask for less.
+ DIDADIT: repeat bytes (512): when DIDADIT continues an aborted AutoBIN,
+   this many bytes at its end come again.
+ DIDADIT: compress (on), DIDADIT: compression types (gzip): the original
+   file is always stored.
+ COMP: peer may switch on (on): the peer may switch compression on (like
+   WinSTOP), per station in the user DB. Switching off by the peer always
+   acts.
+ COMP: method (SP //COMP, else TOP #HUF#): for COMP without a name.
+File area (HELP FS_SHARE):
+ Share the file area (off): connected stations list and fetch files of
+   data/ft_share, read only.
+ Fetches per hour (10, 1-1000): this many files per station.
+ YAPP server (RI) (off): fetches a file by its path with YAPP RI; the
+   limits of FS YGET apply.
+ Upload: largest file (1024 KiB), Upload: per call (4096 KiB), Upload:
+   whole quarantine (32768 KiB): limits of the quarantine.
