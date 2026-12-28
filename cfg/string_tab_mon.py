@@ -143,6 +143,12 @@ _DE_EN = {
     'nm_nr_copy': ('Kopieren', 'Copy'),
     'nm_nr_no_chain': ('Keine NET/ROM-Kette zu {dest} bekannt', 'No known NET/ROM chain to {dest}'),
     'nm_nr_status': ('{n} NET/ROM-Nodes · Stand {t}', '{n} NET/ROM nodes · as of {t}'),
+    # PRIO 143: the node list shows every node without a target
+    'nm_nr_hint': ('Ohne Ziel: alle bekannten Nodes. Ziel (Call, Alias oder Locator) + Suchen ordnet nach Nähe '
+                   'und sucht die Connect-Kette.',
+                   'Without a target: every known node. A target (call, alias or locator) + Search orders by '
+                   'distance and finds the connect chain.'),
+    'nm_c_tt': ('Laufzeit ms', 'Time ms'),
     'nm_fwd_days': ('Tage', 'Days'),
     'nm_fwd_addr': ('H-Adresse', 'H address'),
     'nm_fwd_more': ('gekürzt', 'cut'),
@@ -1499,6 +1505,27 @@ _TR_MON = {
     'nm_nr_cmd': ('Opdracht', 'Commande', 'Příkaz', 'Polecenie', 'Comando', 'Comando', 'Команда', 'Команда', 'Comando'),
     'nm_nr_copy': ('Kopiëren', 'Copier', 'Kopírovat', 'Kopiuj', 'Copiar', 'Copia', 'Копировать', 'Копіювати', 'Copiar'),
     'nm_nr_no_chain': ('Geen bekende NET/ROM-keten naar {dest}', 'Aucune chaîne NET/ROM connue vers {dest}', 'Žádný známý řetězec NET/ROM k {dest}', 'Brak znanego łańcucha NET/ROM do {dest}', 'Nenhuma cadeia NET/ROM conhecida para {dest}', 'Nessuna catena NET/ROM nota verso {dest}', 'Цепочка NET/ROM к {dest} неизвестна', 'Ланцюжок NET/ROM до {dest} невідомий', 'Ninguna cadena NET/ROM conocida a {dest}'),
+    'nm_nr_hint': (
+        'Zonder doel: alle bekende nodes. Een doel (call, alias of locator) + Zoeken ordent op afstand en zoekt de '
+        'connect-keten.',
+        'Sans cible : tous les nœuds connus. Une cible (indicatif, alias ou locator) + Chercher trie par distance '
+        'et cherche la chaîne de connexion.',
+        'Bez cíle: všechny známé uzly. Cíl (značka, alias nebo lokátor) + Hledat seřadí podle vzdálenosti a najde '
+        'řetěz připojení.',
+        'Bez celu: wszystkie znane węzły. Cel (znak, alias lub lokator) + Szukaj sortuje według odległości i '
+        'szuka łańcucha połączeń.',
+        'Sem destino: todos os nós conhecidos. Um destino (indicativo, alias ou locator) + Procurar ordena pela '
+        'distância e procura a cadeia de ligação.',
+        'Senza destinazione: tutti i nodi noti. Una destinazione (nominativo, alias o locator) + Cerca ordina per '
+        'distanza e cerca la catena di connessione.',
+        'Без цели: все известные узлы. Цель (позывной, алиас или локатор) + Поиск сортирует по расстоянию и '
+        'ищет цепочку подключений.',
+        'Без цілі: усі відомі вузли. Ціль (позивний, аліас або локатор) + Пошук сортує за відстанню й шукає '
+        'ланцюжок з’єднань.',
+        'Sin destino: todos los nodos conocidos. Un destino (indicativo, alias o locator) + Buscar ordena por '
+        'distancia y busca la cadena de conexión.'),
+    'nm_c_tt': ('Looptijd ms', 'Délai ms', 'Doba ms', 'Czas ms', 'Tempo ms', 'Tempo ms', 'Время мс', 'Час мс',
+                'Tiempo ms'),
     'nm_nr_status': ('{n} NET/ROM-nodes · stand {t}', '{n} nœuds NET/ROM · état {t}', '{n} uzlů NET/ROM · stav {t}', '{n} węzłów NET/ROM · stan {t}', '{n} nós NET/ROM · estado {t}', '{n} nodi NET/ROM · stato {t}', '{n} узлов NET/ROM · на {t}', '{n} вузлів NET/ROM · на {t}', '{n} nodos NET/ROM · estado {t}'),
     'nm_fwd_days': ('Dagen', 'Jours', 'Dny', 'Dni', 'Dias', 'Giorni', 'Дни', 'Дні', 'Días'),
     'nm_fwd_addr': ('H-adres', 'Adresse H', 'H adresa', 'Adres H', 'Endereço H', 'Indirizzo H', 'H-адрес', 'H-адреса', 'Dirección H'),

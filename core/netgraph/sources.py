@@ -201,13 +201,16 @@ def add_netrom(graph: Graph, rc: dict, own: str, now: float):
             continue
         graph.add_station(p['call'], 'nr', typ='node', alias=p['alias'], last=now)
         graph.add_edge(own, p['call'], 'netrom', 'proven' if p['up'] else 'uncertain', 'nr', last=now,
-                       port=p['port'], kind='netrom_link')
+                       port=p['port'], quality=p.get('quality') or None, kind='netrom_link')
         if not p['up']:
             continue
         for dest, tt in rc['routes'].get(p['call'], {}).items():
             if 0 < tt < 60000:
                 graph.add_station(dest, 'nr', typ='node', alias=rc['nodes'].get(dest, ''), last=now)
-                graph.add_edge(p['call'], dest, 'netrom', 'reported', 'nr', last=now, kind='netrom_route')
+                # PRIO 143 (user 28.12.): a reported route goes over the port of the neighbour that reports it -
+                # without it the port filter of net.graph (_view) left every NET/ROM route out of a chosen port
+                graph.add_edge(p['call'], dest, 'netrom', 'reported', 'nr', last=now, port=p['port'],
+                               quality=tt, kind='netrom_route')     # quality: transport time (10 ms)
 
 
 def add_heard_nodes(graph: Graph, rc: dict, own: str, since_s: float, now: float):

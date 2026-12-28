@@ -130,9 +130,11 @@ class RouteAuditWindow(PoPTToplevel):
         self._range_lbl = ttk.Label(bar, text='', width=34, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT, padx=4)
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT)
-        ttk.Label(bar, text=s('ra_port')).pack(side=tk.LEFT, padx=(12, 2))
+        port_lbl = ttk.Label(bar, text=s('ra_port'))
+        port_lbl.pack(side=tk.LEFT, padx=(12, 2))
         self._port_var = tk.StringVar(bar)
-        ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
+        port_entry = ttk.Entry(bar, textvariable=self._port_var, width=8)
+        port_entry.pack(side=tk.LEFT)
         # R71 user find: a value that is no port sets no filter and is marked (symbol + tooltip, never colour only)
         self._port_warn = ttk.Label(bar, text='', width=2)
         self._port_warn.pack(side=tk.LEFT)
@@ -143,6 +145,11 @@ class RouteAuditWindow(PoPTToplevel):
         self._search_var = tk.StringVar(bar)
         self._search_entry = ttk.Entry(bar, textvariable=self._search_var, width=14)
         self._search_entry.pack(side=tk.LEFT)
+        # PRIO 143 (user 28.12.): this port and search filter the audit tables only - a network frame (Lagebild,
+        # NET/ROM, FWD) has its own filters. While one is shown they are greyed, the tooltip says why
+        self._audit_filters = list(self._period_btn.values()) + [port_entry, self._search_entry]
+        for widget in (port_lbl, port_entry):
+            Tooltip(widget, lambda: s('ra_port_net_tip') if self._net_area else '')
         for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
             self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
 
@@ -351,6 +358,8 @@ class RouteAuditWindow(PoPTToplevel):
         if area == self._net_area:
             return
         self._net_area = area
+        for widget in getattr(self, '_audit_filters', ()):
+            widget.state(['disabled'] if area else ['!disabled'])
         for frame in self._net_frames.values():
             frame.pack_forget()
         if not area:

@@ -529,6 +529,56 @@ def nearest_nodes(graph: Graph, point, count: int = 8) -> list:
     return sorted(out, key=lambda x: (x[1], x[0]))[:max(0, count)]
 
 
+NODE_ROWS_MAX = 500
+HORIZON_TT = 60000                      # NET/ROM transport time 'unreachable' (10 ms, core/netgraph/nr_route)
+
+
+def _route_dest(edge, own_set):
+    """ the node a NET/ROM edge tells the transport time of: the far end of an own link, the destination of a route
+        (dir 'ab': added a -> b); None when the direction is not known """
+    if edge.layer == 'netrom_link':
+        far = [c for c in (edge.a, edge.b) if c not in own_set]
+        return far[0] if len(far) == 1 else None
+    return {'ab': edge.b, 'ba': edge.a}.get(edge.dir)
+
+
+def node_rows(graph: Graph, point=None, first: str = '') -> list:
+    """ PRIO 143 (user 28.12.): every known NET/ROM node as (call, alias, km, hops, transport ms), '-' for unknown.
+        km from point, else from the own station's position. With point (a target): nearest first, else fewest hops
+        first, then the best transport time; first (the target call) leads. At most NODE_ROWS_MAX """
+    own = graph.own_calls()
+    own_set = set(own)
+    nr_edges = [e for e in graph.edges if e.layer in NETROM_KINDS]
+    hops = hops_from(own, nr_edges)
+    best = {}
+    for e in nr_edges:
+        dest = _route_dest(e, own_set)
+        if dest is not None and isinstance(e.quality, int) and e.quality > 0:
+            best[dest] = min(best.get(dest, e.quality), e.quality)
+    base = point
+    if base is None:
+        base = next(((st.lat, st.lon) for st in (graph.stations.get(c) for c in own) if st is not None and st.has_pos),
+                    None)
+    rows = []
+    for call in netrom_nodes(graph):
+        st = graph.stations.get(call)
+        km = round(distance_km(base, (st.lat, st.lon)), 1) if base is not None and st is not None and st.has_pos \
+            else None
+        rows.append((call, getattr(st, 'alias', '') or '', km, hops.get(call), best.get(call)))
+    first = norm_call(first)
+
+    def order(row):
+        call, _alias, km, hop, tt = row
+        lead = 0 if call == first else 1
+        if point is not None:
+            return lead, km is None, km or 0.0, hop if hop is not None else 99, call
+        return lead, hop if hop is not None else 99, tt if tt is not None else HORIZON_TT, call
+    rows.sort(key=order)
+    return [(c, a, '-' if km is None else km, '-' if h is None else h, '-' if tt is None else tt * 10)
+            for c, a, km, h, tt in rows[:NODE_ROWS_MAX]]
+
+
+
 # ---------------------------------------------------------------- FWD frame (bbs.fwd_net, BBS sketch 4)
 @dataclass
 class FwdNet:

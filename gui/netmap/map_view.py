@@ -28,6 +28,8 @@ MARKED = '#e67e22'
 TYP_COLOURS = {'own': '#c0392b', 'node': '#3a7bd5', 'digi': '#2e8b57', 'bbs': '#9b59b6'}
 OTHER_COLOUR = '#555555'
 HOLLOW = '#ffffff'
+SAME_PLACE_DIGITS = 3                   # PRIO 143: positions equal to ~100 m share one label (locator centres)
+STACK_MAX = 4                           # labels stacked at one place, then '+n'
 
 
 def _pos(st):
@@ -48,6 +50,7 @@ def map_items(view, marked=frozenset()):
         if st.approx:
             label = '≈ ' + label
         markers[call] = _pos(st) + (label, TYP_COLOURS.get(st.typ, OTHER_COLOUR), st.approx, st.pos_src)
+    _stack_labels(markers)
     marked = {frozenset(pair) for pair in marked}
     paths = {}
     for edge in view.edges:
@@ -61,6 +64,27 @@ def map_items(view, marked=frozenset()):
             colour, width = MARKED, 4
         paths[edge.key] = (markers[edge.a][:2], markers[edge.b][:2], colour, width)
     return markers, paths, missing
+
+
+def _stack_labels(markers: dict):
+    """ PRIO 143 (user 28.12.): stations at the same place wrote their labels over each other. The first of a place
+        (View order: own surroundings first) carries the labels of all, one per line (at most STACK_MAX, then '+n');
+        the others keep their marker without text """
+    places = {}
+    for call, item in markers.items():
+        places.setdefault((round(item[0], SAME_PLACE_DIGITS), round(item[1], SAME_PLACE_DIGITS)), []).append(call)
+    for calls in places.values():
+        if len(calls) < 2:
+            continue
+        labels = [markers[c][2] for c in calls]
+        text = labels[:STACK_MAX]
+        if len(labels) > STACK_MAX:
+            text.append(f'+{len(labels) - STACK_MAX}')
+        lead = markers[calls[0]]
+        markers[calls[0]] = lead[:2] + ('\n'.join(text),) + lead[3:]
+        for call in calls[1:]:
+            item = markers[call]
+            markers[call] = item[:2] + ('',) + item[3:]
 
 
 class NetMap(ttk.Frame):

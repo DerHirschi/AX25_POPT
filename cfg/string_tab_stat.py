@@ -1265,6 +1265,29 @@ _ROUTE_AUDIT = {
         'Порт:',
         'Puerto:',
     ),
+    # PRIO 143: the audit's port and search do not filter a network frame (it has its own filters)
+    'ra_port_net_tip': (
+        'Port und Suche gelten nur für die Routen-Tabellen. Das Netz-Lagebild, das NET/ROM-Netz und die '
+        'FWD-Routen haben eigene Filter.',
+        'Port and search apply to the route tables only. The network picture, the NET/ROM network and the FWD '
+        'routes have their own filters.',
+        'Poort en zoeken gelden alleen voor de routetabellen. Het netwerkbeeld, het NET/ROM-netwerk en de '
+        'FWD-routes hebben eigen filters.',
+        'Le port et la recherche ne valent que pour les tableaux de routes. La vue du réseau, le réseau NET/ROM '
+        'et les routes FWD ont leurs propres filtres.',
+        'Port a hledání platí jen pro tabulky tras. Obraz sítě, síť NET/ROM a trasy FWD mají vlastní filtry.',
+        'Port i wyszukiwanie dotyczą tylko tabel tras. Obraz sieci, sieć NET/ROM i trasy FWD mają własne filtry.',
+        'A porta e a pesquisa valem só para as tabelas de rotas. A vista da rede, a rede NET/ROM e as rotas FWD '
+        'têm filtros próprios.',
+        'Porta e ricerca valgono solo per le tabelle delle rotte. Il quadro della rete, la rete NET/ROM e le '
+        'rotte FWD hanno filtri propri.',
+        'Порт и поиск действуют только для таблиц маршрутов. Картина сети, сеть NET/ROM и маршруты FWD имеют '
+        'свои фильтры.',
+        'Порт і пошук діють лише для таблиць маршрутів. Картина мережі, мережа NET/ROM і маршрути FWD мають '
+        'власні фільтри.',
+        'El puerto y la búsqueda solo valen para las tablas de rutas. La vista de la red, la red NET/ROM y las '
+        'rutas FWD tienen filtros propios.',
+    ),
     'ra_export_calls': (
         'Rufzeichen exportieren',
         'Export calls',
