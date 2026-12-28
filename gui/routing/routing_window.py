@@ -48,6 +48,7 @@ from gui.routing.tab_traffic import TrafficTab
 from gui.routing.tab_stats import StatsTab
 from gui.routing.tab_debug import DebugTab
 
+FAILED_SHOWN_MAX = 120      # characters of a failure's reason in the status line (P131)
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
 HEALTH_RETRY_S = (2.0, 30.0)  # s: routing.health unknown (NETMAP-LEER): asked again after 2 s, doubling to 30 s
@@ -302,6 +303,16 @@ class RoutingWindow:
             logger.exception(f'Routing window: {ex}')
         return ret
 
+    def _say_failed(self, error):
+        """ P131: a failed routing.snapshot in the status line (and on a tab that shows it, e.g. the count line of
+        the network tab) - an empty window says why; cleared with the next shown snapshot """
+        text = self._getTabStr('rt_query_failed').format(reason=str(error or '-')[:FAILED_SHOWN_MAX])
+        self._failed_said = True
+        self.set_status(text, 'down')
+        said = getattr(self.visible_tab(), 'query_failed', None)
+        if callable(said):
+            said(text)
+
     def _snap_diag(self):
         """ PRIO 131: why a tab shows no snapshot, in the log (gui/routing/snap_diag.py) """
         diag = getattr(self, '_diag', None)
@@ -329,6 +340,9 @@ class RoutingWindow:
         started = time.monotonic()
         tab.update_snapshot(snap)
         self._snap_diag().shown(tab, snap, time.monotonic() - started)
+        if getattr(self, '_failed_said', False):
+            self._failed_said = False
+            self.set_status('')
         if tab in self._pending_select:
             tab.select_item(self._pending_select.pop(tab))
         return True
@@ -345,6 +359,7 @@ class RoutingWindow:
             return
         if not ok:
             self._snap_diag().refused(self.visible_tab(), _error)       # PRIO 131: was dropped without a word
+            self._say_failed(_error)
             return
         try:
             self._show_snapshot(self.visible_tab(), self._as_snapshot(value))

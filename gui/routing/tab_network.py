@@ -34,6 +34,7 @@ LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, 
                 ('ways', 'rt_col_ways', 45, tk.CENTER), ('ip', 'IP', 120), ('loc', 'rt_col_location', 90)]
 POSITION_TTL = 60.0         # s: User-DB positions are looked up again after this time
 LOCATIONS_BATCH = 200       # calls per userdb.locations query (its limit)
+COUNT_FAILED_MAX = 60       # characters of a failure in the count line (P131: the filter row must not grow)
 TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+', 'L-')
 
 
@@ -199,6 +200,11 @@ class NetworkTab(ttk.Frame):
             return 0
 
     # ---- update ------------------------------------------------------------------------------
+    def query_failed(self, text: str):
+        """ P131: routing.snapshot failed - the count line says so, short (the whole text: the window's status
+        line); the next snapshot writes it again """
+        self._count.configure(text=text if len(text) <= COUNT_FAILED_MAX else text[:COUNT_FAILED_MAX - 1] + '…')
+
     def update_snapshot(self, snap):
         self._snap = snap
         self._last_peer = {n['call']: n.get('best_peer') or self._last_peer.get(n['call'], '')

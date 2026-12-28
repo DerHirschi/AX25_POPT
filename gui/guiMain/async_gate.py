@@ -24,6 +24,8 @@ Rules:
     staggered: ui_access.ask_step_up(owner, retry, cancel) shows the dialog (DEV-GUI, R70
     feature/gui-r70-step-up-paths); accepted, the query goes out again with the same done; refused or without
     a window, done gets the refusal. Used only where ui_access has needs_step_up / ask_step_up.
+  * Every done(False, ...) to a live owner writes a warning, once a minute per query name (P131: many windows drop
+    a failure without a word).
   * No lock, no wait: everything runs in the Tk thread (ask, the client's poll inside collector.drain, pump).
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -44,6 +46,7 @@ KEEP_FREE = 4               # open places left to callers that use the client's 
 REFUSED = '{name}: refused by the core ({tries} tries)'
 UNKNOWN = '{name}: unknown query'
 FULL = '{name}: {n} queries wait already'
+FAILED_TEXT_MAX = 200       # characters of a failure's text in the log line
 TICKET_BASE = 1 << 41       # the gate's own tickets: apart from the client's (and from SlowTakt's 1 << 40)
 
 
@@ -258,6 +261,10 @@ class AsyncGate:
         done, entry.done = entry.done, None
         if done is None or not alive(entry.owner):
             return 0
+        if not ok:
+            # KOORDINATION P131: a failed answer in the log, once a minute per query - many windows drop it
+            log_throttled(logger, logging.WARNING, ('ui_async_failed', entry.name),
+                          f'GUI: query_async {entry.name!r} failed: {str(error or "-")[:FAILED_TEXT_MAX]}')
         try:
             done(ok, error, value)
         except Exception as ex:     # noqa: BLE001 - one window's fault never stops the others' answers
