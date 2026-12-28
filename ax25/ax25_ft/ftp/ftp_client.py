@@ -405,13 +405,12 @@ class FtpClient:
                 return Result(False, 0, 452, DISK_FULL)
             data, _t, offset = self._transfer_start(f'RETR {name}', offset)
             done = offset
-            mode = 'ab' if offset else 'wb'
             if not offset and os.path.exists(part):
                 os.unlink(part)
             fd = os.open(part, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if offset else os.O_TRUNC)
                          | getattr(os, 'O_NOFOLLOW', 0), 0o600)
             aborted = False
-            with os.fdopen(fd, mode) as fh:
+            with os.fdopen(fd, 'ab' if offset else 'wb') as fh:
                 try:
                     while True:
                         if self._abort.is_set():

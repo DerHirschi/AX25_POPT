@@ -275,7 +275,7 @@ class TestFacade(AreaContract, unittest.TestCase):
     MODULE = 'ax25.ax25_ft.ftp.ftp_client_ui_port'
     AREA = 'ft'
     SAMPLE_ARGS = {'name': 'nobody', 'host': '192.0.2.7', 'port': 10093, 'call': 'MD1ABC', 'resume': True,
-                   'otp_fallback': False, 'secret': B32, 'password': '', 'path': '/x'}
+                   'without_challenge': False, 'secret': B32, 'password': '', 'path': '/x'}
 
     def make_core(self):
         return fake_core()

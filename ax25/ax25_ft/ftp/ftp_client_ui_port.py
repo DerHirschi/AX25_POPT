@@ -4,9 +4,9 @@ The PoPT FTP client in the S2 facade (PRIO 148, doc/protokolle/ftp_ipoax25.md §
 
     query   ft.ftp_peers()                       [{name, host, port, call, way, secret_set, key_set,
                                                    code_without_challenge}] - never the secret
-    command ft.ftp_peer_set(name, host, port, call, otp_fallback)   core only (RECHTE>FILETRANSFER-3: the address
-                                                 the core connects to, and the weaker login switch); otp_fallback
-                                                 is the peer's code_without_challenge (no secret in it)
+    command ft.ftp_peer_set(name, host, port, call, without_challenge)   core only (RECHTE>FILETRANSFER-3: the address
+                                                 the core connects to, and the weaker login switch); without_challenge
+                                                 is the peer's code_without_challenge (a bool, no secret)
     command ft.ftp_peer_delete(name)
     command ft.ftp_key_set(name, secret) / ft.ftp_key_delete(name)        core only: the secret never goes over the net
     command ft.ftp_connect(name, password)      the password only on the home network way (F9)
@@ -60,10 +60,10 @@ def _ftp_peers(core):
 
 
 @command('ft.ftp_peer_set', role='admin', local_only=True,      # core only: host and port say where the core goes
-         args={'name': str, 'host': str, 'port': int, 'call': str, 'otp_fallback': bool})
-def _ftp_peer_set(core, name, host, port, call, otp_fallback):
+         args={'name': str, 'host': str, 'port': int, 'call': str, 'without_challenge': bool})
+def _ftp_peer_set(core, name, host, port, call, without_challenge):
     """ makes or changes a peer; a new host or call drops its secret """
-    got = _do(_peers().set_peer, name, host, port, call, otp_fallback)
+    got = _do(_peers().set_peer, name, host, port, call, without_challenge)
     _audit('ft.ftp_peer_set', f"{got['name']}: {got['host']}:{got['port']} {got['call'] or 'anonymous'}"
                               f"{' code without challenge' if got['code_without_challenge'] else ''}")
 

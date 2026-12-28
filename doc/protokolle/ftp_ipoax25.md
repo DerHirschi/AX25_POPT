@@ -477,7 +477,7 @@ that it works only while no server is on.
 - `ft.ftp_connect` with a password from a net client is refused unless the client's connection may carry a secret
   (`rec.plain` of PRIO 137: TLS, loopback or the local switch N201, re-read at each call; `ft_ftpc_err_plain_net`,
   N199, SECURITY>FILETRANSFER-35 SOLL 1 / -36). The argument `password` is masked in every audit line. The peer
-  setting is called `otp_fallback` in the facade (it is a bool, no secret). `ft.ftp_cwd` and `ft.ftp_send_files`
+  setting is called `without_challenge` in the facade (a bool, no secret; no name the secret guards flag). `ft.ftp_cwd` and `ft.ftp_send_files`
   are in `net_admin.SAFE_REMOTE`: the path is a folder of the peer; the list has names and sizes of the send folder
   only. Errors come as `JobFailed('ft_ftpc_err_<key>')`, the GUI translates them.
 

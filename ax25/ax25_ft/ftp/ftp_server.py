@@ -31,6 +31,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 from ax25.ax25_ft import share_upload
 from ax25.ax25_ft.ftp import ftp_auth, ftp_lan
 from ax25.ax25_ft.ftp.ftp_limits import Budget
@@ -700,7 +701,7 @@ class _Ctx:
 def _listen_socket(addr, port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        set_listen_reuse(sock)          # P11: SO_EXCLUSIVEADDRUSE on Windows, never SO_REUSEADDR there
         sock.bind((str(addr), int(port)))
         sock.listen(LISTEN_BACKLOG)
     except OSError:

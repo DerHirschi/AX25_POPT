@@ -12,7 +12,7 @@ no settings page; fits 1280x720 without scrolling). Reads and sends only through
 - Remote names are shown cleaned (the core's display); sizes and times as the server gave them (UTC).
 """
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from core.ui_port.plain import thaw
 from gui.guiMain import ui_access
@@ -435,7 +435,7 @@ class PeersDialog(tk.Toplevel):
                                                           self._win._getTabStr('ft_ftpc_cwc_warn'), parent=self):
             self._cwc.set(False)
         self._send('ft.ftp_peer_set', name=v['name'], host=v['host'], port=port, call=v['call'],
-                   otp_fallback=bool(self._cwc.get()))
+                   without_challenge=bool(self._cwc.get()))
 
     def _name(self) -> str:
         sel = self._tree.selection()
@@ -451,8 +451,9 @@ class PeersDialog(tk.Toplevel):
         name = self._name()
         if not name:
             return
-        text = simpledialog.askstring(self._win._getTabStr('ft_ftpc_key_set'),
-                                      self._win._getTabStr('ft_ftpc_key_q').format(name), show='*', parent=self)
+        from gui.gui_classes.guiCL_ask import ask_string
+        text = ask_string(self._win._getTabStr('ft_ftpc_key_set'),
+                          self._win._getTabStr('ft_ftpc_key_q').format(name), show='*', parent=self, maxlen=128)
         if text:
             self._send('ft.ftp_key_set', name=name, secret=text)
 

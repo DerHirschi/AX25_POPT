@@ -30,7 +30,7 @@ PEERS_MAX = 50
 NAME_MAX = 30
 SECRET_MIN, SECRET_MAX = 10, 64          # bytes; the server makes 20 (ftp_auth.SECRET_BYTES)
 WAY_LAN, WAY_RADIO = 'lan', 'radio'
-_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._\-]{0,29}$')
+_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9 ._\-]{0,29}')
 _lock = threading.RLock()
 
 
@@ -55,7 +55,7 @@ class Peer:
 # ---------------------------------------------------------------- checks
 def check_name(name) -> str:
     text = str(name or '').strip()
-    if not _NAME_RE.match(text):
+    if not _NAME_RE.fullmatch(text):
         raise PeerError('name')
     return text
 
@@ -97,7 +97,7 @@ def check_call(call) -> str:
 def secret_from_text(text) -> bytes:
     """ the Base32 secret as the peer's window shows it (spaces, lower case and missing padding are fine) """
     clean = re.sub(r'[\s\-]', '', str(text or '')).upper()
-    if not clean or len(clean) > 128 or not re.match(r'^[A-Z2-7]+=*$', clean):
+    if not clean or len(clean) > 128 or not re.fullmatch(r'[A-Z2-7]+=*', clean):
         raise PeerError('secret')
     clean = clean.rstrip('=')
     try:
