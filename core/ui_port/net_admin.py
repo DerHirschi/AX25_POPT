@@ -442,8 +442,48 @@ def _local_field_match(area):
     return lambda key: is_local_field(key, fields)
 
 
+def _nets_wider(a, b) -> bool:
+    """ an entry of b not in a, or a limit emptied (empty = the own net only - still a change: counted) """
+    a = [str(x) for x in a] if isinstance(a, (list, tuple)) else []
+    b = [str(x) for x in b] if isinstance(b, (list, tuple)) else []
+    return bool(set(b) - set(a)) or (bool(a) and not b)
+
+
+def _ip_part(value) -> dict:
+    ip = value.get('ip') if isinstance(value, dict) else None
+    return ip if isinstance(ip, dict) else {}
+
+
+def routing_widened(old, new) -> list:
+    """ SECURITY>CORE-126 SOLL 1 (N172): what a routing area new opens on the NET/ROM IP (SERVER_NETROM_IP.md)
+    beyond old - a server switched on, its way over IP over AX.25 on (ip_config.ax25_way), the port of a server that
+    is on, any change of the kernel interface (where the host side points), an allowed net added or the list
+    emptied (no limit any more). Off and narrower: none. ['ip.servers.ftp.ax25', 'ip.kernel', ...] """
+    from core.routing.ip.ip_config import ax25_way
+    a, b = _ip_part(old), _ip_part(new)
+    out = []
+    sa = a.get('servers') if isinstance(a.get('servers'), dict) else {}
+    sb = b.get('servers') if isinstance(b.get('servers'), dict) else {}
+    for name in sorted(sb, key=str):
+        eb = sb[name] if isinstance(sb[name], dict) else {}
+        ea = sa.get(name) if isinstance(sa.get(name), dict) else {}
+        if eb.get('on') is True and ea.get('on') is not True:
+            out.append(f'ip.servers.{name}.on')
+        if ax25_way(name, eb) and not ax25_way(name, ea) and eb.get('on') is True:
+            out.append(f'ip.servers.{name}.ax25')
+        if eb.get('on') is True and ea.get('on') is True and eb.get('port') != ea.get('port'):
+            out.append(f'ip.servers.{name}.port')
+    if 'kernel' in b and b.get('kernel') != a.get('kernel'):
+        out.append('ip.kernel')
+    if 'allowed_nets' in b and _nets_wider(a.get('allowed_nets'), b.get('allowed_nets')):
+        out.append('ip.allowed_nets')
+    return out
+
+
 def cfg_hits(area, old, new) -> tuple:
     """ (file fields, endpoint fields) the client changes in area """
+    if area == 'routing':
+        return [], routing_widened(old, new)
     if area == 'web':           # the TLS files of every listener (web.gui too since CORE-158: no longer core only)
         return new_leaves(old, new, lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)

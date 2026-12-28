@@ -50,7 +50,11 @@ connection would look local to the server (sketch §2, KOORDINATION 2026-12-27).
 
 Setters: `RoutingAdmin.ip_set_server(name, on=None, port=None)` (refuses unknown names and ports outside 0–65535),
 `RoutingAdmin.ip_set_allowed_nets(nets)` (refuses what is no net). Both through `_change_ip`, so they take effect
-without a restart. The whole `routing` section stays local only (L17): no remote role sets it.
+without a restart. The whole `routing` section stays local only (L17) below admin. A network admin of the remote
+GUI (N172) may set it over `cfg.set`; what opens a server on the NET/ROM IP (`net_admin.routing_widened`: a server
+on, its `ax25` on, the port of a server that is on, any change of `ip.kernel`, an allowed net added or the list
+emptied) needs the step-up `switch` and gives the notice, as an endpoint (SECURITY>CORE-126); off and narrower are
+free.
 Config import (`cfg/cfg_transfer._routing_import_rules`): a server switch from a file stays on only if it was on
 locally (file AND local). The server ports, the whole `ip.kernel` (address, bits, device; `enabled` file AND
 local) and `allowed_nets` always stay local (a
@@ -118,9 +122,11 @@ port and whose route leads to `KERNEL` passes only so (`IpRouter._kernel_refused
 
 Client ports (FILETRANSFER>CORE-5, `ftp_ipoax25.md` §13.2): `ip_servers.client_port(owner, remote_ip,
 remote_port)` lends a port of `CLIENT_PORTS` (30400–30415, below the Linux ephemeral range) for exactly one remote end
-and returns a `ClientPort` (`.port`, `release()`, idempotent), or `None` (a bad address or port, all taken - a
+and returns a `ClientPort` (`.port`, `release()`, idempotent; lent round robin, so a port just freed rests in
+TIME_WAIT, FILETRANSFER>CORE-7), or `None` (a bad address or port, all taken - a
 throttled WARNING). Never a port a listener or data listener holds. A reservation older than `CLIENT_PORT_MAX_S`
-(6 h) is freed at the next request (a WARNING). `client_ports()` gives `[(owner, port)]` for the status, no
+(6 h) passes no more (`client_port_ok`) and is freed at the next request (a WARNING).
+`client_ports()` gives `[(owner, port)]` for the status, no
 addresses. The client binds its socket to `kernel.ip` and that port.
 
 Refused: ICMP destination unreachable, code 13 (administratively prohibited, RFC 1812 5.2.7.1), counted in

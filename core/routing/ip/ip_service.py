@@ -140,9 +140,11 @@ class IpService:
         (another program of the host could hold it). FILETRANSFER>CORE-5 2 (F5): iface an AX.25 port (int, IP over
         AX.25): only the servers with their switch 'ax25' on as well; NETROM or None: every switched-on one """
         from core.routing.ip import ip_servers
+        from core.routing.ip.ip_config import ax25_way
         ax25 = isinstance(iface, int) and not isinstance(iface, bool)
+        # one truth for the way (SECURITY>CORE-126 KANN 2): ip_config.ax25_way, as normalize_ip_cfg
         names = {name for name, entry in self.cfg.get('servers', {}).items()
-                 if entry['on'] and entry['port'] and (not ax25 or entry.get('ax25', True) is True)}
+                 if entry['on'] and entry['port'] and (not ax25 or ax25_way(name, entry))}
         wanted = {self.cfg['servers'][name]['port'] for name in names}
         # PRIO 145: and the data ports of such a server (passive FTP) while they and their owner listen
         return frozenset(wanted & ip_servers.listening_ports()) | ip_servers.data_ports_listening(names)

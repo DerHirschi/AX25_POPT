@@ -44,7 +44,17 @@ class ClientPort(unittest.TestCase):
         a.release()
         a.release()                                         # idempotent
         self.assertEqual(ip_servers.client_ports(), [('ftp', b.port)])
-        self.assertEqual(ip_servers.client_port('ftp', PEER, 21).port, a.port)     # free again
+        c = ip_servers.client_port('ftp', PEER, 21)
+        self.assertNotIn(c.port, (a.port, b.port))      # round robin: a port just freed rests (TIME_WAIT)
+
+    def test_round_robin_wraps_to_the_free_ones(self):
+        ports = []
+        for _ in range(len(ip_servers.CLIENT_PORTS) + 3):
+            held = ip_servers.client_port('ftp', PEER, 21)
+            ports.append(held.port)
+            held.release()
+        self.assertEqual(ports[:len(ip_servers.CLIENT_PORTS)], list(ip_servers.CLIENT_PORTS))
+        self.assertEqual(ports[-3:], list(ip_servers.CLIENT_PORTS)[:3])
 
     def test_bad_remote_end(self):
         for ip, port in (('', 21), ('x', 21), ('10.0.0.300', 21), (PEER, 0), (PEER, 70000), (PEER, 'x'),
@@ -80,6 +90,15 @@ class ClientPort(unittest.TestCase):
         self.assertFalse(ip_servers.client_port_ok(held.port, ip2int('10.0.0.6'), 21))
         held.release()
         self.assertFalse(ip_servers.client_port_ok(held.port, ip2int(PEER), 21))
+
+    def test_ok_ends_after_the_max_age(self):
+        """ SECURITY>CORE-126 KANN 1: a forgotten reservation stops passing also without a next request """
+        from core.routing.ip.ip_codec import ip2int
+        held = ip_servers.client_port('ftp', PEER, 21, now=100.0)
+        self.assertTrue(ip_servers.client_port_ok(held.port, ip2int(PEER), 21,
+                                                  now=100.0 + ip_servers.CLIENT_PORT_MAX_S))
+        self.assertFalse(ip_servers.client_port_ok(held.port, ip2int(PEER), 21,
+                                                   now=101.0 + ip_servers.CLIENT_PORT_MAX_S))
 
 
 class Way(unittest.TestCase):
@@ -134,6 +153,50 @@ class Setters(unittest.TestCase):
         self.assertEqual(routing['ip']['servers']['ftp'], {'on': True, 'port': FTP, 'ax25': True})
         admin.ip_set_server('ftp', ax25=False)
         self.assertIs(routing['ip']['servers']['ftp']['ax25'], False)
+
+
+class FromTheNet(unittest.TestCase):
+    """ SECURITY>CORE-126 SOLL 1 (N172): a server opened on the NET/ROM IP from the net needs the step-up 'switch' -
+    on, its way over AX.25 on, a new port, the kernel interface, a wider allowed net; off and narrower free """
+    REC = None
+
+    def need(self, old, new):
+        from types import SimpleNamespace
+        from core.ui_port import net_admin as na
+        from core.ui_port.commands import COMMANDS
+        with mock.patch.object(na, '_stored', lambda area: old):
+            return na.step_up_need(COMMANDS['cfg.set'], {'area': 'routing', 'value': new},
+                                   SimpleNamespace(account='MD5ADM', id=7))
+
+    @staticmethod
+    def routing(**ftp):
+        entry = dict({'on': True, 'port': FTP, 'ax25': False}, **ftp)
+        return {'ip': {'servers': {'ftp': entry}, 'kernel': {'enabled': True, 'dev': 'popt0', 'ip': KERNEL_IP,
+                                                             'bits': 32}, 'allowed_nets': ['10.0.0.0/24']}}
+
+    def test_ax25_on_needs_the_step_up(self):
+        self.assertEqual(self.need(self.routing(), self.routing(ax25=True)), 'switch')
+        self.assertEqual(self.need(self.routing(ax25=True), self.routing()), '')
+
+    def test_what_opens(self):
+        off = self.routing(on=False)
+        self.assertEqual(self.need(off, self.routing()), 'switch')
+        self.assertEqual(self.need(self.routing(), off), '')
+        self.assertEqual(self.need(self.routing(), self.routing(port=FTP + 9)), 'switch')
+        self.assertEqual(self.need(off, self.routing(on=False, port=FTP + 9)), '')       # off: no listener
+        wider = self.routing()
+        wider['ip']['allowed_nets'] = ['10.0.0.0/24', '172.16.0.0/12']
+        self.assertEqual(self.need(self.routing(), wider), 'switch')
+        self.assertEqual(self.need(wider, self.routing()), '')
+        moved = self.routing()
+        moved['ip']['kernel']['ip'] = '10.0.0.9'
+        self.assertEqual(self.need(self.routing(), moved), 'switch')
+        self.assertEqual(self.need(self.routing(), self.routing()), '')
+
+    def test_notice_keys(self):
+        from core.ui_port import net_admin as na
+        self.assertEqual(na.routing_widened(self.routing(on=False), self.routing(ax25=True)),
+                         ['ip.servers.ftp.on', 'ip.servers.ftp.ax25'])
 
 
 class Router(unittest.TestCase):
@@ -206,6 +269,13 @@ class Router(unittest.TestCase):
         self.assertEqual(self.send(held.port, src='10.0.0.6', sport=21), 'kernel_port_shut')
         held.release()
         self.assertEqual(self.send(held.port, sport=21), 'kernel_port_shut')
+
+    def test_way_from_ax25_way_also_unnormalized(self):
+        """ SECURITY>CORE-126 KANN 2: one truth - an ftp entry without the key is off for AX.25 here too """
+        self.svc.cfg['servers']['ftp'] = {'on': True, 'port': FTP}
+        self.assertEqual(self.send(FTP, iface=1), 'kernel_way_off')
+        self.svc.cfg['servers']['pop3'] = {'on': True, 'port': POP3}
+        self.assertEqual(self.send(POP3, iface=1), '')
 
     def test_a_shut_port_stays_shut(self):
         self.assertEqual(self.send(22), 'kernel_port_shut')

@@ -283,6 +283,7 @@ def data_ports_listening(owners=None) -> frozenset:
 CLIENT_PORTS = range(30400, 30416)      # below the Linux ephemeral range (32768-60999): no clash with the host's
 CLIENT_PORT_MAX_S = 6 * 3600.0          # a forgotten reservation ends at the latest after this
 _clients = {}                           # port -> ClientPort
+_client_next = [0]                      # round robin (FILETRANSFER>CORE-7): a port just freed rests in TIME_WAIT
 
 
 class ClientPort:
@@ -322,19 +323,25 @@ def client_port(owner: str, remote_ip, remote_port, now: float = None):
                               f'NET/ROM IP: client port {port} of {held.owner} held over '
                               f'{int(CLIENT_PORT_MAX_S)} s - freed')
         busy = set(_clients) | {li.bound[1] for li in list(_listeners.values()) + list(_data.values()) if li.bound}
-        port = next((p for p in CLIENT_PORTS if p not in busy), None)
+        n = len(CLIENT_PORTS)
+        order = [CLIENT_PORTS[(_client_next[0] + i) % n] for i in range(n)]
+        port = next((p for p in order if p not in busy), None)
         if port is None:
             log_throttled(logger, logging.WARNING, ('ip_client_port_full',),
                           f'NET/ROM IP: no client port free ({len(CLIENT_PORTS)} held) - {owner} refused')
             return None
         held = _clients[port] = ClientPort(port, str(owner), str(remote_ip), rport, rint, now)
+        _client_next[0] = (CLIENT_PORTS.index(port) + 1) % n
     return held
 
 
-def client_port_ok(port: int, src_ip: int, src_port: int) -> bool:
-    """ rule 4: TCP to kernel.ip:port passes - a reserved client port and the datagram comes from its remote end """
+def client_port_ok(port: int, src_ip: int, src_port: int, now: float = None) -> bool:
+    """ rule 4: TCP to kernel.ip:port passes - a reserved client port, not older than CLIENT_PORT_MAX_S
+    (SECURITY>CORE-126 KANN 1: also without a next reservation), and the datagram comes from its remote end """
     held = _clients.get(port)
-    return held is not None and held.remote_int == src_ip and held.remote[1] == src_port
+    if held is None or held.remote_int != src_ip or held.remote[1] != src_port:
+        return False
+    return (time.monotonic() if now is None else now) - held.since <= CLIENT_PORT_MAX_S
 
 
 def client_ports() -> list:
@@ -609,5 +616,6 @@ def _reset_for_tests():
         _listeners.clear()
         _data.clear()
         _clients.clear()
+        _client_next[0] = 0
     for item in items:
         item.stop()
