@@ -56,8 +56,8 @@ class FakeBbs:
 
     def get_events(self, **kw):                         # PRIO 119: bbs.events, the real event log
         from bbs.bbs_events import EventLog
-        log = EventLog()
-        log.add('hold', 'MD2BBS', 'held: no route', severity='warning')
+        log = EventLog(clock=lambda: 1.8e9)            # fixed times: the direct and the wire call answer the same
+        log.add('hold', 'MD2BBS', 'held: no route', severity='warning', now=1.8e9)
         return log.query(**kw)
 
     def get_fwdneg_status(self):                        # PRIO 127 a F2: bbs.fwdneg_status
