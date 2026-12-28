@@ -40,6 +40,8 @@ POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
 REFRESH_MS = 60000
 ROWS_SHOWN = 2000                   # most rows a Tk table of this window gets (newest first; bug hunt many stations)
+ROWS_CHUNK = 250                    # TW-P147-8: rows put into the Tk table per Tk round (2000 at once: 300 ms)
+CHUNK_GAP_MS = 30                   # ... the pause between two chunks: clicks and redraws get their turn
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
@@ -560,8 +562,10 @@ class RouteAuditWindow(PoPTToplevel):
         elif self.model is not None and self.model.area == OVERVIEW:
             text = ''                                   # no routes here (the hint says where they are)
         else:
-            text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
-                    else s('ra_status').format(len(self._rows)))
+            total = max(len(self._rows), getattr(self, '_rows_total', 0) or 0)   # a net client got the newest
+            shown = min(ROWS_SHOWN, len(self._rows))
+            text = (s('ra_status_cut').format(shown, total) if total > shown
+                    else s('ra_status').format(total))
         if self._export_note:
             text = f'{text}  –  {self._export_note}'
         self._status.configure(text=text)
@@ -839,6 +843,8 @@ class RouteAuditWindow(PoPTToplevel):
     def _show_routes(self, table):
         s = self._getTabStr
         self._rows = list(getattr(table, 'rows', None) or [])
+        total = getattr(table, 'rows_total', None)
+        self._rows_total = total if isinstance(total, int) else 0
         direct = s('ra_direct')
         rows = []
         # rows come newest first: the Tk table gets at most ROWS_SHOWN (60 000 stations were 237 000 routes - the
@@ -856,7 +862,29 @@ class RouteAuditWindow(PoPTToplevel):
                                '–' if row[COL['ok']] is None else row[COL['ok']],
                                '–' if quality is None else f'{quality:.0f}',
                                rf.hops_text(hops, assumed=assumed, counted=counted)], tag))
-        self._table.set_rows(rows)
+        self._feed_rows(rows)
+
+    def _feed_rows(self, rows):
+        """ TW-P147-8: the first ROWS_CHUNK rows at once (rows no longer there go first), the rest a chunk per
+            Tk round - a big table never holds the Tk thread for long; a newer table stops an older feed """
+        self._feed_gen = getattr(self, '_feed_gen', 0) + 1
+        self._table.keep_only(iid for iid, _v, _t in rows)
+        self._table.add_rows(rows[:ROWS_CHUNK], sort=len(rows) <= ROWS_CHUNK)
+        if len(rows) > ROWS_CHUNK:
+            self._feed_next(self._feed_gen, rows, ROWS_CHUNK)
+
+    def _feed_next(self, gen, rows, start):
+        def step():
+            if gen != getattr(self, '_feed_gen', 0):
+                return                              # a newer table came meanwhile
+            try:
+                end = start + ROWS_CHUNK
+                self._table.add_rows(rows[start:end], sort=end >= len(rows))
+                if end < len(rows):
+                    self._feed_next(gen, rows, end)
+            except tk.TclError:                     # window closed meanwhile
+                pass
+        self.after(CHUNK_GAP_MS, step)
 
     def _clear_detail(self):
         self._detail_for = ''

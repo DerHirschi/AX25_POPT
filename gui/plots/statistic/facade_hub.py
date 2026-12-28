@@ -65,6 +65,8 @@ def _table(raw):
     table = _obj(Table, raw)
     if table is not None:
         table.rows = [list(r) if isinstance(r, (list, tuple)) else r for r in table.rows or []]
+        total = raw.get('rows_total')               # TW-P147-5: a net client got the first rows of this many
+        table.rows_total = total if isinstance(total, int) and not isinstance(total, bool) else None
     return table
 
 

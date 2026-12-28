@@ -10,6 +10,8 @@ GUI-2>KOORDINATION-118): what the statistics window and the route audit window r
                                                             pending True: a refresh runs in the hub thread; when it
                                                             is done the event stats_ready(kind, provider) follows
                                                             (registered by DEV-Core) - then ask again
+                                                            a net client: rows of a table over NET_BUDGET of the
+                                                            wire bound cut (newest first), rows_total (P147)
     command stats.port_reset                      admin     clears the port statistics of the MH (PortStat_reset)
     command stats.audit_export_restart            admin     restarts the audit file export after its settings
                                                             changed (slow: stopping waits up to 2 s)
@@ -43,6 +45,7 @@ READY_EVENT = 'stats_ready'
 DEPTH_MAX = 12
 MAX_AGE_MIN, MAX_AGE_MAX = 0.0, 3600.0   # stats.cached max_age (s); default the hub's CACHE_MAX_AGE
 WAIT_MAX_S = 120.0               # a refresh not answered by then (hub stopped) no longer blocks a new callback
+NET_BUDGET = 0.75                # P147: share of queries.RESULT_MAX_BYTES the rows of a table get for a net client
 
 _waiting = weakref.WeakKeyDictionary()   # hub -> {cache key: monotonic time the callback was handed in}
 _waiting_lock = threading.Lock()
@@ -140,11 +143,43 @@ def _describe(core, provider):
     return to_plain(_hub(core).describe(provider))
 
 
-@query('stats.cached', role='operator', local_only=True,
+def _from_net(core, client) -> bool:
+    """ the asking client is not in this process; an id the registry does not know counts as net (fail-closed) """
+    if client is None:
+        return False
+    from core.ui_port.clients import registry
+    rec = registry(core).get(client)
+    return getattr(rec, 'origin', 'net') != 'local'
+
+
+def _net_rows(value):
+    """ TW-P147-5 (live: the route audit table 120 609 connections over 99 stations; x20 475 KB, the remote window
+        lost its connection): the rows of a plain table (dict with a list 'rows', the providers give them most
+        important first - the route audit newest first) cut to NET_BUDGET of RESULT_MAX_BYTES, rows_total = all of
+        them. Each row is measured once; only left out, never changed. Local clients get every row (export) """
+    if not isinstance(value, dict) or not isinstance(value.get('rows'), list):
+        return value
+    from core.ui_port import wire
+    from core.ui_port.queries import RESULT_MAX_BYTES
+    rows = value['rows']
+    budget = int(RESULT_MAX_BYTES * NET_BUDGET) - len(wire.dumps(dict(value, rows=[])).encode('utf-8'))
+    kept = 0
+    for row in rows:
+        budget -= len(wire.dumps(row).encode('utf-8')) + 1
+        if budget < 0:
+            break
+        kept += 1
+    if kept == len(rows):
+        return value
+    return dict(value, rows=rows[:kept], rows_total=len(rows))
+
+
+@query('stats.cached', role='operator', local_only=True, with_client=True,
        args={'kind': str, 'provider': (str, ''), 'args': (dict, {}), 'max_age': (float, CACHE_MAX_AGE)})
-def _cached(core, kind, provider, args, max_age):
+def _cached(core, kind, provider, args, max_age, client=None):
     """ the last result of a hub request at once: {value, pending}; pending: a refresh runs, the event
-        stats_ready(kind, provider) follows when it is done (then ask again) """
+        stats_ready(kind, provider) follows when it is done (then ask again). A net client gets the rows of a big
+        table cut (_net_rows, TW-P147-5) """
     if kind not in KINDS:
         raise ValueError(f'kind one of {", ".join(KINDS)}')
     if len(provider) > 64:
@@ -153,7 +188,10 @@ def _cached(core, kind, provider, args, max_age):
         raise ValueError(f'max_age {MAX_AGE_MIN:g}..{MAX_AGE_MAX:g} s')
     # max_age 0 (fresh data after a new packet, DEV-APRS): still one refresh per key at a time (hub queue)
     value, pending = lookup(core, kind, provider, hub_args(kind, args), max_age=float(max_age))
-    return {'value': to_plain(value), 'pending': bool(pending)}
+    value = to_plain(value)
+    if _from_net(core, client):
+        value = _net_rows(value)
+    return {'value': value, 'pending': bool(pending)}
 
 
 @command('stats.port_reset', role='admin', local_only=True, args={}, key='')
