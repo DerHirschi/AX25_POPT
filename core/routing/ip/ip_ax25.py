@@ -13,6 +13,10 @@ from cfg.logger_config import logger
 from core.routing.ip import ip_codec as c
 from core.routing.ip.ip_tables import ARP_TIMER_MIN
 
+# R75 (TESTBBS PRIO 146): IP and ARP UI frames go out as AX.25 commands (C bit in the destination), poll bit off,
+# as Linux sends them and as PACSAT does (8f6c2af07). Before, send_UI_frame's default made them responses.
+CMD_POLL = (True, False)
+
 
 class Ax25IpIface:
     def __init__(self, service):
@@ -28,7 +32,7 @@ class Ax25IpIface:
             return False
         try:
             ok = port.send_UI_frame(own_call=engine.node_call, add_str=' '.join([dest] + list(digis)),
-                                    text=bytes(payload), pid=pid)
+                                    text=bytes(payload), pid=pid, cmd_poll=CMD_POLL)
         except Exception as ex:
             logger.error(f'IP: UI to {dest} on port {port_id} failed: {ex}', exc_info=True)
             ok = False

@@ -472,13 +472,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _rx_wants_answer(self, ax25_frame) -> bool:
         """ TESTBBS N1: a poll (command with P) or a repeated SABM for one of our established links, or a SABM
-        for a new link to one of our station calls (R28), through all its digis. The peer stopped sending and waits for us; its repeats must not hold our answer back.
+        for a new link to one of our station calls (R28), or an IP/ARP datagram to our node call (R75,
+        _rx_ip_for_node), through all its digis. The peer stopped sending and waits for us; its repeats must not
+        hold our answer back.
         Before, each repeat restarted the wait after RX (parm_TXD): with a peer T1 near parm_TXD (TNN on
         KISS-TCP, 0.4 s) PoPT answered only once the peer paused - UA after 1.2 s, acks after ~3.5 s. """
         try:
             if not ax25_frame.is_digipeated:
                 return False
             ctl = ax25_frame.ctl_byte
+            if ctl.flag == 'UI':
+                return self._rx_ip_for_node(ax25_frame)
             conn = self.connections.get(str(ax25_frame.addr_uid))
             if conn is None:
                 # R28 (TESTBBS>AX25-4): the first SABM of a new link to one of our calls waits for the UA as
@@ -493,6 +497,19 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             log_throttled(logger, logging.WARNING, ('rx_wants_answer', getattr(self, 'port_id', None)),
                           f"Port {getattr(self, 'port_id', '?')}: RX answer check failed, normal wait: {ex!r}")
             return False
+
+    def _rx_ip_for_node(self, ax25_frame) -> bool:
+        """ R75 (TESTBBS PRIO 146): an IP or ARP datagram (UI, PID 0xCC/0xCD) to the node call of the running
+        routing engine. Its answer (echo reply, TCP ack, ARP reply, the routed datagram) goes out without the wait
+        after RX: before, every datagram waited parm_TXD (0.4 s) - ping RTT ~410 ms, TCP ~1.3 KB/s on a fast link.
+        TNN and Linux know no wait after RX; the TNC keeps TXDELAY/PERSIST/SLOTTIME and its own carrier sense.
+        The digi still waits. ARP to QST and IP to other calls keep the wait. """
+        if int(ax25_frame.pid_byte.hex) not in (0xCC, 0xCD):
+            return False
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        node_call = getattr(engine, 'node_call', '') if getattr(engine, 'enabled', False) is True else ''
+        return bool(node_call) and str(ax25_frame.to_call.call_str).upper() == str(node_call).upper()
 
     def _set_digi_TXD(self):
         """ Internal TXD. Not Kiss TXD """
