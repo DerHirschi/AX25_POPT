@@ -1,9 +1,10 @@
 """Limits of the AXIP MCast server against growth and floods (DEV-Multicast M2, user decisions 1, 2, 7).
 
-* WelcomeLimiter   at most once per (call, IP) and cooldown (0 = every frame), plus a global cap (0 = off)
+* WelcomeLimiter   at most once per key (the server: per station, CORE-171) and cooldown (0 = every frame),
+                   plus a global cap (0 = off)
 * learned_to_drop  which learned non-member addresses to forget (age, count)
 * MemberRateLimiter  frames per second and member (token bucket, burst max(rate, 64)), excess dropped (0 = off)
-* PartnerCache     known AXIP partners (routing links, UserDB AXIP entries) - not MCast candidates
+* PartnerCache     known AXIP partners (routing links; UserDB AXIP entries no more, CORE-172) - not MCast candidates
 
 No locks inside: the server calls them under its own lock.
 """
