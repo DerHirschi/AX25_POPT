@@ -15,6 +15,14 @@ Neu:
   Mithörer niemanden aussperren kann. Eine fremde Datenverbindung bricht die Übertragung ab und wird gemeldet.
   Größere Dateien als das Stundenbudget kommen in Teilen (REST in der nächsten Stunde). Hochladen hat ein eigenes
   Stundenbudget. Der Status zeigt die Serverzeit in UTC und warnt bei nicht gestellter Uhr.
+- FTP nach den Nutzerentscheiden: drei Wege (IP über AX.25, NET/ROM-IP, Heimnetz), jeder mit eigenem Schalter,
+  ab Werk aus. Das Heimnetz nimmt nur Absender aus privaten Netzen. Alle Listener stehen im Security Center.
+  Neu ist eine Klartext-Option mit dem Telnet-Passwort für Stationen ohne gestellte Uhr: ab Werk aus, mit Warnung
+  beim Einschalten und Audit-Zeile. Eigene Uploads löschen hat einen Schalter und höchstens 20 je Sitzung. Die
+  Begrüßung zeigt die Serverzeit in UTC und sagt klar, dass PRIVAT nicht vertraulich ist.
+- PoPT-FTP-Client über die NET/ROM-IP (PRIO 148, in Arbeit): Der Server bietet dem PoPT-Client eine Anmeldung
+  per Challenge an. Es wird nichts getippt, und eine mitgehörte Antwort nützt niemandem.
+  Andere Befehle während einer Übertragung beantwortet der Server danach, statt sie zu verwerfen.
 - FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
   dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern
   sagt, wie es geht; „Ordner öffnen“ nennt den Ordner am Kern-Rechner. Ablehnungen des Kerns kommen übersetzt.

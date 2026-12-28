@@ -24,6 +24,14 @@ class FakeAuth:
         self.ip = ip
         return ('MD1ABC', '') if (user.upper().startswith('MD1ABC') and code == '123456') else ('', 'code')
 
+    def check_plain(self, user, password, ip='', count_fail=True):
+        self.plain = (user, password, count_fail)
+        return ('MD1ABC', '') if password in ('geheim-pw', '654321') else ('', 'plain')
+
+    def check_h1(self, user, nonce, answer, ip='', server_ip=''):
+        self.h1 = (user, nonce, answer, ip, server_ip)
+        return ('MD1ABC', '') if nonce and answer == 'H1:' + 'a' * 32 else ('', 'code')
+
 
 class FakeRx:
     name = 'new.txt'
@@ -101,8 +109,10 @@ class TestBeforeLogin(Base):
         g = self.s.greeting()
         self.assertTrue(g.startswith('220 '))
         self.assertIn('no encryption', g)
+        self.assertIn('not confidential', g, 'F8')
         self.assertIn('one-time code', g)
-        self.assertNotIn('2.1', g)
+        self.assertNotIn('2.127', g)
+        self.assertRegex(g, r'Server time 20\d\d-\d\d-\d\d \d\d:\d\d UTC\.$', 'F7')
 
     def test_only_few_commands(self):
         for cmd in ('PWD', 'LIST', 'RETR a.txt', 'CWD docs', 'EPSV', 'STOR x', 'DELE x', 'SIZE a.txt'):
@@ -131,11 +141,63 @@ class TestBeforeLogin(Base):
 
 
 class TestLogin(Base):
+    def test_user_offers_the_challenge(self):
+        from ax25.ax25_ft.ftp import ftp_auth
+        line = self.first('USER MD1ABC')
+        self.assertTrue(line.startswith('331 Code from your authenticator app'))
+        nonce = ftp_auth.h1_nonce_of(line)
+        self.assertEqual(len(nonce), 32)
+        self.assertEqual(self.first('PASS H1:' + 'a' * 32), '230 Logged in as MD1ABC.')
+        self.assertEqual(self.ctx.auth.h1[1], nonce)
+        self.assertEqual(self.ctx.auth.h1[3], PEER)
+
+    def test_challenge_once_per_user(self):
+        from ax25.ax25_ft.ftp import ftp_auth
+        n1 = ftp_auth.h1_nonce_of(self.first('USER MD1ABC'))
+        self.say('PASS H1:' + 'b' * 32)
+        self.say('USER MD1ABC')
+        self.assertNotEqual(self.ctx.auth.h1[1], '')
+        self.say('PASS H1:' + 'a' * 32)
+        self.assertNotEqual(self.ctx.auth.h1[1], n1, 'a new nonce for every USER')
+
+    def test_challenge_runs_out(self):
+        from ax25.ax25_ft.ftp import ftp_session as FS
+        self.say('USER MD1ABC')
+        self.s.nonce_t -= FS.NONCE_S + 1
+        self.assertEqual(self.first('PASS H1:' + 'a' * 32), '530 Login incorrect.')
+        self.assertEqual(self.ctx.auth.h1[1], '')
+
+    def test_anonymous_gets_no_challenge(self):
+        self.ctx.conf['ftp_anon_enabled'] = True
+        self.assertNotIn('PoPT-H1', self.first('USER anonymous'))
+
+    def test_plain_off_takes_no_password(self):
+        self.say('USER MD1ABC')
+        self.assertEqual(self.first('PASS geheim-pw'), '530 Login incorrect.')
+        self.assertFalse(hasattr(self.ctx.auth, 'plain'), 'never looked at without the switch')
+
+    def test_plain_on(self):
+        self.ctx.conf['ftp_plain_enabled'] = True
+        self.assertIn('plain text', self.first('USER MD1ABC'))
+        self.assertEqual(self.first('PASS geheim-pw'), '230 Logged in as MD1ABC.')
+        self.assertEqual(self.ctx.audits[-1][0], 'login')
+        self.assertEqual(self.ctx.audits[-1][2].get('method'), 'plain')
+
+    def test_plain_on_six_digits_code_first_then_password_once_counted(self):
+        self.ctx.conf['ftp_plain_enabled'] = True
+        self.assertEqual(self.login(), '230 Logged in as MD1ABC.')
+        self.assertEqual(self.ctx.audits[-1][2].get('method'), 'code')
+        self.s = F.FtpSession(self.ctx, PEER)
+        self.say('USER MD1ABC')
+        self.assertEqual(self.first('PASS 654321'), '230 Logged in as MD1ABC.')
+        self.assertEqual(self.ctx.auth.plain, ('MD1ABC', '654321', False))
+        self.assertEqual(self.ctx.audits[-1][2].get('method'), 'plain')
+
     def test_code_login(self):
         self.assertEqual(self.login(), '230 Logged in as MD1ABC.')
         self.assertEqual(self.ctx.auth.ip, PEER, 'the brake counts per sender')
         self.assertEqual(self.s.call, 'MD1ABC')
-        self.assertIn(('login', 'MD1ABC', {}), self.ctx.audits)
+        self.assertIn(('login', 'MD1ABC', {'method': 'code'}), self.ctx.audits)
 
     def test_wrong_code_same_answer_and_delay(self):
         self.assertEqual(self.login(code='654321'), F.R_530)
@@ -412,6 +474,15 @@ class TestUpload(Base):
         self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD1ABC'), 256 * 1024, 'uploads only in the total')
         self.ctx.conf['ftp_total_kb_per_hour'] = 2
         self.assertEqual(self.ctx.budget.room(self.ctx.cfg(), 'MD1ABC'), 2048 - 1000)
+
+    def test_dele_switch_and_brake(self):
+        from ax25.ax25_ft.ftp import ftp_session as FS
+        self.ctx.conf['ftp_dele_enabled'] = False
+        self.assertTrue(self.first('DELE /UPLOAD/x.txt').startswith('550 Deleting is switched off'))
+        self.ctx.conf['ftp_dele_enabled'] = True
+        self.s.deleted = FS.DELE_MAX
+        self.assertTrue(self.first('DELE /UPLOAD/x.txt').startswith('550 At most 20'))
+        self.assertEqual(self.ctx.audits[-1][0], 'dele_brake')
 
     def test_stor_resume_refused(self):
         self.say('REST 10')

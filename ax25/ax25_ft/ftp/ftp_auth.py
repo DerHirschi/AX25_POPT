@@ -49,10 +49,15 @@ STEPS_FILE = os.path.join(CFG_data_path, 'ftp_code_steps.json')
 STEPS_MAX = 50000               # calls kept in the file (the oldest go)
 SECRET_BYTES = 20
 _CODE_RE = re.compile(r'[0-9]{%d}' % DIGITS)
+H1 = 'PoPT-H1'                  # the challenge tag in the 331 line
+H1_PREFIX = 'H1:'               # an answer: H1:<32 lower-case hex>
+_H1_RE = re.compile(r'H1:[0-9a-f]{32}')
+_NONCE_RE = re.compile(r'[0-9a-f]{32}')
 
 # reasons (audit only, never to the client)
-R_CALL, R_FORM, R_SECRET, R_CODE, R_REUSE, R_BRAKE, R_WHO, R_STORE = \
-    'call', 'code_form', 'no_secret', 'code', 'code_reuse', 'brake', 'who', 'store'
+R_CALL, R_FORM, R_SECRET, R_CODE, R_REUSE, R_BRAKE, R_WHO, R_STORE, R_PLAIN = \
+    'call', 'code_form', 'no_secret', 'code', 'code_reuse', 'brake', 'who', 'store', 'plain'
+PLAIN_MIN, PLAIN_MAX = 6, 128   # the telnet password rules (telnet_auth MIN/MAX_PASSWORD_LEN)
 
 
 def hotp(secret: bytes, counter: int, digits: int = DIGITS) -> str:
@@ -72,9 +77,55 @@ def secret_text(secret: bytes) -> str:
     return base64.b32encode(bytes(secret)).decode('ascii').rstrip('=')
 
 
+def is_code_form(text) -> bool:
+    return bool(_CODE_RE.fullmatch(str(text or '').strip()))
+
+
+def new_nonce() -> str:
+    import secrets
+    return secrets.token_hex(16)
+
+
+def h1_answer(secret: bytes, nonce: str, call: str, server_ip: str) -> str:
+    """ the PASS text of the PoPT client: H1: + the first 16 bytes of HMAC-SHA256 over tag, nonce, base call and
+        the server address the client reached (ftp_ipoax25.md §3.6) """
+    msg = f'{H1}|{nonce}|{share_upload.call_dir_name(call)}|{server_ip}'.encode('ascii', 'replace')
+    return H1_PREFIX + hmac.new(bytes(secret), msg, hashlib.sha256).hexdigest()[:32]
+
+
+def h1_nonce_of(line: str) -> str:
+    """ the nonce of a 331 line ('' = the server offers no challenge) """
+    words = str(line or '').split()
+    for i, word in enumerate(words[:-1]):
+        if word == H1 and _NONCE_RE.fullmatch(words[i + 1]):
+            return words[i + 1]
+    return ''
+
+
 def otpauth_line(secret: bytes, call: str, issuer: str = 'PoPT') -> str:
     """ the line an authenticator app takes (typed or pasted; PoPT makes no QR code) """
     return f'otpauth://totp/{issuer}:{call}?secret={secret_text(secret)}&issuer={issuer}&digits={DIGITS}&period={STEP_S}'
+
+
+def _user_db_telnet_password(base: str, password: str) -> bool:
+    """ the telnet password of the base call (UserDB telnet_access 'password' with a hash); a blocked call, the
+        modes 'call' / 'off' and any error: False, after the same hashing work (no timing hint) """
+    from ax25.ax25_ports.telnet import telnet_auth
+    try:
+        from UserDB.UserDBmain import get_user_db
+        from UserDB.rights_manager import blocked_reason
+        db = get_user_db()
+        entry = db.get_entry(base, add_new=False)
+        usable = (entry is not None and not getattr(entry, 'blocked', False) and not blocked_reason(base, db)
+                  and telnet_auth.normalize_access(getattr(entry, 'telnet_access', '')) == telnet_auth.TN_ACCESS_PASSWORD)
+    except Exception as ex:     # noqa: BLE001  no user DB: no login (fail closed)
+        log_throttled(logger, logging.WARNING, ('ftp_plain_db', type(ex).__name__),
+                      f'FTP: user DB not readable for the password ({type(ex).__name__})')
+        usable, entry = False, None
+    if not usable:
+        telnet_auth.dummy_verify(password)
+        return False
+    return telnet_auth.verify_password(password, getattr(entry, 'telnet_pw_hash', None))
 
 
 def _user_db_secret(base: str):
@@ -128,8 +179,10 @@ def save_steps(path: str, steps: dict) -> bool:
 
 
 class CodeAuth:
-    def __init__(self, secret_of=None, refused=None, clock=time.time, mono=time.monotonic, steps_file=None):
+    def __init__(self, secret_of=None, refused=None, clock=time.time, mono=time.monotonic, steps_file=None,
+                 plain_ok=None):
         self._secret_of = secret_of or _user_db_secret
+        self._plain_ok = plain_ok or _user_db_telnet_password
         self._refused = refused
         self._clock = clock
         self._mono = mono
@@ -215,6 +268,56 @@ class CodeAuth:
             return '', R_REUSE
         if not stored:
             return '', R_STORE          # the step is used in memory; without the file no login (M3)
+        return self._who(base)
+
+    def check_h1(self, user, nonce: str, answer: str, ip: str = '', server_ip: str = '') -> tuple:
+        """ the PoPT challenge (F2): answer = h1_answer(secret, nonce, base, server_ip). The nonce is the
+            session's (fresh per USER, used once); nothing goes into the step store. Same results as check(). """
+        base = share_upload.call_dir_name(user)
+        if not base:
+            return '', R_CALL
+        if self.braked(base, ip):
+            return '', R_BRAKE
+        answer = str(answer or '').strip()
+        if not nonce or not _H1_RE.fullmatch(answer):
+            self._fail(base, ip)
+            return '', R_FORM
+        secret = self._secret_of(base)
+        if not secret:
+            self._fail(base, ip)
+            return '', R_SECRET
+        if not hmac.compare_digest(h1_answer(bytes(secret), nonce, base, server_ip).encode(), answer.encode()):
+            self._fail(base, ip)
+            return '', R_CODE
+        return self._who(base)
+
+    def check_plain(self, user, password, ip: str = '', count_fail: bool = True) -> tuple:
+        """ F1 (KOORDINATION 2026-12-28): the telnet password in plain text - only with ft_cfg ftp_plain_enabled
+            (the caller checks it), as telnet: PBKDF2 of the user DB, the brake, the who rule, the same results.
+            count_fail=False: a fall-back after a failed code check (that try was counted already). """
+        base = share_upload.call_dir_name(user)
+        if not base:
+            return '', R_CALL
+        if self.braked(base, ip):
+            return '', R_BRAKE
+        password = str(password or '')
+        if not PLAIN_MIN <= len(password) <= PLAIN_MAX:
+            if count_fail:
+                self._fail(base, ip)
+            return '', R_FORM
+        try:
+            ok = self._plain_ok(base, password) is True
+        except Exception as ex:     # noqa: BLE001  fail closed
+            log_throttled(logger, logging.WARNING, ('ftp_plain', type(ex).__name__),
+                          f'FTP: password check failed, refused ({type(ex).__name__})')
+            ok = False
+        if not ok:
+            if count_fail:
+                self._fail(base, ip)
+            return '', R_PLAIN
+        return self._who(base)
+
+    def _who(self, base: str) -> tuple:
         try:
             refused = self._refused(base) if self._refused is not None else True
         except Exception as ex:     # noqa: BLE001  fail closed

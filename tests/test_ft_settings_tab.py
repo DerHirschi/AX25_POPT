@@ -162,6 +162,34 @@ class TestTab(unittest.TestCase):
             self.assertEqual((stored['ft']['pb_rx_enabled'], stored['ft']['pb_rx_ports']), (True, [1]))
             tab.destroy_win()
 
+    def test_plain_ftp_password_asks_first(self):
+        """ F1: the plain password switch goes on only after the warning is taken """
+        from cfg.popt_config import POPT_CFG
+        from gui.settings import guiFTSettings as G
+        stored = {'ft': getNew_ft_cfg(), 'log': {'ft_log': False}}
+        with mock.patch.object(POPT_CFG, 'get_ft_cfg', lambda: dict(stored['ft'])), \
+                mock.patch.object(POPT_CFG, 'set_ft_cfg', lambda c: stored.update(ft=c)), \
+                mock.patch.object(POPT_CFG, 'get_logging_cfg', lambda: dict(stored['log'])), \
+                mock.patch.object(POPT_CFG, 'set_logging_cfg', lambda c: stored.update(log=c)):
+            tab = G.FTSettings(self.tk)
+            var = tab._vars['ftp_plain_enabled']
+            with mock.patch.object(G.messagebox, 'askokcancel', return_value=False) as ask:
+                var.set(True)
+                tab._warn_on('ftp_plain_enabled')
+            self.assertFalse(var.get(), 'cancelled: stays off')
+            ask.assert_called_once()
+            self.assertEqual(ask.call_args[0][1], tab._get('ft_warn_ftp_plain'))
+            with mock.patch.object(G.messagebox, 'askokcancel', return_value=True):
+                var.set(True)
+                tab._warn_on('ftp_plain_enabled')
+            self.assertTrue(var.get())
+            tab._vars['ftp_lan_bind'].set('192.168.1.300')
+            self.assertFalse(tab.save_config(), 'no IPv4 address')
+            tab._vars['ftp_lan_bind'].set('192.168.1.5')
+            self.assertTrue(tab.save_config())
+            self.assertEqual((stored['ft']['ftp_plain_enabled'], stored['ft']['ftp_lan_bind']), (True, '192.168.1.5'))
+            tab.destroy_win()
+
 
 if __name__ == '__main__':
     unittest.main()

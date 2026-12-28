@@ -67,6 +67,17 @@ class FakeSecurity:
     def is_banned(self, ip):
         return ip in self.banned
 
+    def register_service(self, service, proto='', port_id=-1, local=None, state=''):
+        self.services = getattr(self, 'services', {})
+        self.services[(service, port_id)] = tuple(local or ())
+
+    def unregister_service(self, service, port_id=-1):
+        getattr(self, 'services', {}).pop((service, port_id), None)
+
+    def report(self, service, ip, kind, **kw):
+        self.reports = getattr(self, 'reports', [])
+        self.reports.append((service, ip, kind, kw))
+
 
 class Clock:
     def __init__(self):
@@ -214,6 +225,20 @@ class TestFlow(Base):
         time.sleep(1.4)                 # a quiet control connection: the idle check runs (every second)
         self.assertTrue(ftp.voidcmd('NOOP').startswith('200'))
 
+    def test_challenge_login_over_the_socket(self):
+        """ F2: the PoPT client's way; no code is typed, nothing heard can be used again """
+        ftp = self.client()
+        line = ftp.sendcmd('USER MD1ABC')
+        nonce = ftp_auth.h1_nonce_of(line)
+        answer = ftp_auth.h1_answer(SECRET, nonce, 'MD1ABC', HOST)     # the address the client reached
+        self.assertTrue(ftp.sendcmd('PASS ' + answer).startswith('230'))
+        ftp.quit()
+        time.sleep(0.3)                             # the gate: one session per sender
+        ftp2 = self.client()
+        ftp2.sendcmd('USER MD1ABC')
+        with self.assertRaises(ftplib.error_perm):
+            ftp2.sendcmd('PASS ' + answer)          # a heard answer: the nonce is another one
+
     def test_pass_text_never_in_a_log(self):
         """ RECHTE>FILETRANSFER-2 (4): a PASS that is no code (a password typed by mistake) is never logged """
         records = []
@@ -227,13 +252,14 @@ class TestFlow(Base):
             lg.addHandler(keep)
             self.addCleanup(lg.removeHandler, keep)
         ftp = self.client()
-        for secret in ('MeinGeheimesPasswort1', '987654321', ''):
+        for secret in ('MeinGeheimesPasswort1', '987654321', 'H1:' + '9' * 32, ''):
             with self.assertRaises(ftplib.error_perm):
                 ftp.login('MD1ABC', secret)
         time.sleep(0.2)
         text = repr(records) + repr(self.sec.audits) + repr(self.reports)
         self.assertNotIn('MeinGeheimesPasswort1', text)
         self.assertNotIn('987654321', text)
+        self.assertNotIn('9' * 32, text)
 
     def test_mlsd(self):
         ftp = self.client()
@@ -423,6 +449,101 @@ class TestAbort(unittest.TestCase):
         self.addCleanup(a.close)
         b.close()
         self.assertTrue(ftp_server._aborted(a))
+
+
+class TestPlainAudit(Base):
+    def test_plain_on_gives_audit_and_notice_once(self):
+        self.cfg['ftp_plain_enabled'] = True
+        self.server.cfg()
+        self.server.cfg()
+        self.assertEqual([a[1] for a in self.sec.audits].count('plain_on'), 1)
+        self.assertIn(('ftp', 'plain_on'), self.sec.notices)
+        self.cfg['ftp_plain_enabled'] = False
+        self.server.cfg()
+        self.assertIn('plain_off', [a[1] for a in self.sec.audits])
+
+    def test_clock_check(self):
+        with self.assertLogs(ftp_server.logger.name, 'WARNING'):
+            self.assertFalse(ftp_server.clock_check(0))         # 1970
+        self.assertTrue(ftp_server.clock_check())
+
+
+class TestLan(Base):
+    """ F5: the home network way - its own listener on ftp_lan_bind/port, private sources only, the same login """
+
+    def setUp(self):
+        super().setUp()
+        self.lan_port = free_port()
+        self.cfg.update(ftp_lan_enabled=True, ftp_lan_bind=HOST, ftp_lan_port=self.lan_port)
+        self.lan = ftp_server.FtpServer(auth=self.auth, cfg_fn=lambda: dict(self.cfg), share_root=self.share,
+                                        upload_root=self.upl, private_root=os.path.join(self.tmp, 'priv'),
+                                        security=self.sec, way=ftp_server.WAY_LAN, budget=self.server.budget)
+        self.lan.start()
+        self.addCleanup(self.lan.stop)
+
+    def test_login_and_get_over_the_lan(self):
+        ftp = ftplib.FTP()
+        ftp.connect(HOST, self.lan_port, timeout=10)
+        self.addCleanup(self._quit, ftp)
+        self.login(ftp)
+        buf = io.BytesIO()
+        ftp.retrbinary('RETR big.bin', buf.write)
+        self.assertEqual(buf.getvalue(), self.data)
+        self.assertGreater(self.server.budget.used('MD1ABC'), 0, 'one budget for both ways')
+
+    def test_switch_follows_the_config(self):
+        self.assertEqual(self.lan.state()['listener']['state'], 'listening')
+        self.cfg['ftp_lan_enabled'] = False
+        self.lan.tick()
+        self.assertEqual(self.lan.state()['listener']['state'], 'off')
+        with self.assertRaises(OSError):
+            socket.create_connection((HOST, self.lan_port), timeout=2).close()
+        self.cfg['ftp_lan_enabled'] = True
+        self.lan.tick()
+        self.assertEqual(self.lan.state()['listener']['state'], 'listening')
+
+    def test_public_source_refused(self):
+        with mock.patch.object(ftp_server.ftp_lan, 'peer_ok', return_value=False):
+            c = socket.create_connection((HOST, self.lan_port), timeout=5)
+            self.addCleanup(c.close)
+            c.settimeout(3)
+            self.assertEqual(c.recv(100), b'', 'closed before any byte')
+
+    def test_peer_ok_private_only(self):
+        from ax25.ax25_ft.ftp import ftp_lan
+        self.assertTrue(ftp_lan.peer_ok('192.168.1.7'))
+        self.assertTrue(ftp_lan.peer_ok('127.0.0.1'))
+        self.assertFalse(ftp_lan.peer_ok('192.0.2.7'))
+        self.assertFalse(ftp_lan.peer_ok('garbage'))
+
+    def test_target_rules(self):
+        from ax25.ax25_ft.ftp import ftp_lan
+        good = dict(ftp_lan_enabled=True, ftp_lan_bind='192.168.1.5', ftp_lan_port=10093)
+        self.assertEqual(ftp_lan.lan_target(good), (('192.168.1.5', 10093), ''))
+        for bad, why in ((dict(good, ftp_lan_enabled=False), 'switch_off'), (dict(good, ftp_lan_port=0), 'no_port'),
+                         (dict(good, ftp_lan_port=21), 'no_port'), (dict(good, ftp_lan_bind='::1'), 'bad_bind'),
+                         (dict(good, ftp_lan_bind='x'), 'bad_bind')):
+            self.assertEqual(ftp_lan.lan_target(bad), (None, why))
+
+    def test_both_ways_registered_with_security(self):
+        self.assertEqual(self.sec.services[('ftp', ftp_server.LAN_PORT_ID)], (HOST, self.lan_port))
+        self.assertEqual(self.sec.services[('ftp', -1)], (HOST, self.port))
+        self.lan.stop()
+        self.assertNotIn(('ftp', ftp_server.LAN_PORT_ID), self.sec.services)
+
+    def test_lan_reports_via_lan(self):
+        self.lan.login_failed('192.168.1.7', 'MD1ABC', 'code')
+        self.assertEqual(self.sec.reports[-1][:3], ('ftp', '192.168.1.7', 'login_fail'))
+        self.assertEqual(self.sec.reports[-1][3]['via'], 'lan')
+
+
+class TestServiceState(unittest.TestCase):
+    def test_one_node_with_the_ways(self):
+        ftp_server._reset_for_tests()
+        st = ftp_server.service_state()
+        self.assertEqual(set(st['ways']), {'radio', 'lan'})
+        self.assertEqual(st['ways']['lan']['state'], 'off')
+        self.assertNotIn('addr', repr(st))
 
 
 if __name__ == '__main__':

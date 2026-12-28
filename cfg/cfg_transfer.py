@@ -540,7 +540,7 @@ IMPORT_LOCAL_PATHS = {
     # DX mode: port ids of another station mean other ports here (GUI>CONFIG-24, R43); --local takes them
     'dx_mode_cfg': (('ports',), ('port_params',)),
     # PRIO 145 (B-0578): the FTP data ports are ports of this computer, as the server ports (routing ip servers)
-    'ft_cfg': (('ftp_pasv_ports',),),
+    'ft_cfg': (('ftp_pasv_ports',), ('ftp_lan_bind',), ('ftp_lan_port',)),     # PRIO 145 F5: this computer's
     'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
                  ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
                  ('own_call_guard', 'shared_ports')),
@@ -831,8 +831,8 @@ IMPORT_NEVER_SWITCHED_ON = {
                # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send by themselves; the port lists
                # stay as the file has them - without the switch they do nothing
                ('pb_tx_enabled',), ('pb_req_enabled',),
-               # PRIO 145 (B-0578): anonymous FTP over the NET/ROM IP
-               ('ftp_anon_enabled',)),
+               # PRIO 145 (B-0578): anonymous FTP over the NET/ROM IP; F1 plain password, F5 the LAN way (B-0580)
+               ('ftp_anon_enabled',), ('ftp_plain_enabled',), ('ftp_lan_enabled',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

@@ -39,6 +39,8 @@ CORE_ONLY = frozenset({
     'prp.shell_key_remove', 'prp.shell_brake_lift',
     'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
     'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
+    # PRIO 145 F3 (RECHTE>FILETRANSFER-2): the FTP code secrets - the secret never goes over the net
+    'userdb.ftp_code_make', 'userdb.ftp_code_delete', 'userdb.ftp_code_state',
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
@@ -226,7 +228,8 @@ FACADE_ITEMS = {
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
                 'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
-                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled', 'ftp_anon_enabled'}),
+                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled', 'ftp_anon_enabled',
+                                     'ftp_plain_enabled', 'ftp_lan_enabled', 'ftp_dele_enabled'}),
                 'converse': frozenset({'host_enabled', 'tcp_listen'})}    # R73 S1: host links / TCP server off
 
 
@@ -320,7 +323,9 @@ NET_EXTRA_FIELDS = {
     'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri',
                          'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports',
                          # PRIO 145 (B-0578): anonymous FTP reads the file area; a data port opens the router
-                         'ftp_anon_enabled', 'ftp_pasv_ports'}),
+                         'ftp_anon_enabled', 'ftp_pasv_ports',
+                         # F1 / F5 / F6 (B-0580): plain password, the LAN way (switch, address, port), DELE
+                         'ftp_plain_enabled', 'ftp_dele_enabled', 'ftp_lan_enabled', 'ftp_lan_bind', 'ftp_lan_port'}),
     # R73 S1 (SECURITY>KOORDINATION-593): host links on, the TCP server (listen, bind, port), a partner's address
     # and port (way 'tcp' or 'accept') and to_radio (lines of an internet partner onto the air). Not LOCAL_FIELDS:
     # the config import has its own protection for converse (cfg_transfer), it stays as it is

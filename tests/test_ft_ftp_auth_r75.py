@@ -128,6 +128,94 @@ class TestReplay(Base):
         self.assertEqual(self.auth.check('MD1ABC', code), ('', A.R_REUSE))
 
 
+class TestChallenge(Base):
+    """ F2: the PoPT challenge PoPT-H1 """
+    NONCE = '0123456789abcdef0123456789abcdef'
+
+    def answer(self, call='MD1ABC', nonce=NONCE, ip='192.0.2.2', secret=SECRET):
+        return A.h1_answer(secret, nonce, call, ip)
+
+    def test_right_answer(self):
+        self.assertEqual(self.auth.check_h1('MD1ABC-7', self.NONCE, self.answer(), '192.0.2.9', '192.0.2.2'),
+                         ('MD1ABC', ''))
+
+    def test_answer_is_bound_to_nonce_call_server(self):
+        for wrong in (self.answer(nonce='f' * 32), self.answer(call='MD2DEF'), self.answer(ip='192.0.2.3'),
+                      self.answer(secret=b'other-secret-0123456')):
+            self.assertEqual(self.auth.check_h1('MD1ABC', self.NONCE, wrong, wrong[-6:], '192.0.2.2'),
+                             ('', A.R_CODE))     # every try from another sender: no brake
+
+    def test_form_and_no_nonce(self):
+        self.assertEqual(self.auth.check_h1('MD1ABC', '', self.answer(), '', '192.0.2.2'), ('', A.R_FORM))
+        self.assertEqual(self.auth.check_h1('MD1ABC', self.NONCE, 'H1:XYZ', '', '192.0.2.2'), ('', A.R_FORM))
+
+    def test_fails_brake_as_codes(self):
+        for _ in range(A.BRAKE_FAILS):
+            self.auth.check_h1('MD1ABC', self.NONCE, 'H1:' + '0' * 32, '192.0.2.66', '192.0.2.2')
+        self.assertEqual(self.auth.check_h1('MD1ABC', self.NONCE, self.answer(), '192.0.2.66', '192.0.2.2'),
+                         ('', A.R_BRAKE))
+
+    def test_who_rule_holds(self):
+        auth = A.CodeAuth(secret_of=self.secrets.get, refused=lambda c: True, clock=self.clock, mono=self.mono)
+        self.assertEqual(auth.check_h1('MD1ABC', self.NONCE, self.answer(), '', '192.0.2.2'), ('', A.R_WHO))
+
+    def test_no_step_is_stored(self):
+        self.auth.check_h1('MD1ABC', self.NONCE, self.answer(), '', '192.0.2.2')
+        self.assertFalse(os.path.exists(self.steps))
+
+    def test_nonce_of_a_line(self):
+        self.assertEqual(A.h1_nonce_of(f'331 Code ... PoPT-H1 {self.NONCE}'), self.NONCE)
+        self.assertEqual(A.h1_nonce_of('331 Password required'), '')
+        self.assertEqual(A.h1_nonce_of('331 PoPT-H1 xyz'), '')
+        self.assertEqual(len(A.new_nonce()), 32)
+
+
+class TestPlain(Base):
+    """ F1: the telnet password in plain text (the switch is the session's) """
+
+    def make(self, ok_pw='geheim-pw', refused=False):
+        self.asked = []
+
+        def plain_ok(base, pw):
+            self.asked.append(base)
+            return pw == ok_pw
+        return A.CodeAuth(secret_of=self.secrets.get, refused=lambda c: refused, clock=self.clock, mono=self.mono,
+                          plain_ok=plain_ok)
+
+    def test_right_password(self):
+        self.assertEqual(self.make().check_plain('MD1ABC-3', 'geheim-pw', '192.0.2.9'), ('MD1ABC', ''))
+        self.assertEqual(self.asked, ['MD1ABC'], 'the base call')
+
+    def test_wrong_and_brake(self):
+        auth = self.make()
+        for _ in range(A.BRAKE_FAILS):
+            self.assertEqual(auth.check_plain('MD1ABC', 'falsch-pw', '192.0.2.66'), ('', A.R_PLAIN))
+        self.assertEqual(auth.check_plain('MD1ABC', 'geheim-pw', '192.0.2.66'), ('', A.R_BRAKE))
+
+    def test_fallback_counts_nothing(self):
+        auth = self.make()
+        for _ in range(A.BRAKE_FAILS + 2):
+            auth.check_plain('MD1ABC', 'falsch-pw', '192.0.2.66', count_fail=False)
+        self.assertEqual(auth.check_plain('MD1ABC', 'geheim-pw', '192.0.2.66')[0], 'MD1ABC')
+
+    def test_form_and_who(self):
+        self.assertEqual(self.make().check_plain('MD1ABC', 'kurz', ''), ('', A.R_FORM))
+        self.assertEqual(self.asked, [], 'a too short password is not looked up')
+        self.assertEqual(self.make().check_plain('MD1ABC', 'x' * 129, ''), ('', A.R_FORM))
+        self.assertEqual(self.make(refused=True).check_plain('MD1ABC', 'geheim-pw', ''), ('', A.R_WHO))
+
+    def test_checker_error_refuses(self):
+        def boom(base, pw):
+            raise RuntimeError('db')
+        auth = A.CodeAuth(secret_of=self.secrets.get, refused=lambda c: False, clock=self.clock, mono=self.mono,
+                          plain_ok=boom)
+        self.assertEqual(auth.check_plain('MD1ABC', 'geheim-pw', ''), ('', A.R_PLAIN))
+
+    def test_default_checker_without_user_db_refuses(self):
+        with mock.patch('UserDB.UserDBmain.get_user_db', side_effect=RuntimeError('none')):
+            self.assertFalse(A._user_db_telnet_password('MD1ABC', 'geheim-pw'))
+
+
 class TestStore(Base):
     """ PLAN-PROTOKOLL M3: the used steps outlive a restart """
 

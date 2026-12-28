@@ -32,13 +32,16 @@ import time
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from ax25.ax25_ft import share_upload
-from ax25.ax25_ft.ftp import ftp_auth
+from ax25.ax25_ft.ftp import ftp_auth, ftp_lan
 from ax25.ax25_ft.ftp.ftp_limits import Budget
 from ax25.ax25_ft.ftp.ftp_session import FtpSession
 from ax25.ax25_ft.ftp.ftp_view import FtpView
 
 SERVICE = 'ftp'
 NAME = 'ftp'
+WAY_RADIO, WAY_LAN = 'radio', 'lan'
+WAYS = (WAY_RADIO, WAY_LAN)
+LAN_PORT_ID = -2                # the security engine's port id of the LAN way (the radio way: -1)
 DATA_WAIT_S = 60.0              # a data connection must come this soon after EPSV / PASV
 STALL_S = 180.0                 # a data connection without progress for this long is closed
 IDLE_MIN_S, IDLE_MAX_S = 120, 3600
@@ -52,6 +55,7 @@ DATA_PORTS_MAX = 4
 
 _lock = threading.Lock()
 _server = None
+_lan_server = None
 
 
 def _ip_servers():
@@ -88,15 +92,20 @@ class _DataPort:
 
 class FtpServer:
     def __init__(self, handler=None, *, auth=None, listener_cls=None, data_listener_cls=None, cfg_fn=None,
-                 share_root=None, private_root=None, upload_root=None, security=None):
+                 share_root=None, private_root=None, upload_root=None, security=None, way=WAY_RADIO, budget=None):
+        """ way: WAY_RADIO (the NET/ROM IP and IP over AX.25, both on kernel.ip) or WAY_LAN (ftp_lan.py). The two
+            servers of start_service share auth and budget: the brake, the used codes and the hourly budget hold
+            for both ways together. """
         self._handler = handler
+        self.way = way if way in WAYS else WAY_RADIO
         self._cfg_fn = cfg_fn or _load_cfg
         self.auth = auth or ftp_auth.CodeAuth(refused=self._who_refused)
-        self.budget = Budget()
+        self.budget = budget or Budget()
         self._listener_cls = listener_cls
         self._data_listener_cls = data_listener_cls
         self._roots = dict(share_root=share_root, private_root=private_root, upload_root=upload_root)
         self._security = security
+        self._plain_seen = False    # F1: a start with the option on gives its audit line too
         self._lock = threading.RLock()
         self._listener = None
         self._listen_sock = None
@@ -109,7 +118,22 @@ class FtpServer:
 
     # ------------------------------------------------------------- the ctx of the sessions
     def cfg(self) -> dict:
-        return self._cfg_fn()
+        cfg = self._cfg_fn()
+        plain = bool(cfg.get('ftp_plain_enabled'))
+        if plain != self._plain_seen and self.way == WAY_RADIO:     # one line, not one per way
+            self._plain_seen = plain
+            self._plain_changed(plain)
+        return cfg
+
+    def _plain_changed(self, on: bool):
+        """ F1: the plain password option on or off - an audit line, and a notice when it goes on """
+        self.audit('plain_on' if on else 'plain_off', '')
+        if on:
+            try:
+                self._sec().notice(SERVICE, 'plain_on', severity='warn',
+                                   text='FTP: telnet passwords are taken in plain text over radio')
+            except Exception as ex:     # noqa: BLE001  the notice is extra
+                log_throttled(logger, logging.WARNING, ('ftp_notice',), f'FTP: notice failed: {ex!r}')
 
     def view(self, call: str) -> FtpView:
         return FtpView(call, self.cfg(), **self._roots)
@@ -127,8 +151,18 @@ class FtpServer:
         except Exception as ex:     # noqa: BLE001  the audit is extra; the server goes on
             log_throttled(logger, logging.WARNING, ('ftp_audit',), f'FTP: audit failed: {ex!r}')
 
+    def _report(self, ip: str, kind: str, **detail):
+        """ radio: through ip_servers (via='netrom_ip', SECURITY-454 MUSS 2); LAN: straight, via='lan' """
+        if self.way == WAY_RADIO:
+            _ip_servers().report(SERVICE, ip, kind, **detail)
+            return
+        try:
+            self._sec().report(SERVICE, ip, kind, via=WAY_LAN, **detail)
+        except Exception as ex:     # noqa: BLE001  the report is extra
+            log_throttled(logger, logging.WARNING, ('ftp_report',), f'FTP: report failed: {ex!r}')
+
     def login_failed(self, ip: str, user: str, reason: str):
-        _ip_servers().report(SERVICE, ip, 'login_fail', call=str(user or '')[:12], reason=str(reason)[:16])
+        self._report(ip, 'login_fail', call=str(user or '')[:12], reason=str(reason)[:16])
         if reason == ftp_auth.R_REUSE:
             try:
                 self._sec().notice(SERVICE, 'code_reuse', text='FTP: a one-time code was used a second time',
@@ -252,14 +286,17 @@ class FtpServer:
             for dp in self._data.values():
                 if dp.sock is sock:
                     dp.sock, dp.owner = None, None
-        _close(sock)
+        _close_listening(sock)
 
     def _start_data(self, control_port: int):
-        cls = self._data_listener_cls or getattr(_ip_servers(), 'DataListener', None)
+        cls = self._data_listener_cls or (getattr(_ip_servers(), 'DataListener', None) if self.way == WAY_RADIO
+                                          else ftp_lan.lan_data_cls(self.cfg))
         if cls is None:
             logger.warning('FTP: no data listener in ip_servers (DEV-Core): no passive data ports')
             return
-        for port in data_ports(self.cfg(), control_port):
+        ports = (data_ports(self.cfg(), control_port) if self.way == WAY_RADIO
+                 else [control_port + 1 + n for n in range(ftp_lan.LAN_DATA_PORTS)])
+        for port in ports:
             dp = _DataPort(port)
             with self._lock:
                 self._data[port] = dp
@@ -280,16 +317,25 @@ class FtpServer:
                 except Exception as ex:     # noqa: BLE001  closing a gone listener
                     logger.debug(f'FTP: data port {dp.port} stop: {ex!r}')
             if dp.sock is not None:
-                _close(dp.sock)
+                _close_listening(dp.sock)
 
     # ------------------------------------------------------------- control listener
     def start(self):
+        clock_check()
         with self._lock:
             if self._listener is not None:
                 return
-            cls = self._listener_cls or _ip_servers().SecondListener
-            self._listener = cls(NAME, self._open_listener, self._close_listener)
+            cls = self._listener_cls or (_ip_servers().SecondListener if self.way == WAY_RADIO
+                                         else ftp_lan.lan_listener_cls(self.cfg))
+            self._listener = cls(NAME if self.way == WAY_RADIO else f'{NAME}.lan', self._open_listener,
+                                 self._close_listener)
         self._listener.start()
+
+    def tick(self):
+        """ the core tasker: the LAN listener follows its switch (the radio one is the helper's) """
+        listener = self._listener
+        if self.way == WAY_LAN and listener is not None and hasattr(listener, 'tick'):
+            listener.tick()
 
     def stop(self):
         with self._lock:
@@ -309,11 +355,30 @@ class FtpServer:
                                                daemon=True)
         self._accept_thread.start()
         self._start_data(int(port))
-        logger.warning(f'FTP: listening on the NET/ROM IP, port {port}: no encryption over radio, '
-                       'password field takes only one-time codes, no sysop login')
+        self._register(addr, port)
+        if self.way == WAY_RADIO:
+            logger.warning(f'FTP: listening on the NET/ROM IP, port {port}: no encryption over radio, '
+                           'password field takes only one-time codes, no sysop login')
+        else:
+            logger.warning(f'FTP: listening on the home network {addr}:{port}, private sources only, '
+                           'no encryption')
         return sock
 
+    def _port_id(self) -> int:
+        return -1 if self.way == WAY_RADIO else LAN_PORT_ID
+
+    def _register(self, addr, port):
+        """ the security system lists the listener (Security Center, schema) as it lists the other services """
+        try:
+            self._sec().register_service(SERVICE, 'tcp', self._port_id(), (str(addr), int(port)))
+        except Exception as ex:     # noqa: BLE001  the listing is extra
+            log_throttled(logger, logging.WARNING, ('ftp_register',), f'FTP: not registered: {ex!r}')
+
     def _close_listener(self, sock):
+        try:
+            self._sec().unregister_service(SERVICE, self._port_id())
+        except Exception as ex:     # noqa: BLE001  the listing is extra
+            logger.debug(f'FTP: unregister: {ex!r}')
         self._stop.set()
         self._stop_data()
         with self._lock:
@@ -323,7 +388,7 @@ class FtpServer:
             _close(s)
         for s in (sock, listen):
             if s is not None:
-                _close(s)
+                _close_listening(s)
 
     def _accept_loop(self, sock):
         while not self._stop.is_set():
@@ -340,9 +405,14 @@ class FtpServer:
             self._admit(conn, str(addr[0]))
 
     def _admit(self, conn, ip: str):
-        ips = _ip_servers()
-        if not ips.peer_allowed(ip):
-            ips.refuse(SERVICE, ip, NAME)
+        if self.way == WAY_RADIO:
+            ips = _ip_servers()
+            if not ips.peer_allowed(ip):
+                ips.refuse(SERVICE, ip, NAME)
+                _close(conn)
+                return
+        elif not ftp_lan.peer_ok(ip):
+            self._report(ip, 'not_whitelisted', detail=WAY_LAN, server=f'{NAME}.lan')
             _close(conn)
             return
         try:
@@ -357,7 +427,11 @@ class FtpServer:
             _send(conn, '421 Too many connections over radio, try again later.')
             _close(conn)
             return
-        session = FtpSession(_Ctx(self, ip), ip)
+        try:
+            local_ip = str(conn.getsockname()[0])
+        except OSError:
+            local_ip = ''
+        session = FtpSession(_Ctx(self, ip, local_ip), ip)
         with self._lock:
             self._sessions[session] = conn
         threading.Thread(target=self._run, args=(session, conn), name=f'FTP-{ip}', daemon=True).start()
@@ -514,6 +588,19 @@ class FtpServer:
                     utc=time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()), clock_synced=clock_synced())
 
 
+BUILD_YEAR = 2026               # F7: a clock before this year is plainly wrong
+
+
+def clock_check(now=None) -> bool:
+    """ F7: False and a log line when the clock is before BUILD_YEAR (codes cannot work then) """
+    year = time.gmtime(time.time() if now is None else now).tm_year
+    if year < BUILD_YEAR:
+        logger.warning(f'FTP: the clock of this computer says {year}: one-time codes will fail - set the clock '
+                       f'(NTP) or use the PoPT client (challenge)')
+        return False
+    return True
+
+
 _CLOCK = {'t': -1e9, 'v': None}
 CLOCK_CHECK_S = 300.0
 
@@ -541,8 +628,9 @@ def clock_synced():
 class _Ctx:
     """ the server as one session sees it (its address goes into the audit) """
 
-    def __init__(self, server: FtpServer, ip: str):
+    def __init__(self, server: FtpServer, ip: str, local_ip: str = ''):
         self._s, self._ip = server, ip
+        self.local_ip = local_ip        # the address the client reached (PoPT-H1 binds the answer to it)
         self.auth, self.budget = server.auth, server.budget
 
     @property
@@ -605,6 +693,15 @@ def _send(sock, line: str) -> bool:
         return False
 
 
+def _close_listening(sock):
+    """ shutdown first: a thread waiting in select() on it keeps a closed socket listening until it wakes """
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError as ex:
+        logger.debug(f'FTP: shutdown of a listener: {ex}')     # not connected / gone: close does the rest
+    _close(sock)
+
+
 def _close(sock):
     try:
         sock.close()
@@ -613,7 +710,8 @@ def _close(sock):
 
 
 def _aborted(conn) -> bool:
-    """ an ABOR (or anything) on the control connection during a transfer stops it (RFC 959 4.1.3) """
+    """ an ABOR (or QUIT, or the end of the control connection) during a transfer stops it (RFC 959 4.1.3); any
+        other command waits in the buffer and is answered after the transfer """
     try:
         ready, _w, _x = select.select([conn], [], [], 0)
         if not ready:
@@ -624,8 +722,11 @@ def _aborted(conn) -> bool:
     if not peek:
         return True
     if b'\n' in peek:
-        line = conn.recv(peek.index(b'\n') + 1).strip(b'\r\n\xff\xf4\xf2').upper()
-        return line == b'ABOR' or line.startswith(b'QUIT')
+        end = peek.index(b'\n') + 1
+        line = peek[:end].strip(b'\r\n\xff\xf4\xf2').upper()
+        if line == b'ABOR' or line.startswith(b'QUIT'):
+            conn.recv(end)          # taken; any other line stays for the session after the transfer
+            return True
     return False
 
 
@@ -648,25 +749,55 @@ def _drop_upload(rx):
 
 # ----------------------------------------------------------------- service
 def start_service(handler=None):
-    """ the core tasker, once per tick: the server exists once (its switch is the helper's); never raises """
-    global _server
+    """ the core tasker, once per tick: the two servers exist once - the radio way (its switch is the helper's)
+        and the LAN way (its switch is ft_cfg ftp_lan_enabled, followed here); never raises """
+    global _server, _lan_server
     try:
         with _lock:
-            if _server is not None:
-                return
-            _server = FtpServer(handler)
-        _server.start()
+            new = _server is None
+            if new:
+                _server = FtpServer(handler)
+                _lan_server = FtpServer(handler, way=WAY_LAN, auth=_server.auth, budget=_server.budget)
+        if new:
+            _server.start()
+            _lan_server.start()
+        else:
+            _lan_server.tick()
     except Exception as ex:     # noqa: BLE001  the core runs on without FTP
         log_throttled(logger, logging.ERROR, ('ftp_start',), f'FTP: not started: {ex!r}', exc_info=True)
 
 
-def get_server():
-    return _server
+def get_server(way: str = WAY_RADIO):
+    return _lan_server if way == WAY_LAN else _server
+
+
+def service_state() -> dict:
+    """ F5 / the system schema: ONE FTP node, the ways as its state (DEV-Plan-Wizard draws the box). Local only:
+        no addresses go into a remote snapshot (the facade drops 'addr'). Never raises. """
+    out = dict(ways={}, sessions=0, plain=False, utc=time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()),
+               clock_synced=None)
+    try:
+        for way, srv in ((WAY_RADIO, _server), (WAY_LAN, _lan_server)):
+            if srv is None:
+                out['ways'][way] = dict(state='off', port=0, sessions=0)
+                continue
+            st = srv.state()
+            listener = st.get('listener') or {}
+            out['ways'][way] = dict(state=str(listener.get('state', 'off')), port=int(listener.get('port', 0) or 0),
+                                    sessions=len(st.get('sessions', [])))
+            out['sessions'] += len(st.get('sessions', []))
+            out['clock_synced'] = st.get('clock_synced')
+        if _server is not None:
+            out['plain'] = bool(_server.cfg().get('ftp_plain_enabled'))
+    except Exception as ex:     # noqa: BLE001  the state is for a picture
+        log_throttled(logger, logging.WARNING, ('ftp_state',), f'FTP: state failed: {ex!r}')
+    return out
 
 
 def _reset_for_tests():
-    global _server
+    global _server, _lan_server
     with _lock:
-        server, _server = _server, None
-    if server is not None:
-        server.stop()
+        servers, _server, _lan_server = (_server, _lan_server), None, None
+    for server in servers:
+        if server is not None:
+            server.stop()

@@ -18,7 +18,7 @@ ft_cfg ftp_anon_enabled; its PASS text is ignored and never kept. No PORT / EPRT
 """
 import time
 
-from ax25.ax25_ft.ftp import ftp_view
+from ax25.ax25_ft.ftp import ftp_auth, ftp_view
 from ax25.ax25_ft.share_area import MAX_ENTRIES
 
 ANON_USERS = ('anonymous', 'ftp')
@@ -29,8 +29,11 @@ FEATURES = ('EPSV', 'PASV', 'SIZE', 'MDTM', 'REST STREAM', 'MLSD', 'UTF8')
 BEFORE_LOGIN = frozenset(('USER', 'PASS', 'QUIT', 'NOOP', 'SYST', 'FEAT', 'OPTS', 'HELP'))
 REFUSED = frozenset(('PORT', 'EPRT', 'SITE', 'MKD', 'XMKD', 'RMD', 'XRMD', 'RNFR', 'RNTO', 'APPE', 'STOU', 'ACCT',
                      'SMNT', 'REIN', 'ALLO'))
+NONCE_S = 120.0                 # a challenge is good this long
 BUDGET_MIN = 1024               # a transfer starts only with at least this much budget left
-GREETING = '220 PoPT FTP over radio: no encryption, readable by anyone. Password field: one-time code.'
+GREETING = ('220 PoPT FTP: no encryption, everything is readable on radio; PRIVAT means only for your call, '
+            'not confidential. Password field: one-time code. Server time {utc}.')
+DELE_MAX = 20                   # F6: DELE per session
 R_530 = '530 Login incorrect.'
 
 
@@ -88,7 +91,9 @@ class FtpSession:
         self.call = ''              # logged-in base call ('' and anonymous False: not logged in)
         self.anonymous = False
         self.view = None
+        self.nonce, self.nonce_t = '', 0.0
         self.epsv_all = False
+        self.deleted = 0
         self.rest = 0
         self.passive_port = 0
         self.transfer = None
@@ -107,7 +112,8 @@ class FtpSession:
         return 'anonymous' if self.anonymous else self.call
 
     def greeting(self) -> str:
-        return GREETING
+        """ F7: the server time in UTC, so a user sees a wrong clock (codes need it) """
+        return GREETING.format(utc=time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()))
 
     # ------------------------------------------------------------- dispatch
     def handle(self, line: str) -> list:
@@ -142,8 +148,14 @@ class FtpSession:
             return ['503 Already logged in.']
         self.user = arg.strip()
         if self.user.lower() in ANON_USERS:
+            self.nonce = ''
             return ['331 Anonymous: any password.']
-        return ['331 Code from your authenticator app, NOT your password.']
+        # F2: the PoPT client answers the challenge, a foreign client reads over it and sends a code
+        self.nonce, self.nonce_t = ftp_auth.new_nonce(), time.monotonic()
+        if self.ctx.cfg().get('ftp_plain_enabled'):
+            return ['331 One-time code, or the telnet password - which goes over radio in plain text. '
+                    f'{ftp_auth.H1} {self.nonce}']
+        return [f'331 Code from your authenticator app, NOT your password. {ftp_auth.H1} {self.nonce}']
 
     def _c_PASS(self, arg):
         if self.logged_in:
@@ -161,13 +173,32 @@ class FtpSession:
             self.view = self.ctx.view('')
             self.ctx.audit('login', 'anonymous')
             return ['230 Anonymous: the file area, read only.']
-        call, reason = self.ctx.auth.check(user, arg, self.peer_ip)
+        nonce, self.nonce = self.nonce, ''          # one PASS per challenge
+        if arg.strip().startswith(ftp_auth.H1_PREFIX):
+            if time.monotonic() - self.nonce_t > NONCE_S:
+                nonce = ''
+            method = 'h1'
+            call, reason = self.ctx.auth.check_h1(user, nonce, arg, self.peer_ip,
+                                                 getattr(self.ctx, 'local_ip', '') or '')
+        elif not cfg.get('ftp_plain_enabled'):
+            method = 'code'
+            call, reason = self.ctx.auth.check(user, arg, self.peer_ip)
+        elif ftp_auth.is_code_form(arg):
+            # F1: six digits are a code first; a telnet password of six digits is still taken (counted once)
+            method = 'code'
+            call, reason = self.ctx.auth.check(user, arg, self.peer_ip)
+            if not call and reason in (ftp_auth.R_CODE, ftp_auth.R_SECRET, ftp_auth.R_REUSE):
+                method = 'plain'
+                call, reason = self.ctx.auth.check_plain(user, arg, self.peer_ip, count_fail=False)
+        else:
+            method = 'plain'
+            call, reason = self.ctx.auth.check_plain(user, arg, self.peer_ip)
         if not call:
             self.ctx.login_failed(user, reason)
             return self._refused(user, reason)
         self.call = call
         self.view = self.ctx.view(call)
-        self.ctx.audit('login', call)
+        self.ctx.audit('login', call, method=method)       # F1: a plain password login stands out in the audit
         return [f'230 Logged in as {call}.']
 
     def _refused(self, user, reason):
@@ -287,7 +318,7 @@ class FtpSession:
         if not port:
             return [f'425 No data port free ({reason}).']
         self.passive_port = port
-        ip = str(self.ctx.kernel_ip).replace('.', ',')
+        ip = str(getattr(self.ctx, 'local_ip', '') or self.ctx.kernel_ip).replace('.', ',')   # the address reached
         return [f'227 Entering Passive Mode ({ip},{port >> 8},{port & 255}).']
 
     def _need_passive(self):
@@ -376,12 +407,18 @@ class FtpSession:
     def _c_DELE(self, arg):
         if self.anonymous:
             return ['550 Anonymous cannot delete.']
+        if not self.ctx.cfg().get('ftp_dele_enabled', True):
+            return ['550 Deleting is switched off here.']
+        if self.deleted >= DELE_MAX:
+            self.ctx.audit('dele_brake', self.call)
+            return [f'550 At most {DELE_MAX} deletes per session.']
         name = self.view.store_name(arg.strip())
         if not name:
             return ['550 Only own uploads in /UPLOAD/ can be deleted.']
         ok, reason = self.ctx.discard_upload(self.call, name)
         if not ok:
             return [f'550 {reason}.']
+        self.deleted += 1
         self.ctx.audit('dele', self.call, name=name[:64])
         return ['250 Deleted.']
 
