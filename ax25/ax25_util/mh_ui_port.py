@@ -40,6 +40,7 @@ import json
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import RESULT_MAX_BYTES, query
@@ -228,9 +229,46 @@ def dest_routes(ent) -> dict:
     return {to_call: rts for _, to_call, rts in dests[-DEST_MAX:]}
 
 
-def row(core, mh, ent, fresh: bool = False) -> dict:
+def _rx_live(core) -> dict:
+    """ PRIO 162: the live receive quality cells of the Dire Wolf ports, {(call, port): cell}; {} without the
+        service (no Dire Wolf instance) or when unreadable """
+    try:
+        from core.ext_process.core_setup import get_rx_quality
+        from core.ext_process.rx_quality import RXQ_MAX_CALLS
+        svc = get_rx_quality()
+        if svc is None:
+            return {}
+        _version, cells = svc.aggregate.cells(None, RXQ_MAX_CALLS)
+    except Exception as ex:     # noqa: BLE001  the MH list without live cells: the stored ones
+        logger.warning(f"MH: live receive quality not read ({type(ex).__name__})")
+        return {}
+    return {(c.get('call'), c.get('port')): c for c in cells or () if isinstance(c, dict)}
+
+
+def _rxq_fields(ent, live: dict) -> dict:
+    """ PRIO 162 (skizze 4): the MH cell 'Signal' formatted by rx_quality_view.mh_cell - the live cell while
+        PoPT hears the station, else the stored 'rxq' (grey when older than 24 h) """
+    from core.ext_process.rx_quality_view import mh_cell
+    stored = getattr(ent, 'rxq', None)
+    key = (_text(getattr(ent, 'own_call', '')), getattr(ent, 'port_id', None))
+    cell = mh_cell(live.get(key), stored if isinstance(stored, dict) else None)
+    sort = cell.get('sort')
+    return {'rxq_cell': _text(cell.get('text')), 'rxq_sort': list(sort) if sort is not None else None,
+            'rxq_old': bool(cell.get('old'))}
+
+
+def rxq_column(ents, live: dict, port_id) -> bool:
+    """ PRIO 162: show the MH column 'Signal' (rx_quality_view.column_shown: a Dire Wolf port or a value; a
+        filter on a port that is none hides it) """
+    from cfg.popt_config import POPT_CFG
+    from core.ext_process.rx_quality_view import column_shown
+    any_value = bool(live) or any(isinstance(getattr(e, 'rxq', None), dict) for e in ents)
+    return column_shown(POPT_CFG.get_port_CFGs() or {}, any_value, None if port_id == ANY_PORT else port_id)
+
+
+def row(core, mh, ent, fresh: bool = False, live: dict = None) -> dict:
     """ one MH entry as the window shows it (without AXIP address); fresh: UserDB cells read now (else kept up
-        to USERDB_ROW_TTL_S, CORE-179) """
+        to USERDB_ROW_TTL_S, CORE-179); live: the live receive quality cells (_rx_live, read here if None) """
     call = _text(getattr(ent, 'own_call', ''))
     proto = ''
     if callable(getattr(mh, 'proto_label', None)):
@@ -257,7 +295,8 @@ def row(core, mh, ent, fresh: bool = False) -> dict:
             'route': [_text(d) for d in (getattr(ent, 'route', None) or [])],
             'first_seen': _epoch(getattr(ent, 'first_seen', None)),
             'last_seen': _epoch(getattr(ent, 'last_seen', None)),
-            'dx_alarm': bool(dx)}
+            'dx_alarm': bool(dx),
+            **_rxq_fields(ent, _rx_live(core) if live is None else live)}
 
 
 def _entries(mh, sort, reverse, port_id):
@@ -316,9 +355,11 @@ def _list_entries(mh, sort, reverse, port_id, offset):
 
 def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
     """ extra(row, ent): more fields of a row, before its size counts """
+    live = _rx_live(core)           # PRIO 162: once per page
+
     def build(ent):
         def one():
-            out = row(core, mh, ent)
+            out = row(core, mh, ent, live=live)
             if extra is not None:
                 extra(out, ent)
             return out
@@ -331,14 +372,23 @@ def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
              'limit': (int, LIST_DEFAULT)})
 def _list(core, sort, reverse, port_id, offset, limit):
     """ one page of the MH list sorted like the window (reverse False: descending), port_id -1 = all ports:
-        {total, offset, next, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ, aprs_symbol, pac_n,
-        rej_n, proto, route, first_seen, last_seen, dx_alarm}]}; AXIP in mh.axip """
+        {total, offset, next, rxq_column, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ,
+        aprs_symbol, pac_n, rej_n, proto, route, first_seen, last_seen, dx_alarm, rxq_cell, rxq_sort, rxq_old}]};
+        AXIP in mh.axip. PRIO 162: rxq_cell the cell 'Signal' ('' without a value), rxq_sort [stage, level] or None
+        (empty last), rxq_old grey; rxq_column: show the column """
     if sort not in SORTS:
         raise ValueError(f'sort one of {", ".join(SORTS)}')
     _port_ok(port_id)
     offset, limit = _page(offset, limit)
     mh = _mh(core)
-    return _paged(core, mh, _list_entries(mh, sort, reverse, port_id, offset), offset, limit)
+    ents = _list_entries(mh, sort, reverse, port_id, offset)
+    out = _paged(core, mh, ents, offset, limit)
+    try:
+        out['rxq_column'] = rxq_column(ents, _rx_live(core), port_id)
+    except Exception as ex:     # noqa: BLE001  the list without the column hint: hidden
+        logger.warning(f"MH: column 'Signal' not decided ({type(ex).__name__})")
+        out['rxq_column'] = False
+    return out
 
 
 @query('mh.axip', role='admin', local_only=True, args={'port_id': (int, ANY_PORT)})
@@ -428,6 +478,24 @@ def _station(core, call, port_id):
     out['all_routes'] = [[_text(h) for h in r] for r in (getattr(ent, 'all_routes', None) or [])][:50]
     out['to_calls'] = sorted(_text(c) for c in (getattr(ent, 'to_calls', None) or {}))[:100]
     return out
+
+
+@query('mh.rxq', role='operator', local_only=True, args={'call': str, 'port_id': int})
+def _rxq(core, call, port_id):
+    """ PRIO 162 (skizze 3.1): the stored receive quality of a station on a Dire Wolf port for the station view
+        'days': {ts, last, fec, dec, days: [[date ordinal, med, min, max, frames, fx25, il2p], ...] oldest first};
+        None without one. The run marks of the merge (sid, base) stay in the core """
+    if port_id < 0:
+        raise ValueError('port_id must be >= 0')
+    if not call or len(call) > 12:
+        raise ValueError('call 1..12 characters')
+    getter = getattr(_mh(core), 'get_rxq', None)
+    rxq = getter(call.upper(), port_id) if callable(getter) else None
+    if not isinstance(rxq, dict):
+        return None
+    days = [list(d) for d in rxq.get('days') or () if isinstance(d, (list, tuple)) and len(d) == 7]
+    return {'ts': rxq.get('ts'), 'last': rxq.get('last'), 'fec': rxq.get('fec'), 'dec': rxq.get('dec'),
+            'days': days}
 
 
 @query('mh.alarm_cfg', role='operator', local_only=True, args={})

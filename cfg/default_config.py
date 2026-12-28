@@ -404,6 +404,8 @@ def getNew_MH_cfg():
         'parm_mh_max_entries': 500,
         'parm_mh_max_routes': 20,
         'parm_mh_max_to_calls': 50,
+        # PRIO 162: days of Dire Wolf receive quality per MH entry (rx_quality.RXQ_DAYS_RANGE 7..365)
+        'parm_rxq_days': 90,
         'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
         'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
         # station alarm (R41 S3, doc/specs/station_alarm.txt; ranges = ax25MHList.ALARM_INT_RANGE = cfg/schema/mh.py)
