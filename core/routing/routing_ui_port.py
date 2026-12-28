@@ -270,27 +270,61 @@ def _slim_nodes(nodes, routes_max):
     return out
 
 
+def _cut_rows(rows, budget: int, row_sizes=None) -> list:
+    """ the first rows of the list whose wire form fits into budget bytes (row_sizes: their sizes, if known) """
+    kept = []
+    for i, row in enumerate(rows):
+        budget -= (row_sizes[i] if row_sizes is not None else _wire_size(row)) + 1
+        if budget < 0:
+            break
+        kept.append(row)
+    return kept
+
+
 def _net_form(out):
     """ PRIO 131 (live: ~150 NET/ROM nodes with ~10 routes each, 263 KB - over the wire bound, the remote window
-    stayed empty): at most NET_ROUTES_MAX routes per node; still too large: only the best, then none; then the
-    node list cut (nodes_total says how many there are). Fits into NET_BUDGET of RESULT_MAX_BYTES """
-    nodes = out.get('nodes')
-    if not isinstance(nodes, list):
-        return out
+    stayed empty; user: tested up to x50, 7500 nodes and 1100 links): fits into NET_BUDGET of RESULT_MAX_BYTES.
+    Steps: at most NET_ROUTES_MAX routes per node, then one, then none; the link rows at most half of the budget
+    (up links first, peers_total); the node rows the rest (reachable and fast first, nodes_total); any other part
+    over an eighth of the budget emptied (parts_cut). Only left out, never changed. Each row is measured once
+    per step (a big table: 7500 rows, not the whole answer again and again) """
     from core.ui_port.queries import RESULT_MAX_BYTES
     budget = int(RESULT_MAX_BYTES * NET_BUDGET)
-    for routes_max in (NET_ROUTES_MAX, 1, 0):
-        slim = dict(out, nodes=_slim_nodes(nodes, routes_max))
-        if _wire_size(slim) <= budget:
-            return slim
-    rest = budget - _wire_size(dict(slim, nodes=[], nodes_total=len(nodes)))
-    kept = []
-    for node in slim['nodes']:          # sorted by alias / call as the window shows them
-        rest -= _wire_size(node) + 1
-        if rest < 0:
-            break
-        kept.append(node)
-    return dict(slim, nodes=kept, nodes_total=len(nodes))
+    out = dict(out)
+    nodes = out.pop('nodes', None)
+    cut = []
+    for key, value in list(out.items()):
+        if key != 'peers' and isinstance(value, (dict, list)) and _wire_size(value) > budget // 8:
+            out[key] = type(value)()
+            cut.append(key)
+    if cut:
+        out['parts_cut'] = sorted(cut)
+    peers = out.get('peers')
+    if isinstance(peers, list) and _wire_size(peers) > budget // 2:
+        ordered = sorted(peers, key=lambda p: not (isinstance(p, dict) and p.get('link_state') == 'up'))
+        out['peers'], out['peers_total'] = _cut_rows(ordered, budget // 2), len(peers)
+    if not isinstance(nodes, list):
+        if nodes is not None:
+            out['nodes'] = nodes
+        return out
+    rest = budget - _wire_size(dict(out, nodes=[], nodes_total=len(nodes)))
+    bare = _slim_nodes(nodes, 0)
+    bare_sizes = [_wire_size(n) + 1 for n in bare]
+    if sum(bare_sizes) <= rest:
+        for routes_max in (NET_ROUTES_MAX, 1):
+            slim = _slim_nodes(nodes, routes_max)
+            if _wire_size(slim) <= rest:
+                return dict(out, nodes=slim)
+        return dict(out, nodes=bare)
+    order = sorted(range(len(bare)), key=lambda i: (not _best_q(bare[i]), _best_q(bare[i])))
+    kept = _cut_rows([bare[i] for i in order], rest, [bare_sizes[i] - 1 for i in order])
+    kept.sort(key=lambda n: (n.get('alias') or n.get('call') or '').upper() if isinstance(n, dict) else '')
+    return dict(out, nodes=kept, nodes_total=len(nodes))
+
+
+def _best_q(node) -> int:
+    q = node.get('best_quality') if isinstance(node, dict) else 0
+    return q if isinstance(q, int) and not isinstance(q, bool) else 0
 
 
 @query('routing.node_routes', role='operator', args={'call': str}, local_only=True)
@@ -308,7 +342,13 @@ def _node_routes(core, call):
     node = next((n for n in snap.get('nodes', ()) if n.get('call') == call), None)
     if node is None:
         return None
-    return {'call': call, 'routes': _plain(node.get('routes') or [])}
+    routes = _plain(node.get('routes') or [])
+    from core.ui_port.queries import RESULT_MAX_BYTES
+    kept = _cut_rows(routes, int(RESULT_MAX_BYTES * NET_BUDGET) - 200)    # one node is the page; bounded all the same
+    out = {'call': call, 'routes': kept}
+    if len(kept) < len(routes):
+        out['routes_total'] = len(routes)
+    return out
 
 
 # snapshot part -> its keys in the snapshot (most parts are one key of the same name)
