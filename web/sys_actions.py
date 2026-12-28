@@ -185,7 +185,22 @@ class ActionGate:
     # ------------------------------------------------------------------ POST /api/act/<name>
     def handle(self, req, name: str):
         action = self.registry.get(name)
-        if action is None or not self._on():                                       # 1
+        if action is None:                                                         # 1
+            return error_response(404)
+        refused = self.admit(req, name, action.role)                               # 1-7
+        if refused is not None:
+            return refused
+        sess = req.session
+        if action.sudo and self._clock() - float(sess.data.get('auth_at', -1e18)) > SUDO_WINDOW:   # 8
+            self._audit(req, name, '', 'refused', 'sudo')
+            return self._answer(403, 'sudo')
+        return self._target(req, name, action)
+
+    def admit(self, req, name: str, role: str):
+        """ the checks 1-7 for a request that changes something: None = go on (counted by the rate limit), else
+        the answer. Also the way of the facade bridge (W2, PRIO 100: web/sys_bridge.call / step_up) - one switch,
+        one budget and one audit with the actions """
+        if not self._on():                                                         # 1
             return error_response(404)
         if not is_loopback(req.ip):                                                # 2
             return self._answer(403, 'local')
@@ -204,15 +219,20 @@ class ActionGate:
             self.api.listener.sessions.drop(req.cookie)
             self._audit(req, name, '', 'refused', 'account')
             return error_response(401)
-        if ROLE_RANK.get(sess.data.get('gui_role', ''), -1) < ROLE_RANK[action.role]:   # 6
+        if ROLE_RANK.get(sess.data.get('gui_role', ''), -1) < ROLE_RANK.get(role, len(ROLE_RANK)):   # 6
             self._audit(req, name, '', 'refused', 'role')
             return self._answer(403, 'role')
         if not self._rate(sess.user, req.ip):                                      # 7
             self._audit(req, name, '', 'refused', 'rate')
             return self._answer(429, 'rate')
-        if action.sudo and self._clock() - float(sess.data.get('auth_at', -1e18)) > SUDO_WINDOW:   # 8
-            self._audit(req, name, '', 'refused', 'sudo')
-            return self._answer(403, 'sudo')
+        return None
+
+    def audit(self, req, name: str, target_text: str, result: str, why: str = ''):
+        """ the audit line of an action (refusals at most once per user, reason and AUDIT_REFUSED_GAP) """
+        self._audit(req, name, target_text, result, why)
+
+    def _target(self, req, name: str, action: Action):
+        sess = req.session
         data = req.json()
         data = data if isinstance(data, dict) else {}
         try:

@@ -512,7 +512,8 @@ class TestSysApiRoutes(unittest.TestCase):
         api = SimpleNamespace(listener=listener)
         api.bridge = sys_bridge.install_bridge(api, None)
         self.assertEqual(listener.app.routes, {('POST', '/api/ui/query'): 'sysop', ('GET', '/api/ui/events'): 'sysop',
-                                               ('GET', '/api/ui/views'): 'sysop'})
+                                               ('GET', '/api/ui/views'): 'sysop', ('POST', '/api/ui/call'): 'sysop',
+                                               ('POST', '/api/ui/step_up'): 'sysop'})
         self.assertEqual(len(listener.tick_hooks), 1)
         self.assertTrue(TestSysApi)
 

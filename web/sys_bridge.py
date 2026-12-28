@@ -5,7 +5,9 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
 
     POST /api/ui/query   {"name": "...", "args": {...}, "offset": n}   -> {"ok": true, "view"|"job_id", ...} | 4xx/5xx
     GET  /api/ui/events?seq=&wait=                        -> the event bundle of the login (versions, job_done)
-    GET  /api/ui/views                                    -> {"views": [...], "queries": [...]} of this role
+    GET  /api/ui/views                                    -> {"views": [...], "queries": [...], "calls": [...]}
+    POST /api/ui/call    {"name": "...", "args": {...}}   -> {"ok": true, "job_id": n} | 4xx/5xx   (W2)
+    POST /api/ui/step_up {"password": "..."}              -> {"ok": true} | 4xx/5xx                (W2)
 
 - At the System-Web login (web/api_sys.py) the bridge logs in at its own GuiApi with the same call and password
   (checked there once more, the password is not kept). Its token and the two connection keys stay in the server
@@ -18,7 +20,17 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
   GUI. A config that cannot be read counts as without TLS (fail closed). The audit names the real tls.
 - Events: the page gets only job_done (as a view) and the versions; every other event of the stream is left out,
   so no value goes to the browser that no view shaped.
-- W1 reads only: no 'reveal' (400), no 'call' way, no step_up. Writing comes in W2, area by area.
+- W2 (sketch §5): the way 'call' sends a facade command, only one of CALLS - the commands a page of System-Web
+  has a form or button for, added area by area with Security. Before the facade it passes the checks 1-7 of the
+  ActionGate (web/sys_actions.admit): the switch web.sys.sys_actions (GUI only, off by default), loopback only,
+  remote lock, X-Act and CSRF, the account fresh from the UserDB, the role, the one action budget per user; the
+  audit line sys_action names it 'ui:<name>' and only the area (never a value). The facade then decides as for
+  the remote GUI (role, net_admin, step-up, notices of after_dispatch, its own audit). Its job_done comes to the
+  page with name, ok and the error text, never a result.
+- Step-up instead of sudo (sketch §5 W2): when the facade answers 403 StepUpRequired the page asks for the
+  password and sends it to /api/ui/step_up; the facade checks it like a login (brake, audit step_up with
+  via=sysweb). The password is not kept. Same checks 1-7 as a call.
+- No 'reveal' (400): secrets are not shown in System-Web (W2 forms send the mark '***' back = unchanged).
 - Only names with a view (web/sys_views FORMATS) are asked (else 404 'view'): the page gets the view's rows of
   text, never the raw value - also in job_done of a slow query (its 'result' becomes 'view'). So a redacted value
   never reaches code in the browser that expects a number (P137).
@@ -45,6 +57,14 @@ VIA = 'sysweb'                      # audit detail of every line the GuiApi of t
 QUERY_BODY = ('name', 'args', 'offset')     # W1: the only keys of a query body
 JOBS_MAX = 64                       # offsets of slow queries waiting for their job_done, per login
 PROTO_BODY = ['gui/1']
+CALL_BODY = ('name', 'args')        # W2: the only keys of a call body (no reveal)
+# W2: the facade commands a page of System-Web sends, with the least GUI role of its page (the facade checks the
+# role again). Added area by area, each with Security (KOORDINATION: every new use of the facade by post)
+CALLS = {
+    'cfg.set': 'admin',             # settings form of an area: the whole area with base_version (W2 Web)
+}
+CALL_TARGET_KEYS = ('area',)        # the args shown in the audit (names, never values)
+PASSWORD_MAX = 256
 
 
 class _SecurityVia:
@@ -109,11 +129,12 @@ def _get_security():
 
 class SysBridge:
     def __init__(self, core, sessions, idle_s: float = 900.0, max_s: float = 12 * 3600.0, api=None,
-                 get_security=None, tls: bool = False):
+                 get_security=None, tls: bool = False, gate=None):
         self.core = core
         self.sessions = sessions                # web/session.SessionStore of the System-Web listener
         self._lock = threading.Lock()
         self._logins = {}                       # sid_hash -> {'token', 'ctl', 'ev', 'call'}
+        self.gate = gate                        # W2: the ActionGate of stage B (checks 1-7, audit); None: no call
         if api is None and core is not None:
             from core.ui_port import clients
             from core.ui_port.net.api import GuiApi
@@ -149,7 +170,9 @@ class SysBridge:
             return False
         with self._lock:
             self._logins[sess.sid_hash] = {'token': token, 'ctl': ctl, 'ev': ev, 'call': call, 'ip': ip, 'jobs': {},
-                                           'queries': [str(n) for n in answer.get('queries') or ()]}
+                                           'calls': {}, 'queries': [str(n) for n in answer.get('queries') or ()],
+                                           'commands': ([str(n) for n in answer['commands']]
+                                                        if isinstance(answer.get('commands'), list) else None)}
         return True
 
     def close(self, sess, ip: str = ''):
@@ -221,6 +244,71 @@ class SysBridge:
                     jobs[str(answer['job_id'])] = offset
         return self._answer(status, answer, name)
 
+    def call(self, req):
+        """ W2: one facade command of CALLS, after the ActionGate checks 1-7 """
+        gate = self.gate
+        body = req.json()
+        name = body.get('name') if isinstance(body, dict) else None
+        if gate is None or not isinstance(name, str) or name not in CALLS:
+            return json_response({'error': 404, 'key': 'call'}, 404)
+        act = 'ui:' + name
+        refused = gate.admit(req, act, CALLS[name])
+        if refused is not None:
+            return refused
+        args = body.get('args', {})
+        if any(key not in CALL_BODY for key in body) or not isinstance(args, dict):
+            gate.audit(req, act, '', 'refused', 'body')
+            return json_response({'error': 400, 'key': 'body'}, 400)
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        target = ' '.join(f'{k}={args[k]}' for k in CALL_TARGET_KEYS if isinstance(args.get(k), str))
+        try:
+            status, answer = self.api.request('call', entry['token'], {'name': name, 'args': args}, entry['ctl'],
+                                              req.ip)
+        except Exception as ex:     # noqa: BLE001 - fail closed, audited
+            gate.audit(req, act, target, 'failed', ex.__class__.__name__[:32])
+            return json_response({'error': 500, 'key': 'call'}, 500)
+        if status == 200 and isinstance(answer, dict) and answer.get('job_id') is not None:
+            with self._lock:
+                calls = entry['calls']
+                while len(calls) >= JOBS_MAX:
+                    calls.pop(next(iter(calls)))
+                calls[str(answer['job_id'])] = name
+            gate.audit(req, act, target, 'sent')
+            return self._answer(200, {'ok': True, 'job_id': answer['job_id']}, name)
+        why = answer.get('error') if isinstance(answer, dict) and isinstance(answer.get('error'), str) else status
+        gate.audit(req, act, target, 'refused', str(why)[:32])
+        return self._answer(status, answer, name)
+
+    def step_up(self, req):
+        """ W2: the password once more for the facade's step-up (sketch §5: step-up instead of sudo) """
+        gate = self.gate
+        if gate is None:
+            return json_response({'error': 404, 'key': 'call'}, 404)
+        refused = gate.admit(req, 'ui:step_up', 'admin')
+        if refused is not None:
+            return refused
+        body = req.json()
+        password = body.get('password') if isinstance(body, dict) else None
+        if (not isinstance(password, str) or not password or len(password) > PASSWORD_MAX
+                or any(key != 'password' for key in body)):
+            return json_response({'error': 400, 'key': 'password'}, 400)
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        try:
+            status, answer = self.api.request('step_up', entry['token'], {'password': password}, entry['ctl'],
+                                              req.ip)
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            log_throttled(logger, logging.ERROR, ('sysweb_step_up', ex.__class__.__name__),
+                          f'SYS-Web bridge: step-up failed ({ex.__class__.__name__})')
+            return json_response({'error': 500, 'key': 'step_up'}, 500)
+        password = None
+        if status == 200:
+            return json_response({'ok': True})
+        return self._answer(status, answer, 'step_up')
+
     def events(self, req):
         entry = self._entry(req)
         if entry is None:
@@ -236,17 +324,28 @@ class SysBridge:
         if status == 200 and isinstance(answer, dict):
             events = [self._event(entry, e) for e in answer.get('events') or ()
                       if isinstance(e, dict) and e.get('kind') == 'job_done']
-            # only what a view shaped, and failed jobs (their error text, no value) so the page stops waiting
-            answer['events'] = [e for e in events if 'view' in e.get('f', {}) or e.get('f', {}).get('ok') is not True]
+            # only what a view shaped, the end of a call (W2) and failed jobs (their error text, no value) so the
+            # page stops waiting
+            answer['events'] = [e for e in events if 'view' in e.get('f', {}) or e.get('f', {}).get('call') is True
+                                or e.get('f', {}).get('ok') is not True]
         return self._answer(status, answer, 'events')
 
     def _event(self, entry, event):
         """ a job_done with a result: the view of it, never the raw value (no view: the result is left out) """
         from web.sys_views import render
         fields = event.get('f') if isinstance(event, dict) else None
-        if not isinstance(fields, dict) or event.get('kind') != 'job_done' or 'result' not in fields:
+        if not isinstance(fields, dict) or event.get('kind') != 'job_done':
             return event
         fields = dict(fields)
+        with self._lock:
+            called = entry['calls'].pop(str(fields.get('id')), None)
+        if called is not None:          # W2: the end of a call - name, ok, error text; its result stays here
+            fields.pop('result', None)
+            fields['call'] = True
+            fields['name'] = called
+            return dict(event, f=fields)
+        if 'result' not in fields:
+            return dict(event, f=fields)
         result = fields.pop('result')
         with self._lock:
             offset = entry['jobs'].pop(str(fields.get('id')), 0)
@@ -260,7 +359,24 @@ class SysBridge:
         entry = self._entry(req)
         role = req.session.data.get('gui_role', '') if req.session is not None else ''
         names = entry['queries'] if entry is not None else []
-        return json_response({'available': entry is not None, 'views': views_for(role, names), 'queries': names})
+        return json_response({'available': entry is not None, 'views': views_for(role, names), 'queries': names,
+                              'calls': self.calls_for(req, entry)})
+
+    def calls_for(self, req, entry) -> list:
+        """ W2: the CALLS this session may try now (switch on, its role, the facade offers it); [] = no forms """
+        gate = self.gate
+        if gate is None or entry is None:
+            return []
+        try:
+            from web.sys_facade import ROLE_RANK
+            if not gate._on():
+                return []
+            rank = ROLE_RANK.get(req.session.data.get('gui_role', ''), -1)
+            offered = entry.get('commands')     # None: a core before PRIO 137 sends no list (the facade checks)
+            return sorted(n for n, role in CALLS.items() if rank >= ROLE_RANK.get(role, 99)
+                          and (offered is None or n in offered))
+        except Exception:       # noqa: BLE001 - no forms (fail closed)
+            return []
 
     @staticmethod
     def _answer(status: int, answer, name):
@@ -302,10 +418,13 @@ def install_bridge(sys_api, core):
         return None
     cfg = getattr(listener, 'cfg', {}) or {}
     bridge = SysBridge(core, sessions, idle_s=float(cfg.get('idle_minutes', 15)) * 60,
-                       max_s=float(cfg.get('abs_hours', 12)) * 3600, tls=_listener_tls(cfg))
+                       max_s=float(cfg.get('abs_hours', 12)) * 3600, tls=_listener_tls(cfg),
+                       gate=getattr(sys_api, 'actions', None))
     app.route('POST', '/api/ui/query', _locked(sys_api, 'query'), role='sysop')
     app.route('GET', '/api/ui/events', _locked(sys_api, 'events'), role='sysop')
     app.route('GET', '/api/ui/views', _locked(sys_api, 'views'), role='sysop')
+    app.route('POST', '/api/ui/call', _locked(sys_api, 'call'), role='sysop')
+    app.route('POST', '/api/ui/step_up', _locked(sys_api, 'step_up'), role='sysop')
     hooks.append(lambda: sys_api.bridge is not None and sys_api.bridge.tick())
     return bridge
 
