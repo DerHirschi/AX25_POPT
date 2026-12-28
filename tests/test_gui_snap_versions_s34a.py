@@ -266,7 +266,8 @@ class TestSnapshotVersion(unittest.TestCase):
                 if rel in allowed:
                     continue
                 with open(path, encoding='utf-8') as fh:
-                    if re.search(r"snapshot_version['\"]|\.snapshot_version\(", fh.read()):
+                    # R76: ui_access.snapshot_version( is the way (a window asking its own client is not)
+                    if re.search(r"snapshot_version['\"]|(?<!ui_access)\.snapshot_version\(", fh.read()):
                         found.append(rel)
         self.assertEqual(found, [])
 

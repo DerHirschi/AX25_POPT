@@ -45,7 +45,7 @@ WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_wh
             'account_changed': 'rcon_why_account', 'remote_off': 'rcon_why_remote_off', 'idle': 'rcon_why_idle',
             'max': 'rcon_why_max', 'max_age': 'rcon_why_max', 'replaced': 'rcon_why_replaced',
             'listener_stop': 'rcon_why_unavailable', 'unavailable': 'rcon_why_unavailable',
-            'cert_changed': 'rcon_why_cert'}
+            'cert_changed': 'rcon_why_cert', 'resume_misuse': 'rcon_why_resume_misuse'}
 WHY_OTHER = ('logout', 'check_failed', 'ended')     # said with the general text (rcon_why_other)
 _FP = re.compile(r'^[0-9a-f]{64}\Z')
 LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)

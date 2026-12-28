@@ -439,6 +439,28 @@ _REMOTE = {
                              'Станция завершила удалённый доступ или выключается.',
                              'Станція завершила віддалений доступ або вимикається.',
                              'La estación terminó el acceso remoto o se está apagando.'),
+    'rcon_why_resume_misuse': ('Die Anmeldung wurde aus Sicherheitsgründen beendet (Wiederaufnahme ungültig). Bitte '
+                               'neu anmelden; der Sysop der Station wurde informiert.',
+                               'The login was ended for security reasons (invalid resume). Please log in again; the '
+                               'sysop of the station was notified.',
+                               'De aanmelding is om veiligheidsredenen beëindigd (ongeldige hervatting). Meld u '
+                               'opnieuw aan; de sysop van het station is ingelicht.',
+                               'La session a été fermée pour raisons de sécurité (reprise invalide). Reconnectez-vous ; '
+                               'le sysop de la station a été informé.',
+                               'Přihlášení bylo ukončeno z bezpečnostních důvodů (neplatné obnovení). Přihlaste se '
+                               'znovu; sysop stanice byl informován.',
+                               'Logowanie zakończono ze względów bezpieczeństwa (nieprawidłowe wznowienie). Zaloguj '
+                               'się ponownie; sysop stacji został powiadomiony.',
+                               'A sessão foi terminada por razões de segurança (retoma inválida). Ligue-se de novo; o '
+                               'sysop da estação foi avisado.',
+                               'L\'accesso è stato chiuso per motivi di sicurezza (ripresa non valida). Accedere di '
+                               'nuovo; il sysop della stazione è stato avvisato.',
+                               'Вход завершён по соображениям безопасности (недопустимое возобновление). Войдите '
+                               'снова; сисоп станции уведомлён.',
+                               'Вхід завершено з міркувань безпеки (недійсне відновлення). Увійдіть знову; сисопа '
+                               'станції повідомлено.',
+                               'La sesión se cerró por seguridad (reanudación no válida). Inicie sesión de nuevo; el '
+                               'sysop de la estación ha sido avisado.'),
     'rcon_why_cert': ('Das Zertifikat der Station hat sich geändert. Ein Klick öffnet ein neues Fenster; dort den '
                       'Fingerabdruck mit dem Sysop vergleichen.',
                       'The certificate of the station changed. A click opens a new window; compare the fingerprint '
