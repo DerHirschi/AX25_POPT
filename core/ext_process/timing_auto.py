@@ -28,15 +28,12 @@ from typing import Callable, Dict, List, Optional, Tuple
 from cfg.logger_config import logger
 from core.ext_process import timing_advice as ta
 
-AUTO_KEY = 'parm_timing_auto'
-LIMIT_PREFIX = 'parm_timing_auto_'           # + '<row key>_min' / '_max'
-AUTO_KEYS = ('txd', 't1_min', 'maxframe')
+# keys and hard bounds in timing_auto_const (the settings dialog imports them without the core)
+from core.ext_process.timing_auto_const import AUTO_KEY, AUTO_KEYS, HARD, LIMIT_PREFIX  # noqa: F401
+
 MIN_GAP_S = 3600.0          # at most one change per value and hour
 ROUND_S = 300.0             # a round every 5 minutes
 CHANGES_MAX = 100           # change log entries kept per port
-
-# hard bounds of the values themselves (a limit outside them is cut to them): the form's own ranges
-HARD = {'txd': (0, 10000), 't1_min': (500, 60000), 'maxframe': (1, 7)}
 
 
 def limits_of(port_cfg: dict) -> Dict[str, Tuple[int, int]]:
@@ -191,36 +188,3 @@ class TimingAuto:
         if thread is not None:
             thread.join(timeout)
 
-
-# ---------------------------------------------------------------------- settings dialog (Tk-free part)
-def form_from_cfg(port_cfg: dict) -> dict:
-    """ the dialog's fields: {'on': bool, '<key>_min': text, '<key>_max': text}; -1 / missing shows as '' """
-    cfg = port_cfg if isinstance(port_cfg, dict) else {}
-    form = {'on': cfg.get(AUTO_KEY) is True}
-    for key in AUTO_KEYS:
-        for end in ('min', 'max'):
-            value = cfg.get(f'{LIMIT_PREFIX}{key}_{end}', -1)
-            form[f'{key}_{end}'] = str(value) if type(value) is int and value >= 0 else ''
-    return form
-
-
-def collect_form(form: dict) -> Tuple[dict, List[Tuple[str, tuple]]]:
-    """ dialog fields -> ({port config key: value}, errors [(row key, (low, high))]). Empty = -1 (no limit); a row
-        needs both limits or none, each an int in HARD, lowest <= highest. With errors nothing may be stored """
-    values = {AUTO_KEY: form.get('on') is True}
-    errors = []
-    for key in AUTO_KEYS:
-        texts = [str(form.get(f'{key}_{end}', '') or '').strip() for end in ('min', 'max')]
-        if texts == ['', '']:
-            pair = (-1, -1)
-        else:
-            try:
-                pair = tuple(int(t, 10) for t in texts)
-            except ValueError:
-                pair = None
-            hard_low, hard_high = HARD[key]
-            if pair is None or not all(hard_low <= v <= hard_high for v in pair) or pair[0] > pair[1]:
-                errors.append((key, HARD[key]))
-                continue
-        values[f'{LIMIT_PREFIX}{key}_min'], values[f'{LIMIT_PREFIX}{key}_max'] = pair
-    return values, errors

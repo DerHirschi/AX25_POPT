@@ -10,16 +10,17 @@ via the coordination: "Ja, Automatik Dialog bauen"). Local only (not in the remo
     changes of the automatic (ext.timing_auto_log)  [undo]
     [OK] [Cancel]
 
-OK checks the fields (core.ext_process.timing_auto.collect_form) and puts the values into the port's settings -
+OK checks the fields (timing_auto_model.collect_form) and puts the values into the port's settings -
 "Save" of the settings window stores them, as every other value. "undo" is the one direct action: the core sets
 the old value of an automatic change back (ext.timing_auto_undo, never over a value changed by hand). All
-decisions in timing_auto (Tk-free); this file only draws.
+decisions in timing_auto_model (Tk-free); this file only draws.
 """
 import time
 import tkinter as tk
 from tkinter import ttk
 
-from core.ext_process import timing_auto as tauto
+from core.ext_process.timing_auto_const import AUTO_KEYS
+from gui.settings.port_settings import timing_auto_model as tmodel
 from gui.settings import core_link
 
 WRAP = 380
@@ -48,7 +49,7 @@ class TimingAutoDialog:
         self.win.resizable(False, False)
         body = ttk.Frame(self.win, padding=(10, 8))
         body.grid(row=0, column=0, sticky='nsew')
-        form = tauto.form_from_cfg(tab.port_setting)
+        form = tmodel.form_from_cfg(tab.port_setting)
         self._on = tk.BooleanVar(self.win, value=form['on'])
         ttk.Checkbutton(body, text=self._get('dw_auto_on'), variable=self._on).grid(row=0, column=0, columnspan=3,
                                                                                   sticky='w')
@@ -57,7 +58,7 @@ class TimingAutoDialog:
         ttk.Label(body, text=self._get('dw_auto_low')).grid(row=2, column=1, sticky='w')
         ttk.Label(body, text=self._get('dw_auto_high')).grid(row=2, column=2, sticky='w')
         self._vars = {}
-        for r, key in enumerate(tauto.AUTO_KEYS):
+        for r, key in enumerate(AUTO_KEYS):
             ttk.Label(body, text=self._get('dw_adv_k_' + key) + ':').grid(row=3 + r, column=0, sticky='w', pady=1)
             for c, end in enumerate(('min', 'max')):
                 var = tk.StringVar(self.win, value=form[f'{key}_{end}'])
@@ -116,7 +117,7 @@ class TimingAutoDialog:
         return out
 
     def ok(self) -> bool:
-        values, errors = tauto.collect_form(self.form())
+        values, errors = tmodel.collect_form(self.form())
         if errors:
             self._error.configure(text='\n'.join(
                 self._get('dw_auto_err').format(self._get('dw_adv_k_' + key), low, high)

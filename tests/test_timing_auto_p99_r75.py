@@ -11,6 +11,7 @@ from unittest import mock
 from cfg.default_config import getNew_port_cfg
 from core.ext_process import timing_advice as ta
 from core.ext_process import timing_auto as tauto
+from gui.settings.port_settings import timing_auto_model as tmodel
 
 
 def row(key, current, proposed, state=ta.STATE_PROPOSE, auto=False):
@@ -275,10 +276,10 @@ class Race(unittest.TestCase):
 class DialogForm(unittest.TestCase):
     """ the Tk-free part of the dialog "Automatic..." """
     def test_round_trip(self):
-        form = tauto.form_from_cfg(dict(ON))
+        form = tmodel.form_from_cfg(dict(ON))
         self.assertEqual(form, {'on': True, 'txd_min': '200', 'txd_max': '800', 't1_min_min': '2000',
                                 't1_min_max': '8000', 'maxframe_min': '', 'maxframe_max': ''})
-        values, errors = tauto.collect_form(form)
+        values, errors = tmodel.collect_form(form)
         self.assertEqual(errors, [])
         self.assertEqual(values['parm_timing_auto_maxframe_min'], -1)
         self.assertEqual(values['parm_timing_auto_txd_max'], 800)
@@ -288,7 +289,7 @@ class DialogForm(unittest.TestCase):
         for txd_min, txd_max in (('100', ''), ('x', '5'), ('900', '800'), ('-5', '10'), ('0', '99999'),
                                  ('1\n2', '5')):
             with self.subTest(pair=(txd_min, txd_max)):
-                values, errors = tauto.collect_form({'on': True, 'txd_min': txd_min, 'txd_max': txd_max})
+                values, errors = tmodel.collect_form({'on': True, 'txd_min': txd_min, 'txd_max': txd_max})
                 self.assertEqual(errors, [('txd', tauto.HARD['txd'])])
                 self.assertNotIn('parm_timing_auto_txd_min', values)
 
