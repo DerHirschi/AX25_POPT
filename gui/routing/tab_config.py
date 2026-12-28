@@ -42,12 +42,13 @@ WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wid
 WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
 WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
-WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
-WRAP_STAB = 300            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK)
+WRAP_AUDIT = 270           # px: route audit threshold names wrap (two group columns beside each other); R79: wider,
+                           # fewer wrapped rows (vps DejaVu, awthemes, 10 % fonts: 13 px too high; values of DEV-GUI-2)
+WRAP_STAB = 340            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK, vps)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 LOCAL_TYP_NEXT = {'L': 'L+', 'L+': 'L-', 'L-': 'L'}    # button 'Type L / L+ / L-' of the local stations
 WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
-WRAP_PORTS = 120           # px: title of IP > IP and ARP per port (third column, R79 themes)
+WRAP_PORTS = 100           # px: titles in the third column of IP (R79 themes; vps ES awthemes 10 %: 16 px wide)
 TELNET_DENSE_FROM = 3      # PRIO 105 (d): from this many TELNET ports their own denser rows
 TELNET_PER_ROW = 4
 AX25_LABEL = ''          # FILETRANSFER>CORE-5: the switch beside the port, its tooltip says it (width 1280x720)
@@ -305,12 +306,14 @@ class ConfigTab(ttk.Frame):
         """Route audit thresholds (NETROM-92): connect paths left, NET/ROM and APRS beacons right."""
         s = self._getTabStr
         self._audit = {}                # threshold key -> StringVar
-        info_icon(frame, s('rt_audit_hint')).grid(row=0, column=1, sticky='ne', padx=4, pady=(4, 0))
+        info_icon(frame, s('rt_audit_hint')).grid(row=0, column=1, sticky='ne', padx=4)
         places = ((1, 0, 2), (1, 1, 1), (2, 1, 1))     # (row, column, rowspan) per group
-        for (group, keys), (row, col, span) in zip(am.GROUPS, places):
+        for index, ((group, keys), (row, col, span)) in enumerate(zip(am.GROUPS, places)):
             # less height padding, rows without spacing (R79, see _build_params; FR/ES/PT/UK were 22-29 px too high)
             box = ttk.LabelFrame(frame, text=s(group), padding=(6, 2))
-            box.grid(row=row, column=col, rowspan=span, sticky='nw', padx=4, pady=2)
+            # R79 vps (DejaVu, awthemes, 10 % fonts, NL/PT 9-13 px too high): 2 px above, the last group none
+            box.grid(row=row, column=col, rowspan=span, sticky='nw', padx=4,
+                     pady=0 if index == len(am.GROUPS) - 1 else (2, 0))
             for line, key in enumerate(keys):
                 low, high = am.LIMITS[key]
                 label = ttk.Label(box, text=s(am.label_key(key)), wraplength=WRAP_AUDIT, justify=tk.LEFT)
@@ -331,10 +334,10 @@ class ConfigTab(ttk.Frame):
         saved with the routing config """
         s = self._getTabStr
         lang = POPT_CFG.get_guiCFG_language()
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(6, 2))
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(6, 0))
         # under the threshold groups, two columns of five, rows without spacing (a third group column was too wide
         # at 1280x720; UK with 10 % wider fonts was 9 px too high with the spacing of the groups above)
-        box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4, pady=(0, 2))
+        box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4)
         self._stab_values = {}          # stability key -> StringVar
         half = (len(stab_model.VALUES) + 1) // 2
         for index, key in enumerate(stab_model.VALUES):
@@ -506,9 +509,9 @@ class ConfigTab(ttk.Frame):
         left = ttk.Frame(canvas)
         left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         right = ttk.Frame(canvas)
-        right.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        right.pack(side=tk.LEFT, fill=tk.Y, padx=(4, 0))     # R79: 4 px gaps (vps ES, awthemes)
         third = ttk.Frame(canvas)          # three columns: the page fits low screens without scrolling
-        third.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        third.pack(side=tk.LEFT, fill=tk.Y, padx=(4, 0))
         own = ttk.LabelFrame(left, text=s('rt_ip_own'), padding=4)
         own.pack(fill=tk.X)
         my_ip_label = ttk.Label(own, text=s('rt_lbl_my_ip'))
