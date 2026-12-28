@@ -608,7 +608,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self.tab._preview()                                 # one at a time
             self._done()
         win = self.tab._preview_win
-        self.assertEqual(asked, [('notify.report_preview', {'note': 'Hallo', 'dist': 'dl'})])
+        self.assertEqual(asked, [('notify.report_preview', {'note': 'Hallo', 'dist': 'dl', 'interval': 'monthly'})])
         self.assertEqual(win.text.get('1.0', 'end-1c'), 'line 1\nline 2\n')
         self.assertEqual(str(win.text.cget('state')), 'disabled')
         self.assertEqual(win.subject.cget('text'), 'PoPT status MD1ABC 2026-11')
