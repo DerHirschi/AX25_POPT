@@ -28,6 +28,9 @@ step_up=on|off. As the page, only here at the core's computer (the section web i
 --web-remote-system on|off (S4 core_only, R70, SKIZZE_FERN_ADMIN_TRANSPORT 2.2): web.gui.remote_system - shell,
 programs, files and paths of this computer for a remote admin. The same rules as --web-step-up; 'on' prints the
 warning of the page (REMOTE_SYSTEM_ON), audited as remote_system=on|off.
+--web-secrets-plain on|off (N201, R78 audit A6: the only way was the Tk page): web.gui.secrets_plain - a remote
+admin sees secrets also through a listener without TLS. The same rules as --web-remote-system; 'on' prints the
+warning of the page (SECRETS_PLAIN_ON), audited as secrets_plain=on|off.
 
 Interface of the console options (CORE>WEB-7): runs instead of PoPT under the instance lock, local only (this
 module is imported by PoPT.py alone), stored only through POPT_CFG.set_web_listener (DEV-Config 3b9b4a4b), which
@@ -72,6 +75,9 @@ REMOTE_SYSTEM_ON = ("remote system on: a remote admin can start programs on this
                     "files, with the rights of the PoPT process, also the files with password hashes and keys - "
                     "switch it on only when needed")
 REMOTE_SYSTEM_OFF = "remote system off: programs, files and paths of this computer only here, not for a remote admin"
+SECRETS_PLAIN_ON = ("warning: secrets without TLS on - without TLS the station's passwords and tokens go through the "
+                    "network unencrypted, anyone listening can read them; only in a network you trust")
+SECRETS_PLAIN_OFF = "secrets without TLS off: a remote admin sees secrets only through TLS or on this computer"
 SYS_NOT_LOCAL = ("note: System-Web stage A runs on this computer only (127.0.0.1); with host {host} it will not "
                  "start")
 
@@ -89,7 +95,8 @@ def host_now(area_cfg) -> str:
     return str(area_cfg.get('host', ''))
 
 
-def _audit(area: str, enabled: bool, port: int, out, host=None, tls=None, step_up=None, remote_system=None) -> bool:
+def _audit(area: str, enabled: bool, port: int, out, host=None, tls=None, step_up=None, remote_system=None,
+           secrets_plain=None) -> bool:
     """ Never raises, never stops the change; False -> one note on the console.
         host/tls only when changed (V3): the bind address and TLS on/off, no file paths. """
     fnc = _audit_fnc()
@@ -103,6 +110,8 @@ def _audit(area: str, enabled: bool, port: int, out, host=None, tls=None, step_u
         extra['step_up'] = 'on' if step_up else 'off'
     if remote_system is not None:
         extra['remote_system'] = 'on' if remote_system else 'off'
+    if secrets_plain is not None:
+        extra['secrets_plain'] = 'on' if secrets_plain else 'off'
     try:
         if fnc is not None:
             ok = bool(fnc(SERVICE[area], 'enabled' if enabled else 'disabled', by='console', port=port, **extra))
@@ -237,7 +246,7 @@ def tls_folder_notes(paths, name: str = os.name) -> list:
     return notes
 
 
-def _new_area(cfg, which, enabled, port, host, tls, step_up=None, remote_system=None):
+def _new_area(cfg, which, enabled, port, host, tls, step_up=None, remote_system=None, secrets_plain=None):
     """ the web section with the change of the area applied (nothing stored) """
     web = cfg.get_web_cfg()
     if which == GUI_AREA:
@@ -257,6 +266,8 @@ def _new_area(cfg, which, enabled, port, host, tls, step_up=None, remote_system=
         area['step_up'] = bool(step_up)
     if remote_system is not None:
         area['remote_system'] = bool(remote_system)
+    if secrets_plain is not None:
+        area['secrets_plain'] = bool(secrets_plain)
     web[which] = area
     try:
         from cfg.web_cfg import normalize_web_cfg
@@ -266,9 +277,10 @@ def _new_area(cfg, which, enabled, port, host, tls, step_up=None, remote_system=
 
 
 def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys_login_exists,
-            in_use=port_in_use, host=None, tls=None, step_up=None, remote_system=None) -> int:
+            in_use=port_in_use, host=None, tls=None, step_up=None, remote_system=None, secrets_plain=None) -> int:
     """ --web sys|bbs|gui on|off [--web-port N] [--web-host HOST] [--web-tls CERT,KEY|off]
-        [--web-step-up on|off] [--web-remote-system on|off] (both gui only): 0 ok, 2 error (nothing changed) """
+        [--web-step-up on|off] [--web-remote-system on|off] [--web-secrets-plain on|off] (the last three gui
+        only): 0 ok, 2 error (nothing changed) """
     if which not in AREAS:
         out(f"--web: unknown area '{which}' ({'/'.join(AREAS)})")
         return EXIT_ERROR
@@ -277,7 +289,8 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
         return EXIT_ERROR
     enabled = switch == 'on'
     switches = {}
-    for option, value in (('--web-step-up', step_up), ('--web-remote-system', remote_system)):
+    for option, value in (('--web-step-up', step_up), ('--web-remote-system', remote_system),
+                          ('--web-secrets-plain', secrets_plain)):
         if value is None:
             switches[option] = None
             continue
@@ -289,6 +302,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             return EXIT_ERROR
         switches[option] = value == 'on'
     step_up, remote_system = switches['--web-step-up'], switches['--web-remote-system']
+    secrets_plain = switches['--web-secrets-plain']
     if port is not None and (isinstance(port, bool) or not isinstance(port, int) or not PORT_MIN <= port <= PORT_MAX):
         out(f'--web-port: must be {PORT_MIN}-{PORT_MAX}, nothing changed')
         return EXIT_ERROR
@@ -319,7 +333,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     later_note = ''
     if host is not None or tls_paths is not None or which == GUI_AREA:
         # gui: always this way (set_web_listener knows sys and bbs only) and always checked when on
-        new_web = _new_area(cfg, which, enabled, port, host, tls_paths, step_up, remote_system)
+        new_web = _new_area(cfg, which, enabled, port, host, tls_paths, step_up, remote_system, secrets_plain)
         if enabled:
             from web.web_cfg import gui_plain, start_problem
             problem = start_problem(which, new_web[which], proxy_support=True)
@@ -337,7 +351,8 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             if gui_plain(new_web[which]):
                 later_note = GUI_PLAIN
     if which == GUI_AREA and not enabled and GUI_AREA not in cfg.get_web_cfg() and port is None \
-            and host is None and tls_paths is None and step_up is None and remote_system is None:
+            and host is None and tls_paths is None and step_up is None and remote_system is None \
+            and secrets_plain is None:
         out(f"{NAMES[which]} off: not set up - nothing changed")
         return EXIT_OK
     error = check_writable()
@@ -360,12 +375,15 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     host, port_now = area_cfg.get('host', ''), area_cfg.get('port')
     logger.info(f"Console-Web: {NAMES[which]} {'on' if enabled else 'off'} (port {port_now})")
     _audit(which, enabled, port_now, out, host=host_now(area_cfg) if host_given else None,
-           tls=None if tls_paths is None else bool(tls_paths[0]), step_up=step_up, remote_system=remote_system)
+           tls=None if tls_paths is None else bool(tls_paths[0]), step_up=step_up, remote_system=remote_system,
+           secrets_plain=secrets_plain)
     out(f"{NAMES[which]} {'on' if enabled else 'off'}: {host}:{port_now} - takes effect with the next PoPT start")
     if step_up is not None:
         out(STEP_UP_ON if step_up else STEP_UP_OFF)
     if remote_system is not None:
         out(REMOTE_SYSTEM_ON if remote_system else REMOTE_SYSTEM_OFF)
+    if secrets_plain is not None:
+        out(SECRETS_PLAIN_ON if secrets_plain else SECRETS_PLAIN_OFF)
     if tls_paths and tls_paths[1]:
         note = _key_note(tls_paths[1])
         if note:

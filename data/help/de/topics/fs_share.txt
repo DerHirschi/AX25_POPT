@@ -26,3 +26,8 @@ nie über den YAPP-Server. Privat heißt nur: nicht in der Liste anderer.
 Es heißt NICHT vertraulich: Funk ist offen, jede Übertragung ist im
 Klartext mitlesbar. Hat eine SSID (MD1ABC-7) in der User-DB ein eigenes
 SYS-Passwort einer anderen Person, sieht diese Person PRIVAT von MD1ABC.
+
+FTP-Datenports (passiv): sind sie von einem anderen Programm belegt, ohne
+Bildschirm neu setzen mit PoPT.py --set-cfg ft_cfg.ftp_pasv_ports 10094,10095
+(1024-65535, höchstens 4; leer = Steuerport + 1 und + 2). Gilt ab dem
+nächsten Start, steht im Audit.

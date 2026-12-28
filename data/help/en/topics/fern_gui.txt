@@ -17,6 +17,8 @@ over IPv4 or fd… addresses.
 The switch "Secrets without TLS" (off by default, switched only at this
 computer) shows the secrets anyway, in clear text through the network; every
 display is in the audit.
+Without a screen: PoPT.py --web gui on --web-secrets-plain on|off (with a
+warning, written to the audit).
 Connecting from another computer: menu Connections › "Connect to a remote
 PoPT …" or PoPT.py --remote (a window of its own without a core). It asks
 for host, port, call and GUI password. With TLS you confirm the

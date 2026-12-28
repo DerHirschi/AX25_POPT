@@ -982,7 +982,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     reveal, when the login's transport may carry secrets (`ClientRecord.plain` = `GuiApi._transport_plain`, read
     at each answer):
     - TLS or loopback; or the local switch N201 "show secrets without TLS" (`web.gui.secrets_plain`, default off,
-      only exactly `true` counts) on. Switching it off during a login redacts again at once.
+      only exactly `true` counts) on; at the Tk page or without a screen `PoPT.py --web gui on|off
+      --web-secrets-plain on|off` (warning, audit `secrets_plain=on|off`; R78 audit A6). Switching it off during a
+      login redacts again at once.
     - Values under `leaks.NEVER_READ` (hashes, key material) stay `'***'` all the same.
     - With `gui.step_up` on only while the login's step-up window (10 min) runs; without it, or once it ends,
       redacted at once. A switch that cannot be read counts as on (fail-closed).

@@ -17,6 +17,8 @@ herein: über IPv4 oder fd…-Adressen verbinden.
 Der Schalter „Geheimnisse ohne TLS“ (ab Werk aus, nur an diesem Rechner
 umschaltbar) zeigt die Geheimnisse trotzdem, im Klartext durchs Netz; jede
 Anzeige steht im Audit.
+Ohne Bildschirm: PoPT.py --web gui on --web-secrets-plain on|off (mit
+Warnung, steht im Audit).
 Verbinden von einem anderen Rechner: Menü Verbindungen › „Mit entferntem
 PoPT verbinden …“ oder PoPT.py --remote (ein eigenes Fenster ohne eigenen
 Kern). Gefragt werden Rechner, Port, Rufzeichen und GUI-Passwort. Mit TLS
