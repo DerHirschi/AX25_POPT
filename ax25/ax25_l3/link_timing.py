@@ -58,12 +58,23 @@ def of(conn) -> LinkTiming:
     return timing
 
 
+def _copy(answers) -> list:
+    """ the answers as a list; read from another thread while the link appends: 'deque mutated during iteration'
+        is tried again a few times (KOORDINATION KANN to 6ee1b8599), then the samples are left out this time """
+    for _try in range(5):
+        try:
+            return list(answers)
+        except RuntimeError:
+            continue
+    return []
+
+
 def stats(conn) -> dict:
     """ the dict DEV-Direwolf reads (DIREWOLF>CORE-7): call, answers_s, i_sent, repeats, polls_t1, rr_in_busy (only
         when the port has a DCD source), maxframe and paclen in force now """
     timing = conn.__dict__.get('_link_timing') or LinkTiming()
     out = {'call': str(getattr(conn, 'to_call_str', '') or ''),
-           'answers_s': list(timing.answers),
+           'answers_s': _copy(timing.answers),
            'i_sent': int(timing.i_sent),
            'repeats': int(timing.repeats),
            'polls_t1': int(timing.polls_t1),

@@ -129,5 +129,25 @@ class TestPort(Base):
         self.assertTrue(TxConfirmPortMixin.dcd_known(port))
 
 
+
+class TestCopyRetry(unittest.TestCase):
+    def test_mutated_during_iteration_tried_again(self):
+        from ax25.ax25_l3 import link_timing as lt
+
+        class Flaky:
+            calls = 0
+
+            def __iter__(self):
+                Flaky.calls += 1
+                if Flaky.calls < 3:
+                    raise RuntimeError('deque mutated during iteration')
+                return iter([0.5, 0.7])
+        self.assertEqual(lt._copy(Flaky()), [0.5, 0.7])
+
+        class Always:
+            def __iter__(self):
+                raise RuntimeError('deque mutated during iteration')
+        self.assertEqual(lt._copy(Always()), [])
+
 if __name__ == '__main__':
     unittest.main()
