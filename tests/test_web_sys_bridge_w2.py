@@ -10,7 +10,8 @@ the System-Web bridge (web/sys_bridge.py) behind the ActionGate checks 1-7 (web/
 - the audit names 'ui:<name>' and the area, never a value;
 - settings forms (web/sys_forms.py): fields from the schema with the facade's redacted values, a save sends only
   the changed fields; the bridge refuses a field outside the form, a bad value, a redacted or fixed field, a switch
-  turned on, a limit raised and an old version, before the facade; else cfg.set of the area with base_version.
+  turned on, a limit raised and an old version, before the facade; else cfg.patch of only those paths with
+  base_version (CORE-158), never a mark '***'.
 Calls MD<n>xxx, addresses loopback and RFC 5737.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -261,20 +262,25 @@ class FormEnv(W2Env):
         self.area['sys']['enabled'] = True
         self.area['bbs']['enabled'] = False
         self.version = 7
+        # stand-ins of the core's cfg.get / cfg.patch (the real ones: test_web_sys_form_roundtrip_w2p)
+        patcher = mock.patch.dict(queries.QUERIES)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        queries.QUERIES.pop(sys_forms.READ, None)
         queries.query(sys_forms.READ, role='admin', local_only=True, args={'area': str})(
             lambda core, area: {'area': area, 'version': self.version, 'value': copy.deepcopy(self.area)})
-        self.addCleanup(queries.QUERIES.pop, sys_forms.READ, None)
         self.sets = []
 
-        def fake_set(core, area, value, base_version):
-            self.sets.append((area, value, base_version))
-        old = commands.COMMANDS.pop('cfg.set', None)
-        commands.command('cfg.set', role='admin', local_only=True,
-                         args={'area': str, 'value': object, 'base_version': int})(fake_set)
-        self.addCleanup(lambda: commands.COMMANDS.__setitem__('cfg.set', old) if old is not None
-                        else commands.COMMANDS.pop('cfg.set', None))
-        # net_admin's own cfg.set rules belong to DEV-Core (tests there); here only the bridge's rules
-        patcher = mock.patch.dict(net_admin.ARG_RULES, {'cfg.set': lambda args, rec: ''})
+        def fake_patch(core, area, changes, base_version):
+            self.sets.append((area, changes, base_version))
+        patcher = mock.patch.dict(commands.COMMANDS)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        commands.COMMANDS.pop(sys_bridge.FORM_COMMAND, None)
+        commands.command(sys_bridge.FORM_COMMAND, role='admin', local_only=True,
+                         args={'area': str, 'changes': dict, 'base_version': int})(fake_patch)
+        # net_admin's own cfg.patch rules belong to DEV-Core (tests there); here only the bridge's rules
+        patcher = mock.patch.dict(net_admin.ARG_RULES, {sys_bridge.FORM_COMMAND: lambda args, rec: ''})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -327,24 +333,28 @@ class TestForm(FormEnv):
 
 
 class TestFormSave(FormEnv):
-    def test_only_narrower_goes_to_cfg_set_with_the_version(self):
+    def test_only_narrower_goes_to_cfg_patch_with_the_version(self):
         sess = self.admin()
-        shown = {f['path']: f['value'] for f in self.body(self.get_form(sess))['fields']}
         resp = self.save(sess, {'web.sys.max_conn': 8, 'web.sys.enabled': False})
         self.assertEqual(resp.status, 200, resp.body)
         for _ in range(100):
             if self.sets:
                 break
             self.events(sess)
-        area, value, base = self.sets[0]
+        area, changes, base = self.sets[0]
         self.assertEqual((area, base), ('web', 7))
-        self.assertEqual((value['sys']['max_conn'], value['sys']['enabled']), (8, False))
-        self.assertEqual(value['sys']['host'], '***')           # unchanged mark (CORE-135)
-        # everything else as the facade gave it (its redaction marks too: unchanged for cfg.set)
-        self.assertEqual({'web.bbs.' + k: v for k, v in value['bbs'].items() if 'web.bbs.' + k in shown},
-                         {p: v for p, v in shown.items() if p.startswith('web.bbs.')})
+        # only the changed paths below the area - never the rest, never the facade's marks '***' (SECURITY>WEB-80)
+        self.assertEqual(changes, {'sys.max_conn': 8, 'sys.enabled': False})
         line = self.audits()[-1]
-        self.assertEqual((line[3]['act'], line[3]['target'], line[3]['result']), ('ui:cfg.set', 'area=web', 'sent'))
+        self.assertEqual((line[3]['act'], line[3]['target'], line[3]['result']),
+                         ('ui:cfg.patch', 'area=web', 'sent'))
+
+    def test_a_mark_is_never_sent(self):
+        self.assertEqual(sys_forms.patch_changes('web', {'web.sys.max_conn': 8}), {'sys.max_conn': 8})
+        for checked in ({'web.sys.tls_cert': '***'}, {'web.bbs.allowed_hosts': ['a.example', '***']},
+                        {'web.x': {'k': '***'}}, {'bbs_main.x': 1}, {'web': 1}):
+            with self.subTest(checked=checked), self.assertRaises(ValueError):
+                sys_forms.patch_changes('web', checked)
 
     def test_refused_before_the_facade(self):
         sess = self.admin()

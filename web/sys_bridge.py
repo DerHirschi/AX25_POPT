@@ -32,12 +32,13 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
 - Step-up instead of sudo (sketch §5 W2): when the facade answers 403 StepUpRequired the page asks for the
   password and sends it to /api/ui/step_up; the facade checks it like a login (brake, audit step_up with
   via=sysweb). The password is not kept. Same checks 1-7 as a call.
-- No 'reveal' (400): secrets are not shown in System-Web (W2 forms send the mark '***' back = unchanged).
+- No 'reveal' (400): secrets are not shown in System-Web (W2 forms send only the changed paths, never a mark '***').
 - Settings forms (W2, web/sys_forms.py): the fields from the config schema, the values through the facade
   (sys_forms.READ, redacted). A save sends only the changed paths; the bridge checks them (schema group, validate,
   no secret, no redacted field, the form's rule 'off' / 'down' / 'fixed'), reads the area again, refuses when its
-  version is not the one of the page (409 'changed') and sends cfg.set of the area with that base_version - the
-  same checks 1-7 and the same audit as a call ('ui:cfg.set', the area).
+  version is not the one of the page (409 'changed') and sends cfg.patch of only those paths with that
+  base_version (never a mark '***'; CORE-158) - the same checks 1-7 and the same audit as a call ('ui:cfg.patch',
+  the area).
 - Only names with a view (web/sys_views FORMATS) are asked (else 404 'view'): the page gets the view's rows of
   text, never the raw value - also in job_done of a slow query (its 'result' becomes 'view'). So a redacted value
   never reaches code in the browser that expects a number (P137).
@@ -70,9 +71,9 @@ CALL_BODY = ('name', 'args')        # W2: the only keys of a call body (no revea
 # The one config write of System-Web (KOORDINATION>WEB-44): never written here - sent as a facade command (admitted by
 # the ActionGate, checked by the core's net admin rules and its step-up); the guards of the tests allow this one
 # name at this one place only (the routing guards of the tests: no config write in web/)
-FORM_COMMAND = 'cfg.set'
+FORM_COMMAND = 'cfg.patch'
 CALLS = {
-    FORM_COMMAND: 'admin',          # settings form of an area: the whole area with base_version (W2 Web)
+    FORM_COMMAND: 'admin',          # settings form of an area: only the changed paths, base_version (W2 Web)
 }
 CALL_TARGET_KEYS = ('area',)        # the args shown in the audit (names, never values)
 TARGET_MAX = 32                     # characters of a target name in the audit
@@ -341,7 +342,7 @@ class SysBridge:
                                   'fields': fields, 'writable': FORM_COMMAND in self.calls_for(req, entry)}, name)
 
     def form_save(self, req):
-        """ POST: the changed fields of a form -> cfg.set of the area with the version the page showed """
+        """ POST: the changed fields of a form -> cfg.patch of those paths with the version the page showed """
         from web import sys_forms
         gate = self.gate
         if gate is None or FORM_COMMAND not in CALLS:
@@ -352,7 +353,7 @@ class SysBridge:
         body = req.json()
         if not isinstance(body, dict) or any(key not in FORM_BODY for key in body) \
                 or body.get('form') not in sys_forms.FORMS or type(body.get('version')) is not int:
-            gate.audit(req, 'ui:cfg.set', '', 'refused', 'body')
+            gate.audit(req, 'ui:' + FORM_COMMAND, '', 'refused', 'body')
             return json_response({'error': 400, 'key': 'body'}, 400)
         name = body['form']
         area = sys_forms.FORMS[name][0]
@@ -363,17 +364,21 @@ class SysBridge:
         if refused is not None:
             return refused
         if got['version'] != body['version']:
-            gate.audit(req, 'ui:cfg.set', 'area=' + area, 'refused', 'changed')
+            gate.audit(req, 'ui:' + FORM_COMMAND, 'area=' + area, 'refused', 'changed')
             return json_response({'error': 409, 'key': 'changed'}, 409)
         checked, err = sys_forms.check(name, got['value'], body.get('changes'))
         if err is not None:
             status, key, path = err
-            gate.audit(req, 'ui:cfg.set', 'area=' + area, 'refused', key)
+            gate.audit(req, 'ui:' + FORM_COMMAND, 'area=' + area, 'refused', key)
             return json_response({'error': status, 'key': key, 'path': path}, status)
         if not checked:
             return json_response({'ok': True, 'unchanged': True})
-        value = sys_forms.apply(name, got['value'], checked)
-        return self._send(req, entry, FORM_COMMAND, {'area': area, 'value': value, 'base_version': got['version']})
+        try:
+            changes = sys_forms.patch_changes(name, checked)
+        except ValueError:          # fail closed: never a mark '***' or a foreign path to the core
+            gate.audit(req, 'ui:' + FORM_COMMAND, 'area=' + area, 'refused', 'rule')
+            return json_response({'error': 403, 'key': 'rule', 'path': ''}, 403)
+        return self._send(req, entry, FORM_COMMAND, {'area': area, 'changes': changes, 'base_version': got['version']})
 
     def step_up(self, req):
         """ W2: the password once more for the facade's step-up (sketch §5: step-up instead of sudo) """

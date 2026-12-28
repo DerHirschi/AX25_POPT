@@ -2,14 +2,14 @@
 System-Web W2 (PRIO 100, berichte/SKIZZE_SYSWEB_P100.md §4 "Einstellungen: Formulare aus dem Schema", §5 W2;
 KOORDINATION §12 3: Web first, then Security, BBS, the rest): settings forms built from the config schema
 (cfg/cfg_schema.describe) - the fields, their labels, help, types and ranges come from there; the values come
-through the facade (READ, redacted for the network), a change goes back as cfg.set of the whole area with the
-version read (base_version: a change by someone else meanwhile refuses, nothing is written).
+through the facade (READ = cfg.get, redacted for the network: '***' for secrets and addresses), a change goes back
+as cfg.patch of only the changed paths with the version read (base_version: a change by someone else meanwhile
+refuses, nothing is written; WEB>CORE-20/21, CORE-158). A mark '***' is never sent back (SECURITY>WEB-80/87).
 
     form_fields(name, area_value)    -> [field] for the page (secrets never: '***' if set)
     check(name, area_value, changes) -> ({path: normalized value}, None) | (None, (status, key, path))
-    apply(name, area_value, checked) -> the area with the checked changes (a copy)
-The way back to the core (DEV-Core, P100 W2 question: cfg.patch of the changed paths, or cfg.set of the whole area
-once net_admin resolves the marks '***' first) is chosen in web/sys_bridge, not here.
+    patch_changes(name, checked)     -> {path below the area: value} for cfg.patch (never a mark '***')
+The command itself (cfg.patch, sys_bridge.FORM_COMMAND) is sent in web/sys_bridge, not here.
 
 Rules of a form (fail closed, checked here before the facade, which checks again with net_admin):
 - only paths of the form's schema group; at most CHANGES_MAX per save;
@@ -24,7 +24,7 @@ Tk-free, standard library only (Python >= 3.8).
 """
 import copy
 
-READ = 'cfg.view'           # the facade query of a redacted area (DEV-Core, P100 W2 question); one place only
+READ = 'cfg.get'            # the facade query of an area, redacted for the net (CORE-158, WEB>CORE-20); one place
 REDACTED = '***'            # core/ui_port/leaks.REDACTED, cfg_port: '***' sent back = unchanged
 CHANGES_MAX = 64            # changed fields of one save
 
@@ -151,13 +151,23 @@ def check(name: str, area_value, changes, lang: int = 0):
     return out, None
 
 
-def apply(name: str, area_value, checked) -> dict:
-    """ a copy of area_value with the changes of check() """
-    new = copy.deepcopy(area_value)
+def _has_mark(value) -> bool:
+    if isinstance(value, str):
+        return value == REDACTED
+    if isinstance(value, dict):
+        return any(_has_mark(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_mark(v) for v in value)
+    return False
+
+
+def patch_changes(name: str, checked) -> dict:
+    """ the changes of check() as cfg.patch takes them: {'sys.max_conn': 8} (the path below the area). Fail
+    closed: a mark '***' in a value or a path not of the form raises ValueError - nothing is sent """
+    out = {}
     for path, value in checked.items():
-        holder = new
         parts = _parts(name, path)
-        for part in parts[:-1]:
-            holder = holder[part]
-        holder[parts[-1]] = value
-    return new
+        if parts is None or _has_mark(value):
+            raise ValueError('not a change of this form')
+        out['.'.join(parts)] = copy.deepcopy(value)
+    return out

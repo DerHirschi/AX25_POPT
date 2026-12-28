@@ -286,22 +286,23 @@ class TestSystemWeb(unittest.TestCase):
                                                     and name not in self.SETTERS_ALLOWED):
                         found.append((os.path.relpath(path, ROOT), node.lineno, name))
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and \
-                        node.value in ('cfg.set', 'cfg.set_many'):
+                        node.value in ('cfg.set', 'cfg.set_many', 'cfg.patch'):
                     found.append((os.path.relpath(path, ROOT), node.lineno, node.value))
-        # KOORDINATION>WEB-44 (R76, P100 W2): System-Web's settings form SENDS cfg.set as a facade command - the
-        # one name at the one place web/sys_bridge.FORM_COMMAND; the way is checked below (never a direct write)
+        # KOORDINATION>WEB-44 (R76, P100 W2): System-Web's settings form SENDS cfg.patch (CORE-158) as a facade
+        # command - the one name at the one place web/sys_bridge.FORM_COMMAND; the way is checked below (never a
+        # direct write); cfg.set / cfg.set_many stay refused everywhere in web/
         allowed = self.form_command_place()
         self.assertEqual([f for f in found if (f[0], f[1]) != allowed], [])
 
     @staticmethod
     def form_command_place():
-        """ (file, line) of FORM_COMMAND = 'cfg.set' in web/sys_bridge.py, or None """
+        """ (file, line) of FORM_COMMAND = 'cfg.patch' in web/sys_bridge.py, or None """
         path = os.path.join(ROOT, 'web', 'sys_bridge.py')
         with open(path, encoding='utf-8') as f:
             tree = ast.parse(f.read())
         for node in tree.body:
             if isinstance(node, ast.Assign) and [getattr(t, 'id', '') for t in node.targets] == ['FORM_COMMAND'] \
-                    and isinstance(node.value, ast.Constant) and node.value.value == 'cfg.set':
+                    and isinstance(node.value, ast.Constant) and node.value.value == 'cfg.patch':
                 return os.path.join('web', 'sys_bridge.py'), node.value.lineno
         return None
 
@@ -309,6 +310,7 @@ class TestSystemWeb(unittest.TestCase):
         """ KOORDINATION>WEB-44: the only config write of web/ goes facade + ActionGate (+ the core's net admin
         rules and step-up): admitted as admin, then sent as a 'call' of the remote GUI API - no writer in web/ """
         from web import sys_bridge
+        self.assertEqual(sys_bridge.FORM_COMMAND, 'cfg.patch')    # only the changed paths, never a whole area
         self.assertEqual(sys_bridge.CALLS.get(sys_bridge.FORM_COMMAND), 'admin')
         with open(os.path.join(ROOT, 'web', 'sys_bridge.py'), encoding='utf-8') as f:
             src = f.read()

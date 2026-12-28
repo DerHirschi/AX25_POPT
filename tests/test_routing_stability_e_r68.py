@@ -211,15 +211,16 @@ class TestNoRemoteWay(unittest.TestCase):
 
     def test_system_web_writes_no_config(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        bad = ('set_routing_cfg', "'cfg.set'", '"cfg.set"', 'routing_cfg(', 'stability')
+        bad = ('set_routing_cfg', "'cfg.set'", '"cfg.set"', "'cfg.patch'", '"cfg.patch"', 'routing_cfg(',
+               'stability')
         for path in glob.glob(os.path.join(root, 'web', '**', '*.py'), recursive=True):
             with open(path, encoding='utf-8') as f:
                 text = f.read()
             if os.path.relpath(path, root) == os.path.join('web', 'sys_bridge.py'):
-                # KOORDINATION>WEB-44 (R76, P100 W2): the settings form SENDS cfg.set as a facade command - one
+                # KOORDINATION>WEB-44 (R76, P100 W2): the settings form SENDS cfg.patch as a facade command - one
                 # line, FORM_COMMAND; its way (ActionGate, facade 'call') checks test_proto_routing_stability_e_tw
-                self.assertEqual(text.count("FORM_COMMAND = 'cfg.set'"), 1)
-                text = text.replace("FORM_COMMAND = 'cfg.set'", '')
+                self.assertEqual(text.count("FORM_COMMAND = 'cfg.patch'"), 1)
+                text = text.replace("FORM_COMMAND = 'cfg.patch'", '')
             for word in bad:
                 with self.subTest(file=os.path.relpath(path, root), word=word):
                     self.assertNotIn(word, text)
