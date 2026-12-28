@@ -36,6 +36,8 @@ class SlowClient:
     def __init__(self, versions=None):
         self.versions = dict(versions or {})
         self.sync, self.pending, self.asked, self.calls = [], [], [], []
+        self.last_secret = False        # SECURITY>GUI-2-23: the client's mark of the last answer
+        self._gen = 1
 
     def snapshot_version(self, name):
         return self.versions.get(name, 0)
@@ -203,6 +205,35 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
         self.assertEqual(len(kept), 3)
         from gui.guiMain.ui_query_cache import args_key
         self.assertEqual([k[1] for k in kept], [args_key({'ch_id': c}) for c in (2, 3, 4)])    # the oldest went
+
+    def test_secret_answer_never_kept(self):
+        """ SECURITY>GUI-2-23: a secret answer read twice - the second read goes to the core again """
+        self.client.last_secret = True
+        self.read()
+        self.read()
+        self.assertEqual(len(self.client.sync), 2)
+
+    def test_unmarked_answer_never_kept(self):
+        del self.client.last_secret                     # an older client: no mark - counts as a secret
+        self.read()
+        self.read()
+        self.assertEqual(len(self.client.sync), 2)
+
+    def test_secret_refresh_answer_dropped(self):
+        self.read()
+        with self.later(self.ua.QUERY_FRESH_S + 1):
+            self.read()
+        self.client.last_secret = True                  # the new answer is a secret now (admin, plain transport)
+        self.client.poll()
+        self.read()
+        self.assertEqual(len(self.client.sync), 2)      # not kept: asked of the core
+
+    def test_new_generation_forgets(self):
+        """ reconnect / resume / lost (the client's login generation) """
+        self.read()
+        self.client._gen += 1
+        self.read()
+        self.assertEqual(len(self.client.sync), 2)
 
     def test_args_kept_apart(self):
         self.read('channel', ch_id=1)

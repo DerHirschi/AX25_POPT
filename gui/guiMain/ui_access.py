@@ -582,13 +582,30 @@ def _forget_queries(client):
         client.__dict__.pop('_gui_queries', None)
 
 
+def _plain_answer(client) -> bool:
+    """ SECURITY>GUI-2-23: only an answer the client marked as no secret is kept. Contract with DEV-Web: the client
+        sets last_secret (bool) for the answer query() just returned, and before it calls the done of a query_async.
+        Without the mark (an older client, another form) it counts as a secret - kept never (fail-closed): a kept
+        plain answer would pass the core's P137 check (step-up, transport, role) on its next read """
+    return getattr(client, 'last_secret', None) is False
+
+
+def _queries_of(client) -> dict:
+    """ the kept answers of THIS login of the client: a new generation (lost, reconnect, resume) forgets them """
+    gen = getattr(client, '_gen', None)
+    if client.__dict__.get('_gui_queries_gen', gen) != gen:
+        client.__dict__.pop('_gui_queries', None)
+    client.__dict__['_gui_queries_gen'] = gen
+    return client.__dict__.setdefault('_gui_queries', {})
+
+
 def _query_kept(owner, client, name: str, args: dict):
     """ the kept answer of a query in the remote GUI's Tk thread ((True, value)), a fetch behind an old one; (False,
         None): read it the old way (first read, locally, another thread) """
     if not remote(owner) or threading.current_thread() is not threading.main_thread():
         return False, None
     from gui.guiMain.ui_query_cache import args_key
-    kept = client.__dict__.setdefault('_gui_queries', {})
+    kept = _queries_of(client)
     key = (name, args_key(args))
     hit = kept.get(key)
     if hit is None:
@@ -605,6 +622,9 @@ def _query_kept(owner, client, name: str, args: dict):
             return              # forgotten meanwhile (a command, a new login): the next read asks again
         # WEB>GUI-2-12 SOLL 1: a failed fetch keeps its 'sent' - asked again only after QUERY_PENDING_MAX_S, not in
         # every tasker round of a core that refuses (429, QueryRefused)
+        if ok and not _plain_answer(client):
+            mine.pop(key, None)     # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
+            return
         mine[key] = (time.monotonic(), answer, 0.0) if ok else (entry[0], entry[1], time.monotonic())
     kept[key] = (stamp, value, now)
     if core_query_async(owner, name, done, **args) <= 0:
@@ -616,7 +636,9 @@ def _query_kept(owner, client, name: str, args: dict):
 def _query_keep(owner, client, name: str, args: dict, value):
     if remote(owner) and threading.current_thread() is threading.main_thread():
         from gui.guiMain.ui_query_cache import args_key
-        kept = client.__dict__.setdefault('_gui_queries', {})
+        if not _plain_answer(client):
+            return                  # SECURITY>GUI-2-23: secret or unmarked - asked of the core again next time
+        kept = _queries_of(client)
         key = (name, args_key(args))
         kept.pop(key, None)
         kept[key] = (time.monotonic(), value, 0.0)
@@ -765,7 +787,8 @@ def note_command_refused(client, name: str, why) -> None:
         client.__dict__.setdefault('_gui_cmd_refused', set()).add(name)
 
 
-PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries')
+PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries',
+             '_gui_queries_gen')
 
 
 def forget_login(client):
