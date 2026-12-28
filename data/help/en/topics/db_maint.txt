@@ -1,0 +1,24 @@
+# PoPT CLI help (db_maint, en) - lines <= 79, see data/help/README.txt
+@short Database care: nightly backup, check, retention
+@see STAT
+The nightly job cares for the database (Settings > Database > Nightly job),
+default value in brackets. It reads the values anew every night.
+ Time (03:30): time of the nightly job, HH:MM.
+ Nightly backup (off): backs up the database every night.
+ Backup folder (empty = data/backup): absolute path.
+ Daily backups kept (3, 1-365), Weekly backups kept (2, 1-104): the job
+   deletes older backups.
+ Weekly check (on) on the Check day (Sunday): checks the database once a
+   week.
+ Keep connection history (days, 0 = always) (365, 0-36500): the nightly
+   job deletes older entries.
+ Keep log of held mails (days, 0 = always) (90, 0-3650): the same for the
+   log of held BBS mails.
+ Clean up network inventory (on): deletes old entries of the network
+   inventory after its retention times.
+ Measure peer parameters (on): PoPT estimates the AX.25 parameters of each
+   peer (T1, T3, N2, MaxFrame, Paclen) from the traffic it hears and keeps
+   them; nothing is sent for it. Off: nothing is measured any more, what
+   is kept stays and can be deleted in the station info.
+ Peer parameters at most (entries) (5000, 100-50000): when the table is
+   full, the station not heard for the longest time is dropped.

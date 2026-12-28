@@ -1,0 +1,25 @@
+# PoPT CLI-Hilfe (db_maint, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Datenbank-Pflege: nächtliche Sicherung, Prüfung, Aufbewahrung
+@see STAT
+Der Nachtjob pflegt die Datenbank (Einstellungen › Datenbank › Nachtjob),
+Werkswert in Klammern. Er liest die Werte jede Nacht neu.
+ Uhrzeit (03:30): Zeit des Nachtjobs, HH:MM.
+ Nächtliche Sicherung (aus): sichert die Datenbank jede Nacht.
+ Sicherungsordner (leer = data/backup): absoluter Pfad.
+ Tägliche Sicherungen behalten (3, 1-365), Wöchentliche Sicherungen
+   behalten (2, 1-104): ältere Sicherungen löscht der Job.
+ Wöchentliche Prüfung (ein) am Prüftag (Sonntag): prüft die Datenbank
+   einmal je Woche.
+ Verbindungsverlauf aufbewahren (Tage, 0 = immer) (365, 0-36500): ältere
+   Einträge löscht der Nachtjob.
+ Protokoll gehaltener Mails aufbewahren (Tage, 0 = immer) (90, 0-3650):
+   ebenso für das Protokoll der gehaltenen BBS-Mails.
+ Netz-Inventar aufräumen (ein): löscht alte Einträge des Netz-Inventars
+   nach dessen Fristen.
+ Gegenstation-Parameter messen (ein): PoPT schätzt aus dem mitgehörten
+   Verkehr je Gegenstation die AX.25-Parameter (T1, T3, N2, MaxFrame,
+   Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: Es wird
+   nichts mehr gemessen, Gemerktes bleibt und lässt sich in der
+   Stationsinfo löschen.
+ Gegenstation-Parameter höchstens (Einträge) (5000, 100-50000): ist die
+   Tabelle voll, fällt die am längsten nicht gehörte Station heraus.
