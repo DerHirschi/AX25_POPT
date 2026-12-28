@@ -655,6 +655,11 @@ def _nogui_reason(runtime, why, info) -> str:
         return ''
     if why == getattr(runtime, 'NO_ADMIN', None):
         return nm.NO_ADMIN
+    if why == getattr(runtime, 'NOT_ON', None):
+        return nm.OFF
+    busy = str(getattr(runtime, 'PORT_BUSY', '') or '')
+    if busy and why == busy.format(port=info.get('port')):
+        return nm.PORT_BUSY
     if why == getattr(runtime, 'ALREADY_ON', None):
         return info.get('problem') or why
     return str(why)
@@ -666,6 +671,8 @@ def _headless_ready(info, runtime) -> str:
     from gui.remote_connect import nogui_model as nm
     if not nm.usable(info):
         return info.get('problem') or nm.OFF
+    if runtime is not None and hasattr(runtime, 'headless_ready'):
+        return _nogui_reason(runtime, runtime.headless_ready(), info)       # DEV-Core CORE-180: one check
     if runtime is not None and hasattr(runtime, 'admin_login_exists'):
         admin = runtime.admin_login_exists()
     else:

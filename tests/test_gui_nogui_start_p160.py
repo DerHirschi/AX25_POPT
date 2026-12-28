@@ -399,6 +399,17 @@ class TestPoPT(StoreCase):
         with mock.patch('UserDB.rights_manager.gui_admins', return_value=frozenset()):
             self.assertEqual(PoPT._headless_ready(info(), None), nm.NO_ADMIN)      # without the layer
 
+    def test_ready_through_the_layer(self):
+        """ CORE-180: the layer's headless_ready() is the one check; its reasons get the own texts """
+        rt = NS(headless_ready=lambda: '', NOT_ON='off in the settings', NO_ADMIN='no admin',
+                PORT_BUSY='port {port} busy', ALREADY_ON='already on')
+        self.assertEqual(PoPT._headless_ready(info(), rt), '')
+        for why, want in (('no admin', nm.NO_ADMIN), ('port 10093 busy', nm.PORT_BUSY),
+                          ('off in the settings', nm.OFF), ('TLS key file unreadable', 'TLS key file unreadable')):
+            with self.subTest(why=why):
+                rt.headless_ready = lambda why=why: why
+                self.assertEqual(PoPT._headless_ready(info(), rt), want)
+
     def test_offer_wraps_the_runtime_layer(self):
         runtime = Runtime(problems={nm.STORED: Runtime.ALREADY_ON, nm.LOOPBACK: Runtime.NO_ADMIN})
         runtime.effective_area = lambda area, v: dict(area, host='127.0.0.1') if v == nm.LOOPBACK else area
@@ -441,6 +452,43 @@ class TestPoPT(StoreCase):
         self.assertIn('bind: in use', '\n'.join(logs.output))
         self.assertIn('Start it with GUI', '\n'.join(logs.output))
         shutdown.request.assert_called_once()
+
+
+try:
+    from web import gui_runtime as GR
+except ImportError:         # a build before CORE-180
+    GR = None
+
+
+@unittest.skipUnless(GR is not None, 'web/gui_runtime (DEV-Core CORE-180) not in this build')
+class TestWithTheCoreLayer(unittest.TestCase):
+    """ the real layer: its reasons reach the start choice as the own texts """
+
+    def setUp(self):
+        GR.reset_for_tests()
+        self.addCleanup(GR.reset_for_tests)
+
+    def web(self, **kw):
+        return {'gui': dict({'enabled': True, 'host': '127.0.0.1', 'port': 10093}, **kw)}
+
+    def test_reasons_mapped(self):
+        inf = info(host='127.0.0.1')
+        cases = ((GR.headless_ready(self.web(), admin_ok=False), nm.NO_ADMIN),
+                 (GR.headless_ready(self.web(), admin_ok=True, in_use=lambda _h, _p: True), nm.PORT_BUSY),
+                 (GR.headless_ready(self.web(enabled=False), admin_ok=True), nm.OFF),
+                 (GR.headless_ready(self.web(), admin_ok=True, in_use=lambda _h, _p: False), ''))
+        for why, want in cases:
+            with self.subTest(why=why):
+                self.assertEqual(PoPT._nogui_reason(GR, why, inf), want)
+        self.assertEqual(PoPT._nogui_reason(GR, GR.choice_problem(nm.STORED, self.web(), admin_ok=True),
+                                            info(problem='bad')), 'bad')
+        self.assertEqual(GR.choice_problem(nm.LOOPBACK, self.web(enabled=False), admin_ok=True), '')
+        self.assertEqual((GR.STORED, GR.LOOPBACK), (nm.STORED, nm.LOOPBACK))
+
+    def test_effective_area_for_the_addresses(self):
+        area = GR.effective_area({'enabled': False, 'host': '192.0.2.10', 'port': 10094}, nm.LOOPBACK)
+        got = nm.info_of(dict(area, enabled=True), '', tls=False)
+        self.assertEqual(nm.addresses(got['host'], got['port']), ['127.0.0.1:10094'])
 
 
 if __name__ == '__main__':
