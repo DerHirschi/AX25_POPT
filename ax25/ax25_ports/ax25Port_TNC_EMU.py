@@ -143,33 +143,24 @@ class TNC_EMU_TCP_SRV(_EmuKissRx, AX25Port):
 
     def close_device(self):
         self._loop_is_running = False
+        # PRIO 157: the service registered in init() leaves the security schema with the listener (a reinit or a
+        # closed port left a stale line before); only when this port had registered it
+        if getattr(self, 'device_is_running', False):
+            try:
+                get_security().unregister_service(SEC_SERVICE, port_id=self.port_id)
+            except Exception as e:     # noqa: BLE001 - closing goes on
+                log_close_error(self.port_id, e)
+        self.device_is_running = False
         if self.device is None:
-            self.device_is_running = False
             return
-        try:
-            # Deactivate KISS Mode on TNC
-            """
-            if self.kiss.is_enabled:
-                self.device.sendall(self.kiss.device_kiss_end())
-            """
-            # self.device.shutdown(socket.SHUT_RDWR)
-            if self._tnc_emu_connection is not None:
-                self._tnc_emu_connection.close()
-            self.device.close()
-        except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-            log_close_error(self.port_id, e)
-            self.device_is_running = False
-            if self.device is not None:
-                try:
-                    self.device.close()
-                except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-                    log_close_error(self.port_id, e)
-                    return
-        finally:
-            self.device_is_running = False
-            if self.device is not None:
-                self.device.close()
-            # print("KISS TCP FINALLY")
+        # client session first, then the listener; each one closed once (before: up to three times)
+        for sock in (getattr(self, '_tnc_emu_connection', None), self.device):
+            if sock is None:
+                continue
+            try:
+                sock.close()
+            except (OSError, AttributeError) as e:
+                log_close_error(self.port_id, e)
 
     def set_kiss_parm(self):
         """ nothing to set: this port is the TNC, the client (host program) sets the KISS parameters (B-0458) """
