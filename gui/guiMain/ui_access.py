@@ -573,6 +573,8 @@ def core_query(owner, name: str, /, **args):
 # a read after a write never shows the value from before it. Locally and in other threads: as before.
 QUERY_FRESH_S = 2.0
 QUERY_PENDING_MAX_S = 15.0      # a fetch without its answer - or a failed one (no hammering) - waits this long
+REFRESH_MAX = 2                 # WEB>GUI-2-16: refreshes in flight at once - below async_gate.KEEP_FREE (the places
+                                # the gate leaves to direct query_async callers); the rest waits for a later read
 QUERIES_KEPT_MAX = 256          # (name, args) kept per login; beyond it the oldest go (paging, filters, calls)
 COMMAND_WAYS = ('call', 'call_async')
 
@@ -638,11 +640,28 @@ def _query_kept(owner, client, name: str, args: dict):
             mine.pop(key, None)     # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
             return
         mine[key] = (time.monotonic(), answer, 0.0)
+    flying = client.__dict__.setdefault('_gui_refreshing', {})
+    for k in [k for k, t in flying.items() if now - t >= QUERY_PENDING_MAX_S]:
+        del flying[k]           # a done that never came (lost): no longer counted
+    if len(flying) >= REFRESH_MAX:
+        return True, value      # the old answer; this one is refreshed at a later read
     kept[key] = (stamp, value, now)
+    flying[key] = now
+    done = _counted(client, key, done)
     if _refresh_marked(owner, client, name, args, done) <= 0:
+        flying.pop(key, None)
         kept[key] = (stamp, value, 0.0)
         return False, None      # no asynchronous path: the old way
     return True, value
+
+
+def _counted(client, key, done):
+    def counted(ok, error, result):
+        mine = client.__dict__.get('_gui_refreshing')
+        if mine is not None:
+            mine.pop(key, None)
+        done(ok, error, result)
+    return counted
 
 
 def _refresh_marked(owner, client, name: str, args: dict, done) -> int:
@@ -823,7 +842,7 @@ def note_command_refused(client, name: str, why) -> None:
 
 
 PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries',
-             '_gui_queries_gen')
+             '_gui_queries_gen', '_gui_refreshing')
 
 
 def forget_login(client):

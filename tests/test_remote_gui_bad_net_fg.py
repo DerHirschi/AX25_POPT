@@ -250,6 +250,35 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
         self.read('a')
         self.assertEqual(len(self.client.sync), n + 1)  # a asked of the core again
 
+    def test_refreshes_in_flight_bounded(self):
+        """ WEB>GUI-2-16: the refreshes pass the gate - at most REFRESH_MAX at once, the rest waits """
+        names = [f'q{i}' for i in range(5)]
+        for n in names:
+            self.read(n)
+        with self.later(self.ua.QUERY_FRESH_S + 1):
+            for n in names:
+                value, took = self.read(n)
+                self.assertLess(took, 0.1)              # every read: the old answer at once
+        self.assertEqual(len(self.client.asked), self.ua.REFRESH_MAX)
+        self.client.poll()                              # those answered: places free again
+        with self.later(self.ua.QUERY_FRESH_S + 1):
+            for n in names:
+                self.read(n)
+        self.assertEqual(len(self.client.asked), 2 * self.ua.REFRESH_MAX)
+        self.assertEqual(len(self.client.sync), 5)      # never a round trip for those
+
+    def test_lost_refresh_stops_counting(self):
+        for n in ('a', 'b', 'c'):
+            self.read(n)
+        with self.later(self.ua.QUERY_FRESH_S + 1):
+            for n in ('a', 'b', 'c'):
+                self.read(n)
+        self.assertEqual(len(self.client.asked), 2)
+        self.client.pending.clear()                     # their done never comes
+        with self.later(self.ua.QUERY_PENDING_MAX_S + self.ua.QUERY_FRESH_S + 2):
+            self.read('c')
+        self.assertEqual(self.client.asked[-1], 'c')
+
     def test_new_generation_forgets(self):
         """ reconnect / resume / lost (the client's login generation) """
         self.read()
