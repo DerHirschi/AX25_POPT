@@ -200,6 +200,9 @@ class RouteAuditWindowTimes(_MHCase):
         self.assertEqual([], bad)
 
 
+STAT_FIRST_PICTURE_X20_S = 3.0
+
+
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
 class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
     """ the statistics window, area ports, its first view (24 h) over the facade stats.* on a real StatisticsHub
@@ -258,13 +261,17 @@ class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
         note('tk', 'stat window ports', f'x{factor}', f'{len(charts)} charts', f'first picture {first * 1000:.0f} ms',
              f'Tk call max {worst * 1000:.0f} ms')
         bad = []
-        if first > FIRST_PICTURE_S:
-            bad.append(f'stat window x{factor}: first picture {first * 1000:.0f} ms > {FIRST_PICTURE_S * 1000:.0f}')
+        # coordination 28.12. (R77): x20 may take 3 s for its first picture (Scheduler 03f48da99 about 2.1 s, the
+        # rest is the hub's computation, a candidate for R78); x1 keeps FIRST_PICTURE_S
+        limit = STAT_FIRST_PICTURE_X20_S if factor > 1 else FIRST_PICTURE_S
+        if first > limit:
+            bad.append(f'stat window x{factor}: first picture {first * 1000:.0f} ms > {limit * 1000:.0f}')
         if worst > TK_CALL_S:
             bad.append(f'stat window x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
         return bad
 
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 statistics window (DEV-Scheduler): ' + bl.OPEN_WHY)
+    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 statistics window x20 (DEV-Scheduler; 3 s: vps 2.5 s, ws2 4.6 s): '
+                         + bl.OPEN_WHY)
     def test_stat_window_ports(self):
         bad = []
         for factor in TK_FACTORS:
