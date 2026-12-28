@@ -423,6 +423,7 @@ INVENTORY = {
     'routing.health_state': 'Q:operator:local',
     'routing.history': 'Q:operator:local',
     'routing.ip_ping': 'C:operator:local',
+    'routing.l4_calls': 'Q:operator:local',
     'routing.l4_connect': 'C:operator:local',
     'routing.link_addresses': 'Q:admin:admin',
     'routing.link_delete': 'C:admin:admin',
