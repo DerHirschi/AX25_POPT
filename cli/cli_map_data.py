@@ -7,53 +7,44 @@ Rules that this module holds:
   * Fail closed: an access is shown to other users only when the sysop set it 'public' in station_info. A missing
     entry, an unknown key or anything unreadable means 'home network only'.
   * Never an address from the configuration (bind address, parm_PortParm, axip_add, peer axip): the only address
-    MAP prints is the text the sysop typed into station_info 'addr', and only when addr_ok() takes it.
+    MAP prints is the text the sysop typed into station_info 'addr', and only in the form public_addr() gives.
   * Foreign text (QTH and locator from the UserDB, port names, calls) goes through safe_text(): 7-bit ASCII,
     no control characters, cut to its column.
 """
-import ipaddress
-import re
 import time
 
 from cli.cli_status_fmt import ascii_only
+from fnc import pub_addr
 from fnc.loc_fnc import compass_point, is_valid_locator, locator_bearing, locator_distance
 from fnc.str_fnc import convert_umlaute_to_ascii
 
-ADDR_MAX = 64                       # characters of a sysop address text
+ADDR_MAX = pub_addr.MAX_LEN         # characters of a sysop address text
 BRAKE_S = 10.0                      # F2: at most one MAP per connection in this many seconds
 
-# access keys in display order; telnet/axip/mcast/ip get '.<port id or server name>' appended
+# access keys in display order (no dots: they are one step of a config path, station_info.access.<key>.public);
+# telnet/axip/mcast/ip get '_<port id or server name>' appended, a '.' of a server name written as '_'
 ACCESS_LABELS = (
     ('telnet', 'Telnet'),
     ('axip', 'AXIP'),
     ('mcast', 'MCast'),
-    ('web.bbs', 'Web BBS'),
-    ('web.sys', 'System-Web'),
-    ('web.gui', 'Remote GUI'),
-    ('ftp.lan', 'FTP (LAN)'),
-    ('mail.pop3', 'POP3'),
-    ('mail.nntp', 'NNTP'),
-    ('mail.smtp', 'SMTP'),
+    ('web_bbs', 'Web BBS'),
+    ('web_sys', 'System-Web'),
+    ('web_gui', 'Remote GUI'),
+    ('ftp_lan', 'FTP (LAN)'),
+    ('mail_pop3', 'POP3'),
+    ('mail_nntp', 'NNTP'),
+    ('mail_smtp', 'SMTP'),
     ('aprs_srv', 'APRS server'),
     ('ip', 'NET/ROM IP'),
 )
+_NUMBERED = ('telnet', 'axip', 'mcast', 'ip')
 _LABEL = dict(ACCESS_LABELS)
 _ORDER = {key: i for i, (key, _label) in enumerate(ACCESS_LABELS)}
 
-# host names that only live in a home network (RFC 6762 .local, RFC 8375 home.arpa, router names)
+# host names that only live in a home network (RFC 6762 .local, RFC 8375 home.arpa, router names): pub_addr takes
+# them as names with a TLD, MAP refuses them in addition
 LAN_NAME_ENDS = ('.local', '.lan', '.home', '.arpa', '.internal', '.intranet', '.box', '.corp', '.private',
-                 '.localdomain')
-LAN_NAMES = ('localhost',)
-
-# never shown: the private nets of core.security.config.PRIVATE_NETS plus what is no public address either
-_BLOCKED_NETS = tuple(ipaddress.ip_network(net) for net in (
-    '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
-    '192.168.0.0/16', '224.0.0.0/4', '240.0.0.0/4',
-    '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'))
-
-_V4_LIKE = re.compile(r'(?<![0-9A-Za-z.])\d+(?:\.\d+)+(?![0-9A-Za-z])')
-_V6_LIKE = re.compile(r'[0-9A-Fa-f.%]*:[0-9A-Fa-f.:%]*:[0-9A-Fa-f.:%]*')
-_WORD = re.compile(r'[A-Za-z0-9.-]+')
+                 '.localdomain', '.localhost')
 
 
 # ---------------------------------------------------------------------------
@@ -75,79 +66,44 @@ def safe_text(text, width: int = 0) -> str:
 # ---------------------------------------------------------------------------
 # the sysop's public address text
 
-def _ip_blocked(text: str) -> bool:
-    """ True if text is an IP address of a blocked net, or no canonical address at all (fail closed) """
-    host = text.strip('[]')
-    if '%' in host:
-        return True                                 # a zone id only exists on link-local addresses
+def public_addr(text) -> str:
+    """ the sysop's address text as it may be shown, '' if it may not: the shared positive list fnc/pub_addr
+    (SECURITY>KOORDINATION-716 MUSS 1: a global unicast IP or a host name with TLD, optional port, at most 80
+    printable ASCII characters, every error refused) with IPv6 and without required port, and no home network
+    host name. Checked when the sysop saves it and again before every output. """
     try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    if addr.version == 4 and str(addr) != host:
-        return True                                 # '010.0.0.5' and friends: never guess
-    mapped = getattr(addr, 'ipv4_mapped', None)
-    if mapped is not None:
-        addr = mapped
-    if addr.version == 4 and str(addr) == '255.255.255.255':
-        return True
-    return any(addr.version == net.version and addr in net for net in _BLOCKED_NETS)
-
-
-def addr_ok(text, own_hosts=()) -> bool:
-    """ True if the sysop's address text may be shown: printable ASCII, at most ADDR_MAX characters, no IP
-    address of a home/loopback/link-local/CGNAT/multicast net, no address that is not written canonically, no
-    bare number long enough to be an IP address, no home network host name and none of own_hosts (the bind
-    addresses of the station's listeners). Anything else, also any error: False. """
-    try:
-        if not isinstance(text, str) or not text or len(text) > ADDR_MAX:
-            return False
-        if any(not (' ' <= c <= '~') for c in text):
-            return False
-        low = text.lower()
-        own = {str(h).strip('[]').lower() for h in own_hosts if h}
-        own.discard('')
-        own.discard('0.0.0.0')
-        own.discard('::')
-        for match in _V6_LIKE.finditer(text):
-            token = match.group(0).strip('.')
-            if token.count(':') >= 2 and _ip_blocked(token):
-                return False
-        for match in _V4_LIKE.finditer(text):
-            if _ip_blocked(match.group(0)):
-                return False
-        for word in _WORD.findall(low):
-            word = word.strip('.-')
-            if word.isdigit() and len(word) > 5:
-                return False                        # '3232235777': an IPv4 address as one number
-            if word.startswith('0x'):
-                return False                        # '0xc0a80701': the same in hex
-            if word in LAN_NAMES or word.endswith(LAN_NAME_ENDS) or word.endswith('.localhost'):
-                return False
-            if word in own:
-                return False
-        return True
+        value = pub_addr.check(text, need_port=False, ipv6=True)
+        if not value:
+            return ''
+        host = value.rsplit(':', 1)[0] if not value.endswith(']') and value.count(':') == 1 else value
+        if host.lower().endswith(LAN_NAME_ENDS):
+            return ''
+        return value
     except Exception:       # noqa: BLE001 - a check that breaks shows nothing
-        return False
+        return ''
+
+
+def addr_ok(text) -> bool:
+    return bool(public_addr(text))
 
 
 # ---------------------------------------------------------------------------
 # accesses
 
 def access_label(key: str) -> str:
-    """ 'telnet.3' -> 'Telnet [3]', 'ip.pop3' -> 'NET/ROM IP pop3', 'web.bbs' -> 'Web BBS' """
+    """ 'telnet_3' -> 'Telnet [3]', 'ip_web_bbs' -> 'NET/ROM IP web.bbs', 'web_bbs' -> 'Web BBS' """
     if key in _LABEL:
         return _LABEL[key]
-    base, _dot, rest = key.partition('.')
+    base, _sep, rest = key.partition('_')
     if base in ('telnet', 'axip', 'mcast'):
         return '{} [{}]'.format(_LABEL[base], rest)
     if base == 'ip':
-        return '{} {}'.format(_LABEL['ip'], rest)
+        return '{} {}'.format(_LABEL['ip'], rest.replace('_', '.'))
     return key
 
 
 def _order(key: str):
-    base = key if key in _ORDER else key.partition('.')[0]
+    base = key if key in _ORDER else key.partition('_')[0]
     return _ORDER.get(base, len(_ORDER)), key
 
 
@@ -160,25 +116,25 @@ def accesses(port_cfgs=None, web_cfg=None, ft_cfg=None, mail_cfg=None, aprs_srv_
             continue
         typ = str(cfg.get('parm_PortTyp', '') or '')
         if typ == 'TELNET':
-            rows.append(('telnet.{}'.format(port_id), True))
+            rows.append(('telnet_{}'.format(port_id), True))
         elif typ == 'AXIP':
             base = 'mcast' if cfg.get('parm_axip_Multicast') else 'axip'
-            rows.append(('{}.{}'.format(base, port_id), True))
+            rows.append(('{}_{}'.format(base, port_id), True))
     for area in ('bbs', 'sys', 'gui'):
         area_cfg = (web_cfg or {}).get(area) if isinstance(web_cfg, dict) else None
         if isinstance(area_cfg, dict):
-            rows.append(('web.' + area, bool(area_cfg.get('enabled'))))
+            rows.append(('web_' + area, bool(area_cfg.get('enabled'))))
     if isinstance(ft_cfg, dict) and 'ftp_lan_enabled' in ft_cfg:
-        rows.append(('ftp.lan', bool(ft_cfg.get('ftp_lan_enabled'))))
+        rows.append(('ftp_lan', bool(ft_cfg.get('ftp_lan_enabled'))))
     for name in ('pop3', 'nntp', 'smtp'):
         srv = (mail_cfg or {}).get(name) if isinstance(mail_cfg, dict) else None
         if isinstance(srv, dict):
-            rows.append(('mail.' + name, bool(srv.get('on'))))
+            rows.append(('mail_' + name, bool(srv.get('on'))))
     if isinstance(aprs_srv_cfg, dict):
         rows.append(('aprs_srv', bool(aprs_srv_cfg.get('on'))))
     for name, srv in sorted((ip_servers or {}).items()):
         if isinstance(srv, dict):
-            rows.append(('ip.{}'.format(name), bool(srv.get('on'))))
+            rows.append(('ip_{}'.format(str(name).replace('.', '_')), bool(srv.get('on'))))
     return sorted(rows, key=lambda row: _order(row[0]))
 
 
@@ -194,16 +150,16 @@ def public_of(station_info, key: str):
         return False, ''
 
 
-def access_rows(rows, station_info, sysop: bool, own_hosts=()) -> list:
+def access_rows(rows, station_info, sysop: bool) -> list:
     """ rows of accesses() -> [{key, label, on, public, addr}] for the output. Other users only get public
-    accesses that are on; the sysop gets all. addr is '' unless the text passes addr_ok(). """
+    accesses that are on; the sysop gets all. addr is the public_addr() form of the text, '' if it fails. """
     out = []
     for key, on in rows:
         public, addr = public_of(station_info, key)
         if not sysop and not (public and on):
             continue
         out.append(dict(key=key, label=access_label(key), on=bool(on), public=public,
-                        addr=addr if public and addr_ok(addr, own_hosts) else ''))
+                        addr=public_addr(addr) if public else ''))
     return out
 
 

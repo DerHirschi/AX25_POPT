@@ -4,6 +4,7 @@ P159 (KOORDINATION>WEB-48/49) step 1: the pure data part of MAP (cli/cli_map_dat
 Example addresses only from RFC 5737 / RFC 3849 and example.org, ports from 10093.
 """
 import unittest
+from unittest import mock
 
 from cli import cli_map_data as md
 from fnc.loc_fnc import compass_point, locator_bearing
@@ -57,33 +58,32 @@ class TestSafeText(unittest.TestCase):
         self.assertEqual(md.safe_text('中'), '?')
 
 
-class TestAddrOk(unittest.TestCase):
+class TestPublicAddr(unittest.TestCase):
+    """ SECURITY>KOORDINATION-716 MUSS 1: the shared positive list fnc/pub_addr plus no home network name """
 
     def test_public_texts_pass(self):
-        for text in ('telnet.example.org:10094', 'https://bbs.example.org', '203.0.113.10 (udp 10093)',
-                     '[2001:db8::1]:10094', 'axip.example.net', '198.51.100.7:10095'):
+        for text, shown in (('telnet.example.org:10094', 'telnet.example.org:10094'),
+                            (' BBS.Example.org ', 'bbs.example.org'), ('axip.example.net:10093', 'axip.example.net:10093')):
             with self.subTest(text=text):
+                self.assertEqual(md.public_addr(text), shown)
                 self.assertTrue(md.addr_ok(text))
 
-    def test_home_network_and_odd_addresses_refused(self):
+    def test_global_ip_passes(self):
+        import ipaddress
+        with mock.patch.object(ipaddress.IPv4Address, 'is_global', new=property(lambda self: True)):
+            self.assertEqual(md.public_addr('203.0.113.10:10093'), '203.0.113.10:10093')
+
+    def test_refused(self):
         for text in ('10.0.0.5', '172.16.0.9:10094', '192.168.7.3', 'http://192.168.7.3:10094/', '127.0.0.1',
                      '169.254.1.1', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', 'fd00::1',
-                     '[fe80::1%eth0]:10094', '::1', '::ffff:10.0.0.5', '010.0.0.5', '10.1', '3232235777',
-                     '0xc0a80703', 'nas.local', 'fritz.box', 'localhost:10094', 'router.home.arpa',
-                     'srv.lan:10094', 'x.localhost'):
+                     '[fe80::1%eth0]:10094', '::1', '[::ffff:10.0.0.5]', '010.0.0.5', '10.1', '3232235777',
+                     '0xc0a80703', 'nas.local', 'nas.local:10093', 'fritz.box', 'localhost:10094',
+                     'router.home.arpa', 'srv.lan:10094', 'x.localhost', '203.0.113.10 (udp 10093)',
+                     'https://bbs.example.org', None, '', b'x.example.org', 42, 'a' * 81,
+                     'host.example.org\r\nX', 'h\u00f6st.example.org'):
             with self.subTest(text=text):
+                self.assertEqual(md.public_addr(text), '')
                 self.assertFalse(md.addr_ok(text))
-
-    def test_bad_input_refused(self):
-        for text in (None, '', b'203.0.113.10', 42, 'a' * (md.ADDR_MAX + 1), 'host.example.org\r\nX',
-                     'höst.example.org'):
-            with self.subTest(text=text):
-                self.assertFalse(md.addr_ok(text))
-
-    def test_own_bind_host_refused(self):
-        self.assertFalse(md.addr_ok('203.0.113.10:10094', own_hosts=('203.0.113.10',)))
-        self.assertFalse(md.addr_ok('node.example.org', own_hosts=('node.example.org',)))
-        self.assertTrue(md.addr_ok('203.0.113.10', own_hosts=('0.0.0.0', '', None, '::')))
 
 
 def _cfgs():
@@ -107,48 +107,48 @@ class TestAccesses(unittest.TestCase):
 
     def test_keys_in_order(self):
         keys = [key for key, _on in md.accesses(**_cfgs())]
-        self.assertEqual(keys, ['telnet.3', 'axip.2', 'mcast.4', 'web.bbs', 'web.sys', 'web.gui', 'ftp.lan',
-                                'mail.pop3', 'aprs_srv', 'ip.pop3'])
+        self.assertEqual(keys, ['telnet_3', 'axip_2', 'mcast_4', 'web_bbs', 'web_sys', 'web_gui', 'ftp_lan',
+                                'mail_pop3', 'aprs_srv', 'ip_pop3'])
 
     def test_missing_inputs_give_no_rows(self):
         self.assertEqual(md.accesses(), [])
         self.assertEqual(md.accesses(port_cfgs={1: None}, web_cfg='x', mail_cfg=[]), [])
 
     def test_labels(self):
-        self.assertEqual(md.access_label('telnet.3'), 'Telnet [3]')
-        self.assertEqual(md.access_label('ip.pop3'), 'NET/ROM IP pop3')
-        self.assertEqual(md.access_label('web.gui'), 'Remote GUI')
+        self.assertEqual(md.access_label('telnet_3'), 'Telnet [3]')
+        self.assertEqual(md.access_label('ip_pop3'), 'NET/ROM IP pop3')
+        self.assertEqual(md.access_label('web_gui'), 'Remote GUI')
 
     def test_public_of_fail_closed(self):
-        for info in (None, {}, {'access': None}, {'access': {'web.bbs': True}},
-                     {'access': {'web.bbs': {'public': 'yes'}}}, {'access': {'web.bbs': {'public': 1}}},
-                     {'access': {'web.bbs': {}}}, 'x'):
+        for info in (None, {}, {'access': None}, {'access': {'web_bbs': True}},
+                     {'access': {'web_bbs': {'public': 'yes'}}}, {'access': {'web_bbs': {'public': 1}}},
+                     {'access': {'web_bbs': {}}}, 'x'):
             with self.subTest(info=info):
-                self.assertEqual(md.public_of(info, 'web.bbs'), (False, ''))
-        self.assertEqual(md.public_of({'access': {'web.bbs': {'public': True, 'addr': 5}}}, 'web.bbs'), (True, ''))
+                self.assertEqual(md.public_of(info, 'web_bbs'), (False, ''))
+        self.assertEqual(md.public_of({'access': {'web_bbs': {'public': True, 'addr': 5}}}, 'web_bbs'), (True, ''))
 
     def test_other_users_see_only_public_and_on(self):
-        info = {'access': {'web.bbs': {'public': True, 'addr': 'https://bbs.example.org'},
-                           'web.gui': {'public': True, 'addr': 'gui.example.org'},     # public but off
-                           'telnet.3': {'public': False, 'addr': 'telnet.example.org:10094'}}}
+        info = {'access': {'web_bbs': {'public': True, 'addr': 'bbs.example.org'},
+                           'web_gui': {'public': True, 'addr': 'gui.example.org'},     # public but off
+                           'telnet_3': {'public': False, 'addr': 'telnet.example.org:10094'}}}
         rows = md.access_rows(md.accesses(**_cfgs()), info, sysop=False)
-        self.assertEqual([(r['key'], r['addr']) for r in rows], [('web.bbs', 'https://bbs.example.org')])
+        self.assertEqual([(r['key'], r['addr']) for r in rows], [('web_bbs', 'bbs.example.org')])
 
     def test_default_shows_nothing(self):
         self.assertEqual(md.access_rows(md.accesses(**_cfgs()), {}, sysop=False), [])
         self.assertEqual(md.access_rows(md.accesses(**_cfgs()), None, sysop=False), [])
 
     def test_sysop_sees_all_with_public_flag(self):
-        info = {'access': {'axip.2': {'public': True, 'addr': '203.0.113.10 (udp 10093)'}}}
+        info = {'access': {'axip_2': {'public': True, 'addr': 'AXIP.example.org:10093'}}}
         rows = md.access_rows(md.accesses(**_cfgs()), info, sysop=True)
         self.assertEqual(len(rows), 10)
-        self.assertEqual([r['key'] for r in rows if r['public']], ['axip.2'])
-        self.assertEqual(rows[1]['addr'], '203.0.113.10 (udp 10093)')
+        self.assertEqual([r['key'] for r in rows if r['public']], ['axip_2'])
+        self.assertEqual(rows[1]['addr'], 'axip.example.org:10093')
 
     def test_bad_sysop_addr_is_dropped_but_access_stays(self):
-        info = {'access': {'web.bbs': {'public': True, 'addr': 'http://10.0.0.7:10097'}}}
+        info = {'access': {'web_bbs': {'public': True, 'addr': 'http://10.0.0.7:10097'}}}
         rows = md.access_rows(md.accesses(**_cfgs()), info, sysop=False)
-        self.assertEqual([(r['key'], r['addr']) for r in rows], [('web.bbs', '')])
+        self.assertEqual([(r['key'], r['addr']) for r in rows], [('web_bbs', '')])
 
     def test_lan_check_no_config_address_in_rows(self):
         """ WEB-49: no 192.168 / 10 / 172.16 address and no port from the config ever reaches the rows """
