@@ -1,0 +1,19 @@
+# PoPT CLI-Hilfe (stat_audit_export, de) - Zeilen <= 79, s. README.txt
+@short Statistik: laufender Audit-Export in eine Datei
+Im Statistikfenster, Bereich Audit, öffnet „Datei-Export …“ neben „CSV
+exportieren …“ den laufenden Audit-Export. Er schreibt die Ereignisliste und
+auf Wunsch die Log-Warnungen fortlaufend in data/logs/audit_export.log, etwa
+für ein Programm, das die Datei mitliest. Ab Werk ist er aus, ein Import der
+Konfiguration schaltet ihn nicht ein. Die Einstellung gilt nur für den Rechner
+des Knotens und wird mit „Speichern“ sofort übernommen, der Export startet
+dann neu.
+Schreiben alle: neue Zeilen kommen in diesem Abstand (10-3600 s, Werk 60).
+Dateigröße bis Wechsel: ab dieser Größe wird die Datei gewechselt (16-65536
+KiB, Werk 1024).
+Alte Dateien behalten: so viele gewechselte Dateien bleiben, .1 bis .n (1-9,
+Werk 3).
+Ereignisse: Alarm und Warnung ab Werk. Info nur bei Bedarf, es sind viele
+Zeilen. Ohne Haken gelten Alarm und Warnung.
+Auch Log-Warnungen schreiben: zusätzlich die Log-Zeilen ab WARNING, bereinigt,
+ohne Adressen und Passwörter (Werk an).
+Einmalig als Tabelle exportiert „CSV exportieren …“ die gezeigte Liste.

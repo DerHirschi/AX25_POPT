@@ -3297,6 +3297,9 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Routen-Audit › Schwellen und Statistik › Audit › Datei-Export: Jedes Feld zeigt beim Darüberfahren seine
+  Bedeutung, den Werkswert und den Bereich; der Knopf „?“ öffnet eine Hilfeseite (de/en). Benachrichtigungen:
+  Chat-IDs, „/status beantworten“, Bot-Token und die Ziel-Schalter sind in allen Sprachen beschriftet und erklärt.
 - Statistik › Ports: Das erste Bild großer Stationen kommt deutlich schneller (Minutenwerte werden schneller
   gelesen und zusammengefasst, Summen nur noch dort gebildet, wo sie gebraucht werden).
 - Statistikfenster: Gestapelte und Torten-Diagramme übernehmen neue Werte direkt, ohne das Diagramm neu aufzubauen
