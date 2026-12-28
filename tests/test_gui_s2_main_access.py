@@ -411,6 +411,7 @@ class TestCommands(unittest.TestCase):
                                mon_poll_var=_Var(0), mon_cmd_var=_Var(1), mon_pid_var=_Var('F0>NoL3'))
         pre = SimpleNamespace(_gui_root=root, _inp_txt=_Text(text), _line_limit=mock.Mock())
         pre._send_UI = lambda: PreTxtFrame._send_UI(pre)
+        pre._station = lambda ch: PreTxtFrame._station(pre, ch)       # PRIO 117
         return PreTxtFrame, pre, root.ui_client
 
     def test_send_text_to_the_station(self):

@@ -475,6 +475,31 @@ _REMOTE = {
         'Из удалённого GUI только как admin: T2, MaxFrame, PacLen и другие настройки соединения.',
         'З віддаленого GUI лише як admin: T2, MaxFrame, PacLen та інші налаштування зʼєднання.',
         'Desde la GUI remota solo como admin: T2, MaxFrame, PacLen y otros ajustes de la conexión.'),
+    # ---- GUI (gui/guiMain/frames/guiMain_PreTxtFrame.py, PRIO 117): Enter in the input field, the text not sent
+    'pre_not_sent_no_link': (
+        'Nicht gesendet: Kanal {ch} hat keine Verbindung. Der Text bleibt im Vorschreibfenster.',
+        'Not sent: channel {ch} has no connection. The text stays in the input window.',
+        'Niet verzonden: kanaal {ch} heeft geen verbinding. De tekst blijft in het invoervenster.',
+        'Non envoyé : le canal {ch} n’a pas de connexion. Le texte reste dans la fenêtre de saisie.',
+        'Neodesláno: kanál {ch} nemá spojení. Text zůstává v okně pro psaní.',
+        'Nie wysłano: kanał {ch} nie ma połączenia. Tekst zostaje w oknie wpisywania.',
+        'Não enviado: o canal {ch} não tem ligação. O texto fica na janela de escrita.',
+        'Non inviato: il canale {ch} non ha connessione. Il testo resta nella finestra di scrittura.',
+        'Не отправлено: у канала {ch} нет соединения. Текст остаётся в окне ввода.',
+        'Не надіслано: канал {ch} не має зʼєднання. Текст лишається у вікні введення.',
+        'No enviado: el canal {ch} no tiene conexión. El texto queda en la ventana de escritura.'),
+    'pre_not_sent_why': (
+        'Nicht gesendet (Kanal {ch}): {why}. Der Text bleibt im Vorschreibfenster, Enter sendet ihn erneut.',
+        'Not sent (channel {ch}): {why}. The text stays in the input window, Enter sends it again.',
+        'Niet verzonden (kanaal {ch}): {why}. De tekst blijft in het invoervenster, Enter verzendt hem opnieuw.',
+        'Non envoyé (canal {ch}) : {why}. Le texte reste dans la fenêtre de saisie, Entrée le renvoie.',
+        'Neodesláno (kanál {ch}): {why}. Text zůstává v okně pro psaní, Enter jej odešle znovu.',
+        'Nie wysłano (kanał {ch}): {why}. Tekst zostaje w oknie wpisywania, Enter wyśle go ponownie.',
+        'Não enviado (canal {ch}): {why}. O texto fica na janela de escrita, Enter envia-o de novo.',
+        'Non inviato (canale {ch}): {why}. Il testo resta nella finestra di scrittura, Invio lo rinvia.',
+        'Не отправлено (канал {ch}): {why}. Текст остаётся в окне ввода, Enter отправит его снова.',
+        'Не надіслано (канал {ch}): {why}. Текст лишається у вікні введення, Enter надішле його знову.',
+        'No enviado (canal {ch}): {why}. El texto queda en la ventana de escritura, Intro lo envía de nuevo.'),
 }
 
 STR_TABLE_REMOTE = dict(_REMOTE)

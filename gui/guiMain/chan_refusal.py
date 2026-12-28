@@ -56,13 +56,22 @@ def _lang() -> int:
 
 
 def _show(owner, name, ch_id, error, clock=time.monotonic):
+    _say(owner, ch_id, lambda: refusal_text(name, error, _lang()), clock)
+
+
+def show_line(owner, ch_id, text: str, clock=time.monotonic):
+    """ PRIO 117: a line of the GUI's own into the QSO of ch_id (a text not sent), at most once per REPEAT_S """
+    _say(owner, ch_id, lambda: text, clock)
+
+
+def _say(owner, ch_id, line, clock):
     main = ui_access.main_of(owner)
     say = getattr(main, 'sysMsg_to_qso', None)
     if say is None:
         return
     if ch_id is None:
         ch_id = getattr(main, 'channel_index', 0)
-    text = refusal_text(name, error, _lang())
+    text = line()
     now = clock()
     seen = _LAST.get((ch_id, text))
     if seen is not None and now - seen < REPEAT_S:
