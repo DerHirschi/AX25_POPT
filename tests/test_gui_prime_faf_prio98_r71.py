@@ -91,11 +91,27 @@ class TestFireAndForget(Base):
 class TestRefusedDropped(Base):
     refuse = True
 
+    def setUp(self):
+        super().setUp()
+        # R79 (KOORDINATION>GUI-256, flake ws): the 'dropped' line goes over log_throttled, keyed by the name - a
+        # neighbour test of the same process that dropped alarm.reset within the interval swallowed it here
+        from cfg import log_helpers
+        self.process_throttle = log_helpers._THROTTLE
+        patcher = mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_refused_at_once_never_waits(self):
         with self.assertLogs('PoPT', level='INFO') as logs:
             self.assertEqual(ui_access.core_call(self.gui, 'alarm.reset', name='dx'), 0)
         self.assertIn('dropped', '\n'.join(logs.output))
         self.assertEqual(self.client.called, [])
+
+    def test_counter_check_throttled_line_of_a_neighbour_does_not_matter(self):
+        key = ('ui_faf_dropped', 'alarm.reset')
+        self.process_throttle.allow(key)                                     # as a neighbour test leaves it
+        self.addCleanup(self.process_throttle.reset, key)
+        self.test_refused_at_once_never_waits()                              # a fresh throttle per test: logged
 
 
 if __name__ == '__main__':
