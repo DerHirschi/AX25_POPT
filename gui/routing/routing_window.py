@@ -20,6 +20,7 @@ win_gc, stops its runner and the MapView threads, and destroys the Toplevel only
 when all of them have ended (all_dead()). No own GC.
 """
 import time
+from time import perf_counter     # P131: bound once - a test may stand in its own clock for time (monotonic)
 import tkinter as tk
 from collections.abc import Mapping
 from tkinter import ttk, messagebox
@@ -303,9 +304,9 @@ class RoutingWindow:
                 if self._fetch_aside():
                     self._fetch().start(lambda: self._timed_aside(parts))
                 else:
-                    started = time.perf_counter()
+                    started = perf_counter()
                     asked = self._ask_snapshot(parts)
-                    self._tk_cost = time.perf_counter() - started    # a local any_thread answer: copied here
+                    self._tk_cost = perf_counter() - started    # a local any_thread answer: copied here
                     if not asked:
                         ret = self._show_snapshot(tab, self.fetch_snapshot(parts)) or ret
         except tk.TclError:
@@ -348,9 +349,9 @@ class RoutingWindow:
 
     def _timed_aside(self, parts):
         """ helper thread: the snapshot and how long it took (the table is still big: stay aside) """
-        started = time.perf_counter()
+        started = perf_counter()
         snap = self._as_snapshot(self._client_query(parts))
-        return snap, time.perf_counter() - started
+        return snap, perf_counter() - started
 
     def _client_query(self, parts):
         """ helper thread: routing.snapshot of the local client (any_thread query, R73) """
@@ -429,9 +430,9 @@ class RoutingWindow:
             self._say_failed(_error)
             return
         try:
-            started = time.perf_counter()
+            started = perf_counter()
             snap = self._as_snapshot(value)
-            self._tk_cost = getattr(self, '_tk_cost', 0.0) + time.perf_counter() - started
+            self._tk_cost = getattr(self, '_tk_cost', 0.0) + perf_counter() - started
             self._show_snapshot(self.visible_tab(), snap)
         except tk.TclError:
             pass
