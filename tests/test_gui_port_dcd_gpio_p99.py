@@ -289,8 +289,10 @@ class TestFit(__import__('tests.test_gui_port_settings_scroll', fromlist=['_Tk']
                             top = self.window(width, height)
                             tab = self.tab_in(top, 'KISSTCP')
                             tab._vars['p_dcd_source'].set(tab._get('t2e_dcd_source_gpio'))
+                            tab._vars['p_ptt_pin'].set('22')        # R79 S2: the PTT values shown too
                             tab._on_protocol()
                             self.assertEqual(tab._dcd_box.winfo_manager(), 'grid')
+                            self.assertEqual({w.winfo_manager() for w in tab._ptt_more}, {'grid'})
                             tab._inner_nb.select(tab._inner_pages['pset_grp_ax25'])
                             self.settle(top)
                             rows += [(theme, lang, width, r) for r in guiCL_fit.overflow(top)]

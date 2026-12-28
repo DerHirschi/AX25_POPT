@@ -728,41 +728,49 @@ class PortSetTab:
         # Dire Wolf's pins, also of an own direwolf.conf (ext.dw_gpio_pins, slow): unknown is a hint, never 'free'
         self._dw_hint = ttk.Label(box2, wraplength=520, justify='left')
         self._dw_hint.grid(row=1, column=0, columnspan=6, sticky='w')
-        self._build_ptt(line, 2)
+        self._build_ptt(frame)
         self._dw_report = None
         self._ask_dw_report()
         self._dcd_state()
 
-    def _build_ptt(self, line, row):
+    def _build_ptt(self, frame):
         """ R79 S2: the radio's PTT line on a GPIO input as the TX confirmation (pin -1 = off); the other values
-            only with a pin. Greyed when the port's managed Dire Wolf keys the PTT through GPIO itself """
-        ptt = ttk.Frame(line)
-        ptt.grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        self._proto_widget(ptt, 'ptt_pin', 0, 0, right=12)
-        box = self._ptt_box = ttk.Frame(ptt)
-        box.grid(row=0, column=2, sticky='w')
-        self._proto_widget(box, 'ptt_active_low', 0, 0, right=12)
-        self._proto_widget(box, 'ptt_debounce', 0, 2, right=0)
+            only with a pin. Greyed when the port's managed Dire Wolf keys the PTT through GPIO itself.
+            KOORDINATION>DIREWOLF-38: right of the rows T3 / paclen / maxframe, in three rows - a line of its own
+            under the DCD source made the page 12 px too high (ws, classic, +10 %) """
+        ptt = ttk.Frame(frame)
+        ptt.grid(row=5, column=6, rowspan=3, sticky='nw', padx=(6, 0))
+        # narrow (FR was 45 px too wide with label and pin side by side): the label over both columns, the pin
+        # and its polarity in the second row, debounce in the third
+        pin = self._proto_widget(ptt, 'ptt_pin', 0, 0, right=0)
+        for widget in ptt.grid_slaves(row=0, column=0):
+            widget.grid_configure(columnspan=2)
+        pin.grid_configure(row=1, column=0, padx=(0, 4))
+        low = self._proto_widget(ptt, 'ptt_active_low', 1, 1, right=0)
+        debounce = self._proto_widget(ptt, 'ptt_debounce', 2, 0, right=0)
+        self._ptt_more = [low, debounce] + ptt.grid_slaves(row=2, column=0)
         var = self._vars.get('p_ptt_pin')
         if var is not None:
             trace_owned(ptt, var, 'write', lambda *_a: self._ptt_state())
         ext = getattr(getattr(self, '_src', None), 'ext_cfgs', list)()
         if protocol_model.ptt_dw_keys_gpio(self.port_setting, ext):
-            for child in ptt.winfo_children() + box.winfo_children():
+            for child in ptt.winfo_children():
                 if isinstance(child, (ttk.Entry, ttk.Checkbutton)):
                     child.configure(state='disabled')
             Tooltip(ptt, self._get('t2e_err_ptt_dw'))
         self._ptt_state()
 
     def _ptt_state(self):
-        box = getattr(self, '_ptt_box', None)
-        if box is None:
+        more = getattr(self, '_ptt_more', None)
+        if not more:
             return
         self._sync_protocol()
-        if protocol_model.ptt_gpio_on(self._protocol_form()):
-            box.grid()
-        else:
-            box.grid_remove()
+        on = protocol_model.ptt_gpio_on(self._protocol_form())
+        for widget in more:
+            if on:
+                widget.grid()
+            else:
+                widget.grid_remove()
 
     def _ask_dw_report(self):
         """ P99 B: the core's ext.dw_gpio_pins once per tab, again after a failure when GPIO is chosen again. A slow
