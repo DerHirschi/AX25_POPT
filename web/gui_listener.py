@@ -4,7 +4,7 @@ S3.1 (doc/protokolle/fern_gui.md §2, §4-§7): the listener 'gui' of the remote
 It is the tested WebListener (limits, Slowloris, TLS, Host list, security service allow/admit/allow_tx) with its own
 dispatch and no web page:
 
-  * seven ways under /gui/v1/ (login, ticket, events/attach, events, query, call, logout), carried to
+  * the ways under /gui/v1/ (login, resume [TB-FG-2], ticket, events/attach, events, query, call, logout, step_up), to
     core/ui_port/net/api.GuiApi; body and answer in the wire form of core/ui_port/wire.py;
   * no browser: a request with an Origin header is refused (403), so there is no cookie and no CSRF token;
     content type application/json only (415); a POST needs Content-Length (411), chunked is refused (411), a body
@@ -44,7 +44,7 @@ from web.web_cfg import clean_area_cfg, gui_plain, is_loopback, start_problem, u
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
-POST_WAYS = ('login', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up')
+POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up')
 GET_WAYS = ('events',)
 
 
@@ -191,6 +191,7 @@ class GuiListener(WebListener):
         self.plain = gui_plain(self.cfg)        # N199: outside loopback without TLS - only private sources
         if self._api is not None:               # a given api (tests, the core) learns the case as well
             self._api.tls, self._api.clear_net = self.secure, self.plain
+            self._api.drop_conn = self.drop_conn
         self._known_ips = {}            # address -> time.monotonic() of its last valid login (free place, 24 h)
         self._known_lock = threading.Lock()     # logins and _verify run in several threads (KANN, R68)
         self.security_headers = ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer',
@@ -209,6 +210,8 @@ class GuiListener(WebListener):
             from core.ui_port.net.api import GuiApi
             self._api = GuiApi(self.core, tls=self.secure, clear_net=self.plain, secrets_plain=secrets_plain_on,
                                idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'], max_gui=self.cfg['max_gui'])
+        if getattr(self._api, 'drop_conn', None) is None:
+            self._api.drop_conn = self.drop_conn        # TB-FG-2: a resume closes the login's old connection
         return self._api
 
     # ------------------------------------------------------------------ life cycle
@@ -294,6 +297,20 @@ class GuiListener(WebListener):
         if api is not None:
             api.conn_closed(state.key)
 
+    def drop_conn(self, conn_key):
+        """ TB-FG-2 (SECURITY>WEB-81 SOLL 1): a resume took the login over - its old (half open) connection is
+        closed at once; a login never has two control connections """
+        server = self.server
+        if server is None or conn_key is None:
+            return
+        with server._conn_lock:
+            socks = [st.sock for st in server._conns.values() if st.key == conn_key]
+        for sock in socks:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass            # already closed: nothing to end
+
     def refusal(self, status: int, reason: str = '') -> Response:
         cls = _STATUS_CLASS.get(status)
         # PRIO 135: the client tells a refused Host header apart (its own text, not "refused (403)")
@@ -364,6 +381,10 @@ class GuiListener(WebListener):
         api = self.api
         if way == 'login':
             status, answer = api.login(body, key, peer)
+            if status == 200:
+                self._note_login(peer)
+        elif way == 'resume':           # TB-FG-2: the login of a stalled connection goes on here (no password)
+            status, answer = api.resume(body, key, peer)
             if status == 200:
                 self._note_login(peer)
         else:

@@ -67,7 +67,9 @@ HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the
 RECENT_DONE_MAX = 256                           # job_done seen before its request's answer bound the job ...
 RECENT_KEEP_S = 30.0                            # ... kept at most this long (a result is not held longer)
 PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
-STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
+STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
+RESUME_WAITS_S = (0.5, 1.0, 2.0, 3.0, 5.0)      # TB-FG-2: the waits between resume attempts ...
+RESUME_MARGIN_S = 5.0                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
           'listener_stop': 'remote_off'}
@@ -343,6 +345,8 @@ class NetClient(UiClient):
         self._call_keys = itertools.count(1)
         self._book = PendingCalls()
         self._closed = False
+        self._resume = ''                       # TB-FG-2: the resume secret of the login - memory only, never logged
+        self._resume_s = 0.0
 
     # ------------------------------------------------------------------ properties
     @property
@@ -373,6 +377,7 @@ class NetClient(UiClient):
             self._gen += 1
             gen = self._gen
             self._call = call
+            self._resume, self._resume_s = '', 0.0
             self._set_state('connecting', '')
         self._logout_quietly(old)
         if old:
@@ -438,6 +443,7 @@ class NetClient(UiClient):
             self.command_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) \
                 else None
             self._seq, self._versions = 0, {}
+            self._take_resume(answer)
         try:
             self._attach(gen, answer.get('ticket'))
         except CertProblem as ex:
@@ -869,7 +875,7 @@ class NetClient(UiClient):
             with self._ctl_lock:
                 status, answer = ctl.request('POST', way, body, token)
         except Lost:
-            self._lost(gen, 'connection_closed')
+            self._stalled(gen, 'connection_closed')     # TB-FG-2: resume without password, else lost
             raise
         if status == 401 and answer.get('error') == 'AuthFailed':
             self._lost(gen, 'ended')
@@ -898,6 +904,115 @@ class NetClient(UiClient):
                 if version > self._versions.get(name, 0):
                     self._versions[name] = version
 
+    # ------------------------------------------------------------------ resume after a stall (TB-FG-2)
+    def _take_resume(self, answer):
+        """ under the lock: the resume secret of a login or resume answer (memory only, fern_gui.md §4.2a) """
+        secret, keep = answer.get('resume'), answer.get('resume_s')
+        ok = isinstance(secret, str) and 0 < len(secret) <= 128 and isinstance(keep, (int, float)) \
+            and not isinstance(keep, bool) and keep > 0
+        self._resume, self._resume_s = (secret, float(keep)) if ok else ('', 0.0)
+
+    def _stalled(self, gen, why: str):
+        """ the control connection broke: with a resume secret the login goes on on a new connection (state
+        'resuming', the sender thread; never in the caller's thread - a Tk thread does not wait); else lost.
+        The new login generation drops every thread of the old connections; what was open ends as on a resync
+        (tickets: no connection, commands: result unknown, §5.2a) """
+        with self._lock:
+            if gen != self._gen or self.state in ('lost', 'closed', 'resuming'):
+                return
+            secret, keep = self._resume, self._resume_s
+            if not secret or self._closed or self.state not in ('connected', 'events_lost'):
+                resume = False
+            else:
+                resume = True
+                self._resume, self._resume_s = '', 0.0      # single use
+                self._gen += 1
+                new_gen = self._gen
+                self._close_conns_locked()
+                self._token = ''
+                self._set_state('resuming', why)
+                self._emit_state_locked(why)
+        if not resume:
+            self._lost(gen, why)
+            return
+        self._end_open()
+        logger.info('NetClient: connection broke - resuming the login')
+        deadline = time.monotonic() + max(keep - RESUME_MARGIN_S, 1.0)
+        self._ensure_sender()
+        self._sendq.put(lambda: self._resume_login(new_gen, secret, deadline, why))
+
+    def _resume_login(self, gen, secret, deadline, why):
+        """ sender thread: POST resume on a new connection until it answers or the time is over """
+        waits = itertools.chain(RESUME_WAITS_S, itertools.repeat(RESUME_WAITS_S[-1]))
+        while True:
+            with self._lock:
+                if gen != self._gen:
+                    return          # close(), a new login: this one is dropped
+            answer, error = self._resume_once(gen, secret)
+            if answer is not None:
+                break
+            if error != 'retry' or time.monotonic() + RESUME_WAITS_S[0] >= deadline:
+                self._resume_failed(gen, why if error in ('retry', 'refused') else error)
+                return
+            time.sleep(min(next(waits), max(deadline - time.monotonic(), 0.0)))
+        secret = None       # noqa: F841 - void now; the answer carries the next one
+        try:
+            self._attach(gen, answer.get('ticket'))
+        except CertProblem:
+            self._lost(gen, 'cert_changed')
+            return
+        except (OSError, RuntimeError):
+            pass            # the events thread heals it (a new ticket on the control connection)
+        with self._lock:
+            if gen != self._gen:
+                return
+            self._set_state('connected', 'resumed')
+            self._emit_state_locked('resumed')
+            self._events_thread = threading.Thread(target=self._events_loop, args=(gen,), daemon=True,
+                                                   name='NetClient-events')
+            self._events_thread.start()
+        self._put('resync', {'dropped': 0})     # the stream of the station is new: the subscribers read again
+        logger.info('NetClient: login resumed')
+
+    def _resume_once(self, gen, secret) -> tuple:
+        """ (answer, '') or (None, 'retry' | 'refused' | 'unavailable' | 'cert_changed') """
+        try:
+            ctl = self._open()
+        except CertProblem:
+            return None, 'cert_changed'
+        except OSError:
+            return None, 'retry'
+        try:
+            with self._ctl_lock:
+                status, answer = ctl.request('POST', 'resume', {'proto': list(PROTOS), 'resume': secret})
+        except Lost:
+            ctl.close()
+            return None, 'retry'
+        if status != 200 or not isinstance(answer.get('token'), str):
+            ctl.close()
+            return None, 'unavailable' if status == 503 else 'refused'
+        with self._lock:
+            if gen != self._gen:
+                ctl.close()
+                return None, 'refused'
+            self._ctl, self._token = ctl, answer['token']
+            role = answer.get('role')
+            if role in ('viewer', 'operator', 'admin'):
+                self.role = role
+            self.remote_system = answer.get('remote_system') is True
+            names = answer.get('queries')
+            if isinstance(names, list):
+                self.query_names = frozenset(n for n in names if isinstance(n, str))
+            names = answer.get('commands')
+            if isinstance(names, list):
+                self.command_names = frozenset(n for n in names if isinstance(n, str))
+            self._seq, self._versions = 0, {}
+            self._take_resume(answer)
+        return answer, ''
+
+    def _resume_failed(self, gen, why):
+        self._lost(gen, why)                # the station refused or the time is over: log in again
+
     # ------------------------------------------------------------------ the end of a login
     def _lost(self, gen, why: str):
         with self._lock:
@@ -906,6 +1021,7 @@ class NetClient(UiClient):
             self._gen += 1
             self._close_conns_locked()
             self._token = ''
+            self._resume, self._resume_s = '', 0.0
             self._set_state('lost', why)
             self._emit_state_locked(why)
         self._end_open()
@@ -950,6 +1066,7 @@ class NetClient(UiClient):
             if self._closed:
                 return
             self._closed = True
+            self._resume, self._resume_s = '', 0.0
             old = self._end_login_locked()
             was = self.state
             self._set_state('closed', '')

@@ -238,6 +238,50 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   `logout`, when the **control** connection closes (a broken event connection does not end it: a new ticket, §4.3), on a password or role change of the account, when the account is switched
   off, when the same call logs in again (`replaced`, §4.1), when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
   (§6.5).
+- TB-FG-2 (R75): when the control connection closes, a login with a resume secret is not ended at once but
+  waits for its client (§4.2a); only after `resume_s` without a resume it ends (`connection_closed`).
+
+### 4.2a Resume after a stall: `POST /gui/v1/resume` (TB-FG-2, SECURITY>WEB-81)
+
+A data stall of about 10 s (the client gives a request up after `REQUEST_TIMEOUT_S` and closes the connection)
+must not cost the password. The login answer (§4.1) carries:
+
+- `resume`: a single-use resume secret, `secrets.token_urlsafe(32)`; the core keeps only its SHA-256, compared with
+  `hmac.compare_digest`. Treated like the token: never in a URL, a log, a file, a cache or a crash report; the client
+  keeps it in memory only and drops it on logout and when the window closes.
+- `resume_s`: how long the core keeps a detached login: 60 s by default, clamped to 10..120 s (`RESUME_S`,
+  `RESUME_MIN_S`, `RESUME_MAX_S`); 0 (and `resume` = `''`): resume is off, the login ends with its connection as
+  before.
+
+Detached: the control connection closed. The login takes no request and no events (its event connection is
+unbound and closed); `idle_s` and `max_s` go on - a resume is no request and never resets them.
+
+`POST /gui/v1/resume` on a new connection, without a token and without a password:
+
+    {"proto": ["gui/1"], "resume": "<secret>"}
+    -> {"token", "ticket", "resume", "resume_s", "role", "client_id", "proto", "resync": true,
+        "idle_s", "max_s", "remote_system", "queries", "commands"}
+
+- Single use: the answer carries a new token, ticket and secret; the old ones are void. The client attaches its
+  event connection with the new ticket (§4.3) and resyncs (`resync`: the event stream is new; what waited for the
+  old connections - job_done, partial answers §5.3 - is gone; a command in flight is "result unknown", §5.2a).
+- One control connection (SOLL 1): if the old control or event connection is still (half) open, the core closes it
+  at once, as for `replaced`.
+- The rules of the **new** connection count (MUSS 1): a login made over TLS resumes only over TLS (else refused: a
+  new login is needed); without TLS only from the same address group (IPv4: the address, IPv6: its /64); with TLS
+  another address is allowed, with audit `resume_ok` `ip_changed` and a Security Center notice. N199 (home network
+  without TLS) is checked at accept as for every connection, P137 at each answer.
+- The step-up is not taken over (MUSS 2): after a resume a command or reveal that needs it answers `StepUpRequired`
+  until `step_up` (§4.5) ran again.
+- Rights fresh (SOLL 2): the account is checked again (role, GUI password, switched off); a changed account ends the
+  login (`account_changed`) - no resume, a new login gives the new role.
+- Never after `logout`, `replaced`, "remote off", a password or account change, `max_s`, `idle_s` or a core restart:
+  these end the login for good.
+- The answer to a wrong, foreign, used or expired secret is always the same: 401 `AuthFailed`
+  "resume not possible, log in again" - the client then logs in again. While the address waits in the login brake a
+  resume is refused the same way; an unknown secret counts into the brake as `login_fail` (a secret of a login that
+  ended in the last 120 s does not). Audit `resume_ok` / `resume_fail` (why from a fixed list) with `tls`.
+- The client shows "reconnecting" instead of "lost" while it tries; a resume answer that refuses: lost as before.
 
 ### 4.3 The event connection: `POST /gui/v1/events/attach`
 

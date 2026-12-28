@@ -27,7 +27,13 @@ S4 secret_read (fern_gui.md 4.5, 5.1, 5.2; core: core/ui_port/secret_gate.py, DE
     calls ClientRecord.mark_step_up (valid clients.STEP_UP_S). Audit step_up / step_up_fail.
   * the login's peer address goes to ClientRecord.peer: the core's secret_read audit line names it (SKIZZE §3).
 N199 (SECURITY>KOORDINATION-594): web/gui_listener builds the api with tls (does the listener use TLS) and
-clear_net (outside loopback without TLS: the home network case). The audit of login and step-up names tls (SOLL A,
+clear_net (outside loopback without TLS: the home network case).
+TB-FG-2 (SECURITY>WEB-81, fern_gui.md §4.2a): the login answer carries a resume secret ('resume', 'resume_s'); after
+a stall the client takes its login over on a new connection with resume(body) - no password. The new connection's
+rules count (TLS, address group, N199 at accept, P137 at each answer), the step-up is dropped, the event stream is
+new (the answer says resync), the account is checked again (a changed one ends the login). An unknown secret counts
+into the login brake like login_fail; the answer is always the same. Audit resume_ok (ip_changed: a notice too) and
+resume_fail with tls. The audit of login and step-up names tls (SOLL A,
 C). With clear_net a reveal is refused before the core is asked (SOLL D: secrets never in clear text through the
 network; loopback without TLS stays as it is) - unless secrets_plain (N201, the local switch gui.secrets_plain
 "show secrets without TLS", off by default, read at each reveal): then as with TLS, each reveal audited
@@ -58,6 +64,9 @@ MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
 WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up')
 SECRET_NO_TLS = 'secrets are shown only over TLS: this remote GUI listener runs without TLS (home network)'
+RESUME_FAILED = 'resume not possible, log in again'     # TB-FG-2: the one answer to every failed resume
+RESUME_WHY = ('unknown', 'ended', 'tls', 'ip', 'bound', 'waiting', 'idle', 'max_age', 'account_changed',
+              'remote_off', 'check_failed', 'connection_closed')
 STEP_UP_ERROR = 'StepUpRequired'    # error class of a reveal that needs the password again (O9; secret_gate)
 
 
@@ -187,7 +196,7 @@ def _secret(answer: dict, reveal: bool) -> dict:
 class GuiApi:
     def __init__(self, core, get_security=None, login_fn=None, account_fn=None, lock=None, max_gui: int = MAX_GUI,
                  idle_s=None, max_s=None, clock=None, collector=None, tls: bool = True, clear_net: bool = False,
-                 secrets_plain: bool = False):
+                 secrets_plain: bool = False, resume_s=None):
         self.core = core
         self.tls = tls is True                      # N199: for the audit
         self.clear_net = clear_net is not False     # N199: no reveal (fail closed: anything but False counts)
@@ -204,8 +213,11 @@ class GuiApi:
             kw['max_s'] = max_s
         if clock is not None:
             kw['clock'] = clock
+        if resume_s is not None:
+            kw['resume_s'] = resume_s
         self.store = TokenStore(max_gui=max_gui, validate=self._validate, on_end=self._on_end,
-                                on_misuse=self._on_misuse, **kw)
+                                on_misuse=self._on_misuse, on_drop=self._on_drop, **kw)
+        self.drop_conn = None       # TB-FG-2: the listener's drop_conn(conn_key) closes a taken-over connection
         self.collector = collector or Collector()
         self._clock = clock
         self._replaced_throttle = Throttle(self.REPLACED_NOTICE_S, **({'clock': clock} if clock else {}))
@@ -227,7 +239,7 @@ class GuiApi:
                           f'GUI listener: security report {kind} failed ({ex.__class__.__name__})')
 
     TLS_AUDIT = ('login_ok', 'login_fail', 'step_up', 'step_up_fail', 'secret_refused',      # N199: tls=True/False
-                 'secret_plain', 'secret_plain_session')
+                 'secret_plain', 'secret_plain_session', 'resume_ok', 'resume_fail')
 
     def _audit(self, action, call='', ip='', **detail):
         if action in self.TLS_AUDIT:
@@ -297,6 +309,11 @@ class GuiApi:
         self._audit('session_end' if why != 'logout' else 'logout', call=login.call, ip=login.ip,
                     role=login.role, why=str(why))
         logger.info(f'GUI listener: {login.client_id} ({login.role}) ended: {why}')
+
+    def _on_drop(self, conn_key):
+        fn = self.drop_conn
+        if fn is not None:
+            fn(conn_key)
 
     def _on_misuse(self, kind, login, ip):
         self._report(ip, kind)
@@ -396,6 +413,8 @@ class GuiApi:
             session.close()
             raise
         login.stream = stream
+        login.tls = self.tls
+        resume = self.store.new_resume(login)
         if replaces:
             self._notice_replaced(call, ip)
         self._report(ip, 'login_ok', call=call)
@@ -408,7 +427,91 @@ class GuiApi:
         return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
                 'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
+                'queries': _query_names(role), 'commands': _command_names(role),
+                'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0}
+
+    # ------------------------------------------------------------------ resume (TB-FG-2)
+    def resume(self, body, conn_key, ip: str) -> tuple:
+        try:
+            return 200, self._resume(body, conn_key, ip)
+        except Exception as ex:     # noqa: BLE001 - every error refuses (MUSS 4); always the same answer
+            if not isinstance(ex, GuiError):
+                log_throttled(logger, logging.ERROR, ('gui_resume', ex.__class__.__name__),
+                              f'GUI listener: resume failed ({ex.__class__.__name__}) - refused', exc_info=True)
+            if not isinstance(ex, (Unavailable, ProtocolMismatch, WireError)):
+                ex = AuthFailed(RESUME_FAILED)
+            return error_answer(ex)
+
+    def _resume(self, body, conn_key, ip) -> dict:
+        if self._closing:
+            raise Unavailable('closing')
+        if not isinstance(body, dict):
+            raise WireError('a JSON object is needed')
+        proto = body.get('proto')
+        if not isinstance(proto, list) or not any(p in PROTOS for p in proto if isinstance(p, str)):
+            raise ProtocolMismatch(f'this core speaks {", ".join(PROTOS)}')
+        chosen = next(p for p in proto if isinstance(p, str) and p in PROTOS)
+        if self._lock_state()[0]:
+            raise Unavailable('remote control is off')
+        sec = self._sec()
+        try:
+            waiting = sec.login_wait_ip('gui', ip) > 0
+        except Exception as ex:     # noqa: BLE001 - a brake that raises refuses (MUSS 4)
+            log_throttled(logger, logging.ERROR, ('gui_resume_wait', ex.__class__.__name__),
+                          f'GUI listener: login brake not readable ({ex.__class__.__name__}) - resume refused')
+            waiting = True
+        if waiting:
+            self._audit('resume_fail', ip=ip, why='waiting')
+            raise AuthFailed(RESUME_FAILED)
+        try:
+            login, token, ticket, secret, ip_changed = self.store.resume(body.get('resume'), conn_key, ip, self.tls)
+        except AuthFailed:
+            why = self.store.resume_why() or 'unknown'
+            if why == 'unknown':
+                self._report(ip, 'login_fail')      # a guessed secret counts into the login brake
+            self._audit('resume_fail', ip=ip, why=why if why in RESUME_WHY else 'ended')
+            raise
+        call, role = login.call, login.role
+        old_stream, login.stream = login.stream, None
+        try:
+            login.stream = EventStream(self.core, login.client_id, role, self.collector, clock=self._clock)
+        except Exception:
+            self.store.end(login, 'check_failed')
+            raise
+        finally:
+            if old_stream is not None:
+                old_stream.close()      # SOLL 1: what waited for the old connections is gone: the client resyncs
+        try:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(login.client_id)
+            if rec is None:
+                raise Unavailable('the session is gone')
+            rec.step_up_until = None        # MUSS 2: the secret is no step-up - the password is needed again
+            rec.peer = str(ip or '')
+            if role == 'admin':
+                rec.plain = self._plain_of(call, ip)    # P137 of the new connection, read at each answer
+        except Exception:
+            self.store.end(login, 'check_failed')       # fail closed: an old step-up must not survive
+            raise
+        self._audit('resume_ok', call=call, ip=ip, role=role, ip_changed=bool(ip_changed))
+        if ip_changed:
+            self._notice_resumed(call, ip)
+        logger.info(f'GUI listener: {login.client_id} ({role}) resumed from {mask_host(ip)}')
+        return {'token': token, 'role': role, 'client_id': login.client_id, 'proto': chosen, 'ticket': ticket,
+                'resume': secret, 'resume_s': int(self.store.resume_s), 'resync': True,
+                'idle_s': int(self.store.idle_s), 'max_s': int(self.store.max_s), 'remote_system': _remote_system(),
                 'queries': _query_names(role), 'commands': _command_names(role)}
+
+    def _notice_resumed(self, call, ip):
+        """ SECURITY>WEB-81 3): a resume over TLS from another address - a notice at the core machine """
+        try:
+            self._sec().notice('gui', 'resume_ip_changed', text=f'remote GUI: the login of {call} went on from '
+                                                                 f'another address', text_key='sec_ntc_gui_resume_ip',
+                               args={'call': call, 'ip': mask_host(ip)}, severity='warning',
+                               key=f'gui|resume_ip_changed|{call}')
+        except Exception as ex:     # noqa: BLE001 - the resume stands; the audit line has it
+            log_throttled(logger, logging.ERROR, ('gui_notice', ex.__class__.__name__),
+                          f'GUI listener: notice resume_ip_changed failed ({ex.__class__.__name__})')
 
     # ------------------------------------------------------------------ the other ways
     def request(self, way: str, token, body, conn_key, ip: str, query: dict = None, still_bound=None) -> tuple:
