@@ -100,7 +100,7 @@ class TestMHColumn(unittest.TestCase):
         from gui.guiMH.guiMH import MHWin
         win = MHWin(self.rw)
         self.addCleanup(self.fx.TestUserDBAndMHFit._close, win)
-        shown = list(win._tree.cget('displaycolumns'))
+        shown = list(win._cols_rxq)     # PRIO 162: shown only with a Dire Wolf port or a value (tests there)
         self.assertEqual(shown[shown.index('mh_proto') + 1], 'mh_rxq')
         self.assertEqual(win._tree.heading('mh_rxq', 'text'), win._getTabStr('mh_col_rxq'))
         from types import SimpleNamespace as NS

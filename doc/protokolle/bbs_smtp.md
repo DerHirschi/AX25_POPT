@@ -62,9 +62,11 @@ Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter Bauschri
 | `RSET`, `NOOP` | any | `250 2.0.0` |
 | `QUIT` | any | `221 2.0.0` |
 | `VRFY`, `EXPN` | any | `252 2.1.5` / `502 5.5.1` (no address disclosure) |
-| `BDAT`, `ETRN`, `TURN`, others | any | `502 5.5.1` |
+| `BDAT`, `ETRN`, `TURN`, others | logged in; before `AUTH` see below | `502 5.5.1` |
 
-- Before `AUTH` only `EHLO`/`HELO`, `STARTTLS`, `AUTH`, `NOOP`, `RSET`, `QUIT`; others `530 5.7.0`.
+- Before `AUTH` only `EHLO`/`HELO`, `STARTTLS`, `AUTH`, `NOOP`, `RSET`, `QUIT`, `VRFY`: `MAIL`, `RCPT`, `DATA`,
+  `EXPN`, `HELP` and `BDAT` get `530 5.7.0`, any other command (`ETRN`, `TURN`, unknown) `502 5.5.1` (R78,
+  KOORDINATION>BBS-192: the spec follows the code).
 - **AUTH (65 SOLL 4):** the login call is the authcid (PLAIN) or the user (LOGIN), normalized to the base call and
   checked with `validate_ax25Call`; a PLAIN authzid must be empty or the same call, else `535` with the one text.
   The brake per base call (group `mail`) as POP3.
@@ -252,7 +254,8 @@ smtp = {
 - `check_smtp` as `check_pop3`: ports 1024–65535, no port of POP3/NNTP on an overlapping address, numbers in range.
 - Export: `smtp` bind and TLS paths in `cfg_transfer.NOT_EXPORTED_PATHS` as for `pop3`/`nntp`.
 - GUI (built R70): tab "Mail-Server", a third section "SMTP" (on, address, port, TLS; plain login, PN and
-  bulletins per day, recipients, kB per mail); the users moved to the tab "Mail-Zugang" (user decision N179) for
+  bulletins per day, recipients, kB per mail; since R79, audit R78 A9, also sessions, per address, idle at login
+  and idle); the users moved to the tab "Mail-Zugang" (user decision N179) for
   the room. NNTP got the switch "allow posting" (`allow_post`). No sub-tab, no scroll bar; fit tests
   (`test_gui_bbs_mail_settings_fit`, the real window in `test_gui_bbs_settings_window_fit`).
 - Console: `MAILSRV SMTP ON|OFF`, `PORT <n>`, `BIND <addr>`.

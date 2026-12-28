@@ -52,6 +52,11 @@ ENTRIES = [
       ('Gespeicherte Ziele je Eintrag, die am längsten nicht gesehenen gehen zuerst.',
        'Stored destinations per entry, those seen longest ago go first.'),
       'int', range=(5, 1000), owner=_OWNER),
+    # PRIO 162 (DEV-Core, range = core/ext_process/rx_quality.RXQ_DAYS_RANGE). Not remote: a low value drops days.
+    P('mh_cfg.parm_rxq_days', 'mh', ('MH: Tage Empfangsgüte', 'MH: days of receive quality'),
+      ('Tage, die die Empfangsgüte von Dire-Wolf-Stationen im MH-Eintrag bleibt (Tageswerte). Ab Werk 90.',
+       'Days the receive quality of Dire Wolf stations stays with the MH entry (day values). Default 90.'),
+      'int', range=(7, 365), unit='d', owner='DEV-Core'),
     # read and written by ax25MHList get/set_alarm_cfg (values DEV-Statistik, STATISTIK>CONFIG-6)
     P('mh_cfg.parm_alarm_auto_reset_min', 'mh', ('Alarm automatisch zurücksetzen', 'Reset alarm automatically'),
       ('Minuten, nach denen der Stations-Alarm von selbst zurückgesetzt wird, 0 = erst beim Zurücksetzen von Hand.',

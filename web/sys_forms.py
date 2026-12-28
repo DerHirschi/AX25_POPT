@@ -70,8 +70,17 @@ def _parts(name, path):
 
 
 def _schema(name, lang):
+    """ the schema fields of the form in language lang: DE, EN from the schema, the other 9 from
+    cfg/string_tab_web_schema_tr (R78 B7; the English text is the key there) """
     from cfg import cfg_schema
-    return cfg_schema.describe(FORMS[name][1], lang)
+    from cfg.string_tab_web_schema_tr import from_en
+    items = cfg_schema.describe(FORMS[name][1], 0 if lang == 0 else 1)
+    if isinstance(lang, int) and lang >= 2:
+        for item in items:
+            for key in ('label', 'help', 'group_label'):
+                item[key] = from_en(item[key], lang)
+            item['choices'] = [[value, from_en(label, lang)] for value, label in item['choices']]
+    return items
 
 
 def form_fields(name: str, area_value, lang: int = 0) -> list:

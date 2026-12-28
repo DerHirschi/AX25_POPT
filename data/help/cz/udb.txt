@@ -9,6 +9,7 @@ UDB MD1*     hledání: nejvýše 20 značek a počet nalezených
              nejvýše 10 hledání za spojení; záznamy s UDB PRIVAT ON se
              nezobrazí
 UDB GET, UDB PRIVAT: viz HELP UDB v angličtině (jen na PoPT BBS)
+UDB GET jen přes Telnet nebo AXIP, ne přes AX.25/NET/ROM
 Příklad:
   UDB MD1ABC
 @sysop

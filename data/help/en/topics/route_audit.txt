@@ -1,0 +1,31 @@
+# PoPT CLI help (route_audit, en) - lines <= 79 chars, see data/help/README.txt
+@short Route audit: thresholds of the suggestion rules
+@see ROUTING
+The window Route audit checks learned paths and makes
+suggestions. It never takes anything over by itself. The button
+"Thresholds ..." in the suggestions area opens the thresholds of the rules.
+They only change when a suggestion appears. Hovering over a field shows its
+meaning, the default and the allowed range. "Factory values" resets all
+fields, they are stored only with "Save". The values apply at once, also over
+the remote GUI, where the values of the node are changed.
+General: Period = the rules read this many days of route data.
+AX.25 (A1-A3): stations heard directly, success rate of digi paths, digis not
+heard for a long time.
+NET/ROM (N1-N5): frequent changes of the best route, dead neighbours,
+ping-pong between two neighbours.
+APRS (P1-P2): beacon paths too long, digis with a large share that are silent.
+BBS forward (B1-B10):
+B1  Destination not seen: no forward mail came over any path to this
+    destination for this long, the path counts as dead. Partner without
+    success: a partner with mails waiting had no good session for this long.
+B2  Hops at most: a path over more boxes counts as costly. Detour from: this
+    many hops more than over another own partner are a detour.
+B4  Errors for, success below, sessions at least: a partner forwards badly
+    when it has had only errors for this long or its success rate since the
+    BBS started is below (only from this many sessions).
+B5  Mail waiting for, tries at least, entries more than: the queue of a
+    partner is stuck or an entry hangs.
+B9  Mails slower than, mails at least: the mails of a partner take this long
+    to us on the median (only from this many mails in 30 days).
+B10 FWDNEG draft waiting for: a negotiated draft waits this long for the
+    sysop.

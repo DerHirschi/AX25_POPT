@@ -234,6 +234,30 @@ class TestSpectatorsAndChat(unittest.TestCase):
         self.assertNotIn('#', w.text())
         self.assertNotIn('#', b.text().split('Eigene')[0])
 
+    def test_s12_no_table_over_the_limit(self):
+        """ S12 (spec finding 22.12.): at MAX_TABLES create() only cleaned up and then made a table anyway """
+        gm, _ = make_manager()
+        gm.MAX_TABLES = 3
+        links = [FakeLink(f'MD{n}AAA') for n in range(1, 6)]
+        for lk in links[:3]:
+            self.assertTrue(gm.create(lk, 'CHESS'))
+        self.assertFalse(gm.create(links[3], 'CHESS'))
+        self.assertEqual(len(gm.tables), 3)
+        self.assertIn('Alle 3 Tische', links[3].text())
+        self.assertIsNone(gm._where.get('MD4AAA'))
+
+    def test_s13_table_chat_without_control_characters(self):
+        """ S13: the table chat let BEL/ESC through to the other players; the lobby chat filters them """
+        gm, _ = make_manager()
+        a, b, _tb = chess_table(gm)
+        gm.input(a, "'hallo\x07\x1b[2J 73")
+        got = b.take()
+        self.assertIn('hallo', got)
+        self.assertNotIn('\x07', got)
+        self.assertNotIn('\x1b', got)
+        gm.input(a, "'\x07\x07")              # nothing but control characters: no empty line to the others
+        self.assertNotIn('DL1AAA>', b.take())
+
     def test_chat(self):
         gm, _ = make_manager()
         a, b, _ = chess_table(gm)

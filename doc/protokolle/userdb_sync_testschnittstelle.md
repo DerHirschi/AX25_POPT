@@ -52,3 +52,28 @@ Notes:
 - The same REQ or offer twice in one clock second is a replay (5.3a): move `clock.t` between two calls.
 - A full fetch is served once per `session.SERVE_FULL_EVERY_S` per partner; deltas are not limited.
 - Raw messages: `uds1.encode(...)` and `station.hub.on_payload(partner, data, sysop_ok)`.
+
+## PRIO 122 (bbs_netx.md 2.5, 3.7, 3.8) – names for blind tests (KOORDINATION>USERDB-96)
+
+Built (S1, S2) – stable names:
+
+| What | Name / signature |
+|---|---|
+| UDB GET port rule | `UserDB.sync.get_path.udb_get_allowed(conn) -> bool`, `port_kind(conn) -> str` (`'TELNET'`, `'AXIP'`, `'AXIP-VIA'`, `'NETROM'`, another type or `''`), `REFUSED` = `'UDB GET: only over Telnet or AXIP'`; the CLI answers with it in `CliCmdUserDB._udb_file_cmd('GET', args)` before `ft_udb.fetch` |
+| UDB GET switch | facade `udbsync.get_enabled_set(on: bool)` (admin, local only); `udbsync.status` → `udb_get_enabled`; config key `bbs_main.udb_get_enabled` (a runtime field of `bbs_cfg_check.merge_runtime`) |
+| Field A, sender opt-in | facade `udbsync.axip_publish_set(call, addr)` – `call` an own call, `addr` `host:port`, `''` takes it back (= the switch `udb_publish_axip` of the spec: set = on); query `udbsync.axip_publish` → `{own: [...], published: {call: addr}}`. Directly: `db.update(<own call>, {'axip_reported': addr}, 'M', create=True)` |
+| Field A, checks | `UserDB.sync.axip_pub.check(value) -> 'host:port' or None`, `takes(record_call, sender, origin, hops) -> bool`; stored under `axip_reported` (entry attribute `AXIP_reported`), both match `leaks.ADDR_KEY`; `udb_meta.NOT_RELAYED` |
+| Field A, export | `merge.export_delta(db, since, own_calls=[...])` sends A only in records of `own_calls` with origin `''`; without `own_calls`, never |
+
+Planned (S3a, S4, WP) – names fixed now, so tests can be written beside the build:
+
+| What | Name / signature |
+|---|---|
+| Rule I | `UserDB.sync.infra.Sources(partners=(), netrom_neighbours=(), own_path_digis=(), sysop_types={}, aprs=None, user_logins=())` and `infra_kind(call, sources) -> 'BBS' / 'NODE' / 'DIGI' / 'IGATE' / 'APRS-DIGI' / None`; never for `SYSOP`, own calls or users (`user_logins`) |
+| G | `infra.last_heard(call, sources, mh_days: dict) -> 'YYMMDD' or ''`; `export_delta` writes `G` only when `infra_kind` is not None |
+| APRS counters (S3b, after S4) | `infra.AprsSeen.note(role, call, source_call, day)`, `.counts(role, call) -> (sources, days)`; thresholds `AprsSeen.MIN_SOURCES = 3`, `MIN_DAYS = 2` |
+| UDS1 by mail | `UserDB.sync.mail.build_part(hub, partner, since) -> bytes` (one UDS1 DATA message, uncompressed, ≤ 6 KiB, signed with the partner key if set); `mail.take_part(hub, partner, data: bytes) -> review id or error key` |
+| Rank of mail parts | signed: the partner's cap (`merge.effective_cap`, default `W`); unsigned: `C` (`merge.FILE_CAP`) |
+| Without preview | partner flag `apply_mail_direct` (`udbsync.partner_set(..., apply_mail_direct=False)`), default off; then `take_part` applies at once and returns the review id of the applied items |
+| WP lines out (3.8) | `UserDB.sync.wp_rows.rows(db, own_bbs, since_ts, limit=100) -> (lines, cursor)`; one line `On <yymmdd> <CALL>/U @ <home H> zip <zip|?> <name|?> <qth|?>`, only users whose home BBS is `own_bbs`, only fields of source `U`/`M`, name ≤ 12, QTH ≤ 30, 7-bit; cursor `wp_sent` per partner kept by DEV-BBS |
+| WP in, rank (KOORDINATION>USERDB-97) | WP as PN from a forward partner: source `W`; WP from a bulletin: source `B` (lower: never over `U`/`M` and never over a PN-WP value) |

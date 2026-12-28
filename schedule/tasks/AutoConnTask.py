@@ -196,6 +196,7 @@ class AutoConnTask:
             if self.e:
                 self._ConnTask_ende()
             if not self._is_connected():
+                self._reach_note(False)         # PRIO 158: the try ended without reaching the forward
                 self._ConnTask_ende()
                 return False
             self._exec_state_tab()
@@ -352,12 +353,34 @@ class AutoConnTask:
         if self._connection.bbsFwd_init():
             from bbs.bbs_fwd_backoff import BACKOFF
             BACKOFF.ok(getattr(self, '_fwd_key', ''))       # R63 b: the partner answered, tries as planned
+            self._reach_note(True)
             if self._conf.get('conn_script', []):
                 self._connection.bbs_connection.connection_rx(self._connection.rx_buf_rawData)
             self._set_state_exec(4)
         else:
             logger.error("_PMS_fwd_init > bbsFwd_init")
             self._set_state_exec(0)
+
+    def _reach_way(self) -> str:
+        if self._conf.get('via_node'):
+            return 'n'
+        host = (self._conf.get('axip_add') or ('', 0))[0] if isinstance(self._conf.get('axip_add'), (tuple, list)) \
+            else ''
+        return 'a' if host else 'r'
+
+    def _reach_note(self, ok: bool):
+        """ PRIO 158: once per task - reached (the forward started) or failed (the try ended before). A task whose
+            connection never went out (no port, no node) is no try on air and is not noted. """
+        if self.__dict__.get('_reach_done') or not self.__dict__.get('_connection'):
+            return
+        self._reach_done = True
+        try:
+            bbs = self._port_handler.get_bbs()
+            note = getattr(bbs, 'note_fwd_reach', None)
+            if callable(note):
+                note(self._conf.get('dest_call', ''), ok, self._reach_way())
+        except Exception as ex:         # noqa: BLE001 - the profile must never stop the task
+            logger.debug(f"AutoConnTask: reach note: {ex!r}")
 
     def _PMS_wait_rev_fwd_ended(self):
         # 4

@@ -1,9 +1,10 @@
 """Limits of the AXIP MCast server against growth and floods (DEV-Multicast M2, user decisions 1, 2, 7).
 
-* WelcomeLimiter   at most once per (call, IP) and cooldown (0 = every frame), plus a global cap (0 = off)
+* WelcomeLimiter   at most once per key (the server: per station, CORE-171) and cooldown (0 = every frame),
+                   plus a global cap (0 = off)
 * learned_to_drop  which learned non-member addresses to forget (age, count)
 * MemberRateLimiter  frames per second and member (token bucket, burst max(rate, 64)), excess dropped (0 = off)
-* PartnerCache     known AXIP partners (routing links, UserDB AXIP entries) - not MCast candidates
+* PartnerCache     known AXIP partners (routing links; UserDB AXIP entries no more, CORE-172) - not MCast candidates
 
 No locks inside: the server calls them under its own lock.
 """
@@ -188,8 +189,10 @@ class PartnerCache:
 
 
 def partner_source(popt_cfg, user_db):
-    """ (partner calls, partner IPs, own station calls): routing links and UserDB entries with an AXIP address
-        (like core/security/admin.py) and the calls of the own stations """
+    """ (partner calls, partner IPs, own station calls): routing links with an AXIP address (infrastructure, no
+        users) and the calls of the own stations. CORE-171 (coordination decision 28.12.): UserDB entries with an
+        AXIP address are no partners any more - known is not registered, they get the notice again (dev branch);
+        user_db stays as a parameter for the callers """
     def _source():
         calls, ips = set(), set()
         own = set(str(c) for c in (popt_cfg.get_stat_CFGs() or {}).keys())
@@ -198,10 +201,6 @@ def partner_source(popt_cfg, user_db):
                 calls.add(str(link.get('call', '')))
                 calls.add(str(link.get('call', '')).split('-')[0])
                 ips.add(str(link['axip_ip']))
-        for call, ent in list(getattr(user_db, 'db', {}).items()):
-            axip = getattr(ent, 'AXIP', ('', 0)) or ('', 0)
-            if axip and axip[0]:
-                calls.add(str(call))
         calls.discard('')
         return calls, ips, own
     return _source

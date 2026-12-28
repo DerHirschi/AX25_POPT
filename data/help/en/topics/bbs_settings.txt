@@ -52,4 +52,14 @@ Mail balancing and bulletin groups:
    confirmed and has at least two partners.
  Confirmed bulletin groups (empty): only these groups take effect. An
    import does not take the list over.
+NETX exchange (button in the partner tab, per partner):
+ WP update to this partner (Off, On, Auto; off by default): sends the own
+   users (name, QTH, zip, home BBS) as FBB WP lines to the partner, at most
+   100 lines and one mail a day. These details become public in the packet
+   network; entries marked private never go out. Auto: only while the
+   partner sends WP mails to us (30 days). Partners of older versions stay
+   off.
+ Interval (daily, weekly): only for On.
+ WP mails to WP@ this box are taken only from the forward of a partner;
+   they land in no mailbox and are never answered.
 The settings of the forward negotiation are under HELP FWDNEG.

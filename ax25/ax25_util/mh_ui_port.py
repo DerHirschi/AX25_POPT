@@ -40,6 +40,7 @@ import json
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import RESULT_MAX_BYTES, query
@@ -74,6 +75,12 @@ ANY_PORT = -1
 NETPLAN_NODES_MAX = 64          # mh.netplan_add: nodes per call
 NETPLAN_HOPS_MAX = 32           # ... hops per path
 NETPLAN_NAME_MAX = 16           # ... characters per node / hop ('HOME' and calls with SSID)
+# KOORDINATION>CORE-179 (GUI-516): the UserDB fields of a row (locator, distance, qth, lat/lon, typ - 5 lookups
+# under the UserDB lock) are kept per call this long; the MH window reads the whole list every 1-10 s. A change in
+# the UserDB shows in the MH list after at most this time (the UserDB has no change counter: its fields are set in
+# many places). Bounded; a new UserDB object (import, reload) starts empty.
+USERDB_ROW_TTL_S = 5.0
+USERDB_ROW_MAX = 20000
 
 
 def _mh(core):
@@ -137,15 +144,72 @@ def _call_of(core, getter, method, call, default):
         return default
 
 
-def _lat_lon(core, call):
-    """ (lat, lon) of the UserDB or (None, None); 0/0 is UserDB's 'unknown' """
-    loc = _call_of(core, 'get_userDB', 'get_location', call, None)
+def _lat_lon_of(loc):
+    """ (lat, lon) of a UserDB location or (None, None); 0/0 is UserDB's 'unknown' """
     if not isinstance(loc, (list, tuple)) or len(loc) < 2:
         return None, None
     lat, lon = _num(loc[0], None), _num(loc[1], None)
     if lat is None or lon is None or (lat == 0 and lon == 0):
         return None, None
     return float(lat), float(lon)
+
+
+class _UserRows:
+    """ CORE-179: the UserDB fields of MH rows per call, USERDB_ROW_TTL_S long (monotonic clock) """
+    def __init__(self, ttl=USERDB_ROW_TTL_S, max_n=USERDB_ROW_MAX, clock=time.monotonic):
+        self.ttl, self.max_n, self._clock = ttl, max_n, clock
+        self._db_ref = None
+        self._rows = {}
+        self._lock = threading.Lock()
+        self.lookups = 0            # calls read from the UserDB (tests, measurement)
+
+    def fields(self, core, call: str, fresh: bool = False) -> dict:
+        """ fresh: read the UserDB now (one station shown alone) and keep that """
+        user_db = _opt(core, 'get_userDB')
+        now = self._clock()
+        with self._lock:
+            if user_db is not self._db_ref:
+                self._db_ref, self._rows = user_db, {}
+            hit = None if fresh else self._rows.get(call)
+            if hit is not None and 0 <= now - hit[0] < self.ttl:
+                return hit[1]
+        out = _user_fields(user_db, call)
+        self.lookups += 1
+        with self._lock:
+            if user_db is self._db_ref:
+                if len(self._rows) >= self.max_n:
+                    self._rows = {k: v for k, v in self._rows.items() if 0 <= now - v[0] < self.ttl}
+                    if len(self._rows) >= self.max_n:
+                        self._rows.clear()
+                self._rows[call] = (now, out)
+        return out
+
+    def clear(self):
+        with self._lock:
+            self._rows = {}
+
+
+def _user_get(user_db, method, call, default):
+    fnc = getattr(user_db, method, None)
+    if not callable(fnc):
+        return default
+    try:
+        return fnc(call)
+    except Exception:       # noqa: BLE001  one unreadable entry: empty cell, as in the window
+        return default
+
+
+def _user_fields(user_db, call) -> dict:
+    """ the five UserDB cells of a row; no UserDB: the empty cells as before """
+    lat, lon = _lat_lon_of(_user_get(user_db, 'get_location', call, None))
+    return {'locator': _text(_user_get(user_db, 'get_locator', call, '')),
+            'distance': _num(_user_get(user_db, 'get_distance', call, -1), -1),
+            'qth': _text(_user_get(user_db, 'get_qth', call, '')),
+            'lat': lat, 'lon': lon,
+            'typ': _text(_user_get(user_db, 'get_typ', call, ''))}
+
+
+USER_ROWS = _UserRows()
 
 
 def dest_routes(ent) -> dict:
@@ -165,8 +229,46 @@ def dest_routes(ent) -> dict:
     return {to_call: rts for _, to_call, rts in dests[-DEST_MAX:]}
 
 
-def row(core, mh, ent) -> dict:
-    """ one MH entry as the window shows it (without AXIP address) """
+def _rx_live(core) -> dict:
+    """ PRIO 162: the live receive quality cells of the Dire Wolf ports, {(call, port): cell}; {} without the
+        service (no Dire Wolf instance) or when unreadable """
+    try:
+        from core.ext_process.core_setup import get_rx_quality
+        from core.ext_process.rx_quality import RXQ_MAX_CALLS
+        svc = get_rx_quality()
+        if svc is None:
+            return {}
+        _version, cells = svc.aggregate.cells(None, RXQ_MAX_CALLS)
+    except Exception as ex:     # noqa: BLE001  the MH list without live cells: the stored ones
+        logger.warning(f"MH: live receive quality not read ({type(ex).__name__})")
+        return {}
+    return {(c.get('call'), c.get('port')): c for c in cells or () if isinstance(c, dict)}
+
+
+def _rxq_fields(ent, live: dict) -> dict:
+    """ PRIO 162 (skizze 4): the MH cell 'Signal' formatted by rx_quality_view.mh_cell - the live cell while
+        PoPT hears the station, else the stored 'rxq' (grey when older than 24 h) """
+    from core.ext_process.rx_quality_view import mh_cell
+    stored = getattr(ent, 'rxq', None)
+    key = (_text(getattr(ent, 'own_call', '')), getattr(ent, 'port_id', None))
+    cell = mh_cell(live.get(key), stored if isinstance(stored, dict) else None)
+    sort = cell.get('sort')
+    return {'rxq_cell': _text(cell.get('text')), 'rxq_sort': list(sort) if sort is not None else None,
+            'rxq_old': bool(cell.get('old'))}
+
+
+def rxq_column(ents, live: dict, port_id) -> bool:
+    """ PRIO 162: show the MH column 'Signal' (rx_quality_view.column_shown: a Dire Wolf port or a value; a
+        filter on a port that is none hides it) """
+    from cfg.popt_config import POPT_CFG
+    from core.ext_process.rx_quality_view import column_shown
+    any_value = bool(live) or any(isinstance(getattr(e, 'rxq', None), dict) for e in ents)
+    return column_shown(POPT_CFG.get_port_CFGs() or {}, any_value, None if port_id == ANY_PORT else port_id)
+
+
+def row(core, mh, ent, fresh: bool = False, live: dict = None) -> dict:
+    """ one MH entry as the window shows it (without AXIP address); fresh: UserDB cells read now (else kept up
+        to USERDB_ROW_TTL_S, CORE-179); live: the live receive quality cells (_rx_live, read here if None) """
     call = _text(getattr(ent, 'own_call', ''))
     proto = ''
     if callable(getattr(mh, 'proto_label', None)):
@@ -176,16 +278,16 @@ def row(core, mh, ent) -> dict:
             proto = ''
     symbol = _call_of(core, 'get_aprs_ais', 'get_symbol_fm_node_tab', call, None)
     dx = mh.is_dx_alarm_f_call(call) if callable(getattr(mh, 'is_dx_alarm_f_call', None)) else False
-    lat, lon = _lat_lon(core, call)
+    user = USER_ROWS.fields(core, call, fresh)  # CORE-179: kept per call USERDB_ROW_TTL_S
     return {'call': call,
             'port_id': int(_num(getattr(ent, 'port_id', 0))),
             'port': _text(getattr(ent, 'port', '')),
-            'locator': _text(_call_of(core, 'get_userDB', 'get_locator', call, '')),
-            'distance': _num(_call_of(core, 'get_userDB', 'get_distance', call, -1), -1),
-            'qth': _text(_call_of(core, 'get_userDB', 'get_qth', call, '')),
-            'lat': lat,
-            'lon': lon,
-            'typ': _text(_call_of(core, 'get_userDB', 'get_typ', call, '')),
+            'locator': user['locator'],
+            'distance': user['distance'],
+            'qth': user['qth'],
+            'lat': user['lat'],
+            'lon': user['lon'],
+            'typ': user['typ'],
             'aprs_symbol': [_text(s) for s in symbol] if isinstance(symbol, (list, tuple)) else [],
             'pac_n': int(_num(getattr(ent, 'pac_n', 0))),
             'rej_n': int(_num(getattr(ent, 'rej_n', 0))),
@@ -193,7 +295,8 @@ def row(core, mh, ent) -> dict:
             'route': [_text(d) for d in (getattr(ent, 'route', None) or [])],
             'first_seen': _epoch(getattr(ent, 'first_seen', None)),
             'last_seen': _epoch(getattr(ent, 'last_seen', None)),
-            'dx_alarm': bool(dx)}
+            'dx_alarm': bool(dx),
+            **_rxq_fields(ent, _rx_live(core) if live is None else live)}
 
 
 def _entries(mh, sort, reverse, port_id):
@@ -252,9 +355,11 @@ def _list_entries(mh, sort, reverse, port_id, offset):
 
 def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
     """ extra(row, ent): more fields of a row, before its size counts """
+    live = _rx_live(core)           # PRIO 162: once per page
+
     def build(ent):
         def one():
-            out = row(core, mh, ent)
+            out = row(core, mh, ent, live=live)
             if extra is not None:
                 extra(out, ent)
             return out
@@ -267,14 +372,23 @@ def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
              'limit': (int, LIST_DEFAULT)})
 def _list(core, sort, reverse, port_id, offset, limit):
     """ one page of the MH list sorted like the window (reverse False: descending), port_id -1 = all ports:
-        {total, offset, next, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ, aprs_symbol, pac_n,
-        rej_n, proto, route, first_seen, last_seen, dx_alarm}]}; AXIP in mh.axip """
+        {total, offset, next, rxq_column, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ,
+        aprs_symbol, pac_n, rej_n, proto, route, first_seen, last_seen, dx_alarm, rxq_cell, rxq_sort, rxq_old}]};
+        AXIP in mh.axip. PRIO 162: rxq_cell the cell 'Signal' ('' without a value), rxq_sort [stage, level] or None
+        (empty last), rxq_old grey; rxq_column: show the column """
     if sort not in SORTS:
         raise ValueError(f'sort one of {", ".join(SORTS)}')
     _port_ok(port_id)
     offset, limit = _page(offset, limit)
     mh = _mh(core)
-    return _paged(core, mh, _list_entries(mh, sort, reverse, port_id, offset), offset, limit)
+    ents = _list_entries(mh, sort, reverse, port_id, offset)
+    out = _paged(core, mh, ents, offset, limit)
+    try:
+        out['rxq_column'] = rxq_column(ents, _rx_live(core), port_id)
+    except Exception as ex:     # noqa: BLE001  the list without the column hint: hidden
+        logger.warning(f"MH: column 'Signal' not decided ({type(ex).__name__})")
+        out['rxq_column'] = False
+    return out
 
 
 @query('mh.axip', role='admin', local_only=True, args={'port_id': (int, ANY_PORT)})
@@ -360,10 +474,28 @@ def _station(core, call, port_id):
     ent = mh.mh_get_data_fm_call(call.upper(), port_id)
     if not ent:
         return None
-    out = row(core, mh, ent)
+    out = row(core, mh, ent, fresh=True)
     out['all_routes'] = [[_text(h) for h in r] for r in (getattr(ent, 'all_routes', None) or [])][:50]
     out['to_calls'] = sorted(_text(c) for c in (getattr(ent, 'to_calls', None) or {}))[:100]
     return out
+
+
+@query('mh.rxq', role='operator', local_only=True, args={'call': str, 'port_id': int})
+def _rxq(core, call, port_id):
+    """ PRIO 162 (skizze 3.1): the stored receive quality of a station on a Dire Wolf port for the station view
+        'days': {ts, last, fec, dec, days: [[date ordinal, med, min, max, frames, fx25, il2p], ...] oldest first};
+        None without one. The run marks of the merge (sid, base) stay in the core """
+    if port_id < 0:
+        raise ValueError('port_id must be >= 0')
+    if not call or len(call) > 12:
+        raise ValueError('call 1..12 characters')
+    getter = getattr(_mh(core), 'get_rxq', None)
+    rxq = getter(call.upper(), port_id) if callable(getter) else None
+    if not isinstance(rxq, dict):
+        return None
+    days = [list(d) for d in rxq.get('days') or () if isinstance(d, (list, tuple)) and len(d) == 7]
+    return {'ts': rxq.get('ts'), 'last': rxq.get('last'), 'fec': rxq.get('fec'), 'dec': rxq.get('dec'),
+            'days': days}
 
 
 @query('mh.alarm_cfg', role='operator', local_only=True, args={})

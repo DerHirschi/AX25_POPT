@@ -3411,6 +3411,20 @@ _MH_LIMITS = {
         'Цілей на станцію',
         'Destinos por estación',
     ),
+    # PRIO 162: days of the receive quality of Dire Wolf stations in the MH entry (mh_cfg.parm_rxq_days)
+    'mh_lim_rxq_days': (
+        'Tage Empfangsgüte (Dire Wolf)',
+        'Days of receive quality (Dire Wolf)',
+        'Dagen ontvangstkwaliteit (Dire Wolf)',
+        'Jours de qualité de réception (Dire Wolf)',
+        'Dní kvality příjmu (Dire Wolf)',
+        'Dni jakości odbioru (Dire Wolf)',
+        'Dias de qualidade de receção (Dire Wolf)',
+        'Giorni di qualità di ricezione (Dire Wolf)',
+        'Дней качества приёма (Dire Wolf)',
+        'Днів якості прийому (Dire Wolf)',
+        'Días de calidad de recepción (Dire Wolf)',
+    ),
 }
 for _key, _texts in _MH_LIMITS.items():
     _DE_EN[_key] = _texts[:2]
@@ -4234,9 +4248,9 @@ _SYSOP_REPORT = {
                        'warten hier. Bitte Erreichbarkeit und Link prüfen.',
                        'Our forward connections to {box} have not worked for some time; mails are waiting here. '
                        'Please check that the box is reachable and the link works.'),
-    'ra_rp_hint_b1c': ('Über {box} kommt kein Weg zu {dest} mehr. Falls sich der Forward von {box} geändert hat, '
+    'ra_rp_hint_b1c': ('Über {box} geht kein Weg mehr zu {dest}. Falls sich der Forward von {box} geändert hat, '
                        'bitte kurz Bescheid geben.',
-                       'No path to {dest} comes over {box} any more. If the forward of {box} changed, please let '
+                       'No path to {dest} goes over {box} any more. If the forward of {box} changed, please let '
                        'us know.'),
     'ra_rp_hint_b2': ('Mails von {dest} kommen über {box} auf einem langen Weg. Vielleicht gibt es dort einen '
                       'kürzeren Forward.',
@@ -4273,10 +4287,10 @@ _SYSOP_REPORT = {
     'ra_rp_cut': ('[gekürzt]', '[shortened]'),
     'ra_rp_none': ('Keine offenen BBS-Vorschläge, die andere Boxen betreffen.',
                    'No open BBS suggestions that concern other boxes.'),
-    'ra_rp_send_one': ('Diese Box senden', 'Send this box'),
+    'ra_rp_send_one': ('Markierte senden', 'Send marked'),
     'ra_rp_send_all': ('Alle senden', 'Send all'),
     'ra_rp_confirm': ('{n} Bericht(e) als PN senden an:\n{to}', 'Send {n} report(s) as PN to:\n{to}'),
-    'ra_rp_sent': ('Gesendet: {ok} von {n} (Protokoll: {path})', 'Sent: {ok} of {n} (log: {path})'),
+    'ra_rp_sent': ('Gesendet: {ok} von {n}', 'Sent: {ok} of {n}'),       # PRIO 126: no log path (was '…')
     'ra_rp_no_bbs': ('Keine BBS aktiv: Bericht nicht möglich.', 'No BBS active: no report possible.'),
     'ra_rp_auto': ('automatisch senden, je Box höchstens alle', 'send automatically, per box at most every'),
     'ra_rp_days': ('Tage (nur bei Änderungen)', 'days (only after changes)'),

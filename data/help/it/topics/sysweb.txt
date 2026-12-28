@@ -1,8 +1,8 @@
 # PoPT CLI help (sysweb, it) - lines <= 79 chars, see data/help/README.txt
 @short Web di sistema: login del sysop nel browser
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Il web di sistema mostra al sysop lo stato della stazione nel browser (solo
-lettura). Di default è spento e gira solo sul computer della stazione
+Il web di sistema mostra al sysop lo stato della stazione nel browser.
+Di default è spento e gira solo sul computer della stazione
 (Impostazioni › Web › Web di sistema, default http://127.0.0.1:10082/).
 Accesso solo al programma: database utenti, nominativo base del sysop, scheda
 "Diritti Remoti", riquadro "Accesso sysop: GUI remota e web di sistema" (vale
@@ -14,5 +14,9 @@ e password). Mai via radio, Telnet o web.
 Login con nominativo e questa password. Una nuova password o un nuovo ruolo
 chiude le sessioni in corso. Finché il controllo remoto è bloccato, il web
 di sistema rifiuta ogni login del sysop.
+Con "Consenti azioni" (spento di default, solo qui al programma)
+permette anche azioni e impostazioni che restringono soltanto l'accesso
+(admin, a volte di nuovo la password). Dettagli: l'aiuto in inglese o
+tedesco.
 Gli utenti della casella usano il web BBS: si registrano lì, poi confermano
 qui il codice con WEBCODE <code>.

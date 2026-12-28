@@ -47,7 +47,7 @@ class TestModel(unittest.TestCase):
     def test_heads_in_order(self):
         heads = [mb.label(h, lambda k: get_strTab(k, 0)) for h, _items in mb.MENUBAR]
         self.assertEqual(heads, ['Verbindungen', 'Bearbeiten', 'Ansicht', 'Stationen', 'Netz', 'Dateien & Werkzeuge',
-                                 'APRS', 'PMS/BBS', 'Einstellungen', 'Hilfe'])
+                                 'APRS', 'PMS/BBS', 'Einstellungen', 'Assistenten', 'Hilfe'])
 
     def test_texts_in_every_language(self):
         # an optional entry brings its text with its module (mb.OPTIONAL): checked only when it is there
@@ -77,6 +77,10 @@ class TestModel(unittest.TestCase):
         self.assertEqual(where['monitor_filter'], 'mb_view')
         self.assertEqual(where['coffee'], 'help')
         self.assertEqual(where['port_group'], 'settings')
+        self.assertEqual(where['modules'], 'settings')
+        for wizard in ('setup_center', 'wizard_port', 'wizard_beacon', 'wizard_aprs', 'wizard_node', 'wizard_netrom',
+                       'wizard_converse', 'wizard_bbs', 'wizard_fwd', 'wizard_access', 'wizard_tnn'):
+            self.assertEqual(where[wizard], mb.WIZARDS, wizard)     # PLAN-WIZARD-48: a menu of their own
         self.assertEqual(where['port_group_monitor'], 'mb_network')
         self.assertEqual(where['routing'], 'mb_network')
         self.assertEqual(where['converse_win'], 'mb_network')

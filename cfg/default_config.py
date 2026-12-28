@@ -89,6 +89,7 @@ def getNew_port_cfg():
         parm_kernel_outgoing   = 'monitor',  # G5 kernel: frames other programs send on the interface:
                                              # 'monitor' only, 'ignore', 'rx' (as a reception, before G5)
         parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
+        parm_tcp_connect_timeout = 3,    # KISS TCP / AGWPE: wait for the TCP connect, s (1-60; TNC S2, R78)
         parm_tnc_probe         = False,  # PRIO 45a KISS serial: probe mode/firmware of the TNC at open
         parm_tnc_probe_kiss_exit = False,  # PRIO 45a: with the probe, version also from a TNC in KISS (C0 FF C0)
         parm_tnc_auto_kiss     = False,  # PRIO 45b: with the probe, switch a TNC in command mode to KISS
@@ -115,6 +116,10 @@ def getNew_port_cfg():
         parm_dcd_gpio_active_low = True,    # True: active at 0 V (optocoupler with pull-up)
         parm_dcd_gpio_debounce_ms = 20,     # ms a new level must stand before it counts
         parm_dcd_gpio_hold_ms = 100,        # ms the channel stays busy after the line went idle
+        # R79 S2: TX confirmation from the radio's PTT line on a GPIO input (parm_tx_confirm 'gpio'; edge_service)
+        parm_ptt_gpio_pin = -1,             # BCM number of the PTT input, -1 = none
+        parm_ptt_gpio_active_low = True,    # True: on air at 0 V (optocoupler with pull-up)
+        parm_ptt_gpio_debounce_ms = 5,      # ms a new level must stand before it counts
         # P99 (2) step 2 (core/ext_process/timing_auto.py): timing proposals applied automatically, factory off;
         # only inside the sysop's limits, -1 = no limit = never changed automatically
         parm_timing_auto = False,
@@ -158,7 +163,8 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
-        # TX confirmation (ax25/ax25_ports/tx_confirm_port.py): 'off' | 'ptt'. 'off' here fills old configs
+        # TX confirmation (ax25/ax25_ports/tx_confirm_port.py): 'off' | 'ptt' | 'gpio' (R79).
+        # 'off' here fills old configs
         # (saved ports keep what they had); a new KISS port gets 'ptt' (PORT_TYPE_DEFAULTS, R42)
         parm_tx_confirm = 'off',
         # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
@@ -398,6 +404,8 @@ def getNew_MH_cfg():
         'parm_mh_max_entries': 500,
         'parm_mh_max_routes': 20,
         'parm_mh_max_to_calls': 50,
+        # PRIO 162: days of Dire Wolf receive quality per MH entry (rx_quality.RXQ_DAYS_RANGE 7..365)
+        'parm_rxq_days': 90,
         'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
         'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
         # station alarm (R41 S3, doc/specs/station_alarm.txt; ranges = ax25MHList.ALARM_INT_RANGE = cfg/schema/mh.py)
@@ -823,7 +831,8 @@ def getNew_mcast_cfg():
         mcast_member_init_timeout=5,    # Minutes - Member Timeout after MCast re/init
         # DEV-Multicast M3 / N17 (read with .get and the same defaults in ax25Multicast)
         mcast_fixed_add=[],             # calls with a fixed address (sysop/SETAXIP)
-        mcast_welcome_cooldown=10,      # minutes between welcome notices, 0 = every frame
+        mcast_welcome_on=True,          # notice 'please register' to non-members, on as in the dev branch
+        mcast_welcome_cooldown=10,      # minutes between welcome notices per station, 0 = every frame
         mcast_welcome_max_per_min=20,   # protection, 0 = off
         mcast_member_max_pps=20,        # frames per second and member, excess dropped, 0 = off (decision A, 22.12.)
         mcast_welcome_text='',          # '' = standard text DE/EN

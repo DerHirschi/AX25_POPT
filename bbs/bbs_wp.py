@@ -1,0 +1,105 @@
+"""
+NETX T1 (bbs_netx.md 3.9.2): parser of FBB WP update lines (FBB docwp.htm), replaces the unused extract_wp_data.
+
+    On <yymmdd> <CALL>/<U|G|I> @ <haddr> zip <zip> <name> <qth>
+
+One line per entry; a missing /X is read as /G. '?' is an unknown field and is never returned. 7-bit printable
+only; a line over LINE_MAX characters or of any other shape is skipped and counted. Query lines (a call and '?',
+no '@') are counted and returned apart: only the WP server answers them (T4). At most MAIL_MAX bytes and
+LINES_MAX lines of a mail are read. Pure: no DB, no network, no clock but the one given.
+
+    parse(text, now) -> WpResult(rows, queries, skipped, cut)
+    rows: [dict(call, kind, date, haddr?, zip?, name?, qth?)] - date as datetime.date, kind 'U' / 'G' / 'I'
+"""
+import datetime
+import re
+from collections import namedtuple
+
+LINE_MAX = 120
+MAIL_MAX = 64 * 1024
+LINES_MAX = 1000
+NAME_MAX = 12
+QTH_MAX = 30
+HADDR_MAX = 64
+FUTURE_DAYS = 1
+
+WpResult = namedtuple('WpResult', 'rows queries skipped cut')
+
+_CALL = r'[A-Z0-9]{1,2}[0-9][A-Z0-9]{0,4}'
+_LINE_RE = re.compile(r'^On (\d{6}) (' + _CALL + r')(?:-\d{1,2})?(?:/([UGI]))? @ (\S+) zip (\S+)(?: (\S+))?(?: (.+))?\Z')
+_QUERY_RE = re.compile(r'^(?:ON \d{6} )?(' + _CALL + r')(?:-\d{1,2})?(?:/[UGI])? \?\Z')
+_HADDR_RE = re.compile(r'^' + _CALL + r'(?:\.#?[A-Z0-9-]{1,8}){0,6}\Z')
+_ZIP_RE = re.compile(r'^[A-Za-z0-9-]{1,10}\Z')
+_PRINTABLE = re.compile(r'^[\x20-\x7e]*\Z')
+
+
+def _date(text: str):
+    try:
+        return datetime.datetime.strptime(text, '%y%m%d').date()
+    except ValueError:
+        return None
+
+
+def _known(value) -> bool:
+    return bool(value) and value != '?'
+
+
+def parse_line(line: str, today: datetime.date):
+    """ -> ('row', dict) / ('query', call) / ('skip', None) / ('empty', None) """
+    line = line.strip()
+    if not line:
+        return 'empty', None
+    if len(line) > LINE_MAX or not _PRINTABLE.match(line):
+        return 'skip', None
+    query = _QUERY_RE.match(line.upper())
+    if query:
+        return 'query', query.group(1)
+    m = _LINE_RE.match(line)
+    if not m:
+        return 'skip', None
+    date_s, call, kind, haddr, zip_code, name, qth = m.groups()
+    date = _date(date_s)
+    if date is None or date > today + datetime.timedelta(days=FUTURE_DAYS):
+        return 'skip', None
+    row = {'call': call, 'kind': kind or 'G', 'date': date}
+    haddr = haddr.upper()
+    if _known(haddr):
+        if len(haddr) > HADDR_MAX or not _HADDR_RE.match(haddr):
+            return 'skip', None
+        row['haddr'] = haddr
+    if _known(zip_code):
+        if not _ZIP_RE.match(zip_code):
+            return 'skip', None
+        row['zip'] = zip_code
+    if _known(name):
+        row['name'] = name[:NAME_MAX]
+    if qth is not None and _known(qth.strip()):
+        row['qth'] = qth.strip()[:QTH_MAX]
+    return 'row', row
+
+
+def parse(text, now=None) -> WpResult:
+    """ a WP mail (bytes or str) -> WpResult """
+    if isinstance(text, (bytes, bytearray)):
+        raw = bytes(text)
+        cut = len(raw) > MAIL_MAX
+        text = raw[:MAIL_MAX].decode('latin-1')
+    else:
+        text = str(text or '')
+        cut = len(text) > MAIL_MAX
+        text = text[:MAIL_MAX]
+    now = datetime.datetime.now() if now is None else now
+    today = now.date() if isinstance(now, datetime.datetime) else now
+    lines = text.replace('\r\n', '\r').replace('\n', '\r').split('\r')
+    if len(lines) > LINES_MAX:
+        lines, cut = lines[:LINES_MAX], True
+    rows, queries, skipped = [], [], 0
+    for line in lines:
+        what, value = parse_line(line, today)
+        if what == 'row':
+            rows.append(value)
+        elif what == 'query':
+            queries.append(value)
+        elif what == 'skip':
+            skipped += 1
+    return WpResult(rows, queries, skipped, cut)

@@ -30,7 +30,7 @@ from collections import deque
 from typing import Callable, List, NamedTuple, Optional, Tuple
 
 from cfg.logger_config import logger
-from core.ext_process.ext_const import STATE_RUNNING
+from core.ext_process.ext_const import DW_HEAD_TIME, STATE_RUNNING
 from core.ext_process.timing_advice import TimingLog
 
 SOURCE_PTT  = 'ptt'         # end of the transmission measured (Dire Wolf's PTT off)
@@ -44,7 +44,7 @@ MAX_HOLD_S     = 120.0      # a busy channel (DCD) holds a frame's time limit at
 # ASCII digits only, channel 0..99 (Dire Wolf has fewer)
 _PTT_RE = re.compile(r'^PTT ([0-9]{1,2}) = ([01])[ \t]*\Z', re.ASCII)
 _DCD_RE = re.compile(r'^DCD ([0-9]{1,2}) = ([01])[ \t]*\Z', re.ASCII)
-_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])\] (.*)\Z', re.ASCII)
+_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])' + DW_HEAD_TIME + r'\] (.*)\Z', re.ASCII)   # '-T': time
 _MON_RE = re.compile(r'^([A-Z0-9]{1,6}(?:-\d{1,2})?)>([A-Z0-9]{1,6}(?:-\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\d{1,2})?\*?)*):'
                      r'(.*)\Z', re.DOTALL | re.ASCII)
 _CTL_RE = re.compile(r'^\((\w+) (cmd|res)(?:, n\(s\)=(\d+))?(?:, n\(r\)=(\d+))?(?:, [pf]=([01]))?', re.ASCII)

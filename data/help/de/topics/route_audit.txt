@@ -1,0 +1,31 @@
+# PoPT CLI-Hilfe (route_audit, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Routen-Audit: Schwellen der Vorschlagsregeln
+@see ROUTING
+Das Fenster Routen-Audit prüft gelernte Wege und macht
+Vorschläge. Es übernimmt nichts von selbst. Der Knopf „Schwellen …“ im
+Vorschlagsbereich öffnet die Schwellen der Regeln. Sie ändern nur, wann ein
+Vorschlag erscheint. Jedes Feld zeigt beim Darüberfahren seine Bedeutung,
+den Werkswert und den erlaubten Bereich. „Werkseinstellung“ setzt alle Felder
+zurück, gespeichert wird erst mit „Speichern“. Die Werte gelten sofort, auch
+über die Fern-GUI, dort werden die Werte des Knotens geändert.
+Allgemein: Zeitraum = so viele Tage Routendaten lesen die Regeln.
+AX.25 (A1-A3): direkt gehörte Stationen, Erfolgsquote von Digi-Wegen, Digis,
+die lange nicht gehört wurden.
+NET/ROM (N1-N5): häufige Wechsel der besten Route, tote Nachbarn,
+Ping-Pong zwischen zwei Nachbarn.
+APRS (P1-P2): zu lange Bakenpfade, Digis mit großem Anteil, die schweigen.
+BBS-Forward (B1-B10):
+B1  Ziel nicht gesehen: über keinen Weg kam so lange Forward-Mail zu diesem
+    Ziel, der Weg gilt als tot. Partner ohne Erfolg: ein Partner mit
+    wartenden Mails hatte so lange keine gute Sitzung.
+B2  Hops höchstens: ein Weg über mehr Boxen gilt als teuer. Umweg ab: so
+    viele Hops mehr als über einen anderen eigenen Partner sind ein Umweg.
+B4  Fehler seit, Erfolg unter, Sitzungen mindestens: ein Partner forwardet
+    schlecht, wenn er so lange nur Fehler hat oder seine Erfolgsquote seit
+    dem Start der BBS darunter liegt (erst ab so vielen Sitzungen).
+B5  Mail wartet seit, Versuche mindestens, Einträge mehr als: die Queue
+    eines Partners staut oder ein Eintrag hängt.
+B9  Mails langsamer als, Mails mindestens: die Mails eines Partners brauchen
+    im Mittel so lange bis hierher (erst ab so vielen Mails in 30 Tagen).
+B10 FWDNEG-Entwurf wartet seit: ein ausgehandelter Entwurf wartet so lange
+    auf den Sysop.

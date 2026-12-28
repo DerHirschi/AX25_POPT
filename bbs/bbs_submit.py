@@ -15,6 +15,7 @@ Writing (new_msg, forward) is BBS.submit_user_msg in bbs_main; this module has n
 import re
 
 from bbs.bbs_constant import CNTRL_Z, CR, LF
+from bbs.bbs_service_mail import is_service_address
 from fnc.ax25_fnc import validate_ax25Call
 
 SUBJECT_MAX = 79
@@ -117,6 +118,11 @@ def check_address(typ: str, call: str, bbs_addr: str = '', own_call: str = '', u
     call = str(call or '').upper()
     bbs_addr = str(bbs_addr or '').upper()
     bbs_call = bbs_addr.split('.')[0].upper() if bbs_addr else ''
+    if typ == 'P' and is_service_address(call, bbs_addr, own_call):
+        # NETX S1 (bbs_netx.md 3.9.1, SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a): a service user of this box takes mails
+        # only by forward from a partner; a local hand-in (BOX S, SMTP, NNTP POST, webmail, message center) is
+        # answered like an unknown user and nothing is stored. A PN to NETX/WP of another box passes as usual.
+        return _result(False, text_key='bbs_err_unknown_user', args=(call,))
     if not is_call(call):
         return _result(False, text_key='bbs_err_invalid_call', args=(call,))
     if bbs_addr and not ADDRESS_RE.fullmatch(bbs_addr):

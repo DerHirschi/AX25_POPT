@@ -21,6 +21,7 @@ import select
 import struct
 import threading
 import time
+from collections import deque
 from typing import Callable, Dict, List, Optional, Tuple
 
 from cfg.logger_config import logger
@@ -48,6 +49,9 @@ DEBOUNCE_MS = 20                # factory: squelch flutters
 HOLD_MS = 100                   # factory: the channel counts busy this long after the end
 DEBOUNCE_MAX_MS = 1000
 HOLD_MAX_MS = 5000
+CHANGES_MAX = 64                # confirmed changes kept per input (R79 S2: the PTT tracker reads them in order)
+FLOOD_PER_S = 50                # SECURITY>DIREWOLF-33 SOLL 1: more raw level changes than this per second ...
+FLOOD_S = 5                     # ... this many seconds in a row: the line is dropped (open or fluttering line)
 
 
 def pack_edge_request(offset: int, edges: bool = True, consumer: bytes = CONSUMER) -> bytearray:
@@ -86,6 +90,12 @@ class EdgeTracker:
         self._since = None
         self._pend = None           # (active, t) of a change not yet confirmed
         self.edges = 0              # confirmed changes
+        self.changes = deque(maxlen=CHANGES_MAX)    # (active, t of its edge) of the last confirmed changes
+        self.flooded = False        # too many raw changes (FLOOD_PER_S for FLOOD_S): the caller drops the line
+        self._last_raw = None
+        self._win_t = None          # start of the running one second window
+        self._win_n = 0             # raw changes in it
+        self._hot = 0               # windows in a row with more than FLOOD_PER_S
 
     def _act(self, raw) -> bool:
         return bool(raw) != self.active_low
@@ -94,7 +104,24 @@ class EdgeTracker:
         """ the level read once after the request: taken as is, its time is the request time """
         self._active, self._since, self._pend = self._act(raw), t, None
 
+    def _count(self, raw, t: float):
+        """ raw level changes per second (flood guard); a window without a feed in between breaks the row """
+        raw = bool(raw)
+        if self._win_t is None:
+            self._win_t = t
+        elif t - self._win_t >= 1.0:
+            whole = int((t - self._win_t) // 1.0)
+            self._hot = self._hot + 1 if (self._win_n > FLOOD_PER_S and whole == 1) else 0
+            if self._hot >= FLOOD_S:
+                self.flooded = True
+            self._win_t += whole
+            self._win_n = 0
+        if self._last_raw is not None and raw != self._last_raw:
+            self._win_n += 1
+        self._last_raw = raw
+
     def feed(self, raw, t: float):
+        self._count(raw, t)
         if self._active is None:
             self.seed(raw, t)
             return
@@ -113,6 +140,16 @@ class EdgeTracker:
         if now - t >= delay:
             self._active, self._since, self._pend = act, t, None
             self.edges += 1
+            self.changes.append((act, t))
+
+    def changes_since(self, n: int):
+        """ (confirmed changes after the first n, edges, lost): lost = some of them are no longer kept """
+        n = max(0, int(n))
+        new = self.edges - n
+        if new <= 0:
+            return [], self.edges, False
+        kept = list(self.changes)
+        return kept[-new:] if new <= len(kept) else kept, self.edges, new > len(kept)
 
     def state(self, now: float) -> Optional[Tuple[bool, float]]:
         """ (active, time of the edge) or None before the first level """
@@ -147,6 +184,7 @@ class EdgeInputs:
         self._lines: Dict[int, _Line] = {}
         self._release: List[_Line] = []     # removed lines the reader closes (not while it waits on them)
         self.last_error = None              # errno name of the last refused add() ('EBUSY': another holder)
+        self.flooded: Dict[int, float] = {}  # pin -> when it was dropped for too many level changes (SOLL 1)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
@@ -277,6 +315,21 @@ class EdgeInputs:
                 continue
             with self._lock:
                 ln.tracker.feed(raw, now)
+            self._check_flood(ln)
+
+    def _check_flood(self, ln: _Line):
+        """ reader thread: a line with too many level changes is closed (no CPU load from an open or fluttering
+            line, SECURITY>DIREWOLF-33 SOLL 1). Its users see no input any more and fall back """
+        if not ln.tracker.flooded:
+            return
+        with self._lock:
+            if self._lines.get(ln.pin) is not ln:
+                return
+            del self._lines[ln.pin]
+            self.flooded[ln.pin] = self._clock()
+        logger.warning(LOG_TAG + f"edge input: pin {ln.pin}: more than {FLOOD_PER_S} level changes per second for "
+                                 f"{FLOOD_S} s - input dropped (open or fluttering line?)")
+        self._close_line(ln)
 
     def _read_events(self, ln: _Line):
         try:
@@ -295,9 +348,11 @@ class EdgeInputs:
             try:
                 level = self._value(ln.fd)
             except OSError:
+                self._check_flood(ln)
                 return
             with self._lock:
                 ln.tracker.feed(level, self._clock())
+        self._check_flood(ln)
 
     # ------------------------------------------------------------------ answers
     def state(self, pin: int, now: Optional[float] = None):
@@ -309,6 +364,18 @@ class EdgeInputs:
             if st is None:
                 return None
             return st[0], max(0.0, now - st[1]), ln.source
+
+    def changes(self, pin: int, since: int = 0, now: Optional[float] = None):
+        """ R79 S2: (confirmed changes [(active, t)] after the first since, edges, lost, source) of one input, or
+            None (no such input: removed, dropped for flooding). t is CLOCK_MONOTONIC (time.monotonic()) """
+        now = self._clock() if now is None else now
+        with self._lock:
+            ln = self._lines.get(pin)
+            if ln is None:
+                return None
+            ln.tracker.state(now)               # confirm a change whose debounce time has passed
+            got, edges, lost = ln.tracker.changes_since(since)
+            return got, edges, lost, ln.source
 
     def busy_s(self, pin: int, now: Optional[float] = None) -> Optional[float]:
         """ seconds the input has been active, None when idle or unknown (fail closed) """

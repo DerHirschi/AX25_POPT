@@ -17,6 +17,8 @@ over IPv4 or fd… addresses.
 The switch "Secrets without TLS" (off by default, switched only at this
 computer) shows the secrets anyway, in clear text through the network; every
 display is in the audit.
+Without a screen: PoPT.py --web gui on --web-secrets-plain on|off (with a
+warning, written to the audit).
 Connecting from another computer: menu Connections › "Connect to a remote
 PoPT …" or PoPT.py --remote (a window of its own without a core). It asks
 for host, port, call and GUI password. With TLS you confirm the
@@ -69,9 +71,16 @@ With "Ask for the password again" on (default off, --web-step-up) the remote
 GUI asks for the password once more for "Show" and delicate commands; that
 holds 10 minutes per login, also for the admin's plain view. After that the
 values are masked again until the password is entered anew.
+When the admin's plain view becomes possible for a login, the audit says so
+once (secret_plain_session); it only means the transport allows plain, not
+that a value was shown. The system schema shows masked parts as a box
+"hidden".
 Very large answers: long lists (MH, paths) come in pages, the remote GUI
 loads them one after the other. If an answer is too large all the same, it
 reports "result too large" with the size; the connection stays.
+The limit is web.gui.result_max (only in the config file): default 16 MiB,
+allowed 256 KiB to 64 MiB. A larger value counts as 64 MiB, a smaller one
+as 16 MiB. It applies from the next start of the remote GUI access.
 Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
 This switch never releases the Linux console over PRP admin: it is

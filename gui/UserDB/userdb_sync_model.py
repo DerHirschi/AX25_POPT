@@ -349,6 +349,9 @@ class PartnerListModel:
         self._clock = clock
         self.partners = []              # udbsync.partners
         self.keys_broken = False        # udbsync.status keys_load_failed
+        self.udb_get = None             # udbsync.status udb_get_enabled (PRIO 122 S1); None: not known
+        self.own_call = ''              # PRIO 122 S2: the own base call field A is set for (the first)
+        self.axip = ''                  # ... and the address it publishes ('' none)
         self.offset = 0
         self.chosen = ''                # call of the chosen row
         self.message = ''
@@ -363,6 +366,13 @@ class PartnerListModel:
             if isinstance(rows, Sequence) and not isinstance(rows, str) else []
         status = self._port.query('udbsync.status')
         self.keys_broken = bool(status.get('keys_load_failed')) if isinstance(status, Mapping) else False
+        got = status.get('udb_get_enabled') if isinstance(status, Mapping) else None
+        self.udb_get = got if isinstance(got, bool) else None
+        pub = self._port.query('udbsync.axip_publish')
+        own = list(pub.get('own') or []) if isinstance(pub, Mapping) else []
+        self.own_call = str(own[0]) if own else ''
+        published = pub.get('published') if isinstance(pub, Mapping) else None
+        self.axip = str((published or {}).get(self.own_call, '')) if isinstance(published, Mapping) else ''
         if self.chosen not in [p['call'] for p in self.partners]:
             self.chosen = ''
         if self.offset >= len(self.partners):
@@ -442,6 +452,15 @@ class PartnerListModel:
 
     def _say(self, text: str, ok: bool = True):
         self.message, self.message_ok = str(text or ''), bool(ok)
+
+    def set_axip(self, addr: str):
+        """ PRIO 122 S2: publish the own AXIP address ('' takes it back) """
+        if self.own_call:
+            self._send('udbsync.axip_publish_set', 'sync_win_saved', call=self.own_call, addr=str(addr or '').strip())
+
+    def set_udb_get(self, on: bool):
+        """ PRIO 122 S1: the UDB GET switch (moved here from the BBS settings) """
+        self._send('udbsync.get_enabled_set', 'sync_win_saved', on=bool(on))
 
     def toggle(self):
         row = self.row()

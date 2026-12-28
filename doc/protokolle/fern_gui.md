@@ -35,7 +35,8 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - `cfg.get` (CORE-158, WEB>CORE-20) wird aus dem Netz nicht mehr abgelehnt: Ohne reveal kommen Geheimnisse und
   Adressen als `***`. Ein admin über TLS/Loopback (P137) sieht die Adressen, Geheimnisse nur mit reveal.
 - `cfg.patch(area, changes, base_version)` (WEB>CORE-21) schreibt nur die genannten Pfade (`'gui.max_gui'`, eine
-  Zahl wählt ein Listenelement); `***` ist kein Wert. Die Regeln aus dem Netz sehen den echten alten und neuen
+  Zahl wählt ein Listenelement, in einem dict mit int-Schlüsseln wie `port_cfgs` den Schlüssel: `'0.parm_T2'`,
+  CORE-181); `***` ist kein Wert. Die Regeln aus dem Netz sehen den echten alten und neuen
   Bereich; auch bei `cfg.set` werden `***` vorher aufgelöst. Ein Formular, das geschwärzt liest und unverändert
   zurückschickt, weitet also nichts.
 - `web.sys`, `web.bbs`, `web.gui` aus dem Netz weiter öffnen (an, Host nicht mehr Loopback, Port, erlaubte Hosts,
@@ -937,7 +938,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     and key material `***` (`leaks.redact_secrets`); with `reveal` as every reveal (step-up, brake, audit).
   - `cfg.patch(area, changes, base_version)` (CORE-158, WEB>CORE-21), admin, local_only like `cfg.set`: changes
     `{path: value}`, a path `'key.key'` of 1-8 parts (≤ 200 characters, an int part indexes an existing list
-    element), at most 64 paths; the parent of each path must exist (a dict may get a new key). A value that is or
+    element; in a dict with int keys - `port_cfgs` - it names the int key, never a new str key, CORE-181), at most
+    64 paths; the parent of each path must exist (a dict may get a new key). A value that is or
     holds `'***'` refuses the patch (`PatchError`), nothing is written. The core sets the paths into its stored
     area and writes it as `cfg.set` does (StaleVersion, the schema of DEV-Config, `CORE_FIELDS`, audit
     `area_set`). `net_admin` rules on the stored area and the patched one (`cfg_port.apply_patch`); a patch that
@@ -982,18 +984,28 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     reveal, when the login's transport may carry secrets (`ClientRecord.plain` = `GuiApi._transport_plain`, read
     at each answer):
     - TLS or loopback; or the local switch N201 "show secrets without TLS" (`web.gui.secrets_plain`, default off,
-      only exactly `true` counts) on. Switching it off during a login redacts again at once.
+      only exactly `true` counts) on; at the Tk page or without a screen `PoPT.py --web gui on|off
+      --web-secrets-plain on|off` (warning, audit `secrets_plain=on|off`; R78 audit A6). Switching it off during a
+      login redacts again at once.
     - Values under `leaks.NEVER_READ` (hashes, key material) stay `'***'` all the same.
     - With `gui.step_up` on only while the login's step-up window (10 min) runs; without it, or once it ends,
       redacted at once. A switch that cannot be read counts as on (fail-closed).
     - Such an answer carries the mark `'secret': true` like a revealed one (a synchronous value, snapshot, async
-      `value`; `GuiApi._shown_plain`): the client keeps it in no cache and no log.
+      `value`; `GuiApi._shown_plain`): the client keeps it in no cache and no log. The remote GUI's short query
+      cache (`ui_access`, TB-FG-1, R75) reads that mark with each answer (`query_marked`, `query_async(marked=
+      True)`, SECURITY>GUI-2-23/25) and keeps only an answer marked `secret: false`; a missing mark counts as
+      secret (fail-closed). The cache is per login generation (lost, reconnect, resume, logout, a command forget it).
     - Audit: one line `secret_plain_session` per login when plain goes on (at the login, or when N201 is switched
-      on during it), never per answer; the reveal brake (30 per hour) does not count these.
+      on during it), never per answer; the reveal brake (30 per hour) does not count these. The line means "this
+      login's transport allows plain" - not that a plain value was sent (SECURITY>GUI-2-21 b).
     - Below admin, local, or an error in the decision: `None`, the normal redact (fail-closed).
   - **The GUI readers take redacted values** (PRIO 137, 84205622c): a decoder that gets `'***'` where it expects a
     number or an address (monitor `axip`, schema host, routing IP) leaves the field out or shows the mark - never a
     traceback. Rule for every new reader of the remote GUI: a redacted value is a valid input.
+    System schema (R78, KOORDINATION>GUI-2-98): a whole part of `schema.state` masked (`'***'`, e.g. `host`,
+    `ip_srv`) looks the same in every box - the box is there, state unknown, line "hidden" (`sy_masked`) with the
+    hint who sees it (`sy_masked_hint`); `view.sources[part] = 'masked'`. A part that is `None` (no source, an older
+    core) keeps its old look (no box for the services that exist only with data); another odd form: "no data".
 - **Remote admin: `core_only`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §4/§5, SECURITY>CORE-70, RECHTE>CORE-9..11;
   `core/ui_port/net_admin.py`, one table, changed only with DEV-Security). `local_only` means for `net`:
   - `viewer`/`operator`: shut, as before (the allow-list is the `local_only=False` names).

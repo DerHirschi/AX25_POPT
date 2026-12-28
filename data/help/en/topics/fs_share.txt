@@ -26,3 +26,8 @@ YAPP server. Private only means: not in the list of others. It does NOT
 mean confidential: radio is open, every transfer can be read in the clear.
 If an SSID (MD1ABC-7) has in the user DB its own SYS password of another
 person, that person sees PRIVAT of MD1ABC.
+
+FTP data ports (passive): taken by another program, set them again without a
+screen with PoPT.py --set-cfg ft_cfg.ftp_pasv_ports 10094,10095 (1024-65535,
+at most 4; empty = control port + 1 and + 2). Takes effect with the next
+start, written to the audit.

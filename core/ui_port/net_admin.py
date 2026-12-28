@@ -67,6 +67,10 @@ REMOTE_SYSTEM = frozenset({
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # PRIO 158 (SECURITY>BBS-98): the core checks the key against its own current suggestion, writes only the call
+    # window keys of that one configured partner; no file, no program
+    'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
+    'bbs.reach_decline': 'keeps the current call window suggestion of one forward partner quiet',
     # PRIO 148 (SECURITY>FILETRANSFER-35): the FTP client window
     'ft.ftp_cwd': 'path is a folder on the FTP peer, never one of this computer; Session.cwd refuses CR, LF, NUL '
                   'and more than 500 characters',
@@ -112,6 +116,8 @@ STEP_UP = frozenset({
     'security.port_allow_set', 'security.reset_history', 'security.call_unblock', 'security.login_unlock',
     'security.incoming_set',
     'prp.ui_key_set', 'prp.ui_key_remove', 'udbsync.key_new', 'udbsync.key_set', 'udbsync.key_clear',
+    # sends the own address to every sync partner, cannot be taken back (SECURITY>KOORDINATION-727)
+    'udbsync.axip_publish_set',
     'core.quit',
 }) | REMOTE_SYSTEM
 # F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
@@ -852,6 +858,9 @@ def port_devices(conf) -> dict:
     from poptGPIO.edge_service import dcd_gpio_cfg      # P99 B: GPIO DCD input; source off / no pin: no device
     if dcd_gpio_cfg(conf):
         out['parm_dcd_gpio_pin'] = str(dcd_gpio_cfg(conf)['pin'])
+    from poptGPIO.edge_service import ptt_gpio_cfg      # R79 S2 (SECURITY>DIREWOLF-33 MUSS 1): GPIO PTT input
+    if ptt_gpio_cfg(conf):
+        out['parm_ptt_gpio_pin'] = str(ptt_gpio_cfg(conf)['pin'])
     return out
 
 

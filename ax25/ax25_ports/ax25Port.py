@@ -25,6 +25,7 @@ from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES, KISS_DEFAULTS
 from core.security import get_security
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
+from ax25.ax25_ports import port_reconfig
 from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
                                         HAND_BACK_CHECK_S)
 
@@ -264,6 +265,53 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def close_device(self):
         pass
+
+    # ------------------------------------------------------------------ settings (PRIO 157)
+    RECONFIGURE_EXTRA_LIVE = frozenset()    # keys a port type takes over live beyond port_reconfig.LIVE_KEYS
+    last_reconfig = None                    # {key: class} of the last reconfigure() (port_reconfig)
+
+    def busy_calls(self) -> set:
+        """ own calls (with and without SSID, upper case) running links of this port use """
+        ret = set()
+        for conn in list((getattr(self, 'connections', None) or {}).values()):
+            call = str(getattr(conn, 'my_call_str', '') or '').upper()
+            if call:
+                ret.update((call, call.split('-')[0]))
+        return ret
+
+    def reconfigure(self, new_cfg: dict) -> str:
+        """ PRIO 157: saved settings -> the running port without a restart where the keys allow it
+        (ax25/ax25_ports/port_reconfig.py). PortManager.apply_port_cfg contract: Tk thread, never blocks, no I/O.
+        'new_object': other port type. 'reopen': a key needs a restart - nothing is changed then.
+        'live': the port runs on new_cfg (dict swap: keys read at use time follow), cached values are refreshed;
+        running links keep their own copy (NEW_CONN keys reach only new links). last_reconfig holds the classes. """
+        new_cfg = dict(new_cfg or {})
+        old_cfg = dict(self._port_cfg or {})
+        if new_cfg.get('parm_PortTyp') != old_cfg.get('parm_PortTyp'):
+            self.last_reconfig = {'parm_PortTyp': port_reconfig.RESTART}
+            return 'new_object'
+        classes = port_reconfig.classify(old_cfg, new_cfg, busy_calls=self.busy_calls(),
+                                         extra_live=self.RECONFIGURE_EXTRA_LIVE)
+        self.last_reconfig = classes
+        if port_reconfig.RESTART in classes.values():
+            return 'reopen'
+        self._port_cfg = new_cfg
+        self.portname = new_cfg.get('parm_PortName', self.portname)
+        self._parm_digi_TXD = digi_txd_ms(new_cfg)
+        if port_reconfig.STATION_CALLS in classes:
+            self._own_calls_refresh(new_cfg)
+        return 'live'
+
+    def _own_calls_refresh(self, new_cfg: dict):
+        """ the own calls changed: caches that hold them follow (quiet check, DAMA slave) """
+        self._quiet_own_calls = (0.0, frozenset())        # re-read on the next frame
+        dama = getattr(self, '_dama', None)
+        if dama is not None:
+            try:
+                dama.set_cfg(dama.cfg, own_calls=list(new_cfg.get(port_reconfig.STATION_CALLS) or []))
+            except Exception as ex:     # noqa: BLE001 - the DAMA slave keeps its old calls
+                log_throttled(logger, logging.WARNING, ('reconf_dama_calls', self.port_id),
+                              f"{self._logTag}DAMA slave own calls not refreshed: {ex!r}")
 
     def close(self):
         close_req = getattr(self, '_close_req', None)

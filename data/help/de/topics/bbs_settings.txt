@@ -52,4 +52,14 @@ PN-Verteilung und Bulletin-Gruppen:
    bestätigt ist und mindestens zwei Partner hat.
  Bestätigte Bulletin-Gruppen (leer): Nur diese Gruppen wirken. Ein Import
    übernimmt die Liste nicht.
+NETX-Austausch (Knopf im Partner-Reiter, je Partner):
+ WP-Update an diesen Partner (Aus, Ein, Auto; ab Werk aus): Schickt die
+   eigenen Nutzer (Name, QTH, PLZ, Heimat-BBS) als FBB-WP-Zeilen an den
+   Partner, höchstens 100 Zeilen und eine Mail am Tag. Diese Angaben werden
+   damit im Packet-Netz öffentlich; als privat markierte Einträge gehen nie
+   raus. Auto: nur solange der Partner uns selbst WP-Mails schickt (30
+   Tage). Partner aus älteren Versionen bleiben aus.
+ Abstand (täglich, wöchentlich): gilt nur für Ein.
+ WP-Mails an WP@ dieser Box nimmt die BBS nur aus dem Forward eines
+   Partners an; sie landen in keinem Postfach und werden nie beantwortet.
 Die Einstellungen der Forward-Aushandlung stehen unter HELP FWDNEG.

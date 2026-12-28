@@ -179,6 +179,12 @@ _DE_EN = {
                             'kürzt sie (5 = höchstens 5 s). Ab Werk 30, erlaubt 1 bis 30.',
                             'The pauses between attempts grow 1, 2, 5, 10, 30 s. A smaller value cuts them '
                             '(5 = at most 5 s). Default 30, allowed 1 to 30.'),
+    't2e_tcp_connect': ('Verbindungsaufbau (s):', 'Connect timeout (s):'),
+    't2e_tcp_connect_tip': ('So lange wartet PoPT, bis die TCP-Verbindung zum Server (KISS-TCP, AGWPE, Dire Wolf) '
+                            'steht. Ab Werk 3, erlaubt 1 bis 60. Mehr bei einem langsamen Server oder einer '
+                            'VPN-Strecke.',
+                            'How long PoPT waits for the TCP connection to the server (KISS TCP, AGWPE, Dire '
+                            'Wolf). Default 3, allowed 1 to 60. More for a slow server or a VPN link.'),
     't2e_kiss_smack_tip': ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der '
                            'TNC so sendet. on: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. '
                            'off: nie mit CRC senden.',
@@ -2229,6 +2235,41 @@ _SETUP_CORE = {
         'невідомий режим запуску, дозволено: {}', 'modo de arranque desconocido, permitido: {}'),
 }
 for _key, _texts in _SETUP_CORE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+
+# R78 (KOORDINATION>GUI-2-99): the TCP connect timeout of the port dialog (DEV-Core dd0b3cbe7) in all languages
+_TCP_CONNECT = {
+    't2e_tcp_connect': (
+        'Verbindungsaufbau (s):', 'Connect timeout (s):', 'Verbindingsopbouw (s):', 'Délai de connexion (s) :',
+        'Navázání spojení (s):', 'Nawiązanie połączenia (s):', 'Tempo de ligação (s):', 'Attesa connessione (s):',
+        'Тайм-аут соединения (с):', 'Тайм-аут з’єднання (с):', 'Espera de conexión (s):'),
+    't2e_tcp_connect_tip': (
+        'So lange wartet PoPT, bis die TCP-Verbindung zum Server (KISS-TCP, AGWPE, Dire Wolf) steht. Ab Werk 3, '
+        'erlaubt 1 bis 60. Mehr bei einem langsamen Server oder einer VPN-Strecke.',
+        'How long PoPT waits for the TCP connection to the server (KISS TCP, AGWPE, Dire Wolf). Default 3, allowed '
+        '1 to 60. More for a slow server or a VPN link.',
+        'Zo lang wacht PoPT tot de TCP-verbinding met de server (KISS-TCP, AGWPE, Dire Wolf) staat. Standaard 3, '
+        'toegestaan 1 tot 60. Meer bij een trage server of een VPN-verbinding.',
+        'Durée pendant laquelle PoPT attend la connexion TCP au serveur (KISS TCP, AGWPE, Dire Wolf). Par défaut 3, '
+        'autorisé de 1 à 60. Plus pour un serveur lent ou une liaison VPN.',
+        'Tak dlouho PoPT čeká, než stojí TCP spojení se serverem (KISS TCP, AGWPE, Dire Wolf). Výchozí 3, povoleno '
+        '1 až 60. Více u pomalého serveru nebo VPN trasy.',
+        'Tyle PoPT czeka, aż połączenie TCP z serwerem (KISS TCP, AGWPE, Dire Wolf) zostanie nawiązane. Domyślnie '
+        '3, dozwolone 1 do 60. Więcej przy wolnym serwerze lub łączu VPN.',
+        'Tempo que o PoPT espera até a ligação TCP ao servidor (KISS TCP, AGWPE, Dire Wolf) estar feita. Por '
+        'omissão 3, permitido 1 a 60. Mais para um servidor lento ou uma ligação VPN.',
+        'Quanto PoPT attende che la connessione TCP al server (KISS TCP, AGWPE, Dire Wolf) sia stabilita. Di '
+        'fabbrica 3, ammesso da 1 a 60. Di più per un server lento o un collegamento VPN.',
+        'Столько PoPT ждёт установки TCP-соединения с сервером (KISS TCP, AGWPE, Dire Wolf). По умолчанию 3, '
+        'допустимо от 1 до 60. Больше для медленного сервера или VPN-канала.',
+        'Стільки PoPT чекає встановлення TCP-з’єднання із сервером (KISS TCP, AGWPE, Dire Wolf). Типово 3, '
+        'дозволено від 1 до 60. Більше для повільного сервера або VPN-каналу.',
+        'Tiempo que PoPT espera hasta que la conexión TCP con el servidor (KISS TCP, AGWPE, Dire Wolf) esté '
+        'hecha. De fábrica 3, permitido de 1 a 60. Más para un servidor lento o un enlace VPN.'),
+}
+for _key, _texts in _TCP_CONNECT.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 

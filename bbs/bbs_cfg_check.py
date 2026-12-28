@@ -369,7 +369,8 @@ def check_routing(entry: dict) -> tuple:
 # set by the BBS while it runs: a settings copy never resets them
 RUNTIME_PARTNER_FIELDS = ('l4_hint_sent', 'self_loop_hint')
 # set by the BBS while it runs, top level: always the live value, a settings copy neither sets nor clears it (3.16)
-RUNTIME_FIELDS = ('pn_route_change_noted', 'pn_route_change_day')
+RUNTIME_FIELDS = ('pn_route_change_noted', 'pn_route_change_day',
+                  'udb_get_enabled')       # PRIO 122 S1: set in the user DB sync window (udbsync.get_enabled_set)
 
 
 def check_all(cfg: dict, ports: dict, own_calls=(), own_ports=None) -> tuple:

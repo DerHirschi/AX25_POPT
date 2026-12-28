@@ -15,8 +15,8 @@ from cfg.logger_config import logger, prune_logs_at_start, setup_logging
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import (create_ext_process, dw_gpio_pins, shutdown_ext_process,
-                                         start_port_relink, start_rx_quality, stop_rx_quality, start_timing_auto,
-                                         stop_timing_auto)
+                                         start_port_relink, start_rx_quality, stop_rx_quality, push_rx_days,
+                                         start_timing_auto, stop_timing_auto)
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -131,6 +131,15 @@ def db_fallback_text(lang_index=1) -> str:
 UI_TASK_SLOW_S = 0.3     # F6: a ui_task round over this logs its parts
 
 
+def _seal_gui_runtime():
+    """ GUI-247 (CORE-180 MUSS 3): the remote GUI 'for this start' can only be chosen before the core starts """
+    try:
+        from web import gui_runtime
+        gui_runtime.seal()
+    except ImportError:     # noqa: a build without the web package has no override to seal
+        pass
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
@@ -162,6 +171,7 @@ class PoPTCore(object):
         """
         setup_logging('core')      # CONFIG-86 safety net: nothing when the start path did it (it should)
         logger.info("PH: Init")
+        _seal_gui_runtime()
         for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
             setattr(self, name, None)
         self._closing       = False
@@ -309,7 +319,7 @@ class PoPTCore(object):
         self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
         # Receive quality per station from their level lines (DW_EMPFANGSGUETE, P99): None without instances;
         # part records go to the peer_params writer at most every 10 min, so it may start later
-        start_rx_quality(self._ext_process)
+        start_rx_quality(self._ext_process, mh=self._mh)    # PRIO 162: day values into the MH entries
         #######################################################
         # APRS AIS Thread - before the ports (start order P2): the receiver exists before the first
         # frame comes in. Building it needs no port; the APRS-IS login runs in the thread (DEV-APRS).
@@ -741,6 +751,7 @@ class PoPTCore(object):
         # MH
         if self._mh:
             logger.info("PH: Save MH-Data")
+            push_rx_days()          # PRIO 162: the receive quality day values into the MH before it is saved
             slow.append(('MH', self._mh.save_mh_data))
             logger.info("PH: Save Port Statistic-Data")
             self._mh.save_PortStat()

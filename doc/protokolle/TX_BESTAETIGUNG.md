@@ -21,7 +21,9 @@ Der Port-Teil (DEV-TNC) vergibt je Schreibvorgang eine ID und reicht die Bestät
 Liegt der T1-Anker nachweislich noch beim TNC, hält die Verbindung T1 an (Regel 6, ab R42).
 Es wird nie geraten: Mehrdeutiges oder Verlorenes bekommt `none`, dann gilt das heutige Verhalten.
 Ein Zeitlimit je Frame und eine Abschaltung nach 3 Fehlschlägen sorgen dafür, dass nichts hängt.
-Einstellung `parm_tx_confirm` je Port: `'off'`, `'ptt'` oder `'queue_calc'`.
+Quelle `gpio` (Stufe 3, R79): die PTT-Leitung des Funkgeräts an einem GPIO-Eingang des Pi, nur lesend. Sie
+braucht keinen verwalteten Dire Wolf und geht auch mit einem anderen TNC. Zugeordnet wird nur über die Zeit (§7b).
+Einstellung `parm_tx_confirm` je Port: `'off'`, `'ptt'`, `'gpio'` oder `'queue_calc'`.
 Ab R42 bekommen neue KISS-Ports `'ptt'`; alte Konfigurationen ohne Schlüssel bleiben `'off'`.
 Der Instanz-Schalter `tx_confirm` startet Dire Wolf mit `-d o -q d`; ab R42 ist er für neue Instanzen an.
 `-q d` schaltet die APRS-Dekodierausgabe ab, sonst könnte eine Fremdstation PTT-Zeilen einschleusen (§5b).
@@ -67,6 +69,9 @@ fallback applies (section 5).
    - Lines without a matching frame belong to other KISS clients or beacons and are not counted.
    - Lines `[k H]` are Dire Wolf's own digipeats. Dire Wolf sends them with priority; PoPT's frames (`L`)
      keep their order among each other. The rule for waiting frames before rests on this assumption.
+   - With `-T fmt` Dire Wolf puts its time before `]`: `[0L 12:34:56] …`. PoPT accepts a space and 1–40
+     printable ASCII characters without `]` there (`ext_const.DW_HEAD_TIME`, the format is free) and keeps its
+     own clock. Seen in a live capture of 28.12.; test `tests/test_dw_head_time_r79.py`.
    - Modulo 128: Dire Wolf 1.6 shows the sequence numbers correctly (measured, also without a prior SABME).
      But it detects the modulo from the frame content. So with modulo 128 the matcher accepts a line if it
      matches the modulo-128 or the modulo-8 reading of the same bytes. A frame with other numbers never matches.
@@ -302,6 +307,36 @@ fallback applies (section 5).
 - A drop by n without reaching 0 assigns nothing, because it only shows that frames were taken from the queue.
 - Tested only against Dire Wolf. AGWPE, UZ7HO SoundModem and QtSoundModem only follow the AGW description of
   `y` and are not tried.
+
+## 7b. Stage 3 `gpio`: the PTT line on a GPIO input (R79)
+- Port keys: `parm_tx_confirm = 'gpio'`, `parm_ptt_gpio_pin` (BCM number, −1 = none), `parm_ptt_gpio_active_low`
+  (on: transmitting at 0 V, optocoupler with pull-up; factory on), `parm_ptt_gpio_debounce_ms` (0–1000, factory 5).
+  A missing key means the old behaviour. A pin or debounce value out of range means no input (`off`), never another
+  line. Settings: AX.25 page of a KISS port, field "PTT input (GPIO)" right of T3 / paclen / maxframe: a pin sets `'gpio'`, −1 sets `'off'`.
+- Input: `poptGPIO/gpio_edges.py` (read only, edges with the kernel's CLOCK_MONOTONIC time stamp, no bias, nothing
+  written, EBUSY refused; without edge support read every 10 ms, source `gpio_poll`). The same pin checks as a DCD
+  input (`edge_service.ptt_pin_problems`): bus pins, the automation, PTT/DCD GPIO of a managed Dire Wolf, every
+  other GPIO input of a port (also the DCD input of the same port), the kernel.
+- Not offered when the port's managed Dire Wolf keys the PTT through GPIO itself (conf written by PoPT, `gen`
+  `ptt_type` `gpio`): the GUI greys the line, the port refuses it (WARNING). Its `-d o` lines are the source then.
+- Matching (`poptGPIO/ptt_confirm.py`), by time only, never guessed:
+  1. PTT on at `t_on`: every waiting frame written before `t_on` is on the air in this transmission.
+  2. PTT off at `t_off`: those frames are sent, `t_end = t_off`, source `gpio` (or `gpio_poll`).
+  3. A frame written while PTT is on may or may not be in this transmission: `none`.
+  4. A transmission shorter than half the air time of its frames cannot have carried them: all `none`, one failure.
+  5. Time limit per frame as in §3; a frame on the air past it (stuck line): `none`, one failure. 3 failures in a
+     row switch the tracker off until the port restarts. Lost changes (ring of 64 ran over) end the running
+     transmission with `none`.
+  6. A transmission of another source before our frames (beacon of the TNC, digipeat) can at most confirm them a
+     little early. That is never earlier than today (T1 from handing over).
+- Flood (SECURITY>DIREWOLF-33 SOLL 1): more than 50 level changes per second for 5 s in a row close the input
+  (open or fluttering line); the port runs without confirmation, WARNING, setup check `gpio_dcd` names port and pin.
+  The same guard applies to a DCD input (it falls back to `dw_lines`).
+- A PTT input the core refused, gave up (the automation takes the pin) or dropped: no confirmation (`off`), WARNING
+  and a hint of the setup check.
+- Remote: `parm_ptt_gpio_pin` is a device field like `parm_dcd_gpio_pin` (`net_admin.port_devices`, a change from
+  the net needs `remote_system`).
+- Tests: `tests/test_ptt_gpio_r79.py` (fake input, no hardware). On a Pi only read (user rule).
 
 ## 7a. "Frame is still at the TNC" – derivation
 - Measured by DEV-AX25 (DireWolfNet, 1200 Bd): on a free channel `ptt` changes nothing. On a busy channel

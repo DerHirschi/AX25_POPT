@@ -293,7 +293,9 @@ class RightsTabTest(unittest.TestCase):
         gui = SimpleNamespace(style_name='default', current_ent=None, user_db=facade_for(db))
         tab = tab_mod.GUI_PRP_Rights(root, gui)
         self.assertIsInstance(tab._sysweb_frame, tab_mod.SysWebAccessFrame)
-        self.assertEqual(tab._sysweb_frame.pack_info()['side'], 'top')      # below the PRP password (USERDB-37)
+        # below the PRP password (USERDB-37); since R78 (USERDB-100) in a row with the FTP code frame beside it
+        self.assertEqual(tab._sysweb_frame.master.pack_info()['side'], 'top')
+        self.assertEqual(tab._ftp_code.frame.master, tab._sysweb_frame.master)
         tab._sysweb_frame = mock.Mock()
         tab._telnet_frame = mock.Mock()
         gui.current_ent = db.db['MD1ABC']
@@ -369,10 +371,10 @@ class RightsGridTest(unittest.TestCase):
         page_of = {str(page): pages.tab(page, 'text') for page in pages.tabs()}
         self.assertIn(page_of[str(tab._vars_wo['routing_sysop'][1].master)], functions)
         self.assertNotIn(page_of[str(tab._vars_wo['QUIT'][1].master)], functions)
-        notebook = tab._sysweb_frame.master.master                    # access tab of the rights notebook
+        notebook = tab._sysweb_frame.master.master.master             # row (R78 FTP code) > access tab > notebook
         self.assertIsInstance(notebook, ttk.Notebook)
         self.assertEqual(len(notebook.tabs()), 3)                     # without login, with login, access
-        self.assertIs(tab._telnet_frame.master, tab._sysweb_frame.master)   # PRP, System-Web, Telnet stacked
+        self.assertIs(tab._telnet_frame.master, tab._sysweb_frame.master.master)   # PRP, System-Web, Telnet stacked
 
     def test_function_rights_in_the_gui_language(self):
         """ like the level editor: the translated 'func_right_' text, not the German one of cli_const """

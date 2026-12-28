@@ -16,6 +16,7 @@ import threading
 import time
 
 from cfg.logger_config import logger
+from UserDB import userdb_meta as udb_meta
 from UserDB.sync import merge, uds1
 
 FILE_SOURCES = frozenset('UMW')
@@ -64,6 +65,7 @@ def _records(db, since_ts: int) -> list:
         keep = tuple(uds1.Field(key, value, ts, src, hops, origin)
                      for key, (value, ts, src, origin, hops) in sorted(fields.items())
                      if key in uds1.KEYS and src in FILE_SOURCES and value and ts >= since_ts
+                     and key not in udb_meta.NOT_RELAYED                      # PRIO 122 S2: never in UDB GET
                      and not (key == 'typ' and value in merge.LOCAL_TYPS))
         if keep:
             out.append(uds1.Record(call, keep))

@@ -14,9 +14,9 @@ PoPT hat dafür zwei Quellen (`parm_dcd_source`):
 
 Diese Anleitung beschreibt die Quelle `gpio`.
 
-Die PTT-Leitung des Funkgeräts an einem GPIO-Eingang wertet PoPT **noch nicht** aus, auch nicht für die
-Sendebestätigung. Der GPIO-Eingang dient nur der DCD- bzw. Squelch-Leitung für „Kanal belegt“. Den Beginn von T1
-liefert weiter die Sendebestätigung „PTT von Dire Wolf“ (siehe `doc/protokolle/TX_BESTAETIGUNG.md` §2).
+Seit R79 kann PoPT auch die **PTT-Leitung** des Funkgeräts an einem GPIO-Eingang lesen, als Quelle der
+Sendebestätigung („PTT-Leitung am GPIO“, siehe Abschnitt „PTT-Leitung als Sendebestätigung“ unten und
+`doc/protokolle/TX_BESTAETIGUNG.md` §7b).
 
 ## Was PoPT dabei tut und was nicht
 
@@ -88,6 +88,28 @@ den Grund. Nicht verwechseln mit „DCD-GPIO“ auf dem Reiter Dire Wolf: das is
 
 Die Quelle wirkt nur zusammen mit „T1 halten bei fremdem Träger“ (`parm_T1_hold_dcd`). Ab Werk ist beides so
 eingestellt, dass sich nichts ändert.
+
+## PTT-Leitung als Sendebestätigung
+
+Die PTT-Leitung des Funkgeräts kommt genauso über einen Optokoppler an einen eigenen GPIO-Eingang. Die Schaltung
+oben gilt unverändert, nur mit der PTT-Leitung statt DCD. PoPT sieht dann, wann der Sender wirklich an und aus war,
+und startet T1 erst mit dem Ende der Aussendung. Das geht auch mit einem anderen TNC als Dire Wolf.
+
+| Schlüssel | Werkswert | Bedeutung |
+|---|---|---|
+| `parm_ptt_gpio_pin` | `-1` | BCM-Nummer des Eingangs, `-1` = keiner |
+| `parm_ptt_gpio_active_low` | an | an: Sender an bei 0 V (Optokoppler mit Pull-up) |
+| `parm_ptt_gpio_debounce_ms` | `5` | so lange muss ein neuer Pegel stehen, bevor er zählt; 0 bis 1000 |
+
+Einstellen: Reiter „AX.25“ des KISS-Ports, Feld „PTT-Eingang (GPIO)“ rechts neben T3/Paclen/Maxframe. Ein Pin schaltet die
+Sendebestätigung auf „PTT-Leitung am GPIO“, `-1` schaltet sie wieder aus. Es gelten dieselben Pin-Prüfungen wie
+für DCD, auch gegen den DCD-Eingang desselben Ports.
+
+- Schaltet die verwaltete Dire-Wolf-Instanz des Ports die PTT selbst über GPIO, ist die Zeile ausgegraut. Dann ist
+  „PTT-Ende von Dire Wolf“ die richtige Quelle.
+- Flattert die Leitung oder hängt sie offen (mehr als 50 Wechsel je Sekunde, 5 s lang), gibt PoPT den Eingang auf.
+  Das gilt auch für einen DCD-Eingang. Das Log bekommt eine Warnung, die Einrichtungsprüfung nennt Port und Pin.
+- Wird der Eingang abgelehnt oder aufgegeben, läuft der Port ohne Sendebestätigung wie vorher.
 
 ## Prüfen ohne Funkgerät
 

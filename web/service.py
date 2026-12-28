@@ -81,6 +81,13 @@ def _is_loopback(host) -> bool:
 AUDIT_SWITCHES = (('enabled', 'area'), ('allow_plain', 'plain'))
 
 
+def _effective(cfg) -> dict:
+    """ GUI-247 (CORE-180): the section web as the listeners take it - with the remote GUI switched on for this
+        start only (web/gui_runtime, memory only, never saved) """
+    from web import gui_runtime
+    return gui_runtime.effective_web_cfg(cfg or {})
+
+
 def _area_cfg(cfg: dict, area: str) -> dict:
     raw = cfg.get(area) if isinstance(cfg, dict) else None
     return raw if isinstance(raw, dict) else {}
@@ -218,7 +225,7 @@ class WebService:
     def start(self) -> dict:
         """ Starts every enabled area that is not running. -> area -> '' (running) | 'off' | reason """
         with self._lock:
-            self._cfg = self._get_cfg() or {}
+            self._cfg = _effective(self._get_cfg())
             for area in AREAS + (GUI_AREA,):
                 if area not in self.listeners:
                     self._start_area(area)
@@ -356,7 +363,7 @@ class WebService:
         """ After a config change (GUI): areas whose settings changed are restarted, others keep
         running (their sessions stay). who: who switched, for the audit (C5). -> like start() """
         with self._lock:
-            new = self._get_cfg() or {}
+            new = _effective(self._get_cfg())
             self._audit_switches(self._cfg, new, who)
             for area in AREAS + (GUI_AREA,):
                 if _area_cfg(new, area) != _area_cfg(self._cfg, area):
@@ -391,7 +398,8 @@ class WebService:
         (GUI>WEB-3 W1) also tls (encrypted listener), loopback (reachable from this computer only) and
         proxy (behind_proxy: TLS ends at the reverse proxy, GUI>WEB-4) - all False while the area does not
         run. The remote GUI listener 'gui' (S3.1) only once it is in the configuration or runs
-        (KOORDINATION>CORE-116); its sessions are its logged-in remote GUIs. """
+        (KOORDINATION>CORE-116); its sessions are its logged-in remote GUIs; its 'runtime': '' or the variant of
+        the remote GUI switched on for this start only (web/gui_runtime, CORE-180). """
         with self._lock:
             ret = {}
             areas = AREAS + ((GUI_AREA,) if GUI_AREA in self.listeners or _area_cfg(self._cfg, GUI_AREA) else ())
@@ -407,6 +415,10 @@ class WebService:
                     'loopback': address is not None and _is_loopback(address[0]),
                     'proxy': listener is not None and bool(getattr(listener, 'cfg', {}).get('behind_proxy')),
                 }
+                if area == GUI_AREA:
+                    # CORE-180 (SOLL 1 of 719): 'stored'/'loopback' = on for this start only, off after a restart
+                    from web import gui_runtime
+                    ret[area]['runtime'] = gui_runtime.current()
             return ret
 
 
@@ -475,6 +487,8 @@ def start_web(popt_core=None, **kwargs) -> WebService:
     """ Called once by the core after the security system started. Never raises. """
     global _SERVICE
     get_security = kwargs.pop('get_security', None)     # tests; else core.security.get_security
+    from web import gui_runtime
+    gui_runtime.seal()          # CORE-180 MUSS 3: the remote GUI 'for this start' only from the start choice before
     with _SERVICE_LOCK:
         if _SERVICE is None:
             _SERVICE = WebService(popt_core, **kwargs)

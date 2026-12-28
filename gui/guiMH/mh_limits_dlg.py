@@ -5,6 +5,8 @@ had a schema entry but no field - reachable only by a remote PRP admin, not loca
 (mh_trim_task compares the limits and trims at once).
 R67: the core's mh_cfg (cfg.get / cfg.set, gui/guiMain/core_cfg_area), never a local config - with a remote GUI
 that was the file of the GUI's computer. The dialog closes when the core took the values.
+PRIO 162 (KOORDINATION>GUI-253): one more row, parm_rxq_days - the days the receive quality of Dire Wolf stations
+stays with the MH entry (RXQ_DAYS_RANGE / RXQ_DAYS of core/ext_process/rx_quality, a test keeps them equal).
 """
 import tkinter as tk
 from tkinter import ttk
@@ -15,15 +17,28 @@ from gui.guiMain.core_cfg_area import AreaDialog
 CFG_KEY = 'mh_cfg'
 
 TEXT_KEYS = {'parm_mh_max_entries': 'mh_lim_entries', 'parm_mh_max_routes': 'mh_lim_routes',
-             'parm_mh_max_to_calls': 'mh_lim_to_calls'}
+             'parm_mh_max_to_calls': 'mh_lim_to_calls', 'parm_rxq_days': 'mh_lim_rxq_days'}
+RXQ_DAYS = ('parm_rxq_days', 90, 7, 365)        # (key, factory value, low, high) = rx_quality.RXQ_DAYS(_RANGE)
+ROWS = tuple(MH_LIMITS) + (RXQ_DAYS,)
+
+
+def rxq_days(value) -> int:
+    """ parm_rxq_days within its range; anything else the factory value (as rx_quality does) """
+    key, default, low, high = RXQ_DAYS
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return min(max(value, low), high)
 
 
 def current(mh_cfg) -> dict:
     """ the limits of a stored mh_cfg (the core's value), clamped; factory values without it """
+    cfg = mh_cfg if isinstance(mh_cfg, dict) else {}
     try:
-        return dict(zip((key for key, *_ in MH_LIMITS), mh_limits(mh_cfg if isinstance(mh_cfg, dict) else {})))
+        out = dict(zip((key for key, *_ in MH_LIMITS), mh_limits(cfg)))
     except Exception:       # noqa: BLE001  a broken section: factory values
-        return dict(zip((key for key, *_ in MH_LIMITS), mh_limits({})))
+        out = dict(zip((key for key, *_ in MH_LIMITS), mh_limits({})))
+    out[RXQ_DAYS[0]] = rxq_days(cfg.get(RXQ_DAYS[0]))
+    return out
 
 
 class MHLimitsDialog(AreaDialog, tk.Toplevel):
@@ -39,14 +54,14 @@ class MHLimitsDialog(AreaDialog, tk.Toplevel):
         ttk.Label(frame, text=tr('mh_lim_hint'), foreground='grey', wraplength=420, justify=tk.LEFT).grid(
             row=0, column=0, columnspan=2, sticky=tk.W, pady=(0, 6))
         self.vars = {}
-        for row, (key, _default, low, high) in enumerate(MH_LIMITS, start=1):
+        for row, (key, _default, low, high) in enumerate(ROWS, start=1):
             ttk.Label(frame, text=tr(TEXT_KEYS[key])).grid(row=row, column=0, sticky=tk.W, pady=2)
             var = tk.StringVar(self, value=str(values[key]))
             ttk.Spinbox(frame, from_=low, to=high, textvariable=var, width=8).grid(
                 row=row, column=1, sticky=tk.E, padx=(10, 0), pady=2)
             self.vars[key] = var
         buttons = ttk.Frame(frame)
-        buttons.grid(row=len(MH_LIMITS) + 1, column=0, columnspan=2, sticky=tk.EW, pady=(8, 0))
+        buttons.grid(row=len(ROWS) + 1, column=0, columnspan=2, sticky=tk.EW, pady=(8, 0))
         ttk.Button(buttons, text=tr('ra_th_defaults'), command=self.defaults).pack(side=tk.LEFT)
         ttk.Button(buttons, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT)
         save = ttk.Button(buttons, text=tr('save'), command=self.save)
@@ -59,7 +74,7 @@ class MHLimitsDialog(AreaDialog, tk.Toplevel):
             self.vars[key].set(str(val))
 
     def defaults(self):
-        for key, default, _low, _high in MH_LIMITS:
+        for key, default, _low, _high in ROWS:
             self.vars[key].set(str(default))
 
     def save(self) -> dict:
@@ -75,5 +90,6 @@ class MHLimitsDialog(AreaDialog, tk.Toplevel):
             except ValueError:
                 raw[key] = old[key]                 # not a number: the stored value stays
         new.update(zip((key for key, *_ in MH_LIMITS), mh_limits(raw)))       # clamped
+        new[RXQ_DAYS[0]] = rxq_days(raw.get(RXQ_DAYS[0]))
         self._area_save(new)
         return new

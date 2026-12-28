@@ -123,6 +123,7 @@ _DBG = ('Debug', 'Debug')
 _NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
 _BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
 _SHARE = ('Konfiguration › AXIP-Adresse', 'Configuration › AXIP address')
+_STAB_VAL = ('Konfiguration › Routen-Audit', 'Configuration › Route audit')     # R78 audit A8
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -890,61 +891,62 @@ DOC = {
         ('Mehr neue Ziele nimmt PoPT von einem Nachbarn in einer Stunde nicht an.',
          'PoPT takes no more new destinations from one neighbour within an hour.'),
         ('Updates bekannter Wege und Verlustmeldungen gelten immer. Eine WARNING je Nachbar und Stunde.',
-         'Updates of known ways and loss reports always pass. One WARNING per neighbour and hour.'), gui=_CHECK),
+         'Updates of known ways and loss reports always pass. One WARNING per neighbour and hour.'), gui=_STAB_VAL),
     'stability.min_hop_tt': Doc(
         'stability', ('Kleinste Laufzeit je Hop', 'Lowest time per hop'),
         ('Darunter zählt eine INP-Laufzeit als fast unmöglich (nur Zähler).',
          'Below this an INP transport time counts as nearly impossible (counter only).'),
         ('In 10 ms. Hop 10 und 11 (unbekannt) zählen nie.', 'In 10 ms. Hops 10 and 11 (unknown) never count.'),
-        unit='10 ms', gui=_CHECK),
+        unit='10 ms', gui=_STAB_VAL),
     'stability.jump_factor': Doc(
         'stability', ('Sprungfaktor', 'Jump factor'),
         ('So viel besser als die letzte Meldung über denselben Nachbarn zählt als Sprung (nur Zähler).',
          'This many times better than the last report over the same neighbour counts as a jump (counter only).'),
         ('Die erste Meldung und die erste nach "unerreichbar" zählen nie.',
-         'The first report and the first after "unreachable" never count.'), gui=_CHECK),
+         'The first report and the first after "unreachable" never count.'), gui=_STAB_VAL),
     'stability.hyst_pct': Doc(
         'stability', ('Hysterese in %', 'Hysteresis in %'),
         ('Ein anderer Weg löst den aktuellen erst ab, wenn er so viel Prozent besser ist (nur active).',
          'Another way replaces the current one only when it is this many percent better (active only).'),
         ('Und zugleich um hyst_min besser. Ein Verlust schaltet immer sofort um.',
-         'And at the same time better by hyst_min. A loss always switches at once.'), unit='%', gui=_CHECK),
+         'And at the same time better by hyst_min. A loss always switches at once.'), unit='%', gui=_STAB_VAL),
     'stability.hyst_min': Doc(
         'stability', ('Hysterese mindestens', 'Hysteresis at least'),
         ('Ein anderer Weg muss auch mindestens so viel besser sein (nur active).',
          'Another way must also be at least this much better (active only).'),
         ('In 10 ms. 0 = nur die Prozent-Regel.',
-         'In 10 ms. 0 = the percent rule only.'), unit='10 ms', gui=_CHECK),
+         'In 10 ms. 0 = the percent rule only.'), unit='10 ms', gui=_STAB_VAL),
     'stability.echo_hold_s': Doc(
         'stability', ('Echo-Sperre', 'Echo hold-down'),
         ('Nach dem Verlust des besten Wegs so lange nur Wege, die schon vorher bestanden (gegen Zählen bis unendlich).',
          'After the loss of the best way only ways that existed before, for this long (against count to infinity).'),
         ('In s, 0 = aus. Direkte Nachbarn und ein neuer Link, der das Ziel direkt meldet, sind ausgenommen. In observe nur gezählt.',
-         'In s, 0 = off. Direct neighbours and a new link that reports the destination directly are exempt. In observe only counted.'), unit='s', gui=_CHECK),
+         'In s, 0 = off. Direct neighbours and a new link that reports the destination directly are exempt. In observe only counted.'),
+        unit='s', gui=_STAB_VAL),
     'stability.report_min_s': Doc(
         'stability', ('Verbesserung höchstens alle', 'Improvement at most every'),
         ('Eine Verbesserung je Nachbar und Ziel übernimmt PoPT höchstens so oft (nur active).',
          'PoPT takes an improvement per neighbour and destination at most this often (active only).'),
         ('In s, 0 = aus. Verschlechterung, Verlust und die erste Meldung gelten sofort.',
-         'In s, 0 = off. A worsening, a loss and the first report are taken at once.'), unit='s', gui=_CHECK),
+         'In s, 0 = off. A worsening, a loss and the first report are taken at once.'), unit='s', gui=_STAB_VAL),
     'stability.demote_factor': Doc(
         'stability', ('Abwertung (Faktor)', 'Demotion (factor)'),
         ('Wege über einen auffälligen Nachbarn zählen so viel mal schlechter, wo es einen anderen Weg gibt (nur active).',
          'Ways over a suspect neighbour count this many times worse where another way exists (active only).'),
         ('1 = aus. Der Nachbar bleibt nutzbar; ein einziger Weg bleibt unverändert.',
-         '1 = off. The neighbour stays usable; an only way stays unchanged.'), gui=_CHECK),
+         '1 = off. The neighbour stays usable; an only way stays unchanged.'), gui=_STAB_VAL),
     'stability.demote_hits': Doc(
         'stability', ('Abwertung ab Treffern', 'Demotion from hits'),
         ('So viele Verdachtsmeldungen eines Nachbarn in einer Stunde werten ihn ab.',
          'This many suspect reports of a neighbour in one hour demote it.'),
         ('Summe der Zähler tnn64, p3, p4 und p5. trusted, L, L+ und interne Links nie.',
-         'Sum of the counters tnn64, p3, p4 and p5. Never trusted, L, L+ or internal links.'), gui=_CHECK),
+         'Sum of the counters tnn64, p3, p4 and p5. Never trusted, L, L+ or internal links.'), gui=_STAB_VAL),
     'stability.release_quiet': Doc(
         'stability', ('Freigabe nach ruhigen Minuten', 'Release after quiet minutes'),
         ('Ein abgewerteter Nachbar wird frei, wenn er so lange unter der Schwelle bleibt.',
          'A demoted neighbour is released when it stays below the threshold this long.'),
         ('Einmal je Minute geprüft. Eine WARNING bei der Abwertung, eine INFO bei der Freigabe.',
-         'Checked once a minute. One WARNING at the demotion, one INFO at the release.'), unit='min', gui=_CHECK),
+         'Checked once a minute. One WARNING at the demotion, one INFO at the release.'), unit='min', gui=_STAB_VAL),
     'stability.trusted': Doc(
         'stability', ('Vertraute Nachbarn', 'Trusted neighbours'),
         ('Diese Nachbarn werden nie abgewertet.',
@@ -1291,7 +1293,7 @@ DOC = {
              'Nachprüfungen wirken dort weiter.',
             'Ways over links not listed are checked neither on suspicion nor cyclically; watching and '
              'verification still act there.'),
-        gui=_CHECK),
+        cli='ROUTING CHECK LINKS', gui=_CHECK),
     'check.blocked': Doc('check', ('Manuelle Sperren', 'Manual locks'), ('Paare aus Ziel und Nachbar, die immer gesperrt sind.',
                                                                          'Pairs of destination and neighbour that are always locked.'),
                          ('Wirken unabhängig von „Tote Wege sperren“. Im Sperren-Kurzzeichen R.',
@@ -1803,6 +1805,12 @@ def facts(key: str, lang=EN) -> str:
     if entry.unit:
         out.append(f"{_t(('Einheit', 'Unit'), lang)} {entry.unit}")
     return ' · '.join(out)
+
+
+def title(key: str, lang=EN) -> str:
+    """Name of a parameter in the language (GUI labels, R78 audit A8); '' for an unknown key."""
+    entry = DOC.get(str(key))
+    return _t(entry.name, lang) if entry is not None else ''
 
 
 def tooltip(key: str, lang=EN) -> str:

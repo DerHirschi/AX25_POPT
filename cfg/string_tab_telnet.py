@@ -175,6 +175,17 @@ _DE_EN = {
     'tn_rs_locked': ('IP gesperrt nach Fehllogins', 'IP locked after failed logins'),
     'tn_rs_limit_log': ('Tagesgrenze erreicht, weitere Einträge heute nicht protokolliert', 'daily limit reached, further entries today not logged'),
     'tn_rs_probe': ('fremdes Protokoll ({})', 'foreign protocol ({})'),
+    # GUI-249: what saving the port settings did, per port (moved from string_tab_qsomenu)
+    'pset_eff_title': ('Port-Einstellungen gespeichert',
+                     'Port settings saved'),
+    'pset_eff_live': ('Port {}: übernommen',
+                    'Port {}: taken over'),
+    'pset_eff_new_conn': ('Port {}: gilt für neue Verbindungen, laufende Links bleiben',
+                        'Port {}: applies to new connections, running links stay as they are'),
+    'pset_eff_restart': ('Port {}: wird neu gestartet',
+                       'Port {}: restarts'),
+    'pset_eff_disco': ('– {} Verbindung(en) getrennt',
+                     '– {} connection(s) disconnected'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ES
@@ -508,6 +519,57 @@ _TR_TELNET = {
     'tn_rs_locked': ('IP geblokkeerd na mislukte logins', 'IP bloquée après des échecs', 'IP zablokována po neúspěšných pokusech', 'IP zablokowane po nieudanych logowaniach', 'IP bloqueado após falhas', 'IP bloccato dopo login falliti', 'IP заблокирован после неудачных входов', 'IP заблоковано після невдалих входів', 'IP bloqueada tras fallos'),
     'tn_rs_limit_log': ('daglimiet bereikt, verdere items vandaag niet gelogd', 'limite journalière atteinte, entrées suivantes non journalisées', 'denní limit dosažen, další záznamy dnes nezapsány', 'dzienny limit osiągnięty, kolejne wpisy dziś nie są zapisywane', 'limite diário atingido, registos seguintes não guardados hoje', 'limite giornaliero raggiunto, altre voci oggi non registrate', 'дневной лимит достигнут, дальнейшие записи сегодня не сохраняются', 'денний ліміт досягнуто, подальші записи сьогодні не зберігаються', 'límite diario alcanzado, más entradas hoy no se registran'),
     'tn_rs_probe': ('vreemd protocol ({})', 'protocole étranger ({})', 'cizí protokol ({})', 'obcy protokół ({})', 'protocolo estranho ({})', 'protocollo estraneo ({})', 'чужой протокол ({})', 'чужий протокол ({})', 'protocolo ajeno ({})'),
+    # GUI-249: NL, FR, CZ, PL, PT, IT, RU, UA, ES
+    'pset_eff_title': (
+        'Poortinstellingen opgeslagen',
+        'Réglages du port enregistrés',
+        'Nastavení portu uloženo',
+        'Ustawienia portu zapisane',
+        'Definições da porta guardadas',
+        'Impostazioni della porta salvate',
+        'Настройки порта сохранены',
+        'Налаштування порту збережено',
+        'Ajustes del puerto guardados'),
+    'pset_eff_live': (
+        'Poort {}: overgenomen',
+        'Port {} : appliqué',
+        'Port {}: převzato',
+        'Port {}: przejęto',
+        'Porta {}: aplicado',
+        'Porta {}: applicato',
+        'Порт {}: применено',
+        'Порт {}: застосовано',
+        'Puerto {}: aplicado'),
+    'pset_eff_new_conn': (
+        'Poort {}: geldt voor nieuwe verbindingen, lopende links blijven',
+        'Port {} : vaut pour les nouvelles connexions, les liens en cours restent',
+        'Port {}: platí pro nová spojení, běžící linky zůstávají',
+        'Port {}: dotyczy nowych połączeń, trwające linki zostają',
+        'Porta {}: vale para novas ligações, as ligações em curso ficam',
+        'Porta {}: vale per le nuove connessioni, i link in corso restano',
+        'Порт {}: действует для новых соединений, текущие линки остаются',
+        'Порт {}: діє для нових з’єднань, поточні лінки лишаються',
+        'Puerto {}: vale para conexiones nuevas, los enlaces en curso siguen'),
+    'pset_eff_restart': (
+        'Poort {}: wordt opnieuw gestart',
+        'Port {} : redémarre',
+        'Port {}: restartuje se',
+        'Port {}: uruchamia się ponownie',
+        'Porta {}: reinicia',
+        'Porta {}: si riavvia',
+        'Порт {}: перезапускается',
+        'Порт {}: перезапускається',
+        'Puerto {}: se reinicia'),
+    'pset_eff_disco': (
+        '– {} verbinding(en) verbroken',
+        '– {} connexion(s) coupée(s)',
+        '– {} spojení odpojeno',
+        '– rozłączono połączenia: {}',
+        '– {} ligação(ões) desligada(s)',
+        '– {} connessione/i interrotta/e',
+        '– отключено соединений: {}',
+        '– від’єднано з’єднань: {}',
+        '– {} conexión(es) cortada(s)'),
 }
 
 

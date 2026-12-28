@@ -590,6 +590,9 @@ Neu:
   gespeicherte Eingangsmodus der Sicherheit (nicht einfach „offen“). Öffnet das die Station (gespeichert „allow“),
   fragt es am Terminal nach oder braucht --yes. Nur lokal, nie über Funk, PRP oder Web; jede Freigabe steht im Audit.
   Ein Neustart von PoPT behält --start-blocked.
+- Behoben: Spiele: Die Grenze von 50 Tischen gilt jetzt auch, wenn nach dem Aufräumen noch alle belegt sind (bisher
+  entstand trotzdem ein neuer Tisch); man bekommt eine Meldung. Der Tisch-Chat filtert Steuerzeichen (BEL, ESC …)
+  wie der Lobby-Chat.
 - Behoben: Converse-Fenster: Zwei schnell nacheinander hinzugefügte oder entfernte Admins, Kanal-Operatoren oder
   Textfilter gehen nicht mehr verloren. Der Mitschnitt-Filter bleibt auf seinem Link, auch wenn dessen Zeilen aus dem
   Puffer gefallen sind. Mitschnitt an/aus und Schließen bleiben auch kurz nacheinander richtig (nach dem Schließen ist
@@ -3294,6 +3297,11 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Routen-Audit › Schwellen und Statistik › Audit › Datei-Export: Jedes Feld zeigt beim Darüberfahren seine
+  Bedeutung, den Werkswert und den Bereich; der Knopf „?“ öffnet eine Hilfeseite (de/en). Benachrichtigungen:
+  Chat-IDs, „/status beantworten“, Bot-Token und die Ziel-Schalter sind in allen Sprachen beschriftet und erklärt.
+- Statistik › Ports: Das erste Bild großer Stationen kommt deutlich schneller (Minutenwerte werden schneller
+  gelesen und zusammengefasst, Summen nur noch dort gebildet, wo sie gebraucht werden).
 - Statistikfenster: Gestapelte und Torten-Diagramme übernehmen neue Werte direkt, ohne das Diagramm neu aufzubauen
   (bisher 0,65-0,9 s je Aktualisierung). Das erste Bild ist schneller (Werte und Toolbar-Symbole werden nicht mehr
   mehrfach aufbereitet), eine Größenänderung baut beim nächsten Abruf nicht nochmals alles neu.

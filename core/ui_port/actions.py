@@ -20,8 +20,8 @@ monitor.* and core.* too.
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
 from core.ui_port import net_chan
-from core.ui_port.commands import (SEND_LIMIT_DENIED, WRITE_DENIED, _live_conn, check_writable, client_is_admin,
-                                   command, owner_key, write_refusal)
+from core.ui_port.commands import (RETRY_MARK, SEND_LIMIT_DENIED, WRITE_DENIED, _live_conn, check_writable,
+                                   client_is_admin, command, net_live_conn, owner_key, write_refusal)
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -34,6 +34,27 @@ def _encoding(conn, encoding: str) -> str:
         return encoding
     ent = getattr(conn, 'user_db_ent', None)
     return str(getattr(ent, 'Encoding', '') or 'UTF-8') if ent else 'UTF-8'
+
+
+NOT_ENCODABLE = 'characters the encoding does not hold'     # R78 F5: chan.send refuses, never drops them
+NOT_ENCODABLE_SHOWN = 8
+
+
+def _encode(text: str, enc: str) -> bytes:
+    try:
+        return text.encode(enc)
+    except UnicodeEncodeError:
+        bad = []
+        for char in text:
+            try:
+                char.encode(enc)
+            except UnicodeEncodeError:
+                if char not in bad:
+                    bad.append(char)
+                    if len(bad) >= NOT_ENCODABLE_SHOWN:
+                        break
+        shown = ' '.join(f'U+{ord(c):04X}' for c in bad)
+        raise JobFailed(f'chan.send: {NOT_ENCODABLE} ({enc}): {shown}') from None
 
 
 def _check_encoding(name: str):
@@ -54,13 +75,15 @@ def _chan_send(core, client, ch_id, text, encoding, use_prp, uid='', gen=0):
     """ text from the input field to the station of a channel, in its encoding (UserDB); below admin only on its
     own or incoming connections (commands.check_writable; from the net: net_chan, with the byte limit). The text
     goes out as it is: no variables or macros are expanded here. uid / gen (P151): the connection the text was
-    typed for (channels snapshot); another one on the channel by now - refused, never sent to it """
+    typed for (channels snapshot); another one on the channel by now - refused, never sent to it. R78 F5: from
+    the net below admin the rights come before the lookup (commands.net_live_conn); characters the encoding does
+    not hold are refused with their names, nothing sent (before: dropped without a word) """
     if len(text) > MAX_TEXT:
         raise ValueError(f'text longer than {MAX_TEXT}')
-    conn = _live_conn(core, ch_id, uid, 'chan.send', gen)
+    conn = net_live_conn(core, client, ch_id, uid, 'chan.send', gen)
     enc = _encoding(conn, encoding)
     _check_encoding(enc)
-    data = text.replace('\n', '\r').encode(enc, 'ignore')
+    data = _encode(text.replace('\n', '\r'), enc)
     check_writable(core, client, conn, ch_id, 'chan.send', send_bytes=len(data))
     net_chan.audit_send(core, client, ch_id, len(data))
     conn.send_data(data, use_prp=use_prp)
@@ -92,7 +115,7 @@ def _chan_disconnect(core, client, ch_id, uid='', gen=0):
     """ disconnects the connection of a channel; below admin only its own or incoming connections (ending a
     forward or sysop session were sabotage, KOORDINATION R71). uid (P151): only that connection - a newer one on
     the channel is refused, never ended """
-    conn = _live_conn(core, ch_id, uid, 'chan.disconnect', gen)
+    conn = net_live_conn(core, client, ch_id, uid, 'chan.disconnect', gen)
     check_writable(core, client, conn, ch_id, 'chan.disconnect')
     conn.conn_disco()
 
@@ -107,8 +130,10 @@ def _chan_disconnect_all(core, client):
     owner = owner_key(core, client)
     rec = net_chan.client_rec(core, client)
     net = rec is None or rec.origin != 'local'
-    if net and not net_chan.take_action(owner or f'client:{client}'):
-        raise JobFailed(f'chan.disconnect_all: {SEND_LIMIT_DENIED}')
+    key = owner or f'client:{client}'
+    if net and not net_chan.take_action(key):
+        # R78 F3: the wait time as the other chan commands (G3)
+        raise JobFailed(f'chan.disconnect_all: {SEND_LIMIT_DENIED} ({RETRY_MARK}{net_chan.retry_s(key)})')
     for ch_id, conn in sorted(dict(core.get_all_connections()).items()):
         why = net_chan.net_chan_refusal(core, rec, conn, ch_id) if net else write_refusal(conn, ch_id, owner)
         if not why:
@@ -187,17 +212,20 @@ def _port_courtesy(core):
     return out
 
 
+CLI_REMOTE_NEEDS_UID = 'on from the net only with the uid of the connection (P151)'     # R78 F2
 LINK_HOLDER_TEXT_MAX = 512     # characters of the link holder text (GUI>KOORDINATION-309 2)
 
 
 @command('chan.linkholder', role='operator', local_only=False,
-         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None)}, with_client=True)
-def _chan_linkholder(core, client, ch_id, on, interval_min, text):
+         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None), 'uid': (str, ''),
+               'gen': (int, 0)}, with_client=True)
+def _chan_linkholder(core, client, ch_id, on, interval_min, text, uid='', gen=0):
     """ the link holder of a channel on/off (on: the first text goes out in the next round, as the old window and
         the side frame did - KOORDINATION>CORE-93 a); interval_min > 0 sets it,
         text (1..512 characters, '\\n' -> '\\r' as the window's text field did) sets the text sent; below admin only
-        on its own or incoming connections (commands.check_writable) """
-    conn = _live_conn(core, ch_id)
+        on its own or incoming connections (commands.check_writable); uid / gen (R78 F2, P151): only that
+        connection """
+    conn = net_live_conn(core, client, ch_id, uid, 'chan.linkholder', gen)
     check_writable(core, client, conn, ch_id, 'chan.linkholder')
     if interval_min < 0 or interval_min > 24 * 60:
         raise ValueError('interval_min 0-1440')
@@ -219,15 +247,21 @@ def _chan_linkholder(core, client, ch_id, on, interval_min, text):
         events.publish('channel_changed', what='status')        # the window's status line (as before)
 
 
-@command('chan.cli_remote', role='operator', local_only=False, args={'ch_id': int, 'on': bool}, with_client=True)
-def _chan_cli_remote(core, client, ch_id, on):
+@command('chan.cli_remote', role='operator', local_only=False,
+         args={'ch_id': int, 'on': bool, 'uid': (str, ''), 'gen': (int, 0)}, with_client=True)
+def _chan_cli_remote(core, client, ch_id, on, uid='', gen=0):
     """ remote commands of the station on a channel allowed or not; below admin only on its own or incoming
     connections (commands.check_writable); from the net below admin only off (SECURITY>CORE-106 SOLL 6: on opens
-    our CLI to the other station) """
-    conn = _live_conn(core, ch_id)
+    our CLI to the other station). uid / gen (R78 F2, P151): only that connection; switching on from the net
+    needs the uid - it must never reach a station that came onto the channel after the click """
+    conn = net_live_conn(core, client, ch_id, uid, 'chan.cli_remote', gen)
     check_writable(core, client, conn, ch_id, 'chan.cli_remote')
-    if on and not getattr(conn, 'cli_remote', False) and net_chan.net_below_admin(net_chan.client_rec(core, client)):
-        raise JobFailed(f'chan.cli_remote: {WRITE_DENIED}')
+    if on and not getattr(conn, 'cli_remote', False):
+        rec = net_chan.client_rec(core, client)
+        if net_chan.net_below_admin(rec):
+            raise JobFailed(f'chan.cli_remote: {WRITE_DENIED}')
+        if not uid and (rec is None or getattr(rec, 'origin', '') != 'local'):
+            raise JobFailed(f'chan.cli_remote: {CLI_REMOTE_NEEDS_UID}')
     conn.cli_remote = bool(on)
 
 

@@ -352,7 +352,7 @@ class TestCommands(Base):
         self.assertFalse(self.conns[1].cli_remote)
         self.conns[1].cli_remote = True
         A._chan_cli_remote(self.core, self.op, ch_id=1, on=True)       # unchanged: fine
-        A._chan_cli_remote(self.core, self.admin, ch_id=2, on=True)
+        A._chan_cli_remote(self.core, self.admin, ch_id=2, on=True, uid='u2')     # R78 F2: on from the net with uid
         self.assertTrue(self.conns[2].cli_remote)
 
     def test_linkholder_min_interval(self):

@@ -163,24 +163,43 @@ class TestSecurityCore56(unittest.TestCase):
 
 
 class TestSecurityCore58(unittest.TestCase):
+    """ Security SOLL (CORE-58): route_lost is O(1) per destination - a big neighbour lost (2000 destinations at
+    once, under db.lock) is no scan of the choice table. Measured against the same machine (KOORDINATION>CORE-170:
+    a fixed 50 ms was red on a Pi 2 at 108 ms although O(1); the host takes ~10 ms): 2000 losses with a table of
+    20000 destinations may take at most LINEAR_FACTOR times as long as with a table of 2000 - a scan would take
+    about 10 times as long. The absolute cap only catches a hang """
+    LOSSES = 2000
+    LINEAR_FACTOR = 3.0
+    ABSOLUTE_CAP_S = 2.0
+
     def test_many_losses_with_a_full_choice_table_are_fast(self):
-        import time as _t
         for mode in ('active', 'observe'):          # route_lost runs in observe too (counters of 6.2)
             with self.subTest(mode=mode):
-                self._many_losses(mode)
+                small = self._best(mode, self.LOSSES)
+                full = self._best(mode, 10 * self.LOSSES)
+                self.assertLess(full, self.ABSOLUTE_CAP_S)
+                self.assertLess(full, self.LINEAR_FACTOR * small + 0.005,
+                                f'{full * 1000:.1f} ms with 20000 destinations, {small * 1000:.1f} ms with 2000')
 
-    def _many_losses(self, mode):
+    def _best(self, mode, table, rounds=3):
+        """ the fastest of rounds runs (the least disturbed by the machine) """
+        return min(self._many_losses(mode, table) for _ in range(rounds))
+
+    def _many_losses(self, mode, table):
         import time as _t
+        from types import SimpleNamespace
         s = st.Stability()
         s.configure(dict(mode=mode))
-        db = mock.Mock(peers=[])
+        db = SimpleNamespace(peers=[])
         peer = Peer(dict(call='MD2NBA', port_id=0))
-        s._cur = {f'MD{i % 9}D{i:04d}': {1: 'MD2NBA'} for i in range(20000)}
+        s._cur = {f'MD{i % 9}D{i:05d}': {1: 'MD2NBA'} for i in range(table)}
         t0 = _t.perf_counter()
-        for i in range(2000):
-            s.route_lost(db, peer, f'MD{i % 9}D{i:04d}')
-        self.assertLess(_t.perf_counter() - t0, 0.05)    # coordination: < 50 ms (host ~10 ms)
-        self.assertEqual(len(s._cur), 18000)
+        for i in range(self.LOSSES):
+            s.route_lost(db, peer, f'MD{i % 9}D{i:05d}')
+        took = _t.perf_counter() - t0
+        self.assertEqual(len(s._cur), table - self.LOSSES)
+        self.assertEqual(len(s._hold), self.LOSSES)
+        return took
 
 
 if __name__ == '__main__':

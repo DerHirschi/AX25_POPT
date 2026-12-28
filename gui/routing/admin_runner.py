@@ -35,9 +35,10 @@ class AdminRunner:
         delivered = False
         while limit:
             try:
-                on_done, result, error = self._done.get_nowait()
+                job, result, error = self._done.get_nowait()
             except queue.Empty:
                 break
+            on_done = job[3]
             limit -= 1
             delivered = True
             self._busy = max(0, self._busy - 1)
@@ -62,11 +63,14 @@ class AdminRunner:
             job = self._jobs.get()
             if job is None:
                 break
-            fnc, args, kwargs, on_done = job
+            fnc, args, kwargs, _on_done = job
             try:
                 result, error = fnc(*args, **kwargs), None
             except Exception as ex:
                 result, error = None, ex
                 if type(ex).__name__ != 'AdminError':       # refused changes are no faults
                     logger.error(f'Routing GUI job {getattr(fnc, "__name__", fnc)} failed: {ex}', exc_info=ex)
-            self._done.put((on_done, result, error))
+            # the whole job goes back, this thread keeps nothing of it: the last reference to the window goes
+            # in the Tk thread (Tk variables freed here: 'main thread is not in main loop', like the message center)
+            self._done.put((job, result, error))
+            job = fnc = args = kwargs = _on_done = result = error = None

@@ -13,7 +13,8 @@ from web.service import WebService, area_problems
 from tests.test_web_register import MemAccounts
 from tests.test_web_service import Cfg, factory
 
-FIELDS = {'running', 'address', 'sessions', 'problem', 'tls', 'loopback', 'proxy'}
+FIELDS = {'running', 'address', 'sessions', 'problem', 'tls', 'loopback', 'proxy',
+          'runtime'}    # CORE-180: '' or the variant of the remote GUI switched on for this start only
 
 
 class TestGuiArea(unittest.TestCase):

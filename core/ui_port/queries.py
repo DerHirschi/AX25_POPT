@@ -309,7 +309,7 @@ _async_numbers = itertools.count(1)
 
 
 def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None,
-                 reveal: bool = False):
+                 reveal: bool = False, marks: dict = None):
     """ S3.4c query_async, core side: the same checks as run_query (QueryRefused before anything runs), then the
     query is queued and never waited for. A snapshot: ('value', frozen value) at once; R73: a local any_thread
     query ('value', answer) or ('failed', error text) at once, in the caller's thread. Else ('job', job id):
@@ -317,8 +317,10 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     - the answer goes out as job_done with result to this client only (tag = client id). At most
     clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES (not a local_only one asked here,
     _wire_bound); over the net only general error
-    texts (S1). reveal: S4 secret_read (secret_gate) - a granted one sends job_done with secret=True """
+    texts (S1). reveal: S4 secret_read (secret_gate) - a granted one sends job_done with secret=True. marks: see
+    _mark """
     rec, q, args, gate = _check(core, origin, role, name, args, client, reveal)
+    _mark(marks, gate)
     if q.kind == 'snapshot':
         refused = rec.take_rate()
         if refused:
@@ -426,14 +428,30 @@ def give_up(client_id: str, job_id: int) -> bool:
     return taken
 
 
-def run_query(core, origin: str, role: str, name: str, args=None, client: str = '', reveal: bool = False):
+def _mark(marks, gate):
+    """ R78 (GUI-2>KOORDINATION-259, KOORDINATION>CORE-166): marks['secret'] from the very gate that decides what
+    the answer shows - the listener marks an answer that went out plain (not redacted) as secret (never cached or
+    logged by the client). Taken here, not decided a second time: a step-up that ends between two decisions must
+    not let a plain answer go out unmarked. A gate that cannot be read counts as secret (fail-closed) """
+    if marks is None:
+        return
+    try:
+        marks['secret'] = gate is not None and getattr(gate, 'secret', True) is not False
+    except Exception:       # noqa: BLE001  fail-closed: marked
+        marks['secret'] = True
+
+
+def run_query(core, origin: str, role: str, name: str, args=None, client: str = '', reveal: bool = False,
+              marks: dict = None):
     """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
     client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
     QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
     caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1).
     reveal (S4 secret_read, net admin): the answer unredacted but for leaks.NEVER_READ, audited; refused by the gate
-    (StepUpRequired, brake) like the other checks. A slow query's job_done then carries secret=True """
+    (StepUpRequired, brake) like the other checks. A slow query's job_done then carries secret=True. marks (a dict,
+    the listener): 'secret' set from the gate of this answer (_mark) """
     rec, q, args, gate = _check(core, origin, role, name, args, client, reveal)
+    _mark(marks, gate)
     if q.kind == 'snapshot':
         refused = rec.take_rate()
         if refused:

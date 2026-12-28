@@ -2,7 +2,7 @@
 @short Web del sistema: inicio de sesión del sysop en el navegador
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
 La web del sistema muestra al sysop el estado de la estación en el
-navegador (solo lectura). Está desactivada por defecto y solo funciona en
+navegador. Está desactivada por defecto y solo funciona en
 el ordenador de la estación (Ajustes › Web › System web, por defecto
 http://127.0.0.1:10082/).
 Acceso solo en el programa: base de datos de usuarios, indicativo base del
@@ -15,5 +15,9 @@ contraseña). Nunca por radio, Telnet ni web.
 Se inicia sesión con el indicativo y esta contraseña. Una contraseña nueva
 o un rol nuevo termina las sesiones en curso. Mientras el control remoto
 está bloqueado, la web del sistema rechaza todo inicio de sesión de sysop.
+Con "Permitir acciones" (desactivado por defecto, solo aquí en el
+programa) permite también acciones y ajustes que solo restringen el
+acceso (admin, a veces de nuevo la contraseña). Detalles: la ayuda en
+inglés o alemán.
 Los usuarios del buzón usan la web BBS: registrarse allí y luego confirmar
 el código aquí con WEBCODE <code>.

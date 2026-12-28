@@ -4,6 +4,11 @@ No I/O, no threads, stdlib only - the GUI pages import them (core/ext_process/ma
 """
 import math
 
+# Dire Wolf's head lines ('[0.2] ...', '[0L] ...') carry the time of '-T fmt' before ']' when that option is set:
+# '[0.2 12:34:56] ...'. fmt is a strftime format, so only its shape is known: a space, then 1..40 printable ASCII
+# characters without ']' (the first one no space). PoPT keeps its own clock; the text is matched, never used.
+DW_HEAD_TIME = r'(?: [!-\\^-~][ -\\^-~]{0,39})?'
+
 STATE_STOPPED  = 'stopped'
 STATE_STARTING = 'starting'
 STATE_RUNNING  = 'running'

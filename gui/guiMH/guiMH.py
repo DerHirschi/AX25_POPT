@@ -28,6 +28,9 @@ from gui.dama.window import mh_menu_entry
 from gui import gui_modules
 from gui.guiMain import module_hint
 from gui.gui_classes.guiCL_tooltip import HeadingTip
+from gui.ft.ft_rowtip import RowTip
+from gui.guiMH import rxq_column as rxc
+from gui.guiMain import ui_access
 
 
 def _dama_own(root_win, mh=None) -> dict:
@@ -50,6 +53,35 @@ def _dama_own(root_win, mh=None) -> dict:
 # R46: map marker offsets kept per call (fixed, so markers do not jump); above this only the shown calls stay
 JITTER_MAX = 2000
 CONN_HIS_OLDER_MAX = 20000     # V1 (R70): older connect history rows of the database the window keeps
+# F6 (KOORDINATION>GUI-246): the MH table read the whole MH list every 2 s - with a big MH (3000 stations) about
+# 0.2 s in the core's round and 0.2 s in the window, in the Tk thread: 'GUI-Tasker: overload' many times a minute
+# while the window was open. A big list is read less often (sort click and port filter still at once)
+TAB_REFRESH_S = 2.0            # s: the tabs of the window while shown
+MH_ROWS_PER_S = 250            # MH table: one second between reads per this many stations ...
+MH_REFRESH_MAX_S = 10.0        # ... at most this long
+
+
+def mh_refresh_s(rows: int) -> float:
+    """ s until the MH table reads the MH list again: TAB_REFRESH_S up to 500 stations, then longer """
+    try:
+        rows = max(0, int(rows))
+    except (TypeError, ValueError):
+        rows = 0
+    return min(MH_REFRESH_MAX_S, max(TAB_REFRESH_S, rows / MH_ROWS_PER_S))
+
+
+RXQ_TIP_S = 10.0           # PRIO 162: the row tooltip 'Signal' reads its values again after this
+
+
+class _RxqTip(RowTip):
+    """ PRIO 162: the row tooltip only over the column 'Signal' (column: the column under the mouse) """
+
+    @property
+    def column(self) -> str:
+        try:
+            return self._widget.identify_column(self._pointer[0])
+        except tk.TclError:
+            return ''
 
 
 def _row_key(row) -> tuple:
@@ -602,11 +634,17 @@ class MHWin(PoPTToplevel):
         self._tree.column("mh_ip_fail",     anchor='w', stretch=tk.NO,  width=50)
         self._tree.column("mh_first_seen",  anchor='w', stretch=tk.NO,  width=140)
         self._tree.column("mh_last_seen",   anchor='w', stretch=tk.NO,  width=140)
-        self._tree.column("mh_rxq",         anchor='w', stretch=tk.NO,  width=60)
-        self._tree.heading('mh_rxq',        text=self._getTabStr('mh_col_rxq'))
+        self._tree.column("mh_rxq",         anchor='w', stretch=tk.NO,  width=rxc.WIDTH)
+        self._tree.heading('mh_rxq',        text=self._getTabStr('mh_col_rxq'),
+                           command=lambda: self._sort_entry(rxc.SORT_FLAG))          # PRIO 162: empty last
         shown = list(columns[:-1])
+        self._cols_plain = tuple(shown)
         shown.insert(shown.index('mh_proto') + 1, 'mh_rxq')
+        self._cols_rxq = tuple(shown)
         self._tree.configure(displaycolumns=shown)
+        self._rxq_any = False
+        self._rxq_tips = {}             # (call, port) -> (monotonic, text) of the row tooltip 'Signal'
+        self._rxq_tip = _RxqTip(self._tree, self._rxq_tip_text)
         self._tree.tag_configure("dx_alarm", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         self._tree.bind('<<TreeviewSelect>>', self.entry_selected)
         # PRIO 46: heading tip of 'EAX/DAMA' explains the marks of our own ports (DAMA-M●, DAMA-S)
@@ -761,7 +799,7 @@ class MHWin(PoPTToplevel):
     def _tab_tasker(self):
         if time.time() < self._tab_task_timer:
             return False
-        self._tab_task_timer = time.time() + 2
+        self._tab_task_timer = time.time() + TAB_REFRESH_S
         try:
             ind = self._tabclt.index(self._tabclt.select())
         except tk.TclError:
@@ -769,6 +807,8 @@ class MHWin(PoPTToplevel):
         else:
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
+                if ind == 0:            # F6: the MH table after its own time, from the list just read
+                    self._tab_task_timer = time.time() + getattr(self, '_mh_refresh_s', TAB_REFRESH_S)
                 return True
         return False
 
@@ -1037,13 +1077,18 @@ class MHWin(PoPTToplevel):
         if rx is not None:
             rx.ask()                        # PRIO 99 a: a new answer shows at the next refresh
         flag, reverse = self._mh_sort
-        self._format_tree_ent(mh.get_sort_mh_entry(flag_str=flag, reverse=reverse))
+        entries = mh.get_sort_mh_entry(flag_str=flag, reverse=reverse)
+        self._mh_refresh_s = mh_refresh_s(len(entries) if hasattr(entries, '__len__') else 0)
+        self._format_tree_ent(entries)
+        MHWin._rxq_visibility(self)         # PRIO 162 (as a function: stand-in windows of the tests have none)
         self._update_mh()
 
     def _format_tree_ent(self, mh_list: dict):
         self._tree_data = []
         rx = getattr(self, '_rx_cells', None)        # PRIO 99 a (a stand-in window has none: empty cells)
-        rx_cell = rx.cell if rx is not None else (lambda _call, _port: '')
+        rx_live = rx.live if rx is not None and hasattr(rx, 'live') else (lambda _call, _port: None)
+        rx_text = rx.cell if rx is not None else (lambda _call, _port: '')       # an older core: no rxq_cell
+        any_cell = False
         dama_own = _dama_own(getattr(self, '_root_win', None), getattr(self, '_mh', None))  # PRIO 46: our active DAMA master / master cycle per port, once per refresh
         port_filter = self._port_filter_var.get()        # R75 TW-P147-7: read once, not per row
         times = {}
@@ -1067,6 +1112,9 @@ class MHWin(PoPTToplevel):
             locator  = ent.locator
             distance = ent.distance
             proto    = mh_dama_label(ent.proto, ent.own_call, ent.port_id, dama_own)
+            rxq      = rxc.cell_text(ent, rx_live(ent.own_call, ent.port_id)) \
+                or rx_text(ent.own_call, ent.port_id)                                   # PRIO 162
+            any_cell = any_cell or bool(rxq)
 
             self._tree_data.append(((
                                         f'{ent.own_call}',
@@ -1081,8 +1129,66 @@ class MHWin(PoPTToplevel):
                                         f'{ent.axip_fail}',
                                         when(ent.first_seen),
                                         when(ent.last_seen),
-                                        rx_cell(ent.own_call, ent.port_id),
+                                        rxq,
                                     ), dx_alarm))
+        self._rxq_any = any_cell
+
+    # ---------------------------------------------------------------- PRIO 162: the column 'Signal'
+    def _rxq_visibility(self):
+        """ show the column 'Signal' only for a Dire Wolf port or a value (displaycolumns, no rebuild) """
+        tree = getattr(self, '_tree', None)
+        if tree is None or not hasattr(self, '_cols_rxq'):
+            return
+        try:
+            cfgs = _cfg(self).get_port_CFGs() or {}
+        except Exception:       # noqa: BLE001 - no config mirror (a closing window): the values decide
+            cfgs = {}
+        rx = getattr(self, '_rx_cells', None)
+        show = rxc.shown(cfgs, [self._rxq_any], live_any=bool(getattr(rx, 'any_live', False)),
+                         port_filter=self._port_filter_var.get())
+        want = self._cols_rxq if show else self._cols_plain
+        if tuple(tree.cget('displaycolumns')) != want:
+            tree.configure(displaycolumns=want)
+
+    def _rxq_tip_text(self, iid) -> str:
+        """ the row tooltip of the column 'Signal': read once per row and RXQ_TIP_S (mh.rxq, ext.rx_quality) """
+        cols = tuple(self._tree.cget('displaycolumns'))
+        if cols in ((), ('#all',)):
+            cols = tuple(self._tree.cget('columns'))
+        if 'mh_rxq' not in cols or self._rxq_tip.column != f"#{cols.index('mh_rxq') + 1}":
+            return ''                   # only over the column 'Signal'
+        call = str(self._tree.set(iid, 'mh_call') or '')
+        try:
+            port = int(str(self._tree.set(iid, 'mh_port') or '').split()[0])
+        except (ValueError, IndexError):
+            return ''
+        if not call or not str(self._tree.set(iid, 'mh_rxq') or ''):
+            return ''
+        key = (call, port)
+        got = self._rxq_tips.get(key)
+        now = time.monotonic()
+        if got is None or now - got[0] > RXQ_TIP_S:
+            self._rxq_tips[key] = (now, got[1] if got else '')
+            self._rxq_ask(call, port)
+        return self._rxq_tips[key][1]
+
+    def _rxq_ask(self, call: str, port: int):
+        parts = {}
+        rx = getattr(self, '_rx_cells', None)
+        live_dec = rx.dec(call, port) if rx is not None and hasattr(rx, 'dec') else None
+
+        def done(name, ok, _error='', value=None):
+            parts[name] = value if ok else None
+            if len(parts) < 2:
+                return
+            text = rxc.tip_text(self._getTabStr, stored=parts.get('mh.rxq'), summary=parts.get('ext.rx_quality'),
+                                live_dec=live_dec)
+            self._rxq_tips[(call, port)] = (time.monotonic(), text)
+        for name, args in (('mh.rxq', {'call': call, 'port_id': port}), ('ext.rx_quality', {'call': call,
+                                                                                          'port': port})):
+            if not ui_access.core_query_async(self, name, lambda ok, error='', value=None, n=name:
+                                              done(n, ok, error, value), **args):
+                done(name, False)
 
     ######################################################
     # MAP

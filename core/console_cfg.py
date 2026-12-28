@@ -282,6 +282,10 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
 SAVE_WAIT_S = 10
 VALUE_MAX = 4096        # characters of a --set-cfg value (SECURITY>CONFIG-26 SOLL 6)
 _PATH_PART = re.compile(r'^[A-Za-z0-9_-]+\Z')     # one part of a path: key, port id or call (SOLL 5)
+# R78 audit A7 (KOORDINATION>CORE-167): fields of a local only section the sysop at this console may set (he is the
+# local sysop, as with --import-cfg --local): the FTP passive data ports - taken by another program, the passive
+# mode is repaired without editing a file. Each one by its exact path; checked and audited like every --set-cfg
+CONSOLE_LOCAL_SETTABLE = frozenset(('ft_cfg.ftp_pasv_ports',))
 
 
 def _show(value) -> str:
@@ -327,6 +331,8 @@ def set_refused(path) -> str:
     if len(parts) < 2 or not all(_PATH_PART.match(part) for part in parts):
         return 'a path is key.key... (letters, digits, _ and -), like port_cfgs.0.parm_T1_hold_total'
     section = section_of(path)
+    if str(path) in CONSOLE_LOCAL_SETTABLE and cfg_schema.find(path) is not None:
+        return ''
     if section in LOCAL_ONLY_SECTIONS:
         return f"'{section}' is set in the GUI or with its own console tool (local only section)"
     if any(is_local_field(part, LOCAL_FIELDS.get(section, ())) for part in str(path).split('.')[1:]):
@@ -377,7 +383,7 @@ def _write_section(cfg, top: str, value, path_parts) -> list:
         cfg.save_PORT_CFG_to_file()
         return [f'{CFG_data_path}port{port_id}.popt']
     setters = {'log_cfg': 'set_logging_cfg', 'rx_echo_cfg': 'set_rx_echo_cfg', 'converse': 'set_converse_cfg',
-               'cli_alias': 'set_cli_alias_cfg'}
+               'cli_alias': 'set_cli_alias_cfg', 'ft_cfg': 'set_ft_cfg'}     # ft_cfg: normalized (A7)
     if top in setters:
         getattr(cfg, setters[top])(value)
     else:

@@ -134,7 +134,7 @@ class TestAccessPage(unittest.TestCase):
         src = read('gui', 'UserDB', 'guiUserDB_rights.py')
         self.assertIn("self._cmd_tab, self._access_page = cmd_tab, access_f", src)
         # the access page is the one with the System-Web frame the remote GUI page's hint names
-        self.assertLess(src.index('self._access_page = cmd_tab, access_f'), src.index('SysWebAccessFrame(access_f'))
+        self.assertLess(src.index('self._access_page = cmd_tab, access_f'), src.index('SysWebAccessFrame('))   # R78: in a row
 
     def test_manager_passes_access(self):
         calls = []

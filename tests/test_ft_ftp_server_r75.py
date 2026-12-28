@@ -147,6 +147,17 @@ class Base(unittest.TestCase):
         except OSError:
             pass
 
+    def quit_and_wait(self, ftp, wait=5.0):
+        """ QUIT, then wait until the session thread gave the sender's place in the gate back.
+        The 221 reply goes out before the thread leaves the gate (one session per sender), so a
+        second client right after QUIT may still get 421. """
+        ftp.quit()
+        gate = self.server._gate
+        end = time.monotonic() + wait
+        while gate is not None and gate._open.get(HOST) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertFalse(gate is not None and gate._open.get(HOST), 'the session left the gate')
+
     def code(self):
         return ftp_auth.hotp(SECRET, ftp_auth.step_of(self.clock.t))
 
@@ -235,8 +246,7 @@ class TestFlow(Base):
         nonce = ftp_auth.h1_nonce_of(line)
         answer = ftp_auth.h1_answer(SECRET, nonce, 'MD1ABC', HOST)     # the address the client reached
         self.assertTrue(ftp.sendcmd('PASS ' + answer).startswith('230'))
-        ftp.quit()
-        time.sleep(0.3)                             # the gate: one session per sender
+        self.quit_and_wait(ftp)                     # the gate: one session per sender
         ftp2 = self.client()
         ftp2.sendcmd('USER MD1ABC')
         with self.assertRaises(ftplib.error_perm):
@@ -282,7 +292,7 @@ class TestFlow(Base):
         code = self.code()
         ftp = self.client()
         ftp.login('MD1ABC', code)
-        ftp.quit()
+        self.quit_and_wait(ftp)
         ftp2 = self.client()
         with self.assertRaises(ftplib.error_perm):
             ftp2.login('MD1ABC', code)

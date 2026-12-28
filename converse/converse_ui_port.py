@@ -227,9 +227,95 @@ def _wire_size(value) -> int:
     return len(wire.dumps(value).encode('utf-8'))
 
 
+def _list_size(sizes, keep: int, tail: bool = False) -> int:
+    """ wire size of the first (tail: last) keep items of a list whose items have these wire sizes: compact JSON,
+        '[' ']' and one ',' between two items """
+    part = sizes[len(sizes) - keep:] if tail else sizes[:keep]
+    return 2 + sum(part) + max(0, len(part) - 1)
+
+
 def fit(pic, limit: int = PICTURE_MAX_BYTES):
     """ the picture in at most limit bytes of wire form, with pic['cut'] = {list name: entries left out}
-        ('history' counts the link history entries). Never raises: a picture it cannot judge stays as it is """
+        ('history' counts the link history entries). Never raises: a picture it cannot judge stays as it is.
+        P147-8 (x20 first picture and refresh): the same steps and the same result as _fit_exact, without the whole
+        picture in wire form: each item of the lists that may be cut is sized once, the rest of the picture once,
+        and a step changes the size only by its lists (compact JSON: a list is '[' items joined by ',' ']') """
+    if not isinstance(pic, dict):
+        return pic
+    pic = dict(pic, cut={})
+    try:
+        history = pic.get('history') if isinstance(pic.get('history'), dict) else None
+        snap = pic.get('snapshot') if isinstance(pic.get('snapshot'), dict) else None
+        h_sizes = {k: [_wire_size(x) for x in v] for k, v in (history or {}).items() if isinstance(v, list)}
+        s_sizes = {n: [_wire_size(x) for x in snap[n]] for n in CUT_LISTS
+                   if snap is not None and isinstance(snap.get(n), list)}
+        rest = dict(pic)
+        if h_sizes:
+            rest['history'] = {k: ([] if k in h_sizes else v) for k, v in history.items()}
+        if s_sizes:
+            rest['snapshot'] = dict(snap, **{n: [] for n in s_sizes})
+        size = (_wire_size(rest) + sum(_list_size(v, len(v)) - 2 for v in h_sizes.values())
+                + sum(_list_size(v, len(v)) - 2 for v in s_sizes.values()))
+        if size <= limit:
+            return pic
+        cut = {}
+        cut_size = _wire_size(cut)
+
+        def cut_now():
+            nonlocal size, cut_size
+            new = _wire_size(cut)
+            size += new - cut_size
+            cut_size = new
+        if history is not None:
+            now = {k: _list_size(v, len(v)) for k, v in h_sizes.items()}
+            for keep in HISTORY_KEEP:
+                dropped = sum(max(0, len(v) - keep) for v in history.values() if isinstance(v, list))
+                trimmed = {k: (v[len(v) - keep:] if keep else []) if isinstance(v, list) else v
+                           for k, v in history.items()}
+                if dropped:
+                    cut['history'] = dropped
+                pic['history'] = trimmed
+                for k, v in h_sizes.items():
+                    new = _list_size(v, min(keep, len(v)), tail=True)
+                    size += new - now[k]
+                    now[k] = new
+                cut_now()
+                if size <= limit:
+                    break
+        if size > limit and snap is not None:
+            snap = pic['snapshot'] = dict(snap)
+            for name in CUT_LISTS:
+                items = snap.get(name)
+                if size <= limit or not isinstance(items, list) or not items:
+                    continue
+                sizes = s_sizes[name]
+                part = _list_size(sizes, len(items))
+                room = limit - (size - part)
+                keep = max(0, min(len(items), int(len(items) * room / part) - 1)) if part > 0 else len(items)
+                shown = part
+                while True:
+                    snap[name] = items[:keep]
+                    cut[name] = len(items) - keep
+                    new = _list_size(sizes, keep)
+                    size += new - shown
+                    shown = new
+                    cut_now()
+                    if size <= limit or keep == 0:
+                        break
+                    keep = keep * 9 // 10
+                if not cut[name]:
+                    del cut[name]
+                    cut_now()
+        pic['cut'] = cut
+        return pic
+    except Exception as ex:     # noqa: BLE001 - the picture as it was; the job may still refuse it
+        logger.debug(f"converse window: fit failed: {ex!r}")
+        pic.pop('cut', None)
+        return pic
+
+
+def _fit_exact(pic, limit: int = PICTURE_MAX_BYTES):
+    """ fit() the long way: the whole picture in wire form after each step (the reference of the tests) """
     if not isinstance(pic, dict):
         return pic
     pic = dict(pic, cut={})
@@ -613,25 +699,46 @@ def _user_store(core, kind, offset, limit, match):
     return _lists(rows(kind, offset, limit, match))
 
 
-@command('converse.user_store_set', role='admin', local_only=False, result=True,
+def _store_run(core, client, fnc, *args):
+    """ R78 F1 (SECURITY): the audit of a store change names who did it - from the net the GUI account and its
+        address (by = origin, ip = address; as linkprobe._by), at the core's window the console call as before.
+        F6: a refusal of the store is JobFailed with its text, as every other command here """
+    conv = _need(core)
+    who, by = conv.console_call(), None
+    try:
+        from core.ui_port.clients import registry
+        rec = registry(core).get(client)
+    except Exception:     # noqa: BLE001 - only the audit's who: an unknown client is not the local window
+        rec = None
+    if rec is None or getattr(rec, 'origin', '') != 'local':
+        account = str(getattr(rec, 'account', '') or '')[:32]
+        who = account or f'client:{str(client)[:32]}'
+        by = {'by': str(getattr(rec, 'origin', '') or 'unknown')[:16], 'ip': str(getattr(rec, 'peer', '') or '')}
+    res = _answer(getattr(conv, fnc)(*args, who=who, by=by))
+    if not res['ok']:
+        raise JobFailed(res['text'] or f'{fnc}: refused')
+    return res
+
+
+@command('converse.user_store_set', role='admin', local_only=False, result=True, with_client=True,
          args={'name': str, 'host': (str, ''), 'nick': (str, None), 'pers': (str, None)})
-def _user_store_set(core, name, host, nick, pers):
+def _user_store_set(core, client, name, host, nick, pers):
     """ change a stored entry: nick / pers None = kept, '' = cleared (host '' = the local entry of the login
         name) """
     if nick is not None:
         nick = _text(nick, STORE_HOST_MAX, 'nick')
     if pers is not None:
         pers = _text(pers, STORE_TEXT_MAX, 'pers')
-    return _run(core, 'user_store_set', _store_name(name), _store_host(host), nick, pers, with_who=True)
+    return _store_run(core, client, 'user_store_set', _store_name(name), _store_host(host), nick, pers)
 
 
-@command('converse.user_store_del', role='admin', local_only=False, result=True,
+@command('converse.user_store_del', role='admin', local_only=False, result=True, with_client=True,
          args={'name': (str, ''), 'host': (str, ''), 'all_net': (bool, False)})
-def _user_store_del(core, name, host, all_net):
+def _user_store_del(core, client, name, host, all_net):
     """ delete one stored entry (host '' = the local one); all_net: every entry learned from the net (name and
         host empty then) """
     if all_net:
         if name or host:
             raise JobFailed('all_net: no name or host')
-        return _run(core, 'user_store_clear_net', with_who=True)
-    return _run(core, 'user_store_del', _store_name(name), _store_host(host), with_who=True)
+        return _store_run(core, client, 'user_store_clear_net')
+    return _store_run(core, client, 'user_store_del', _store_name(name), _store_host(host))

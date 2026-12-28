@@ -30,6 +30,7 @@ from gui.bbs_gui.bbs_settings.bbs_link import link_of
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
 from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
+from gui.bbs_gui.bbs_settings.guiBBS_Netx import BBSNetxDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip, attach_texts
@@ -122,6 +123,7 @@ class BBSPartnerSettings(SettingsTab):
         self._suggest_win = None        # 58c list (one at a time)
         self._accepted = {}             # 58c: call -> kind, 'accepted' once the window saved it (MULTICAST>BBS-11)
         self._fwdneg_win = None         # 58e window (one at a time)
+        self._netx_win = None           # NETX T1 window 'NETX exchange' (one at a time, KOORDINATION>BBS-201)
         self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
@@ -211,6 +213,10 @@ class BBSPartnerSettings(SettingsTab):
         self._btn_fwdneg = ttk.Button(btns, text=self._get('bbs_fwdneg_btn'), command=self._fwdneg)
         self._btn_fwdneg.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         self._tips.append(attach_texts(self._btn_fwdneg, self._get('bbs_fwdneg_tip')))
+        # NETX T1 (bbs_netx.md 3.9.4): WP out of the chosen partner (NETX kinds with S2/S6) - in a window
+        self._btn_netx = ttk.Button(btns, text=self._get('bbs_netx_btn'), command=self._netx)
+        self._btn_netx.grid(row=4, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._tips.append(attach_texts(self._btn_netx, self._get('bbs_netx_tip')))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
             ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
@@ -799,6 +805,17 @@ class BBSPartnerSettings(SettingsTab):
     def fwdneg_closed(self):
         self._fwdneg_win = None
 
+    def _netx(self):
+        if self._netx_win is not None:
+            self._netx_win.lift()
+            return
+        if not self._call or not self._commit():
+            return
+        self._netx_win = BBSNetxDialog(self, self._call, self._get)
+
+    def netx_closed(self):
+        self._netx_win = None
+
     def take_fwdneg(self, draft: dict) -> bool:
         """ a negotiated draft into the editor (partner_model.partner_from_draft): new partner or the agreed fields
             of an existing one. Nothing is saved; the draft is dropped only after the window was saved. """
@@ -817,6 +834,8 @@ class BBSPartnerSettings(SettingsTab):
         self._fwdneg_taken = set()
         for call in sorted(done):
             self._link.send('bbs.fwdneg_drop', call=call)
+        if self._fwdneg_win is not None:
+            self._fwdneg_win.drafts_changed()       # F7: 'taken, not saved yet' ends, the list is read again
 
     def _mark_accepted(self):
         """ after a save: suggestions taken as partners -> 'accepted' (bbs.suggestion_state in the core's worker; a

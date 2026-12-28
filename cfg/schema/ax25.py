@@ -170,12 +170,15 @@ ENTRIES = [
        'tatsächlich gesendet hat (PTT-Zeilen im Log; Instanz-Schalter „Sendebestätigung“, -d o), statt beim '
        'Übergeben. Vermeidet Nachfragen, während das Frame noch in der Warteschlange des TNC liegt. Ohne '
        'verwaltete Instanz oder ohne PTT-Zeilen von selbst aus. Neue KISS-Ports ab Werk an (R42), gespeicherte '
-       'Ports behalten ihren Wert.',
+       'Ports behalten ihren Wert. „PTT-Leitung am GPIO“ (R79): die PTT-Leitung des Funkgeräts an einem '
+       'GPIO-Eingang des Pi, auch mit einem anderen TNC.',
        'Only a KISS port with a managed Dire Wolf in half duplex: PoPT starts T1 when Dire Wolf has really sent '
        'the frame (PTT lines in its log; instance switch "TX confirmation", -d o), not when handing it over. '
        'Avoids polls while the frame still waits in the TNC queue. Off by itself without a managed instance or '
-       'without PTT lines. New KISS ports on by default (R42), saved ports keep their value.'),
-      'choice', choices=(('off', ('aus', 'off')), ('ptt', ('PTT von Dire Wolf', 'PTT of Dire Wolf'))),
+       'without PTT lines. New KISS ports on by default (R42), saved ports keep their value.'
+       ' "PTT line on GPIO" (R79): the PTT line of the radio on a GPIO input of the Pi, also with another TNC.'),
+      'choice', choices=(('off', ('aus', 'off')), ('ptt', ('PTT von Dire Wolf', 'PTT of Dire Wolf')),
+                         ('gpio', ('PTT-Leitung am GPIO', 'PTT line on GPIO'))),
       restart=True, protect='access_port', owner=_OWNER),
     _port_int('parm_T1_jitter', 'ax25.timer', ('T1 Zufallszuschlag', 'T1 random addition'),
               ('Zufälliger Zuschlag auf T1 in Prozent, je Verbindung neu gewürfelt. Zwei Stationen, die sich nicht hören '
@@ -234,6 +237,24 @@ ENTRIES = [
                'Ab Werk 100 ms. 0 bis 5000.',
                'Only with source "GPIO input": the channel counts as busy this long after the line went idle. '
                'Factory 100 ms. 0 to 5000.'), 'ms'),
+    # R79 S2 (DEV-Direwolf): the radio's PTT line on a GPIO input as the source of the TX confirmation
+    _port_int('parm_ptt_gpio_pin', 'ax25.kiss', ('GPIO-Pin PTT', 'GPIO pin PTT'),
+              ('Nur mit Sendebestätigung „PTT-Leitung am GPIO“: BCM-Nummer des Eingangs, an dem die PTT-Leitung des '
+               'Funkgeräts liegt (über Optokoppler). Nur lesen; PoPT lehnt Bus-Pins, Pins des GPIO-Werkzeugs, '
+               'PTT/DCD-Pins von Dire Wolf und Pins anderer Ports ab. Nicht, wenn die verwaltete Dire-Wolf-Instanz '
+               'die PTT selbst über GPIO schaltet. -1 = keiner (ab Werk). Anleitung: doc/direwolf_dcd_gpio.md.',
+               'Only with TX confirmation "PTT line on GPIO": BCM number of the input that carries the PTT line of '
+               'the radio (through an optocoupler). Read only; PoPT refuses bus pins, pins of the GPIO tool, '
+               'PTT/DCD pins of Dire Wolf and pins of other ports. Not when the managed Dire Wolf instance keys '
+               'the PTT through GPIO itself. -1 = none (factory). Guide: doc/direwolf_dcd_gpio.md.')),
+    _port_bool('parm_ptt_gpio_active_low', 'ax25.kiss', ('PTT aktiv-tief', 'PTT active low'),
+               ('Nur mit „PTT-Leitung am GPIO“: an = Sender an bei 0 V (Optokoppler mit Pull-up, ab Werk).',
+                'Only with "PTT line on GPIO": on = transmitting at 0 V (optocoupler with pull-up, factory).')),
+    _port_int('parm_ptt_gpio_debounce_ms', 'ax25.kiss', ('PTT entprellen', 'PTT debounce'),
+              ('Nur mit „PTT-Leitung am GPIO“: so lange muss ein neuer Pegel stehen, bevor er zählt. Ab Werk 5 ms. '
+               '0 bis 1000.',
+               'Only with "PTT line on GPIO": a new level must stand this long before it counts. Factory 5 ms. '
+               '0 to 1000.'), 'ms'),
     # P99 (2) step 2: timing proposals applied automatically (core/ext_process/timing_auto.py), factory off
     _port_bool('parm_timing_auto', 'ax25.timer', ('Timing-Vorschlag automatisch', 'Timing proposal automatic'),
                ('Übernimmt die Vorschläge aus den eigenen Dire-Wolf-Messungen für TXD, T1 mindestens und Maxframe '
@@ -444,6 +465,13 @@ ENTRIES = [
                'Wert kürzt sie (5 = höchstens 5 s). Ab Werk 30.',
                'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
                '(5 = at most 5 s). Default 30.'), 's'),
+    _port_int('parm_tcp_connect_timeout', 'ax25.device', ('Verbindungsaufbau', 'Connect timeout'),
+              ('Nur KISS-TCP, AGWPE-TCP und Dire Wolf: so lange wartet PoPT, bis die TCP-Verbindung zum Server '
+               'steht. Ab Werk 3 s (bis R78 fest 0,2 s). Mehr bei einem langsamen Server oder einer VPN-Strecke. '
+               'Gilt ab dem nächsten Öffnen des Ports.',
+               'KISS TCP, AGWPE TCP and Dire Wolf only: how long PoPT waits for the TCP connection to the server. '
+               'Default 3 s (fixed 0.2 s up to R78). More for a slow server or a VPN link. Takes effect when the '
+               'port opens next.'), 's'),
     # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
     P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
       ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '

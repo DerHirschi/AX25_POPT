@@ -11,6 +11,7 @@ from core.rights_notes import no_login_warn_rights, entry_notes
 from core.ui_port.leaks import REDACTED
 from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store
 from fnc.str_fnc import get_strTab
+from gui.UserDB.guiUserDB_ftpcode import FtpCodeRow
 from gui.UserDB.guiUserDB_mail import MailAccessFrame
 from gui.UserDB.rights_pw_reveal import SysPwReveal
 from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
@@ -162,8 +163,15 @@ class GUI_PRP_Rights(ttk.Frame):
                    command=self._mark_prp_remove).grid(row=0, column=6, padx=(4, 10))
 
         # === System-Web sysop role and password (KOORDINATION>RECHTE-18, DEV-Rechte) ===
-        self._sysweb_frame = SysWebAccessFrame(access_f, self._user_db_gui)
-        self._sysweb_frame.pack(fill="x", pady=(3, 0), padx=5)
+        # R78 A1 (KOORDINATION>USERDB-93/100): the FTP one-time code of the base call, local GUI only - a narrow
+        # frame beside System-Web (it leaves about half the page width free): a row in the PRP frame was 33 px too
+        # high (ws2), a frame beside Telnet and Mail too wide in nl/fr/es
+        web_row = ttk.Frame(access_f)
+        web_row.pack(fill="x", pady=(3, 0), padx=5)
+        self._sysweb_frame = SysWebAccessFrame(web_row, self._user_db_gui)
+        self._sysweb_frame.pack(side="left", fill="both", expand=True)
+        self._ftp_code = FtpCodeRow(web_row, self._user_db_gui)
+        self._ftp_code.frame.pack(side="left", fill="y", padx=(5, 0))
 
         # === Telnet-Zugang (T4.2) and Mail-Zugang (POP3, KOORDINATION>USERDB-70) side by side under PRP and
         # System-Web (pack: the two 'left' frames share the rest of the page): one below the other the access page
@@ -331,6 +339,9 @@ class GUI_PRP_Rights(ttk.Frame):
 
     def _load_current(self):
         self._current_entry = self._user_db_gui.current_ent
+        ftp_code = getattr(self, '_ftp_code', None)
+        if ftp_code is not None:
+            ftp_code.load(getattr(self._current_entry, 'call_str', '') if self._current_entry else '')
         # Fern-S2 order 7: inherited rights, SYS/PRP password, telnet and System-Web state from the core
         self._access = self._user_db_gui.user_db.access(self._current_entry.call_str) if self._current_entry \
             else {}

@@ -32,6 +32,10 @@ ACCEL_MONITOR    = 'F12'
 ACCEL_FONT_UP    = 'Ctrl++'
 ACCEL_FONT_DOWN  = 'Ctrl+-'
 
+WIZARDS = 'mb_wizards'      # head of the assistants' menu (PLAN-WIZARD-48)
+# heads whose underlined letter is chosen free of the other heads' first letters (the older heads keep letter 0)
+FREE_UNDERLINE = (WIZARDS,)
+
 MENUBAR = (
     ('connections', (
         ('new_conn', 'new_conn', ACCEL_NEW_CONN),
@@ -128,22 +132,30 @@ MENUBAR = (
     )),
     ('settings', (
         ('mb_settings_all', 'settings'),
-        ('wz_sc_menu', 'setup_center'),
         ('mod_menu', 'modules'),                    # N131 M3: window 'Modules …' (DEV-Plan-Wizard)
-        ('wz_pw_menu', 'wizard_port'),
-        ('wz_bw_menu', 'wizard_beacon'),
-        ('wz_aw_menu', 'wizard_aprs'),
-        ('wz_rn_menu', 'wizard_node'),
-        ('wz_nl_menu', 'wizard_netrom'),
-        ('wz_cw_menu', 'wizard_converse'),
-        ('wz_bb_menu', 'wizard_bbs'),
-        ('wz_fw_menu', 'wizard_fwd'),
-        ('wz_ac_menu', 'wizard_access'),
-        ('wz_tn_menu', 'wizard_tnn'),
         SEP,
         ('pg_menu', 'port_group'),
         ('right_level_editor', 'right_level_editor'),
         ('mb_security', 'security'),
+    )),
+    # user 28.12. (KOORDINATION>PLAN-WIZARD-48): the assistants in a menu of their own - the setup center, then
+    # station/ports/access, node/NET/ROM/TNN, BBS/forward, APRS/beacon/converse
+    (WIZARDS, (
+        ('wz_sc_menu', 'setup_center'),
+        SEP,
+        ('wz_pw_menu', 'wizard_port'),
+        ('wz_ac_menu', 'wizard_access'),
+        SEP,
+        ('wz_rn_menu', 'wizard_node'),
+        ('wz_nl_menu', 'wizard_netrom'),
+        ('wz_tn_menu', 'wizard_tnn'),
+        SEP,
+        ('wz_bb_menu', 'wizard_bbs'),
+        ('wz_fw_menu', 'wizard_fwd'),
+        SEP,
+        ('wz_aw_menu', 'wizard_aprs'),
+        ('wz_bw_menu', 'wizard_beacon'),
+        ('wz_cw_menu', 'wizard_converse'),
     )),
     ('help', (
         ('keybind', 'keybinds'),
@@ -233,6 +245,20 @@ def entries(menu=MENUBAR):
 
 def actions(menu=MENUBAR) -> list:
     return [action for _h, _l, action, _a in entries(menu)]
+
+
+def underlines(heads, texts) -> list:
+    """ the underlined letter (Alt+letter opens the menu) of each head: 0, and for FREE_UNDERLINE the first
+    letter that is no other head's first letter (case ignored); 0 again when there is none """
+    taken = [t[:1].casefold() for t in texts]
+    out = []
+    for i, (head, text) in enumerate(zip(heads, texts)):
+        idx = 0
+        if head in FREE_UNDERLINE:
+            others = set(taken[:i] + taken[i + 1:])
+            idx = next((j for j, ch in enumerate(text) if ch.isalpha() and ch.casefold() not in others), 0)
+        out.append(idx)
+    return out
 
 
 def label(key: str, tr) -> str:

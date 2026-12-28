@@ -112,6 +112,9 @@ class MyHeard:
     dama_slave_seen   = None
     # statistics H2: local days heard, [day ordinal of bit 0, mask] (bit i = day0 - i), HEARD_DAYS days kept
     heard_days        = None
+    # PRIO 162: Dire Wolf receive quality (core/ext_process/rx_quality.apply_rxq: {'ts', 'last', 'fec', 'dec',
+    # 'days', 'sid', 'base'}), only on ports with parm_ext_instance; put_rxq. An older PoPT drops it on load.
+    rxq               = None
 
     def __init__(self):
         now = datetime.now()
@@ -290,6 +293,7 @@ class MHList:
             else time.monotonic()
         with self._lock:
             self.trim_mh()                          # files of older versions may be larger
+            self._rxq_limit()
 
     # ===========================
     @property
@@ -402,6 +406,8 @@ class MHList:
         for port in list(self._MH_db.keys()):
             for call in list(self._MH_db[port].keys()):
                 ent = self._MH_db[port][call]
+                if not isinstance(getattr(ent, 'rxq', None), (dict, type(None))):
+                    ent.rxq = None                  # PRIO 162: a damaged value starts anew
                 defaults = None
                 for att in dir(MyHeard):
                     if att.startswith('__') or hasattr(ent, att):
@@ -893,6 +899,67 @@ class MHList:
 
     #########################
     # Retention (ROADMAP_CLEANUP 13g)
+    # PRIO 162 S2 (DEV-Direwolf skizze P162 1.3): receive quality of Dire Wolf ports per MH entry
+    def put_rxq(self, port_id, call, part) -> bool:
+        """ A part of RxAggregate.take_days() into the 'rxq' of the MH entry (port_id, call), merged by
+            rx_quality.apply_rxq (same run replaces, a new run on the same day adds n-weighted), the last
+            mh_cfg parm_rxq_days days kept. Only ports with parm_ext_instance; no entry - nothing (the quality
+            invents no station, it goes along next time). At most RXQ_MAX_CALLS entries keep one. Takes the
+            MH lock, never raises. True = stored """
+        try:
+            return self._put_rxq(port_id, call, part)
+        except Exception as ex:     # noqa: BLE001 - the autosave of the receive quality never stops the MH
+            logger.error(f"MH: receive quality of {str(call)[:12]!r} on port {port_id!r} not stored: {ex!r}")
+            return False
+
+    def _put_rxq(self, port_id, call, part) -> bool:
+        if type(port_id) is not int or not isinstance(call, str) or not isinstance(part, dict):
+            return False
+        if not isinstance(part.get('sid'), str) or not part['sid'] or not isinstance(part.get('days'), list):
+            return False        # no run mark: apply_rxq would take it as a new run and count the day twice
+        if not str(POPT_CFG.get_port_CFG_fm_id(port_id).get('parm_ext_instance') or '').strip():
+            return False
+        from core.ext_process.rx_quality import apply_rxq, keep_days
+        days = keep_days((POPT_CFG.get_CFG_MH() or {}).get('parm_rxq_days'))
+        with self._lock:
+            ent = self._MH_db.get(port_id, {}).get(call)
+            if ent is None:
+                return False
+            old = getattr(ent, 'rxq', None)
+            new = apply_rxq(old if isinstance(old, dict) else None, part, days)
+            if not isinstance(new, dict):
+                return False
+            ent.rxq = new
+            if not isinstance(old, dict):
+                self._rxq_limit(keep=ent)
+        return True
+
+    def _rxq_limit(self, keep=None) -> int:
+        """ At most RXQ_MAX_CALLS entries with 'rxq': the ones received longest ago lose it. The caller holds
+            self._lock. -> number dropped """
+        from core.ext_process.rx_quality import RXQ_MAX_CALLS
+        have = [ent for port_db in self._MH_db.values() for ent in port_db.values()
+                if isinstance(getattr(ent, 'rxq', None), dict)]
+        over = len(have) - RXQ_MAX_CALLS
+        if over <= 0:
+            return 0
+
+        def ts_of(ent):
+            ts = ent.rxq.get('ts')
+            return ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else 0.0
+        drop = [ent for ent in sorted(have, key=ts_of) if ent is not keep][:over]
+        for ent in drop:
+            ent.rxq = None
+        logger.info(f"MH: receive quality kept for at most {RXQ_MAX_CALLS} stations, {len(drop)} oldest dropped")
+        return len(drop)
+
+    def get_rxq(self, call: str, port_id: int):
+        """ a copy of the 'rxq' of an MH entry, None without one """
+        with self._lock:
+            ent = self._MH_db.get(port_id, {}).get(call)
+            rxq = getattr(ent, 'rxq', None) if ent is not None else None
+            return copy.deepcopy(rxq) if isinstance(rxq, dict) else None
+
     def mh_trim_task(self):
         """
         Periodic limit check; the caller holds self._lock (mh_task after the frames).

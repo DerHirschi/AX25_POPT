@@ -15,6 +15,8 @@ UDB GET [SINCE JJMMTT]
              öffentlichen Einträge als Datei <BBS>_udb_<JJMMTT>.uds per
              DIDADIT oder AutoBIN, einmal am Tag; SINCE: nur Änderungen
              seit diesem Tag (UTC). Dein PoPT zeigt sie zur Vorschau.
+             Nur über Telnet oder AXIP, nie über reines AX.25 oder
+             NET/ROM (zu viele Daten für Funk).
 UDB PRIVAT [ON|OFF]
              dein Eintrag kommt nie (wieder) in eine solche Datei
 Beispiel:

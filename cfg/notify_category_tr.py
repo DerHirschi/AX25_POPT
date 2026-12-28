@@ -312,3 +312,128 @@ FIELD_TR = {
         },
     },
 }
+
+# Lücken-Audit R78 B8 (DEV-Scheduler): the Telegram fields (who gets messages and may ask /status) and the target
+# switches; the shared details help
+_DETAILS_HELP_TR = (
+    'Met details gaan vreemde roepnamen en teksten (bijv. het bericht van de sysop-bel) naar het doel. Telegram ziet '
+    'elk botbericht (geen end-to-end-versleuteling). IP-adressen gaan nooit als platte tekst naar buiten.',
+    'Avec les détails, les indicatifs et textes d’autres stations (p. ex. le message de la cloche sysop) vont à la '
+    'cible. Telegram voit chaque message du bot (pas de chiffrement de bout en bout). Les adresses IP ne sortent '
+    'jamais en clair.',
+    'S podrobnostmi jdou k cíli cizí volací znaky a texty (např. zpráva zvonku sysopa). Telegram vidí každou zprávu '
+    'bota (žádné koncové šifrování). IP adresy nikdy neodcházejí jako čitelný text.',
+    'Ze szczegółami do celu trafiają obce znaki wywoławcze i teksty (np. wiadomość dzwonka sysopa). Telegram widzi '
+    'każdą wiadomość bota (brak szyfrowania end-to-end). Adresy IP nigdy nie wychodzą jawnym tekstem.',
+    'Com detalhes, indicativos e textos de terceiros (p. ex. a mensagem da campainha do sysop) vão para o destino. '
+    'O Telegram vê todas as mensagens do bot (sem cifra ponta a ponta). Os endereços IP nunca saem em texto simples.',
+    'Con i dettagli, nominativi e testi di terzi (ad es. il messaggio del campanello sysop) vanno alla destinazione. '
+    'Telegram vede ogni messaggio del bot (nessuna cifratura end-to-end). Gli indirizzi IP non escono mai in chiaro.',
+    'С подробностями чужие позывные и тексты (например, сообщение звонка сисопа) уходят к цели. Telegram видит '
+    'каждое сообщение бота (нет сквозного шифрования). IP-адреса никогда не уходят открытым текстом.',
+    'З подробицями чужі позивні й тексти (наприклад, повідомлення дзвінка сисопа) йдуть до цілі. Telegram бачить '
+    'кожне повідомлення бота (немає наскрізного шифрування). IP-адреси ніколи не йдуть відкритим текстом.',
+    'Con detalles, indicativos y textos ajenos (p. ej. el mensaje de la campana del sysop) van al destino. Telegram '
+    've todos los mensajes del bot (sin cifrado de extremo a extremo). Las direcciones IP nunca salen en texto '
+    'plano.',
+)
+FIELD_TR.update({
+    'notify.targets.*.chat_ids': {
+        'label': ('Chat-ID’s', 'ID de chat', 'ID chatů', 'ID czatów', 'IDs de chat', 'ID chat', 'ID чатов',
+                  'ID чатів', 'IDs de chat'),
+        'help': (
+            'Chats die meldingen krijgen en /status mogen vragen, gescheiden door komma’s. Groepen zijn negatief. '
+            'Persoonlijke kenmerken: een config-import houdt de lokale.',
+            'Chats qui reçoivent les messages et peuvent demander /status, séparés par des virgules. Les groupes '
+            'sont négatifs. Identifiants personnels : un import de configuration garde ceux de cette station.',
+            'Chaty, které dostávají zprávy a smějí se ptát /status, oddělené čárkami. Skupiny jsou záporné. '
+            'Osobní identifikátory: import konfigurace ponechá místní.',
+            'Czaty, które dostają wiadomości i mogą pytać /status, oddzielone przecinkami. Grupy są ujemne. '
+            'Identyfikatory osobiste: import konfiguracji zachowuje lokalne.',
+            'Chats que recebem as mensagens e podem pedir /status, separados por vírgulas. Os grupos são '
+            'negativos. Identificadores pessoais: uma importação de configuração mantém os locais.',
+            'Chat che ricevono i messaggi e possono chiedere /status, separati da virgole. I gruppi sono negativi. '
+            'Identificativi personali: un’importazione della configurazione mantiene quelli locali.',
+            'Чаты, которые получают сообщения и могут спрашивать /status, через запятую. Группы отрицательные. '
+            'Личные идентификаторы: импорт конфигурации оставляет локальные.',
+            'Чати, які отримують повідомлення й можуть питати /status, через кому. Групи від’ємні. '
+            'Особисті ідентифікатори: імпорт конфігурації залишає локальні.',
+            'Chats que reciben los mensajes y pueden pedir /status, separados por comas. Los grupos son negativos. '
+            'Identificadores personales: una importación de configuración conserva los locales.'),
+    },
+    'notify.targets.*.commands': {
+        'label': ('/status beantwoorden', 'Répondre à /status', 'Odpovídat na /status', 'Odpowiadać na /status',
+                  'Responder a /status', 'Rispondere a /status', 'Отвечать на /status', 'Відповідати на /status',
+                  'Responder a /status'),
+        'help': (
+            'De bot beantwoordt /status van de toegestane chats met een kort rapport.',
+            'Le bot répond à /status des chats autorisés par un court rapport.',
+            'Bot odpovídá na /status povolených chatů krátkou zprávou.',
+            'Bot odpowiada na /status dozwolonych czatów krótkim raportem.',
+            'O bot responde a /status dos chats permitidos com um relatório curto.',
+            'Il bot risponde a /status delle chat consentite con un breve rapporto.',
+            'Бот отвечает на /status разрешённых чатов кратким отчётом.',
+            'Бот відповідає на /status дозволених чатів коротким звітом.',
+            'El bot responde a /status de los chats permitidos con un informe breve.'),
+    },
+    'notify.targets.*.token': {
+        'label': ('Bot-token', 'Jeton du bot', 'Token bota', 'Token bota', 'Token do bot', 'Token del bot',
+                  'Токен бота', 'Токен бота', 'Token del bot'),
+        'help': (
+            'Token van de eigen bot (van @BotFather). Wordt nooit getoond en alleen met „geheimen” geëxporteerd.',
+            'Jeton de votre propre bot (de @BotFather). Jamais affiché, exporté seulement avec « secrets ».',
+            'Token vlastního bota (od @BotFather). Nikdy se nezobrazuje, exportuje se jen s „tajemstvími“.',
+            'Token własnego bota (od @BotFather). Nigdy nie jest pokazywany, eksportowany tylko z „sekretami”.',
+            'Token do próprio bot (do @BotFather). Nunca é mostrado, só é exportado com «segredos».',
+            'Token del proprio bot (da @BotFather). Mai mostrato, esportato solo con «segreti».',
+            'Токен собственного бота (от @BotFather). Никогда не показывается, экспортируется только с «секретами».',
+            'Токен власного бота (від @BotFather). Ніколи не показується, експортується лише з «секретами».',
+            'Token del bot propio (de @BotFather). Nunca se muestra, solo se exporta con «secretos».'),
+    },
+    'notify.targets.*.enabled': {
+        'label': ('Doel ingeschakeld', 'Cible activée', 'Cíl zapnut', 'Cel włączony', 'Destino ligado',
+                  'Destinazione attiva', 'Цель включена', 'Ціль увімкнена', 'Destino activado'),
+    },
+    'notify.targets.*.details': {
+        'label': ('Details', 'Détails', 'Podrobnosti', 'Szczegóły', 'Detalhes', 'Dettagli', 'Подробности',
+                  'Подробиці', 'Detalles'),
+        'help': _DETAILS_HELP_TR,
+    },
+    'notify.details': {
+        'label': ('Details (standaard voor nieuwe doelen)', 'Détails (défaut des nouvelles cibles)',
+                  'Podrobnosti (výchozí pro nové cíle)', 'Szczegóły (domyślnie dla nowych celów)',
+                  'Detalhes (predefinição para novos destinos)', 'Dettagli (predefinito per nuove destinazioni)',
+                  'Подробности (по умолчанию для новых целей)', 'Подробиці (типово для нових цілей)',
+                  'Detalles (predeterminado para destinos nuevos)'),
+        'help': _DETAILS_HELP_TR,
+    },
+    'notify.enabled': {
+        'label': ('Meldingen ingeschakeld', 'Notifications activées', 'Oznámení zapnuta', 'Powiadomienia włączone',
+                  'Notificações ligadas', 'Notifiche attive', 'Уведомления включены', 'Сповіщення увімкнено',
+                  'Notificaciones activadas'),
+        'help': ('Hoofdschakelaar voor alle doelen. Standaard uit.',
+                 'Interrupteur principal de toutes les cibles. Désactivé par défaut.',
+                 'Hlavní vypínač pro všechny cíle. Ve výchozím stavu vypnuto.',
+                 'Główny wyłącznik wszystkich celów. Domyślnie wyłączony.',
+                 'Interruptor principal de todos os destinos. Desligado de fábrica.',
+                 'Interruttore generale per tutte le destinazioni. Spento di fabbrica.',
+                 'Главный выключатель всех целей. По умолчанию выключен.',
+                 'Головний вимикач усіх цілей. Типово вимкнено.',
+                 'Interruptor principal de todos los destinos. Desactivado de fábrica.'),
+    },
+    'notify.window_s': {
+        'label': ('Gelijke meldingen samenvatten', 'Regrouper les messages identiques', 'Slučovat stejné zprávy',
+                  'Łączyć jednakowe wiadomości', 'Agrupar mensagens iguais', 'Raggruppare messaggi uguali',
+                  'Объединять одинаковые сообщения', 'Об’єднувати однакові повідомлення',
+                  'Agrupar mensajes iguales'),
+        'help': ('Gelijke meldingen binnen deze tijd worden één melding met een aantal.',
+                 'Les messages identiques dans ce délai deviennent un seul message avec un nombre.',
+                 'Stejné zprávy v této době se spojí do jedné zprávy s počtem.',
+                 'Jednakowe wiadomości w tym czasie stają się jedną wiadomością z liczbą.',
+                 'Mensagens iguais dentro deste tempo tornam-se uma mensagem com contagem.',
+                 'Messaggi uguali entro questo tempo diventano un unico messaggio con il numero.',
+                 'Одинаковые сообщения за это время становятся одним сообщением с числом.',
+                 'Однакові повідомлення за цей час стають одним повідомленням з кількістю.',
+                 'Los mensajes iguales dentro de este tiempo se convierten en uno con un recuento.'),
+    },
+})

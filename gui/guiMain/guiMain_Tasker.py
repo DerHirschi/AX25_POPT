@@ -94,17 +94,33 @@ class GuiTasker:
                       self._logTag + f"task {name} failed, the loop goes on: {ex!r}", exc_info=True, stacklevel=3)
 
     def _guarded(self, name: str, fnc, *args):
-        """ fnc(*args); an exception is reported and counts as 'nothing done' (False) """
+        """ fnc(*args); an exception is reported and counts as 'nothing done' (False).
+            F6 (KOORDINATION>GUI-246): the time of each part is taken; the overload line names the part with the
+            most own time (without its guarded sub parts), its path like '1_sec/qso_win' """
+        names = self.__dict__.setdefault('_part_names', [])
+        child = self.__dict__.setdefault('_part_child', [])
+        names.append(name)
+        child.append(0.0)
+        t0 = time.monotonic()
         try:
             return fnc(*args)
         except Exception as ex:
             self._report_exc(name, ex)
             return False
+        finally:
+            took = time.monotonic() - t0
+            own = took - child.pop()
+            if child:
+                child[-1] += took
+            if own > getattr(self, '_slowest', (0.0, ''))[0]:
+                self._slowest = (own, '/'.join(names))
+            names.pop()
 
     def _tasker_loop(self):
         """ one round; returns the delay until the next one, None when quitting is done """
         timer_overall    = time.time()
         self._core_t_delta = 0.0
+        self._slowest = (0.0, '')       # F6: (own s, path) of the slowest guarded part of this round
         self._guarded('win_gc', self._win_gc_tasker)
         self._guarded('tk_gc', self._tk_gc_tick)
         if not self.quit and hasattr(self._gui_root, 'check_stop_request'):
@@ -141,7 +157,9 @@ class GuiTasker:
                 level, key = logging.DEBUG, 'gui_tasker_overload_core'
             else:
                 level, key = logging.WARNING, 'gui_tasker_overload'
-            log_throttled(logger, level, key, self._logTag + f"overload, loop took {round(t_delta, 2)} s")
+            slow_s, slow_name = self._slowest
+            log_throttled(logger, level, key, self._logTag + f"overload, loop took {round(t_delta, 2)} s, "
+                                                             f"slowest={slow_name or '-'} {round(slow_s, 2)} s")
             return GUI_TASKER_BURN_DELAY
         return GUI_TASKER_NOT_BURN_DELAY
 

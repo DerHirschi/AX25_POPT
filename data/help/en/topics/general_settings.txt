@@ -25,6 +25,18 @@ Statistics:
  Keep minute values (days, 0 = always) (30): older minute values are
    compacted to hours. Keep hour values (days, 0 = always) (400): older
    hour values are compacted to days.
+Port, device (Settings > Ports, per port):
+ Connect timeout (3 s, 1-60; KISS TCP, AGWPE TCP and Dire Wolf only): how
+   long PoPT waits for the TCP connection to the server. More for a slow
+   server or a VPN link (up to R78 fixed 0.2 s). Takes effect with the next
+   connect of the port.
+ Saving (from R79): a port restarts only when a device setting changes
+   (type, address, interface, KISS commands, AGWPE, multicast, DAMA, TX
+   confirmation, DCD). Other values reach the running port at once (e.g.
+   digi, AXIP watch, KISS TXD on KISS ports) or apply to new connections
+   (T1-T3, N2, PacLen, EAX.25, RNR); running links keep their values and
+   are not disconnected. The log names per port: live, new connections
+   only, or restart.
 Notifications:
  Group equal messages (60 s, 5-3600): equal messages within this time
    become one message with a count.

@@ -42,7 +42,7 @@ class TestFactoryValue(unittest.TestCase):
         import cfg.schema.ax25 as schema
         entry = [e for e in schema.ENTRIES if e['path'].endswith('parm_tx_confirm')]
         self.assertEqual(len(entry), 1)
-        self.assertEqual([c[0] for c in entry[0]['choices']], ['off', 'ptt'])
+        self.assertEqual([c[0] for c in entry[0]['choices']], ['off', 'ptt', 'gpio'])     # 'gpio': R79 S2
 
 
 class TestEveryPlace(unittest.TestCase):

@@ -11,7 +11,14 @@ Shared tooltip and '?' help button (PRIO 40).
   (tooltip_model.help_texts) and, with help_parent, a '?' button there for the long text;
   attach_texts(widget, short, long_text, help_parent) with ready texts.
 All Tk calls run in the Tk thread (events and after()).
+PRIO 152 (user 28.12.: tips stayed and covered the form): a tip never outlives its reason. A click into a field
+gives no focus tip (the mouse is there: the hover tip); while a tip is shown, a round every WATCH_MS hides it when
+the widget is no longer viewable (tab switch, withdrawn window, no <Leave> came), a hover tip's pointer is off the
+widget or over another window (a lost <Leave>, Alt-Tab, composite ttk widgets), a focus tip's widget lost the focus
+or the mouse moved. Every tip of PoPT derives from Tooltip (HeadingTip, CellTip, TabTip, the schema / netmap /
+FT row / routing tips) and has the round.
 """
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -20,6 +27,9 @@ from gui.gui_classes.tooltip_model import tip_position, help_texts
 DELAY_MS = 600
 FOCUS_DELAY_MS = 900        # keyboard: a little longer, the user may only be passing through
 WRAP = 360
+WATCH_MS = 250              # PRIO 152: the round that hides a tip whose reason is gone
+CLICK_FOCUS_S = 0.5         # PRIO 152: a focus within this after a click on the widget came from the mouse
+MOVED_PX = 4                # PRIO 152: a focus tip goes when the mouse moves more than this
 
 
 def tip_colors(widget) -> tuple:
@@ -39,9 +49,13 @@ class Tooltip:
         self._widget, self._text, self._wrap = widget, text, wraplength
         self._delay = self.DELAY if delay is None else delay
         self._after = None
+        self._watch_after = None
         self._tip = None
         self._label = None
-        for seq, fnc in (('<Enter>', self._schedule), ('<Leave>', self._hide), ('<ButtonPress>', self._hide),
+        self._by_focus = False
+        self._pressed_at = -1e9
+        self._shown_pointer = (0, 0)
+        for seq, fnc in (('<Enter>', self._schedule), ('<Leave>', self._hide), ('<ButtonPress>', self._pressed),
                          ('<Escape>', self._hide), ('<Destroy>', self._on_destroy)):
             widget.bind(seq, fnc, add='+')
         if focus:
@@ -70,15 +84,22 @@ class Tooltip:
         self._hide()
 
     # ------------------------------------------------------------------ events
-    def _schedule(self, _event=None, delay=None):
+    def _schedule(self, _event=None, delay=None, by_focus=False):
         self._cancel()
+        self._by_focus = by_focus
         try:
             self._after = self._widget.after(self._delay if delay is None else delay, self._show)
         except tk.TclError:
             self._after = None
 
     def _schedule_focus(self, _event=None):
-        self._schedule(delay=max(self._delay, FOCUS_DELAY_MS))
+        if time.monotonic() - self._pressed_at < CLICK_FOCUS_S:
+            return              # PRIO 152: the focus of a click - the mouse is there, a focus tip would stay
+        self._schedule(delay=max(self._delay, FOCUS_DELAY_MS), by_focus=True)
+
+    def _pressed(self, _event=None):
+        self._pressed_at = time.monotonic()
+        self._hide()
 
     def _cancel(self):
         if self._after is not None:
@@ -111,8 +132,54 @@ class Tooltip:
             tip.wm_geometry(f'+{x}+{y}')
             tip.deiconify()
             self._tip = tip
+            self._shown_pointer = self._pointer_xy()
+            self._watch_after = self._widget.after(WATCH_MS, self._watch)
         except tk.TclError:
             self._tip = self._label = None
+
+    # ------------------------------------------------------------------ PRIO 152: no tip outlives its reason
+    def _pointer_xy(self) -> tuple:
+        return self._widget.winfo_pointerxy()
+
+    def _pointer_on_widget(self, x, y) -> bool:
+        """ the pointer over the widget's rectangle and over a window of this application (not another program's
+            window in front, Alt-Tab); by geometry, so a composite ttk widget's inner parts count as the widget """
+        w = self._widget
+        rx, ry = w.winfo_rootx(), w.winfo_rooty()
+        if not (rx <= x < rx + w.winfo_width() and ry <= y < ry + w.winfo_height()):
+            return False
+        return w.winfo_containing(x, y) is not None
+
+    def _reason_gone(self) -> bool:
+        """ the round's question: has the reason of the open tip gone (it opens as before, the round follows) """
+        try:
+            if not self._widget.winfo_viewable():
+                return True
+            x, y = self._pointer_xy()
+            if not self._by_focus:
+                return not self._pointer_on_widget(x, y)
+            try:
+                focused = self._widget.focus_get() is self._widget
+            except (KeyError, tk.TclError):         # the focus in a ttk popdown (no Python widget)
+                focused = False
+            if not focused:
+                return True
+            sx, sy = self._shown_pointer
+            return abs(x - sx) > MOVED_PX or abs(y - sy) > MOVED_PX
+        except tk.TclError:
+            return True             # the widget is gone
+
+    def _watch(self):
+        self._watch_after = None
+        if self._tip is None:
+            return
+        if self._reason_gone():
+            self._hide()
+            return
+        try:
+            self._watch_after = self._widget.after(WATCH_MS, self._watch)
+        except tk.TclError:
+            self._hide()
 
     def _anchor(self) -> tuple:
         """ (x, y, height) on the screen of what the tip explains: the widget. """
@@ -120,6 +187,12 @@ class Tooltip:
 
     def _hide(self, _event=None):
         self._cancel()
+        if self._watch_after is not None:
+            try:
+                self._widget.after_cancel(self._watch_after)
+            except tk.TclError:
+                pass
+            self._watch_after = None
         if self._tip is not None:
             try:
                 self._tip.destroy()

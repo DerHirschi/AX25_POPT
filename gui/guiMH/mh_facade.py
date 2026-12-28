@@ -35,8 +35,11 @@ from collections.abc import Mapping
 
 from cfg.logger_config import logger
 from gui.gui_classes.ui_subscribe import subscribe_or_none
+from gui.guiMH import rxq_column
 
-LIST_MAX = 1000             # rows per page of mh.list (DEV-Statistik: at most 1000)
+LIST_MAX = 250              # rows per page of mh.list (core: at most 1000). F6 (GUI-246): a 1000 row page took
+                            # ~0.16 s in one core round (in the Tk thread) - over the 0.05 s budget of its fast
+                            # jobs (core/ui_port/jobs.FAST_BUDGET_S); 250 rows fit, the pages go over the rounds
 ROWS_MAX = 5000             # rows read in all (map and table; the table shows MH_MAX_ROWS)
 CACHE_S = 1.0
 ANY_PORT = -1
@@ -93,6 +96,11 @@ class MHEnt:
         addr, fail = axip if axip else (('', 0), 0)
         self.axip_add = (str(addr[0]), _int(addr[1]))      # a redacted port ('*', remote GUI without plain): 0
         self.axip_fail = _int(fail)
+        # PRIO 162: the cell 'Signal' of mh.list ('' without a value), its sort (stage, level) or None, grey/old
+        self.rxq_cell = str(row.get('rxq_cell') or '')
+        srt = row.get('rxq_sort')
+        self.rxq_sort = tuple(srt) if isinstance(srt, (list, tuple)) and len(srt) == 2 else None
+        self.rxq_old = bool(row.get('rxq_old'))
 
 
 def _int(value) -> int:
@@ -437,11 +445,12 @@ class FacadeMH:
     def get_sort_mh_entry(self, flag_str: str = 'last', reverse: bool = False) -> dict:
         def read():
             axip = self._axip()
-            out = OrderedDict()
-            for i, row in enumerate(self._pages('mh.list', sort=flag_str, reverse=bool(reverse))):
-                ent = MHEnt(row, axip.get((str(row.get('call')), int(row.get('port_id') or 0))))
-                out[i] = ent
-            return out
+            local = flag_str == rxq_column.SORT_FLAG        # PRIO 162: the core sorts no 'Signal' - sorted here
+            ents = [MHEnt(row, axip.get((str(row.get('call')), int(row.get('port_id') or 0))))
+                    for row in self._pages('mh.list', sort='last' if local else flag_str, reverse=bool(reverse))]
+            if local:
+                ents = rxq_column.sort_entries(ents, reverse=bool(reverse))
+            return OrderedDict(enumerate(ents))
         return self._cached(('list', flag_str, bool(reverse)), read)
 
     def is_dx_alarm_f_call(self, call: str) -> bool:

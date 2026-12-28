@@ -64,7 +64,12 @@ AX25_DCD = (('dcd_source', 'parm_dcd_source'), ('dcd_pin', 'parm_dcd_gpio_pin'),
             ('dcd_hold', 'parm_dcd_gpio_hold_ms'))
 DCD_GPIO_FIELDS = tuple(field for field, _key in AX25_DCD[1:])
 DCD_SOURCES = ('dw_lines', 'gpio', 'off')
-FIELDS = MAIN + EXPERT + EXPERT_RNR + AX25_TIMER + AX25_DCD   # RNR courtesy: on the main page (tab.py)
+# R79 S2 (KOORDINATION>DIREWOLF-34): the radio's PTT line on a GPIO input as the source of the TX confirmation.
+# A pin >= 0 sets parm_tx_confirm 'gpio', -1 takes 'gpio' back to 'off' (apply_ptt); in the DCD block, one line
+AX25_PTT = (('ptt_pin', 'parm_ptt_gpio_pin'), ('ptt_active_low', 'parm_ptt_gpio_active_low'),
+            ('ptt_debounce', 'parm_ptt_gpio_debounce_ms'))
+PTT_GPIO_FIELDS = tuple(field for field, _key in AX25_PTT[1:])
+FIELDS = MAIN + EXPERT + EXPERT_RNR + AX25_TIMER + AX25_DCD + AX25_PTT     # RNR courtesy: main page (tab.py)
 KEY_OF = dict(FIELDS)
 CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES,
                dcd_source=DCD_SOURCES)
@@ -236,7 +241,10 @@ def _dcd_why(why: str, get) -> str:
     """ one reason of dcd_pin_problems as text: 'port <n>', 'popt_gpio: <its functions>' (0e30d1dfb), a known word,
         else as it comes """
     if why.startswith('port '):
-        return get('t2e_dcd_why_port').format(why.split(' ', 1)[1])
+        rest = why.split(' ', 1)[1]
+        if rest.endswith(' PTT'):                                       # R79 S2: 'port 3 PTT'
+            return get('t2e_ptt_why_port').format(rest[:-4])
+        return get('t2e_dcd_why_port').format(rest)
     word, _sep, owners = why.partition(': ')
     text = get(DCD_WHY[word]) if word in DCD_WHY else why
     return f'{text} ({owners})' if owners and word in DCD_WHY else text
@@ -291,6 +299,59 @@ def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None
     names = _dw_names(dw_report, pin)
     texts = [f'{_dcd_why(w, get)} ({names})' if w == 'dire_wolf' and names else _dcd_why(w, get) for w in why]
     return [('dcd_pin', 't2e_err_dcd_pin', (fmt_number(pin), ', '.join(texts)))]
+
+
+def ptt_gpio_on(form: dict) -> bool:
+    """ R79 S2: a PTT pin is set (>= 0): the TX confirmation comes from the PTT input """
+    pin = _number(form.get('ptt_pin', ''), 'int')
+    return pin is not None and pin >= 0
+
+
+def ptt_dw_keys_gpio(cfg: dict, ext_cfgs=()) -> bool:
+    """ R79 S2: the port's managed Dire Wolf keys the PTT through GPIO itself - the PTT input is greyed """
+    from poptGPIO.edge_service import dw_keys_ptt_gpio
+    return dw_keys_ptt_gpio(str((cfg or {}).get('parm_ext_instance', '') or ''), ext_cfgs)
+
+
+def apply_ptt(new: dict, cfg: dict, form: dict):
+    """ R79 S2: a changed PTT pin switches parm_tx_confirm: >= 0 'gpio', -1 'off' when it was 'gpio'. An unchanged
+        pin leaves parm_tx_confirm to the Dire Wolf tab (model._collect_tx_confirm) """
+    stored = cfg.get('parm_ptt_gpio_pin', default('parm_ptt_gpio_pin'))
+    pin = _number(form.get('ptt_pin', fmt_number(stored)), 'int')
+    if pin is None or _same_number(pin, stored):
+        return
+    stored_mode = str(cfg.get('parm_tx_confirm', 'off') or 'off').strip().lower()
+    if pin >= 0:
+        new['parm_tx_confirm'] = 'gpio'
+    elif stored_mode == 'gpio':
+        new['parm_tx_confirm'] = 'off'
+
+
+def ptt_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None, rules_cfg=None, ext_cfgs=(),
+                   get=str, dw_report=None) -> list:
+    """ R79 S2: [(field, text key, args)] when the GPIO PTT input must not take its pin (edge_service.
+        ptt_pin_problems, as dcd_pin_errors) or the port's managed Dire Wolf keys the PTT through GPIO. Only when
+        the pin changed """
+    if not ptt_gpio_on(form):
+        return []
+    stored = cfg.get('parm_ptt_gpio_pin', default('parm_ptt_gpio_pin'))
+    pin = _number(form.get('ptt_pin', ''), 'int')
+    if _same_number(pin, stored) and str(cfg.get('parm_tx_confirm', '')).strip().lower() == 'gpio':
+        return []
+    if ptt_dw_keys_gpio(cfg, ext_cfgs):
+        return [('ptt_pin', 't2e_err_ptt_dw', ())]
+    from poptGPIO.edge_service import ptt_pin_problems
+    dw_pins = sorted(dw_pins_of(ext_cfgs))
+    if isinstance(dw_report, Mapping):
+        dw_pins += [p for p in (dw_report.get('pins') or ()) if p not in dw_pins]
+    why = ptt_pin_problems(port_id, pin, port_cfgs or {}, gpio_cfg or {}, rules_cfg or {}, dw_pins)
+    if not why:
+        return []
+    if 'pin' in why:
+        return [('ptt_pin', 't2e_err_dcd_pin_none', ())]
+    names = _dw_names(dw_report, pin)
+    texts = [f'{_dcd_why(w, get)} ({names})' if w == 'dire_wolf' and names else _dcd_why(w, get) for w in why]
+    return [('ptt_pin', 't2e_err_dcd_pin', (fmt_number(pin), ', '.join(texts)))]
 
 
 def dama_master_effective(form: dict) -> bool:

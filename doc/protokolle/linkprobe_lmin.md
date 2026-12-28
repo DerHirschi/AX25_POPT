@@ -389,7 +389,8 @@ fields `rx_gate`, `rx_timeout_min`, `heard_t`, `rx_meas_t`, `rx_lost`. `foreign`
 
 Facade (`core/link_probe_ui_port.py`): queries `linkprobe.requests`, `.known`, `.blocked`, `.settings`; commands
 `linkprobe.request_accept/request_reject/request_block(call, port_id)`, `.unblock(call)`,
-`.known_add/known_del(call, port_id)`, `.status_set(on)`.
+`.known_add/known_del(call, port_id)`, `.status_set(on)`. Roles (all admin, net allowed), arguments, results, errors and audit of the commands:
+`fern_gui_net_commands.md` §3.
 
 Ident flag: built in `cli/cli_main/cliMain.py` `_get_own_identy_str` (SW-IDs `LINK_REQ_SW_IDS`), read by the
 measurer with `ident_knows_req`.

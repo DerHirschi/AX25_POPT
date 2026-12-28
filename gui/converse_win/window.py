@@ -89,6 +89,8 @@ def lock_image(master):
     return img
 
 
+_NAV_WIDTH = {}                 # P147-8: font key -> width of the navigation (ConverseWin._nav_width)
+
 class ConverseWin(PoPTToplevel):
 
     def __init__(self, root_win, source=None, start=None):
@@ -155,9 +157,18 @@ class ConverseWin(PoPTToplevel):
         self._sync_nav()
 
     def _nav_width(self) -> int:
-        """ Fixed: the longest node name of all languages (and the widest channel node) """
-        from cfg.string_tab_converse import STR_TABLE_CONVERSE
+        """ Fixed: the longest node name of all languages (and the widest channel node). P147-8: about 530 texts
+            measured - once per font (family, size, weight ...), not at every window build """
         font = tkfont.nametofont('TkDefaultFont')
+        key = tuple(sorted(font.actual().items()))
+        if key not in _NAV_WIDTH:
+            _NAV_WIDTH.clear()          # one font at a time: a new size (fit test, +10 %) measures again
+            _NAV_WIDTH[key] = self._nav_width_measured(font)
+        return _NAV_WIDTH[key]
+
+    @staticmethod
+    def _nav_width_measured(font) -> int:
+        from cfg.string_tab_converse import STR_TABLE_CONVERSE
         texts = [t for k in TREE_KEYS for t in STR_TABLE_CONVERSE[k]]
         widest = max(font.measure(t) for t in texts)
         child = max(font.measure(t.format(CHANNEL_SAMPLE)) for t in STR_TABLE_CONVERSE['cw_node_channel'])

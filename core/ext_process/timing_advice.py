@@ -24,6 +24,8 @@ import threading
 from collections import deque
 from typing import Dict, List, Optional
 
+from core.ext_process.ext_const import DW_HEAD_TIME
+
 BURSTS_MAX = 2000           # transmissions kept per port
 CARRIERS_MAX = 2000         # carriers kept per port
 CALLS_MAX = 500             # stations kept per port (oldest go first)
@@ -76,7 +78,7 @@ ROW_FIELD = {key: field for key, field, _cfg in ROWS}
 ROW_CFG = {key: cfg for key, _field, cfg in ROWS}
 
 _CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
-_RX_SRC_RE = re.compile(r'^\[([0-9]{1,2})\.[0-9]{1,2}\] (' + _CALL + r')>', re.ASCII)
+_RX_SRC_RE = re.compile(r'^\[([0-9]{1,2})\.[0-9]{1,2}' + DW_HEAD_TIME + r'\] (' + _CALL + r')>', re.ASCII)
 
 
 def _median(values):

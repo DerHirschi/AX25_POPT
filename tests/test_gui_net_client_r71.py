@@ -383,8 +383,24 @@ class TestLost(Base):
 
     def test_event_connection_heals_without_password(self):
         c, events, _ = self.logged_in()
-        self.listener.api.store.logins()[0].event_conn = None        # the station drops the event connection
-        c._ev.close()
+        login = self.listener.api.store.logins()[0]
+        stream, cut = login.stream, threading.Event()
+        long_poll = stream.wait
+
+        def wait(seq, wait_s=None, still_bound=None):
+            # TESTWACHE-114: cut only while a long poll sits in the station - its token check is behind it. Cut
+            # from outside, a request still on the wire meets event_conn None: token_reuse, the login ends ('lost'
+            # instead of 'events_lost'; ws under load). A real station lets the event connection go only when its
+            # TCP connection closed - no request can come on it after that.
+            if not cut.is_set():
+                cut.set()
+                c._ev.close()                   # the client side goes away ...
+                login.event_conn = None         # ... and the station drops the event connection
+            return long_poll(seq, wait_s, still_bound)
+        stream.wait = wait
+        self.addCleanup(vars(stream).pop, 'wait', None)
+        c.call('zzgui.mark', n=8)               # an event: a long poll parked before the patch comes back at once
+        wait_for(self, c, cut.is_set, timeout=10)
         wait_for(self, c, lambda: any(f.get('state') == 'events_lost' for k, f in events), timeout=10)
         wait_for(self, c, lambda: c.state == 'connected' and events[-1][1].get('why') == 'events', timeout=10)
         job = c.call('zzgui.mark', n=9)

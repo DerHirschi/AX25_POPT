@@ -231,7 +231,7 @@ class TestFacade(Base):
         self.assertTrue(self.run_cmd('udbsync.partner_set', call='MD2BBB', cap='C')['ok'])  # known: no own check
 
     def test_status_and_review_offset(self):
-        self.assertEqual(self.admin.query('udbsync.status'), {'keys_load_failed': False})
+        self.assertEqual(self.admin.query('udbsync.status'), {'keys_load_failed': False, 'udb_get_enabled': False})
         self.assertEqual(self.admin.query('udbsync.review', id=99)['gone'], True)
 
     def test_remove_and_key_clear_save_error_key(self):

@@ -297,6 +297,8 @@ class MessageCenter(PoPTToplevel):
         self._list_error = None             # why the last list read failed (shown with 'no data')
         self._build()
         self._bind_keys()
+        # R78 TB-FG-1: the reads come later (query_async, never a wait in the Tk thread) - 'loading ...' till then
+        self._status.configure(text=self._getTabStr('mc_loading'))
         self._refresh_tree()
         self._load_list()
         self._refresh_id = self.after(REFRESH_MS, self._tick)
@@ -597,16 +599,22 @@ class MessageCenter(PoPTToplevel):
         """ the tree from folder_model items; open branches and the selection stay """
         known = set()
         self._new_counts = {item.id: item.new for item in items}
+        places = {}                     # parent -> next place among its known children
         for item in items:
             text = item.text or self._getTabStr(item.key)
             count = item.count
             label = f'{text} ({count})' if count else text
             known.add(item.id)
+            parent = item.parent if item.parent and self._tree.exists(item.parent) else ''
+            place = places.get(parent, 0)
+            places[parent] = place + 1
             if self._tree.exists(item.id):
                 self._tree.item(item.id, text=label, tags=('new',) if item.new else ())
+                # PRIO 130: a rubric moves between the bulletins and 'more ...' when another one comes or goes
+                if self._tree.parent(item.id) != parent or self._tree.index(item.id) != place:
+                    self._tree.move(item.id, parent, place)
             else:
-                parent = item.parent if item.parent and self._tree.exists(item.parent) else ''
-                self._tree.insert(parent, 'end', iid=item.id, text=label, open=not item.parent,
+                self._tree.insert(parent, place, iid=item.id, text=label, open=not item.parent,
                                   tags=('new',) if item.new else ())
         for iid in self._all_tree_ids():
             if iid not in known and self._tree.exists(iid):
@@ -630,7 +638,9 @@ class MessageCenter(PoPTToplevel):
             indent = 20
         need = 0
         for iid in self._all_tree_ids():
-            depth = 1 + (1 if self._tree.parent(iid) else 0) + (1 if self._tree.parent(self._tree.parent(iid)) else 0)
+            depth, up = 1, self._tree.parent(iid)
+            while up:                   # PRIO 130: the rubrics under 'more ...' are one level deeper
+                depth, up = depth + 1, self._tree.parent(up)
             need = max(need, font.measure(self._tree.item(iid, 'text')) + indent * depth + TREE_PAD)
         return need
 
@@ -1279,7 +1289,7 @@ class MessageCenter(PoPTToplevel):
                 except tk.TclError:
                     pass                    # already ran or window gone
                 setattr(self, attr, None)
-        self._runner.stop()
+        self._runner.stop(self)             # jobs on their way are dropped in the Tk thread
         if self._port:
             self._facade.close()            # a slow answer after this calls nothing
 

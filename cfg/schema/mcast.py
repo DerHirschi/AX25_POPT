@@ -41,6 +41,14 @@ ENTRIES = [
       ('Rufzeichen mit fester Adresse (vom Sysop gesetzt, SETAXIP).',
        'Calls with a fixed address (set by the sysop, SETAXIP).'),
       'list', item_type='call', owner=_OWNER),
+    P('mcast_cfg.mcast_welcome_on', 'mcast', ('Willkommen: Hinweis senden', 'Welcome: send notice'),
+      ('Nicht angemeldete Stationen bekommen einen Hinweis „bitte anmelden“ als UI-Frame (je Station höchstens '
+       'einmal in der Pause unten). Auf UI-Antworten an das Server-Rufzeichen oder CH2ALL (Hinweise anderer '
+       'Server) gibt es nie einen Hinweis.',
+       'Stations that are not registered get a notice "please register" as a UI frame (per station at most once '
+       'in the cooldown below). UI responses to the server call or CH2ALL (notices of other servers) never '
+       'get a notice.'),
+      'bool', owner=_OWNER),
     P('mcast_cfg.mcast_welcome_cooldown', 'mcast', ('Willkommen: Pause', 'Welcome: cooldown'),
       ('Mindestabstand zwischen zwei Willkommenstexten je Station, 0 = bei jedem Frame.',
        'Minimum gap between two welcome texts per station, 0 = on every frame.'),

@@ -39,7 +39,7 @@ def mcast_port_cfg(mcast):
     return port_id, mirror_of(getattr(mcast, '_win', None), module_globals=globals()).get_port_CFG_fm_id(port_id) or {}
 # fields without a way before the candidate (gap audit 22.12.): key -> default when missing in older configs
 _LIMIT_DEFAULTS = (('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN), ('mcast_member_max_pps', MEMBER_MAX_PPS),
-                   ('mcast_welcome_text', ''))
+                   ('mcast_welcome_text', ''), ('mcast_welcome_on', True))
 
 
 def mcast_cfg_changed(old: dict, new: dict) -> bool:
@@ -509,6 +509,7 @@ class MulticastSettings(ttk.Frame):
             self, str(self._mcast_cfg.get('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN)))
         self._member_pps_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_member_max_pps', MEMBER_MAX_PPS)))
         self._notice_text_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_welcome_text', '') or ''))
+        self._notice_on_var = tk.BooleanVar(self, bool(self._mcast_cfg.get('mcast_welcome_on', True)))
         # duplicate/loop window: a setting of the MCast port (parm_Multicast_anti_spam), edited here
         port_id, port_cfg = mcast_port_cfg(self._mcast)
         self._dup_window_var = tk.StringVar(self, str(port_cfg.get('parm_Multicast_anti_spam', DUP_WINDOW_DEFAULT)))
@@ -578,7 +579,9 @@ class MulticastSettings(ttk.Frame):
         ttk.Label(limit_frame, text='(0 = off)').pack(side=tk.LEFT, padx=5)
         text_frame = ttk.Frame(self)
         text_frame.pack(fill=tk.X, pady=(5, 0))
-        ttk.Label(text_frame, text='Notice text').pack(side=tk.LEFT, padx=10)
+        # CORE-171: the notice 'please register' to non-members on/off (default on)
+        ttk.Checkbutton(text_frame, text='Send notice', variable=self._notice_on_var).pack(side=tk.LEFT, padx=10)
+        ttk.Label(text_frame, text='Notice text').pack(side=tk.LEFT, padx=(0, 10))
         # the server sends at most one UI frame of WELCOME_TEXT_MAX bytes: no longer input
         fits = (self.register(lambda new: len(new.encode('utf-8', 'replace')) <= WELCOME_TEXT_MAX), '%P')
         ttk.Entry(text_frame, textvariable=self._notice_text_var, validate='key', validatecommand=fits
@@ -770,6 +773,9 @@ class MulticastSettings(ttk.Frame):
         conf['mcast_ch_conf'] = dict(ch_configs)
         MulticastSettings._build_default_ch(self, conf, errors)
         conf['mcast_new_user_reg'] = bool(self._reg_new_user.get())
+        notice_on = getattr(self, '_notice_on_var', None)
+        conf['mcast_welcome_on'] = bool(notice_on.get()) if notice_on is not None \
+            else bool(self._mcast_cfg.get('mcast_welcome_on', True))
         try:
             conf['mcast_member_timeout'] = int(self._member_to_var.get())
         except ValueError:

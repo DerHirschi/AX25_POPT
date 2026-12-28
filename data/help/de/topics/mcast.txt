@@ -30,3 +30,7 @@ Einstellungen des Servers (Werkswert in Klammern):
   UI-Frame mit 256 Bytes, der Rest wird abgeschnitten.
   Willkommen: Pause (10 min, 0 = bei jedem Frame) je Station und
   Willkommen: Höchstzahl (20 je Minute insgesamt, 0 = aus) bremsen ihn.
+  Willkommen: Hinweis senden (an): aus = kein Hinweis „bitte anmelden“
+  an nicht angemeldete Stationen. Die Pause gilt je Rufzeichen ohne SSID,
+  egal von welcher Adresse. Auf UI-Antworten an das Server-Rufzeichen
+  oder an CH2ALL (Hinweise anderer Server) gibt es nie einen Hinweis.

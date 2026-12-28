@@ -14,6 +14,26 @@ _DE_EN = {
     'rights_prp_pw_set': ('gesetzt', 'set'),
     'rights_prp_pw_unset': ('nicht gesetzt', 'not set'),
     'rights_prp_pw_remove': ('Entfernen', 'Remove'),
+    # ------------------------------------------------------------ R78 A1: FTP one-time code (guiUserDB_ftpcode)
+    'ftp_code_label': ('FTP-Code:', 'FTP code:'),
+    'ftp_code_set': ('eingerichtet', 'set up'),
+    'ftp_code_unset': ('keiner', 'none'),
+    'ftp_code_unknown': ('unbekannt', 'unknown'),
+    'ftp_code_local_only': ('nur am PoPT selbst einzurichten', 'can be set up only at PoPT itself'),
+    'ftp_code_local_only_short': ('nur lokal', 'local only'),
+    'ftp_code_make': ('Erzeugen', 'Make'),
+    'ftp_code_delete': ('Entfernen', 'Remove'),      # not 'delete' (Löschen): that is the entry's button
+    'ftp_code_close': ('Schließen', 'Close'),
+    'ftp_code_make_ask': ('Neues FTP-Code-Geheimnis für {} erzeugen? Ein altes gilt danach nicht mehr.',
+                          'Make a new FTP code secret for {}? An old one no longer applies.'),
+    'ftp_code_delete_ask': ('FTP-Code-Geheimnis von {} löschen? Der Code-Login geht danach nicht mehr.',
+                            'Delete the FTP code secret of {}? The code login no longer works then.'),
+    'ftp_code_failed': ('Nicht ausgeführt: {}', 'Not done: {}'),
+    'ftp_code_once': ('Das Geheimnis wird nur jetzt gezeigt. In die Authenticator-App übernehmen (Text oder '
+                      'otpauth-Zeile) und dem Nutzer sicher übergeben, nie per Funk. Nach dem Schließen ist es '
+                      'nicht mehr abrufbar. Es schließt sich nach {} min selbst.',
+                      'The secret is shown only now. Put it into the authenticator app (text or otpauth line) and '
+                      'hand it to the user safely, never over the air. After closing it cannot be shown again. It closes itself after {} min.'),
     'rights_pw_refused': ('Das Passwort wurde nicht gespeichert: {}. Das bisherige gilt weiter.',
                           'The password was not stored: {}. The previous one still applies.'),
     # ------------------------------------------------------------ R68 (SECURITY S6): one of the two N169 passwords left

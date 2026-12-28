@@ -63,6 +63,7 @@ class TestMainThreadGC(unittest.TestCase):
         self.assertEqual(self.gc.collected, [])
 
     def test_generation_by_thresholds_like_python(self):
+        """ generations 0 and 1 by the thresholds; F6 (GUI-246): generation 2 never by threshold alone """
         self.mgc.install()
         self.gc.counts = [701, 3, 0]
         self.assertTrue(self.mgc.tick())
@@ -70,13 +71,26 @@ class TestMainThreadGC(unittest.TestCase):
         self.mgc.tick()
         self.gc.counts = [701, 11, 11]
         self.mgc.tick()
-        self.assertEqual(self.gc.collected, [0, 1, 2])
+        self.assertEqual(self.gc.collected, [0, 1, 1])
 
-    def test_full_collection_at_least_every_few_seconds(self):
+    def test_full_collection_at_least_every_minute(self):
         self.mgc.install()
         self.clock.now += tk_gc.FORCE_EVERY
         self.assertTrue(self.mgc.tick())
         self.assertEqual(self.gc.collected, [2])
+
+    def test_full_collection_not_more_often(self):
+        """ F6 (GUI-246, live log ~6500 'GUI-Tasker: overload' a day, median 0.25 s): a full collection every 5 s
+            held the Tk thread 0.2-0.3 s with a big heap, 12 times a minute; now at most once a minute, also
+            under traffic (generation 2 over its threshold every tick) """
+        self.assertGreaterEqual(tk_gc.FORCE_EVERY, 60.0)
+        self.mgc.install()
+        for _ in range(610):                        # a minute and a second of rounds of 0.1 s
+            self.clock.now += 0.1
+            self.gc.counts = [5000, 50, 50]
+            self.mgc.tick()
+        self.assertEqual(self.gc.collected.count(2), 1)
+        self.assertEqual(len(self.gc.collected), 610)                     # generation 0/1 as Python would
 
     def test_other_thread_never_collects(self):
         self.mgc.install()

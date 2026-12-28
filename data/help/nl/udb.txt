@@ -9,6 +9,7 @@ UDB MD1*     zoeken: hoogstens 20 roepnamen en het aantal treffers
              hoogstens 10 zoekopdrachten per verbinding; invoeren met UDB
              PRIVAT ON verschijnen niet
 UDB GET, UDB PRIVAT: zie HELP UDB in het Engels (alleen op een PoPT-BBS)
+UDB GET alleen via Telnet of AXIP, niet via AX.25/NET/ROM
 Voorbeeld:
   UDB MD1ABC
 @sysop

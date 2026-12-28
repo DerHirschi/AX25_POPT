@@ -19,6 +19,7 @@ import re
 import tempfile
 import time
 
+from gui.remote_connect.nogui_model import start_pick
 from gui.settings.web_model import is_loopback, valid_host
 
 DEFAULT_PORT = 10083            # cfg/web_cfg: the listener 'gui'
@@ -209,7 +210,8 @@ def _countdown_s(value) -> int:
 
 # N200: settings of this computer as client in remote_gui.json (not the station config: a client-only computer
 # may have no station, and a remote admin never changes them over cfg.set). name -> normaliser (value or None)
-SETTINGS = {'start_choice': _start_choice_on, 'start_countdown_s': _countdown_s}
+SETTINGS = {'start_choice': _start_choice_on, 'start_countdown_s': _countdown_s,
+            'start_pick': start_pick}          # PRIO 160 (user F3): 'headless' - the countdown starts without GUI
 
 
 class ProfileStore:

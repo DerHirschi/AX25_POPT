@@ -277,7 +277,9 @@ class TestSysopFacade(Base):
         self.COMMANDS, self.QUERIES = COMMANDS, QUERIES
         self.lc = LocalConverse(None, hostname='md1aaa', clock=self.clock)
         self.lc.engine.set_pers_path(self.path)
-        self.core = SimpleNamespace(get_loConverse=lambda: self.lc)
+        from core.ui_port.clients import ClientRegistry
+        self.core = SimpleNamespace(get_loConverse=lambda: self.lc, ui_clients=ClientRegistry())
+        self.client = self.core.ui_clients.register('local', 'admin').id      # R78 F1: with_client
         self.sec = mock.Mock()
         p = mock.patch('core.security.get_security', return_value=self.sec)
         p.start()
@@ -287,6 +289,8 @@ class TestSysopFacade(Base):
         self.net.link(self.lc.engine, self.far)
 
     def cmd(self, what, /, **args):
+        if what.startswith('converse.user_store_'):
+            return self.COMMANDS[what].fnc(self.core, self.client, **args)
         return self.COMMANDS[what].fnc(self.core, **args)
 
     def rows(self, **args):
@@ -363,10 +367,11 @@ class TestSysopFacade(Base):
     def test_refusals_and_limits(self):
         from core.ui_port.jobs import JobFailed
         User(self.lc.engine, 'MD3DEF').say('/nick Ali')
-        self.assertEqual(self.cmd('converse.user_store_set', name='md2abc', host='', nick='Ali', pers=None),
-                         {'ok': False, 'text': 'nickname Ali is in use'})
-        self.assertEqual(self.cmd('converse.user_store_del', name='md9zzz', host='', all_net=False),
-                         {'ok': False, 'text': 'no such entry'})
+        # R78 F6: a refusal of the store is JobFailed with its text (before: ok False in the result)
+        with self.assertRaisesRegex(JobFailed, '^nickname Ali is in use$'):
+            self.cmd('converse.user_store_set', name='md2abc', host='', nick='Ali', pers=None)
+        with self.assertRaisesRegex(JobFailed, '^no such entry$'):
+            self.cmd('converse.user_store_del', name='md9zzz', host='', all_net=False)
         with self.assertRaises(JobFailed):
             self.cmd('converse.user_store_set', name='md2abc', host='', nick=None, pers='x' * 257)
         for bad in ('md2\rabc', 'md2 abc', 'md2abc@x', 'a' * 16, ''):

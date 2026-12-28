@@ -6,6 +6,8 @@ routeaudit.report_send, the marked row as only_ids; the core builds and sends th
 report_auto/report_days) is set here too - R67: the core's values (cfg.get 'route_audit_cfg', CoreCfgArea), saved
 with cfg.set against the version read, never a local config (with a remote GUI that was the GUI computer's file).
 No scrolling (fit rules): the list and the text have a fixed size.
+PRIO 126 (user 28.12.): the PoPT icon in the title bar; several boxes can be marked and sent ('Send marked');
+after sending, the list keeps its place and the mark moves on to the box after the last one sent.
 """
 import tkinter as tk
 from datetime import datetime
@@ -15,6 +17,7 @@ from cfg.route_audit_cfg import CFG_KEY, REPORT_LIMITS, normalize_route_audit_cf
 from gui.guiMain.ask_again import AskAgain, after_again
 from gui.guiMain.core_cfg_area import STALE, CoreCfgArea, _alive, stale_text
 from gui.guiMain.ui_access import core_call_then, core_query
+from gui.popt_logo import set_window_icon
 
 POLL_MS = 400               # the suggestions are still being computed: ask again after this
 POLL_MAX = 75               # ... at most this often (30 s)
@@ -41,6 +44,7 @@ class ReportDialog(tk.Toplevel):
         self._poll_id = None
         self._busy = False
         self.title(tr('ra_rp_title'))
+        set_window_icon(self)
         self.transient(master)
         self.resizable(False, False)
         self._build()
@@ -67,7 +71,7 @@ class ReportDialog(tk.Toplevel):
         left = ttk.Frame(main)
         left.pack(side=tk.LEFT, fill=tk.Y)
         ttk.Label(left, text=tr('ra_rp_box')).pack(anchor=tk.W)
-        self.box_list = tk.Listbox(left, width=12, height=20, exportselection=False)
+        self.box_list = tk.Listbox(left, width=12, height=20, exportselection=False, selectmode=tk.EXTENDED)
         self.box_list.pack(fill=tk.Y, expand=True)
         self.box_list.bind('<<ListboxSelect>>', lambda _e: self._show())
         right = ttk.Frame(main)
@@ -123,7 +127,12 @@ class ReportDialog(tk.Toplevel):
     def _only(self):
         return [self._chosen_id] if self.scope_var.get() == 'row' and self._chosen_id else None
 
-    def _fill(self):
+    def _fill(self, mark=None):
+        """ mark: the boxes to mark after the list is built again (default: the ones marked now), the list keeps
+        its scroll place (PRIO 126: it jumped to the top after sending) """
+        if mark is None:
+            mark = [r['box'] for r in self._marked()]
+        top = self.box_list.yview()[0] if self.box_list.size() else 0.0
         got = self._ask(self._only())
         value = got.get('value') if isinstance(got, dict) else None
         self._pending = value is None and isinstance(got, dict) and bool(got.get('pending'))
@@ -134,13 +143,25 @@ class ReportDialog(tk.Toplevel):
         self.box_list.delete(0, tk.END)
         for rep in self._reports:
             self.box_list.insert(tk.END, rep['box'])
-        if self._reports:
-            self.box_list.selection_set(0)
+        boxes = [rep['box'] for rep in self._reports]
+        marked = [boxes.index(b) for b in mark if b in boxes]
+        if not marked and self._reports:
+            marked = [0]
+        for index in marked:
+            self.box_list.selection_set(index)
+        if marked:
+            self.box_list.activate(marked[0])
+        self.box_list.yview_moveto(top)
+        if marked:
+            self.box_list.see(marked[0])
         self._show()
 
     def _again(self):
         self._poll_id = None
         self._fill()
+
+    def _marked(self) -> list:
+        return [self._reports[i] for i in self.box_list.curselection() if i < len(self._reports)]
 
     def _route_note(self, rep) -> str:
         """ 'via <partner>' / 'no route (reason)' / 'address unknown' (as sysop_report.route_note) """
@@ -151,8 +172,12 @@ class ReportDialog(tk.Toplevel):
         return self._tr('ra_rp_addr_unknown')
 
     def _chosen(self):
-        sel = self.box_list.curselection()
-        return self._reports[sel[0]] if sel and sel[0] < len(self._reports) else None
+        """ the box the text shows: the one last clicked if it is marked, else the first marked """
+        sel = [i for i in self.box_list.curselection() if i < len(self._reports)]
+        if not sel:
+            return None
+        active = self.box_list.index(tk.ACTIVE)
+        return self._reports[active if active in sel else sel[0]]
 
     def _show(self):
         rep = self._chosen()
@@ -169,7 +194,7 @@ class ReportDialog(tk.Toplevel):
                                                                  last=when) + ' · ' + self._route_note(rep))
             self.preview.insert('1.0', f"{rep['subject']}\n\n{rep['text']}")
         self.preview.configure(state=tk.DISABLED)
-        self.send_one_btn.configure(state=tk.NORMAL if ready and rep is not None and rep.get('route_ok')
+        self.send_one_btn.configure(state=tk.NORMAL if ready and any(r.get('route_ok') for r in self._marked())
                                     else tk.DISABLED)
         self.send_all_btn.configure(state=tk.NORMAL if ready and any(r.get('route_ok') for r in self._reports)
                                     else tk.DISABLED)
@@ -211,7 +236,7 @@ class ReportDialog(tk.Toplevel):
     def send(self, all_: bool, confirm=None):
         """ after a confirmation (confirm(text) -> bool, default a message box) as the command
         routeaudit.report_send; the answer comes back in the Tk thread """
-        reports = [r for r in (self._reports if all_ else [self._chosen()]) if r is not None and r.get('route_ok')]
+        reports = [r for r in (self._reports if all_ else self._marked()) if r is not None and r.get('route_ok')]
         if not reports or self._busy:
             return False
         text = self._tr('ra_rp_confirm').format(n=len(reports), to=', '.join(r['to'] for r in reports))
@@ -227,12 +252,20 @@ class ReportDialog(tk.Toplevel):
                 return
             self._busy = False
             n = len(boxes)
-            self.status.configure(text=self._tr('ra_rp_sent').format(ok=n if ok else 0, n=n, path='…') +
+            self.status.configure(text=self._tr('ra_rp_sent').format(ok=n if ok else 0, n=n) +
                                   ('' if ok else '  ' + str(error or '?')[:200]))
-            self._fill()
+            self._fill(mark=self._after_sent(boxes) if ok else None)
         if not self._send(boxes, self._only(), done):
             done(False, 'not sent (no connection to the core)')
         return True
+
+    def _after_sent(self, boxes) -> list:
+        """ PRIO 126: the box after the last one sent (in the list as it is), else that one """
+        order = [r['box'] for r in self._reports]
+        last = max((order.index(b) for b in boxes if b in order), default=-1)
+        if last < 0:
+            return []
+        return [order[min(last + 1, len(order) - 1)]]
 
     def close(self):
         self.destroy()

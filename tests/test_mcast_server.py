@@ -466,18 +466,18 @@ class TestNonMember(McastEnv):
         self.assertIn(SERVER_CALL.encode(), text)
         self.assertIn('mcast_new_member', [a[2] for a, _kw in self.reports])
 
-    def test_notice_once_per_call_and_ip_and_cooldown(self):
-        """ N17: notice on the first frame, again only after the cooldown (default 10 min) per call/IP;
-            B18: one security report per call/IP """
+    def test_notice_once_per_station_and_cooldown(self):
+        """ N17: notice on the first frame, again only after the cooldown (default 10 min); per station since
+            CORE-171 (before per call/IP). B18: one security report per call/IP """
         for n in range(5):
             self.rx(make_frame('MD7XYZ', IP_D, 10097, payload=str(n)))
         self.assertEqual(len(self.port.ui), 1)
         self.assertEqual([a[2] for a, _kw in self.reports].count('mcast_new_member'), 1)
-        self.rx(make_frame('MD7XYZ', IP_C, 10097))                       # other IP: notice again
-        self.assertEqual(len(self.port.ui), 2)
+        self.rx(make_frame('MD7XYZ', IP_C, 10097))                       # other IP: same station, no notice
+        self.assertEqual(len(self.port.ui), 1)
         self.srv._welcome._sent = {k: t - 601 for k, t in self.srv._welcome._sent.items()}
         self.rx(make_frame('MD7XYZ', IP_D, 10097, payload='x'))
-        self.assertEqual(len(self.port.ui), 3)
+        self.assertEqual(len(self.port.ui), 2)
 
     def test_notice_cooldown_configurable(self):
         self.store.cfg['mcast_welcome_cooldown'] = 0                    # 0 = every frame
@@ -556,7 +556,8 @@ class TestNonMember(McastEnv):
             self.assertIn(call, self.srv._mcast_member_add_list)
 
     def test_partners_and_own_calls_are_no_candidates(self):
-        """ question 7: routing/UserDB AXIP partners and frames to own stations: no learning, no welcome """
+        """ question 7: routing AXIP partners (UserDB AXIP entries no more since CORE-172) and frames to own stations:
+            no learning, no welcome """
         self.partner_calls = ('MD6LNK',)
         self.partner_ips = (IP_C,)
         self.make_server(three_members())

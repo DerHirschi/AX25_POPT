@@ -5,6 +5,7 @@ import time
 from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
 from ax25.ax25_ports.ax25Port import RECONNECT_BACKOFF_S
+from ax25.ax25_ports import port_reconfig
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 from ax25.ax25_ports.ax25Port_Classes import DEVICE_RECONNECTING
 # port groups are set from the GUI thread, the reinit threads, closing ports and the start: one at a time
@@ -20,6 +21,10 @@ from fnc.str_fnc import get_strTab
 
 # Upper limit for one port to end its thread/device (close_port)
 PORT_CLOSE_TIMEOUT = 10.0
+# PRIO 157 (constants, no config keys - KOORDINATION>CORE-175 (3)):
+PORT_JOIN_TIMEOUT = 5.0         # after 'ende': the port thread itself ends (join), s
+DEVICE_FREE_TIMEOUT = 2.0       # reinit: the old device/socket is closed before the new one opens, s
+REINIT_MIN_PAUSE = 0.3          # reinit: shortest pause between close and open (TCP peers see the close first), s
 
 # Port settings only the GUI/CLI read (name, monitor colours): never a port restart
 PORT_DISPLAY_KEYS = ('parm_PortName', 'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg')
@@ -50,6 +55,41 @@ def changed_port_keys(old_cfg: dict, new_cfg: dict) -> set:
 RETURN_TICK_S = 0.5     # PRIO 45d: the return backoff looks for the PoPT end at least this often
 
 
+
+def _handle_closed(device) -> bool:
+    """ a socket (fileno -1 when closed) or a serial port (is_open False) was closed; unknown handles count as
+        closed (nothing to wait for) """
+    try:
+        if hasattr(device, 'is_open'):
+            return not device.is_open
+        fileno = getattr(device, 'fileno', None)
+        if callable(fileno):
+            return fileno() < 0
+    except (OSError, ValueError, AttributeError):
+        return True
+    return True
+
+
+def _note_apply(pm, port_id: int, effect: str, classes: dict, why: str = ''):
+    """ PRIO 157 (coordination (2)): the sysop note per port after saving - log line, and apply_report() for
+        the event port_cfg_applied: 'none' | 'live' | 'new_conn' (only new connections) | 'restart' """
+    by_class = port_reconfig.keys_by_class(classes)
+    store = getattr(pm, '_last_apply', None)
+    if not isinstance(store, dict):
+        store = {}
+        try:
+            pm._last_apply = store
+        except AttributeError:      # a stand-in without attributes: the log line only
+            pass
+    store[int(port_id)] = {'effect': effect, 'keys': by_class}
+    if effect == port_reconfig.NONE:
+        return
+    text = {port_reconfig.LIVE: 'settings taken over live',
+            port_reconfig.NEW_CONN: 'settings taken over, some only for new connections',
+            port_reconfig.RESTART: 'needs a restart'}.get(effect, effect)
+    logger.info(f"PortManager: port {port_id} {text}{f' ({why})' if why else ''}: {by_class}")
+
+
 class RxEchoVars(object):
     def __init__(self, port_id: int):
         self.port_id = port_id
@@ -75,6 +115,7 @@ class PortManager:
         self._reinit_lock       = threading.RLock()
         # PRIO 45c: ports lent to the TNC terminal window (real TNC, exclusive): {port_id: (slave ids, on_shutdown)}
         self._lent              = {}
+        self._last_apply        = {}        # PRIO 157: port id -> apply_report()
         self._closing           = False     # PoPT ends: no lend/return/reinit any more (review DEV-Core 45c, A)
 
     #@property
@@ -187,29 +228,43 @@ class PortManager:
         port = self.ax25_ports.get(port_id, None)
         new_cfg = POPT_CFG.get_port_CFG_fm_id(port_id=port_id)
         if port is None or not new_cfg:
+            _note_apply(self, port_id, port_reconfig.RESTART, {}, 'port not running')
             return PORT_CFG_REINIT
         changed = changed_port_keys(getattr(port, '_port_cfg', None), new_cfg)
         if not changed:
+            _note_apply(self, port_id, port_reconfig.NONE, {})
             return PORT_CFG_NONE
         if changed.issubset(PORT_DISPLAY_KEYS):
             self._apply_display_keys(port, new_cfg)
-            logger.info(f"PortManager: port {port_id} display settings taken over live ({sorted(changed)})")
+            _note_apply(self, port_id, port_reconfig.LIVE, {key: port_reconfig.LIVE for key in changed})
             return PORT_CFG_LIVE
         reconfigure = getattr(port, 'reconfigure', None)
+        res = None
         if callable(reconfigure):
+            try:
+                port.last_reconfig = None
+            except AttributeError:      # a stand-in without attributes: its answer alone decides below
+                pass
             try:
                 res = reconfigure(dict(new_cfg))
             except Exception as ex:
                 logger.error(f"PortManager: port {port_id} reconfigure failed: {ex!r}", exc_info=True)
                 res = None
-            if res == PORT_CFG_LIVE:
-                self._apply_display_keys(port, new_cfg)
-                logger.info(f"PortManager: port {port_id} settings taken over live ({sorted(changed)})")
-                return PORT_CFG_LIVE
-            logger.info(f"PortManager: port {port_id} needs a restart ({res}, {sorted(changed)})")
-            return PORT_CFG_REINIT
-        logger.info(f"PortManager: port {port_id} needs a restart ({sorted(changed)})")
+        classes = getattr(port, 'last_reconfig', None) if res is not None else None
+        if not isinstance(classes, dict) or not classes:
+            # a driver with its own reconfigure (Telnet) or none: the answer decides
+            classes = {key: (port_reconfig.LIVE if res == PORT_CFG_LIVE else port_reconfig.key_class(key))
+                       for key in changed}
+        if res == PORT_CFG_LIVE:
+            self._apply_display_keys(port, new_cfg)
+            _note_apply(self, port_id, port_reconfig.effect_of(classes), classes)
+            return PORT_CFG_LIVE
+        _note_apply(self, port_id, port_reconfig.RESTART, classes, str(res))
         return PORT_CFG_REINIT
+
+    def apply_report(self, port_id: int) -> dict:
+        """ {'effect': ..., 'keys': {class: [keys]}} of the last apply_port_cfg() of the port, {} before """
+        return dict(getattr(self, '_last_apply', {}).get(int(port_id), {}))
 
     @staticmethod
     def _apply_display_keys(port, new_cfg: dict):
@@ -261,8 +316,19 @@ class PortManager:
                 self._run_shutdown_steps(slave_id)
                 self.close_port(slave_id)
         self._run_shutdown_steps(port_id)
+        old = self.ax25_ports.get(port_id)
         self.close_port(port_id)
-        time.sleep(1)  # Cooldown for Device
+        # PRIO 157: wait for the old device (limit), not a fixed second
+        if old is not None:
+            PortManager._wait_device_free(port_id, old)
+        else:
+            time.sleep(REINIT_MIN_PAUSE)
+        # CORE-366 (KOORDINATION>DIREWOLF-36): the port's GPIO DCD / PTT inputs as set now, before the port opens
+        try:
+            from poptGPIO.edge_service import reload_port_inputs
+            reload_port_inputs(port_id)
+        except Exception as ex:
+            logger.error(f"PortManager: Reinit Port {port_id}: GPIO inputs not reloaded: {ex!r}")
         if not self.init_port(port_id=port_id):
             return
         self._start_reinit_port(port_id)
@@ -499,6 +565,7 @@ class PortManager:
                               f"PortManager: waiting for port {port_id} to close")
                 time.sleep(0.5)
                 port.close()
+            PortManager._join_port_thread(port_id, port)
 
             if port_id in list(self.ax25_ports.keys()):
                 del self.ax25_ports[port_id]
@@ -508,6 +575,42 @@ class PortManager:
         # self.sysmsg_to_gui(get_strTab('port_closed', POPT_CFG.get_guiCFG_language()).format(port_id))
         #self.sysmsg_to_gui('Info: Port {} erfolgreich geschlossen.'.format(port_id))
         logger.info(f'PortManager: port {port_id} closed ({round(time.monotonic() - t_start, 1)} s)')
+
+    @staticmethod
+    def _join_port_thread(port_id: int, port, timeout=PORT_JOIN_TIMEOUT) -> bool:
+        """ PRIO 157: after 'ende' the loop thread of the port ends itself (join with a limit, never from that
+            thread). True: no thread or it ended. A thread that hangs is reported, not waited on forever. """
+        thread = getattr(port, '_loop_thread', None)
+        if thread is None or thread is threading.current_thread() or not hasattr(thread, 'join'):
+            return True
+        try:
+            thread.join(timeout)
+        except RuntimeError:            # not started
+            return True
+        if thread.is_alive():
+            logger.error(f"PortManager: port {port_id}: port thread still running after {timeout} s")
+            return False
+        return True
+
+    @staticmethod
+    def _wait_device_free(port_id: int, port, timeout=DEVICE_FREE_TIMEOUT) -> bool:
+        """ PRIO 157: instead of a fixed 1 s: the old port has let go of its device (port_tasker sets device None
+            at its end, a socket/serial handle is closed). Then at least REINIT_MIN_PAUSE. True: free in time. """
+        start = time.monotonic()
+        deadline = start + timeout
+        free = False
+        while True:
+            device = getattr(port, 'device', None)
+            free = device is None or _handle_closed(device)
+            if free or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        rest = REINIT_MIN_PAUSE - (time.monotonic() - start)
+        if rest > 0:
+            time.sleep(rest)
+        if not free:
+            logger.warning(f"PortManager: port {port_id}: old device not released after {timeout} s, opening anyway")
+        return free
 
     def close_all_ports(self):
         self._port_groups_ready = False     # shutdown: no regrouping while the ports close

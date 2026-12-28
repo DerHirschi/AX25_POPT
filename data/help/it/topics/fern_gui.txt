@@ -62,11 +62,25 @@ spento, un limite più basso).
 --web-remote-system): solo allora un admin remoto può avviare programmi e
 usare file e percorsi di questo computer, con i diritti di PoPT, anche file
 con hash delle password e chiavi. Attivare solo se serve.
-La GUI remota mostra password e indirizzi coperti (***). Un admin li legge
-con «Mostra», al massimo 30 volte all’ora; ogni volta è nell’audit. Con
-«Richiedere la password» acceso (spento di fabbrica, --web-step-up) la GUI
-remota chiede lì e per i comandi delicati di nuovo la password; vale 10
-minuti per accesso.
+La GUI remota mostra password e indirizzi coperti (***) a viewer e operator.
+Un admin vede tutto come qui sul computer, se la connessione ha TLS o viene
+da questo computer (o se «Segreti senza TLS» è acceso); altrimenti legge un
+valore con «Mostra», al massimo 30 volte all’ora, e ogni volta è nell’audit.
+Hash delle password e chiavi restano sempre ***. Con «Richiedere la password»
+acceso (spento di fabbrica, --web-step-up) la GUI remota chiede di nuovo la
+password per «Mostra» e per i comandi delicati; vale 10 minuti per accesso,
+anche per la vista in chiaro dell’admin. Poi i valori sono di nuovo coperti
+finché la password non viene reinserita. Quando per un accesso la vista in
+chiaro dell’admin diventa possibile, l’audit lo registra una volta
+(secret_plain_session); vuol dire solo che la connessione lo permette, non
+che un valore è stato mostrato. Lo schema del sistema mostra le parti coperte
+come casella «nascosto».
+Risposte molto grandi: le liste lunghe (MH, percorsi) arrivano a pagine, la
+GUI remota le carica una dopo l'altra. Se una risposta è comunque troppo
+grande, segnala «result too large» con la dimensione; la connessione resta.
+Il limite è web.gui.result_max (solo nel file di configurazione): 16 MiB di
+default, consentito da 256 KiB a 64 MiB. Un valore più grande vale 64 MiB,
+uno più piccolo 16 MiB. Vale dal prossimo avvio dell'accesso GUI remoto.
 Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
 Questo interruttore non abilita mai la console Linux via admin PRP: si

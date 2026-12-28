@@ -25,7 +25,8 @@ RECORD_KINDS = ('DATA', 'FILE')
 # field code -> user DB key (userdb_meta.FIELDS); fixed, extended only by appending. E/I/G are reserved:
 # E-mail and info only with a release per partner (later), G last seen (planned). Unknown codes are ignored.
 CODES = {'N': 'name', 'Q': 'qth', 'L': 'loc', 'Z': 'zip', 'D': 'land', 'H': 'home_bbs', 'W': 'http',
-         'T': 'typ', 'S': 'software'}
+         'T': 'typ', 'S': 'software',
+         'A': 'axip_reported'}          # PRIO 122 S2 (bbs_netx.md 2.5): appended; only the sender's own record
 KEYS = {v: k for k, v in CODES.items()}
 RESERVED_CODES = frozenset('EIG')
 RANKS = 'MUWCFRBAKI'                # = userdb_meta.RANKS (kept here so the codec needs no UserDB import)

@@ -40,7 +40,7 @@ python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # PRP-Login 
 python3 PoPT.py --set-password MD1NOD --for sys --password-stdin    # SYS-Login (getrennt, N169)
 python3 PoPT.py --add-port KISSTCP,127.0.0.1,10093                  # Port 1: Funk über Dire Wolf
 ```
-Mit GUI: Menüleiste › Einstellungen › Einrichtung & Assistenten … (Port-Assistent u. a.). Als Dienst:
+Mit GUI: Menüleiste › Assistenten › Einrichtung & Assistenten … (Port-Assistent u. a.). Als Dienst:
 `doc/Scripts/popt.service` (Kopf der Datei: Installation nach `/opt/popt`, eigener Benutzer).
 
 ## 3. Ports

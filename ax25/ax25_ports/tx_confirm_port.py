@@ -17,6 +17,11 @@ A link without on_frame_transmitted (before DEV-AX25 built it) gets nothing, wit
 set as frame.tx_frame_id before the write, so the link can tell which of its frames it was: an id means exactly
 one call will come for it ('ptt' or 'none'); None means none will come (today's behaviour for that frame).
 
+R79 S2: parm_tx_confirm == 'gpio' takes the end of the transmission from the radio's PTT line on a GPIO input
+(poptGPIO/ptt_confirm.py, edge_service.edge_ptt_changes): no managed Dire Wolf needed, also another TNC. Not when the
+port's managed Dire Wolf keys the PTT through GPIO itself (it drives that pin; its '-d o' lines are the source then).
+A PTT input the core refused, gave up or dropped (flood): no confirmation ('off', today's behaviour).
+
 Only when parm_tx_confirm == 'ptt' (new KISS ports from R42; old configs without the key: 'off'), half duplex
 (parm_kiss_F_Duplex off) and the instance writes the PTT lines. Only the frames of the port's own KISS channel
 (a multi channel slave writes through its master: no confirmation for it in stage 1). Never blocks, never sends
@@ -30,6 +35,7 @@ from cfg.logger_config import logger
 
 TX_CONFIRM_OFF = 'off'
 TX_CONFIRM_PTT = 'ptt'
+TX_CONFIRM_GPIO = 'gpio'        # R79 S2
 TX_CONFIRM_MAX_MAP = 512        # frame_id -> link entries kept at most (the tracker holds 256 at most)
 
 
@@ -46,9 +52,9 @@ class TxConfirmPortMixin:
         """ '' if the port should confirm, else why not (DEBUG) """
         cfg = getattr(self, '_port_cfg', None) or {}
         mode = str(cfg.get('parm_tx_confirm', TX_CONFIRM_OFF) or TX_CONFIRM_OFF).strip().lower()
-        if mode != TX_CONFIRM_PTT:
+        if mode not in (TX_CONFIRM_PTT, TX_CONFIRM_GPIO):
             return f"parm_tx_confirm={mode}"
-        if not cfg.get('parm_ext_instance', ''):
+        if mode == TX_CONFIRM_PTT and not cfg.get('parm_ext_instance', ''):
             return 'no managed instance'
         if cfg.get('parm_kiss_F_Duplex', 0):
             return 'full duplex'
@@ -66,6 +72,10 @@ class TxConfirmPortMixin:
         why = self._txc_wanted()
         if why:
             logger.debug(f"Port {self.port_id}: no TX confirmation ({why})")
+            return
+        mode = str(self._port_cfg.get('parm_tx_confirm', '') or '').strip().lower()
+        if mode == TX_CONFIRM_GPIO:
+            self._txc_start_gpio()
             return
         name = self._port_cfg.get('parm_ext_instance', '')
         try:
@@ -92,6 +102,41 @@ class TxConfirmPortMixin:
             self._txc = None
             return
         logger.info(f"Port {self.port_id}: TX confirmation on (PTT lines of instance '{name}')")
+
+    def _txc_start_gpio(self):
+        """ R79 S2: the tracker reads the port's PTT input (edge_service); refused or no input: no confirmation """
+        try:
+            from poptGPIO.edge_service import edge_ptt_changes, ptt_source
+            from poptGPIO.ptt_confirm import GpioTxConfirm
+            if ptt_source(self._port_cfg) != TX_CONFIRM_GPIO:
+                logger.info(f"Port {self.port_id}: no TX confirmation (PTT GPIO input not used, see the setup check)")
+                return
+            if self._txc_dw_keys_gpio():
+                logger.warning(f"Port {self.port_id}: no TX confirmation from the PTT GPIO input: the managed Dire "
+                               f"Wolf keys the PTT through GPIO itself (use 'PTT of Dire Wolf')")
+                return
+            port_id = self.port_id
+            tracker = GpioTxConfirm(lambda since: edge_ptt_changes(port_id, since),
+                                    channel=int(self._port_cfg.get('parm_kiss_channel', 0) or 0),
+                                    name=f"port {self.port_id}")
+            self._txc_ids = itertools.count(1)
+            self._txc_map = {}
+            self._txc_detach = None
+            self._txc = tracker
+        except Exception as ex:
+            logger.warning(f"Port {self.port_id}: TX confirmation not started: {ex!r}")
+            self._txc = None
+            return
+        logger.info(f"Port {self.port_id}: TX confirmation on (PTT GPIO input)")
+
+    def _txc_dw_keys_gpio(self) -> bool:
+        """ does the port's managed Dire Wolf key the PTT through GPIO (conf written by PoPT: gen ptt_type)? """
+        name = self._port_cfg.get('parm_ext_instance', '')
+        if not name:
+            return False
+        from cfg.popt_config import POPT_CFG
+        from poptGPIO.edge_service import dw_keys_ptt_gpio
+        return dw_keys_ptt_gpio(name, POPT_CFG.get_ext_process_cfg() or [])
 
     def _txc_stop(self):
         """ port closes: detach from the instance's log; the waiting frames get 'none' """

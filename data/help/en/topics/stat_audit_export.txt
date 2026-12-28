@@ -1,0 +1,17 @@
+# PoPT CLI help (stat_audit_export, en) - lines <= 79, see data/help/README.txt
+@short Statistics: running audit export into a file
+In the statistics window, area Audit, "File export ..." next to "Export
+CSV ..." opens the running audit export. It writes the event list and, if
+wanted, the log warnings continuously into data/logs/audit_export.log, e.g.
+for a program that reads the file. It is off by default, a config import does
+not switch it on. The setting only applies to the computer of the node and is
+taken over at once with "Save", the export then restarts.
+Write every: new lines are written at this interval (10-3600 s, default 60).
+File size before rotating: the file rotates at this size (16-65536 KiB,
+default 1024).
+Old files kept: this many rotated files stay, .1 to .n (1-9, default 3).
+Events: alarm and warning by default. Info only when needed, it gives many
+lines. Without a tick alarm and warning apply.
+Also write log warnings: also the log lines from WARNING up, cleaned, without
+addresses and passwords (default on).
+"Export CSV ..." exports the shown list once as a table.

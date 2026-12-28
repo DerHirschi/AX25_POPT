@@ -19,6 +19,7 @@ from core.routing.config import get_node_stations, get_own_calls, resolve_node_c
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
+import core.routing.param_doc as param_doc   # R78 arch_s2: the allowed form (as gui/routing/param_tips)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
@@ -38,9 +39,11 @@ from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
 WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
+WRAP_STAB = 300            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 LOCAL_TYP_NEXT = {'L': 'L+', 'L+': 'L-', 'L-': 'L'}    # button 'Type L / L+ / L-' of the local stations
 WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
@@ -122,7 +125,6 @@ class ConfigTab(ttk.Frame):
         side.pack(side=tk.RIGHT, fill=tk.Y, padx=4, pady=4)
         btn = ttk.Frame(side)
         btn.pack(side=tk.TOP, fill=tk.X)
-        self._build_stability(side)
         check = ttk.LabelFrame(side, text=s('rt_cfg_check'))
         check.pack(side=tk.TOP, fill=tk.BOTH, expand=True, pady=(6, 0))
         self._check = tk.Text(check, width=26, height=5, wrap=tk.WORD, font='TkFixedFont')
@@ -254,14 +256,13 @@ class ConfigTab(ttk.Frame):
         self._build_beacon(frame)
 
     def _build_stability(self, frame):
-        """ PRIO 96 9.2 (frame: the right column): routing.stability.mode and .trusted - shown to all, changed by a
-        local admin only (9.4), saved with the routing config like the other keys; the other stability keys stay in
-        the parameter list """
+        """ PRIO 96 9.2: routing.stability.mode and .trusted - shown to all, changed by a local admin only (9.4),
+        saved with the routing config like the other keys; the other stability keys stay in the parameter list.
+        PRIO 124 (user 28.12.): in the Autorouting tab below the filter - in the right column beside the save
+        buttons it looked like a part of every sub tab (IP ...); the parameter tab has no free height at 1280x720 """
         s = self._getTabStr
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=4)
-        # in the right column (save buttons, check list): the parameter tab has no free height at 1280x720 (RU/PL,
-        # +10 % fonts: 6-70 px too high below the boxes, 220 px too wide beside them); the check list gives way
-        box.pack(side=tk.TOP, fill=tk.X, pady=(6, 0))
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(4, 2))
+        box.pack(side=tk.TOP, fill=tk.X, pady=(4, 0))     # tight: 10 % wider fonts at 1280x720 (fit test)
         box.columnconfigure(1, weight=1)
         ttk.Label(box, text=s('rt_cfg_stab_mode')).grid(row=0, column=0, sticky='w', padx=2, pady=1)
         self._stab_modes = list(stab_model.MODES)
@@ -270,11 +271,12 @@ class ConfigTab(ttk.Frame):
         self._stab_mode.grid(row=0, column=1, sticky='w', padx=4)
         self._stab_mode.bind('<<ComboboxSelected>>', lambda _e: self._mark())
         info_icon(box, s('rt_cfg_stab_hint')).grid(row=0, column=2, sticky='e')
-        ttk.Label(box, text=s('rt_cfg_stab_trusted')).grid(row=1, column=0, columnspan=3, sticky='w', padx=2)
+        # label and entry on one row: the column below the filter has no height for a third (FR, 10 % fonts)
+        ttk.Label(box, text=s('rt_cfg_stab_trusted')).grid(row=1, column=0, sticky='w', padx=2, pady=1)
         self._stab_trusted = tk.StringVar(self)
         trace_owned(self, self._stab_trusted, 'write', lambda *_a: self._mark())
         self._stab_entry = ttk.Entry(box, textvariable=self._stab_trusted, width=20)
-        self._stab_entry.grid(row=2, column=0, columnspan=3, sticky='we', padx=2, pady=(0, 2))
+        self._stab_entry.grid(row=1, column=1, columnspan=2, sticky='we', padx=4, pady=1)
         self._stab_edit = stab_model.can_edit(ui_client_of(self._win))
         if not self._stab_edit:
             self._stab_mode.state(['disabled'])
@@ -317,6 +319,42 @@ class ConfigTab(ttk.Frame):
                 for widget in (label, spin):
                     Tooltip(widget, lambda k=key: am.help_text(k, POPT_CFG.get_guiCFG_language()))
                 self._audit[key] = var
+        self._build_stab_values(frame)
+
+    def _build_stab_values(self, frame):
+        """ R78 audit A8: the number settings of routing.stability (were in the config file only), beside the route
+        audit thresholds (the audit counts what they limit, 9.3). Like mode / trusted a local admin only (9.4);
+        saved with the routing config """
+        s = self._getTabStr
+        lang = POPT_CFG.get_guiCFG_language()
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(6, 2))
+        # under the threshold groups, two columns of five, rows without spacing (a third group column was too wide
+        # at 1280x720; UK with 10 % wider fonts was 9 px too high with the spacing of the groups above)
+        box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4, pady=(0, 2))
+        self._stab_values = {}          # stability key -> StringVar
+        half = (len(stab_model.VALUES) + 1) // 2
+        for index, key in enumerate(stab_model.VALUES):
+            line, col = index % half, 3 * (index // half)
+            low, high = stab_model.limits(key)
+            doc_key = stab_model.doc_key(key)
+            label = ttk.Label(box, text=param_doc.title(doc_key, lang), wraplength=WRAP_STAB, justify=tk.LEFT)
+            label.grid(row=line, column=col, sticky='w', padx=(2 + 10 * bool(col), 2))
+            var = tk.StringVar(self)
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
+            spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=6)
+            spin.grid(row=line, column=col + 1, padx=4)
+            ttk.Label(box, text=f'{low}…{high}').grid(row=line, column=col + 2, sticky='w')
+            param_tip(doc_key, label, spin)
+            if not self._stab_edit:
+                spin.state(['disabled'])
+                Tooltip(spin, s('rt_cfg_stab_ro'))
+            self._stab_values[key] = var
+
+    def _collect_stab_values(self) -> tuple:
+        """ ({key: number}, bad keys); nothing to check when the fields are read only """
+        if not self._stab_edit or not getattr(self, '_stab_values', None):
+            return {}, []
+        return stab_model.collect_values({key: var.get() for key, var in self._stab_values.items()})
 
     def _build_share(self, frame):
         """NETROM-107 (R48): several node programs behind one AXIP address - detection, lock, rechecks."""
@@ -676,8 +714,11 @@ class ConfigTab(ttk.Frame):
             ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
-        limits = ttk.LabelFrame(row, text=s('rt_auto_filter'), padding=6)
-        limits.pack(side=tk.LEFT, anchor='n', padx=8)
+        column = ttk.Frame(row)
+        column.pack(side=tk.LEFT, anchor='n', padx=8)
+        limits = ttk.LabelFrame(column, text=s('rt_auto_filter'), padding=6)
+        limits.pack(side=tk.TOP, fill=tk.X)
+        self._build_stability(column)       # PRIO 124: routing as a whole, not a part of every sub tab
         self._auto_vals = {}
         for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
@@ -701,13 +742,13 @@ class ConfigTab(ttk.Frame):
             lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
             param_tip(pt.auto_key(key), lock)
             self._auto_locks[key] = var
-        ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=380,
+        ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
         locator = POPT_CFG.get_guiCFG_locator()
-        self._auto_loc = ttk.Label(limits, wraplength=380, justify=tk.LEFT,
+        self._auto_loc = ttk.Label(limits, wraplength=WRAP_AUTO, justify=tk.LEFT,
                                    text=s('rt_auto_locator').format(loc=locator) if locator
                                    else s('rt_auto_no_locator'))
-        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(3, 0))
         if not locator:
             self._auto_loc.configure(foreground=palette(self)['wait'])
 
@@ -754,6 +795,8 @@ class ConfigTab(ttk.Frame):
         mode = stab.get('mode') if stab.get('mode') in self._stab_modes else 'observe'
         self._stab_mode.current(self._stab_modes.index(mode))
         self._stab_trusted.set(stab_model.trusted_text(cfg))
+        for key, text in stab_model.value_texts(cfg).items():
+            self._stab_values[key].set(text)
         for (src, dst), var in self._bridge.items():
             var.set(cfg['bridge'][src][dst])
         beacon = normalize_beacon_cfg(cfg.get('beacon'))
@@ -867,6 +910,7 @@ class ConfigTab(ttk.Frame):
             stab = cfg.setdefault('stability', {})
             stab['mode'] = self._stab_modes[max(0, self._stab_mode.current())]
             stab['trusted'] = stab_model.trusted_list(self._stab_trusted.get())
+            stab.update(self._collect_stab_values()[0])     # a bad value keeps the stored one (save is blocked)
         for (src, dst), var in self._bridge.items():
             cfg['bridge'][src][dst] = bool(var.get())
         beacon = cfg.setdefault('beacon', normalize_beacon_cfg(None))
@@ -1008,12 +1052,18 @@ class ConfigTab(ttk.Frame):
         if audit_bad:
             names = ', '.join(self._getTabStr(am.label_key(key)) for key in audit_bad)
             text.insert(tk.END, self._getTabStr('rt_audit_invalid').format(keys=names) + '\n', ERROR)
+        stab_bad = self._collect_stab_values()[1]
+        if stab_bad:
+            names = ', '.join(param_doc.title(stab_model.doc_key(key), POPT_CFG.get_guiCFG_language())
+                              for key in stab_bad)
+            text.insert(tk.END, self._getTabStr('rt_audit_invalid').format(keys=names) + '\n', ERROR)
         srv_bad = self._collect_ip_servers()[2] if getattr(self, '_srv_vars', None) is not None else []
         if srv_bad:
             text.insert(tk.END, self._getTabStr('rt_ip_servers_invalid').format(keys=', '.join(srv_bad)) + '\n',
                         ERROR)
         text.configure(state=tk.DISABLED)
-        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad or srv_bad else ['!disabled'])
+        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad or stab_bad or srv_bad
+                             else ['!disabled'])
         return problems
 
     # ================================================================ links
@@ -1190,7 +1240,7 @@ class ConfigTab(ttk.Frame):
             return
         draft = self._collect()
         audit, audit_bad = self._collect_audit()
-        if audit_bad or self._collect_ip_servers()[2]:
+        if audit_bad or self._collect_stab_values()[1] or self._collect_ip_servers()[2]:
             self._run_check()
             return
         audit_old = self._audit_base

@@ -165,6 +165,21 @@ class TestTabs(unittest.TestCase):
         stab = tab._collect()['stability']
         self.assertEqual((stab['mode'], stab['trusted']), ('active', ['MD1AAA', 'MD2BBB']))
 
+    def test_config_stability_on_the_autorouting_page(self):
+        """PRIO 124 (user 28.12.): below the autorouting filter, not in the right column beside the save
+        buttons (there it looked like a part of every sub tab, IP ...)"""
+        tab = self.config(NS(origin='local', role='admin'))
+
+        def page(widget):
+            while widget.master is not tab._nb:
+                widget = widget.master
+                if widget is tab:
+                    return None
+            return widget
+        self.assertIsNotNone(page(tab._stab_mode))
+        self.assertIs(page(tab._stab_mode), page(tab._auto_loc))
+        self.assertIs(page(tab._stab_entry), page(tab._auto_loc))
+
 
 if __name__ == '__main__':
     unittest.main()

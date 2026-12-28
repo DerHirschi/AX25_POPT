@@ -27,7 +27,8 @@ class TestFields(unittest.TestCase):
             self.assertEqual(len(keys), len(set(keys)))
             self.assertTrue(all(not f['remote'] for f in wm.fields(area)))
         self.assertEqual(wm.area_title('sys', DE), 'System-Web')
-        self.assertEqual(wm.area_title('sys', 7), 'System web')
+        self.assertEqual(wm.area_title('sys', 1), 'System web')
+        self.assertEqual(wm.area_title('sys', 7), 'Web di sistema')    # R79 B7: cfg/string_tab_web_schema_tr
 
     def test_form_round_trip_is_unchanged(self):
         cfg = getNew_web_cfg()

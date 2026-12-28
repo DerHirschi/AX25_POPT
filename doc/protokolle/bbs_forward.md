@@ -401,6 +401,10 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
   (`DL`), a held mail of the regular forward, a BID only in the BID table. The passive forward itself never takes a
   second copy (`is_bid_in_db`). Code: `BBS.passive_held_copy`, `BBS.replace_passive_copy`,
   `BBSConnection._bid_wanted`; tests `tests/test_bbs_passive_held_original_p121.py`.
+- **Held mail in the message center** (PRIO 121, R78): the read facade gives a held mail in the shape of the other
+  folders (`msg`, `from_call`/`to_call`, `rx_time`), the hold fields stay. Before, the text (`body` of
+  `BBSHold.view`) never reached the preview. Code `bbs_center_facade._hold_item`; test
+  `tests/test_bbs_center_hold_text_p121.py`.
 - **Load:** port threads only copy frames into a bounded queue. The work is done in the BBS cycle (every 2 s).
 - **Counters:** the GUI (menu PMS/BBS > BBS settings > Passive forward) shows the totals "taken over" and "dropped"
   (`bbs_pf_stats` from `PassiveForward.stats()`, counters `rx_*` and `drop_*`). Single reasons are only in the
@@ -873,6 +877,27 @@ line first, bad line first); limits (51 lines, a line of 256, a non-ASCII line) 
 unchanged; header form; our R: line on top in the built forward header; a partner on the path left out; empty text
 after the cut refused; drafts keep it; the other ways unchanged.
 
+#### 3.15.1 R: lines of a received mail into the way table (KOORDINATION>BBS-202, JAGD_R_ZEILEN_R79)
+
+The way table (`fwdPaths`, `fwdNodes`; pn_auto_path 1/2) and the path check (`get_pathlist_fm_header`) read the R:
+lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
+
+- only lines that start with `R:` (any case); the address is the first field with `@` (`@:` or BPQ `2620@`), never
+  an `@` later in the line; upper case; no hop without a call; a box that stamps twice in a row counts once;
+- the way table takes at most `HOPS_MAX` (30) hops of a mail, the path check all of them;
+- `lastUpdate` is the time of the newest R: line (UTC), never later than now, without one the arrival; a way seen
+  again never moves its time back (an old mail arriving late does not make its old way the most current);
+- regions: the last two always at the end (`DEU.EU`), the call never in a region; a region over 10 characters
+  gives no regions; every value fits its MySQL column (node 10, Address 30, path 300, hops at most 30); an address
+  over 30 characters keeps the node with its call only and does not go into the user DB; a failed insert logs one
+  warning (throttled) and is never raised;
+- a mail whose R: lines hold the own box (a loop) teaches no way: the own box is never a node, never a destBBS and
+  never goes into the user DB;
+- K1: rows of older versions stay as they are (nothing deleted); the lookups compare calls in upper case and read
+  a way that is there in lower and upper case as one.
+
+Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`.
+
 ### 3.16 Order of the PN route choice: the direct partner before H rules (KOORDINATION, R68, spec first)
 
 Status: **built for R68** (`bbs_main._pn_lookup`, `_route_changed`; route_why reason `h_after_named`). Tests:
@@ -1173,6 +1198,65 @@ args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H addres
 
 - Tests: `tests/test_bbs_hold_reason_events_p119.py`.
 
+### 3.23 Kept settings stay valid (K1, MUSS, user 28.12. KOORDINATION>BBS-198/199)
+
+Binding for every new forward or routing automatic (PRIO 153/154, NETX, route audit):
+
+- Every forward and routing setting of an older version is taken over **unchanged** and stays usable: partner
+  config, call, BBS and H rules, `pn_auto_path`/`pn_fwd_auto_path`, `bl_dist_out`/`bl_dist_not_out`, topics,
+  BL groups, time windows, `route_auto`. No migration overwrites or deletes an old value; no old switch goes.
+  The sysop's rules always win over an automatic.
+- **Rule K1 – "missing" means "as before":** a new key that a kept config lacks counts as **off** (or as the
+  old behaviour), even when a new installation has it on from the factory. New installations and newly added
+  partners get the factory value **written explicitly**; so the loader tells "old, missing" (off) from "new, on"
+  without a version field. An import of an old config follows the same rule.
+- Helper `bbs/bbs_cfg_compat.py`: `new_key(cfg, key, old)` returns the value of `key` or `old` when it is missing;
+  `factory_new_partner(cfg)` / `factory_new_install(cfg)` write the factory values of all new keys. Each new key
+  is listed once in `bbs_cfg_compat.NEW_KEYS` with its old and its factory value and the stage that brought it.
+- Keys so far (see the stage): `wp_out` (T1, old `off`, factory `off`), `wp_out_interval` (T1, old `daily`,
+  factory `daily`). Later: `pn_back_route`, `pn_region_lookup`, `fwd_tiebreak`, `pn_reroute_on_refuse`,
+  `wp_server` (old off, factory on, with a one-time sysop note after the update), `bl_region_out`,
+  `bl_transit`, `pn_auto_path_max_age_d` (sketch 4.4).
+- **Tests (MUSS):** a fixture of an older config (partners `MD1BBS`–`MD4BBS`, rules, AutoPath, `bl_dist_out`,
+  windows) loads and gives the same route choice as before for a fixed table of PN and bulletin cases while the
+  new keys are missing; load and save keep every old key and value; import old → new: missing keys off; a new
+  partner in a kept config gets the factory values written, the old partners not.
+
+### 3.24 Reachability profile and call window suggestion (PRIO 158, R80)
+
+Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATION>BBS-207, SECURITY>BBS-98. Code
+`bbs/bbs_fwd_reach.py` (pure), `BBS.note_fwd_reach` / `reach_profile` / `reach_apply` / `reach_decline` /
+`_fwd_reach_task`, `AutoConnTask._reach_note`. No protocol change: it only decides when we call a partner.
+
+- **Data:** every real connect try to a configured partner (`AutoConnTask`: reached = the forward started, failed =
+  the task ended before; a task that never went on air is not noted) and every forward session a partner opens
+  with us (reached). Starts held back by backoff, window, block or a switch are no try. One state per partner,
+  calendar hour (local time) and way (AXIP / radio / own node); reached wins over failed, so the number of tries
+  does not bend the profile. 8 weeks, at most 256 partners, `data/bbs/fwd_reach.json` (0600, atomic, at most
+  once a minute and at the end); a broken or too big file is set aside as `.bad`, the profile starts empty.
+  Partners no longer configured are dropped.
+- **Suggestion:** grid weekday x hour; only from 3 weeks and 60 observed hours, never for a partner reached 90 %
+  of the time; ONE call window in the block A format (3.14: over midnight, the part after midnight belongs to the
+  day it started) with >= 80 % reached inside and <= 20 % outside - the one covering the most reached minus failed
+  hours. A pattern that fits no single window gives none. Constants, no config.
+- **Taking it over** (`bbs.reach_apply(call, suggestion)`): the client names the suggestion by its key only; the core
+  computes the suggestion anew and refuses a key that is not the current one (SECURITY>BBS-98 MUSS 1). It writes
+  `conn_window`, `reach_window` (the window taken over) and `reach_probe = True` of that one configured partner
+  through the one save path (`apply_cfg`) and nothing else. `bbs.reach_decline` keeps that window quiet 91 days.
+  Both are admin and local_only, allowed to a remote admin (N172); network commands are audited by the facade.
+- **Weekly probe** (F3, MUSS 2): only while `reach_probe` is on and `conn_window == reach_window` (a window changed
+  by hand ends it); at most once a week per partner, the time kept in the file (also over a restart), the first
+  one drawn at random in the week. It passes the call window and nothing else: switches, pause, PMS mode, DX /
+  shutdown, port send limit, no connect, block, retry time, running session or connect, port limit and backoff
+  all hold. A probe counts for the profile.
+- **K1:** `reach_probe` / `reach_window` are new partner keys (`bbs_cfg_compat.NEW_KEYS`, `write_new=False`):
+  missing = off / nothing taken over; they are written only by taking a suggestion over.
+- **View:** BBS window (PRIO 120) › Betrieb › Partner, fourth view "Erreichbarkeit" (with A5). CLI for the sysop:
+  `FWDINFO <call> REACH [AXIP|RADIO|NODE]` (agreed WEB>BBS-18): weekday x hour, `#` good, `+` mixed, `.` bad,
+  `~` outside the call window, blank unknown; 7-bit, <= 79 columns, no address; read only.
+
+Tests: `tests/test_bbs_fwd_reach_p158.py`, `tests/test_bbs_fwd_reach_wiring_p158.py`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
@@ -1226,6 +1310,12 @@ not part of this specification; they change.
   then 20, 40, and at most 60 min (`BASE_S * 2 ** (k - 2)` up to `MAX_S`). The scheduler skips the partner until
   then (`popt_sched_tasker`, `BACKOFF.may_start`). A try that reaches the forward resets it (`BACKOFF.ok`). The
   log line says the failure count and the wait. At most 256 partners are kept (`KEYS_MAX`).
+  **Every automatic way** asks `BACKOFF.held(call)` (KOORDINATION>BBS-204, live log: tries every 5 min past "next
+  try not before 60 min"): the plan slot, the forward queue (`_exec_fwdQ_task`, mail waiting; skipped without an
+  error count), the MAIL beacon (`_beacon_fwd_blocker`: "connect script failed, waiting (backoff)"), every
+  `start_autoFwd` without `force`, and the planner's catch-up (history reason `backoff`). Only a start by hand
+  goes (`fwd_now` / "start forward", the planner's "run now", the scheduler's manual start). The 1st failure
+  waits for the plan only, so its log line has no "next try" (wanted).
 - Mails after an abort or a refusal:
   - A mail counts as done only after the partner accepted it (`+` and sent completely). `-` means the partner
     already has it.

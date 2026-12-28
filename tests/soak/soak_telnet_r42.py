@@ -4,9 +4,9 @@ the real TelnetServer and security hook, many clients at once for about an hour 
 QUIT, connections that vanish (RST, FIN, during the login), the same call twice, floods without reading, PRP
 frames and binary data over Telnet.
 
-Not part of the normal run (no test_ prefix). Start:
-    suite.sh tests.soak_telnet_r42                       (ws; SOAK_MINUTES default 62)
-    SOAK_MINUTES=2 python3 -m unittest tests.soak_telnet_r42   (short local check)
+Not part of the normal run (tests/soak/: no package, discover never finds it; TESTWACHE-113). Start:
+    suite.sh tests.soak.soak_telnet_r42                     (ws; SOAK_MINUTES default 62)
+    SOAK_MINUTES=2 python3 -m unittest tests.soak.soak_telnet_r42  (short local check)
 
 Every QUIET_EVERY seconds the clients pause; then the port must be empty (no session, virtual station, reserved
 call, AX.25 connection, pending job) and threads and file descriptors must be back at the start values. During

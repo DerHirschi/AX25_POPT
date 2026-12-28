@@ -21,6 +21,7 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import copy
 import logging
 import re
 import threading
@@ -44,6 +45,7 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
+from bbs.bbs_service_mail import is_service_address
 from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state, r_block, r_header, R_LINES_MAX, \
     R_LINE_CHARS, header_r_lines
 from bbs import bbs_mail_beacon as mail_beacon
@@ -96,6 +98,17 @@ def _fixed_axip(add):
     if not host or not 0 < port < 65536:
         return None
     return host, port
+
+
+def _fwd_backoff_held(call) -> bool:
+    """ KOORDINATION>BBS-204: the backoff of the connect script (R63 b, bbs/bbs_fwd_backoff.py) holds call """
+    from bbs.bbs_fwd_backoff import BACKOFF
+    return BACKOFF.held(call)
+
+
+# PRIO 158: the way of a forward session (bbs_fwd_partner.conn_way) -> the way of the reachability profile
+_REACH_WAY = {'AXIP': 'a', 'TELNET': 'a', 'PORT': 'r', 'LOCAL': 'n', 'L4': 'n'}
+
 
 class BBS:
     def __init__(self, port_handler):
@@ -180,6 +193,7 @@ class BBS:
         self._status                = BBSStatus()
         self._speed_store_on        = True
         self._fwdneg_persist        = True      # PRIO 127 a F4: drafts and results in bbs_fwdneg.json
+        self._service_persist       = True      # NETX S1: service folder and partner SIDs in the BBS data folder
         self._speed_load()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
@@ -463,6 +477,9 @@ class BBS:
         self._save_bbs_statistic()
         self._step('speed_store', self._speed_store_flush, True)
         self._step('fwdneg_store', self._fwdneg_flush)
+        reach = self.__dict__.get('_fwd_reach')
+        if reach is not None:
+            self._step('fwd_reach_store', reach.save, True)
 
     # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
     # and writes the file (tests building one without it never touch the data folder)
@@ -594,7 +611,9 @@ class BBS:
         return (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
+                ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
+                ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
+                ('net_data', self._net_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
 
@@ -854,6 +873,253 @@ class BBS:
             return False
         until = net_data.decline_until() if state == 'declined' else None
         return bool(db.bbs_net_hint_set(kind, subject, state, until, text))
+
+    # NETX S1 (bbs_netx.md 3.9.1): service intake (NETX@ / WP@ the own box) and the SID of each partner
+    def get_service_mail(self):
+        """ the service folder (bbs_service_mail.ServiceMail); None for a BBS built without __init__ (tests):
+            then a service mail is stored as before """
+        service = self.__dict__.get('_service_mail')
+        if service is None and self.__dict__.get('_service_persist'):
+            from bbs.bbs_service_mail import ServiceMail
+            from cfg.constant import CFG_bbs_data_path
+            service = self._service_mail = ServiceMail(CFG_bbs_data_path)
+            service.register('WP', self._read_wp_pn)                # T1: WP PNs of partners, rank W
+        return service
+
+    def get_wp_in(self):
+        """ NETX T1 (bbs_netx.md 3.9.2): the WP reader; the user DB writes (wp_apply), else rows are only read """
+        wp_in = self.__dict__.get('_wp_in')
+        if wp_in is None:
+            from bbs.bbs_wp_in import WpIn
+            wp_in = self._wp_in = WpIn(own_calls=self._wp_own_calls(), apply=self._wp_apply_fnc())
+        return wp_in
+
+    def _wp_own_calls(self) -> list:
+        """ userdb_sync.md 5.2 rule 0: the BBS call, every station and port call - never changed by WP """
+        calls = [str((self._pms_cfg or {}).get('user', '') or '')]
+        try:
+            from core.routing.config import get_own_calls
+            calls += get_own_calls(POPT_CFG)
+        except Exception:       # noqa: BLE001 - no station config (tests, early start): the BBS call still counts
+            pass
+        return calls
+
+    def _wp_apply_fnc(self):
+        try:
+            user_db = self.get_userDB()
+        except Exception:       # noqa: BLE001 - no user DB: the WP lines are only read and counted
+            return None
+        fnc = getattr(user_db, 'wp_apply', None)
+        return fnc if callable(fnc) else None
+
+    def _read_wp_pn(self, record: dict):
+        """ the WP reader of the service intake: the partner counts for WP out 'auto' (3.9.4), then rank W """
+        from bbs.bbs_wp_in import is_wp_sender
+        if is_wp_sender(record):                    # SECURITY>BBS-96: a user's PN to WP never counts for 'auto'
+            self.get_wp_out().note_rx(record.get('partner', ''))
+        return self.get_wp_in().read_pn(record)
+
+    # NETX T1 (bbs_netx.md 3.9.4): WP out per partner off / on / auto
+    WP_OUT_EVERY_S = 3600
+
+    def get_wp_out(self):
+        wp_out = self.__dict__.get('_wp_out')
+        if wp_out is None:
+            from bbs.bbs_wp_out import WpOut
+            from cfg.constant import CFG_bbs_data_path
+            wp_out = self._wp_out = WpOut(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
+        return wp_out
+
+    # PRIO 158 (bbs/bbs_fwd_reach.py): reachability profile per partner -> a call window suggestion
+    FWD_REACH_EVERY_S = 600
+
+    def get_fwd_reach(self):
+        reach = self.__dict__.get('_fwd_reach')
+        if reach is None:
+            from bbs.bbs_fwd_reach import FwdReach
+            from cfg.constant import CFG_bbs_data_path
+            reach = self._fwd_reach = FwdReach(CFG_bbs_data_path,
+                                               persist=bool(self.__dict__.get('_service_persist')))
+        return reach
+
+    def note_fwd_reach(self, call, ok: bool, way: str) -> bool:
+        """ one real try of a configured partner (AutoConnTask) or a forward session it opened; never raises """
+        try:
+            base = str(call or '').upper().split('-')[0]
+            if base not in (self._fwd_cfg or {}):
+                return False
+            return self.get_fwd_reach().note(base, ok, way)
+        except Exception as ex:         # noqa: BLE001 - the profile must never stop a forward
+            log_throttled(BBS_LOG, logging.ERROR, 'fwd_reach_note', self._logTag + f'reach: {ex!r}')
+            return False
+
+    @staticmethod
+    def reach_probe_on(cfg: dict) -> bool:
+        """ the weekly probe runs only for a partner whose call window is the adopted suggestion (F3): reach_probe
+            on and conn_window == reach_window (a window changed by hand ends it) """
+        from bbs.bbs_cfg_compat import new_key
+        adopted = new_key(cfg, 'reach_window')
+        if new_key(cfg, 'reach_probe') is not True or not adopted:
+            return False
+        return fwd_window.norm((cfg or {}).get('conn_window'))[0] == adopted
+
+    def reach_profile(self, call: str, way: str = '') -> dict:
+        """ PRIO 158: the profile of one configured partner for the BBS window / CLI / facade - times and counts only,
+            no address (SECURITY>BBS-98): {call, grid {n, k}, hours, reached, since, suggestion, conn_window,
+            adopted, probe} or {} for an unknown partner """
+        base = str(call or '').upper().split('-')[0]
+        cfg = (self._fwd_cfg or {}).get(base)
+        if not cfg:
+            return {}
+        from bbs.bbs_cfg_compat import new_key
+        reach = self.get_fwd_reach()
+        grid = reach.grid(base, way or None)
+        return {'call': base, 'way': way or '', 'grid': {'n': grid['n'], 'k': grid['k']}, 'hours': grid['hours'],
+                'reached': grid['reached'], 'since': grid['since'].timestamp() if grid['since'] else None,
+                'suggestion': reach.suggest(base, way or None),
+                'conn_window': fwd_window.norm(cfg.get('conn_window'))[0],
+                'adopted': new_key(cfg, 'reach_window'), 'probe': self.reach_probe_on(cfg)}
+
+    def reach_apply(self, call: str, key: str) -> tuple:
+        """ PRIO 158, SECURITY>BBS-98 MUSS 1: takes the CURRENT suggestion of a configured partner over - the window is
+            computed here anew, the caller only names it by its key. Writes conn_window, reach_window and reach_probe
+            of this one partner through the one save path (apply_cfg) and nothing else. -> (ok, reason) """
+        base = str(call or '').upper().split('-')[0]
+        if base not in (self._fwd_cfg or {}):
+            return False, 'unknown partner'
+        win = self.get_fwd_reach().check_key(base, key)
+        if win is None:
+            return False, 'not the current suggestion'
+        new = copy.deepcopy(POPT_CFG.get_BBS_cfg() or {})
+        entry = (new.get('fwd_bbs_cfg') or {}).get(base)
+        if not isinstance(entry, dict):
+            return False, 'unknown partner'
+        old = fwd_window.text(entry.get('conn_window')) or 'always'
+        entry['conn_window'] = dict(win)
+        entry['reach_window'] = dict(win)
+        entry['reach_probe'] = True
+        ok, errors, _pending = self.apply_cfg(new)
+        if not ok:
+            return False, f'not saved: {errors[:1]}'
+        BBS_LOG.info(self._logTag + f'reach: call window of {base} taken over from the suggestion: {old} -> '
+                                    f'{fwd_window.text(win)}, weekly probe on')
+        return True, ''
+
+    def reach_decline(self, call: str, key: str) -> bool:
+        base = str(call or '').upper().split('-')[0]
+        if base not in (self._fwd_cfg or {}):
+            return False
+        ok = self.get_fwd_reach().decline(base, key)
+        if ok:
+            BBS_LOG.info(self._logTag + f'reach: suggestion for {base} declined, quiet for 91 days')
+        return ok
+
+    def _fwd_reach_task(self, now=None):
+        """ every 10 min: drop partners no longer configured, the weekly probe outside an adopted window, save """
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_fwd_reach_next', 0):
+            return 0
+        self._fwd_reach_next = now + self.FWD_REACH_EVERY_S
+        reach, probed = self.get_fwd_reach(), 0
+        reach.keep_only(list(self._fwd_cfg or {}))
+        for call, cfg in list((self._fwd_cfg or {}).items()):
+            if not self.reach_probe_on(cfg) or fwd_window.conn_open(cfg, now):
+                continue
+            if not reach.probe_due(call, now):
+                continue
+            reason = self._auto_fwd_blocker(call, cfg, window=False)
+            if reason:
+                BBS_LOG.debug(self._logTag + f'reach probe {call}: not now ({reason})')
+                continue
+            reach.probe_done(call, now)
+            BBS_LOG.info(self._logTag + f'reach probe {call}: weekly try outside the call window')
+            if self.start_autoFwd(call, probe=True) is not None:
+                probed += 1
+                self.set_bbs_timeout(call)
+        reach.save()
+        return probed
+
+    def _netx_udb_on(self, _call: str) -> bool:
+        """ a PoPT partner with the NETX kind udb on gets no WP lines (3.7); the NETX switches come with S2 """
+        return False
+
+    def _wp_out_task(self, now=None):
+        """ once an hour: a WP mail to every partner that is due (at most one a day each) """
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_wp_out_next', 0):
+            return 0
+        self._wp_out_next = now + self.WP_OUT_EVERY_S
+        rows_fnc = None
+        try:
+            rows_fnc = getattr(self.get_userDB(), 'wp_rows', None)
+        except Exception:       # noqa: BLE001 - no user DB: nothing to send
+            rows_fnc = None
+        if not callable(rows_fnc):
+            return 0
+        wp_out, sent = self.get_wp_out(), 0
+        for call, pcfg in dict(self._fwd_cfg or {}).items():
+            if not wp_out.due(call, pcfg, now, netx_udb=self._netx_udb_on(call)):
+                continue
+            try:
+                sent += bool(self._wp_out_one(wp_out, rows_fnc, call, pcfg, now))
+            except Exception as ex:     # noqa: BLE001 - one partner never stops the others
+                log_throttled(BBS_LOG, logging.ERROR, f'wp_out_{call}', self._logTag + f'WP out to {call}: {ex!r}')
+        return sent
+
+    def _wp_out_one(self, wp_out, rows_fnc, call: str, pcfg: dict, now: float) -> bool:
+        from bbs.bbs_wp_out import LINES_MAX, SUBJECT
+        cursor = wp_out.cursor(call)
+        rows, new_cursor = rows_fnc(cursor, LINES_MAX)
+        lines = wp_out.lines(rows)
+        if not lines:
+            if new_cursor != cursor:
+                wp_out.sent(call, new_cursor, wp_out.get(call).get('last', 0))      # only the cursor moves
+            return False
+        partner_at = submit.full_address(call, str(self._pms_cfg.get('user', '') or ''),
+                                         partner_regio=str(pcfg.get('regio', '') or ''))
+        if not partner_at:
+            log_throttled(BBS_LOG, logging.WARNING, f'wp_out_addr_{call}',
+                          self._logTag + f'WP out to {call}: no H address of the partner (regio), not sent')
+            return False
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type='P', sender='WP', sender_bbs=str(self._own_bbs_address), receiver='WP',
+                            recipient_bbs=partner_at, subject=SUBJECT, flag='S+',
+                            msg=('\r'.join(lines) + '\r').encode('ascii', 'replace')))
+        mid = self.new_msg(out_msg)         # a machine mail: no footer
+        if not mid or not self.add_local_msg_to_fwd_by_id(mid, fwd_bbs_call=call):
+            BBS_LOG.error(self._logTag + f'WP out to {call}: mail not queued (MID {mid})')
+            return False
+        wp_out.sent(call, new_cursor, now)
+        BBS_LOG.info(self._logTag + f'WP out to {call}: {len(lines)} line(s) queued (MID {mid})')
+        return True
+
+    def note_wp_bulletin(self, msg: dict, partner: str) -> bool:
+        """ a bulletin to WP stored from the forward session of a configured partner (3.9.2, rank B) """
+        if str(partner or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
+            return False
+        return self.get_wp_in().read_bulletin(msg, partner)
+
+    def get_partner_sid(self):
+        store = self.__dict__.get('_partner_sid')
+        if store is None:
+            from bbs.bbs_partner_sid import PartnerSid
+            from cfg.constant import CFG_bbs_data_path
+            store = self._partner_sid = PartnerSid(CFG_bbs_data_path,
+                                                   persist=bool(self.__dict__.get('_service_persist')))
+        return store
+
+    def note_partner_sid(self, call: str, software: str, version: str) -> bool:
+        """ a forward session read the SID of a configured partner """
+        if str(call or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
+            return False
+        return self.get_partner_sid().note(call, software, version)
+
+    def _service_mail_task(self):
+        service = self.__dict__.get('_service_mail')
+        if service is None:
+            return
+        service.run()
+        service.cron()
 
     def _passive_fwd_task(self):
         passive = getattr(self, '_passive_fwd', None)
@@ -1748,6 +2014,12 @@ class BBS:
             return 'no partner'
         if not cfg.get('fwd_on_beacon', False):
             return 'forward on beacon off'
+        return self._auto_fwd_blocker(call, cfg, window=True)
+
+    def _auto_fwd_blocker(self, call: str, cfg: dict, window: bool = True) -> str:
+        """ '' if an automatic forward start may connect `call` now, else the reason. window=False only for the
+            weekly reachability probe (PRIO 158): it passes the call window and nothing else (SECURITY>BBS-98
+            MUSS 2: switches, block, backoff, shutdown / DX stop and port send limits all hold) """
         if not self.is_fwd_enabled():
             return 'forward paused'
         if not self._pms_cfg.get('enable_fwd', True):
@@ -1761,12 +2033,14 @@ class BBS:
             return 'no outgoing connect'
         if not self.outgoing_calls_on():
             return 'outgoing calls off'
-        if not fwd_window.conn_open(cfg):
+        if window and not fwd_window.conn_open(cfg):
             return 'outside the call window'
         if self._st().is_blocked(call):
             return 'blocked by the sysop'
         if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
             return 'waiting for the retry time'
+        if _fwd_backoff_held(call):
+            return 'connect script failed, waiting (backoff)'       # KOORDINATION>BBS-204
         if self._is_bbs_connected(call) or self._is_bbs_connected(str(cfg.get('dest_call', '') or '')):
             return 'already connected'
         if self._autoconn_running(call):
@@ -2282,9 +2556,22 @@ class BBS:
             except Exception as ex:
                 log_throttled(BBS_LOG, logging.ERROR, 'sys_pn_write', self._logTag + f'System PN to {call}: {ex!r}')
 
+    def _service_user_local(self, msg: dict, log_tag: str, mid) -> bool:
+        """ NETX S1 (bbs_netx.md 3.9.1): a PN that would stay here for a service user (NETX, WP) is never stored -
+            every local way (import, message center, attachments, system PNs) ends here, not only check_address """
+        if str(msg.get('message_type', '')).upper() != 'P':
+            return False
+        user = is_service_address(msg.get('receiver', ''), '', '')        # this branch keeps it here: own box
+        if not user:
+            return False
+        BBS_LOG.warning(log_tag + f"Msg: {mid}: PN to the service user {user} of this box refused (only by forward)")
+        return True
+
     def _deliver_local_pn(self, call: str, topic: str, text: str):
         """ Like send_user_pn, but stored in this box only (the local branch of add_local_msg_to_fwd_by_id
             without the home BBS redirect and without the CC list). """
+        if is_service_address(call, '', ''):
+            raise ValueError(f'{call}: a service user takes mails only by forward (bbs_netx.md 3.9.1)')
         out_msg = GET_MSG_STRUC()
         out_msg.update(dict(
             message_type    = 'P',
@@ -2508,6 +2795,8 @@ class BBS:
         if self._is_fwd_local(msg=new_msg):
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
+                if self._service_user_local(new_msg, log_tag, mid):
+                    return False
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
                 # CLEANUP>BBS-12: an empty text or a DB error stores nothing; the GUI must not close as if sent
                 if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
@@ -2608,6 +2897,8 @@ class BBS:
         if self._is_fwd_local(msg=new_msg):
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
+                if self._service_user_local(new_msg, log_tag, mid):
+                    return None
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
                 if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
                     BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
@@ -3548,6 +3839,11 @@ class BBS:
                 if self._st().is_blocked(to_bbs_call):
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} forward blocked by the sysop.")
                     continue
+                if _fwd_backoff_held(to_bbs_call):
+                    # KOORDINATION>BBS-204: the connect script failed in a row, the next try waits (R63 b); before,
+                    # mail in the queue started a new try after every BBS timeout (5 min) past the backoff
+                    BBS_LOG.debug(log_tag + f"{to_bbs_call} connect script failed, next try after the backoff.")
+                    continue
                 if noConnect:
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} no outgoing connect. Skipping.")
                     continue
@@ -3735,6 +4031,7 @@ class BBS:
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:
             return None
+        self.note_fwd_reach(cfg.get('dest_call', ''), True, _REACH_WAY.get(conn_way(ax25_conn), 'r'))   # PRIO 158
         self._fwd_connections.append(conn)
         self._update_fwd_alarm()
         return conn
@@ -3817,8 +4114,9 @@ class BBS:
 
     ###################################
     # Auto FWD
-    def start_autoFwd(self, fwd_bbs: str, force: bool = False):
-        """ force: a start by the sysop (fwd_now), also outside the partner's call window (Block A) """
+    def start_autoFwd(self, fwd_bbs: str, force: bool = False, probe: bool = False):
+        """ force: a start by the sysop (fwd_now), also outside the partner's call window (Block A).
+            probe: the weekly reachability probe (PRIO 158) - passes the call window only """
         fwd_bbs_cfg = self._fwd_cfg.get(fwd_bbs, {})
         if not fwd_bbs_cfg:
             BBS_LOG.error(f"AutoFWD start: No cfg for {fwd_bbs}")
@@ -3826,8 +4124,13 @@ class BBS:
         if not force and not self.outgoing_calls_on():
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs}: outgoing calls switched off, no connect")
             return None
-        if not force and not fwd_window.conn_open(fwd_bbs_cfg):
+        if not force and not probe and not fwd_window.conn_open(fwd_bbs_cfg):
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
+            return None
+        if not force and _fwd_backoff_held(fwd_bbs):
+            # KOORDINATION>BBS-204: no automatic way past the backoff; the sysop's start (force) goes
+            BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs}: connect script failed, next try after the "
+                                        f"backoff")
             return None
         return self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 

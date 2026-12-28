@@ -9,6 +9,7 @@ UDB MD1*     пошук: не більше 20 позивних і кількіс
              не більше 10 пошуків за зʼєднання; записи з UDB PRIVAT ON
              не показуються
 UDB GET, UDB PRIVAT: див. HELP UDB англійською (лише на BBS PoPT)
+UDB GET лише через Telnet або AXIP, не через AX.25/NET/ROM
 Приклад:
   UDB MD1ABC
 @sysop

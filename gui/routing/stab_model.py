@@ -10,7 +10,10 @@ part of the routing config (routing.stability); changing them is for a local adm
 """
 from collections.abc import Mapping
 
+from core.routing.config import STABILITY_LIMITS, normalize_stability_cfg
+
 MODES = ('off', 'observe', 'active')
+VALUES = tuple(STABILITY_LIMITS)    # R78 audit A8: the number keys, on the page 'route audit' (a local admin only)
 SUSPECT = ('tnn64', 'p3', 'p4', 'p5')
 TIP_KEYS = SUSPECT + ('out_refused', 'flood', 'hold_unreach', 'hold_s')
 DOWN = '↓'
@@ -106,3 +109,37 @@ def trusted_list(text: str) -> list:
         if call and call not in out:
             out.append(call)
     return out
+
+
+def doc_key(key: str) -> str:
+    """ param_doc key of a number setting (label, tooltip) """
+    return f'stability.{key}'
+
+
+def limits(key: str) -> tuple:
+    """ (low, high) of a number setting """
+    return tuple(STABILITY_LIMITS[key][1:])
+
+
+def value_texts(cfg) -> dict:
+    """ widget texts of the number settings of routing.stability (stored values, normalized) """
+    stab = normalize_stability_cfg(dict(_map(_map(cfg).get('stability'))))
+    return {key: str(stab[key]) for key in VALUES}
+
+
+def collect_values(values: dict) -> tuple:
+    """ form texts -> ({key: number} of the good ones, keys with a bad value). A bad value (no whole number or
+        outside the limits) is not clamped, as on the route audit thresholds: the admin sees it, nothing is saved """
+    good, bad = {}, []
+    for key in VALUES:
+        low, high = limits(key)
+        try:
+            number = int(str((values or {}).get(key, '')).strip())
+        except ValueError:
+            bad.append(key)
+            continue
+        if low <= number <= high:
+            good[key] = number
+        else:
+            bad.append(key)
+    return good, bad

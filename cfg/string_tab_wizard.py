@@ -192,11 +192,11 @@ _DE_EN_NL = {
     'wz_res_backup': ('Sicherung der bisherigen Einstellungen: {}', 'Backup of the previous settings: {}',
                       'Back-up van de vorige instellingen: {}'),
     'wz_res_no_port_id': ('Kein freier Port-Platz', 'No free port slot', 'Geen vrije poortplaats'),
-    'wz_done_next': ('Tipp: Weitere Ports und Baken richtest du unter Einstellungen › Einrichtung & Assistenten '
+    'wz_done_next': ('Tipp: Weitere Ports und Baken richtest du unter Assistenten › Einrichtung & Assistenten '
                      'ein – dort prüft PoPT auch deine Einrichtung.',
-                     'Tip: set up more ports and beacons under Settings › Setup & assistants – PoPT also checks '
+                     'Tip: set up more ports and beacons under Assistants › Setup & assistants – PoPT also checks '
                      'your setup there.',
-                     'Tip: meer poorten en bakens stel je in onder Instellingen › Instelling & assistenten – daar '
+                     'Tip: meer poorten en bakens stel je in onder Assistenten › Instelling & assistenten – daar '
                      'controleert PoPT ook je instelling.'),
     # ------------------------------------------------------------ W2 add a port
     'wz_pw_title': ('Port hinzufügen', 'Add a port', 'Poort toevoegen'),
@@ -541,9 +541,9 @@ _DE_EN_NL = {
                         'Een baken is een korte tekst die PoPT op vaste tijden als UI-pakket uitzendt – '
                         'bijv. je roepnaam, je QTH en hoe men je bereikt.'),
     'wz_bw_port': ('Port', 'Port', 'Poort'),
-    'wz_bw_no_port_info': ('Es gibt noch keinen Port. Richte zuerst einen Port ein (Einstellungen › Port-Assistent).',
-                           'There is no port yet. Set up a port first (Settings › Port assistant).',
-                           'Er is nog geen poort. Stel eerst een poort in (Instellingen › Poort-assistent).'),
+    'wz_bw_no_port_info': ('Es gibt noch keinen Port. Richte zuerst einen Port ein (Assistenten › Port-Assistent).',
+                           'There is no port yet. Set up a port first (Assistants › Port assistant).',
+                           'Er is nog geen poort. Stel eerst een poort in (Assistenten › Poort-assistent).'),
     'wz_err_bw_no_port': ('Ohne Port kann keine Bake laufen.', 'A beacon needs a port.',
                           'Zonder poort kan er geen baken lopen.'),
     'wz_bw_call_title': ('Mit welchem Rufzeichen?', 'With which call?', 'Met welke roepnaam?'),
@@ -1233,11 +1233,11 @@ _DE_EN_NL = {
     'wz_tn_node': ('Node-Rufzeichen', 'Node call', 'Node-roepnaam'),
     'wz_tn_node_existing': ('Station vom Typ NODE', 'Station of type NODE', 'Station van het type NODE'),
     'wz_tn_node_none': ('Es gibt noch keinen Node. Lege ihn zuerst mit dem Node-Assistenten an '
-                        '(Einstellungen › Einrichtung & Assistenten).',
+                        '(Assistenten › Einrichtung & Assistenten).',
                         'There is no node yet. Set it up first with the node assistant '
-                        '(Settings › Setup & assistants).',
+                        '(Assistants › Setup & assistants).',
                         'Er is nog geen knooppunt. Maak het eerst aan met de node-assistent '
-                        '(Instellingen › Inrichting & assistenten).'),
+                        '(Assistenten › Inrichting & assistenten).'),
     'wz_tn_ports_title': ('Welcher TNN-Port ist welcher PoPT-Port?', 'Which TNN port is which PoPT port?',
                           'Welke TNN-poort is welke PoPT-poort?'),
     'wz_tn_ports_help': ('TNN und PoPT zählen die Ports verschieden. Ein falscher Port sendet auf der falschen '

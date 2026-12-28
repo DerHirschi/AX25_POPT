@@ -93,6 +93,10 @@ Digipeater ALIAS (probably CALL) audio level = N(M/S) ...           heard from a
 
 - `K` channel, `S` subchannel/slicer as Dire Wolf writes it. In the capture `[0.1]`–`[0.4]`, mostly `[0.2]`.
 - The head pattern is `_MON_RE` of `tx_confirm.py` plus a leading `^\[([0-9]{1,2})\.([0-9]{1,2})\] `.
+- With `-T fmt` Dire Wolf writes its time before `]`: `[0.2 12:34:56] SRC>DST…:`, also `[0L 12:34:56]`. The
+  level line has no time. PoPT accepts a space and 1–40 printable ASCII characters without `]`
+  (`ext_const.DW_HEAD_TIME`; `fmt` is a strftime format, so only this shape is fixed) and keeps its own clock.
+  Without it a station with `-T` gave no sample at all (capture of 28.12.; `tests/test_dw_head_time_r79.py`).
 - Lines `[KL]`, `[KH]` (sent) and `[ig]` (IGate) are not receive lines.
 
 ### 3.3 Lines between L and R
@@ -157,8 +161,8 @@ Unable to send FX.25.  Falling back to regular AX.25.
   - Reading: `rx_stats(record)` gives `rx_level` (med/lo/hi/n), `rx_fec_share` and `rx_fec_n`.
   - Without `rx_part` (older peer_params) nothing is stored, and one INFO line says so.
   - A station heard only in UI frames gets a record too, with `links=0`.
-- **MH:** the last level and the last FEC kind per entry, volatile (not saved, not in retention). The MH asks
-  the facade (section 7); the MH itself is not changed.
+- **MH:** while PoPT runs, the MH list asks the facade (section 7) for the last level, FEC kind and decoder
+  share. Kept over a restart: section 5.1 (PRIO 162).
 - **Start and end:** `popt_core` calls `start_rx_quality` right after `create_ext_process` and
   `stop_rx_quality` at the end before the peer_params writer stops. The last part records are written that
   way; a failing stop does not stop the end.
@@ -166,6 +170,45 @@ Unable to send FX.25.  Falling back to regular AX.25.
   missing" (`-q h`), "FX.25 info missing" (`-q x`).
   - Each hint is shown at most once per hour per instance.
   - Hints are not written to the PoPT log, except when they change, at INFO level.
+
+### 5.1 Day values with the MH entry (PRIO 162)
+
+- **What:** per (call, port) of a port with `parm_ext_instance`, the MH entry gets `rxq` (DEV-Core, `MyHeard`).
+  Stations of other ports get nothing (`rxq` stays `None`).
+  ```
+  {'ts': last reception, 'last': last level, 'fec': last FEC kind (0/1/2), 'dec': decoder share % or None,
+   'days': [[date ordinal, med, min, max, frames, FX.25 frames, IL2P frames], ...] oldest first,
+   'sid': run of the last part, 'base': {date ordinal: day} the days before that run}
+  ```
+- **Day value:** `med` is the median of the level of **every frame** of that local day (the levels are int, the
+  aggregate counts them per value, so the median is exact; with an even number the lower middle one). `min` /
+  `max` are the lowest / highest level. FX.25 and IL2P frames are counted; the share of a period comes from the
+  counts.
+- **Decoder share:** of a frame, the decoders that got it (`|`, `:`, a digit, `+`) against the field length
+  (`_` and `.` not); `dec` is the mean over the last 10 frames in %. A field of one character (one decoder) or one
+  not understood gives no value. It is the measure of the MH stage (7.1): the level alone only tells whether the
+  audio level is set right.
+- **Hand-over:** `RxAggregate.take_days()` gives the entries changed since the last call with every day of this
+  run (the running day whole, a past day once more, then dropped). The MH (`MHList.put_rxq`, DEV-Core) merges a
+  part with `rx_quality.apply_rxq` under its lock, at its autosave and at the end:
+  - the same run (`sid`) replaces its days;
+  - a new run (PoPT restarted on the same day) keeps the stored day as `base` and adds its own: frames and counts
+    add up, the median is the mean of both medians weighted by frames (the single frames are not kept);
+  - kept are the last `parm_rxq_days` days (7–365, factory 90; MH setting); older days go;
+  - no MH entry yet: nothing is created (the MH makes entries from frames only); the value goes the next time;
+  - `apply_rxq` never raises; a broken stored value starts anew, a broken part changes nothing. A part without a
+    run mark (`sid`, a non-empty text) or without a valid day changes nothing either: with an empty `sid` the next
+    part of the run would count as a new run and add the day twice (CORE-374).
+- **When:** `RxQualityService.push_days()` hands the parts to `MHList.put_rxq` (given at the start:
+  `start_rx_quality(..., mh=...)`): with every flush (10 min), right before the MH autosave
+  (`core_setup.push_rx_days()` in `save_popt_data`) and at the end (`stop_rx_quality`, before the last save).
+  - Stored (`True`): the entry is clean, its past days are dropped from memory. A frame that came in while the
+    MH took the part keeps it dirty.
+  - Not stored (`False`: no MH entry yet, not a Dire Wolf port, a broken part) or `put_rxq` raised: it goes again
+    next time without a new frame; until then only today and yesterday are kept in memory.
+- **Size:** at most `RXQ_MAX_CALLS` entries with `rxq` (as in memory), 7 int per day. Deleting the MH entry
+  deletes its values; the MH trim takes them along.
+- **peer_params** keeps its 32 minute values (the course of the last hours); it is not changed.
 
 ## 6. Security: lines from the air
 
@@ -208,9 +251,23 @@ Formatting in `rx_quality_view` (Tk-free):
 - `fx25_hint`: at least 3 FX.25 frames in the kept samples while the own FX25TX is off.
 - `il2p_hint`: at least 3 IL2P frames since the start while the own IL2PTX is off.
 
+### 7.1 MH column "Signal" and day course (PRIO 162, `rx_quality_view`)
+
+- `mh_cell(live, stored, now)` → `{'text', 'sort', 'old'}`: stage, level and mark, e.g. `▆ 52 FX`; the live cell
+  of `ext.rx_cells` (now with `dec`) wins, else `rxq` of the MH entry (after a restart). Stage from the decoder
+  share: below 34 % `▂`, below 67 % `▄`, else `▆`; without a share only the level. No value: `''` (no dash).
+  `old`: from `rxq` and older than 24 h (shown grey).
+- `sort_rows(rows, key, reverse)`: by (stage, level); empty cells always last, in both directions.
+- `column_shown(port_cfgs, any_value, port_filter)`: the column is shown when a port has `parm_ext_instance` or a
+  row has a value; hidden while the list is filtered to a port without it.
+- `mh_tip_rows(summary, stored, live_dec, now)`: `detail_rows` plus decoder share, median of the day medians of
+  the last 7 days with frames, last reception.
+- `day_series(stored, now, days)`: (date ordinal, med, min, max, frames) oldest first, for the day course in the
+  station view and the port statistics (DEV-GUI-2).
+
 | Where | What | Owner |
 |---|---|---|
-| MH list | column "Pegel" (last level), mark `FX` / `IL2P`; column can be switched off, off by default (the table is 1195 px wide) | DEV-GUI-2 |
+| MH list | column "Signal" (7.1): stage, last level, mark `FX` / `IL2P`; shown only with a Dire Wolf port or a value | DEV-GUI (PRIO 162 S3) |
 | Station / UserDB | level median and range with n, FX.25 share, per port | DEV-GUI-2 |
 | Dire Wolf tab | instance hints of section 5 | DEV-Direwolf |
 | Hint with button | "MD1ABC sends FX.25 (n frames), own FX25TX of this port is off" (the same for IL2P) → button opens the setting; never switched by PoPT (decision 25.12.) | DEV-Direwolf (logic), DEV-GUI-2 (view) |
@@ -233,6 +290,7 @@ Formatting in `rx_quality_view` (Tk-free):
 
 ## 9. Open questions
 
-1. Order of the `Digipeater … audio level` lines against the receive line in a real capture (the guide shows the
-   form, the current capture drops them). Until confirmed, section 4 rule 4 applies.
+1. Answered 28.12.: in a second capture (about 24 h, live station, `-T`) every `Digipeater CALL audio level`
+   line stood right before its receive line (only the filler of 3.3 between), and `CALL` was always the last `*`
+   entry of the path. Section 4 rule 4 stays as it is.
 2. Test 8.7 (lines from the air) with a real Dire Wolf on a test host.

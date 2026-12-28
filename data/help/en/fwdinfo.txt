@@ -1,6 +1,7 @@
 # PoPT CLI help (fwdinfo, en) - lines <= 79 chars, see data/help/README.txt
 @short Forward partners of the mail box
 @syntax FWDINFO [STATUS [ALL|<call>]]
+@syntax FWDINFO <call> REACH [AXIP|RADIO|NODE]
 @see SP, SB, FWDNEG
 Lists the mail boxes this mail box forwards to: call, address, locator,
 distance and QTH from the User-DB, below that mails and data RX/TX per
@@ -8,3 +9,9 @@ partner.
 FWDINFO STATUS shows the forward state per partner: state, queue PN/BL,
 last and next forward, errors. The sysop also sees hold, the error reason
 and the last events.
+@sysop
+FWDINFO <call> REACH shows the sysop when the partner was reachable in the
+last 8 weeks: weekday x hour, # good, + mixed, . bad, ~ outside the call
+window. With enough data (3 weeks, 60 hours) a call window is suggested
+below. It is taken over only in the BBS window, never automatically. AXIP,
+RADIO or NODE show only that way.

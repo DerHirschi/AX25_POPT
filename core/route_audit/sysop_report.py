@@ -61,8 +61,9 @@ def boxes_of(sug, own: str = '') -> list:
         calls = [c for c in str(rp.get('path', '')).split(' > ')]
     elif sug.title_key == 'ra_s_b1a':
         calls = [p.get('dest')]
-    elif sug.title_key == 'ra_s_b1c':
-        calls = str(rp.get('via', '')).split(',')
+    elif sug.title_key == 'ra_s_b1c':        # PRIO 125: never the destination itself (a way to itself)
+        dest = _call(p.get('dest'))
+        calls = [c for c in str(rp.get('via', '')).split(',') if _call(c) != dest]
     elif sug.rule == 'B2':
         calls = [p.get('via')]
     else:

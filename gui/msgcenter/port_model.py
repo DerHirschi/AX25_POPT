@@ -85,7 +85,10 @@ class PortRead:
     off') or no answer within READ_WAIT_MS of the ask. After close() nothing comes any more (a closed window).
     One query at a time: the core lets a client have MAX_OPEN_QUERIES (2) slow queries open, shared by all
     windows of the process - the second stays for the others (the compose window's bbs.msg_save); refused as
-    busy, the same query goes again after RETRY_MS. A query that is not slow (bbs.center_status) answers at once. """
+    busy, the same query goes again after RETRY_MS. A query that is not slow (bbs.center_status) answers at once.
+    R78 TB-FG-1 (the remote GUI on a slow link): where the answer of a query_async reaches the window (its
+    collector polls the client) every read - the first one too - goes over core_query_async: the Tk thread never
+    waits for the network, the window shows 'loading ...' until done; only stand-ins without it take the old way. """
 
     def __init__(self, owner, widget, clock=time.monotonic):
         self._owner = owner
@@ -96,6 +99,7 @@ class PortRead:
         self._open = {}                 # token -> after id of its time-out: asked, not answered
         self._queue = deque()           # (token, name, args, answered) not sent yet
         self._current = None            # token of the query on its way
+        self._tickets = {}              # R78: token -> query_async ticket on its way
         self._retry_id = None
         self._in_next = False
         self._tree_out = False
@@ -113,6 +117,9 @@ class PortRead:
             self._cancel(after_id)
         self._open.clear()
         self._queue.clear()
+        for ticket in self._tickets.values():
+            ui_access.core_query_cancel(self._owner, ticket)
+        self._tickets.clear()
         self._current = self._retry_id = None
         if self._own_out:
             ui_access.core_query_cancel(self._owner, self._own_out)
@@ -133,6 +140,9 @@ class PortRead:
             if token not in self._open:
                 return                  # answered already, timed out or closed
             self._cancel(self._open.pop(token))
+            ticket = self._tickets.pop(token, 0)
+            if ticket:                  # timed out while its query_async is out: no late done, its place free
+                ui_access.core_query_cancel(self._owner, ticket)
             if self._current is token:
                 self._current = None
             if not self._closed:
@@ -142,6 +152,7 @@ class PortRead:
             self._next()
 
         def answered(ok, error, result):
+            self._tickets.pop(token, None)
             if not ok:
                 finish(None, str(error or '') or NO_ANSWER)
                 return
@@ -179,6 +190,16 @@ class PortRead:
                 if token not in self._open:
                     continue            # timed out while waiting
                 self._current = token
+                if bbs_async_snap._async_ok(self._owner):
+                    # R78 TB-FG-1: never wait in the Tk thread; 0 = not sent (no fall-back the old way, R69)
+                    ticket = int(ui_access.core_query_async(self._owner, name, answered, **args) or 0)
+                    if ticket > 0:
+                        if token in self._open:
+                            self._tickets[token] = ticket
+                            break
+                        continue        # its done came already (finish ran)
+                    finish(None, NO_ANSWER)
+                    continue
                 try:
                     job, reason = core_query_try(self._owner, name, answered, **args)
                 except READ_ERRORS as ex:

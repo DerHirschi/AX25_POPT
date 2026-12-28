@@ -21,6 +21,7 @@ import logging
 import re
 
 from bbs import bbs_cfg_check as chk
+from bbs.bbs_cfg_compat import factory_new_partner
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.default_config import getNew_BBS_FWD_cfg
 from cfg.log_helpers import log_throttled
@@ -136,6 +137,7 @@ def set_partner(cfg, spec: str, out=print) -> int:
         for field in chk.RUNTIME_PARTNER_FIELDS:
             entry.pop(field, None)
         entry.update(dest_call=call, fwd_mode='AUTO')
+        factory_new_partner(entry)      # K1 (bbs_forward.md 3.23): a new partner gets the new keys written
     else:
         entry = dict(getNew_BBS_FWD_cfg())
         entry.update(copy.deepcopy(partners[call]))

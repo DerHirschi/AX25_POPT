@@ -186,6 +186,17 @@ def error_answer(ex) -> tuple:
     return 500, {'error': 'RuntimeError', 'msg': 'internal error'}
 
 
+def _shown_plain(marks) -> bool:
+    """ SECURITY>GUI-2-20 KANN 1: did this answer go out plain without reveal - then it is marked secret like a
+    revealed one (the client never caches or logs it). R78 (KOORDINATION>CORE-166, GUI-2>KOORDINATION-259): read
+    from the gate that decided the answer (queries._mark), never decided a second time; no mark set or anything
+    odd counts as secret (fail-closed: a plain answer must never reach the client's query cache unmarked) """
+    try:
+        return marks.get('secret', True) is not False
+    except Exception:       # noqa: BLE001 - fail-closed: marked
+        return True
+
+
 def _secret(answer: dict, reveal: bool) -> dict:
     """ S4: a granted reveal answered without an error is unredacted - the client never caches or logs it.
     SECURITY>WEB-82: the mark is always there (False too) - a client takes an answer without it as secret """
@@ -604,27 +615,29 @@ class GuiApi:
         if way == 'query' and body.get('async', False) is not False:
             if body.get('async') is not True:
                 raise QueryRefused("'async' must be true or false")
+            marks = {}      # R78 (KOORDINATION>CORE-166): the secret mark from the gate that decided the answer
             kind, value = queries.submit_query(self.core, 'net', session.role, name, args, client=session.client_id,
-                                               reveal=reveal)
+                                               reveal=reveal, marks=marks)
             if kind == 'value':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
                 return self._sized_answer(login, name, _secret({'ok': True, 'value': value, 'version': version},
-                                                               reveal or self._shown_plain(session)))
+                                                               reveal or _shown_plain(marks)))
             return {'ok': True, 'job_id': value}        # job_done carries secret (core)
         if way == 'query':
+            marks = {}
             value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id,
-                                      reveal=reveal)
+                                      reveal=reveal, marks=marks)
             q = queries.QUERIES.get(name)
             if q is not None and q.kind == 'snapshot':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
                 return self._sized_answer(login, name, _secret({'ok': True, 'value': value, 'version': version},
-                                                               reveal or self._shown_plain(session)))
+                                                               reveal or _shown_plain(marks)))
             if q is not None and q.slow:
                 return {'ok': True, 'job_id': value}
             return self._sized_answer(login, name, _secret({'ok': True, 'value': value},
-                                                           reveal or self._shown_plain(session)))
+                                                           reveal or _shown_plain(marks)))
         job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id,
                                    reveal=reveal)
         return {'ok': True, 'job_id': job_id}
@@ -645,17 +658,6 @@ class GuiApi:
                 self._audit('secret_plain_session', call=call, ip=ip)
             return on
         return plain
-
-    def _shown_plain(self, session) -> bool:
-        """ SECURITY>GUI-2-20 KANN 1: did this answer go out plain without reveal (secret_gate.standing) - then it
-        is marked secret like a revealed one (the client never caches or logs it). Never raises """
-        try:
-            from core.ui_port import secret_gate
-            from core.ui_port.clients import registry
-            rec = registry(self.core).get(session.client_id)
-            return secret_gate.standing(rec, 'net', session.role) is not None
-        except Exception:       # noqa: BLE001 - unmarked: the answer itself was decided by the core
-            return False
 
     def _transport_plain(self) -> bool:
         """ PRIO 137 (secret_gate.standing): may this listener carry what an admin sees unredacted - TLS or

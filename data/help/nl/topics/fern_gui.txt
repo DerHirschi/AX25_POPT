@@ -64,11 +64,26 @@ schakelaar uit, een grens lager).
 bestanden en paden van deze computer gebruiken, met de rechten van PoPT, ook
 bestanden met wachtwoord-hashes en sleutels. Alleen inschakelen als het
 nodig is.
-Wachtwoorden en adressen toont de Fern-GUI verborgen (***). Een admin leest
-ze met "Tonen", hoogstens 30 keer per uur; elke keer staat in de audit. Met
+Wachtwoorden en adressen toont de Fern-GUI aan viewer en operator verborgen
+(***). Een admin ziet alles zoals hier op de computer, als de verbinding TLS
+heeft of van deze computer komt (of "Geheimen zonder TLS" aan is); anders
+leest hij een waarde met "Tonen", hoogstens 30 keer per uur, en elke keer
+staat in de audit. Wachtwoord-hashes en sleutels blijven altijd ***. Met
 "Wachtwoord opnieuw vragen" aan (standaard uit, --web-step-up) vraagt de
-Fern-GUI daarbij en bij gevoelige opdrachten het wachtwoord nog eens; dat
-geldt 10 minuten per login.
+Fern-GUI bij "Tonen" en bij gevoelige opdrachten het wachtwoord nog eens; dat
+geldt 10 minuten per login, ook voor de leesbare weergave van de admin.
+Daarna zijn de waarden weer verborgen tot het wachtwoord opnieuw wordt
+ingevoerd. Wordt voor een login de leesbare weergave van de admin mogelijk,
+dan staat dat één keer in de audit (secret_plain_session); dat betekent
+alleen dat de verbinding het toelaat, niet dat een waarde getoond werd.
+Verborgen delen toont het systeemschema als vak "verborgen".
+Zeer grote antwoorden: lange lijsten (MH, paden) komen per pagina, de
+Fern-GUI laadt ze na elkaar. Is een antwoord toch te groot, dan meldt ze
+"result too large" met de grootte; de verbinding blijft.
+De grens is web.gui.result_max (alleen in het configuratiebestand):
+standaard 16 MiB, toegestaan 256 KiB tot 64 MiB. Een grotere waarde telt als
+64 MiB, een kleinere als 16 MiB. Ze geldt vanaf de volgende start van de
+Fern-GUI-toegang.
 Elke rol wijzigt het eigen wachtwoord op afstand met het oude wachtwoord; de
 andere logins van hetzelfde account eindigen dan.
 Deze schakelaar geeft de Linux-console via PRP-admin nooit vrij: die gaat

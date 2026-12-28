@@ -27,6 +27,9 @@ ROUTING CHECK RECHECK <0..240>          Abstand der Nachprüfung in Min.
   (0 = automatisch: Fehlerfenster / Fehlerzahl, mind. Mindestabstand)
 ROUTING CHECK CYCLICGAP <0..86400>     eigener Abstand der zyklischen
   Prüfung in s (0 = Mindestabstand wie bisher)
+ROUTING CHECK LINKS + <call> ...       nur Wege über diese Links prüfen
+ROUTING CHECK LINKS - <call> ...       Links wieder herausnehmen
+ROUTING CHECK LINKS ALL                alle Links prüfen (Vorgabe)
 ROUTING BLOCK <ziel> <nachbar>           dorthin nicht über ihn routen
 ROUTING UNBLOCK <ziel> <nachbar>
 @sub AUTO

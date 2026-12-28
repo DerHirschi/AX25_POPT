@@ -89,8 +89,7 @@ class BBSGeneralSettings(SettingsTab):
         note.grid(row=row, column=0, columnspan=2, sticky='w')
         # R65 L7: wrap with the group's width (one line less in ru/uk: room for the mail footer line)
         web.bind('<Configure>', lambda e: note.configure(wraplength=max(200, e.width - 24)), add='+')
-        # UDB GET (PRIO 91 S3f): the right column has room (the left one is the higher, BBS-134)
-        self._check(web, 'udb_get_enabled', form['udb_get_enabled'], row + 1)
+        # UDB GET: moved to the user DB sync window (PRIO 122 S1, udbsync.get_enabled_set)
         self._build_mid(mid)
         self._build_footer(cols[1], 4)        # under local, block, web, copy
         # R66 gap audit: the mail import folder (fixed path, only shown) and its last import, under the MID: the

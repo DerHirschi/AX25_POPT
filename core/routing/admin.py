@@ -447,6 +447,17 @@ class RoutingAdmin:
             return dict(check)
         return self._change_check(fnc)
 
+    def check_links(self, calls, add: bool) -> list:
+        """check.links (R78 audit A8, CLI ROUTING CHECK LINKS +/-): calls added or taken out in one
+        read-modify-write; an empty list means all links. Returns the new list."""
+        calls = {norm_call(c) for c in calls or ()} - {''}
+
+        def fnc(check):
+            links = set(check.get('links') or ())
+            check['links'] = sorted(links | calls if add else links - calls)
+            return list(check['links'])
+        return self._change_check(fnc)
+
     # ---- autorouting (core/routing/auto_route.py, TNN L4AUTO) -----------------------
     def auto_set(self, ports: dict | None = None, **values) -> dict:
         """routing['auto']: ports {port_id: mode 0..4} (merged, 0 removes), max_km, unknown,

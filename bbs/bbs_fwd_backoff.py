@@ -46,5 +46,14 @@ class FwdBackoff:
     def fails(self, key: str) -> int:
         return self._book.get(str(key or '').upper(), [0])[0]
 
+    def held(self, call) -> bool:
+        """ KOORDINATION>BBS-204: True while an automatic start of call (any SSID) must wait - every automatic way
+            asks this (schedule, forward queue, MAIL beacon, planner catch-up); only a start by hand goes """
+        return not self.may_start(str(call or '').split('-')[0])
+
+    def left_s(self, call) -> float:
+        ent = self._book.get(str(call or '').split('-')[0].upper())
+        return max(0.0, ent[1] - self._clock()) if ent else 0.0
+
 
 BACKOFF = FwdBackoff()

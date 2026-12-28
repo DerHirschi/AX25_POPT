@@ -236,8 +236,16 @@ MD3CCC <- server   the same bytes         (to 203.0.113.30:10096)
 
 **Candidate** (`_is_candidate`): a non-member that sends a frame to the server call is always a candidate. Not a
 candidate are frames to another own station call and frames from known AXIP partners. Partners are routing links with
-an AXIP IP and user DB entries with an AXIP address; the list is reread every 60 s. So normal AXIP peers on the same
-port get no registration notice. Recommendation: use a separate AXIP port for MCast.
+an AXIP IP (infrastructure, no users); the list is reread every 60 s. Since R78 (KOORDINATION>CORE-172) user DB entries
+with an AXIP address are no partners any more: known is not registered, they get the notice like in the dev branch.
+Recommendation: use a separate AXIP port for MCast.
+
+**Notice switch and loop guard (R78, CORE-171):**
+- `mcast_welcome_on` (default on, as in the dev branch; missing in an old config = on): off = no registration notice.
+- No notice on a UI response (source C bit set, destination C bit clear) to the server call or to `CH2ALL`: that is
+  how a server sends its notices (section 2.2). Two servers that are no members of each other would otherwise answer
+  each other's notices without end. Beacons and other UI frames to other destinations still get the notice (PoPT
+  sends its UI frames as responses too).
 
 **Listening by the passive BBS forward (R37):**
 - **Who listens:** if the passive BBS forward of PoPT is on, it also listens on the AXIP port that serves the own
@@ -313,7 +321,7 @@ Config `POPT_CFG['mcast_cfg']` unless a port parameter is named.
 | member no longer sends | "last heard" older than limit | gets no copies and no UI, stays member | 60 min, 1–10080, `mcast_member_timeout` |
 | grace period after start | – | all members count as heard for this time | 5 min, 0–1440, `mcast_member_init_timeout` |
 | duplicate / loop (two servers know the same member) | same frame bytes (BLAKE2b hash, 16 bytes) within the window | not forwarded, address not moved; DEBUG log throttled | 2 s, 0–60, 0 = off, port parameter `parm_Multicast_anti_spam` of the MCast port (field on the MCast tab); at most 4096 entries (`DUP_MAX`) |
-| registration notice to non-members | `WelcomeLimiter` per (call, IP) | at most 1 notice per cooldown | 10 min, 0–1440 (0 = on every frame), `mcast_welcome_cooldown` |
+| registration notice to non-members | `WelcomeLimiter` per station (base call, all SSIDs and addresses, R78) | at most 1 notice per cooldown | 10 min, 0–1440 (0 = on every frame), `mcast_welcome_cooldown` |
 | flood of non-members / forged sources | global limit per minute | further notices suppressed; security event `mcast_notice_limit` at most 1 per minute, WARNING | 20/min, 0–1000 (0 = off), `mcast_welcome_max_per_min` |
 | one member sends too fast (flood) | token bucket per base call (all SSIDs share it), refilled with the rate, holds max(rate, 64) frames: a full modulo 128 window (up to 63) passes in one block; monotonic clock | frames above the limit are dropped, not forwarded; security event `mcast_member_rate` (call, dropped, limit, no rule) and a WARNING without IP, plus a monitor line: at most once per call in 10 min. Duplicates are filtered before and do not count | 20/s, 0–1000 (0 = off), `mcast_member_max_pps` |
 | many learned non-members | count / age | oldest forgotten | 256 entries, 24 h (`LEARNED_MAX`, `LEARNED_MAX_AGE`, fixed) |
@@ -418,6 +426,7 @@ The duplicate filter compares the frame bytes within the window (default 2 s). T
 | 1 (behaviour) | 2.127.3x (M4) | state for system schema / statistics (`mcast_snapshot`) | no wire change |
 | 1 (behaviour) | R43 | rate limit per member (`mcast_member_max_pps`, default 20/s): frames above it are dropped; CH/CHINFO/SETAXIP only over the MCast port from the own address; every limit has a field in the MCast settings | wire format unchanged |
 | 1 (behaviour) | 2.127.4x–5x | allowlist per port also for registration (R39); passive BBS forward listens on the server's AXIP port (R37); remote SET of `mcast_cfg` under the server state lock; AXIP transport: peer watch, ICMP never reopens, cached host names, device restart after socket error, bind check by IP only; MCast C text rule like NODE/BOX (U2); stale mark in the system schema | wire format unchanged |
+| 1 (behaviour) | R78 | notice switch `mcast_welcome_on` (default on); cooldown per station instead of per (call, IP); no notice on a UI response to the server call or `CH2ALL` (no loop between servers); user DB AXIP entries get the notice again | wire format unchanged |
 
 The wire format is plain AXIP; there is no version negotiation. Older PoPT participants and foreign AXIP software
 notice the changes only by behaviour: they get fewer notices, and duplicates are dropped.

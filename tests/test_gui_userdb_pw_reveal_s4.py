@@ -24,6 +24,8 @@ class NetClient(UiClient):
         self.revealed = []
 
     def query_async(self, name, args=None, done=None, owner=None, **kw):
+        if name != 'userdb.access':
+            return 1                    # R78: other asks of the tab (userdb.ftp_code_state) are no reveal
         self.revealed.append((name, dict(args or {}), kw.get('reveal', False), done))
         return len(self.revealed)
 

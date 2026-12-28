@@ -157,6 +157,23 @@ class UserDBSyncWindow(PoPTToplevel):
         self._new_entry.pack(side='left', padx=6)
         self._lbtn['new'] = ttk.Button(new, text=tr('sync_win_register'), command=self._ask_new)
         self._lbtn['new'].pack(side='left')
+        # PRIO 122 S1: the UDB GET switch (was in the frame "Web" of the BBS settings), only over Telnet / AXIP
+        self._udb_get_var = tk.BooleanVar(self, value=False)
+        self._udb_get_box = ttk.Checkbutton(lv, text=tr('sync_win_udb_get'), variable=self._udb_get_var,
+                                            command=lambda: self._ldo(
+                                                lambda: self._list.set_udb_get(self._udb_get_var.get())))
+        self._udb_get_box.pack(anchor='w', padx=10, pady=(2, 4))
+        # PRIO 122 S2: the own AXIP address for the partners (opt-in, field A); empty + publish = taken back
+        self._axip_label = ttk.Label(lv, text=tr('sync_win_axip'), wraplength=SIZE[0] - 40, justify='left')
+        self._axip_label.pack(anchor='w', padx=10)          # a line of its own: long in ru/pl/pt (fit, 920 px)
+        axip = ttk.Frame(lv)
+        axip.pack(fill='x', padx=10, pady=(0, 4))
+        self._axip_var = tk.StringVar(self)
+        self._axip_entry = ttk.Entry(axip, textvariable=self._axip_var, width=26)
+        self._axip_entry.pack(side='left', padx=(0, 6))
+        self._axip_btn = ttk.Button(axip, text=tr('sync_win_axip_set'),
+                                    command=lambda: self._ldo(lambda: self._list.set_axip(self._axip_var.get())))
+        self._axip_btn.pack(side='left')
 
     def show_list(self):
         """ the partner list (the partner view's model goes: no polling behind the list) """
@@ -200,6 +217,11 @@ class UserDBSyncWindow(PoPTToplevel):
         if m.row():
             self._cap_var.set(str(m.row().get('cap') or CAPS[0]))
         self._lpage.configure(text=m.page_text())
+        self._udb_get_var.set(bool(m.udb_get))
+        if self.focus_get() is not self._axip_entry:
+            self._axip_var.set(m.axip)
+        self._axip_btn.configure(state='normal' if m.own_call and not m._jobs else 'disabled')
+        self._udb_get_box.configure(state='normal' if m.udb_get is not None and not m._jobs else 'disabled')
         self._lprev.configure(state='normal' if m.can_prev() else 'disabled')
         self._lnext.configure(state='normal' if m.can_next() else 'disabled')
         self._status.configure(text=m.message, foreground='' if m.message_ok else 'red3')

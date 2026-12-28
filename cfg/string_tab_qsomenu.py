@@ -303,6 +303,275 @@ STR_TABLE_QSOMENU = {
         'Эта станция уже работает (PID {}).',
         'Ця станція вже працює (PID {}).',
         'Esta estación ya está en marcha (PID {}).'),
+    # PRIO 160 / GUI-247: start without GUI
+    'rcon_start_nogui': (
+        'Ohne GUI starten',
+        'Start without GUI',
+        'Starten zonder GUI',
+        'Démarrer sans GUI',
+        'Spustit bez GUI',
+        'Uruchom bez GUI',
+        'Iniciar sem GUI',
+        'Avvia senza GUI',
+        'Запустить без GUI',
+        'Запустити без GUI',
+        'Iniciar sin GUI'),
+    'rcon_start_countdown_nogui': (
+        'Startet ohne Fenster in {} s',
+        'Starts without a window in {} s',
+        'Start zonder venster over {} s',
+        'Démarre sans fenêtre dans {} s',
+        'Spustí se bez okna za {} s',
+        'Uruchomi się bez okna za {} s',
+        'Inicia sem janela em {} s',
+        'Si avvia senza finestra tra {} s',
+        'Запуск без окна через {} с',
+        'Запуск без вікна через {} с',
+        'Se inicia sin ventana en {} s'),
+    'rcon_nogui_setup': (
+        'Erst einrichten: Die Ersteinrichtung braucht das Fenster.',
+        'Set up first: the first setup needs the window.',
+        'Eerst instellen: de eerste instelling heeft het venster nodig.',
+        'Configurer d’abord : la première configuration a besoin de la fenêtre.',
+        'Nejdříve nastavit: první nastavení potřebuje okno.',
+        'Najpierw skonfiguruj: pierwsza konfiguracja wymaga okna.',
+        'Configure primeiro: a primeira configuração precisa da janela.',
+        'Prima configurare: la prima configurazione richiede la finestra.',
+        'Сначала настройте: первичной настройке нужно окно.',
+        'Спочатку налаштуйте: першому налаштуванню потрібне вікно.',
+        'Configure primero: la primera configuración necesita la ventana.'),
+    'rcon_nogui_title': (
+        'PoPT ohne GUI starten',
+        'Start PoPT without GUI',
+        'PoPT starten zonder GUI',
+        'Démarrer PoPT sans GUI',
+        'Spustit PoPT bez GUI',
+        'Uruchom PoPT bez GUI',
+        'Iniciar o PoPT sem GUI',
+        'Avvia PoPT senza GUI',
+        'Запустить PoPT без GUI',
+        'Запустити PoPT без GUI',
+        'Iniciar PoPT sin GUI'),
+    'rcon_nogui_addr': (
+        'PoPT läuft ohne Fenster weiter. Die Fern-GUI verbindet sich mit:',
+        'PoPT runs on without a window. The remote GUI connects to:',
+        'PoPT draait verder zonder venster. De remote GUI verbindt met:',
+        'PoPT continue sans fenêtre. La GUI à distance se connecte à :',
+        'PoPT běží dál bez okna. Vzdálené GUI se připojí k:',
+        'PoPT działa dalej bez okna. Zdalne GUI łączy się z:',
+        'O PoPT continua sem janela. A GUI remota liga-se a:',
+        'PoPT continua senza finestra. La GUI remota si collega a:',
+        'PoPT продолжает работать без окна. Удалённый GUI подключается к:',
+        'PoPT працює далі без вікна. Віддалений GUI підключається до:',
+        'PoPT sigue sin ventana. La GUI remota se conecta a:'),
+    'rcon_nogui_reach_loopback': (
+        'nur von diesem Rechner',
+        'this computer only',
+        'alleen vanaf deze computer',
+        'cet ordinateur seulement',
+        'jen z tohoto počítače',
+        'tylko z tego komputera',
+        'só a partir deste computador',
+        'solo da questo computer',
+        'только с этого компьютера',
+        'лише з цього комп’ютера',
+        'solo desde este ordenador'),
+    'rcon_nogui_reach_tls': (
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS',
+        'TLS'),
+    'rcon_nogui_reach_plain': (
+        'ohne TLS, nur Heimnetz',
+        'without TLS, home network only',
+        'zonder TLS, alleen thuisnetwerk',
+        'sans TLS, réseau domestique seulement',
+        'bez TLS, jen domácí síť',
+        'bez TLS, tylko sieć domowa',
+        'sem TLS, só rede doméstica',
+        'senza TLS, solo rete domestica',
+        'без TLS, только домашняя сеть',
+        'без TLS, лише домашня мережа',
+        'sin TLS, solo red doméstica'),
+    'rcon_nogui_off': (
+        'Die Fern-GUI ist aus. Ohne Fenster ist PoPT dann nur über Konsole oder CLI bedienbar. Einschalten: '
+        'Einstellungen, Fern-GUI.',
+        'The remote GUI is off. Without a window PoPT can then only be operated on the console or with the CLI. '
+        'Switch it on: settings, remote GUI.',
+        'De remote GUI staat uit. Zonder venster is PoPT dan alleen via console of CLI te bedienen. Inschakelen: '
+        'instellingen, remote GUI.',
+        'La GUI à distance est désactivée. Sans fenêtre, PoPT ne se pilote alors que par la console ou la CLI. '
+        'Activer : paramètres, GUI à distance.',
+        'Vzdálené GUI je vypnuté. Bez okna lze PoPT ovládat jen z konzole nebo CLI. Zapnout: nastavení, vzdálené GUI.',
+        'Zdalne GUI jest wyłączone. Bez okna PoPT można wtedy obsługiwać tylko z konsoli lub CLI. Włączyć: '
+        'ustawienia, zdalne GUI.',
+        'A GUI remota está desligada. Sem janela, o PoPT só pode ser operado na consola ou com a CLI. Ligar: '
+        'definições, GUI remota.',
+        'La GUI remota è spenta. Senza finestra PoPT si comanda solo da console o CLI. Attivare: impostazioni, '
+        'GUI remota.',
+        'Удалённый GUI выключен. Без окна PoPT управляется тогда только из консоли или CLI. Включить: настройки, '
+        'удалённый GUI.',
+        'Віддалений GUI вимкнено. Без вікна PoPT керується тоді лише з консолі або CLI. Увімкнути: налаштування, '
+        'віддалений GUI.',
+        'La GUI remota está apagada. Sin ventana, PoPT solo se maneja desde la consola o la CLI. Activar: '
+        'ajustes, GUI remota.'),
+    'rcon_nogui_problem': (
+        'Die Fern-GUI startet nicht ({}). Ohne Fenster ist PoPT dann nur über Konsole oder CLI bedienbar.',
+        'The remote GUI does not start ({}). Without a window PoPT can then only be operated on the console or '
+        'with the CLI.',
+        'De remote GUI start niet ({}). Zonder venster is PoPT dan alleen via console of CLI te bedienen.',
+        'La GUI à distance ne démarre pas ({}). Sans fenêtre, PoPT ne se pilote alors que par la console ou la CLI.',
+        'Vzdálené GUI se nespustí ({}). Bez okna lze PoPT ovládat jen z konzole nebo CLI.',
+        'Zdalne GUI nie uruchamia się ({}). Bez okna PoPT można wtedy obsługiwać tylko z konsoli lub CLI.',
+        'A GUI remota não arranca ({}). Sem janela, o PoPT só pode ser operado na consola ou com a CLI.',
+        'La GUI remota non si avvia ({}). Senza finestra PoPT si comanda solo da console o CLI.',
+        'Удалённый GUI не запускается ({}). Без окна PoPT управляется тогда только из консоли или CLI.',
+        'Віддалений GUI не запускається ({}). Без вікна PoPT керується тоді лише з консолі або CLI.',
+        'La GUI remota no arranca ({}). Sin ventana, PoPT solo se maneja desde la consola o la CLI.'),
+    'rcon_nogui_stop': (
+        'Beenden: in der Fern-GUI „Station beenden“, in der Konsole Strg+C oder das Konsolenfenster schließen, '
+        'sonst SIGTERM an PID {}.',
+        'To stop it: “end station” in the remote GUI, Ctrl+C in the console or closing the console window, else '
+        'SIGTERM to PID {}.',
+        'Stoppen: in de remote GUI „station beëindigen”, in de console Ctrl+C of het consolevenster sluiten, '
+        'anders SIGTERM naar PID {}.',
+        'Pour arrêter : « terminer la station » dans la GUI à distance, Ctrl+C dans la console ou fermer la '
+        'console, sinon SIGTERM au PID {}.',
+        'Ukončení: ve vzdáleném GUI „ukončit stanici“, v konzoli Ctrl+C nebo zavřít okno konzole, jinak SIGTERM '
+        'na PID {}.',
+        'Zakończenie: w zdalnym GUI „zakończ stację”, w konsoli Ctrl+C lub zamknięcie okna konsoli, inaczej '
+        'SIGTERM do PID {}.',
+        'Para terminar: “terminar estação” na GUI remota, Ctrl+C na consola ou fechar a consola, senão SIGTERM ao'
+        ' PID {}.',
+        'Per terminare: “termina stazione” nella GUI remota, Ctrl+C nella console o chiudere la console, '
+        'altrimenti SIGTERM al PID {}.',
+        'Завершение: в удалённом GUI «завершить станцию», в консоли Ctrl+C или закрыть окно консоли, иначе '
+        'SIGTERM для PID {}.',
+        'Завершення: у віддаленому GUI «завершити станцію», у консолі Ctrl+C або закрити вікно консолі, інакше '
+        'SIGTERM для PID {}.',
+        'Para terminar: «terminar estación» en la GUI remota, Ctrl+C en la consola o cerrar la consola, si no '
+        'SIGTERM al PID {}.'),
+    'rcon_nogui_copy': (
+        'Kopieren',
+        'Copy',
+        'Kopiëren',
+        'Copier',
+        'Kopírovat',
+        'Kopiuj',
+        'Copiar',
+        'Copia',
+        'Копировать',
+        'Копіювати',
+        'Copiar'),
+    'rcon_nogui_anyway': (
+        'Trotzdem ohne GUI',
+        'Without GUI anyway',
+        'Toch zonder GUI',
+        'Sans GUI quand même',
+        'Přesto bez GUI',
+        'Mimo to bez GUI',
+        'Mesmo assim sem GUI',
+        'Comunque senza GUI',
+        'Всё равно без GUI',
+        'Все одно без GUI',
+        'Sin GUI de todos modos'),
+    'rcon_nogui_back': (
+        'Zurück',
+        'Back',
+        'Terug',
+        'Retour',
+        'Zpět',
+        'Wstecz',
+        'Voltar',
+        'Indietro',
+        'Назад',
+        'Назад',
+        'Volver'),
+    'rcon_nogui_no_admin': (
+        'Kein Fern-GUI-Konto mit Rolle admin und Passwort: Ohne Fenster könnte niemand die Station beenden. '
+        'Einrichten: Einstellungen, Fern-GUI, Konten.',
+        'No remote GUI account with role admin and a password: without a window nobody could end the station.'
+        ' Set one up: settings, remote GUI, accounts.',
+        'Geen remote-GUI-account met rol admin en wachtwoord: zonder venster kan niemand het station '
+        'beëindigen. Instellen: instellingen, remote GUI, accounts.',
+        'Aucun compte GUI à distance avec le rôle admin et un mot de passe : sans fenêtre, personne ne '
+        'pourrait arrêter la station. À créer : paramètres, GUI à distance, comptes.',
+        'Žádný účet vzdáleného GUI s rolí admin a heslem: bez okna by nikdo nemohl stanici ukončit. Nastavit:'
+        ' nastavení, vzdálené GUI, účty.',
+        'Brak konta zdalnego GUI z rolą admin i hasłem: bez okna nikt nie mógłby zakończyć stacji. Ustawić: '
+        'ustawienia, zdalne GUI, konta.',
+        'Nenhuma conta da GUI remota com papel admin e palavra-passe: sem janela ninguém poderia terminar a '
+        'estação. Configurar: definições, GUI remota, contas.',
+        'Nessun account della GUI remota con ruolo admin e password: senza finestra nessuno potrebbe '
+        'terminare la stazione. Impostare: impostazioni, GUI remota, account.',
+        'Нет учётной записи удалённого GUI с ролью admin и паролем: без окна никто не смог бы завершить '
+        'станцию. Настроить: настройки, удалённый GUI, учётные записи.',
+        'Немає облікового запису віддаленого GUI з роллю admin і паролем: без вікна ніхто не зміг би '
+        'завершити станцію. Налаштувати: налаштування, віддалений GUI, облікові записи.',
+        'Ninguna cuenta de la GUI remota con rol admin y contraseña: sin ventana nadie podría terminar la '
+        'estación. Configurar: ajustes, GUI remota, cuentas.'),
+    'rcon_nogui_port_busy': (
+        'Der Port der Fern-GUI ist schon belegt (ein anderes Programm).',
+        'The remote GUI port is in use already (another program).',
+        'De poort van de remote GUI is al bezet (een ander programma).',
+        'Le port de la GUI à distance est déjà occupé (un autre programme).',
+        'Port vzdáleného GUI je už obsazený (jiný program).',
+        'Port zdalnego GUI jest już zajęty (inny program).',
+        'A porta da GUI remota já está ocupada (outro programa).',
+        'La porta della GUI remota è già occupata (un altro programma).',
+        'Порт удалённого GUI уже занят (другая программа).',
+        'Порт віддаленого GUI вже зайнятий (інша програма).',
+        'El puerto de la GUI remota ya está ocupado (otro programa).'),
+    'rcon_nogui_on_stored': (
+        'Für diesen Start einschalten',
+        'Switch on for this start',
+        'Inschakelen voor deze start',
+        'Activer pour ce démarrage',
+        'Zapnout pro toto spuštění',
+        'Włącz na to uruchomienie',
+        'Ligar para este arranque',
+        'Attiva per questo avvio',
+        'Включить на этот запуск',
+        'Увімкнути на цей запуск',
+        'Activar para este inicio'),
+    'rcon_nogui_on_loopback': (
+        'Nur auf diesem Rechner (127.0.0.1) einschalten',
+        'Switch on for this computer only (127.0.0.1)',
+        'Alleen voor deze computer inschakelen (127.0.0.1)',
+        'Activer pour cet ordinateur seulement (127.0.0.1)',
+        'Zapnout jen pro tento počítač (127.0.0.1)',
+        'Włącz tylko dla tego komputera (127.0.0.1)',
+        'Ligar só para este computador (127.0.0.1)',
+        'Attiva solo per questo computer (127.0.0.1)',
+        'Включить только для этого компьютера (127.0.0.1)',
+        'Увімкнути лише для цього комп’ютера (127.0.0.1)',
+        'Activar solo para este ordenador (127.0.0.1)'),
+    'rcon_nogui_runtime_note': (
+        'Nur für diesen Start: Gespeichert bleibt die Fern-GUI aus, nach einem Neustart ist sie wieder aus.',
+        'For this start only: the stored setting stays off, after a restart the remote GUI is off again.',
+        'Alleen voor deze start: opgeslagen blijft de remote GUI uit, na een herstart is hij weer uit.',
+        'Pour ce démarrage seulement : le réglage enregistré reste désactivé, après un redémarrage la GUI à '
+        'distance est de nouveau désactivée.',
+        'Jen pro toto spuštění: uložené nastavení zůstává vypnuté, po restartu je vzdálené GUI opět vypnuté.',
+        'Tylko na to uruchomienie: zapisane ustawienie pozostaje wyłączone, po restarcie zdalne GUI znów jest'
+        ' wyłączone.',
+        'Só para este arranque: a definição guardada fica desligada, após um reinício a GUI remota volta a '
+        'estar desligada.',
+        'Solo per questo avvio: l’impostazione salvata resta spenta, dopo un riavvio la GUI remota è di nuovo'
+        ' spenta.',
+        'Только на этот запуск: сохранённая настройка остаётся выключенной, после перезапуска удалённый GUI '
+        'снова выключен.',
+        'Лише на цей запуск: збережене налаштування лишається вимкненим, після перезапуску віддалений GUI '
+        'знову вимкнений.',
+        'Solo para este inicio: el ajuste guardado sigue apagado, tras un reinicio la GUI remota vuelve a '
+        'estar apagada.'),
     'rcon_start_countdown_set': (
         'Lokal starten nach (s, 0 = nie):',
         'Start locally after (s, 0 = never):',
