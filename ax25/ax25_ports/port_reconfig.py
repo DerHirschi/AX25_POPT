@@ -71,6 +71,7 @@ RESTART_KEYS = frozenset((
     'parm_ext_instance', 'parm_tx_confirm', 'parm_tnc2emu', 'parm_intern_peer',
     'parm_dcd_source', 'parm_dcd_gpio_pin', 'parm_dcd_gpio_active_low', 'parm_dcd_gpio_debounce_ms',
     'parm_dcd_gpio_hold_ms',
+    'parm_ptt_gpio_pin', 'parm_ptt_gpio_active_low', 'parm_ptt_gpio_debounce_ms',  # R79 S2: read at the restart
     'parm_dama_slave_mode', 'parm_dama_masters', 'parm_dama_min_frames', 'parm_dama_window_s',
     'parm_dama_lost_s', 'parm_dama_back_s',
     'parm_dama_master', 'parm_dama_tout_s', 'parm_dama_max_prio', 'parm_dama_idle_after_s',
