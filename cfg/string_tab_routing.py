@@ -1659,6 +1659,67 @@ STR_TABLE_ROUTING = {
         'як',
         'como',
     ),
+    'rt_l4_role_node': (        # PRIO 165: the node call in the L4 submenu
+        'Node',
+        'node',
+        'node',
+        'nœud',
+        'uzel',
+        'węzeł',
+        'nodo',
+        'nodo',
+        'узел',
+        'вузол',
+        'nó',
+    ),
+    'rt_l4_role_sysop': (       # PRIO 165: the BBS sysop call in the L4 submenu
+        'Sysop',
+        'sysop',
+        'sysop',
+        'sysop',
+        'sysop',
+        'sysop',
+        'sysop',
+        'sysop',
+        'сисоп',
+        'сисоп',
+        'sysop',
+    ),
+    'rt_l4_own_tip': (          # PRIO 165: tooltip of the own call choice of an L4 connect
+        'Eigener Call der L4-Verbindung (Absender); sie läuft immer über die eigene Node. Zur Wahl: Stationen, '
+        'Port-Calls, Node-Call und Sysop-Call der BBS. Vorgabe: zuletzt gewählter Call, sonst der Sysop-Call. '
+        'Das Rechtsklick-Menü „Verbinden (NET/ROM L4)“ bietet dieselben Calls.',
+        'Own call of the L4 connection (sender); it always runs over the own node. Choice: stations, port '
+        'calls, node call and the BBS sysop call. Default: the call chosen last, else the sysop call. The '
+        'right-click menu "Connect (NET/ROM L4)" offers the same calls.',
+        'Eigen call van de L4-verbinding (afzender); die loopt altijd via de eigen node. Keuze: stations, '
+        'poort-calls, node-call en sysop-call van de BBS. Standaard: de laatst gekozen call, anders de '
+        'sysop-call. Het rechtsklikmenu "Verbinden (NET/ROM L4)" biedt dezelfde calls.',
+        'Indicatif propre de la liaison L4 (expéditeur) ; elle passe toujours par le nœud propre. Choix : '
+        'stations, indicatifs des ports, indicatif du nœud et du sysop de la BBS. Par défaut : le dernier '
+        'choisi, sinon celui du sysop. Le menu contextuel « Connecter (NET/ROM L4) » offre les mêmes.',
+        'Vlastní značka L4 spojení (odesílatel); vede vždy přes vlastní uzel. Na výběr: stanice, značky '
+        'portů, značka uzlu a sysopa BBS. Výchozí: naposledy zvolená, jinak značka sysopa. Kontextová '
+        'nabídka „Připojit (NET/ROM L4)“ nabízí stejné značky.',
+        'Własny znak połączenia L4 (nadawca); zawsze idzie przez własny węzeł. Do wyboru: stacje, znaki '
+        'portów, znak węzła i sysopa BBS. Domyślnie: ostatnio wybrany, inaczej znak sysopa. Menu '
+        'kontekstowe „Połącz (NET/ROM L4)” oferuje te same znaki.',
+        'Indicativo propio de la conexión L4 (remitente); siempre pasa por el nodo propio. A elegir: '
+        'estaciones, indicativos de los puertos, del nodo y del sysop de la BBS. Por defecto: el último '
+        'elegido, si no el del sysop. El menú contextual «Conectar (NET/ROM L4)» ofrece los mismos.',
+        'Nominativo proprio del collegamento L4 (mittente); passa sempre per il nodo proprio. Scelta: '
+        'stazioni, nominativi delle porte, del nodo e del sysop della BBS. Predefinito: l\'ultimo scelto, '
+        'altrimenti quello del sysop. Il menu contestuale «Connetti (NET/ROM L4)» offre gli stessi.',
+        'Собственный позывной L4-соединения (отправитель); оно всегда идёт через свой узел. Выбор: '
+        'станции, позывные портов, позывной узла и сисопа BBS. По умолчанию: последний выбранный, иначе '
+        'позывной сисопа. Контекстное меню «Подключить (NET/ROM L4)» предлагает те же позывные.',
+        'Власний позивний L4-з\'єднання (відправник); воно завжди йде через свій вузол. Вибір: станції, '
+        'позивні портів, позивний вузла та сисопа BBS. Типово: останній вибраний, інакше позивний '
+        'сисопа. Контекстне меню «Підключити (NET/ROM L4)» пропонує ті самі позивні.',
+        'Indicativo próprio da ligação L4 (remetente); passa sempre pelo nó próprio. Escolha: estações, '
+        'indicativos das portas, do nó e do sysop da BBS. Por omissão: o último escolhido, senão o do '
+        'sysop. O menu de contexto «Conectar (NET/ROM L4)» oferece os mesmos.',
+    ),
     'rt_all_ways': (
         'Alle Wege zum gewählten Ziel',
         'All ways to the selected destination',

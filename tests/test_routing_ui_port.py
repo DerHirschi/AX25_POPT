@@ -52,6 +52,10 @@ class FakeAdmin:
     def station_calls(self):
         return ['MD1XYZ', 'MD1XYZ-2']
 
+    def l4_own_calls(self):
+        """PRIO 165: the own calls of an L4 connect (here the stations)"""
+        return {'calls': self.station_calls(), 'node': 'MD1XYZ', 'sysop': ''}
+
     def port_choices(self):
         return {1: ('KISS 1', 'KISS'), 3: ('AXIP', 'AXIP')}
 

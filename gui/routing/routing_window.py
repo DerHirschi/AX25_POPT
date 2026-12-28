@@ -584,6 +584,15 @@ class RoutingWindow:
         calls = self._ports().get('routing.stations', None)  # PRIO 98 (R68): kept per window like routing.ports
         return sorted(str(c) for c in calls) if isinstance(calls, (list, tuple)) else []     # frozen too
 
+    def l4_calls(self) -> dict:
+        """ PRIO 165: {'calls', 'node', 'sysop'} - the own calls an L4 connect may start from (query
+        routing.l4_calls, kept like routing.stations); a core without that query: the station calls """
+        got = self._ports().get('routing.l4_calls', None)
+        if not isinstance(got, Mapping) or not isinstance(got.get('calls'), (list, tuple)):
+            return {'calls': self.own_station_calls(), 'node': '', 'sysop': ''}
+        return {'calls': sorted(str(c) for c in got['calls']), 'node': str(got.get('node') or ''),
+                'sysop': str(got.get('sysop') or '')}
+
     def check_route(self, call: str):
         """One NRR over the best way (TNN 'NODES <call>'), then the route trace of this
         destination, where the answer appears (right-click menus of the destination lists)."""
@@ -614,6 +623,8 @@ class RoutingWindow:
                 self._gui_root.switch_channel(channel)
             except Exception as ex:   # noqa: BLE001 - the L4 session stands; only the view did not follow
                 logger.warning(f'Routing window: L4 session to {dest} up, channel switch to {channel} failed: {ex!r}')
+        from gui.routing.node_menu import remember_l4
+        remember_l4(own_call)               # PRIO 165: the default of the next L4 menu
         self.command('routing.l4_connect', own_call=own_call, dest=dest, on_done=done)
 
     # ---- window -------------------------------------------------------------------------------

@@ -386,10 +386,24 @@ def _routing_ports(core):
 
 @query('routing.stations', role='operator', local_only=True)
 def _routing_stations(core):
-    """ calls of the own PoPT stations (choice of the own call of an L4 connect); [] without a routing engine """
+    """ the own calls an L4 connect may start from (PRIO 165: stations, port calls, node and BBS sysop call;
+    the same list routing.l4_connect checks); [] without a routing engine """
+    return list(_l4_calls(core)['calls'])
+
+
+@query('routing.l4_calls', role='operator', local_only=True)
+def _routing_l4_calls(core):
+    """ PRIO 165: {'calls': [...], 'node': node call, 'sysop': BBS sysop call} - the choice of the own call of an
+    L4 connect and which of them are the node and the sysop call (the menu's default) """
+    return _l4_calls(core)
+
+
+def _l4_calls(core) -> dict:
     engine = core.get_routing_engine()
     admin = getattr(engine, 'admin', None) if engine is not None else None
-    return list(admin.station_calls()) if admin is not None else []
+    if admin is None:
+        return {'calls': [], 'node': '', 'sysop': ''}
+    return admin.l4_own_calls()
 
 
 # ---- simple actions (the routing worker does them in its next round) -----------------------------------------
@@ -465,8 +479,8 @@ def _l4_connect(core, client, own_call, dest):
     from core.ui_port.conn_port import _client_role
     engine = _engine(core)
     own = str(own_call or '').strip().upper()
-    if own not in {str(c).upper() for c in engine.admin.station_calls()}:
-        raise ValueError('own_call: not a station of this PoPT')
+    if own not in set(engine.admin.l4_own_calls()['calls']):        # PRIO 165: fail-closed, same list as the menu
+        raise ValueError('own_call: not an own call of this PoPT')
     dest = str(dest or '').strip().upper()
     if not dest or len(dest) > 9 or not dest.replace('-', '').isalnum() or not dest.isascii():
         raise ValueError('dest: node call or alias')

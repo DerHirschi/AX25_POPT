@@ -99,9 +99,11 @@ class TestHeardTab(TkCase):
         win.check_route.assert_called_once_with('TEST01')
         run(m, 'TEST02', get('rt_btn_trace'))
         win.show.assert_called_once_with('network', 'trace', select='TEST02')
-        l4 = [lbl for lbl in labels(m, 'TEST01') if lbl.startswith(get('rt_btn_l4_connect'))]
-        self.assertEqual(len(l4), 2)                                      # one per own station
-        run(m, 'TEST02', l4[1])
+        kind, _lbl, enabled, subs = line(m, 'TEST01', get('rt_btn_l4_connect'))
+        self.assertEqual((kind, enabled), ('cascade', True))              # PRIO 165: a submenu of the own calls
+        self.assertEqual([x[1] for x in subs], ['MD1TES', 'MD1TES-2'])
+        sub = next(x for x in line(m, 'TEST02', get('rt_btn_l4_connect'))[3] if x[1] == 'MD1TES-2')
+        m._run(sub[0], sub[3])
         win.l4_connect.assert_called_once_with('MD1TES-2', 'TEST02')
         self.assertIn(get('rt_btn_add_as_link'), labels(m, 'TEST01'))
         run(m, 'TEST01', get('rm_copy_call'))

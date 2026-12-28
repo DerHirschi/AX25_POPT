@@ -109,13 +109,15 @@ class TestNodeMenuRows(TkCase):
         s = t._getTabStr
         menu = t.row_menu(node_menu.row_entries(win, s, routable=lambda v: v.get('#iid') != 'MD1NOD'))
         labels = self.labels(menu, 'MD3FAR')
-        self.assertEqual(labels[:4], [s('rt_btn_check_route'), s('rt_btn_trace'),
-                                      f"{s('rt_btn_l4_connect')} (MD1NOD)", f"{s('rt_btn_l4_connect')} (MD1NOD-2)"])
+        self.assertEqual(labels[:3], [s('rt_btn_check_route'), s('rt_btn_trace'), s('rt_btn_l4_connect')])
+        subs = next(x for x in menu.lines('MD3FAR') if x[1] == s('rt_btn_l4_connect'))[3]   # PRIO 165: submenu
+        self.assertEqual([x[1] for x in subs], ['MD1NOD', 'MD1NOD-2'])
         self.assertIn(s('rt_rm_monitor_node'), labels)
         self.assertIn(s('rm_copy_cell'), labels)                          # base menu of the table
         self.run_entry(menu, 'MD3FAR', s('rt_btn_check_route'))
         win.check_route.assert_called_once_with('MD3FAR')
-        self.run_entry(menu, 'MD3FAR', f"{s('rt_btn_l4_connect')} (MD1NOD-2)")
+        kind, _lbl, _en, payload = subs[1]
+        menu._run(kind, payload)
         win.l4_connect.assert_called_once_with('MD1NOD-2', 'MD3FAR')
         self.run_entry(menu, 'MD3FAR', s('sm_menu'))
         win.station_monitor.assert_called_once_with('MD3FAR')
@@ -123,7 +125,7 @@ class TestNodeMenuRows(TkCase):
         self.assertEqual(self.root.clipboard_get(), 'MD3FAR')
         own = self.labels(menu, 'MD1NOD', enabled_only=True)              # the own node: no route check / connect
         self.assertNotIn(s('rt_btn_check_route'), own)
-        self.assertNotIn(f"{s('rt_btn_l4_connect')} (MD1NOD)", own)
+        self.assertNotIn(s('rt_btn_l4_connect'), own)                    # its submenu greyed
         self.assertIn(s('rt_rm_monitor_node'), own)
 
     def test_no_own_station_greys_connect(self):
