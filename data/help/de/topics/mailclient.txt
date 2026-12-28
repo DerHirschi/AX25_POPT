@@ -25,7 +25,22 @@ Mail-Passwort, Server die Adresse und Ports aus den BBS-Einstellungen,
 zum Beispiel POP3 127.0.0.1:10094, NNTP 127.0.0.1:10095, SMTP
 127.0.0.1:10096. Absender einer gesendeten Mail ist immer das angemeldete
 Rufzeichen. Empfänger wie beim Befehl S der Box: MD2ABC@MD9XBB gibt eine
-PN, ein Verteiler wie AMSAT@WW ein Bulletin.
+PN, ein erlaubter Verteiler wie AMSAT@DEU ein Bulletin.
+
+Verteiler für Bulletins: Ein Bulletin aus dem Mailprogramm (SMTP oder
+eine Antwort per NNTP) geht nur in einen erlaubten Verteiler. Erlaubt sind
+die Liste „Bulletin-Verteiler fürs Web und für Mail-Clients“ (BBS-
+Einstellungen › Allgemein, ab Werk leer, z. B. DEU EU) und die lokalen
+Verteiler (ab Werk LOCAL LOKAL HOME), die in der Box bleiben. Sind beide
+leer, nimmt die Box keine Bulletins von Mailprogrammen an.
+ SMTP   Die Adresse ist RUBRIK@VERTEILER, etwa AMSAT@DEU. Eine Rubrik ohne
+        @ wird abgelehnt (550 5.1.3), ein anderer Verteiler auch (550 5.7.1).
+        ALL@<eigene Box> wird ein Bulletin der eigenen Box.
+ NNTP   Der Verteiler kommt aus der Kopfzeile Distribution; fehlt sie, gilt
+        der Verteiler des Artikels, auf den man antwortet, sonst der erste
+        Eintrag der Liste. Ein Verteiler außerhalb der Liste: 441.
+Die Ablehnung nennt die Stelle in den Einstellungen. Mails je Tag zählen
+für SMTP und NNTP zusammen.
 
 TLS: Mit Zertifikat und Schlüssel (Datei 0600) bietet der Server STLS bzw.
 STARTTLS an. Ohne TLS ist ein Login von anderen Rechnern nur erlaubt, wenn

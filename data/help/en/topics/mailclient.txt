@@ -25,7 +25,22 @@ the mail password, the server the address and ports of the BBS settings,
 for example POP3 127.0.0.1:10094, NNTP 127.0.0.1:10095, SMTP
 127.0.0.1:10096. The sender of a sent mail is always the logged-in call.
 Recipients as with the box command S: MD2ABC@MD9XBB gives a PN, a
-distributor such as AMSAT@WW a bulletin.
+allowed distributor such as AMSAT@DEU a bulletin.
+
+Bulletin distributors: a bulletin from a mail program (SMTP, or a reply
+over NNTP) goes only to an allowed distributor. Allowed are the list
+"Bulletin distributors for the web and mail clients" (BBS settings >
+General, empty by default, e.g. DEU EU) and the local distributors (by
+default LOCAL LOKAL HOME), which stay in the box. If both are empty, the
+box takes no bulletins from mail programs.
+ SMTP   The address is RUBRIC@DISTRIBUTOR, e.g. AMSAT@DEU. A rubric without
+        @ is refused (550 5.1.3), so is another distributor (550 5.7.1).
+        ALL@<own box> becomes a bulletin of the own box.
+ NNTP   The distributor comes from the header Distribution; without it the
+        distributor of the article you answer counts, else the first entry
+        of the list. A distributor outside the list: 441.
+The refusal names the place in the settings. Mails per day count for SMTP
+and NNTP together.
 
 TLS: with a certificate and a key (file 0600) the server offers STLS or
 STARTTLS. Without TLS a login from other computers is allowed only with
