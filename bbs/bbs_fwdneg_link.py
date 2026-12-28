@@ -25,6 +25,7 @@ class FwdNegLink:
         self._since = time.time() if now is None else now
         self._ended = False
         self._drafted = False
+        neg.watch_l2(ax25_conn)             # R75: the step time from the L2 ack of our lines on
 
     # ------------------------------------------------------------------ hooks of the connection
     def connection_rx(self, raw_data) -> bool:
@@ -64,6 +65,7 @@ class FwdNegLink:
             if now - self._since > GREETING_WAIT_S:
                 self._send(self.neg.no_sid())
             return
+        self.neg.l2_check(self._conn, now)
         self._send(self.neg.tick(now))
 
     def end_conn(self):

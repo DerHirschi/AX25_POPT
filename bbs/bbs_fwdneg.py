@@ -22,6 +22,7 @@ LINE_MAX        = 200
 BLOCK_MAX       = 40
 STEP_S          = 120
 TOTAL_S         = 600
+STEP_HARD_S     = 3 * STEP_S    # R75 (127 a F5, KOORDINATION decision a): a step waiting for L2 at most this long
 RATE_PER_DAY    = 3
 RATE_TOTAL_DAY  = 30          # R44 (SECURITY>BBS-33 c): all calls together per UTC day
 RATE_IP_DAY     = 3           # R44: per IP (Telnet / AXIP) and UTC day; radio has no IP
@@ -317,6 +318,10 @@ class _Neg:
         self.disconnect = False
         self.log_lines = []         # steps for the BBS log, never with answer or code
         self.transcript = []        # F6: (seconds since the start, '<' in / '>' out, masked line), bounded
+        # R75 (decision a): with l2_wait the step time starts when our lines are acknowledged on L2 (lines_left),
+        # not when they are queued - on a busy digi channel the own sending ate the step of the other side
+        self.l2_wait = False
+        self._queued = None         # when our lines were queued and not acknowledged yet
         self._cut = 0               # lines beyond TRANSCRIPT_LINES
         self._start = now
         self._step = now
@@ -355,9 +360,44 @@ class _Neg:
         self._log(f'abort: {reason}')
         return [f'NEG NO {reason}'] if send and reason in REASONS else []
 
+    def watch_l2(self, conn) -> bool:
+        """ the step timer waits for L2 when the connection can tell what it still has to send """
+        self.l2_wait = callable(getattr(conn, '_tx_pending_bytes', None))
+        return self.l2_wait
+
+    def l2_check(self, conn, now: float):
+        """ the transport's cron: nothing left to send or unacknowledged -> the step time starts now """
+        if self._queued is None or self.done:
+            return
+        try:
+            left = conn._tx_pending_bytes()
+        except Exception:           # noqa: BLE001 - not readable: as before, see below
+            left = None
+        if isinstance(left, bool) or not isinstance(left, (int, float)):
+            self.lines_left(self._queued)   # None or no number: the step from queueing, as before (no endless wait)
+        elif left <= 0:
+            self.lines_left(now)
+
+    def lines_left(self, now: float):
+        """ our lines are acknowledged on L2: the step time (STEP_S) runs from now """
+        if self._queued is not None:
+            self._queued = None
+            self._step = max(self._step, now)
+
+    def _sent(self, out, now: float):
+        if out and self.l2_wait and not self.done and self._queued is None:
+            self._queued = now
+
     def tick(self, now: float) -> list:
-        """ call regularly: 120 s per step, 10 minutes in all (spec 4) """
+        """ call regularly: 120 s per step, 10 minutes in all (spec 4); with l2_wait a step with our lines not
+            acknowledged yet waits, at most STEP_HARD_S from queueing them (spec 5.2) """
         if self.done:
+            return []
+        if self._queued is not None and self.state != S_CONNECT:
+            if now - self._queued > STEP_HARD_S or now - self._start > TOTAL_S:
+                out = self._abort(R_TIMEOUT)
+                self._rec('>', out, now)
+                return out
             return []
         if self.state == S_CONNECT:         # no PoPT SID within a step: end without a word (spec 3.1, FWD-F1)
             return self._abort(R_TIMEOUT, send=False) if now - self._step > STEP_S else []
@@ -371,8 +411,11 @@ class _Neg:
         if self.done:
             return []
         self._rec('<', line, now)
+        if self._queued is not None:        # the other side answers: it has our lines
+            self.lines_left(now)
         out = self._feed_checked(line, now)
         self._rec('>', out, now)
+        self._sent(out, now)
         return out
 
     def _feed_checked(self, line: str, now: float) -> list:
@@ -591,6 +634,7 @@ class NegA(_Neg):
         self._start = self._step = now
         self._log('PoPT SID seen, start')
         self._rec('>', f'FWDNEG {VERSION}', now)
+        self._sent(['FWDNEG'], now)
         return [f'FWDNEG {VERSION}']
 
     def no_sid(self) -> list:

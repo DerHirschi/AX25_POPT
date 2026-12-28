@@ -2516,6 +2516,7 @@ class BoxCLI(DefaultCLI):
                           self._logTag + f"FWDNEG: caller IP not known ({type(ex).__name__}), rate per call only")
             env['ip'] = ''
         self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env)
+        self._fwdneg.watch_l2(self._connection)                     # R75: the step time from the L2 ack on
         self._fwdneg_bbs('fwdneg_begin', self._fwdneg, 'B')        # PRIO 127 a F2: status of the run
         # TESTBBS>BBS-65 N1: no paging in the negotiation. BoxCLI.send_output pages in every state when the UserDB
         # entry has a side stop, and the pager puts the state back to 1: every line after the first went to _s1.
@@ -2585,7 +2586,9 @@ class BoxCLI(DefaultCLI):
         super().cli_cron()
         neg = self._fwdneg
         if neg is not None and not neg.done:
-            self._fwdneg_send(neg.tick(time.time()))
+            now = time.time()
+            neg.l2_check(self._connection, now)
+            self._fwdneg_send(neg.tick(now))
 
     def _baycom_auto_login(self):
         return False

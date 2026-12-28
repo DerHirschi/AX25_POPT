@@ -253,9 +253,20 @@ States of one negotiation. A and B each run their own copy.
 | line length | 200 characters, ASCII 0x20–0x7E, CR at the end |
 | lines per block | 40 |
 | counter rounds (version 1) | 1 |
-| time per step | 120 s |
+| time per step | 120 s, from the L2 ack of our own lines (see below) |
+| a step waiting for the L2 ack | at most 360 s (3 × 120 s) from queueing our lines (`STEP_HARD_S`) |
 | whole negotiation | 10 minutes |
 | calls, H addresses | `bbs_charset.prop_addr_ok` (printable, at most 40) plus local call rules |
+
+- Step time and L2 (R75, PRIO 127 a, decision of the coordination): the 120 s of a step start when our own lines
+  of that step are acknowledged on L2 (nothing left to send or unacknowledged, `_tx_pending_bytes` of the
+  connection; `NegA/NegB.watch_l2`, `l2_check` in the cron of `FwdNegLink` and `cliBOX`), or when the other side
+  answers. Before, they started when the lines were queued: on a busy digipeater channel the own sending ate the
+  step of the other side (side B timed out while its summary was still on the air, A had its draft, B none).
+  A link that hangs ends the step after 360 s from queueing; the 10 minutes in all stay. A connection that cannot
+  tell what it still has to send (no number) counts as sent: as before.
+- Radio model (`tests/funk_sim.py`, timetable channel): 64 runs (52 seeds over a digipeater, 6 + 6 direct), all
+  done, the longest 227 s, on average 84 s (`test_bbs_fwdneg_l2_step_p127a.TestOverTheAir`).
 
 ### 5.3 Edge cases
 

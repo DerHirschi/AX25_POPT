@@ -561,60 +561,70 @@ class TestForeignBox(unittest.TestCase):
         self.assertTrue(a.disconnect)
 
 
+def radio_run(hoeren: str, seed: int):
+    """ one negotiation over the radio channel model -> (NegA, NegB, seconds). R75 (127 a F5, KOORDINATION decision
+        a): both sides time their steps from the L2 ack of their lines (watch_l2 / l2_check), as cliBOX and
+        FwdNegLink do """
+    from tests.funk_sim import FunkSim
+    with FunkSim(seed=seed, hoeren=hoeren, fremd='zeitplan', peer='popt') as s:
+        assert s.connect()
+        ca, cb = s.a.conn, s.b.conn
+        a = F.NegA(B_CALL, offer_a(), ('AUTH', SF_PW), s.clock.now)
+        a.watch_l2(ca)
+        env = env_b(via_digi=False)          # the 'digi' variant is a plain repeater, no via list
+        box = {}
+        seen = {'a': 0, 'b': 0}
+
+        def send(conn, lines):
+            if lines:
+                conn.send_data(''.join(x + '\r' for x in lines).encode())
+
+        def lines_of(conn, key):
+            data = bytes(conn.rx_data)
+            text = data.decode('ascii', 'replace')
+            parts = text.split('\r')
+            done = parts[:-1]
+            new = done[seen[key]:]
+            seen[key] = len(done)
+            return new
+
+        send(ca, a.greeting(GREETING, s.clock.now))
+
+        def step():
+            now = s.clock.now
+            for line in lines_of(cb, 'b'):
+                if 'b' not in box:
+                    box['b'] = F.NegB(A_CALL, env, now)
+                    box['b'].watch_l2(cb)
+                    send(cb, box['b'].start(line, now))
+                else:
+                    send(cb, box['b'].feed(line, now))
+            for line in lines_of(ca, 'a'):
+                send(ca, a.feed(line, now))
+            a.l2_check(ca, now)
+            send(ca, a.tick(now))
+            if 'b' in box:
+                box['b'].l2_check(cb, now)
+                send(cb, box['b'].tick(now))
+            return a.done and 'b' in box and box['b'].done
+
+        t0 = s.clock.now
+        done = s.run_until(step, 1800)
+        assert done, (a.state, a.reason, box.get('b') and box['b'].state)
+        return a, box['b'], s.clock.now - t0
+
+
 class TestOverRadio(unittest.TestCase):
     """ the negotiation over the radio channel model (tests/funk_sim.py, funk_cb_2212 timetable): the lines of A
         and B in I frames of an AX.25 link through half duplex, collisions and foreign traffic. Every line arrives
-        once and in order, the step timeout (120 s) is not hit on the timetable channel """
+        once and in order, the step timeout (120 s, from the L2 ack) is not hit on the timetable channel """
 
     def test_accept_over_the_air(self):
-        from tests.funk_sim import FunkSim
         for hoeren, seed in (('alle', 1), ('versteckt', 2), ('digi', 3)):
             with self.subTest(hoeren=hoeren, seed=seed):
-                with FunkSim(seed=seed, hoeren=hoeren, fremd='zeitplan', peer='popt') as s:
-                    self.assertTrue(s.connect())
-                    ca, cb = s.a.conn, s.b.conn
-                    a = F.NegA(B_CALL, offer_a(), ('AUTH', SF_PW), s.clock.now)
-                    env = env_b(via_digi=False)          # the 'digi' variant is a plain repeater, no via list
-                    box = {}
-                    seen = {'a': 0, 'b': 0}
-
-                    def send(conn, lines):
-                        if lines:
-                            conn.send_data(''.join(x + '\r' for x in lines).encode())
-
-                    def lines_of(conn, key):
-                        data = bytes(conn.rx_data)
-                        text = data.decode('ascii', 'replace')
-                        parts = text.split('\r')
-                        done = parts[:-1]
-                        new = done[seen[key]:]
-                        seen[key] = len(done)
-                        return new
-
-                    send(ca, a.greeting(GREETING, s.clock.now))
-
-                    def step():
-                        now = s.clock.now
-                        for line in lines_of(cb, 'b'):
-                            if 'b' not in box:
-                                box['b'] = F.NegB(A_CALL, env, now)
-                                send(cb, box['b'].start(line, now))
-                            else:
-                                send(cb, box['b'].feed(line, now))
-                        for line in lines_of(ca, 'a'):
-                            send(ca, a.feed(line, now))
-                        send(ca, a.tick(now))
-                        if 'b' in box:
-                            send(cb, box['b'].tick(now))
-                        return a.done and 'b' in box and box['b'].done
-
-                    t0 = s.clock.now
-                    done = s.run_until(step, 1800)
-                    self.assertTrue(done, (a.state, a.reason, box.get('b') and box['b'].state))
-                    self.assertEqual((a.state, box['b'].state), (F.S_DONE, F.S_DONE),
-                                     (a.reason, box['b'].reason))
-                    self.assertLess(s.clock.now - t0, F.TOTAL_S)
-
+                a, b, took = radio_run(hoeren, seed)
+                self.assertEqual((a.state, b.state), (F.S_DONE, F.S_DONE), (a.reason, b.reason))
+                self.assertLess(took, F.TOTAL_S)
 
 if __name__ == '__main__':
     unittest.main()
