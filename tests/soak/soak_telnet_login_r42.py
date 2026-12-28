@@ -6,8 +6,8 @@ the GUI. WORKERS clients run random login actions, each on its own calls. Every 
 then no session, station, reserved call, link or queued password check may be left, and threads and open files
 must be back at the first quiet point.
 
-    suite.sh tests.soak_telnet_login_r42                    (MINUTES below; suite.sh passes no environment)
-    SOAK_LOGIN_MINUTES=1 python3 -m unittest tests.soak_telnet_login_r42
+    suite.sh tests.soak.soak_telnet_login_r42                   (MINUTES below; suite.sh passes no environment)
+    SOAK_LOGIN_MINUTES=1 python3 -m unittest tests.soak.soak_telnet_login_r42
 
 Example values only: calls MD..., loopback, server port chosen by the OS.
 """
