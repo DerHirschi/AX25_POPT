@@ -2,18 +2,16 @@
 DEV-Testwache R79 (KOORDINATION>TESTWACHE-120, seen on the mac smoke 28.12.): the APRS message window registers
 update_aprs_msg as on_new of its kept answers (aprs.msg_pool, aprs.read_marks; aprs_kept.KeptAnswers). An answer
 that arrives after the window was closed calls it anyway -> after_idle(_refresh) on the destroyed window ->
-TclError 'invalid command name ...treeview' (Tk callback). The fault is behind POPT_FUNK_TW_APRS_LATE_OPEN; the
+TclError 'invalid command name ...treeview' (Tk callback). Fixed in R79 (guiAPRS_msg_win._gone); the
 counter-check (answer while open: redrawn, no error) always runs. Calls MD<n>xxx, fake core.
 """
 import cli  # noqa: F401  (test convention: import cli first)
-import os
 import unittest
 from unittest import mock
 
 from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 from test_aprs_msg_window import FakeAIS, _m
 
-OPEN = bool(os.environ.get('POPT_FUNK_TW_APRS_LATE_OPEN'))
 
 
 class LateAnswer(unittest.TestCase):
@@ -73,7 +71,6 @@ class LateAnswer(unittest.TestCase):
         self.assertIn('MD9OWN|MD1BBB', win._conv_tree.get_children())
         win._destroy_win()
 
-    @unittest.skipUnless(OPEN, 'TW-APRS-LATE (APRS-GUI): red until fixed; POPT_FUNK_TW_APRS_LATE_OPEN=1 runs it')
     def test_answer_after_close_no_tk_error(self):
         win = self.open_win()
         win._destroy_win()
