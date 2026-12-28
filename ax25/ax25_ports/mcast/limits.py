@@ -188,8 +188,10 @@ class PartnerCache:
 
 
 def partner_source(popt_cfg, user_db):
-    """ (partner calls, partner IPs, own station calls): routing links and UserDB entries with an AXIP address
-        (like core/security/admin.py) and the calls of the own stations """
+    """ (partner calls, partner IPs, own station calls): routing links with an AXIP address (infrastructure, no
+        users) and the calls of the own stations. CORE-171 (coordination decision 28.12.): UserDB entries with an
+        AXIP address are no partners any more - known is not registered, they get the notice again (dev branch);
+        user_db stays as a parameter for the callers """
     def _source():
         calls, ips = set(), set()
         own = set(str(c) for c in (popt_cfg.get_stat_CFGs() or {}).keys())
@@ -198,10 +200,6 @@ def partner_source(popt_cfg, user_db):
                 calls.add(str(link.get('call', '')))
                 calls.add(str(link.get('call', '')).split('-')[0])
                 ips.add(str(link['axip_ip']))
-        for call, ent in list(getattr(user_db, 'db', {}).items()):
-            axip = getattr(ent, 'AXIP', ('', 0)) or ('', 0)
-            if axip and axip[0]:
-                calls.add(str(call))
         calls.discard('')
         return calls, ips, own
     return _source

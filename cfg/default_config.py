@@ -824,7 +824,8 @@ def getNew_mcast_cfg():
         mcast_member_init_timeout=5,    # Minutes - Member Timeout after MCast re/init
         # DEV-Multicast M3 / N17 (read with .get and the same defaults in ax25Multicast)
         mcast_fixed_add=[],             # calls with a fixed address (sysop/SETAXIP)
-        mcast_welcome_cooldown=10,      # minutes between welcome notices, 0 = every frame
+        mcast_welcome_on=True,          # notice 'please register' to non-members, on as in the dev branch
+        mcast_welcome_cooldown=10,      # minutes between welcome notices per station, 0 = every frame
         mcast_welcome_max_per_min=20,   # protection, 0 = off
         mcast_member_max_pps=20,        # frames per second and member, excess dropped, 0 = off (decision A, 22.12.)
         mcast_welcome_text='',          # '' = standard text DE/EN

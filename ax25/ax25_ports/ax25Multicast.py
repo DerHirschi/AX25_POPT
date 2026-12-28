@@ -56,6 +56,23 @@ def _locked(method):
     return wrapper
 
 
+
+def _is_server_notice(frame, server_call: str) -> bool:
+    """ CORE-171: a UI response (source C bit set, destination C bit clear) to the server call or to CH2ALL: how
+        a server sends its notices and channel texts (send_UI_frame cmd_poll=(False, ...)). Two servers that do
+        not know each other would answer each other's notices without end. Beacons and other UI frames (also
+        responses: PoPT sends its UI frames so) to other destinations stay answered; AX.25 v1 frames (both bits
+        equal) count as no response. """
+    if getattr(getattr(frame, 'ctl_byte', None), 'flag', '') != 'UI':
+        return False
+    if not getattr(getattr(frame, 'from_call', None), 'c_bit', False) \
+            or getattr(getattr(frame, 'to_call', None), 'c_bit', False):
+        return False
+    to = getattr(frame, 'to_call', None)
+    dest = {str(getattr(to, 'call_str', '')), str(getattr(to, 'call', ''))}
+    return 'CH2ALL' in dest or bool(server_call and server_call in dest)
+
+
 class MCastChannel:
     def __init__(self, ch_conf: dict):
         self._ch_conf = copy.deepcopy(dict(ch_conf))
@@ -511,7 +528,7 @@ class ax25Multicast:
     def _is_candidate(self, frame) -> bool:
         """ May a frame of a non-member be learned and answered? (question 7)
             Always for frames to the server call (registration). Not for frames to other own station calls and
-            not from known AXIP partners (routing links, UserDB AXIP entries). """
+            not from known AXIP partners (routing links; UserDB AXIP entries no more, CORE-172). """
         to_call = getattr(getattr(frame, 'to_call', None), 'call_str', '')
         to_base = getattr(getattr(frame, 'to_call', None), 'call', '')
         if self._mcast_server_call and self._mcast_server_call in (to_call, to_base):
@@ -663,12 +680,18 @@ class ax25Multicast:
             targets = self._without_sender(targets, tuple(ax25frame.axip_add))
         if members is None:
             ip = ax25frame.axip_add[0] if ax25frame.axip_add else ''
+            if not self._mcast_conf.get('mcast_welcome_on', True) \
+                    or _is_server_notice(ax25frame, self._mcast_server_call):
+                # CORE-171: switch off, or the notice/CH2ALL of another server: never a notice on it (no loop)
+                return
+            # CORE-171: the cooldown per station (base call, all SSIDs and addresses), the total cap stays
+            station = str(getattr(ax25frame.from_call, 'call', '') or call)
             with self._lock:
-                # question 7: only candidates. Once per call/IP and cooldown (N17), total cap per minute
+                # question 7: only candidates. Once per station and cooldown (N17), total cap per minute
                 if not self._is_candidate(ax25frame):
                     return
                 braked_before = self._welcome.braked
-                if not self._welcome.allow(call, ip):
+                if not self._welcome.allow(station, ''):
                     if self._welcome.braked > braked_before:
                         self._report_brake(ip)
                     return

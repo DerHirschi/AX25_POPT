@@ -29,3 +29,7 @@ Settings of the server (default value in brackets):
   of 256 bytes, the rest is cut off.
   Welcome: cooldown (10 min, 0 = on every frame) per station and
   Welcome: maximum (20 per minute in total, 0 = off) slow it down.
+  Welcome: send notice (on): off = no notice "please register" to
+  stations that are not registered. The cooldown counts per call without
+  SSID, from any address. UI responses to the server call or to CH2ALL
+  (notices of other servers) never get a notice.
