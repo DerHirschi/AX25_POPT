@@ -261,7 +261,7 @@ class TestReportForm(unittest.TestCase):
         self.form = nm.form_from_cfg(self.cfg)
 
     def test_defaults_and_round_trip(self):
-        self.assertEqual(self.form['report'], {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''})
+        self.assertEqual(self.form['report'], {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': '', 'interval': 'monthly'})
         new, errors = nm.collect(self.cfg, self.form)
         self.assertEqual((new, errors), (self.cfg, []))
         self.assertFalse(nm.has_changes(self.cfg, self.form))
@@ -271,7 +271,7 @@ class TestReportForm(unittest.TestCase):
         self.assertTrue(nm.has_changes(self.cfg, self.form))
         new, errors = nm.collect(self.cfg, self.form)
         self.assertEqual(errors, [])
-        self.assertEqual(new['status_report'], {'enabled': True, 'topic': 'STAT', 'note': 'Antenne neu', 'dist': ''})
+        self.assertEqual(new['status_report'], {'enabled': True, 'topic': 'STAT', 'note': 'Antenne neu', 'dist': '', 'interval': 'monthly'})
         self.assertFalse(new['enabled'])                        # independent of the master switch
         self.assertFalse(nm.has_changes(new, nm.form_from_cfg(new)))
 
@@ -566,7 +566,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.tab.has_changes())
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.cfg.get_notify_cfg()['status_report'],
-                         {'enabled': True, 'topic': 'STAT', 'note': 'Port 1 im Dezember aus', 'dist': ''})
+                         {'enabled': True, 'topic': 'STAT', 'note': 'Port 1 im Dezember aus', 'dist': '', 'interval': 'monthly'})
         self.assertEqual(self.tab._vars['report_topic'].get(), 'STAT')
         self.assertFalse(self.tab.has_changes())
         self.tab._vars['report_topic'].set('A B')
