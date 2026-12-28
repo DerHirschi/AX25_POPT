@@ -1,5 +1,8 @@
 # Skizze PRIO 134: Sprachpakete
 
+> **Abgelöst** durch `doc/specs/sprachpakete.md` (28.12., Nutzerantworten Q1/Q3: Pakete als Daten unter
+> `data/lang/<code>/`, Erkennung beim Start, englische Dummy-Vorlage). Diese Skizze bleibt als Begründung stehen.
+
 Stand 28.12.2026, R75, DEV-Plan-Automation. Basis aa54c7a6c. Das ist eine Skizze für die Entscheidung des
 Nutzers, kein Bauplan mit Code. Bauen sollen laut PRIO-Liste DEV-Cleanup/GUI und die Testwache.
 
