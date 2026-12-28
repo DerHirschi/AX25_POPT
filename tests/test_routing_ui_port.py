@@ -65,7 +65,7 @@ class FakeAdmin:
 class TestRoutingUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'core.routing.routing_ui_port'
     AREA = 'routing'
-    SAMPLE_ARGS = {'parts': ['status', 'peers'], 'days': 1}
+    SAMPLE_ARGS = {'parts': ['status', 'peers'], 'days': 1, 'call': 'MD2ABC'}
 
     def make_core(self):
         core = fake_core()

@@ -211,10 +211,12 @@ PING_PACE = _Pace(gap=5.0, burst=10, window=60.0)
 PACE_TEXT = 'too many requests, try again in a few seconds'
 
 
-@query('routing.snapshot', role='operator', args={'parts': list}, local_only=True, any_thread=True)
-def _routing_snapshot(core, parts):
+@query('routing.snapshot', role='operator', args={'parts': list}, local_only=True, any_thread=True, with_client=True)
+def _routing_snapshot(core, parts, client=None):
     """ the routing window's data: the asked parts of the last published snapshot as plain data, plus parts and
-    time; None without a routing engine or before the worker published them (ask again in the next round) """
+    time; None without a routing engine or before the worker published them (ask again in the next round).
+    PRIO 131: for a client from the net (a remote admin) the node rows are slim so the answer fits into one wire
+    message (_net_form); routing.node_routes gives one node's full routes. client None: a direct call (tests) """
     from core.routing.engine import SNAP_PARTS
     if len(parts) > len(SNAP_PARTS) or any(p not in SNAP_PARTS for p in parts):
         raise ValueError(f'parts: some of {", ".join(SNAP_PARTS)}')
@@ -228,7 +230,85 @@ def _routing_snapshot(core, parts):
     keys = {PART_KEYS.get(part, part) for part in parts} | {'time'}
     out = _plain({key: value for key, value in snap.items() if key in keys})
     out['parts'] = sorted(set(parts))
-    return _operator_view(out)
+    out = _operator_view(out)
+    return _net_form(out) if _from_net(core, client) else out
+
+
+# ---------------------------------------------------------------- PRIO 131: the snapshot for the wire
+NET_ROUTES_MAX = 3          # routes per node to a net client: the best one and two alternatives
+NET_BUDGET = 0.85           # share of RESULT_MAX_BYTES the slim answer may use (redaction, the wire frame)
+
+
+def _from_net(core, client) -> bool:
+    """ the asking client is not in this process; an id the registry does not know counts as net (fail-closed) """
+    if client is None:
+        return False
+    from core.ui_port.clients import registry
+    rec = registry(core).get(client)
+    return getattr(rec, 'origin', 'net') != 'local'
+
+
+def _wire_size(value) -> int:
+    from core.ui_port import wire
+    return len(wire.dumps(value).encode('utf-8'))
+
+
+def _slim_nodes(nodes, routes_max):
+    """ node rows with at most routes_max routes, the best first; num_routes says how many there are, routes_cut
+    whether some were left out """
+    out = []
+    for node in nodes:
+        routes = node.get('routes') or [] if isinstance(node, dict) else None
+        if not isinstance(routes, list):
+            out.append(node)
+            continue
+        best = node.get('best_peer')
+        ordered = [r for r in routes if isinstance(r, dict) and r.get('peer') == best][:1]
+        ordered += [r for r in routes if not (ordered and r is ordered[0])]
+        kept = ordered[:routes_max]
+        out.append(dict(node, routes=kept, num_routes=len(routes), routes_cut=len(kept) < len(routes)))
+    return out
+
+
+def _net_form(out):
+    """ PRIO 131 (live: ~150 NET/ROM nodes with ~10 routes each, 263 KB - over the wire bound, the remote window
+    stayed empty): at most NET_ROUTES_MAX routes per node; still too large: only the best, then none; then the
+    node list cut (nodes_total says how many there are). Fits into NET_BUDGET of RESULT_MAX_BYTES """
+    nodes = out.get('nodes')
+    if not isinstance(nodes, list):
+        return out
+    from core.ui_port.queries import RESULT_MAX_BYTES
+    budget = int(RESULT_MAX_BYTES * NET_BUDGET)
+    for routes_max in (NET_ROUTES_MAX, 1, 0):
+        slim = dict(out, nodes=_slim_nodes(nodes, routes_max))
+        if _wire_size(slim) <= budget:
+            return slim
+    rest = budget - _wire_size(dict(slim, nodes=[], nodes_total=len(nodes)))
+    kept = []
+    for node in slim['nodes']:          # sorted by alias / call as the window shows them
+        rest -= _wire_size(node) + 1
+        if rest < 0:
+            break
+        kept.append(node)
+    return dict(slim, nodes=kept, nodes_total=len(nodes))
+
+
+@query('routing.node_routes', role='operator', args={'call': str}, local_only=True)
+def _node_routes(core, call):
+    """ PRIO 131: all routes of one node from the last published snapshot (the slim rows of a net client carry
+    only some): {call, routes}; None without an engine, before the nodes were published or for an unknown call """
+    engine = core.get_routing_engine()
+    if engine is None:
+        return None
+    engine.want_snapshot('nodes')
+    snap = engine.latest_snapshot()
+    if not snap or 'nodes' not in snap.get('parts', ()):
+        return None
+    call = str(call).strip().upper()[:12]
+    node = next((n for n in snap.get('nodes', ()) if n.get('call') == call), None)
+    if node is None:
+        return None
+    return {'call': call, 'routes': _plain(node.get('routes') or [])}
 
 
 # snapshot part -> its keys in the snapshot (most parts are one key of the same name)
