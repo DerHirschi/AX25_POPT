@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Entwurf** 28.12.2026 (R75), löst die Skizze `doc/specs/sprachpakete_skizze.md` ab. Nutzerentscheidungen Q1/Q3 und Koordinationsentscheidungen Q2/Q4 sind eingearbeitet. **Zur Prüfung durch DEV-Security**, weil ein Paket von außen kommen kann (Abschnitt 4). |
+| Status | **Entwurf** 28.12.2026 (R75), löst die Skizze `doc/specs/sprachpakete_skizze.md` ab. Nutzerentscheidungen Q1/Q3 und Koordinationsentscheidungen Q2/Q4 sind eingearbeitet. Von DEV-Security geprüft (28.12., SECURITY>PLAN-AUTOMATION-10): S0 hat keinen Codeweg. MUSS 1, SOLL 1–3 und KANN 2 sind in S0 schon eingebaut (Abschnitt 4). |
 | Owner | DEV-Plan-Automation (Lader, Werkzeug), Umzug der Tabellen: Textstopp-Runde S1 |
 | Code | `cfg/lang_packs.py` (Lader, Erkennung, Rückfall), `tools/lang_gen.py` (check, Dummy-Vorlage, Bericht je Paket) |
 | Tests | `tests/test_cfg_lang_packs.py`, `tests/test_tools_lang_gen.py` |
@@ -82,25 +82,44 @@ Ein Paket kann von außen kommen (Download, Mail, ein anderer Sysop). Deshalb gi
 
 1. **Kein Import.** PoPT importiert nie eine Datei aus `data/lang/`. Es gibt kein `importlib`, kein `exec`,
    kein `eval` und kein `ast.literal_eval`.
-2. **Nur geprüfte Struktur.** `parse_data()` zerlegt die Datei mit `ast.parse` und nimmt nur genau diese Form
+2. **Nur geprüfte Struktur.**
+   - Vorfilter (lineares `tokenize`, vor jedem Baum): Erlaubt sind nur der Name der Zuweisung, `None`,
+     `= { } : ,`, einfache Texte (ohne f- bzw. b-Präfix) und Zahlen, dazu eine einzige Klammerebene. Alles andere
+     wird abgelehnt, ohne dass ein AST gebaut wird. So kostet ein bösartiges Paket keinen Speicher.
+   - Danach zerlegt `parse_data()` die Datei mit `ast.parse` und nimmt nur genau diese Form
    an: eine Zuweisung `TEXTS = {…}` bzw. `INFO = {…}` mit Schlüsseln als Text und Werten als Text oder `None`
    (bei `INFO` zusätzlich die ganze Zahl `index`). Abgelehnt wird alles andere: Aufrufe, Namen, Operatoren,
    f-Strings, Listen, Bytes, `True`/`False`, `**`, mehrere Anweisungen, doppelte Schlüssel. Ausgewertet wird
    nichts; gelesen werden nur die Konstanten-Knoten.
 3. **Grenzen:**
-   - höchstens 4 MiB je Datei, 50 000 Schlüssel je Datei, 20 000 Zeichen je Text;
+   - höchstens 1 MiB je Datei (der größte Bereich hat heute rund 70 KB EN), höchstens 200 Einträge im
+     Paketordner, 50 000 Schlüssel je Datei, 20 000 Zeichen je Text;
    - Schlüssel höchstens 80 Zeichen aus Buchstaben (auch Umlaute), Ziffern, `_ . -`;
    - zu tiefe Verschachtelung bricht der Parser ab (`RecursionError`/`SyntaxError` → abgelehnt).
 4. **Dateisystem:** Gelesen werden nur reguläre Dateien und Ordner direkt unter `data/lang/<code>/`. Links
-   werden nicht verfolgt, weder beim Ordner noch bei der Datei. Dateien ohne `.lang` werden ignoriert.
-5. **Inhalt der Texte:** Ein Text ist nur ein Text. Platzhalter wie `{}`, `{name}` und `$var` füllt PoPT wie
+   werden nicht verfolgt, weder beim Ordner noch bei der Datei. Geöffnet wird mit `O_NOFOLLOW` (wo vorhanden),
+   danach prüft `fstat`, dass es eine reguläre Datei ist. Das schließt das Rennen zwischen Prüfen und Öffnen.
+   Dateien ohne `.lang` werden ignoriert.
+5. **Steuerzeichen:** Abgelehnt werden C0 außer `\t \n \r`, DEL, C1 (0x80–0x9F) und die Bidi-Steuerzeichen
+   U+202A–202E und U+2066–2069. Texte gehen über Funk und Telnet an Terminals und in die GUI; ESC-Sequenzen,
+   Bell oder umgedrehter Text sind dort nicht erlaubt. Ein
+   solcher Text wird nicht benutzt (es gilt EN), der Rest der Datei bleibt. Der Name in `_info` muss `isprintable()` sein.
+6. **Inhalt der Texte:** Ein Text ist nur ein Text. Platzhalter wie `{}`, `{name}` und `$var` füllt PoPT wie
    heute mit `str.format` bzw. `replace_StringVARS`.
-   - Ein Paket mit falschen Platzhaltern kann dadurch eine Fehlermeldung oder eine falsche Ausgabe erzeugen,
-     aber keinen Code ausführen.
+   - **Platzhalter fail-closed (Security MUSS 1):** Ein Text, dessen Platzhalter nicht exakt denen von EN
+     entsprechen, wird nicht benutzt; es gilt der EN-Text. Verglichen werden `signature()`:
+     - die `str.format`-Felder in Reihenfolge mit Name, Konversion und Formatangabe;
+     - die `$var`-Namen;
+     - die `%`-Angaben.
+   - Ohne diese Regel könnte ein Paket zweierlei, obwohl es keinen Code ausführt:
+     - mit einer Formatangabe wie `{:>999999999}` riesige Ausgaben erzeugen (Speicher und Last, auch über Funk);
+     - mit `{0.__class__}` oder `{0[x]}` Attribute bzw. Inhalte der übergebenen Objekte ausgeben (Datenleck).
    - `check` meldet abweichende Platzhalter gegen EN.
-   - Offene Frage an Security: Soll `get_strTab` in S1 einen Text mit abweichenden Platzhaltern beim Laden
-     verwerfen und auf EN zurückfallen? Das wäre fail-closed. **Vorschlag: ja.**
-6. **Fehler:** Jeder Fehler beim Lesen lehnt nur die Datei bzw. das Paket ab, mit einer Warnung im Log. Der
+   - **Ein Paket kann jeden Text der Oberfläche ersetzen,** also auch Warnungen und Rückfragen (Step-up,
+     „Geheimnisse ohne TLS“, Löschen) irreführend umformulieren. Gegenmittel in S1: Hinweis in der
+     Sprachwahl „Pakete nur aus vertrauenswürdiger Quelle“. Optional meldet `check` Texte, die stark von EN
+     abweichen.
+7. **Fehler:** Jeder Fehler beim Lesen lehnt nur die Datei bzw. das Paket ab, mit einer Warnung im Log. Der
    Start von PoPT läuft weiter. EN und DE sind mitgeliefert und werden genauso geprüft.
 
 ## 5. Werkzeug `tools/lang_gen.py`

@@ -44,6 +44,61 @@ class ParseData(unittest.TestCase):
             LP.parse_data('TEXTS = {' + '(' * 200000 + '}', 'TEXTS')
 
 
+class SecurityR75(unittest.TestCase):
+    """ DEV-Security review of S0 (MUSS 1, SOLL 1-3, KANN 2) """
+    def test_prefilter_no_tree(self):
+        for src in ["TEXTS = {'a': [0, 0, 0]}", "TEXTS = {'a': {'b': 'c'}}", "TEXTS = {'a': -1}",
+                    "TEXTS = {'a': b'x'}", "TEXTS = {'a': rb'x'}", "TEXTS = {'a': 'x'} ; X = 1"]:
+            with self.assertRaises(LP.PackError, msg=src):
+                LP.parse_data(src, 'TEXTS')
+        self.assertEqual(LP.parse_data("TEXTS = {'a': r'x\\n', 'b': u'y'}  # note", 'TEXTS'),
+                         {'a': 'x\\n', 'b': 'y'})
+
+    def test_control_and_bidi_refused(self):
+        for bad in ('\\x1b[2J', '\\x07', '\\x7f', '\\x9b', '\\u202e', '\\u2066'):
+            self.assertEqual(LP.parse_data("TEXTS = {'a': 'x" + bad + "', 'b': 'ok'}", 'TEXTS'),
+                             {'a': None, 'b': 'ok'}, bad)
+        self.assertEqual(LP.parse_data("TEXTS = {'a': 'x\\t\\n\\r'}", 'TEXTS'), {'a': 'x\t\n\r'})
+
+    def test_signature(self):
+        self.assertEqual(LP.signature('a {} b {name!r:>4} $ownCall %s'),
+                         ((('', None, ''), ('name', 'r', '>4')), ('$ownCall',), ('%s',)))
+        self.assertIsNone(LP.signature('a { b'))
+
+    def test_placeholders_fail_closed(self):
+        root = tempfile.mkdtemp()
+        try:
+            pack(root, 'en', 1, {'a': 'Hi {}', 'b': 'Port {port}', 'c': 'x $ownCall', 'd': 'ok {}'})
+            pack(root, 'fi', 11, {'a': 'Hei {:>999999999}', 'b': 'Portti {port.__class__}', 'c': 'y $destCall',
+                                  'd': 'hyvä {}'})
+            s = LP.LangStore(root)
+            self.assertEqual([s.text(k, 11) for k in 'abcd'], ['Hi {}', 'Port {port}', 'x $ownCall', 'hyvä {}'])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_info_name_printable(self):
+        root = tempfile.mkdtemp()
+        try:
+            pack(root, 'fi', 11, name='Suomi\u202e')
+            found, refused = LP.discover(root)
+            self.assertEqual((found, [r[0] for r in refused]), ({}, ['fi']))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_not_regular_refused(self):
+        root = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(root, 'x.lang'))
+            with self.assertRaises(LP.PackError):
+                LP._read(os.path.join(root, 'x.lang'))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_pack_limit(self):
+        self.assertEqual(LP.PACKS_MAX, 200)
+        self.assertLessEqual(LP.FILE_MAX, 1024 * 1024)
+
+
 class Discover(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
