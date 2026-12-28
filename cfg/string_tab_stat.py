@@ -512,8 +512,8 @@ _ROUTING = {
     'stat_k_routing_links_up': ('Links aktiv', 'Links up', 'Links actief'),
     'stat_k_routing_worst_rtt': ('Schlechtester Link Ø', 'Worst link avg', 'Slechtste link gem.'),
     'stat_k_routing_availability': ('Verfügbarkeit gesamt', 'Total availability', 'Totale beschikbaarheid'),
-    'stat_e_routing_link_down': ('Link ab', 'Link down', 'Link weg'),
-    'stat_e_routing_link_up': ('Link auf', 'Link up', 'Link op'),
+    'stat_e_routing_link_down': ('Link down', 'Link down', 'Link weg'),
+    'stat_e_routing_link_up': ('Link up', 'Link up', 'Link op'),
     'stat_e_routing_rtt_timeout': ('Laufzeit-Timeout', 'Round trip timeout', 'Looptijd-time-out'),
 }
 for _i, _label in enumerate(('< 0,1 s', '< 0,2 s', '< 0,5 s', '< 1 s', '< 2 s', '< 5 s', '< 10 s', '>= 10 s')):
