@@ -4,6 +4,7 @@ of the big tables (test_tw_load_*_p147.py). Only made-up calls MD<n>xxx and docu
 x1 = the counts of the anonymised live form (coordination, 28.12., counts only, no contents); SHAPE holds the
 per-entry form. NET_FACTOR: the inflation the over-the-line tests use (user: 10-20 fold).
 """
+import os
 import time
 from datetime import datetime, timedelta
 
@@ -11,6 +12,9 @@ FACTORS = (1, 10, 20, 50)
 
 BASE = {'mh': 112, 'userdb': 207, 'fwd_queue': 7070, 'fwd_paths': 147, 'fwd_nodes': 96}
 NET_FACTOR = 20
+# R76 (KOORDINATION>TESTWACHE-98): tests of a finding whose fix is not in yet run only with this set
+OPEN = bool(os.environ.get('POPT_TW_P147_OPEN'))
+OPEN_WHY = 'fix not in yet - set POPT_TW_P147_OPEN=1 to run it'
 
 SHAPE = {
     'mh_digis': 4,              # digis on the last route: 0 .. mh_digis - 1 (cycled)

@@ -39,6 +39,8 @@ class Sizes(unittest.TestCase):
             return None
         size = bl.wire_size(value)
         note(name, kw, f'x{factor}', f'{size} bytes', f'{dt:.3f} s')
+        if name == 'bbs.fwd_queue':
+            return value        # R76: a local_only snapshot, the window reads bbs.fwd_queue_page (test below)
         self.assertLessEqual(size, LIMIT, f'{name} x{factor}: {size} bytes > wire.MAX_TEXT_BYTES')
         return value
 
@@ -49,6 +51,25 @@ class Sizes(unittest.TestCase):
                                ('bbs.fwd_paths', True)):
                 with self.subTest(factor=factor, name=name):
                     self.check(name, core, factor, slow)
+
+    def test_fwd_queue_pages_fit_and_are_complete(self):
+        """ TW-P147-3 (R75): the window reads the table in pages of bbs.fwd_queue_page - every page fits a wire
+        message, together they are the whole table """
+        for factor in bl.FACTORS:
+            core = core_for(factor)
+            whole = len(getattr(core, bp.QUEUE_ATTR)['rows'])
+            with self.subTest(factor=factor):
+                got, offset = 0, 0
+                for _ in range(1000):
+                    page = ask(core, 'bbs.fwd_queue_page', offset=offset, limit=bp.PAGE_MAX)
+                    self.assertLessEqual(bl.wire_size(page), LIMIT, f'page at {offset} x{factor}')
+                    rows = page.get('rows') or []
+                    got += len(rows)
+                    offset += len(rows)
+                    if not page.get('more') or not rows:
+                        break
+                note('bbs.fwd_queue_page', f'x{factor}', f'{got} of {whole} rows')
+                self.assertEqual(got, whole)
 
     def test_fwd_paths_with_longest_fields(self):
         """ fwdPaths.path is varchar(300): at the cap of 600 rows the answer is complete-but-capped or refused """
@@ -79,6 +100,9 @@ class OverTheLine(_Net):
                 try:
                     value = c.query(name)
                 except Exception as ex:     # noqa: BLE001
+                    if name == 'bbs.fwd_queue' and 'too large' in str(ex) and c.state == 'connected':
+                        note(name, 'over the line', 'refused, client connected', ex)
+                        continue            # R76: a clear refusal, the connection stays (TESTWACHE-95)
                     self.fail(f'{name} at x1 over the line: {type(ex).__name__}: {ex} (client {c.state})')
                 self.assertEqual(c.state, 'connected')
                 if name == 'bbs.fwd_queue':

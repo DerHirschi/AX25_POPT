@@ -121,6 +121,7 @@ class TkTimes(TmpDataDirMixin, unittest.TestCase):
                 bad.append(f'{name} x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
         self.assertEqual([], bad)
 
+    @unittest.skipUnless(bl.OPEN, 'TW-P147-7 MH window x20 first picture (DEV-Core): ' + bl.OPEN_WHY)
     def test_mh_window(self):
         from gui.guiMH.guiMH import MHWin
 

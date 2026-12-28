@@ -50,11 +50,26 @@ class OverTheLine(TmpDataDirMixin, _Net):
         self.env.core.get_userDB = lambda: self.db
 
     def test_overview_arrives_and_client_stays(self):
+        """ R76 (TW-P147-7): the overview window reads userdb.overview_page page by page; the whole
+        userdb.overview may be refused clearly, the client stays connected """
         c = self.client()
         try:
-            rows = c.query('userdb.overview', sort='call')
+            c.query('userdb.overview', sort='call')
         except Exception as ex:     # noqa: BLE001
-            self.fail(f'userdb.overview at x{bl.NET_FACTOR} over the line: {type(ex).__name__}: {ex} (client {c.state})')
+            note('userdb.overview', 'over the line', ex)
+            self.assertEqual(c.state, 'connected', ex)
+        rows, start = [], 0
+        for _ in range(1000):
+            try:
+                got = c.query('userdb.overview_page', sort='call', reverse=False, start=start, lead=False)
+            except Exception as ex:     # noqa: BLE001
+                self.fail(f'userdb.overview_page at {start} x{bl.NET_FACTOR} over the line: {type(ex).__name__}: {ex} '
+                          f'(client {c.state})')
+            rows.extend(got.get('rows') or [])
+            nxt = got.get('next')
+            if not isinstance(nxt, int) or isinstance(nxt, bool) or nxt <= start:
+                break
+            start = nxt
         self.assertGreaterEqual(len(rows), bl.BASE['userdb'] * bl.NET_FACTOR)
         self.assertEqual(c.state, 'connected')
 
