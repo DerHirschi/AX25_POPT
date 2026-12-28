@@ -74,6 +74,16 @@ class Make(Base):
         self.db.db['MD1ABC'].blocked = False
         self.assertEqual(self.db.ftp_code_secret_of('MD1ABC'), raw)
 
+    def test_block_list_is_none(self):
+        raw = self.db.ftp_code_make('MD1ABC')
+        with mock.patch('UserDB.rights_manager._cfg') as cfg:
+            cfg.return_value.global_rights = {'block_list': ['MD1ABC']}
+            self.assertIsNone(self.db.ftp_code_secret_of('MD1ABC'), 'block list, blocked=False (SECURITY>USERDB-44)')
+            cfg.return_value.global_rights = {'block_list': []}
+            self.assertEqual(self.db.ftp_code_secret_of('MD1ABC'), raw)
+        with mock.patch('UserDB.rights_manager.blocked_reason', side_effect=RuntimeError('x')):
+            self.assertIsNone(self.db.ftp_code_secret_of('MD1ABC'), 'a failing check: closed')
+
     def test_deleted_entry_takes_it(self):
         self.db.ftp_code_make('MD1ABC')
         self.db.del_entry('MD1ABC')

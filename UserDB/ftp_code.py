@@ -91,6 +91,18 @@ def ftp_code_state(user_db, call) -> dict:
     return {'set': on, 'date': str(getattr(ent, SET_FIELD, '') or '') if on else ''}
 
 
+def is_blocked(user_db, base: str) -> bool:
+    """ SECURITY>USERDB-44: the block check of every login (rights_manager.blocked_reason: the global block list,
+        the blocked flag of the base or the call); a failing check counts as blocked (fail closed) """
+    try:
+        from UserDB.rights_manager import blocked_reason
+        return bool(blocked_reason(base, user_db))
+    except Exception as ex:     # noqa: BLE001 - fail closed
+        log_throttled(logger, logging.WARNING, ('ftp_code_block', type(ex).__name__),
+                      f"User-DB: FTP code block check failed ({type(ex).__name__}), no code login")
+        return True
+
+
 def ftp_code_secret_of(user_db, base_call):
     """ the 20 bytes for the FTP server, or None (no entry, an SSID, a blocked call, no or a broken secret:
         WARNING, no value); never makes an entry """
@@ -104,7 +116,7 @@ def ftp_code_secret_of(user_db, base_call):
                       f"User-DB: FTP code secret not readable ({type(ex).__name__})")
         return None
     value = getattr(ent, SECRET_FIELD, None) if ent is not None else None
-    if not value or getattr(ent, 'blocked', False):
+    if not value or is_blocked(user_db, base):
         return None             # blocked: no code login, as on the plain way
     raw = decode(value)
     if raw is None:
