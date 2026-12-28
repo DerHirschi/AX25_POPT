@@ -208,17 +208,25 @@ class ConverseSettings(SettingsTab):
         grid = ttk.Frame(parent)
         grid.grid(row=1, column=0, sticky='w', pady=(6, 0))
         self._limit_vars = {}
-        for row, key in enumerate(model.LIMIT_KEYS):
+        # GUI-2-101 (fit in every theme): 12 limits in one column were up to 38 px too high at 1280x720 in
+        # awdark/awlight (taller spin boxes) - two columns of 6, the built-in value under a column head
+        # ('Default') instead of 'Default: n' in every row, so two columns stay narrow enough
+        # (spin box width 8: the largest value, 16777216, has 8 digits)
+        half = (len(model.LIMIT_KEYS) + 1) // 2
+        for col in (0, 4):
+            ttk.Label(grid, text=self._get('cv_lim_default_head')).grid(row=0, column=col + 2, sticky='w',
+                                                                        padx=(4, 0))
+        for nr, key in enumerate(model.LIMIT_KEYS):
             low, high = model.HOST_LIMIT_RANGES[key]
-            ttk.Label(grid, text=self._get('cv_lim_' + key)).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=1)
+            row, col = 1 + nr % half, 4 * (nr // half)
+            ttk.Label(grid, text=self._get('cv_lim_' + key)).grid(row=row, column=col, sticky='w',
+                                                                  padx=(12 if col else 0, 6), pady=1)
             var = tk.StringVar(self, str(form['host_limits'][key]))
-            ttk.Spinbox(grid, from_=low, to=high, width=9, textvariable=var).grid(row=row, column=1, sticky='w')
-            ttk.Label(grid, text=self._get('cv_lim_default').format(model.limit_default(key))).grid(
-                row=row, column=2, sticky='w', padx=(8, 0))
+            ttk.Spinbox(grid, from_=low, to=high, width=8, textvariable=var).grid(row=row, column=col + 1, sticky='w')
+            ttk.Label(grid, text=str(model.limit_default(key))).grid(row=row, column=col + 2, sticky='w', padx=(4, 0))
             self._limit_vars[key] = var
-        # R73 L2: 12 limits - the button beside the last row, not below it (the height at 1280x720, fonts +10 %)
         ttk.Button(grid, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
-            row=len(model.LIMIT_KEYS) - 1, column=3, sticky='w', padx=(16, 0))
+            row=half + 1, column=0, columnspan=3, sticky='w', pady=(6, 0))
 
     def reset_limits(self):
         for key, var in self._limit_vars.items():

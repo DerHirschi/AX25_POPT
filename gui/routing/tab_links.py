@@ -77,6 +77,11 @@ class LinksTab(ttk.Frame):
         # PRIO 96 9.2: one status line of the routing stability; the table has 11 rows for it (720 px)
         self._stab_line = ttk.Label(self, text='')
         self._stab_line.pack(fill=tk.X, padx=6)
+        # GUI-2-101: the legend packed at the bottom before the pane - packed after it, a two-line legend (RU, 10 %
+        # wider fonts, classic) was cut by 13 px; now the pane gives way
+        # wraps: RU with 10 % wider fonts was 7 px too wide at 1280x720 (ws, R48 fit test)
+        legend = ttk.Label(self, text=s('rtl_legend'), wraplength=1180, justify=tk.LEFT)
+        legend.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(0, 4))
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
         self.table = SortableTree(pane, COLUMNS, height=11)
@@ -85,8 +90,6 @@ class LinksTab(ttk.Frame):
         self._detail.pack(fill=tk.BOTH, expand=True)
         pane.add(self.table, weight=3)
         pane.add(detail, weight=2)
-        # wraps: RU with 10 % wider fonts was 7 px too wide at 1280x720 (ws, R48 fit test)
-        ttk.Label(self, text=s('rtl_legend'), wraplength=1180, justify=tk.LEFT).pack(fill=tk.X, padx=6, pady=(0, 4))
         self.table.heading_tips({'locks': s('rtl_heading_tip'), 'stab': s('rt_stab_head_tip')})
         self.lock_tip = CellTip(self.table.tree, self._lock_tip)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())

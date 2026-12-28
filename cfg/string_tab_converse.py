@@ -2516,6 +2516,9 @@ _LIMITS = {
     'cv_lim_default': ('Standard: {}', 'Default: {}', 'Standaard: {}', 'Défaut : {}', 'Výchozí: {}',
                        'Domyślnie: {}', 'Padrão: {}', 'Predefinito: {}', 'По умолч.: {}', 'Типово: {}',
                        'Por defecto: {}'),
+    # GUI-2-101: column head over the built-in values (two columns of limits, every theme at 1280x720)
+    'cv_lim_default_head': ('Standard', 'Default', 'Standaard', 'Défaut', 'Výchozí', 'Domyślnie', 'Padrão',
+                            'Predefinito', 'По умолч.', 'Типово', 'Por defecto'),
     'cv_lim_reset': ('Standardwerte', 'Defaults', 'Standaardwaarden', 'Valeurs par défaut', 'Výchozí hodnoty',
                      'Wartości domyślne', 'Valores padrão', 'Valori predefiniti', 'По умолчанию', 'Типові значення',
                      'Valores por defecto'),
