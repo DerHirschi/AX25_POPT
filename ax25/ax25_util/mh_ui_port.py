@@ -36,6 +36,7 @@ mh.axip (admin). Everything local_only (S3: DEV-Security). The logic stays in ax
 Tk-free, Python >= 3.8.
 """
 import datetime
+import json
 import threading
 import time
 
@@ -200,16 +201,25 @@ def _entries(mh, sort, reverse, port_id):
     return ents if port_id == ANY_PORT else [e for e in ents if getattr(e, 'port_id', None) == port_id]
 
 
+def _row_bytes(out) -> int:
+    """ the wire size of a plain row: the C encoder of json (rows have str keys and JSON values; 40000 rows through
+        wire.dumps took seconds on the core thread), wire.dumps only for anything else """
+    try:
+        return len(json.dumps(out, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8'))
+    except (TypeError, ValueError):
+        from core.ui_port import wire
+        return len(wire.dumps(out).encode('utf-8'))
+
+
 def _cut(items, offset, limit, total) -> dict:
     """ TW-P147-1: one page of at most limit rows and PAGE_BYTES in the wire form; items: (row, build) pairs or rows
         from offset on. The first row always (next must move on) """
-    from core.ui_port import wire
     rows, size = [], 0
     for item in items:
         if len(rows) >= limit:
             break
         out = item() if callable(item) else item
-        size += len(wire.dumps(out).encode('utf-8')) + 1
+        size += _row_bytes(out) + 1
         if size > PAGE_BYTES and rows:
             break
         rows.append(out)
