@@ -292,6 +292,8 @@ class RoutingWindow:
             if now >= self._next_data and not self._snap_ticket:
                 self._next_data = now + DATA_INTERVAL
                 parts = {'status'} | set(getattr(tab, 'parts', ()))
+                if hasattr(tab, 'update_snapshot'):
+                    self._snap_diag().asked(tab)
                 if not self._ask_snapshot(parts):
                     ret = self._show_snapshot(tab, self.fetch_snapshot(parts)) or ret
         except tk.TclError:
@@ -300,16 +302,33 @@ class RoutingWindow:
             logger.exception(f'Routing window: {ex}')
         return ret
 
+    def _snap_diag(self):
+        """ PRIO 131: why a tab shows no snapshot, in the log (gui/routing/snap_diag.py) """
+        diag = getattr(self, '_diag', None)
+        if diag is None:
+            from gui.routing.snap_diag import SnapDiag
+            diag = self._diag = SnapDiag()
+        return diag
+
     def _show_snapshot(self, tab, snap) -> bool:
         """ a snapshot to the visible tab if it holds the tab's parts and is new (or the tab is dirty) """
         parts = {'status'} | set(getattr(tab, 'parts', ()))
-        if snap is None or not parts <= snap['parts'] or not hasattr(tab, 'update_snapshot') \
-                or (snap['time'] == self._tab_snap_time.get(tab) and not getattr(tab, 'dirty', False)):
+        if not hasattr(tab, 'update_snapshot'):
+            return False
+        if snap is None:
+            self._snap_diag().empty(tab)
+            return False
+        if not parts <= snap['parts']:
+            self._snap_diag().missing(tab, parts - snap['parts'], snap)
+            return False
+        if snap['time'] == self._tab_snap_time.get(tab) and not getattr(tab, 'dirty', False):
             return False
         self._tab_snap_time[tab] = snap['time']
         self.snap = snap
         tab.dirty = False
+        started = time.monotonic()
         tab.update_snapshot(snap)
+        self._snap_diag().shown(tab, snap, time.monotonic() - started)
         if tab in self._pending_select:
             tab.select_item(self._pending_select.pop(tab))
         return True
@@ -322,7 +341,10 @@ class RoutingWindow:
     def _snapshot_done(self, ok, _error, value):
         """ Tk thread (collector round): the answer to _ask_snapshot - shown on the tab visible now """
         self._snap_ticket = 0
-        if self._quit or not ok:
+        if self._quit:
+            return
+        if not ok:
+            self._snap_diag().refused(self.visible_tab(), _error)       # PRIO 131: was dropped without a word
             return
         try:
             self._show_snapshot(self.visible_tab(), self._as_snapshot(value))
