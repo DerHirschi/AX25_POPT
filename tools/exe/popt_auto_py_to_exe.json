@@ -711,6 +711,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_web_schema_tr"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_wizard"
     },
     {
@@ -1576,6 +1580,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "web.gui_listener"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.gui_runtime"
     },
     {
       "optionDest": "hiddenimports",
