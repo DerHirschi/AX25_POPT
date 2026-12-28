@@ -7,7 +7,7 @@
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_fnc.py` (`generate_sid`, `fs_answer`, `parse_fs_line`, `build_fwd_proposal`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`, `guard_text_eom`), `bbs/bbs_main.py` (`features_flag`, `get_bbs_next_fwd_header_fm_next_q`, `_build_new_fwd_Q_task`, `note_refused_fwd`, `_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`), `bbs/bbs_fwd_connection.py` (`BBSConnection`, `_check_feature_flags`, `_is_b1_mode`, `_parse_msg`, `_EOM_RE`, `_check_conn_timeout`), `bbs/bbs_fwd_w0rli.py` (`choose_mode`, `sid_features`), `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`), `bbs/bbs_fwd_pw.py` (`sf_pw_cfg`, `split_sid_line`, `parse_challenge`, `make_answer`), `bbs/bbs_mail_beacon.py` (`render`), `bbs/bbs_bid.py` (`OwnBids`, `make_fmt`), `bbs/bbs_passive_fwd.py`, `bbs/bbs_status.py` (`format_cli`), `bbs/bbs_main.py` (`get_status_snapshot`), `bbs/bbs_submit.py` (`check_address`, `check_text`), `cli/cli_frontends/cliBOX.py` (`_s0`, `_s9`, `_is_fwd_partner`, `_input_has_bbs_sid`, `_refuse_fwd`, `_fwd_pw_challenge`, `_fwdinfo_status`), `cli/cliStationIdent.py` (`get_station_id_obj`), `cfg/constant.py` (`BBS_SW_ID`, `BBS_FEATURE_FLAGS`, `BBS_REVERS_FWD_CMD`), `bbs/bbs_fwd_backoff.py` (`FwdBackoff`, connect back-off, 5), `bbs/bbs_fwd_window.py` (time windows per partner, 3.14) |
 | Layer | AX.25 L7, text and binary data in I frames (PID 0xF0); also over AXIP, Telnet and NET/ROM L4. MAIL beacon: UI frames (PID 0xF0) |
-| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py`, `tests/test_bbs_fwd_backoff_r63.py`, `tests/test_bbs_fwd_window.py`, `tests/test_gui_bbs_fwdwindow.py` |
+| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_passive_held_original_p121.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py`, `tests/test_bbs_fwd_backoff_r63.py`, `tests/test_bbs_fwd_window.py`, `tests/test_gui_bbs_fwdwindow.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -393,6 +393,14 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
     must never spread.
   - Private mail is held by default (`passive_fwd_hold_p`, default on), because AX.25 senders can be forged.
 - **Later regular forward:** if a partner offers the mail later, PoPT answers `-`, because the BID is known.
+  Exception (PRIO 121, live log 28.12.): a **held** passive copy (flag `H` and a `PF_HEARD:` mark) never went on and
+  may be incomplete or forged. Before, it refused the original as a duplicate, the partner took the `-` for
+  delivered and the original never came. Now the proposal of such a BID gets `+` (or `H` by a reject rule); after
+  the original is stored, exactly that copy is deleted and its `PF_HEARD:` marks move to the original. If the
+  original is not stored, the copy stays. Still `-`: a passive copy that went on or was released, a discarded copy
+  (`DL`), a held mail of the regular forward, a BID only in the BID table. The passive forward itself never takes a
+  second copy (`is_bid_in_db`). Code: `BBS.passive_held_copy`, `BBS.replace_passive_copy`,
+  `BBSConnection._bid_wanted`; tests `tests/test_bbs_passive_held_original_p121.py`.
 - **Load:** port threads only copy frames into a bounded queue. The work is done in the BBS cycle (every 2 s).
 - **Counters:** the GUI (menu PMS/BBS > BBS settings > Passive forward) shows the totals "taken over" and "dropped"
   (`bbs_pf_stats` from `PassiveForward.stats()`, counters `rx_*` and `drop_*`). Single reasons are only in the

@@ -46,7 +46,7 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state, r_block, r_header, R_LINES_MAX, \
     R_LINE_CHARS, header_r_lines
 from bbs import bbs_mail_beacon as mail_beacon
-from bbs.bbs_passive_fwd import PassiveForward, heard_calls
+from bbs.bbs_passive_fwd import PassiveForward, heard_calls, MARK_HEARD
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
 from bbs import bbs_fwdneg as fwdneg
@@ -4836,6 +4836,44 @@ class BBS:
         # PRIO 58a: also BIDs of mails no longer stored (BID table: own and foreign)
         ret = bool(self._db.bbs_check_mid_exists(bid_mid)) or self._bids().known(bid_mid)
         return FWD_RESP_TAB[ret]    # +/-
+
+    def passive_held_copy(self, bid) -> int:
+        """ PRIO 121 (live log 28.12.): MSGID of a held copy from the passive forward with this BID (flag 'H' and a
+            PF_HEARD: mark), 0 if there is none. Such a copy never went on and may hold an incomplete or forged
+            text: the original of the regular forward replaces it (bbs_forward.md 3.6). """
+        try:
+            row = self._db.bbs_hold_get(str(bid or ''))
+            if not row or row[-1] != 'H':
+                return 0
+            marks = self._db.bbs_get_in_marks(str(bid)) or []
+        except Exception as ex:     # noqa: BLE001 - no DB / no hold tables: the BID stays known as before
+            log_throttled(BBS_LOG, logging.WARNING, ('bbs_passive_held', type(ex).__name__),
+                          self._logTag + f'passive held copy of {bid}: {ex!r}')
+            return 0
+        if not any(str(m).startswith(MARK_HEARD) for m in marks):
+            return 0
+        return int(row[0] or 0)
+
+    def replace_passive_copy(self, bid, copy_id: int, log_tag: str = '') -> bool:
+        """ PRIO 121: the original of a held passive copy (copy_id, taken before the original was stored) is in: the
+            copy goes - only after the original is in and only that MSGID, so no mail is ever lost and an original
+            held by a rule stays. Its PF_HEARD: marks go to the original (the heard stations have the mail). """
+        tag = log_tag or self._logTag
+        try:
+            rows = self._db._send_query_bin("SELECT MSGID FROM pms_in_msg WHERE BID = %s;", (str(bid),)) or ()
+            ids = {int(r[0]) for r in rows}
+            if copy_id not in ids or len(ids) < 2:          # the original is not in: never delete the only text
+                return False
+            heard = [m for m in (self._db.bbs_get_in_marks(str(bid)) or []) if str(m).startswith(MARK_HEARD)]
+            self._db.bbs_trash_in_msg_by_MID([copy_id])
+            if heard:
+                self._db.bbs_add_in_marks(str(bid), heard)
+        except Exception as ex:     # noqa: BLE001 - the copy stays held next to the original, the sysop sees both
+            BBS_LOG.warning(tag + f"BID {bid}: held passive copy not replaced ({ex!r})")
+            return False
+        BBS_LOG.info(tag + f"BID {bid}: the held passive copy (MSGID {copy_id}) is replaced by the original of the "
+                           "regular forward")
+        return True
 
     # PRIO 58a: own BIDs from the BID table (bbs/bbs_bid.py)
     def _bids(self) -> OwnBids:
