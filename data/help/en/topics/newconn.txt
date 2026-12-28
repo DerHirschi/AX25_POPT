@@ -1,13 +1,15 @@
 # PoPT help (newconn, en) - lines <= 79 chars, see data/help/README.txt
-@short Connect dialog: port, destination, path, own station, local
-At the top the port buttons: the green one is chosen. Destination: the call
-and, separated by spaces, the digis of the path (e.g. "MD2ABC MD3DIG"). On AXIP
-ports also IP and port of the other station. Below the own station, its SSID
-and the channel. The menu History clears the list of recent destinations.
-Local (internal): connects the chosen own station directly to another own
-station of this PoPT, over the internal link, no port, nothing on air. Path,
-AXIP and SSID are gone; the destination is a choice of the other own stations.
-"(no CLI)" or "(off)" means: that station takes no connection, PoPT then
-refuses with a message in the QSO. Typed text goes to the CLI of the target. In
-the history such a connection shows as "<destination> (LOCAL)"; choosing it
-there brings back Local. Nothing reaches the MH list.
+@short Connect dialog: port, target, via, favourites, recent, local (internal)
+Left the form. On top the port buttons, the green one is chosen. Target: the
+call of the other station. via: the digis of the path, separated by spaces, at
+most 8. "MD2ABC MD3DIG" typed into the target still works, the digis move to
+the via field when you leave it. AXIP: IP and port of the other station, AXIP
+ports only. As: the own station (the sysop call first, if it is on the port),
+its SSID and the channel. Enter connects, Esc closes.
+Right two lists. A click fills the form, a double click connects.
+Favourites (at most 20): "★ keep" takes the form, "remove" deletes. Order:
+Ctrl+arrow up/down or right click. Grey: does not connect here (the reason on
+the click). Recent: the last targets, newest on top; a right click keeps or
+deletes an entry. The menu History deletes all. Local (internal): the own
+station straight to another own station of this PoPT, no port, nothing on
+air. "(no CLI)" or "(off)": that station takes nothing. Nothing goes to MH.

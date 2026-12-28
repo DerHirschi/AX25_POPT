@@ -73,7 +73,7 @@ class TestDialog(unittest.TestCase):
     def test_port_buttons_and_own_calls_from_the_facade(self):
         win = self.open()
         self.assertEqual(sorted(win._port_btn), [0, 2])
-        self.assertEqual(win._port_btn[2].cget('text'), 'AXIP2')
+        self.assertEqual(win._port_btn[2].cget('text'), '2 AXIP2')         # PRIO 142: 'Nr Name' in full
         self.assertEqual(win._own_call_var.get(), 'MD1XYZ')
         self.assertIn(('free_ssids', {'call': 'MD1XYZ'}), self.ui.asked)
         win._set_port_index(2)

@@ -149,6 +149,7 @@ class TestDialog(unittest.TestCase):
         self.ui.finish(ok=True)
         win._poll_ui()
         self.assertFalse(win.winfo_exists())
+        self.assertIsInstance(self.root.connect_history['MD2BOX (LOKAL)'].pop('last'), float)     # PRIO 142
         self.assertEqual(self.root.connect_history, {'MD2BOX (LOKAL)': {
             'own_call': 'MD1XYZ', 'ssid': 0, 'dest_call': 'MD2BOX', 'address_str': 'MD2BOX (LOKAL)', 'port_id': -1,
             'local': True}})
@@ -212,18 +213,24 @@ class TestDialog(unittest.TestCase):
 
     WIDTH_RESERVE = 24      # px: font metrics differ between machines (vps cut 6 px where ws had 4 px left)
 
+    @staticmethod
+    def _pad(info) -> int:
+        pad = info.get('padx', 0)
+        pad = [int(p) for p in str(pad).split()] if isinstance(pad, str) else pad
+        return sum(int(p) for p in pad) if isinstance(pad, (tuple, list)) else 2 * int(pad)
+
     def tight_rows(self, win) -> list:
-        """ rows of the dialog (with their padx) closer than WIDTH_RESERVE to the window's width """
-        main_f = win.winfo_children()[0]
+        """ rows of the dialog's form (with their padx) closer than WIDTH_RESERVE to the room of the form column
+        (PRIO 142: two columns with grid - the form on the left, the lists on the right) """
+        left, right = win._left, win._right
+        room = win.winfo_width() - right.winfo_reqwidth() - self._pad(right.grid_info()) - self._pad(left.grid_info())
         out = []
-        for row in main_f.winfo_children():
+        for row in left.winfo_children():
             if not row.winfo_ismapped():
                 continue
-            pad = row.pack_info().get('padx', 0)
-            pad = sum(int(p) for p in pad) if isinstance(pad, (tuple, list)) else 2 * int(pad)
-            need = row.winfo_reqwidth() + pad
-            if need > win.winfo_width() - self.WIDTH_RESERVE:
-                out.append((str(row), need, win.winfo_width()))
+            need = row.winfo_reqwidth() + self._pad(row.grid_info())
+            if need > room - self.WIDTH_RESERVE:
+                out.append((str(row), need, room))
         return out
 
     def test_fits_in_every_language(self):

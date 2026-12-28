@@ -1,14 +1,14 @@
 # PoPT help (newconn, esp) - lines <= 79 chars, see data/help/README.txt
-@short Diálogo de conexión: puerto, destino, ruta, estación, local
-Arriba los botones de puerto: el verde está elegido. Destino: el indicativo y,
-separados por espacios, los digis de la ruta (p. ej. "MD2ABC MD3DIG"). En
-puertos AXIP también IP y puerto de la otra estación. Debajo la estación
-propia, su SSID y el canal. El menú Historial borra la lista de destinos
-recientes.
-Local (interno): conecta la estación propia elegida directamente con otra
-estación propia de este PoPT, por el enlace interno, sin puerto, nada al aire.
-Ruta, AXIP y SSID desaparecen; el destino es una elección entre las otras
-estaciones propias. "(sin CLI)" o "(apagada)": esa estación no acepta
-conexiones, PoPT rechaza entonces con un mensaje en el QSO. El texto escrito va
-a la CLI del destino. En el historial tal conexión aparece como "<destino>
-(LOCAL)". Nada llega a la lista MH.
+@short Conexión: puerto, destino, via, favoritos, recientes, local
+A la izquierda el formulario. Arriba los botones de puerto, el verde está
+elegido. Destino: el indicativo de la otra estación. via: los digis de la ruta,
+separados por espacios, como máximo 8. "MD2ABC MD3DIG" en el destino sigue
+funcionando, los digis pasan al campo via al salir. AXIP: IP y puerto, solo en
+puertos AXIP. Como: la estación propia (primero el indicativo del sysop si
+está en el puerto), SSID y canal. Intro conecta, Esc cierra.
+A la derecha dos listas. Un clic rellena, un doble clic conecta. Favoritos
+(como máximo 20): "★ guardar" toma el formulario, "quitar" borra. Orden:
+Ctrl+flecha arriba/abajo o clic derecho. Gris: aquí no conecta (motivo al
+hacer clic). Recientes: los últimos destinos, el más nuevo arriba. El menú
+Historial borra todo. Local (interno): la estación propia directa a otra
+estación propia de este PoPT, sin puerto y sin radio. Nada va a la lista MH.

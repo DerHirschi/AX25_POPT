@@ -1,14 +1,16 @@
 # PoPT help (newconn, de) - lines <= 79 chars, see data/help/README.txt
-@short Verbindungsdialog: Port, Ziel, Pfad, eigene Station, Lokal (intern)
-Oben die Port-Knöpfe: der grüne ist gewählt. Ziel: Rufzeichen und, durch
-Leerzeichen getrennt, die Digis des Pfads (z. B. "MD2ABC MD3DIG"). Bei AXIP-
-Ports zusätzlich IP und Port der Gegenstation. Darunter die eigene Station,
-ihre SSID und der Kanal. Das Menü Verlauf löscht die Liste der letzten Ziele.
-Lokal (intern): verbindet die gewählte eigene Station direkt mit einer anderen
-eigenen Station dieser PoPT-Instanz, über die interne Verbindung, ohne Port und
-ohne Funk. Pfad, AXIP und SSID fallen weg; als Ziel steht eine Auswahl der
-übrigen eigenen Stationen. "(keine CLI)" oder "(aus)" heißt: diese Station
-nimmt keine Verbindung an, PoPT lehnt dann mit einer Meldung im QSO ab.
-Getippter Text geht an die CLI des Ziels. Im Verlauf steht so eine Verbindung
-als "<Ziel> (LOKAL)"; wer sie dort wählt, ist wieder bei Lokal. In die MH-Liste
-kommt nichts.
+@short Verbindungsdialog: Port, Ziel, via, Favoriten, Verlauf, Lokal (intern)
+Links das Formular. Oben die Port-Knöpfe, der grüne ist gewählt. Ziel: das
+Rufzeichen der Gegenstation. via: die Digis des Pfads, durch Leerzeichen
+getrennt, höchstens 8. "MD2ABC MD3DIG" ins Zielfeld getippt geht weiter, die
+Digis wandern beim Verlassen ins via-Feld. AXIP: IP und Port der Gegenstation,
+nur bei AXIP-Ports. Als: die eigene Station (vorbelegt das Sysop-Rufzeichen,
+wenn es auf dem Port ist), dazu SSID und Kanal. Enter verbindet, Esc schließt.
+Rechts zwei Listen. Ein Klick füllt das Formular, ein Doppelklick verbindet.
+Favoriten (höchstens 20): "★ merken" nimmt das Formular auf, "entfernen"
+löscht. Die Reihenfolge: Strg+Pfeil hoch/runter oder Rechtsklick. Grau heißt:
+verbindet hier nicht (Grund beim Klick). Zuletzt: die letzten Ziele, neueste
+oben; Rechtsklick merkt oder löscht einen Eintrag. Das Menü Verlauf löscht
+alles. Lokal (intern): die eigene Station direkt zu einer anderen eigenen
+Station dieser PoPT-Instanz, ohne Port und ohne Funk. "(keine CLI)" oder
+"(aus)": diese Station nimmt nichts an. In die MH-Liste kommt nichts.

@@ -1,12 +1,13 @@
 # PoPT help (newconn, cz) - lines <= 79 chars, see data/help/README.txt
-@short Dialog připojení: port, cíl, cesta, vlastní stanice, místní
-Nahoře tlačítka portů: zelené je zvolené. Cíl: značka a, oddělené mezerami,
-digi cesty (např. "MD2ABC MD3DIG"). U portů AXIP také IP a port protistanice.
-Pod tím vlastní stanice, její SSID a kanál. Nabídka Historie maže seznam
-posledních cílů.
-Místní (interní): spojí zvolenou vlastní stanici přímo s jinou vlastní stanicí
-tohoto PoPT, přes interní spojení, bez portu, nic do éteru. Cesta, AXIP a SSID
-odpadají; cílem je výběr z ostatních vlastních stanic. "(bez CLI)" nebo
-"(vyp.)": tato stanice spojení nepřijme, PoPT pak odmítne se zprávou v QSO.
-Psaný text jde do CLI cíle. V historii je takové spojení jako "<cíl> (MÍSTNÍ)".
-Do seznamu MH nic nepřijde.
+@short Spojení: port, cíl, via, oblíbené, nedávné, místní (interní)
+Vlevo formulář. Nahoře tlačítka portů, zelené je vybrané. Cíl: značka
+protistanice. via: digi cesty oddělené mezerami, nejvýše 8. "MD2ABC MD3DIG"
+v poli cíle funguje dál, digi se při opuštění přesunou do pole via. AXIP: IP
+a port, jen u portů AXIP. Jako: vlastní stanice (nejdřív značka sysopa, je-li
+na portu), SSID a kanál. Enter spojí, Esc zavře.
+Vpravo dva seznamy. Klik vyplní formulář, dvojklik spojí. Oblíbené (nejvýše
+20): "★ uložit" převezme formulář, "odebrat" smaže. Pořadí: Ctrl+šipka nahoru
+/dolů nebo pravé tlačítko. Šedé: zde se nespojí (důvod při kliku). Nedávné:
+poslední cíle, nejnovější nahoře. Menu Historie smaže vše. Místní (interní):
+vlastní stanice přímo k jiné vlastní stanici tohoto PoPT, bez portu a bez
+vysílání. Do seznamu MH nejde nic.

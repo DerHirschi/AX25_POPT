@@ -1,4 +1,5 @@
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk, Menu, messagebox
 
 from cfg.popt_config import POPT_CFG
@@ -13,10 +14,26 @@ from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 from gui.gui_classes.ui_subscribe import subscribe_or_none
 from gui.gui_classes.guiCL_tooltip import HelpButton, Tooltip
 from gui import new_conn_local as nl
+from gui.new_conn_model import FAV_MAX, add_fav, clean_favs, default_own_call, fav_refusal, history_rows, \
+    join_target, local_bases, local_call, local_ssids, move_fav, port_label, remove_fav, row_values, \
+    split_target, stamp, sysop_call
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
 HELP_TOPIC = 'newconn'      # data/help/<lang>/topics/newconn.txt (N191)
+# PRIO 142: the window and its fonts (named fonts: scale_fonts / +10 % reach them; fixed tuples did not)
+WIN_SIZE = (840, 320)       # F1
+WIN_MAX = (1280, 720)       # the smallest screen of the fit rules
+FIT_RESERVE = 32            # px more width when it grows: font metrics differ between machines (N191 fit)
+PORTS_PER_ROW = 5           # more ports: a second row of buttons
+PORT_ROW_W = 460            # px: a row of port buttons breaks before it gets wider (long names, 12 ports)
+LABEL_W = 6                 # label column of the form (Ziel, via, AXIP, Als)
+FORM_FONT = 'TkFixedFont'
+HINT_FONT = 'TkSmallCaptionFont'
+BTN_PAD = 8                 # px: text padding of a tk.Button (padx 1 + border 2 + highlight + slack)
+BTN_FONT = 'TkHeadingFont'
+FAV_ROWS_SHOWN = 4
+HIST_ROWS_SHOWN = 5
 
 
 def radio_port_rows(ports) -> list:
@@ -53,11 +70,13 @@ def getNew_ConnHistory(own_call: str,
 
 
 class NewConnWin(PoPTToplevel):
+    """ PRIO 142 (R75): two columns - left the form (port, target, via, AXIP, own call / SSID / channel, buttons),
+    right the favourites and the history as lists (gui/new_conn_model.py, decisions F1-F4 there) """
     def __init__(self, root_gui):
         # AP-9b: only the window boilerplate comes from PoPTToplevel; registration (new_conn_win, once
         # built) and closing (_destroy_new_conn_win, destroy_win is its alias) are unchanged
         super().__init__(root_gui, title=get_strTab('newcon_title', POPT_CFG.get_guiCFG_language()),
-                         size=(660, 230), offset=(0, 0))     # N191: 640x220 cut 6-10 px at 10 % wider fonts
+                         size=WIN_SIZE, offset=(0, 0))     # PRIO 142 F1: 840x320 (was 660x230, N191)
         self._main          = root_gui
         # Fern-GUI S2: the core only through the facade (queries, commands, job_done), never the live handler
         self._ui            = root_gui.get_ui_client()      # None: the core has no UI port (nothing connects)
@@ -74,6 +93,7 @@ class NewConnWin(PoPTToplevel):
         self._port_index                 = 0
         self._port_btn: {int: tk.Button} = {}
         self._call_txt_inp_var           = tk.StringVar(self)
+        self._via_var                    = tk.StringVar(self)       # PRIO 142 F2
         self._own_call_var               = tk.StringVar(self)
         self._own_ssid_var               = tk.StringVar(self)
         self._ch_id_var                  = tk.StringVar(self, value=str(ch_id))
@@ -81,6 +101,7 @@ class NewConnWin(PoPTToplevel):
         self._axip_port_var              = tk.StringVar(self)
         self._ax_ip_ip                   = None
         self._ax_ip_port                 = None
+        self._sysop                      = self._sysop_call()        # PRIO 142 (b)
         # N191 'Local (internal)': own station -> another own station over the local interlink (no port)
         self._local                      = False
         self._local_btn                  = None
@@ -89,39 +110,51 @@ class NewConnWin(PoPTToplevel):
         #################################################
         main_f = ttk.Frame(self)
         main_f.pack(expand=True, fill=tk.BOTH)
+        main_f.columnconfigure(0, weight=3)
+        main_f.columnconfigure(1, weight=2)
+        main_f.rowconfigure(0, weight=1)
+        left = ttk.Frame(main_f)
+        left.grid(row=0, column=0, sticky='nsew', padx=(10, 4), pady=(6, 4))
+        left.columnconfigure(0, weight=1)
+        left.rowconfigure(5, weight=1)
+        self._left = left
+        right = ttk.Frame(main_f)
+        right.grid(row=0, column=1, sticky='nsew', padx=(4, 10), pady=(6, 4))
+        self._right = right
         #################################################
         #
-        port_btn_frame   = ttk.Frame(main_f, borderwidth=5)
-        dest_call_frame  = ttk.Frame(main_f, borderwidth=5)
-        self._axip_frame = ttk.Frame(main_f, borderwidth=5)
-        own_call_frame   = ttk.Frame(main_f, borderwidth=5)
+        port_btn_frame   = ttk.Frame(left, borderwidth=3)
+        dest_call_frame  = ttk.Frame(left, borderwidth=3)
+        self._via_frame  = ttk.Frame(left, borderwidth=3)
+        self._axip_frame = ttk.Frame(left, borderwidth=3)
+        own_call_frame   = ttk.Frame(left, borderwidth=3)
         self._own_call_frame = own_call_frame
-        lower_btn_frame  = ttk.Frame(main_f, borderwidth=15)
+        lower_btn_frame  = ttk.Frame(left, borderwidth=6)
 
-        port_btn_frame.pack(  side=tk.TOP,    fill=tk.X, padx=10)
-        dest_call_frame.pack( side=tk.TOP,    fill=tk.X, padx=20)
-        self._axip_frame.pack(side=tk.TOP,    fill=tk.X, padx=20)
-        own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=20)     # was 62: cut 6 px at 10 % wider fonts (vps)
-        lower_btn_frame.pack( side=tk.BOTTOM, fill=tk.X)
+        port_btn_frame.grid(  row=0, column=0, sticky='ew')
+        dest_call_frame.grid( row=1, column=0, sticky='ew', padx=4)
+        self._via_frame.grid( row=2, column=0, sticky='ew', padx=4)
+        self._axip_frame.grid(row=3, column=0, sticky='ew', padx=4)
+        own_call_frame.grid(  row=4, column=0, sticky='ew', padx=4)
+        lower_btn_frame.grid( row=5, column=0, sticky='sew')
 
         ports = self._ports()
+        self._ports_seen = ports
         port_list = radio_port_rows(ports)
         if self._operator:
             port_list = [port for port in port_list if self._stat_calls(port)]
             if port_list and self._port_index not in port_list:
                 self._port_index = port_list[0]
         for port in port_list:
+            # PRIO 142: 'Nr Name' in full, a new row from the 6th port or a full row on (the window never scrolls)
             btn = tk.Button(port_btn_frame,
-                            text=str((ports.get(port) or {}).get('name', '') or ''),
+                            text=port_label(ports, port),
                             bg="red",
-                            width=5,
                             height=1,
                             command=lambda l_port=port: self._set_port_index(l_port),
-
-                            relief = "flat",  # Flache Optik für ttk-ähnliches Aussehen
-                            highlightthickness = 0,
+                            relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
+                            highlightthickness=0,
                             )
-            btn.pack(side=tk.LEFT)
             self._port_btn[port] = btn
         # N191: after the port buttons, same look; no port, no path, no frame on air
         self._local_btn = tk.Button(port_btn_frame,
@@ -135,73 +168,68 @@ class NewConnWin(PoPTToplevel):
         self._local_tip = Tooltip(self._local_btn, self._getTabStr('gtab_newcon_local_tip'))
         if self._operator:
             self._local_btn = None              # G4: no local connect from the net (never packed)
-        else:
-            self._local_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self._wrap_buttons(list(self._port_btn.values()) + ([self._local_btn] if self._local_btn else []))
 
-
-        call_label = ttk.Label(dest_call_frame,
-                              text=f"{self._getTabStr('ziel')}:",
-                              font=("TkFixedFont", 11),
-                              # height=1,
-                              )
-        call_label.pack(side=tk.LEFT)
-
-        vals = list(self._conn_hist.keys())
-        vals.reverse()
-        # self._chiefs = []
+        dest_call_frame.columnconfigure(1, weight=1)
+        ttk.Label(dest_call_frame, text=f"{self._getTabStr('ziel')}:", width=LABEL_W).grid(row=0, column=0, sticky='w')
         self._call_txt_inp = ttk.Combobox(dest_call_frame,
-                                             font=("TkFixedFont", 11),
-                                             # height=1,
-                                             values=vals,
-                                             # width=40,
-                                             textvariable=self._call_txt_inp_var
-                                             )
+                                          font=FORM_FONT,
+                                          values=self._hist_keys(),
+                                          textvariable=self._call_txt_inp_var
+                                          )
         self._call_txt_inp.bind("<<ComboboxSelected>>", self._set_fm_conn_hist)
-        # self._call_txt_inp.bind('<KeyRelease>',
-        #                         lambda event: get_typed(event, self._chiefs, self.call_txt_inp_var, self._call_txt_inp))
-        # self._call_txt_inp.bind('<Key>', lambda event: detect_pressed(event, self._call_txt_inp))
-        self._call_txt_inp.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
+        self._call_txt_inp.bind("<FocusOut>", self._split_target)      # F2: 'MD7USR MD9DIG' -> via MD9DIG
+        self._call_txt_inp.grid(row=0, column=1, sticky='ew', padx=(4, 0))
         ############
-        # AXIP
+        # via (PRIO 142 F2)
+        self._via_frame.columnconfigure(1, weight=1)
+        ttk.Label(self._via_frame, text=self._getTabStr('gtab_newcon_via'), width=LABEL_W).grid(row=0, column=0,
+                                                                                               sticky='w')
+        self._via_ent = ttk.Entry(self._via_frame, textvariable=self._via_var, font=FORM_FONT)
+        self._via_ent.grid(row=0, column=1, sticky='ew', padx=(4, 0))
+        ttk.Label(self._via_frame, text=self._getTabStr('gtab_newcon_via_hint'),
+                  font=HINT_FONT).grid(row=1, column=1, sticky='w', padx=(4, 0))
+        ############
+        # AXIP: always in its place (the window does not jump), usable only on an AXIP port
+        ttk.Label(self._axip_frame, text='AXIP', width=LABEL_W).pack(side=tk.LEFT)
         self._ax_ip_ip = \
             (
-                ttk.Label(self._axip_frame,
-                         text='IP:',
-                         font=("TkFixedFont", 11)),
+                ttk.Label(self._axip_frame, text='IP:'),
                 ttk.Entry(self._axip_frame,
-                         textvariable=self._axip_ip_var,
-                         font=("TkFixedFont", 11),
-                         width=15),
+                          textvariable=self._axip_ip_var,
+                          font=FORM_FONT,
+                          width=15),
             )
-        self._ax_ip_ip[0].pack(side=tk.LEFT)
-        self._ax_ip_ip[1].pack(side=tk.LEFT, padx=10)
+        self._ax_ip_ip[0].pack(side=tk.LEFT, padx=(4, 0))
+        self._ax_ip_ip[1].pack(side=tk.LEFT, padx=4)
         self._ax_ip_port = \
             (
-                ttk.Label(self._axip_frame,
-                         text='Port:',
-                         font=("TkFixedFont", 11)),
+                ttk.Label(self._axip_frame, text='Port:'),
                 ttk.Entry(self._axip_frame,
-                         textvariable=self._axip_port_var,
-                         font=("TkFixedFont", 11),
-                         width=6)
+                          textvariable=self._axip_port_var,
+                          font=FORM_FONT,
+                          width=6)
             )
-        self._ax_ip_port[0].pack(side=tk.LEFT, padx=25)
-        self._ax_ip_port[1].pack(side=tk.LEFT, padx=10)
+        self._ax_ip_port[0].pack(side=tk.LEFT, padx=(6, 0))
+        self._ax_ip_port[1].pack(side=tk.LEFT, padx=4)
+        self._axip_hint = ttk.Label(self._axip_frame, text=self._getTabStr('gtab_newcon_axip_only'), font=HINT_FONT)
+        self._axip_hint.pack(side=tk.LEFT, padx=(2, 0))
 
         ############
         # Own Call
+        ttk.Label(own_call_frame, text=self._getTabStr('gtab_newcon_as'), width=LABEL_W).pack(side=tk.LEFT)
         opt = ['NOCALL']
         if self._port_index in self._ports():
             opt = self._stat_calls(self._port_index)
             if not opt:
                 opt = ['NOCALL']
-        opt = [opt[0]] + opt
+        first = default_own_call(opt, self._sysop) or opt[0]
+        opt = [first] + opt
         self._own_call_dd_men = ttk.OptionMenu(own_call_frame,
                                               self._own_call_var,
                                               *opt,
-                                               #command=lambda e: self.set_ssid()
                                                )
-        self._own_call_dd_men.pack(side=tk.LEFT)
+        self._own_call_dd_men.pack(side=tk.LEFT, padx=(4, 0))
         self._own_call_dd_men.bind("<ButtonRelease-1>", self._set_ssid)
         self._own_call_var.set(opt[0])
         self._own_call_var.trace_add('write', self._own_call_changed)     # N191: the destination list follows
@@ -209,12 +237,11 @@ class NewConnWin(PoPTToplevel):
         # Own SSID
         ssid_frame = ttk.Frame(own_call_frame)
         if not self._operator:                      # G4: the account's calls come with their SSID
-            ssid_frame.pack(side=tk.LEFT, padx=10)
+            ssid_frame.pack(side=tk.LEFT, padx=(8, 0))
         self._ssid_frame = ssid_frame               # N191: hidden for a local connect (own call = the station)
         ttk.Label(ssid_frame,
-                  text='SSID: ',
-                  font=("TkFixedFont", 11),
-                  ).pack(side=tk.LEFT, padx=15)
+                  text='SSID',
+                  ).pack(side=tk.LEFT, padx=(0, 4))
         #####
         free_ssid_list = self._free_ssids(self._own_call_var.get())
         if not free_ssid_list:
@@ -226,10 +253,17 @@ class NewConnWin(PoPTToplevel):
                                                *free_ssid_list)
         self._own_ssid_men.pack(side=tk.LEFT, padx=2)
         self._own_ssid_var.set(free_ssid_list[0])
+        # PRIO 142 (a): for 'Local (internal)' the SSIDs of own stations only (packed in local mode)
+        self._local_ssid_var = tk.StringVar(self)
+        self._local_ssid_frame = ttk.Frame(own_call_frame)
+        ttk.Label(self._local_ssid_frame, text='SSID').pack(side=tk.LEFT, padx=(0, 4))
+        self._local_ssid_men = ttk.OptionMenu(self._local_ssid_frame, self._local_ssid_var, '', '')
+        self._local_ssid_men.pack(side=tk.LEFT, padx=2)
+        self._local_ssid_var.trace_add('write', self._own_call_changed)
         ##################################################
         # CH-ID
         ch_id_frame = ttk.Frame(own_call_frame)
-        ch_id_frame.pack(side=tk.LEFT, padx=25)                   # was 50 (same row, same reason)
+        ch_id_frame.pack(side=tk.LEFT, padx=(10, 0))
         self._ch_id_frame = ch_id_frame
         ch_opt = self._main.guiChannels.get_all_free_channels()
         if not ch_opt:
@@ -237,27 +271,24 @@ class NewConnWin(PoPTToplevel):
         ch_opt = [ch_id] + ch_opt
 
         ttk.Label(ch_id_frame,
-                 text=self._getTabStr('channel'),
-                 font=("TkFixedFont", 11),
-                 ).pack(side=tk.LEFT, padx=15)
+                  text=self._getTabStr('channel'),
+                  ).pack(side=tk.LEFT, padx=(0, 4))
         ch_id_opt = ttk.OptionMenu(ch_id_frame,
-                                              self._ch_id_var,
-                                              *ch_opt)
+                                   self._ch_id_var,
+                                   *ch_opt)
         ch_id_opt.pack(side=tk.LEFT)
-        #self._ch_id_var.set(value=str(ch_id))
         ############
         # BTN
         conn_btn = tk.Button(lower_btn_frame,
-                             text=self._getTabStr('go'),
-                             font=("TkFixedFont", 13),
+                             text=self._getTabStr('gtab_newcon_connect'),
+                             font=BTN_FONT,
                              bg="green",
-                             #height=1,
-                             #width=4,
-
                              relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                              highlightthickness=0,
                              command=self._process_new_conn_win)
-        conn_btn.pack(side=tk.LEFT, padx=10)
+        conn_btn.pack(side=tk.LEFT, padx=4)
+        self._note = ttk.Label(lower_btn_frame, text='', foreground='red', font=HINT_FONT, wraplength=220)
+        self._note.pack(side=tk.LEFT, padx=4)      # PRIO 142 (a): a refusal said in the window, not only in the QSO
         self._conn_btn = conn_btn
         self._conn_off_tip = None
         if self._operator and not remote_system_on(root_gui):
@@ -265,14 +296,17 @@ class NewConnWin(PoPTToplevel):
             conn_btn.configure(state='disabled', bg='grey')
             self._conn_off_tip = Tooltip(conn_btn, self._getTabStr('rcon_connect_remote_off'))
         abort_btn = ttk.Button(lower_btn_frame,
-                             text=self._getTabStr('cancel'),
-                             #font=("TkFixedFont", 13),
-                             #height=1,
-                             #width=4,
-                             command=lambda: self._destroy_new_conn_win())
-        abort_btn.pack(side=tk.RIGHT, anchor=tk.E, padx=10)
+                               text=self._getTabStr('cancel'),
+                               command=lambda: self._destroy_new_conn_win())
+        abort_btn.pack(side=tk.RIGHT, anchor=tk.E, padx=4)
         help_btn = HelpButton(lower_btn_frame, self._help_text(), title=self._getTabStr('newcon_title'))
         help_btn.pack(side=tk.RIGHT, anchor=tk.E)
+        ##############
+        # right column: favourites and history (PRIO 142)
+        self._favs = clean_favs(getattr(self._main, 'connect_favs', None))
+        self._fav_rows = {}         # tree iid -> index in self._favs
+        self._hist_rows = {}        # tree iid -> history key
+        self._init_lists(right)
         ##############
         # KEY BINDS
         self.bind('<Return>',   lambda event: self._process_new_conn_win())
@@ -287,6 +321,288 @@ class NewConnWin(PoPTToplevel):
 
         self._call_txt_inp.focus_set()
         self._set_port_index(self._port_index)
+        self._fit_size()
+
+    def _fit_size(self):
+        """ F1 'about 840x320': larger only when the content asks for it (many ports, wide fonts), never over
+        WIN_MAX - the window never scrolls """
+        try:
+            self.update_idletasks()
+            want_w = min(WIN_MAX[0], max(WIN_SIZE[0], self.winfo_reqwidth() + FIT_RESERVE))
+            want_h = min(WIN_MAX[1], max(WIN_SIZE[1], self.winfo_reqheight()))
+            if (want_w, want_h) != WIN_SIZE:
+                self.geometry(f'{want_w}x{want_h}')
+        except tk.TclError:
+            pass
+
+    @staticmethod
+    def _wrap_buttons(buttons):
+        """ the port buttons in rows: at most PORTS_PER_ROW, never wider than PORT_ROW_W (measured text) """
+        row = col = width = 0
+        for btn in buttons:
+            try:
+                need = tkfont.Font(font=btn.cget('font')).measure(btn.cget('text')) + 2 * BTN_PAD + 3
+            except tk.TclError:
+                need = 0
+            if col and (col >= PORTS_PER_ROW or width + need > PORT_ROW_W):
+                row, col, width = row + 1, 0, 0
+            btn.grid(row=row, column=col, padx=(0, 3), pady=1, sticky='w')
+            row, col, width = row, col + 1, width + need
+
+    # ------------------------------------------------------------ PRIO 142 lists
+    def _init_lists(self, right):
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure(1, weight=1)
+        right.rowconfigure(4, weight=1)
+        cols = ('dest', 'via', 'port')
+        heads = ('gtab_newcon_col_dest', 'gtab_newcon_col_via', 'gtab_newcon_col_port')
+        widths = (90, 110, 80)
+        ttk.Label(right, text=self._getTabStr('gtab_newcon_favs')).grid(row=0, column=0, sticky='w')
+        self._fav_tree = self._tree(right, 1, cols, heads, widths, FAV_ROWS_SHOWN)
+        btns = ttk.Frame(right)
+        btns.grid(row=2, column=0, sticky='w', pady=(2, 4))
+        ttk.Button(btns, text=self._getTabStr('gtab_newcon_fav_add'), command=self.add_fav).pack(side=tk.LEFT)
+        ttk.Button(btns, text=self._getTabStr('gtab_newcon_fav_del'), command=self.remove_fav).pack(side=tk.LEFT,
+                                                                                                  padx=(4, 0))
+        ttk.Label(right, text=self._getTabStr('gtab_newcon_recent')).grid(row=3, column=0, sticky='w')
+        self._hist_tree = self._tree(right, 4, cols, heads, widths, HIST_ROWS_SHOWN)
+        self._fav_tree.tag_configure('grey', foreground='grey')
+        for tree, pick, menu in ((self._fav_tree, self._on_fav_pick, self._fav_menu),
+                                 (self._hist_tree, self._on_hist_pick, self._hist_menu)):
+            tree.bind('<<TreeviewSelect>>', lambda _e, f=pick: f())                  # F4: a click fills
+            tree.bind('<Double-1>', lambda _e, f=pick: f(connect=True))              # F4: a double click connects
+            tree.bind('<Button-3>', menu)
+        self._fav_tree.bind('<Control-Up>', lambda _e: self.move_fav(-1) or 'break')     # F3
+        self._fav_tree.bind('<Control-Down>', lambda _e: self.move_fav(1) or 'break')
+        self._fill_favs()
+        self._fill_hist()
+
+    @staticmethod
+    def _tree(parent, row, cols, heads, widths, height):
+        box = ttk.Frame(parent)
+        box.grid(row=row, column=0, sticky='nsew')
+        box.columnconfigure(0, weight=1)
+        box.rowconfigure(0, weight=1)
+        tree = ttk.Treeview(box, columns=cols, show='headings', height=height, selectmode='browse')
+        lang = POPT_CFG.get_guiCFG_language()
+        for col, head, width in zip(cols, heads, widths):
+            tree.heading(col, text=get_strTab(head, lang), anchor='w')
+            tree.column(col, width=width, minwidth=40, stretch=True, anchor='w')
+        bar = ttk.Scrollbar(box, orient='vertical', command=tree.yview)    # the list scrolls, never the window
+        tree.configure(yscrollcommand=bar.set)
+        tree.grid(row=0, column=0, sticky='nsew')
+        bar.grid(row=0, column=1, sticky='ns')
+        return tree
+
+    def _fill_favs(self, select: int = None):
+        tree = self._fav_tree
+        tree.delete(*tree.get_children())
+        self._fav_rows = {}
+        ports = self._ports_seen
+        for n, ent in enumerate(self._favs):
+            why = self._fav_why(ent)
+            iid = tree.insert('', 'end', values=row_values(ent, ports, self._getTabStr('gtab_newcon_local')),
+                              tags=('grey',) if why else ())
+            self._fav_rows[iid] = n
+        if select is not None:
+            for iid, n in self._fav_rows.items():
+                if n == select:
+                    self._quiet_select(tree, iid)
+
+    def _fill_hist(self):
+        tree = self._hist_tree
+        tree.delete(*tree.get_children())
+        self._hist_rows = {}
+        for key, ent in history_rows(self._conn_hist):
+            if not isinstance(ent, dict):
+                continue
+            iid = tree.insert('', 'end', values=row_values(dict(ent, address_str=ent.get('address_str', key)),
+                                                           self._ports_seen, self._getTabStr('gtab_newcon_local')))
+            self._hist_rows[iid] = key
+
+    def _quiet_select(self, tree, iid):
+        """ select a row without filling the form (after a move) """
+        self._quiet = True
+        tree.selection_set(iid)
+        tree.focus(iid)
+        tree.see(iid)
+        self.after_idle(lambda: setattr(self, '_quiet', False))
+
+    def _fav_why(self, ent) -> str:
+        """ '' or the reason text why a favourite cannot connect here (grey, R74 G4) """
+        code = fav_refusal(ent, self._operator, lambda pid: pid in self._ports_seen and bool(self._stat_calls(pid)),
+                           lambda call: bool(own_calls(self._main, [call])))
+        return self._getTabStr(f'gtab_newcon_why_{code}') if code else ''
+
+    def _selected(self, tree, rows):
+        sel = tree.selection()
+        return rows.get(sel[0]) if sel else None
+
+    def _on_fav_pick(self, connect=False):
+        if getattr(self, '_quiet', False):
+            return
+        n = self._selected(self._fav_tree, self._fav_rows)
+        if n is None or not 0 <= n < len(self._favs):
+            return
+        ent = self._favs[n]
+        why = self._fav_why(ent)
+        if why:
+            self._say(self._getTabStr('gtab_newcon_fav_no').format(why))
+            return
+        self._fill_from(ent, ent.get('address_str', ''))
+        if connect:
+            self._process_new_conn_win()
+
+    def _on_hist_pick(self, connect=False):
+        key = self._selected(self._hist_tree, self._hist_rows)
+        if key is None or key not in self._conn_hist:
+            return
+        self._fill_from(self._conn_hist[key], key)
+        if connect:
+            self._process_new_conn_win()
+
+    def _fav_menu(self, event):
+        iid = self._fav_tree.identify_row(event.y)
+        if iid:
+            self._quiet_select(self._fav_tree, iid)
+        menu = Menu(self, tearoff=False)
+        menu.add_command(label=self._getTabStr('gtab_newcon_up'), command=lambda: self.move_fav(-1))
+        menu.add_command(label=self._getTabStr('gtab_newcon_down'), command=lambda: self.move_fav(1))
+        menu.add_separator()
+        menu.add_command(label=self._getTabStr('gtab_newcon_fav_del'), command=self.remove_fav)
+        self._popup(menu, event)
+
+    def _hist_menu(self, event):
+        iid = self._hist_tree.identify_row(event.y)
+        if not iid:
+            return
+        self._hist_tree.selection_set(iid)
+        key = self._hist_rows.get(iid)
+        menu = Menu(self, tearoff=False)
+        menu.add_command(label=self._getTabStr('gtab_newcon_fav_add'), command=lambda: self.hist_to_fav(key))
+        menu.add_command(label=self._getTabStr('gtab_newcon_hist_del'), command=lambda: self.delete_hist(key))
+        self._popup(menu, event)
+
+    @staticmethod
+    def _popup(menu, event):
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _say(self, text: str):
+        """ a note of the lists in the QSO of the chosen channel (the dialog stays open) """
+        try:
+            ch_id = int(self._ch_id_var.get())
+        except ValueError:
+            ch_id = self._main.channel_index
+        self._main.sysMsg_to_qso(f'*** {text}', ch_id)
+
+    def _form_entry(self):
+        """ the form as a history entry (Ziel, via, port, own call, SSID); None without a target """
+        if self._local:
+            dest = self._local_dest.get(self._call_txt_inp_var.get(), '')
+            own = self._local_own()
+            if not dest or not own:
+                return None
+            key = nl.hist_key(dest, self._getTabStr('gtab_newcon_local_hist'))
+            return nl.hist_entry(own, dest, key)
+        addr = join_target(self._call_txt_inp_var.get(), [self._via_var.get()])
+        if not addr:
+            return None
+        own, _sep, ssid_str = self._own_call_var.get().partition('-')
+        try:
+            ssid = int(self._own_ssid_var.get()) if not self._operator else int(ssid_str or 0)
+        except ValueError:
+            ssid = 0
+        return getNew_ConnHistory(own_call=own, ssid=ssid, dest_call=split_target(addr)[0], add_str=addr,
+                                  port_id=self._port_index)
+
+    def _store_favs(self, favs):
+        self._favs = clean_favs(favs)
+        self._main.connect_favs = list(self._favs)      # saved with gui_main_parm (guiMain.save_GUI_vars)
+
+    def add_fav(self, entry=None):
+        entry = entry or self._form_entry()
+        if entry is None:
+            return
+        favs, why = add_fav(self._favs, entry)
+        if why == 'full':
+            self._say(self._getTabStr('gtab_newcon_fav_full').format(FAV_MAX))
+            return
+        if why == 'known':
+            self._say(self._getTabStr('gtab_newcon_fav_known'))
+            return
+        self._store_favs(favs)
+        self._fill_favs(select=len(self._favs) - 1)
+
+    def hist_to_fav(self, key):
+        ent = self._conn_hist.get(key)
+        if isinstance(ent, dict):
+            ent = {k: v for k, v in ent.items() if k != 'last'}
+            ent.setdefault('address_str', key)
+            self.add_fav(ent)
+
+    def remove_fav(self):
+        n = self._selected(self._fav_tree, self._fav_rows)
+        if n is None:
+            return
+        self._store_favs(remove_fav(self._favs, n))
+        self._fill_favs(select=min(n, len(self._favs) - 1) if self._favs else None)
+
+    def move_fav(self, step: int):
+        n = self._selected(self._fav_tree, self._fav_rows)
+        if n is None:
+            return
+        favs, new = move_fav(self._favs, n, step)
+        self._store_favs(favs)
+        self._fill_favs(select=new)
+
+    def delete_hist(self, key):
+        if key in self._conn_hist:
+            del self._conn_hist[key]
+        self._call_txt_inp.configure(values=self._hist_keys())
+        self._fill_hist()
+
+    def _hist_keys(self) -> list:
+        return [key for key, _ent in history_rows(self._conn_hist)]
+
+    def _split_target(self, _event=None):
+        """ F2: digis typed after the target move into the via field (before what is there) """
+        if self._local:
+            return
+        dest, via = split_target(self._call_txt_inp_var.get())
+        if via:
+            self._call_txt_inp_var.set(dest)
+            self._via_var.set(' '.join(via + [c for c in self._via_var.get().upper().split(' ') if c]))
+
+    def _fill_from(self, ent: dict, key: str):
+        """ a history entry or favourite into the form (port, target, via, own call, SSID) """
+        if nl.is_local(ent):
+            self._set_local()
+            self._set_local_own(str(ent.get('own_call', '')))
+            self._fill_local_targets(str(ent.get('dest_call', '')))
+            return
+        port_id = ent.get('port_id', None)
+        own_call, ssid = self.hist_own_call(ent)
+        if port_id is not None:
+            self._set_port_index(port_id)
+        dest, via = split_target(ent.get('address_str', '') or key)
+        self._call_txt_inp_var.set(dest)
+        self._via_var.set(' '.join(via))
+        if own_call:
+            self._own_call_var.set(own_call)
+            self._set_ssid()
+            free_ssid_list = self._free_ssids(own_call)
+            if ssid in free_ssid_list:
+                self._own_ssid_var.set(ssid)
+
+    def _sysop_call(self) -> str:
+        """ (b) the sysop call of this station's config (the mirror); '' when it cannot be read (remote GUI) """
+        try:
+            return sysop_call(mirror_of(self._main).get_stat_CFGs())
+        except Exception:       # noqa: BLE001 - only a default, the first call of the port then
+            return ''
 
     def _init_menubar(self):
         menubar     = Menu(self, tearoff=False)
@@ -308,6 +624,7 @@ class NewConnWin(PoPTToplevel):
                     call_str = call_str.split(' ')[0]
                 self._ax_ip_ip[1].configure(state='normal')
                 self._ax_ip_port[1].configure(state='normal')
+                self._axip_hint.configure(text='')
                 mh_ent = self._mh_axip(call_str)
                 # Just if u switch after enter in call
                 if mh_ent[1]:
@@ -329,12 +646,13 @@ class NewConnWin(PoPTToplevel):
                     self._own_call_dd_men['menu'].add_command(label=el,
                                                               command=tk._setit(self._own_call_var, el))
                 if opt:
-                    self._own_call_var.set(opt[0])
+                    self._own_call_var.set(default_own_call(opt, self._sysop) or opt[0])     # PRIO 142 (b)
 
             else:
                 if self._ax_ip_ip is not None:
                     self._ax_ip_ip[1].configure(state='disabled')
                     self._ax_ip_port[1].configure(state='disabled')
+                    self._axip_hint.configure(text=self._getTabStr('gtab_newcon_axip_only'))
 
                 opt = self._stat_calls(self._port_index)
                 if not opt:
@@ -348,7 +666,7 @@ class NewConnWin(PoPTToplevel):
                                                               command=tk._setit(self._own_call_var, el))
 
                 if opt:
-                    self._own_call_var.set(opt[0])
+                    self._own_call_var.set(default_own_call(opt, self._sysop) or opt[0])     # PRIO 142 (b)
 
             self._set_ssid()
             self._set_port_btn()
@@ -367,8 +685,8 @@ class NewConnWin(PoPTToplevel):
         if self._pending is not None:
             return                              # Fern-GUI S2: the last connect still waits for its job_done
         axip_address    = ('', 0)
-        addrs_str       = self._call_txt_inp_var.get().upper()
-        # ch_id           = self._main.get_free_channel(self._main.channel_index)
+        # PRIO 142 F2: the target field (may still hold 'MD7USR MD9DIG') and the via field
+        addrs_str       = join_target(self._call_txt_inp_var.get(), [self._via_var.get()])
         try:
             ch_id       = int(self._ch_id_var.get())
         except ValueError:
@@ -460,25 +778,32 @@ class NewConnWin(PoPTToplevel):
         self._local_stations = self._query_local_stations()
         if not self._local:
             self._local = True
-            self._axip_frame.pack_forget()
+            self._axip_frame.grid_remove()
+            self._via_frame.grid_remove()
             self._ssid_frame.pack_forget()
-        self._fill_menu(self._own_call_dd_men, self._own_call_var, nl.own_calls(self._local_stations) or [''])
+            self._local_ssid_frame.pack(side=tk.LEFT, padx=(8, 0), before=self._ch_id_frame)
+        self._filling = True
+        self._fill_menu(self._own_call_dd_men, self._own_call_var,
+                        local_bases(nl.own_calls(self._local_stations)) or [''])
+        self._fill_local_ssids()
+        self._filling = False
         self._fill_local_targets()
         self._set_port_btn()
 
     def _leave_local(self):
         self._local = False
         self._local_dest = {}
-        self._axip_frame.pack(side=tk.TOP, fill=tk.X, padx=20, before=self._own_call_frame)
-        self._ssid_frame.pack(side=tk.LEFT, padx=10, before=self._ch_id_frame)
-        vals = list(self._conn_hist.keys())
-        vals.reverse()
-        self._call_txt_inp.configure(state='normal', values=vals)
+        self._local_ssid_frame.pack_forget()
+        self._note.configure(text='')
+        self._via_frame.grid()
+        self._axip_frame.grid()
+        self._ssid_frame.pack(side=tk.LEFT, padx=(8, 0), before=self._ch_id_frame)
+        self._call_txt_inp.configure(state='normal', values=self._hist_keys())
         self._call_txt_inp_var.set('')
 
     def _fill_local_targets(self, dest_call: str = ''):
         """ the destination list: every own station but the chosen own one, unreachable ones marked """
-        own = self._own_call_var.get()
+        own = self._local_own()
         rows = nl.local_targets(self._local_stations, own, self._getTabStr('gtab_newcon_no_cli'),
                                 self._getTabStr('gtab_newcon_off'))
         self._local_dest = dict(rows)
@@ -487,9 +812,34 @@ class NewConnWin(PoPTToplevel):
         want = str(dest_call or '').upper() or nl.first_target(self._local_stations, own) or ''
         self._call_txt_inp_var.set(next((label for label, call in rows if call == want), labels[0] if labels else ''))
 
-    def _own_call_changed(self, *_args):
-        if self._local:
-            self._fill_local_targets(self._local_dest.get(self._call_txt_inp_var.get(), ''))
+    def _own_call_changed(self, var_name=None, *_args):
+        if not self._local or getattr(self, '_filling', False):
+            return
+        if var_name == str(self._own_call_var):
+            self._filling = True
+            self._fill_local_ssids()            # another own call: its SSIDs
+            self._filling = False
+        self._fill_local_targets(self._local_dest.get(self._call_txt_inp_var.get(), ''))
+
+    def _fill_local_ssids(self, want: str = ''):
+        ssids = local_ssids(nl.own_calls(self._local_stations), self._own_call_var.get()) or ['0']
+        self._fill_menu(self._local_ssid_men, self._local_ssid_var, ssids)
+        if str(want) in ssids:
+            self._local_ssid_var.set(str(want))
+
+    def _local_own(self) -> str:
+        """ (a) the own call of a local connect: the base call with the chosen SSID """
+        return local_call(self._own_call_var.get(), self._local_ssid_var.get())
+
+    def _set_local_own(self, call: str):
+        """ a stored own call ('MD1XYZ-2') into call and SSID; one without an own station stays visible """
+        base, _sep, ssid = str(call or '').upper().partition('-')
+        self._filling = True
+        self._own_call_var.set(base)
+        self._fill_local_ssids(str(int(ssid)) if ssid.isdigit() else '0')
+        if ssid.isdigit() and str(int(ssid)) != self._local_ssid_var.get():
+            self._local_ssid_var.set(str(int(ssid)))        # no station with it: said on 'Connect'
+        self._filling = False
 
     def _query_local_stations(self) -> list:
         return list(core_query(self._main, 'local_stations') or [])
@@ -502,8 +852,14 @@ class NewConnWin(PoPTToplevel):
         var.set(options[0] if options else '')
 
     def _process_local(self, ch_id: int):
-        own_call  = self._own_call_var.get().upper()
+        own_call  = self._local_own()
         dest_call = self._local_dest.get(self._call_txt_inp_var.get(), '')
+        if own_call and own_call not in nl.own_calls(self._local_stations):
+            # (a): an own call with an SSID no own station has - a clear note, no silent stop
+            text = self._getTabStr('gtab_newcon_no_station').format(own_call)
+            self._note.configure(text=text)
+            self._main.sysMsg_to_qso(f'*** {text}', ch_id)
+            return
         if not own_call or not dest_call:
             self._main.sysMsg_to_qso(f"*** {self._getTabStr('gtab_newcon_no_target')}", ch_id)
             return
@@ -569,7 +925,7 @@ class NewConnWin(PoPTToplevel):
             return
         if addrs_str in self._conn_hist:
             del self._conn_hist[addrs_str]      # bring the newest entry up in the list
-        self._conn_hist[addrs_str] = hist_ent
+        self._conn_hist[addrs_str] = stamp(hist_ent)       # PRIO 142: 'last' orders the list 'Recent'
         trim_conn_history(self._conn_hist)
         self._main.ch_status_update()
         self._destroy_new_conn_win()
@@ -606,23 +962,8 @@ class NewConnWin(PoPTToplevel):
         if self._local:
             return                              # N191: the list shows the destinations, not the history
         ent_key  = self._call_txt_inp_var.get().upper()
-        if nl.is_local(self._conn_hist.get(ent_key)):
-            ent = self._conn_hist[ent_key]
-            self._set_local()
-            self._own_call_var.set(str(ent.get('own_call', '')))
-            self._fill_local_targets(str(ent.get('dest_call', '')))
-            return
-        port_id  = self._conn_hist.get(ent_key, {}).get('port_id', None)
-        own_call, ssid = self.hist_own_call(self._conn_hist.get(ent_key, {}))
-
-        if port_id is not None:
-            self._set_port_index(port_id)
-        if own_call:
-            self._own_call_var.set(own_call)
-            self._set_ssid()
-            free_ssid_list = self._free_ssids(own_call)
-            if ssid in free_ssid_list:
-                self._own_ssid_var.set(ssid)
+        if ent_key in self._conn_hist:
+            self._fill_from(self._conn_hist[ent_key], ent_key)
 
     def _set_ownCall_fm_hist(self):
         ent_key  = self._call_txt_inp_var.get().upper()
@@ -657,13 +998,13 @@ class NewConnWin(PoPTToplevel):
         self._call_txt_inp_var.set(call.upper())
         self._set_port_index(port_id)
         self._set_ownCall_fm_hist()
+        self._split_target()
 
     def _reset_conn_history(self, event=None):
         self._conn_hist            = {}
         self._main.connect_history = {}
-        vals = list(self._conn_hist.keys())
-        vals.reverse()
-        self._call_txt_inp.config(values=vals)
+        self._call_txt_inp.config(values=[])
+        self._fill_hist()
 
     def _destroy_new_conn_win(self):
         sub, self._ui_sub = getattr(self, '_ui_sub', None), None

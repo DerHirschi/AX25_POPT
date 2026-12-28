@@ -648,6 +648,7 @@ def getNew_maniGUI_parm():
         gui_parm_channel_index      = 1,
         gui_parm_text_size          = int(DEF_TEXTSIZE),
         gui_parm_connect_history    = {},
+        gui_parm_connect_favs       = [],     # PRIO 142: favourites of the connect dialog (at most 20)
         # Map tile cache size in MB, 0 = cache off (DEV-GUI PRIO 27, GUI>CONFIG-11)
         gui_parm_map_tile_cache_mb  = 500,
         # 'gui_parm__mon_buff': [],
