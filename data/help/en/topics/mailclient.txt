@@ -24,7 +24,7 @@ In the mail program: the user name is the call without SSID, the password
 the mail password, the server the address and ports of the BBS settings,
 for example POP3 127.0.0.1:10094, NNTP 127.0.0.1:10095, SMTP
 127.0.0.1:10096. The sender of a sent mail is always the logged-in call.
-Recipients as with the box command S: MD2ABC@MD2BBS gives a PN, a
+Recipients as with the box command S: MD2ABC@MD9XBB gives a PN, a
 distributor such as AMSAT@WW a bulletin.
 
 TLS: with a certificate and a key (file 0600) the server offers STLS or

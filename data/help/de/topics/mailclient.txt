@@ -24,7 +24,7 @@ Im Mailprogramm: Benutzername ist das Rufzeichen ohne SSID, Passwort das
 Mail-Passwort, Server die Adresse und Ports aus den BBS-Einstellungen,
 zum Beispiel POP3 127.0.0.1:10094, NNTP 127.0.0.1:10095, SMTP
 127.0.0.1:10096. Absender einer gesendeten Mail ist immer das angemeldete
-Rufzeichen. Empfänger wie beim Befehl S der Box: MD2ABC@MD2BBS gibt eine
+Rufzeichen. Empfänger wie beim Befehl S der Box: MD2ABC@MD9XBB gibt eine
 PN, ein Verteiler wie AMSAT@WW ein Bulletin.
 
 TLS: Mit Zertifikat und Schlüssel (Datei 0600) bietet der Server STLS bzw.
