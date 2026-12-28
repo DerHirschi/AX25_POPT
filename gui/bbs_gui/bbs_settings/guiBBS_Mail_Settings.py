@@ -198,7 +198,7 @@ class BBSMailSrvSettings(ttk.Frame):
 
     def _build_smtp(self, body):
         """ the SMTP server (mail program sends PN and bulletins, R70): on, address and port, then TLS left; plain
-        login and the numbers right (rows of two); no sub-tab, no scroll bar """
+        login as the 3rd row left; the numbers right (rows of two); no sub-tab, no scroll bar """
         t = self._getTabStr
         frm = ttk.LabelFrame(body, text=t('mailsrv_smtp'))
         frm.grid(row=2, column=0, columnspan=2, sticky='nsew', pady=(0, 2))
@@ -218,10 +218,11 @@ class BBSMailSrvSettings(ttk.Frame):
         ttk.Label(left, text=t('mailsrv_port')).grid(row=0, column=3, sticky=tk.W, padx=(10, 2))
         self._tip(ttk.Spinbox(left, from_=0, to=65535, width=7, textvariable=v['port']), 'smtp_port') \
             .grid(row=0, column=4, sticky=tk.W)
-        # plain login right above the numbers, as in NNTP: in the row of address and port it was 20 px too wide
-        self._tip(ttk.Checkbutton(right, text=t('mailsrv_nntp_plain'), variable=v['allow_plain'],
+        # plain login as the 3rd row left (R79 A9: the 8 numbers right take 4 rows; above them the tab was 10 px
+        # too high in the settings window); in the row of address and port it was 20 px too wide
+        self._tip(ttk.Checkbutton(left, text=t('mailsrv_nntp_plain'), variable=v['allow_plain'],
                                   command=self._plain_note), 'allow_plain') \
-            .grid(row=0, column=0, columnspan=4, sticky=tk.W)
+            .grid(row=2, column=0, columnspan=5, sticky=tk.W)
         line = ttk.Frame(left)
         line.grid(row=1, column=0, columnspan=5, sticky='we', pady=1)
         for n, key in enumerate(('tls_cert', 'tls_key')):
@@ -232,7 +233,7 @@ class BBSMailSrvSettings(ttk.Frame):
         for n, key in enumerate(SMTP_NUM_FIELDS):
             _default, low, high = SMTP_NUMBERS[key]
             low, high = low // UNITS.get(key, 1), high // UNITS.get(key, 1)
-            row, col = 1 + n // 2, (n % 2) * 2
+            row, col = n // 2, (n % 2) * 2
             ttk.Label(right, text=t(SMTP_LABELS.get(key, 'mailsrv_smtp_' + key))).grid(row=row, column=col, sticky=tk.W,
                                                                  padx=(0 if col == 0 else 8, 2))
             self._tip(ttk.Spinbox(right, from_=low, to=high, width=6, textvariable=v[key]), 'smtp_' + key) \
