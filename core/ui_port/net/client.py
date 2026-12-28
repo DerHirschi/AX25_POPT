@@ -214,9 +214,12 @@ class _Conn:
         return self
 
     def request(self, method: str, way: str, body=None, token: str = '', timeout: float = REQUEST_TIMEOUT_S):
-        """ (status, dict); Lost on any transport error (the connection is closed then) """
+        """ (status, dict); Lost on any transport error (the connection is closed then). close() from another
+        thread (NetClient.close while the events thread waits here) is such an error too: the socket is held
+        here, and an AttributeError of a connection closed under it counts as 'closed' (TESTWACHE-114, WEB-51) """
         conn = self.http
-        if conn is None or conn.sock is None:
+        sock = conn.sock if conn is not None else None
+        if sock is None:
             raise Lost(NO_CONNECTION)
         headers = {'Accept': 'application/json'}
         data = None
@@ -226,7 +229,7 @@ class _Conn:
         if token:
             headers['Authorization'] = f'Bearer {token}'
         try:
-            conn.sock.settimeout(timeout)
+            sock.settimeout(timeout)
             conn.request(method, PREFIX + way, body=data, headers=headers)
             resp = conn.getresponse()
             length = resp.getheader('Content-Length')
@@ -236,7 +239,8 @@ class _Conn:
             status = resp.status
             if resp.will_close:
                 self.close()
-        except (OSError, http.client.HTTPException, ValueError) as ex:
+        except (OSError, http.client.HTTPException, ValueError, AttributeError) as ex:
+            # AttributeError: http.client after a close() of another thread (sock / fp None) - closed, no traceback
             self.close()
             raise Lost(f'{NO_CONNECTION} ({type(ex).__name__})') from None
         if len(raw) > ANSWER_MAX:
