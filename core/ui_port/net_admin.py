@@ -852,6 +852,9 @@ def port_devices(conf) -> dict:
     from poptGPIO.edge_service import dcd_gpio_cfg      # P99 B: GPIO DCD input; source off / no pin: no device
     if dcd_gpio_cfg(conf):
         out['parm_dcd_gpio_pin'] = str(dcd_gpio_cfg(conf)['pin'])
+    from poptGPIO.edge_service import ptt_gpio_cfg      # R79 S2 (SECURITY>DIREWOLF-33 MUSS 1): GPIO PTT input
+    if ptt_gpio_cfg(conf):
+        out['parm_ptt_gpio_pin'] = str(ptt_gpio_cfg(conf)['pin'])
     return out
 
 

@@ -1074,6 +1074,103 @@ _TR_DIREWOLF = {
 }
 
 
+# R79 S2 (KOORDINATION>DIREWOLF-34): the radio's PTT line on a GPIO input as the TX confirmation (AX.25 page, DCD
+# block; Dire Wolf tab selection). order: de, en, nl, fr, cs, pl, pt, it, ru, uk, es
+_PTT_GPIO = {
+    'dw_txc_gpio': ('PTT-Leitung am GPIO', 'PTT line on GPIO', 'PTT-lijn op GPIO', 'Ligne PTT sur GPIO',
+                    'Linka PTT na GPIO', 'Linia PTT na GPIO', 'Linha PTT no GPIO', 'Linea PTT su GPIO',
+                    'Линия PTT на GPIO', 'Лінія PTT на GPIO', 'Línea PTT en GPIO'),
+    't2e_ptt_pin': ('PTT-GPIO (Sendebestätigung)', 'PTT GPIO (TX confirmation)', 'PTT-GPIO (TX-bevestiging)',
+                    'GPIO PTT (confirmation TX)', 'GPIO PTT (potvrzení TX)', 'GPIO PTT (potwierdzenie TX)',
+                    'GPIO PTT (confirmação TX)', 'GPIO PTT (conferma TX)', 'GPIO PTT (подтверждение TX)',
+                    'GPIO PTT (підтвердження TX)', 'GPIO PTT (confirmación TX)'),
+    't2e_ptt_pin_tip': (
+        'BCM-Nummer des Eingangs mit der PTT-Leitung des Funkgeräts (über Optokoppler), nur lesen. Ein Pin schaltet '
+        'die Sendebestätigung auf „PTT-Leitung am GPIO“, -1 wieder aus. Nicht erlaubt: Bus-Pins, Pins des '
+        'GPIO-Werkzeugs, PTT/DCD-Pins von Dire Wolf, Pin eines anderen Eingangs.',
+        'BCM number of the input with the PTT line of the radio (through an optocoupler), read only. A pin sets the '
+        'TX confirmation to "PTT line on GPIO", -1 sets it off again. Not allowed: bus pins, pins of the GPIO tool, '
+        'PTT/DCD pins of Dire Wolf, the pin of another input.',
+        'BCM-nummer van de ingang met de PTT-lijn van de zender (via optocoupler), alleen lezen. Een pin zet de '
+        'TX-bevestiging op „PTT-lijn op GPIO”, -1 weer uit. Niet toegestaan: buspinnen, pinnen van de GPIO-tool, '
+        'PTT/DCD-pinnen van Dire Wolf, pin van een andere ingang.',
+        "Numéro BCM de l'entrée portant la ligne PTT du poste (via optocoupleur), lecture seule. Une broche met la "
+        "confirmation TX sur « Ligne PTT sur GPIO », -1 la désactive. Interdits : broches de bus, broches de "
+        "l'outil GPIO, broches PTT/DCD de Dire Wolf, broche d'une autre entrée.",
+        'Číslo BCM vstupu s linkou PTT stanice (přes optočlen), jen čtení. Pin přepne potvrzení TX na „Linka PTT '
+        'na GPIO“, -1 ho opět vypne. Nepovoleno: piny sběrnice, piny nástroje GPIO, piny PTT/DCD Dire Wolf, pin '
+        'jiného vstupu.',
+        'Numer BCM wejścia z linią PTT radiostacji (przez transoptor), tylko odczyt. Pin ustawia potwierdzenie TX '
+        'na „Linia PTT na GPIO”, -1 je wyłącza. Niedozwolone: piny magistrali, piny narzędzia GPIO, piny PTT/DCD '
+        'Dire Wolf, pin innego wejścia.',
+        'Número BCM da entrada com a linha PTT do rádio (por optoacoplador), só leitura. Um pino põe a confirmação '
+        'TX em «Linha PTT no GPIO», -1 volta a desligar. Não permitido: pinos de barramento, pinos da ferramenta '
+        'GPIO, pinos PTT/DCD do Dire Wolf, pino de outra entrada.',
+        "Numero BCM dell'ingresso con la linea PTT della radio (tramite optoaccoppiatore), solo lettura. Un pin "
+        "imposta la conferma TX su «Linea PTT su GPIO», -1 la spegne. Non ammessi: pin di bus, pin dello "
+        "strumento GPIO, pin PTT/DCD di Dire Wolf, pin di un altro ingresso.",
+        'Номер BCM входа с линией PTT радиостанции (через оптопару), только чтение. Вывод включает подтверждение '
+        'TX «Линия PTT на GPIO», -1 снова выключает. Нельзя: выводы шины, выводы инструмента GPIO, выводы '
+        'PTT/DCD Dire Wolf, вывод другого входа.',
+        'Номер BCM входу з лінією PTT радіостанції (через оптопару), лише читання. Вивід вмикає підтвердження TX '
+        '«Лінія PTT на GPIO», -1 знову вимикає. Не можна: виводи шини, виводи інструмента GPIO, виводи PTT/DCD '
+        'Dire Wolf, вивід іншого входу.',
+        'Número BCM de la entrada con la línea PTT de la radio (por optoacoplador), solo lectura. Un pin pone la '
+        'confirmación TX en «Línea PTT en GPIO», -1 la apaga. No permitido: pines de bus, pines de la herramienta '
+        'GPIO, pines PTT/DCD de Dire Wolf, pin de otra entrada.'),
+    't2e_ptt_active_low': ('aktiv-tief', 'active low', 'actief laag', 'actif bas', 'aktivní v nule',
+                           'aktywny niski', 'ativo baixo', 'attivo basso', 'активный низкий', 'активний низький',
+                           'activo bajo'),
+    't2e_ptt_active_low_tip': (
+        'An: Sender an bei 0 V (Optokoppler mit Pull-up, ab Werk).',
+        'On: transmitting at 0 V (optocoupler with pull-up, factory).',
+        'Aan: zenden bij 0 V (optocoupler met pull-up, standaard).',
+        'Activé : émission à 0 V (optocoupleur avec pull-up, par défaut).',
+        'Zapnuto: vysílání při 0 V (optočlen s pull-up, výchozí).',
+        'Wł.: nadawanie przy 0 V (transoptor z pull-up, domyślnie).',
+        'Ligado: a transmitir a 0 V (optoacoplador com pull-up, predefinição).',
+        'Acceso: trasmissione a 0 V (optoaccoppiatore con pull-up, default).',
+        'Вкл: передача при 0 В (оптопара с подтяжкой, по умолчанию).',
+        'Увімк: передача при 0 В (оптопара з підтяжкою, типово).',
+        'Activado: transmitiendo a 0 V (optoacoplador con pull-up, por defecto).'),
+    't2e_ptt_debounce': ('Entprellen (ms)', 'Debounce (ms)', 'Ontdenderen (ms)', 'Anti-rebond (ms)',
+                         'Odrušení (ms)', 'Eliminacja drgań (ms)', 'Anti-ressalto (ms)', 'Antirimbalzo (ms)',
+                         'Антидребезг (мс)', 'Антибрязкіт (мс)', 'Antirrebote (ms)'),
+    't2e_ptt_debounce_tip': (
+        'So lange muss ein neuer Pegel stehen, bevor er zählt. Ab Werk 5, 0 bis 1000.',
+        'A new level must stand this long before it counts. Factory 5, 0 to 1000.',
+        'Zo lang moet een nieuw niveau staan voor het telt. Standaard 5, 0 tot 1000.',
+        'Durée pendant laquelle un nouveau niveau doit tenir avant de compter. Par défaut 5, 0 à 1000.',
+        'Tak dlouho musí nová úroveň trvat, než se počítá. Výchozí 5, 0 až 1000.',
+        'Tyle musi trwać nowy poziom, zanim zostanie uznany. Domyślnie 5, 0 do 1000.',
+        'Tempo que um novo nível tem de durar antes de contar. Predefinição 5, 0 a 1000.',
+        'Per quanto un nuovo livello deve restare prima di contare. Default 5, da 0 a 1000.',
+        'Столько должен держаться новый уровень, прежде чем засчитаться. По умолчанию 5, от 0 до 1000.',
+        'Стільки має триматися новий рівень, перш ніж зарахуватися. Типово 5, від 0 до 1000.',
+        'Tiempo que un nivel nuevo debe mantenerse antes de contar. Por defecto 5, de 0 a 1000.'),
+    't2e_err_ptt_dw': (
+        'Der verwaltete Dire Wolf schaltet die PTT selbst über GPIO: dort „PTT-Ende von Dire Wolf“ nutzen.',
+        'The managed Dire Wolf keys the PTT through GPIO itself: use "PTT end from Dire Wolf" there.',
+        'De beheerde Dire Wolf schakelt de PTT zelf via GPIO: gebruik daar „PTT-einde van Dire Wolf”.',
+        'Le Dire Wolf géré commande lui-même le PTT par GPIO : utilisez « Fin PTT de Dire Wolf ».',
+        'Spravovaný Dire Wolf spíná PTT sám přes GPIO: použijte „Konec PTT z Dire Wolf“.',
+        'Zarządzany Dire Wolf sam kluczuje PTT przez GPIO: użyj „Koniec PTT z Dire Wolf”.',
+        'O Dire Wolf gerido comanda o PTT por GPIO: use «Fim do PTT do Dire Wolf».',
+        'Il Dire Wolf gestito comanda da sé il PTT via GPIO: usare «Fine PTT da Dire Wolf».',
+        'Управляемый Dire Wolf сам включает PTT через GPIO: используйте «Конец PTT от Dire Wolf».',
+        'Керований Dire Wolf сам вмикає PTT через GPIO: використовуйте «Кінець PTT від Dire Wolf».',
+        'El Dire Wolf gestionado conmuta el PTT por GPIO: use «Fin de PTT de Dire Wolf».'),
+    't2e_ptt_why_port': ('PTT-Eingang von Port {}', 'PTT input of port {}', 'PTT-ingang van poort {}',
+                         'entrée PTT du port {}', 'vstup PTT portu {}', 'wejście PTT portu {}',
+                         'entrada PTT da porta {}', 'ingresso PTT della porta {}', 'вход PTT порта {}',
+                         'вхід PTT порту {}', 'entrada PTT del puerto {}'),
+}
+for _key, _texts in _PTT_GPIO.items():
+    assert len(_texts) == 11, _key
+    _DE_EN[_key] = _texts[:2]
+    _TR_DIREWOLF[_key] = _texts[2:]
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():

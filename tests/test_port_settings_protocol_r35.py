@@ -50,7 +50,8 @@ class TestSchema(unittest.TestCase):
         # tests/test_ax25_ui_gateway_p9.py
         self.assertEqual(set(KEYS), {key for field, key in pm.FIELDS
                                      if (field, key) not in pm.EXPERT_AX25 + pm.EXPERT_RNR + pm.AX25_TIMER
-                                     + pm.AX25_DCD})  # r53, R71 (DCD source: tests/test_gui_port_dcd_gpio_p99.py)
+                                     + pm.AX25_DCD + pm.AX25_PTT})  # r53, R71 (DCD: test_gui_port_dcd_gpio_p99,
+        # PTT GPIO R79: test_ptt_gpio_r79)
         for key in KEYS:
             entry = self.entries[key]
             self.assertFalse(entry['remote'], key)

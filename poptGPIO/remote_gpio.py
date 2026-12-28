@@ -43,7 +43,7 @@ from typing import Optional
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from poptGPIO.edge_service import LIVE_GPIO, SOC, automation_owners, dcd_pins, line_key, remote_conflicts
+from poptGPIO.edge_service import LIVE_GPIO, SOC, automation_owners, input_pins, line_key, remote_conflicts
 from prp.prp_gpio import proto as P
 
 LOG_TAG = 'poptGPIO remote: '
@@ -347,7 +347,7 @@ class RemoteGpio:
         if self._onewire[0] != gen or self._stale(self._onewire[1]):     # per generation, at most LIVE_TTL_S
             self._onewire = (gen, self._mono(), onewire_pins(self._cfg))  # (SECURITY KANN 2, SEC-540 K4)
         onewire = self._onewire[2]
-        inputs = repr((sorted(map(str, dcd_pins(ports).values())), sorted(automation_owners({}, rules)), dw,
+        inputs = repr((sorted(map(str, input_pins(ports).values())), sorted(automation_owners({}, rules)), dw,
                        onewire if onewire is None else sorted(onewire)))
         key = (getattr(self.gpio, 'cfg_generation', 0), zlib.crc32(inputs.encode('utf-8')))
         snap = self.gpio.get_snapshot() or {}

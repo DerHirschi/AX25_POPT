@@ -728,9 +728,41 @@ class PortSetTab:
         # Dire Wolf's pins, also of an own direwolf.conf (ext.dw_gpio_pins, slow): unknown is a hint, never 'free'
         self._dw_hint = ttk.Label(box2, wraplength=520, justify='left')
         self._dw_hint.grid(row=1, column=0, columnspan=6, sticky='w')
+        self._build_ptt(line, 2)
         self._dw_report = None
         self._ask_dw_report()
         self._dcd_state()
+
+    def _build_ptt(self, line, row):
+        """ R79 S2: the radio's PTT line on a GPIO input as the TX confirmation (pin -1 = off); the other values
+            only with a pin. Greyed when the port's managed Dire Wolf keys the PTT through GPIO itself """
+        ptt = ttk.Frame(line)
+        ptt.grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        self._proto_widget(ptt, 'ptt_pin', 0, 0, right=12)
+        box = self._ptt_box = ttk.Frame(ptt)
+        box.grid(row=0, column=2, sticky='w')
+        self._proto_widget(box, 'ptt_active_low', 0, 0, right=12)
+        self._proto_widget(box, 'ptt_debounce', 0, 2, right=0)
+        var = self._vars.get('p_ptt_pin')
+        if var is not None:
+            trace_owned(ptt, var, 'write', lambda *_a: self._ptt_state())
+        ext = getattr(getattr(self, '_src', None), 'ext_cfgs', list)()
+        if protocol_model.ptt_dw_keys_gpio(self.port_setting, ext):
+            for child in ptt.winfo_children() + box.winfo_children():
+                if isinstance(child, (ttk.Entry, ttk.Checkbutton)):
+                    child.configure(state='disabled')
+            Tooltip(ptt, self._get('t2e_err_ptt_dw'))
+        self._ptt_state()
+
+    def _ptt_state(self):
+        box = getattr(self, '_ptt_box', None)
+        if box is None:
+            return
+        self._sync_protocol()
+        if protocol_model.ptt_gpio_on(self._protocol_form()):
+            box.grid()
+        else:
+            box.grid_remove()
 
     def _ask_dw_report(self):
         """ P99 B: the core's ext.dw_gpio_pins once per tab, again after a failure when GPIO is chosen again. A slow
@@ -922,6 +954,17 @@ class PortSetTab:
                 get=self._get, dw_report=getattr(self, '_dw_report', None))
         except Exception as ex:     # noqa: BLE001 - a config not readable: the core checks again at its start
             logger.warning(f'port settings: GPIO DCD pin not checked: {ex!r}')
+            return []
+
+    def _ptt_errors(self, tx) -> list:
+        """ R79 S2: the GPIO PTT pin, checked as the DCD pin (protocol_model.ptt_pin_errors) """
+        try:
+            return protocol_model.ptt_pin_errors(
+                self.port_setting.get('parm_PortNr', -1), self._protocol_form(), self.port_setting,
+                tx.get_port_CFGs(), tx.get_gpio_cfg(), tx.get_automation_rules_cfg(), tx.get_ext_process_cfg(),
+                get=self._get, dw_report=getattr(self, '_dw_report', None))
+        except Exception as ex:     # noqa: BLE001 - a config not readable: the core checks again at its start
+            logger.warning(f'port settings: GPIO PTT pin not checked: {ex!r}')
             return []
 
     def _t2_auto_check(self):
@@ -1392,7 +1435,7 @@ class PortSetTab:
             self.errors = tnc2emu_model.apply_mycalls(tx, new_cfg['parm_tnc2emu'], getNew_station_cfg,
                                                       dry_run=True)
         if not self.errors and getattr(self, '_dcd_box', None) is not None:
-            self.errors = self._dcd_errors(tx)
+            self.errors = self._dcd_errors(tx) or self._ptt_errors(tx)
         if self._tnc2emu_view is not None:
             self._tnc2emu_view.set_errors(self.errors)
         self._show_errors()

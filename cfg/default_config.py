@@ -116,6 +116,10 @@ def getNew_port_cfg():
         parm_dcd_gpio_active_low = True,    # True: active at 0 V (optocoupler with pull-up)
         parm_dcd_gpio_debounce_ms = 20,     # ms a new level must stand before it counts
         parm_dcd_gpio_hold_ms = 100,        # ms the channel stays busy after the line went idle
+        # R79 S2: TX confirmation from the radio's PTT line on a GPIO input (parm_tx_confirm 'gpio'; edge_service)
+        parm_ptt_gpio_pin = -1,             # BCM number of the PTT input, -1 = none
+        parm_ptt_gpio_active_low = True,    # True: on air at 0 V (optocoupler with pull-up)
+        parm_ptt_gpio_debounce_ms = 5,      # ms a new level must stand before it counts
         # P99 (2) step 2 (core/ext_process/timing_auto.py): timing proposals applied automatically, factory off;
         # only inside the sysop's limits, -1 = no limit = never changed automatically
         parm_timing_auto = False,
@@ -159,7 +163,8 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
-        # TX confirmation (ax25/ax25_ports/tx_confirm_port.py): 'off' | 'ptt'. 'off' here fills old configs
+        # TX confirmation (ax25/ax25_ports/tx_confirm_port.py): 'off' | 'ptt' | 'gpio' (R79).
+        # 'off' here fills old configs
         # (saved ports keep what they had); a new KISS port gets 'ptt' (PORT_TYPE_DEFAULTS, R42)
         parm_tx_confirm = 'off',
         # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py

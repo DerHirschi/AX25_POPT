@@ -311,6 +311,8 @@ def _collect_tx_confirm(cfg: dict, form: dict, new: dict):
     value = str((form.get('direwolf') or {}).get('port_tx_confirm', '') or '').strip().lower()
     if value not in tx_confirm_choices(cfg):
         return
+    if TX_CONFIRM_KEY in new and value == tx_confirm_of(cfg):
+        return          # R79 S2: set by the PTT pin on the AX.25 page; the Dire Wolf tab left it as it was
     if TX_CONFIRM_KEY in cfg or value != TX_CONFIRM_OFF:
         new[TX_CONFIRM_KEY] = value
 
@@ -510,6 +512,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
                                   link_model.groups(choice), errors)     # R46 AXIP block
     if protocol_model.shows(groups_of(choice)):      # R35: EAX.25, DAMA
         protocol_model.apply_to_cfg(new, cfg, form.get('protocol', protocol_model.form_of(cfg)), errors)
+        protocol_model.apply_ptt(new, cfg, form.get('protocol', protocol_model.form_of(cfg)))     # R79 S2
     if kind in mesh_model.KINDS:
         mesh_model.apply_to_cfg(new, form, errors, kind)
     if kind == direwolf_model.KIND:

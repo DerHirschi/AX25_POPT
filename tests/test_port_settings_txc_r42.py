@@ -175,7 +175,7 @@ class TestTxConfirmModel(_Files):
 
     def test_texts_in_all_languages(self):
         keys = [k for k in STR_TABLE_DIREWOLF if k.startswith('dw_txc')]
-        self.assertEqual(len(keys), 8)
+        self.assertEqual(len(keys), 9)      # R79 S2: dw_txc_gpio
         for key in keys:
             self.assertEqual(len(STR_TABLE[key]), 11, key)
             self.assertTrue(all(STR_TABLE[key]), key)
