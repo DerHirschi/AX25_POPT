@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, nothing built; read by DEV-Security (SECURITY>PLAN-PROTOKOLL-1: 2 MUSS, 7 SOLL, 3 KANN, all taken in; facade released under conditions, 6.4; SECURITY>PLAN-PROTOKOLL-2: ready to build); reading of DEV-Testwache (`DEV-Testwache/berichte/BBS_NETX_10_LESUNG.md`, on e80e2b78f) taken in: A1/A2 were already in, B1–B7 and C added (R75, 2026-12-28).** All three PRIOs are built **before the release** (user). Decisions are marked **[N1]** … **[N12]** (section 11): N2–N5, N7, N9–N12 decided by the coordination on 2026-12-28; N1, N6, N8 are open with the user. Build in the order of N12, starting with 127 a: DEV-BBS (NETX, FWDNEG, WP, report intake), DEV-UserDB (UDS1 by mail, fields `G`/`A`), DEV-Core (route audit, network picture), DEV-GUI (BBS window PRIO 120), DEV-Security (review before the build), DEV-Testwache (section 10) |
+| Status | **draft, nothing built; read by DEV-Security (SECURITY>PLAN-PROTOKOLL-1: 2 MUSS, 7 SOLL, 3 KANN, all taken in; facade released under conditions, 6.4; SECURITY>PLAN-PROTOKOLL-2: ready to build); reading of DEV-Testwache (`DEV-Testwache/berichte/BBS_NETX_10_LESUNG.md`, on e80e2b78f) taken in: A1/A2 were already in, B1–B7 and C added (R75, 2026-12-28).** All three PRIOs are built **before the release** (user). Decisions are marked **[N1]** … **[N12]** (section 11): N2–N5, N7, N9–N12 decided by the coordination, N1, N6, N8 by the user (all 2026-12-28). Build in the order of N12, starting with 127 a: DEV-BBS (NETX, FWDNEG, WP, report intake), DEV-UserDB (UDS1 by mail, fields `G`/`A`), DEV-Core (route audit, network picture), DEV-GUI (BBS window PRIO 120), DEV-Security (review before the build), DEV-Testwache (section 10) |
 | Version | NETX format version 1 (`fmt=POPT-NETX/1`); additions to POPT-STATUS/1 (minor, old readers ignore them), UDS1 (two field codes appended), FWDNEG version 1 (one optional keyword) |
 | Owner | DEV-BBS (NETX, transport, FWDNEG, report intake); DEV-UserDB (UDS1 part, rank rule); DEV-Core (route audit, `core/netgraph`) |
 | Code (planned) | `bbs/bbs_service_mail.py` (intake of mail to the service addresses `NETX`, `WP`), `bbs/bbs_netx.py` (block build/parse, no Tk, no network), `bbs/bbs_netx_job.py` (intervals, cursors), `core/netrep/` (store of reports, `netrep.*` facade), `UserDB/sync/mail.py` (UDS1 by mail), `bbs/bbs_wp_out.py` (FBB WP updates); changes in `core/notify/status_report.py`, `status_block.py`, `bbs/bbs_fwdneg*.py`, `ax25/ax25_ft/ft_udb.py`, `core/route_audit/rules.py` |
@@ -13,7 +13,10 @@ Example calls: MD1BBS (own box), MD2BBS and MD3BBS (PoPT partners), MD4FBB (FBB 
 
 ## Kurzfassung (Deutsch)
 
-- **Stand:** Entwurf, nichts gebaut. Alle drei PRIOs kommen **vor dem Release**. Entschieden hat die Koordination N2–N5, N7 und N9–N12; beim Nutzer offen sind N1 (auch eine direkte Verbindung?), N6 (Automodus Stufe 2 im Release?) und N8 („zuletzt gehört“ auch für Nutzer?).
+- **Stand:** Entwurf, nichts gebaut. Alle drei PRIOs kommen **vor dem Release**. Die Koordination hat N2–N5, N7 und N9–N12 entschieden. Der Nutzer hat am 28.12. entschieden:
+  - **N1:** nur per PN-Mail `NETX@`, keine direkte Verbindung, kein PRP-Weg.
+  - **N6:** Automodus Stufe 2 kommt vor dem Release, ab Werk 0, mit Rückfrage beim Umschalten.
+  - **N8:** `G` nur für Infrastruktur: Nodes, BBS, Digis, APRS-IGates und APRS-Digis; keine Sysop-Stationen, keine Nutzer.
 - **Ein Weg für drei Wünsche:** PoPT-Boxen tauschen Netzdaten **per PN-Mail** über den normalen Forward aus, nicht über eine eigene Verbindung. Das spart AX.25: Die Mail reist komprimiert (B1/B2) mit dem übrigen Forward, ohne eigenen Connect.
 - **NETX-Block** (wie der Block des Monatsberichts, `key=value`, 64 Zeichen, CRC): Arten `routes` (FWD-Wege nach Box/Region), `links` (eigene Nachbarn: BBS, Node, Digi) und `ask` (einmalige Anfrage). Absender `NETX@<eigene Box>`, Empfänger `NETX@<Partner>`, nur an Boxen, die sich zuletzt mit der PoPT-SID gemeldet haben.
 - **PRIO 127:** (a) FWDNEG wird durchgängig: Auslösen im BBS-Fenster, Status je Lauf, Protokoll der Zeilen ohne Geheimnisse, Entwürfe überleben einen Neustart, B nennt nach `NEG ACCEPT` seine H-Adresse (`NEG BADDR`, alte A ignorieren es). (b) Regelmäßiger Austausch `routes`/`links` (und auf Wunsch User-DB) mit PoPT-Partnern, wöchentlich oder monatlich, ab Werk aus.
@@ -140,10 +143,20 @@ crc=0B1C7E2A
 
 | K | Field | Rule |
 |---|---|---|
-| `G` | last heard (day), `YYMMDD` | becomes final: only infrastructure calls (rule I below) and only heard by the sender itself on radio; users never (privacy as the status block, no MH of users) **[N8]** |
+| `G` | last heard (day), `YYMMDD` | becomes final (user, N8): only infrastructure calls – nodes, BBS, digis, APRS IGates, APRS digis – by rule I below, and only heard by the sender itself on radio. **Never** sysop stations (type `SYSOP`, the own calls) and never users (privacy as the status block, no MH of users) **[N8]** |
 | `A` | AXIP address or domain name with port, `host:port` | **opt-in of the station itself:** only in the record of the sending station (origin = sender, hops 0), only with the switch `udb_publish_axip` of that station (default off). A receiver stores it as "reported", never passes it on (not in its own offers, not in `UDB GET`), and never uses it for a connect by itself (the rule of `bbs_fwdneg.md` 2.1 stays: AXIP only from the partner config). Host names only, no IPv6 literal in v1; an address that is not a public unicast address or a name is refused **[N7]**. Sender: only after the opt-in, no private, loopback, link-local, CGNAT (100.64/10) or multicast address, port 1–65535, checked before sending. Receiver (binding): takes `A` only when the record call equals the sender and hops is 0, else the field is dropped. Stored under a key that `core/ui_port/leaks.ADDR_KEY` matches (e.g. `axip_add`), so the facade blackens it below admin; never in user outputs (UDB info/list, Telnet, web, NNTP, WP out, `UDB GET`) – each one a test |
 
-**Rule I – infrastructure** (SECURITY SOLL 1): a call counts as BBS, node or digi only from the own configuration (coordination 2026-12-28): a configured forward partner (partner settings), the NET/ROM neighbour table of the own node, the digis of the own configured paths, or a station type the sysop set (source `M`). Never the type `T` from UDS1 or any reported value, never a type taken over from a SID (`cliMain` sets `BBS` for any `[XYZ-1.0-$]`), never a type PoPT guessed from a connection.
+**Rule I – infrastructure** (SECURITY SOLL 1): a call counts as infrastructure only from the own configuration or own observation (coordination and user, 2026-12-28):
+
+| Kind | Source (any one) |
+|---|---|
+| BBS | a configured forward partner (partner settings); a station type `BBS`/`SYS-BBS` the sysop set (source `M`) |
+| node | the NET/ROM neighbour table of the own node; a type `NODE` the sysop set |
+| digi (AX.25) | the digis of the own configured paths (partner, connect and beacon paths); a type `DIGI` the sysop set |
+| APRS IGate | **own observation:** a packet the station heard itself on RF also came in over its own APRS-IS link with a q construct `qAR`/`qAr`/`qAO`/`qAo` naming that call as the gate (same source and info within 30 s, as `ax25aprs/aprs_msg_route.py` finds the gate), for at least 3 different source stations on at least 2 UTC days; or the sysop marked it |
+| APRS digi | **own observation:** the call is the **last** repeated digi (H bit, up to the last `*`, aliases `WIDE`/`TRACE`/`RELAY`/… excluded, `aprs_mon_stats._used_digis`) of RF packets of at least 3 different source stations on at least 2 UTC days, as kept in the E3 paths of the APRS node table; or the sysop marked it |
+
+Never: the type `T` from UDS1 or any reported value; a type taken over from a SID (`cliMain` sets `BBS` for any `[XYZ-1.0-$]`); a type PoPT guessed from a connection; **the APRS IGate status table** (`aprs_IGate_tab`, filled from the `<IGATE,…>` status frames the station sends about itself – self-report); APRS symbols, PHG or comments; the type `SYSOP`. Without an APRS-IS link no IGate counts (except one the sysop marked). The thresholds (3 sources, 2 days) keep a single forged path or q construct from making a call infrastructure; what remains is a station that really repeats or gates for others – which is public on the air anyway.
 
 `T` (station type) already covers nodes without a home BBS (`NODE`). `SYSOP` stays local. Entries with `udb_private` and every field of source `M` that the sysop marked private are never sent (as today).
 
@@ -204,7 +217,7 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 
 ### 3.6 Automatic mode (PRIO 129 d)
 
-Stages, switch `route_auto` in the BBS window, default **0** **[N6]**:
+Stages, switch `route_auto` in the BBS window, default **0** **[N6]**. All three stages are part of the release (user, N6); switching to a higher stage asks first (stage 2 with the warning of the remote switches and step-up, 6.4):
 
 | Stage | Does |
 |---|---|
@@ -223,7 +236,7 @@ Hard limits of stage 2 (not configurable in v1):
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
 - **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
-- **FBB partners** (last SID not PoPT; `TYP` BBS in the user DB): standard WP update lines (2.6), PN from `WP@<own box>` to `WP@<partner>`, subject `WP Update`, at most 100 lines per mail, at most one mail a day per partner, only changes since the cursor `wp_sent` of that partner. Switch per partner `wp_out` (default off), interval daily/weekly **[N10]**.
+- **FBB partners** (configured forward partners whose last SID is not PoPT; rule I, never the user DB type alone): standard WP update lines (2.6), PN from `WP@<own box>` to `WP@<partner>`, subject `WP Update`, at most 100 lines per mail, at most one mail a day per partner, only changes since the cursor `wp_sent` of that partner. Switch per partner `wp_out` (default off), interval daily/weekly **[N10]**.
 - **PoPT partners:** a NETX run of kind `udb` (2.2) instead of WP lines, never both to one partner.
 - Rank on receipt: a signed UDS1 part gets the partner's rank cap (`userdb_sync.md` 3.2a, `W` by default); unsigned gets `C` (as the file of case b). Preview and apply stay as in UDS1 case (a) offer: nothing is written without the sysop, unless the sysop set "apply mail data without preview" for that partner (default off) **[N11]**.
 
@@ -366,14 +379,14 @@ B: NEG SUMMARY A<B …
 
 | # | Question | Decision |
 |---|---|---|
-| N1 | Transport PoPT↔PoPT | **open (user).** Proposal: PN mail `NETX@<box>` with the forward. The user also named a direct connection. Variant "both": over an existing PRP link between the two sysops the same NETX block goes as one PRP frame (a new PRP option, like UDS1 on OPT 29, `userdb_sync.md` 3.1a), on a sysop click only; mail stays the way of the interval. The direct way for the user DB exists already (UDS1 over OPT 29) |
+| N1 | Transport PoPT↔PoPT | **decided (user):** only PN mail `NETX@<box>` with the normal forward; no direct connection, no PRP way (the existing UDS1 over PRP OPT 29 of `userdb_sync.md` stays as it is, it is not part of NETX) |
 | N2 | Interval and default | **decided (coordination):** weekly or monthly per partner; default off |
 | N3 | Receivers of NETX | **decided:** only configured PoPT forward partners; the network learns via the status report |
 | N4 | Weekly report and BID | **decided:** weekly as an option; BID `PW<YYWW><call>` (12 characters) |
 | N5 | Report into the forward | **decided:** the distributor option stays; the footer and the docs say it |
-| N6 | Automatic mode | **open (user):** stages 0/1/2, default 0, limits of 3.6 fixed; stage 2 already in the release? Until decided, the build covers stages 0 and 1, stage 2 is prepared behind the switch |
+| N6 | Automatic mode | **decided (user):** stages 0/1/2 all before the release; default 0; limits of 3.6 fixed; stage 2 selectable in the window, with a question when switching |
 | N7 | IP information | **decided:** `A` only for the own station with its opt-in ("AXIP address / domain when known"), never relayed; `medium=I` only with a switch (default off) |
-| N8 | `G` last heard | **open (user):** proposal infrastructure calls only (BBS, node, digi), never users. Users would mean MH data of third parties in the network (privacy of `popt_status_block.txt` 5) |
+| N8 | `G` last heard | **decided (user):** infrastructure only – nodes, BBS, digis, APRS IGates, APRS digis; no sysop stations, no users; the type only by rule I (2.5), APRS kinds from own observation, never from self-report |
 | N9 | `UDB GET` via NET/ROM over an AXIP neighbour | **decided:** refused (counts as AX.25) |
 | N10 | WP out to FBB | **decided:** per partner, daily or weekly, `/U` only, default off |
 | N11 | UDS1 by mail without preview | **decided:** possible per partner, default off |
