@@ -30,6 +30,7 @@ FOLDERS = (
 FOLDER_IDS = tuple(f[0] for f in FOLDERS)
 RUBRIC_PREFIX, PARTNER_PREFIX = 'rubric:', 'partner:'
 MAX_RUBRICS = 30            # more rubrics with mail: the rest under one 'more' entry (user F7)
+MORE_RUBRICS = f'{RUBRIC_PREFIX}*'      # PRIO 130: unfolds into the rest; clicked itself: all of them at once
 NEW_COUNTS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl')     # folders whose bold count is 'new'; else total
 
 # ---- actions (toolbar, keys); N5: row menus never send, delete or hold - these run from the toolbar only
@@ -101,7 +102,11 @@ def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = No
             if rest:
                 n = sum(_pair(rubrics[r])[0] for r in rest)
                 t = sum(_pair(rubrics[r])[1] for r in rest)
-                out.append(TreeItem(f'{RUBRIC_PREFIX}*', 'pms_bl', 'mc_f_more_rubrics', new=n, total=t))
+                out.append(TreeItem(MORE_RUBRICS, 'pms_bl', 'mc_f_more_rubrics', new=n, total=t))
+                # PRIO 130 (user 28.12.): the rest was reachable only as one list; now each under 'more'
+                for name in rest:
+                    n, t = _pair(rubrics[name])
+                    out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', MORE_RUBRICS, text=str(name), new=n, total=t))
         elif iid == 'fwd_q':
             for call in sorted(partners, key=lambda c: str(c).upper()):
                 _n, t = _pair(partners[call])
