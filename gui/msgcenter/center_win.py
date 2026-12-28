@@ -91,7 +91,6 @@ TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'm
 # only the PNs to the sysop calls, as the old center's PMS tab)
 ALL_READ_FOLDERS = fm.NEW_COUNTS
 ALL_READ_COMMAND = 'bbs.msg_all_read'
-TEMPLATE_QUERY = 'bbs.template_save'    # PRIO 114: a mail of the list as template (as the compose window saves one)
 WHY_FOLDERS = ('fwd_q', 'bbs_pn', 'bbs_bl')     # stage B: route_why for a mail on its way (not a held one)
 COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
 # these change data: they need DEV-BBS' write facade (gui/msgcenter/write_model)
@@ -757,7 +756,7 @@ class MessageCenter(PoPTToplevel):
         """ 'save as template': not in the templates themselves; greyed without bbs.template_save for this login """
         if fm.folder_of(self._item) == 'templates':
             return False
-        return shown_only or has_query(TEMPLATE_QUERY)
+        return shown_only or has_query('bbs.template_save')
 
     def save_as_template(self, iid) -> bool:
         """ row menu 'save as template': DEV-BBS' bbs.template_save (as the compose window's button), sender the
@@ -778,7 +777,7 @@ class MessageCenter(PoPTToplevel):
             if not own:
                 self._status.configure(text=self._getTabStr('mc_rm_template_no_call'))
                 return
-            if not core_query_then(self._root_win, TEMPLATE_QUERY, saved, row=template_from_mail(mail, own, folder),
+            if not core_query_then(self._root_win, 'bbs.template_save', saved, row=template_from_mail(mail, own, folder),
                                    mid=0):
                 saved(False, self._getTabStr('mc_no_answer'))
         return self._read_row(iid, save)
