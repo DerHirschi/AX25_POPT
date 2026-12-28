@@ -27,13 +27,17 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
                                                                        of a port (one hop list per node, limits);
                                                                        result {added, dropped}
 
-Big answers come in pages: {'total', 'offset', 'rows'} with at most LIST_MAX rows. Times are epoch seconds;
-the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch},
+Big answers come in pages: {'total', 'offset', 'rows', 'next'} with at most LIST_MAX rows and at most PAGE_BYTES in
+the wire form (TW-P147-1: 1000 rows of mh.list or mh.by_port were 320-500 KB, over wire.MAX_TEXT_BYTES); next is the
+offset of the following page, None at the end - a page cut by bytes is shorter than limit, read on from next.
+Times are epoch seconds; the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch},
 duration in s). AXIP addresses only in
 mh.axip (admin). Everything local_only (S3: DEV-Security). The logic stays in ax25/ax25_util (MHList, MH).
 Tk-free, Python >= 3.8.
 """
 import datetime
+import threading
+import time
 
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -61,6 +65,7 @@ LIST_DEFAULT = 500
 HIST_MAX = 500                  # connection history entries per read
 HIST_PAGE_MAX = 250             # mh.conn_hist_page: entries per page (R69, DEV-GUI V1)
 HIST_PAGE_BYTES = RESULT_MAX_BYTES - 4096   # ... and their wire form at most (frame of the answer)
+PAGE_BYTES = RESULT_MAX_BYTES - 4096        # mh.list, mh.by_port, mh.paths: rows of one page in the wire form at most
 DEST_MAX = 50                   # mh.by_port: destinations per station (newest)
 DEST_ROUTES_MAX = 20            # ... and routes per destination (newest)
 RESETS = ('main', 'dx_history', 'dx_alarm', 'conn_hist')
@@ -195,8 +200,56 @@ def _entries(mh, sort, reverse, port_id):
     return ents if port_id == ANY_PORT else [e for e in ents if getattr(e, 'port_id', None) == port_id]
 
 
-def _paged(core, mh, ents, offset, limit) -> dict:
-    return {'total': len(ents), 'offset': offset, 'rows': [row(core, mh, e) for e in ents[offset:offset + limit]]}
+def _cut(items, offset, limit, total) -> dict:
+    """ TW-P147-1: one page of at most limit rows and PAGE_BYTES in the wire form; items: (row, build) pairs or rows
+        from offset on. The first row always (next must move on) """
+    from core.ui_port import wire
+    rows, size = [], 0
+    for item in items:
+        if len(rows) >= limit:
+            break
+        out = item() if callable(item) else item
+        size += len(wire.dumps(out).encode('utf-8')) + 1
+        if size > PAGE_BYTES and rows:
+            break
+        rows.append(out)
+    end = offset + len(rows)
+    return {'total': total, 'offset': offset, 'rows': rows, 'next': end if end < total else None}
+
+
+_ORDER = {'mh': None, 'key': None, 'at': 0.0, 'ents': []}
+_ORDER_LOCK = threading.Lock()
+ORDER_KEEP_S = 10.0             # mh.list: the sorted order is kept this long for the next pages (offset > 0)
+
+
+def _list_entries(mh, sort, reverse, port_id, offset):
+    """ TW-P147-1: pages cut by bytes are about half as long, a remote window reads twice as many - and each page
+        sorted the whole list again (100000 entries: 0.9 s a page). Page 0 sorts anew (a window that reads again
+        sees the list as it is now); the following pages of the same order within ORDER_KEEP_S take that order -
+        one read of all pages is one order, no station twice or lost when one is heard meanwhile (it is in the
+        next read). One order kept (the last), only references """
+    key = (sort, bool(reverse), port_id)
+    now = time.monotonic()
+    with _ORDER_LOCK:
+        if offset > 0 and _ORDER['mh'] is mh and _ORDER['key'] == key and now - _ORDER['at'] <= ORDER_KEEP_S:
+            _ORDER['at'] = now
+            return _ORDER['ents']
+    ents = _entries(mh, sort, reverse, port_id)
+    with _ORDER_LOCK:
+        _ORDER.update(mh=mh, key=key, at=now, ents=ents)
+    return ents
+
+
+def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
+    """ extra(row, ent): more fields of a row, before its size counts """
+    def build(ent):
+        def one():
+            out = row(core, mh, ent)
+            if extra is not None:
+                extra(out, ent)
+            return out
+        return one
+    return _cut((build(e) for e in ents[offset:offset + limit]), offset, limit, len(ents))
 
 
 @query('mh.list', role='operator', local_only=True,
@@ -204,14 +257,14 @@ def _paged(core, mh, ents, offset, limit) -> dict:
              'limit': (int, LIST_DEFAULT)})
 def _list(core, sort, reverse, port_id, offset, limit):
     """ one page of the MH list sorted like the window (reverse False: descending), port_id -1 = all ports:
-        {total, offset, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ, aprs_symbol, pac_n, rej_n,
-        proto, route, first_seen, last_seen, dx_alarm}]}; AXIP in mh.axip """
+        {total, offset, next, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ, aprs_symbol, pac_n,
+        rej_n, proto, route, first_seen, last_seen, dx_alarm}]}; AXIP in mh.axip """
     if sort not in SORTS:
         raise ValueError(f'sort one of {", ".join(SORTS)}')
     _port_ok(port_id)
     offset, limit = _page(offset, limit)
     mh = _mh(core)
-    return _paged(core, mh, _entries(mh, sort, reverse, port_id), offset, limit)
+    return _paged(core, mh, _list_entries(mh, sort, reverse, port_id, offset), offset, limit)
 
 
 @query('mh.axip', role='admin', local_only=True, args={'port_id': (int, ANY_PORT)})
@@ -331,24 +384,24 @@ def _reset(core, what):
 @query('mh.by_port', role='operator', local_only=True,
        args={'port_id': int, 'offset': (int, 0), 'limit': (int, LIST_DEFAULT)})
 def _by_port(core, port_id, offset, limit):
-    """ the stations of one port (plot), newest first, as mh.list rows: {total, offset, rows} """
+    """ the stations of one port (plot), newest first, as mh.list rows: {total, offset, rows, next} """
     if port_id < 0:
         raise ValueError('port_id must be >= 0')
     offset, limit = _page(offset, limit)
     mh = _mh(core)
     ents = sorted(list(mh.get_mh_db_by_port(port_id).values()),
                   key=lambda e: _epoch(getattr(e, 'last_seen', None)) or 0.0, reverse=True)
-    page = _paged(core, mh, ents, offset, limit)
-    for out, ent in zip(page['rows'], ents[offset:offset + limit]):
+
+    def extra(out, ent):
         out['last_dest'] = _text(getattr(ent, 'last_dest', ''))
         out['to_calls'] = dest_routes(ent)
-    return page
+    return _paged(core, mh, ents, offset, limit, extra)
 
 
 @query('mh.paths', role='operator', local_only=True,
        args={'port_id': (int, ANY_PORT), 'search': (str, ''), 'offset': (int, 0), 'limit': (int, LIST_DEFAULT)})
 def _paths(core, port_id, search, offset, limit):
-    """ the last route of every station with one (path plot): {total, offset, rows: [{call, port_id, route}]} """
+    """ the last route of every station with one (path plot): {total, offset, next, rows: [{call, port_id, route}]} """
     _port_ok(port_id)
     offset, limit = _page(offset, limit)
     if len(search) > 12:
@@ -361,7 +414,7 @@ def _paths(core, port_id, search, offset, limit):
         route = [_text(d) for d in (getattr(ent, 'route', None) or [])]
         if route and (not search or search in call.upper()):
             rows.append({'call': call, 'port_id': int(_num(getattr(ent, 'port_id', 0))), 'route': route})
-    return {'total': len(rows), 'offset': offset, 'rows': rows[offset:offset + limit]}
+    return _cut(rows[offset:offset + limit], offset, limit, len(rows))
 
 
 @query('mh.netplan', role='operator', local_only=True, args={'port_id': (int, ANY_PORT)})

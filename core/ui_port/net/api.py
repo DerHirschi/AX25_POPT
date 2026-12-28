@@ -47,6 +47,7 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.net import MAX_GUI, PROTO, PROTOS
 from core.ui_port.net.errors import (LOGIN_FAILED, AuthFailed, GuiError, ProtocolMismatch, Refused,
                                      Unavailable, WireError)
+from core.ui_port.net import size_guard
 from core.ui_port.net.stream import Collector, EventStream
 from core.ui_port.net.tokens import TokenStore
 from core.ui_port.queries import QueryRefused, QueryTimeout
@@ -593,6 +594,12 @@ class GuiApi:
         answer = stream.wait(seq, wait, still_bound=bound)
         if not answer.get('resync'):    # a resync answer stays {'resync', 'seq'} (§6.2)
             answer['remote_system'] = _remote_system()  # KOORDINATION>WEB-32: the switch may change in a session
+            size = size_guard.wire_size(answer)
+            if size > size_guard.ANSWER_BYTES:
+                # TW-P147-1: the stream cut its events already - should the frame still not fit: resync (the client
+                # reads again), never an answer the client cannot take
+                size_guard.note('events', 'answer', size)
+                answer = {'resync': True, 'seq': stream.seq}
         if login.ended:     # the login ended while this request waited: the client learns why (no secret in it)
             answer['ended'] = login.ended if login.ended in ENDED_WHY else 'ended'
         return answer

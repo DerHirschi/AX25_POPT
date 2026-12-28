@@ -235,6 +235,15 @@ class _Conn:
         if len(raw) > ANSWER_MAX:
             self.close()
             raise Lost(f'{NO_CONNECTION} (answer too large)')
+        if len(raw) > wire.MAX_TEXT_BYTES and self.http is not None and not way.startswith('events'):
+            # TW-P147-1: an answer read whole on a connection that stays open - only too large (an older core sends
+            # it so): the caller gets JobFailed with the reason, the connection stays. The event stream keeps the
+            # old way (Lost, heal): it cannot skip an answer
+            log_throttled(logger, logging.WARNING, ('ui_net_too_large', way.split('?')[0]),
+                          f"NetClient: answer to '{way.split('?')[0]}' too large ({len(raw)} bytes, at most "
+                          f"{wire.MAX_TEXT_BYTES}) - dropped, the connection stays")
+            return 413, {'error': 'JobFailed',
+                         'msg': f'result too large ({len(raw)} bytes, at most {wire.MAX_TEXT_BYTES})'}
         try:
             answer = wire.loads(raw.decode('utf-8')) if raw else {}
         except (ValueError, UnicodeDecodeError):

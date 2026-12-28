@@ -25,6 +25,7 @@ from cfg.logger_config import logger
 from core.ui_port.clients import registry
 from core.ui_port.events import QUEUE_MAX
 from core.ui_port.net import BUNDLE_S, TAIL_S, WAIT_DEFAULT_S, WAIT_MAX_S, WAIT_MIN_S
+from core.ui_port.net.size_guard import cut_events
 from core.ui_port.roles import rank
 
 URGENT = frozenset(('job_done', 'resync'))
@@ -184,7 +185,8 @@ class EventStream:
                     self._cond.wait(left)
             if self._resync_needed(seq):            # the ring overflowed while we waited
                 return {'resync': True, 'seq': self.seq}
-            events = [{'seq': e[0], 'kind': e[2], 'f': e[3]} for e in self._ring if e[0] > seq]
+            # TW-P147-1: at most size_guard.EVENTS_BYTES per answer, the rest with the next request
+            events = cut_events({'seq': e[0], 'kind': e[2], 'f': e[3]} for e in self._ring if e[0] > seq)
             last = events[-1]['seq'] if events else seq
             if last > self._delivered:
                 self._delivered = last

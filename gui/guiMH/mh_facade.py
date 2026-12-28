@@ -91,8 +91,15 @@ class MHEnt:
         else:                           # mh.station: calls only
             self.to_calls = list(tos)
         addr, fail = axip if axip else (('', 0), 0)
-        self.axip_add = (str(addr[0]), int(addr[1] or 0))
-        self.axip_fail = int(fail or 0)
+        self.axip_add = (str(addr[0]), _int(addr[1]))      # a redacted port ('*', remote GUI without plain): 0
+        self.axip_fail = _int(fail)
+
+
+def _int(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def conn_hist_seq(ask, since: int = 0) -> tuple:
@@ -403,9 +410,13 @@ class FacadeMH:
                 break
             got = list(page.get('rows') or [])
             rows += got
-            offset += len(got)
-            if not got or offset >= int(page.get('total') or 0):
+            # TW-P147-1: the core cuts a page by bytes and says where the next one starts (None: the end); an older
+            # core without 'next': by the rows
+            nxt = page.get('next', offset + len(got))
+            if not got or not isinstance(nxt, int) or isinstance(nxt, bool) or nxt <= offset \
+                    or nxt >= int(page.get('total') or 0):
                 break
+            offset = nxt
         return rows[:ROWS_MAX]
 
     def _axip(self) -> dict:

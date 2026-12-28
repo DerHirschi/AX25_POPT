@@ -32,6 +32,9 @@ from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from cfg.web_cfg import GUI_AREA
 from core.ui_port import wire
+from core.ui_port.jobs import JobFailed
+from core.ui_port.net import size_guard
+from core.ui_port.net.api import error_answer
 from core.ui_port.net.errors import Refused, TooLarge, Unavailable, WireError
 from web.app import App, Response
 from web.security_hook import WebSecurity
@@ -45,13 +48,36 @@ POST_WAYS = ('login', 'ticket', 'events/attach', 'query', 'call', 'logout', 'ste
 GET_WAYS = ('events',)
 
 
+class WireResponse(Response):
+    """ too_large: the size of an answer refused for its size (TW-P147-1), else 0 """
+    __slots__ = ('too_large',)
+
+
 def wire_response(status: int, data, keep: bool = True) -> Response:
+    """ TW-P147-1: an answer over size_guard.ANSWER_BYTES (the client takes no larger wire message) goes out as
+    JobFailed 'result too large' - never as it is (the client closed the connection on it). resp.too_large: the
+    size then (the caller logs it with the way and name, _sized_note), else 0 """
     try:
         body = wire.dumps(data).encode('utf-8')
     except (TypeError, ValueError):
         status, body = 500, wire.dumps({'error': 'RuntimeError', 'msg': 'answer is no wire data'}).encode('utf-8')
-    resp = Response(status, body, WIRE_TYPE)
+    too_large = len(body) if len(body) > size_guard.ANSWER_BYTES else 0
+    if too_large:
+        status, error = error_answer(JobFailed(f'{size_guard.TOO_LARGE} ({too_large} bytes, at most '
+                                               f'{size_guard.ANSWER_BYTES})'))
+        body = wire.dumps(error).encode('utf-8')
+    resp = WireResponse(status, body, WIRE_TYPE)
     resp.keep = keep
+    resp.too_large = too_large
+    return resp
+
+
+def _sized_note(resp, way: str, body) -> Response:
+    """ TW-P147-1: the log line of a refused oversized answer, with the way and the name asked """
+    size = getattr(resp, 'too_large', 0)
+    if size:
+        name = body.get('name') if way in ('query', 'call') and isinstance(body, dict) else ''
+        size_guard.note(way, name if isinstance(name, str) and name else way, size)
     return resp
 
 
@@ -344,7 +370,7 @@ class GuiListener(WebListener):
             status, answer = api.request(way, token, body, key, peer, query=query, still_bound=still_open)
         if status == 200 and conn is not None and not conn.was_bound and api.store.bound(key):
             conn.was_bound = True       # login or event attach: no slow_client once it is unbound again (S3)
-        return wire_response(status, answer)
+        return _sized_note(wire_response(status, answer), way, body)
 
     @staticmethod
     def _bearer(headers) -> str:
