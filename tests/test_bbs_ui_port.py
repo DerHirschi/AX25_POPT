@@ -60,6 +60,10 @@ class FakeBbs:
         log.add('hold', 'MD2BBS', 'held: no route', severity='warning')
         return log.query(**kw)
 
+    def get_fwdneg_status(self):                        # PRIO 127 a F2: bbs.fwdneg_status
+        return dict(running=[dict(call='MD2BBS', side='A', state='OFFER', seconds=3)],
+                    results=[dict(call='MD3BBS', side='B', result='NO auth', time=1.8e9)], auth_tries={'MD3BBS': 2})
+
     def fwd_start(self, call):
         self.done.append(('now', call))
         return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')

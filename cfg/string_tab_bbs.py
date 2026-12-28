@@ -500,6 +500,10 @@ _DE_EN = {
     'bbs_fwdneg_drafts': (
         'Ausgehandelte Entwürfe',
         'Negotiated drafts'),
+    # PRIO 127 a F3: one monitor line per end of a negotiation (call, side A/B, result: done, NO <reason> ...)
+    'bbs_fwdneg_mon': (
+        '*** FWDNEG {} (Seite {}): {}',
+        '*** FWDNEG {} (side {}): {}'),
     'bbs_fwdneg_info': (
         'PN {} · BL {} · BIN {} · Verteiler {} · Rubriken {} · H {}',
         'PN {} · BL {} · BIN {} · distributors {} · topics {} · H {}'),
@@ -3589,6 +3593,16 @@ _TR_BBS = {
         'через радіо.',
         'Código de un solo uso para {}: {}\nVálido 15 minutos, una vez, solo para este buzón. Dáselo al otro sysop, '
         'no por radio.'),
+    'bbs_fwdneg_mon': (
+        '*** FWDNEG {} (kant {}): {}',
+        '*** FWDNEG {} (côté {}) : {}',
+        '*** FWDNEG {} (strana {}): {}',
+        '*** FWDNEG {} (strona {}): {}',
+        '*** FWDNEG {} (lado {}): {}',
+        '*** FWDNEG {} (lato {}): {}',
+        '*** FWDNEG {} (сторона {}): {}',
+        '*** FWDNEG {} (сторона {}): {}',
+        '*** FWDNEG {} (lado {}): {}'),
     'bbs_fwdneg_drafts': (
         'Onderhandelde ontwerpen',
         'Brouillons négociés',

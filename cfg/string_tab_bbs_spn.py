@@ -12,6 +12,10 @@ the text stays UTF-8. Technical words (BID, FWD-ID, MID, PN, BL, BIN, NET/ROM, L
 SPN = {
     # ------------------------------------------------------------------ subjects
     'bbs_spn_t_fwdneg': ('FWDNEG',) * 11,
+    'bbs_spn_t_fwdneg_auth': ('FWDNEG {0}: ZUGANG FALSCH', 'FWDNEG {0}: WRONG ACCESS', 'FWDNEG {0}: TOEGANG FOUT',
+                              'FWDNEG {0}: ACCES FAUX', 'FWDNEG {0}: CHYBNY PRISTUP', 'FWDNEG {0}: ZLY DOSTEP',
+                              'FWDNEG {0}: ACESSO ERRADO', 'FWDNEG {0}: ACCESSO ERRATO', 'FWDNEG {0}: WRONG ACCESS',
+                              'FWDNEG {0}: WRONG ACCESS', 'FWDNEG {0}: ACCESO ERRONEO'),
     'bbs_spn_t_fwd_refused': (
         'FORWARD ABGELEHNT {0}', 'FORWARD REFUSED {0}', 'FORWARD GEWEIGERD {0}', 'FORWARD REFUSÉ {0}',
         'FORWARD ODMÍTNUT {0}', 'FORWARD ODRZUCONY {0}', 'FORWARD RECUSADO {0}', 'FORWARD RIFIUTATO {0}',
@@ -72,6 +76,41 @@ SPN = {
                        'завжди', 'siempre'),
 
     # ------------------------------------------------------------------ forward negotiation (FWDNEG)
+    # PRIO 127 a F3 (SECURITY SOLL 6): side B, a wrong S&F password or one-time code - one PN a day per call
+    'bbs_spn_fwdneg_auth': (
+        'Eine Forward-Aushandlung als {0} ist am Zugang gescheitert (falsches S&F-Passwort oder falscher '
+        'Einmal-Code).\rWeitere Versuche heute werden nur gezählt (BBS-Fenster, Koordinierung).\rKennen Sie den '
+        'Versuch nicht, prüfen Sie das S&F-Passwort von {0} in der Benutzerdatenbank.\r',
+        'A forward negotiation as {0} failed at the access (wrong S&F password or one-time code).\rFurther tries '
+        'today are only counted (BBS window, coordination).\rIf you do not know the try, check the S&F password of '
+        '{0} in the user database.\r',
+        'Een forward-onderhandeling als {0} is mislukt bij de toegang (verkeerd S&F-wachtwoord of eenmalige '
+        'code).\rVerdere pogingen vandaag worden alleen geteld (BBS-venster, coördinatie).\rKent u de poging niet, '
+        'controleer dan het S&F-wachtwoord van {0} in de gebruikersdatabase.\r',
+        'Une négociation du forward en tant que {0} a échoué à l\'accès (mauvais mot de passe S&F ou code à usage '
+        'unique).\rLes autres essais d\'aujourd\'hui sont seulement comptés (fenêtre BBS, coordination).\rSi vous ne '
+        'connaissez pas cet essai, vérifiez le mot de passe S&F de {0} dans la base des utilisateurs.\r',
+        'Vyjednávání forwardu jako {0} selhalo na přístupu (špatné heslo S&F nebo jednorázový kód).\rDalší pokusy '
+        'dnes se jen počítají (okno BBS, koordinace).\rPokud pokus neznáte, zkontrolujte heslo S&F stanice {0} v '
+        'databázi uživatelů.\r',
+        'Negocjacja forwardu jako {0} nie powiodła się przy dostępie (złe hasło S&F lub kod jednorazowy).\rKolejne '
+        'próby dzisiaj są tylko liczone (okno BBS, koordynacja).\rJeśli nie znasz tej próby, sprawdź hasło S&F '
+        '{0} w bazie użytkowników.\r',
+        'Uma negociação do forward como {0} falhou no acesso (palavra-passe S&F ou código único errado).\rAs '
+        'outras tentativas de hoje só são contadas (janela BBS, coordenação).\rSe não conhece a tentativa, '
+        'verifique a palavra-passe S&F de {0} na base de utilizadores.\r',
+        'Una negoziazione del forward come {0} è fallita all\'accesso (password S&F o codice monouso errati).\rGli '
+        'altri tentativi di oggi vengono solo contati (finestra BBS, coordinamento).\rSe non conosci il tentativo, '
+        'controlla la password S&F di {0} nel database utenti.\r',
+        'Согласование forward как {0} не прошло доступ (неверный пароль S&F или одноразовый код).\rДальнейшие '
+        'попытки сегодня только считаются (окно BBS, координация).\rЕсли вы не знаете эту попытку, проверьте '
+        'пароль S&F для {0} в базе пользователей.\r',
+        'Узгодження forward як {0} не пройшло доступ (неправильний пароль S&F або одноразовий код).\rПодальші '
+        'спроби сьогодні лише рахуються (вікно BBS, координація).\rЯкщо ви не знаєте цієї спроби, перевірте '
+        'пароль S&F для {0} у базі користувачів.\r',
+        'Una negociación del forward como {0} falló en el acceso (contraseña S&F o código de un solo uso '
+        'erróneos).\rLos demás intentos de hoy solo se cuentan (ventana BBS, coordinación).\rSi no conoce el '
+        'intento, revise la contraseña S&F de {0} en la base de usuarios.\r'),
     'bbs_spn_fwdneg': (
         'Forward-Aushandlung mit {0} abgeschlossen.\rNoch ist nichts gespeichert: Partner-Einstellungen öffnen und '
         'den Entwurf bestätigen.\r\rH-Adresse: {1}\rPN: {2}   BL: {3}   BIN: {4}\rFenster (UTC): {5}\r',

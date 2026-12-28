@@ -176,7 +176,7 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
   (2.5). After a counter offer the draft has the `HADDR` from it.
 - The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
-### 3.4 Drafts and results over a restart (PRIO 127 a, `bbs_netx.md` 3.1 F4)
+### 3.4 Drafts, results and status over a restart (PRIO 127 a, `bbs_netx.md` 3.1 F2-F4)
 
 - **Storage** (F4, `bbs/bbs_fwdneg_store.py`): `data/bbs/bbs_fwdneg.json`, mode 0600, written atomically
   (`write_file_atomic`) in a small daemon thread; the BBS stop writes what is left. Loaded at the BBS start.
@@ -187,6 +187,14 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
   the file at most 256 KiB.
 - **Damaged file** (not JSON, wrong form, too big): renamed to `bbs_fwdneg.json.broken-<epoch>`, one WARNING, the box
   starts without drafts.
+- **Result** of a run (`bbs_fwdneg.result_of`): `done`, `NO <reason>` (5.1, sent or received), `timeout`,
+  `foreign` (A: the partner has no FWDNEG), `no connection` (no link at the start, or the link went before the end).
+  One result per run and side.
+- **Status** (F2): facade `bbs.fwdneg_status` (query, admin, local_only): `running` [{call, side, state, seconds in
+  this state}], `results` (the last per call and side, newest first), `auth_tries` {call: wrong accesses at B today}.
+- **Hints** (F3): every end gives one BBS log line and one monitor line (`*** FWDNEG <call> (side A|B): <result>`).
+  At side B a `NO auth` (a wrong S&F password or code) gives one sysop PN a day per peer call
+  (`bbs_spn_fwdneg_auth`); further cases that day are only counted (`auth_tries`). The PN never names the secret.
 
 ## 4. States
 
@@ -304,7 +312,8 @@ For every negotiation, also at the login challenge (R44). Days are UTC days. Cod
   `IMPORT_LOCAL_PATHS`, BBS>CONFIG-11). `fwdneg_send_path` is imported like any other key.
 - The button at A builds a connection only on a click.
 - The switch is a case for the coordination rule PRIO 58.
-- The BBS log gets every step (without answer and code) and the result.
+- The BBS log gets every step (without answer and code) and the result. The result also goes to the monitor and
+  to `bbs.fwdneg_status` (3.4).
 
 ### 6.5 Routing rules
 

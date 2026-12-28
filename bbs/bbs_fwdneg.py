@@ -285,6 +285,11 @@ class _Neg:
     def done(self) -> bool:
         return self.state in (S_DONE, S_ABORT)
 
+    @property
+    def state_since(self) -> float:
+        """ PRIO 127 a F2: when the current state (step) began """
+        return self._step
+
     def _log(self, text: str):
         self.log_lines.append(text)
 
@@ -623,6 +628,28 @@ class NegA(_Neg):
         self.draft = make_draft(self.peer, 'A', self._offer, self._counter, self._agreed)
         self._log('done, draft for the sysop')
         return own
+
+
+# ---------------------------------------------------------------------------------------------------------- result
+RESULT_DONE, RESULT_TIMEOUT, RESULT_FOREIGN, RESULT_NO_CONN = 'done', 'timeout', 'foreign', 'no connection'
+
+
+def result_of(neg, lost: bool = False) -> str:
+    """ PRIO 127 a F2 (bbs_netx.md 3.1): the result of a negotiation for the status and the file - 'done',
+        'NO <reason>' (sent or received), 'timeout', 'foreign' (A: no FWDNEG box), 'no connection' (the link went
+        before the end) """
+    if neg is None:
+        return RESULT_NO_CONN
+    if neg.state == S_DONE:
+        return RESULT_DONE
+    if not neg.done:
+        return RESULT_NO_CONN if lost else ''
+    reason = str(neg.reason or '').lower()
+    if reason == R_FOREIGN:
+        return RESULT_FOREIGN
+    if reason == R_TIMEOUT:
+        return RESULT_TIMEOUT
+    return f'NO {reason if reason in REASONS or reason == R_ERROR else R_PROTO}'
 
 
 # ---------------------------------------------------------------------------------------------------------- draft

@@ -2516,6 +2516,7 @@ class BoxCLI(DefaultCLI):
                           self._logTag + f"FWDNEG: caller IP not known ({type(ex).__name__}), rate per call only")
             env['ip'] = ''
         self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env)
+        self._fwdneg_bbs('fwdneg_begin', self._fwdneg, 'B')        # PRIO 127 a F2: status of the run
         # TESTBBS>BBS-65 N1: no paging in the negotiation. BoxCLI.send_output pages in every state when the UserDB
         # entry has a side stop, and the pager puts the state back to 1: every line after the first went to _s1.
         self.can_sidestop = False
@@ -2563,12 +2564,21 @@ class BoxCLI(DefaultCLI):
             take = getattr(bbs, 'fwdneg_draft', None)
             if callable(take):
                 take(neg.draft)
+        self._fwdneg_bbs('fwdneg_end', neg, 'B')                    # F2/F3: the result (one per run)
         self.change_cli_state(5)                # no more input
         self._crone_state_index = 100           # Quit State
+
+    def _fwdneg_bbs(self, name: str, *args, **kwargs):
+        """ PRIO 127 a: begin / end of a negotiation to the BBS (status, result); a BBS without them is skipped """
+        fnc = getattr(self._port_handler.get_bbs(), name, None)
+        if callable(fnc):
+            fnc(*args, **kwargs)
 
     def cli_conn_cleanup(self):
         super().cli_conn_cleanup()
         if self._fwdneg is not None:
+            if not self._fwdneg.done:
+                self._fwdneg_bbs('fwdneg_end', self._fwdneg, 'B', lost=True)
             self._fwdneg.close()
 
     def cli_cron(self):

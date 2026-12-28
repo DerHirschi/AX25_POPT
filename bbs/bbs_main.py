@@ -1291,9 +1291,11 @@ class BBS:
         if not conn:
             self._fwdneg_a_release(call)
             BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {msg}')
+            self._fwdneg_result(call, 'A', fwdneg.RESULT_NO_CONN)
             return False, str(msg or 'no connection')
         offer = self.fwdneg_caps()
         neg = fwdneg.NegA(call, offer, (kind, secret), send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
+        self.fwdneg_begin(neg, 'A')
         conn.bbs_connection = FwdNegLink(self, conn, neg, log=lambda text: BBS_LOG.info(self._logTag + text))
         BBS_LOG.info(self._logTag + f'FWDNEG: connecting {call} (access by {kind.lower()})')
         return True, 'connecting'
@@ -1329,6 +1331,93 @@ class BBS:
         shared = self._fwdneg_shared()
         with shared['lock']:
             shared.setdefault('a_running', set()).discard(str(call or '').upper())
+
+    # PRIO 127 a F2/F3 (bbs_netx.md 3.1): the running negotiations and their results
+    FWDNEG_AUTH_PN_DAY = 1      # F3 (SECURITY SOLL 6): PNs about a wrong secret per peer call and UTC day
+
+    def fwdneg_begin(self, neg, side: str):
+        """ a negotiation runs (A: fwdneg_start, B: cliBOX); for bbs.fwdneg_status """
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            shared.setdefault('running', {})[(str(neg.peer), side)] = neg
+
+    def fwdneg_end(self, neg, side: str, lost: bool = False) -> str:
+        """ a negotiation ended (or its link went): the result kept (file, status), one BBS log line and one
+            monitor line; side B with 'NO auth': one PN to the sysop a day per peer call, more only counted.
+            Never raises (the link and the BOX call it while closing) -> the result """
+        try:
+            return self._fwdneg_end(neg, side, lost)
+        except Exception as ex:     # noqa: BLE001 - the result is a view, the connection ends anyway
+            log_throttled(BBS_LOG, logging.ERROR, ('fwdneg_end', type(ex).__name__),
+                          self._logTag + f'FWDNEG: result not kept ({type(ex).__name__})')
+            return ''
+
+    def _fwdneg_end(self, neg, side: str, lost: bool) -> str:
+        shared = self._fwdneg_shared()
+        call = str(getattr(neg, 'peer', '') or '').upper()
+        with shared['lock']:
+            running = shared.setdefault('running', {})
+            if running.get((call, side)) is not neg:
+                return ''                       # ended before (done, then the link went): one result per run
+            running.pop((call, side), None)
+        result = fwdneg.result_of(neg, lost)
+        return self._fwdneg_result(call, side, result)
+
+    def _fwdneg_result(self, call: str, side: str, result: str) -> str:
+        if not result:
+            return ''
+        self._fwdneg_shared()['store'].add_result(call, side, result)
+        BBS_LOG.info(self._logTag + f'FWDNEG {call} (side {side}): {result}')
+        self._fwdneg_monitor(call, side, result)
+        if side == 'B' and result == f'NO {fwdneg.R_AUTH}':
+            self._fwdneg_auth_pn(call)
+        return result
+
+    def _fwdneg_monitor(self, call: str, side: str, result: str):
+        api = getattr(self.__dict__.get('_port_handler'), 'api', None)
+        say = getattr(api, 'sysmsg_to_gui', None)
+        if not callable(say):
+            return
+        try:
+            say(get_strTab('bbs_fwdneg_mon', POPT_CFG.get_guiCFG_language()).format(call, side, result))
+        except Exception as ex:     # noqa: BLE001 - the monitor line is a hint only
+            log_throttled(BBS_LOG, logging.WARNING, ('fwdneg_monitor', type(ex).__name__),
+                          self._logTag + f'FWDNEG: monitor line not shown ({type(ex).__name__})')
+
+    def _fwdneg_auth_pn(self, call: str):
+        """ F3: someone tried a wrong secret for call - one PN a day per call, further tries only counted """
+        shared = self._fwdneg_shared()
+        day = int(time.time() // 86400)
+        with shared['lock']:
+            seen = shared.setdefault('auth_pn', {})
+            n = seen[call][1] + 1 if call in seen and seen[call][0] == day else 1
+            seen[call] = (day, n)
+            if len(seen) > 500:                 # bounded: the oldest days go
+                for old in sorted(seen, key=lambda c: seen[c][0])[:len(seen) - 500]:
+                    seen.pop(old, None)
+        if n > self.FWDNEG_AUTH_PN_DAY:
+            return
+        try:
+            self.send_sysop_msg(spn('bbs_spn_t_fwdneg_auth', call), spn('bbs_spn_fwdneg_auth', call))
+        except Exception as ex:     # noqa: BLE001
+            BBS_LOG.error(self._logTag + f'FWDNEG: sysop PN failed ({type(ex).__name__})')
+
+    def get_fwdneg_status(self, now: float = None) -> dict:
+        """ F2: {running [{call, side, state, seconds}], results [{call, side, result, time}] (the last per call
+            and side, newest first), auth_tries {call: tries today} } """
+        now = time.time() if now is None else now
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            running = [dict(call=call, side=side, state=str(neg.state),
+                            seconds=max(0, int(now - float(getattr(neg, 'state_since', now) or now))))
+                       for (call, side), neg in sorted(shared.get('running', {}).items())]
+            today = int(now // 86400)
+            tries = {c: n for c, (d, n) in shared.get('auth_pn', {}).items() if d == today}
+        last = {}
+        for res in shared['store'].results():
+            last[(res['call'], res['side'])] = res
+        results = sorted(last.values(), key=lambda r: r['time'], reverse=True)
+        return dict(running=running, results=results, auth_tries=tries)
 
     def get_fwdneg_drafts(self) -> list:
         """ the drafts not expired (14 days), oldest first """
