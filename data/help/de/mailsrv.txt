@@ -42,5 +42,5 @@ Rufzeichen der Station/Box/des Sysops, nicht mit Admin-Rolle oder
 Sysop-Rechten; NNTP-POST bleibt dort zu. Eigenes Mail-Passwort nehmen!
 Nur mit SYS-Login.
 Beispiel:
-  MAILSRV SMTP PORT 10095
+  MAILSRV SMTP PORT 10096
   MAILSRV SMTP ON

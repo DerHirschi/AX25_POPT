@@ -47,5 +47,8 @@ STARTTLS an. Ohne TLS ist ein Login von anderen Rechnern nur erlaubt, wenn
 „Klartext-Login von außen“ an ist; dann gehen Passwörter offen durchs Netz.
 Löschen im Mailprogramm legt eine PN in den Papierkorb der Box oder markiert
 sie nur als gelesen, je nach Einstellung „DELE im Mailprogramm“.
-Grenzen (Verbindungen, Mails je Tag, Größe) stehen im selben Reiter.
+Grenzen im selben Reiter: POP3 alle, NNTP Verbindungen, Overview und
+Leerlauf, SMTP Mails je Tag (PN, Bulletin), Empfänger je Mail und Größe.
+NNTP-Größe und Render-Budget, SMTP-Verbindungen und Leerlauf stehen nur in
+der Konfigurationsdatei (ab Werk passend).
 Über NET/ROM-IP: siehe HELP POPT0.

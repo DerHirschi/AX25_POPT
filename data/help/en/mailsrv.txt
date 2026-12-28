@@ -42,5 +42,5 @@ the sysop, not with the admin role or sysop rights; NNTP POST stays shut
 there. Use a mail password of its own!
 SYS login only.
 Example:
-  MAILSRV SMTP PORT 10095
+  MAILSRV SMTP PORT 10096
   MAILSRV SMTP ON
