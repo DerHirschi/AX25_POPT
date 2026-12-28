@@ -8,7 +8,7 @@ logged refusal with a hint - never a lost connection or a silently empty window 
 - Over the line (real GuiListener + NetClient, loopback, admin): the MH page of the facade at x NET_FACTOR arrives, the client
   stays connected; FacadeMH over NetClient gets every row (the remote MH window).
 - Locally the answer is complete at x50, and the times are measured (printed, bound generous).
-Calls MD<n>xxx, 10.0.x.x, 127.0.0.1.
+Calls MD<n>xxx, RFC 5737, 127.0.0.1.
 """
 import cli  # noqa: F401
 import sys

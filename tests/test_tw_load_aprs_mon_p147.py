@@ -4,7 +4,7 @@ aprs.mon_tables (station and object table), aprs.msg_pool, aprs.traces / aprs.tr
 (query monitor: READ_MAX frames per answer). Blind as part MH: a network answer fits into wire.MAX_TEXT_BYTES or is a
 clean refusal; over the real listener the APRS monitor gets its buffer and the remote monitor a full read at x1.
 x1 (live counts, coordination 28.12.): 360 stations, 100 objects (no live count), 2 messages, the RX buffer
-full (it fills within hours on a live station), 2000 monitored frames. Calls MD<n>xxx, 10.0.x.x.
+full (it fills within hours on a live station), 2000 monitored frames. Calls MD<n>xxx, RFC 5737.
 """
 import cli  # noqa: F401
 import unittest

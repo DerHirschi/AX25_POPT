@@ -1,6 +1,6 @@
 """
 Testwache PRIO 147: pseudo data in live form, blown up by a factor (x1 live form, x10, x20, x50), for the load tests
-of the big tables (test_tw_load_*_p147.py). Only made-up calls MD<n>xxx and addresses 10.0.x.x / 172.16.x.x.
+of the big tables (test_tw_load_*_p147.py). Only made-up calls MD<n>xxx and documentation addresses (RFC 5737).
 x1 = the counts of the anonymised live form (coordination, 28.12., counts only, no contents); SHAPE holds the
 per-entry form. NET_FACTOR: the inflation the over-the-line tests use (user: 10-20 fold).
 """
@@ -29,7 +29,9 @@ def call(i: int, ssid: bool = True) -> str:
 
 
 def addr(i: int):
-    return (f'10.0.{i // 250 % 250}.{i % 250 + 1}', 10093 + i % 5)
+    """ a documentation address (RFC 5737), port 10093 + n """
+    net = ('192.0.2', '198.51.100', '203.0.113')[i % 3]
+    return (f'{net}.{i // 3 % 254 + 1}', 10093 + i % 5)
 
 
 def mh_list(n: int, ports: int = None):
