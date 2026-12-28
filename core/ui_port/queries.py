@@ -137,7 +137,8 @@ def _run_here(core, origin, rec, q, args, gate):
     refused = rec.take_rate()
     if refused:
         raise QueryRefused(f'{q.name}: {refused}')
-    return _sized(q.name, _answer(origin, f'{rec.id}:?{q.name}', lambda: q.call(core, rec.id, args), gate))
+    return _sized(q.name, _answer(origin, f'{rec.id}:?{q.name}', lambda: q.call(core, rec.id, args), gate),
+                  _wire_bound(q, origin))
 
 
 SNAPSHOT_SLOW_S = 0.1      # F6 (live log 2.127.88): a snapshot build over this is logged with its name
@@ -311,7 +312,8 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     query ('value', answer) or ('failed', error text) at once, in the caller's thread. Else ('job', job id):
     deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
     - the answer goes out as job_done with result to this client only (tag = client id). At most
-    clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
+    clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES (not a local_only one asked here,
+    _wire_bound); over the net only general error
     texts (S1). reveal: S4 secret_read (secret_gate) - a granted one sends job_done with secret=True """
     rec, q, args, gate = _check(core, origin, role, name, args, client, reveal)
     if q.kind == 'snapshot':
@@ -342,6 +344,7 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
                       f"UI queries: '{q.name}' of {rec.id} refused: {refused}")
         raise QueryRefused(f'{name}: {refused}')
     label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
+    bound = _wire_bound(q, origin)
     ended = []
     key = []                            # (client id, job id) in _OPEN_ASYNC once queued (give_up)
 
@@ -362,13 +365,13 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     def job():
         if deliver is None:
             try:
-                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate))
+                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound)
                 _still_allowed(core, rec, q)
                 return value
             finally:
                 end(True, '', None)
         try:
-            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate))
+            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound)
         except JobFailed as ex:
             end(False, str(ex), None)
         except Exception as ex:         # local: the text as for a failed job (for the sysop)
@@ -499,7 +502,8 @@ def _run_slow(core, origin, rec, q, args, gate=None) -> int:
 
     def job():
         try:
-            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args), gate))
+            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args), gate),
+                           _wire_bound(q, origin))
             if origin != 'local':
                 _still_allowed(core, rec, q)    # SECURITY>CORE-49: the rights at the result, not only at the start
             return value
@@ -549,8 +553,18 @@ def _net_refused(q, origin, role) -> bool:
     return bool(net_admin.refusal(q, origin, role, probe=True))
 
 
-def _sized(name, value):
-    """ the answer, if its wire form fits into RESULT_MAX_BYTES - else JobFailed (no partial answer) """
+def _wire_bound(q, origin) -> bool:
+    """ PRIO 131 (live: routing.snapshot of ~150 NET/ROM nodes, 260 KB, failed without a log line - the routing
+    window's network view stayed empty): a local_only query asked in this process never goes on the wire, its
+    answer needs no wire bound (and no wire form built only to measure it) """
+    return not (origin == 'local' and getattr(q, 'local_only', False))
+
+
+def _sized(name, value, bound: bool = True):
+    """ the answer, if its wire form fits into RESULT_MAX_BYTES - else JobFailed (no partial answer); bound False:
+    as it is (_wire_bound) """
+    if not bound:
+        return value
     from core.ui_port import wire
     size = len(wire.dumps(value).encode('utf-8'))
     if size > RESULT_MAX_BYTES:
