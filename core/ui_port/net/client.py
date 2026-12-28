@@ -380,6 +380,7 @@ class NetClient(UiClient):
             self._call = call
             self._resume, self._resume_s = '', 0.0
             self._set_state('connecting', '')
+        self._forget_recent()
         self._logout_quietly(old)
         if old:
             self._end_open()            # the tickets of the login before end here, as on a lost login
@@ -624,7 +625,7 @@ class NetClient(UiClient):
             return
         with self._jd_lock:
             self._tickets.bind_job(ticket, job_id)
-            early = self._recent.pop(job_id, None)
+            early = self._early(job_id)
         if early is not None:
             self._tickets.answer_job(job_id, *self._job_end(early[1]))
 
@@ -671,7 +672,7 @@ class NetClient(UiClient):
             return local
         with self._jd_lock:
             got = self._book.accepted(local, job_id)
-            early = self._recent.pop(job_id, None)
+            early = self._early(job_id)
         if early is not None:
             self._book.done(job_id)     # it ended already (the subscribers had its job_done): not open any more
         return got
@@ -717,7 +718,7 @@ class NetClient(UiClient):
             return
         with self._jd_lock:
             self._calls.bind_job(no, job_id)
-            early = self._recent.pop(job_id, None)
+            early = self._early(job_id)
         if early is not None:
             self._calls.answer_job(job_id, *self._job_end(early[1]))
 
@@ -808,7 +809,7 @@ class NetClient(UiClient):
             self._resync(gen, answer.get('seq'))
         for event in answer.get('events') or []:
             if isinstance(event, dict) and isinstance(event.get('kind'), str):
-                self._take_event(event['kind'], event.get('f') if isinstance(event.get('f'), dict) else {})
+                self._take_event(event['kind'], event.get('f') if isinstance(event.get('f'), dict) else {}, gen)
         with self._lock:
             if gen != self._gen:
                 return False
@@ -820,7 +821,8 @@ class NetClient(UiClient):
             return False
         return True
 
-    def _take_event(self, kind, fields):
+    def _take_event(self, kind, fields, gen=None):
+        """ gen: the login whose event connection read it (None: no check - callers of tests) """
         if kind == 'snapshot_changed':
             name, version = fields.get('name'), fields.get('version')
             if isinstance(name, str) and isinstance(version, int):
@@ -829,13 +831,15 @@ class NetClient(UiClient):
                         self._versions[name] = version
         if kind == 'job_done':
             job_id = fields.get('id')
+            if gen is not None and gen != self._gen:
+                return      # P151-6: a job_done of an older login - its job ids may start at 1 again (core restart)
             with self._jd_lock:
                 if self._tickets.answer_job(job_id, *self._job_end(fields)) or \
                         self._calls.answer_job(job_id, *self._job_end(fields)):
                     return
                 if isinstance(job_id, int) and not isinstance(job_id, bool):
                     now = time.monotonic()
-                    self._recent[job_id] = (now, fields)
+                    self._recent[job_id] = (now, fields, self._gen if gen is None else gen)
                     while self._recent and (len(self._recent) > RECENT_DONE_MAX or
                                             next(iter(self._recent.values()))[0] < now - RECENT_KEEP_S):
                         self._recent.popitem(last=False)
@@ -1051,6 +1055,19 @@ class NetClient(UiClient):
     def _resume_failed(self, gen, why):
         self._lost(gen, why)                # the station refused or the time is over: log in again
 
+    def _early(self, job_id):
+        """ under _jd_lock: the job_done seen before its ticket was bound - only of THIS login (P151-6) """
+        early = self._recent.pop(job_id, None)
+        if early is not None and early[2] != self._gen:
+            return None
+        return early
+
+    def _forget_recent(self):
+        """ P151-6 (Testwache): a new login or a lost one forgets the early job_done of the one before - after a
+            core restart its job ids begin at 1 again and an old answer would be taken for a new ticket """
+        with self._jd_lock:
+            self._recent.clear()
+
     # ------------------------------------------------------------------ the end of a login
     def _lost(self, gen, why: str):
         with self._lock:
@@ -1062,6 +1079,7 @@ class NetClient(UiClient):
             self._resume, self._resume_s = '', 0.0
             self._set_state('lost', why)
             self._emit_state_locked(why)
+        self._forget_recent()
         self._end_open()
         logger.info(f'NetClient: login ended ({why})')
 

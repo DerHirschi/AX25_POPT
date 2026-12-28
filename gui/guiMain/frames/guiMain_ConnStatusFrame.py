@@ -73,15 +73,37 @@ class ConnStatusBar(ttk.Frame):
             self._head.pack(side='left', fill='x', expand=True)
             self._tail.pack(side='left')
 
-    def _on_size_room(self, _event=None):
-        """ the window got wider or narrower: fit the wanted size again (debounced) """
-        room = self.winfo_width()
-        if room > 1 and self.wrapped is not None:
+    def _check_wrap(self) -> bool:
+        """ one line or two for the width now; True when it changed. TB-FG-5 (R75): also after the tail itself grew
+            (the remote entry goes red with the longer 'disconnected' text) - before, only a resize of the bar
+            checked it and the entry was cut at the window edge """
+        try:
+            room = self.winfo_width()
+            if room <= 1 or self.wrapped is None:
+                return False
             # R65 F3: the second line follows the width at once, but only when it crosses the width of one line
             # (no flicker while the divider is dragged: one switch per crossing)
             one_line = self._head.winfo_reqwidth() + self._tail.winfo_reqwidth()
-            if (room < one_line) != self.wrapped:
-                self._set_wrap(room < one_line)
+        except tk.TclError:
+            return False                # the window is going
+        if (room < one_line) != self.wrapped:
+            self._set_wrap(room < one_line)
+            return True
+        return False
+
+    def _wrap_after_text(self):
+        """ TB-FG-5: the tail's reqwidth follows its new text only after Tk's own idle geometry pass - run it,
+            then check """
+        try:
+            self.update_idletasks()
+        except tk.TclError:
+            return
+        self._check_wrap()
+
+    def _on_size_room(self, _event=None):
+        """ the window got wider or narrower: fit the wanted size again (debounced) """
+        room = self.winfo_width()
+        self._check_wrap()
         if getattr(self, '_size_job', None) is not None or room == getattr(self, '_size_room', 0):
             return
 
@@ -288,6 +310,7 @@ class ConnStatusBar(ttk.Frame):
                 self._remote_f.pack(side='left', expand=False, anchor='center', before=first[0])
             else:
                 self._remote_f.pack(side='left', expand=False, anchor='center')
+        self.after_idle(self._wrap_after_text)  # TB-FG-5: a longer entry may need the second line
 
     def _on_remote_click(self, _event=None):
         if callable(self._remote_click):

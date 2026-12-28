@@ -10,6 +10,7 @@ Never raises: a refused command or query is logged (throttled) and answered with
 not take it. Tk-free.
 """
 import logging
+import threading
 import time
 import weakref
 
@@ -27,6 +28,8 @@ def transport(fnc, name: str, /, *args, **kwargs):
     """ fnc(*args, **kwargs) of a client; a transport error becomes the client's refusal CommandRefused(no
     connection), which every caller of a client already handles (None / 0, logged throttled). A local client has
     no connection to lose: its OSError (a file of a query handler) keeps its own text (GUI-2 NIT 1) """
+    if getattr(fnc, '__name__', '') in COMMAND_WAYS:
+        _forget_queries(getattr(fnc, '__self__', None))     # TB-FG: a command may change what a query answers
     try:
         return fnc(*args, **kwargs)
     except TRANSPORT_ERRORS as ex:
@@ -561,6 +564,58 @@ def core_query(owner, name: str, /, **args):
     return core_query_why(owner, name, **args)[0]
 
 
+# ------------------------------------------------------------------ R75 TB-FG-1 (DEV-TestBBS, remote GUI, slow link)
+# A window read the same query again and again in the Tk thread (its tasker, a second open): each one a round trip.
+# In the remote GUI's Tk thread a query read before answers at once from what came last: younger than QUERY_FRESH_S
+# as it is, older with ONE query_async per (name, args) behind it - the next read has the new one. The FIRST read of
+# a query still waits as before (a window that reads once at its start would stay empty); only the window itself
+# can open with 'loading ...' there (per window, the owners). Every command the GUI sends forgets the kept answers:
+# a read after a write never shows the value from before it. Locally and in other threads: as before.
+QUERY_FRESH_S = 2.0
+QUERY_PENDING_MAX_S = 15.0
+COMMAND_WAYS = ('call', 'call_async')
+
+
+def _forget_queries(client):
+    if client is not None:
+        client.__dict__.pop('_gui_queries', None)
+
+
+def _query_kept(owner, client, name: str, args: dict):
+    """ the kept answer of a query in the remote GUI's Tk thread ((True, value)), a fetch behind an old one; (False,
+        None): read it the old way (first read, locally, another thread) """
+    if not remote(owner) or threading.current_thread() is not threading.main_thread():
+        return False, None
+    from gui.guiMain.ui_query_cache import args_key
+    kept = client.__dict__.setdefault('_gui_queries', {})
+    key = (name, args_key(args))
+    hit = kept.get(key)
+    if hit is None:
+        return False, None
+    now = time.monotonic()
+    stamp, value, sent = hit
+    if now - stamp < QUERY_FRESH_S or (sent and now - sent < QUERY_PENDING_MAX_S):
+        return True, value
+
+    def done(ok, _error, answer):
+        mine = client.__dict__.get('_gui_queries')
+        entry = mine.get(key) if mine is not None else None
+        if entry is None:
+            return              # forgotten meanwhile (a command, a new login): the next read asks again
+        mine[key] = (time.monotonic(), answer, 0.0) if ok else (entry[0], entry[1], 0.0)
+    kept[key] = (stamp, value, now)
+    if core_query_async(owner, name, done, **args) <= 0:
+        kept[key] = (stamp, value, 0.0)
+        return False, None      # no asynchronous path: the old way
+    return True, value
+
+
+def _query_keep(owner, client, name: str, args: dict, value):
+    if remote(owner) and threading.current_thread() is threading.main_thread():
+        from gui.guiMain.ui_query_cache import args_key
+        client.__dict__.setdefault('_gui_queries', {})[(name, args_key(args))] = (time.monotonic(), value, 0.0)
+
+
 def core_query_why(owner, name: str, /, **args) -> tuple:
     """ core_query and why there is no answer: (value, '') or (None, reason) - NO_CONNECTION without a client,
     else the core's text (PRIO 108: a refused channel 'channel not readable' is not asked again each round) """
@@ -574,11 +629,16 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
                       f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
         return None, 'slow query'
+    took, value = _query_kept(owner, client, name, args)
+    if took:
+        return value, ''
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        return transport(client.query, name, name, **args), ''
+        value = transport(client.query, name, name, **args)
+        _query_keep(owner, client, name, args, value)
+        return value, ''
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
             local_only_refused(client).add(name)
@@ -697,7 +757,7 @@ def note_command_refused(client, name: str, why) -> None:
         client.__dict__.setdefault('_gui_cmd_refused', set()).add(name)
 
 
-PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused')
+PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries')
 
 
 def forget_login(client):
@@ -724,11 +784,44 @@ def snapshot(owner, name: str):
     hit = cache.get(name)
     if hit is not None and version and hit[0] == version:
         return hit[1]
+    if _snapshot_later(owner, client, name, version, cache, hit):
+        return hit[1] if hit is not None else None
     value = core_query(owner, name)
     if value is None and hit is not None:
         return hit[1]                   # refused (rate) or no answer: the last one is better than nothing
     cache[name] = (version, value)
     return value
+
+
+SNAP_PENDING_MAX_S = 15.0     # TB-FG: a snapshot fetch without its answer this long: its done got lost, ask again
+
+
+def _snapshot_later(owner, client, name: str, version: int, cache: dict, hit) -> bool:
+    """ R75 TB-FG-2/4 (DEV-TestBBS, remote GUI behind a slow link): in the remote GUI's Tk thread a snapshot never
+        waits for the network - the held value stays (None the first time) and ONE query_async per name fetches
+        the new one, its answer is taken with the version asked for. Snapshots are read in every tasker round, so
+        the window shows it in the next round. Before, every changed or unknown version (core_state has none, a
+        new login has none yet, aprs.state changes every round) was a round trip in the Tk thread: the whole GUI
+        stood 10.6 s while the link stalled, 1-3.6 s after each new login. False: the old way (locally, another
+        thread, or no asynchronous path - stand-ins of tests) """
+    if not remote(owner) or threading.current_thread() is not threading.main_thread():
+        return False
+    pending = client.__dict__.setdefault('_gui_snap_pending', {})
+    now = time.monotonic()
+    sent = pending.get(name)
+    if sent is not None and now - sent < SNAP_PENDING_MAX_S:
+        return True                 # its answer is on the way
+    asked = version
+
+    def done(ok, _error, value):
+        pending.pop(name, None)
+        if ok:
+            cache[name] = (asked, value)
+    pending[name] = now
+    if core_query_async(owner, name, done) > 0:
+        return True
+    pending.pop(name, None)
+    return False
 
 
 def held_snapshot(owner, name: str):

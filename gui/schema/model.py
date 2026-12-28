@@ -690,8 +690,9 @@ def _mqtt(view: SchemaView, q: Optional[dict], tr):
 
 
 def _ip_srv(view: SchemaView, d: Optional[dict], tr):
-    """ PRIO 105/133: PoPT's servers over the NET/ROM IP (counts of core/routing/ip/ip_servers.state) """
-    if d is None:
+    """ PRIO 105/133: PoPT's servers over the NET/ROM IP (counts of core/routing/ip/ip_servers.state). A remote
+    GUI may get it masked ('***', PRIO 137): no box, as without data - it never stops the schema """
+    if not isinstance(d, dict):
         return
     node = SchemaNode('ip_srv', 'service', tr('sy_ip_srv'), (4, 0), 'ip')
     view.nodes['ip_srv'] = node

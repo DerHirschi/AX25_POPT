@@ -16,6 +16,8 @@ import tkinter as tk
 from cfg.logger_config import logger
 from gui.remote_connect import connect_dialog
 
+MARK_S = 1.0        # TB-FG-5: how soon a window opened while disconnected carries the state in its title
+
 
 class RemoteLink:
     def __init__(self, main_win, status_bar, tr, store, factory=None, on_new=None, title: str = ''):
@@ -34,7 +36,56 @@ class RemoteLink:
         self.session = session
         session.on_change = self.show
         session.start()
+        self._mark_round()
         return self
+
+    # ---------------------------------------------------------------- TB-FG-5 (R75): every window says it
+    def _suffix(self) -> str:
+        """ ' – disconnected - read only' while the session sends nothing, else '' """
+        session = self.session
+        if session is None or not session.read_only:
+            return ''
+        return f" – {self._tr('rcon_st_' + session.state)}"
+
+    def _toplevels(self) -> list:
+        out, todo = [], [self._win]
+        while todo:
+            w = todo.pop()
+            try:
+                kids = w.winfo_children()
+            except (tk.TclError, AttributeError):
+                continue
+            for kid in kids:
+                if isinstance(kid, tk.Toplevel):
+                    out.append(kid)
+                todo.append(kid)
+        return out
+
+    def mark_windows(self):
+        """ TB-FG-5: a window opened while the connection is lost showed empty tables without a word - every
+            window of this GUI carries the state in its title (the main window does since R71); the suffix goes
+            when the session works again. Only the title: no window changes its layout """
+        want = self._suffix()
+        for win in self._toplevels():
+            try:
+                title = win.title()
+                had = getattr(win, '_popt_remote_suffix', '')
+                base = title[:-len(had)] if had and title.endswith(had) else title
+                if base + want != title:
+                    win.title(base + want)
+                win._popt_remote_suffix = want
+            except (tk.TclError, AttributeError) as ex:
+                logger.debug(f'Remote GUI: window title: {type(ex).__name__}')
+
+    def _mark_round(self):
+        """ windows opened while lost get the suffix within MARK_S; nothing to do while the session works and no
+            window carries one """
+        try:
+            if self._suffix() or any(getattr(w, '_popt_remote_suffix', '') for w in self._toplevels()):
+                self.mark_windows()
+            self._win.after(int(MARK_S * 1000), self._mark_round)
+        except (tk.TclError, AttributeError) as ex:
+            logger.debug(f'Remote GUI: window marks end: {type(ex).__name__}')
 
     def show(self, session=None):
         session = session or self.session
@@ -53,6 +104,7 @@ class RemoteLink:
             self._win.title(title)
         except (tk.TclError, AttributeError) as ex:
             logger.debug(f'Remote GUI: title: {type(ex).__name__}')
+        self.mark_windows()
 
     def clicked(self):
         session = self.session
