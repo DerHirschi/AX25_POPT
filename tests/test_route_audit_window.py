@@ -41,7 +41,17 @@ def facade_calls(test, hub):
         patcher = mock.patch(f'gui.route_audit.window.{name}', fnc)
         patcher.start()
         test.addCleanup(patcher.stop)
-from tests.test_route_audit import FakeMH, provider
+from tests.test_route_audit import NOW, FakeMH, provider
+
+
+def clock_at_now(test):
+    """ the stand-in connects lie before NOW: the window's period (7d) counts from NOW, not from today - with
+    the wall clock the detail lost the connects older than a week (red from 28.12., R76) """
+    from gui.route_audit import model as ra_model
+    real = ra_model.RouteAuditModel
+    patcher = mock.patch('gui.route_audit.window.RouteAuditModel', lambda hub: real(hub, clock=NOW.timestamp))
+    patcher.start()
+    test.addCleanup(patcher.stop)
 from tests.stats_facade_fake import stats_facade
 
 
@@ -57,6 +67,7 @@ class TestRouteAuditWindow(unittest.TestCase):
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
                                         get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
+        clock_at_now(self)
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(self.root_win)
 
