@@ -297,10 +297,15 @@ def _parts(path):
     return parts
 
 
+def _digits(part: str) -> bool:
+    """ ASCII digits only (str.isdigit is true for '²' or '٣' too, int() refuses some of them) - SECURITY-143 """
+    return part.isascii() and part.isdigit()
+
+
 def _dict_key(node: dict, part: str):
     """ CORE-181: the key of node that a path part names. A path is text; a dict with int keys (port_cfgs: port
         ids) is named by the digits of the key - '0' is 0 there, never a new str key '0' beside the int keys """
-    if part in node or not part.isdigit():
+    if part in node or not _digits(part):
         return part
     if any(type(k) is int for k in node):     # type: a bool key (True == 1) is no int key
         return int(part)
@@ -331,7 +336,7 @@ def apply_patch(current, changes):
                     raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is not there')
                 node = node[key]
             elif isinstance(node, list):
-                if not part.isdigit() or int(part) >= len(node):
+                if not _digits(part) or int(part) >= len(node):
                     raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is no index of the list')
                 if last:
                     node[int(part)] = copy.deepcopy(value)

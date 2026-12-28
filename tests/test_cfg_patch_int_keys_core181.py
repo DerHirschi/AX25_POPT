@@ -44,6 +44,16 @@ class TestIntKeys(unittest.TestCase):
         out = apply_patch({'0': {'parm_StationCalls': ['MD1ABC', 'MD2ABC']}}, {'0.parm_StationCalls.1': 'MD3ABC'})
         self.assertEqual(out['0']['parm_StationCalls'], ['MD1ABC', 'MD3ABC'])
 
+    def test_only_ascii_digits(self):
+        """ SECURITY>CORE-143 KANN: '²' or '٣' are no index - a PatchError or a str key, never port 3 """
+        out = apply_patch(PORTS, {'\u0663': {'parm_PortTyp': 'AXIP'}})
+        self.assertNotIn(3, out)
+        for path in ('\u00b2.parm_T2', '\u0663.parm_T2'):
+            with self.assertRaises(PatchError):
+                apply_patch(PORTS, {path: 1})
+        with self.assertRaises(PatchError):
+            apply_patch({'a': [1, 2]}, {'a.\u00b9': 5})
+
     def test_bool_keys_are_no_int_keys(self):
         out = apply_patch({True: 1, 'a': 2}, {'1': 3})
         self.assertEqual(out, {True: 1, 'a': 2, '1': 3})
