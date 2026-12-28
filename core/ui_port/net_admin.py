@@ -116,6 +116,8 @@ STEP_UP = frozenset({
     'security.port_allow_set', 'security.reset_history', 'security.call_unblock', 'security.login_unlock',
     'security.incoming_set',
     'prp.ui_key_set', 'prp.ui_key_remove', 'udbsync.key_new', 'udbsync.key_set', 'udbsync.key_clear',
+    # sends the own address to every sync partner, cannot be taken back (SECURITY>KOORDINATION-727)
+    'udbsync.axip_publish_set',
     'core.quit',
 }) | REMOTE_SYSTEM
 # F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
