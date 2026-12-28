@@ -532,8 +532,14 @@ def main(argv=None, nogui=None):
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
     # N200: the start choice (local or remote session) before the lock, the wizard and the core: no port is opened
-    rc = _start_choice(args, gui, tool)
-    if rc is not None:
+    rc = _start_choice(args, gui, tool, first_setup)
+    if rc == CHOICE_NOGUI:
+        # PRIO 160 / GUI-247: "start without GUI" in the start choice - the rest of main() as with --nogui, in
+        # this process (no port was opened before the choice, its Tk root is gone)
+        gui = False
+        _drop_tk_rests()
+        logger.info("PoPT: no GUI (start choice)")
+    elif rc is not None:
         return rc
     from core.instance_lock import InstanceLock, START_WAIT_S
     instance_lock = InstanceLock()
@@ -573,9 +579,111 @@ def _local_holder() -> str:
     return lock.holder_pid() or '?'
 
 
-def _start_choice(args, gui, tool):
+CHOICE_NOGUI = 'nogui'      # PRIO 160: _start_choice -> start without GUI
+
+
+def _drop_tk_rests():
+    """ PRIO 160: the Tk objects of the start choice (its variables, window cycles) are freed here in the main
+        thread - the core's threads must never be the ones that drop them (Tcl: wrong thread) """
+    import gc
+    gc.collect()
+
+
+def _gui_area_stored():
+    """ PRIO 160: the stored remote GUI listener area (web.gui, normalised) and its start problem as the listener
+        would see it (start_problem with the security system taken as running, the TLS key check) """
+    from cfg.popt_config import POPT_CFG
+    from cfg.web_cfg import GUI_AREA, clean_area_cfg
+    from web.web_cfg import start_problem, uses_tls
+    raw = (POPT_CFG.get_web_cfg() or {}).get(GUI_AREA)
+    area = clean_area_cfg(GUI_AREA, raw if isinstance(raw, dict) else {})
+    problem = start_problem(GUI_AREA, area, False, True, True)
+    if not problem and uses_tls(area):
+        from web.server import key_open_to_others
+        if key_open_to_others(area['tls_key']):
+            problem = 'TLS key file is readable for group/others (chmod 600)'
+    return area, problem, uses_tls(area)
+
+
+def _gui_runtime():
+    """ PRIO 160: DEV-Core's layer "remote GUI on for this start" (SECURITY>KOORDINATION-719 MUSS 1-5), None
+        while this build has none (then the start choice offers no switch on) """
+    try:
+        from web import gui_runtime
+    except ImportError:
+        return None
+    return gui_runtime
+
+
+def _nogui_offer(first_setup) -> dict:
+    """ PRIO 160: what the start choice needs for "start without GUI" (gui/remote_connect/start_choice run_choice
+        nogui=); the GUI side imports neither web nor the core (S2), so the checks are handed in here """
+    from cfg.popt_config import POPT_CFG
+    from gui.remote_connect import nogui_model as nm
+    setup_missing = bool(first_setup) or not POPT_CFG.get_first_setup()
+    try:
+        area, problem, tls = _gui_area_stored()
+        info = nm.info_of(area, problem, tls=tls)
+    except Exception as ex:     # noqa: BLE001 - a broken config: no remote GUI, the start choice says why
+        logger.warning(f"PoPT: remote GUI config not readable for the start choice ({type(ex).__name__})")
+        area, info = {}, nm.info_of({}, unreadable=f'config not readable ({type(ex).__name__})')
+    runtime = _gui_runtime()
+    offer = {'info': info, 'setup_missing': setup_missing, 'chosen': []}
+    offer['ready'] = lambda: _headless_ready(info, runtime)
+    if runtime is not None and not setup_missing:
+        def choice_problem(variant):
+            why = runtime.choice_problem(variant)
+            return _nogui_reason(runtime, why, info)
+
+        def choose(variant):
+            why = runtime.choose(variant)
+            if not why:
+                offer['chosen'].append(variant)
+            return _nogui_reason(runtime, why, info)
+
+        def effective(variant):
+            eff = runtime.effective_area(area, variant)
+            return nm.info_of(dict(eff, enabled=True), '', tls=tls)
+        offer.update(choice_problem=choice_problem, choose=choose, effective=effective)
+    return offer
+
+
+def _nogui_reason(runtime, why, info) -> str:
+    """ the layer's reasons as nogui_model knows them (own texts), others as they are """
+    from gui.remote_connect import nogui_model as nm
+    if not why:
+        return ''
+    if why == getattr(runtime, 'NO_ADMIN', None):
+        return nm.NO_ADMIN
+    if why == getattr(runtime, 'ALREADY_ON', None):
+        return info.get('problem') or why
+    return str(why)
+
+
+def _headless_ready(info, runtime) -> str:
+    """ SECURITY>KOORDINATION-719 MUSS 6: '' when a start without GUI has a remote GUI as stored - switched on,
+        no start problem, an admin login (MUSS 5), the port free; else why. Never switches anything on. """
+    from gui.remote_connect import nogui_model as nm
+    if not nm.usable(info):
+        return info.get('problem') or nm.OFF
+    if runtime is not None and hasattr(runtime, 'admin_login_exists'):
+        admin = runtime.admin_login_exists()
+    else:
+        from UserDB import rights_manager
+        admin = bool(rights_manager.gui_admins())
+    if not admin:
+        return nm.NO_ADMIN
+    from core.console_web import port_in_use
+    host = info.get('host')
+    if port_in_use('127.0.0.1' if host in nm.ANY_HOSTS else host, info.get('port')):
+        return nm.PORT_BUSY
+    return ''
+
+
+def _start_choice(args, gui, tool, first_setup=False):
     """ N200: None = start locally (as before); else the exit code of the choice (closed: 0) or of the remote
-        session (its menu "start locally": RESTART_RC, the new start is local) """
+        session (its menu "start locally": RESTART_RC, the new start is local). PRIO 160: CHOICE_NOGUI = start
+        without GUI (args.nogui_remote: a remote GUI is expected to run then - SOLL 2) """
     if not gui or tool:
         return None
     from core import restart
@@ -590,7 +698,9 @@ def _start_choice(args, gui, tool):
     from gui.remote_connect import remote_start as rs
     rs.LOCAL_CHECK[:] = [_local_holder]
     tr, factory = rs.tr_of_config(), rs.net_factory()
-    picked = sc.run_choice(tr, store, factory, remote_start=args.remote_start, holder=_local_holder())
+    holder = _local_holder()
+    offer = _nogui_offer(first_setup) if not holder else None
+    picked = sc.run_choice(tr, store, factory, remote_start=args.remote_start, holder=holder, nogui=offer)
     if picked is None:
         logger.info("PoPT: start choice closed, nothing started")
         return 0
@@ -598,6 +708,11 @@ def _start_choice(args, gui, tool):
     if kind == sc.LOCAL:
         logger.info("PoPT: start choice: this station")
         return None
+    if kind == sc.HEADLESS:
+        args.nogui_remote = bool(offer['chosen']) or not offer['ready']()
+        logger.info(f"PoPT: start choice: this station without GUI"
+                    f"{' (remote GUI on for this start: ' + offer['chosen'][-1] + ')' if offer['chosen'] else ''}")
+        return CHOICE_NOGUI
     logger.info("PoPT: start choice: remote session")
     return rs.run_remote(factory=factory, tr=tr, store=store, got=got)
 
@@ -710,6 +825,8 @@ def _run_locked(args, gui, tool, first_setup):
         return 3
     popt_core.attach_stop_request(shutdown)     # request_restart() ends PoPT the normal way
     logger.info(f"PoPT {VER}: core started")
+    if not gui:
+        _remote_gui_lines(shutdown, expect=getattr(args, 'nogui_remote', False))     # PRIO 160
     LOG_BOOK.info(f"PoPT_{VER} erfolgreich gestartet....")
 
     if gui:
@@ -736,6 +853,34 @@ def _run_locked(args, gui, tool, first_setup):
         logger.info(f"PoPT: restart requested by {popt_core.restart_by}")
         return RESTART_RC
     return 0
+
+
+def _remote_gui_lines(shutdown, expect: bool = False, status=None) -> bool:
+    """ PRIO 160 (user F2): without GUI (also --nogui) the console/log lines where the remote GUI connects and how
+        PoPT ends. expect (started without GUI from the start choice with a remote GUI): the listener did not start
+        -> ERROR and the core ends the normal way, data saved (SECURITY 719 SOLL 2, KOORDINATION>GUI-250 b).
+        False when it ends. status: the listener status (tests) """
+    try:
+        from gui.remote_connect import nogui_model as nm
+    except ImportError:     # pragma: no cover - a build without the gui package
+        return True
+    if status is None:
+        try:
+            from web.service import get_web_service
+            service = get_web_service()
+            status = service.status().get('gui') if service is not None else None
+        except Exception as ex:     # noqa: BLE001 - only the info lines
+            logger.debug(f"PoPT: remote GUI status not readable ({type(ex).__name__})")
+            status = None
+    info = nm.running_info(status)
+    logger.info(nm.log_line(info))
+    logger.info(nm.stop_line(os.getpid()))
+    if not expect or nm.usable(info):
+        return True
+    logger.error(f"PoPT: no GUI and the remote GUI listener did not start ({info.get('problem') or 'off'}) - "
+                 f"PoPT ends now (data saved). Start it with GUI.")
+    shutdown.request('remote GUI not running')
+    return False
 
 
 def _console_prompt(args, popt_core, shutdown):
