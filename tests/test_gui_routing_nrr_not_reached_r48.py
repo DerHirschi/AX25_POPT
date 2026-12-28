@@ -113,7 +113,7 @@ class TestTraceTab(unittest.TestCase):
         x1, y1, x2, y2 = c.bbox(missing[0])
         tags = tab.path_tip.tags_at((x1 + x2) // 2, (y1 + y2) // 2 + 8)  # inside the box, beside the text
         with mock.patch(LANG, return_value=0):
-            self.assertIn('Knoten ohne NRR-Eintrag', tab.path_tip_text(tags))
+            self.assertIn('Node ohne NRR-Eintrag', tab.path_tip_text(tags))
         boxes = [i for i in c.find_all() if c.type(i) == 'rectangle' and i not in missing]
         x1, y1, x2, y2 = c.bbox(boxes[0])
         self.assertEqual(tab.path_tip_text(tab.path_tip.tags_at((x1 + x2) // 2, (y1 + y2) // 2)), '')
