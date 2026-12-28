@@ -145,11 +145,15 @@ class TestSequence(unittest.TestCase):
         self.assertEqual((p.a.state, p.b.state), (F.S_DONE, F.S_DONE), (p.a.reason, p.b.reason, p.wire))
         self.assertIn(B_HADDR, repr(p.a.draft))
 
-    def test_accept_leaves_haddr_of_b_empty_at_a(self):
-        # spec 2.5 / 3.3: after NEG ACCEPT A does not learn the H address of B
+    def test_accept_names_haddr_of_b_in_baddr(self):
+        # spec 2.5 / 3.3, rule F5 (R75, PRIO 127 a): after NEG ACCEPT B names its H address in NEG BADDR, before its
+        # summary; it lands only in the draft of A. Before R75 A did not learn it (the sysop typed it)
         p = Pair().run()
-        self.assertNotIn(B_HADDR, repr(p.a.draft))
-        self.assertNotIn(B_HADDR, ' '.join(p.sent('B')))
+        sent = p.sent('B')
+        i = sent.index('NEG ACCEPT')
+        self.assertEqual(sent[i + 1], f'NEG BADDR {B_HADDR}')
+        self.assertTrue(sent[i + 2].startswith('NEG SUMMARY'))
+        self.assertEqual(p.a.draft['haddr'], B_HADDR)
 
     def test_summary_two_lines_b_first_and_equal(self):
         p = Pair(env=env_b(caps=caps_b(bl=False))).run()
