@@ -94,6 +94,10 @@ def new_port_instance(port_cfg: dict, exe: str, autostart: bool = False, check_f
         restart=restart is not False,
     )
     errors, _warnings, _info = dw.check_instance_cfg(inst, check_files=check_files)
+    if not dwc.split_adevice(g['adevice'], g['adevice_out'])[2]:
+        # R77: a new instance takes no old one-field value the per-device check refuses (the config refuses it too)
+        errors.append("gen.adevice: audio device, e.g. plughw:1,0, or two 'RX TX' (per device letters, digits, "
+                      ": , . _ - =)")
     return inst, errors
 
 

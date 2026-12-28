@@ -202,47 +202,57 @@ class RemoteNeedsSystem(unittest.TestCase):
 
 
 class OldValueAgainstStored(unittest.TestCase):
-    """ SOLL 1: 'unchanged' is checked against the stored config (cfg/ext_process_cfg.keep_checked_adevice), never
-        by what a client or the form says """
-    def keep(self, new, old):
-        from cfg.ext_process_cfg import keep_checked_adevice, normalize_ext_process_cfg
-        return keep_checked_adevice(normalize_ext_process_cfg(new), normalize_ext_process_cfg(old))
+    """ SOLL 1 (SECURITY>DIREWOLF-30/-31): 'unchanged' is checked against the stored config
+        (cfg/ext_process_cfg.refused_adevice), never by what a client or the form says; a refused value is never
+        replaced silently (not the factory device): the whole write is refused, the stored values stay """
+    def refused(self, new, old):
+        from cfg.ext_process_cfg import refused_adevice, normalize_ext_process_cfg
+        return refused_adevice(normalize_ext_process_cfg(new), normalize_ext_process_cfg(old))
 
     def test_stored_unchanged_kept(self):
-        got = self.keep([_inst(adevice='plughw:1,0@x')], [_inst(adevice='plughw:1,0@x')])
-        self.assertEqual(got[0]['gen']['adevice'], 'plughw:1,0@x')
+        self.assertEqual(self.refused([_inst(adevice='plughw:1,0@x', dcd_gpio=24)], [_inst(adevice='plughw:1,0@x')]),
+                         [])
 
     def test_set_new_refused(self):
-        got = self.keep([_inst(adevice='plughw:1,0@x')], [_inst(adevice='plughw:2,0')])
-        self.assertEqual((got[0]['gen']['adevice'], got[0]['gen']['adevice_out']), ('plughw:2,0', ''))
-        # a new instance (window, import): the factory value
-        got = self.keep([_inst(adevice='plughw:1,0@x')], [])
-        self.assertEqual(got[0]['gen']['adevice'], dwg.GEN_DEFAULTS['adevice'])
+        self.assertEqual(self.refused([_inst(adevice='plughw:1,0@x')], [_inst(adevice='plughw:2,0')]), ['dw-port1'])
+        self.assertEqual(self.refused([_inst(adevice='plughw:1,0@x')], []), ['dw-port1'])      # new / import
         # another instance's old value does not count
-        got = self.keep([_inst('b', adevice='plughw:1,0@x')], [_inst('a', adevice='plughw:1,0@x')])
-        self.assertEqual(got[0]['gen']['adevice'], dwg.GEN_DEFAULTS['adevice'])
+        self.assertEqual(self.refused([_inst('b', adevice='plughw:1,0@x')], [_inst('a', adevice='plughw:1,0@x')]),
+                         ['b'])
+        # next to a TX device
+        self.assertEqual(self.refused([_inst(adevice='plughw:1,0@x', adevice_out='plughw:2,0')],
+                                      [_inst(adevice='plughw:1,0@x')]), ['dw-port1'])
 
-    def test_old_value_next_to_tx_refused(self):
-        got = self.keep([_inst(adevice='plughw:1,0@x', adevice_out='plughw:2,0')], [_inst(adevice='plughw:1,0@x')])
-        self.assertEqual(got[0]['gen']['adevice'], dwg.GEN_DEFAULTS['adevice'])
-
-    def test_valid_values_untouched(self):
+    def test_valid_values_pass(self):
         for kw in (dict(adevice='1 3'), dict(adevice='plughw:1,0', adevice_out='plughw:2,0'), dict()):
             with self.subTest(kw=kw):
-                got = self.keep([_inst(**kw)], [])
-                self.assertEqual(got[0]['gen'], dwg.normalize_gen(_inst(**kw)['gen']))
+                self.assertEqual(self.refused([_inst(**kw)], [_inst(adevice='a@b')]), [])
 
-    def test_setter_uses_it(self):
+    def test_setter_refuses_never_resets(self):
         from cfg.popt_config import POPT_CFG
+        from cfg import cfg_mirror
         saved = POPT_CFG._config.get('ext_process')
         try:
             POPT_CFG._config['ext_process'] = [_inst(adevice='plughw:1,0@x')]
-            POPT_CFG.set_ext_process_cfg([_inst(adevice='plughw:1,0@x', dcd_gpio=24)])
+            self.assertIsNot(POPT_CFG.set_ext_process_cfg([_inst(adevice='plughw:1,0@x', dcd_gpio=24)]), False)
+            self.assertEqual(POPT_CFG.get_ext_process_cfg()[0]['gen']['dcd_gpio'], 24)
+            # another invalid old-form value: refused, the stored old one stays - never plughw:1,0
+            self.assertIs(POPT_CFG.set_ext_process_cfg([_inst(adevice='plughw:9,9@y', dcd_gpio=5)]), False)
+            gen = POPT_CFG.get_ext_process_cfg()[0]['gen']
+            self.assertEqual((gen['adevice'], gen['dcd_gpio']), ('plughw:1,0@x', 24))
+            # cfg.set reports it (the area setter refused)
+            self.assertIs(cfg_mirror._apply(POPT_CFG, 'ext_process', [_inst(adevice='plughw:9,9@y')]), False)
             self.assertEqual(POPT_CFG.get_ext_process_cfg()[0]['gen']['adevice'], 'plughw:1,0@x')
-            POPT_CFG.set_ext_process_cfg([_inst(adevice='plughw:9,9@y')])
-            self.assertEqual(POPT_CFG.get_ext_process_cfg()[0]['gen']['adevice'], dwg.GEN_DEFAULTS['adevice'])
         finally:
             POPT_CFG._config['ext_process'] = saved if saved is not None else []
+
+    def test_new_instance_paths_refuse(self):
+        from core.ext_process import direwolf_setup as ds
+        port = dict(PORT, parm_PortParm=('127.0.0.1', 10093))
+        _inst_cfg, errors = ds.new_port_instance(port, '/usr/bin/direwolf', check_files=False, adevice='a@b')
+        self.assertTrue([e for e in errors if e.startswith('gen.adevice')])
+        _inst_cfg, errors = ds.new_port_instance(port, '/usr/bin/direwolf', check_files=False, adevice='1 3')
+        self.assertEqual(errors, [])
 
 
 class PinsAcrossPorts(unittest.TestCase):

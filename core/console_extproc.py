@@ -217,6 +217,9 @@ def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, wh
     else:
         gen = parse_ptt(ptt) if ptt else dict(ptt_type='none')
         gen['adevice'] = str(adevice).strip() if adevice else dwc.GEN_DEFAULTS['adevice']
+        if not dwc.split_adevice(gen['adevice'])[2]:     # R77: per device letters, digits, : , . _ - =
+            raise ExtprocSpecError("--dw-adevice: one device like plughw:1,0 or two 'RX TX' (per device letters, "
+                                   "digits, : , . _ - =)")
         extra = _gen_options(modem, ptt_invert, dcd)
         if extra.get('ptt_invert') and gen['ptt_type'] not in ('serial', 'gpio'):
             raise ExtprocSpecError("--dw-ptt-invert only goes with --dw-ptt serial,... or gpio,...")
