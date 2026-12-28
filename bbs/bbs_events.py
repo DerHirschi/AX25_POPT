@@ -71,9 +71,11 @@ class EventLog:
             return self._seq
 
     def query(self, kinds=None, partner: str = '', severity: str = '', since_seq: int = 0,
-              limit: int = 200) -> dict:
+              limit: int = 200, before_seq: int = 0) -> dict:
         """ {'events': [entry, oldest first], 'last_seq': n, 'more': bool, 'kinds': KINDS}: the newest `limit`
-            events after since_seq that match. ValueError for a wrong argument (the facade answers it) """
+            events after since_seq (and before before_seq, 0 = no bound) that match; more: older ones that match
+            are left out (ask again with before_seq = the first seq of the page). ValueError for a wrong argument
+            (the facade answers it) """
         kinds = _kinds(kinds)
         if not isinstance(partner, str) or len(partner) > PARTNER_MAX:
             raise ValueError(f'partner: a call of at most {PARTNER_MAX} characters')
@@ -83,9 +85,12 @@ class EventLog:
             raise ValueError('since_seq: a number >= 0')
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= QUERY_MAX:
             raise ValueError(f'limit: a number 1..{QUERY_MAX}')
+        if isinstance(before_seq, bool) or not isinstance(before_seq, int) or before_seq < 0:
+            raise ValueError('before_seq: a number >= 0')
         partner = partner.strip().upper()
         with self._lock:
-            rows = [dict(e) for e in self._events if e['seq'] > since_seq and (not kinds or e['kind'] in kinds)
+            rows = [dict(e) for e in self._events if e['seq'] > since_seq and (not before_seq or e['seq'] < before_seq)
+                    and (not kinds or e['kind'] in kinds)
                     and (not partner or e['partner'] == partner) and (not severity or e['severity'] == severity)]
             last = self._seq
         return {'events': rows[-limit:], 'last_seq': last, 'more': len(rows) > limit, 'kinds': list(KINDS)}

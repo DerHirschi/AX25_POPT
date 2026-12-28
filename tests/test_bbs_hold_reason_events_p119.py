@@ -64,6 +64,8 @@ class TestEventLog(unittest.TestCase):
         part = log.query(limit=2)
         self.assertEqual(([e['seq'] for e in part['events']], part['more']), ([6, 7], True))
         self.assertEqual(log.query(kinds='hold,fwd')['events'][0]['seq'], 3)
+        back = log.query(before_seq=6, limit=2)
+        self.assertEqual(([e['seq'] for e in back['events']], back['more']), ([4, 5], True))
 
     def test_clean_values(self):
         log = ev.EventLog()
@@ -77,7 +79,8 @@ class TestEventLog(unittest.TestCase):
     def test_wrong_arguments(self):
         log = ev.EventLog()
         for kw in ({'kinds': ['nope']}, {'kinds': 5}, {'partner': 'X' * 13}, {'severity': 'loud'},
-                   {'since_seq': -1}, {'since_seq': True}, {'limit': 0}, {'limit': ev.QUERY_MAX + 1}):
+                   {'since_seq': -1}, {'since_seq': True}, {'limit': 0}, {'limit': ev.QUERY_MAX + 1},
+                   {'before_seq': -1}, {'before_seq': False}):
             with self.subTest(kw):
                 with self.assertRaises(ValueError):
                     log.query(**kw)
@@ -158,6 +161,111 @@ class TestFedByTheBBS(pft.Base):
                                                                 ('reject', pft.A, '2_MD2AAA')])
         self.assertIn('reject rule 2 with action H', calls[0][2])
         self.assertIn('held: reject rule 2', ' '.join(str(c) for c in log.info.call_args_list))
+
+
+def full_box(n=ev.EVENTS_LOG_MAX, text='Ä' * ev.TEXT_MAX):
+    """ a BBS with n events of the longest form (umlauts: 2 bytes each in UTF-8, 6 as JSON escapes) """
+    b = object.__new__(BBS)
+    b._logTag = 'T '
+    for i in range(n):
+        b.note_event(ev.KINDS[i % len(ev.KINDS)], f'MD{i % 10}BBS-{i % 16}', text, f'{i:06d}_MD{i % 10}BB',
+                     'warn' if i % 3 else 'info')
+    return b
+
+
+class FacadeEvents(unittest.TestCase):
+    """ PRIO 119 (b): bbs.events - admin, local_only (a remote admin may, N172), pages under the wire limit """
+    def setUp(self):
+        from types import SimpleNamespace
+        import bbs.bbs_ui_port  # noqa: F401  (registers the facade)
+        from core.ui_port.queries import QUERIES
+        self.ask = lambda core, **kw: QUERIES['bbs.events'].fnc(core, **kw)
+        self.box = full_box()
+        self.core = SimpleNamespace(get_bbs=lambda: self.box)
+
+    def test_registered_as_admin_local(self):
+        from core.ui_port.queries import QUERIES
+        entry = QUERIES['bbs.events']
+        self.assertEqual((entry.role, entry.local_only), ('admin', True))
+
+    def test_pages_back_give_every_event_once_under_the_limit(self):
+        from bbs import bbs_ui_port as bp
+        from core.ui_port import wire
+        seen, before = [], 0
+        for _ in range(20):
+            page = self.ask(self.core, limit=ev.QUERY_MAX, before_seq=before)
+            size = len(wire.dumps({'ok': True, 'value': page}).encode('utf-8'))
+            self.assertLessEqual(size, 192 * 1024)
+            self.assertLessEqual(len(wire.dumps(page)), bp.EVENTS_PAGE_BYTES)
+            seen = [e['seq'] for e in page['events']] + seen
+            if not page['more']:
+                break
+            self.assertTrue(page['events'])
+            before = page['first_seq']
+        self.assertEqual(seen, list(range(1, ev.EVENTS_LOG_MAX + 1)))
+        first = self.ask(self.core, limit=ev.QUERY_MAX)
+        self.assertTrue(first['more'] and len(first['events']) < ev.QUERY_MAX)   # the byte limit ended it
+
+    def test_polling_and_filters(self):
+        last = self.ask(self.core, limit=1)['last_seq']
+        self.assertEqual(self.ask(self.core, since_seq=last)['events'], [])
+        self.box.note_event('reject', 'MD2AAA', 'proposal refused by the reject table', '7_MD2AAA')
+        new = self.ask(self.core, since_seq=last)
+        self.assertEqual(([e['kind'] for e in new['events']], new['more']), (['reject'], False))
+        got = self.ask(self.core, kinds=['hold'], partner='md3bbs-3', severity='warn', limit=ev.QUERY_MAX)
+        self.assertTrue(got['events'])
+        self.assertTrue(all(e['kind'] == 'hold' and e['partner'] == 'MD3BBS-3' and e['severity'] == 'warn'
+                            for e in got['events']))
+
+    def test_wrong_arguments_and_off(self):
+        from types import SimpleNamespace
+        from core.ui_port.jobs import JobFailed
+        for kw in ({'kinds': ['nope']}, {'limit': 0}, {'limit': ev.QUERY_MAX + 1}, {'since_seq': -1},
+                   {'before_seq': -1}, {'severity': 'loud'}, {'partner': 'X' * 13}):
+            with self.subTest(kw):
+                with self.assertRaises(ValueError):
+                    self.ask(self.core, **kw)
+        with self.assertRaises(JobFailed):
+            self.ask(SimpleNamespace(get_bbs=lambda: None))
+
+
+class EventsOverTheLine(unittest.TestCase):
+    """ a remote admin over the real GuiListener (loopback, harness of test_gui_listener_loopback_r66) """
+    def setUp(self):
+        from test_gui_listener_loopback_r66 import Env
+        from test_gui_net_api_r66 import PW
+        import bbs.bbs_ui_port  # noqa: F401
+        self.env = Env('run')
+        self.env.setUp()
+        self.addCleanup(self.env.doCleanups)
+        self.env.acc.users['MD4ADM'] = ['admin', PW, 'h-admin', False]
+        self.pw = PW
+        box = full_box()
+        box.get_status_snapshot = lambda: {'bbs_call': 'MD1OWN', 'fwd_on': True, 'partners': [], 'events': []}
+        self.env.core.get_bbs = lambda: box
+
+    def test_full_log_in_pages(self):
+        import time
+        from core.ui_port.net.client import NetClient
+        from test_gui_listener_loopback_r66 import LOCAL
+        c = NetClient(LOCAL, self.env.port, tls=False)
+        self.addCleanup(c.close)
+        got = []
+        c.login_async('MD4ADM', self.pw, lambda ok, error, info: got.append(ok))
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not (got and c.state == 'connected'):
+            c.poll()
+            time.sleep(0.01)
+        self.assertTrue(got and got[0], got)
+        seqs, before = [], 0
+        while True:
+            page = c.query('bbs.events', limit=ev.QUERY_MAX, before_seq=before)
+            seqs = [e['seq'] for e in page['events']] + seqs
+            if not page['more']:
+                break
+            before = page['first_seq']
+        self.assertEqual(seqs, list(range(1, ev.EVENTS_LOG_MAX + 1)))
+        self.assertEqual(c.state, 'connected')
 
 
 if __name__ == '__main__':

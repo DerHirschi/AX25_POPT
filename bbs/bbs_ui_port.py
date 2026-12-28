@@ -197,6 +197,37 @@ def _state(core):
     return snap
 
 
+EVENTS_PAGE_BYTES = 160 * 1024      # PRIO 119 (b): a page of bbs.events stays well under the wire limit (P147)
+
+
+@query('bbs.events', role='admin', local_only=True,
+       args={'kinds': (list, []), 'partner': (str, ''), 'severity': (str, ''), 'since_seq': (int, 0),
+             'before_seq': (int, 0), 'limit': (int, 200)})
+def _events(core, kinds=(), partner='', severity='', since_seq=0, before_seq=0, limit=200):
+    """ PRIO 119 (b): the BBS event log (bbs_events, memory, 500 events): {events [{seq, ts, kind, partner, bid,
+        text, severity, detail}] oldest first, last_seq, more, first_seq, kinds}. The newest `limit` (1..500) after
+        since_seq / before before_seq; a page ends at EVENTS_PAGE_BYTES (the oldest left out). more: older events
+        of the filter are left out - the next page with before_seq = first_seq ("weiter ab ..."). Polling: since_seq
+        = last_seq. ValueError for a wrong argument """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    res = dict(bbs.get_events(kinds=list(kinds or []), partner=partner, severity=severity, since_seq=since_seq,
+                              before_seq=before_seq, limit=limit))
+    events = list(res.get('events') or [])
+    keep, size = [], 0
+    for event in reversed(events):                  # newest first: the page keeps the newest
+        size += len(json.dumps(event)) + 1          # ASCII escapes: never shorter than the wire text
+        if keep and size > EVENTS_PAGE_BYTES:
+            break
+        keep.append(event)
+    keep.reverse()
+    res['more'] = bool(res.get('more')) or len(keep) < len(events)
+    res['events'] = keep
+    res['first_seq'] = keep[0]['seq'] if keep else 0
+    return res
+
+
 @command('bbs.action', role='admin', local_only=True, args={'action': str, 'call': str})
 def _action(core, action, call):
     """ the status view's right click on a partner: action 'block' or 'unblock' ('forward now' is bbs.fwd_start).

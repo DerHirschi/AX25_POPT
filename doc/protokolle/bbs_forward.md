@@ -1154,8 +1154,14 @@ args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H addres
   `restore` (`BBSHold.apply` with `on_event`), `reject` (reject table), `passive` (a mail taken over), `import`.
   `BBS.note_event` never raises; `BBS.get_events(kinds, partner, severity, since_seq, limit<=500)` answers
   `{events (oldest first), last_seq, more, kinds}` and raises `ValueError` for a wrong argument.
-- **Facade:** the query `bbs.events` (admin, local only) waits for the release of DEV-Security / DEV-Rechte
-  (inventory of the facade, KOORDINATION). The view itself comes with the BBS window (PRIO 120, sketch first).
+- **Facade:** the query `bbs.events` (admin, local_only: a remote admin may, N172), arguments as `get_events`
+  plus `before_seq`; answer `{events, last_seq, first_seq, more, kinds}`.
+  - A page holds the newest events of the filter. It ends at `EVENTS_PAGE_BYTES` (160 KiB of JSON), well under
+    the wire limit: 500 events with 200 umlauts each would be about 375 KB.
+  - `more`: older events of the filter were left out; the next page asks `before_seq` = `first_seq`
+    ("weiter ab ...").
+  - Polling asks `since_seq` = `last_seq`.
+  - The view itself comes with the BBS window (PRIO 120, sketch first).
 - Tests: `tests/test_bbs_hold_reason_events_p119.py`.
 
 ## 4. States
