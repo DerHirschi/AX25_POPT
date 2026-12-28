@@ -158,6 +158,10 @@ crc=0B1C7E2A
 
 Never: the type `T` from UDS1 or any reported value; a type taken over from a SID (`cliMain` sets `BBS` for any `[XYZ-1.0-$]`); a type PoPT guessed from a connection; **the APRS IGate status table** (`aprs_IGate_tab`, filled from the `<IGATE,…>` status frames the station sends about itself – self-report); APRS symbols, PHG or comments; the type `SYSOP`. Without an APRS-IS link no IGate counts (except one the sysop marked). The thresholds (3 sources, 2 days) keep a single forged path or q construct from making a call infrastructure; what remains is a station that really repeats or gates for others – which is public on the air anyway.
 
+**`G` of the observed APRS kinds** (SECURITY>PLAN-PROTOKOLL-3 SOLL 1): for an APRS IGate or APRS digi known only by own observation, `G` is the last UTC day the call was seen **in that role** (as the repeating H-bit digi, or as the gate in the q construct) – never the day of a packet it sent itself as source. A forger who writes a real user's call as digi or gate therefore reveals only the day of the forgery, which is public on the air anyway, never the user's own MH. The thresholds are a noise filter against chance hits, no barrier against a forger (a passcode for APRS-IS can be computed, invented source calls cost nothing on RF). For BBS, node and AX.25 digi from the own configuration or a sysop type, `G` stays the last day heard on radio.
+
+**Excluded users** (SECURITY KANN 1): a call that logged in at the own box or node as a user (own login or connect history with the user CLI) never counts as an observed APRS IGate or digi, unless the sysop set a type.
+
 `T` (station type) already covers nodes without a home BBS (`NODE`). `SYSOP` stays local. Entries with `udb_private` and every field of source `M` that the sysop marked private are never sent (as today).
 
 ## 3. Procedures
