@@ -183,12 +183,16 @@ def stat_rows(data, tr) -> list:
     links = snap.get('links', [])
     rows = data['rows']
     loops = ', '.join(f"{r['name']} {r['loops']}" for r in rows if r.get('loops')) or '-'
-    return [
+    cut = picture_cut(data)
+
+    def total(name):
+        return len(snap.get(name, [])) + cut.get(name, 0)
+    out = [
         (tr('cw_st_hostname'), data['status'].get('hostname') or '-'),
         (tr('cw_st_uptime'), fmt_age(snap.get('uptime'))),
         (tr('cw_st_links'), f"{data['status'].get('up', 0)} / {len(rows)}"),
-        (tr('cw_st_dests'), str(len(snap.get('dests', [])))),
-        (tr('cw_st_users'), f"{len(snap.get('users', []))} / {len(snap.get('remote_users', []))}"),
+        (tr('cw_st_dests'), str(total('dests'))),
+        (tr('cw_st_users'), f"{total('users')} / {total('remote_users')}"),
         (tr('cw_st_logins'), fmt_pair(st.get('logins'), st.get('logouts'))),
         (tr('cw_st_msgs'), fmt_pair(st.get('msgs'), st.get('privmsgs'))),
         (tr('cw_st_link_lines'), fmt_pair(sum(l['lines_rx'] for l in links), sum(l['lines_tx'] for l in links))),
@@ -197,6 +201,18 @@ def stat_rows(data, tr) -> list:
         (tr('cw_st_loops'), str(st.get('loops', 0))),
         (tr('cw_st_partner_loops'), loops),
     ]
+    if cut:
+        # TW-P147-6: the core made the picture smaller (converse_ui_port.fit); the lists show only a part
+        out.append((tr('cw_st_cut'), str(sum(cut.values()))))
+    return out
+
+
+def picture_cut(data) -> dict:
+    """ TW-P147-6: {list name: entries the picture leaves out} (converse_ui_port.fit); {} = the whole picture """
+    cut = (data or {}).get('cut') if isinstance(data, dict) else None
+    if not isinstance(cut, dict):
+        return {}
+    return {k: v for k, v in cut.items() if isinstance(k, str) and type(v) is int and v > 0}
 
 
 def result_text(name: str, ok: bool, text: str, tr) -> str:

@@ -1463,6 +1463,20 @@ _WINDOW = {
         'Користувачі тут / на інших хостах',
         'Usuarios aquí / en otros hosts',
     ),
+    # TW-P147-6 (R75): the converse is too big for one picture of the window, a part of the lists is not shown
+    'cw_st_cut': (
+        'Nicht gezeigt (Converse zu groß für ein Bild)',
+        'Not shown (converse too big for one picture)',
+        'Niet getoond (converse te groot voor één beeld)',
+        'Non affiché (converse trop grand pour une seule vue)',
+        'Nezobrazeno (converse příliš velký pro jeden obraz)',
+        'Nie pokazano (converse za duży na jeden widok)',
+        'Não mostrado (converse demasiado grande para uma vista)',
+        'Non mostrato (converse troppo grande per una vista)',
+        'Не показано (converse слишком велик для одного вида)',
+        'Не показано (converse завеликий для одного вигляду)',
+        'No mostrado (converse demasiado grande para una vista)',
+    ),
     'cw_st_logins': (
         'Anmeldungen / Abmeldungen',
         'Logins / logouts',
