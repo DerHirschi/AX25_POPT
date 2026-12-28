@@ -218,6 +218,34 @@ def service_lines(snap: dict, s=tr) -> list:
     return rows or [s('sec_no_services')]
 
 
+def rgui_line(status, gui_cfg, s=tr) -> str:
+    """ PRIO 133 a (user): the remote GUI listener in 'watched services', also while it is off - address and
+    port (running: where it listens, else what is set), TLS, state. status: web.status()['gui'] (None: not
+    running / unknown), gui_cfg: the web config's area 'gui' (None: unknown). '' when neither is known """
+    st = status if isinstance(status, dict) else {}
+    cfg = gui_cfg if isinstance(gui_cfg, dict) else {}
+    if not st and not cfg:
+        return ''
+    running = bool(st.get('running'))
+    addr = st.get('address') if running else None
+    if isinstance(addr, (list, tuple)) and len(addr) >= 2:
+        where = f'{addr[0]}:{addr[1]}'
+    elif cfg.get('port'):
+        where = f"{cfg.get('host') or '127.0.0.1'}:{cfg.get('port')}"
+    else:
+        where = ''
+    tls = bool(st.get('tls')) if running else bool(cfg.get('tls_cert') and cfg.get('tls_key'))
+    problem = str(st.get('problem') or '')
+    if running:
+        state = s('sec_rgui_on').format(int(st.get('sessions') or 0))
+    elif problem not in ('', 'off'):
+        state = s('sec_rgui_problem').format(problem)
+    else:
+        state = s('sec_rgui_off')
+    tls_text = s('sec_rgui_tls') if tls else s('sec_rgui_no_tls')
+    return ' '.join(p for p in ('gui', s('sec_rgui_name'), 'TCP', where) if p) + f' · {tls_text} · {state}'
+
+
 # ---------------------------------------------------------------------- bans
 def ban_sentence(ban: dict, s=tr) -> str:
     """ Reason as a sentence in the GUI language. """

@@ -61,7 +61,43 @@ def cases() -> dict:
     out['aprs_srv'] = dict(out['mail'], aprs_srv=aprs_srv)                       # R63: line APRS-IS -> security
     out['aprs_srv_many_ip'] = dict(out['mail_many_ip'], aprs_srv=aprs_srv)
     out['no_data'] = {'ts': 1000.0}
+    # PRIO 133 (user): the remote GUI box at the top and the service boxes of the IP column ('+n' when too many)
+    out['rgui_on'] = dict(out['aprs_srv_many_ip'], web=rgui_web())
+    out['all_services'] = all_services()
+    out['all_services_few_ports'] = dict(all_services(), ports=_ports(('KISSSER', 'KISSSER', 'KISSSER', 'AXIP'), True))
     return out
+
+
+def rgui_web(running=True, sessions=2, remote_system=True) -> dict:
+    """ schema.state['web'] with the remote GUI listener on (TLS, 2 clients) - no address in the box """
+    areas = {'bbs': {'running': True, 'tls': True, 'sessions': 1, 'address': ['192.0.2.5', 10093]},
+             'sys': {'running': False, 'problem': 'off'},
+             'gui': {'running': running, 'tls': True, 'sessions': sessions, 'loopback': False,
+                     'address': ['192.0.2.5', 10094] if running else None, 'problem': '' if running else 'off'}}
+    return {'areas': areas, 'sys_available': True,
+            'gui_cfg': {'enabled': running, 'port': 10094, 'tls': True, 'loopback': False,
+                        'remote_system': remote_system}}
+
+
+def all_services() -> dict:
+    """ PRIO 133 test case all_services: 8 radio and 6 IP ports ('+n' on both sides), every service of the IP
+        column mixed (on, warning, fault, off, no data) and the remote GUI on """
+    base = cases_base()
+    mail = {'pop3': {'running': True, 'tls': True, 'bind': '192.0.2.5', 'port': 10095, 'clients': 1},
+            'nntp': {'running': True, 'tls': False, 'bind': '192.0.2.5', 'port': 10096, 'clients': 0}}
+    # ids as the demo's security lines know them (3 AXIP, 4 TELNET); the digi on two ports only
+    ports = _ports(('AXIP',) * 4 + ('TELNET',) * 2 + ('KISSSER',) * 8)
+    for p in ports[5:8]:
+        p['digi'] = True
+    return dict(base, ports=ports, mail=mail,
+                aprs_srv={'running': True, 'clients': 2, 'exposure': 'local'}, web=rgui_web(),
+                mqtt={'state': 'auth_failed', 'queued': 3}, ip_srv={'on': 2, 'listening': 1, 'waiting': 1},
+                ftp={'running': False, 'problem': 'off'}, prp={'running': True, 'sessions': 1},
+                fs={'running': False})
+
+
+def cases_base() -> dict:
+    return demo_inputs(1000.0, 3)
 
 
 class TestNoLineThroughABox(unittest.TestCase):

@@ -32,6 +32,12 @@ BOX_SCALE = 0.90                     # GUI-49: boxes ~10 % narrower than their c
 # R50 (user): these stages are as high as their text and sit at the top of their row - the router above the
 # host left a 12 px stub of the HOST-ROUTER line, now the line is long and easy to see
 TOP_STAGES = ('router',)
+# PRIO 133 b (user): the remote GUI box is a flat strip in a band of its own under the header, over the SECURITY
+# and IP columns - the lines of row 0 (IP ports -> DIGI) run below it, so no line crosses it; the rows lose only
+# the band's height (one text line), no box goes away
+STRIP_IDS = ('rgui',)
+STRIP_PAD = 8                        # px of the strip above/below its text line
+STRIP_GAP = 6                        # px between the strip and row 0
 TABLE_TOGGLE = 'tbl_toggle'          # canvas tag of the header switch for the connection table
 
 
@@ -70,7 +76,7 @@ def demo_colors(c: dict) -> dict:
 
 
 # 'none:' (R48): the 'no ports' box is in a port column too; as an inner line it ran through the digi column
-OUTER_PREFIX = ('port:', 'web', 'mail', 'mcast', 'aprsis', 'more:', 'none:')
+OUTER_PREFIX = ('port:', 'web', 'mail', 'mcast', 'aprsis', 'more:', 'none:', 'mqtt', 'ip_srv', 'ftp', 'prp', 'fs')   # PRIO 133
 LANE_FIRST, LANE_MAX, LANE_MIN = 26.0, 12.0, 10.0   # px: first lane beside a box, lane spacing max/min (GUI-62)
 SEC_GAP = 16.0                                      # px more between the AX.25 lanes and the security lanes
 INNER_STEP = 6.0                                    # px between lines that share a middle between columns
@@ -162,15 +168,18 @@ def _free_outer_ends(items: list, boxes: Dict[str, tuple]):
     RX-Echo and host: 2/4 = 1/2 of the digi). Such an end moves up/down by END_SHIFT inside its box; ends
     that are free stay where they are (no change to the other layouts)."""
     stubs = [it['p1'][1] for it in items if it['outer']]
+    # PRIO 133 b: the ends of inner lines on the same box side too (a shifted end met the host-bbs stub)
+    inner = [p for it in items if not it['outer'] for p in (it['p1'], it['p2'])]
     used: list = []
     for it in sorted((it for it in items if it['outer'] and not it['detour']), key=lambda it: it['p2'][1]):
         x2, y2 = it['p2']
         _bx, by, _bw, bh = boxes[it['e'].b]
+        here = [py for px, py in inner if abs(px - x2) < 1.0]
         for shift in (0.0, END_SHIFT, -END_SHIFT, 2 * END_SHIFT, -2 * END_SHIFT):
             y = y2 + shift
             if not by + 3 <= y <= by + bh - 3:
                 continue
-            if all(abs(y - other) > 2.0 for other in stubs + used):
+            if all(abs(y - other) > 2.0 for other in stubs + used + here):
                 it['p2'] = (x2, y)
                 break
         used.append(it['p2'][1])
@@ -202,6 +211,8 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
         k = la.index(e)
         p1 = box_anchor(boxes[e.a], sa, k, len(la))
         p2 = box_anchor(boxes[e.b], sb, lb.index(e), len(lb))
+        if e.a in STRIP_IDS and sa == 'b':      # PRIO 133 b: straight down from the strip into its box
+            p1 = (p2[0], p1[1])
         items.append({'e': e, 'side': sa, 'k': k, 'p1': p1, 'p2': p2,
                       'outer': e.a.startswith(OUTER_PREFIX) and sa in 'lr',
                       'detour': _below_security(e, boxes, sa)})
@@ -453,11 +464,14 @@ class SchemaCanvas(tk.Canvas):
 
     # ---------------------------------------------------------------- layout
     def _layout(self, view: m.SchemaView, width: int, height: int, line_h: int = 15) -> Dict[str, tuple]:
-        rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values()])
+        rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values() if n.id not in STRIP_IDS])
         weights = lane_weights(view, width)
         unit = width / sum(weights)
         starts = [sum(weights[:i]) * unit for i in range(len(weights))]
-        row_h = (height - HEADER_H - LEGEND_H) / rows
+        strip_h = line_h + STRIP_PAD
+        band = strip_h + STRIP_GAP if any(nid in view.nodes for nid in STRIP_IDS) else 0
+        top = HEADER_H + band
+        row_h = (height - top - LEGEND_H) / rows
         compact = width < COMPACT_W or height < COMPACT_H
         box_w = min(190.0, (unit - 10) * BOX_SCALE)
         most = max([1] + [len(n.lines) for n in view.nodes.values()])
@@ -466,11 +480,15 @@ class SchemaCanvas(tk.Canvas):
         for node in view.nodes.values():
             col, row = node.slot
             x = starts[COL_INDEX[col]] + (unit - box_w) / 2
-            y = HEADER_H + row * row_h + (row_h - box_h) / 2
+            if node.id in STRIP_IDS:        # from its column to the right end of the IP column
+                right = starts[COL_INDEX[4]] + (unit + box_w) / 2
+                boxes[node.id] = (x, HEADER_H, right - x, strip_h)
+                continue
+            y = top + row * row_h + (row_h - box_h) / 2
             h = box_h
             if node.id in TOP_STAGES and not compact:
                 h = min(box_h, TEXT_Y + max(1, len(node.lines)) * line_h + 6)
-                y = HEADER_H + row * row_h + (row_h - box_h) / 2     # top edge as its row neighbours
+                y = top + row * row_h + (row_h - box_h) / 2     # top edge as its row neighbours
             boxes[node.id] = (x, y, box_w, h)
         if not compact:
             for nid in TOP_STAGES:
@@ -555,8 +573,17 @@ class SchemaCanvas(tk.Canvas):
             self.create_rectangle(x - 4, y - 4, x + w + 4, y + h + 4, outline=c['sel'], width=2, tags=tag)
         mark = '' if self._demo else m.STATE_MARK.get(node.state, '')
         title = node.title.upper() if node.state == m.FAULT and not self._demo else node.title
-        self.create_text(x + 7, y + 5, text=f'{title} {mark}'.strip(), anchor='nw', fill=col, font=self._f_title,
-                         tags=tag)
+        head = self.create_text(x + 7, y + 5 if node.id not in STRIP_IDS else y + h / 2,
+                                text=f'{title} {mark}'.strip(), anchor='nw' if node.id not in STRIP_IDS else 'w',
+                                fill=col, font=self._f_title, tags=tag)
+        if node.id in STRIP_IDS:            # PRIO 133 b: one line - the title, then the lines joined
+            bbox = self.bbox(head)
+            tx = (bbox[2] if bbox else x + 80) + 10
+            self._widths[node.id] = max(10, x + w - 6 - tx)
+            self._rows[node.id] = 1
+            self._texts[node.id] = self.create_text(tx, y + h / 2, text=self._box_text(node), anchor='w',
+                                                    fill=c['fg'], font=self._f_text, tags=tag)
+            return
         if compact:                     # title and state only: the tooltip has the lines
             self._cut[node.id] = bool(node.lines)
         else:
@@ -573,8 +600,9 @@ class SchemaCanvas(tk.Canvas):
         room = self._widths.get(node.id, 400)
         rows = max(1, self._rows.get(node.id, 4))
         out = []
-        cut = len(node.lines) > rows
-        for line in node.lines[:rows]:
+        lines = ['  ·  '.join(node.lines)] if node.id in STRIP_IDS else node.lines
+        cut = len(lines) > rows
+        for line in lines[:rows]:
             if self._f_text.measure(line) > room:
                 while len(line) > 1 and self._f_text.measure(line + '…') > room:
                     line = line[:-1]

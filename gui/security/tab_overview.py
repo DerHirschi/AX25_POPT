@@ -19,6 +19,7 @@ from gui.security.tab_lists import fix_notice, open_notice_cause
 from gui.security.widgets import StackedBars, legend, update_legend, sec_palette, apply_tags
 
 RECENT_EVENTS = 6
+RGUI_EVERY_S = 5.0          # PRIO 133 a: web.status (the remote GUI listener) asked again after this
 # facts row -> tab a click opens (model.overview_facts order)
 FACT_TABS = ('bans', 'calls', 'rules', 'events', 'notices', 'traffic', 'allow')    # allow: Calls > Allow list
 
@@ -62,6 +63,9 @@ class OverviewTab(ttk.Frame):
         ttk.Label(facts, text=tr('sec_services')).grid(row=7, column=0, columnspan=2, sticky='w', pady=(12, 2))
         self._services = ttk.Label(facts, text='', font='TkFixedFont', justify=tk.LEFT)
         self._services.grid(row=8, column=0, columnspan=2, sticky='w')
+        self._rgui_status = None            # PRIO 133 a: web.status()['gui'], None: off / not known
+        self._rgui_asked = 0.0
+        self._rgui_busy = False
         right = ttk.Frame(body)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         # -- to do (open notices, C4)
@@ -160,7 +164,13 @@ class OverviewTab(ttk.Frame):
         for (lab, val), (label, value) in zip(self._facts, model.overview_facts(snap)):
             lab.configure(text=label)
             val.configure(text=value)
-        self._services.configure(text='\n'.join(model.service_lines(snap)))
+        self._ask_rgui()
+        lines = [ln for ln in model.service_lines(snap) if not ln.startswith('gui ')] \
+            if self._rgui_known() else model.service_lines(snap)
+        rgui = model.rgui_line(self._rgui_status, self._rgui_cfg())
+        if rgui:            # the remote GUI always, with its address, TLS and state - also while it is off
+            lines = [ln for ln in lines if ln != tr('sec_no_services')] + [rgui]
+        self._services.configure(text='\n'.join(lines))
         rows = []
         for iid, values, tags in model.event_rows(snap.get('events', []), now, limit=RECENT_EVENTS):
             rows.append((iid, (values[0], values[1], values[3], values[4], values[6]), tags))
@@ -169,6 +179,32 @@ class OverviewTab(ttk.Frame):
             self._empty.grid_remove()
         else:
             self._empty.grid()
+
+    # ---------------------------------------------------------------- PRIO 133 a: the remote GUI listener
+    def _rgui_cfg(self):
+        try:
+            from gui.guiMain.ui_access import mirror_of
+            return (mirror_of(self._win).get_web_cfg() or {}).get('gui')
+        except Exception:       # noqa: BLE001 - no config readable: only what web.status says
+            return None
+
+    def _rgui_known(self) -> bool:
+        return self._rgui_cfg() is not None or self._rgui_status is not None
+
+    def _ask_rgui(self):
+        """ web.status without waiting, at most every RGUI_EVERY_S (admin; a viewer/operator gets a refusal: the
+            line then comes from the configuration only) """
+        now = time.monotonic()
+        if self._rgui_busy or now - self._rgui_asked < RGUI_EVERY_S:
+            return
+        self._rgui_asked = now
+        from gui.guiMain.ui_access import core_query_async
+
+        def done(ok, _error='', value=None):
+            self._rgui_busy = False
+            if ok:
+                self._rgui_status = (value or {}).get('gui') if isinstance(value, dict) else None
+        self._rgui_busy = bool(core_query_async(self._win, 'web.status', done))
 
     def _open_event(self, _event=None):
         iid = self._events.selected()

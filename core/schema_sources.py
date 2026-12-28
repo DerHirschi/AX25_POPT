@@ -122,6 +122,24 @@ def _call(obj, name: str, *args):
     return fnc(*args) if callable(fnc) else None
 
 
+def gui_cfg_facts() -> Optional[dict]:
+    """ PRIO 133 b: what the system schema shows of the remote GUI listener while it is off - its switch, port,
+    TLS (certificate and key set), reachable from this computer only, system access (gui.remote_system). No
+    address, no file name (leak rule of schema.state). None when the web config is not readable """
+    try:
+        from cfg.popt_config import POPT_CFG
+        gui = (POPT_CFG.get_web_cfg() or {}).get('gui')
+    except Exception:       # noqa: BLE001 - the box then says only what web.status says
+        return None
+    if not isinstance(gui, dict):
+        return None
+    host = str(gui.get('host') or '127.0.0.1').strip('[]').lower()
+    return {'enabled': gui.get('enabled') is True, 'port': gui.get('port'),
+            'tls': bool(gui.get('tls_cert') and gui.get('tls_key')),
+            'loopback': host in ('localhost', '::1') or host.startswith('127.'),
+            'remote_system': gui.get('remote_system') is True}
+
+
 class SchemaSources:
     def __init__(self, core, cfg=None, clock: Callable[[], float] = time.time,
                  mono: Callable[[], float] = time.perf_counter, start: Optional[Callable] = None):
@@ -179,6 +197,11 @@ class SchemaSources:
             'bbs': timed('bbs', self._bbs),
             'web': timed('web', self._web),             # status(): one short lock, no I/O (DEV-Web)
             'converse': self._converse_bg.get(),
+            # PRIO 133 (user): the further IP services, one box each in the IP column - only state and numbers
+            # (leak rule); a part without source stays out (the box then is not drawn, nothing guessed).
+            # 'ftp' (145/148, DEV-FileTransfer), 'prp' (104/106, DEV-PRP), 'fs' (FS/PACSAT) come from their owners
+            'mqtt': timed('mqtt', self._mqtt),
+            'ip_srv': timed('ip_srv', self._ip_srv),
         }
 
     # ---------------------------------------------------------------- host, ports
@@ -333,6 +356,32 @@ class SchemaSources:
         return lines, state
 
     # ---------------------------------------------------------------- MCast, BBS (contracts, hasattr)
+    def _mqtt(self) -> Optional[dict]:
+        """ PRIO 107 MqttService.status(): its state and counters, never the broker """
+        svc = getattr(self._core, '_mqtt', None)
+        st = _call(svc, 'status')
+        if not isinstance(st, dict):
+            return None
+        return {'state': str(st.get('state') or 'off'), 'sent': st.get('sent'), 'dropped': st.get('dropped'),
+                'queued': st.get('queued')}
+
+    @staticmethod
+    def _ip_srv() -> Optional[dict]:
+        """ PRIO 105 servers over the NET/ROM IP (core/routing/ip/ip_servers.state): how many are switched on,
+        listen, wait or failed - counts only (the state itself holds addresses) """
+        try:
+            from core.routing.ip import ip_servers
+            st = ip_servers.state()
+        except Exception:       # noqa: BLE001 - no routing IP: no box
+            return None
+        if not isinstance(st, dict) or 'error' in st:
+            return None
+        servers = st.get('servers') or {}
+        states = [str(li.get('state', '')) for li in st.get('listeners') or [] if isinstance(li, dict)]
+        return {'on': sum(1 for v in servers.values() if isinstance(v, dict) and v.get('on')),
+                'listening': states.count(ip_servers.LISTENING), 'waiting': states.count(ip_servers.WAITING),
+                'error': states.count(ip_servers.ERROR), 'kernel': bool(st.get('kernel_enabled'))}
+
     def _mcast(self) -> Optional[dict]:
         server = _call(self._core, 'get_mcast_server')
         snap = _call(server, 'mcast_snapshot')
@@ -361,7 +410,8 @@ class SchemaSources:
             areas = {area: {'running': False, 'problem': 'off'} for area in service.AREAS}
         else:
             areas = {area: dict(st) for area, st in svc.status().items()}
-        return {'areas': areas, 'sys_available': bool(getattr(service, 'SYS_AVAILABLE', True))}
+        return {'areas': areas, 'sys_available': bool(getattr(service, 'SYS_AVAILABLE', True)),
+                'gui_cfg': gui_cfg_facts()}
 
     def _converse(self) -> Optional[dict]:
         """DEV-Converse host_status() and the number of participants (a count, no calls)."""

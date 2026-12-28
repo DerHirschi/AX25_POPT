@@ -60,6 +60,8 @@ MAIL_LINE = 'mail'                  # the one mail -> security line; its level i
 # bbs.mailsrv_state (DEV-BBS, bbs/mail_server/manager.SERVERS); the security services have the same names.
 # R73 (user, 2.127.91): SMTP (since R70) was missing in the box - a test keeps this equal to the BBS's list
 MAIL_SERVERS = ('pop3', 'nntp', 'smtp')
+RGUI_SLOT = (3, 0)                  # PRIO 133 b (user): the remote GUI box at the top, above SECURITY
+RGUI_SERVICE = 'gui'                # its security line: line_states of the service 'gui' (core/security/lines.py)
 SEC_ORDER = ('empty', 'half', 'full')
 CONV_CONNECTING_WARN_S = 60     # a host link that dials longer than this turns the converse box yellow
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
@@ -77,6 +79,14 @@ STAGES = {
 }
 RATE_HIGH = 1000.0      # B/s: from here a line is drawn thick
 MAX_SIDE_PORTS = 6      # boxes per side; more are folded into one "+n" box
+# PRIO 133 (user): the services of the IP column, one box each, in this fixed order (nothing jumps). Rows of the
+# column: the IP ports, then the services; when they do not fit into MAX_IP_ROWS, the disturbed and active ones
+# are shown first and the quiet ones are folded into one "+n" box (as the ports from the 7th on); a click on it
+# lists them. ftp/prp/fs: places for the parts of their owners (schema.state 'ftp', 'prp', 'fs'), drawn once there
+SERVICE_ORDER = ('web', 'mcast', 'aprsis', 'mail', 'ftp', 'ip_srv', 'mqtt', 'prp', 'fs')
+MAX_IP_ROWS = 9         # rows of the IP column as before (6 ports + 3 services, R63)
+SERVICE_ROWS_MIN = 3    # the services keep at least these rows (web, mcast, aprsis before PRIO 133)
+SVC_MORE = 'more:svc'
 
 
 class SchemaNode:
@@ -273,6 +283,12 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr, inputs.get('aprs_srv'))
     _mail(view, inputs.get('mail'), (4, ip_row + 3), tr)
+    _mqtt(view, inputs.get('mqtt'), tr)
+    _ip_srv(view, inputs.get('ip_srv'), tr)
+    for sid, title in (('ftp', 'FTP'), ('prp', 'PRP'), ('fs', 'FS/PACSAT')):
+        _plain_service(view, sid, title, inputs.get(sid), tr)
+    place_services(view, ip_row, tr)
+    _rgui(view, inputs.get('web'), tr, inputs.get('security_state'))
 
     # ---- lines
     port_of = {f"port:{p.get('id')}": p for p in ports or []}
@@ -298,6 +314,14 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         elif node.id == 'mail':
             edge = SchemaEdge('mail', 'security', 'TCP')
             edge.sec_service = MAIL_LINE
+            view.edges.append(edge)
+        elif node.id == 'rgui':           # PRIO 133 b: always there, dashed while the listener is off
+            edge = SchemaEdge('rgui', 'security', 'TCP')
+            edge.sec_service = RGUI_SERVICE
+            view.edges.append(edge)
+        elif node.id in SERVICE_LINES:    # PRIO 133: a security line of its own (one line_states entry)
+            edge = SchemaEdge(node.id, 'security', 'TCP')
+            edge.sec_service = SERVICE_LINES[node.id]
             view.edges.append(edge)
         elif node.id == 'mcast':
             edge = SchemaEdge('mcast', 'security', 'UDP')
@@ -640,6 +664,136 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr, conv: Optional[dict] = N
             break
 
 
+SERVICE_LINES = {'mqtt': 'mqtt', 'prp': 'prp', 'ftp': 'ftp'}     # box -> security service of its line
+MQTT_STATE = {'connected': ACTIVE, 'connecting': OK, 'waiting': WARN, 'auth_failed': FAULT, 'tls_failed': FAULT,
+              'off': OFF}
+SERVICE_RANK = {WARN: 0, FAULT: 0, ACTIVE: 1, OK: 1, OFF: 2, NODATA: 2}     # shown first: disturbed, active
+
+
+def _mqtt(view: SchemaView, q: Optional[dict], tr):
+    """ PRIO 107/133: the MQTT client (MqttService.status: state and counters, never the broker) """
+    if q is None:
+        return                              # no source (an older core): no box, nothing guessed
+    node = SchemaNode('mqtt', 'service', 'MQTT', (4, 0), 'ip')
+    view.nodes['mqtt'] = node
+    state = str(q.get('state') or 'off')
+    node.state = MQTT_STATE.get(state, NODATA)
+    mark = {ACTIVE: '●', OK: '◐', WARN: '⚠', FAULT: '✖', OFF: '○'}.get(node.state, '?')
+    node.lines = [f"{mark} {tr('sy_mqtt_' + state) if state in MQTT_STATE else state}"]
+    if _as_int(q.get('queued')):
+        node.lines.append(f"{tr('sy_mqtt_queued')} {_as_int(q.get('queued'))}")
+    node.notes.append(f"{tr('sy_mqtt_sent')} {_as_int(q.get('sent'))}, {tr('sy_mqtt_dropped')} "
+                      f"{_as_int(q.get('dropped'))}")
+
+
+def _ip_srv(view: SchemaView, d: Optional[dict], tr):
+    """ PRIO 105/133: PoPT's servers over the NET/ROM IP (counts of core/routing/ip/ip_servers.state) """
+    if d is None:
+        return
+    node = SchemaNode('ip_srv', 'service', tr('sy_ip_srv'), (4, 0), 'ip')
+    view.nodes['ip_srv'] = node
+    on, up = _as_int(d.get('on')), _as_int(d.get('listening'))
+    wait, err = _as_int(d.get('waiting')), _as_int(d.get('error'))
+    if not on:
+        node.state, node.lines = OFF, [f"○ {tr('sy_off')}"]
+        return
+    node.lines = [f"● {up}/{on} {tr('sy_ip_listening')}"]
+    if wait:
+        node.lines.append(f"◐ {wait} {tr('sy_ip_waiting')}")
+    if err:
+        node.lines.append(f"✖ {err} {tr('sy_ip_error')}")
+    node.state = WARN if err or (wait and not up) else ACTIVE if up else OK
+
+
+def _plain_service(view: SchemaView, sid: str, title: str, d: Optional[dict], tr):
+    """ PRIO 133: the place of a service whose owner delivers schema.state[sid] = {running, sessions, problem}
+    (FTP 145/148, PRP console / remote GPIO 104/106, FS/PACSAT); without that part no box """
+    if not isinstance(d, dict):
+        return
+    node = SchemaNode(sid, 'service', title, (4, 0), 'ip')
+    view.nodes[sid] = node
+    problem = str(d.get('problem') or '')
+    if d.get('running'):
+        n = _as_int(d.get('sessions'))
+        node.lines = [f"● {tr('sy_web_sessions')}{NBSP}{n}"]
+        node.state = ACTIVE if n else OK
+    elif problem not in ('', 'off'):
+        node.state, node.lines = WARN, [f"✖ {tr('sy_web_no_start')}"]
+        node.notes.append(problem)
+    else:
+        node.state, node.lines = OFF, [f"○ {tr('sy_off')}"]
+
+
+def place_services(view: SchemaView, ip_row: int, tr):
+    """ PRIO 133: the service boxes into the IP column under the ports, in SERVICE_ORDER. Too many for the rows
+    left: the disturbed first, then the active ones, the quiet ones folded into one '+n' box (last row) - shown
+    boxes keep the fixed order, so a box never jumps over another one """
+    present = [view.nodes[sid] for sid in SERVICE_ORDER if sid in view.nodes]
+    rows = max(SERVICE_ROWS_MIN, MAX_IP_ROWS - ip_row)
+    if len(present) <= rows:
+        shown, hidden = present, []
+    else:
+        ranked = sorted(present, key=lambda n: (SERVICE_RANK.get(n.state, 2), SERVICE_ORDER.index(n.id)))
+        keep = {n.id for n in ranked[:rows - 1]}
+        shown = [n for n in present if n.id in keep]
+        hidden = [n for n in present if n.id not in keep]
+    for row, node in enumerate(shown):
+        node.slot = (4, ip_row + row)
+    for node in hidden:
+        del view.nodes[node.id]
+    if hidden:
+        more = SchemaNode(SVC_MORE, 'more', f'+{len(hidden)}', (4, ip_row + len(shown)), 'ip')
+        more.lines = [', '.join(n.title for n in hidden)]
+        more.notes = [f"{n.title}: {n.lines[0] if n.lines else tr('sy_no_data')}" for n in hidden]
+        worst = min((SERVICE_RANK.get(n.state, 2) for n in hidden), default=2)
+        more.state = OFF if worst == 2 else OK
+        view.nodes[SVC_MORE] = more
+
+
+def _rgui(view: SchemaView, w: Optional[dict], tr, sec_state=None):
+    """ PRIO 133 b (user): the remote GUI listener in a box of its own at the top, always - 'off' in grey; its
+    state, port, TLS and the logged-in clients (only numbers; the address in the detail panel). A remote admin
+    looking at the schema is one of the counted clients. Data: schema.state['web'] - areas['gui'] (web/service
+    status) and gui_cfg (core/schema_sources: enabled, port, tls, remote_system - no address) """
+    node = SchemaNode('rgui', 'service', tr('sy_rgui'), RGUI_SLOT, '')
+    view.nodes['rgui'] = node
+    if _nodata(node, w, tr):
+        return
+    st = (w.get('areas') or {}).get('gui') or {}
+    cfg = w.get('gui_cfg') if isinstance(w.get('gui_cfg'), dict) else {}
+    running = bool(st.get('running'))
+    addr = st.get('address') if running else None
+    port = addr[1] if isinstance(addr, (list, tuple)) and len(addr) >= 2 else cfg.get('port')
+    tls = bool(st.get('tls')) if running else bool(cfg.get('tls'))
+    how = 'TLS' if tls else (tr('sy_web_local') if (st.get('loopback') if running else cfg.get('loopback', True))
+                             else tr('sy_rgui_no_tls'))
+    problem = str(st.get('problem') or '')
+    port_text = f"{tr('sy_rgui_port')} {port}" if port else ''
+    if running:
+        n = _as_int(st.get('sessions'))
+        node.lines = [f"● {tr('sy_rgui_clients')}{NBSP}{n}", ' · '.join(x for x in (port_text, how) if x)]
+        node.state = ACTIVE if n else OK
+        node.notes.append(f"{tr('sy_rgui')}: {addr[0]}:{addr[1]}" if isinstance(addr, (list, tuple)) and
+                          len(addr) >= 2 else tr('sy_rgui'))
+    elif problem not in ('', 'off'):
+        node.lines = [f"✖ {tr('sy_web_no_start')}", port_text]
+        node.state = WARN
+        node.notes.append(problem)
+    else:
+        node.lines = [f"○ {tr('sy_off')}", ' · '.join(x for x in (port_text, how) if x)]
+        node.state = OFF
+    node.lines = [x for x in node.lines if x]
+    if cfg.get('remote_system') and running:
+        node.lines.append(f"⚠ {tr('sy_rgui_system')}")       # the same rule as the setup check (wz_ck_rgui_*)
+        if node.state in (OK, ACTIVE):
+            node.state = WARN
+    if running and not tls and not st.get('loopback'):
+        node.lines.append(f"⚠ {tr('sy_web_plain')}")
+        node.state = WARN
+    if running and isinstance(sec_state, (tuple, list)) and len(sec_state) == 2 and sec_state[1] == 'down':
+        node.state = FAULT                  # PRIO 133 c: the remote GUI needs the running security system
+
+
 def mail_running(mail) -> list:
     """ the names of the running mail servers in bbs.mailsrv_state (no data: none) """
     if not isinstance(mail, Mapping):
@@ -874,7 +1028,8 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=No
             found = [by_service[x] for x in names if x in by_service]
             entry = min(found, key=lambda x: SEC_ORDER.index(x.get('level')) if x.get('level') in SEC_ORDER
                         else 0) if found else None
-        elif e.sec_service in OWN_BOX_SERVICES:     # one line_states entry for all radio ports / MCast
+        elif e.sec_service in OWN_BOX_SERVICES + (RGUI_SERVICE,) + tuple(SERVICE_LINES.values()):
+            # one line_states entry: radio ports / MCast / remote GUI / MQTT, PRP ...
             entry = by_service.get(e.sec_service)
         else:                                       # transport: exactly this port, never another one's
             entry = by_key.get((e.sec_service, pid_of.get(e.a)))
