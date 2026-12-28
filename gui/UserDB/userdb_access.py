@@ -23,7 +23,7 @@ from UserDB.userdb_fields import SYMBOLS_MAX
 NOT_SENT = 'refused by the core'     # flush: the command was refused at once (the reason is in the log)
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
 _PW_FIELDS = ('sys_pw', 'bbs_pw')
-KEPT = ('userdb.own_position', 'userdb.state', 'userdb.calls', 'userdb.map_points')
+KEPT = ('userdb.own_position', 'userdb.state', 'userdb.calls_page', 'userdb.map_points')
 _KEPT_ATTR = '_userdb_kept'     # on the main window: (client, QueryCache) - a new client starts empty
 
 
@@ -70,6 +70,25 @@ def _query(owner, name: str, /, **args):
     return copy.deepcopy(cache.get(name, None, **args))
 
 
+PAGES_MAX = 2000           # R75: pages of one list at most (a core answering 'next' for ever ends here)
+
+
+def _pages(owner, name: str, key: str, /, **args) -> list:
+    """ R75 (TW-P147-2): all pages of a page query ({key: [...], next}) one after another, locally as over the
+        network; a page that does not come ends the list there (as an unanswered query gave none before) """
+    out, start = [], 0
+    for _ in range(PAGES_MAX):
+        got = _query(owner, name, start=start, **args)
+        if not isinstance(got, dict):
+            break
+        out.extend(got.get(key) or [])
+        nxt = got.get('next')
+        if not isinstance(nxt, int) or isinstance(nxt, bool) or nxt <= start:
+            break
+        start = nxt
+    return out
+
+
 class EntryView:
     """ a plain copy of a User-DB entry; attribute access like the live Client object """
 
@@ -112,10 +131,10 @@ class UserDbAccess:
 
     # ---------------------------------------------------------------- reading
     def keys(self) -> list:
-        return list(_query(self._owner, 'userdb.calls') or [])
+        return list(_pages(self._owner, 'userdb.calls_page', 'calls'))
 
     def get_keys_by_typ(self, typ: str = 'SYSOP') -> list:
-        return list(_query(self._owner, 'userdb.calls', typ=typ) or [])
+        return list(_pages(self._owner, 'userdb.calls_page', 'calls', typ=typ))
 
     def get_keys_by_sysop(self, sysop: str) -> dict:
         got = core_query(self._owner, 'userdb.sysop_stations', call=sysop) if sysop else None
@@ -143,7 +162,7 @@ class UserDbAccess:
         return got.get('save_blocked') is True
 
     def overview(self, sort: str, reverse: bool) -> list:
-        return [list(r) for r in core_query(self._owner, 'userdb.overview', sort=sort, reverse=bool(reverse)) or []]
+        return [list(r) for r in _pages(self._owner, 'userdb.overview_page', 'rows', sort=sort, reverse=bool(reverse))]
 
     def map_points(self, limit: int) -> tuple:
         """ ([[call, lat, lon, typ, symbol]], total with a place) """

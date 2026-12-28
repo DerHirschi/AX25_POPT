@@ -32,6 +32,12 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
                                               newest first by page (skip the skip newest), plain rows (CONN_HIST_FIELDS,
                                               texts bounded; slow: the MH database); the tab loads all pages
     query userdb.symbols(calls)               {call: APRS symbol} for the overview list
+    query userdb.overview_page(sort, reverse, start=0) / calls_page(typ='', start=0)
+                                              R75 (TW-P147-2): {rows|calls, next, total} - one page of at most
+                                              PAGE_BYTES on the wire from position start; next = start of the next
+                                              page, -1 at the end. userdb.overview / calls refuse an answer larger
+                                              than PAGE_BYTES (the window loads pages); map_points cuts its points
+                                              to PAGE_BYTES ('cut': how many left out)
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
 
@@ -182,10 +188,22 @@ def _last_conn_text(value) -> str:
 @query('userdb.calls', role='operator', args={'typ': (str, '')}, local_only=True)
 def _calls(core, typ):
     """ the calls of the User-DB, sorted; with typ only those of that station type (e.g. SYSOP) """
+    return _whole(_all_calls(core, typ), 'userdb.calls_page')
+
+
+def _all_calls(core, typ) -> list:
     udb = core.get_userDB()
     if typ:
         return sorted(str(k) for k in udb.get_keys_by_typ(typ=typ))
     return sorted(str(k) for k in list(udb.db.keys()))
+
+
+@query('userdb.calls_page', role='operator', args={'typ': (str, ''), 'start': (int, 0)}, local_only=True)
+def _calls_page(core, typ, start):
+    """ R75: one page of userdb.calls - {calls, next, total} """
+    calls = _all_calls(core, typ)
+    page, nxt = _page(calls, start)
+    return dict(calls=page, next=nxt, total=len(calls))
 
 
 @query('userdb.entry', role='admin', args={'call': str}, local_only=True)
@@ -561,6 +579,41 @@ def _sysweb_password_clear(core, call):
         raise JobFailed(error)
 
 
+# -- R75 (TW-P147-2): answers bounded in bytes - a wire message holds at most wire.MAX_TEXT_BYTES (256 KiB); the
+# overview of ~2300 entries broke the line. A page stays below PAGE_BYTES (< 192 KiB, room for the frame).
+PAGE_BYTES = 184 * 1024     # x1 of the live form (1500 entries, ~170 KB) still in one answer
+TOO_LARGE = 'answer too large for one message: ask {}'
+
+
+def _item_bytes(item) -> int:
+    """ bytes of item in the wire text, plus its comma """
+    from core.ui_port import wire
+    return len(wire.dumps(item).encode('utf-8')) + 1
+
+
+def _page(items: list, start: int, budget: int = PAGE_BYTES) -> tuple:
+    """ (items[start:k], next): as many as fit into budget, at least one; next = k, -1 at the end """
+    if start < 0:
+        raise ValueError('start >= 0')
+    used, out, pos = 0, [], start
+    while pos < len(items):
+        size = _item_bytes(items[pos])
+        if out and used + size > budget:
+            break
+        out.append(items[pos])
+        used += size
+        pos += 1
+    return out, (pos if pos < len(items) else -1)
+
+
+def _whole(items: list, page_query: str) -> list:
+    """ items if they fit into one page, else JobFailed naming the page query """
+    _rows, nxt = _page(items, 0)
+    if nxt != -1:
+        raise JobFailed(TOO_LARGE.format(page_query))
+    return items
+
+
 # -- overview list and maps (gui/UserDB/guiUserDBoverview, the map of guiUserDB)
 SORT_FLAGS = ('call', 'sysop', 'typ', 'loc', 'qth', 'dist', 'land', 'last_conn')
 MAP_LIMIT_MAX = 20000       # overview_model.MAP_MAX_LIMITS
@@ -570,6 +623,10 @@ MAP_LIMIT_MAX = 20000       # overview_model.MAP_MAX_LIMITS
 def _overview(core, sort, reverse):
     """ the rows of the overview list in the order of get_sort_entr(sort, reverse): [call, sysop, typ, locator,
         distance ('n/a' below 0), QTH, country, last connection, name] - all text """
+    return _whole(_overview_rows(core, sort, reverse), 'userdb.overview_page')
+
+
+def _overview_rows(core, sort, reverse) -> list:
     if sort not in SORT_FLAGS:
         raise ValueError(f'sort {sort!r}')
     from fnc.str_fnc import conv_time_DE_str
@@ -577,6 +634,16 @@ def _overview(core, sort, reverse):
     udb = core.get_userDB()
     return [list(tree_row(ent, conv_time_DE_str)) + [str(ent.Name or '')]
             for ent in udb.get_sort_entr(flag_str=sort, reverse=reverse).values()]
+
+
+@query('userdb.overview_page', role='operator', args={'sort': (str, 'call'), 'reverse': (bool, False), 'start': (int, 0)},
+       local_only=True)
+def _overview_page(core, sort, reverse, start):
+    """ R75: one page of userdb.overview in the same order - {rows, next, total}. The order is made anew for each
+        page: an entry added in between can shift the rest by one (the window shows the whole list again after) """
+    rows = _overview_rows(core, sort, reverse)
+    page, nxt = _page(rows, start)
+    return dict(rows=page, next=nxt, total=len(rows))
 
 
 def _symbol(core, call: str):
@@ -618,7 +685,8 @@ def _map_points(core, limit):
     for key, lat, lon in chosen:
         call = data[key].call_str
         points.append([call, float(lat), float(lon), str(udb.get_typ(call) or ''), _symbol(core, call)])
-    return dict(points=points, total=total)
+    kept, _nxt = _page(points, 0)       # R75: the newest connected first, so the cut drops the oldest
+    return dict(points=kept, total=total, cut=len(points) - len(kept))
 
 
 @query('userdb.location', role='operator', args={'call': str}, local_only=True)
