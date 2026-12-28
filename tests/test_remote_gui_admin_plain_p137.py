@@ -152,10 +152,13 @@ class _ListenerPlain:
         self.assertEqual(status, 200, a)
         return c, a
 
-    def host(self, c, a):
+    def answer(self, c, a):
         status, b, _ = self.send(c, 'POST', '/gui/v1/query', {'name': 'zzp137.addr'}, a['token'])
         self.assertEqual(status, 200, b)
-        return b['value']['host']
+        return b
+
+    def host(self, c, a):
+        return self.answer(c, a)['value']['host']
 
     def sessions(self):
         return [x for x in self.sec.calls if x[0] == 'audit' and x[2] == 'secret_plain_session']
@@ -173,8 +176,25 @@ class TestListenerLanPlain(_ListenerPlain, _N.PlainLan):
         self.assertEqual(self.sessions(), [])              # off at the login: no line
         state['on'] = True
         self.assertEqual(self.host(c, a), 'mail.example.org')
+        self.assertEqual(len(self.sessions()), 1)          # SECURITY>GUI-2-20 KANN 2: switched on - one line
         state['on'] = False
         self.assertEqual(self.host(c, a), leaks.REDACTED)  # at once, not at the next login
+        state['on'] = True
+        self.assertEqual(self.host(c, a), 'mail.example.org')
+        self.assertEqual(self.host(c, a), 'mail.example.org')
+        self.assertEqual(len(self.sessions()), 2)          # on again: one more line, none per answer
+
+    def test_plain_answer_marked_secret(self):
+        """ SECURITY>GUI-2-20 KANN 1: a synchronous answer that went out plain carries secret like a reveal """
+        state = {'on': True}
+        self.listener.api.secrets_plain = lambda: state['on']
+        c, a = self.admin()
+        b = self.answer(c, a)
+        self.assertEqual((b['value']['host'], b.get('secret')), ('mail.example.org', True))
+        state['on'] = False
+        b = self.answer(c, a)
+        self.assertEqual(b['value']['host'], leaks.REDACTED)
+        self.assertNotIn('secret', b)
 
     def test_one_audit_line_per_login(self):
         self.listener.api.secrets_plain = lambda: True
@@ -189,6 +209,49 @@ class TestListenerLanPlain(_ListenerPlain, _N.PlainLan):
         a = self.ok_login(c)                                # CALL: operator
         self.assertEqual(self.host(c, a), leaks.REDACTED)
         self.assertEqual(self.sessions(), [])
+
+
+class TestStepUp(unittest.TestCase):
+    """ SECURITY>GUI-2-20 SOLL 1: with gui.step_up on, plain only while the login's step-up window runs """
+
+    def rec(self):
+        from core.ui_port.clients import ClientRecord
+        rec = ClientRecord('c-p137', 'net', 'admin', account='MD4ADM')
+        rec.plain = True
+        return rec
+
+    def test_without_step_up_redacted(self):
+        from core.ui_port import secret_gate
+        rec = self.rec()
+        with mock.patch.object(secret_gate, 'step_up_on', return_value=True):
+            self.assertIsNone(secret_gate.standing(rec, 'net', 'admin'))
+            rec.mark_step_up(now=1000.0)
+            with mock.patch('time.monotonic', return_value=1000.0 + 5):
+                self.assertIs(secret_gate.standing(rec, 'net', 'admin'), secret_gate.STANDING)
+            with mock.patch('time.monotonic', return_value=1000.0 + secret_gate.STEP_UP_S + 1):
+                self.assertIsNone(secret_gate.standing(rec, 'net', 'admin'))     # the window ended: at once
+        with mock.patch.object(secret_gate, 'step_up_on', return_value=False):
+            self.assertIs(secret_gate.standing(self.rec(), 'net', 'admin'), secret_gate.STANDING)
+
+    def test_switch_unreadable_counts_as_on(self):
+        from core.ui_port import secret_gate
+        with mock.patch('cfg.popt_config.POPT_CFG.get_web_cfg', side_effect=RuntimeError('p137')):
+            self.assertIsNone(secret_gate.standing(self.rec(), 'net', 'admin'))
+
+
+class TestListenerStepUp(_ListenerPlain, _N.LoopbackPlain):
+    """ over the real listener: step_up on - redacted until the admin entered the password again """
+
+    def test_step_up_needed(self):
+        from core.ui_port import secret_gate
+        from core.ui_port.clients import registry
+        p = mock.patch.object(secret_gate, 'step_up_on', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+        c, a = self.admin()
+        self.assertEqual(self.host(c, a), leaks.REDACTED)
+        registry(self.core).get(a['client_id']).mark_step_up()
+        self.assertEqual(self.host(c, a), 'mail.example.org')
 
 
 class TestListenerLoopbackPlain(_ListenerPlain, _N.LoopbackPlain):

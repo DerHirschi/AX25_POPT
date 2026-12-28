@@ -149,7 +149,9 @@ STANDING = Standing()
 
 def standing(rec, origin: str, role: str):
     """ PRIO 137: the gate of a plain answer without reveal (Standing), or None: local (nothing is masked there),
-    below admin, or a login whose transport may not carry secrets. Fail-closed: any error counts as None """
+    below admin, or a login whose transport may not carry secrets. SECURITY>GUI-2-20 SOLL 1: while the switch
+    gui.step_up is on only with a valid step-up of the login (its window running) - else redacted as before, and
+    again at once when the window ends. Fail-closed: any error counts as None """
     if origin == 'local' or rec is None:
         return None
     try:
@@ -158,6 +160,8 @@ def standing(rec, origin: str, role: str):
             return None
         plain = getattr(rec, 'plain', None)
         ok = plain() if callable(plain) else plain
+        if ok is True and step_up_on() and not step_up_ok(rec):
+            return None
     except Exception:       # noqa: BLE001  fail-closed: redacted
         return None
     return STANDING if ok is True else None

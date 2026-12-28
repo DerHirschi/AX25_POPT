@@ -377,9 +377,8 @@ class GuiApi:
             if rec is not None:
                 rec.peer = str(ip or '')        # S4: for the core's secret_read audit line (SKIZZE §3)
                 if role == 'admin':
-                    rec.plain = self._transport_plain       # PRIO 137: read at each answer (the switch may change)
-                    if self._transport_plain():
-                        self._audit('secret_plain_session', call=call, ip=ip)
+                    rec.plain = self._plain_of(call, ip)    # PRIO 137: read at each answer (the switch may change)
+                    rec.plain()                             # on at the login: its audit line now
         except Exception as ex:     # noqa: BLE001 - only an audit detail; the login goes on
             log_throttled(logger, logging.WARNING, ('gui_peer', ex.__class__.__name__),
                           f'GUI listener: peer address not handed to the core ({ex.__class__.__name__})')
@@ -475,7 +474,7 @@ class GuiApi:
             if kind == 'value':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return _secret({'ok': True, 'value': value, 'version': version}, reveal)
+                return _secret({'ok': True, 'value': value, 'version': version}, reveal or self._shown_plain(session))
             return {'ok': True, 'job_id': value}        # job_done carries secret (core)
         if way == 'query':
             value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id,
@@ -484,13 +483,41 @@ class GuiApi:
             if q is not None and q.kind == 'snapshot':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return _secret({'ok': True, 'value': value, 'version': version}, reveal)
+                return _secret({'ok': True, 'value': value, 'version': version}, reveal or self._shown_plain(session))
             if q is not None and q.slow:
                 return {'ok': True, 'job_id': value}
-            return _secret({'ok': True, 'value': value}, reveal)
+            return _secret({'ok': True, 'value': value}, reveal or self._shown_plain(session))
         job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id,
                                    reveal=reveal)
         return {'ok': True, 'job_id': job_id}
+
+    def _plain_of(self, call: str, ip: str):
+        """ PRIO 137: ClientRecord.plain of an admin login - _transport_plain read at each answer; every change
+        from off to on writes one audit line secret_plain_session (at the login, and N201 switched on during it:
+        SECURITY>GUI-2-20 KANN 2), none per answer """
+        state = {'on': False}
+        lock = threading.Lock()
+
+        def plain() -> bool:
+            on = self._transport_plain()
+            with lock:
+                turned_on = on and not state['on']
+                state['on'] = on
+            if turned_on:
+                self._audit('secret_plain_session', call=call, ip=ip)
+            return on
+        return plain
+
+    def _shown_plain(self, session) -> bool:
+        """ SECURITY>GUI-2-20 KANN 1: did this answer go out plain without reveal (secret_gate.standing) - then it
+        is marked secret like a revealed one (the client never caches or logs it). Never raises """
+        try:
+            from core.ui_port import secret_gate
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(session.client_id)
+            return secret_gate.standing(rec, 'net', session.role) is not None
+        except Exception:       # noqa: BLE001 - unmarked: the answer itself was decided by the core
+            return False
 
     def _transport_plain(self) -> bool:
         """ PRIO 137 (secret_gate.standing): may this listener carry what an admin sees unredacted - TLS or

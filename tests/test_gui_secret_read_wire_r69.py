@@ -69,7 +69,7 @@ class TestReveal(Wire):
     def test_admin_plain_without_reveal_on_a_safe_transport(self):
         status, a = self.q(Q)
         self.assertEqual((status, a['value']), (200, VALUE))     # PRIO 137 (user decision): admin sees everything
-        self.assertNotIn('secret', a)
+        self.assertIs(a['secret'], True)                         # SECURITY>GUI-2-20 KANN 1: marked like a reveal
         self.assertEqual(self.sec.audits('secret_read'), [])     # no line per answer (one per login instead)
 
     def test_without_reveal_redacted_no_mark(self):
