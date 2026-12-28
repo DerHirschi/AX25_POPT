@@ -3259,6 +3259,8 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Planer › Plan: Ein AutoMail-Eintrag zeigt Absender > Empfänger (Typ P/B) und den Betreff statt „AUTOMAIL > port ?“;
+  die Spalte Ziel nennt den Empfänger. Gilt auch für alte AutoMail-Einträge aus früheren Configs.
 - AX.25-Kernel-Port: Der Hinweis zum Recht CAP_NET_RAW nannte setcap auf das System-Python. Jetzt: eigenes venv mit
   --copies, setcap nur auf dessen python, PoPT als normaler Benutzer. Neu: --add-port AX25KERNEL,ax0[,NAME] mit
   Warnung, wenn das Interface das Rufzeichen einer PoPT-Station hat.
