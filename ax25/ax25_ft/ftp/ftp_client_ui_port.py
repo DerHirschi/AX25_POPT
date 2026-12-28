@@ -101,18 +101,20 @@ def _ftp_connect(core, name, password, client=None):
 
 
 def _secure_client(core, client) -> bool:
-    """ the local GUI, or a net client whose record says TLS (rec.tls, when the listener sets it); anything else or
-        an error: False (N199: no secret in clear over the net) """
+    """ the local GUI, or a net client whose connection may carry a secret: rec.plain (PRIO 137, set by the listener
+        for an admin login: True or a callable, re-read each time - TLS, loopback or the local switch N201
+        secrets_plain; SECURITY>FILETRANSFER-36); anything else or an error: False (N199, fail closed) """
     try:
         from core.ui_port.clients import registry
         rec = registry(core).get(client) if client is not None else None
-    except Exception:       # noqa: BLE001  not known: refused (fail closed)
+        if rec is None:
+            return client is None       # no record: the local GUI's direct call (the core's own window, tests)
+        if getattr(rec, 'origin', '') != 'net':
+            return True
+        plain = getattr(rec, 'plain', None)
+        return bool(plain()) is True if callable(plain) else plain is True
+    except Exception:       # noqa: BLE001  not known or the check broke: refused (fail closed)
         return False
-    if rec is None:
-        return client is None           # no record: the local GUI's direct call (tests, the core's own window)
-    if getattr(rec, 'origin', '') != 'net':
-        return True
-    return getattr(rec, 'tls', False) is True
 
 
 @command('ft.ftp_close', role='admin', local_only=True)

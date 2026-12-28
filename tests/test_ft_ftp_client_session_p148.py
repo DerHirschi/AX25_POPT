@@ -324,20 +324,26 @@ class TestFacadeRules(unittest.TestCase):
         run = commands.COMMANDS['ft.ftp_connect'].fnc
         got = []
         sess = mock.Mock(connect=lambda name, pw: got.append((name, pw)))
-        recs = {'net1': mock.Mock(origin='net', tls=False), 'net2': mock.Mock(origin='net', tls=True),
-                'loc1': mock.Mock(origin='local'), 'net3': mock.Mock(spec=['origin'], origin='net')}
+        def broken():
+            raise RuntimeError('listener gone')
+        net = lambda plain: mock.Mock(spec=['origin', 'plain'], origin='net', plain=plain)  # noqa: E731
+        recs = {'net1': net(None), 'net2': net(lambda: True), 'loc1': mock.Mock(origin='local'),
+                'net3': mock.Mock(spec=['origin'], origin='net'), 'net4': net(lambda: False), 'net5': net(broken),
+                'net6': net(False), 'net7': net(True), 'net8': net('yes')}
         reg = mock.Mock(get=lambda cid: recs.get(cid))
         with mock.patch.object(ftp_client_session, 'SESSION', sess), mock.patch.object(clients, 'registry',
                                                                                       lambda core: reg):
-            for cid in ('net1', 'net3', 'gone'):
+            for cid in ('net1', 'net3', 'net4', 'net5', 'net6', 'net8', 'gone'):
                 with self.assertRaises(JobFailed) as cm:
                     run(None, name='home', password='geheim-1234', client=cid)
                 self.assertIn('ft_ftpc_err_plain_net', str(cm.exception), cid)
             self.assertEqual(got, [], 'the session never saw it')
             run(None, name='home', password='', client='net1')            # no password: allowed
             run(None, name='home', password='geheim-1234', client='net2')  # TLS
+            run(None, name='home', password='geheim-1234', client='net7')  # plain True (not callable)
             run(None, name='home', password='geheim-1234', client='loc1')  # the local GUI
-        self.assertEqual(got, [('home', ''), ('home', 'geheim-1234'), ('home', 'geheim-1234')])
+        self.assertEqual(got, [('home', ''), ('home', 'geheim-1234'), ('home', 'geheim-1234'),
+                               ('home', 'geheim-1234')])
 
     def test_error_keys(self):
         with mock.patch.object(ftp_client_session, 'SESSION', Session(peers_path='/nonexistent/p.json')):

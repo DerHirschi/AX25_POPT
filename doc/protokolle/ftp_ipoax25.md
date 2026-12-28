@@ -474,8 +474,9 @@ that it works only while no server is on.
 | `ft.ftp_connect`, `ft.ftp_close`, `ft.ftp_abort`, `ft.ftp_cwd`, `ft.ftp_get`, `ft.ftp_put`, `ft.ftp_delete`, `ft.ftp_peer_delete` | command, admin |
 | `ft.ftp_peer_set`, `ft.ftp_key_set`, `ft.ftp_key_delete`, `ft.ftp_put_path` | command, CORE_ONLY (the core's target, the secret, any local path) |
 
-- `ft.ftp_connect` with a password from a net client is refused unless its record says TLS (`ft_ftpc_err_plain_net`,
-  N199, SECURITY>FILETRANSFER-35 SOLL 1). The argument `password` is masked in every audit line. The peer
+- `ft.ftp_connect` with a password from a net client is refused unless the client's connection may carry a secret
+  (`rec.plain` of PRIO 137: TLS, loopback or the local switch N201, re-read at each call; `ft_ftpc_err_plain_net`,
+  N199, SECURITY>FILETRANSFER-35 SOLL 1 / -36). The argument `password` is masked in every audit line. The peer
   setting is called `otp_fallback` in the facade (it is a bool, no secret). `ft.ftp_cwd` and `ft.ftp_send_files`
   are in `net_admin.SAFE_REMOTE`: the path is a folder of the peer; the list has names and sizes of the send folder
   only. Errors come as `JobFailed('ft_ftpc_err_<key>')`, the GUI translates them.
