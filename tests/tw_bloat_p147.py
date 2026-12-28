@@ -181,3 +181,74 @@ class BbsStub:
 
     def fwd_node_get(self):
         return [(c, f'{c}.#XX.DEU.EU', 'EU', 'DEU', '#XX', '3', '1', 'z', 'w', T0) for c in self.nodes]
+
+
+BASE.update({'aprs_nodes': 500, 'aprs_objects': 100, 'aprs_msgs': 300, 'mon_frames': 2000})
+
+
+def aprs_packet(i: int) -> dict:
+    """ a parsed APRS position report as the station keeps it (aprslib form + port, time, locator, distance) """
+    src = call(i)
+    path = ['WIDE1-1', 'WIDE2-1', 'qAR', f'MD{i % 10}IGT']
+    comment = f'PoPT-Teststation {i} 145.525 MHz, Rufbereitschaft QRV via Digi MD{i % 10}DIG'
+    return {'raw': f'{src}>APRS,{",".join(path)}:!5007.{i % 100:02d}N/00838.{i % 60:02d}E>{comment}',
+            'from': src, 'to': 'APRS', 'path': path, 'via': path[-1], 'messagecapable': bool(i % 2),
+            'format': 'uncompressed', 'posambiguity': 0, 'symbol': '>', 'symbol_table': '/',
+            'latitude': 50.1 + (i % 100) / 1000.0, 'longitude': 8.6 + (i % 60) / 1000.0, 'course': i % 360,
+            'speed': 30.0, 'altitude': 120.0, 'comment': comment, 'port_id': i % 4,
+            'rx_time': T0 + timedelta(seconds=i), 'locator': 'JO40AB', 'distance': 12.3 + i % 300}
+
+
+class AisStub:
+    """ the APRS station (aprs_station.APRS_ais) as aprs.* reads it """
+    def __init__(self, nodes=0, objects=0, msgs=0, buffer=0):
+        from collections import deque
+        from cfg.constant import APRS_MAX_BUFFER
+        self.ais_rx_buff = deque((aprs_packet(i) for i in range(buffer)), maxlen=APRS_MAX_BUFFER)
+        self._nodes = {call(i): aprs_packet(i) for i in range(nodes)}
+        self._objs = {f'OBJ{i:05d}': dict(aprs_packet(i), object_name=f'OBJ{i:05d}') for i in range(objects)}
+        self._msgs = {'message': [dict(aprs_packet(i), message_text=f'Nachricht {i} ' + 'x' * 40, msgNo=str(i))
+                                  for i in range(msgs)],
+                      'bulletin': [dict(aprs_packet(i), message_text=f'Bulletin {i} ' + 'y' * 50)
+                                   for i in range(msgs // 3)]}
+        self._traces = {call(i): [dict(aprs_packet(i), call=call(i))] for i in range(nodes)}
+
+    def get_symbol_fm_node_tab(self, c):
+        return ('/', 'r')
+
+    # aprs.state (snapshot of the main window): tracer off
+    def tracer_tracer_get_active(self):
+        return False
+
+    def tracer_auto_tracer_get_active(self):
+        return False
+
+    def tracer_auto_tracer_get_active_timer(self):
+        return 0
+
+    def tracer_auto_tracer_get_duration(self):
+        return 0
+
+    def get_be_tracer_alarm_hist(self):
+        return []
+
+    def get_node_tab(self):
+        return self._nodes
+
+    def get_obj_tab(self):
+        return self._objs
+
+    def get_aprs_msg_pool(self):
+        return self._msgs
+
+    def tracer_traces_get(self):
+        return self._traces
+
+
+def mon_conf(i: int) -> dict:
+    """ one monitored frame as the port gives it to core.update_monitor: half full I frames (paclen 256), half
+        short UI/RR frames, some over AXIP """
+    size = 256 if i % 2 else 20 + i % 60
+    raw = bytes((i + k) % 256 for k in range(16 + size))
+    return {'port': i % 4, 'tx': bool(i % 5 == 0), 'ax25_raw': raw, 'rx_time': T0 + timedelta(seconds=i),
+            'modulo': 8, 'axip_add': addr(i) if i % 3 == 0 else ('', 0), 'prp_mon': None}
