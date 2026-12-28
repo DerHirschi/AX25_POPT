@@ -537,7 +537,7 @@ class Lt(unittest.TestCase):
         self.assertIn('LT', cc.CLI_GUEST_CMDS)
         self.assertNotIn('LT', cc.CLI_TELNET_GUEST_CMDS)
         last = max(cc.CLI_RIGHTS_MIGRATION, key=lambda e: e[0])
-        self.assertEqual(last, (21, 'no_login', ['LT'], ('basic', 'extended', 'guest')))
+        self.assertEqual(last, (23, 'no_login', ['LT'], ('basic', 'extended', 'guest')))
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for lang in ('de', 'en'):
             with open(os.path.join(here, 'data', 'help', lang, 'lt.txt'), encoding='utf-8') as f:
