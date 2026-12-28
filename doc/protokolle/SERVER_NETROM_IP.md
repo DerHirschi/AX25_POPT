@@ -26,7 +26,12 @@ Host-Seite des TUN `popt0` (`ip.kernel.ip`). Den TCP-Teil macht der Linux-Kernel
   LAN dahinter (ICMP 3/13).
 - Fehlt `popt0`, wartet der zweite Listener und versucht es alle 10 s neu.
 - „Einrichtung prüfen“ warnt: Kernel aus oder ohne Adresse, Host-Seite nicht /32, keine Netze, IP-Forwarding des
-  Rechners an, Server ohne Port.
+  Rechners an, Server ohne Port. Sie meldet auch, wenn der Rechner keine Route ins Funknetz über `popt0` hat
+  (für den FTP-Client).
+- IP über AX.25 (PID 0xCC auf einem AX.25-Port) hat je Server einen eigenen Schalter `ax25`. Für FTP ist er ab Werk
+  aus, die älteren Server behalten beide Wege (F5).
+- Der FTP-Client von PoPT bekommt über `ip_servers.client_port` einen reservierten Port. Der Router lässt Antworten
+  dorthin nur von genau dieser Gegenstelle durch, bis zur Freigabe.
 
 ## 1. Why the kernel stack
 
@@ -39,7 +44,7 @@ connection would look local to the server (sketch §2, KOORDINATION 2026-12-27).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `servers` | `{name: {on, port}}` | `{}` | servers on the NET/ROM IP. `on` only with `True`. Names: `web.bbs`, `pop3`, `nntp`, `smtp`, `ftp` (PRIO 145, `doc/protokolle/ftp_ipoax25.md`), `telnet.<port id>` (0–255). Any other name (`web.gui`, `web.sys`, …) is dropped when read |
+| `servers` | `{name: {on, port, ax25}}` | `{}` | servers on the NET/ROM IP. `on` only with `True`. `ax25` (FILETRANSFER>CORE-5, F5): also over IP over AX.25, only with `True`; missing: off for `ftp`, on for the older servers (as before); `ip_set_server(name, on, port, ax25)`, an import sets it file AND local, always written, the routing window keeps it when a port changes. Names: `web.bbs`, `pop3`, `nntp`, `smtp`, `ftp` (PRIO 145, `doc/protokolle/ftp_ipoax25.md`), `telnet.<port id>` (0–255). Any other name (`web.gui`, `web.sys`, …) is dropped when read |
 | `allowed_nets` | list of `a.b.c.d/bits` | `[]` | senders a second listener takes; normalized (host bits cleared), at most 32, duplicates dropped. Empty: `my_ip/my_bits`; without `my_ip` nobody |
 | `kernel.ip`, `kernel.bits` | (KERNELIF) | | the address the second listeners bind to; `/32` recommended (setup check) |
 
@@ -105,9 +110,18 @@ port and whose route leads to `KERNEL` passes only so (`IpRouter._kernel_refused
 | ICMP to `ip.kernel.ip` | passes (ping, errors) |
 | TCP to `ip.kernel.ip`, destination port of a switched-on server whose second listener listens now (`ip_servers.listening_ports()`) | passes |
 | TCP to `ip.kernel.ip`, a data port of such a server that listens now (`ip_servers.data_ports_listening()`, PRIO 145) | passes |
+| the same from an AX.25 port (IP over AX.25), the server's `ax25` off (data ports: their owner's) | refused (`kernel_way_off`) |
+| TCP to `ip.kernel.ip`, a client port reserved by `ip_servers.client_port` (below), from its one remote end ip:port | passes, on either way |
 | TCP to another port (a host server bound to all addresses, ssh …), or a switched-on port whose listener does not listen | refused (`kernel_port_shut`) |
 | a later fragment (no TCP header) or a TCP header under 4 bytes | refused (`kernel_fragment`) |
 | any other protocol (UDP …) | refused (`kernel_not_tcp`) |
+
+Client ports (FILETRANSFER>CORE-5, `ftp_ipoax25.md` §13.2): `ip_servers.client_port(owner, remote_ip,
+remote_port)` lends a port of `CLIENT_PORTS` (30400–30415, below the Linux ephemeral range) for exactly one remote end
+and returns a `ClientPort` (`.port`, `release()`, idempotent), or `None` (a bad address or port, all taken - a
+throttled WARNING). Never a port a listener or data listener holds. A reservation older than `CLIENT_PORT_MAX_S`
+(6 h) is freed at the next request (a WARNING). `client_ports()` gives `[(owner, port)]` for the status, no
+addresses. The client binds its socket to `kernel.ip` and that port.
 
 Refused: ICMP destination unreachable, code 13 (administratively prohibited, RFC 1812 5.2.7.1), counted in
 `ipOutDiscards` and in the drop list. The port rule (SECURITY-454 MUSS 1) closes the gap DEV-BBS found (BBS>CORE-19 a): a server whose
@@ -126,7 +140,10 @@ check warns about it (§5). PoPT never changes it.
 - "Check the setup" (`setup_check._check_netrom_ip`), only when a server is on, all warnings:
   `wz_ck_nrip_kernel_off`, `wz_ck_nrip_bits` (host side not /32), `wz_ck_nrip_no_nets`, `wz_ck_nrip_wide_net`
   (an allowed net wider than /8), `wz_ck_nrip_no_port`, `wz_ck_nrip_low_port` (a system port under 1024). `wz_ck_nrip_forward` (host IP forwarding on, read from
-  `/proc`) already when the kernel interface is on, also without a server (SECURITY>CORE-79). Texts in 11 languages; only server names and
+  `/proc`) already when the kernel interface is on, also without a server (SECURITY>CORE-79). `wz_ck_nrip_no_route`
+  (info, FILETRANSFER>CORE-5): the kernel interface on, but `/proc/net/route` has no route over its device - the
+  PoPT FTP client (a host socket) reaches no station; the text names only the device, with the example
+  `ip route add a.b.c.d/bits dev <dev>`. Only read; not known (no `/proc`): nothing said. Texts in 11 languages; only server names and
   bit counts in them, never addresses.
 
 ## 5a. Senders over radio (SECURITY-454 MUSS 2, SOLL)

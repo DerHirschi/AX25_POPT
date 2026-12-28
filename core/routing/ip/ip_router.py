@@ -67,7 +67,7 @@ class IpRouter:
             svc.drop('kernel_loop', c.int2ip(header.dst))
             return
         if route.iface == KERNEL and iface != LOCAL and svc.kernel_host_only():
-            reason = self._kernel_refused(header, payload)
+            reason = self._kernel_refused(header, payload, iface)
             if reason:
                 self.icmp_output(header, payload, c.ICMP_DEST_UNREACH, c.ICMP_ADMIN_PROHIB)
                 svc.count('ipOutDiscards')
@@ -99,11 +99,13 @@ class IpRouter:
             svc.send(route.iface, gateway, c.build_ip(header, payload), header.tos)
         svc.count('ipFragOKs')
 
-    def _kernel_refused(self, header, payload) -> str:
+    def _kernel_refused(self, header, payload, iface=None) -> str:
         """ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §4), a server switched on for the NET/ROM IP: from NET/ROM
         and AX.25 the kernel takes only kernel.ip (never the LAN behind the host), there only ICMP and TCP to the
         port of a switched-on server - a server of the host bound to all addresses stays shut (BBS>CORE-19 a).
-        A later fragment has no TCP header: refused (radio TCP uses MSS 196, no fragments). '' = passes. """
+        A later fragment has no TCP header: refused (radio TCP uses MSS 196, no fragments). '' = passes.
+        FILETRANSFER>CORE-5: iface - over IP over AX.25 only the servers with their switch 'ax25' (F5); a client
+        port of PoPT (ip_servers.client_port) only from its one remote end, on either way """
         svc = self.svc
         if header.dst != svc.kernel_ip:
             return 'kernel_not_host'
@@ -113,8 +115,15 @@ class IpRouter:
             return 'kernel_not_tcp'
         if header.offset or len(payload) < 4:
             return 'kernel_fragment'
-        if ((payload[2] << 8) | payload[3]) not in svc.kernel_server_ports():
-            return 'kernel_port_shut'
+        port = (payload[2] << 8) | payload[3]
+        if port in svc.kernel_server_ports(iface):
+            return ''
+        from core.routing.ip import ip_servers
+        if ip_servers.client_port_ok(port, header.src, (payload[0] << 8) | payload[1]):
+            return ''
+        if isinstance(iface, int) and port in svc.kernel_server_ports():
+            return 'kernel_way_off'         # a server on for NET/ROM, not for IP over AX.25
+        return 'kernel_port_shut'
         return ''
 
     # ------------------------------------------------------------------ local delivery

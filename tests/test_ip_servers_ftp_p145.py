@@ -48,7 +48,7 @@ class TestName(unittest.TestCase):
         self.assertIn('ftp', SERVER_NAMES)
         self.assertTrue(server_name_ok('ftp'))
         cfg = normalize_ip_cfg(dict(servers={'ftp': {'on': True, 'port': CTL}, 'ftpx': {'on': True, 'port': 1}}))
-        self.assertEqual(cfg['servers']['ftp'], {'on': True, 'port': CTL})
+        self.assertEqual(cfg['servers']['ftp'], {'on': True, 'port': CTL, 'ax25': False})     # ax25: CORE-5
         self.assertNotIn('ftpx', cfg['servers'])
 
     def test_import_rule(self):
@@ -59,7 +59,7 @@ class TestName(unittest.TestCase):
         new = {'ip': {'servers': {'ftp': {'on': True, 'port': 21}}}}
         got = fn(old, new)
         got = got if isinstance(got, dict) else new
-        self.assertEqual(got['ip']['servers']['ftp'], {'on': False, 'port': CTL})
+        self.assertEqual(got['ip']['servers']['ftp'], {'on': False, 'port': CTL, 'ax25': False})
 
     def test_window_row(self):
         from gui.routing import ip_servers_model as ism
@@ -177,10 +177,10 @@ class TestRouter(unittest.TestCase):
         svc = IpService(engine)
         svc.load_config({'ip': ip_cfg()})
         with mock.patch.object(ip_servers, 'listening_ports', lambda: frozenset({CTL, D1})), \
-                mock.patch.object(ip_servers, 'data_ports_listening', lambda: frozenset({D1})):
+                mock.patch.object(ip_servers, 'data_ports_listening', lambda owners=None: frozenset({D1})):
             self.assertEqual(svc.kernel_server_ports(), frozenset({CTL, D1}))
         with mock.patch.object(ip_servers, 'listening_ports', lambda: frozenset()), \
-                mock.patch.object(ip_servers, 'data_ports_listening', lambda: frozenset()):
+                mock.patch.object(ip_servers, 'data_ports_listening', lambda owners=None: frozenset()):
             self.assertEqual(svc.kernel_server_ports(), frozenset())
 
 

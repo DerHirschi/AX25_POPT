@@ -2312,6 +2312,18 @@ STR_TABLE_WIZARD.update({
         'Серверы через NET/ROM-IP включены ({}), но нет ни своего IP, ни разрешённых сетей – отказ любому отправителю.',
         'Сервери через NET/ROM-IP увімкнено ({}), але немає ні своєї IP, ні дозволених мереж – відмова будь-кому.',
         'Servidores por IP NET/ROM activos ({}), pero sin IP propia ni redes permitidas – se rechaza a todo remitente.'),
+    'wz_ck_nrip_no_route': (
+        'Kein Weg ins Funknetz über {} auf diesem Rechner – der FTP-Client erreicht keine Station (z. B. ip route add a.b.c.d/bits dev {}).',
+        'No route into the radio net over {} on this computer – the FTP client reaches no station (e.g. ip route add a.b.c.d/bits dev {}).',
+        'Geen route naar het radionet via {} op deze computer – de FTP-client bereikt geen station (bijv. ip route add a.b.c.d/bits dev {}).',
+        'Aucune route vers le réseau radio via {} sur cet ordinateur – le client FTP n’atteint aucune station (p. ex. ip route add a.b.c.d/bits dev {}).',
+        'Na tomto počítači chybí cesta do rádiové sítě přes {} – klient FTP nedosáhne žádné stanice (např. ip route add a.b.c.d/bits dev {}).',
+        'Brak trasy do sieci radiowej przez {} na tym komputerze – klient FTP nie dotrze do żadnej stacji (np. ip route add a.b.c.d/bits dev {}).',
+        'Sem rota para a rede de rádio via {} neste computador – o cliente FTP não alcança nenhuma estação (ex. ip route add a.b.c.d/bits dev {}).',
+        'Nessuna rotta verso la rete radio via {} su questo computer – il client FTP non raggiunge nessuna stazione (es. ip route add a.b.c.d/bits dev {}).',
+        'На этом компьютере нет маршрута в радиосеть через {} – FTP-клиент не достигнет станций (напр. ip route add a.b.c.d/bits dev {}).',
+        'На цьому комп’ютері немає маршруту в радіомережу через {} – FTP-клієнт не досягне станцій (напр. ip route add a.b.c.d/bits dev {}).',
+        'No hay ruta a la red de radio por {} en este equipo – el cliente FTP no llega a ninguna estación (p. ej. ip route add a.b.c.d/bits dev {}).'),
     'wz_ck_nrip_forward': (
         'Auf diesem Rechner ist IP-Forwarding an – über NET/ROM-IP könnte das Netz dahinter erreichbar werden.',
         'IP forwarding is on on this computer – the network behind it could become reachable over the NET/ROM IP.',

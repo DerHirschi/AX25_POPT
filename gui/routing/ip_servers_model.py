@@ -87,7 +87,8 @@ def collect(servers, form) -> tuple:
             continue                    # untouched: as stored
         if old is None and not on and port == 0:
             continue                    # never switched on, no port: not written
-        result[name] = dict(on=bool(on), port=port)
+        # other keys of the entry (ax25, FILETRANSFER>CORE-5) stay: a port change never widens the way
+        result[name] = dict(old or {}, on=bool(on), port=port)
     return result, bad
 
 

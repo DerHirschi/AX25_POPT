@@ -266,11 +266,81 @@ def listening_ports() -> frozenset:
     return frozenset(li.bound[1] for li in items if li.state == LISTENING and li.bound)
 
 
-def data_ports_listening() -> frozenset:
-    """ PRIO 145: the data ports listening right now whose owner listens too (ip_service.kernel_server_ports) """
+def data_ports_listening(owners=None) -> frozenset:
+    """ PRIO 145: the data ports listening right now whose owner listens too (ip_service.kernel_server_ports);
+    owners (FILETRANSFER>CORE-5 2): only those of these owners (the servers switched on for the way) """
     with _lock:
         items = list(_data.values())
-    return frozenset(d.bound[1] for d in items if d.state == LISTENING and d.bound and d.owner_bound() is not None)
+    return frozenset(d.bound[1] for d in items if d.state == LISTENING and d.bound and d.owner_bound() is not None
+                     and (owners is None or d.owner in owners))
+
+
+# ------------------------------------------------------------------ client ports (FILETRANSFER>CORE-5 1)
+# The PoPT FTP client (ftp_ipoax25.md §13.2) binds its sockets to kernel.ip and a port of CLIENT_PORTS. While a
+# server listens on the NET/ROM IP, rule 4 passes TCP to kernel.ip only to listening ports - the answers to a
+# client socket were dropped (kernel_port_shut). client_port() reserves a port for exactly one remote end
+# (ip, port): rule 4 lets TCP to it pass only from there, until release() (or CLIENT_PORT_MAX_S as a last stop).
+CLIENT_PORTS = range(30400, 30416)      # below the Linux ephemeral range (32768-60999): no clash with the host's
+CLIENT_PORT_MAX_S = 6 * 3600.0          # a forgotten reservation ends at the latest after this
+_clients = {}                           # port -> ClientPort
+
+
+class ClientPort:
+    """ one reserved client port: .port, .owner, .remote (ip text, port); release() frees it (idempotent) """
+    __slots__ = ('port', 'owner', 'remote', 'remote_int', 'since')
+
+    def __init__(self, port, owner, remote_ip, remote_port, remote_int, now):
+        self.port, self.owner = port, owner
+        self.remote, self.remote_int, self.since = (remote_ip, remote_port), remote_int, now
+
+    def release(self):
+        with _lock:
+            if _clients.get(self.port) is self:
+                del _clients[self.port]
+
+    def __repr__(self):
+        return f'ClientPort({self.owner}, {self.port})'
+
+
+def client_port(owner: str, remote_ip, remote_port, now: float = None):
+    """ a free port of CLIENT_PORTS reserved for the remote end remote_ip:remote_port, or None (a bad address
+    or port, all taken); never a port a listener or data listener uses """
+    from core.routing.ip.ip_codec import ip2int
+    try:
+        rport = int(remote_port)
+        rint = ip2int(str(remote_ip))
+    except (TypeError, ValueError):
+        return None
+    if not 0 < rport < 65536 or not rint:
+        return None
+    now = time.monotonic() if now is None else now
+    with _lock:
+        for port, held in list(_clients.items()):
+            if now - held.since > CLIENT_PORT_MAX_S:
+                del _clients[port]
+                log_throttled(logger, logging.WARNING, ('ip_client_port_old', held.owner),
+                              f'NET/ROM IP: client port {port} of {held.owner} held over '
+                              f'{int(CLIENT_PORT_MAX_S)} s - freed')
+        busy = set(_clients) | {li.bound[1] for li in list(_listeners.values()) + list(_data.values()) if li.bound}
+        port = next((p for p in CLIENT_PORTS if p not in busy), None)
+        if port is None:
+            log_throttled(logger, logging.WARNING, ('ip_client_port_full',),
+                          f'NET/ROM IP: no client port free ({len(CLIENT_PORTS)} held) - {owner} refused')
+            return None
+        held = _clients[port] = ClientPort(port, str(owner), str(remote_ip), rport, rint, now)
+    return held
+
+
+def client_port_ok(port: int, src_ip: int, src_port: int) -> bool:
+    """ rule 4: TCP to kernel.ip:port passes - a reserved client port and the datagram comes from its remote end """
+    held = _clients.get(port)
+    return held is not None and held.remote_int == src_ip and held.remote[1] == src_port
+
+
+def client_ports() -> list:
+    """ state for the status: [(owner, port)] - no remote address """
+    with _lock:
+        return sorted((held.owner, port) for port, held in _clients.items())
 
 
 class SecondListener:
@@ -538,5 +608,6 @@ def _reset_for_tests():
         items = list(_listeners.values()) + list(_data.values())
         _listeners.clear()
         _data.clear()
+        _clients.clear()
     for item in items:
         item.stop()

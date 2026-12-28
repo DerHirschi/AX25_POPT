@@ -1130,6 +1130,11 @@ def _routing_import_rules(old, new):
                 if isinstance(entry, dict):
                     # a file never sets a port, on or off (Testwache MUSS 1: a later 'on' would open it)
                     entry['port'] = old_entry.get('port', 0)
+                    # FILETRANSFER>CORE-5 (F5): the way over IP over AX.25 file AND local, written whenever one side
+                    # has it - a missing key would else mean the default of its name, wider than a local 'off'
+                    from core.routing.ip.ip_config import ax25_way, ax25_written
+                    if ax25_written(name, entry, old_entry):
+                        entry['ax25'] = ax25_way(name, entry) and ax25_way(name, old_entry)
         if 'allowed_nets' in ip or 'allowed_nets' in old_ip:
             ip['allowed_nets'] = list(old_ip.get('allowed_nets') or [])
     # bridges: a class of routes may go out only if it may locally (missing locally: default open)
