@@ -127,7 +127,7 @@ class LockFreeBetween(unittest.TestCase):
         took = [publish(eng) for _ in range(3)]
         stop.set()
         th.join(5)
-        logger.info(f'SCALE x20 lock: publish {min(took):.3f}-{max(took):.3f} s, longest wait of another '
+        logger.warning(f'SCALE x20 lock: publish {min(took):.3f}-{max(took):.3f} s, longest wait of another '
                  f'thread {max(waits):.3f} s ({len(waits)} probes)')
         self.assertGreater(len(waits), 3)
         self.assertLess(max(waits), WAIT_MAX_S)
