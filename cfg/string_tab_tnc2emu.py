@@ -179,6 +179,12 @@ _DE_EN = {
                             'kürzt sie (5 = höchstens 5 s). Ab Werk 30, erlaubt 1 bis 30.',
                             'The pauses between attempts grow 1, 2, 5, 10, 30 s. A smaller value cuts them '
                             '(5 = at most 5 s). Default 30, allowed 1 to 30.'),
+    't2e_tcp_connect': ('Verbindungsaufbau (s):', 'Connect timeout (s):'),
+    't2e_tcp_connect_tip': ('So lange wartet PoPT, bis die TCP-Verbindung zum Server (KISS-TCP, AGWPE, Dire Wolf) '
+                            'steht. Ab Werk 3, erlaubt 1 bis 60. Mehr bei einem langsamen Server oder einer '
+                            'VPN-Strecke.',
+                            'How long PoPT waits for the TCP connection to the server (KISS TCP, AGWPE, Dire '
+                            'Wolf). Default 3, allowed 1 to 60. More for a slow server or a VPN link.'),
     't2e_kiss_smack_tip': ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der '
                            'TNC so sendet. on: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. '
                            'off: nie mit CRC senden.',

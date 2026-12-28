@@ -53,6 +53,25 @@ PORT_LIMITS = dict(
     parm_agw_outstanding=(1, 64),     # AGWPE flow control: frames waiting at the server
     parm_dev_backoff_max=(1, 30),     # s, longest wait between two device restarts (X3b, AX25Port._backoff_max;
                                       # the backoff steps end at 30 s, more changes nothing)
+    parm_tcp_connect_timeout=(1, 60),   # s, building the TCP link to a KISS TCP / AGWPE server (TNC S2, R78)
 )
 # RNR channel courtesy (R43, AX25_RNR_HOEFLICHKEIT 5.7): one source in ax25/ax25_l3/rnr_courtesy.py (s)
+TCP_CONNECT_TIMEOUT_S = 3      # factory value of parm_tcp_connect_timeout (before R78 fixed 0.2 s: a slow server
+                                # or a VPN link failed the connect, KOORDINATION>CORE-168)
+TCP_IO_TIMEOUT_S = 0.2          # the socket timeout after the connect: reads of the port loop wait at most this
+
+
+def tcp_connect_timeout(port_cfg) -> float:
+    """ seconds a KISS TCP / AGWPE port waits for its TCP connect: parm_tcp_connect_timeout within its limits,
+    the factory value when missing or not a number """
+    low, high = PORT_LIMITS['parm_tcp_connect_timeout']
+    try:
+        value = float((port_cfg or {}).get('parm_tcp_connect_timeout', TCP_CONNECT_TIMEOUT_S))
+    except (TypeError, ValueError, AttributeError):
+        return float(TCP_CONNECT_TIMEOUT_S)
+    if value != value:      # NaN
+        return float(TCP_CONNECT_TIMEOUT_S)
+    return min(float(high), max(float(low), value))
+
+
 PORT_LIMITS.update({'parm_' + _name: (_low, _high) for _name, (_default, _low, _high) in COURTESY_INT.items()})

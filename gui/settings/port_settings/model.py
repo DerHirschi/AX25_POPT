@@ -736,8 +736,9 @@ def keys_of_groups(groups) -> set:
     for _field, key, group in device_model._BOOL_FIELDS:
         if group in groups:
             keys.add(key)
-    if device_model.GROUP_DEVICE in groups:
-        keys.add('parm_dev_backoff_max')
+    for _field, key, group in device_model._INT_FIELDS:
+        if group in groups:
+            keys.add(key)
     if agw_model.GROUP in groups:
         keys |= set(agw_model.DEFAULTS)
     return keys

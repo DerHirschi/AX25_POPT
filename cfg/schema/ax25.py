@@ -444,6 +444,13 @@ ENTRIES = [
                'Wert kürzt sie (5 = höchstens 5 s). Ab Werk 30.',
                'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
                '(5 = at most 5 s). Default 30.'), 's'),
+    _port_int('parm_tcp_connect_timeout', 'ax25.device', ('Verbindungsaufbau', 'Connect timeout'),
+              ('Nur KISS-TCP, AGWPE-TCP und Dire Wolf: so lange wartet PoPT, bis die TCP-Verbindung zum Server '
+               'steht. Ab Werk 3 s (bis R78 fest 0,2 s). Mehr bei einem langsamen Server oder einer VPN-Strecke. '
+               'Gilt ab dem nächsten Öffnen des Ports.',
+               'KISS TCP, AGWPE TCP and Dire Wolf only: how long PoPT waits for the TCP connection to the server. '
+               'Default 3 s (fixed 0.2 s up to R78). More for a slow server or a VPN link. Takes effect when the '
+               'port opens next.'), 's'),
     # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
     P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
       ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '

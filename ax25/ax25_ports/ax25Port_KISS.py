@@ -9,6 +9,7 @@ from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
 from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from .port_limits import TCP_IO_TIMEOUT_S, tcp_connect_timeout
 from .port_notice import port_sysmsg
 from .tnc_probe import TncProbe, serial_io, SILENT
 from .tx_confirm_port import TxConfirmPortMixin
@@ -358,11 +359,13 @@ class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStrea
         if self._loop_is_running:
             self._init_log(f'Port {self.port_id}: KISS TCP INIT')
             self._reset_kiss_rx()       # new connection: no rest of the old stream
-            sock_timeout = 0.2
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)
             try:
-                self.device.settimeout(sock_timeout)
+                # TNC S2 (R78): the connect waits parm_tcp_connect_timeout (default 3 s), the reads after it
+                # TCP_IO_TIMEOUT_S as before
+                self.device.settimeout(tcp_connect_timeout(self._port_cfg))
                 self.device.connect(self._port_param)
+                self.device.settimeout(TCP_IO_TIMEOUT_S)
                 self.device_is_running = True
 
             except Exception as e:

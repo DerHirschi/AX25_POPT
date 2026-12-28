@@ -7,6 +7,7 @@ from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
 from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from .port_limits import TCP_IO_TIMEOUT_S, tcp_connect_timeout
 from .port_notice import port_sysmsg
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -33,12 +34,14 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
             self._init_log(f'Port {self.port_id}: AGWPE TCP INIT')
             self._agw_deframer.reset()
             self._agw_rx_queue.clear()
-            sock_timeout = 0.2
             # self.kiss = b'\x00'
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)
             try:
-                self.device.settimeout(sock_timeout)
+                # TNC S2 (R78): the connect waits parm_tcp_connect_timeout (default 3 s), the reads after it
+                # TCP_IO_TIMEOUT_S as before
+                self.device.settimeout(tcp_connect_timeout(self._port_cfg))
                 self.device.connect(self._port_param)
+                self.device.settimeout(TCP_IO_TIMEOUT_S)
                 self.device_is_running = True
 
             except Exception as e:

@@ -119,7 +119,8 @@ class TestModel(unittest.TestCase):
         form = model.form_from_cfg(cfg)
         self.assertEqual(form['device'], dict(serial_apply_lines=False, dev_reconnect=True, dev_backoff='30',
                                               tnc_probe=False, tnc_probe_kiss_exit=False,       # 45a fields
-                                              tnc_auto_kiss=False, tnc_store_ok=False))         # 45b fields
+                                              tnc_auto_kiss=False, tnc_store_ok=False,          # 45b fields
+                                              tcp_connect='3'))                                 # TNC S2, R78
         form['device'].update(serial_apply_lines=True, dev_reconnect=False, dev_backoff=' 5 ')
         new, errors = model.collect(cfg, form)
         self.assertEqual(errors, [])

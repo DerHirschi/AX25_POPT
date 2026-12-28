@@ -25,6 +25,11 @@ Statistik:
  Minutenwerte aufbewahren (Tage, 0 = immer) (30): ältere Minutenwerte
    werden zu Stunden verdichtet. Stundenwerte aufbewahren (Tage, 0 =
    immer) (400): ältere Stundenwerte werden zu Tagen verdichtet.
+Port, Gerät (Einstellungen > Ports, je Port):
+ Verbindungsaufbau (3 s, 1-60; nur KISS-TCP, AGWPE-TCP und Dire Wolf): so
+   lange wartet PoPT, bis die TCP-Verbindung zum Server steht. Mehr bei
+   einem langsamen Server oder einer VPN-Strecke (bis R78 fest 0,2 s).
+   Gilt ab dem nächsten Öffnen des Ports.
 Benachrichtigungen:
  Gleiche Meldungen zusammenfassen (60 s, 5-3600): gleiche Meldungen in
    dieser Zeit werden eine Meldung mit Zahl.

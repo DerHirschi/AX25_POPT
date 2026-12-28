@@ -89,6 +89,7 @@ def getNew_port_cfg():
         parm_kernel_outgoing   = 'monitor',  # G5 kernel: frames other programs send on the interface:
                                              # 'monitor' only, 'ignore', 'rx' (as a reception, before G5)
         parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
+        parm_tcp_connect_timeout = 3,    # KISS TCP / AGWPE: wait for the TCP connect, s (1-60; TNC S2, R78)
         parm_tnc_probe         = False,  # PRIO 45a KISS serial: probe mode/firmware of the TNC at open
         parm_tnc_probe_kiss_exit = False,  # PRIO 45a: with the probe, version also from a TNC in KISS (C0 FF C0)
         parm_tnc_auto_kiss     = False,  # PRIO 45b: with the probe, switch a TNC in command mode to KISS

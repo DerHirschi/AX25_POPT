@@ -3,6 +3,8 @@ Port settings, device part (R34, DEV-TNC): form values and checks for
 * parm_serial_apply_lines (KISS serial: set DTR/RTS/XON-XOFF also on Linux/Windows, PRIO 39 G2/F3),
 * parm_dev_reconnect / parm_dev_backoff_max (device restart after a loss, X3b; drivers KISS TCP/serial,
   AGWPE TCP, AX.25 kernel and the Dire Wolf port, which is KISS TCP).
+* parm_tcp_connect_timeout (TNC S2, R78: how long the TCP connect to a KISS TCP / AGWPE / Dire Wolf server waits,
+  default 3 s; before fixed 0.2 s),
 * parm_tnc_auto_kiss / parm_tnc_store_ok (PRIO 45b: switch the TNC to KISS; consent for stored commands, kept
   per port and taken back by switching it off; the window asks before it is switched on),
 * parm_tnc_probe / parm_tnc_probe_kiss_exit (PRIO 45a, KISS serial: probe the TNC when the port opens,
@@ -19,13 +21,17 @@ from ax25.ax25_ports.port_limits import PORT_LIMITS
 GROUP_LINES = 'serial_lines'
 GROUP_DEVICE = 'device'
 GROUP_TNC = 'tnc_probe'
+GROUP_TCP = 'tcp_connect'
 LINES_TYPES = ('KISSSER',)
 TNC_TYPES = ('KISSSER',)
 RECONNECT_TYPES = ('KISSTCP', 'KISSSER', '6PACK', 'AGWPE-TCP', 'AX25KERNEL', 'DIREWOLF')   # 6PACK: AX25 926683ab6
+TCP_TYPES = ('KISSTCP', 'AGWPE-TCP', 'DIREWOLF')      # the drivers that build a TCP link (KissTCP, AGWPE_TCP)
 DEFAULTS = dict(parm_serial_apply_lines=False, parm_dev_reconnect=True, parm_dev_backoff_max=30,
                 parm_tnc_probe=False, parm_tnc_probe_kiss_exit=False, parm_tnc_auto_kiss=False,
-                parm_tnc_store_ok=False)
-FIELD_LABELS = dict(dev_backoff='t2e_dev_backoff')
+                parm_tnc_store_ok=False, parm_tcp_connect_timeout=3)
+FIELD_LABELS = dict(dev_backoff='t2e_dev_backoff', tcp_connect='t2e_tcp_connect')
+_INT_FIELDS = (('dev_backoff', 'parm_dev_backoff_max', GROUP_DEVICE),
+               ('tcp_connect', 'parm_tcp_connect_timeout', GROUP_TCP))
 _BOOL_FIELDS = (('serial_apply_lines', 'parm_serial_apply_lines', GROUP_LINES),
                 ('dev_reconnect', 'parm_dev_reconnect', GROUP_DEVICE),
                 ('tnc_probe', 'parm_tnc_probe', GROUP_TNC),
@@ -43,6 +49,8 @@ def groups(choice: str) -> set:
         result.add(GROUP_DEVICE)
     if choice in TNC_TYPES:
         result.add(GROUP_TNC)
+    if choice in TCP_TYPES:
+        result.add(GROUP_TCP)
     return result
 
 
@@ -54,6 +62,7 @@ def form_of(cfg: dict) -> dict:
     return dict(serial_apply_lines=bool(_stored(cfg, 'parm_serial_apply_lines')),
                 dev_reconnect=bool(_stored(cfg, 'parm_dev_reconnect')),
                 dev_backoff=str(_stored(cfg, 'parm_dev_backoff_max')),
+                tcp_connect=str(_stored(cfg, 'parm_tcp_connect_timeout')),
                 tnc_probe=bool(_stored(cfg, 'parm_tnc_probe')),
                 tnc_probe_kiss_exit=bool(_stored(cfg, 'parm_tnc_probe_kiss_exit')),
                 tnc_auto_kiss=bool(_stored(cfg, 'parm_tnc_auto_kiss')),
@@ -76,20 +85,20 @@ def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list, choice: str):
             value = bool(form.get(field, DEFAULTS[key]))
             if value != bool(_stored(cfg, key)):
                 new[key] = value
-    if GROUP_DEVICE not in shown:
-        return
-    key = 'parm_dev_backoff_max'
-    text = str(form.get('dev_backoff', '')).strip()
-    if text == str(_stored(cfg, key)).strip():
-        return                                  # unchanged: keep the stored value as it is
-    value = _int(text)
-    low, high = PORT_LIMITS[key]
-    if value is None:
-        errors.append(('dev_backoff', 'tn_err_number', ()))
-    elif not low <= value <= high:
-        errors.append(('dev_backoff', 'tn_err_range', (low, high)))
-    else:
-        new[key] = value
+    for field, key, group in _INT_FIELDS:
+        if group not in shown:
+            continue
+        text = str(form.get(field, '')).strip()
+        if text == str(_stored(cfg, key)).strip():
+            continue                            # unchanged: keep the stored value as it is
+        value = _int(text)
+        low, high = PORT_LIMITS[key]
+        if value is None:
+            errors.append((field, 'tn_err_number', ()))
+        elif not low <= value <= high:
+            errors.append((field, 'tn_err_range', (low, high)))
+        else:
+            new[key] = value
 
 
 def kiss_exit_enabled(form: dict) -> bool:

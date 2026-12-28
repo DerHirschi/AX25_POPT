@@ -410,7 +410,7 @@ class PortSetTab:
         if agw_model.GROUP in groups:
             self._build_agw(frame).grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if device_model.GROUP_DEVICE in groups:
-            self._build_device(frame).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
+            self._build_device(frame, groups).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if device_model.GROUP_TNC in groups:
             self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if groups & {link_model.GROUP_AXIP, link_model.GROUP_KERNEL}:
@@ -489,8 +489,9 @@ class PortSetTab:
     def _device_form(self) -> dict:
         return self._form.setdefault('device', device_model.form_of(self.port_setting))
 
-    def _build_device(self, parent):
-        """ R34: device restart after a loss (values: device_model) """
+    def _build_device(self, parent, groups=()):
+        """ R34: device restart after a loss (values: device_model); a TCP port also the connect timeout (TNC S2,
+        R78) in a second line """
         form = self._device_form()
         row = ttk.Frame(parent)
         box = ttk.Checkbutton(row, text=self._get('t2e_dev_reconnect'), command=self._on_dev_reconnect,
@@ -504,6 +505,12 @@ class PortSetTab:
         self._dev_backoff.bind('<KeyRelease>', self.set_need_reinit)
         Tooltip(self._dev_backoff, self._get('t2e_dev_backoff_tip'))
         self._dev_backoff_state()
+        if device_model.GROUP_TCP in groups:
+            ttk.Label(row, text=self._get('t2e_tcp_connect')).grid(row=1, column=0, sticky='w', pady=(2, 0))
+            entry = ttk.Entry(row, width=5, textvariable=self._var('tcp_connect', tk.StringVar, form['tcp_connect']))
+            entry.grid(row=1, column=1, sticky='w', pady=(2, 0))
+            entry.bind('<KeyRelease>', self.set_need_reinit)
+            Tooltip(entry, self._get('t2e_tcp_connect_tip'))
         return row
 
     def _build_tnc_probe(self, parent):
@@ -1275,8 +1282,9 @@ class PortSetTab:
                      'tnc_store_ok'):
             if name in self._vars:
                 device[name] = bool(self._vars[name].get())
-        if 'dev_backoff' in self._vars:
-            device['dev_backoff'] = self._vars['dev_backoff'].get()
+        for name in ('dev_backoff', 'tcp_connect'):
+            if name in self._vars:
+                device[name] = self._vars[name].get()
         link = self._link_form()
         for field, _key in link_model.BOOL_FIELDS:
             if field in self._vars:
