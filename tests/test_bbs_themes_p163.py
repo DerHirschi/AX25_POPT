@@ -107,6 +107,9 @@ class Assign(unittest.TestCase):
         self.assertEqual(a.theme_of('DXNEWS'), 'C')
         self.assertEqual(a.theme_of('QTC'), 'DIVERS')
         self.assertTrue(a.is_assigned('DXNEWS'))
+        b = th.Assignment(cfg({'id': 'X', 'match': ['QRP', '@LOCAL']}, {'id': 'Y', 'match': ['QRP', 'TEST']}, DIV),
+                          local=['TEST'])
+        self.assertEqual((b.theme_of('QRP'), b.theme_of('TEST')), ('X', 'X'), 'the same rubric twice: the first')
         self.assertFalse(a.is_assigned('QTC'))
 
     def test_local_entry(self):
