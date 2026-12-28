@@ -15,6 +15,7 @@ from unittest import mock
 
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
+from fit_themes import each_theme
 
 FACTORS = (1.0, 1.1)
 LANGS = range(len(LANG_IND))
@@ -122,7 +123,6 @@ class TestPlannerAllLanguages(unittest.TestCase):
 
 # ---------------------------------------------------------------------- Security Center, own calls
 from tests import test_security_owncalls_tab as _oc  # noqa: E402  (module: its TestCase is not collected twice)
-from fit_themes import each_theme  # noqa: E402
 
 
 class TestOwnCallsAllLanguages(_oc.TestOwnCallsWindow):
