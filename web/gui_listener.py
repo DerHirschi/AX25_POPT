@@ -44,7 +44,7 @@ from web.web_cfg import clean_area_cfg, gui_plain, is_loopback, start_problem, u
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
-POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up')
+POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up', 'part')
 GET_WAYS = ('events',)
 
 
@@ -208,6 +208,8 @@ class GuiListener(WebListener):
     def api(self):
         if self._api is None:
             from core.ui_port.net.api import GuiApi
+            from core.ui_port.net import transfers
+            transfers.set_result_max(self.cfg.get('result_max', transfers.RESULT_MAX_DEFAULT))     # §5.3, clamped
             self._api = GuiApi(self.core, tls=self.secure, clear_net=self.plain, secrets_plain=secrets_plain_on,
                                idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'], max_gui=self.cfg['max_gui'])
         if getattr(self._api, 'drop_conn', None) is None:

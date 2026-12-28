@@ -67,7 +67,7 @@ class _Slots:
 
 class ClientRecord:
     __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_lock', '_rate', '_burst', 'step_up_until', 'peer',
-                 'plain')
+                 'plain', 'result_max')
 
     def __init__(self, client_id: str, origin: str, role: str, account: str = '', slots=None):
         self.id, self.origin, self.role = client_id, origin, role
@@ -77,6 +77,7 @@ class ClientRecord:
         # PRIO 137: may this login's transport carry what an admin sees unredacted (secret_gate.standing): True or a
         # callable the listener sets for an admin login (TLS / loopback, or N201 secrets_plain); None: never
         self.plain = None
+        self.result_max = None          # fern_gui.md §5.3: a login with caps 'parts' takes slow results up to this
         self._slots = slots if slots is not None else _Slots()
         self._rate, self._burst = _RATES[origin]
         with _SLOTS_LOCK:

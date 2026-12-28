@@ -46,6 +46,20 @@ def note(where: str, name: str, size: int, limit: int = ANSWER_BYTES):
                   f"refused, the connection stays")
 
 
+def is_query_job(name) -> bool:
+    """ a slow query's job name ('<client>:?<query>:<n>', core/ui_port/queries._run_slow); else a command """
+    return isinstance(name, str) and ':?' in name
+
+
+def result_lost(fields: dict, why: str) -> dict:
+    """ the job_done fields in place of a result that does not reach the client (PLAN-PROTOKOLL>CORE-2 M1): a
+        query fails (asking again is harmless); a command ran - ok and error stay as they were, result_lost says
+        why its result is missing (never ok False: the GUI would offer to send it again, §5.2a) """
+    if is_query_job(fields.get('name')):
+        return {'ok': False, 'error': why, 'result': None}
+    return {'ok': fields.get('ok') is True, 'error': fields.get('error') or '', 'result': None, 'result_lost': why}
+
+
 def stand_in(event: dict, size: int) -> dict:
     """ the event in place of one that is over EVENTS_BYTES alone (same seq) """
     fields = event.get('f') if isinstance(event.get('f'), dict) else {}
@@ -53,7 +67,7 @@ def stand_in(event: dict, size: int) -> dict:
     note('event', kind if fields.get('name') is None else f'{kind}:{fields.get("name")}', size, EVENTS_BYTES)
     if kind == 'job_done':
         out = {k: fields[k] for k in ('name', 'id', 'tag') if k in fields}
-        out.update(ok=False, error=too_large_text(fields.get('name') or kind, size, EVENTS_BYTES), result=None)
+        out.update(result_lost(fields, too_large_text(fields.get('name') or kind, size, EVENTS_BYTES)))
         return {'seq': event.get('seq'), 'kind': 'job_done', 'f': out}
     return {'seq': event.get('seq'), 'kind': 'resync', 'f': {'dropped': 1}}
 

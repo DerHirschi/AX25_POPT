@@ -71,6 +71,10 @@ Off by default, 127.0.0.1; another address only with TLS (allow_plain and behind
                     Switched only here at the core's computer: from the net neither on nor off
                     (core/ui_port/net_admin.gui_change), an import keeps the local value (cfg_transfer)
 
+    result_max      fern_gui.md §5.3 (R75): the largest result a remote GUI gets in parts, bytes; default 16 MiB,
+                    at most 64 MiB (a higher value becomes 64 MiB), below 256 KiB the default. Above it 'result too
+                    large'
+
 Unknown keys are kept; invalid values fall back to the default.
 """
 import copy
@@ -94,7 +98,7 @@ _AREA_DEFAULTS = {
     # remote GUI login ends after idle_s without a request (and after max_s in any case) - idle_s alone counts.
     'gui': dict(enabled=False, host=LOOPBACK_HOST, port=10083, idle_minutes=15, max_gui=3, max_unauth=2, login_deadline_s=10.0,
                 idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0,
-                step_up=False, remote_system=False, secrets_plain=False),
+                step_up=False, remote_system=False, secrets_plain=False, result_max=16 * 1024 * 1024),
 }
 GUI_FORCED = dict(allow_plain=False, behind_proxy=False)     # never for the gui listener (Security MUSS 2 to S3.0)
 GUI_RANGES = {
@@ -107,8 +111,9 @@ GUI_RANGES = {
     'max_body': (1024, 256 * 1024),
     'max_conn': (1, 32),                # R68 (Security KANN): fewer than a browser area (1..256)
     'max_conn_ip': (1, 16),             # ... (1..64)
+    'result_max': (256 * 1024, 64 * 1024 * 1024),   # fern_gui.md §5.3: the largest result in parts
 }
-GUI_CLAMPED = ('max_conn', 'max_conn_ip')   # a stored value above the limit becomes the limit, not the default
+GUI_CLAMPED = ('max_conn', 'max_conn_ip', 'result_max')  # a value above the limit becomes the limit, not the default
 _clamp_said = set()                 # (key, value) already logged: the config is normalized on every read
 
 _COMMON_DEFAULTS = dict(

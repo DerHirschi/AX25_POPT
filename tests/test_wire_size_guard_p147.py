@@ -180,7 +180,7 @@ class TestEventsByBytes(unittest.TestCase):
 
     def test_one_oversized_event_gets_a_stand_in(self):
         huge = 'y' * wire.MAX_TEXT_BYTES
-        st = self.stream([('notice', {'text': 'a'}), ('job_done', {'name': 'zz.q', 'id': 7, 'tag': 'net1',
+        st = self.stream([('notice', {'text': 'a'}), ('job_done', {'name': 'net1:?zz.q:1', 'id': 7, 'tag': 'net1',
                                                                     'ok': True, 'result': huge}),
                           ('notice', {'text': huge}), ('notice', {'text': 'b'})])
         with self.assertLogs('PoPT', 'WARNING') as logs:
@@ -195,6 +195,7 @@ class TestEventsByBytes(unittest.TestCase):
         kinds = [e['kind'] for e in third['events']]
         self.assertEqual(kinds, ['resync', 'notice'])
         self.assertTrue(any('result too large' in line and 'zz.q' in line for line in logs.output))
+        # (a command's job_done keeps ok - test_gui_parts_p147 TestEvents)
         for answer in (first, second, third):
             self.assertLessEqual(size_guard.wire_size(answer), wire.MAX_TEXT_BYTES)
 
@@ -227,6 +228,8 @@ class TestWireResponse(unittest.TestCase):
 class TestOverTheLine(unittest.TestCase):
     """ real GuiListener + NetClient (loopback), an operator """
     def setUp(self):
+        from cfg.log_helpers import _THROTTLE
+        _THROTTLE.reset()                   # the 'too large' lines are throttled per name across tests
         from test_gui_listener_loopback_r66 import Env
         self.env = Env('run')
         self.env.setUp()
@@ -236,6 +239,12 @@ class TestOverTheLine(unittest.TestCase):
         self.addCleanup(QUERIES.pop, 'zzgui.big', None)
 
     def client(self):
+        """ an older client without caps 'parts' (fern_gui.md §5.3: the newer one fetches large results in parts,
+        test_gui_parts_p147) """
+        from core.ui_port.net import assemble
+        p = mock.patch.object(assemble, 'CAP', 'none')
+        p.start()
+        self.addCleanup(p.stop)
         from core.ui_port.net.client import NetClient
         from test_gui_listener_loopback_r66 import LOCAL
         from test_gui_net_api_r66 import PW

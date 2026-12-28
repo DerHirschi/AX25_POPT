@@ -368,13 +368,15 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     def job():
         if deliver is None:
             try:
-                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound)
+                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound,
+                               limit=_limit_of(rec))
                 _still_allowed(core, rec, q)
                 return value
             finally:
                 end(True, '', None)
         try:
-            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound)
+            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound,
+                           limit=_limit_of(rec))
         except JobFailed as ex:
             end(False, str(ex), None)
         except Exception as ex:         # local: the text as for a failed job (for the sysop)
@@ -506,7 +508,7 @@ def _run_slow(core, origin, rec, q, args, gate=None) -> int:
     def job():
         try:
             value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args), gate),
-                           _wire_bound(q, origin))
+                           _wire_bound(q, origin), limit=_limit_of(rec))
             if origin != 'local':
                 _still_allowed(core, rec, q)    # SECURITY>CORE-49: the rights at the result, not only at the start
             return value
@@ -563,19 +565,29 @@ def _wire_bound(q, origin) -> bool:
     return not (origin == 'local' and getattr(q, 'local_only', False))
 
 
-def _sized(name, value, bound: bool = True):
-    """ the answer, if its wire form fits into RESULT_MAX_BYTES - else JobFailed (no partial answer); bound False:
-    as it is (_wire_bound) """
+def _limit_of(rec) -> int:
+    """ fern_gui.md §5.3: a remote login that fetches large results in parts takes a slow result up to its
+    result_max (set by the listener at the login); everyone else RESULT_MAX_BYTES """
+    got = getattr(rec, 'result_max', None)
+    if isinstance(got, bool) or not isinstance(got, int) or got <= RESULT_MAX_BYTES:
+        return RESULT_MAX_BYTES
+    return got
+
+
+def _sized(name, value, bound: bool = True, limit=None):
+    """ the answer, if its wire form fits into limit (RESULT_MAX_BYTES) - else JobFailed (no partial answer);
+    bound False: as it is (_wire_bound) """
     if not bound:
         return value
     from core.ui_port import wire
+    limit = RESULT_MAX_BYTES if limit is None else limit
     size = len(wire.dumps(value).encode('utf-8'))
-    if size > RESULT_MAX_BYTES:
+    if size > limit:
         # KOORDINATION P131: every 'result too large' in the log (name and size), once a minute per name - the
         # callers gave it to the client only, the routing window dropped it without a word
         log_throttled(logger, logging.WARNING, ('ui_result_too_large', name),
-                      f"UI queries: '{name}' result too large ({size} bytes, at most {RESULT_MAX_BYTES})")
-        raise JobFailed(f'{name}: result too large ({size} bytes, at most {RESULT_MAX_BYTES})')
+                      f"UI queries: '{name}' result too large ({size} bytes, at most {limit})")
+        raise JobFailed(f'{name}: result too large ({size} bytes, at most {limit})')
     return value
 
 

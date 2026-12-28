@@ -38,7 +38,13 @@ class Unavailable(GuiError):
     status = 503
 
 
-ERROR_CLASSES = (AuthFailed, ProtocolMismatch, WireError, TooLarge, Refused, Unavailable)
+class Gone(GuiError):
+    """ §5.3: the transfer of a large result is unknown, gone (end, timeout, rights) or of another login; 410,
+    not 404: a client tells it from an unknown way (PLAN-PROTOKOLL>CORE-2 S6) """
+    status = 410
+
+
+ERROR_CLASSES = (AuthFailed, ProtocolMismatch, WireError, TooLarge, Refused, Unavailable, Gone)
 
 # the one text of every failed login (§4.1): the same whatever the reason
 LOGIN_FAILED = 'login failed'

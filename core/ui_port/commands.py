@@ -504,7 +504,7 @@ def _net_guard(name, fnc):
     return run
 
 
-def _with_result(name: str, fnc, net: bool = False, gate=None):
+def _with_result(name: str, fnc, net: bool = False, gate=None, limit=None):
     """ the command's return value as plain data that fits into one wire message (JobFailed else); for a network
     client redacted (421: leaks.redact_result), with a granted reveal (S4) gate.out """
     def run():
@@ -512,7 +512,7 @@ def _with_result(name: str, fnc, net: bool = False, gate=None):
         value = plain(fnc())
         if net:
             value = gate.out(value) if gate is not None else leaks.redact_result(value)
-        return _sized(name, value)
+        return _sized(name, value, limit=limit)
     return run
 
 
@@ -604,7 +604,8 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
     fnc = _as_origin(fnc, origin)
     if cmd.result:
-        fnc = _with_result(cmd.name, fnc, net=origin != 'local', gate=gate)
+        from core.ui_port.queries import _limit_of
+        fnc = _with_result(cmd.name, fnc, net=origin != 'local', gate=gate, limit=_limit_of(rec))
     if on_end is not None:
         fnc = _with_end(fnc, on_end, cmd.result)
     fnc.secret = gate is not None       # S4: job_done carries secret=True (never cached or logged by the client)

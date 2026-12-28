@@ -25,7 +25,7 @@ from cfg.logger_config import logger
 from core.ui_port.clients import registry
 from core.ui_port.events import QUEUE_MAX
 from core.ui_port.net import BUNDLE_S, TAIL_S, WAIT_DEFAULT_S, WAIT_MAX_S, WAIT_MIN_S
-from core.ui_port.net.size_guard import cut_events
+from core.ui_port.net.size_guard import cut_events, result_lost
 from core.ui_port.roles import rank
 
 URGENT = frozenset(('job_done', 'resync'))
@@ -128,7 +128,18 @@ class EventStream:
         if sub is not None and sub.has_work():
             sub.drain()
 
+    shape = None        # §5.3: shape(kind, fields) -> (kind, fields), set by GuiApi for a login with caps 'parts'
+
     def _on_event(self, kind: str, fields: dict):
+        shape = self.shape
+        if shape is not None:
+            try:
+                kind, fields = shape(kind, fields)      # once, before the tail: a repeat gets the same transfer
+            except Exception:       # noqa: BLE001  never a large result unshaped: a job_done fails, others as they are
+                log_throttled(logger, logging.ERROR, ('gui_stream_shape', kind), 'GUI stream: shape failed',
+                              exc_info=True)
+                if kind == 'job_done' and isinstance(fields, dict) and fields.get('result') is not None:
+                    fields = dict(fields, **result_lost(fields, 'result not delivered'))
         with self._cond:
             if self.closed:
                 return

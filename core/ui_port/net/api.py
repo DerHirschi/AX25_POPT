@@ -46,14 +46,14 @@ import threading
 
 from cfg.log_helpers import Throttle, log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
-from core.ui_port import commands, net_admin, queries
+from core.ui_port import commands, net_admin, queries, wire
 from core.ui_port.client import NetSession
 from core.ui_port.commands import CommandRefused
 from core.ui_port.jobs import JobFailed
 from core.ui_port.net import MAX_GUI, PROTO, PROTOS
 from core.ui_port.net.errors import (LOGIN_FAILED, AuthFailed, GuiError, ProtocolMismatch, Refused,
                                      Unavailable, WireError)
-from core.ui_port.net import size_guard
+from core.ui_port.net import size_guard, transfers
 from core.ui_port.net.stream import Collector, EventStream
 from core.ui_port.net.tokens import TokenStore
 from core.ui_port.queries import QueryRefused, QueryTimeout
@@ -62,7 +62,7 @@ CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?\Z')
 MAX_PASSWORD = 256
 MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
-WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up')
+WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up', 'part')
 SECRET_NO_TLS = 'secrets are shown only over TLS: this remote GUI listener runs without TLS (home network)'
 RESUME_FAILED = 'resume not possible, log in again'     # TB-FG-2: the one answer to every failed resume
 RESUME_WHY = ('unknown', 'ended', 'reused', 'tls', 'ip', 'bound', 'waiting', 'idle', 'max_age', 'account_changed',
@@ -215,6 +215,10 @@ class GuiApi:
             kw['clock'] = clock
         if resume_s is not None:
             kw['resume_s'] = resume_s
+        self.transfers = transfers.TransferStore(clock=clock)     # §5.3 large results in parts
+        # client ids of the logins with caps 'parts' - the owner of their transfers: it stays over a resume
+        # (TB-FG-2), the token does not
+        self._parts = set()
         self.store = TokenStore(max_gui=max_gui, validate=self._validate, on_end=self._on_end,
                                 on_misuse=self._on_misuse, on_drop=self._on_drop, **kw)
         self.drop_conn = None       # TB-FG-2: the listener's drop_conn(conn_key) closes a taken-over connection
@@ -298,6 +302,8 @@ class GuiApi:
         return ''
 
     def _on_end(self, login, why):
+        self.transfers.drop_login(login.client_id)         # §5.3: its large results go with it, at once
+        self._parts.discard(login.client_id)
         stream, login.stream = login.stream, None
         if stream is not None:
             stream.close()
@@ -415,6 +421,9 @@ class GuiApi:
         login.stream = stream
         login.tls = self.tls
         resume = self.store.new_resume(login)
+        caps = body.get('caps')
+        if isinstance(caps, list) and transfers.CAP in caps:
+            self._use_parts(login, stream)
         if replaces:
             self._notice_replaced(call, ip)
         self._report(ip, 'login_ok', call=call)
@@ -428,7 +437,7 @@ class GuiApi:
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
                 'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
                 'queries': _query_names(role), 'commands': _command_names(role),
-                'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0}
+                'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0, **self._caps_of()}
 
     # ------------------------------------------------------------------ resume (TB-FG-2)
     def resume(self, body, conn_key, ip: str) -> tuple:
@@ -483,6 +492,11 @@ class GuiApi:
         finally:
             if old_stream is not None:
                 old_stream.close()      # SOLL 1: what waited for the old connections is gone: the client resyncs
+        if login.client_id in self._parts:
+            # §5.3 with TB-FG-2: the client resyncs - its open transfers go (a part asked again: Gone, it asks the
+            # query again); the new stream shapes job_done as the old one did
+            self.transfers.drop_login(login.client_id)
+            self._use_parts(login, login.stream)
         try:
             from core.ui_port.clients import registry
             rec = registry(self.core).get(login.client_id)
@@ -502,7 +516,8 @@ class GuiApi:
         return {'token': token, 'role': role, 'client_id': login.client_id, 'proto': chosen, 'ticket': ticket,
                 'resume': secret, 'resume_s': int(self.store.resume_s), 'resync': True,
                 'idle_s': int(self.store.idle_s), 'max_s': int(self.store.max_s), 'remote_system': _remote_system(),
-                'queries': _query_names(role), 'commands': _command_names(role)}
+                'queries': _query_names(role), 'commands': _command_names(role),
+                **(self._caps_of() if login.client_id in self._parts else {})}
 
     def _notice_resume_misuse(self, ip, why):
         """ CORE>WEB-12 SOLL 1, SECURITY>WEB-83 KANN 1: a used secret again, or the right one on the wrong way -
@@ -564,6 +579,8 @@ class GuiApi:
             return {'ok': True}
         if way == 'step_up':
             return self._step_up(login, body, ip)
+        if way == 'part':
+            return self._part(login, body)
         name, args = body.get('name'), body.get('args', {})
         if not isinstance(name, str) or not name or len(name) > MAX_NAME:
             raise (QueryRefused if way == 'query' else CommandRefused)('a name is needed')
@@ -592,7 +609,8 @@ class GuiApi:
             if kind == 'value':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return _secret({'ok': True, 'value': value, 'version': version}, reveal or self._shown_plain(session))
+                return self._sized_answer(login, name, _secret({'ok': True, 'value': value, 'version': version},
+                                                               reveal or self._shown_plain(session)))
             return {'ok': True, 'job_id': value}        # job_done carries secret (core)
         if way == 'query':
             value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id,
@@ -601,10 +619,12 @@ class GuiApi:
             if q is not None and q.kind == 'snapshot':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return _secret({'ok': True, 'value': value, 'version': version}, reveal or self._shown_plain(session))
+                return self._sized_answer(login, name, _secret({'ok': True, 'value': value, 'version': version},
+                                                               reveal or self._shown_plain(session)))
             if q is not None and q.slow:
                 return {'ok': True, 'job_id': value}
-            return _secret({'ok': True, 'value': value}, reveal or self._shown_plain(session))
+            return self._sized_answer(login, name, _secret({'ok': True, 'value': value},
+                                                           reveal or self._shown_plain(session)))
         job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id,
                                    reveal=reveal)
         return {'ok': True, 'job_id': job_id}
@@ -641,6 +661,106 @@ class GuiApi:
         """ PRIO 137 (secret_gate.standing): may this listener carry what an admin sees unredacted - TLS or
         loopback (no clear_net), or the local switch N201 'secrets without TLS' on. Never raises """
         return (not self.clear_net) or self._secrets_plain()
+
+    # ------------------------------------------------------------------ §5.3 large results in parts
+    def _sized_answer(self, login, name, answer) -> dict:
+        """ a query answer whose value is over PART_BYTES in the wire form: a transfer for a login with caps
+            'parts' (part 0 in place of value), JobFailed 'too large for this client' for one without when it
+            would not fit a wire message; anything else as it is """
+        if 'value' not in answer:
+            return answer
+        try:
+            text = wire.dumps(answer['value']).encode('utf-8')
+        except (TypeError, ValueError):
+            return answer               # the listener answers 'no wire data' as before
+        size = len(text)
+        if size <= transfers.PART_BYTES:
+            return answer
+        if login.client_id not in self._parts:
+            if size + 4096 <= size_guard.ANSWER_BYTES:
+                return answer
+            size_guard.note('query', name, size)
+            raise JobFailed(transfers.too_large_text(name, size, size_guard.ANSWER_BYTES, for_client=True))
+        try:
+            meta, part0 = self.transfers.offer(login.client_id, name, text, secret=answer.get('secret') is True)
+        except JobFailed:
+            size_guard.note('query', name, size, transfers.result_max())
+            raise
+        out = {k: v for k, v in answer.items() if k != 'value'}
+        out['transfer'], out['part'] = meta, {'n': 0, 'data': part0}
+        return out
+
+    @staticmethod
+    def _caps_of() -> dict:
+        """ the login answer's offer of §5.3 (also in a resume answer: the client keeps or drops its caps) """
+        return {'caps': [transfers.CAP], 'parts': {'part_bytes': transfers.PART_BYTES,
+                                                   'result_max': transfers.result_max()}}
+
+    def _use_parts(self, login, stream):
+        """ caps 'parts' at the login (and again on the new stream of a resume): answers and job_done over
+            PART_BYTES become transfers, slow results may reach result_max (queries._limit_of reads the record) """
+        owner = login.client_id
+        self._parts.add(owner)
+        stream.shape = lambda kind, fields: self._shape_event(owner, kind, fields)
+        try:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(login.client_id)
+            if rec is not None:
+                rec.result_max = transfers.result_max()
+        except Exception as ex:     # noqa: BLE001 - slow results then stay at RESULT_MAX_BYTES; the login goes on
+            log_throttled(logger, logging.WARNING, ('gui_parts_rec', ex.__class__.__name__),
+                          f'GUI listener: result_max not handed to the core ({ex.__class__.__name__})')
+
+    def _shape_event(self, owner, kind, fields):
+        """ EventStream.shape of a login with caps 'parts': a job_done whose result is over PART_BYTES carries a
+            transfer instead (the client pulls all parts); over result_max or no room: ok False with the reason """
+        if kind != 'job_done' or not isinstance(fields, dict) or fields.get('result') is None:
+            return kind, fields
+        try:
+            text = wire.dumps(fields['result']).encode('utf-8')
+        except (TypeError, ValueError):
+            return kind, fields
+        if len(text) <= transfers.PART_BYTES:
+            return kind, fields
+        out = {k: v for k, v in fields.items() if k != 'result'}
+        name = str(fields.get('name') or 'job_done')
+        try:
+            out['transfer'], _part0 = self.transfers.offer(owner, name, text, secret=fields.get('secret') is True,
+                                                        served=False)
+        except JobFailed as ex:
+            size_guard.note('job_done', name, len(text), transfers.result_max())
+            out.update(size_guard.result_lost(fields, str(ex)))
+        return kind, out
+
+    @staticmethod
+    def _may_name(login, name) -> bool:
+        """ before each part (§5.3): the login still there and its role still covering the query or command (a job
+            name '<client>:?<query>:<n>' or '<client>:<command>', or a plain query name) """
+        if login.ended or not isinstance(name, str):
+            return False
+        if ':?' in name:
+            name = name.split(':?', 1)[1].rsplit(':', 1)[0]
+        elif name not in queries.QUERIES and ':' in name:
+            name = name.split(':', 2)[1]        # '<client>:<command>[:<target>]' (commands.Command.job_name)
+        q = queries.QUERIES.get(name)
+        entry = q or commands.COMMANDS.get(name)
+        if entry is None:
+            return False
+        if commands.role_rank(login.role) < commands.role_rank(entry.role):
+            return False
+        return not (q is not None and queries._net_refused(q, 'net', login.role))
+
+    def _part(self, login, body) -> dict:
+        tid = body.get('transfer')
+        if body.get('cancel') is True:
+            self.transfers.cancel(login.client_id, tid)
+            return {'ok': True}
+        n = body.get('n')
+        data, of, secret = self.transfers.part(login.client_id, tid, n, may=lambda nm: self._may_name(login, nm))
+        out = {'ok': True, 'transfer': tid, 'n': n, 'of': of, 'data': data}
+        if secret:
+            out['secret'] = True
+        return out
 
     def _secrets_plain(self) -> bool:
         """ N201: the switch 'show secrets without TLS'; only exactly True counts, an error counts as off """
@@ -725,6 +845,7 @@ class GuiApi:
     def tick(self):
         """ about once a second (reaper): ends what is no longer good; "remote off" ends every login """
         self.store.sweep()
+        self.transfers.sweep()
 
     def conn_closed(self, conn_key):
         self.store.conn_closed(conn_key)
