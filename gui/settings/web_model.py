@@ -24,8 +24,9 @@ _HOST_PORT = re.compile(r'^(?P<name>[^:\s]+)(:(?P<port>\d{1,5}))?\Z')
 
 
 def text_of(pair, lang: int) -> str:
-    """ (DE, EN) of the schema: DE for language index 0, else EN. """
-    return pair[0] if lang == 0 else pair[1]
+    """ (DE, EN) of the schema in language lang: DE 0, EN 1, the other 9 from cfg/web_schema_tr (R78 B7) """
+    from cfg.web_schema_tr import text
+    return text(pair, lang)
 
 
 def fields(area: str) -> list:
