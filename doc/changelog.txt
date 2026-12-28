@@ -3297,7 +3297,8 @@ Fixes:
   eintreffende Entitäten- oder Ereignisliste alle Diagramme voll neu (bis ~0,4 s Stillstand je Mal).
 - Statistik: Große Antworten (Zeitreihe einer Tagesansicht mit vielen Ports, Stationsliste) kamen über die Fern-GUI
   nicht an (Verbindung verloren). Eine zu große Zeitreihe kommt jetzt eine Auflösung gröber (Minute → Stunde),
-  lange Listen werden geteilt und mit offset weiter abgefragt; jede Antwort bleibt unter 192 KiB.
+  lange Listen (Stationen, Zeitreihen, Tabellen) werden geteilt und mit offset weiter abgefragt; jede Antwort an
+  die Fern-GUI bleibt unter 144 KiB. Ein Weg mit dem Schnitt der Routen-Tabelle (rows_total).
 - AX.25-Kernel-Port: Der Hinweis zum Recht CAP_NET_RAW nannte setcap auf das System-Python. Jetzt: eigenes venv mit
   --copies, setcap nur auf dessen python, PoPT als normaler Benutzer. Neu: --add-port AX25KERNEL,ax0[,NAME] mit
   Warnung, wenn das Interface das Rufzeichen einer PoPT-Station hat.
