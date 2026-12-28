@@ -38,16 +38,12 @@ from gui.routing import stab_model
 from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
-WRAP_TABLE_TITLE = 200     # GUI-2-101: IP > static routes / ARP title beside its buttons (RU two lines)
-WRAP_NOIP = 130            # GUI-2-101: title of the 'no IP links' box (px)
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
 WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
 WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
-WRAP_AUDIT = 270           # px: route audit threshold names wrap (two group columns beside each other); GUI-2-101:
-#   240 left FR 11 px too high (awdark), 300 made FR/ES up to 22 px too wide (vps, +10 %)
-WRAP_STAB = 340            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK; GUI-2-101:
-#   300 left FR 27 px too high in awdark/awlight with 10 % wider fonts, ws)
+WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
+WRAP_STAB = 300            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 LOCAL_TYP_NEXT = {'L': 'L+', 'L+': 'L-', 'L-': 'L'}    # button 'Type L / L+ / L-' of the local stations
 WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
@@ -251,12 +247,11 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         self._params = {}
         # one column group each, the status beacon beside the TNN ones (B-0400, fit check 22.12.)
-        # GUI-2-101: boxes tighter (RU, 10 % wider fonts: 6 px too high in alt/classic)
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=(6, 3))
-        box.grid(row=0, column=0, rowspan=2, sticky='nw', padx=4, pady=2)
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
+        box.grid(row=0, column=0, rowspan=2, sticky='nw', padx=4, pady=4)
         self._param_rows(box, [p for p in PARAMS if p not in PARAMS_POPT])
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_popt'), padding=(6, 3))
-        box.grid(row=1, column=1, sticky='nw', padx=4, pady=2)
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_popt'), padding=6)
+        box.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
         self._param_rows(box, PARAMS_POPT, WRAP_POPT)
         self._build_beacon(frame)
 
@@ -294,7 +289,7 @@ class ConfigTab(ttk.Frame):
         for row, (key, text_key) in enumerate(params):
             low, high = PARAM_LIMITS[key]
             label = ttk.Label(box, text=s(text_key), wraplength=wrap, justify=tk.LEFT)
-            label.grid(row=row, column=0, sticky='w', padx=(2, 2))     # GUI-2-101: no row spacing (RU +10 %: 13 px)
+            label.grid(row=row, column=0, sticky='w', padx=(2, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
@@ -307,22 +302,15 @@ class ConfigTab(ttk.Frame):
         """Route audit thresholds (NETROM-92): connect paths left, NET/ROM and APRS beacons right."""
         s = self._getTabStr
         self._audit = {}                # threshold key -> StringVar
-        # GUI-2-101: the ⓘ in the title of the first right box - a grid row of its own above the boxes made the
-        # page 9..25 px too high (awdark/awlight; clam/FR with 10 % wider fonts)
+        info_icon(frame, s('rt_audit_hint')).grid(row=0, column=1, sticky='ne', padx=4, pady=(4, 0))
         places = ((1, 0, 2), (1, 1, 1), (2, 1, 1))     # (row, column, rowspan) per group
-        for index, ((group, keys), (row, col, span)) in enumerate(zip(am.GROUPS, places)):
-            if index == 1:
-                title = ttk.Frame(frame)
-                ttk.Label(title, text=s(group)).pack(side=tk.LEFT)
-                info_icon(title, s('rt_audit_hint')).pack(side=tk.LEFT, padx=(4, 0))
-                box = ttk.LabelFrame(frame, labelwidget=title, padding=(6, 3))
-            else:
-                box = ttk.LabelFrame(frame, text=s(group), padding=(6, 3))
-            box.grid(row=row, column=col, rowspan=span, sticky='nw', padx=4, pady=(0 if index == 2 else 2, 0))
+        for (group, keys), (row, col, span) in zip(am.GROUPS, places):
+            box = ttk.LabelFrame(frame, text=s(group), padding=6)
+            box.grid(row=row, column=col, rowspan=span, sticky='nw', padx=4, pady=4)
             for line, key in enumerate(keys):
                 low, high = am.LIMITS[key]
                 label = ttk.Label(box, text=s(am.label_key(key)), wraplength=WRAP_AUDIT, justify=tk.LEFT)
-                label.grid(row=line, column=0, sticky='w', padx=(2, 2))
+                label.grid(row=line, column=0, sticky='w', padx=(2, 2), pady=1)
                 var = tk.StringVar(self)
                 trace_owned(self, var, 'write', lambda *_a: self._mark())
                 spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=6)
@@ -339,10 +327,10 @@ class ConfigTab(ttk.Frame):
         saved with the routing config """
         s = self._getTabStr
         lang = POPT_CFG.get_guiCFG_language()
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(6, 0))
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=(6, 2))
         # under the threshold groups, two columns of five, rows without spacing (a third group column was too wide
         # at 1280x720; UK with 10 % wider fonts was 9 px too high with the spacing of the groups above)
-        box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4)       # GUI-2-101: no gap (FR, awdark, ws)
+        box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4, pady=(0, 2))
         self._stab_values = {}          # stability key -> StringVar
         half = (len(stab_model.VALUES) + 1) // 2
         for index, key in enumerate(stab_model.VALUES):
@@ -452,13 +440,12 @@ class ConfigTab(ttk.Frame):
     def _build_beacon(self, frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
         s = self._getTabStr
-        # GUI-2-101: tighter like the parameter boxes (RU, awdark/awlight, 10 % wider fonts: 14 px too high, ws)
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=(6, 3))
-        box.grid(row=0, column=1, sticky='nw', padx=4, pady=2)
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=6)
+        box.grid(row=0, column=1, sticky='nw', padx=4, pady=4)
         # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
         label = ttk.Label(box, text=s('rt_beacon_interval'))
-        label.grid(row=1, column=0, sticky='w', padx=2)
+        label.grid(row=1, column=0, sticky='w', padx=2, pady=1)
         self._beacon_interval = tk.StringVar(self)
         trace_owned(self, self._beacon_interval, 'write', lambda *_a: self._mark())
         spin = ttk.Spinbox(box, from_=low, to=high, increment=60, textvariable=self._beacon_interval, width=7)
@@ -466,9 +453,9 @@ class ConfigTab(ttk.Frame):
         ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
         param_tip(pt.BEACON_INTERVAL, label, spin)
         ports = ttk.Label(box, text=s('rt_beacon_ports'))
-        ports.grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        ports.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 1))
         # the hint behind ⓘ, in a column that is there anyway (user 22.12.: fits 1280x720 with wider fonts)
-        info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(2, 0))
+        info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_ports = {}         # port_id -> BooleanVar
         self._metric_ports = {}         # port_id -> BooleanVar (METRIC beacon, TNN BEACON metric 2)
@@ -529,19 +516,23 @@ class ConfigTab(ttk.Frame):
         trace_owned(self, self._my_ip, 'write', lambda *_a: self._mark())
         info_icon(own, s('rt_hint_my_ip')).grid(row=0, column=2, sticky='w')      # user 22.12.: hint behind ⓘ
 
-        # GUI-2-101: add / delete in the title line of the box, not in a row of their own, and 2 table rows at least
-        # (the tables grow with the window) - the left column was 5..40 px too high (awdark/awlight, RU +10 %)
-        routes = ttk.LabelFrame(left, labelwidget=self._titled_bar(left, s('rt_ip_static_routes'),
-                                                                   self._add_route, self._del_route), padding=4)
+        routes = ttk.LabelFrame(left, text=s('rt_ip_static_routes'), padding=4)
         routes.pack(fill=tk.BOTH, expand=True, pady=4)
-        self._routes = SortableTree(routes, ROUTE_COLUMNS, height=2)
+        bar = ttk.Frame(routes)
+        bar.pack(fill=tk.X)
+        ttk.Button(bar, text=s('rt_btn_add'), command=self._add_route).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_route).pack(side=tk.LEFT, padx=2)
+        self._routes = SortableTree(routes, ROUTE_COLUMNS, height=3)
         self._routes.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._routes, pt.ROUTE_COLUMN_KEYS)
 
-        arp = ttk.LabelFrame(left, labelwidget=self._titled_bar(left, s('rt_ip_static_arp'),
-                                                                self._add_arp, self._del_arp), padding=4)
+        arp = ttk.LabelFrame(left, text=s('rt_ip_static_arp'), padding=4)
         arp.pack(fill=tk.BOTH, expand=True)
-        self._arp = SortableTree(arp, ARP_COLUMNS, height=2)
+        bar = ttk.Frame(arp)
+        bar.pack(fill=tk.X)
+        ttk.Button(bar, text=s('rt_btn_add'), command=self._add_arp).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_arp).pack(side=tk.LEFT, padx=2)
+        self._arp = SortableTree(arp, ARP_COLUMNS, height=3)
         self._arp.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._arp, pt.ARP_COLUMN_KEYS)
         self._build_ip_servers(left)       # PRIO 105: the wide column; three servers a row (low screens)
@@ -560,7 +551,7 @@ class ConfigTab(ttk.Frame):
         param_tip(pt.ip_kernel_key('enabled'), k_on, k_text)
         self._k_dev, self._k_ip = tk.StringVar(self), tk.StringVar(self)
         for row, (key, text_key, var, width) in enumerate((('dev', 'rt_lbl_kernel_dev', self._k_dev, 10),
-                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 15)), start=1):
+                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 16)), start=1):
             label = ttk.Label(kernel, text=s(text_key))
             label.grid(row=row, column=0, sticky='w')
             entry = ttk.Entry(kernel, textvariable=var, width=width)
@@ -586,9 +577,7 @@ class ConfigTab(ttk.Frame):
             param_tip(pt.ip_limit_key(key), label, spin)
             self._limits[key] = var
 
-        # GUI-2-101: title wraps like the one below (ES: 16 px too wide, awdark, +10 %)
-        ports = ttk.LabelFrame(third, labelwidget=ttk.Label(third, text=s('rt_ip_ports'), wraplength=WRAP_NOIP,
-                                                            justify=tk.LEFT), padding=4)
+        ports = ttk.LabelFrame(third, text=s('rt_ip_ports'), padding=4)
         ports.pack(fill=tk.X)
         for col, (key, text) in enumerate((('ip', 'IP'), ('arp', 'ARP')), start=1):
             head = ttk.Label(ports, text=text)
@@ -605,36 +594,21 @@ class ConfigTab(ttk.Frame):
             self._port_vars[port_id] = (ip_var, arp_var)
 
 
-        # GUI-2-101: the title wraps - unwrapped it set the column width (DE: 8 px too wide, awdark, 10 % fonts)
-        noip = ttk.LabelFrame(third, labelwidget=ttk.Label(third, text=s('rt_ip_no_ip_links'), wraplength=WRAP_NOIP,
-                                                           justify=tk.LEFT), padding=4)
+        noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
         noip.pack(fill=tk.BOTH, expand=True, pady=4)
         info_icon(noip, s('rt_hint_no_ip_links')).pack(anchor='w')       # user 22.12.: hint behind ⓘ
-        # GUI-2-101: 12 characters, not Tk's 20 (a link call fits) - the page was 16..68 px too wide (vps, +10 %)
-        self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, width=12, exportselection=False)
+        self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, exportselection=False)
         self._noip.pack(fill=tk.BOTH, expand=True)
         param_tip(pt.IP_NO_IP_LINKS, self._noip)
         self._noip.bind('<<ListboxSelect>>', lambda _e: self._mark())
-
-    def _titled_bar(self, parent, title: str, add, delete) -> ttk.Frame:
-        """ GUI-2-101: title of a table box with its add / delete buttons in the same line (labelwidget) """
-        s = self._getTabStr
-        bar = ttk.Frame(parent)
-        ttk.Label(bar, text=title, wraplength=WRAP_TABLE_TITLE, justify=tk.LEFT).pack(side=tk.LEFT, padx=(0, 6))
-        ttk.Button(bar, text=s('rt_btn_add'), command=add).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text=s('rt_btn_delete'), command=delete).pack(side=tk.LEFT, padx=2)
-        return bar
 
     def _build_ip_servers(self, parent):
         """ PRIO 105 R71: servers also on the NET/ROM IP (host side of popt0) - a switch and a port each, the
         allowed sender nets; plain text over radio (warning), popt0 set up by root (hint) """
         s = self._getTabStr
-        # GUI-2-101: the ⓘ in the title, not in a column of its own (IP page 8..31 px too wide, awdark, +10 %)
-        title = ttk.Frame(parent)
-        ttk.Label(title, text=s('rt_ip_servers')).pack(side=tk.LEFT)
-        info_icon(title, s('rt_hint_ip_servers')).pack(side=tk.LEFT, padx=(4, 0))
-        box = ttk.LabelFrame(parent, labelwidget=title, padding=4)
+        box = ttk.LabelFrame(parent, text=s('rt_ip_servers'), padding=4)
         box.pack(fill=tk.X, pady=(4, 0))
+        info_icon(box, s('rt_hint_ip_servers')).grid(row=0, column=SERVERS_PER_ROW * 2, sticky='ne')
         box.columnconfigure(SERVERS_PER_ROW * 2, weight=1)
         self._srv_vars = {}
         self._srv_ax25 = {}         # FILETRANSFER>CORE-5: also over IP over AX.25 (servers[..]['ax25'])
@@ -660,7 +634,7 @@ class ConfigTab(ttk.Frame):
             cell = ttk.Frame(parent_box)
             cell.grid(row=row, column=col * 2 + 1, sticky='w', padx=(1, 2))     # the switch: 10 % fonts, 1280
             # an entry, not a spin box: 19 px less a server, the AX.25 switch fits (ES, 10 % fonts, 1280x720)
-            spin = ttk.Entry(cell, textvariable=port, width=5)     # GUI-2-101: 65535 has 5 digits
+            spin = ttk.Entry(cell, textvariable=port, width=6)
             spin.pack(side=tk.LEFT)
             way = ttk.Checkbutton(cell, text=AX25_LABEL, variable=ax25, command=self._mark)
             way.pack(side=tk.LEFT)
@@ -708,14 +682,9 @@ class ConfigTab(ttk.Frame):
         # applies it on the config load like ROUTING AUTO ON|OFF (auto links removed / refused links rechecked)
         self._auto_enabled = tk.BooleanVar(self)
         main = ttk.Checkbutton(frame, text=s('rt_auto_enabled'), variable=self._auto_enabled, command=self._mark)
-        # GUI-2-101: tighter spacing - with the stability box (PRIO 124) the page was 6..21 px too high
-        # (RU, 10 % wider fonts, clam/classic/awdark/awlight)
-        main.pack(anchor='w', padx=8, pady=(4, 0))
+        main.pack(anchor='w', padx=8, pady=(8, 0))
         param_tip(pt.auto_key('enabled'), main)
-        # GUI-2-101: wraps at the page width, not at 760 px - a line less in RU (18 px too high, awdark, +10 %)
-        hint = ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT)
-        hint.pack(fill=tk.X, anchor='w', padx=8, pady=(2, 2))
-        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(400, e.width - 4)), add='+')
+        ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT).pack(anchor='w', padx=8, pady=(4, 4))
         row = ttk.Frame(frame)
         row.pack(fill=tk.X, anchor='nw', padx=4)
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
@@ -747,14 +716,14 @@ class ConfigTab(ttk.Frame):
             self._auto_holds[port_id] = hold
         column = ttk.Frame(row)
         column.pack(side=tk.LEFT, anchor='n', padx=8)
-        limits = ttk.LabelFrame(column, text=s('rt_auto_filter'), padding=(6, 3))
+        limits = ttk.LabelFrame(column, text=s('rt_auto_filter'), padding=6)
         limits.pack(side=tk.TOP, fill=tk.X)
         self._build_stability(column)       # PRIO 124: routing as a whole, not a part of every sub tab
         self._auto_vals = {}
         for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
             label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
-            label.grid(row=index, column=0, sticky='w')
+            label.grid(row=index, column=0, sticky='w', pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7)
@@ -764,7 +733,7 @@ class ConfigTab(ttk.Frame):
             self._auto_vals[key] = var
         self._auto_unknown = tk.BooleanVar(self)
         unknown = ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown, command=self._mark)
-        unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
         param_tip(pt.auto_key('unknown'), unknown)
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
@@ -779,7 +748,7 @@ class ConfigTab(ttk.Frame):
         self._auto_loc = ttk.Label(limits, wraplength=WRAP_AUTO, justify=tk.LEFT,
                                    text=s('rt_auto_locator').format(loc=locator) if locator
                                    else s('rt_auto_no_locator'))
-        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(1, 0))
+        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(3, 0))
         if not locator:
             self._auto_loc.configure(foreground=palette(self)['wait'])
 
