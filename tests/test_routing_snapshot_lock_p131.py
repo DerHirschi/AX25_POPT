@@ -3,7 +3,6 @@ O(nodes x links)), and the worker builds its snapshot after its round, the node 
 
 Against a plain reference (every node against every link, as before) the content stays the same, field by
 field; another thread gets the lock while a large snapshot is built."""
-import logging
 import random
 import threading
 import time
@@ -11,11 +10,10 @@ import unittest
 from unittest import mock
 
 import cli  # noqa: F401  (path set-up as in the other routing tests)
+from cfg.logger_config import logger
 from core.routing.engine import SNAP_PARTS
 from core.routing.routing_db import DG, LEARN
 from routing_shape import make_engine, publish
-
-LOG = logging.getLogger('PoPT test')
 
 WAIT_MAX_S = 2.0        # longest wait of another thread for db.lock during a x20 snapshot (before: ~1 s on a PC)
 
@@ -129,7 +127,7 @@ class LockFreeBetween(unittest.TestCase):
         took = [publish(eng) for _ in range(3)]
         stop.set()
         th.join(5)
-        LOG.info(f'SCALE x20 lock: publish {min(took):.3f}-{max(took):.3f} s, longest wait of another '
+        logger.info(f'SCALE x20 lock: publish {min(took):.3f}-{max(took):.3f} s, longest wait of another '
                  f'thread {max(waits):.3f} s ({len(waits)} probes)')
         self.assertGreater(len(waits), 3)
         self.assertLess(max(waits), WAIT_MAX_S)
