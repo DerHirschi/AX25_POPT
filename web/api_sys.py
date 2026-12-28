@@ -15,6 +15,8 @@ web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request 
 most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
 Every role of GUI_ROLES may read in stage A, except sections with a least role (rights: admin) and BBS parts
 with a higher role in the ROLES table of DEV-BBS (403 'role'); nothing here writes.
+W1 (PRIO 100, web/sys_bridge.py): /api/ui/query, /api/ui/events, /api/ui/views read through the facade of the remote
+GUI (core/ui_port GuiApi, origin net); the login logs in there too, logout and a new login end that login.
 Stage B (web/sys_actions.py): POST /api/act/<name> only for registered actions and with the GUI switch
 web.sys.sys_actions (B2: bbs_hold_release, admin). /api/me lists the actions the role may use now.
 """
@@ -56,6 +58,9 @@ class SysApi:
         # stage B (sketch §4, §10): the frame for actions - routes only for registered actions, all off by default
         from web.sys_actions import install_actions
         self.actions = install_actions(self)
+        # W1 (PRIO 100): the bridge to the facade of the remote GUI (web/sys_bridge.py)
+        from web.sys_bridge import install_bridge
+        self.bridge = install_bridge(self, getattr(self.facade, 'core', None))
 
     @staticmethod
     def _short_password(account, password) -> bool:
@@ -80,6 +85,7 @@ class SysApi:
             return error_response(503)
         if result != RESULT_OK:
             return error_response(401)
+        self.bridge.close(req.session, req.ip)          # W1: the old session's facade login ends with it
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_SYSOP, req.ip)
         self.listener.security.audit('login', account.call, req.ip)
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
@@ -87,14 +93,17 @@ class SysApi:
         sess.data['rlock_gen'] = lock_generation()
         sess.data['auth_at'] = time.monotonic()        # the sudo window of stage B starts with the login (§10 4)
         short = self._short_password(account, password)
+        facade = self.bridge.open(sess, account.call, password, req.ip)     # W1; False: views not available
         password = None
-        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf, 'pw_short': short},
+        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf, 'pw_short': short,
+                              'facade': facade},
                              headers=[self.listener.cookie_header(token)])
 
     def logout(self, req):
         sess = req.session
         if sess is not None and sess.user:
             self.listener.security.audit('logout', sess.user, req.ip)
+        self.bridge.close(sess, req.ip)
         self.listener.sessions.drop(req.cookie)
         return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
 

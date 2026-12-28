@@ -43,6 +43,7 @@ from web.static_files import load_area
 from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
+POLL_POSTS = frozenset(('/api/ui/query',))     # POST reads that may say X-Poll (System-Web W1, PRIO 100)
 REAPER_INTERVAL = 0.2
 TICK_INTERVAL = 1.0                 # tick_hooks of the area APIs (converse: idle members, ended sessions)
 SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
@@ -849,8 +850,9 @@ class WebListener:
             return error_response(404)
         req.cookie = self._cookie(req.headers)
         # a background poll of the page (X-Poll: 1, only on GET) is no activity: an open tab nobody uses ends
-        # by the idle timeout, not only after abs_hours (hunt R42 W-H4)
-        touch = not (req.method in ('GET', 'HEAD') and req.headers.get('X-Poll') == '1')
+        # by the idle timeout, not only after abs_hours (hunt R42 W-H4); also the reads of System-Web W1, which
+        # are POSTs (PRIO 100: POST /api/ui/query) - only fewer touches, never more rights
+        touch = not ((req.method in ('GET', 'HEAD') or req.path in POLL_POSTS) and req.headers.get('X-Poll') == '1')
         req.session = self.sessions.get(req.cookie, touch) if req.cookie else None
         if req.method in ('POST', 'DELETE') and not self.origin_allowed(req.headers):
             return error_response(403, 'origin')

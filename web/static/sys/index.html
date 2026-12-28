@@ -51,6 +51,8 @@
         <button type="button" data-v="rules"><span class="i">⚙</span>Regeln<span class="n" id="n-rules"></span></button>
         <h3>Diagnose</h3>
         <button type="button" data-v="log"><span class="i">≣</span>Protokoll<span class="grow"></span></button>
+        <!-- W1 (PRIO 100): the views of the facade this login may open (GET /api/ui/views), built by sys.js -->
+        <div id="nav-ui" hidden></div>
       </nav>
       <p class="foot mute"><span id="mode-note">Nur lesen.</span><br>Daten: alle 5 s.</p>
     </aside>
@@ -195,6 +197,13 @@
           <button type="button" id="log-pause" class="hide-s" aria-pressed="false">Pause</button></div>
         <div class="sview one"><div class="card"><h3>Hauptprotokoll – die letzten 500 Zeilen<span class="grow"></span><span class="mute small">Adressen maskiert</span></h3>
           <div class="scroll" id="log-scroll"><table class="log"><tbody id="rows-log"></tbody></table></div></div></div>
+      </section>
+      <!-- W1 (PRIO 100): one view of the facade; rows of text from the server (web/sys_views) -->
+      <section data-view="ui" class="vwrap" hidden>
+        <div class="vhead"><h2 id="ui-title">Fassade</h2><span class="grow"></span>
+          <span class="mute hide-s" id="ui-stamp"></span></div>
+        <p id="ui-msg" class="mute" role="status"></p>
+        <div class="sview ui" id="ui-tables"></div>
       </section>
     </div>
   </div>

@@ -728,7 +728,8 @@ class TestSysPage(unittest.TestCase):
         js = self.read('sys.js')
         posts = set(re.findall(r"api\('POST', '([^']+)'", js))
         # stage B (R43): /api/sudo and /api/act/<name>; the page sends only B2 bbs_hold_release and B3 bbs_mail_trash, B4 (R46) sec_unban
-        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/sudo', '/api/act/'})
+        # PRIO 100 W1: POST /api/ui/query is a read through the facade (web/sys_bridge.py: no reveal, no command way)
+        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/sudo', '/api/act/', '/api/ui/query'})
         self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release', 'bbs_mail_trash', 'sec_unban', 'web_account_down', 'login_unlock'})
 
 

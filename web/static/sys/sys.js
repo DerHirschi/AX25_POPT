@@ -1,12 +1,14 @@
 // PoPT System-Web, stage A: read only. Sysop login (GUI role + own password), views fed by /api/<section>
 // every 5 s (less often while the tab is hidden). Every text from the server goes into the page only via
 // textContent - calls, log lines and reasons may come from the network.
+// W1 (PRIO 100): the views of the facade (/api/ui/*): rows of text from the server, a long poll for new versions and
+// for job_done of slow queries; the page asks only for the view it shows and never sends a command by itself.
 'use strict';
 (function () {
   const $ = function (id) { return document.getElementById(id); };
   const POLL_MS = 5000;
   const POLL_HIDDEN_MS = 30000;
-  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'rights', 'log'];
+  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'rights', 'log', 'ui'];
   const NA = 'nicht verfügbar';
   let csrf = '';
   let current = 'overview';
@@ -40,7 +42,7 @@
   // poll: the timer of the page - no activity for the idle timeout of the sysop session (hunt R42 W-H4)
   function api(method, path, body, poll) {
     const opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
-    if (poll && method === 'GET') { opt.headers['X-Poll'] = '1'; }
+    if (poll) { opt.headers['X-Poll'] = '1'; }      // also on POST /api/ui/query: a poll is no activity (W1)
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
       if (path.indexOf('/api/act/') === 0) { opt.headers['X-Act'] = '1'; }   // stage B: no plain form post
@@ -624,6 +626,165 @@
     fill($('rows-log'), list && list.map(function (l) { return row([[lvl(l.level), ''], l.text]); }), 2, 'keine Zeilen');
   }
 
+  // ------------------------------------------------------------------ W1 (PRIO 100): views of the facade
+  const UI_WAIT_S = 20;           // web/sys_bridge.py WAIT_MAX
+  const UI_RETRY_MS = 10000;
+  let uiViews = [];               // GET /api/ui/views: [{name, title, group, queries}]
+  let uiName = '';
+  let uiOffset = {};              // query name -> first row of the page shown
+  let uiJobs = {};                // job id -> query name: a slow query, its rows come with job_done
+  let uiSeq = 0;
+  let uiVersions = {};
+  let uiLoop = 0;                 // generation of the long poll: a new login or the logout ends the old one
+  let uiBusy = false;
+
+  function uiView() { return uiViews.filter(function (v) { return v.name === uiName; })[0] || null; }
+  function uiNav() {
+    const nav = $('nav-ui');
+    clear(nav);
+    let group = '';
+    uiViews.forEach(function (v) {
+      if (v.group !== group) { group = v.group; nav.appendChild(el('h3', 'Fassade · ' + group)); }
+      const b = el('button');
+      b.type = 'button';
+      b.appendChild(el('span', '▤', 'i'));
+      b.appendChild(document.createTextNode(v.title));
+      b.addEventListener('click', function () { uiName = v.name; uiOffset = {}; show('ui'); });
+      nav.appendChild(b);
+    });
+    nav.hidden = !uiViews.length;
+  }
+  function uiCard(name) {
+    let card = document.querySelector('#ui-tables [data-q="' + name + '"]');
+    if (!card) {
+      card = el('div', null, 'card');
+      card.setAttribute('data-q', name);
+      $('ui-tables').appendChild(card);
+    }
+    return card;
+  }
+  function uiText(name, text) {
+    const card = uiCard(name);
+    if (card.getAttribute('data-k') === 'text:' + text) { return; }
+    card.setAttribute('data-k', 'text:' + text);
+    clear(card); card.appendChild(el('p', text, 'mute'));
+  }
+  function uiTable(name, t) {
+    const card = uiCard(name);
+    const key = JSON.stringify(t);           // the same rows as shown: nothing to do (no jump, no flicker)
+    if (card.getAttribute('data-k') === key) { return; }
+    card.setAttribute('data-k', key);
+    clear(card);
+    if (!t || !Array.isArray(t.cols) || !Array.isArray(t.rows)) { card.appendChild(el('p', NA, 'na')); return; }
+    const wrap = el('div', null, 'scroll');
+    const table = document.createElement('table');
+    const head = document.createElement('tr');
+    t.cols.forEach(function (c) { head.appendChild(el('th', c)); });
+    const thead = document.createElement('thead');
+    thead.appendChild(head);
+    const tbody = document.createElement('tbody');
+    fill(tbody, t.rows.map(function (cells) { return row(cells.map(function (c) { return String(c); })); }),
+      t.cols.length, 'keine Einträge');
+    table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table); card.appendChild(wrap);
+    const from = t.total ? t.offset + 1 : 0;
+    const foot = el('p', from + '–' + (t.offset + t.rows.length) + ' von ' + t.total, 'mute small');
+    if (t.offset > 0) {
+      const back = el('button', 'zurück', 'link');
+      back.type = 'button';
+      back.addEventListener('click', function () { uiOffset[name] = Math.max(t.offset - t.rows.length, 0); loadUi(); });
+      foot.appendChild(back);
+    }
+    if (t.more) {
+      const next = el('button', 'weiter', 'link');
+      next.type = 'button';
+      next.addEventListener('click', function () { uiOffset[name] = t.offset + t.rows.length; loadUi(); });
+      foot.appendChild(next);
+    }
+    card.appendChild(foot);
+  }
+  // one answer of POST /api/ui/query: false when the session ended
+  function uiAnswer(name, r) {
+    const d = r.data || {};
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return false; }
+    if (r.status === 200 && d.view) { uiTable(name, d.view); return true; }
+    if (r.status === 200 && d.job_id !== undefined && d.job_id !== null) {
+      uiJobs[String(d.job_id)] = name; uiText(name, 'wird geladen …'); return true;
+    }
+    if (r.status === 413) {         // P131: never dropped silently
+      uiText(name, 'Antwort zu groß (' + Math.round((d.size || 0) / 1024) + ' KiB) – bitte blättern oder filtern.');
+      return true;
+    }
+    // 403 of the web layer (a number: remote lock, csrf, session) ends the session; 403 of the facade (a class name)
+    // is a question of rights for this one query
+    if (r.status === 403 && typeof d.error === 'number' && d.key !== 'role') {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return false;
+    }
+    if (r.status === 403) { uiText(name, 'Nicht für deine Rolle' + (d.msg ? ': ' + d.msg : '.')); return true; }
+    if (r.status === 503) { uiText(name, 'Die Fassade ist für diese Anmeldung nicht verfügbar.'); return true; }
+    uiText(name, NA + (d.msg ? ': ' + d.msg : ''));
+    return true;
+  }
+  function loadUi(poll) {
+    const view = uiView();
+    if (!view) { $('ui-title').textContent = 'Fassade'; $('ui-msg').textContent = NA; return; }
+    if (uiBusy) { return; }
+    uiBusy = true;
+    $('ui-title').textContent = view.title;
+    $('ui-msg').textContent = '';
+    Array.prototype.slice.call($('ui-tables').children).forEach(function (c) {
+      if (view.queries.indexOf(c.getAttribute('data-q')) < 0) { $('ui-tables').removeChild(c); }
+    });
+    Promise.all(view.queries.map(function (q) {
+      return api('POST', '/api/ui/query', { name: q, offset: uiOffset[q] || 0 }, poll === true);
+    })).then(function (res) {
+      uiBusy = false;
+      for (let i = 0; i < res.length; i += 1) { if (!uiAnswer(view.queries[i], res[i])) { return; } }
+      $('ui-stamp').textContent = 'Stand ' + new Date().toLocaleTimeString();
+      status('');
+    }).catch(function () { uiBusy = false; offline(); });
+  }
+  function uiEvents(gen) {
+    if (gen !== uiLoop) { return; }
+    api('GET', '/api/ui/events?seq=' + uiSeq + '&wait=' + UI_WAIT_S, null, true).then(function (r) {
+      if (gen !== uiLoop) { return; }
+      if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+      if (r.status !== 200) { setTimeout(function () { uiEvents(gen); }, UI_RETRY_MS); return; }
+      const d = r.data || {};
+      uiSeq = typeof d.seq === 'number' ? d.seq : uiSeq;
+      (Array.isArray(d.events) ? d.events : []).forEach(function (e) {
+        const f = e && e.f;
+        if (!e || e.kind !== 'job_done' || !f || uiJobs[String(f.id)] === undefined) { return; }
+        const name = uiJobs[String(f.id)];
+        delete uiJobs[String(f.id)];
+        if (current !== 'ui') { return; }
+        if (f.ok && f.view) { uiTable(name, f.view); } else { uiText(name, NA + (f.error ? ': ' + f.error : '')); }
+      });
+      const versions = d.versions && typeof d.versions === 'object' ? d.versions : {};
+      const view = uiView();
+      const changed = view && view.queries.some(function (q) {
+        return versions[q] !== undefined && versions[q] !== uiVersions[q];
+      });
+      uiVersions = versions;
+      if (changed && current === 'ui' && !document.hidden) { loadUi(true); }
+      if (d.ended) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+      setTimeout(function () { uiEvents(gen); }, 0);
+    }).catch(function () { setTimeout(function () { uiEvents(gen); }, UI_RETRY_MS); });
+  }
+  function uiStart() {
+    uiLoop += 1;
+    uiViews = []; uiJobs = {}; uiSeq = 0; uiVersions = {};
+    uiNav();
+    const gen = uiLoop;
+    api('GET', '/api/ui/views').then(function (r) {
+      if (gen !== uiLoop || r.status !== 200 || !r.data.available) { return; }
+      uiViews = Array.isArray(r.data.views) ? r.data.views : [];
+      uiNav();
+      if (current === 'ui') { loadUi(); }
+      uiEvents(gen);
+    }).catch(function () { /* without the facade the old views stay */ });
+  }
+  function uiStop() { uiLoop += 1; uiViews = []; uiJobs = {}; uiNav(); clear($('ui-tables')); }
+
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
     accounts: renderAccounts, security: renderSecurity, rules: renderRules, rights: renderRights, log: renderLog };
   // what one view needs (the overview also fills its mini lists)
@@ -632,6 +793,7 @@
   function path(s) { return s === 'bbs' ? bbsPath() : '/api/' + s; }
 
   function load(poll) {
+    if (current === 'ui') { loadUi(poll); return; }       // W1: the facade view asks by itself
     if (busy) { if (poll !== true) { again = true; } return; }
     busy = true;
     again = false;
@@ -666,7 +828,7 @@
       if (b.getAttribute('data-v') === v) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
     });
     menu(false);
-    if (cache[v] !== undefined) { RENDER[v](cache[v]); }
+    if (v !== 'ui' && cache[v] !== undefined) { RENDER[v](cache[v]); }
     load();
     schedule();
   }
@@ -684,6 +846,7 @@
   }
   function showLogin(text) {
     if (timer) { clearTimeout(timer); timer = null; }
+    uiStop();
     Object.keys(cache).forEach(function (k) { delete cache[k]; });
     shellOn(false);
     $('pw-short').hidden = true;
@@ -707,6 +870,8 @@
     $('role').textContent = role ? 'Rolle: ' + role : '';
     $('nav-rights').hidden = role !== 'admin';           // the server answers 403 'role' to anyone else anyway
     if (current === 'rights' && role !== 'admin') { current = 'overview'; }
+    if (current === 'ui') { current = 'overview'; }
+    uiStart();
     show(current);
   }
   function start() {
