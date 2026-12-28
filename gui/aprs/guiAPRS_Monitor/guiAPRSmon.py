@@ -40,9 +40,17 @@ def trim_text_lines(text_widget, max_lines: int = APRS_MON_MAX_LINES):
         text_widget.delete('1.0', f'{last - max_lines + 1}.0')
 
 
+def _pack_key(pack: dict) -> tuple:
+    """ one received packet: the same RAW line on the same port at the same time (R77 fill dedup) """
+    rx_time = pack.get('rx_time')
+    stamp = rx_time.timestamp() if hasattr(rx_time, 'timestamp') else rx_time
+    return pack.get('raw'), pack.get('port_id'), stamp
+
+
 class AISmonitor(tk.Toplevel):
     _rx_next = None                 # R77: offset of the next RX buffer page (None: all there)
     _tab_next = None                # R77: offset of the next aprs.mon_tables page
+    _live_keys = None               # R77: keys of the packets that came during the fill (shown already)
 
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
@@ -507,6 +515,7 @@ class AISmonitor(tk.Toplevel):
             return
         self._rx_local.clear()
         self._rx_next = 0
+        self._live_keys = set()
         if self._rx_page() is None:
             self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
             logger.error("*** ERROR: No AIS found ***")
@@ -525,12 +534,16 @@ class AISmonitor(tk.Toplevel):
         if page is None:
             return None
         packs = [el for el in aprs_ui.unpacked(page) if el]
+        if self._live_keys:
+            packs = [el for el in packs if _pack_key(el) not in self._live_keys]    # came live, shown already
         for el in packs:
             self._pack_to_tables(el, init=True)
         self._rx_local.extend(packs)
         self._mon_text.add(self._mon_shown(packs))
         if page:
             self._rx_next = offset + len(page)
+        else:
+            self._live_keys = None      # the fill is through
         return len(page)
 
     def _telemetry_came(self):
@@ -649,6 +662,8 @@ class AISmonitor(tk.Toplevel):
         self._add_tasker_q("pack_to_mon", pack)
 
     def _pack_to_mon_task(self, pack):
+        if self._rx_next is not None and self._live_keys is not None:
+            self._live_keys.add(_pack_key(pack))   # a later page of the buffer holds it too
         self._rx_local.append(pack)
         self._symbols.packet(pack)
         self._pack_to_tables(pack)
@@ -865,6 +880,7 @@ class AISmonitor(tk.Toplevel):
             aprs_ui.call(self, 'aprs.rx_buffer_delete')
             self._rx_local.clear()
             self._rx_next = None
+            self._live_keys = None
             self._mon_text.reset()
             self.text_widget.delete(0.0, tk.END)
             for table in self._tables.values():
