@@ -1,6 +1,6 @@
 # PoPT CLI help (map, en) - lines <= 79 chars, see data/help/README.txt
 @short Station map: ports, links, FWD partners, accesses
-@syntax MAP [PORTS|LINKS|FWD|ACCESS]
+@syntax MAP [PORTS|LINKS|FWD|ACCESS|SCHEMA]
 @see INFO, PORT, LINKS, FWDINFO
 Shows this station on one page: sysop, locator and QTH, a picture with
 the ports on the left, the station in the middle and the link partners
@@ -20,11 +20,13 @@ Examples:
 @sysop
 After SYS you also see hidden and disabled link partners, since when a
 forward partner fails, and every access with the column 'Shown to'.
-Which access is public: Settings > Station > General, button 'Station
-map (MAP): accesses'. Default for every access: home network only.
+Which access is public: Settings > General, tab 'Location & units',
+button 'Station map (MAP): accesses'. Default for every access: home
+network only.
 The public address is a host name with TLD or a public IP address, with an
 optional port (telnet.example.org:10094). PoPT never resolves a host name:
 where it points to is your choice. A home network address is refused.
+MAP SCHEMA (sysop only) shows the system schema in short, see below.
 @sub PORTS
 MAP PORTS lists every port: number, name, type, radio or ip, up or off.
 No port parameters (addresses, devices) are shown.
@@ -35,7 +37,15 @@ shown to the sysop only.
 @sub FWD
 MAP FWD lists the BBS forward partners: locator and QTH from the user
 database, distance and direction (N NE E SE S SW W NW) from the locator of
-this station, and the port the forward uses.
+this station, and the port the forward uses. Reachability of one
+partner over AXIP, radio or node (sysop): FWDINFO <call> REACH.
 @sub ACCESS
 MAP ACCESS lists the public accesses of this station with the address the
 sysop has entered. An access that is off is not shown.
+@sub SCHEMA
+MAP SCHEMA (sysop only) shows the system schema of the station in short:
+radio ports on the left, the stages of the host in the middle (security,
+router, digi, BBS forward, CLI/node, APRS, converse ...), the IP side on
+the right (AXIP, Telnet, web, MCast, APRS-IS, mail ...). One line per
+box with its state: ok, up (traffic), off, warn, FAULT, n/a (no data).
+The same states as the window 'PoPT - Overall system'.

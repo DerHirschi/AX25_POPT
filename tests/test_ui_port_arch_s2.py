@@ -133,6 +133,7 @@ IMPORT_PURE = frozenset((
     'core.security.own_calls', 'core.security.incoming',     # its value modules are pure (call_pattern: above)
     'core.security.traffic',            # R65: split_key of the traffic snapshot keys (monitor class: stdlib only)
     'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
+    'core.schema_model',                # P159 (WEB-49 F5): the system schema view model, stdlib only (gui.schema.model)
     'cfg.obj_attr',                     # R62b CONFIG-103: object <-> dict of its data (guiMain_ChVars)
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',

@@ -79,6 +79,8 @@ class TestRender(unittest.TestCase):
 
     def test_parts(self):
         for sub in mr.SUBS:
+            if sub == 'SCHEMA':                 # its own renderer (cli_map_schema, test_cli_map_schema_p159)
+                continue
             for sysop in (False, True):
                 with self.subTest(sub=sub, sysop=sysop):
                     lines = mr.part(sub, sample(sysop), sysop, now=2000.0)
@@ -124,7 +126,7 @@ class TestRender(unittest.TestCase):
         self.assertEqual(mr.resolve_sub('p'), 'PORTS')
         self.assertEqual(mr.resolve_sub('Acc'), 'ACCESS')
         self.assertEqual(mr.resolve_sub('f'), 'FWD')
-        self.assertIsNone(mr.resolve_sub('SCHEMA'))     # step 4
+        self.assertEqual(mr.resolve_sub('sch'), 'SCHEMA')     # step 4
         self.assertIsNone(mr.resolve_sub('X'))
 
 

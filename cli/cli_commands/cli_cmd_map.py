@@ -3,6 +3,7 @@ P159 (KOORDINATION>WEB-48/49): CLI command MAP - the station as one ASCII pictur
 
     MAP                     overview: head, ports - station - link partners, FWD partners, public accesses
     MAP PORTS|LINKS|FWD|ACCESS   one part in full
+    MAP SCHEMA              sysop only: the system schema, compact (task B, cli_map_schema; F4)
 
 Everybody who may use MAP sees the same (guests too, like INFO/PORT); the sysop (SYS) also sees hidden link
 partners, the accesses that are not public and the fail time of forward partners. Data only from snapshots and
@@ -15,6 +16,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli import cli_map_data as md
 from cli import cli_map_render as mr
+from cli import cli_map_schema as ms
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 
@@ -137,15 +139,26 @@ class CliCmdMap(CliModulBase):
         data['access'] = self._try('access', lambda: self._access(sysop), [])
         return data
 
+    def _schema(self) -> str:
+        lines = self._try('schema', lambda: ms.schema_lines(self._popt_handler, self._my_call_str,
+                                                             time.strftime('%d.%m.%y %H:%M')))
+        if not lines:
+            return '\r # MAP SCHEMA: no data\r'
+        return '\r' + ''.join(line + '\r' for line in lines)
+
     # ---- command ---------------------------------------------------------
     def cmd_map(self):
         args = self._args()
         sub = mr.resolve_sub(args[0] if args else '')
         if sub is None:
             return '\r # MAP [PORTS|LINKS|FWD|ACCESS] - HELP MAP\r'
+        sysop = self._is_sysop()
+        if sub == 'SCHEMA' and not sysop:
+            return '\r # Sysop login (SYS) required\r'
         if not self._brake.allow():
             return '\r # MAP: please wait {} s\r'.format(self._brake.wait_s())
-        sysop = self._is_sysop()
+        if sub == 'SCHEMA':
+            return self._schema()
         data = self.collect(sysop)
         now = time.time()
         lines = mr.overview(data, sysop, now) if not sub else mr.part(sub, data, sysop, now)

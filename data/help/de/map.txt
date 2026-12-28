@@ -1,6 +1,6 @@
 # PoPT CLI-Hilfe (map, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Stationskarte: Ports, Links, FWD-Partner, Zugänge
-@syntax MAP [PORTS|LINKS|FWD|ACCESS]
+@syntax MAP [PORTS|LINKS|FWD|ACCESS|SCHEMA]
 @see INFO, PORT, LINKS, FWDINFO
 Zeigt diese Station auf einer Seite: Sysop, Locator und QTH, ein Bild mit
 den Ports links, der Station in der Mitte und den Link-Partnern (NET/ROM,
@@ -20,12 +20,14 @@ Beispiele:
 @sysop
 Nach SYS siehst du auch versteckte und gesperrte Link-Partner, seit wann
 ein Forward-Partner scheitert, und alle Zugänge mit der Spalte 'Shown to'.
-Welcher Zugang öffentlich ist: Einstellungen > Station > Allgemein, Knopf
-'Stationskarte (MAP): Zugänge'. Standard für jeden Zugang: nur Heimnetz.
+Welcher Zugang öffentlich ist: Einstellungen > Allgemein, Reiter 'Standort
+& Einheiten', Knopf 'Stationskarte (MAP): Zugänge'. Standard für jeden
+Zugang: nur Heimnetz.
 Die öffentliche Adresse ist ein Hostname mit TLD oder eine öffentliche
 IP-Adresse, wahlweise mit Port (telnet.example.org:10094). PoPT löst den
 Hostnamen nie auf: wohin er zeigt, entscheidest du. Eine Adresse aus dem
 Heimnetz wird abgewiesen.
+MAP SCHEMA (nur Sysop) zeigt das Systemschema in kurz, siehe unten.
 @sub PORTS
 MAP PORTS listet alle Ports: Nummer, Name, Typ, Funk oder IP, an oder aus.
 Port-Parameter (Adressen, Geräte) erscheinen nicht.
@@ -37,6 +39,15 @@ Partner sieht nur der Sysop.
 MAP FWD listet die Forward-Partner der Box: Locator und QTH aus der
 Benutzer-Datenbank, Entfernung und Richtung (N NE E SE S SW W NW) vom
 Locator dieser Station aus, und den Port, über den geforwardet wird.
+Erreichbarkeit eines Partners über AXIP, Funk oder Knoten (Sysop):
+FWDINFO <call> REACH.
 @sub ACCESS
 MAP ACCESS listet die öffentlichen Zugänge dieser Station mit der
 Adresse, die der Sysop eingetragen hat. Ein abgeschalteter Zugang fehlt.
+@sub SCHEMA
+MAP SCHEMA (nur Sysop) zeigt das Systemschema der Station in kurz: links
+die Funk-Ports, in der Mitte die Stufen des Hosts (Security, Router,
+Digi, BBS-Forward, CLI/Node, APRS, Converse ...), rechts die IP-Seite
+(AXIP, Telnet, Web, MCast, APRS-IS, Mail ...). Je Kasten eine Zeile mit
+Zustand: ok, up (Verkehr), off, warn, FAULT, n/a (keine Daten).
+Dieselben Zustände wie im Fenster 'PoPT - Gesamtsystem'.

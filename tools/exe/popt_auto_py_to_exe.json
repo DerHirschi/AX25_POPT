@@ -1007,6 +1007,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.cli_map_schema"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.cli_modulBase"
     },
     {

@@ -1,5 +1,9 @@
 """System schema 'PoPT overall system' (DEV-GUI SY1, GUI-35/37) - Tk-free view model.
 
+In the core since P159 (KOORDINATION>WEB-49 F5, DEV-Web; cut agreed with DEV-GUI-2): the CLI command MAP SCHEMA
+shows the same states as the schema window. gui/schema/model.py is this module under its old name (an alias in
+sys.modules: imports and patches of the old name reach this module). Owner of the rules: DEV-GUI-2.
+
 Sketch: DEV-GUI/berichte/SKIZZE_SYSTEMSCHEMA.md. One picture of the whole station like a control room:
 radio ports on the left, the IP side on the right, the host in the middle with its stages (router, digi,
 security, local interlink, BBS forward, CLI/node, APRS) and the lines between them.

@@ -19,7 +19,7 @@ from cli.cli_status_fmt import LINE_WIDTH, NONE_TXT, Column, clip, fmt_age, fmt_
 from cli.cli_units import fmt_distance
 
 OVERVIEW_ROWS = 6                   # ports/links/fwd/access rows in the overview, the rest: '+n more (MAP X)'
-SUBS = ('PORTS', 'LINKS', 'FWD', 'ACCESS')
+SUBS = ('PORTS', 'LINKS', 'FWD', 'ACCESS', 'SCHEMA')   # SCHEMA: sysop only (cli_map_schema, F4)
 MORE_LINE = ' More: MAP PORTS | LINKS | FWD | ACCESS                       HELP MAP'
 
 _PORT_W = 22                        # ' [0] 2m-1200   up  --+'
