@@ -15,6 +15,7 @@ CHAIN = ('DejaVu Sans Mono', 'Noto Sans Mono', 'Liberation Mono', 'Consolas', 'C
          'Courier New', FONT)
 
 _cache = {}         # (Tk interpreter, wanted) -> family
+_choices = {}       # GUI-255: Tk interpreter -> (the installed families, the monospace choices of them)
 
 
 def wanted_family() -> str:
@@ -51,12 +52,28 @@ def resolve(widget, wanted: str = None) -> str:
 
 
 def choices(widget) -> list:
-    """ monospace families for the settings: the chain first (installed ones), then the other fixed fonts """
-    have = installed(widget)
+    """ monospace families for the settings: the chain first (installed ones), then the other fixed fonts.
+    GUI-255 (Mac, Tk 9 aqua: 2.2 s per settings window, Linux 0.5 s): one Font and metrics('fixed') per installed
+    family - kept per Tk interpreter and built again only when the installed families changed (a new font) """
+    try:
+        families = tuple(sorted(set(tkfont.families(widget))))
+    except tk.TclError:
+        families = ()           # no display
+    key = str(widget.tk)
+    got = _choices.get(key)
+    if got is not None and got[0] == families:
+        return list(got[1])
+    names = _build_choices(widget, families)
+    _choices[key] = (families, tuple(names))
+    return names
+
+
+def _build_choices(widget, families) -> list:
+    have = {f.lower() for f in families}
     first = [n for n in CHAIN if n.lower() in have]
     others = []
     try:
-        for fam in sorted(set(tkfont.families(widget))):
+        for fam in families:
             if fam in first or fam.startswith('@'):
                 continue
             try:
@@ -72,3 +89,4 @@ def choices(widget) -> list:
 def forget():
     """ after the setting changed """
     _cache.clear()
+    _choices.clear()
