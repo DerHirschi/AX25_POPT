@@ -113,10 +113,10 @@ def _user_db_telnet_password(base: str, password: str) -> bool:
     from ax25.ax25_ports.telnet import telnet_auth
     try:
         from UserDB.UserDBmain import get_user_db
-        from UserDB.rights_manager import blocked_reason
+        from UserDB.ftp_code import is_blocked       # the block check of every login way (SECURITY>USERDB-44)
         db = get_user_db()
         entry = db.get_entry(base, add_new=False)
-        usable = (entry is not None and not getattr(entry, 'blocked', False) and not blocked_reason(base, db)
+        usable = (entry is not None and not getattr(entry, 'blocked', False) and not is_blocked(db, base)
                   and telnet_auth.normalize_access(getattr(entry, 'telnet_access', '')) == telnet_auth.TN_ACCESS_PASSWORD)
     except Exception as ex:     # noqa: BLE001  no user DB: no login (fail closed)
         log_throttled(logger, logging.WARNING, ('ftp_plain_db', type(ex).__name__),

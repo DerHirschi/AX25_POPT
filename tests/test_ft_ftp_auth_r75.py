@@ -215,6 +215,23 @@ class TestPlain(Base):
         with mock.patch('UserDB.UserDBmain.get_user_db', side_effect=RuntimeError('none')):
             self.assertFalse(A._user_db_telnet_password('MD1ABC', 'geheim-pw'))
 
+    def test_default_checker_uses_the_block_check_of_every_way(self):
+        """ USERDB>FILETRANSFER-7 / SECURITY>USERDB-44: ftp_code.is_blocked (global block list too; a failing check
+            counts as blocked) """
+        from types import SimpleNamespace
+        from ax25.ax25_ports.telnet import telnet_auth
+        entry = SimpleNamespace(blocked=False, telnet_access=telnet_auth.TN_ACCESS_PASSWORD,
+                                telnet_pw_hash=telnet_auth.hash_password('geheim-pw', iterations=1000))
+        db = SimpleNamespace(get_entry=lambda base, add_new=False: entry if base == 'MD1ABC' else None)
+        with mock.patch('UserDB.UserDBmain.get_user_db', return_value=db):
+            with mock.patch('UserDB.ftp_code.is_blocked', return_value=False):
+                self.assertTrue(A._user_db_telnet_password('MD1ABC', 'geheim-pw'))
+            with mock.patch('UserDB.ftp_code.is_blocked', return_value=True) as blocked:
+                self.assertFalse(A._user_db_telnet_password('MD1ABC', 'geheim-pw'))
+            blocked.assert_called_once_with(db, 'MD1ABC')
+            with mock.patch('UserDB.rights_manager.blocked_reason', side_effect=RuntimeError('list')):
+                self.assertFalse(A._user_db_telnet_password('MD1ABC', 'geheim-pw'), 'a broken check: blocked')
+
 
 class TestStore(Base):
     """ PLAN-PROTOKOLL M3: the used steps outlive a restart """
