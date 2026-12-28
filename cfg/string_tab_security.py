@@ -868,6 +868,12 @@ _DE_EN = {
                               'Remote GUI: the login of {call} went on from another address ({ip}) after a break. '
                               'If that was not your own device (e.g. a switch to the mobile network), end the login '
                               'and change the GUI password of {call}.'),
+    'sec_ntc_gui_resume_misuse': ('Fern-GUI: Ein Wiederaufnahme-Geheimnis kam ein zweites Mal oder über einen anderen '
+                                  'Weg ({why}, von {ip}). Es wurde wohl mitgelesen, die Anmeldung wurde beendet. '
+                                  'Fern-GUI nur über TLS nutzen und das GUI-Passwort ändern.',
+                                  'Remote GUI: a resume secret came a second time or over another way ({why}, from '
+                                  '{ip}). It was probably read along; the login was ended. Use the remote GUI over '
+                                  'TLS only and change the GUI password.'),
 
     # PRIO 107 (MQTT client): own kinds, rules warn only, a notice per trouble until acknowledged
     'sec_kind_mqtt_auth_fail': ('MQTT: Broker lehnt Login ab', 'MQTT: broker refused the login'),
@@ -6358,6 +6364,17 @@ _OTHER = {
         'Удалённый GUI: вход {call} после перерыва продолжен с другого адреса ({ip}). Если это было не ваше устройство (например, переход в мобильную сеть), завершите вход и смените пароль GUI для {call}.',
         'Віддалений GUI: вхід {call} після перерви продовжено з іншої адреси ({ip}). Якщо це був не ваш пристрій (наприклад, перехід у мобільну мережу), завершіть вхід і змініть пароль GUI для {call}.',
         'GUI remota: el inicio de sesión de {call} continuó tras una interrupción desde otra dirección ({ip}). Si no fue su propio dispositivo (p. ej. cambio a la red móvil), termine la sesión y cambie la contraseña GUI de {call}.',
+    ),
+    'sec_ntc_gui_resume_misuse': (
+        'Remote-GUI: een hervattingsgeheim kwam een tweede keer of via een andere weg ({why}, van {ip}). Het is waarschijnlijk meegelezen; de login is beëindigd. Gebruik de remote-GUI alleen via TLS en wijzig het GUI-wachtwoord.',
+        'GUI distante : un secret de reprise est arrivé une seconde fois ou par un autre chemin ({why}, depuis {ip}). Il a probablement été intercepté ; la connexion a été terminée. Utilisez la GUI distante uniquement via TLS et changez le mot de passe GUI.',
+        'Vzdálené GUI: tajemství pro obnovení přišlo podruhé nebo jinou cestou ({why}, z {ip}). Pravděpodobně bylo odposlechnuto; přihlášení bylo ukončeno. Používejte vzdálené GUI jen přes TLS a změňte heslo GUI.',
+        'Zdalne GUI: sekret wznowienia przyszedł drugi raz lub inną drogą ({why}, z {ip}). Prawdopodobnie został podsłuchany; logowanie zakończono. Używaj zdalnego GUI tylko przez TLS i zmień hasło GUI.',
+        'GUI remota: um segredo de retomada chegou uma segunda vez ou por outro caminho ({why}, de {ip}). Provavelmente foi intercetado; o login foi terminado. Use a GUI remota apenas via TLS e altere a senha GUI.',
+        'GUI remota: un segreto di ripresa è arrivato una seconda volta o per un’altra via ({why}, da {ip}). Probabilmente è stato intercettato; l’accesso è stato terminato. Usa la GUI remota solo tramite TLS e cambia la password GUI.',
+        'Удалённый GUI: секрет возобновления пришёл второй раз или другим путём ({why}, с {ip}). Вероятно, его перехватили; вход завершён. Используйте удалённый GUI только через TLS и смените пароль GUI.',
+        'Віддалений GUI: секрет відновлення прийшов удруге або іншим шляхом ({why}, з {ip}). Імовірно, його перехопили; вхід завершено. Використовуйте віддалений GUI лише через TLS і змініть пароль GUI.',
+        'GUI remota: un secreto de reanudación llegó por segunda vez o por otra vía ({why}, desde {ip}). Probablemente fue interceptado; la sesión se terminó. Use la GUI remota solo mediante TLS y cambie la contraseña GUI.',
     ),
     # PRIO 107 (MQTT client)
     'sec_kind_mqtt_auth_fail': (
