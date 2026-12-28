@@ -22,6 +22,7 @@ web.sys.sys_actions (B2: bbs_hold_release, admin). /api/me lists the actions the
 """
 import time
 
+from cfg.logger_config import logger
 from core.security.remote_lock import is_remote_locked, lock_generation, refused as remote_lock_refused
 from web.api_bbs import _field, _pw_fingerprint
 from web.app import error_response, json_response
@@ -62,7 +63,11 @@ class SysApi:
         self.actions = install_actions(self)
         # W1 (PRIO 100): the bridge to the facade of the remote GUI (web/sys_bridge.py)
         from web.sys_bridge import install_bridge
-        self.bridge = install_bridge(self, getattr(self.facade, 'core', None))
+        try:
+            self.bridge = install_bridge(self, getattr(self.facade, 'core', None))
+        except Exception as ex:     # noqa: BLE001 - without the bridge System-Web runs on (/api/ui/ off), fail closed
+            logger.error(f'System-Web: facade bridge not installed ({ex.__class__.__name__}) - /api/ui/ is off')
+            self.bridge = None
 
     @staticmethod
     def _short_password(account, password) -> bool:

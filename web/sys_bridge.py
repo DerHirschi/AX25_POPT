@@ -290,16 +290,23 @@ def _query_dict(query: str) -> dict:
 
 
 def install_bridge(sys_api, core):
-    """ routes of the bridge on the System-Web listener; the login and logout of web/api_sys.py call open/close """
+    """ routes of the bridge on the System-Web listener; the login and logout of web/api_sys.py call open/close.
+    None (the bridge is off, no route, System-Web runs on) without the listener's sessions, app or tick hooks (a
+    listener of a test, KOORDINATION>WEB-42); without a core it is there and answers 'not available' """
     listener = sys_api.listener
+    sessions = getattr(listener, 'sessions', None)
+    app = getattr(listener, 'app', None)
+    hooks = getattr(listener, 'tick_hooks', None)
+    if sessions is None or app is None or not isinstance(hooks, list):
+        logger.info('System-Web: no facade bridge (no listener sessions) - /api/ui/ is off')
+        return None
     cfg = getattr(listener, 'cfg', {}) or {}
-    bridge = SysBridge(core, listener.sessions, idle_s=float(cfg.get('idle_minutes', 15)) * 60,
+    bridge = SysBridge(core, sessions, idle_s=float(cfg.get('idle_minutes', 15)) * 60,
                        max_s=float(cfg.get('abs_hours', 12)) * 3600, tls=_listener_tls(cfg))
-    app = listener.app
     app.route('POST', '/api/ui/query', _locked(sys_api, 'query'), role='sysop')
     app.route('GET', '/api/ui/events', _locked(sys_api, 'events'), role='sysop')
     app.route('GET', '/api/ui/views', _locked(sys_api, 'views'), role='sysop')
-    listener.tick_hooks.append(lambda: sys_api.bridge.tick())
+    hooks.append(lambda: sys_api.bridge is not None and sys_api.bridge.tick())
     return bridge
 
 
@@ -309,7 +316,8 @@ def _locked(sys_api, way: str):
     def run(req):
         refused = sys_api._locked_out(req, 'SYS-Web facade')
         if refused is not None:
-            sys_api.bridge.close(req.session, req.ip)
+            if sys_api.bridge is not None:
+                sys_api.bridge.close(req.session, req.ip)
             return refused
         return getattr(sys_api.bridge, way)(req)
     return run
