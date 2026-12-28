@@ -637,9 +637,11 @@ DOC = {
         ('Feste Qualität 10–255 je N--Nachbar (Rufzeichen → Qualität), statt Min-Quality.',
          'Fixed quality 10-255 per N- neighbour (call -> quality), instead of Min-Quality.'),
         ('Gesetzt mit ROUTES <call> QUAL=n oder im Routing-Fenster (Links, Qualität) und gespeichert wie in '
-         'der TNN-Startdatei. Wirkt nur bei Linktyp N- (TheNet).',
+         'der TNN-Startdatei. Wirkt nur bei Linktyp N- (TheNet). Gilt ab dem Linkaufbau; die Route zum '
+         'Nachbarn selbst bleibt auch ohne Rundsprüche (z. B. Linux-Kernel-NET/ROM ohne netromd).',
          'Set with ROUTES <call> QUAL=n or in the routing window (links, quality) and stored like in the TNN '
-         'start file. Only for link type N- (TheNet).'),
+         'start file. Only for link type N- (TheNet). Holds from the link up; the route to the neighbour itself '
+         'stays without broadcasts too (e.g. Linux kernel NET/ROM without netromd).'),
         origin='TheNetNode ROUTES <call> QUAL= (RoutesL4Para)', cli='ROUTES <call> QUAL=n'),
     'links.*.no_export_via': Doc(
         'links', ('Export-Sperre', 'Export lock'),

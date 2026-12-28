@@ -614,11 +614,14 @@ class RoutingDB:
                 entry.reported_quality = 0
 
     # ---- peer link events ------------------------------------------------
-    def clear_peer(self, peer: Peer):
-        """Drop all routes learned via this peer (connect/disconnect)."""
-        if peer.routes:
+    def clear_peer(self, peer: Peer, keep=()):
+        """Drop all routes learned via this peer (connect/disconnect); keep: destinations whose route stays
+        (TB-NR-1: the N- neighbour with a fixed quality itself)."""
+        dropped = [call for call in peer.routes if call not in keep]
+        if dropped:
             self.log_change('clear', f'routes via {peer.call} dropped')
-        peer.routes.clear()
+        for call in dropped:
+            del peer.routes[call]
         self.drop_unreachable_nodes()
 
     def reset_peer(self, peer: Peer):

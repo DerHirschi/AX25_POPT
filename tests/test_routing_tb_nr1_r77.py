@@ -1,0 +1,92 @@
+"""
+TB-NR-1 (KOORDINATION>PRP-79): a N- neighbour that never sends NODES broadcasts (Linux kernel NET/ROM without
+netromd, link N-, ROUTES <call> QUAL=200) lost its route every minute while the L2 link stood (routing.log:
+'clear: routes via MD9IPN dropped', 'node-' every 60 s; IP answers dropped as netrom_unreachable).
+Two causes: the fixed quality came only with a first broadcast (q 0: never reachable), and OBSinitTimer
+(obs_tick) dropped the route to the neighbour itself. With a fixed quality the neighbour stays reachable;
+what it reported still ages out; without a fixed quality TNN behaviour is unchanged.
+"""
+import unittest
+
+from core.routing.constants import THENET, DG
+from tests.test_routing_sim import WIRE, ENGINES, make_engine, link, pump, run_seconds
+
+
+class SilentThenetNeighbour(unittest.TestCase):
+    quality = 200
+
+    def setUp(self):
+        WIRE.clear()
+        ENGINES.clear()
+        self.a = make_engine('MD1AAA', 'NODEA', [('MD9IPN', THENET)])
+        self.b = make_engine('MD9IPN', 'NODEB', [('MD1AAA', THENET)])
+        for eng in (self.a, self.b):
+            ENGINES[eng.node_call] = eng
+            eng._sim_t = 0
+            eng.tic10 = (lambda e: (lambda: e._sim_t))(eng)
+            for peer in eng.db.peers:
+                peer.constatus = False      # permanent link, as in the test network
+        self.peer = self.a.db.find_peer('MD9IPN')
+        self.peer.cfg_quality = self.quality                    # ROUTES MD9IPN QUAL=200 (route_quality)
+        self.b.send_nodes_ui = lambda *_a, **_k: None           # the kernel never broadcasts
+        self.b.l3.broadcast_bake = lambda: None
+        link(self.a, self.b)
+        pump()
+
+    def minutes(self, n):
+        for _ in range(n):
+            for _s in range(60):
+                self.a._sim_t += 100
+                self.b._sim_t += 100
+                run_seconds((self.a, self.b), 1)
+            self.a.l3.obs_tick()
+            self.a.db.minute_tick(self.a.params['l3_max_lt'])
+            self.a.db.drop_unreachable_nodes()
+            yield self.a.db.iscall('MD9IPN', DG)
+
+    def test_fixed_quality_from_the_link_up(self):
+        list(self.minutes(1))
+        self.assertEqual(self.peer.quality, 200)
+        self.assertEqual(self.peer.obscnt, 0)                   # no broadcast came
+
+    def test_neighbour_stays_reachable_minute_after_minute(self):
+        changes = []
+        self.a.db.log_change = lambda kind, text: changes.append((kind, text))
+        for node, best, quality in self.minutes(65):        # beyond OBC_BRO and the route lifetime
+            self.assertIsNotNone(node)
+            self.assertIs(best, self.peer)
+            self.assertTrue(quality)
+        self.assertFalse([c for c in changes if c[0] == 'clear'])
+
+    def test_reported_destinations_still_age_out(self):
+        list(self.minutes(1))
+        self.a.db.add_route(self.peer, 'MD9XYZ', 50)            # learned from an earlier broadcast
+        self.assertIsNotNone(self.a.db.iscall('MD9XYZ', DG)[1])
+        list(self.minutes(1))
+        self.assertNotIn('MD9XYZ', self.peer.routes)
+        self.assertIsNone(self.a.db.iscall('MD9XYZ', DG)[1])
+        self.assertIn('MD9IPN', self.peer.routes)
+
+
+class SilentThenetNeighbourWithoutFixedQuality(SilentThenetNeighbour):
+    """ TNN as before: no ROUTES QUAL= -> quality only with a broadcast, the route goes every minute """
+    quality = 0
+
+    def test_fixed_quality_from_the_link_up(self):
+        list(self.minutes(1))
+        self.assertEqual(self.peer.quality, 0)
+
+    def test_neighbour_stays_reachable_minute_after_minute(self):
+        for _node, best, quality in self.minutes(2):
+            self.assertFalse(best is not None and quality)
+
+    def test_reported_destinations_still_age_out(self):
+        list(self.minutes(1))
+        self.a.db.add_route(self.peer, 'MD9XYZ', 50)
+        list(self.minutes(1))
+        self.assertNotIn('MD9XYZ', self.peer.routes)
+        self.assertNotIn('MD9IPN', self.peer.routes)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -328,6 +328,11 @@ class NetRomL3:
 
     def _rtt_due(self, peer):
         if peer.typ == THENET:
+            if peer.quality < 1 and getattr(peer, 'cfg_quality', 0):
+                # TB-NR-1: the sysop's fixed quality (ROUTES <call> QUAL=) holds from the link up, not only
+                # after a first UI broadcast - a neighbour that never broadcasts (Linux kernel NET/ROM without
+                # netromd) stayed at q 0 and so unreachable
+                peer.quality = peer.cfg_quality
             srtt = self.e.links.l2_srtt10(peer)
             self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
             if self.db.add_route(peer, peer.call, 1) is not None:
@@ -746,14 +751,18 @@ class NetRomL3:
 
     def obs_tick(self):
         """OBSinitTimer() per minute: a N- neighbour without UI broadcast for obcbro
-        minutes loses all routes (its quality stays: THENETMOD update_peer_quality())."""
+        minutes loses all routes (its quality stays: THENETMOD update_peer_quality()).
+        TB-NR-1 (PoPT): a N- neighbour with a fixed quality (ROUTES <call> QUAL=) keeps the route to
+        itself - only what it reported ages out. TNN drops that one too, so a neighbour that never
+        broadcasts (Linux kernel NET/ROM without netromd) lost its route every minute while the link stood."""
         for peer in self.db.peers:
             if peer.typ != THENET:
                 continue
             if peer.obscnt == 0:
-                if peer.routes or peer.my_quality:
+                keep = (peer.call,) if getattr(peer, 'cfg_quality', 0) else ()
+                if peer.my_quality or any(call not in keep for call in peer.routes):
                     self.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
-                    self.db.clear_peer(peer)
+                    self.db.clear_peer(peer, keep=keep)
             else:
                 peer.obscnt -= 1
 
