@@ -443,8 +443,12 @@ SQL_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call, disco),\n"
                     "	KEY idx_connhist_time (time, ID),\n"
                     "	KEY idx_connhist_call (from_call, time, ID),\n"
-                    "	KEY idx_connhist_port (port_id, time, ID)\n"
+                    "	KEY idx_connhist_port (port_id, time, ID),\n"
+                    "	KEY idx_connhist_route (inter_connect, from_call, own_call, port_id, via, time, disco, "
+                    "duration_s, rx_bytes_n, tx_bytes_n)\n"
                     ");")
+CONN_HIST_ROUTE_IDX = ("CREATE INDEX idx_connhist_route ON ConnHistory(inter_connect, from_call, own_call, port_id, "
+                       "via, time, disco, duration_s, rx_bytes_n, tx_bytes_n);")
 SQLITE_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
                     "	`time` varchar(26) NOT NULL,\n"
@@ -571,6 +575,8 @@ GROUP_INDEXES = {
          "CREATE INDEX idx_connhist_call ON ConnHistory(from_call, time, ID);", None),
         ('ConnHistory', 'idx_connhist_port',
          "CREATE INDEX idx_connhist_port ON ConnHistory(port_id, time, ID);", None),
+        # TW-P147-8: covers the route audit's grouping (conn_hist_route_stats) - no table rows, no sort for GROUP BY
+        ('ConnHistory', 'idx_connhist_route', CONN_HIST_ROUTE_IDX, None),
     ),
 }
 

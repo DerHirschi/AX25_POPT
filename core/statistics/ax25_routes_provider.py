@@ -12,6 +12,7 @@
     here reads from us to the station, like a connect path. Rows: core/statistics/provider.ROUTE_COLUMNS.
     Core module: no Tk, Python >= 3.8.
 """
+import threading
 import time
 from datetime import datetime
 
@@ -22,6 +23,7 @@ OK_MIN_S = 30.0             # a connect counts as successful with more than this
 DETAIL_MAX = 50             # connects listed in route_detail
 WEAK_MIN = 3                # routes with at least this many connects and quality below WEAK_PCT are 'weak'
 WEAK_PCT = 30.0
+GROUPED_KEEP_S = 5.0        # TW-P147-8: kpis and routes of one reload share the grouped connects (one SQL)
 
 
 def clean_call(call) -> str:
@@ -75,6 +77,8 @@ class Ax25RoutesProvider(RouteProvider):
         self._get_mh = get_mh
         self._get_ports = get_ports or (lambda: {})
         self._clock = clock
+        self._grouped_memo = None           # (mh id, start, end, monotonic time, result)
+        self._memo_lock = threading.Lock()
 
     def _mh(self):
         try:
@@ -207,7 +211,21 @@ class Ax25RoutesProvider(RouteProvider):
         return out
 
     def _grouped(self, mh, start, end):
-        """ E5: connects per way from the database, None without it (MH.get_conn_hist_route_stats) """
+        """ E5: connects per way from the database, None without it (MH.get_conn_hist_route_stats). The same
+            period again within GROUPED_KEEP_S (kpis and routes of one reload) takes the last answer """
+        now = time.monotonic()
+        with self._memo_lock:
+            memo = self._grouped_memo
+            if memo is not None and memo[:3] == (id(mh), start, end) and now - memo[3] < GROUPED_KEEP_S:
+                return {k: [v[0], v[1], v[2], list(v[3])] for k, v in memo[4].items()}
+        out = self._grouped_read(mh, start, end)
+        if out is not None:
+            with self._memo_lock:
+                self._grouped_memo = (id(mh), start, end, now, out)
+            out = {k: [v[0], v[1], v[2], list(v[3])] for k, v in out.items()}
+        return out
+
+    def _grouped_read(self, mh, start, end):
         getter = getattr(mh, 'get_conn_hist_route_stats', None)
         if not callable(getter):
             return None
