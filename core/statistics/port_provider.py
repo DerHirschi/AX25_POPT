@@ -43,7 +43,15 @@ _COUNTERS.update({f'bytes_{ft}': ft for ft in FRAME_TYPES})
 def _row_dt(value):
     if isinstance(value, datetime):
         return value
-    return datetime.strptime(str(value)[:19], SQL_TIME_FORMAT)
+    text = str(value)[:19]
+    if len(text) == 19 and text[10] == ' ':
+        # the database's own form: fromisoformat is about 20x faster than strptime (a minute view parses every
+        # row - x20 ports took seconds on the hub thread, TW-P147-8); anything else goes the strict way
+        try:
+            return datetime.fromisoformat(text)
+        except ValueError:
+            pass
+    return datetime.strptime(text, SQL_TIME_FORMAT)
 
 
 
@@ -244,6 +252,8 @@ class PortStatProvider(StatProvider):
         the time; a year view did not finish on a Pi) """
         out = {}
         by_prefix = {}
+        names = tuple(name for name, _idx in _SUM_COLS)
+        idxs = tuple(idx for _name, idx in _SUM_COLS)
         cut = _BUCKET_PREFIX.get(resolution)
         time_idx = COL['time']
         for row in rows:
@@ -257,8 +267,13 @@ class PortStatProvider(StatProvider):
                     continue
                 acc = out.get(bucket)
                 if acc is None:
-                    acc = out[bucket] = dict.fromkeys((name for name, _idx in _SUM_COLS), 0)
-                    acc['_minutes'] = 0
+                    # a bucket's first row fills it at once (minute buckets mostly have one row: the per column
+                    # loop below was the larger half of a minute view)
+                    acc = out[bucket] = dict(zip(names, [row[idx] or 0 for idx in idxs]))
+                    acc['_minutes'] = 1
+                    if key is not None:
+                        by_prefix[key] = acc
+                    continue
                 if key is not None:
                     by_prefix[key] = acc
             acc['_minutes'] += 1
@@ -273,12 +288,22 @@ class PortStatProvider(StatProvider):
         buckets = bucket_starts(query.start, query.end, res)
         result = SeriesSet(resolution=res, buckets=buckets, source='PortStatistic')
         cover_sum = [0.0] * len(buckets)
+        minutes_in = [bucket_seconds(bucket, res) / 60.0 for bucket in buckets]
         port_ids = self._port_ids(query.entity_ids)
         ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
         for port_id in port_ids:
             agg = self._agg(port_id, query.start, query.end, res)
             baud = self._baud(port_id)
+            accs = [agg.get(bucket) for bucket in buckets]
             for metric_id in query.metric_ids:
+                col = _COUNTERS.get(metric_id)
+                if col is not None:
+                    # counters (most metrics, e.g. 11 frame types x 60 ports x 1440 minutes): one pass without
+                    # _value per bucket - the traffic view's first picture at x20 took ~4 s on the hub thread
+                    # (TW-P147-8)
+                    result.series.append(Series(metric_id, [float(acc.get(col, 0)) if acc else None for acc in accs],
+                                                entity_id=str(port_id)))
+                    continue
                 values = []
                 for bucket in buckets:
                     acc = agg.get(bucket)
@@ -289,10 +314,9 @@ class PortStatProvider(StatProvider):
                         val = None if off else 0.0
                     values.append(val)
                 result.series.append(Series(metric_id, values, entity_id=str(port_id)))
-            for idx, bucket in enumerate(buckets):
-                acc = agg.get(bucket)
+            for idx, acc in enumerate(accs):
                 if acc:
-                    cover_sum[idx] += min(1.0, acc['_minutes'] * 60.0 / bucket_seconds(bucket, res))
+                    cover_sum[idx] += min(1.0, acc['_minutes'] / minutes_in[idx])
         if port_ids:
             result.coverage = [round(c / len(port_ids), 4) for c in cover_sum]
         return result
@@ -353,12 +377,15 @@ class PortStatProvider(StatProvider):
             if hit is not None:
                 return hit[1]
         agg = self._bucket_rows(port_id, start, end, resolution)
-        tot = {'_minutes': 0}
-        for acc in agg.values():
-            for name, val in acc.items():
-                tot[name] = tot.get(name, 0) + val
+        tot = None
+        if resolution == 'day':         # only _totals reads them (the minute/hour sums cost the hub thread ~1 s at x20)
+            tot = {'_minutes': 0}
+            for acc in agg.values():
+                for name, val in acc.items():
+                    tot[name] = tot.get(name, 0) + val
         with self._agg_lock:
-            self._tot_cache[key] = (now, tot)
+            if tot is not None:
+                self._tot_cache[key] = (now, tot)
             cached = sum(len(v) for _ts, v in self._agg_cache.values())
             if cached + len(agg) <= AGG_CACHE_BUCKETS:
                 self._agg_cache[key] = (now, agg)

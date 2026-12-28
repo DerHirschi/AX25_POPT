@@ -3294,6 +3294,8 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Statistik › Ports: Das erste Bild großer Stationen kommt deutlich schneller (Minutenwerte werden schneller
+  gelesen und zusammengefasst, Summen nur noch dort gebildet, wo sie gebraucht werden).
 - Statistikfenster: Gestapelte und Torten-Diagramme übernehmen neue Werte direkt, ohne das Diagramm neu aufzubauen
   (bisher 0,65-0,9 s je Aktualisierung). Das erste Bild ist schneller (Werte und Toolbar-Symbole werden nicht mehr
   mehrfach aufbereitet), eine Größenänderung baut beim nächsten Abruf nicht nochmals alles neu.
