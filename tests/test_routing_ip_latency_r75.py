@@ -16,6 +16,7 @@ from unittest import mock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_netrom import codec as nr
 from core.routing.ip import ip_ax25
 from core.routing.ip import ip_codec as c
 
@@ -123,6 +124,58 @@ class TestIpUiIsCommand(unittest.TestCase):
         rx = AX25Frame()
         rx.decode_ax25frame(raw)
         self.assertTrue(rx.ctl_byte.cmd)
+
+
+def _i_netrom(dest=NODE, transport=c.NR_IP_HEADER + b'\x45' + b'\x00' * 19, pf=False):
+    """ an I frame of the link MD1KRN -> NODE with a NET/ROM L3 frame (PID 0xCF) inside """
+    frame = AX25Frame(dict(from_call_str='MD1KRN', to_call_str=NODE, via_calls=[]))
+    frame.ctl_byte.pf, frame.ctl_byte.cmd = pf, True
+    frame.ctl_byte.ns = frame.ctl_byte.nr = 0
+    frame.ctl_byte.IcByte()
+    frame.pid_byte.decode(0xCF)
+    frame.payload = nr.build_l3('MD1KRN', dest, 7, transport)
+    frame.encode_ax25frame()
+    return bytes(frame.data_bytes)
+
+
+def _linked(port, raw):
+    uid = AX25Frame()
+    uid.decode_ax25frame(raw)
+    port.connections[str(uid.addr_uid)] = SimpleNamespace(l3_state_id=5)
+    return port
+
+
+class TestNetromIp(unittest.TestCase):
+    """ KOORDINATION follow-up: IP over NET/ROM (an I frame of the link, L3 to our node, IP transport header) """
+
+    def test_measurement_netrom_ip_to_our_node(self):
+        raw = _i_netrom()
+        port = _linked(_port(), raw)
+        with mock.patch.object(AX25Port, '_rx_netrom_ip_for_node', return_value=False):
+            before = tx_wait_ms(port, raw)
+        after = tx_wait_ms(port, raw)
+        self.assertGreater(before, 350)
+        self.assertEqual(after, 0.0)
+        self.assertGreater(port._digi_TXD, time.monotonic())        # the digi still waits
+
+    def test_the_wait_stays_for_other_netrom(self):
+        transit = _i_netrom(dest='MD2OTH')                                              # through us
+        self.assertGreater(tx_wait_ms(_linked(_port(), transit), transit), 350)
+        circuit = _i_netrom(transport=bytes([1, 2, 0, 0, 5]) + b'text')                 # L4 info of a circuit
+        self.assertGreater(tx_wait_ms(_linked(_port(), circuit), circuit), 350)
+        raw = _i_netrom()
+        self.assertGreater(tx_wait_ms(_port(), raw), 350)                                # no link of ours
+        off = SimpleNamespace(enabled=False, node_call=NODE)
+        self.assertGreater(tx_wait_ms(_linked(_port(off), raw), raw), 350)               # engine off
+        short = _i_netrom(transport=b'\x0c')
+        self.assertGreater(tx_wait_ms(_linked(_port(), short), short), 350)             # too short
+
+    def test_node_call_with_ssid(self):
+        engine = SimpleNamespace(enabled=True, node_call='MD9IPP-7')
+        raw = _i_netrom(dest='MD9IPP-7')
+        self.assertEqual(tx_wait_ms(_linked(_port(engine), raw), raw), 0.0)
+        raw = _i_netrom(dest='MD9IPP')
+        self.assertGreater(tx_wait_ms(_linked(_port(engine), raw), raw), 350)
 
 
 if __name__ == '__main__':
