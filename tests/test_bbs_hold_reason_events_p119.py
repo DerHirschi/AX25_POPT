@@ -163,6 +163,55 @@ class TestFedByTheBBS(pft.Base):
         self.assertIn('held: reject rule 2', ' '.join(str(c) for c in log.info.call_args_list))
 
 
+NOTE_CALLS = ('note_error', 'note_fwd_error', 'note_event', 'event', '_event', '_on_event', 'add')
+
+
+def _exception_texts(tree) -> list:
+    """ (line, call) of every note_* call inside an except block that passes the exception itself on: its name
+        in an argument, other than as type(ex) (SECURITY>BBS-88: a socket error text can name an address) """
+    import ast
+    found = []
+    for handler in ast.walk(tree):
+        if not isinstance(handler, ast.ExceptHandler) or not handler.name:
+            continue
+        for call in ast.walk(handler):
+            if not isinstance(call, ast.Call):
+                continue
+            func = call.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', '')
+            if name not in NOTE_CALLS:
+                continue
+            safe = {id(n.args[0]) for n in ast.walk(call) if isinstance(n, ast.Call)
+                    and getattr(n.func, 'id', '') == 'type' and n.args}
+            for arg in list(call.args) + [k.value for k in call.keywords]:
+                for node in ast.walk(arg):
+                    if isinstance(node, ast.Name) and node.id == handler.name and id(node) not in safe:
+                        found.append((call.lineno, name))
+    return found
+
+
+class NoExceptionTextInEvents(unittest.TestCase):
+    """ SECURITY>BBS-88: the event texts go to a remote admin unmasked - never the text of an exception """
+    def test_no_note_call_passes_an_exception(self):
+        import ast
+        import glob
+        import os
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bbs')
+        hits = {}
+        for path in sorted(glob.glob(os.path.join(root, '*.py'))):
+            with open(path, encoding='utf-8') as fh:
+                found = _exception_texts(ast.parse(fh.read()))
+            if found:
+                hits[os.path.basename(path)] = found
+        self.assertEqual(hits, {}, 'mask the text first (mask_ips / mask_host) or pass type(ex).__name__ only')
+
+    def test_the_check_finds_one(self):
+        import ast
+        code = ("try:\n    pass\nexcept OSError as ex:\n    bbs.note_error('MD2AAA', f'socket: {ex}')\n"
+                "    bbs.note_error('MD2AAA', f'parser error: {type(ex).__name__}')\n")
+        self.assertEqual(_exception_texts(ast.parse(code)), [(4, 'note_error')])
+
+
 def full_box(n=ev.EVENTS_LOG_MAX, text='Ä' * ev.TEXT_MAX):
     """ a BBS with n events of the longest form (umlauts: 2 bytes each in UTF-8, 6 as JSON escapes) """
     b = object.__new__(BBS)
