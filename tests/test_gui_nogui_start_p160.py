@@ -491,5 +491,36 @@ class TestWithTheCoreLayer(unittest.TestCase):
         self.assertEqual(nm.addresses(got['host'], got['port']), ['127.0.0.1:10094'])
 
 
+@unittest.skipUnless(GR is not None, 'web/gui_runtime (DEV-Core CORE-180) not in this build')
+class TestSwitchButtonsWithTheCoreLayer(TkCase):
+    """ KOORDINATION>GUI-251: with the layer in the build the dialog offers "switch on for this start" """
+
+    def setUp(self):
+        super().setUp()
+        GR.reset_for_tests()
+        self.addCleanup(GR.reset_for_tests)
+
+    def dialog(self, area, admin=True):
+        web = {'gui': area}
+        with mock.patch.object(PoPT, '_gui_area_stored', return_value=(area, '', False)), \
+                mock.patch('cfg.popt_config.POPT_CFG.get_first_setup', return_value=True), \
+                mock.patch.object(GR, '_saved_web_cfg', return_value=web), \
+                mock.patch.object(GR, 'admin_login_exists', return_value=admin):
+            got = PoPT._nogui_offer(False)
+            self.with_profile()
+            self.root.quit = mock.MagicMock()
+            win = sc.StartChoice(self.root, tr, self.store, FakeClient, lambda _r: None, nogui=got)
+            return win.nogui()
+
+    def test_stored_address_without_problem(self):
+        dlg = self.dialog({'enabled': False, 'host': '127.0.0.1', 'port': 10093})
+        self.assertEqual(list(dlg.switch_btns), [nm.STORED])
+        self.assertNotIn('disabled', dlg.switch_btns[nm.STORED].state())
+
+    def test_without_admin_login_greyed(self):
+        dlg = self.dialog({'enabled': False, 'host': '127.0.0.1', 'port': 10093}, admin=False)
+        self.assertIn('disabled', dlg.switch_btns[nm.STORED].state())
+
+
 if __name__ == '__main__':
     unittest.main()
