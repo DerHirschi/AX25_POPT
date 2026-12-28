@@ -4,7 +4,10 @@ PoPT restart - edge_service read the ports once at the core start. reload_port_i
 restart) releases the port's inputs and requests them again as set now, with the checks of the start (bus,
 automation, Dire Wolf's pins, the other ports, EBUSY). Fake inputs, no hardware.
 """
+import threading
+import types
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from poptGPIO import edge_service as es
@@ -96,6 +99,38 @@ class Reload(unittest.TestCase):
         self.assertEqual(es.ptt_fallbacks()[1]['why'], ['no_gpio'])
         with self.assertLogs(level='ERROR'):
             self.assertEqual(es.reload_port_inputs(1, 'not a mapping', (), ()), {'dcd': None, 'ptt': None})
+
+
+class PortRestart(unittest.TestCase):
+    """ core/port_manager._reinit_port reloads the inputs once, after close_port and before init_port """
+    def run_reinit(self, reload_side_effect=None):
+        from core.port_manager import PortManager
+        order = []
+        pm = types.SimpleNamespace(
+            _popt_handler=types.SimpleNamespace(api=mock.Mock()), ax25_ports={}, is_lent=lambda pid: False,
+            _reinit_lock=threading.RLock(),
+            _run_shutdown_steps=lambda pid: order.append(('steps', pid)),
+            close_port=lambda pid: order.append(('close', pid)),
+            init_port=lambda port_id: order.append(('init', port_id)) and False)
+        pm._reinit_port = lambda pid: PortManager._reinit_port(pm, pid)
+
+        def reload(pid):
+            order.append(('reload', pid))
+            if reload_side_effect:
+                raise reload_side_effect
+        with mock.patch('core.port_manager.time.sleep'), \
+                mock.patch('core.port_manager.POPT_CFG.get_port_CFGs', return_value={}), \
+                mock.patch.object(es, 'reload_port_inputs', side_effect=reload):
+            PortManager._reinit_port_th(pm, 2)
+        return order
+
+    def test_once_before_init(self):
+        self.assertEqual(self.run_reinit(), [('steps', 2), ('close', 2), ('reload', 2), ('init', 2)])
+
+    def test_an_error_does_not_stop_the_restart(self):
+        with self.assertLogs(level='ERROR'):
+            order = self.run_reinit(RuntimeError('boom'))
+        self.assertEqual(order[-2:], [('reload', 2), ('init', 2)])
 
 
 if __name__ == '__main__':

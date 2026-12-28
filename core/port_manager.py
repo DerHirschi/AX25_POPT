@@ -323,6 +323,12 @@ class PortManager:
             PortManager._wait_device_free(port_id, old)
         else:
             time.sleep(REINIT_MIN_PAUSE)
+        # CORE-366 (KOORDINATION>DIREWOLF-36): the port's GPIO DCD / PTT inputs as set now, before the port opens
+        try:
+            from poptGPIO.edge_service import reload_port_inputs
+            reload_port_inputs(port_id)
+        except Exception as ex:
+            logger.error(f"PortManager: Reinit Port {port_id}: GPIO inputs not reloaded: {ex!r}")
         if not self.init_port(port_id=port_id):
             return
         self._start_reinit_port(port_id)
