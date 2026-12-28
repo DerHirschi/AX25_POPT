@@ -82,6 +82,7 @@ INVENTORY = {
     'LOC': 'basic+guest BOX,MCAST,NODE,SYSOP',
     'LOCATOR': 'basic BOX,MCAST,NODE,SYSOP',
     'LOGOUT': 'basic+guest+tguest BOX,MCAST,NODE,SYSOP',
+    'LT': 'basic+guest BOX',
     'MAILACC': 'none BOX',
     'MAILPW': 'none BOX',
     'MAILSRV': 'none BOX',
