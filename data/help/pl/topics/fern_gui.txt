@@ -70,6 +70,12 @@ logowania jawny widok admina staje się możliwy, audyt zapisuje to raz
 (secret_plain_session); znaczy to tylko, że połączenie na to pozwala, nie że
 pokazano jakąś wartość. Zakryte części schemat systemu pokazuje jako ramkę
 „ukryte”.
+Bardzo duże odpowiedzi: długie listy (MH, ścieżki) przychodzą stronami,
+zdalne GUI wczytuje je po kolei. Jeśli odpowiedź mimo to jest za duża,
+zgłasza „result too large” z rozmiarem; połączenie zostaje.
+Granica to web.gui.result_max (tylko w pliku konfiguracji): domyślnie
+16 MiB, dozwolone 256 KiB do 64 MiB. Większa wartość liczy się jako 64 MiB,
+mniejsza jako 16 MiB. Obowiązuje od następnego startu dostępu zdalnego GUI.
 Każda rola zmienia zdalnie własne hasło starym hasłem; pozostałe logowania
 tego samego konta wtedy się kończą.
 Ten przełącznik nigdy nie zwalnia konsoli Linux przez admina PRP:

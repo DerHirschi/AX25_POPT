@@ -80,6 +80,14 @@ clair de l’admin devient possible pour une connexion, l’audit le note une
 fois (secret_plain_session) ; cela veut seulement dire que la connexion le
 permet, pas qu’une valeur a été montrée. Le schéma du système montre les
 parties masquées comme une case « masqué ».
+Très grandes réponses : les longues listes (MH, chemins) arrivent par pages,
+la GUI à distance les charge l'une après l'autre. Si une réponse est malgré
+tout trop grande, elle signale « result too large » avec la taille ; la
+connexion reste.
+La limite est web.gui.result_max (seulement dans le fichier de
+configuration) : 16 MiB par défaut, permis de 256 KiB à 64 MiB. Une valeur
+plus grande vaut 64 MiB, une plus petite 16 MiB. Elle s'applique dès le
+prochain démarrage de l'accès GUI à distance.
 Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
 autres connexions du même compte se terminent alors.
 Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle

@@ -74,6 +74,13 @@ la contraseña. Cuando la vista en claro del admin se hace posible en una
 sesión, la auditoría lo anota una vez (secret_plain_session); solo significa
 que la conexión lo permite, no que se mostrara un valor. El esquema del
 sistema muestra las partes ocultas como recuadro «oculto».
+Respuestas muy grandes: las listas largas (MH, rutas) llegan por páginas, la
+GUI remota las carga una tras otra. Si una respuesta es aun así demasiado
+grande, avisa «result too large» con el tamaño; la conexión se mantiene.
+El límite es web.gui.result_max (solo en el archivo de configuración):
+16 MiB por defecto, permitido de 256 KiB a 64 MiB. Un valor mayor cuenta
+como 64 MiB, uno menor como 16 MiB. Rige desde el próximo arranque del
+acceso de la GUI remota.
 Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
 Este interruptor nunca libera la consola Linux por admin PRP: solo se

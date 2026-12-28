@@ -65,6 +65,12 @@ Stane-li se čitelné zobrazení admina pro přihlášení možným, zapíše to
 jednou (secret_plain_session); znamená to jen, že spojení to dovoluje, ne že
 byla nějaká hodnota ukázána. Skryté části ukazuje schéma systému jako rámeček
 „skryto“.
+Velmi velké odpovědi: dlouhé seznamy (MH, cesty) přicházejí po stránkách,
+vzdálené GUI je načítá jednu po druhé. Je-li odpověď přesto příliš velká,
+hlásí „result too large“ s velikostí; spojení zůstává.
+Mez je web.gui.result_max (jen v konfiguračním souboru): výchozí 16 MiB,
+povoleno 256 KiB až 64 MiB. Větší hodnota platí jako 64 MiB, menší jako
+16 MiB. Platí od příštího spuštění přístupu vzdáleného GUI.
 Každá role mění na dálku své heslo se starým heslem; ostatní přihlášení
 téhož účtu pak skončí.
 Tento přepínač nikdy neuvolní linuxovou konzoli přes PRP admin: zapíná

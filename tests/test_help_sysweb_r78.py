@@ -4,7 +4,8 @@ R78 gap audit B1/B5 (KOORDINATION>WEB-45): the help of System-Web and of web.gui
 - sysweb: no language says 'read only' any more; de/en name the switch with its label from the schema, the actions
   of stage B (with their sudo window and rate), the settings form (only narrower) and the step-up; the other
   languages at least the switch;
-- fern_gui (de/en): web.gui.result_max with the default and the range of core/ui_port/net/transfers.
+- fern_gui (all 11 languages since R79, B10): 'result too large' and web.gui.result_max with the default and the
+  range of core/ui_port/net/transfers.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
@@ -65,10 +66,11 @@ class TestResultMaxHelp(unittest.TestCase):
         mib = 1024 * 1024
         values = (f'{transfers.RESULT_MAX_DEFAULT // mib} MiB', f'{lo // 1024} KiB', f'{hi // mib} MiB')
         self.assertEqual(values, ('16 MiB', '256 KiB', '64 MiB'))
-        for lang in ('de', 'en'):
+        for lang in LANGS:                      # R79 (B10): the paragraph in all 11 languages
             text = _flat(_text(lang, 'fern_gui'))
             with self.subTest(lang=lang):
                 self.assertIn('web.gui.result_max', text)
+                self.assertIn('result too large', text)
                 for value in values:
                     self.assertIn(value, text)
 

@@ -75,6 +75,13 @@ a vista legível do admin se torna possível numa sessão, a auditoria regista-o
 uma vez (secret_plain_session); quer só dizer que a ligação o permite, não
 que um valor foi mostrado. O esquema do sistema mostra as partes ocultas como
 caixa «oculto».
+Respostas muito grandes: listas longas (MH, caminhos) vêm por páginas, a
+GUI remota carrega-as uma após outra. Se uma resposta for mesmo assim
+grande demais, indica «result too large» com o tamanho; a ligação mantém-se.
+O limite é web.gui.result_max (só no ficheiro de configuração): 16 MiB por
+omissão, permitido de 256 KiB a 64 MiB. Um valor maior conta como 64 MiB,
+um menor como 16 MiB. Aplica-se a partir do próximo arranque do acesso da
+GUI remota.
 Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
 Este interruptor nunca liberta a consola Linux via admin PRP: ela só se

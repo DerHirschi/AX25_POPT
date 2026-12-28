@@ -75,6 +75,12 @@ chiaro dell’admin diventa possibile, l’audit lo registra una volta
 (secret_plain_session); vuol dire solo che la connessione lo permette, non
 che un valore è stato mostrato. Lo schema del sistema mostra le parti coperte
 come casella «nascosto».
+Risposte molto grandi: le liste lunghe (MH, percorsi) arrivano a pagine, la
+GUI remota le carica una dopo l'altra. Se una risposta è comunque troppo
+grande, segnala «result too large» con la dimensione; la connessione resta.
+Il limite è web.gui.result_max (solo nel file di configurazione): 16 MiB di
+default, consentito da 256 KiB a 64 MiB. Un valore più grande vale 64 MiB,
+uno più piccolo 16 MiB. Vale dal prossimo avvio dell'accesso GUI remoto.
 Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
 Questo interruttore non abilita mai la console Linux via admin PRP: si
