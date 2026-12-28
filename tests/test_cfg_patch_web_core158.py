@@ -21,6 +21,7 @@ from core.ui_port import cfg_port, net_admin, secret_gate
 from core.ui_port.cfg_port import PatchError, apply_patch
 from core.ui_port.commands import CommandRefused
 from core.ui_port.queries import QUERIES, QueryRefused
+from cfg_tmpdir import TmpDataDirMixin
 from test_ui_port_net_admin_r69 import Base
 
 WEB = {'sys': {'enabled': False, 'host': '127.0.0.1', 'port': 10093, 'allowed_hosts': [], 'sys_actions': False,
@@ -239,6 +240,27 @@ class Facade(Base):
         self.adm.call('cfg.patch', area='web', changes={'gui.x.y': 1}, base_version=1)    # rules: no change
         self.run_jobs()
         self.assertEqual(self.cfg.areas['web'], [1, WEB])
+
+
+
+class GuiForcedAtRunTime(TmpDataDirMixin, unittest.TestCase):
+    """ SECURITY>CORE-132 KANN: web_widened counts gui allow_plain / behind_proxy as nothing because the listener
+    runs the normalized area (web_cfg.GUI_FORCED) - checked on the real config: cfg.set web with them True, the
+    value web/service.py hands the gui listener (POPT_CFG.get_web_cfg()['gui']) has them False """
+    def setUp(self):
+        super().setUp()                 # a temp data dir as cwd, given back in tearDown
+        from cfg.popt_config import Main_CFG
+        self.cfg = Main_CFG()
+        self.cfg.request_save = lambda: True
+
+    def test_set_area_keeps_them_off(self):
+        version, web = self.cfg.get_area('web')
+        web = dict(web, gui=dict(WEB['gui'], allow_plain=True, behind_proxy=True))
+        self.cfg.set_area('web', web, version)
+        gui = self.cfg.get_web_cfg()['gui']
+        self.assertEqual((gui['allow_plain'], gui['behind_proxy']), (False, False))
+        self.assertEqual(gui['port'], WEB['gui']['port'])          # the rest was taken
+        self.assertEqual(net_admin.web_widened({'gui': WEB['gui']}, {'gui': web['gui']}), [])
 
 
 if __name__ == '__main__':

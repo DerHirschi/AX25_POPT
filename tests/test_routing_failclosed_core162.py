@@ -27,6 +27,7 @@ def base() -> dict:
     r['stability'].update(mode='active', trusted=['MD5XXX'])
     r['debug'].update(frames=False, anonymize=True, categories=[], frame_calls=[])
     r['bridge'] = {src: {dst: False for dst in tgt} for src, tgt in r['bridge'].items()}
+    r['route_quality'] = {'MD3XXX': 100}
     return rcfg.normalize_routing_cfg(r)
 
 
@@ -100,6 +101,19 @@ class Wider(unittest.TestCase):
             ('beacon', lambda r: r['beacon'].update(status_interval=600), [], []),
             ('flap damp', lambda r: r['flap_damp'].update(on=True), [], []),
             ('unknown key', lambda r: r.update(future_switch=True), ['future_switch'], ['future_switch']),
+            # PRP>CORE-11: route_quality and the protecting limits in their weaker direction
+            ('route quality new', lambda r: r['route_quality'].update(MD2XXX=50), ['route_quality.MD2XXX'], []),
+            ('min quality down', lambda r: r['params'].update(min_quality=20), ['params.min_quality'], []),
+            ('hop limit up', lambda r: r['params'].update(l3_max_lt=40), ['params.l3_max_lt'], []),
+            ('max nodes up', lambda r: r['params'].update(max_nodes=900), ['params.max_nodes'], []),
+            ('max time on', lambda r: r['params'].update(l3_max_time=60), [], ['params.l3_max_time']),
+            ('flood guard up', lambda r: r['stability'].update(new_dest_max=900), ['stability.new_dest_max'], []),
+            ('jump factor up', lambda r: r['stability'].update(jump_factor=20), ['stability.jump_factor'], []),
+            ('lock shorter', lambda r: r['check'].update(max_block=60), ['check.max_block'], []),
+            ('backoff shorter', lambda r: r['check'].update(backoff_max=100), ['check.backoff_max'], []),
+            ('probation lower', lambda r: r['check'].update(probation_factor=2), ['check.probation_factor'], []),
+            ('share later', lambda r: r['axip_share'].update(anomalies=10), ['axip_share.anomalies'], []),
+            ('share window shorter', lambda r: r['axip_share'].update(window=10), ['axip_share.window'], []),
         )
         for name, change, there, back in cases:
             with self.subTest(name):

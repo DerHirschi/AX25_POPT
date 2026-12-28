@@ -1024,8 +1024,11 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       changed beyond its `info` or switching it off, a bridge export on, a `check.blocked` lock removed or a check
       switch changed, `auto` on/`unknown` on/a lock off/`max_links` up/`max_km` wider (0 = none)/a port's mode up,
       an `axip_share.allow` address added or a share switch changed, a `stability.trusted` call added or the mode
-      lower, `debug.frames` on/`anonymize` off/a category or frame call added; free: `beacon`, `flap_damp`,
-      `route_quality`, the other params and limits; any key not classed counts as wider
+      lower, `debug.frames` on/`anonymize` off/a category or frame call added, a `route_quality` entry new or
+      smaller, a protecting limit weaker (`net_admin.PROTECT_UP`/`PROTECT_DOWN`, PRP>CORE-11: `min_quality` down,
+      `l3_max_lt`/`max_nodes` up, `l3_max_time` up or 0, `new_dest_max`/`jump_factor` up, `max_block`/
+      `backoff_max`/`probation_factor` down, `anomalies` up, share `window` down); free: `beacon`, `flap_damp`,
+      the timing params and limits; any key not classed counts as wider
       (tests/test_routing_failclosed_core162). Accounts (`userdb.sysweb_access_set`,
       `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
       in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).

@@ -566,17 +566,25 @@ def _ip_widened(old, new) -> list:
 # SECURITY>CORE-131 SOLL (KOORDINATION>CORE-162 3): the rest of the routing area from the net, fail-closed as ip and
 # web - compared normalized (config.normalize_routing_cfg: a key left out is its default); every key of
 # getNew_routing_cfg is classed below, a test holds them; an unknown key that changes counts as wider
-ROUTING_HARMLESS = ('version', 'params_rev', 'migrated_from', 'beacon', 'flap_damp', 'route_quality')
+ROUTING_HARMLESS = ('version', 'params_rev', 'migrated_from', 'beacon', 'flap_damp')
 ROUTING_ANY = ('node_call', 'alias', 'cli_rights')     # any change: who the node is, which CLI rights merge
 ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check', 'auto', 'axip_share', 'stability',
-                 'debug')
+                 'debug', 'route_quality')
 ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
+# PRP>CORE-11 (DEV-PRP): limits that protect - only the weaker direction counts as wider; 0 of an *_ZERO key is off
+PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'), 'stability': ('new_dest_max', 'jump_factor'),
+              'axip_share': ('anomalies',)}             # higher: weaker
+PROTECT_DOWN = {'params': ('min_quality',), 'check': ('max_block', 'backoff_max', 'probation_factor'),
+                'axip_share': ('window',)}              # lower: weaker
+PROTECT_ZERO_OFF = ('params.l3_max_time',)              # 0 = no limit
 LINK_NARROW = ('enabled', 'info')       # a link changed only in these (off, its text) opens nothing
 AUTO_UP = ('max_links',)                # higher: more automatic links
 AUTO_ON = ('enabled', 'unknown')        # on: links to more stations
 AUTO_OFF = ('lock_export', 'lock_transit')      # off: a lock gone
 AUTO_HARMLESS = ('idle_min', 'ctext_hold')
-CHECK_HARMLESS = ('links',)             # which links are checked; the check's limits are timing (CHECK_LIMITS)
+# check.links: which links the route check watches. A link taken out is less control, but opens nothing (no lock is
+# lifted - check.blocked is its own rule); SECURITY>CORE-132 KANN: left harmless on purpose
+CHECK_HARMLESS = ('links',)
 STABILITY_MODE_RANK = {'off': 0, 'observe': 1, 'active': 2}     # lower: less protection
 DEBUG_ON = ('frames',)
 DEBUG_OFF = ('anonymize',)              # off: calls in the debug log in clear (privacy)
@@ -614,6 +622,34 @@ def _link_changes(key, a, b, ident) -> list:
         moved = {f for f in set(before) | set(e) if before.get(f) != e.get(f)}
         if moved - set(LINK_NARROW) or (e.get('enabled') is True and before.get('enabled') is not True):
             out.append(f'{key}.{k[0] if isinstance(k, tuple) else k}')
+    return out
+
+
+def _protect(sub, a, b) -> list:
+    """ PRP>CORE-11: a protecting limit in its weaker direction """
+    out = []
+    for f in PROTECT_UP.get(sub, ()) + PROTECT_DOWN.get(sub, ()):
+        x, y = _num(a.get(f)), _num(b.get(f))
+        if x == y:
+            continue
+        if x is None or y is None:
+            out.append(f'{sub}.{f}')
+        elif f'{sub}.{f}' in PROTECT_ZERO_OFF and (y == 0 or x == 0):
+            if y == 0:
+                out.append(f'{sub}.{f}')           # off: no limit any more (0 -> n is narrower)
+        elif (y > x) if f in PROTECT_UP.get(sub, ()) else (y < x):
+            out.append(f'{sub}.{f}')
+    return out
+
+
+def _route_quality_wider(a, b) -> list:
+    """ PRP>CORE-11 A: a smaller quality value is the preferred way (draws traffic; with TB-NR-1 an entry makes
+        the N- neighbour reachable from link up on) - an entry new or smaller is wider """
+    out = []
+    for call in sorted(b, key=str):
+        x, y = _num(a.get(call)), _num(b.get(call))
+        if x is None or (y is not None and y < x):
+            out.append(f'route_quality.{call}')
     return out
 
 
@@ -660,13 +696,14 @@ def _check_wider(a, b) -> list:
     if pairs(a.get('blocked')) - pairs(b.get('blocked')):
         out.append('check.blocked')                     # a lock removed
     out += _switches('check', a, b, any_change=tuple(CHECK_SWITCHES))  # what the check does or lets through
+    out += _protect('check', a, b)
     return out + _sub_rest('check', a, b, set(CHECK_LIMITS) | set(CHECK_SWITCHES) | set(CHECK_HARMLESS) | {'blocked'})
 
 
 def _axip_share_wider(a, b) -> list:
     from core.routing.config import AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES
     out = ['axip_share.allow'] if _added(a.get('allow'), b.get('allow')) else []
-    out += _switches('axip_share', a, b, any_change=tuple(AXIP_SHARE_SWITCHES))
+    out += _switches('axip_share', a, b, any_change=tuple(AXIP_SHARE_SWITCHES)) + _protect('axip_share', a, b)
     return out + _sub_rest('axip_share', a, b, set(AXIP_SHARE_LIMITS) | set(AXIP_SHARE_SWITCHES) | {'allow'})
 
 
@@ -676,6 +713,7 @@ def _stability_wider(a, b) -> list:
     rank = STABILITY_MODE_RANK
     if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
         out.append('stability.mode')
+    out += _protect('stability', a, b)
     return out + _sub_rest('stability', a, b, set(STABILITY_LIMITS) | {'trusted', 'mode'})
 
 
@@ -699,15 +737,18 @@ def routing_widened(old, new) -> list:
     (normalized; a key left out is its default). routing.ip: _ip_widened. The rest:
       enabled             on
       node_call, alias, cli_rights   any change
-      params              autoipr any change (timing and sizes harmless)
+      params              autoipr any change; min_quality down, l3_max_lt / max_nodes up, l3_max_time up or 0
+                          (PRP>CORE-11; timing harmless)
       links, local        an entry new, or changed beyond its text or switching it off
       bridge              an export on
-      check               a lock (blocked) removed, any switch changed
+      check               a lock (blocked) removed, any switch changed, max_block / backoff_max /
+                          probation_factor down
       auto                enabled / unknown on, a lock off, max_links up, max_km wider (0 = none), a port's mode up
-      axip_share          an allowed address added, any switch changed
-      stability           a trusted call added, the mode lower
+      axip_share          an allowed address added, any switch changed, anomalies up, window down
+      stability           a trusted call added, the mode lower, new_dest_max / jump_factor up
+      route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
       debug               frames on, anonymize off, a category or frame call added
-      beacon, flap_damp, route_quality, version   harmless
+      beacon, flap_damp, version   harmless
       any other key       any change
     ['ip.kernel', 'links.MD2XXX', 'auto.ports.1', ...] """
     out = _ip_widened(old, new)
@@ -728,7 +769,7 @@ def routing_widened(old, new) -> list:
         if key == 'enabled':
             out += ['enabled'] if y is True and x is not True else []
         elif key == 'params':
-            out += _switches('params', xd, yd, any_change=ROUTING_PARAMS_ANY)
+            out += _switches('params', xd, yd, any_change=ROUTING_PARAMS_ANY) + _protect('params', xd, yd)
         elif key == 'links':
             out += _link_changes('links', x, y, lambda e: (e.get('call'), e.get('port_id')))
         elif key == 'local':
@@ -745,6 +786,8 @@ def routing_widened(old, new) -> list:
             out += _stability_wider(xd, yd)
         elif key == 'debug':
             out += _debug_wider(xd, yd)
+        elif key == 'route_quality':
+            out += _route_quality_wider(xd, yd)
         else:                               # ROUTING_ANY and every key not known here (fail-closed)
             out.append(key)
     return out
