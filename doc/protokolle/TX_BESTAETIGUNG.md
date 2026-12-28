@@ -67,6 +67,9 @@ fallback applies (section 5).
    - Lines without a matching frame belong to other KISS clients or beacons and are not counted.
    - Lines `[k H]` are Dire Wolf's own digipeats. Dire Wolf sends them with priority; PoPT's frames (`L`)
      keep their order among each other. The rule for waiting frames before rests on this assumption.
+   - With `-T fmt` Dire Wolf puts its time before `]`: `[0L 12:34:56] …`. PoPT accepts a space and 1–40
+     printable ASCII characters without `]` there (`ext_const.DW_HEAD_TIME`, the format is free) and keeps its
+     own clock. Seen in a live capture of 28.12.; test `tests/test_dw_head_time_r79.py`.
    - Modulo 128: Dire Wolf 1.6 shows the sequence numbers correctly (measured, also without a prior SABME).
      But it detects the modulo from the frame content. So with modulo 128 the matcher accepts a line if it
      matches the modulo-128 or the modulo-8 reading of the same bytes. A frame with other numbers never matches.

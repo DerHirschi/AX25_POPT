@@ -93,6 +93,10 @@ Digipeater ALIAS (probably CALL) audio level = N(M/S) ...           heard from a
 
 - `K` channel, `S` subchannel/slicer as Dire Wolf writes it. In the capture `[0.1]`–`[0.4]`, mostly `[0.2]`.
 - The head pattern is `_MON_RE` of `tx_confirm.py` plus a leading `^\[([0-9]{1,2})\.([0-9]{1,2})\] `.
+- With `-T fmt` Dire Wolf writes its time before `]`: `[0.2 12:34:56] SRC>DST…:`, also `[0L 12:34:56]`. The
+  level line has no time. PoPT accepts a space and 1–40 printable ASCII characters without `]`
+  (`ext_const.DW_HEAD_TIME`; `fmt` is a strftime format, so only this shape is fixed) and keeps its own clock.
+  Without it a station with `-T` gave no sample at all (capture of 28.12.; `tests/test_dw_head_time_r79.py`).
 - Lines `[KL]`, `[KH]` (sent) and `[ig]` (IGate) are not receive lines.
 
 ### 3.3 Lines between L and R
@@ -233,6 +237,7 @@ Formatting in `rx_quality_view` (Tk-free):
 
 ## 9. Open questions
 
-1. Order of the `Digipeater … audio level` lines against the receive line in a real capture (the guide shows the
-   form, the current capture drops them). Until confirmed, section 4 rule 4 applies.
+1. Answered 28.12.: in a second capture (about 24 h, live station, `-T`) every `Digipeater CALL audio level`
+   line stood right before its receive line (only the filler of 3.3 between), and `CALL` was always the last `*`
+   entry of the path. Section 4 rule 4 stays as it is.
 2. Test 8.7 (lines from the air) with a real Dire Wolf on a test host.

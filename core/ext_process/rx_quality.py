@@ -25,7 +25,7 @@ import time
 from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 from cfg.logger_config import logger
-from core.ext_process.ext_const import STATE_STARTING
+from core.ext_process.ext_const import DW_HEAD_TIME, STATE_STARTING
 
 _CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
 # spec 3.1 (ASCII digits only, level 0..999): 4 spaces before the field, or 3 spaces, the mode (FX.25 / IL2P) and
@@ -34,9 +34,9 @@ _LEVEL_RE = re.compile(r'^(?:Digipeater (' + _CALL + r')(?: \(probably (' + _CAL
                        r'audio level = ([0-9]{1,3})\(([0-9]{1,3})/([0-9]{1,3})\)'
                        r'(?: {4}| {3}(FX\.25|IL2P) {3})([^ \r\n]{1,16})\Z', re.ASCII)
 _FIELD_RE = re.compile(r'^[0-9_|:.+]{1,16}\Z', re.ASCII)
-# spec 3.2: [K.S] SRC>DST[,DIGI[*]]...:
-_RX_RE = re.compile(r'^\[([0-9]{1,2})\.([0-9]{1,2})\] (' + _CALL + r')>(' + _CALL + r')((?:,' + _CALL + r'\*?)*):',
-                    re.ASCII)
+# spec 3.2: [K.S] SRC>DST[,DIGI[*]]...: ('[K.S TIME]' with '-T', DW_HEAD_TIME)
+_RX_RE = re.compile(r'^\[([0-9]{1,2})\.([0-9]{1,2})' + DW_HEAD_TIME + r'\] (' + _CALL + r')>(' + _CALL + r')'
+                    r'((?:,' + _CALL + r'\*?)*):', re.ASCII)
 # spec 3.3: known filler between level and receive line (spelling as Dire Wolf writes it)
 LEVEL_HIGH_LINES = (
     'Audio input level is too high. This may cause distortion and reduced decode performance.',
