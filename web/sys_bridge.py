@@ -12,6 +12,12 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
   session; the browser never sees them, it has only the session cookie.
 - Origin is always 'net', also on loopback (KOORDINATION §12 1): the browser is no window in the core's process -
   what only the core's computer may do (net_admin CORE_ONLY) stays shut here too.
+- TLS (SECURITY>WEB-77 MUSS 1): the GuiApi of the bridge gets tls of the System-Web listener (web_cfg.uses_tls) and
+  clear_net = not tls - also on loopback (a proxy in front would not be seen). So an admin sees unredacted values
+  (PRIO 137) only through a System-Web with TLS, or with the local switch N201 gui.secrets_plain on, as the remote
+  GUI. A config that cannot be read counts as without TLS (fail closed). The audit names the real tls.
+- Events: the page gets only job_done (as a view) and the versions; every other event of the stream is left out,
+  so no value goes to the browser that no view shaped.
 - W1 reads only: no 'reveal' (400), no 'call' way, no step_up. Writing comes in W2, area by area.
 - Only names with a view (web/sys_views FORMATS) are asked (else 404 'view'): the page gets the view's rows of
   text, never the raw value - also in job_done of a slow query (its 'result' becomes 'view'). So a redacted value
@@ -73,6 +79,29 @@ def _both(first, second):
     return hook
 
 
+def _secrets_plain_switch():
+    """ N201: the local switch gui.secrets_plain, read at each answer as for the remote GUI listener; off when it
+    cannot be had (fail closed) """
+    try:
+        from web.gui_listener import secrets_plain_on
+        return secrets_plain_on
+    except Exception as ex:     # noqa: BLE001
+        log_throttled(logger, logging.WARNING, ('sysweb_secrets_plain', ex.__class__.__name__),
+                      f'SYS-Web bridge: switch secrets_plain not readable ({ex.__class__.__name__}) - off')
+        return False
+
+
+def _listener_tls(cfg) -> bool:
+    """ does the System-Web listener use TLS; any error: False (then clear_net, fail closed) """
+    try:
+        from web.web_cfg import uses_tls
+        return uses_tls(cfg) is True
+    except Exception as ex:     # noqa: BLE001 - fail closed: without TLS, logged
+        log_throttled(logger, logging.WARNING, ('sysweb_tls', ex.__class__.__name__),
+                      f'SYS-Web bridge: TLS of the listener not readable ({ex.__class__.__name__}) - as without TLS')
+        return False
+
+
 def _get_security():
     from core.security import get_security
     return get_security()
@@ -80,7 +109,7 @@ def _get_security():
 
 class SysBridge:
     def __init__(self, core, sessions, idle_s: float = 900.0, max_s: float = 12 * 3600.0, api=None,
-                 get_security=None):
+                 get_security=None, tls: bool = False):
         self.core = core
         self.sessions = sessions                # web/session.SessionStore of the System-Web listener
         self._lock = threading.Lock()
@@ -90,8 +119,9 @@ class SysBridge:
             from core.ui_port.net.api import GuiApi
             sec = _SecurityVia(get_security or _get_security)
             before = clients._PW_HOOK[0]        # one slot in the core: GuiApi() takes it - keep the remote GUI's
+            tls = tls is True
             api = GuiApi(core, get_security=lambda: sec, max_gui=MAX_LOGINS, idle_s=idle_s, max_s=max_s,
-                         tls=False, clear_net=False)
+                         tls=tls, clear_net=not tls, secrets_plain=_secrets_plain_switch())
             clients.set_password_changed_hook(_both(before, api.password_changed))
         self.api = api                          # None: no core (tests of the page) - every view is not available
 
@@ -201,7 +231,10 @@ class SysBridge:
         status, answer = self.api.request('events', entry['token'], {}, entry['ev'], req.ip,
                                           query={'seq': seq, 'wait': wait})
         if status == 200 and isinstance(answer, dict):
-            answer['events'] = [self._event(entry, e) for e in answer.get('events') or ()]
+            events = [self._event(entry, e) for e in answer.get('events') or ()
+                      if isinstance(e, dict) and e.get('kind') == 'job_done']
+            # only what a view shaped, and failed jobs (their error text, no value) so the page stops waiting
+            answer['events'] = [e for e in events if 'view' in e.get('f', {}) or e.get('f', {}).get('ok') is not True]
         return self._answer(status, answer, 'events')
 
     def _event(self, entry, event):
@@ -258,7 +291,7 @@ def install_bridge(sys_api, core):
     listener = sys_api.listener
     cfg = getattr(listener, 'cfg', {}) or {}
     bridge = SysBridge(core, listener.sessions, idle_s=float(cfg.get('idle_minutes', 15)) * 60,
-                       max_s=float(cfg.get('abs_hours', 12)) * 3600)
+                       max_s=float(cfg.get('abs_hours', 12)) * 3600, tls=_listener_tls(cfg))
     app = listener.app
     app.route('POST', '/api/ui/query', _locked(sys_api, 'query'), role='sysop')
     app.route('GET', '/api/ui/events', _locked(sys_api, 'events'), role='sysop')

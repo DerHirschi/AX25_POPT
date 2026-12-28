@@ -217,6 +217,84 @@ class TestEvents(Env):
         self.assertNotIn('view', unknown['f'])
 
 
+class TestTls(Env):
+    """ SECURITY>WEB-77 MUSS 1: tls of the System-Web listener; without it clear_net (no plain answers for an admin,
+    PRIO 137), also on loopback; a config that cannot be read counts as without TLS """
+    HOST = '192.0.2.77'
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import queries
+        queries.query('zzsys.host', role='admin', local_only=False)(
+            lambda core: {'host': self.HOST, 'name': 'MD1BOX'})
+        self.addCleanup(queries.QUERIES.pop, 'zzsys.host', None)
+        fmt = sys_views.rows_view.__globals__['table']
+        patcher = mock.patch.dict(FORMATS, {'zzsys.host': lambda v, o: fmt([v], (('host', 'Host', 'text'),
+                                                                              ('name', 'Name', 'text')), o)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def bridge_with(self, cfg):
+        listener = SimpleNamespace(app=SimpleNamespace(route=lambda *a, **k: None), sessions=self.sessions,
+                                   tick_hooks=[], cfg=cfg)
+        api = SimpleNamespace(listener=listener)
+        with mock.patch.object(sys_bridge, 'SysBridge', side_effect=lambda core, sessions, **kw: kw):
+            return sys_bridge.install_bridge(api, self.core)
+
+    def test_tls_from_the_listener(self):
+        self.assertEqual(self.bridge_with({'tls_cert': 'c.pem', 'tls_key': 'k.pem'})['tls'], True)
+        self.assertEqual(self.bridge_with({'host': '127.0.0.1'})['tls'], False)
+        with mock.patch('web.web_cfg.uses_tls', side_effect=RuntimeError('broken')):
+            self.assertEqual(self.bridge_with({'tls_cert': 'c.pem', 'tls_key': 'k.pem'})['tls'], False)
+
+    def test_guiapi_flags_and_audit(self):
+        for tls in (False, True):
+            with self.subTest(tls=tls):
+                bridge = SysBridge(self.core, self.sessions, get_security=lambda: self.sec, tls=tls)
+                self.addCleanup(bridge.api.close, 'test_end')
+                self.assertEqual((bridge.api.tls, bridge.api.clear_net), (tls, not tls))
+                bridge.api._login_fn, bridge.api._account_fn = self.acc.login, self.acc.state
+                self.sec.calls.clear()
+                self.assertTrue(bridge.open(self.sess('t%d' % tls, 'admin'), ADMIN, PW, IP))
+                self.assertEqual(self.sec.audits('login_ok')[0][5].get('tls'), tls)
+        self.assertFalse(SysBridge(None, self.sessions, tls='yes').api)
+
+    def ask_host(self, tls):
+        bridge = SysBridge(self.core, self.sessions, get_security=lambda: self.sec, tls=tls)
+        self.addCleanup(bridge.api.close, 'test_end')
+        bridge.api._login_fn, bridge.api._account_fn = self.acc.login, self.acc.state
+        bridge.api._lock_mod = self.lock
+        sess = self.sess('h%d' % tls, 'admin')
+        self.assertTrue(bridge.open(sess, ADMIN, PW, IP))
+        resp = bridge.query(self.req(sess, {'name': 'zzsys.host'}))
+        self.assertEqual(resp.status, 200, resp.body)
+        return self.body(resp)['view']['rows'][0], resp.body.decode('utf-8')
+
+    def test_without_tls_an_address_stays_redacted(self):
+        row, raw = self.ask_host(False)
+        self.assertNotIn(self.HOST, raw)
+        self.assertEqual(row[1], 'MD1BOX')
+
+    @unittest.skipUnless(hasattr(GuiApi, '_transport_plain'), 'PRIO 137 (2ddbe8fa5/63267fbdd) not in this tree')
+    def test_with_tls_an_admin_sees_it_plain(self):
+        row, _raw = self.ask_host(True)
+        self.assertEqual(row[0], self.HOST)
+
+    def test_events_only_job_done_shaped(self):
+        sess = self.opened()
+        events = [{'seq': 1, 'kind': 'sysmsg', 'f': {'text': 'from ' + self.HOST, 'target': 'monitor'}},
+                  {'seq': 2, 'kind': 'job_done', 'f': {'name': 'ports', 'ok': True, 'id': 3,
+                                                        'result': {1: {'port_id': 1}}}},
+                  {'seq': 3, 'kind': 'job_done', 'f': {'name': 'x.cmd', 'ok': True, 'id': 4}},
+                  {'seq': 4, 'kind': 'job_done', 'f': {'name': 'mh.list', 'ok': False, 'id': 5, 'error': 'no MH'}},
+                  {'seq': 5, 'kind': 'alarm', 'f': {'name': 'bell', 'on': True}}]
+        with mock.patch.object(self.api, 'request', return_value=(200, {'seq': 5, 'events': events, 'versions': {}})):
+            data = self.body(self.bridge.events(self.req(sess, query='seq=0&wait=0')))
+        self.assertEqual([e['seq'] for e in data['events']], [2, 4])
+        self.assertNotIn(self.HOST, json.dumps(data))
+        self.assertNotIn('result', data['events'][0]['f'])
+
+
 class TestViews(Env):
     def test_views_need_all_their_queries(self):
         names = [v.name for v in VIEWS]
