@@ -8,7 +8,7 @@ User DB > entry > Rights > Access, frame "FTP code".
                  shown exactly once as text and otpauth line: put it
                  into the authenticator app and hand it to the user
                  safely (never over the air).
-  Delete         no code login for this call any more.
+  Remove         no code login for this call any more.
 The window closes itself after 5 min.
 Only at PoPT itself, not over the remote GUI: the secret never goes
 over the network. Blocked calls can never log in with a code.

@@ -22,7 +22,7 @@ _DE_EN = {
     'ftp_code_local_only': ('nur am PoPT selbst einzurichten', 'can be set up only at PoPT itself'),
     'ftp_code_local_only_short': ('nur lokal', 'local only'),
     'ftp_code_make': ('Erzeugen', 'Make'),
-    'ftp_code_delete': ('Löschen', 'Delete'),
+    'ftp_code_delete': ('Entfernen', 'Remove'),      # not 'delete' (Löschen): that is the entry's button
     'ftp_code_close': ('Schließen', 'Close'),
     'ftp_code_make_ask': ('Neues FTP-Code-Geheimnis für {} erzeugen? Ein altes gilt danach nicht mehr.',
                           'Make a new FTP code secret for {}? An old one no longer applies.'),

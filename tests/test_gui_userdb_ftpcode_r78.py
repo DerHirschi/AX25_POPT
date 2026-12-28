@@ -200,3 +200,14 @@ class OtpConstantsTest(unittest.TestCase):
         from ax25.ax25_ft.ftp import ftp_auth
         import gui.UserDB.guiUserDB_ftpcode as fc
         self.assertEqual((fc.OTP_DIGITS, fc.OTP_STEP_S), (ftp_auth.DIGITS, ftp_auth.STEP_S))
+
+
+class ButtonTextTest(unittest.TestCase):
+    """ KOORDINATION>USERDB-107: the FTP code buttons must not carry the window's own button texts """
+
+    def test_not_the_window_buttons(self):
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            own = {get_strTab(k, lang) for k in ('ftp_code_make', 'ftp_code_delete')}
+            window = {get_strTab(k, lang) for k in ('OK', 'save', 'cancel', 'new', 'delete')}
+            self.assertFalse(own & window, lang)
