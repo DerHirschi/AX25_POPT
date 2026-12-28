@@ -43,6 +43,9 @@ _PASV_RE = re.compile(r'(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,
 _SAFE_NAME_RE = re.compile(r'[^A-Za-z0-9._\-]')
 
 
+NO_CHALLENGE = 'ftp_no_challenge'   # the server offered no PoPT challenge and the code is not allowed for it
+
+
 class FtpError(Exception):
     def __init__(self, code: int, text: str):
         super().__init__(f'{code} {text}')
@@ -96,7 +99,8 @@ def _default_client_port():
 
 class FtpClient:
     def __init__(self, host: str, port: int, call: str = '', secret=None, source_ip: str = '',
-                 client_port=None, timeout: float = STALL_S, clock=time.time, max_kb: int = 0):
+                 client_port=None, timeout: float = STALL_S, clock=time.time, max_kb: int = 0,
+                 code_without_challenge: bool = False):
         self.host, self.port = str(host), int(port)
         self.call = str(call or '').upper()
         self._secret = bytes(secret) if secret else b''
@@ -105,6 +109,10 @@ class FtpClient:
         self.timeout = float(timeout)
         self._clock = clock
         self.max_kb = int(max_kb or 0)
+        # SECURITY>FILETRANSFER-33 SOLL 1: a server without the PoPT challenge gets a one-time code only when the
+        # sysop allowed it for that peer (off by default) - else a false server on the channel strips H1, takes
+        # the code and logs in with it at the real one within the step
+        self.code_without_challenge = code_without_challenge is True
         self._sock = None
         self._file = None
         self._held = []             # the control connection's reservation of client_port, released in close()
@@ -230,8 +238,10 @@ class FtpClient:
         nonce = ftp_auth.h1_nonce_of(text.splitlines()[-1] if text else '')
         if nonce:
             answer, kind = ftp_auth.h1_answer(self._secret, nonce, self.call, self._peer_ip()), 'h1'
-        else:
+        elif self.code_without_challenge:
             answer, kind = ftp_auth.hotp(self._secret, ftp_auth.step_of(self._clock())), 'code'
+        else:
+            raise FtpError(0, NO_CHALLENGE)     # no PASS at all: nothing of the secret leaves
         self._want(f'PASS {answer}', 230)
         self.login_kind = kind
         return kind

@@ -60,8 +60,18 @@ class TestLogin(WithServer):
         self.assertIn(('ftp', 'login', ), [(a[0], a[1]) for a in self.sec.audits])
         self.assertEqual(cl.pwd(), '/')
 
-    def test_code_when_the_server_offers_no_challenge(self):
+    def test_no_challenge_no_code(self):
+        """ SECURITY>FILETRANSFER-33 SOLL 1: without H1 nothing of the secret is sent - unless allowed per peer """
         cl = self.make()
+        with mock.patch.object(ftp_client.ftp_auth, 'h1_nonce_of', return_value=''), \
+                mock.patch.object(ftp_client.ftp_auth, 'hotp', side_effect=AssertionError('no code')):
+            with self.assertRaises(FtpError) as cm:
+                cl.login()
+        self.assertEqual(cm.exception.text, ftp_client.NO_CHALLENGE)
+        self.assertEqual(cl.login_kind, '')
+
+    def test_code_when_allowed_for_this_peer(self):
+        cl = self.make(code_without_challenge=True)
         with mock.patch.object(ftp_client.ftp_auth, 'h1_nonce_of', return_value=''):
             self.assertEqual(cl.login(), 'code')
 
@@ -291,8 +301,15 @@ class TestForeignPeer(unittest.TestCase):
             self.assertEqual(fh.read(), FILE)
         self.assertIn('REST 1000', self.srv.seen)
 
-    def test_with_secret_a_code_never_a_password(self):
+    def test_foreign_server_gets_no_pass(self):
+        """ a server without H1 (a foreign one, or a false one that strips it) gets no six digits """
         cl = self.client(call='MD1ABC', secret=SECRET)
+        with self.assertRaises(FtpError):
+            cl.login()
+        self.assertEqual([x for x in self.srv.seen if x.startswith('PASS ')], [])
+
+    def test_with_secret_and_allowed_a_code_never_a_password(self):
+        cl = self.client(call='MD1ABC', secret=SECRET, code_without_challenge=True)
         self.assertEqual(cl.login(), 'code')
         sent = [x for x in self.srv.seen if x.startswith('PASS ')][0]
         self.assertRegex(sent, r'^PASS [0-9]{6}$')

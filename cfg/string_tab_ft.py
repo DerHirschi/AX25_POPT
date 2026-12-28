@@ -620,8 +620,8 @@ _DE_EN = {
         'Home network: port (0 = none; data: +1, +2)'),
     'ft_err_ipv4': ('{}: keine IPv4-Adresse',
         '{}: not an IPv4 address'),
-    'ft_warn_ftp_plain': ('Das Passwort geht im Klartext über Funk: Jeder kann es mitlesen und sich damit anmelden. Nur einschalten, wenn eine Station keine gestellte Uhr hat und den PoPT-Client nicht nutzen kann. Trotzdem einschalten?',
-        'The password goes over radio in plain text: anyone can read it and log in with it. Only switch this on when a station has no set clock and cannot use the PoPT client. Switch on anyway?'),
+    'ft_warn_ftp_plain': ('Das Passwort geht im Klartext über Funk: Jeder kann es mitlesen und sich damit hier anmelden, per FTP und auch per Telnet, denn es ist das Telnet-Passwort. Nur einschalten, wenn eine Station keine gestellte Uhr hat und den PoPT-Client nicht nutzen kann. Trotzdem einschalten?',
+        'The password goes over radio in plain text: anyone can read it and log in here with it, by FTP and by Telnet too, as it is the Telnet password. Only switch this on when a station has no set clock and cannot use the PoPT client. Switch on anyway?'),
 }
 
 

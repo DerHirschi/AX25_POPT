@@ -418,7 +418,13 @@ that it works only while no server is on.
 - Runs in the core (one thread per session), the GUI uses facade commands; one control connection per remote
   station (§3.3), one transfer at a time; passive only (`EPSV`, else `PASV` with the address of the control
   connection only, never the one named - no bounce).
-- Login: `PoPT-H1` (§3.6), else the RFC 6238 code from the stored secret, else anonymous.
+- Login: with a stored secret `PoPT-H1` (§3.6) only. A server without the challenge gets no `PASS` at all
+  (`ftp_no_challenge`): a false server on the channel could strip H1, take the code and use it at the real one
+  within the step (SECURITY>FILETRANSFER-33 SOLL 1). Only a per-peer setting, off by default ("peer without the
+  PoPT challenge: send a one-time code", `code_without_challenge`), sends the RFC 6238 code. Without a secret:
+  anonymous.
+- For the GUI (PRIO 148, SECURITY>FILETRANSFER-33 KANN 3): a default `max_kb` (the FT receive limit) and a free
+  disk check before `RETR`; MLSD names shown without control or bidi characters.
 - Replies over several lines (RFC 959 §4.2), lines at most 2048 bytes; no line break ever goes into a command.
 - `REST` is sent right before `RETR`, after the data connection (RFC 3659 §5.3); a server that refuses it gets
   the whole file again (the old `.part` is dropped, never continued wrongly).
