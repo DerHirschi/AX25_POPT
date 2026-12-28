@@ -36,7 +36,9 @@ from collections.abc import Mapping
 from cfg.logger_config import logger
 from gui.gui_classes.ui_subscribe import subscribe_or_none
 
-LIST_MAX = 1000             # rows per page of mh.list (DEV-Statistik: at most 1000)
+LIST_MAX = 250              # rows per page of mh.list (core: at most 1000). F6 (GUI-246): a 1000 row page took
+                            # ~0.16 s in one core round (in the Tk thread) - over the 0.05 s budget of its fast
+                            # jobs (core/ui_port/jobs.FAST_BUDGET_S); 250 rows fit, the pages go over the rounds
 ROWS_MAX = 5000             # rows read in all (map and table; the table shows MH_MAX_ROWS)
 CACHE_S = 1.0
 ANY_PORT = -1

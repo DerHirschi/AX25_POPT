@@ -50,6 +50,21 @@ def _dama_own(root_win, mh=None) -> dict:
 # R46: map marker offsets kept per call (fixed, so markers do not jump); above this only the shown calls stay
 JITTER_MAX = 2000
 CONN_HIS_OLDER_MAX = 20000     # V1 (R70): older connect history rows of the database the window keeps
+# F6 (KOORDINATION>GUI-246): the MH table read the whole MH list every 2 s - with a big MH (3000 stations) about
+# 0.2 s in the core's round and 0.2 s in the window, in the Tk thread: 'GUI-Tasker: overload' many times a minute
+# while the window was open. A big list is read less often (sort click and port filter still at once)
+TAB_REFRESH_S = 2.0            # s: the tabs of the window while shown
+MH_ROWS_PER_S = 250            # MH table: one second between reads per this many stations ...
+MH_REFRESH_MAX_S = 10.0        # ... at most this long
+
+
+def mh_refresh_s(rows: int) -> float:
+    """ s until the MH table reads the MH list again: TAB_REFRESH_S up to 500 stations, then longer """
+    try:
+        rows = max(0, int(rows))
+    except (TypeError, ValueError):
+        rows = 0
+    return min(MH_REFRESH_MAX_S, max(TAB_REFRESH_S, rows / MH_ROWS_PER_S))
 
 
 def _row_key(row) -> tuple:
@@ -761,7 +776,7 @@ class MHWin(PoPTToplevel):
     def _tab_tasker(self):
         if time.time() < self._tab_task_timer:
             return False
-        self._tab_task_timer = time.time() + 2
+        self._tab_task_timer = time.time() + TAB_REFRESH_S
         try:
             ind = self._tabclt.index(self._tabclt.select())
         except tk.TclError:
@@ -769,6 +784,8 @@ class MHWin(PoPTToplevel):
         else:
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
+                if ind == 0:            # F6: the MH table after its own time, from the list just read
+                    self._tab_task_timer = time.time() + getattr(self, '_mh_refresh_s', TAB_REFRESH_S)
                 return True
         return False
 
@@ -1037,7 +1054,9 @@ class MHWin(PoPTToplevel):
         if rx is not None:
             rx.ask()                        # PRIO 99 a: a new answer shows at the next refresh
         flag, reverse = self._mh_sort
-        self._format_tree_ent(mh.get_sort_mh_entry(flag_str=flag, reverse=reverse))
+        entries = mh.get_sort_mh_entry(flag_str=flag, reverse=reverse)
+        self._mh_refresh_s = mh_refresh_s(len(entries) if hasattr(entries, '__len__') else 0)
+        self._format_tree_ent(entries)
         self._update_mh()
 
     def _format_tree_ent(self, mh_list: dict):

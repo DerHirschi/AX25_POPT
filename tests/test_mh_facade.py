@@ -61,7 +61,8 @@ class TestFacadeMH(unittest.TestCase):
     def test_list_in_pages_with_axip_and_times(self):
         ents = list(self.mh.get_sort_mh_entry('call', True).values())
         self.assertEqual(len(ents), 2500)
-        self.assertEqual([a for n, a in self.ui.asked if n == 'mh.list'][-1]['offset'], 2000)
+        last = (2500 - 1) // fm.LIST_MAX * fm.LIST_MAX           # the last page (F6: pages of 250, was 1000)
+        self.assertEqual([a for n, a in self.ui.asked if n == 'mh.list'][-1]['offset'], last)
         first = ents[0]
         self.assertEqual((first.axip_add, first.axip_fail), (('192.0.2.7', 10093), 2))
         self.assertEqual(ents[1].axip_add, ('', 0))
