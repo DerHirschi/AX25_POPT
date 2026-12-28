@@ -34,8 +34,9 @@ except ImportError:             # run from tests/
 class Conn(FakeFtConn):
     """ an AX.25 connection as ft_udb and FileTransport see it """
 
-    def __init__(self, call=BBS, incoming=False, guest=False):
+    def __init__(self, call=BBS, incoming=False, guest=False, port_typ='TELNET'):
         super().__init__(BBS)
+        self.own_port = types.SimpleNamespace(port_typ=port_typ)    # PRIO 122 S1: UDB GET only over Telnet/AXIP
         self.to_call_str = call
         self.to_call_str_add = call
         self.is_incoming_conn = incoming
@@ -399,9 +400,9 @@ class FakeCli:
 
 class TestCli(Base):
 
-    def cmd(self, words, **kw):
+    def cmd(self, words, port_typ='TELNET', **kw):
         from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-        conn = Conn('MD5ABC', incoming=True)
+        conn = Conn('MD5ABC', incoming=True, port_typ=port_typ)
         conn.my_call_str = BBS
         cli = FakeCli(conn, **kw)
         cli.userDB = self.db
@@ -417,6 +418,17 @@ class TestCli(Base):
             reply, _cli, conn = self.cmd(['GET'])
         self.assertEqual(reply, '# UDB GET is not enabled here')
         self.assertEqual(conn.ft_queue, [])
+
+    def test_only_over_telnet_or_axip(self):
+        """ PRIO 122 S1 (bbs_netx.md 3.7): nothing built over AX.25 radio, the reply says why """
+        with mock.patch.object(ft_udb, 'udb_get_enabled', lambda: True):
+            for typ in ('KISSSER', 'AXUDP_X', ''):
+                with self.subTest(typ), mock.patch.object(ft_udb, 'fetch', side_effect=AssertionError('built')):
+                    reply, _cli, conn = self.cmd(['GET'], port_typ=typ)
+                    self.assertEqual(reply, '# UDB GET: only over Telnet or AXIP')
+                    self.assertEqual(conn.ft_queue, [])
+            reply, _cli, conn = self.cmd(['GET'], port_typ='AXIP')
+            self.assertEqual(reply, '# ' + 'Building the user DB file, it is sent when it is ready')
 
     def test_switch_read_from_the_bbs_config(self):
         cfg = mock.patch('cfg.popt_config.POPT_CFG')
@@ -608,19 +620,23 @@ class TestRightUdbGet(unittest.TestCase):
 
 
 class TestBbsSwitch(unittest.TestCase):
-    """ E8: bbs_main.udb_get_enabled, off ex works, a check box on the general tab of the BBS settings """
+    """ E8: bbs_main.udb_get_enabled, off ex works; PRIO 122 S1: set in the user DB sync window, no longer in
+        the BBS settings - a BBS save keeps the value as it is (runtime field of bbs_cfg_check) """
 
     def test_default_and_model(self):
+        from bbs.bbs_cfg_check import merge_runtime
         from cfg.default_config import getNew_BBS_cfg
         from gui.bbs_gui.bbs_settings import general_model as gm
-        pms = dict(getNew_BBS_cfg(), user='MD1BBS')
+        pms = dict(getNew_BBS_cfg(), user='MD1BBS', udb_get_enabled=True)
         self.assertIs(getNew_BBS_cfg()['udb_get_enabled'], False)
         form = gm.form_from_cfg(pms)
-        self.assertIs(form['udb_get_enabled'], False)
-        new, errors = gm.collect(pms, dict(form, udb_get_enabled=True))
+        self.assertNotIn('udb_get_enabled', form)
+        new, errors = gm.collect(pms, form)
         self.assertEqual(errors, [])
-        self.assertIs(new['udb_get_enabled'], True)
-        self.assertIs(gm.form_from_cfg({})['udb_get_enabled'], False)       # an old config without the key
+        self.assertIs(new['udb_get_enabled'], True)                       # kept, not set from the form
+        stale = dict(pms, udb_get_enabled=False)                          # a settings window opened before
+        self.assertIs(merge_runtime(stale, dict(pms, udb_get_enabled=True))['udb_get_enabled'], True)
+        self.assertNotIn('udb_get_enabled', merge_runtime(dict(pms), {}))  # live without it: off (default)
 
     def test_texts_and_schema(self):
         from cfg.string_tab import STR_TABLE

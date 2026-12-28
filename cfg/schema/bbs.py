@@ -121,9 +121,11 @@ _ALL = [
       'bool', owner=_OWNER),
     P('bbs_main.udb_get_enabled', 'bbs.guest', ('UDB GET erlauben', 'Allow UDB GET'),
       ('Stationen mit dem Recht udb_get holen mit UDB GET die öffentlichen Einträge der User-DB als Datei, einmal '
-       'am Tag. Einträge mit UDB PRIVAT und Sysop-Daten sind nie dabei. Ab Werk aus.',
+       'am Tag, nur über Telnet oder AXIP. Einträge mit UDB PRIVAT und Sysop-Daten sind nie dabei. Ab Werk aus. '
+       'Einstellbar im User-DB-Sync-Fenster.',
        'Stations with the right udb_get fetch the public entries of the user DB as a file with UDB GET, once a '
-       'day. Entries with UDB PRIVAT and sysop data are never in it. Off by default.'),
+       'day, only over Telnet or AXIP. Entries with UDB PRIVAT and sysop data are never in it. Off by default. '
+       'Set in the user DB sync window.'),
       'bool', owner=_OWNER),
     # Block A A-F2: main switch for automatic calls (bbs_main.outgoing_calls_on); the windows per partner
     # (conn_window / pn_window / bl_window, bbs/bbs_fwd_window.py) are nested values like scheduler_cfg: not here

@@ -15,6 +15,8 @@ UDB GET [SINCE YYMMDD]
              entries as a file <BBS>_udb_<YYMMDD>.uds with DIDADIT or
              AutoBIN, once a day; SINCE: only changes since that day
              (UTC). Your PoPT shows them in a preview.
+             Only over Telnet or AXIP, never over pure AX.25 or
+             NET/ROM (too much data for radio).
 UDB PRIVAT [ON|OFF]
              your entry is never (again) in such a file
 Example:

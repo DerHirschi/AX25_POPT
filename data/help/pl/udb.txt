@@ -9,6 +9,7 @@ UDB MD1*     szukanie: najwyżej 20 znaków i liczba trafień
              najwyżej 10 wyszukiwań na połączenie; wpisy z UDB PRIVAT ON
              nie są pokazywane
 UDB GET, UDB PRIVAT: zob. HELP UDB po angielsku (tylko na BBS PoPT)
+UDB GET tylko przez Telnet lub AXIP, nie przez AX.25/NET/ROM
 Przykład:
   UDB MD1ABC
 @sysop

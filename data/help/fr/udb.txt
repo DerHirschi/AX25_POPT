@@ -9,6 +9,7 @@ UDB MD1*     recherche : au plus 20 indicatifs et le nombre trouvé
              10 recherches au plus par connexion ; les entrées avec UDB
              PRIVAT ON n'apparaissent pas
 UDB GET, UDB PRIVAT : voir HELP UDB en anglais (seulement sur une BBS PoPT)
+UDB GET seulement via Telnet ou AXIP, pas via AX.25/NET/ROM
 Exemple :
   UDB MD1ABC
 @sysop

@@ -212,6 +212,9 @@ class CliCmdUserDB(CliModulBase):
             return 'UDB GET is not enabled here'
         if not call or not self._udb_get_right(call):
             return 'UDB GET: no right'
+        from UserDB.sync.get_path import REFUSED, udb_get_allowed
+        if not udb_get_allowed(self._connection):        # PRIO 122 S1: not over pure AX.25 / NET/ROM
+            return REFUSED
         return ft_udb.fetch(self._connection, self._user_db, self._my_call_str, call, args,
                             bool(getattr(self._stat_identifier, 'didadit', False)), time.time(), self._udb_tell,
                             self._udb_deliver)

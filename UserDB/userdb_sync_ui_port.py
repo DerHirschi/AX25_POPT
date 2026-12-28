@@ -205,9 +205,35 @@ def _offer(core, call, full):
 
 @query('udbsync.status', role='admin', local_only=True)
 def _status(core):
-    """ {keys_load_failed}: the partner/key file was broken at start (moved aside; partners registered since then
-        expect a key) - the window shows it """
-    return {'keys_load_failed': bool(getattr(_hub(core).partners, 'load_failed', False))}
+    """ {keys_load_failed, udb_get_enabled}: the partner/key file was broken at start (moved aside; partners
+        registered since then expect a key) - the window shows it; the UDB GET switch (PRIO 122 S1) """
+    from ax25.ax25_ft.ft_udb import udb_get_enabled
+    return {'keys_load_failed': bool(getattr(_hub(core).partners, 'load_failed', False)),
+            'udb_get_enabled': udb_get_enabled()}
+
+
+@command('udbsync.get_enabled_set', role='admin', local_only=True, args={'on': bool})
+def _get_enabled_set(core, on):
+    """ PRIO 122 S1: the UDB GET switch, moved here from the BBS settings (key bbs_main.udb_get_enabled stays;
+        bbs_cfg_check keeps it as a runtime field, so a BBS settings save never sets it back) """
+    from cfg.popt_config import POPT_CFG
+    bbs = core.get_bbs() if core is not None and hasattr(core, 'get_bbs') else None
+    lock = getattr(type(bbs), '_APPLY_LOCK', None) if bbs is not None else None
+
+    def write():
+        cfg = POPT_CFG.get_BBS_cfg()
+        cfg['udb_get_enabled'] = bool(on)
+        POPT_CFG.set_BBS_cfg(cfg)
+        own = getattr(bbs, '_pms_cfg', None) if bbs is not None else None
+        if isinstance(own, dict):
+            own['udb_get_enabled'] = bool(on)   # the BBS's own copy (it writes it back at times) - no reinit
+    if lock is not None:
+        with lock:
+            write()
+    else:
+        write()
+    POPT_CFG.request_save()
+    _audit('get_enabled_set', '', on=bool(on))
 
 
 @query('udbsync.reviews', role='admin', local_only=True, args={'partner': (str, None)})

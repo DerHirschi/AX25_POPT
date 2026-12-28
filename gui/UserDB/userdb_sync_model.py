@@ -349,6 +349,7 @@ class PartnerListModel:
         self._clock = clock
         self.partners = []              # udbsync.partners
         self.keys_broken = False        # udbsync.status keys_load_failed
+        self.udb_get = None             # udbsync.status udb_get_enabled (PRIO 122 S1); None: not known
         self.offset = 0
         self.chosen = ''                # call of the chosen row
         self.message = ''
@@ -363,6 +364,8 @@ class PartnerListModel:
             if isinstance(rows, Sequence) and not isinstance(rows, str) else []
         status = self._port.query('udbsync.status')
         self.keys_broken = bool(status.get('keys_load_failed')) if isinstance(status, Mapping) else False
+        got = status.get('udb_get_enabled') if isinstance(status, Mapping) else None
+        self.udb_get = got if isinstance(got, bool) else None
         if self.chosen not in [p['call'] for p in self.partners]:
             self.chosen = ''
         if self.offset >= len(self.partners):
@@ -442,6 +445,10 @@ class PartnerListModel:
 
     def _say(self, text: str, ok: bool = True):
         self.message, self.message_ok = str(text or ''), bool(ok)
+
+    def set_udb_get(self, on: bool):
+        """ PRIO 122 S1: the UDB GET switch (moved here from the BBS settings) """
+        self._send('udbsync.get_enabled_set', 'sync_win_saved', on=bool(on))
 
     def toggle(self):
         row = self.row()
