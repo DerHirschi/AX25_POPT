@@ -260,6 +260,35 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
         self.assertEqual(len(self.client.sync), 2)
 
 
+class TestResumingState(unittest.TestCase):
+    """ TB-FG-2 GUI side: the client's new state 'resuming' (DEV-Web) """
+
+    def test_known_read_only_no_password(self):
+        from gui.remote_connect import connect_model as cm
+        self.assertIn('resuming', cm.STATES)
+        self.assertTrue(cm.read_only('resuming'))
+        self.assertFalse(cm.asks_password('resuming', 'connection_closed'))
+
+    def test_status_text_not_closed(self):
+        from gui.remote_connect import connect_model as cm
+        def tr(k):
+            return '{} {} {} {} {}' if k == 'rcon_tip' else k
+        short, full = cm.status_text(tr, 'resuming', 'MD2ABC', 'admin')
+        self.assertIn('rcon_st_resuming', short)
+        self.assertIn('rcon_st_resuming', full)
+        self.assertNotIn('rcon_st_closed', short + full)
+
+    def test_text_in_every_language(self):
+        from cfg.string_tab_remote import STR_TABLE_REMOTE as tab
+        self.assertEqual(len(tab['rcon_st_resuming']), len(tab['rcon_st_lost']))
+        self.assertTrue(all(tab['rcon_st_resuming']))
+
+    def test_client_states_known_to_the_gui(self):
+        from core.ui_port.net import client
+        from gui.remote_connect import connect_model as cm
+        self.assertEqual([s for s in client.STATES if s not in cm.STATES], [])
+
+
 class TestEarlyJobDoneOfAnOlderLogin(unittest.TestCase):
     """ P151-6 """
 

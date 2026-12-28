@@ -26,7 +26,9 @@ FIELDS = ('host', 'port', 'tls', 'call')
 FILE_NAME = 'remote_gui.json'
 
 # client states (WEB>GUI-9): connected / events_lost work; lost needs the password again; closed: logged out
-STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
+# TB-FG-2 (DEV-Web 060947b21): resuming - the control connection broke, the client takes the login up again on a
+# new one (no password); read only meanwhile, then connected (resumed) or lost
+STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
 WORKING = ('connected', 'events_lost')
 # login errors by class (fern_gui 7 and the client's own); the order of the check does not matter
 ERROR_KINDS = {'AuthFailed': 'auth', 'ProtocolMismatch': 'proto', 'Unavailable': 'unavailable',
@@ -173,8 +175,8 @@ def status_text(tr, state: str, call: str = '', role: str = '', remote_system=No
     role_txt = tr(f'rcon_role_{role}') if role in ('admin', 'operator', 'viewer') else str(role or '-')
     if state in WORKING:
         short = f"⇄ {call} {role_txt}".strip() + (' ⟳' if state == 'events_lost' else '')
-    elif state == 'connecting':
-        short = f"… {tr('rcon_st_connecting')}"
+    elif state in ('connecting', 'resuming'):
+        short = f"… {tr('rcon_st_' + state)}"
     else:
         short = f"⚠ {tr('rcon_st_' + state)}"
     if len(short) > SHORT_MAX:

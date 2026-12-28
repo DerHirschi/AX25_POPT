@@ -126,7 +126,7 @@ class TestTexts(unittest.TestCase):
             self.assertNotEqual(cm.why_key(why), 'rcon_why_other')
         self.assertEqual(cm.why_key('new_reason'), 'rcon_why_other')
         self.assertEqual([s for s in cm.STATES if cm.asks_password(s)], ['lost'])
-        self.assertEqual([s for s in cm.STATES if cm.read_only(s)], ['connecting', 'lost', 'closed'])
+        self.assertEqual([s for s in cm.STATES if cm.read_only(s)], ['connecting', 'resuming', 'lost', 'closed'])     # TB-FG-2: resuming
 
     def test_status_text(self):
         short, full = cm.status_text(tr, 'connected', 'MD2ABC', 'admin', True, '192.0.2.5:10094')
