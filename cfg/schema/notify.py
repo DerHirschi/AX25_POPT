@@ -145,6 +145,13 @@ def _entries():
            'NET/ROM neighbours. No IP addresses, passwords or user data. Off by default. Independent of the '
            'master switch.'),
           'bool', owner=OWNER),
+        P('notify.status_report.interval', 'notify.status_report', ('Intervall', 'Interval'),
+          ('Monatlich (Vorgabe): am 1. ab 03:00 für den Vormonat. Wöchentlich: montags ab 03:00 für die '
+           'Vorwoche (ISO-Woche, Montag bis Sonntag), Tabellen im Text auf die ersten 5 Zeilen gekürzt.',
+           'Monthly (default): from 03:00 on the 1st for the previous month. Weekly: from 03:00 on Monday for '
+           'the previous week (ISO week, Monday to Sunday), tables in the text cut to the first 5 rows.'),
+          'choice', choices=(('monthly', ('monatlich', 'monthly')), ('weekly', ('wöchentlich', 'weekly'))),
+          owner=OWNER),
         P('notify.status_report.topic', 'notify.status_report', ('Rubrik', 'Category'),
           ('Rubrik (An-Feld) des Bulletins, A–Z und 0–9, höchstens 6 Zeichen.',
            'Category (To field) of the bulletin, A-Z and 0-9, at most 6 characters.'),

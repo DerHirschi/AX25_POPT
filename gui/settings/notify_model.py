@@ -20,7 +20,7 @@ import copy
 import re
 
 from cfg.log_helpers import safe_text
-from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_NOTE_MAX,  # noqa: F401 (the page)
+from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_INTERVALS, REPORT_NOTE_MAX,  # noqa: F401 (the page)
                             TELEGRAM_MAX_CHATS, WINDOW_RANGE,
                             clean_dist, clean_topic, normalize_notify_cfg, split_calls, sysop_of, valid_call,
                             valid_token)
@@ -67,6 +67,11 @@ def label(path: str, lang: int) -> str:
 
 def help_text(path: str, lang: int) -> str:
     return text_of(entry(path)['help'] or entry(path)['label'], lang)
+
+
+def choices(path: str, lang: int) -> list:
+    """ [(value, text)] of a choice entry """
+    return [(value, text_of(texts, lang)) for value, texts in entry(path)['choices']]
 
 
 def group_title(group: str, lang: int) -> str:
@@ -249,6 +254,8 @@ def _collect_report(new: dict, form: dict, lang: int, errors: list):
         errors.append(('notify.status_report.topic', 'notify_err_topic', (label('notify.status_report.topic', lang),)))
     else:
         rep['topic'] = topic or rep['topic']
+    if form.get('interval') in REPORT_INTERVALS:          # PRIO 129 e
+        rep['interval'] = form['interval']
     dist_in = str(form.get('dist', '') or '').strip()
     dist = clean_dist(dist_in)
     if dist_in and not dist:
