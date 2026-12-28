@@ -1,0 +1,33 @@
+# PoPT CLI-Hilfe (statusreport, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Statusbericht: Zahlen der Station als Bulletin, je Monat oder Woche
+@see ROUTING, STAT
+Der Statusbericht fasst die öffentlichen Zahlen der Station als Bulletin
+zusammen. Ab Werk ist er aus; er hängt nicht am Hauptschalter der
+Benachrichtigungen. Einstellungen › Benachrichtigungen › Monatsbericht:
+ Monatsbericht erzeugen   ein/aus
+ Intervall   monatlich (Vorgabe): am 1. ab 03:00 für den Vormonat.
+             wöchentlich: montags ab 03:00 für die Vorwoche (ISO-Woche,
+             Montag bis Sonntag). Die Tabellen haben dann nur 5 Zeilen.
+ Rubrik      das An-Feld des Bulletins, ab Werk POPTST.
+ Hinweis     ein kurzer Text am Ende, höchstens 5 Zeilen.
+ Verteiler   leer (Vorgabe): Der Bericht bleibt in der eigenen BBS. Mit
+             einem Verteiler geht er über den normalen Bulletin-Forward ins
+             Netz; das fragt PoPT vorher nach.
+„Vorschau“ zeigt den Text, wie er mit den Feldern des Formulars für den
+letzten Zeitraum aussähe, auch mit dem gewählten Intervall. Gesendet wird
+dabei nichts.
+Je Zeitraum gibt es genau ein Bulletin: Die BID ist fest (PS<JJ><MM><Call>
+für den Monat, PW<JJ><WW><Call> für die Woche, Call der sendenden BBS). Ein
+Neustart oder ein zweiter Lauf macht kein zweites.
+Inhalt sind nur öffentliche Zahlen: Rufzeichen, BBS-Adresse, Version,
+Funkports (Frames, Last, eigener Sendeanteil), Connects, Zahl der gehörten
+Stationen, BBS-Summen, NET/ROM-Nachbarn mit Qualität. Nie drin: IP-Adressen,
+Rechnernamen, Pfade, Passwörter, Rufzeichen von Nutzern, Betreffs, Zeiten
+von Ausfällen.
+Am Ende steht ein Block für Programme (doc/specs/popt_status_block.txt). Er
+nennt auch die Forward-Wege der BBS, Zeilen fr.<i>: Ziel (BBS oder Region),
+der eigene Partner, über den die Mails kommen, die üblichen Hops und wie
+oft der Weg in 30 Tagen gesehen wurde (mindestens 2). Darin stehen nur
+Rufzeichen von BBS und Forward-Partnern und Regionen, nie Nutzer oder
+Stationen in der Mitte eines Wegs. Der Block bleibt unter 4 KB und
+120 Zeilen; zu viel, fallen zuerst fr-, dann nr.rt-Zeilen weg.

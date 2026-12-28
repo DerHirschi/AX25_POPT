@@ -29,9 +29,12 @@ eigenen BBS.
 - An event never changes anything on the station. A notification is only a message.
 - One interface (`publish`) for all sources; one hub that groups, filters, throttles and retries.
 - Default: master switch off. Only the target `log` exists (on, details on).
-- The monthly status report is a separate feature with its own specification
+- The status report is a separate feature with its own specification
   (`core/notify/status_report.py`, `doc/specs/popt_status_block.txt`). It does not depend on the master
-  switch.
+  switch. Monthly by default; since R75 (PRIO 129 e) `notify.status_report.interval` = `weekly` builds it from
+  03:00 on Monday for the previous ISO week (BID `PW<YY><WW><call>`, tables cut to 5 rows), and the facade query
+  `notify.report_preview(note, dist, interval)` shows the text for the interval of the form. Help: HELP
+  STATUSREPORT.
 - Telegram wire details are in [foreign_protocols_telegram.md](foreign_protocols_telegram.md).
 
 ## 2. Frame format
