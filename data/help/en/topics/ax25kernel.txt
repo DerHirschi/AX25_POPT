@@ -1,0 +1,28 @@
+# PoPT CLI help (ax25kernel, en) - lines <= 79 chars, see data/help/README.txt
+@short Port type AX25 kernel: PoPT on an AX.25 interface of the Linux kernel
+@see PORT
+The port type AX25KERNEL attaches PoPT to an AX.25 interface of the Linux
+kernel, for example ax0 after kissattach. The kernel does the KISS to the
+TNC; PoPT sees frames only. TNC probe, auto KISS and serial settings do not
+exist for this port type. Linux only.
+
+Right: instead of root CAP_NET_RAW is enough, but never for the system
+Python. Once, make an own copy of the interpreter, give the right to that
+copy only, then start PoPT with it as a normal user:
+  python3 -m venv --copies ~/popt-venv
+  sudo setcap cap_net_raw=ep ~/popt-venv/bin/python3
+  ~/popt-venv/bin/python3 PoPT.py
+
+Setup: port settings, a new port of the type AX25KERNEL, there enter the
+name of the interface (ax0). Without the GUI at the start:
+  PoPT.py --add-port AX25KERNEL,ax0[,NAME]
+
+Call: the interface needs a call other than the PoPT stations (in axports
+or with kissattach). Otherwise the kernel answers frames to that call too,
+and the other station gets two answers. PoPT then warns once in the log.
+
+"Foreign frames" (port settings): what other programs send on the
+interface, such as beacons of beacon. "monitor only" (default) shows them in
+the monitor as sent, "ignore" shows nothing, "as reception" handles them as
+received frames. A change reopens the port.
+Frames up to 4096 bytes.

@@ -1,0 +1,30 @@
+# PoPT CLI-Hilfe (popt0, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Server über NET/ROM-IP: Kernel-Schnittstelle popt0 einrichten
+@see ROUTING
+Über NET/ROM ist PoPT IP-Router. Damit Funkstationen die Server von PoPT
+über IP erreichen (BBS-Webseite /lite, Telnet, POP3, NNTP, SMTP), lauscht
+jeder Server auf Wunsch zusätzlich auf der Host-Seite der Linux-Kernel-
+Schnittstelle popt0. Den TCP-Teil macht der Kernel. Nur unter Linux.
+
+1. popt0 einmal als root für den PoPT-Benutzer anlegen. Die genauen Befehle
+   zeigt das Routing-Fenster im Bereich IP (zum Kopieren), etwa:
+     ip tuntap add dev popt0 mode tun user <PoPT-Benutzer>
+     ip addr add <Host-IP> peer <PoPT-IP> dev popt0
+     ip link set popt0 mtu 236 up
+   Danach braucht PoPT im Betrieb kein Recht.
+2. Routing › Konfiguration › IP, Rahmen „Kernel-Interface“: „Kernel-
+   Interface (TUN) benutzen“ an, Kernel-IP mit /32 eintragen.
+3. Im selben Reiter, Rahmen „Server über NET/ROM-IP“: je Server einschalten
+   und einen Port ab 1024 setzen. Ab Werk ist jeder aus. Fern-GUI und
+   System-Web gibt es über diesen Weg nie.
+4. Die Prüfung der Konfiguration warnt bei fehlender Adresse, Host-Seite
+   nicht /32, fehlenden Netzen, eingeschaltetem IP-Forwarding des Rechners
+   und Servern ohne Port.
+
+Ein Server nimmt nur Absender aus den erlaubten Netzen an; leer heißt das
+eigene NET/ROM-IP-Netz. Eine Verbindung über popt0 gilt nie als lokal.
+Ist ein Server an, lässt der Router aus Funk nur die Kernel-IP durch, nie
+das LAN dahinter. Fehlt popt0, wartet der Server und versucht es alle 10 s.
+
+Achtung: Funk ist unverschlüsselt. Passwörter und Text gehen im Klartext
+über Funk und sind für jeden lesbar.

@@ -1,0 +1,36 @@
+# PoPT CLI help (mailclient, en) - lines <= 79 chars, see data/help/README.txt
+@short Mail program: fetch PN (POP3), bulletins (NNTP), send (SMTP)
+@see MAILSRV, MAILACC, MAILPW
+A mail program such as Thunderbird can work with the PoPT BBS:
+ POP3   fetches the personal messages (PN) of a call.
+ NNTP   shows the bulletins, each rubric is a newsgroup (bbs.amsat).
+        With "allow posting" a reply in a group goes out as a bulletin.
+ SMTP   sends PN and bulletins into the box. SMTP is no relay: only packet
+        addresses, never mail to the Internet.
+All three are off by default and, once on, listen on 127.0.0.1 only, so
+only on this computer.
+
+Setup (sysop): BBS settings > Mail server. Per server "on", a free port from
+1024 up and "Apply". At the prompt MAILSRV does the same. Addresses other
+than 127.0.0.1 (LAN, 0.0.0.0) only on purpose: then the IP blocks and rules
+of the Security Center apply.
+
+Access per user: in the frame "Mail access (POP3, NNTP, SMTP)" enter the
+call, "Access on" and set a mail password (8 to 64 characters). It is not
+the login password of the box. Users set it themselves with MAILPW, but only
+over Telnet with TLS, never over radio.
+
+In the mail program: the user name is the call without SSID, the password
+the mail password, the server the address and ports of the BBS settings,
+for example POP3 127.0.0.1:10094, NNTP 127.0.0.1:10095, SMTP
+127.0.0.1:10096. The sender of a sent mail is always the logged-in call.
+Recipients as with the box command S: MD2ABC@MD2BBS gives a PN, a
+distributor such as AMSAT@WW a bulletin.
+
+TLS: with a certificate and a key (file 0600) the server offers STLS or
+STARTTLS. Without TLS a login from other computers is allowed only with
+"plain login from outside" on; then passwords travel the network in the
+clear. Delete in the mail program moves a PN to the trash of the box or only
+marks it read, depending on "DELE in the mail program".
+Limits (connections, mails per day, size) are on the same tab.
+Over the NET/ROM IP: see HELP POPT0.

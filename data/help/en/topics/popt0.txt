@@ -1,0 +1,31 @@
+# PoPT CLI help (popt0, en) - lines <= 79 chars, see data/help/README.txt
+@short Servers over NET/ROM IP: set up the kernel interface popt0
+@see ROUTING
+Over NET/ROM PoPT is an IP router. So that radio stations reach the servers
+of PoPT over IP (web BBS /lite, Telnet, POP3, NNTP, SMTP), each server can
+also listen on the host side of the Linux kernel interface popt0. The
+kernel does the TCP part. Linux only.
+
+1. Create popt0 once as root for the PoPT user. The routing window shows the
+   exact commands in the area IP (to copy), roughly:
+     ip tuntap add dev popt0 mode tun user <PoPT user>
+     ip addr add <host IP> peer <PoPT IP> dev popt0
+     ip link set popt0 mtu 236 up
+   After that PoPT needs no right while running.
+2. Routing > Configuration > IP, frame "Kernel interface": switch "Use the
+   kernel interface (TUN)" on, enter the kernel IP with /32.
+3. On the same tab, frame "Servers over NET/ROM IP": switch on each server
+   and set a port from 1024 up. Each is off by default. The remote GUI and
+   the system web are never offered this way.
+4. The check of the configuration warns of a missing address, a host side
+   that is not /32, missing nets, IP forwarding of the computer switched on,
+   and servers without a port.
+
+A server takes senders from the allowed nets only; empty means the own
+NET/ROM IP net. A connection over popt0 never counts as local. While a
+server is on, the router lets only the kernel IP through from radio, never
+the LAN behind it. If popt0 is missing, the server waits and retries every
+10 s.
+
+Note: radio is not encrypted. Passwords and text go over radio in plain
+text, readable for everyone.
