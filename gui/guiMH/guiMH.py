@@ -1045,9 +1045,17 @@ class MHWin(PoPTToplevel):
         rx = getattr(self, '_rx_cells', None)        # PRIO 99 a (a stand-in window has none: empty cells)
         rx_cell = rx.cell if rx is not None else (lambda _call, _port: '')
         dama_own = _dama_own(getattr(self, '_root_win', None), getattr(self, '_mh', None))  # PRIO 46: our active DAMA master / master cycle per port, once per refresh
+        port_filter = self._port_filter_var.get()        # R75 TW-P147-7: read once, not per row
+        times = {}
+
+        def when(value):
+            got = times.get(value)
+            if got is None:
+                got = times[value] = f'{conv_time_DE_str(value)}'
+            return got
         for k, ent in mh_list.items():
 
-            if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
+            if port_filter and port_filter != str(ent.port_id):
                 continue
             if len(self._tree_data) >= MH_MAX_ROWS:      # PRIO 28: display limit like the other tabs
                 break
@@ -1071,8 +1079,8 @@ class MHWin(PoPTToplevel):
                                         ' '.join(ent.route),
                                         f'{axip_str}',
                                         f'{ent.axip_fail}',
-                                        f'{conv_time_DE_str(ent.first_seen)}',
-                                        f'{conv_time_DE_str(ent.last_seen)}',
+                                        when(ent.first_seen),
+                                        when(ent.last_seen),
                                         rx_cell(ent.own_call, ent.port_id),
                                     ), dx_alarm))
 

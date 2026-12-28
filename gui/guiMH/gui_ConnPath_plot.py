@@ -137,7 +137,8 @@ class ConnPathsPlot(ttk.Frame):
         right_frame.pack(side=tk.LEFT, fill=tk.Y, expand=False)
         # ###################################
 
-        self._init_vars_fm_raw_data()
+        # R75 TW-P147-7: the data of the graph are read at its first draw (_update_Graph), not while the MH window
+        # opens (x20: 0.3 s of mh.by_port before the first picture)
         self._g = nx.Graph()
         # Pi measurement (10 000 user DB / 5 000 MH entries): drawing here held the opening of the MH window 2.3 s.
         # Drawn once the plot is shown (<Map>), after the window is on screen.

@@ -102,11 +102,43 @@ class PagedTree:
         chosen = self._chosen()
         top = self.tree.yview()[0]
         children = self.tree.get_children()
-        if children:
+        if children and not first_page and self._key is None:
             self.tree.delete(*children)
-        self._rows, self._shown = rows, 0
-        self._insert(min(self._want, len(rows)), chosen)
+            children = ()
+        elif children and first_page:
+            self.tree.delete(*children)
+            children = ()
+        self._rows = rows
+        if children:
+            # R75 TW-P147-7: the rows in the tree stay, only a changed one is set anew (x20: a rebuild of the
+            # page every 2 s was 20-60 ms); the selection follows the key, the view stays
+            self._update_shown(children, min(self._want, len(rows)), chosen)
+        else:
+            self._shown = 0
+            self._insert(min(self._want, len(rows)), chosen)
         self.tree.yview_moveto(0.0 if first_page else top)
+
+    def _update_shown(self, children, end: int, chosen: set):
+        keep = min(len(children), end)
+        col = list(self.tree['columns']).index(self._key)
+        selected = []
+        for iid, (values, image, tags) in zip(children[:keep], self._rows[:keep]):
+            values = list(values)
+            item = self.tree.item(iid)
+            old = [str(v) for v in item.get('values') or ()]
+            if old != [str(v) for v in values] or tuple(item.get('tags') or ()) != tuple(tags or ()):
+                if callable(image):
+                    image = image()
+                self.tree.item(iid, values=values, tags=tags, image=image or '')
+            if str(values[col]) in chosen:
+                selected.append(iid)
+        if len(children) > keep:
+            self.tree.delete(*children[keep:])
+        if set(selected) != set(self.tree.selection()):
+            self.tree.selection_set(selected)     # only a change: <<TreeviewSelect>> draws a path
+        self._shown = keep
+        if keep < end:
+            self._insert(end, chosen)
 
     def more(self) -> int:
         """One page more (the view reached the end): the number of rows added."""
