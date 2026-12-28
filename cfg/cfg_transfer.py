@@ -61,6 +61,9 @@ NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
     'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
     'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
+    # station map MAP (P159, SECURITY>KOORDINATION-716): what this station shows and its public addresses are the
+    # local sysop's decision; a file from another station must never publish an access (_write_section skips it)
+    'station_info': ('access',),
 }
 # Runtime fields below a sub key ('*' = every entry): never exported, an import keeps the local value
 # (IMPORT_LOCAL_PATHS). bbs_main l4_hint_sent / self_loop_hint: the BBS notes there what it told the sysop
@@ -1966,6 +1969,8 @@ def _write_section(cfg, name, new):
         for sub in RUNTIME_SUBKEYS.get(key, ()):
             if isinstance(value, dict) and isinstance(current, dict) and sub in current:
                 value[sub] = current[sub]
+        if key == 'station_info':
+            continue                            # P159: never from a file, the local decision stays
         if key == 'port_cfgs':
             for port_id, conf in value.items():
                 cfg.set_port_CFG_fm_id(port_id, conf)

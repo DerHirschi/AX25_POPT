@@ -290,9 +290,31 @@ OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'}),
 PROTECT_OFF = {'bbs_main': frozenset({'axip_no_addr_strict'})}
 
 
+def _station_info_widened(old, new, path) -> list:
+    from cfg.station_info_cfg import widened        # lazy: net_admin loads without the cfg module
+    return widened(old, new, path)
+
+
+# an area with its own rule what opens it wider (P159, SECURITY>KOORDINATION-716 MUSS 2, CORE>WEB-14): area ->
+# rule (old, new, path) -> the paths it widens. Such an area is never in PROTECT_OFF: protection_off calls itself
+# with the same area for the sub-dicts, the rule runs once on the whole area.
+WIDEN_RULES = {'station_info': _station_info_widened}
+
+
+def _widened(area, old, new, path) -> list:
+    """ WIDEN_RULES of area: fail closed - an import or a rule that fails counts as a widening """
+    try:
+        return list(WIDEN_RULES[area](old, new, path))
+    except Exception:       # noqa: BLE001 - any failure is a widening (step-up and notice), never a pass
+        return [path]
+
+
 def protection_off(area, old, new, path='') -> list:
     """ paths of PROTECT_OFF keys of area that were True in old and are not True in new: also the key or a dict
-        holding it left out (a partner removed or renamed) and a new value of another form (fail-closed) """
+        holding it left out (a partner removed or renamed) and a new value of another form (fail-closed);
+        an area of WIDEN_RULES: what its rule finds opened wider """
+    if area in WIDEN_RULES:
+        return _widened(area, old, new, path or area)
     keys, path = PROTECT_OFF.get(area), path or area
     if not keys or not isinstance(old, dict):
         return []

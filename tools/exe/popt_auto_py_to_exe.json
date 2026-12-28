@@ -539,6 +539,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.station_info"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.web"
     },
     {

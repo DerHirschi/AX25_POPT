@@ -128,6 +128,14 @@ class GeneralSettings(SettingsTab):
         ttk.Entry(frame, textvariable=self._var('locator', form['locator']), width=10).grid(
             row=2, column=1, sticky='w', pady=2)
         self._hint(frame, 3, 'cfg_gen_locator_hint')
+        if not self._remote:
+            # P159 (KOORDINATION>WEB-49 F3): which access the CLI command MAP shows - a dialog, no tab of its own
+            ttk.Button(frame, text=self._get('cfg_si_btn'), command=self._open_station_info).grid(
+                row=3, column=0, columnspan=2, sticky='w', pady=(4, 2))
+
+    def _open_station_info(self):
+        from gui.settings.station_info_dialog import open_dialog
+        return open_dialog(self)
 
     def _build_units(self, parent, form):
         frame = self._group(parent, 1, 'cfg_gen_units')

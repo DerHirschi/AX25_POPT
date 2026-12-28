@@ -131,6 +131,7 @@ READER_AREAS = {
     'get_CFG_MH':               'mh_cfg',
     'get_CFG_aprs_ais':         'aprs_ais',
     'get_CFG_aprs_srv':         'aprs_srv',
+    'get_station_info_cfg':     'station_info',     # station map MAP (P159)
     'get_CFG_mail_srv':         'bbs_mail_servers',
     'get_APRS_beacon_cfg':      'aprs_ais',
     'get_CFG_aprs_igate':       'aprs_igate',
@@ -219,6 +220,7 @@ AREA_SETTERS = {
     'mh_cfg':               'set_CFG_MH',
     'aprs_ais':             'set_CFG_aprs_ais',
     'aprs_srv':             'set_CFG_aprs_srv',
+    'station_info':         'set_station_info_cfg',     # P159: normalized, audited
     'bbs_mail_servers':     'set_CFG_mail_srv',
     'aprs_igate':           'set_CFG_aprs_igate',
     'aprs_digi':            'set_CFG_aprs_digi',
@@ -608,7 +610,8 @@ class CfgMirror:
 # (apply_logging_cfg: its pure part, normalize_logging_cfg)
 TX_NOOP_FUNCS = frozenset(('apply_logging_cfg', 'del_user_data', 'save_station_CFG_to_file',
                            'save_all_port_cfg_to_file', 'write_file_atomic', 'del_port_data',
-                           'log_throttled'))     # R77 set_ext_process_cfg: the core logs it when it applies
+                           'log_throttled',      # R77 set_ext_process_cfg: the core logs it when it applies
+                           '_audit_station_info'))   # P159: the core audits when it applies, not the GUI's copy
 # Main_CFG methods that save or reach the runtime files: no-ops on the copy
 TX_NOOP_METHODS = frozenset(('request_save', 'save_MAIN_CFG_to_file', 'save_PORT_CFG_to_file',
                              '_request_runtime_saves', '_request_port_saves', '_save_runtime_now'))

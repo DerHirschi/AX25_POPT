@@ -1865,6 +1865,86 @@ _FULL_R55_TRANSFER = {
 }
 
 
+# P159 (KOORDINATION>WEB-49 F3, DEV-Web): dialog 'Station map (MAP): accesses' behind a button of the page General.
+# Order: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_FULL_P159 = {
+    'cfg_si_btn': ('Stationskarte (MAP): Zugänge …', 'Station map (MAP): accesses …',
+               'Stationskaart (MAP): toegangen …', 'Carte de station (MAP) : accès …',
+               'Mapa stanice (MAP): přístupy …', 'Mapa stacji (MAP): dostępy …',
+               'Mapa da estação (MAP): acessos …', 'Mappa stazione (MAP): accessi …',
+               'Карта станции (MAP): доступы …', 'Карта станції (MAP): доступи …',
+               'Mapa de la estación (MAP): accesos …'),
+    'cfg_si_dlg_title': ('Stationskarte (MAP): Zugänge', 'Station map (MAP): accesses',
+                     'Stationskaart (MAP): toegangen', 'Carte de station (MAP) : accès',
+                     'Mapa stanice (MAP): přístupy', 'Mapa stacji (MAP): dostępy',
+                     'Mapa da estação (MAP): acessos', 'Mappa stazione (MAP): accessi',
+                     'Карта станции (MAP): доступы', 'Карта станції (MAP): доступи',
+                     'Mapa de la estación (MAP): accesos'),
+    'cfg_si_dlg_note': (
+        'Welche Zugänge der CLI-Befehl MAP fremden Nutzern zeigt. Ohne Häkchen: nur Heimnetz, MAP zeigt den Zugang '
+        'nur dem Sysop. Adressen aus der Konfiguration erscheinen nie, nur die hier eingetragene öffentliche Adresse '
+        '(Hostname mit TLD oder öffentliche IP, wahlweise mit Port; wird nicht aufgelöst).',
+        'Which accesses the CLI command MAP shows to other users. Without a tick: home network only, MAP shows the '
+        'access to the sysop only. Addresses from the configuration never appear, only the public address entered '
+        'here (host name with TLD or public IP, optional port; never resolved).',
+        'Welke toegangen het CLI-commando MAP aan andere gebruikers toont. Zonder vinkje: alleen thuisnetwerk, MAP '
+        'toont de toegang alleen aan de sysop. Adressen uit de configuratie verschijnen nooit, alleen het hier '
+        'ingevoerde openbare adres (hostnaam met TLD of openbaar IP, optioneel poort; wordt niet opgezocht).',
+        "Les accès que la commande CLI MAP montre aux autres utilisateurs. Sans coche : réseau domestique "
+        "seulement, MAP ne montre l'accès qu'au sysop. Les adresses de la configuration n'apparaissent jamais, "
+        "seulement l'adresse publique saisie ici (nom d'hôte avec TLD ou IP publique, port facultatif ; jamais "
+        "résolu).",
+        'Které přístupy příkaz CLI MAP ukazuje cizím uživatelům. Bez zaškrtnutí: jen domácí síť, MAP ukazuje '
+        'přístup jen sysopovi. Adresy z konfigurace se nikdy neobjeví, jen zde zadaná veřejná adresa (název '
+        'hostitele s TLD nebo veřejná IP, volitelně port; nikdy se nepřekládá).',
+        'Które dostępy polecenie CLI MAP pokazuje obcym użytkownikom. Bez zaznaczenia: tylko sieć domowa, MAP '
+        'pokazuje dostęp tylko sysopowi. Adresy z konfiguracji nigdy się nie pojawiają, tylko wpisany tu adres '
+        'publiczny (nazwa hosta z TLD lub publiczne IP, opcjonalnie port; nigdy nie jest rozwiązywany).',
+        'Os acessos que o comando CLI MAP mostra a outros utilizadores. Sem visto: só rede doméstica, o MAP mostra '
+        'o acesso só ao sysop. Endereços da configuração nunca aparecem, só o endereço público introduzido aqui '
+        '(nome de anfitrião com TLD ou IP público, porta opcional; nunca resolvido).',
+        "Quali accessi il comando CLI MAP mostra agli altri utenti. Senza spunta: solo rete domestica, MAP mostra "
+        "l'accesso solo al sysop. Gli indirizzi della configurazione non compaiono mai, solo l'indirizzo pubblico "
+        "inserito qui (nome host con TLD o IP pubblico, porta facoltativa; mai risolto).",
+        'Какие доступы команда CLI MAP показывает чужим пользователям. Без отметки: только домашняя сеть, MAP '
+        'показывает доступ только сисопу. Адреса из конфигурации не появляются никогда, только введённый здесь '
+        'публичный адрес (имя хоста с TLD или публичный IP, порт по желанию; не разрешается).',
+        'Які доступи команда CLI MAP показує чужим користувачам. Без позначки: лише домашня мережа, MAP показує '
+        'доступ лише сисопу. Адреси з конфігурації не з’являються ніколи, лише введена тут публічна адреса (ім’я '
+        'хоста з TLD або публічна IP, порт за бажанням; не розв’язується).',
+        'Qué accesos muestra el comando CLI MAP a otros usuarios. Sin marca: solo red doméstica, MAP muestra el '
+        'acceso solo al sysop. Las direcciones de la configuración nunca aparecen, solo la dirección pública '
+        'introducida aquí (nombre de host con TLD o IP pública, puerto opcional; nunca se resuelve).'),
+    'cfg_si_col_access': ('Zugang', 'Access', 'Toegang', 'Accès', 'Přístup', 'Dostęp', 'Acesso', 'Accesso', 'Доступ',
+                      'Доступ', 'Acceso'),
+    'cfg_si_col_state': ('Zustand', 'State', 'Status', 'État', 'Stav', 'Stan', 'Estado', 'Stato', 'Состояние', 'Стан',
+                     'Estado'),
+    'cfg_si_col_public': ('öffentlich', 'public', 'openbaar', 'public', 'veřejný', 'publiczny', 'público', 'pubblico',
+                      'публичный', 'публічний', 'público'),
+    'cfg_si_col_addr': ('Öffentliche Adresse (optional)', 'Public address (optional)', 'Openbaar adres (optioneel)',
+                    'Adresse publique (facultatif)', 'Veřejná adresa (volitelně)', 'Adres publiczny (opcjonalnie)',
+                    'Endereço público (opcional)', 'Indirizzo pubblico (facoltativo)', 'Публичный адрес (по желанию)',
+                    'Публічна адреса (за бажанням)', 'Dirección pública (opcional)'),
+    'cfg_si_on': ('an', 'on', 'aan', 'actif', 'zap.', 'wł.', 'lig.', 'acceso', 'вкл.', 'увім.', 'enc.'),
+    'cfg_si_off': ('aus', 'off', 'uit', 'inactif', 'vyp.', 'wył.', 'desl.', 'spento', 'выкл.', 'вимк.', 'apag.'),
+    'cfg_si_none': ('Keine Zugänge konfiguriert.', 'No accesses configured.', 'Geen toegangen geconfigureerd.',
+                'Aucun accès configuré.', 'Žádné přístupy nejsou nastaveny.', 'Brak skonfigurowanych dostępów.',
+                'Nenhum acesso configurado.', 'Nessun accesso configurato.', 'Доступы не настроены.',
+                'Доступи не налаштовані.', 'No hay accesos configurados.'),
+    'cfg_si_err_addr': ('Adresse abgewiesen: {} (Hostname mit TLD oder öffentliche IP, wahlweise :Port).',
+                    'Address refused: {} (host name with TLD or public IP, optional :port).',
+                    'Adres geweigerd: {} (hostnaam met TLD of openbaar IP, optioneel :poort).',
+                    "Adresse refusée : {} (nom d'hôte avec TLD ou IP publique, :port facultatif).",
+                    'Adresa odmítnuta: {} (název hostitele s TLD nebo veřejná IP, volitelně :port).',
+                    'Adres odrzucony: {} (nazwa hosta z TLD lub publiczne IP, opcjonalnie :port).',
+                    'Endereço recusado: {} (nome de anfitrião com TLD ou IP público, :porta opcional).',
+                    'Indirizzo rifiutato: {} (nome host con TLD o IP pubblico, :porta facoltativa).',
+                    'Адрес отклонён: {} (имя хоста с TLD или публичный IP, :порт по желанию).',
+                    'Адресу відхилено: {} (ім’я хоста з TLD або публічна IP, :порт за бажанням).',
+                    'Dirección rechazada: {} (nombre de host con TLD o IP pública, :puerto opcional).'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1875,6 +1955,7 @@ def _build() -> dict:
     table.update(_FULL_R46)
     table.update(_FULL_R47_DIGI)
     table.update(_FULL_R55_TRANSFER)
+    table.update(_FULL_P159)
     return table
 
 
