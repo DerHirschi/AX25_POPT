@@ -176,6 +176,8 @@ IMPORT_PURE = frozenset((
     'UserDB.userdb_fields', 'UserDB.rights_values',         # window field lists, rights tab values (USERDB-72)
     'UserDB.peer_params_model', 'UserDB.peer_params_view',  # peer parameter records and their text (USERDB-72)
     'core.ext_process.rx_quality_view',  # P99: receive quality texts of DEV-Direwolf (stdlib only) for MH/station
+    'core.ext_process.timing_advice',   # P99 (2): timing proposal rows and checks of DEV-Direwolf (stdlib only,
+                                        # nothing at import; loaded by tx_confirm) for the settings frame
     'UserDB.addressbook_fields',        # address book constants and text helpers (R62b USERDB-80)
     'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
     'core.rights', 'core.rights.roles', 'core.rights.identity', 'core.rights.caps',   # the rights model; shared
