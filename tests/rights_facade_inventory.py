@@ -80,6 +80,7 @@ INVENTORY = {
     'bbs.center_status': 'Q:operator:local',
     'bbs.cfg_apply': 'C:admin:rule',
     'bbs.compose_cfg': 'Q:operator:local',
+    'bbs.events': 'Q:admin:admin',
     'bbs.folders': 'Q:operator:local',
     'bbs.footer_info': 'Q:operator:local',
     'bbs.footer_preview': 'Q:operator:local',
