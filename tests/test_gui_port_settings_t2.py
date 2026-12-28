@@ -110,12 +110,15 @@ class TestSaveConfigT2(unittest.TestCase):
             self.assertFalse(gps.PortSettingsWin.save_config(win))     # nothing applied: nothing to redraw
         self.assertEqual(pm.reinit, [])
 
-    def test_restart_without_connections_no_message(self):
+    def test_restart_without_connections_says_restart(self):
+        """ GUI-249: a restart is named also without connections (before: no message), nothing disconnected """
         pm = _PM({1: 'reinit'})
         win, _h = _win(pm, {1: _Tab()})
         with mock.patch.object(gps, 'messagebox') as box:
             _save(win)
-        box.showinfo.assert_not_called()
+        box.showinfo.assert_called_once()
+        self.assertIn('Port 1', box.showinfo.call_args.args[1])
+        self.assertNotIn('getrennt', box.showinfo.call_args.args[1])        # language 0: German
         self.assertEqual(pm.reinit, [1])
 
     def test_unchanged_tab_not_applied(self):

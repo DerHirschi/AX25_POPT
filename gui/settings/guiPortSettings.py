@@ -17,6 +17,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
 from gui.gui_classes.guiCL_tooltip import TabTip
 from gui.settings import core_link
+from gui.settings.port_settings import effect_model
 from gui.settings.port_settings.tab import PortSetTab
 
 __all__ = ['PortSetTab', 'PortSettingsWin']
@@ -150,6 +151,17 @@ class PortSettingsWin(ttk.Frame):
             return False
         row = rows.get(port_id, rows.get(str(port_id)))
         return not isinstance(row, dict) or not row.get('running')
+
+    def _show_effects(self, answers):
+        text = effect_model.message(answers, lambda key: get_strTab(key, self._lang))
+        answers[:] = []
+        if not text:
+            return
+        title = get_strTab('pset_eff_title', self._lang)
+        try:
+            messagebox.showinfo(title, text, parent=self)
+        except tk.TclError:                 # settings window closed with OK meanwhile
+            messagebox.showinfo(title, text)
 
     def _retitle_tabs(self):
         """ KOORDINATION>GUI-121: name or type changed on save - the tab says it at once """
@@ -316,6 +328,7 @@ class PortSettingsWin(ttk.Frame):
         (the core keeps only a few unread results per window). True: answers will follow (the window redraws
         names and colours); without a core nothing is applied """
         queue = [int(p) for p in port_ids]
+        self._apply_answers = []            # GUI-249: [(port_id, answer)] for the message after the last one
         if not core_link.connected(self):
             if queue:
                 logger.warning(f"Port settings: ports {queue} saved, not applied - no connection to the core")
@@ -340,18 +353,20 @@ class PortSettingsWin(ttk.Frame):
             self._apply_next(queue)
 
     def _port_applied(self, port_id, ok: bool, error: str, result, last: bool = True):
-        """ the answer of port.apply_cfg: a restart disconnected the stations of this port only - say so """
+        """ the answer of port.apply_cfg. GUI-249: after the last port one message, a line per changed port - taken
+            over, only for new connections (running links keep their values) or restarted (stations disconnected) -
+            when a port did not take everything live (gui/settings/port_settings/effect_model) """
+        answers = getattr(self, '_apply_answers', None)
+        if answers is None:
+            answers = self._apply_answers = []
         if not ok or not isinstance(result, dict):
             logger.warning(f"Port settings: port {port_id} not applied: {error}")
-        elif result.get('result') == 'reinit':
-            if result.get('connections'):
-                try:
-                    messagebox.showinfo(get_strTab('all_disco1', self._lang),
-                                        get_strTab('port_disco2', self._lang).format(port_id), parent=self)
-                except tk.TclError:         # settings window closed with OK meanwhile
-                    messagebox.showinfo(get_strTab('all_disco1', self._lang),
-                                        get_strTab('port_disco2', self._lang).format(port_id))
-            self._need_GUI_reinit = True
+        else:
+            answers.append((port_id, result))
+            if result.get('result') == 'reinit':
+                self._need_GUI_reinit = True
+        if last:
+            PortSettingsWin._show_effects(self, answers)
         if last and self._need_GUI_reinit:
             core_link.call(self, 'port.unblock_all')
         try:
