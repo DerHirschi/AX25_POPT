@@ -1091,10 +1091,9 @@ _PTT_GPIO = {
     'dw_txc_gpio': ('PTT-Leitung am GPIO', 'PTT line on GPIO', 'PTT-lijn op GPIO', 'Ligne PTT sur GPIO',
                     'Linka PTT na GPIO', 'Linia PTT na GPIO', 'Linha PTT no GPIO', 'Linea PTT su GPIO',
                     'Линия PTT на GPIO', 'Лінія PTT на GPIO', 'Línea PTT en GPIO'),
-    't2e_ptt_pin': ('PTT-GPIO (Sendebestätigung)', 'PTT GPIO (TX confirmation)', 'PTT-GPIO (TX-bevestiging)',
-                    'GPIO PTT (confirmation TX)', 'GPIO PTT (potvrzení TX)', 'GPIO PTT (potwierdzenie TX)',
-                    'GPIO PTT (confirmação TX)', 'GPIO PTT (conferma TX)', 'GPIO PTT (подтверждение TX)',
-                    'GPIO PTT (підтвердження TX)', 'GPIO PTT (confirmación TX)'),
+    't2e_ptt_pin': ('PTT-Eingang (GPIO)', 'PTT input (GPIO)', 'PTT-ingang (GPIO)', 'Entrée PTT (GPIO)',
+                    'Vstup PTT (GPIO)', 'Wejście PTT (GPIO)', 'Entrada PTT (GPIO)', 'Ingresso PTT (GPIO)',
+                    'Вход PTT (GPIO)', 'Вхід PTT (GPIO)', 'Entrada PTT (GPIO)'),     # DIREWOLF-43: short (1200 px)
     't2e_ptt_pin_tip': (
         'BCM-Nummer des Eingangs mit der PTT-Leitung des Funkgeräts (über Optokoppler), nur lesen. Ein Pin schaltet '
         'die Sendebestätigung auf „PTT-Leitung am GPIO“, -1 wieder aus. Nicht erlaubt: Bus-Pins, Pins des '

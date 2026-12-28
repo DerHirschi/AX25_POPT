@@ -646,7 +646,11 @@ class PortSetTab:
     def _build_ax25(self, parent, groups=()):
         frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
         # user 22.12.: the long help texts as ⓘ tooltips (same string keys)
-        info_icon(frame, self._get('port_cfg_std_parm')).grid(row=1, column=5, sticky='w', padx=(4, 0))
+        # both ⓘ of row 1 in one cell of column 4: the PTT GPIO block below them uses the same column (1200 px wide
+        # window: a column of its own made the AX.25 page 9 px too wide, KOORDINATION>DIREWOLF-43)
+        icons = ttk.Frame(frame)
+        icons.grid(row=1, column=4, sticky='w')
+        info_icon(icons, self._get('port_cfg_std_parm')).pack(side=tk.RIGHT, padx=(4, 0))
 
         def label(key, row, col):
             ttk.Label(frame, text=self._label(key)).grid(row=row, column=col, sticky='w')
@@ -665,7 +669,7 @@ class PortSetTab:
         baud = entry('baud', 1, 3, 9)
         if not baud_editable:
             baud.configure(state='disabled')
-        info_icon(frame, self._get('port_cfg_psd_txd')).grid(row=1, column=4, sticky='w')
+        info_icon(icons, self._get('port_cfg_psd_txd')).pack(side=tk.LEFT)
         # R41 B-0465 / R42 B-0475, AX-HT1 (DEV-AX25): T1 at least / at most / random addition; label, help and unit
         # from the config schema; field, unit and ⓘ in one cell
         lang = self._src.language()
@@ -737,18 +741,27 @@ class PortSetTab:
         """ R79 S2: the radio's PTT line on a GPIO input as the TX confirmation (pin -1 = off); the other values
             only with a pin. Greyed when the port's managed Dire Wolf keys the PTT through GPIO itself.
             KOORDINATION>DIREWOLF-38: right of the rows T3 / paclen / maxframe, in three rows - a line of its own
-            under the DCD source made the page 12 px too high (ws, classic, +10 %) """
+            under the DCD source made the page 12 px too high (ws, classic, +10 %); in the column of the ⓘ of row 1
+            (DIREWOLF-43: a column of its own was 9 px too wide in the 1200 px window) """
         ptt = ttk.Frame(frame)
-        ptt.grid(row=5, column=6, rowspan=3, sticky='nw', padx=(6, 0))
+        ptt.grid(row=5, column=4, rowspan=3, sticky='nw')
         # narrow (FR was 45 px too wide with label and pin side by side): the label over both columns, the pin
         # and its polarity in the second row, debounce in the third
         pin = self._proto_widget(ptt, 'ptt_pin', 0, 0, right=0)
         for widget in ptt.grid_slaves(row=0, column=0):
             widget.grid_configure(columnspan=2)
         pin.grid_configure(row=1, column=0, padx=(0, 4))
+        pin.configure(width=4)                  # -1 .. 511; debounce 0 .. 1000: 4 digits (DIREWOLF-43, 1200 px)
         low = self._proto_widget(ptt, 'ptt_active_low', 1, 1, right=0)
         debounce = self._proto_widget(ptt, 'ptt_debounce', 2, 0, right=0)
-        self._ptt_more = [low, debounce] + ptt.grid_slaves(row=2, column=0)
+        # the entry under the pin, its label right of it (under 'active low'): label | entry side by side was the
+        # widest row (NL, 1200 px window)
+        deb_label = ptt.grid_slaves(row=2, column=0)
+        for widget in deb_label:
+            widget.grid_configure(column=1)
+        debounce.grid_configure(column=0, padx=(0, 4))
+        debounce.configure(width=4)
+        self._ptt_more = [low, debounce] + deb_label
         var = self._vars.get('p_ptt_pin')
         if var is not None:
             trace_owned(ptt, var, 'write', lambda *_a: self._ptt_state())

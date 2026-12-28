@@ -312,7 +312,7 @@ fallback applies (section 5).
 - Port keys: `parm_tx_confirm = 'gpio'`, `parm_ptt_gpio_pin` (BCM number, −1 = none), `parm_ptt_gpio_active_low`
   (on: transmitting at 0 V, optocoupler with pull-up; factory on), `parm_ptt_gpio_debounce_ms` (0–1000, factory 5).
   A missing key means the old behaviour. A pin or debounce value out of range means no input (`off`), never another
-  line. Settings: AX.25 page of a KISS port, line "PTT GPIO (TX confirmation)": a pin sets `'gpio'`, −1 sets `'off'`.
+  line. Settings: AX.25 page of a KISS port, field "PTT input (GPIO)" right of T3 / paclen / maxframe: a pin sets `'gpio'`, −1 sets `'off'`.
 - Input: `poptGPIO/gpio_edges.py` (read only, edges with the kernel's CLOCK_MONOTONIC time stamp, no bias, nothing
   written, EBUSY refused; without edge support read every 10 ms, source `gpio_poll`). The same pin checks as a DCD
   input (`edge_service.ptt_pin_problems`): bus pins, the automation, PTT/DCD GPIO of a managed Dire Wolf, every
