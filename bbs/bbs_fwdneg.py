@@ -96,6 +96,19 @@ def _haddr_ok(haddr: str) -> bool:
     return prop_addr_ok(haddr) and _call_ok(haddr.split('.')[0])
 
 
+BADDR_MAX = 64              # PRIO 127 a F5: the H address B names after NEG ACCEPT
+
+
+def baddr_of(value: str, call_b: str) -> str:
+    """ F5 (bbs_netx.md 3.1): the H address in 'NEG BADDR' if it is one of B (at most BADDR_MAX characters, an
+        H address, first label = the call of B), else '' """
+    haddr = str(value or '').strip().upper()
+    base = str(call_b or '').upper().split('-')[0]
+    if not haddr or len(haddr) > BADDR_MAX or not _haddr_ok(haddr) or haddr.split('.')[0] != base:
+        return ''
+    return haddr
+
+
 # ---------------------------------------------------------------------------------------------------------- offer
 def new_offer(haddr='', path=(), bin_caps=(), pn=False, bl=False, dist=(), topic=(), window='') -> dict:
     return dict(haddr=str(haddr or '').upper(), path=[str(c).upper() for c in path or ()],
@@ -580,7 +593,10 @@ class NegB(_Neg):
         self._log(f'offer received, {verdict.lower()}')
         if verdict == 'ACCEPT':
             self._agreed = agreement(self._offer, None)
-            return ['NEG ACCEPT'] + self._summary()
+            # F5: A learns our H address only here (an R74 A skips the unknown keyword, no FWDNEG 2 needed)
+            haddr = str(self.env['caps'].get('haddr') or '').upper()
+            baddr = [f'NEG BADDR {haddr}'] if 0 < len(haddr) <= BADDR_MAX and _haddr_ok(haddr) else []
+            return ['NEG ACCEPT'] + baddr + self._summary()
         self._counter = counter
         self.state = S_COUNTER
         return ['NEG COUNTER'] + encode_offer(counter, send_path=self.env.get('send_path', True))
@@ -621,6 +637,8 @@ class NegA(_Neg):
         self._counter = None
         self._agreed = None
         self._summary_in = []
+        self._baddr = ''                    # F5: B's H address from NEG BADDR (only for the draft)
+        self._baddr_seen = False
         self._noise = 0                     # lines without 'NEG ' while waiting for NEG HELLO (N3)
 
     def greeting(self, text: str, now: float = None) -> list:
@@ -677,6 +695,8 @@ class NegA(_Neg):
             return []
         if self.state == S_COUNTER:
             return self._counter_line(key, value)
+        if key == 'BADDR':
+            return self._baddr_line(value)
         if key not in _KNOWN:
             return []
         if self.state == S_HELLO:
@@ -700,6 +720,16 @@ class NegA(_Neg):
         if self.state == S_SUMMARY:
             return self._summary(key, value)
         raise NegError(R_PROTO)
+
+    def _baddr_line(self, value: str) -> list:
+        """ F5: only once, right after B's NEG ACCEPT and before its summary; anywhere else it is skipped like
+            an unknown keyword (never an abort: an older or other B may send it elsewhere) """
+        if self.state != S_SUMMARY or self._counter is not None or self._summary_in or self._baddr_seen:
+            return []
+        self._baddr_seen = True
+        self._baddr = baddr_of(value, self.peer)
+        self._log(f'H address of the partner: {self._baddr}' if self._baddr else 'H address of the partner refused')
+        return []
 
     def _counter_line(self, key: str, value: str) -> list:
         if not self._block.add(key, value):
@@ -735,7 +765,7 @@ class NegA(_Neg):
         if self._summary_in + ['NEG END'] != own:
             raise NegError(R_PROTO)
         self.state, self.disconnect = S_DONE, True
-        self.draft = make_draft(self.peer, 'A', self._offer, self._counter, self._agreed)
+        self.draft = make_draft(self.peer, 'A', self._offer, self._counter, self._agreed, baddr=self._baddr)
         self._log('done, draft for the sysop')
         return own
 
@@ -770,15 +800,16 @@ def checked_call(call) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------- draft
-def make_draft(peer: str, side: str, offer: dict, counter, agreed: dict) -> dict:
+def make_draft(peer: str, side: str, offer: dict, counter, agreed: dict, baddr: str = '') -> dict:
     """ the draft for the partner dialog of this side (BS3, pre-filled like 58c). Never stored here.
         side 'A': partner is B (H address only from a counter offer), 'B': partner is A (H address and path from
-        the offer). pn/bl: exchange switched on; dist_out/topic_out: bulletins this side sends to the partner. """
+        the offer; F5: after NEG ACCEPT the checked NEG BADDR, `baddr`). pn/bl: exchange switched on;
+        dist_out/topic_out: bulletins this side sends to the partner. """
     mine, theirs = ('a_from_b', 'b_from_a') if side == 'A' else ('b_from_a', 'a_from_b')
     if side == 'B':
         haddr, path = offer['haddr'], list(offer['path'])
     else:
-        haddr = counter['haddr'] if counter is not None else ''
+        haddr = counter['haddr'] if counter is not None else baddr
         path = list(counter['path']) if counter is not None else []
     return dict(call=peer, side=side, haddr=haddr, path=path, bin=list(agreed['bin']),
                 pn=agreed[mine]['pn'], bl=agreed[mine]['bl'],

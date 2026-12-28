@@ -73,6 +73,7 @@ im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, n
 | `NEG AUTH OK` | B | access granted |
 | offer lines (2.4), `NEG END` | A, or B as counter offer | offer block |
 | `NEG ACCEPT` | B, or A after a counter offer | offer accepted |
+| `NEG BADDR <haddr>` | B, right after its `NEG ACCEPT` | the H address of B (R75, PRIO 127 a F5); A checks it and puts it only into the draft; an older A skips it as unknown keyword |
 | `NEG COUNTER` + counter offer block | B | counter offer |
 | `NEG NO <reason>` | both | refusal or abort, reasons in section 5.1 |
 | `NEG SUMMARY <line>`, `NEG END` | both | summary block |
@@ -115,7 +116,7 @@ Every offer line is `NEG <key> <value>`.
 - Both lines use the same keys; an empty value means all / always.
 - Each side computes the summary itself. If the `NEG SUMMARY` of the other side differs from its own, this counts
   as `NEG NO proto`, and no draft is made.
-- The summary has no `HADDR`. After `NEG ACCEPT`, A therefore does not learn the H address of B (see 3.3). Only a
+- The summary has no `HADDR`. After `NEG ACCEPT` B names its H address in `NEG BADDR` instead (R75, see 3.3); a
   counter offer (`NEG COUNTER`) carries the `HADDR` of B.
 
 ## 3. Procedures
@@ -157,7 +158,7 @@ B: NEG HELLO 1 <challenge>               (or: NEG NO <reason>)
 A: NEG AUTH <md5>                        (MD5(challenge + S&F password), or NEG CODE <md5> with the one-time code)
 B: NEG AUTH OK                           (or NEG NO auth, then disconnect)
 A: offer (block), NEG END
-B: NEG ACCEPT / NEG COUNTER + counter offer (block) / NEG NO <reason>
+B: NEG ACCEPT + NEG BADDR <haddr> / NEG COUNTER + counter offer (block) / NEG NO <reason>
    after COUNTER: A: NEG ACCEPT or NEG NO <reason>   (at most one counter round in version 1)
 B: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END   (B first)
 A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
@@ -172,8 +173,12 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
 
 - Both sides put the result into a **draft** and send a PN to their own sysop.
 - Storing happens only by a click of the sysop of that side.
-- If B accepted the offer (`NEG ACCEPT`), the draft at A has an empty H address of B; the sysop of A fills it in
-  (2.5). After a counter offer the draft has the `HADDR` from it.
+- If B accepted the offer (`NEG ACCEPT`), B names its H address in `NEG BADDR` before its summary (R75, PRIO 127 a
+  F5). A takes it only when it is an H address of B: at most 64 characters, `prop_addr_ok`, first label = the call
+  of B (`bbs_fwdneg.baddr_of`), only the first one and only before the summary; else the draft has an empty H
+  address and the sysop of A fills it in (2.5). It goes only into the draft, never into the partner settings without
+  the click (6.2). An A of R74 skips the line (unknown keyword), so version 1 stays. After a counter offer the
+  draft has the `HADDR` from it, and B sends no `NEG BADDR`.
 - The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
 ### 3.4 Drafts, results and status over a restart (PRIO 127 a, `bbs_netx.md` 3.1 F2-F4)
@@ -266,7 +271,8 @@ States of one negotiation. A and B each run their own copy.
   A link that hangs ends the step after 360 s from queueing; the 10 minutes in all stay. A connection that cannot
   tell what it still has to send (no number) counts as sent: as before.
 - Radio model (`tests/funk_sim.py`, timetable channel): 64 runs (52 seeds over a digipeater, 6 + 6 direct), all
-  done, the longest 227 s, on average 84 s (`test_bbs_fwdneg_l2_step_p127a.TestOverTheAir`).
+  done, the longest 227 s, on average 84 s (`test_bbs_fwdneg_l2_step_p127a.TestOverTheAir`); with `NEG BADDR`
+  231 s and 91 s.
 
 ### 5.3 Edge cases
 
