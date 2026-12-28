@@ -506,9 +506,12 @@ class PortSetTab:
         Tooltip(self._dev_backoff, self._get('t2e_dev_backoff_tip'))
         self._dev_backoff_state()
         if device_model.GROUP_TCP in groups:
-            ttk.Label(row, text=self._get('t2e_tcp_connect')).grid(row=1, column=0, sticky='w', pady=(2, 0))
+            # R78 review (GUI-2): under 'longest pause' - the two numbers in one column, the checkbox column keeps its
+            # width (the label is longer than 'Reopen device' in every language)
+            ttk.Label(row, text=self._get('t2e_tcp_connect')).grid(row=1, column=1, sticky='w', padx=(0, 6),
+                                                                    pady=(2, 0))
             entry = ttk.Entry(row, width=5, textvariable=self._var('tcp_connect', tk.StringVar, form['tcp_connect']))
-            entry.grid(row=1, column=1, sticky='w', pady=(2, 0))
+            entry.grid(row=1, column=2, sticky='w', pady=(2, 0))
             entry.bind('<KeyRelease>', self.set_need_reinit)
             Tooltip(entry, self._get('t2e_tcp_connect_tip'))
         return row
