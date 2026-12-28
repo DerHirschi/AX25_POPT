@@ -28,6 +28,7 @@ class TestGPIOTreeFit(PageFitTest):
         from gui.settings.guiGPIO_Settings import GPIOSettings
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         rows = []
         try:

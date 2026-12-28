@@ -154,6 +154,7 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
         from gui.guiMH.guiMH import MHWin
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         font_sizes = {}
         for font in guiCL_fit.NAMED_FONTS:

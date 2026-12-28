@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from settings_fit_base import PageFitTest, ROOMS
+from fit_themes import each_theme  # noqa: E402
 
 LANG = 'gui.settings.settings_base.POPT_CFG.get_guiCFG_language'
 HINTS = ('cv_host_enabled_hint', 'cv_hostname_hint', 'cv_axip_hint', 'cv_name_hint', 'cv_host_hint', 'cv_via_hint',
@@ -26,6 +27,7 @@ def long_warning(page):
     page._master_warn.configure(text='✕ ' + 'TCP server not running: address already in use 192.0.2.10:10093 ' * 3)
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestConverseFits(PageFitTest):
 
     def test_fits(self):

@@ -9,11 +9,13 @@ import unittest
 from tkinter import ttk
 
 from test_cfg_general_settings import TabTest
+from fit_themes import each_theme  # noqa: E402
 
 # room of a page in the settings window: window minus side navigation, buttons and title
 ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestGeneralFits(TabTest):
 
     def rebuild(self, width, height):

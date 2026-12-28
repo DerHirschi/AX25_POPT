@@ -4,8 +4,10 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 import unittest
 
 from settings_fit_base import PageFitTest, all_langs
+from fit_themes import each_theme  # noqa: E402
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestFTPacsatRowFits(PageFitTest):
     def _page(self):
         from gui.settings.guiFTSettings import FTSettings

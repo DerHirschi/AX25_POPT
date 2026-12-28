@@ -15,9 +15,9 @@ from unittest.mock import MagicMock, patch
 # room of a page in the settings window: window minus side navigation, buttons and title (as the General test)
 ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))
 CALLS = ('MD1ABC', 'MD2XYZ', 'MD3QWE-7')
-# ttk themes the user can choose that every test host has (awdark/awlight need data/awthemes-10.4.0, which the
-# remote test copies leave out): KOORDINATION>GUI-2-2, the fit rule holds in every theme
-THEMES = ('default', 'clam', 'alt', 'classic')
+# ttk themes the user can choose (KOORDINATION>GUI-2-2, the fit rule holds in every theme): the built-in ones, and
+# awdark/awlight where POPT_FUNK_AWTHEMES_DIR names an awthemes folder (GUI-2-101, user 28.12.) - fit_themes
+from fit_themes import THEMES, ready as themes_ready  # noqa: E402
 
 
 def all_langs() -> tuple:
@@ -118,7 +118,7 @@ class PageFitTest(unittest.TestCase):
             theme0 = style.theme_use()
             rows = []
             try:
-                for theme in [t for t in themes if t in style.theme_names()]:
+                for theme in [t for t in themes if t in themes_ready(style)]:
                     style.theme_use(theme)
                     rows += [(theme,) + row for row in self.misfits(page_cls, owner, prepare, langs, tab_keys)]
             finally:

@@ -78,7 +78,9 @@ class TestCheckTabFits(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         rows = []
         for theme in _themes(self.root):
-            ttk.Style(self.root).theme_use(theme)
+            _style = ttk.Style(self.root)
+            __import__('fit_themes').ready(_style)          # GUI-2-101: awdark/awlight loaded
+            _style.theme_use(theme)
             for lang in range(len(LANG_IND)):
                 with mock.patch(LANG, return_value=lang):
                     for width, height in SIZES:

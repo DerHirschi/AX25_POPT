@@ -17,7 +17,7 @@ from test_mesh_chat_model import FakePort
 from test_mesh_chat_ui_port_r63 import window_client
 
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
-THEMES = ('default', 'clam', 'alt', 'classic')
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 STATES = ('mesh_chat_no_ports', 'mesh_chat_bridge_off', 'mesh_chat_disconnected')
 
 
@@ -31,6 +31,7 @@ class TestMeshChatFits(unittest.TestCase):
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
         cls.style = ttk.Style(cls.root)
+        __import__('fit_themes').ready(cls.style)          # GUI-2-101: awdark/awlight loaded
         cls.theme = cls.style.theme_use()
 
     @classmethod

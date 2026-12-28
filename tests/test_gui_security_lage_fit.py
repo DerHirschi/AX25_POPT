@@ -17,7 +17,7 @@ from cfg.constant import LANG_IND
 SIZES = ((1280, 720), (1536, 810))
 LANG = 'gui.security.model.POPT_CFG.get_guiCFG_language'
 MIN_LIST = 80       # px: header and at least three rows of a list in the inner notebook
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in (GUI-2>SECURITY-16; awdark/awlight need data/)
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 
 
 def _snapshots():
@@ -65,6 +65,7 @@ class TestSecurityLageFits(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         rows = []
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         try:
             for theme in [t for t in THEMES if t in style.theme_names()]:

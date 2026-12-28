@@ -22,7 +22,9 @@ class TestConBarWrap(unittest.TestCase):
         self.addCleanup(self.root.destroy)
 
     def bar(self, room, theme='default'):
-        ttk.Style(self.root).theme_use(theme)
+        _style = ttk.Style(self.root)
+        __import__('fit_themes').ready(_style)          # GUI-2-101: awdark/awlight loaded
+        _style.theme_use(theme)
         holder = ttk.Frame(self.root, width=room, height=60)
         holder.pack_propagate(False)
         holder.pack(anchor='w')

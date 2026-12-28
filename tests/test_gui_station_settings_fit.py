@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from settings_fit_base import PageFitTest, ROOMS, all_langs
+from fit_themes import each_theme  # noqa: E402
 
 
 def page_cls():
@@ -18,6 +19,7 @@ def page_cls():
     return StationSettingsWin
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestStationFits(PageFitTest):
 
     def setUp(self):

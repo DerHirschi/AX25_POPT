@@ -15,7 +15,7 @@ from tests.test_route_audit import FakeMH, provider
 from tests.stats_facade_fake import stats_facade
 
 SIZES = ((1280, 720), (1536, 810))
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in (GUI-2>STATISTIK-2: the themes need more room)
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 
 
@@ -144,6 +144,7 @@ class TestRouteAuditFits(unittest.TestCase):
         from tkinter import ttk
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         rows = []

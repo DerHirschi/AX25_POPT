@@ -93,6 +93,7 @@ class TestMailBoxFits(unittest.TestCase):
         from cfg.constant import LANG_IND
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         old_theme = style.theme_use()
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         bad = []

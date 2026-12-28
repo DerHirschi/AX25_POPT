@@ -13,12 +13,14 @@ from unittest.mock import patch
 
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
+from fit_themes import each_theme  # noqa: E402
 
 # room of a page in the settings window: window minus side navigation, buttons and title
 ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestNotifyFits(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):                    # same harness as test_gui_notify_settings.TestTab
         super().setUp()
