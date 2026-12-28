@@ -417,6 +417,10 @@ def _route_rule(dest, region, partner) -> dict:
             'undo_hint_key': 'ra_s_b_undo'}
 
 
+def _base(call) -> str:
+    return str(call or '').strip().upper().split('-')[0]
+
+
 def rule_b1(data, now, cfg):
     br, res = _bbs_res(data, now, cfg)
     if res is None:
@@ -435,8 +439,11 @@ def rule_b1(data, now, cfg):
                 reason_key='ra_s_b1a_reason', reason_params={'dest': dest, 'days': days},
                 benefit_key='ra_s_b1a_benefit', risk='low', target=('route_audit', dest),
                 basis=('B1a', dest, seen), since=seen))
-        if not any(p['configured'] for p in pairs):
-            vias = ','.join(sorted({p['via'] for p in pairs}))
+        # PRIO 125: a pair via == dest is the box itself as a former direct partner (old R: lines), no path
+        # over another box - no B1c (and no sysop report to the box about the way to itself)
+        others = {p['via'] for p in pairs if _base(p['via']) != _base(dest)}
+        if others and not any(p['configured'] for p in pairs):
+            vias = ','.join(sorted(others))
             region = next((p['region'] for p in pairs if p['region']), '')
             out.append(Suggestion(
                 id=f'B1|bbs|{dest}|gone', kind='bbs', rule='B1', title_key='ra_s_b1c', params={'dest': dest},

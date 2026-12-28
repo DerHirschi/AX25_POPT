@@ -4234,9 +4234,9 @@ _SYSOP_REPORT = {
                        'warten hier. Bitte Erreichbarkeit und Link prüfen.',
                        'Our forward connections to {box} have not worked for some time; mails are waiting here. '
                        'Please check that the box is reachable and the link works.'),
-    'ra_rp_hint_b1c': ('Über {box} kommt kein Weg zu {dest} mehr. Falls sich der Forward von {box} geändert hat, '
+    'ra_rp_hint_b1c': ('Über {box} geht kein Weg mehr zu {dest}. Falls sich der Forward von {box} geändert hat, '
                        'bitte kurz Bescheid geben.',
-                       'No path to {dest} comes over {box} any more. If the forward of {box} changed, please let '
+                       'No path to {dest} goes over {box} any more. If the forward of {box} changed, please let '
                        'us know.'),
     'ra_rp_hint_b2': ('Mails von {dest} kommen über {box} auf einem langen Weg. Vielleicht gibt es dort einen '
                       'kürzeren Forward.',
@@ -4273,10 +4273,10 @@ _SYSOP_REPORT = {
     'ra_rp_cut': ('[gekürzt]', '[shortened]'),
     'ra_rp_none': ('Keine offenen BBS-Vorschläge, die andere Boxen betreffen.',
                    'No open BBS suggestions that concern other boxes.'),
-    'ra_rp_send_one': ('Diese Box senden', 'Send this box'),
+    'ra_rp_send_one': ('Markierte senden', 'Send marked'),
     'ra_rp_send_all': ('Alle senden', 'Send all'),
     'ra_rp_confirm': ('{n} Bericht(e) als PN senden an:\n{to}', 'Send {n} report(s) as PN to:\n{to}'),
-    'ra_rp_sent': ('Gesendet: {ok} von {n} (Protokoll: {path})', 'Sent: {ok} of {n} (log: {path})'),
+    'ra_rp_sent': ('Gesendet: {ok} von {n}', 'Sent: {ok} of {n}'),       # PRIO 126: no log path (was '…')
     'ra_rp_no_bbs': ('Keine BBS aktiv: Bericht nicht möglich.', 'No BBS active: no report possible.'),
     'ra_rp_auto': ('automatisch senden, je Box höchstens alle', 'send automatically, per box at most every'),
     'ra_rp_days': ('Tage (nur bei Änderungen)', 'days (only after changes)'),
