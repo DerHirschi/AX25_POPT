@@ -196,7 +196,16 @@ Unable to send FX.25.  Falling back to regular AX.25.
     add up, the median is the mean of both medians weighted by frames (the single frames are not kept);
   - kept are the last `parm_rxq_days` days (7–365, factory 90; MH setting); older days go;
   - no MH entry yet: nothing is created (the MH makes entries from frames only); the value goes the next time;
-  - `apply_rxq` never raises; a broken stored value starts anew, a broken part changes nothing.
+  - `apply_rxq` never raises; a broken stored value starts anew, a broken part changes nothing. A part without a
+    run mark (`sid`, a non-empty text) or without a valid day changes nothing either: with an empty `sid` the next
+    part of the run would count as a new run and add the day twice (CORE-374).
+- **When:** `RxQualityService.push_days()` hands the parts to `MHList.put_rxq` (given at the start:
+  `start_rx_quality(..., mh=...)`): with every flush (10 min), right before the MH autosave
+  (`core_setup.push_rx_days()` in `save_popt_data`) and at the end (`stop_rx_quality`, before the last save).
+  - Stored (`True`): the entry is clean, its past days are dropped from memory. A frame that came in while the
+    MH took the part keeps it dirty.
+  - Not stored (`False`: no MH entry yet, not a Dire Wolf port, a broken part) or `put_rxq` raised: it goes again
+    next time without a new frame; until then only today and yesterday are kept in memory.
 - **Size:** at most `RXQ_MAX_CALLS` entries with `rxq` (as in memory), 7 int per day. Deleting the MH entry
   deletes its values; the MH trim takes them along.
 - **peer_params** keeps its 32 minute values (the course of the last hours); it is not changed.

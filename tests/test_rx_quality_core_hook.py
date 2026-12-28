@@ -15,7 +15,9 @@ class Start(unittest.TestCase):
     def test_right_after_create_ext_process(self):
         with open(os.path.join(ROOT, 'core', 'popt_core.py'), encoding='utf-8') as f:
             src = f.read()
-        marks = ['self._ext_process = create_ext_process(', 'start_rx_quality(self._ext_process)',
+        # PRIO 162: the MH exists before, its put_rxq takes the day values
+        marks = ['self._mh            = MH(self)', 'self._ext_process = create_ext_process(',
+                 'start_rx_quality(self._ext_process, mh=self._mh)',
                  'self.port_manager.init_port(port_id=port_id)']
         pos = [src.find(m) for m in marks]
         self.assertNotIn(-1, pos, dict(zip(marks, pos)))

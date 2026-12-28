@@ -82,10 +82,11 @@ def shutdown_ext_process(manager, timeout: Optional[float] = None, relinker=None
 _rx_quality = None      # the running RxQualityService (DW_EMPFANGSGUETE), for the display and peer_params
 
 
-def start_rx_quality(manager, port_cfgs=None):
+def start_rx_quality(manager, port_cfgs=None, mh=None):
     """ After create_ext_process: receive quality per station from the level lines of the managed instances
-        (spec DW_EMPFANGSGUETE). port_cfgs: callable -> dict of port configs (default POPT_CFG). None if there
-        are no instances. Never raises into the core start. """
+        (spec DW_EMPFANGSGUETE). port_cfgs: callable -> dict of port configs (default POPT_CFG). mh: the MH list;
+        its put_rxq takes the day values (PRIO 162, spec 5.1). None if there are no instances. Never raises into
+        the core start. """
     global _rx_quality
     if manager is None or not manager.get_names():
         return None
@@ -94,7 +95,8 @@ def start_rx_quality(manager, port_cfgs=None):
         if port_cfgs is None:
             from cfg.popt_config import POPT_CFG
             port_cfgs = POPT_CFG.get_port_CFGs
-        svc = RxQualityService(manager, port_cfgs)
+        put = getattr(mh, 'put_rxq', None)
+        svc = RxQualityService(manager, port_cfgs, put_days=put if callable(put) else None)
         svc.start()
         _rx_quality = svc
         return svc
@@ -106,6 +108,19 @@ def start_rx_quality(manager, port_cfgs=None):
 def get_rx_quality():
     """ the running RxQualityService or None (display, peer_params writer) """
     return _rx_quality
+
+
+def push_rx_days() -> int:
+    """ PRIO 162: before the MH autosave - the day values of the running service to the MH. 0 without one.
+        Never raises """
+    svc = _rx_quality
+    if svc is None:
+        return 0
+    try:
+        return svc.push_days()
+    except Exception as ex:
+        logger.error(f"PH: receive quality day values not handed to the MH: {ex!r}")
+        return 0
 
 
 def stop_rx_quality(svc=None):

@@ -207,7 +207,7 @@ class RxMatcher:
 
 class _Entry:
     __slots__ = ('rings', 'minute', 'last', 'first', 'fields', 'last_level', 'last_fec', 'sent', 'days', 'dec',
-                 'dirty')
+                 'dirty', 'seq')
 
     def __init__(self, t):
         self.rings = {'rx_level': collections.deque(maxlen=RING_LEN), 'rx_fec': collections.deque(maxlen=RING_LEN)}
@@ -219,7 +219,8 @@ class _Entry:
         self.sent = {'rx_level': -1, 'rx_fec': -1}     # kind -> last minute handed to peer_params
         self.days = {}              # PRIO 162: date ordinal -> [Counter(level -> frames), fx frames, il2p frames]
         self.dec = collections.deque(maxlen=DEC_N)      # decoder share (0..1) of the last frames
-        self.dirty = False          # changed since the last take_days()
+        self.dirty = False          # changed since the last take_days() / stored push_days()
+        self.seq = 0                # + 1 per frame: push_days clears dirty only when nothing came in between
 
 
 def _median(values):
@@ -314,6 +315,7 @@ class RxAggregate:
         if share is not None:
             e.dec.append(share)
         e.dirty = True
+        e.seq += 1
 
     @staticmethod
     def _put(e, kind, value, now):
@@ -398,6 +400,41 @@ class RxAggregate:
                     out.append((call, port, part))
         return out
 
+    def push_days(self, put: Callable[[object, str, dict], bool]) -> int:
+        """ PRIO 162: the parts of take_days() to put(port, call, part) (MHList.put_rxq), outside the lock. Stored
+            (True): clean, its past days dropped. Not stored (no MH entry yet, no Dire Wolf port, ...): stays dirty
+            and goes again next time (spec 5.1), keeping today and yesterday only. A raising put counts as not
+            stored. -> number stored """
+        today = date.fromtimestamp(self._clock()).toordinal()
+        work = []
+        with self._lock:
+            for key, e in self._entries.items():
+                if e.dirty:
+                    for tag in [t for t in e.days if t < today - 1]:
+                        del e.days[tag]         # not stored for days (no MH entry): today and yesterday only
+                    days = [day_value(tag, d[0], d[1], d[2]) for tag, d in sorted(e.days.items())]
+                    work.append((key, e.seq, {'ts': e.last, 'last': e.last_level, 'fec': e.last_fec,
+                                              'dec': dec_pct(e.dec), 'sid': self.sid, 'days': days}))
+        done = []
+        for (call, port), seq, part in work:
+            try:
+                ok = put(port, call, part) is True
+            except Exception as ex:     # noqa: one entry must not stop the others
+                logger.debug(f"ExtProc: receive quality of {call} port {port} not in the MH: {ex!r}")
+                ok = False
+            done.append(((call, port), seq, ok))
+        with self._lock:
+            for key, seq, ok in done:
+                e = self._entries.get(key)
+                if e is None:
+                    continue
+                if ok:
+                    if e.seq == seq:
+                        e.dirty = False
+                    for tag in [t for t in e.days if t < today]:
+                        del e.days[tag]
+        return sum(1 for _k, _s, ok in done if ok)
+
     def __len__(self):
         with self._lock:
             return len(self._entries)
@@ -436,7 +473,8 @@ def apply_rxq(stored, part, days: int = RXQ_DAYS, now: Optional[float] = None) -
         rxq = {'ts', 'last', 'fec', 'dec', 'days': [DAY, ...] oldest first, at most `days` days back,
                'sid': run of the last part, 'base': {tag: DAY} the days before that run (only days the run has)}.
         A part of the same run replaces its days (they are whole for the run); a new run (PoPT restarted on the
-        same day) keeps the stored day as base and adds its own (_merge_day). """
+        same day) keeps the stored day as base and adds its own (_merge_day). A part without a run mark ('sid', a
+        non-empty str) or without a valid day changes nothing (CORE-374). """
     try:
         return _apply_rxq(stored, part, keep_days(days), time.time() if now is None else now)
     except Exception as ex:     # noqa: data from a pickle file - never into the MH save
@@ -445,14 +483,17 @@ def apply_rxq(stored, part, days: int = RXQ_DAYS, now: Optional[float] = None) -
 
 
 def _apply_rxq(stored, part, days, now):
+    keep = stored if isinstance(stored, dict) else None
     if not isinstance(part, dict) or not isinstance(part.get('days'), list):
-        return stored if isinstance(stored, dict) else None
+        return keep
     new_days = [list(d) for d in part['days'] if _day_ok(d)]
+    sid = part.get('sid')
+    if not isinstance(sid, str) or not sid or not new_days:
+        return keep         # CORE-374: without a run mark the next part of the run would count the day twice
     old = stored if isinstance(stored, dict) else {}
     have = {d[0]: list(d) for d in old.get('days') or () if _day_ok(d)}
     base = {t: list(d) for t, d in (old.get('base') or {}).items() if _int(t) and _day_ok(d)} \
         if isinstance(old.get('base'), dict) else {}
-    sid = str(part.get('sid') or '')
     if sid != old.get('sid'):
         base = {d[0]: have[d[0]] for d in new_days if d[0] in have}     # a new run: what was there before it
     for d in new_days:
@@ -496,8 +537,9 @@ class RxQualityService:
 
     def __init__(self, manager, port_cfgs: Callable[[], dict], aggregate: Optional[RxAggregate] = None,
                  clock: Callable[[], float] = time.monotonic, make_part=None, submit=None,
-                 flush_s: float = FLUSH_S):
+                 flush_s: float = FLUSH_S, put_days: Optional[Callable[[object, str, dict], bool]] = None):
         self._manager = manager
+        self._put_days = put_days           # PRIO 162: MHList.put_rxq (DEV-Core); None: no day values to the MH
         self._make_part = make_part         # UserDB.peer_params.rx_part (DEV-UserDB/AX25), loaded on first use
         self._submit = submit               # ax25.ax25_l3.peer_params.submit: the one peer_params writer
         self._flush_s = float(flush_s)
@@ -558,8 +600,21 @@ class RxQualityService:
             self._submit = self._submit or submit
         return self._make_part, self._submit
 
+    def push_days(self) -> int:
+        """ PRIO 162: the day values of the changed stations to the MH (put_days); every flush, before the MH
+            autosave (core_setup.push_rx_days) and at the end. Never raises. -> number stored """
+        if self._put_days is None:
+            return 0
+        try:
+            return self.aggregate.push_days(self._put_days)
+        except Exception as ex:     # noqa: the MH hand-over must never stop the flush thread or the end
+            logger.error(f"ExtProc: receive quality day values not handed to the MH: {ex!r}")
+            return 0
+
     def flush(self, final: bool = False) -> int:
-        """ part records of the finished minutes to the peer_params writer; returns how many were handed on """
+        """ part records of the finished minutes to the peer_params writer, the day values to the MH; returns
+            how many peer_params records were handed on """
+        self.push_days()
         make_part, submit = self._api()
         if make_part is None:
             return 0

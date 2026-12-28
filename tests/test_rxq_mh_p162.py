@@ -101,11 +101,25 @@ class ApplyToMh(unittest.TestCase):
                            now=T0)
         self.assertEqual([d[0] for d in rxq['days']], [DAY0 - 5, DAY0])       # 90 days back
         self.assertEqual(rxq['last'], 77)                                     # a newer stored value stays
-        rxq = rq.apply_rxq(rxq, self.part([], ts=T0 + 100, last=33, fec=1, dec=5), days=7, now=T0)
+        today = [[DAY0, 50, 50, 50, 1, 0, 0]]
+        rxq = rq.apply_rxq(rxq, self.part(today, ts=T0 + 100, last=33, fec=1, dec=5), days=7, now=T0)
         self.assertEqual((rxq['last'], rxq['fec'], rxq['dec'], rxq['ts']), (33, 1, 5, T0 + 100))
         self.assertEqual([d[0] for d in rxq['days']], [DAY0 - 5, DAY0])
-        rxq = rq.apply_rxq(rxq, self.part([]), days=7, now=T0 + 3 * 86400)
+        rxq = rq.apply_rxq(rxq, self.part(today), days=7, now=T0 + 3 * 86400)
         self.assertEqual([d[0] for d in rxq['days']], [DAY0])                 # 7 days from 3 days later
+
+    def test_without_run_mark_or_day_nothing_changes(self):
+        """ CORE-374: a part without sid would reset the run mark - the next part of the run then counted the
+            day twice (base = the merged value) """
+        rxq = rq.apply_rxq(None, self.part([[DAY0, 50, 40, 60, 10, 0, 0]]), now=T0)
+        day = [[DAY0, 90, 90, 90, 5, 0, 0]]
+        for bad in (self.part(day, sid=''), self.part(day, sid=None), self.part(day, sid=7), self.part([]),
+                    self.part([['x'], [DAY0, -1]])):
+            with self.subTest(part=bad):
+                self.assertEqual(rq.apply_rxq(rxq, bad, now=T0), rxq)
+                self.assertIsNone(rq.apply_rxq(None, bad, now=T0))
+        rxq = rq.apply_rxq(rxq, self.part([[DAY0, 52, 40, 70, 20, 0, 0]]), now=T0)     # the run goes on
+        self.assertEqual(rxq['days'], [[DAY0, 52, 40, 70, 20, 0, 0]])                   # replaced, not doubled
 
     def test_bad_input_never_raises(self):
         good = rq.apply_rxq(None, self.part([[DAY0, 50, 50, 50, 1, 0, 0]]), now=T0)
@@ -120,6 +134,109 @@ class ApplyToMh(unittest.TestCase):
         self.assertEqual(rq.keep_days(3), rq.RXQ_DAYS)
         self.assertEqual(rq.keep_days(True), rq.RXQ_DAYS)
         self.assertEqual(rq.keep_days(365), 365)
+
+
+class PushToMh(unittest.TestCase):
+    """ RxAggregate.push_days / RxQualityService / core_setup.push_rx_days: the hand-over to MHList.put_rxq """
+
+    def setUp(self):
+        self.clock = Clock()
+        self.agg = rq.RxAggregate(clock=self.clock)
+        self.got = []
+        self.answer = {}
+
+    def put(self, port, call, part):
+        self.got.append((port, call, [d[0] for d in part['days']], part['sid']))
+        return self.answer.get(call, True)
+
+    def test_stored_is_clean_not_stored_goes_again(self):
+        self.agg.add(1, smp('MD1AAA'))
+        self.agg.add(1, smp('MD1BBB'))
+        self.answer['MD1BBB'] = False                       # no MH entry yet
+        self.assertEqual(self.agg.push_days(self.put), 1)
+        self.assertEqual(sorted(c for _p, c, _d, _s in self.got), ['MD1AAA', 'MD1BBB'])
+        self.got.clear()
+        self.assertEqual(self.agg.push_days(self.put), 0)
+        self.assertEqual([c for _p, c, _d, _s in self.got], ['MD1BBB'])     # again, without a new frame
+        self.answer['MD1BBB'] = True
+        self.agg.push_days(self.put)
+        self.got.clear()
+        self.agg.push_days(self.put)
+        self.assertEqual(self.got, [])
+
+    def test_raising_put_and_old_days_kept_short(self):
+        self.agg.add(1, smp('MD1AAA'))
+        self.assertEqual(self.agg.push_days(lambda *a: 1 / 0), 0)          # counts as not stored
+        for _ in range(3):
+            self.clock.t += 86400
+            self.agg.add(1, smp('MD1AAA'))
+            self.answer['MD1AAA'] = False
+            self.agg.push_days(self.put)
+        self.assertEqual(self.got[-1][2], [DAY0 + 2, DAY0 + 3])             # today and yesterday only
+        self.answer['MD1AAA'] = True
+        self.agg.push_days(self.put)
+        self.clock.t += 60
+        self.agg.add(1, smp('MD1AAA'))
+        self.agg.push_days(self.put)
+        self.assertEqual(self.got[-1][2], [DAY0 + 3])                       # stored: the past day dropped
+
+    def test_a_frame_during_the_put_keeps_it_dirty(self):
+        self.agg.add(1, smp('MD1AAA'))
+
+        def put(port, call, part):
+            self.agg.add(1, smp('MD1AAA', level=90))       # came in while the MH took the part
+            return True
+        self.agg.push_days(put)
+        self.agg.push_days(self.put)
+        self.assertEqual(len(self.got), 1)
+
+    def test_service_flush_and_stop_hand_over(self):
+        from unittest import mock
+        from core.ext_process import core_setup
+        svc = rq.RxQualityService(mock.Mock(), lambda: {}, aggregate=self.agg, make_part=lambda *a, **k: None,
+                                  submit=lambda rec: None, flush_s=0, put_days=self.put)
+        self.agg.add(1, smp('MD1AAA'))
+        svc.flush()
+        self.assertEqual(len(self.got), 1)
+        self.agg.add(1, smp('MD1AAA'))
+        with mock.patch.object(core_setup, '_rx_quality', svc):
+            self.assertEqual(core_setup.push_rx_days(), 1)                  # before the MH autosave
+        self.agg.add(1, smp('MD1AAA'))
+        svc.stop()                                                          # the end
+        self.assertEqual(len(self.got), 3)
+        with mock.patch.object(core_setup, '_rx_quality', None):
+            self.assertEqual(core_setup.push_rx_days(), 0)
+        no_mh = rq.RxQualityService(mock.Mock(), lambda: {}, aggregate=self.agg, flush_s=0)
+        self.assertEqual(no_mh.push_days(), 0)
+
+    def test_start_takes_put_rxq_of_the_mh(self):
+        from unittest import mock
+        from core.ext_process import core_setup
+        mgr = mock.Mock(get_names=lambda: ['dw1'])
+        mh = mock.Mock(put_rxq=self.put)
+        with mock.patch.object(rq.RxQualityService, 'start', return_value=True):
+            svc = core_setup.start_rx_quality(mgr, lambda: {}, mh=mh)
+            self.addCleanup(setattr, core_setup, '_rx_quality', None)
+            self.assertEqual(svc._put_days, self.put)
+            self.assertIsNone(core_setup.start_rx_quality(mgr, lambda: {}, mh=object())._put_days)
+
+    def test_with_the_real_mh_put_rxq(self):
+        """ against DEV-Core's MHList.put_rxq: no entry -> not stored (goes again), then stored """
+        from unittest import mock
+        from ax25.ax25_util import ax25MHList as mhl
+        mh = mhl.MHList.__new__(mhl.MHList)
+        import threading
+        mh._lock = threading.RLock()
+        mh._MH_db = {1: {}}
+        cfg = {'parm_ext_instance': 'dw1'}
+        with mock.patch.object(mhl.POPT_CFG, 'get_port_CFG_fm_id', return_value=cfg), \
+                mock.patch.object(mhl.POPT_CFG, 'get_CFG_MH', return_value={}):
+            self.agg.add(1, smp('MD1AAA', level=44))
+            self.assertEqual(self.agg.push_days(mh.put_rxq), 0)
+            mh._MH_db[1]['MD1AAA'] = mhl.MyHeard()
+            self.assertEqual(self.agg.push_days(mh.put_rxq), 1)
+        rxq = mh._MH_db[1]['MD1AAA'].rxq
+        self.assertEqual((rxq['last'], rxq['days'][0][1:5]), (44, [44, 44, 44, 1]))
 
 
 class View(unittest.TestCase):
