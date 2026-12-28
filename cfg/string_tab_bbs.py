@@ -360,6 +360,8 @@ _DE_EN = {
     'bbs_err_invalid_bbs_call': ('ungültiges BBS-Rufzeichen: {}', 'invalid BBS call: {}'),
     'bbs_err_msg_type': ('unbekannte Mail-Art: {}', 'unknown mail type: {}'),
     'bbs_err_no_user_db': ('Benutzerdatenbank nicht verfügbar', 'user DB not available'),
+    # NETX S1 (bbs_netx.md 3.9.1): a service user (NETX, WP) of this box takes mails only by forward
+    'bbs_err_unknown_user': ('unbekannter Empfänger: {}', 'unknown recipient: {}'),
     'bbs_err_no_subject': ('Betreff fehlt', 'subject missing'),
     'bbs_err_text_long': ('Text zu lang: {} Bytes, erlaubt sind {}', 'text too long: {} bytes, allowed are {}'),
     'bbs_err_text_eom': ("Zeile {}: '/EX' oder Strg-Z würde die Mail beim Forward vorzeitig beenden. Bitte ändern.",
@@ -3553,6 +3555,9 @@ _TR_BBS = {
                                   'Передавать PN этой BBS, даже если она не заданный маршрут',
                                   'Передавати PN цій BBS, навіть якщо вона не заданий маршрут',
                                   'Entregar PN a esta BBS también cuando no es la ruta fijada'),
+    'bbs_err_unknown_user': ('onbekende ontvanger: {}', 'destinataire inconnu : {}', 'neznámý příjemce: {}',
+                             'nieznany odbiorca: {}', 'destinatário desconhecido: {}', 'destinatario sconosciuto: {}',
+                             'неизвестный получатель: {}', 'невідомий одержувач: {}', 'destinatario desconocido: {}'),
     'bbs_err_invalid_call': ('ongeldige roepnaam: {}', 'indicatif non valide : {}', 'neplatná značka: {}',
                              'nieprawidłowy znak wywoławczy: {}', 'indicativo inválido: {}',
                              'nominativo non valido: {}', 'недопустимый позывной: {}', 'недійсний позивний: {}',

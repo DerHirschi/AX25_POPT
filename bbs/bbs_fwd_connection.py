@@ -10,6 +10,7 @@ from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP
 from bbs.bbs_hold import reason_log, reason_words, rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
+from bbs.bbs_service_mail import service_kind
 from bbs.bbs_sysop_text import spn
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
     split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
@@ -1516,6 +1517,7 @@ class BBSConnection:
                 self._sid_rest = sid_rest
                 #logger.debug(f"stat_identifier found!: {temp_stat_identifier}")
                 self._set_user_db_software_id()
+                self._note_partner_sid()
                 if self._dest_stat_id.typ != 'BBS':
                     self._partner_warn('no_bbs', f"{self._dest_bbs_call}: the other station is no BBS "
                                                  f"(SID type {self._dest_stat_id.typ}), forward ended")
@@ -1804,6 +1806,12 @@ class BBSConnection:
             del self._rx_msg_header[bid]
             return
         #########################
+        # NETX S1 (bbs_netx.md 3.9.1): a PN to NETX@ / WP@ the own box goes to the service intake, never into
+        # the mail tables; its BID is known like any received mail (a second offer gets '-')
+        if self._take_service_mail(bid, logTag):
+            del self._rx_msg_header[bid]
+            return
+        #########################
         # SQL
         copy_id = self._passive_copy(bid)           # PRIO 121: before the original is in
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
@@ -1824,6 +1832,40 @@ class BBSConnection:
         except Exception:
             logger.exception(logTag + f"BID {bid}: mail alarm failed, the mail is stored")
         del self._rx_msg_header[bid]
+
+    def _note_partner_sid(self):
+        """ NETX S1: the SID of the partner (PoPT or not, version) for NETX / WP out; never stops the session """
+        note = getattr(getattr(self, '_bbs', None), 'note_partner_sid', None)
+        if not callable(note) or getattr(self, '_dest_stat_id', None) is None:
+            return
+        try:
+            note(self._dest_bbs_call, getattr(self._dest_stat_id, 'software', ''),
+                 getattr(self._dest_stat_id, 'version', ''))
+        except Exception:
+            logger.exception(self._logTag + 'partner SID not noted')
+
+    def _take_service_mail(self, bid, logTag: str) -> bool:
+        """ True: a service mail (NETX / WP to the own box), handed to the intake and not to be stored """
+        get = getattr(getattr(self, '_bbs', None), 'get_service_mail', None)
+        service = get() if callable(get) else None
+        if service is None:
+            return False
+        msg = self._rx_msg_header[bid]
+        try:
+            own = str((self._bbs.get_pms_cfg() or {}).get('user', '') or '')
+        except Exception:       # noqa: BLE001 - no own call known: no service mail, the mail is stored
+            own = ''
+        kind = service_kind(msg, own)
+        if not kind:
+            return False
+        if service.take(msg, kind, self._dest_bbs_call):
+            note = getattr(self._bbs, 'note_rx_bid', None)
+            if callable(note):
+                note(bid)
+        else:
+            BBS_LOG.error(logTag + f"{kind} mail {bid}: not kept in the service folder")
+            self._keep_rx_error(msg.get('raw', b''), bid, 'service intake failed')
+        return True
 
     def _count_opt(self, stat_key: str, val: int = 1):
         """ counting patch: optional statistic keys, never breaks the session """

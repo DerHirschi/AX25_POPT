@@ -44,6 +44,7 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
+from bbs.bbs_service_mail import is_service_address
 from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state, r_block, r_header, R_LINES_MAX, \
     R_LINE_CHARS, header_r_lines
 from bbs import bbs_mail_beacon as mail_beacon
@@ -180,6 +181,7 @@ class BBS:
         self._status                = BBSStatus()
         self._speed_store_on        = True
         self._fwdneg_persist        = True      # PRIO 127 a F4: drafts and results in bbs_fwdneg.json
+        self._service_persist       = True      # NETX S1: service folder and partner SIDs in the BBS data folder
         self._speed_load()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
@@ -594,7 +596,8 @@ class BBS:
         return (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
+                ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
+                ('net_data', self._net_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
 
@@ -854,6 +857,39 @@ class BBS:
             return False
         until = net_data.decline_until() if state == 'declined' else None
         return bool(db.bbs_net_hint_set(kind, subject, state, until, text))
+
+    # NETX S1 (bbs_netx.md 3.9.1): service intake (NETX@ / WP@ the own box) and the SID of each partner
+    def get_service_mail(self):
+        """ the service folder (bbs_service_mail.ServiceMail); None for a BBS built without __init__ (tests):
+            then a service mail is stored as before """
+        service = self.__dict__.get('_service_mail')
+        if service is None and self.__dict__.get('_service_persist'):
+            from bbs.bbs_service_mail import ServiceMail
+            from cfg.constant import CFG_bbs_data_path
+            service = self._service_mail = ServiceMail(CFG_bbs_data_path)
+        return service
+
+    def get_partner_sid(self):
+        store = self.__dict__.get('_partner_sid')
+        if store is None:
+            from bbs.bbs_partner_sid import PartnerSid
+            from cfg.constant import CFG_bbs_data_path
+            store = self._partner_sid = PartnerSid(CFG_bbs_data_path,
+                                                   persist=bool(self.__dict__.get('_service_persist')))
+        return store
+
+    def note_partner_sid(self, call: str, software: str, version: str) -> bool:
+        """ a forward session read the SID of a configured partner """
+        if str(call or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
+            return False
+        return self.get_partner_sid().note(call, software, version)
+
+    def _service_mail_task(self):
+        service = self.__dict__.get('_service_mail')
+        if service is None:
+            return
+        service.run()
+        service.cron()
 
     def _passive_fwd_task(self):
         passive = getattr(self, '_passive_fwd', None)
@@ -2282,9 +2318,22 @@ class BBS:
             except Exception as ex:
                 log_throttled(BBS_LOG, logging.ERROR, 'sys_pn_write', self._logTag + f'System PN to {call}: {ex!r}')
 
+    def _service_user_local(self, msg: dict, log_tag: str, mid) -> bool:
+        """ NETX S1 (bbs_netx.md 3.9.1): a PN that would stay here for a service user (NETX, WP) is never stored -
+            every local way (import, message center, attachments, system PNs) ends here, not only check_address """
+        if str(msg.get('message_type', '')).upper() != 'P':
+            return False
+        user = is_service_address(msg.get('receiver', ''), '', '')        # this branch keeps it here: own box
+        if not user:
+            return False
+        BBS_LOG.warning(log_tag + f"Msg: {mid}: PN to the service user {user} of this box refused (only by forward)")
+        return True
+
     def _deliver_local_pn(self, call: str, topic: str, text: str):
         """ Like send_user_pn, but stored in this box only (the local branch of add_local_msg_to_fwd_by_id
             without the home BBS redirect and without the CC list). """
+        if is_service_address(call, '', ''):
+            raise ValueError(f'{call}: a service user takes mails only by forward (bbs_netx.md 3.9.1)')
         out_msg = GET_MSG_STRUC()
         out_msg.update(dict(
             message_type    = 'P',
@@ -2508,6 +2557,8 @@ class BBS:
         if self._is_fwd_local(msg=new_msg):
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
+                if self._service_user_local(new_msg, log_tag, mid):
+                    return False
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
                 # CLEANUP>BBS-12: an empty text or a DB error stores nothing; the GUI must not close as if sent
                 if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
@@ -2608,6 +2659,8 @@ class BBS:
         if self._is_fwd_local(msg=new_msg):
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
+                if self._service_user_local(new_msg, log_tag, mid):
+                    return None
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
                 if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
                     BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")

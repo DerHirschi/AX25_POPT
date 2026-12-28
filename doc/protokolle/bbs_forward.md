@@ -1191,7 +1191,7 @@ Binding for every new forward or routing automatic (PRIO 153/154, NETX, route au
   without a version field. An import of an old config follows the same rule.
 - Helper `bbs/bbs_cfg_compat.py`: `new_key(cfg, key, old)` returns the value of `key` or `old` when it is missing;
   `factory_new_partner(cfg)` / `factory_new_install(cfg)` write the factory values of all new keys. Each new key
-  is listed once in `NEW_KEYS` with its old and its factory value and the stage that brought it.
+  is listed once in `bbs_cfg_compat.NEW_KEYS` with its old and its factory value and the stage that brought it.
 - Keys so far (see the stage): `wp_out` (T1, old `off`, factory `off`), `wp_out_interval` (T1, old `daily`,
   factory `daily`). Later: `pn_back_route`, `pn_region_lookup`, `fwd_tiebreak`, `pn_reroute_on_refuse`,
   `wp_server` (old off, factory on, with a one-time sysop note after the update), `bl_region_out`,

@@ -30,6 +30,7 @@ from collections import deque
 
 from bbs.bbs_constant import FWD_RESP_OK, FWD_RESP_HLD
 from bbs.bbs_hold import passive_reason, reason_log, reason_words
+from bbs.bbs_service_mail import service_kind
 from bbs.bbs_fnc import parse_forward_header, parse_fs_line, decode_fa_header
 from bbs.bbs_fwd_connection import MailSplitter, parse_rx_mail, rx_size, RX_ABS_MAX
 from bbs.bbs_fwd_pw import split_sid_line
@@ -63,6 +64,7 @@ DROP_LIMIT     = 'limit'
 DROP_QUEUE     = 'queue'
 DROP_HAVE      = 'have'
 DROP_PARSE     = 'parse'
+DROP_SERVICE   = 'service'        # NETX S1: a PN to NETX@ / WP@ this box (only the regular forward takes it)
 
 _B1_RE = re.compile(r'B[12]')
 
@@ -605,9 +607,13 @@ class PassiveForward:
             headers = {bid: prop}
             _bid, path_data, _from, _text = parse_rx_mail(headers, text, _LOG_TAG)
             msg = headers[bid]
+            cfg = getattr(bbs, '_pms_cfg', {}) or {}
+            if service_kind(msg, str(cfg.get('user', '') or '')):
+                # bbs_netx.md 3.9.1: the service intake takes mails only from a partner's forward session
+                _STATS.drop(DROP_SERVICE, bid)
+                return
             msg['fwd_path'] = []        # no routes from passive mails
             msg['hold'] = hold
-            cfg = getattr(bbs, '_pms_cfg', {}) or {}
             if hold:
                 msg['flag'] = 'H'
                 msg['hold_reason'] = passive_reason(bbs, prop, crc16)     # R41: shown to the sysop

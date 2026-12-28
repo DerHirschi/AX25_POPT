@@ -65,7 +65,7 @@ class Counters(Base):
     def test_every_reason_counts_in_stats_and_logs_at_info(self):
         reasons = [v for k, v in vars(pf).items() if k.startswith('DROP_')]
         self.assertEqual(sorted(reasons), sorted(['gap', 'checksum', 'incomplete', 'limit', 'queue', 'have',
-                                                  'parse']))
+                                                  'parse', 'service']))      # service: NETX S1
         for reason in reasons:
             pf._STATS.drop(reason, '601_MD2AAA')
         stats = pf.PassiveForward.stats()
