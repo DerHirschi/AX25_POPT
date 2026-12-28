@@ -64,6 +64,8 @@ class FakePort:
             return frozen(self.partners)
         if name == 'udbsync.status':
             return frozen({'keys_load_failed': self.keys_broken})
+        if name == 'udbsync.axip_publish':                      # PRIO 122 S2
+            return frozen({'own': ['MD1AAA'], 'published': {}})
         if name == 'udbsync.review':
             if not any(r['id'] == args['id'] for r in self.reviews):
                 return frozen({'items': [], 'total': 0, 'more': False, 'gone': True})

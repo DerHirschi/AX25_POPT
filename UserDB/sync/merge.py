@@ -10,6 +10,7 @@ the AX.25 check, sources are capped to the partner's rank cap, a foreign M never
 from typing import Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from UserDB import userdb_meta as udb_meta
+from UserDB.sync import axip_pub
 from UserDB.sync import uds1
 
 DEFAULT_CAP = 'W'               # rank cap of a partner (sketch N3)
@@ -61,18 +62,28 @@ def _sendable(key: str, value):
     return udb_meta.check_value(key, value)
 
 
-def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str = '') \
+def _not_relayed_ok(key: str, call: str, origin: str, own: Set[str]) -> bool:
+    """ PRIO 122 S2: a NOT_RELAYED field (A) goes out only in the own record, recorded here (origin '') """
+    if key not in udb_meta.NOT_RELAYED:
+        return True
+    return not origin and _base(call) in own
+
+
+def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str = '', own_calls=()) \
         -> Tuple[List[uds1.Record], bool, int]:
     """ Records of all entries changed after since (local origin '' stays '': the codec writes the sender).
         skip_origin: fields that came from this station (its base call) are left out - it has them already, no
-        echo back to the partner (interop TEST02/03, B3) """
+        echo back to the partner (interop TEST02/03, B3). own_calls: the station's calls - field A only in their
+        records (PRIO 122 S2); without them A never goes out """
     rows, more, rev_to = db.export_changes(since, limit)
     skip = _base(skip_origin)
+    own = {_base(c) for c in own_calls or () if c}
     records = []
     for call, _rev, fields in rows:
         out = tuple(uds1.Field(key, _sendable(key, value), ts, src, hops, origin)
                     for key, (value, ts, src, origin, hops) in sorted(fields.items())
                     if key in uds1.KEYS and not (key == 'typ' and value in LOCAL_TYPS)
+                    and _not_relayed_ok(key, call, origin, own)
                     and not (skip and origin and _base(origin) == skip) and _sendable(key, value) is not None)
         if out:
             records.append(uds1.Record(call, out))
@@ -122,6 +133,8 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
             value = udb_meta.check_value(f.key, f.value)
             if f.key == 'typ' and value in LOCAL_TYPS:
                 value = None
+            if f.key in udb_meta.NOT_RELAYED and not axip_pub.takes(record.call, msg.sender, f.origin, f.hops):
+                value = None            # PRIO 122 S2: A only from the sender's own record, first hop
             old_value, cur, exists = db.peek_field(record.call, f.key)
             old_value = old_value if isinstance(old_value, str) else str(old_value)
             old_src = cur[1] if cur else ''

@@ -212,6 +212,55 @@ def _status(core):
             'udb_get_enabled': udb_get_enabled()}
 
 
+@query('udbsync.axip_publish', role='admin', local_only=True)
+def _axip_publish(core):
+    """ PRIO 122 S2: {own: [base calls], published: {call: 'host:port'}} - field A of the own calls only """
+    from UserDB.sync import axip_pub
+    from UserDB.sync.session import OwnCallsUnknown
+    db = _hub(core).db
+    try:
+        own = _own_bases()
+    except OwnCallsUnknown:
+        own = []
+    out = {}
+    for call in own:
+        ent = db.get_entry(call, add_new=False)
+        value = getattr(ent, axip_pub.ATT, '') if ent is not None else ''
+        if isinstance(value, str) and value:
+            out[call] = value
+    return {'own': own, 'published': out}
+
+
+def _own_bases() -> list:
+    from UserDB.sync.hub import _own_calls
+    return list(dict.fromkeys(c.split('-', 1)[0] for c in _own_calls()))
+
+
+@command('udbsync.axip_publish_set', role='admin', local_only=True, args={'call': str, 'addr': str})
+def _axip_publish_set(core, call, addr):
+    """ PRIO 122 S2 (bbs_netx.md 2.5, N7): opt-in - the AXIP address (host:port, public) of an OWN call that goes
+        to sync partners in its own record; '' takes it back (the clearing travels as a tombstone) """
+    from UserDB.sync import axip_pub
+    from UserDB.sync.session import OwnCallsUnknown
+    base = str(call or '').strip().upper().split('-', 1)[0]
+    try:
+        own = _own_bases()
+    except OwnCallsUnknown:
+        raise JobFailed('uds_own_unknown')
+    if base not in own:
+        raise JobFailed('uds_axip_not_own')
+    value = ''
+    if str(addr or '').strip():
+        value = axip_pub.check(str(addr))
+        if value is None:
+            raise JobFailed('uds_axip_invalid')
+    db = _hub(core).db
+    db.update(base, {axip_pub.KEY: value}, 'M', create=bool(value))
+    if str(getattr(db.get_entry(base, add_new=False), axip_pub.ATT, '') or '') != value:
+        raise JobFailed('uds_axip_invalid')
+    _audit('axip_publish_set', base, on=bool(value))        # never the address in the audit
+
+
 @command('udbsync.get_enabled_set', role='admin', local_only=True, args={'on': bool})
 def _get_enabled_set(core, on):
     """ PRIO 122 S1: the UDB GET switch, moved here from the BBS settings (key bbs_main.udb_get_enabled stays;

@@ -231,6 +231,13 @@ class SyncHub:
             link.last_error = why
 
     # ------------------------------------------------------------------ transport side
+    def _own_or_none(self) -> list:
+        """ own calls for field A (PRIO 122 S2); unknown: [] - then A is not sent, the rest of the delta is """
+        try:
+            return list(self._own_calls() or ())
+        except Exception:       # noqa: BLE001 - OwnCallsUnknown and any reader error: no A, nothing else changes
+            return []
+
     def set_link(self, partner, send: Optional[Callable[[bytes], bool]], own_call: str = '', z3: bool = False):
         partner = self._norm(partner)
         if not partner:
@@ -387,7 +394,8 @@ class SyncHub:
             prev_served, link.last_served_full = link.last_served_full, now
             link.z3_full_prev = (prev_served, self._mono()) if link.z3 else None
             self._keep_cursor(lambda: self.state.set_served_full(partner, int(now)))   # outlives a restart
-        records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)    # no echo (B3)
+        records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner,     # no echo (B3)
+                                                   own_calls=self._own_or_none())
         rev_to = max(int(rev_to), since)
         params = {'r': str(rev_to)}
         if more:
@@ -476,7 +484,8 @@ class SyncHub:
             # per partner, kept in the cursor file (interop B3); full: from the start (partner set up its DB anew,
             # SECURITY>USERDB-32 KANN 1) - set_offered keeps the maximum, so full only widens this offer
             since = 0 if full else self.state.offered(partner)
-            records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)
+            records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner,
+                                                       own_calls=self._own_or_none())
             rev_to = max(int(rev_to), since)
             params = {'r': str(rev_to)}
             if more:

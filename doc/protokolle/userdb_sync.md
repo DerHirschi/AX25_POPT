@@ -18,7 +18,9 @@ Rangregel und übernimmt erst nach einer Vorschau. Zwei Wege: (a) Sysop mit Syso
 beides), (b) ein Nutzer holt mit `UDB GET` eine UDS1-Datei von einer PoPT-BBS (DIDADIT oder AutoBIN). Passwörter,
 Rechte und Zugänge gehen nie über UDS1; gelöscht wird nichts. Keine Verschlüsselung, nur eine HMAC-Signatur zur
 Echtheitsprüfung. **Entwurf: gebaut sind Datenmodell und Stufe S1 (Codec, Teile, Vorschau, Übernahme, Cursor;
-1529bae7, in R39 gemergt) und Stufe S3 mit Schlüsselablage, PRP-Transport (OPT 29) und `UDB GET` (R64).**
+1529bae7, in R39 gemergt) und Stufe S3 mit Schlüsselablage, PRP-Transport (OPT 29) und `UDB GET` (R64).
+PRIO 122 (R78): `UDB GET` nur über Telnet/AXIP (S1), Feld `A` mit Opt-in (S2); `G` und UDS1 per Mail folgen
+(`bbs_netx.md`).**
 
 ## 1. Purpose
 
@@ -114,7 +116,8 @@ per part the shortest of raw and the compression methods; one signature per part
 | `W` | web | ≤ 80, only `http://` or `https://`, too long = refused |
 | `T` | station type | from PoPT's fixed type list; `SYSOP` is a local key: never sent, never taken over |
 | `S` | software | ≤ 30, cut |
-| `G` | last seen (day) | planned, display only (not final) |
+| `G` | last heard (day) | infrastructure only, rule I – see `bbs_netx.md` 2.5 (PRIO 122 S3, not built yet) |
+| `A` | AXIP address `host:port` | **PRIO 122 S2, built:** only the sender's own record (opt-in of its sysop, `udbsync.axip_publish_set`), host name or public unicast IPv4, no IPv6 literal; receiver takes it only when record call = sender and hops 0; stored as `axip_reported` (never the connect address `AXIP`), never passed on, never in `UDB GET` or a user output – `bbs_netx.md` 2.5 |
 | `E` / `I` | e-mail / info | only if the partner released it; never by default, never in case (b) |
 
 Unknown codes are ignored.
@@ -284,9 +287,15 @@ A sends `UDS1 DATA …` unasked.
 
 ```
 User:            UDB GET [since YYMMDD] [WP]
-BBS:             checks switch, right UDB, daily limit → builds UDS1 FILE in memory → DIDADIT (if announced), else AutoBIN
+BBS:             checks switch, right UDB, port, daily limit → builds UDS1 FILE in memory → DIDADIT (if announced), else AutoBIN
 User's PoPT:     recognises "UDS1 FILE" → preview → apply with rank cap C
 ```
+
+**Port (PRIO 122 S1, `bbs_netx.md` 3.7, built):** only over Telnet or AXIP, by the first connection (a local link
+user → node → box by the user's connection); radio ports, NET/ROM (also over an AXIP neighbour, N9), every other
+port type and unknown are refused with `UDB GET: only over Telnet or AXIP` before anything is built. The switch
+`bbs_main.udb_get_enabled` is set in the user DB sync window (`udbsync.get_enabled_set`), no longer in the BBS
+settings; a BBS save keeps it (runtime field).
 
 ### 3.4 Single query and checksums
 

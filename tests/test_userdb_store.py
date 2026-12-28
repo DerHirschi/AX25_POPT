@@ -14,6 +14,7 @@ from tests.log_assert import assert_no_logs
 
 
 OLD_FIELDS = (
+    'AXIP_reported',                                    # PRIO 122 S2 (UDS1 field A), new field
     'AXIP', 'Alias', 'BBS', 'CText', 'Call', 'Connects', 'Distance', 'Email', 'Encoding', 'HTTP', 'Info', 'LOC',
     'Land', 'Language', 'Lat', 'Lon', 'NODE', 'Name', 'Other', 'PRmail', 'QRG1', 'QRG2', 'QRG3', 'QRG4', 'QRG5',
     'QTH', 'SSID', 'Software', 'Sysop_Call', 'TYP', 'ZIP', 'auth_password', 'bbs_newUser', 'bbs_pw', 'bbs_pw_type',

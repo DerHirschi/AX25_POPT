@@ -249,8 +249,8 @@ class TestHub(Base):
             self.put(self.b, f'MD{i % 9 + 1}Y{i:02d}', name=f'N{i}')
         orig = merge.export_delta
 
-        def small(db, since, limit=uds1.MAX_RECORDS, skip_origin=''):
-            return orig(db, since, 10, skip_origin=skip_origin)
+        def small(db, since, limit=uds1.MAX_RECORDS, skip_origin='', **kw):
+            return orig(db, since, 10, skip_origin=skip_origin, **kw)
         merge.export_delta = small
         try:
             wire(self.a, self.b)

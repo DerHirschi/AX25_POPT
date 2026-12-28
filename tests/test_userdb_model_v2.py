@@ -75,7 +75,8 @@ class RankRuleTest(unittest.TestCase):
     def test_fields_match_the_public_lists(self):
         from UserDB.UserDBmain import PUBLIC_PERSONAL_FIELDS, PUBLIC_TECH_FIELDS, LOCAL_ONLY_FIELDS
         public = {k: (a, n) for k, a, n in PUBLIC_PERSONAL_FIELDS + PUBLIC_TECH_FIELDS}
-        self.assertEqual(public, um.FIELDS)
+        # PRIO 122 S2: field A (axip_reported) is synced but never public (no user output)
+        self.assertEqual(public, {k: v for k, v in um.FIELDS.items() if k not in um.NOT_RELAYED})
         self.assertFalse({a for a, _n in um.FIELDS.values()} & LOCAL_ONLY_FIELDS)    # free list vs. block list
 
 

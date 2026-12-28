@@ -33,10 +33,12 @@ FIELDS = {
     'name': ('Name', 20), 'qth': ('QTH', 40), 'loc': ('LOC', 10), 'zip': ('ZIP', 10), 'land': ('Land', 30),
     'home_bbs': ('PRmail', 64), 'http': ('HTTP', 80),
     'typ': ('TYP', 15), 'software': ('Software', 30),
+    'axip_reported': ('AXIP_reported', 80),         # PRIO 122 S2: UDS1 field A (UserDB/sync/axip_pub), never relayed
 }
-PERSONAL_KEYS = frozenset(('name', 'qth', 'loc', 'zip', 'land', 'home_bbs', 'http'))   # belong to the base call
+NOT_RELAYED = frozenset(('axip_reported',))         # sent only in the own record, never on, never in UDB GET
+PERSONAL_KEYS = frozenset(('name', 'qth', 'loc', 'zip', 'land', 'home_bbs', 'http', 'axip_reported'))   # belong to the base call
 ORIGIN_MAX = 9
-NEVER_CUT = frozenset(('home_bbs', 'http', 'loc'))     # refused when too long (SECURITY>USERDB-1 MUSS-2)
+NEVER_CUT = frozenset(('home_bbs', 'http', 'loc', 'axip_reported'))     # refused when too long (SECURITY>USERDB-1 MUSS-2)
 
 
 def rank(src: str) -> int:
@@ -112,6 +114,9 @@ def check_value(key: str, value):
         return text if text in STATION_TYPS else None
     if key == 'http':
         return text if text.lower().startswith(('http://', 'https://')) else None
+    if key == 'axip_reported':
+        from UserDB.sync.axip_pub import check
+        return check(text)
     return text
 
 
