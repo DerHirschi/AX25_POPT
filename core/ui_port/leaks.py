@@ -141,7 +141,9 @@ def redact_result(value):
 # Never readable, also not for a remote admin with secret_read (SKIZZE_FERN_ADMIN_TRANSPORT §4, N173): hashes and key
 # material - the local GUI does not show them either; the PRP hash is itself the access (N169). Set, renew, remove:
 # allowed by their own commands. Only a key the redact masks counts (SECRET_KEY / ADDR_KEY first).
-NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key)($|[_\-.])')
+# P145 F3 (KOORDINATION): code_secret - the FTP one-time code secret (UserDB ftp_code_secret)
+NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key'
+                        r'|code_?secret)($|[_\-.])')
 
 
 def _masked_key(k, v) -> bool:

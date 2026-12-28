@@ -27,6 +27,7 @@ MARKS = {
     'telnet_pw_hash': 'pbkdf2_sha256$1000$Zq9telSalt$Zq9telMarkQ7',
     'web_pw_hash': 'pbkdf2_sha256$1000$Zq9webSalt$Zq9webMarkQ7',
     'gui_pw_hash': 'pbkdf2_sha256$1000$Zq9guiSalt$Zq9guiMarkQ7',
+    'ftp_code_secret': 'ZQ7FTPCQDEMARKZQ7FTPCQDEMARKZQ7F',     # P145 F3: Base32, 32 characters
 }
 SECRET_FIELDS = tuple(MARKS)
 CALL = 'MD5ABC'

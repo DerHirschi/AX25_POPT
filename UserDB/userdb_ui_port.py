@@ -41,6 +41,8 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
                                               most LEAD_BYTES (the first picture of the window, TW-P147-7)
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
+    command userdb.ftp_code_make(call) -> {secret} once / ftp_code_delete(call); query userdb.ftp_code_state(call)
+                                              P145 F3: the FTP one-time code secret (admin, only at the core's computer)
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
@@ -942,3 +944,26 @@ def _symbols(core, calls):
         if call not in out:
             out[call] = _symbol(core, call)
     return out
+
+
+# -- P145 F3 (FILETRANSFER>USERDB-6, RECHTE>FILETRANSFER-2): the FTP one-time code secret, only at the core's
+# computer (net_admin.CORE_ONLY, DEV-Rechte); make gives the secret once, to the local window only
+@command('userdb.ftp_code_make', role='admin', local_only=True, args={'call': str}, result=True, secret_result=True)
+def _ftp_code_make(core, call):
+    """ a new secret of the base call (a replaced one stops working): {secret} - Base32, shown once """
+    secret, error = core.get_userDB().ftp_code_make(_call(call), by='gui')
+    if error:
+        raise JobFailed(error)
+    return {'secret': secret}
+
+
+@command('userdb.ftp_code_delete', role='admin', local_only=True, args={'call': str})
+def _ftp_code_delete(core, call):
+    """ removes the secret of the base call (saved at once) """
+    core.get_userDB().ftp_code_delete(_call(call), by='gui')
+
+
+@query('userdb.ftp_code_state', role='admin', local_only=True, args={'call': str})
+def _ftp_code_state(core, call):
+    """ {set, date} - never the secret """
+    return core.get_userDB().ftp_code_state(_call(call))

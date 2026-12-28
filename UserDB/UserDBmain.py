@@ -94,7 +94,7 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 # Never copied to other entries by update_var_fm_dbentry (U16): secrets, rights, access.
 # Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
-    'rights', 'blocked', 'auth_password', 'prp_pw_sha256', 'prp_pw_len_ok', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'rights', 'blocked', 'auth_password', 'prp_pw_sha256', 'ftp_code_secret', 'ftp_code_set', 'prp_pw_len_ok', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
     'sys_pw_legacy_popt',
     'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
@@ -253,6 +253,8 @@ class Client(object):
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # SYS password (clear text; N169: SYS only)
     prp_pw_sha256: str or None          = None              # N169: PRP secret, hex SHA256(pw) (UserDB/prp_secret)
+    ftp_code_secret: str or None        = None              # P145 F3: FTP one-time code secret, Base32 (UserDB/ftp_code)
+    ftp_code_set: str                   = ''                # P145 F3: date it was made
     prp_pw_len_ok: bool or None         = None              # K-4: the PRP password had >= 10 characters; None unknown
     blocked                             = False             # Allow remote Access
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
@@ -477,6 +479,8 @@ class UserDB:
             'rights',
             'auth_password',
             'prp_pw_sha256',            # PRP login hash (DEV-Rechte N169): as secret as the password
+            'ftp_code_secret',          # P145 F3: FTP one-time code secret
+            'ftp_code_set',
             'prp_pw_len_ok',            # K-4: says something about the PRP password, stays local too
             'blocked',
             'telnet_access',
@@ -1377,6 +1381,25 @@ class UserDB:
         if isinstance(axip, (tuple, list)) and len(axip) == 2 and axip[0]:
             info['axip'] = f"{_clean_text(axip[0], 40)}:{_clean_text(axip[1], 5)}"
         return info
+
+    # P145 F3 (FILETRANSFER>USERDB-5/6): the FTP one-time code secret of a base call (UserDB/ftp_code)
+    def ftp_code_make(self, call, by: str = '') -> tuple:
+        from UserDB.ftp_code import ftp_code_make
+        with self._lock:
+            return ftp_code_make(self, call, by=by)
+
+    def ftp_code_delete(self, call, by: str = '') -> bool:
+        from UserDB.ftp_code import ftp_code_delete
+        with self._lock:
+            return ftp_code_delete(self, call, by=by)
+
+    def ftp_code_state(self, call) -> dict:
+        from UserDB.ftp_code import ftp_code_state
+        return ftp_code_state(self, call)
+
+    def ftp_code_secret_of(self, base_call):
+        from UserDB.ftp_code import ftp_code_secret_of
+        return ftp_code_secret_of(self, base_call)
 
     @_locked
     def search(self, prefix: str, limit: int = 20, hide_private: bool = False):
