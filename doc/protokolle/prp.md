@@ -241,7 +241,7 @@ ignored. Refused requests also use up their SEQ. Requests are compact JSON (e.g.
 | 15 | PING | ping |
 | 16 | RUN_COMMAND | run |
 | 17 | CANCEL | cancel (v2: `{"s": <SEQ>}`, drops the parts of that answer not yet queued, same connection only; needs no login; no answer). The client sends it for every open request with a Seq, also one it does not know to have left yet: in the same queue it follows the request. A CANCEL for an unknown or finished Seq is ignored (fix 1abf3b10) |
-| 18 | SHELL | poll, open, line, intr, close – appendix D (specified, not built; off by default, local switch only) |
+| 18 | SHELL | poll, open, line, intr, close – appendix D (built R71/R72; off by default, local switch only) |
 
 The sub-op in the ADMIN-FLAG decides; the `op` field may only select a variant allowed for that sub-op
 (`prpAdmin_handler.py` `SUB_OP_OPS`).
@@ -1612,11 +1612,29 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 
 ## Appendix D: Admin console (sub-op 18 SHELL, PRIO 104)
 
-Status: **specified, not built** (R71). Off by default; it can be switched on only at the core's computer.
+Status: **built** R71/R72 (PRIO 104); bug hunt and limits dialog R72, help HELP PRP SHELL R73 (H5), limits also
+while the connection serves a link, transfer, forward or pipe and closing at most 0.2 s in the caller R73
+(SECURITY>PRP-90/-91). Off by default; it can be switched on only at the core's computer.
+
+**Kurzfassung (Deutsch).** Über PRP-Admin bekommt ein berechtigter Admin eine Zeilen-Shell auf dem Rechner der
+Station. Er schickt eine Eingabezeile nach der anderen; ein Terminal gibt es nicht. Die Ausgabe kommt gedrosselt,
+passend zur Sendezeit des Ports. Ab Werk ist die Shell aus. Einschalten geht nur am Rechner des Kerns: unter
+Einstellungen › PRP › Optionen, mit Warnung und Audit. Aus der Ferne oder per Import geht das nie.
+Nötig sind drei Dinge:
+- das Rufzeichen mit SSID in der Liste;
+- ein Schlüssel je Paar, an beiden Enden von Hand eingetragen und nie gesendet;
+- das PRP-Passwort, mindestens 10 Zeichen; ist es kürzer, kommt nur eine Warnung.
+
+Einstellbar sind die Grenzen für Leerlauf, Sitzungsdauer, Ausgabe je Zeile und Sendezeitanteil. Eine Bremse
+sperrt nach abgelehnten Öffnungsversuchen. Verschlüsselt ist nichts (Amateurfunk): Jeder auf dem Kanal liest
+Befehle und Ausgabe mit. Die Tags beweisen nur Herkunft und Reihenfolge.
+
 Sketch and decisions: `DEV-PRP/planung/SKIZZE_PRP_KONSOLE.md` (K-1 … K-10 decided by the coordination
 27.12. as recommended), user answers N102 (PRIO 77) and the line of N172/N173 (switch, warning and audit instead
-of bans). Review: DEV-Security SECURITY>PRP-64 (sketch OK, MUSS 1/2 and SOLL 1–3 taken in here). Code: `prp/prp_shell/*` (planned), server in the admin handler,
-client tab "Console" in the PRP admin window.
+of bans). Review: DEV-Security SECURITY>PRP-64 (sketch OK, MUSS 1/2 and SOLL 1–3 taken in here).
+Code: `prp/prp_shell/` (`server.py`, `session.py`, `client.py`, `keys.py`, `sig.py`, `brake.py`, `rate.py`,
+`audit.py`, `switch.py`, `host.py`, `ui_port.py`), constants `prp/prp_shell_const.py`, admin module
+`prp/prp_admin/prp_admin_modules/prpAdminMod_shell.py`; client tab "Console" in the PRP admin window.
 
 ### D.1 Purpose and scope
 
