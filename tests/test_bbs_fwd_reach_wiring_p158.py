@@ -293,6 +293,71 @@ class Facade(unittest.TestCase):
             self.assertEqual(box.reach_profile(A)['suggestion']['state'], fr.NO_DATA)
 
 
+class Cli(unittest.TestCase):
+    """ FWDINFO <call> REACH (agreed WEB>BBS-18): <= 79 columns, 7-bit, no address, sysop only """
+    def profile(self, cfg_window=None, probe=False):
+        box = ts.bare_bbs()
+        box._fwd_cfg[A]['conn_window'] = cfg_window or {'window_from': '', 'window_to': '', 'window_days': []}
+        if probe:
+            box._fwd_cfg[A].update(reach_window=dict(cfg_window), reach_probe=True)
+        box._fwd_reach, now = filled_reach()
+        with patch.object(fr.FwdReach, 'suggest', autospec=True,
+                          side_effect=lambda r, call, way=None, now_=None, _o=fr.FwdReach.suggest: _o(r, call, way,
+                                                                                                    now)):
+            return box.reach_profile(A)
+
+    def check(self, lines):
+        for line in lines:
+            self.assertLessEqual(len(line), 79, line)
+            self.assertTrue(line.isascii(), line)
+            self.assertNotIn('192.0.2', line)
+
+    def test_grid_and_suggestion(self):
+        lines = fr.format_cli(self.profile())
+        self.check(lines)
+        self.assertEqual(len([ln for ln in lines if ln[:2] in fr.CLI_DAYS and ln[2:4] == '  ']), 7)
+        monday = next(ln for ln in lines if ln.startswith('Mo'))
+        self.assertEqual(monday[4:].split(' ')[:6], ['#', '#', '#', '#', '#', '#'])
+        self.assertEqual(monday[4:].split(' ')[12], '.')
+        self.assertIn('Suggest: call window 22:00-06:00 all days (inside 100 %, outside 0 % reached)', lines)
+        self.assertIn('Call window now: always', lines)
+
+    def test_adopted_window_and_outside(self):
+        lines = fr.format_cli(self.profile(dict(NIGHT), probe=True))
+        self.check(lines)
+        self.assertIn('Call window now: 22:00-06:00 all days  (taken over, weekly probe on)', lines)
+
+    def test_window_texts(self):
+        for win, text in (({'window_from': '23:00', 'window_to': '05:00', 'window_days': [5, 6]}, '23:00-05:00 Sa,Su'),
+                          ({'window_from': '', 'window_to': '', 'window_days': [5, 6]}, 'Sa,Su all day'),
+                          (None, 'always')):
+            self.assertEqual(fr.window_text_en(win), text)
+
+    def test_states_without_suggestion(self):
+        for state, part in ((fr.NO_DATA, 'needs 3 weeks'), (fr.NO_WINDOW, 'fits no single'),
+                            (fr.MOSTLY_REACHED, 'reached 95 %')):
+            prof = {'call': A, 'grid': {'n': [[0] * 24] * 7, 'k': [[0] * 24] * 7}, 'hours': 0, 'reached': 0,
+                    'conn_window': None, 'suggestion': {'state': state, 'quota': .95}}
+            lines = fr.format_cli(prof)
+            self.check(lines)
+            self.assertIn(part, lines[-1])
+        self.assertEqual(fr.format_cli({}), ['REACH: no such forward partner'])
+
+    def test_command_sysop_only(self):
+        from cli.cli_frontends import cliBOX
+        cli_box = cliBOX.BoxCLI.__new__(cliBOX.BoxCLI)
+        cli_box._bbs = MagicMock()
+        cli_box._bbs.reach_profile.return_value = {}
+        cli_box._logTag = 'T: '
+        with patch.object(type(cli_box), 'is_sysop_auth', new_callable=mock.PropertyMock, return_value=False):
+            self.assertIn('sysop only', cli_box._fwdinfo_reach(A))
+            cli_box._bbs.reach_profile.assert_not_called()
+        with patch.object(type(cli_box), 'is_sysop_auth', new_callable=mock.PropertyMock, return_value=True):
+            self.assertIn('way is', cli_box._fwdinfo_reach(A, 'X'))
+            self.assertIn('no such forward partner', cli_box._fwdinfo_reach(A, 'AXIP'))
+            cli_box._bbs.reach_profile.assert_called_once_with(A, 'a')
+
+
 def _spec(registry, name):
     for attr in ('REGISTRY', 'COMMANDS', 'QUERIES', '_REGISTRY', '_COMMANDS', '_QUERIES'):
         table = getattr(registry, attr, None)

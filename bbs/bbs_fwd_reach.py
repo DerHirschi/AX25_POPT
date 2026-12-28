@@ -375,3 +375,74 @@ def _best_window(n, k):
                        'window_days': [] if len(days) == 7 else days}
                 best, best_rank = (win, in_k / in_n, out_k / out_n), rank
     return best
+
+
+# ---------------------------------------------------------------------- CLI (FWDINFO <call> REACH, agreed WEB>BBS-18)
+# 7-bit, at most 79 columns, fixed short English keywords (like cli/cli_status_fmt), no address of the config
+CLI_WIDTH = 79
+CLI_DAYS = ('Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su')
+CLI_SYM = {CELL_GOOD: '#', CELL_MIXED: '+', CELL_BAD: '.', CELL_UNKNOWN: ' '}
+CLI_OUTSIDE = '~'
+CLI_WAYS = {'': 'all', WAY_AXIP: 'AXIP', WAY_RADIO: 'radio', WAY_NODE: 'node'}
+
+
+def window_text_en(win) -> str:
+    """ '22:00-06:00 all days' / '23:00-05:00 Sa,Su' / 'Sa,Su all day' / 'always' (English, for the CLI) """
+    from bbs import bbs_fwd_window
+    win, _err = bbs_fwd_window.norm(win)
+    if bbs_fwd_window.is_always(win):
+        return 'always'
+    days = ','.join(CLI_DAYS[d] for d in win['window_days']) or 'all days'
+    if not win['window_from'] or win['window_from'] == win['window_to']:
+        return f'{days} all day'
+    return f"{win['window_from']}-{win['window_to']} {days}"
+
+
+def _pct(value) -> str:
+    return '-' if value is None else f'{round(value * 100):d} %'
+
+
+def format_cli(prof: dict) -> list:
+    """ the lines of FWDINFO <call> REACH from BBS.reach_profile (each <= CLI_WIDTH, 7-bit) """
+    if not prof:
+        return ['REACH: no such forward partner']
+    sug = prof.get('suggestion') or {}
+    n, k = prof['grid']['n'], prof['grid']['k']
+    win = prof.get('conn_window')
+    lines = [f"REACH {prof['call']}  way {CLI_WAYS.get(prof.get('way', ''), 'all')}  "
+             f"8 weeks: {prof['hours']} h tried, {_pct(prof['reached'] / prof['hours'] if prof['hours'] else None)} "
+             f"reached",
+             '    ' + ''.join(f'{h:02d}  ' for h in range(0, 24, 2)).rstrip()]
+    for day in range(7):
+        row = []
+        for hour in range(24):
+            sym = CLI_SYM[cell_state(n[day][hour], k[day][hour])]
+            if n[day][hour] == 0 and not _open_at(win, day, hour):
+                sym = CLI_OUTSIDE
+            row.append(sym + ' ')
+        lines.append(f'{CLI_DAYS[day]}  ' + ''.join(row).rstrip())
+    lines.append("# good  + mixed  . bad  ~ outside the call window  blank: unknown")
+    lines.append(f"Call window now: {window_text_en(win)}"
+                 + ('  (taken over, weekly probe on)' if prof.get('probe') else ''))
+    state = sug.get('state')
+    if state == SUGGEST:
+        lines.append(f"Suggest: call window {window_text_en(sug['window'])} "
+                     f"(inside {_pct(sug['inside'])}, outside {_pct(sug['outside'])} reached)")
+        lines.append('Take over: BBS window (partner, reachability) - never automatic')
+    elif state == DECLINED:
+        lines.append(f"Suggestion {window_text_en(sug['window'])} declined, quiet for {DECLINE_DAYS} days")
+    elif state == MOSTLY_REACHED:
+        lines.append(f"No suggestion: reached {_pct(sug.get('quota'))} of the tried hours")
+    elif state == NO_WINDOW:
+        lines.append('No suggestion: the pattern fits no single call window')
+    else:
+        lines.append(f"No suggestion yet: needs {MIN_WEEKS} weeks and {MIN_HOURS} h "
+                     f"(now {sug.get('weeks', 0)} weeks, {sug.get('hours', 0)} h)")
+    return [line.encode('ascii', 'replace').decode('ascii')[:CLI_WIDTH] for line in lines]
+
+
+def _open_at(win, day: int, hour: int) -> bool:
+    """ the call window open at the middle of this weekday hour (a fixed week, local time) """
+    from bbs import bbs_fwd_window
+    ref = datetime.datetime(2026, 1, 5) + datetime.timedelta(days=day, hours=hour, minutes=30)   # a Monday
+    return bbs_fwd_window.is_open(win, ref.timestamp())

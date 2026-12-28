@@ -1251,7 +1251,9 @@ Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATIO
   all hold. A probe counts for the profile.
 - **K1:** `reach_probe` / `reach_window` are new partner keys (`bbs_cfg_compat.NEW_KEYS`, `write_new=False`):
   missing = off / nothing taken over; they are written only by taking a suggestion over.
-- **View:** BBS window (PRIO 120) › Betrieb › Partner, fourth view "Erreichbarkeit" (with A5); CLI for the sysop.
+- **View:** BBS window (PRIO 120) › Betrieb › Partner, fourth view "Erreichbarkeit" (with A5). CLI for the sysop:
+  `FWDINFO <call> REACH [AXIP|RADIO|NODE]` (agreed WEB>BBS-18): weekday x hour, `#` good, `+` mixed, `.` bad,
+  `~` outside the call window, blank unknown; 7-bit, <= 79 columns, no address; read only.
 
 Tests: `tests/test_bbs_fwd_reach_p158.py`, `tests/test_bbs_fwd_reach_wiring_p158.py`.
 

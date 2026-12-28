@@ -2326,6 +2326,23 @@ class BoxCLI(DefaultCLI):
             snap = None
         return '\r' + format_status_cli(snap, sysop=bool(self.is_sysop_auth), partner=partner) + '\r'
 
+    REACH_WAYS = {'': '', 'AXIP': 'a', 'RADIO': 'r', 'NODE': 'n'}
+
+    def _fwdinfo_reach(self, call: str, way: str = '') -> str:
+        """ PRIO 158: 'FWDINFO <call> REACH [AXIP|RADIO|NODE]' - the reachability profile of a forward partner and
+            the call window suggestion, sysop only (agreed with DEV-Web, WEB>BBS-18); read only """
+        if not self.is_sysop_auth:
+            return '\r # REACH: sysop only\r\r'
+        if way not in self.REACH_WAYS:
+            return '\r # REACH: way is AXIP, RADIO or NODE\r\r'
+        try:
+            prof = self._bbs.reach_profile(call, self.REACH_WAYS[way])
+        except Exception as ex:
+            logger.error(self._logTag + f"FWDINFO REACH: {ex!r}")
+            return '\r # REACH: not available\r\r'
+        from bbs.bbs_fwd_reach import format_cli
+        return '\r' + '\r'.join(format_cli(prof)) + '\r\r'
+
     def _cmd_box_fwdinfo(self):
         if not self._bbs:
             logger.error(self._logTag + "_cmd_box_fwdinfo: No BBS available")
@@ -2336,6 +2353,8 @@ class BoxCLI(DefaultCLI):
         params = [str(p).upper() for p in (self._parameter or []) if p]
         if params and 'STATUS'.startswith(params[0]) and len(params[0]) >= 2:
             return self._fwdinfo_status(params[1] if len(params) > 1 and params[1] != 'ALL' else '')
+        if len(params) >= 2 and 'REACH'.startswith(params[1]) and len(params[1]) >= 2:
+            return self._fwdinfo_reach(params[0], params[2] if len(params) > 2 else '')
 
         bbs_Qvars: dict = self._bbs.get_bbsQ_vars()
         sorted_k = sorted(bbs_Qvars)

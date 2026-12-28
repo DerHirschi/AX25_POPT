@@ -1,6 +1,7 @@
 # PoPT CLI-Hilfe (fwdinfo, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Forward-Partner der Mailbox
 @syntax FWDINFO [STATUS [ALL|<Rufzeichen>]]
+@syntax FWDINFO <Rufzeichen> REACH [AXIP|RADIO|NODE]
 @see SP, SB, FWDNEG
 Listet die Mailboxen, zu denen diese Mailbox weiterleitet: Rufzeichen,
 Adresse, Locator, Entfernung und QTH aus der User-DB, darunter Mails und
@@ -8,3 +9,9 @@ Daten RX/TX je Partner.
 FWDINFO STATUS zeigt den Forward-Zustand je Partner: Zustand, Queue PN/BL,
 letzter und nächster Forward, Fehler. Der Sysop sieht zusätzlich Hold,
 Fehlergrund und die letzten Ereignisse.
+@sysop
+FWDINFO <Rufzeichen> REACH zeigt dem Sysop, wann der Partner in den letzten
+8 Wochen erreichbar war: Wochentag x Stunde, # gut, + gemischt, . schlecht,
+~ ausserhalb des Anruf-Fensters. Reicht das Muster (3 Wochen, 60 Stunden),
+steht darunter ein Vorschlag fuer das Anruf-Fenster. Uebernommen wird er nur
+im BBS-Fenster, nie automatisch. AXIP, RADIO oder NODE zeigen nur diesen Weg.
