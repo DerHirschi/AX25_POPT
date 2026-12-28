@@ -1092,7 +1092,7 @@ _DE_EN_K7C = {
     'cfg_digi_page_basic': ('Grundeinstellungen', 'Basic settings'),
     'cfg_digi_page_more': ('Erweitert', 'Advanced'),
     'cfg_digi_rnr_factor': ('RNR ab Frames', 'RNR from frames'),
-    'cfg_digi_more': ('Weiterleitung', 'Forwarding'),
+    'cfg_digi_more': ('Digi', 'Forwarding'),
     'cfg_digi_dm_on_fail': ('DM an den Rufenden bei Fehlschlag', 'DM to the caller on failure'),
     'cfg_digi_alias': ('Alias-Rufzeichen', 'Alias callsign'),
     'cfg_digi_max_vias': ('Höchstens Digis im Weg', 'At most digis in the path'),

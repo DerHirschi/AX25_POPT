@@ -50,7 +50,7 @@ _DE_EN = {
     'mh_tip_rxq': ('Letzter Empfangspegel der Station (Dire Wolf); FX = mit FX.25, IL2P = mit IL2P empfangen',
                    'Last receive level of the station (Dire Wolf); FX = received with FX.25, IL2P = with IL2P'),
     'nm_fwd_why': ('Route erklären', 'Explain the route'),
-    'nm_fwd_why_open': ('Weiterleitung öffnen', 'Open the forwarding'),
+    'nm_fwd_why_open': ('Forward öffnen', 'Open the forwarding'),
     'nm_fwd_findings': ('{n} Befunde → Vorschläge', '{n} findings → suggestions'),
     'nm_fwd_why_to': ('PN an {at} geht über {partner}', 'A PM to {at} goes via {partner}'),
     'nm_fwd_why_none': ('Keine Route für eine PN an {at}', 'No route for a PM to {at}'),
@@ -79,7 +79,7 @@ _DE_EN = {
     'nm_leg_user': ('Station', 'station'),
     'nm_leg_hollow': ('hohl = Call nur behauptet', 'hollow = call only claimed'),
     'nm_leg_way': ('gefundener Weg', 'found way'),
-    'nm_leg_nearest': ('nächster erreichter Knoten', 'nearest node reached'),
+    'nm_leg_nearest': ('nächster erreichter Node', 'nearest node reached'),
     'nm_connect': ('Verbinden…', 'Connect…'),
     'nm_nr_connect_first': ('Erstes Glied verbinden…', 'Connect the first link…'),
     'nm_st_unknown': ('{call}: nicht im Lagebild', '{call}: not in the picture'),
@@ -109,11 +109,11 @@ _DE_EN = {
     'nm_refused': ('Keine Antwort: {error}', 'No answer: {error}'),
     'nm_no_route': ('Kein Weg zu {dest} bekannt', 'No known way to {dest}'),
     'nm_nearest': ('nächster bekannter: {call}', 'nearest known: {call}'),
-    'nm_path': ('{n} Sprünge, {u} unsicher', '{n} hops, {u} uncertain'),
+    'nm_path': ('{n} Hops, {u} unsicher', '{n} hops, {u} uncertain'),
     'nm_c_call': ('Rufzeichen', 'Callsign'),
     'nm_c_alias': ('Alias', 'Alias'),
     'nm_c_typ': ('Typ', 'Type'),
-    'nm_c_hops': ('Sprünge', 'Hops'),
+    'nm_c_hops': ('Hops', 'Hops'),
     'nm_c_last': ('Zuletzt', 'Last'),
     'nm_c_pos': ('Ort', 'Position'),
     'nm_c_km': ('km', 'km'),
@@ -245,7 +245,7 @@ _DE_EN = {
     'sy_stopped': ('gestoppt', 'stopped'),
     'sy_uptime': ('Laufzeit', 'Uptime'),
     'sy_links': ('Links', 'Links'),
-    'sy_nodes': ('Knoten', 'Nodes'),
+    'sy_nodes': ('Nodes', 'Nodes'),
     'sy_circuits': ('Circuits', 'Circuits'),
     'sy_locks': ('Sperren', 'Locks'),
     'sy_locks_hint': ('Doppelklick: Routing-Fenster, Reiter Ziele nach Sperren sortiert. '
@@ -836,7 +836,7 @@ _DE_EN = {
         'Yellow: routing is on, but the router worker is stopped',
     ),
     'svc_router_no_links_up': (
-        'Gelb: kein Link oben, obwohl einer oben sein sollte',
+        'Gelb: kein Link up, obwohl einer up sein sollte',
         'Yellow: no link up, though one should be',
     ),
     'svc_router_neighbour_lost': ('Gelb: ein Nachbar-Link ist weggefallen', 'Yellow: a neighbour link was lost'),
@@ -1032,7 +1032,7 @@ _DE_EN = {
     'pg_save_first': ('Erst die Änderungen im Reiter Einstellungen speichern.',
                      'Save the changes in the Settings tab first.'),
     # connect dialog, R41 3a (DEV-AX25 refuses a path with the same digi twice)
-    'gtab_newcon_dup_digi': ('Der Digi {} steht zweimal im Pfad. Jeder Rahmen ginge doppelt über ihn – bitte den '
+    'gtab_newcon_dup_digi': ('Der Digi {} steht zweimal im Pfad. Jedes Frame ginge doppelt über ihn – bitte den '
                              'Pfad korrigieren.',
                              'The digi {} is twice in the path. Every frame would go over it twice - please '
                              'correct the path.'),

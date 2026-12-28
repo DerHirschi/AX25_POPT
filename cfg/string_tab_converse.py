@@ -2312,7 +2312,7 @@ _WINDOW_B = {
                    'Opérateurs de canal fixes', 'Pevní operátoři kanálu', 'Stali operatorzy kanału',
                    'Operadores de canal fixos', 'Operatori di canale fissi', 'Постоянные операторы канала',
                    'Постійні оператори каналу', 'Operadores de canal fijos'),
-    'cw_rights_hint': ('Nur der Sysop am Knoten ändert diese Listen. Sie gehen nie an andere Hosts; '
+    'cw_rights_hint': ('Nur der Sysop am Node ändert diese Listen. Sie gehen nie an andere Hosts; '
                        'Operatoren fremder Hosts haben hier keine Rechte.',
                        'Only the node sysop changes these lists. They never go to other hosts; '
                        'operators of other hosts have no rights here.',

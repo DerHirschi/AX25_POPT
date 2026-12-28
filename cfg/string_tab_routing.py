@@ -2765,7 +2765,7 @@ STR_TABLE_ROUTING = {
         'Intentos de enlace con pausa corta',
     ),
     'rt_par_l4_l2_queue': (
-        'L4: max. Rahmen in L2-Warteschlange',
+        'L4: max. Frames in L2-Warteschlange',
         'L4: max frames in L2 queue',
         'L4: max. frames in L2-wachtrij',
         'L4 : trames max. file L2',
@@ -2804,7 +2804,7 @@ STR_TABLE_ROUTING = {
         'L4: espera máx. en cola L2 (s)',
     ),
     'rt_par_l4_node_gone': (
-        'L4: Frist Knoten weg (s, 0 = aus)',
+        'L4: Frist Node weg (s, 0 = aus)',
         'L4: node gone term (s, 0 = off)',
         'L4: termijn node weg (s, 0 = uit)',
         'L4 : délai nœud perdu (s, 0 = arrêt)',
@@ -4641,7 +4641,7 @@ STR_TABLE_ROUTING = {
         'Bucle – destino {dest} no alcanzado',
     ),
     'rt_nrr_missing_tip': (
-        '? = Knoten ohne NRR-Eintrag: Er hat die Anfrage weitergeleitet, sich aber nicht eingetragen (z. B. ein Digipeater ohne NRR). Ein ? je fehlendem Lebensdauer-Schritt.',
+        '? = Node ohne NRR-Eintrag: Er hat die Anfrage weitergeleitet, sich aber nicht eingetragen (z. B. ein Digipeater ohne NRR). Ein ? je fehlendem Lebensdauer-Schritt.',
         '? = node without NRR entry: it passed the request on but did not add itself (e.g. a digipeater without NRR). One ? per missing time-to-live step.',
         '? = knooppunt zonder NRR-vermelding: het stuurde het verzoek door maar voegde zich niet toe (bijv. een digipeater zonder NRR). Eén ? per ontbrekende levensduurstap.',
         "? = nœud sans entrée NRR : il a transmis la requête sans s'y inscrire (p. ex. un digipeater sans NRR). Un ? par pas de durée de vie manquant.",
@@ -7508,7 +7508,7 @@ STR_TABLE_ROUTING = {
         'Otros flaps fuera del top por hora: {num}',
     ),
     'rt_metric_flaps': (
-        'Flaps (Knoten an/aus)',
+        'Flaps (Node an/aus)',
         'Flaps (nodes on/off)',
         'Flaps (nodes aan/uit)',
         'Flaps (nœuds on/off)',
@@ -9238,7 +9238,7 @@ STR_TABLE_ROUTING = {
     ),
     # PRIO 67 stage 2: right-click actions that only show or filter
     'rt_rm_show_node': (
-        'Knoten im Netz zeigen',
+        'Node im Netz zeigen',
         'Show node in network',
         'Knooppunt in netwerk tonen',
         'Afficher le nœud dans le réseau',
@@ -9251,7 +9251,7 @@ STR_TABLE_ROUTING = {
         'Mostrar nodo en la red',
     ),
     'rt_rm_monitor_node': (
-        'Nur diesen Knoten im Monitor',
+        'Nur diesen Node im Monitor',
         'Only this node in monitor',
         'Alleen dit knooppunt in monitor',
         'Seulement ce nœud dans le moniteur',

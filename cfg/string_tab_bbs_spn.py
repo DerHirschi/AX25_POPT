@@ -136,7 +136,7 @@ SPN = {
         'Ajustes del forward, socio {0}: compruebe el puerto y la dirección AXIP ({1}).'),
     'bbs_spn_fix_sid': (
         'Partner {0}: der Eintrag stimmt, seine SID kam außer der Reihe ({1}). Meist steht auf der Seite des '
-        'Partners eine Zeile vor seiner SID (Connect-Skript, Name, Text eines Knotens); sein Skript prüfen.',
+        'Partners eine Zeile vor seiner SID (Connect-Skript, Name, Text eines Nodes); sein Skript prüfen.',
         "Partner {0}: the entry is right, its SID came out of turn ({1}). Mostly a line of the partner's side "
         "before its SID (connect script, name, text of a node); check its script.",
         'Partner {0}: de invoer klopt, zijn SID kwam buiten de beurt ({1}). Meestal een regel aan de kant van de '
@@ -188,8 +188,8 @@ SPN = {
         'Партнёр forward {0} указывает на этот же PoPT:\r', 'Партнер forward {0} вказує на цей самий PoPT:\r',
         'El socio de forward {0} apunta a este mismo PoPT:\r'),
     'bbs_spn_loop_tail': (
-        "Knoten und Box laufen jetzt in einem PoPT. Den Partner so eintragen, wie es die Hilfe 'Forward-Partner, "
-        "wenn Knoten und Box in einem PoPT laufen' beschreibt (BBS-Einstellungen, Partner).\rNichts wurde "
+        "Node und Box laufen jetzt in einem PoPT. Den Partner so eintragen, wie es die Hilfe 'Forward-Partner, "
+        "wenn Node und Box in einem PoPT laufen' beschreibt (BBS-Einstellungen, Partner).\rNichts wurde "
         "geändert. Dieser Hinweis kommt nur wieder, wenn sich der Eintrag ändert.\r",
         "Node and box run in one PoPT now. Enter the partner as described in the help 'Forward partner when node "
         "and box run in one PoPT' (BBS settings, partner).\rNothing was changed. This note comes again only if the "

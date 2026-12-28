@@ -9,7 +9,7 @@ _DE_EN = {
     'mesh_target': ('Host / Gerät', 'Host / device'),
     'mesh_grp_device': ('Mesh-Gerät', 'Mesh device'),
     'mesh_meshcore_hint': ('MeshCore: nur Kanal-Chat zur Konsole, keine Direktnachrichten und kein Converse. '
-                           'Absendernamen sind frei wählbar und nicht geprüft; die Knoten-ID eines Absenders '
+                           'Absendernamen sind frei wählbar und nicht geprüft; die Node-ID eines Absenders '
                            'leitet PoPT aus seinem Namen ab. Ein Tabelleneintrag vertraut daher dem Namen – '
                            'nur für bekannte Runden eintragen.',
                            'MeshCore: channel chat to the console only, no direct messages and no converse. '
@@ -45,9 +45,9 @@ _DE_EN = {
     'mesh_bridge_rate_window': ('… in Sekunden', '… in seconds'),
     'mesh_bridge_total_lines': ('Zeilen gesamt im selben Zeitraum', 'Lines in total in the same time'),
     'mesh_bridge_idle_logout': ('Converse-Abmeldung nach Leerlauf (s)', 'Converse logout after idle (s)'),
-    'mesh_bridge_nodes': ('Mesh-Knoten → Rufzeichen (je Zeile „!0000abcd MD1ABC“):',
+    'mesh_bridge_nodes': ('Mesh-Node → Rufzeichen (je Zeile „!0000abcd MD1ABC“):',
                           'Mesh node → callsign (one per line "!0000abcd MD1ABC"):'),
-    'mesh_bridge_hint': ('Durch kommen nur Knoten aus dieser Tabelle, deren Rufzeichen in der User-DB steht '
+    'mesh_bridge_hint': ('Durch kommen nur Nodes aus dieser Tabelle, deren Rufzeichen in der User-DB steht '
                          'und nicht gesperrt ist. Namen aus den Mesh-Apps oder Rufzeichen aus AX.25-Frames '
                          'geben keine Rechte – die kann jeder frei setzen.',
                          'Only nodes of this table whose callsign is in the user DB and not blocked get '
@@ -65,7 +65,7 @@ _DE_EN = {
                         "Python package 'meshtastic' is not installed (optional, GPL-3.0, not bundled). "
                         'The port starts only after it is installed. Install it (then restart PoPT):\n{}\n'
                         'Guide: {}\nOr choose the driver "PoPT (built-in)" above, it needs no package.'),
-    'mesh_status': ('Zustand: {}  ·  Knoten: {}  ·  RX {} / TX {}  ·  verworfen RX {} / TX {}',
+    'mesh_status': ('Zustand: {}  ·  Nodes: {}  ·  RX {} / TX {}  ·  verworfen RX {} / TX {}',
                     'State: {}  ·  node: {}  ·  RX {} / TX {}  ·  dropped RX {} / TX {}'),
     'mesh_status_off': ('Port läuft nicht.', 'Port is not running.'),
     'mesh_fixed_hint': ('Feste AX.25-Werte dieses Port-Typs: {}', 'Fixed AX.25 values of this port type: {}'),
@@ -80,7 +80,7 @@ _DE_EN = {
     'mesh_chat_direct_only': ('nur Direktnachrichten', 'direct messages only'),
     'mesh_chat_to': ('An:', 'To:'),
     'mesh_chat_channel': ('Kanal', 'Channel'),
-    'mesh_chat_node': ('Knoten', 'Node'),
+    'mesh_chat_node': ('Node', 'Node'),
     'mesh_chat_send': ('Senden', 'Send'),
     'mesh_chat_connected': ('verbunden', 'connected'),
     'mesh_chat_disconnected': ('nicht verbunden', 'not connected'),
@@ -90,14 +90,14 @@ _DE_EN = {
                            'No mesh port with text bridge. Switch on "Mesh chat to the local console" in the port '
                            'settings.'),
     'mesh_chat_size': ('{} Byte · {} Paket(e) zu max. {} Byte', '{} bytes · {} packet(s) of max. {} bytes'),
-    'mesh_chat_hint': ('Sendet über das Mesh-Gerät auf LoRa. Absender nur aus der Knoten-Tabelle des Ports.',
+    'mesh_chat_hint': ('Sendet über das Mesh-Gerät auf LoRa. Absender nur aus der Node-Tabelle des Ports.',
                        'Sends over the mesh device on LoRa. Senders only from the node table of the port.'),
     'mesh_chat_send_ok': ('gesendet', 'sent'),
     'mesh_chat_send_empty': ('kein Text', 'no text'),
     'mesh_chat_send_no_port': ('Port fehlt', 'port missing'),
     'mesh_chat_send_bridge_off': ('Textbrücke aus', 'text bridge off'),
     'mesh_chat_send_offline': ('Gerät nicht verbunden', 'device not connected'),
-    'mesh_chat_send_unknown_dest': ('Knoten nicht in der Tabelle', 'node not in the table'),
+    'mesh_chat_send_unknown_dest': ('Node nicht in der Tabelle', 'node not in the table'),
     'mesh_chat_send_limit': ('Limit erreicht, später erneut', 'limit reached, try again later'),
     'mesh_chat_send_failed': ('Senden fehlgeschlagen', 'sending failed'),
     'mesh_chat_send_too_long': ('Text zu lang', 'text too long'),

@@ -249,7 +249,7 @@ _DE_EN = {
     'bbs_tip_block_bbs': ('Mails an diese Boxen werden abgewiesen.', 'Mails to these boxes are refused.'),
     'bbs_tip_block_call': ('Mails von oder an diese Rufzeichen und Rubriken werden abgewiesen.',
                            'Mails from or to these calls and topics are refused.'),
-    'bbs_tip_pn_auto_path': ('Weg für PN ohne feste Regel: aus, zuletzt gehört, oder kürzester (wenigste Sprünge).',
+    'bbs_tip_pn_auto_path': ('Weg für PN ohne feste Regel: aus, zuletzt gehört, oder kürzester (wenigste Hops).',
                              'Way for private mail without a fixed rule: off, last heard, or shortest (fewest hops).'),
     'bbs_tip_block_time': ('Länge eines Sendeabschnitts in Minuten; danach zählt die kB-Grenze neu.',
                            'Length of a send period in minutes; then the kB limit counts again.'),
@@ -828,7 +828,7 @@ _DE_EN = {
                                     'keine Kopie gesendet',
                                     'the address is in this box: that is what the sysop call is for, no copy is sent'),
     # PRIO 88 stage 1: a file as 7plus mails
-    'bbs_7p_ok': ('Datei als 7plus-Mails in die Weiterleitung gestellt', 'file queued as 7plus mails'),
+    'bbs_7p_ok': ('Datei als 7plus-Mails in den Forward gestellt', 'file queued as 7plus mails'),
     'bbs_7p_empty': ('Die Datei ist leer', 'the file is empty'),
     'bbs_7p_too_big': ('Die Datei ist zu groß (höchstens 512 KB)', 'the file is too big (at most 512 KB)'),
     'bbs_7p_no_file': ('Datei nicht gefunden oder nicht lesbar', 'file not found or not readable'),
@@ -1074,7 +1074,7 @@ _DE_EN = {
     'bbs_tip_footer_on': (
         'Hängt an jede hier geschriebene Mail einen kurzen Block mit der PoPT-Version und dem Zeichensatz '
         '(grau: so sieht er aus). Andere PoPT-Boxen erkennen daran, was diese Station kann. Fremde Mails, '
-        'Weiterleitungen und 7PLUS bleiben unverändert.',
+        'Forward-Mails und 7PLUS bleiben unverändert.',
         'Adds a short block with the PoPT version and the charset to every mail written here (grey: how it '
         'looks). Other PoPT boxes see from it what this station can do. Foreign mails, forwards and 7PLUS '
         'stay unchanged.',

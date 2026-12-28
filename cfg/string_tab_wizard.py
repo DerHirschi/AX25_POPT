@@ -133,7 +133,7 @@ _DE_EN_NL = {
                           'e.g. Direwolf – KISS over TCP, on this computer or in the LAN',
                           'bijv. Direwolf – KISS via TCP, op deze computer of in het LAN'),
     'wz_way_axip': ('Über das Internet (AXIP)', 'Over the internet (AXIP)', 'Via het internet (AXIP)'),
-    'wz_way_axip_help': ('Verbindung zu einem Knoten über UDP, ganz ohne Funkgerät',
+    'wz_way_axip_help': ('Verbindung zu einem Node über UDP, ganz ohne Funkgerät',
                          'Link to a node over UDP, no radio needed',
                          'Verbinding met een knooppunt via UDP, zonder radio'),
     'wz_way_later': ('Später einrichten', 'Set up later', 'Later instellen'),
@@ -163,7 +163,7 @@ _DE_EN_NL = {
     'wz_fs_axip_title': ('Internet (AXIP)', 'Internet (AXIP)', 'Internet (AXIP)'),
     'wz_fs_axip_help': (
         'PoPT wartet auf diesem UDP-Port auf AX.25-Pakete, auf allen Netzwerk-Schnittstellen. '
-        'Die Gegenstelle (Knoten) muss deine Adresse kennen.',
+        'Die Gegenstelle (Node) muss deine Adresse kennen.',
         'PoPT waits for AX.25 packets on this UDP port, on all network interfaces. '
         'The other side (node) must know your address.',
         'PoPT wacht op deze UDP-poort op AX.25-pakketten, op alle netwerkinterfaces. '
@@ -171,7 +171,7 @@ _DE_EN_NL = {
     'wz_udp_port': ('UDP-Port', 'UDP port', 'UDP-poort'),
     'wz_axip_port_help': ('Im Router ggf. freigeben', 'Open it in your router if needed',
                           'Zo nodig openzetten in je router'),
-    'wz_axip_note': ('Die Adresse des Knotens gibst du beim Verbinden an (Call + IP:Port).',
+    'wz_axip_note': ('Die Adresse des Nodes gibst du beim Verbinden an (Call + IP:Port).',
                      'You enter the node address when you connect (call + IP:port).',
                      'Het adres van het knooppunt geef je op bij het verbinden (call + IP:poort).'),
     # preview lines
@@ -326,7 +326,7 @@ _DE_EN_NL = {
     'wz_pw_mesh_backend': ('Firmware', 'Firmware', 'Firmware'),
     'wz_pw_mesh_target': ('Adresse oder Gerät', 'Address or device', 'Adres of apparaat'),
     'wz_pw_mesh_target_help': (
-        'WLAN/LAN: Adresse des Knotens (z. B. 192.0.2.30). USB: serielles Gerät (z. B. /dev/ttyACM0 oder COM3).',
+        'WLAN/LAN: Adresse des Nodes (z. B. 192.0.2.30). USB: serielles Gerät (z. B. /dev/ttyACM0 oder COM3).',
         'WiFi/LAN: address of the node (e.g. 192.0.2.30). USB: serial device (e.g. /dev/ttyACM0 or COM3).',
         'Wifi/LAN: adres van de node (bijv. 192.0.2.30). USB: serieel apparaat (bijv. /dev/ttyACM0 of COM3).'),
     'wz_pw_mesh_info': (
@@ -732,7 +732,7 @@ _DE_EN_NL = {
                           'Een buurknooppunt toevoegen (blijft uit tot je het inschakelt)'),
     'wz_area_netrom': ('NET/ROM-Link', 'NET/ROM link', 'NET/ROM-link'),
     'wz_nl_start_title': ('Mit einem Nachbarn verbinden', 'Connect to a neighbour', 'Met een buur verbinden'),
-    'wz_nl_start_help': ('Ein Link ist ein fest eingetragener Nachbarknoten. Über ihn tauscht dein Knoten '
+    'wz_nl_start_help': ('Ein Link ist ein fest eingetragener Nachbar-Node. Über ihn tauscht dein Node '
                          'Wege (NODES) aus, so werden entfernte Stationen erreichbar. Sprich den Link vorher mit '
                          'dem Betreiber des Nachbarn ab.',
                          'A link is a neighbour node entered for good. Your node exchanges routes (NODES) with it, '
@@ -740,9 +740,9 @@ _DE_EN_NL = {
                          'Een link is een vast ingevoerd buurknooppunt. Je knooppunt wisselt er routes (NODES) mee '
                          'uit, zo worden verre stations bereikbaar. Spreek de link eerst af met de beheerder van de '
                          'buur.'),
-    'wz_nl_node_info': ('Dein Knoten: {}', 'Your node: {}', 'Je knooppunt: {}'),
+    'wz_nl_node_info': ('Dein Node: {}', 'Your node: {}', 'Je knooppunt: {}'),
     'wz_nl_no_node_info': ('Für NET/ROM braucht PoPT eine eigene Station vom Typ NODE. Lege sie in den '
-                           'Stationseinstellungen an und wähle sie im Routing-Fenster als Knoten.',
+                           'Stationseinstellungen an und wähle sie im Routing-Fenster als Node.',
                            'For NET/ROM PoPT needs an own station of type NODE. Create it in the station settings '
                            'and choose it as the node in the routing window.',
                            'Voor NET/ROM heeft PoPT een eigen station van het type NODE nodig. Maak het aan in de '
@@ -752,8 +752,8 @@ _DE_EN_NL = {
                                'Routing staat op dit moment uit. Je kunt het aan het eind inschakelen.'),
     'wz_err_nl_no_node': ('Es gibt keine Station vom Typ NODE.', 'There is no station of type NODE.',
                           'Er is geen station van het type NODE.'),
-    'wz_err_nl_node_unclear': ('Es gibt mehrere NODE-Stationen ({}). Wähle zuerst im Routing-Fenster, welche der '
-                               'Knoten ist.',
+    'wz_err_nl_node_unclear': ('Es gibt mehrere NODE-Stationen ({}). Wähle zuerst im Routing-Fenster, welche davon der '
+                               'Node ist.',
                                'There are several NODE stations ({}). First choose in the routing window which one '
                                'is the node.',
                                'Er zijn meerdere NODE-stations ({}). Kies eerst in het routingvenster welk het '
@@ -767,13 +767,13 @@ _DE_EN_NL = {
     'wz_nl_alias': ('Alias (optional)', 'Alias (optional)', 'Alias (optioneel)'),
     'wz_nl_alias_hint': ('bis 6 Zeichen, z. B. TSTHAN', 'up to 6 characters, e.g. TSTHAN', 'tot 6 tekens, bijv. TSTHAN'),
     'wz_nl_info': ('Notiz (optional)', 'Note (optional)', 'Notitie (optioneel)'),
-    'wz_nl_info_hint': ('nur für dich, z. B. wer den Knoten betreibt', 'just for you, e.g. who runs the node',
+    'wz_nl_info_hint': ('nur für dich, z. B. wer den Node betreibt', 'just for you, e.g. who runs the node',
                         'alleen voor jou, bijv. wie het knooppunt beheert'),
     'wz_err_nl_alias': ('„{}“ ist kein gültiger Alias (bis 6 Zeichen A–Z/0–9).',
                         '"{}" is not a valid alias (up to 6 characters A–Z/0–9).',
                         '"{}" is geen geldige alias (tot 6 tekens A–Z/0–9).'),
-    'wz_err_nl_own': ('{} ist dein eigener Knoten.', '{} is your own node.', '{} is je eigen knooppunt.'),
-    'wz_nl_type_title': ('Was für ein Knoten ist der Nachbar?', 'What kind of node is the neighbour?',
+    'wz_err_nl_own': ('{} ist dein eigener Node.', '{} is your own node.', '{} is je eigen knooppunt.'),
+    'wz_nl_type_title': ('Was für ein Node ist der Nachbar?', 'What kind of node is the neighbour?',
                          'Wat voor knooppunt is de buur?'),
     'wz_nl_type_help': ('Im Zweifel NET/ROM nehmen – PoPT erkennt NET/ROM+ und INP dann selbst.',
                         'If in doubt take NET/ROM – PoPT then detects NET/ROM+ and INP by itself.',
@@ -783,13 +783,13 @@ _DE_EN_NL = {
     'wz_nl_type_N_help': ('TNN, Xnet, PoPT … erkennt NET/ROM+ und INP selbst', 'TNN, Xnet, PoPT … detects NET/ROM+ '
                           'and INP itself', 'TNN, Xnet, PoPT … herkent NET/ROM+ en INP zelf'),
     'wz_nl_type_Nminus': ('TheNet (alt)', 'TheNet (old)', 'TheNet (oud)'),
-    'wz_nl_type_Nminus_help': ('ältere Knoten, nur UI-Rundsprüche', 'older nodes, UI broadcasts only',
+    'wz_nl_type_Nminus_help': ('ältere Nodes, nur UI-Rundsprüche', 'older nodes, UI broadcasts only',
                                'oudere knooppunten, alleen UI-uitzendingen'),
     'wz_nl_type_I': ('INP', 'INP', 'INP'),
     'wz_nl_type_I_help': ('Internode-Protokoll fest einstellen', 'set the internode protocol for good',
                           'internodeprotocol vast instellen'),
     'wz_nl_type_F': ('FlexNet', 'FlexNet', 'FlexNet'),
-    'wz_nl_type_F_help': ('Nachbar ist ein FlexNet-Knoten', 'the neighbour is a FlexNet node',
+    'wz_nl_type_F_help': ('Nachbar ist ein FlexNet-Node', 'the neighbour is a FlexNet node',
                           'de buur is een FlexNet-knooppunt'),
     'wz_nl_port_title': ('Über welchen Port?', 'On which port?', 'Via welke poort?'),
     'wz_nl_port_help': ('Telnet-Ports fehlen hier, sie tragen keine Links. Digipeater nur, wenn der Nachbar nicht '
@@ -822,7 +822,7 @@ _DE_EN_NL = {
     'wz_ch_nl_type': ('Art', 'Kind', 'Soort'),
     'wz_ch_nl_port': ('Port', 'Port', 'Poort'),
     'wz_ch_nl_axip': ('AXIP-Adresse', 'AXIP address', 'AXIP-adres'),
-    'wz_ch_nl_node': ('Eigener Knoten', 'Own node', 'Eigen knooppunt'),
+    'wz_ch_nl_node': ('Eigener Node', 'Own node', 'Eigen knooppunt'),
     'wz_ch_nl_link_on': ('Eingeschaltet', 'Switched on', 'Ingeschakeld'),
     'wz_note_nl_radio': ('Ohne Haken wird der Link ausgeschaltet gespeichert.',
                          'Without the tick the link is saved switched off.',
@@ -1063,7 +1063,7 @@ _DE_EN_NL = {
                         'Automatisch betekent: "{}" (je node-roepnaam zonder SSID).'),
     'wz_cw_links_title': ('Mit anderen Converse-Hosts verbinden?', 'Connect to other converse hosts?',
                           'Verbinden met andere converse-hosts?'),
-    'wz_cw_links_help': ('Über Host-Links sehen sich die Teilnehmer mehrerer Knoten in denselben Kanälen.',
+    'wz_cw_links_help': ('Über Host-Links sehen sich die Teilnehmer mehrerer Nodes in denselben Kanälen.',
                          'With host links the users of several nodes meet in the same channels.',
                          'Via hostlinks zien de deelnemers van meerdere knooppunten elkaar in dezelfde kanalen.'),
     'wz_cw_links': ('Host-Links', 'Host links', 'Hostlinks'),
@@ -1079,7 +1079,7 @@ _DE_EN_NL = {
                           'Alleen naar partners met wie je dit hebt afgesproken – anders ontstaan lussen en '
                           'belasting in het hostnetwerk.'),
     'wz_cw_partner_title': ('Der Partner', 'The partner', 'De partner'),
-    'wz_cw_partner_help': ('Rufzeichen des Partner-Knotens und wie die Verbindung zustande kommt.',
+    'wz_cw_partner_help': ('Rufzeichen des Partner-Nodes und wie die Verbindung zustande kommt.',
                            'Call of the partner node and how the connection is made.',
                            'Roepnaam van het partnerknooppunt en hoe de verbinding tot stand komt.'),
     'wz_cw_partner_call': ('Rufzeichen des Partners', 'Call of the partner', 'Roepnaam van de partner'),
@@ -1090,7 +1090,7 @@ _DE_EN_NL = {
     'wz_cw_mode_l4': ('Anrufen über NET/ROM', 'Call over NET/ROM', 'Bellen via NET/ROM'),
     'wz_cw_mode_l4_na': ('Anrufen über NET/ROM (nicht verfügbar)', 'Call over NET/ROM (not available)',
                          'Bellen via NET/ROM (niet beschikbaar)'),
-    'wz_cw_mode_l4_help': ('Durch das Knotennetz, braucht laufendes Routing', 'Through the node network, needs routing',
+    'wz_cw_mode_l4_help': ('Durch das Node-Netz, braucht laufendes Routing', 'Through the node network, needs routing',
                            'Door het knooppuntnetwerk, routing nodig'),
     'wz_cw_mode_accept': ('Nur annehmen', 'Accept only', 'Alleen aannemen'),
     'wz_cw_mode_accept_help': ('Der Partner ruft an, PoPT ruft nie selbst', 'The partner calls, PoPT never calls',
@@ -1226,13 +1226,13 @@ _DE_EN_NL = {
     'wz_tn_file_info': ('Bis zum Überblick ändert sich nichts. Vor dem Speichern legt PoPT eine Sicherung an.',
                         'Nothing changes before the overview. PoPT makes a backup before saving.',
                         'Tot het overzicht verandert er niets. Voor het opslaan maakt PoPT een back-up.'),
-    'wz_tn_node_title': ('Dein Knoten in PoPT', 'Your node in PoPT', 'Je knooppunt in PoPT'),
+    'wz_tn_node_title': ('Dein Node in PoPT', 'Your node in PoPT', 'Je knooppunt in PoPT'),
     'wz_tn_node_help': ('Links und Converse aus der TNB hängen an diesem Node-Rufzeichen.',
                         'The links and the converse of the TNB use this node call.',
                         'De links en de converse uit de TNB gebruiken deze node-roepnaam.'),
     'wz_tn_node': ('Node-Rufzeichen', 'Node call', 'Node-roepnaam'),
     'wz_tn_node_existing': ('Station vom Typ NODE', 'Station of type NODE', 'Station van het type NODE'),
-    'wz_tn_node_none': ('Es gibt noch keinen Knoten. Lege ihn zuerst mit dem Node-Assistenten an '
+    'wz_tn_node_none': ('Es gibt noch keinen Node. Lege ihn zuerst mit dem Node-Assistenten an '
                         '(Einstellungen › Einrichtung & Assistenten).',
                         'There is no node yet. Set it up first with the node assistant '
                         '(Settings › Setup & assistants).',
@@ -1305,7 +1305,7 @@ _DE_EN_NL = {
     'wz_err_tn_empty': ('In der Datei steht kein TNN-Port – ist es die richtige Datei?',
                         'The file names no TNN port – is it the right file?',
                         'Het bestand noemt geen TNN-poort – is het het juiste bestand?'),
-    'wz_err_tn_no_node': ('Ohne Knoten geht es nicht: zuerst den Node-Assistenten.',
+    'wz_err_tn_no_node': ('Ohne Node geht es nicht: zuerst den Node-Assistenten.',
                           'Not without a node: run the node assistant first.',
                           'Niet zonder knooppunt: eerst de node-assistent.'),
     'wz_err_tn_no_map': ('Bitte mindestens einen TNN-Port einem PoPT-Port zuordnen.',
@@ -1350,12 +1350,12 @@ _DE_EN_NL = {
                            'Daar staat geen CTEXT.TXT, CTEXT.<poort> of INFO.TXT.'),
     # ------------------------------------------------------------ W10 node
     'wz_rn_menu': ('Node-Assistent …', 'Node assistant …', 'Node-assistent …'),
-    'wz_rn_title': ('Knoten (Node) einrichten', 'Set up the node', 'Knooppunt (node) instellen'),
+    'wz_rn_title': ('Node einrichten', 'Set up the node', 'Knooppunt (node) instellen'),
     'wz_sc_node_help': ('Node-Rufzeichen, Alias und Ports für NET/ROM (Routing bleibt aus, bis du es einschaltest)',
                         'Node call, alias and ports for NET/ROM (routing stays off until you switch it on)',
                         'Node-roepnaam, alias en poorten voor NET/ROM (routing blijft uit tot je het inschakelt)'),
-    'wz_rn_node_title': ('Das Rufzeichen deines Knotens', 'The call of your node', 'De roepnaam van je knooppunt'),
-    'wz_rn_node_help': ('Ein Knoten bekommt ein eigenes Rufzeichen, meist dein Rufzeichen mit einer SSID wie -5.',
+    'wz_rn_node_title': ('Das Rufzeichen deines Nodes', 'The call of your node', 'De roepnaam van je knooppunt'),
+    'wz_rn_node_help': ('Ein Node bekommt ein eigenes Rufzeichen, meist dein Rufzeichen mit einer SSID wie -5.',
                         'A node gets a call of its own, usually your call with an SSID like -5.',
                         'Een knooppunt krijgt een eigen roepnaam, meestal je roepnaam met een SSID zoals -5.'),
     'wz_rn_node': ('Node-Rufzeichen', 'Node call', 'Node-roepnaam'),
@@ -1367,14 +1367,14 @@ _DE_EN_NL = {
     'wz_rn_new_call_hint': ('Nicht dasselbe wie deine Sysop- oder BBS-Station.', 'Not the same as your sysop or BBS station.',
                             'Niet hetzelfde als je sysop- of BBS-station.'),
     'wz_rn_alias_title': ('Alias', 'Alias', 'Alias'),
-    'wz_rn_alias_help': ('Der Name, unter dem andere Knoten dich in ihrer Liste sehen, z. B. MDABC.',
+    'wz_rn_alias_help': ('Der Name, unter dem andere Nodes dich in ihrer Liste sehen, z. B. MDABC.',
                          'The name other nodes see you under in their list, e.g. MDABC.',
                          'De naam waaronder andere knooppunten je in hun lijst zien, bijv. MDABC.'),
     'wz_rn_alias': ('Alias', 'Alias', 'Alias'),
     'wz_rn_alias_hint': ('Bis 6 Zeichen, ohne Leerzeichen. Leer geht auch.', 'Up to 6 characters, no blanks. Empty works too.',
                          'Tot 6 tekens, zonder spaties. Leeg kan ook.'),
     'wz_rn_ports_title': ('Auf welchen Ports?', 'On which ports?', 'Op welke poorten?'),
-    'wz_rn_ports_help': ('Auf diesen Ports ist dein Knoten erreichbar und spricht mit Nachbarn.',
+    'wz_rn_ports_help': ('Auf diesen Ports ist dein Node erreichbar und spricht mit Nachbarn.',
                          'On these ports your node can be reached and talks to neighbours.',
                          'Op deze poorten is je knooppunt bereikbaar en praat het met buren.'),
     'wz_rn_ports': ('Ports', 'Ports', 'Poorten'),
@@ -1382,7 +1382,7 @@ _DE_EN_NL = {
                          'Telnet is never offered here: there is no radio.',
                          'Telnet wordt hier nooit aangeboden: daar is geen radio.'),
     'wz_rn_params_title': ('Rundsprüche', 'Broadcasts', 'Rondzendingen'),
-    'wz_rn_params_help': ('Regelmäßig sagt dein Knoten seinen Nachbarn, welche Ziele er kennt.',
+    'wz_rn_params_help': ('Regelmäßig sagt dein Node seinen Nachbarn, welche Ziele er kennt.',
                           'Your node regularly tells its neighbours which destinations it knows.',
                           'Je knooppunt vertelt zijn buren regelmatig welke bestemmingen het kent.'),
     'wz_rn_profile': ('Einstellung', 'Setting', 'Instelling'),
@@ -1390,7 +1390,7 @@ _DE_EN_NL = {
     'wz_rn_profile_std_help': ('Empfohlen', 'Recommended', 'Aanbevolen'),
     'wz_rn_profile_keep': ('Wie bisher', 'As before', 'Zoals voorheen'),
     'wz_rn_profile_keep_help': ('Deine eigenen Werte bleiben', 'Your own values stay', 'Je eigen waarden blijven'),
-    'wz_rn_params_info': ('Mindestqualität: schlechtere Wege nimmt dein Knoten nicht in die Liste. Eigene Werte: '
+    'wz_rn_params_info': ('Mindestqualität: schlechtere Wege nimmt dein Node nicht in die Liste. Eigene Werte: '
                           'Routing-Fenster, Reiter Parameter.',
                           'Minimum quality: your node does not list worse routes. Own values: routing window, '
                           'tab Parameters.',
@@ -1398,7 +1398,7 @@ _DE_EN_NL = {
                           'routingvenster, tabblad Parameters.'),
     'wz_rn_routing_on': ('Routing einschalten (sendet NODES-Rundsprüche)', 'Switch routing on (sends NODES broadcasts)',
                          'Routing inschakelen (zendt NODES-rondzendingen)'),
-    'wz_area_node': ('Knoten (NET/ROM)', 'Node (NET/ROM)', 'Knooppunt (NET/ROM)'),
+    'wz_area_node': ('Node (NET/ROM)', 'Node (NET/ROM)', 'Knooppunt (NET/ROM)'),
     'wz_rn_next_link': ('NET/ROM-Link hinzufügen …', 'Add a NET/ROM link …', 'NET/ROM-link toevoegen …'),
     'wz_ch_rn_station_new': ('Neue Station (Typ NODE)', 'New station (type NODE)', 'Nieuw station (type NODE)'),
     'wz_ch_rn_node': ('Node-Rufzeichen', 'Node call', 'Node-roepnaam'),
@@ -1427,7 +1427,7 @@ _DE_EN_NL = {
     'wz_res_rn_station_fail': ('Station {} konnte nicht angelegt werden', 'Station {} could not be added',
                                'Station {} kon niet worden aangemaakt'),
     'wz_res_rn_ports': ('Node an Port(s) {}', 'Node on port(s) {}', 'Node op poort(en) {}'),
-    'wz_res_rn_saved': ('Knoten {} gespeichert', 'Node {} saved', 'Knooppunt {} opgeslagen'),
+    'wz_res_rn_saved': ('Node {} gespeichert', 'Node {} saved', 'Knooppunt {} opgeslagen'),
     'wz_res_rn_on': ('Routing ist eingeschaltet.', 'Routing is switched on.', 'Routing is ingeschakeld.'),
     'wz_res_rn_off': ('Routing ist aus. Einschalten: Routing-Fenster oder diesen Assistenten noch einmal.',
                       'Routing is off. To switch it on: routing window or this assistant again.',

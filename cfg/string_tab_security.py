@@ -651,7 +651,7 @@ _DE_EN = {
         'Echo window (s):',
     ),
     'sec_cfg_oc_echo_tip': (
-        'Ein eigener Rahmen, der innerhalb dieser Zeit über einen Digi zurückkommt, ist ein Echo und keine fremde Nutzung. {}–{} s.',
+        'Ein eigenes Frame, das innerhalb dieser Zeit über einen Digi zurückkommt, ist ein Echo und keine fremde Nutzung. {}–{} s.',
         'An own frame coming back over a digi within this time is an echo, not foreign use. {}–{} s.',
     ),
     'sec_cfg_oc_count': (

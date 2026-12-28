@@ -121,7 +121,7 @@ STR_TABLE_LINKPROBE = {
         'solo balizas (UI)',
     ),
     'lp_rx_any': (
-        'jeder Rahmen', 'every frame', 'elk frame', 'toute trame', 'každý rámec', 'każda ramka', 'qualquer trama',
+        'jedes Frame', 'every frame', 'elk frame', 'toute trame', 'každý rámec', 'każda ramka', 'qualquer trama',
         'ogni frame', 'любой кадр', 'будь-який кадр', 'cualquier trama',
     ),
     'lp_rx_timeout': (

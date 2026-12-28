@@ -58,7 +58,7 @@ _DE_EN = {
     'dd_c_state': ('Zustand', 'State'),
     'dd_c_prio': ('Leere Polls', 'Empty polls'),
     'dd_c_tries': ('Versuche (N2)', 'Tries (N2)'),
-    'dd_c_frames': ('Rahmen rx/tx', 'Frames rx/tx'),
+    'dd_c_frames': ('Frames rx/tx', 'Frames rx/tx'),
     'dd_c_violations': ('Verstöße', 'Violations'),
     'dd_c_next': ('Nächster Poll in', 'Next poll in'),
     # events
@@ -70,7 +70,7 @@ _DE_EN = {
     'dd_side_master': ('Master', 'Master'),
     # MH list, heading tip of the column 'EAX/DAMA'
     'dd_mh_tip': ('EAX = EAX.25 gehört, DAMA-M = DAMA-Master gehört (24 h), DAMA-S? = vermutlich Nutzer eines '
-                  'DAMA-Masters (mindestens 5 Rahmen an einen Master, kein Beweis). Eigener Port: DAMA-M\u25cf = '
+                  'DAMA-Masters (mindestens 5 Frames an einen Master, kein Beweis). Eigener Port: DAMA-M\u25cf = '
                   'unser aktiver Master, DAMA-S = Nutzer unseres Master-Zyklus. Rechtsklick: DAMA-Diagnose.',
                   'EAX = EAX.25 heard, DAMA-M = DAMA master heard (24 h), DAMA-S? = likely user of a DAMA master '
                   '(at least 5 frames to a master, no proof). Own port: DAMA-M\u25cf = our active master, DAMA-S = '
@@ -79,7 +79,7 @@ _DE_EN = {
     # reasons (slave) and states (master)
     'dd_why_lost': ('zu lange nichts gehört', 'nothing heard for too long'),
     'dd_why_no_answer': ('hat uns nie gepollt oder geantwortet', 'never polled or answered us'),
-    'dd_why_few_frames': ('zu wenige DAMA-Rahmen', 'too few DAMA frames'),
+    'dd_why_few_frames': ('zu wenige DAMA-Frames', 'too few DAMA frames'),
     'dd_why_not_listed': ('nicht in der Master-Liste des Ports', 'not in the port\'s master list'),
     'dd_why_port_group': ('Portgruppe (noch nicht freigegeben)', 'port group (not released yet)'),
     'dd_st_waiting': ('wartet', 'waiting'),

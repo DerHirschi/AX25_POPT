@@ -347,7 +347,7 @@ _MC = {
     # R50 stage B (KOORDINATION>GUI-158): why this partner, reroute dialog
     'mc_w_via': ('über {}', 'via {}', 'via {}', 'via {}', 'přes {}', 'przez {}', 'via {}', 'via {}', 'через {}',
                  'через {}', 'vía {}'),
-    'mc_w_hops': ('{} Sprünge', '{} hops', '{} hops', '{} sauts', '{} skoků', '{} skoków', '{} saltos',
+    'mc_w_hops': ('{} Hops', '{} hops', '{} hops', '{} sauts', '{} skoků', '{} skoków', '{} saltos',
                   '{} salti', '{} прыжков', '{} стрибків', '{} saltos'),
     'mc_w_learned': ('gelernt {}', 'learned {}', 'geleerd {}', 'appris {}', 'naučeno {}', 'nauczono {}',
                      'aprendido {}', 'appreso {}', 'изучено {}', 'вивчено {}', 'aprendido {}'),

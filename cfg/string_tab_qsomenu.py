@@ -51,7 +51,7 @@ STR_TABLE_QSOMENU = {
         'Synchronizovat User-DB', 'Synchronizuj User-DB', 'Sincronizar User-DB', 'Sincronizza User-DB',
         'Синхронизировать User-DB', 'Синхронізувати User-DB', 'Sincronizar User-DB'),
     'call_unproven_tip': (
-        'Rufzeichen, Name und Typ stammen aus der Knoten-Antwort und sind unbestätigt',
+        'Rufzeichen, Name und Typ stammen aus der Node-Antwort und sind unbestätigt',
         'Call, name and type come from the node answer and are not confirmed',
         'Roepnaam, naam en type komen uit het antwoord van de node en zijn onbevestigd',
         'Indicatif, nom et type proviennent de la réponse du nœud et ne sont pas confirmés',
@@ -195,7 +195,7 @@ STR_TABLE_QSOMENU = {
         'La estación no permite conexiones desde la GUI remota (sistema remoto apagado).'),
     # PRIO 111 (gui/guiMain/frames/guiMain_MonFrame.py redraw_history): the first line of a redrawn monitor
     'mon_hist_redrawn': (
-        'Monitor neu gefiltert: {} von {} Rahmen des Verlaufs.',
+        'Monitor neu gefiltert: {} von {} Frames des Verlaufs.',
         'Monitor filtered anew: {} of {} frames of the history.',
         'Monitor opnieuw gefilterd: {} van {} frames van de geschiedenis.',
         'Moniteur refiltré : {} de {} trames de l’historique.',
@@ -207,7 +207,7 @@ STR_TABLE_QSOMENU = {
         'Монітор відфільтровано заново: {} з {} кадрів історії.',
         'Monitor filtrado de nuevo: {} de {} tramas del historial.'),
     'mon_hist_older_gone': (
-        '(Ältere Rahmen sind nicht mehr im Speicher.)',
+        '(Ältere Frames sind nicht mehr im Speicher.)',
         '(Older frames are no longer in memory.)',
         '(Oudere frames zijn niet meer in het geheugen.)',
         '(Les trames plus anciennes ne sont plus en mémoire.)',

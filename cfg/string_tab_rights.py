@@ -290,7 +290,7 @@ _DE_EN = {
         'Rights after the update (N54): default level for unknown stations {} → {}. Known stations keep their rights. Admin rights and PRP admin count only after the login. What changed per call: {}. Please check in the rights editor.',
     ),
     'rights_note_n54_closed': (
-        "Dein Knoten war für Unbekannte zu (Standard 'guest' = nur QUIT/HELP) und bleibt zu: Standardstufe jetzt 'minimal'. Die neue Stufe 'guest' (lesende Knotenbefehle wie bei TNN) kannst du im Rechte-Editor wählen.",
+        "Dein Node war für Unbekannte zu (Standard 'guest' = nur QUIT/HELP) und bleibt zu: Standardstufe jetzt 'minimal'. Die neue Stufe 'guest' (lesende Node-Befehle wie bei TNN) kannst du im Rechte-Editor wählen.",
         "Your node was closed for unknown stations (default 'guest' = only QUIT/HELP) and stays closed: default level now 'minimal'. The new level 'guest' (read-only node commands like TNN) can be chosen in the rights editor.",
     ),
 }

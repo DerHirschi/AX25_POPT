@@ -417,7 +417,7 @@ STR_TABLE_USERDB = {
         'Fuentes',
     ),
     'ni_src_nr': (    # B7 (Lücken-Audit R42), gui/settings/guiNetInventorySettings.py
-        'NET/ROM-Knoten',
+        'NET/ROM-Node',
         'NET/ROM nodes',
         'NET/ROM-knooppunten',
         'Nœuds NET/ROM',
@@ -469,7 +469,7 @@ STR_TABLE_USERDB = {
         'APRS-IS (solo dónde se vio un indicativo)',
     ),
     'ni_src_bbs': (    # B7 (Lücken-Audit R42), gui/settings/guiNetInventorySettings.py
-        'BBS (Weiterleitung, R:-Zeilen)',
+        'BBS (Forward, R:-Zeilen)',
         'BBS (forwarding, R: lines)',
         'BBS (doorsturen, R:-regels)',
         'BBS (transfert, lignes R:)',

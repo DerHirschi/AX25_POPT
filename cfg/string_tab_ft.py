@@ -502,7 +502,7 @@ _DE_EN = {
     'ft_pb_err_dest': ('{}: Einträge SERVER=ZIEL, mit Komma getrennt, jeder Server einmal', '{}: entries SERVER=DEST, separated by commas, each server once'),
     'ft_pb_tip_hours': ('Eigener Server sendet nur in diesen Stunden (Ortszeit), z. B. 22-06 über Mitternacht. Leer = immer.', 'The own server sends only in these hours (local time), e.g. 22-06 over midnight. Empty = always.'),
     'ft_pb_tip_path': ('Digipeater für die eigenen Rundsendungen, höchstens zwei. Leer = ohne (schont die Digis).', 'Digipeaters for the own broadcasts, at most two. Empty = none (spares the digipeaters).'),
-    'ft_pb_tip_dest': ('Anforderungen an einen Server zu einem anderen Rufzeichen schicken, z. B. MD3TNN=MD3TNN-11. Leer = an den Absender der Rahmen.', 'Send requests for a server to another call, e.g. MD3TNN=MD3TNN-11. Empty = to the sender of the frames.'),
+    'ft_pb_tip_dest': ('Anforderungen an einen Server zu einem anderen Rufzeichen schicken, z. B. MD3TNN=MD3TNN-11. Leer = an den Absender der Frames.', 'Send requests for a server to another call, e.g. MD3TNN=MD3TNN-11. Empty = to the sender of the frames.'),
     'ft_pb_lim_srv': ('Eigener Server', 'Own server'),
     'ft_pb_lim_req': ('Nachfordern und Kanal', 'Requests and channel'),
     'ft_pb_lim_rx': ('Empfang', 'Receive'),
