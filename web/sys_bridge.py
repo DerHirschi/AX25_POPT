@@ -199,14 +199,17 @@ class SysBridge:
         body = req.json()
         if not isinstance(body, dict) or any(key not in QUERY_BODY for key in body):
             return json_response({'error': 400, 'key': 'body'}, 400)      # W1: no reveal, nothing else
-        from web.sys_views import FORMATS, render
-        name, offset = body.get('name'), body.get('offset', 0)
+        from web.sys_views import FORMATS, PAGE_ROWS, PAGED, render
+        name, offset, args = body.get('name'), body.get('offset', 0), body.get('args') or {}
         if not isinstance(name, str) or name not in FORMATS:
             return json_response({'error': 404, 'key': 'view'}, 404)
         if type(offset) is not int or offset < 0:
             return json_response({'error': 400, 'key': 'offset'}, 400)
-        status, answer = self.api.request('query', entry['token'], {'name': name, 'args': body.get('args') or {}},
-                                          entry['ctl'], req.ip)
+        if not isinstance(args, dict):
+            return json_response({'error': 400, 'key': 'args'}, 400)
+        if PAGED.get(name):         # the query pages itself: only this page crosses the facade
+            args = dict(args, offset=offset, limit=PAGE_ROWS)
+        status, answer = self.api.request('query', entry['token'], {'name': name, 'args': args}, entry['ctl'], req.ip)
         if status == 200 and isinstance(answer, dict):
             if 'value' in answer:
                 answer['view'] = render(name, answer.pop('value'), offset)

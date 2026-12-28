@@ -165,7 +165,7 @@ class TestQuery(Env):
 
     def test_only_names_with_a_view(self):
         sess = self.opened(ADMIN, 'admin')
-        resp = self.bridge.query(self.req(sess, {'name': 'channels'}))
+        resp = self.bridge.query(self.req(sess, {'name': 'port_groups'}))
         self.assertEqual((resp.status, self.body(resp)['key']), (404, 'view'))
 
     def test_offset_checked(self):
@@ -212,7 +212,7 @@ class TestEvents(Env):
         self.assertNotIn('result', out['f'])
         self.assertEqual(out['f']['view']['rows'][0][:2], ['1', 'AXIP'])
         self.assertEqual(entry['jobs'], {})
-        unknown = self.bridge._event(entry, {'kind': 'job_done', 'f': {'name': 'channels', 'result': [1]}})
+        unknown = self.bridge._event(entry, {'kind': 'job_done', 'f': {'name': 'port_groups', 'result': [1]}})
         self.assertNotIn('result', unknown['f'])        # no view: the raw value is left out
         self.assertNotIn('view', unknown['f'])
 
@@ -311,12 +311,48 @@ class TestViews(Env):
         self.assertIn('ui_overview', [v['name'] for v in data['views']])
 
     def test_every_view_query_is_a_facade_name(self):
+        import importlib
         from core.ui_port import areas, queries
-        areas.load_areas() if hasattr(areas, 'load_areas') else None
+        for module in areas.AREA_MODULES:
+            importlib.import_module(module)
         for view in VIEWS:
             for name in view.queries:
                 self.assertIn(name, FORMATS, name)
                 self.assertIn(name, queries.QUERIES, name)
+                q = queries.QUERIES[name]
+                required = [a for a, t in (q.args or {}).items() if not isinstance(t, tuple)]
+                self.assertEqual(required, [], name)        # W1: a view asks without arguments of its own
+        for name in sys_views.PAGED:
+            self.assertEqual({'offset', 'limit'} & set(queries.QUERIES[name].args), {'offset', 'limit'}, name)
+
+    def test_no_view_of_a_read_that_changes_something(self):
+        from web.sys_views import areas as view_areas
+        for name in view_areas.READ_SIDE_EFFECTS:
+            self.assertNotIn(name, FORMATS)
+
+    def test_paged_query_gets_offset_and_limit(self):
+        sess = self.opened()
+        got = []
+        real = self.api.request
+
+        def spy(way, token, body, conn, ip, **kw):
+            got.append(body)
+            return 200, {'ok': True, 'value': {'total': 450, 'offset': 400, 'rows': [{'call': 'MD1ABC'}] * 50}}
+        with mock.patch.object(self.api, 'request', spy):
+            resp = self.bridge.query(self.req(sess, {'name': 'mh.list', 'offset': 400}))
+        self.assertTrue(real)
+        self.assertEqual(got[0]['args'], {'offset': 400, 'limit': PAGE_ROWS})
+        view = self.body(resp)['view']
+        self.assertEqual((view['total'], view['offset'], len(view['rows']), view['more']), (450, 400, 50, False))
+
+    def test_list_rows_and_keyed_rows(self):
+        q = FORMATS['bbs.fwd_queue']({'rows': [['F1', 'BID1', 'MD1A', 'MD1BBS', 'MD2B', 'MD2BBS', 'MD3BBS', 'P',
+                                                 'Hallo', '120', 'N', '']]}, 0)
+        self.assertEqual(q['rows'][0][:2], ['BID1', 'MD3BBS'])
+        p = FORMATS['bbs.partner_states']({'MD2BBS': {'state': 'idle', 'queued_pn': 3}}, 0)
+        self.assertEqual(p['rows'][0][:4], ['MD2BBS', 'idle', '', '3'])
+        st = FORMATS['dx_state']({'active': True, 'until_ts': 0}, 0)
+        self.assertEqual(st['cols'], ['Feld', 'Wert'])
 
 
 SCRAMBLED = ('*', '', None, 0, -1, 1.5, True, [], {}, ['*'], {'x': '*'}, 'x' * 500, '\x1b[31m', 10 ** 20)
@@ -338,11 +374,14 @@ class TestGuardRedacted(unittest.TestCase):
     def test_every_format(self):
         keys = ('port_id', 'name', 'type', 'running', 'device_state', 'connections', 'baud', 'calls', 'key',
                 'my_call', 'to_call', 'typ', 'conn_start', 'ending', 'can_restart', 'rx_echo', 'glb_port_blocking',
-                'dx_alarm')
+                'dx_alarm', 'rows', 'edges', 'lines', 'rules', 'entries', 'partners', 'total', 'offset', 'call',
+                'state', 'last_seen', 'route', 'id', 'ch_id')
         for name, fnc in FORMATS.items():
             for junk in SCRAMBLED:
                 row = {k: junk for k in keys}
-                for value in (junk, [row], {1: row, 2: junk}, [junk, row], row):
+                for value in (junk, [row], {1: row, 2: junk}, [junk, row], row, {'rows': [row, [junk] * 12, junk],
+                              'edges': [[junk] * 8, row], 'lines': [row], 'rules': junk, 'entries': [row],
+                              'partners': [junk, row], 'total': junk, 'offset': junk}):
                     with self.subTest(name=name, value=repr(value)[:60]):
                         self.check(fnc(value, 0))
 
@@ -357,6 +396,65 @@ class TestGuardRedacted(unittest.TestCase):
         with mock.patch.dict(FORMATS, {'boom': lambda v, o: 1 / 0}):
             self.check(render('boom', {}))
         self.assertIsNone(render('nothing_here', {}))
+
+
+class TestInflated(unittest.TestCase):
+    """ P147 (KOORDINATION: test with inflated data): every view with x1 / x10 / x20 / x50 of a base size per table
+    (own guesses until the Testwache generators of P147 exist), long values in every cell: one page is at most
+    PAGE_ROWS rows, its JSON far below ANSWER_MAX, built in well under a second """
+    BASE = {'mh.list': 1000, 'mh.paths': 1000, 'userdb.overview': 3000, 'bbs.fwd_queue': 2000, 'net.live_edges': 500,
+            'security.lines': 60, 'channels': 40, 'bbs.partner_states': 80, 'bbs.state': 80, 'web.status': 3,
+            'automation.rules_list': 100, 'sched.plan': 100, 'prp.stations': 50, 'stats.providers': 30,
+            'mh_recent': 20, 'ft.rows': 50, 'ports': 40, 'connections': 200}
+
+    @staticmethod
+    def value(name, n):
+        row = {k: 'MD%dLONG-15 ' % (i % 10) * 4 for i, k in enumerate(
+            ('call', 'name', 'port', 'qth', 'locator', 'subject', 'reason', 'text', 'state', 'title', 'kind'))}
+        row.update(port_id=7, pac_n=123456, last_seen=1798400000.0, route=['MD1DIG-1'] * 8)
+        lst = [list(row.values())[:12] + [''] * 12][0]
+        if name in ('mh.list', 'mh.paths'):
+            return {'total': n, 'offset': 0, 'rows': [row] * min(n, PAGE_ROWS)}      # the query pages itself
+        if name in ('userdb.overview',):
+            return [lst[:9]] * n
+        if name in ('bbs.fwd_queue',):
+            return {'rows': [lst[:12]] * n}
+        if name in ('net.live_edges',):
+            return {'edges': [lst[:8]] * n, 'total': n}
+        if name in ('security.lines',):
+            return {'lines': [row] * n}
+        if name in ('automation.rules_list',):
+            return {'rules': [row] * n}
+        if name in ('sched.plan',):
+            return {'entries': [row] * n}
+        if name in ('bbs.state',):
+            return {'partners': [row] * n}
+        if name in ('channels', 'bbs.partner_states', 'web.status', 'ports'):
+            return {i: dict(row) for i in range(n)}
+        if isinstance(FORMATS.get(name)(None, 0), dict) and name in self_pairs():
+            return {('k%d' % i): 'x' * 60 for i in range(n)}
+        return [row] * n
+
+    def test_factors(self):
+        for name in FORMATS:
+            base = self.BASE.get(name, 50)
+            for factor in (1, 10, 20, 50):
+                value = self.value(name, base * factor)
+                with self.subTest(name=name, factor=factor):
+                    t0 = time.monotonic()
+                    out = render(name, value, 0)
+                    size = len(json.dumps({'ok': True, 'view': out}, ensure_ascii=False).encode('utf-8'))
+                    took = time.monotonic() - t0
+                    self.assertLessEqual(len(out['rows']), PAGE_ROWS)
+                    self.assertLess(size, ANSWER_MAX // 2, size)
+                    self.assertLess(took, 1.0, took)
+                    if name not in self_pairs():
+                        self.assertGreaterEqual(out['total'], min(base * factor, PAGE_ROWS))
+
+
+def self_pairs():
+    """ the views that show one dict as field / value """
+    return {name for name, fnc in FORMATS.items() if fnc({}, 0).get('cols') == ['Feld', 'Wert']}
 
 
 class TestPasswordHook(unittest.TestCase):

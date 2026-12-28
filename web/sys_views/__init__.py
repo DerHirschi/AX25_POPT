@@ -13,6 +13,10 @@ System-Web W1 (PRIO 100, berichte/SKIZZE_SYSWEB_P100.md §3, §4): views - what 
   that needs a paged query of its owner.
 - A view needs all its queries in the login's list (GuiApi login 'queries': names_for('net', role)); else it is
   not offered. The facade decides each query again anyway.
+- A query that pages itself (PAGED: mh.list, mh.paths) gets offset and limit from the bridge; its answer is the
+  page, with its own total.
+- Never a view of a query whose read changes something (aprs.tracer_rows takes the alarm marks, monitor switches
+  the stream on): a view only reads (test).
 - Texts are German like the rest of System-Web (web/static/sys).
 
 Tk-free, standard library only (Python >= 3.8).
@@ -63,22 +67,55 @@ def rows_of(value) -> list:
     return []
 
 
-def table(value, cols, offset: int = 0) -> dict:
-    """ cols: ((key, title, kind), ...); a row that is no dict gives one cell per column with '?' """
+def table(value, cols, offset: int = 0, total=None) -> dict:
+    """ cols: ((key, title, kind), ...); a row that is no dict gives one cell per column with '?'. total given:
+    value is already the page from offset (a query that pages itself) """
     rows = rows_of(value)
     try:
         offset = max(int(offset), 0)
     except (TypeError, ValueError):
         offset = 0
+    if total is not None:
+        page = rows[:PAGE_ROWS]
+        total = total if type(total) is int and total >= offset + len(page) else offset + len(page)
+        return {'cols': [title for _key, title, _kind in cols], 'rows': [_cells(row, cols) for row in page],
+                'total': total, 'offset': offset, 'more': offset + len(page) < total}
     page = rows[offset:offset + PAGE_ROWS]
-    out = []
-    for row in page:
-        if isinstance(row, dict):
-            out.append([cell(row.get(key), kind) for key, _title, kind in cols])
-        else:
-            out.append(['?' if i == 0 else '' for i in range(len(cols))])
+    out = [_cells(row, cols) for row in page]
     return {'cols': [title for _key, title, _kind in cols], 'rows': out, 'total': len(rows), 'offset': offset,
             'more': offset + len(page) < len(rows)}
+
+
+def _cells(row, cols) -> list:
+    if isinstance(row, dict):
+        return [cell(row.get(key), kind) for key, _title, kind in cols]
+    return ['?' if i == 0 else '' for i in range(len(cols))]
+
+
+def pick(value, path):
+    """ value[path[0]][path[1]]...; None where a step is no dict """
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def listed(rows, keys):
+    """ rows given as lists (bbs.fwd_queue, net.live_edges, userdb.overview) as dicts by keys """
+    out = []
+    for row in rows_of(rows):
+        out.append(dict(zip(keys, row)) if isinstance(row, (list, tuple)) else row)
+    return out
+
+
+def keyed(value, key):
+    """ {k: {..}} as rows with the key under key (bbs.partner_states, web.status); rows that are no dict: {} """
+    if not isinstance(value, dict):
+        return []
+    try:
+        keys = sorted(value)
+    except TypeError:
+        keys = list(value)
+    return [dict(value[k], **{key: k}) if isinstance(value[k], dict) else {key: k} for k in keys]
 
 
 def pairs(value, fields) -> dict:
@@ -97,6 +134,7 @@ class View:
 
 FORMATS = {}        # query name -> fnc(value, offset) -> table
 VIEWS = []          # in the order of the navigation
+PAGED = {}          # query name -> True: the bridge passes offset and limit (PAGE_ROWS) as its arguments
 
 
 def fmt(name):
@@ -128,4 +166,25 @@ def add(name, title, group, queries):
     VIEWS.append(View(name, title, group, queries))
 
 
-from web.sys_views import base  # noqa: E402,F401 - the views of the areas register themselves
+def rows_view(name, cols, path=(), keys=None, key=None, paged=False):
+    """ the usual view: the rows at path of the answer (as dicts: keys for list rows, key for a dict of rows),
+    cols ((key, title, kind), ...); paged: the query pages itself (offset/limit, its total at path[:-1] 'total') """
+    def fnc(value, offset=0):
+        rows = pick(value, path)
+        if keys is not None:
+            rows = listed(rows, keys)
+        elif key is not None:
+            rows = keyed(rows, key)
+        if paged:
+            head = pick(value, path[:-1]) if path else value
+            head = head if isinstance(head, dict) else {}
+            got = head.get('offset', offset)
+            return table(rows, cols, got if type(got) is int else offset, head.get('total'))
+        return table(rows, cols, offset)
+    fmt(name)(fnc)
+    if paged:
+        PAGED[name] = True
+    return fnc
+
+
+from web.sys_views import base, areas  # noqa: E402,F401 - the views of the areas register themselves
