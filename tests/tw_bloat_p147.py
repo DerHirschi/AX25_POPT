@@ -295,3 +295,34 @@ class ConvStub:
 
     def roles(self):
         return {'admins': [], 'chanops': []}
+
+
+BASE.update({'stats_ports': 8, 'stats_metrics': 4})
+
+
+class HubStub:
+    """ the StatisticsHub as stats.cached reads it (lookup / _cache_key), answering with core/statistics/types in
+        live form: a day at minute resolution (periods.MAX_POINTS) for every entity, the stations as entities """
+    def __init__(self, entities: int, stations: int, metrics: int):
+        self.entities_n, self.stations_n, self.metrics_n = entities, stations, metrics
+
+    @staticmethod
+    def _cache_key(kind, provider_id, args):
+        return (kind, provider_id, repr(sorted(args)))
+
+    def lookup(self, kind, provider_id, callback=None, max_age=None, **args):
+        from core.statistics import types as ty
+        from core.statistics.periods import MAX_POINTS
+        if kind == 'series':
+            n = MAX_POINTS['minute']
+            t0 = T0.timestamp()
+            buckets = [t0 + 60 * k for k in range(n)]
+            series = [ty.Series(metric_id=f'metric_{m}', entity_id=f'port:{e}',
+                                values=[float((k * 7 + e) % 97) if k % 11 else None for k in range(n)])
+                      for m in range(self.metrics_n) for e in range(self.entities_n)]
+            return ty.SeriesSet(resolution='minute', buckets=buckets, series=series,
+                                coverage=[1.0] * n, source='ring'), False
+        if kind == 'entities':
+            return [ty.Entity(id=f'station:{call(i)}', label=f'{call(i)} (PORT{i % 8})')
+                    for i in range(self.stations_n)], False
+        return None, False
