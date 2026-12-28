@@ -63,6 +63,10 @@ class TestCheck(unittest.TestCase):
             self.assertEqual(pub_addr.check('[2001:DB8::1]:10093', ipv6=True), '[2001:db8::1]:10093')
             self.assertEqual(pub_addr.check('2001:db8::1', need_port=False, ipv6=True), '[2001:db8::1]')
             self.assertIsNone(pub_addr.check('[ff0e::1]:10093', ipv6=True))  # multicast stays refused
+            for value in ('[2001:db8::1%eth0]:10093', '2001:db8::1%eth0', '[2001:db8::1%25]:10093',
+                          'bbs%2e.example.org'):      # SECURITY>WEB-90 KANN: no zone index, no '%' at all
+                with self.subTest(value=value):
+                    self.assertIsNone(pub_addr.check(value, need_port=False, ipv6=True))
 
     def test_max_len(self):
         host = 'a' * 60 + '.example.org'

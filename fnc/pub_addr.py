@@ -6,7 +6,7 @@ PRIO 122 S2, field A) and the public address of an access in the station map MAP
     check(value, need_port=True, ipv6=False, max_len=MAX_LEN) -> normalized 'host[:port]' or None
 
 Taken (everything else, and every error, is None):
-  * printable ASCII only, at most max_len characters (blanks around are cut)
+  * printable ASCII only, at most max_len characters (blanks around are cut), no '%' (IPv6 zone index)
   * host = an IP literal that is_global and not multicast; IPv4 not in 100.64/10 (CGNAT) and only as a strict
     dotted quad; IPv6 only with ipv6=True, '[v6]' or (without port) bare; an IPv4-mapped IPv6 address is checked
     as its IPv4 address. Private, loopback, link-local, reserved and the documentation ranges are not global.
@@ -65,6 +65,8 @@ def check(value, need_port: bool = True, ipv6: bool = False, max_len: int = MAX_
         text = value.strip()
         if not text or len(text) > max_len or any(not (' ' < c <= '~') for c in text):
             return None
+        if '%' in text:         # an IPv6 zone index (Python >= 3.9 takes 'fe80::1%eth0'): a local interface name
+            return None         # (SECURITY>WEB-90 KANN)
         port = None
         if text.startswith('['):
             host, sep, rest = text[1:].partition(']')
