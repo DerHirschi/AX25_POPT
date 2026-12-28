@@ -72,8 +72,8 @@ INVENTORY = {
     'gui/prp/admin/client_proxy.py': (TICK, 'prp.admin_result polled, prp.cache misses only'),
     'gui/prp/guiPRP_control.py': (TICK, 'the channel rows asked on each refresh'),
     'gui/routing/linkprobe_win.py': (AGAIN, 'linkprobe.* lists and ports (PRIO 112), every READ_EVERY_MS too'),
-    'gui/routing/routing_window.py': (OWN, 'routing.health: HEALTH_RETRY_S, test_gui_routing_health_retry_r73'),
-    'gui/routing/tab_links.py': (TICK, 'linkprobe.requests every COUNT_EVERY_S on the tasker (PRIO 112)'),
+    'gui/routing/routing_window.py': (OWN, 'routing.health: HEALTH_RETRY_S, test_gui_routing_health_retry_r73; '
+                                            'ask_async for tab_links: linkprobe.requests every COUNT_EVERY_S (PRIO 112)'),
     'gui/schema/detail_win.py': (TICK, 'asked every tasker interval'),
     'gui/schema/sources.py': (TICK, 'security.cfg renewed every SEC_CFG_RENEW_S'),
     'gui/security/core_link.py': (WRAP, 'the security window link'),
