@@ -12,6 +12,7 @@ from gui.guiMain.ui_access import core_call, core_query, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 from gui.gui_classes.ui_subscribe import subscribe_or_none
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import HelpButton, Tooltip
 from gui import new_conn_local as nl
 from gui.new_conn_model import FAV_MAX, add_fav, clean_favs, default_own_call, fav_refusal, history_rows, \
@@ -485,10 +486,7 @@ class NewConnWin(PoPTToplevel):
 
     @staticmethod
     def _popup(menu, event):
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)
 
     def _say(self, text: str):
         """ a note of the lists in the QSO of the chosen channel (the dialog stays open) """
