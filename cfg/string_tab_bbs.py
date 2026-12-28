@@ -1064,6 +1064,19 @@ _DE_EN = {
                                        'answers 403 until the next minute.'),
     'mailsrv_group_prefix': ('Präfix:', 'Prefix:'),
     'mailsrv_hide_rubrics': ('Rubriken ausblenden:', 'Hide rubrics:'),
+    # PRIO 163: NNTP with bulletin themes (bbs_nntp.md 3.3)
+    'mailsrv_nntp_rubric_alias': ('Alte Rubrik-Gruppen', 'Old rubric groups'),
+    'mailsrv_tip_nntp_rubric_alias': ('Mit Bulletin-Themen sind die Gruppen die Themen. An (ab Werk): alte Abos '
+                                      'bbs.<rubrik> lesen weiter, die Gruppen werden aber nicht mehr gelistet. Erst '
+                                      'ausschalten, wenn die Leser auf die Themen umgestellt haben.',
+                                      'With bulletin themes the groups are the themes. On (default): old '
+                                      'subscriptions bbs.<rubric> go on reading, but these groups are no longer '
+                                      'listed. Switch off only when the readers moved to the themes.'),
+    'mailsrv_nntp_subject_rubric': ('Rubrik im Betreff', 'Rubric in the subject'),
+    'mailsrv_tip_nntp_subject_rubric': ('Mit Bulletin-Themen steht die Rubrik vor dem Betreff: [AMSAT] Kepler. So '
+                                        'sieht man sie in jeder Artikelliste. Beim Posten fällt sie wieder weg.',
+                                        'With bulletin themes the rubric stands before the subject: [AMSAT] Kepler, '
+                                        'so every article list shows it. Posting removes it again.'),
     'mailsrv_tip_nntp_group_case': ('Schreibweise der Rubrik im Gruppennamen: afu = bbs.afu (ab Werk), AFU = '
                                     'bbs.AFU. Der Server findet beide Schreibweisen. Nach dem Umschalten lesen '
                                     'alte Abos weiter, Thunderbird zeigt die neuen Namen aber als weitere Gruppen: '
@@ -2141,6 +2154,73 @@ _TR_BBS = {
         'Префикс:',
         'Префікс:',
         'Prefijo:',
+    ),
+    'mailsrv_nntp_rubric_alias': (
+        'Oude rubriekgroepen',
+        'Anciens groupes rub.',
+        'Staré skupiny rubrik',
+        'Stare grupy rubryk',
+        'Grupos de rubrica antigos',
+        'Vecchi gruppi rubrica',
+        'Старые группы рубрик',
+        'Старі групи рубрик',
+        'Grupos de rúbrica antiguos',
+    ),
+    'mailsrv_tip_nntp_rubric_alias': (
+        'Met bulletin-thema\'s zijn de groepen de thema\'s. Aan (standaard): oude abonnementen bbs.<rubriek> lezen '
+        'verder, maar deze groepen worden niet meer getoond. Pas uitzetten als de lezers naar de thema\'s zijn '
+        'overgestapt.',
+        'Avec les thèmes de bulletins, les groupes sont les thèmes. Activé (par défaut) : les anciens abonnements '
+        'bbs.<rubrique> restent lisibles, mais ces groupes ne sont plus listés. Désactiver seulement quand les '
+        'lecteurs sont passés aux thèmes.',
+        'S tématy bulletinů jsou skupinami témata. Zapnuto (výchozí): stará předplatná bbs.<rubrika> se dál čtou, '
+        'tyto skupiny se ale už nevypisují. Vypněte, až čtenáři přejdou na témata.',
+        'Z tematami biuletynów grupami są tematy. Wł. (domyślnie): stare subskrypcje bbs.<rubryka> czytają dalej, '
+        'ale te grupy nie są już listowane. Wyłącz dopiero, gdy czytelnicy przejdą na tematy.',
+        'Com temas de boletins, os grupos são os temas. Ligado (padrão): assinaturas antigas bbs.<rubrica> '
+        'continuam a ler, mas estes grupos já não são listados. Desligue só quando os leitores mudarem para os '
+        'temas.',
+        'Con i temi dei bollettini i gruppi sono i temi. Attivo (predefinito): i vecchi abbonamenti bbs.<rubrica> '
+        'continuano a leggere, ma questi gruppi non sono più elencati. Disattivare solo quando i lettori sono '
+        'passati ai temi.',
+        'С темами бюллетеней группы - это темы. Вкл. (по умолчанию): старые подписки bbs.<рубрика> читаются '
+        'дальше, но эти группы больше не показываются. Выключайте, когда читатели перейдут на темы.',
+        'З темами бюлетенів групи - це теми. Увімк. (типово): старі підписки bbs.<рубрика> читаються далі, але ці '
+        'групи більше не показуються. Вимикайте, коли читачі перейдуть на теми.',
+        'Con temas de boletines, los grupos son los temas. Activado (por defecto): las suscripciones antiguas '
+        'bbs.<rúbrica> siguen leyendo, pero estos grupos ya no se listan. Desactivar solo cuando los lectores se '
+        'hayan pasado a los temas.',
+    ),
+    'mailsrv_nntp_subject_rubric': (
+        'Rubriek in onderwerp',
+        'Rubrique dans le sujet',
+        'Rubrika v předmětu',
+        'Rubryka w temacie',
+        'Rubrica no assunto',
+        'Rubrica nell\'oggetto',
+        'Рубрика в теме',
+        'Рубрика в темі',
+        'Rúbrica en el asunto',
+    ),
+    'mailsrv_tip_nntp_subject_rubric': (
+        'Met bulletin-thema\'s staat de rubriek voor het onderwerp: [AMSAT] Kepler, zo toont elke artikellijst '
+        'haar. Bij het posten valt ze weer weg.',
+        'Avec les thèmes de bulletins, la rubrique précède le sujet : [AMSAT] Kepler, ainsi chaque liste '
+        'd\'articles la montre. La publication la retire.',
+        'S tématy bulletinů stojí rubrika před předmětem: [AMSAT] Kepler, takže ji ukáže každý seznam článků. Při '
+        'odeslání zase zmizí.',
+        'Z tematami biuletynów rubryka stoi przed tematem: [AMSAT] Kepler, więc pokazuje ją każda lista '
+        'artykułów. Przy wysyłaniu znika.',
+        'Com temas de boletins, a rubrica fica antes do assunto: [AMSAT] Kepler, assim cada lista de artigos a '
+        'mostra. Ao publicar é removida.',
+        'Con i temi dei bollettini la rubrica sta prima dell\'oggetto: [AMSAT] Kepler, così ogni elenco di '
+        'articoli la mostra. Pubblicando viene tolta.',
+        'С темами бюллетеней рубрика стоит перед темой письма: [AMSAT] Kepler, её видно в любом списке статей. '
+        'При отправке она убирается.',
+        'З темами бюлетенів рубрика стоїть перед темою листа: [AMSAT] Kepler, її видно в будь-якому списку '
+        'статей. Під час надсилання вона прибирається.',
+        'Con temas de boletines, la rúbrica va antes del asunto: [AMSAT] Kepler, así la muestra cada lista de '
+        'artículos. Al publicar se quita.',
     ),
     'mailsrv_hide_rubrics': (
         'Rubrieken weg:',

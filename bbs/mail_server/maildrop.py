@@ -13,6 +13,7 @@ PN mailbox of a call -> RFC 5322 messages for POP3 (doc/protokolle/bbs_pop3.md 2
 import base64
 import logging
 import os
+import re
 import secrets
 from datetime import datetime
 from email.header import Header
@@ -26,6 +27,22 @@ from cfg.logger_config import logger
 
 CRLF = '\r\n'
 SUBJECT_MAX = 200
+# PRIO 163 (bbs_nntp.md 2.3, SECURITY>BBS-101 MUSS 1): Keywords and '[RUBRIC] ' only of a rubric of this form;
+# a stored rubric of another form (old data) gives neither
+RUBRIC_RE = re.compile(r'[A-Z0-9]{1,8}\Z')
+
+
+def news_rubric(value) -> str:
+    """ the rubric of a bulletin for Keywords / the subject prefix, '' if it is not of the form [A-Z0-9]{1,8} """
+    text = value if isinstance(value, str) else ''
+    return text if RUBRIC_RE.match(text) else ''
+
+
+def news_subject(subject, rubric, prefix: bool) -> str:
+    """ the subject of an NNTP article: '[RUBRIC] ' before it in a theme group (switch subject_rubric) """
+    text = clean(subject, SUBJECT_MAX)
+    rubric = news_rubric(rubric)
+    return f'[{rubric}] {text}' if prefix and rubric else text
 BOUNDARY_BYTES = 12                     # random part of the MIME boundary (24 hex digits)
 ADDR_MAX = 120
 PATH_MAX = 998
@@ -240,10 +257,16 @@ def _envelope(row, own_call: str, own_bbs: str, news) -> tuple:
     head.append(header_line('From', from_value(row[C_FROM], row[C_FROM_BBS])))
     if not news:
         head.append(header_line('To', f'{addr_part(row[C_TO], 12) or "UNKNOWN"} <{receiver}>'))
-    head.append(header_line('Subject', clean(row[C_SUBJECT], SUBJECT_MAX)))
+    if news:
+        head.append(header_line('Subject', news_subject(row[C_SUBJECT], row[C_TO], bool(news.get('prefix')))))
+    else:
+        head.append(header_line('Subject', clean(row[C_SUBJECT], SUBJECT_MAX)))
     dist = news_dist(row[C_TO_BBS]) if news else ''
     if dist:
         head.append(f'Distribution: {dist}')
+    keywords = news_rubric(row[C_TO]) if news else ''
+    if keywords:
+        head.append(f'Keywords: {keywords}')       # RFC 5536 3.2.12, always (PRIO 163)
     head.append('MIME-Version: 1.0')
     extra = [header_line('X-BBS-BID', bid or f'M{msg_id}')]
     if news:

@@ -216,6 +216,14 @@ class Assignment:
         """ True if a theme matches rubric (False also without themes) """
         return self._hit(rubric)[1] if self.on else False
 
+    def exact_rubrics(self, theme_id) -> list:
+        """ the exact rubrics (also of @LOCAL) that end in this theme, sorted - an earlier theme that takes one by a
+            prefix keeps it (the POST rule of bbs_nntp.md 10.2: one exact rubric is the rubric of the theme) """
+        n = self._order.get(str(theme_id or '').upper())
+        if n is None:
+            return []
+        return sorted(r for r, k in self._exact.items() if k == n and self._index(r) == n)
+
     def theme(self, theme_id) -> dict:
         n = self._order.get(str(theme_id or '').upper())
         return self.themes[n] if n is not None else {}

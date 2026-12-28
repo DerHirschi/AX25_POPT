@@ -87,6 +87,9 @@ def getNew_nntp_cfg() -> dict:
         'group_case':   'lower',
         'hide_rubrics': [],
         'allow_post':   False,          # R70 (N176): POST of bulletins through mail_submit, off by default
+        # PRIO 163 (bulletin themes, bbs_nntp.md 3.3): only with themes set up
+        'rubric_alias':   True,         # the old groups bbs.<rubric> stay readable (not listed)
+        'subject_rubric': True,         # '[RUBRIC] ' before the subject in a theme group
     }
     cfg.update({key: value[0] for key, value in NNTP_NUMBERS.items()})
     return cfg
@@ -163,6 +166,9 @@ def normalize_nntp_cfg(raw) -> dict:
     if raw.get('group_case') in GROUP_CASES:
         result['group_case'] = raw['group_case']
     result['allow_post'] = raw.get('allow_post') is True
+    for key in ('rubric_alias', 'subject_rubric'):
+        if isinstance(raw.get(key), bool):
+            result[key] = raw[key]
     hide = raw.get('hide_rubrics')
     if isinstance(hide, (list, tuple)):
         result['hide_rubrics'] = hide_list(hide)
@@ -277,8 +283,9 @@ def check_nntp(form: dict, other: dict = None) -> list:
         errors.append(['group_prefix', 'mailsrv_err_prefix'])
     if 'group_case' in form and form['group_case'] not in GROUP_CASES:
         errors.append(['group_case', 'mailsrv_err_case'])
-    if 'allow_post' in form and not isinstance(form['allow_post'], bool):
-        errors.append(['allow_post', 'mailsrv_err_bool'])
+    for key in ('allow_post', 'rubric_alias', 'subject_rubric'):
+        if key in form and not isinstance(form[key], bool):
+            errors.append([key, 'mailsrv_err_bool'])
     hide = form.get('hide_rubrics', [])
     if not isinstance(hide, (list, tuple)) or len(hide) > HIDE_MAX or not all(rubric_ok(h) for h in hide):
         errors.append(['hide_rubrics', 'mailsrv_err_rubrics'])

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | step 1 built (R80): config, check, factory themes, assignment, unassigned rubrics and their warning. Import (step 2), CLI `LT` (3), NNTP groups (4, `bbs_nntp.md` 3.3), theme dialog and message center tree (5) follow |
+| Status | built (R80): step 1 config, check, factory themes, assignment, unassigned rubrics and their warning; step 3 CLI `LT`; step 4 NNTP theme groups (`bbs_nntp.md` 2.3, 3.3a, 10). Import (step 2), theme dialog and message center tree (5) follow |
 | Decisions | KOORDINATION>BBS-210/211/212 (user 28.12.), sketch `DEV-BBS/planung/SKIZZE_P163_THEMEN.md` |
 | Code | `bbs/bbs_themes.py` (pure: `norm`, `factory`, `Assignment`, `Unassigned`), `bbs/bbs_cfg_check.check_themes`, K1 `bbs/bbs_cfg_compat.NEW_KEYS['bl_themes']`, `BBS.get_themes` / `get_themes_unassigned` / `_themes_task` |
 | Tests | `tests/test_bbs_themes_p163.py` |
@@ -76,7 +76,16 @@ names as a start, not taken from any live box (`bbs_themes.FACTORY`).
 - A rubric that gets a theme, or has no bulletin left, leaves the list; it is warned about again if it comes back
   without a theme. Themes switched off: the list is emptied, the next switching on is a summary again.
 
-## 4. Remote GUI, security
+## 4. CLI `LT` and NNTP
+
+- `LT [<no>|<id>|ALL]` (user command, rights like `LB`): per theme the number of bulletins and its rubrics, the
+  default theme marked `*`; `LT <no>|<id>` the rubrics of one theme with their counts; `ALL` also the themes
+  without bulletins. 7-bit, 79 columns. Without themes it lists all rubrics.
+- NNTP: the themes are the groups (`bbs_nntp.md` 3.3a): `bbs.<theme id>`, the rubric in `Keywords` and before the
+  subject, old rubric groups as aliases, the rubric of a POST from `Keywords`, the answered article or the one
+  exact rubric of the theme (`bbs_nntp.md` 10).
+
+## 5. Remote GUI, security
 
 Themes are data of the BBS config: read and written with the settings (`bbs.cfg_apply`), admin. No file path of
 the core's computer, no secret, entries are prefixes only (no costly pattern). The import (step 2) takes the file
