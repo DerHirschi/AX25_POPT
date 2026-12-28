@@ -77,18 +77,19 @@ class TestStatisticsRowMenu(unittest.TestCase):
         self.assertNotIn(sm, self._labels(bare.tree.menu.lines('0', 'call')))
 
     def test_window_actions(self):
-        filters, opened = [], []
+        filters, opened, userdb = [], [], []
         root_win = SimpleNamespace(
             mon_filter=SimpleNamespace(to_config=lambda: {}),
             set_mon_filter=lambda cfg: filters.append(cfg),
-            toplevel_manager=SimpleNamespace(open_station_monitor=lambda call: opened.append(call)))
+            toplevel_manager=SimpleNamespace(open_station_monitor=lambda call: opened.append(call),
+                                             open_user_db_win=lambda ent_key='': userdb.append(ent_key)))
         fake = SimpleNamespace(_root_win=root_win)
         fake._filter_only_call = lambda call: StatWindow._filter_only_call(fake, call)
         actions = StatWindow._call_actions(fake)
-        self.assertEqual([k for k, _cb in actions], ['rm_filter_call', 'sm_menu'])
+        self.assertEqual([k for k, _cb in actions], ['rm_filter_call', 'sm_menu', 'rm_open_userdb'])   # PRIO 149
         for _k, cb in actions:
             cb('md1abc-7*')
-        self.assertEqual(opened, ['MD1ABC-7'])
+        self.assertEqual((opened, userdb), (['MD1ABC-7'], ['MD1ABC-7']))
         self.assertEqual(filters[0]['calls']['patterns'], ['MD1ABC-7'])
         self.assertTrue(filters[0]['enabled'])
         self.assertEqual(StatWindow._call_actions(SimpleNamespace(_root_win=SimpleNamespace())), [])

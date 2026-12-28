@@ -598,7 +598,7 @@ class TablePanel(ttk.Frame):
                 return values.get('#iid') != 'total'
             entries = [('action', key, callback, self.call_column, not_total) for key, callback in call_actions]
             self.tree.menu = RowMenu(self.tree.tree, entries + [('sep',), ('copy_rows', 'rm_copy_rows')],
-                                     lambda key: get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key)
+                                     lambda key: get(key) if key.startswith(('rt_', 'rm_', 'sm_', 'cm_')) else key)
         else:
             self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
 

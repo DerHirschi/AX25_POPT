@@ -10,6 +10,7 @@ from fnc.str_fnc import get_time_delta, get_kb_str_fm_bytes, get_strTab
 from gui.guiMH.mh_facade import ConnHistSource
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
 from gui.gui_classes.table_models import connect_rows, side_mh_rows, trace_rows
 from gui.schema.frame import SystemSchemaFrame
@@ -207,8 +208,10 @@ class SideTabbedFrame:
 
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
         # RM2: right-click menu without selecting (selecting a row opens the connect dialog)
-        self._mh_menu = RowMenu(self._tree, (
-            ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
+        # PRIO 149: the call menu (connect prefilled, route in the route audit) in front
+        self._mh_menu = RowMenu(self._tree, tuple(call_menu.call_entries(
+            self._root_class, 'mh_call', ('connect', 'route'), port_column='mh_port')) + (
+            ('sep',), ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
             ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call'),
             station_monitor_entry(self._root_class, 'mh_call'), remote_gpio_entry(self._root_class, 'mh_call')),
             self._getTabStr)
