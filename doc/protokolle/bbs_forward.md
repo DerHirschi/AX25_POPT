@@ -401,6 +401,10 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
   (`DL`), a held mail of the regular forward, a BID only in the BID table. The passive forward itself never takes a
   second copy (`is_bid_in_db`). Code: `BBS.passive_held_copy`, `BBS.replace_passive_copy`,
   `BBSConnection._bid_wanted`; tests `tests/test_bbs_passive_held_original_p121.py`.
+- **Held mail in the message center** (PRIO 121, R78): the read facade gives a held mail in the shape of the other
+  folders (`msg`, `from_call`/`to_call`, `rx_time`), the hold fields stay. Before, the text (`body` of
+  `BBSHold.view`) never reached the preview. Code `bbs_center_facade._hold_item`; test
+  `tests/test_bbs_center_hold_text_p121.py`.
 - **Load:** port threads only copy frames into a bounded queue. The work is done in the BBS cycle (every 2 s).
 - **Counters:** the GUI (menu PMS/BBS > BBS settings > Passive forward) shows the totals "taken over" and "dropped"
   (`bbs_pf_stats` from `PassiveForward.stats()`, counters `rx_*` and `drop_*`). Single reasons are only in the

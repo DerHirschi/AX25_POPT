@@ -144,6 +144,21 @@ def _row(fields, row, **extra) -> dict:
     return ret
 
 
+
+def _hold_item(entry) -> dict:
+    """ a BBSHold list entry / view() -> the shape of the other folders, the hold fields kept. PRIO 121: the center
+        reads the text from 'msg', the head from 'from_call'/'to_call' and a time field; view() names them 'body',
+        'frm'/'to' and 'rx_ts' (epoch), so a held mail showed no text, no addresses and no time. """
+    item = {k: _copy(v) for k, v in dict(entry).items()}
+    item.setdefault('from_call', item.get('frm'))
+    item.setdefault('to_call', item.get('to'))
+    if item.get('rx_ts') is not None:
+        item.setdefault('rx_time', item['rx_ts'])
+    if 'body' in item:
+        item.setdefault('msg', item['body'])
+    item['folder'] = 'hold'
+    return item
+
 class BbsCenterRead:
     """ get_bbs: function returning the running BBS or None. own_calls: function returning the local sysop calls
         (default: the station configs with the SYSOP CLI, like the old MSG center). """
@@ -383,11 +398,7 @@ class BbsCenterRead:
     def _hold_rows(self) -> list:
         out = []
         for entry in list(self._bbs().get_hold().list(SCAN_MAX) or []):
-            item = {k: _copy(v) for k, v in dict(entry).items()}
-            item.setdefault('from_call', item.get('frm'))
-            item.setdefault('to_call', item.get('to'))
-            item['folder'] = 'hold'
-            out.append(item)
+            out.append(_hold_item(entry))
         return out
 
     def _trash_rows(self) -> list:
@@ -454,9 +465,9 @@ class BbsCenterRead:
             if not bid:
                 return None
             if folder == 'hold':
-                data = bbs.get_hold().view(bid) or {}
-            else:
-                data = bbs.get_pn_msg_fm_BID(bid) or bbs.get_out_msg_fm_BID(bid) or {}
+                data = bbs.get_hold().view(bid)
+                return _hold_item(data) if data else None
+            data = bbs.get_pn_msg_fm_BID(bid) or bbs.get_out_msg_fm_BID(bid) or {}
             return dict({k: _copy(v) for k, v in data.items()}, folder=folder) if data else None
         if folder == 'trash':
             if not isinstance(key, tuple) or len(key) != 2 or key[1] not in ('IN', 'OUT'):
