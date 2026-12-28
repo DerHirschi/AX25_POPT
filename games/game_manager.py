@@ -16,7 +16,7 @@ import threading
 import time
 
 from games.game_base import ALL, VIEW, GameError, parse_words, render
-from games.lobby import Lobby
+from games.lobby import Lobby, chat_text
 from games.registry import find_game, game_list
 
 WAIT  = 'wait'
@@ -33,6 +33,7 @@ TXT = {
     'st_run':        ('laeuft', 'running'),
     'st_over':       ('beendet', 'finished'),
     'no_game':       ('Unbekanntes Spiel: {0}', 'Unknown game: {0}'),
+    'too_many_tables': ('Alle {0} Tische sind belegt, bitte spaeter.', 'All {0} tables are in use, please try later.'),
     'no_table':      ('Tisch {0} gibt es nicht.', 'There is no table {0}.'),
     'table_full':    ('Tisch {0} ist voll oder laeuft schon.', 'Table {0} is full or already running.'),
     'already':       ('Du sitzt schon an Tisch {0}. EXIT dort zuerst.', 'You are at table {0} already. EXIT there first.'),
@@ -215,6 +216,9 @@ class GameManager:
                 return False
             if len(self.tables) >= self.MAX_TABLES:
                 self._tick_locked(force=True)
+                if len(self.tables) >= self.MAX_TABLES:    # S12: still full after cleaning up: no 51st table
+                    self._say(link, 'too_many_tables', self.MAX_TABLES)
+                    return False
             tid = 1
             while tid in self.tables:
                 tid += 1
@@ -360,6 +364,8 @@ class GameManager:
                 return
             if line.startswith("'") or cmd == 'SAY':
                 text = line[1:].strip() if line.startswith("'") else ' '.join(args)
+                # S13: no control characters (BEL, ESC ...) to the other players, as in the lobby chat
+                text = chat_text(text) if text else ''
                 if text:
                     for lk in self._links(tb, exclude=link):
                         self._say(lk, 'chat', link.call, text[:200])
