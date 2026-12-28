@@ -58,11 +58,18 @@ limit lower).
 --web-remote-system): only then may a remote admin start programs and use
 files and paths of this computer, with the rights of PoPT, also files with
 password hashes and keys. Switch it on only when needed.
-The remote GUI shows passwords and addresses masked (***). An admin reads
-them with "Show", at most 30 times per hour; each one is in the audit. With
-"Ask for the password again" on (default off, --web-step-up) the remote GUI
-asks for the password once more there and for delicate commands; that holds
-10 minutes per login.
+The remote GUI shows passwords and addresses masked (***) to viewer and
+operator. An admin sees everything as at this computer when the connection
+has TLS or comes from this computer (or "secrets without TLS" is on);
+otherwise the admin reads a value with "Show", at most 30 times per hour,
+and each one is in the audit. Password hashes and keys always stay ***.
+With "Ask for the password again" on (default off, --web-step-up) the remote
+GUI asks for the password once more for "Show" and delicate commands; that
+holds 10 minutes per login, also for the admin's plain view. After that the
+values are masked again until the password is entered anew.
+Very large answers: long lists (MH, paths) come in pages, the remote GUI
+loads them one after the other. If an answer is too large all the same, it
+reports "result too large" with the size; the connection stays.
 Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
 This switch never releases the Linux console over PRP admin: it is

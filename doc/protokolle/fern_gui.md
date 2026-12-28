@@ -194,6 +194,12 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   - An older core without the field (or a value that is no list): the NetClient keeps `query_names = None`, and
     `has_query` falls back to the GUI process's own table, as before R71. Entries that are no strings are dropped.
 
+- `commands` (PRIO 137, R75, 84205622c): the command names the login may send, built like `queries`
+  (`commands.names_for`: role, `local_only`, `CORE_ONLY`). The remote GUI's own process knows only the base command
+  table; `NetClient.call_async` / `query_async` take a name of these lists, and `ui_access` / `core_link` send no
+  command the login does not offer (no locally refused `'(unregistered)'` call, no repeated refused sending such as
+  `notify.popup_take` every second). An older core without the field: as for `queries`.
+
 - `remote_system` (R71, KOORDINATION>WEB-32): the switch `web.gui.remote_system` of the station now (exactly
   `true` or `false`; an error reads as `false`). Each events answer carries it again (§6.1): the switch is set
   only at the core's computer and may change during a login.
@@ -635,6 +641,18 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 | `Refused` | 403 | Origin header, host not on the list |
 | `Unavailable` | 503 | listener closing, "remote off", core shutting down |
 
+- **Answers over the wire limit** (TW-P147-1, R75, 8470e313a; `core/ui_port/net/size_guard.py`): one wire message
+  is at most `wire.MAX_TEXT_BYTES` (256 KiB), the client takes nothing larger. An answer to a query, a command, the
+  login or the logout over it goes out as `JobFailed` with the text `<name>: result too large (<n> bytes, at most
+  <max>)`; the connection stays, one throttled WARNING per way and name in the core's log. The event stream sends at
+  most `EVENTS_BYTES` (256 KiB − 32 KiB) of events per answer, the rest with the next request; one event alone over
+  it is replaced: a `job_done` by a failed `job_done` with that reason, any other event by `resync`.
+- **Pages of big lists** (TW-P147-1; `ax25/ax25_util/mh_ui_port.py`): `mh.list`, `mh.by_port` and `mh.paths`
+  answer `{'total', 'offset', 'rows', 'next'}` with at most `LIST_MAX` (1000) rows and at most `PAGE_BYTES`
+  (`queries.RESULT_MAX_BYTES` 192 KiB − 4 KiB) in the wire form. `next` is the offset of the following page, `None`
+  at the end; a page cut by bytes is shorter than the limit, the client reads on from `next` (the first row always
+  comes, so `next` moves). Page 0 sorts anew; the following pages of the same order within 10 s
+  (`ORDER_KEEP_S`) keep that order, so one read of all pages shows no station twice or not at all.
 - **Errors mean refused** (MUSS 4): if the role check, the token check, `sections_for`, Security `allow` or any other
   check raises, the request is refused, logged throttled, never let through. One test per path with a raising stub.
 - Error texts for the net never carry paths, stack traces, passwords or tokens.
@@ -696,6 +714,24 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     the core's computer (`secret_gate.NOTICE_ENTRIES`); the stored key stays unreadable (`udbsync.link`: `key_set`
     only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener).
     Without reveal nothing changed. Local clients: no gate, no audit.
+  - **A remote admin on a safe transport sees answers plain** (PRIO 137, R75, user decision 28.12.; 5d9a3ccc7,
+    f3c33956d; `secret_gate.standing`). The reveal above stays for viewer/operator and for `secret_result` entries;
+    for an admin login the core sends queries, command results, snapshots and events like the local GUI, without a
+    reveal, when the login's transport may carry secrets (`ClientRecord.plain` = `GuiApi._transport_plain`, read
+    at each answer):
+    - TLS or loopback; or the local switch N201 "show secrets without TLS" (`web.gui.secrets_plain`, default off,
+      only exactly `true` counts) on. Switching it off during a login redacts again at once.
+    - Values under `leaks.NEVER_READ` (hashes, key material) stay `'***'` all the same.
+    - With `gui.step_up` on only while the login's step-up window (10 min) runs; without it, or once it ends,
+      redacted at once. A switch that cannot be read counts as on (fail-closed).
+    - Such an answer carries the mark `'secret': true` like a revealed one (a synchronous value, snapshot, async
+      `value`; `GuiApi._shown_plain`): the client keeps it in no cache and no log.
+    - Audit: one line `secret_plain_session` per login when plain goes on (at the login, or when N201 is switched
+      on during it), never per answer; the reveal brake (30 per hour) does not count these.
+    - Below admin, local, or an error in the decision: `None`, the normal redact (fail-closed).
+  - **The GUI readers take redacted values** (PRIO 137, 84205622c): a decoder that gets `'***'` where it expects a
+    number or an address (monitor `axip`, schema host, routing IP) leaves the field out or shows the mark - never a
+    traceback. Rule for every new reader of the remote GUI: a redacted value is a valid input.
 - **Remote admin: `core_only`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §4/§5, SECURITY>CORE-70, RECHTE>CORE-9..11;
   `core/ui_port/net_admin.py`, one table, changed only with DEV-Security). `local_only` means for `net`:
   - `viewer`/`operator`: shut, as before (the allow-list is the `local_only=False` names).

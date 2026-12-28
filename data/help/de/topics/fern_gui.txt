@@ -61,11 +61,18 @@ kleiner).
 --web-remote-system): erst damit darf ein Fern-admin Programme starten und
 Dateien und Pfade dieses Rechners nutzen, mit den Rechten von PoPT, auch
 Dateien mit Passwort-Hashes und Schlüsseln. Nur einschalten, wenn nötig.
-Passwörter und Adressen zeigt die Fern-GUI verdeckt (***). Ein admin liest
-sie mit „Anzeigen“, höchstens 30 Mal je Stunde; jedes Anzeigen steht im
-Audit. Ist „Passwort erneut abfragen“ an (ab Werk aus, --web-step-up), fragt
-die Fern-GUI dabei und bei heiklen Befehlen das Passwort noch einmal; das
-gilt 10 Minuten je Anmeldung.
+Passwörter und Adressen zeigt die Fern-GUI viewer und operator verdeckt
+(***). Ein admin sieht alles wie hier am Rechner, wenn die Verbindung TLS hat
+oder von diesem Rechner kommt (oder „Geheimnisse ohne TLS“ an ist); sonst
+liest er einen Wert mit „Anzeigen“, höchstens 30 Mal je Stunde, und jedes
+Anzeigen steht im Audit. Passwort-Hashes und Schlüssel bleiben immer ***.
+Ist „Passwort erneut abfragen“ an (ab Werk aus, --web-step-up), fragt die
+Fern-GUI beim Anzeigen und bei heiklen Befehlen das Passwort noch einmal;
+das gilt 10 Minuten je Anmeldung, auch für die Klartext-Ansicht des admin.
+Danach sind die Werte wieder verdeckt, bis man das Passwort neu eingibt.
+Sehr große Antworten: Lange Listen (MH, Pfade) kommen seitenweise, die
+Fern-GUI lädt die Seiten nacheinander. Ist eine Antwort trotzdem zu groß,
+meldet sie „result too large“ mit der Größe; die Verbindung bleibt.
 Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
 anderen Anmeldungen desselben Kontos enden dann.
 Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie
