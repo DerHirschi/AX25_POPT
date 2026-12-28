@@ -345,6 +345,17 @@ class TestViews(Env):
         view = self.body(resp)['view']
         self.assertEqual((view['total'], view['offset'], len(view['rows']), view['more']), (450, 400, 50, False))
 
+    def test_page_cut_by_bytes(self):
+        # TW-P147-1: mh.list gives a page shorter than its limit and 'next'; None at the end
+        fnc = FORMATS['mh.list']
+        rows = [{'call': 'MD%dAA' % i} for i in range(70)]
+        cut = fnc({'total': 1000, 'offset': 200, 'next': 270, 'rows': rows}, 200)
+        self.assertEqual((cut['offset'], len(cut['rows']), cut['more'], cut['page']), (200, 70, True, PAGE_ROWS))
+        last = fnc({'total': 1000, 'offset': 930, 'next': None, 'rows': rows}, 930)
+        self.assertFalse(last['more'])
+        old = fnc({'total': 1000, 'offset': 0, 'rows': rows}, 0)        # a core before TW-P147-1: no next
+        self.assertTrue(old['more'])
+
     def test_auto_view_shapes(self):
         from web.sys_views import areas as view_areas
         fnc = FORMATS['udbsync.partners']

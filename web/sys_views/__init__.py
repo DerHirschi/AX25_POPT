@@ -67,10 +67,12 @@ def rows_of(value) -> list:
     return []
 
 
-def table(value, cols, offset: int = 0, total=None, conv=None) -> dict:
+def table(value, cols, offset: int = 0, total=None, conv=None, nxt=-1) -> dict:
     """ cols: ((key, title, kind), ...); a row that is no dict gives one cell per column with '?'. total given:
     value is already the page from offset (a query that pages itself). conv(row) -> row: applied to the rows of
-    the page only (P147: a big table is not converted as a whole) """
+    the page only (P147: a big table is not converted as a whole). nxt: the 'next' of a query that pages itself
+    (TW-P147-1: a page cut by bytes is shorter than its limit; None: the last page); page: the rows a page has at
+    most - the page goes back by it, not by the length of a cut page """
     rows = rows_of(value)
 
     def one(row):
@@ -82,12 +84,13 @@ def table(value, cols, offset: int = 0, total=None, conv=None) -> dict:
     if total is not None:
         page = rows[:PAGE_ROWS]
         total = total if type(total) is int and total >= offset + len(page) else offset + len(page)
+        more = offset + len(page) < total if nxt == -1 else (type(nxt) is int and nxt > offset)
         return {'cols': [title for _key, title, _kind in cols], 'rows': [one(row) for row in page],
-                'total': total, 'offset': offset, 'more': offset + len(page) < total}
+                'total': total, 'offset': offset, 'more': more, 'page': PAGE_ROWS}
     page = rows[offset:offset + PAGE_ROWS]
     out = [one(row) for row in page]
     return {'cols': [title for _key, title, _kind in cols], 'rows': out, 'total': len(rows), 'offset': offset,
-            'more': offset + len(page) < len(rows)}
+            'more': offset + len(page) < len(rows), 'page': PAGE_ROWS}
 
 
 def _row_cells(row, cols) -> list:
@@ -184,7 +187,8 @@ def rows_view(name, cols, path=(), keys=None, key=None, paged=False):
             head = pick(value, path[:-1]) if path else value
             head = head if isinstance(head, dict) else {}
             got = head.get('offset', offset)
-            return table(rows, cols, got if type(got) is int else offset, head.get('total'), conv)
+            return table(rows, cols, got if type(got) is int else offset, head.get('total'), conv,
+                         head.get('next', -1))
         return table(rows, cols, offset, conv=conv)
     fmt(name)(fnc)
     if paged:

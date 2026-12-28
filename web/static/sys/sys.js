@@ -691,7 +691,7 @@
     if (t.offset > 0) {
       const back = el('button', 'zurück', 'link');
       back.type = 'button';
-      back.addEventListener('click', function () { uiOffset[name] = Math.max(t.offset - t.rows.length, 0); loadUi(); });
+      back.addEventListener('click', function () { uiOffset[name] = Math.max(t.offset - (t.page || t.rows.length), 0); loadUi(); });
       foot.appendChild(back);
     }
     if (t.more) {
