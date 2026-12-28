@@ -167,7 +167,9 @@ class TestCenter(_Base):
         win = self.open()
         menu = getattr(win._list, _ATTR)
         actions = [e for e in menu._entries if e[0] == 'action']
-        self.assertEqual([e[1] for e in actions], ['mc_ab_add_sender'])              # N5: no send, no delete
+        # N5: no send, no delete; PRIO 114 adds only what keeps the mail (file, template) and the folder's all read
+        self.assertEqual([e[1] for e in actions], ['mc_ab_add_sender', 'mc_rm_save_file', 'mc_rm_save_template',
+                                                   'mc_all_read'])
 
     def test_open_book_once(self):
         win = self.open()

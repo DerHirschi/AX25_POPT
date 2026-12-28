@@ -27,7 +27,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
-from gui.guiMain.ui_access import core_call, core_call_then, has_query, mirror_of
+from gui.guiMain.ui_access import core_call, core_call_then, core_query_then, has_query, mirror_of, remote
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -91,6 +91,7 @@ TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'm
 # only the PNs to the sysop calls, as the old center's PMS tab)
 ALL_READ_FOLDERS = fm.NEW_COUNTS
 ALL_READ_COMMAND = 'bbs.msg_all_read'
+TEMPLATE_QUERY = 'bbs.template_save'    # PRIO 114: a mail of the list as template (as the compose window saves one)
 WHY_FOLDERS = ('fwd_q', 'bbs_pn', 'bbs_bl')     # stage B: route_why for a mail on its way (not a held one)
 COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
 # these change data: they need DEV-BBS' write facade (gui/msgcenter/write_model)
@@ -120,6 +121,26 @@ def row_values(row: dict, no_time: str = '') -> tuple:
     return (STAR if row.get('important') else '', NEW_MARK if row.get('new') else '', row.get('bid', ''),
             row.get('from', ''), row.get('to', ''), row.get('typ', ''), row.get('subject', ''),
             fmt_time(row) or no_time, fmt_size(row.get('size')))
+
+
+def mail_file_text(mail: dict, tr, folder: str = '') -> str:
+    """ PRIO 114: a mail as a text file - its head (from, to, date, subject, BID), an empty line, the text as the
+        preview shows it. tr: string key -> text """
+    row = dm.row_of(mail, folder)
+    head = [f"{tr('mc_c_from')}: {row['from']}", f"{tr('mc_c_to')}: {row['to']}",
+            f"{tr('mc_c_date')}: {fmt_time(row)}", f"{tr('mc_c_subject')}: {row['subject']}"]
+    if row.get('bid'):
+        head.append(f"{tr('mc_c_bid')}: {row['bid']}")
+    return '\n'.join(head) + '\n\n' + MessageCenter.preview_text(mail)
+
+
+def template_from_mail(mail: dict, own_call: str) -> dict:
+    """ PRIO 114: the row of bbs.template_save for a mail of the list - sender the own PMS call, subject and text
+        as they are (without the box's footer); a bulletin keeps its address (rubric@distribution), a PN none
+        (its addressee was one person) """
+    msg = compose_msg(fm.A_FROM_TEMPLATE, mail)
+    to_field = '' if msg['typ'] != 'B' else msg['to_call'] + (f"@{msg['to_bbs']}" if msg['to_bbs'] else '')
+    return cm.template_row(own_call, to_field, msg['typ'], msg['subject'], msg['msg'])
 
 
 def quote_cfg(owner=None) -> dict:
@@ -386,7 +407,16 @@ class MessageCenter(PoPTToplevel):
         self._list.bind('<Configure>', self._sash_layout, add='+')
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
         # N5: the row menu only opens or files away, it never sends or deletes
-        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from')], self._getTabStr)
+        # PRIO 114 (user): save the mail as file or template, all read - open or file away only (N5)
+        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from'), ('sep',),
+                             ('action', 'mc_rm_save_file', self.save_mail_file, '#iid'),
+                             ('action', 'mc_rm_save_template', self.save_as_template, '#iid',
+                              lambda _v: self.can_save_template(), lambda _v: self.can_save_template(True)),
+                             ('sep',),
+                             ('action', 'mc_all_read', lambda _v: self.mark_all_read(fm.folder_of(self._item)),
+                              '#iid', lambda _v: self.can_all_read(fm.folder_of(self._item)),
+                              lambda _v: fm.folder_of(self._item) in ALL_READ_FOLDERS)],
+                self._getTabStr)
         self._tips.append(CellTip(self._list, self.cell_tip))
         right.add(top, weight=2)
         bottom = ttk.Frame(right)
@@ -655,8 +685,10 @@ class MessageCenter(PoPTToplevel):
     def can_all_read(self, folder: str) -> bool:
         """ 'mark all as read' for this folder: an incoming one with new mail, and DEV-BBS' command is there """
         from core.ui_port.commands import COMMANDS
-        return (self._port and folder in ALL_READ_FOLDERS and ALL_READ_COMMAND in COMMANDS
-                and bool(self._new_counts.get(folder)))
+        # PRIO 114: the remote GUI's process has no BBS module, its own table lacks the command - the login's
+        # bbs.msg_list (self._port) says the box is there; the core decides anyway
+        known = ALL_READ_COMMAND in COMMANDS or remote(self._root_win)
+        return bool(self._port and folder in ALL_READ_FOLDERS and known and self._new_counts.get(folder))
 
     def _tree_popup(self, event):
         folder = self._tree.identify_row(event.y)
@@ -682,6 +714,63 @@ class MessageCenter(PoPTToplevel):
                 return 0
         return core_call_then(self._root_win, ALL_READ_COMMAND,
                               lambda ok, error: self._write_done((ok, error or ''), None), folder=folder)
+
+    # ------------------------------------------------------------------ PRIO 114: save as file / template
+    def _row_of_iid(self, iid):
+        try:
+            return self._rows[int(iid)]
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _read_row(self, iid, then):
+        """ the mail of a list row (the right click does not change the selection): then(mail) in the Tk thread;
+            no mail: the reason in the status line """
+        row = self._row_of_iid(iid)
+        if row is None:
+            return False
+
+        def done(mail, error):
+            if self._closing or not self.winfo_exists():
+                return
+            if error is not None or not isinstance(mail, dict):
+                self._status.configure(text=self._no_data(error))
+                return
+            then(mail)
+        self._read('read', fm.folder_of(self._item), dm.key_of(self._item, row), on_done=done)
+        return True
+
+    def save_mail_file(self, iid) -> bool:
+        """ row menu 'save mail': the mail as text file on this computer (the remote GUI's: where its user sits) """
+        from gui.guiMsgBoxes import save_file_dialog
+        folder = self._item
+        return self._read_row(iid, lambda mail: save_file_dialog(mail_file_text(mail, self._getTabStr, folder), self))
+
+    def can_save_template(self, shown_only: bool = False) -> bool:
+        """ 'save as template': not in the templates themselves; greyed without bbs.template_save for this login """
+        if fm.folder_of(self._item) == 'templates':
+            return False
+        return shown_only or has_query(TEMPLATE_QUERY)
+
+    def save_as_template(self, iid) -> bool:
+        """ row menu 'save as template': DEV-BBS' bbs.template_save (as the compose window's button), sender the
+            own PMS call; the status line says how it went """
+        if not self.can_save_template():
+            return False
+
+        def saved(ok, error='', _result=None):
+            if self._closing or not self.winfo_exists():
+                return
+            self._status.configure(text=self._getTabStr('mc_template_saved') if ok else
+                                   f"{self._getTabStr('mc_rm_template_failed')} {error or ''}".strip())
+
+        def save(mail):
+            own = self._own_call()
+            if not own:
+                self._status.configure(text=self._getTabStr('mc_rm_template_no_call'))
+                return
+            if not core_query_then(self._root_win, TEMPLATE_QUERY, saved, row=template_from_mail(mail, own), mid=0):
+                saved(False, self._getTabStr('mc_no_answer'))
+        return self._read_row(iid, save)
 
     def _all_tree_ids(self, parent=''):
         out = []
