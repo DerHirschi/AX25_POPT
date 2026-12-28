@@ -7,7 +7,7 @@
 # Usage:  ./update_popt.sh [master|ai-dev]      (without an argument it asks)
 #
 # Order (nothing is changed before git has succeeded):
-#   1. checks (PoPT not running, git repository, no local changes in tracked files, Python >= 3.10)
+#   1. checks (PoPT not running, git repository, no local changes in tracked files, Python >= 3.8)
 #   2. backup of the user data in data/ -> backups/popt_data_<time>.tgz (mode 600, the last 5 are kept);
 #      data/help, data/image and data/sound come from git and are not in it (own files there neither,
 #      git does not delete them)
@@ -68,11 +68,30 @@ main() {
         git status --short --untracked-files=no
         exit 1
     fi
-    if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
-        t "❌ Python 3.10 or newer is required (found: $(python3 -V 2>&1 || echo none))." \
-          "❌ Python 3.10 oder neuer wird benötigt (gefunden: $(python3 -V 2>&1 || echo keins))."
+    if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' 2>/dev/null; then
+        t "❌ Python 3.8 or newer is required (found: $(python3 -V 2>&1 || echo none))." \
+          "❌ Python 3.8 oder neuer wird benötigt (gefunden: $(python3 -V 2>&1 || echo keins))."
         exit 1
     fi
+    if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+        t "⚠️ $(python3 -V): works, 3.10 or newer is recommended." "⚠️ $(python3 -V): läuft, empfohlen ist 3.10 oder neuer."
+    fi
+
+    # PRIO 166: variant and branch of install_popt.sh - read line by line, never sourced, fixed values only
+    local variant=full saved_branch="" line key val
+    if [ -f .popt_install ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            key="${line%%=*}"; val="${line#*=}"
+            case "$key=$val" in
+                POPT_VARIANT=full|POPT_VARIANT=core|POPT_VARIANT=gui) variant="$val" ;;
+                POPT_BRANCH=master|POPT_BRANCH=ai-dev) saved_branch="$val" ;;
+                ''|'#'*) ;;
+                *) t "⚠️ .popt_install: line ignored (unknown key or value)." "⚠️ .popt_install: Zeile ignoriert (unbekannter Schlüssel oder Wert)." ;;
+            esac
+        done < .popt_install
+    fi
+    local req=requirements.txt
+    case "$variant" in core) req=requirements-core.txt ;; gui) req=requirements-gui.txt ;; esac
 
     local branch="${1:-}"
     if [ -z "$branch" ]; then
@@ -80,8 +99,10 @@ main() {
         t "Which branch would you like to update to?" "Auf welchen Branch soll aktualisiert werden?"
         t "   1) master  (stable)" "   1) master  (stabil)"
         t "   2) ai-dev  (development)" "   2) ai-dev  (Entwicklung)"
-        ask "   [1/2]: "
-        case "$REPLY" in
+        local def=""
+        case "$saved_branch" in master) def=1 ;; ai-dev) def=2 ;; esac
+        ask "   [1/2${def:+, Enter = $def}]: "
+        case "${REPLY:-$def}" in
             1) branch=master ;;
             2) branch=ai-dev ;;
             *) t "❌ Invalid choice – nothing was changed." "❌ Ungültige Auswahl – es wurde nichts geändert."
@@ -141,6 +162,8 @@ main() {
       "✅ Code ist aktuell ($branch, $(git rev-parse --short HEAD))."
 
     # 4. Python packages -----------------------------------------------------------------------------
+    [ -f "$req" ] || req=requirements.txt       # an older version without the split files
+    t "📦 Packages: $req ($variant)" "📦 Pakete: $req ($variant)"
     local sys_ver venv_ver=""
     sys_ver="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
     if [ -x venv/bin/python ]; then
@@ -149,14 +172,14 @@ main() {
     if [ "$venv_ver" = "$sys_ver" ]; then
         t "📦 Updating the Python packages in venv ..." "📦 Aktualisiere die Python-Pakete im venv ..."
         venv/bin/python -m pip install --upgrade pip
-        venv/bin/python -m pip install --upgrade -r requirements.txt
+        venv/bin/python -m pip install --upgrade -r "$req"
     else
         t "📦 Building a new venv (Python ${venv_ver:-none} -> $sys_ver) ..." \
           "📦 Baue ein neues venv (Python ${venv_ver:-keins} -> $sys_ver) ..."
         rm -rf venv.new
         python3 -m venv venv.new
         venv.new/bin/python -m pip install --upgrade pip
-        venv.new/bin/python -m pip install -r requirements.txt
+        venv.new/bin/python -m pip install -r "$req"
         rm -rf venv
         mv venv.new venv
     fi
