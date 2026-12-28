@@ -210,6 +210,7 @@ IMPORT_PURE = frozenset((
     'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
     'bbs.bbs_mail_footer',              # R64 PRIO 90: build, strip, parse the mail footer (text only; quote, preview)
+    'bbs.bbs_cfg_compat',               # R79 K1 (bbs_forward.md 3.23): new keys, old / factory values; no imports
     # R62 (KOORDINATION>PRP-64): what the remote config editor shows for a path (schema texts, lock prediction)
     'prp.prp_admin.prpAdmin_fields',
     # R63 (KOORDINATION>PRP): the monitor text; distances, own locator and PACSAT line come from the caller

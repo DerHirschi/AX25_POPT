@@ -25,6 +25,7 @@ import ipaddress
 from datetime import datetime
 
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
+from bbs.bbs_cfg_compat import factory_new_partner     # pure (no imports)
 from cfg.default_config import getNew_BBS_FWD_cfg
 
 PLACEHOLDER = 'NOCALL'
@@ -304,6 +305,7 @@ def new_partner(pms_cfg: dict, call: str) -> tuple:
     for field in NOT_COPIED:
         entry.pop(field, None)
     entry.update(dest_call=key, fwd_mode='AUTO')
+    factory_new_partner(entry)          # K1 (bbs_forward.md 3.23): a new partner gets the new keys written
     partners[key] = entry
     return new, ''
 
