@@ -15,7 +15,12 @@ import gc
 import threading
 import time
 
-FORCE_EVERY = 5.0       # s: a full collection at least this often (cycles in old generations)
+FORCE_EVERY = 60.0      # s: a full collection at least this often (cycles in old generations). F6 (GUI-246):
+                        # 5 s cost a full collection 12 times a minute - with a big heap 0.2-0.3 s each in the Tk
+                        # thread, the 'GUI-Tasker: overload' of the live log (~6500 a day, median 0.25 s)
+AUTO_GEN_MAX = 1        # by the thresholds at most generation 1: CPython collects generation 2 only when a quarter
+                        # of the long-lived objects is new (not readable from Python) - by threshold alone it came
+                        # every 10 collections of generation 1, under traffic every few seconds
 
 
 class MainThreadGC:
@@ -46,7 +51,7 @@ class MainThreadGC:
         counts = self._gc.get_count()
         limits = self._gc.get_threshold()
         due = None
-        for gen in range(min(len(counts), len(limits))):
+        for gen in range(min(len(counts), len(limits), AUTO_GEN_MAX + 1)):
             if limits[gen] and counts[gen] > limits[gen]:
                 due = gen
             elif gen > 0:
