@@ -3,12 +3,12 @@
 Besides the password the PoPT FTP server knows a login with a
 one-time code (TOTP, 6 digits, 30 s, RFC 6238). The sysop sets up its
 secret per base call:
-User DB > entry > Rights > Access, row "FTP code".
-  Make code      a new secret; an old one no longer applies. It is
+User DB > entry > Rights > Access, frame "FTP code".
+  Make           a new secret; an old one no longer applies. It is
                  shown exactly once as text and otpauth line: put it
                  into the authenticator app and hand it to the user
                  safely (never over the air).
-  Delete code    no code login for this call any more.
+  Delete         no code login for this call any more.
 The window closes itself after 5 min.
 Only at PoPT itself, not over the remote GUI: the secret never goes
 over the network. Blocked calls can never log in with a code.

@@ -161,12 +161,17 @@ class GUI_PRP_Rights(ttk.Frame):
         self.prp_entry.grid(row=0, column=5, padx=4, pady=2)
         ttk.Button(pw_frame, text=self._getTabStr('rights_prp_pw_remove'),
                    command=self._mark_prp_remove).grid(row=0, column=6, padx=(4, 10))
-        # R78 A1 (KOORDINATION>USERDB-93): the FTP one-time code of the base call, local GUI only
-        self._ftp_code = FtpCodeRow(pw_frame, self._user_db_gui, row=1)
 
         # === System-Web sysop role and password (KOORDINATION>RECHTE-18, DEV-Rechte) ===
-        self._sysweb_frame = SysWebAccessFrame(access_f, self._user_db_gui)
-        self._sysweb_frame.pack(fill="x", pady=(3, 0), padx=5)
+        # R78 A1 (KOORDINATION>USERDB-93/100): the FTP one-time code of the base call, local GUI only - a narrow
+        # frame beside System-Web (it leaves about half the page width free): a row in the PRP frame was 33 px too
+        # high (ws2), a frame beside Telnet and Mail too wide in nl/fr/es
+        web_row = ttk.Frame(access_f)
+        web_row.pack(fill="x", pady=(3, 0), padx=5)
+        self._sysweb_frame = SysWebAccessFrame(web_row, self._user_db_gui)
+        self._sysweb_frame.pack(side="left", fill="both", expand=True)
+        self._ftp_code = FtpCodeRow(web_row, self._user_db_gui)
+        self._ftp_code.frame.pack(side="left", fill="y", padx=(5, 0))
 
         # === Telnet-Zugang (T4.2) and Mail-Zugang (POP3, KOORDINATION>USERDB-70) side by side under PRP and
         # System-Web (pack: the two 'left' frames share the rest of the page): one below the other the access page

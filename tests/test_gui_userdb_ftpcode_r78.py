@@ -54,9 +54,9 @@ class FtpCodeRowTest(unittest.TestCase):
         return 1
 
     def row(self):
-        frame = ttk.LabelFrame(self.root)
-        frame.pack()
-        return self.fc.FtpCodeRow(frame, self.root, row=1)
+        row = self.fc.FtpCodeRow(self.root, self.root)
+        row.frame.pack()
+        return row
 
     def test_state_of_the_base_call(self):
         row = self.row()
@@ -167,7 +167,8 @@ class FtpCodeRowTest(unittest.TestCase):
         row.delete()
         self.assertIsNone(row.make_btn)
         self.assertEqual((self.asked, self.sent), ([], []))
-        self.assertEqual(row.state_var.get(), row._get('ftp_code_local_only'))
+        self.assertEqual(row.state_var.get(), row._get('ftp_code_local_only_short'))
+        self.assertIn(row._get('ftp_code_local_only_short'), row.frame.cget('text'))
 
 
 class OtpauthLine(unittest.TestCase):
@@ -190,3 +191,12 @@ class HelpTopic(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OtpConstantsTest(unittest.TestCase):
+    """ USERDB-104: the GUI keeps its own copy of the TOTP parameters (no runtime core import) """
+
+    def test_same_as_ftp_auth(self):
+        from ax25.ax25_ft.ftp import ftp_auth
+        import gui.UserDB.guiUserDB_ftpcode as fc
+        self.assertEqual((fc.OTP_DIGITS, fc.OTP_STEP_S), (ftp_auth.DIGITS, ftp_auth.STEP_S))

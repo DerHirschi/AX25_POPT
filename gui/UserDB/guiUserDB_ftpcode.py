@@ -20,13 +20,15 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain import ui_access
 
 
+# as ax25.ax25_ft.ftp.ftp_auth DIGITS / STEP_S (no core import in the GUI, ui_port arch rule; test checks equality)
+OTP_DIGITS = 6
+OTP_STEP_S = 30
 SHOW_S = 300            # SECURITY>KOORDINATION-704: the secret window closes itself after 5 min (unattended screen)
 
 
 def otpauth_text(call: str, secret_b32: str) -> str:
     """ the otpauth line of an authenticator app (as ftp_auth.otpauth_line, from the Base32 text the core sends) """
-    from ax25.ax25_ft.ftp.ftp_auth import DIGITS, STEP_S
-    return f'otpauth://totp/PoPT:{call}?secret={secret_b32}&issuer=PoPT&digits={DIGITS}&period={STEP_S}'
+    return f'otpauth://totp/PoPT:{call}?secret={secret_b32}&issuer=PoPT&digits={OTP_DIGITS}&period={OTP_STEP_S}'
 
 
 def base_of(call: str) -> str:
@@ -34,27 +36,37 @@ def base_of(call: str) -> str:
 
 
 class FtpCodeRow:
-    """ widgets in row `row` of `frame` (a grid LabelFrame of the access page) """
+    """ a small frame of its own, packed by the access page beside Telnet and Mail (fit rule, KOORDINATION>
+        USERDB-100: a row more in the PRP frame made the rights tab 33 px too high on ws2): the state, then the
+        two buttons one below the other """
 
-    def __init__(self, frame, user_db_gui, row: int):
+    def __init__(self, parent, user_db_gui):
         self._get = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
         self._gui = user_db_gui
         self._call = ''
         self._ask = 0                   # generation of the state asked (an older answer is dropped)
         self._busy = False
         self.dialog = None
+        self.frame = frame = ttk.LabelFrame(parent, text=self._get('ftp_code_label').rstrip(':'))
         self.state_var = tk.StringVar(frame)
-        ttk.Label(frame, text=self._get('ftp_code_label')).grid(row=row, column=0, sticky='w', padx=(10, 4),
-                                                                pady=(0, 2))
-        ttk.Label(frame, textvariable=self.state_var).grid(row=row, column=1, columnspan=2, sticky='w', padx=4)
+        # the state in the frame's title ('FTP-Code: eingerichtet'): a label row made the tab too high (ws2)
+        self.state_var.trace_add('write', lambda *_a: self._title())
         self.make_btn = self.delete_btn = None
         if self.remote:
-            self.state_var.set(self._get('ftp_code_local_only'))
+            self.state_var.set(self._get('ftp_code_local_only_short'))
             return
         self.make_btn = ttk.Button(frame, text=self._get('ftp_code_make'), command=self.make)
-        self.make_btn.grid(row=row, column=3, columnspan=2, sticky='w', padx=(12, 4), pady=(0, 2))
+        self.make_btn.pack(fill='x', padx=4, pady=(2, 2))
         self.delete_btn = ttk.Button(frame, text=self._get('ftp_code_delete'), command=self.delete)
-        self.delete_btn.grid(row=row, column=5, columnspan=2, sticky='w', padx=(4, 10), pady=(0, 2))
+        self.delete_btn.pack(fill='x', padx=4, pady=(0, 4))
+
+    def _title(self):
+        state = self.state_var.get()
+        text = self._get('ftp_code_label').rstrip(':')
+        try:
+            self.frame.configure(text=f'{text}: {state}' if state else text)
+        except tk.TclError:
+            pass                        # the tab is gone
 
     @property
     def remote(self) -> bool:
