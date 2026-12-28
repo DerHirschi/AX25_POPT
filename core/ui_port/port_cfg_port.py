@@ -8,9 +8,11 @@ S2 (Fern-GUI), settings windows of the ports (KOORDINATION>CORE-65, CONFIG>KOORD
     command port.reinit(port_id)                   restart a port with its saved config (also: start a new one)
     command port.delete(port_id)                   disconnect, close, remove config and port file, release its
                                                    Dire Wolf instance (slow: closing waits for the device)
-    event   port_cfg_applied(port_id, result, connections)
+    event   port_cfg_applied(port_id, result, connections, effect, keys)
             result: 'none' | 'live' | 'reinit' (restart started) | 'reinit_needed' (reinit=False) | 'deleted';
-            connections: the port's connections before (a restart disconnects them)
+            connections: the port's connections before (a restart disconnects them);
+            effect (PRIO 157, port.apply_cfg only, else ''): 'none' | 'live' | 'new_conn' (some keys only for new
+            connections, running links keep their values) | 'restart'; keys: {class: [changed keys]}
 
 port.* is local only (S6) and needs the role admin. job_done says ok/failed; the result comes as the event,
 before job_done. Tk-free (Python >= 3.8).
@@ -35,10 +37,21 @@ def _connections(port) -> int:
         return 0
 
 
-def _announce(core, port_id, result, connections):
+def _report(core, port_id) -> dict:
+    """ PRIO 157: effect and keys by class of the last apply_port_cfg ({} for reinit/delete without one) """
+    try:
+        rep = core.port_manager.apply_report(port_id)
+    except Exception:       # noqa: BLE001 - a port manager without the report (tests, older stand-ins)
+        return {}
+    return rep if isinstance(rep, dict) else {}
+
+
+def _announce(core, port_id, result, connections, report=None):
     events = getattr(core, 'ui_events', None)
     if events is not None:
-        events.publish('port_cfg_applied', port_id=int(port_id), result=str(result), connections=int(connections))
+        report = report or {}
+        events.publish('port_cfg_applied', port_id=int(port_id), result=str(result), connections=int(connections),
+                       effect=str(report.get('effect', '')), keys=dict(report.get('keys') or {}))
     snaps = getattr(core, 'ui_snapshots', None)
     if snaps is not None:
         snaps.mark_dirty('ports')
@@ -59,13 +72,15 @@ def _port_apply_cfg(core, port_id, reinit):
     pm = core.port_manager
     connections = _connections(pm.ax25_ports.get(port_id))
     result = pm.apply_port_cfg(port_id)
+    report = _report(core, port_id)
     if result == APPLIED_REINIT:
         if reinit:
             pm.reinit_port(port_id)
         else:
             result = 'reinit_needed'
-    _announce(core, port_id, result, connections)
-    return {'result': str(result), 'connections': int(connections)}
+    _announce(core, port_id, result, connections, report)
+    return {'result': str(result), 'connections': int(connections), 'effect': str(report.get('effect', '')),
+            'keys': dict(report.get('keys') or {})}
 
 
 @command('port.reinit', role='admin', args={'port_id': int})

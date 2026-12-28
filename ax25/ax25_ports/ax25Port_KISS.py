@@ -29,7 +29,6 @@ KISS_SER_INIT_TIMEOUT = 0.4    # R29 review DEV-TNC: read timeout while the TNC 
 # taken over by the port manager (core.port_manager.PORT_DISPLAY_KEYS, same names)
 KISS_LIVE_KEYS = frozenset(('parm_kiss_TXD', 'parm_kiss_Pers', 'parm_kiss_Slot', 'parm_kiss_Tail',
                             'parm_kiss_F_Duplex'))
-_DISPLAY_KEYS = frozenset(('parm_PortName', 'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg'))
 # the frame attributes of Kiss that hold these values (built by Kiss.__init__ from the port config)
 _KISS_PARAM_FRAMES = ('_txd_frame', '_pers_frame', '_slot_frame', '_tail_frame', '_duplex_frame')
 
@@ -39,27 +38,28 @@ class _KissLiveParams:
         reconfigure() runs in the Tk thread (PortManager.apply_port_cfg contract): it only builds the new
         parameter frames and swaps them in; the port thread sends them with its next _rx() round over the
         open link. Running AX.25 links stay. A device restart sends the new frames anyway (set_kiss_parm). """
+    RECONFIGURE_EXTRA_LIVE = KISS_LIVE_KEYS
     _kiss_params_due = False
 
     def reconfigure(self, new_cfg: dict) -> str:
+        """ PRIO 157: the general part (AX25Port.reconfigure, port_reconfig) plus the TNC parameters. The KISS keys
+        are live only on a KISS master port; on a Multi-CH slave or another protocol they restart as before """
         new_cfg = dict(new_cfg or {})
         old_cfg = self._port_cfg or {}
-        if new_cfg.get('parm_PortTyp') != old_cfg.get('parm_PortTyp'):
-            return 'new_object'
-        changed = {key for key in set(old_cfg) | set(new_cfg) if old_cfg.get(key) != new_cfg.get(key)}
-        if not changed or not changed.issubset(KISS_LIVE_KEYS | _DISPLAY_KEYS):
-            return 'reopen'
-        if self.is_multi_ch_slave():
-            return 'reopen'             # the device belongs to the master: restart as before
+        kiss_changed = {key for key in KISS_LIVE_KEYS if old_cfg.get(key) != new_cfg.get(key)}
         protocol = self.tnc_protocol
-        if getattr(protocol, 'protocol_name', '') != 'KISS':
-            return 'reopen'
-        fresh = Kiss(new_cfg)           # clamps and escapes like at the start (G3), no I/O
-        for name in _KISS_PARAM_FRAMES:
-            setattr(protocol, name, getattr(fresh, name))
-        self._port_cfg = new_cfg
-        self._kiss_params_due = bool(changed & KISS_LIVE_KEYS)
-        logger.info(f"Port {self.port_id}: KISS parameters taken over live ({sorted(changed & KISS_LIVE_KEYS)})")
+        if kiss_changed and (self.is_multi_ch_slave() or getattr(protocol, 'protocol_name', '') != 'KISS'):
+            self.last_reconfig = {key: 'restart' for key in kiss_changed}
+            return 'reopen'             # the device belongs to the master / no KISS: restart as before
+        fresh = Kiss(new_cfg) if kiss_changed else None     # clamps and escapes like at the start (G3), no I/O
+        res = super().reconfigure(new_cfg)
+        if res != 'live':
+            return res
+        if fresh is not None:
+            for name in _KISS_PARAM_FRAMES:
+                setattr(protocol, name, getattr(fresh, name))
+            self._kiss_params_due = True
+            logger.info(f"Port {self.port_id}: KISS parameters taken over live ({sorted(kiss_changed)})")
         return 'live'
 
     def _send_due_params(self):
