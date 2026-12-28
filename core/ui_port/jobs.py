@@ -76,6 +76,9 @@ class JobRunner:
         self._threads = {'local': None, 'net': None}     # one slow worker per lane
         self._stopped = False
         self._next_id = 0
+        # TB-FG-3 (WEB>CORE-22): called after a fast job was queued, from the submitting thread - the core tasker
+        # without GUI wakes up for it (core_tasker.wake_ui) instead of finishing its 0.25 s sleep. Must not block
+        self.on_fast = None
 
     # ------------------------------------------------------------ any thread
     def submit(self, name: str, fnc, slow: bool = False, tag=None, notify: bool = True, lane: str = 'local',
@@ -108,6 +111,13 @@ class JobRunner:
             return 0
         if slow:
             self._wakes['net' if net else 'local'].set()
+        else:
+            wake = self.on_fast
+            if wake is not None:
+                try:
+                    wake()
+                except Exception as ex:     # noqa: BLE001  the job is queued; the next round runs it anyway
+                    log_throttled(logger, logging.WARNING, ('ui_jobs_wake',), f'UI jobs: wake-up failed: {ex!r}')
         return job_id
 
     def discard(self, name: str) -> bool:

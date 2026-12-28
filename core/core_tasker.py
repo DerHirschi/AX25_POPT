@@ -16,6 +16,8 @@ def task_name(fnc) -> str:
     return str(getattr(fnc, '__qualname__', None) or getattr(fnc, '__name__', None) or repr(fnc))
 
 
+ROUND_PAUSE_S = 0.25    # s between two rounds of the own tasker thread (no GUI)
+UI_WAKES_PER_PAUSE = 20 # TB-FG-3: at most this many UI-only rounds in one pause (a flood of jobs: then the next round)
 TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, plus slow rounds
 AUTOSAVE_RETRY_S = 300  # s: a failed autosave is tried again after at most this time (full disk: not every 2 s)
 
@@ -58,6 +60,8 @@ class PoPTCoreTasker:
         self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
         self._routing_wake  = False       # wake_routing(): run the routing task in the next round
+        self._ui_wake       = threading.Event()     # wake_ui(): a UI job waits (TB-FG-3, own thread only)
+        self.ui_wake_rounds = 0           # UI-only rounds run on a wake-up (tests, diagnosis)
         self._station_dump  = None        # PRIO 65 D2c: core/diag/station_dump.PeriodicDump, made on first use
         self._dup_round     = None        # names of tasks found still queued while a round adds its tasks (L2)
         self._overloaded    = False       # the last round hit GUI_TASKER_TIME_D_UNTIL_BURN
@@ -70,6 +74,12 @@ class PoPTCoreTasker:
             # since ui_task() sets it only from the first round on
             popt_handler.ui_tasker_thread = threading.current_thread()
         else:
+            # TB-FG-3 (WEB>CORE-22): a fast UI job (query, command) wakes the tasker; before, it waited for the
+            # rest of the 0.25 s pause - about 250 ms on every job, also on loopback. With GUI the Tk loop drives
+            # the rounds (every GUI_TASKER_NOT_BURN_DELAY ms) and nothing is woken from other threads
+            jobs = getattr(popt_handler, 'ui_jobs', None)
+            if jobs is not None and hasattr(jobs, 'on_fast'):
+                jobs.on_fast = self.wake_ui
             self._init_PH_tasker()
 
     # ===================================
@@ -88,7 +98,37 @@ class PoPTCoreTasker:
                               f"Core-Tasker: round failed: {ex!r}", exc_info=True)
             if not self._is_running():
                 return
-            time.sleep(0.25)
+            self._pause(ROUND_PAUSE_S)
+
+    def _pause(self, pause_s):
+        """ TB-FG-3: the pause between two rounds. A wake-up (wake_ui) runs only ui_task at once (events,
+        snapshots, fast UI jobs), then the rest of the pause is waited: the next full round comes at the same time as
+        without wake-ups, the other tasks keep their beat and never run twice. At most UI_WAKES_PER_PAUSE UI rounds
+        per pause; after them the pause ends without more of them (the jobs run in the next round). """
+        end = time.monotonic() + pause_s
+        wakes = 0
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            if not self._ui_wake.wait(left):
+                return
+            self._ui_wake.clear()       # before the run: a job queued while it runs wakes it again
+            if not self._is_running():
+                return
+            if wakes >= UI_WAKES_PER_PAUSE:
+                time.sleep(max(0.0, end - time.monotonic()))
+                return
+            wakes += 1
+            self.ui_wake_rounds += 1
+            ui_task = getattr(self._popt_handler, 'ui_task', None)
+            if ui_task is not None:
+                self._run_task(ui_task)
+
+    def wake_ui(self):
+        """ any thread: a fast UI job waits - the own tasker thread runs ui_task now instead of after its pause.
+        Only an Event; never blocks """
+        self._ui_wake.set()
 
     def stop(self, timeout=5.0):
         """ Joins the own tasker thread (no GUI). is_running must be False already """
@@ -96,6 +136,9 @@ class PoPTCoreTasker:
         self._stall_off = True
         if watch is not None:
             watch.stop()
+        wake = getattr(self, '_ui_wake', None)
+        if wake is not None:
+            wake.set()                  # out of the pause now (is_running is False: no UI round runs)
         th = self._tasker_th
         if th is None or th is threading.current_thread():
             return True
