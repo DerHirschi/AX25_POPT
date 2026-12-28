@@ -1,0 +1,21 @@
+# PoPT core only (PRIO 166): the station without GUI - PoPT.py --nogui, PoPT_core.py, the service.
+# Python 3.8 or higher (3.10+ recommended). No tkinter, matplotlib, Pillow, networkx or tkintermapview needed.
+# Full install: requirements.txt (= this file + requirements-gui.txt). Change all three together.
+pyserial~=3.4
+aprslib~=0.7.2
+# map tiles the core fetches for remote GUIs (core/map/tile_disk_cache.py)
+requests>=2.32.3
+
+# Optional, not installed by default (remove the '#' to install):
+# Meshtastic port type: see requirements-meshtastic.txt (GPL-3.0, never bundle it)
+# meshtastic>=2.3
+# Raspberry Pi GPIO (GPIO actions on a Pi; the distribution package python3-libgpiod also works)
+# gpiod
+# MySQL database backend
+# mysql-connector-python~=8.1.0
+# MQTT client / Home Assistant (mqtt_client/, PRIO 107): 2.1.x is the last release for Python 3.8 (2.2 needs 3.9)
+# paho-mqtt>=2.1,<2.2
+# Google voice for speech output (online, sends the spoken text to Google; the local system voice is the default)
+# gTTS>=2.3.1
+# Fallback sound player; PoPT plays sounds without it (winsound / afplay / pw-play, paplay, aplay)
+# playsound3>=3.2.8

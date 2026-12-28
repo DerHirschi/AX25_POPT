@@ -1,0 +1,12 @@
+# PoPT GUI only (PRIO 166): the remote GUI - PoPT.py --remote - that connects to a PoPT core over the network.
+# Python 3.8 or higher (3.10+ recommended). Also needs tkinter from the system (Debian/Ubuntu: python3-tk).
+# No pyserial: the remote GUI opens no port. aprslib stays for now (the GUI shows APRS frames itself).
+# Full install: requirements.txt (= requirements-core.txt + this file). Change all three together.
+#   matplotlib 3.7.x and networkx 3.1 still support 3.8. Pillow: 12.x needs 3.10, 11.x needs 3.9, 10.4.0 is the
+#   last release for 3.8 (3.9 gets 11.3.x, 3.8 gets 10.4.0).
+aprslib~=0.7.2
+matplotlib>=3.7.1
+networkx~=3.1
+pillow>=12.1.1; python_version >= "3.10"
+pillow>=10.4.0; python_version < "3.10"
+tkintermapview~=1.29

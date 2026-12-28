@@ -1,4 +1,7 @@
 # PoPT needs Python 3.8 or higher (3.10+ recommended).
+# Full = core + GUI (PRIO 166). The same packages, split: requirements-core.txt (server without GUI, PoPT.py --nogui)
+# and requirements-gui.txt (remote GUI only, PoPT.py --remote). This file stays the full list: change all three
+# together (tests/test_requirements_split_p166.py checks it).
 # Every line installs on Python 3.8 (requires_python from the PyPI metadata, 22.12.2026):
 #   matplotlib 3.7.x, networkx 3.1, requests 2.32.3/2.32.4 still support 3.8; pip picks the newest that fits.
 #   Pillow: 12.x needs 3.10, 11.x needs 3.9, 10.4.0 is the last release for 3.8. With 3.10+ the fixed
