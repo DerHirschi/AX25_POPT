@@ -45,6 +45,21 @@ class PortRule(unittest.TestCase):
         self.assertFalse(gp.udb_get_allowed(conn('AXIP', uid='NR-12')))
         self.assertEqual(gp.port_kind(conn('AXIP', uid='NR-12')), 'NETROM')
 
+    def test_axip_with_via_refused(self):
+        """ KOORDINATION>USERDB-98 (N9 strict): a digi at the AXIP partner may go on over radio """
+        c = conn('AXIP')
+        c.via_calls = ['MD7DIG']
+        self.assertFalse(gp.udb_get_allowed(c))
+        self.assertEqual(gp.port_kind(c), 'AXIP-VIA')
+        c.via_calls = []
+        self.assertTrue(gp.udb_get_allowed(c))
+        self.assertFalse(gp.udb_get_allowed(local_chain(c.__class__(**dict(vars(c), via_calls=['MD7DIG'])))))
+
+    def test_netrom_session_without_uid(self):
+        class NetRomL4Session:
+            own_port = types.SimpleNamespace(port_typ='AXIP')
+        self.assertFalse(gp.udb_get_allowed(NetRomL4Session()))
+
     def test_local_link_by_its_first_connection(self):
         self.assertTrue(gp.udb_get_allowed(local_chain(conn('TELNET'))))
         self.assertTrue(gp.udb_get_allowed(local_chain(conn('AXIP'))))

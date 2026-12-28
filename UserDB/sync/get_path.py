@@ -4,7 +4,8 @@ file is too heavy for pure AX.25.
 
     allowed  the connection to the box came in on a port of type TELNET (Telnet over IP over AX.25 too) or AXIP
     refused  KISS / AX.25 radio and every other port type; a NET/ROM circuit, even over an AXIP neighbour (N9);
-             unknown (no port, a chain that cannot be followed)
+             AXIP with via calls (a digi at the AXIP partner may go on over radio, N9 strict, KOORDINATION>
+             USERDB-98); unknown (no port, a chain that cannot be followed)
     local    a local link (user -> own node -> box) counts by the first connection of the chain: the node's side of
              the link and the connection linked to it (the user's), at most LOCAL_HOPS links
 
@@ -23,8 +24,21 @@ def _is_local(conn) -> bool:
         return False
 
 
+NETROM_CLASSES = ('NetRomL4Session', 'LocalLinkSession')
+
+
 def _is_netrom(conn) -> bool:
+    if any(cls.__name__ in NETROM_CLASSES for cls in type(conn).__mro__):
+        return True                     # a session made without uid (tests, half built) is still NET/ROM
     return str(getattr(conn, 'uid', '') or '').startswith(('NR-', 'LL'))
+
+
+def _has_via(conn) -> bool:
+    for name in ('via_calls', 'digi_calls'):
+        value = getattr(conn, name, None)
+        if value:
+            return True
+    return False
 
 
 def first_connection(conn):
@@ -47,7 +61,10 @@ def port_kind(conn) -> str:
     if _is_netrom(first):
         return 'NETROM'
     port = getattr(first, 'own_port', None)
-    return str(getattr(port, 'port_typ', '') or '').strip().upper()
+    kind = str(getattr(port, 'port_typ', '') or '').strip().upper()
+    if kind == 'AXIP' and _has_via(first):
+        return 'AXIP-VIA'
+    return kind
 
 
 def udb_get_allowed(conn) -> bool:

@@ -245,7 +245,7 @@ Hard limits of stage 2 (not configurable in v1):
 
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
-- **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
+- **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. An AXIP connection with via calls (a digi at the AXIP partner) is refused too: it may go on over radio (N9 strict, KOORDINATION>USERDB-98). A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
 - **FBB partners** (configured forward partners whose last SID is not PoPT; rule I, never the user DB type alone): standard WP update lines (2.6), PN from `WP@<own box>` to `WP@<partner>`, subject `WP Update`, at most 100 lines per mail, at most one mail a day per partner, only changes since the cursor `wp_sent` of that partner. Switch per partner `wp_out` (default off), interval daily/weekly **[N10]**.
 - **PoPT partners:** a NETX run of kind `udb` (2.2) instead of WP lines, never both to one partner.
 - Rank on receipt: a signed UDS1 part gets the partner's rank cap (`userdb_sync.md` 3.2a, `W` by default); unsigned gets `C` (as the file of case b). Preview and apply stay as in UDS1 case (a) offer: nothing is written without the sysop, unless the sysop set "apply mail data without preview" for that partner (default off) **[N11]**.
@@ -379,7 +379,7 @@ B: NEG SUMMARY A<B …
 - Normalizing: the same block with CR, CRLF and LF and with trailing blanks has the same `crc` and `sig`; a block with an H address `…#AB.DEU.EU` goes out, a block with an IP literal or a host name in a value is dropped.
 - Reported never overwrites own: a reported route that differs from the own observation – the own one stays, the reported one is shown apart.
 - FWDNEG: `NEG BADDR` against R74 A (ignored) and new A (in the draft); drafts survive a restart; no secret in `data/bbs_fwdneg.json`.
-- `UDB GET`: Telnet and AXIP allowed; KISS, NET/ROM and NET/ROM over an AXIP neighbour refused with "UDB GET: only over Telnet or AXIP"; a local link by its first connection, unknown refused.
+- `UDB GET`: Telnet and AXIP (without via) allowed; KISS, NET/ROM, NET/ROM over an AXIP neighbour and AXIP with via refused with "UDB GET: only over Telnet or AXIP"; a local link by its first connection, unknown refused.
 - `A` field: only own record, only with opt-in, never relayed, never used for a connect; private entries never sent.
 - Automatic mode: limits per day/week, undo, self check, never a new partner, import never switches it on.
 - WP out: line format against FBB examples, `/U` only, 100 lines, cursor.
