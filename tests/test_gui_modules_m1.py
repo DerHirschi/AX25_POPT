@@ -61,14 +61,16 @@ class TestShownMenubarPure(unittest.TestCase):
     def test_term(self):
         bar = mb.shown_menubar(lambda a: gm.is_on('menu', a, TERM))
         heads = [h for h, _ in bar]
-        self.assertEqual(heads, ['connections', 'edit', 'mb_view', 'mb_stations', 'settings', 'help'])
+        self.assertEqual(heads, ['connections', 'edit', 'mb_view', 'mb_stations', 'settings', mb.WIZARDS, 'help'])
         for head, items in bar:
             self.assertIsNot(items[0], mb.SEP, head)
             self.assertIsNot(items[-1], mb.SEP, head)
             self.assertFalse(any(a is mb.SEP and b is mb.SEP for a, b in zip(items, items[1:])), head)
         settings = dict(bar)['settings']
         self.assertEqual([it[1] for it in settings if isinstance(it, tuple)],
-                         ['settings', 'setup_center', 'modules', 'wizard_port', 'wizard_beacon'])
+                         ['settings', 'modules'])
+        self.assertEqual([it[1] for it in dict(bar)[mb.WIZARDS] if isinstance(it, tuple)],
+                         ['setup_center', 'wizard_port', 'wizard_beacon'])
 
     def test_untouched_menus_are_the_same_objects(self):
         bar = dict(mb.shown_menubar(lambda a: gm.is_on('menu', a, TERM)))

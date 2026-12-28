@@ -899,6 +899,7 @@ _DE_EN = {
     'mb_stations': ('Stationen', 'Stations'),
     'mb_network': ('Netz', 'Network'),
     'mb_files_tools': ('Dateien & Werkzeuge', 'Files & tools'),
+    'mb_wizards': ('Assistenten', 'Assistants'),       # PLAN-WIZARD-48: the assistants' own menu
     'mb_monitor': ('Monitor', 'Monitor'),
     'mb_font_bigger': ('Schrift größer', 'Larger font'),
     'mb_font_smaller': ('Schrift kleiner', 'Smaller font'),
@@ -4456,6 +4457,8 @@ _TR_MON = {
                         'Ir para o canal', 'Vai al canale', 'Перейти к каналу', 'Перейти до каналу',
                         'Ir al canal'),
     # Main menu bar (PRIO 11)
+    'mb_wizards': ('Assistenten', 'Assistants', 'Průvodci', 'Kreatory', 'Assistentes', 'Assistenti', 'Мастера',
+                   'Майстри', 'Asistentes'),
     'mb_view': (
         'Beeld',
         'Affichage',

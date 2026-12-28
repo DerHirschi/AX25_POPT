@@ -175,8 +175,10 @@ class GuiUtilities:
         admin_idx = {}
         cfg = self.modules_cfg()
         far = remote(self._root_cl)
-        for head, items in mb.shown_menubar(lambda action: gui_modules.is_on('menu', action, cfg)
-                                            and mb.for_window(action, far)):
+        bar = mb.shown_menubar(lambda action: gui_modules.is_on('menu', action, cfg) and mb.for_window(action, far))
+        heads = [head for head, _items in bar]
+        under = dict(zip(heads, mb.underlines(heads, [mb.label(h, self._getTabStr) for h in heads])))
+        for head, items in bar:
             menu = tk.Menu(menubar, tearoff=False)
             for item in items:
                 if item is mb.SEP:
@@ -210,7 +212,7 @@ class GuiUtilities:
                         admin_idx.setdefault(menu, []).append(menu.index('end'))
             if menu in admin_idx:
                 self._chain_postcommand(menu, lambda m=menu, ix=tuple(admin_idx[menu]): self._admin_entry_state(m, ix))
-            menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
+            menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=under[head])
         if old is not None:
             try:
                 old.destroy()
