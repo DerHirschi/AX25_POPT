@@ -91,7 +91,7 @@ def _report_preview(core, note, dist, interval=''):
     if job is None:
         return {'ok': False, 'subject': '', 'text': '', 'cut': False, 'error': 'no_job'}
     try:
-        period = job.preview_period(interval or None)      # '' = the stored interval
+        period = job.preview_period(interval) if interval else job.preview_period()   # '' = the stored one
         subject, text = job.build(period, note=note, dist=clean_dist(dist))
     except Exception as ex:      # noqa: the page shows 'failed', the reason stays here
         log_throttled(logger, logging.WARNING, ('notify_report_preview', type(ex).__name__),
