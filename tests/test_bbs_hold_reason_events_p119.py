@@ -166,14 +166,40 @@ class TestFedByTheBBS(pft.Base):
 NOTE_CALLS = ('note_error', 'note_fwd_error', 'note_event', 'event', '_event', '_on_event', 'add')
 
 
+def _uses(node, names) -> bool:
+    """ a name of `names` in node, other than inside type(...) """
+    import ast
+    safe = {id(n.args[0]) for n in ast.walk(node) if isinstance(n, ast.Call)
+            and getattr(n.func, 'id', '') == 'type' and n.args}
+    return any(isinstance(n, ast.Name) and n.id in names and id(n) not in safe for n in ast.walk(node))
+
+
+def _tainted(handler) -> set:
+    """ the handler name and every name assigned from it in the block (reason = str(ex); SECURITY>BBS-89 KANN 2) """
+    import ast
+    names = {handler.name}
+    for _ in range(3):                      # a chain a = str(ex); b = a[:40] needs more than one pass
+        for node in ast.walk(handler):
+            targets = []
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+                targets = [node.target]
+            if targets and _uses(node.value, names):
+                names |= {n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)}
+    return names
+
+
 def _exception_texts(tree) -> list:
     """ (line, call) of every note_* call inside an except block that passes the exception itself on: its name
-        in an argument, other than as type(ex) (SECURITY>BBS-88: a socket error text can name an address) """
+        (or a name made from it) in an argument, other than as type(ex) (SECURITY>BBS-88: a socket error text can
+        name an address) """
     import ast
     found = []
     for handler in ast.walk(tree):
         if not isinstance(handler, ast.ExceptHandler) or not handler.name:
             continue
+        names = _tainted(handler)
         for call in ast.walk(handler):
             if not isinstance(call, ast.Call):
                 continue
@@ -181,12 +207,8 @@ def _exception_texts(tree) -> list:
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', '')
             if name not in NOTE_CALLS:
                 continue
-            safe = {id(n.args[0]) for n in ast.walk(call) if isinstance(n, ast.Call)
-                    and getattr(n.func, 'id', '') == 'type' and n.args}
-            for arg in list(call.args) + [k.value for k in call.keywords]:
-                for node in ast.walk(arg):
-                    if isinstance(node, ast.Name) and node.id == handler.name and id(node) not in safe:
-                        found.append((call.lineno, name))
+            if any(_uses(arg, names) for arg in list(call.args) + [k.value for k in call.keywords]):
+                found.append((call.lineno, name))
     return found
 
 
@@ -198,11 +220,13 @@ class NoExceptionTextInEvents(unittest.TestCase):
         import os
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bbs')
         hits = {}
-        for path in sorted(glob.glob(os.path.join(root, '*.py'))):
+        paths = sorted(glob.glob(os.path.join(root, '**', '*.py'), recursive=True))     # KANN 1: bbs/mail_server ...
+        self.assertTrue(any(os.sep + 'mail_server' + os.sep in p for p in paths))
+        for path in paths:
             with open(path, encoding='utf-8') as fh:
                 found = _exception_texts(ast.parse(fh.read()))
             if found:
-                hits[os.path.basename(path)] = found
+                hits[os.path.relpath(path, root)] = found
         self.assertEqual(hits, {}, 'mask the text first (mask_ips / mask_host) or pass type(ex).__name__ only')
 
     def test_the_check_finds_one(self):
@@ -210,6 +234,14 @@ class NoExceptionTextInEvents(unittest.TestCase):
         code = ("try:\n    pass\nexcept OSError as ex:\n    bbs.note_error('MD2AAA', f'socket: {ex}')\n"
                 "    bbs.note_error('MD2AAA', f'parser error: {type(ex).__name__}')\n")
         self.assertEqual(_exception_texts(ast.parse(code)), [(4, 'note_error')])
+
+    def test_the_check_follows_a_variable(self):
+        """ SECURITY>BBS-89 KANN 2: reason = str(ex); note_error(p, reason) - also through a chain """
+        import ast
+        code = ("try:\n    pass\nexcept OSError as ex:\n    reason = str(ex)\n    short = reason[:40]\n"
+                "    kind = type(ex).__name__\n    bbs.note_error('MD2AAA', short)\n"
+                "    bbs.note_error('MD2AAA', kind)\n")
+        self.assertEqual(_exception_texts(ast.parse(code)), [(7, 'note_error')])
 
 
 def full_box(n=ev.EVENTS_LOG_MAX, text='Ä' * ev.TEXT_MAX):
