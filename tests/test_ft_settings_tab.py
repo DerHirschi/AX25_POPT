@@ -183,11 +183,11 @@ class TestTab(unittest.TestCase):
                 var.set(True)
                 tab._warn_on('ftp_plain_enabled')
             self.assertTrue(var.get())
-            tab._vars['ftp_lan_bind'].set('192.168.1.300')
+            tab._vars['ftp_lan_bind'].set('10.0.0.300')
             self.assertFalse(tab.save_config(), 'no IPv4 address')
-            tab._vars['ftp_lan_bind'].set('192.168.1.5')
+            tab._vars['ftp_lan_bind'].set('10.0.0.5')
             self.assertTrue(tab.save_config())
-            self.assertEqual((stored['ft']['ftp_plain_enabled'], stored['ft']['ftp_lan_bind']), (True, '192.168.1.5'))
+            self.assertEqual((stored['ft']['ftp_plain_enabled'], stored['ft']['ftp_lan_bind']), (True, '10.0.0.5'))
             tab.destroy_win()
 
 

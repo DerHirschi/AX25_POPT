@@ -597,15 +597,15 @@ class TestLan(Base):
 
     def test_peer_ok_private_only(self):
         from ax25.ax25_ft.ftp import ftp_lan
-        self.assertTrue(ftp_lan.peer_ok('192.168.1.7'))
+        self.assertTrue(ftp_lan.peer_ok('10.0.0.7'))
         self.assertTrue(ftp_lan.peer_ok('127.0.0.1'))
         self.assertFalse(ftp_lan.peer_ok('192.0.2.7'))
         self.assertFalse(ftp_lan.peer_ok('garbage'))
 
     def test_target_rules(self):
         from ax25.ax25_ft.ftp import ftp_lan
-        good = dict(ftp_lan_enabled=True, ftp_lan_bind='192.168.1.5', ftp_lan_port=10093)
-        self.assertEqual(ftp_lan.lan_target(good), (('192.168.1.5', 10093), ''))
+        good = dict(ftp_lan_enabled=True, ftp_lan_bind='10.0.0.5', ftp_lan_port=10093)
+        self.assertEqual(ftp_lan.lan_target(good), (('10.0.0.5', 10093), ''))
         for bad, why in ((dict(good, ftp_lan_enabled=False), 'switch_off'), (dict(good, ftp_lan_port=0), 'no_port'),
                          (dict(good, ftp_lan_port=21), 'no_port'), (dict(good, ftp_lan_bind='::1'), 'bad_bind'),
                          (dict(good, ftp_lan_bind='x'), 'bad_bind')):
@@ -618,8 +618,8 @@ class TestLan(Base):
         self.assertNotIn(('ftp', ftp_server.LAN_PORT_ID), self.sec.services)
 
     def test_lan_reports_via_lan(self):
-        self.lan.login_failed('192.168.1.7', 'MD1ABC', 'code')
-        self.assertEqual(self.sec.reports[-1][:3], ('ftp', '192.168.1.7', 'login_fail'))
+        self.lan.login_failed('10.0.0.7', 'MD1ABC', 'code')
+        self.assertEqual(self.sec.reports[-1][:3], ('ftp', '10.0.0.7', 'login_fail'))
         self.assertEqual(self.sec.reports[-1][3]['via'], 'lan')
 
 

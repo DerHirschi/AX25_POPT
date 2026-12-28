@@ -76,11 +76,11 @@ class TestImport(TmpDataDirMixin, unittest.TestCase):
         """ F5 (B-0580): a file never points the LAN way to another address or port """
         cfg = Main_CFG()
         ft = cfg.get_ft_cfg()
-        ft.update(ftp_lan_bind='192.168.1.5', ftp_lan_port=10093)
+        ft.update(ftp_lan_bind='10.0.0.5', ftp_lan_port=10093)
         cfg.set_ft_cfg(ft)
         T.apply_import(cfg, self.doc(cfg, ftp_lan_bind='0.0.0.0', ftp_lan_port=2121), backup=False)
         self.assertEqual((self.stored(cfg)['ftp_lan_bind'], self.stored(cfg)['ftp_lan_port']),
-                         ('192.168.1.5', 10093))
+                         ('10.0.0.5', 10093))
 
 
 class TestNet(NA.Base):
@@ -125,7 +125,7 @@ class TestNet(NA.Base):
         """ F5 / F6 (B-0580): LAN address, port and DELE on need the step-up; DELE off is free """
         self.stored['ft_cfg'].update(ftp_lan_bind='127.0.0.1', ftp_lan_port=0, ftp_dele_enabled=False)
         self.step_up(True)
-        for change in (dict(ftp_lan_bind='192.168.1.5'), dict(ftp_lan_port=10093), dict(ftp_dele_enabled=True)):
+        for change in (dict(ftp_lan_bind='10.0.0.5'), dict(ftp_lan_port=10093), dict(ftp_dele_enabled=True)):
             with self.subTest(change=change):
                 with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
                     self.adm.call(self.set, area='ft_cfg', value=self.value(**change))
