@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS-Monitor: Das Fenster zeigt die ersten Pakete sofort und lädt den Rest des RX-Puffers und der Stationstabellen
+  im Hintergrund nach, ohne die Oberfläche zu blockieren. Ein Filterwechsel baut die Anzeige aus der Kopie im
+  Fenster neu auf, statt den Puffer erneut beim Kern abzufragen.
 - Statusbericht wahlweise wöchentlich (Einstellungen › Benachrichtigungen › Monatsbericht › Intervall, ab Werk
   monatlich): montags ab 03:00 für die Vorwoche (ISO-Woche), BID PW<JJ><WW><Call>, Text mit den ersten 5 Zeilen
   je Tabelle. Der Maschinenblock nennt neu die Forward-Wege der BBS (fr.<i>: Ziel-BBS oder Region, Partner,

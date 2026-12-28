@@ -376,8 +376,7 @@ class AprsMonitorWindowTimes(unittest.TestCase):
                 for k, v in worst.items() if v > TK_CALL_S]
         return bad
 
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 APRS monitor (DEV-Meshtastic): ' + bl.OPEN_WHY)
-    def test_aprs_monitor_window(self):
+    def test_aprs_monitor_window(self):        # R77 (DEV-Meshtastic): open mark removed, green
         bad = []
         for factor in TK_FACTORS:
             bad += self.measure(factor)
