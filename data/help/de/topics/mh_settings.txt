@@ -1,0 +1,38 @@
+# PoPT CLI-Hilfe (mh_settings, de) - Zeilen <= 79, siehe data/help/README.txt
+@short MH-Einstellungen: Größe der Liste und Stationsalarm
+@see MH, LMH, DXLIST
+Einstellungen der MH-Liste (Mithörliste), Werkswert in Klammern.
+Größe:
+ MH: höchstens Einträge (500, 100-100000): Einträge (Station je Port) über
+   alle Ports; die am längsten nicht gehörten gehen zuerst. AXIP-Stationen,
+   eigene Stationen und die DX-Alarmliste bleiben immer.
+ MH: Wege je Station (20, 5-1000): gespeicherte Digi-Wege je Eintrag, die
+   ältesten gehen zuerst.
+ MH: Ziele je Station (50, 5-1000): gespeicherte Ziele je Eintrag, die am
+   längsten nicht gesehenen gehen zuerst.
+Stationsalarm:
+ Alarm-Ports (leer): Nur auf diesen Ports gibt es Alarm, leer = auf
+   keinem. „Immer Alarm“ meldet auch auf anderen Ports.
+ Alarm bei neuer Station (aus): wenn eine Station zum ersten Mal gehört
+   wird.
+ Alarm ab Entfernung (50 km, 0-20000, 0 = aus): wenn eine Station
+   mindestens so weit weg ist.
+ Entfernungsalarm nur direkt (ein): nur für direkt gehörte Stationen,
+   nicht über Digis.
+ Alarm: wieder da (30 Tage, 0-3650, 0 = aus): wenn eine Station so lange
+   nicht gehört wurde und wieder da ist.
+ Alarm: selten gehört (ein): für eine Station, die an wenigen der letzten
+   Tage gehört wurde. Selten: an höchstens Tagen (2, 0-30) zählt als
+   selten; Selten: Zeitraum (30 Tage, 7-62) sind die letzten Tage, an
+   denen PoPT lief.
+ Alarm: unbekannte Station (aus): für eine Station, die nicht in der
+   User-DB steht.
+ Immer Alarm (Muster) / Nie Alarm (Muster) (beide leer): Rufzeichen oder
+   Muster mit * und ?, etwa MD* oder *-15; ohne - gilt ein Muster für jede
+   SSID. Steht eine Station in beiden Listen, gewinnt „Nie Alarm“.
+ Alarm automatisch zurücksetzen (10 min, 0-1440): Danach setzt sich der
+   Alarm selbst zurück, 0 = nur von Hand.
+ Je Station höchstens alle (6 h, 0-168, 0 = immer): dieselbe Station löst
+   höchstens so oft aus.
+ Höchstens Alarme je Stunde (20, 1-1000): Flutbremse, weitere Alarme in
+   der Stunde werden nur gezählt.
