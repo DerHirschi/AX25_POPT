@@ -1,0 +1,42 @@
+# PoPT CLI-Hilfe (map, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Stationskarte: Ports, Links, FWD-Partner, Zugänge
+@syntax MAP [PORTS|LINKS|FWD|ACCESS]
+@see INFO, PORT, LINKS, FWDINFO
+Zeigt diese Station auf einer Seite: Sysop, Locator und QTH, ein Bild mit
+den Ports links, der Station in der Mitte und den Link-Partnern (NET/ROM,
+INP, FlexNet, lokale Links) rechts, dann die Forward-Partner der Box mit
+Locator, QTH, Entfernung und Richtung, und die Zugänge, die der Sysop
+freigegeben hat (Telnet, AXIP, Web, FTP, ...).
+Lange Listen kürzt die Übersicht ('+3 more (MAP LINKS)'); MAP mit einem
+Teil zeigt ihn ganz. Der Teil darf abgekürzt werden: MAP L, MAP F.
+Zugänge, die nur im Heimnetz erreichbar sind, erscheinen nie, ebenso keine
+Adresse aus der Konfiguration der Station: nur die öffentliche Adresse,
+die der Sysop eingetragen hat.
+Ein MAP je Verbindung alle 10 Sekunden; vorher kommt 'please wait'.
+Ein Alias MAP der Station wird von diesem Befehl verdeckt.
+Beispiele:
+  MAP
+  MAP LINKS
+@sysop
+Nach SYS siehst du auch versteckte und gesperrte Link-Partner, seit wann
+ein Forward-Partner scheitert, und alle Zugänge mit der Spalte 'Shown to'.
+Welcher Zugang öffentlich ist: Einstellungen > Station > Allgemein, Knopf
+'Stationskarte (MAP): Zugänge'. Standard für jeden Zugang: nur Heimnetz.
+Die öffentliche Adresse ist ein Hostname mit TLD oder eine öffentliche
+IP-Adresse, wahlweise mit Port (telnet.example.org:10094). PoPT löst den
+Hostnamen nie auf: wohin er zeigt, entscheidest du. Eine Adresse aus dem
+Heimnetz wird abgewiesen.
+@sub PORTS
+MAP PORTS listet alle Ports: Nummer, Name, Typ, Funk oder IP, an oder aus.
+Port-Parameter (Adressen, Geräte) erscheinen nicht.
+@sub LINKS
+MAP LINKS listet die Link-Partner des Knotens: Call, Typ (I INP, N/N+/N-
+NET/ROM, F FlexNet, L lokal), Qualität, Port und Zustand. Versteckte
+Partner sieht nur der Sysop.
+@sub FWD
+MAP FWD listet die Forward-Partner der Box: Locator und QTH aus der
+Benutzer-Datenbank, Entfernung und Richtung (N NE E SE S SW W NW) vom
+Locator dieser Station aus, und den Port, über den geforwardet wird.
+@sub ACCESS
+MAP ACCESS listet die öffentlichen Zugänge dieser Station mit der
+Adresse, die der Sysop eingetragen hat. Ein abgeschalteter Zugang fehlt.

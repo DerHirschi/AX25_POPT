@@ -14,6 +14,8 @@ Rules that this module holds:
 import time
 
 from cli.cli_status_fmt import ascii_only
+from cfg.station_info_cfg import (ACCESS_LABELS, LAN_NAME_ENDS, access_label, accesses,  # noqa: F401  (MAP's names)
+                                  public_addr)
 from fnc import pub_addr
 from fnc.loc_fnc import compass_point, is_valid_locator, locator_bearing, locator_distance
 from fnc.str_fnc import convert_umlaute_to_ascii
@@ -21,31 +23,8 @@ from fnc.str_fnc import convert_umlaute_to_ascii
 ADDR_MAX = pub_addr.MAX_LEN         # characters of a sysop address text
 BRAKE_S = 10.0                      # F2: at most one MAP per connection in this many seconds
 
-# access keys in display order (no dots: they are one step of a config path, station_info.access.<key>.public);
-# telnet/axip/mcast/ip get '_<port id or server name>' appended, a '.' of a server name written as '_'
-ACCESS_LABELS = (
-    ('telnet', 'Telnet'),
-    ('axip', 'AXIP'),
-    ('mcast', 'MCast'),
-    ('web_bbs', 'Web BBS'),
-    ('web_sys', 'System-Web'),
-    ('web_gui', 'Remote GUI'),
-    ('ftp_lan', 'FTP (LAN)'),
-    ('mail_pop3', 'POP3'),
-    ('mail_nntp', 'NNTP'),
-    ('mail_smtp', 'SMTP'),
-    ('aprs_srv', 'APRS server'),
-    ('ip', 'NET/ROM IP'),
-)
-_NUMBERED = ('telnet', 'axip', 'mcast', 'ip')
-_LABEL = dict(ACCESS_LABELS)
-_ORDER = {key: i for i, (key, _label) in enumerate(ACCESS_LABELS)}
-
-# host names that only live in a home network (RFC 6762 .local, RFC 8375 home.arpa, router names): pub_addr takes
-# them as names with a TLD, MAP refuses them in addition
-LAN_NAME_ENDS = ('.local', '.lan', '.home', '.arpa', '.internal', '.intranet', '.box', '.corp', '.private',
-                 '.localdomain', '.localhost')
-
+# the accesses (keys, labels, order, which are configured) live in cfg/station_info_cfg: the settings dialog uses
+# them too
 
 # ---------------------------------------------------------------------------
 # text
@@ -66,77 +45,12 @@ def safe_text(text, width: int = 0) -> str:
 # ---------------------------------------------------------------------------
 # the sysop's public address text
 
-def public_addr(text) -> str:
-    """ the sysop's address text as it may be shown, '' if it may not: the shared positive list fnc/pub_addr
-    (SECURITY>KOORDINATION-716 MUSS 1: a global unicast IP or a host name with TLD, optional port, at most 80
-    printable ASCII characters, every error refused) with IPv6 and without required port, and no home network
-    host name. Checked when the sysop saves it and again before every output. """
-    try:
-        value = pub_addr.check(text, need_port=False, ipv6=True)
-        if not value:
-            return ''
-        host = value.rsplit(':', 1)[0] if not value.endswith(']') and value.count(':') == 1 else value
-        if host.lower().endswith(LAN_NAME_ENDS):
-            return ''
-        return value
-    except Exception:       # noqa: BLE001 - a check that breaks shows nothing
-        return ''
-
-
 def addr_ok(text) -> bool:
     return bool(public_addr(text))
 
 
 # ---------------------------------------------------------------------------
 # accesses
-
-def access_label(key: str) -> str:
-    """ 'telnet_3' -> 'Telnet [3]', 'ip_web_bbs' -> 'NET/ROM IP web.bbs', 'web_bbs' -> 'Web BBS' """
-    if key in _LABEL:
-        return _LABEL[key]
-    base, _sep, rest = key.partition('_')
-    if base in ('telnet', 'axip', 'mcast'):
-        return '{} [{}]'.format(_LABEL[base], rest)
-    if base == 'ip':
-        return '{} {}'.format(_LABEL['ip'], rest.replace('_', '.'))
-    return key
-
-
-def _order(key: str):
-    base = key if key in _ORDER else key.partition('_')[0]
-    return _ORDER.get(base, len(_ORDER)), key
-
-
-def accesses(port_cfgs=None, web_cfg=None, ft_cfg=None, mail_cfg=None, aprs_srv_cfg=None, ip_servers=None) -> list:
-    """ the configured accesses [(key, on)], in display order. Inputs are the plain config dicts (POPT_CFG
-    getters); only on/off is read from them, never an address. A missing input gives no rows. """
-    rows = []
-    for port_id, cfg in sorted((port_cfgs or {}).items(), key=lambda item: str(item[0])):
-        if not isinstance(cfg, dict):
-            continue
-        typ = str(cfg.get('parm_PortTyp', '') or '')
-        if typ == 'TELNET':
-            rows.append(('telnet_{}'.format(port_id), True))
-        elif typ == 'AXIP':
-            base = 'mcast' if cfg.get('parm_axip_Multicast') else 'axip'
-            rows.append(('{}_{}'.format(base, port_id), True))
-    for area in ('bbs', 'sys', 'gui'):
-        area_cfg = (web_cfg or {}).get(area) if isinstance(web_cfg, dict) else None
-        if isinstance(area_cfg, dict):
-            rows.append(('web_' + area, bool(area_cfg.get('enabled'))))
-    if isinstance(ft_cfg, dict) and 'ftp_lan_enabled' in ft_cfg:
-        rows.append(('ftp_lan', bool(ft_cfg.get('ftp_lan_enabled'))))
-    for name in ('pop3', 'nntp', 'smtp'):
-        srv = (mail_cfg or {}).get(name) if isinstance(mail_cfg, dict) else None
-        if isinstance(srv, dict):
-            rows.append(('mail_' + name, bool(srv.get('on'))))
-    if isinstance(aprs_srv_cfg, dict):
-        rows.append(('aprs_srv', bool(aprs_srv_cfg.get('on'))))
-    for name, srv in sorted((ip_servers or {}).items()):
-        if isinstance(srv, dict):
-            rows.append(('ip_{}'.format(str(name).replace('.', '_')), bool(srv.get('on'))))
-    return sorted(rows, key=lambda row: _order(row[0]))
-
 
 def public_of(station_info, key: str):
     """ (public, addr) of one access from the station_info config; (False, '') for anything not readable """

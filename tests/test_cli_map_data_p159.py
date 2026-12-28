@@ -107,16 +107,16 @@ class TestAccesses(unittest.TestCase):
 
     def test_keys_in_order(self):
         keys = [key for key, _on in md.accesses(**_cfgs())]
-        self.assertEqual(keys, ['telnet_3', 'axip_2', 'mcast_4', 'web_bbs', 'web_sys', 'web_gui', 'ftp_lan',
-                                'mail_pop3', 'aprs_srv', 'ip_pop3'])
+        self.assertEqual(keys, ['tnport_3', 'axport_2', 'mcast_4', 'web_bbs', 'web_sys', 'web_gui', 'ftp_lan',
+                                'mail_pop3', 'aprs_srv', 'nrip_pop3'])
 
     def test_missing_inputs_give_no_rows(self):
         self.assertEqual(md.accesses(), [])
         self.assertEqual(md.accesses(port_cfgs={1: None}, web_cfg='x', mail_cfg=[]), [])
 
     def test_labels(self):
-        self.assertEqual(md.access_label('telnet_3'), 'Telnet [3]')
-        self.assertEqual(md.access_label('ip_pop3'), 'NET/ROM IP pop3')
+        self.assertEqual(md.access_label('tnport_3'), 'Telnet [3]')
+        self.assertEqual(md.access_label('nrip_pop3'), 'NET/ROM IP pop3')
         self.assertEqual(md.access_label('web_gui'), 'Remote GUI')
 
     def test_public_of_fail_closed(self):
@@ -130,7 +130,7 @@ class TestAccesses(unittest.TestCase):
     def test_other_users_see_only_public_and_on(self):
         info = {'access': {'web_bbs': {'public': True, 'addr': 'bbs.example.org'},
                            'web_gui': {'public': True, 'addr': 'gui.example.org'},     # public but off
-                           'telnet_3': {'public': False, 'addr': 'telnet.example.org:10094'}}}
+                           'tnport_3': {'public': False, 'addr': 'telnet.example.org:10094'}}}
         rows = md.access_rows(md.accesses(**_cfgs()), info, sysop=False)
         self.assertEqual([(r['key'], r['addr']) for r in rows], [('web_bbs', 'bbs.example.org')])
 
@@ -139,10 +139,10 @@ class TestAccesses(unittest.TestCase):
         self.assertEqual(md.access_rows(md.accesses(**_cfgs()), None, sysop=False), [])
 
     def test_sysop_sees_all_with_public_flag(self):
-        info = {'access': {'axip_2': {'public': True, 'addr': 'AXIP.example.org:10093'}}}
+        info = {'access': {'axport_2': {'public': True, 'addr': 'AXIP.example.org:10093'}}}
         rows = md.access_rows(md.accesses(**_cfgs()), info, sysop=True)
         self.assertEqual(len(rows), 10)
-        self.assertEqual([r['key'] for r in rows if r['public']], ['axip_2'])
+        self.assertEqual([r['key'] for r in rows if r['public']], ['axport_2'])
         self.assertEqual(rows[1]['addr'], 'axip.example.org:10093')
 
     def test_bad_sysop_addr_is_dropped_but_access_stays(self):

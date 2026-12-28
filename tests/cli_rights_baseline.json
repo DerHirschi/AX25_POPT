@@ -64,6 +64,7 @@
   "LOC",
   "LOCATOR",
   "LOGOUT",
+  "MAP",
   "MH",
   "MONITOR",
   "MR",
@@ -318,7 +319,8 @@
   "STAT",
   "CQ",
   "BEACON",
-  "PARAMETER"
+  "PARAMETER",
+  "MAP"
  ],
  "ROUTING": [
   "NODES",
@@ -390,6 +392,7 @@
   "BIRTHDAY",
   "GEB",
   "COMP",
-  "BEACON"
+  "BEACON",
+  "MAP"
  ]
 }

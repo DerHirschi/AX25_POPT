@@ -333,6 +333,8 @@
    "MAILSR": "\r # The system does not know this command !\r",
    "MAILSRV": "\r # The system does not know this command !\r",
    "MAILSRVX": "\r # The system does not know this command !\r",
+   "MAP": "\r # The system does not know this command !\r",
+   "MAPX": "\r # The system does not know this command !\r",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
    "MO": "\r # The system does not know this command !\r",
@@ -738,6 +740,8 @@
    "MAILSR": "\r # The system does not know this command !\r",
    "MAILSRV": "\r # The system does not know this command !\r",
    "MAILSRVX": "\r # The system does not know this command !\r",
+   "MAP": "\r # The system does not know this command !\r",
+   "MAPX": "\r # The system does not know this command !\r",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
    "MO": "\r # The system does not know this command !\r",
@@ -1331,6 +1335,12 @@
     "Send, change, stop own APRS bulletins"
    ],
    [
+    "MAP",
+    3,
+    false,
+    "Station map: ports, links, FWD partners, accesses"
+   ],
+   [
     "L",
     1,
     false,
@@ -1759,6 +1769,9 @@
    "LOGOUT": "\r # The system does not know this command !\r",
    "LOGOUTX": "\r # The system does not know this command !\r",
    "M": "\r # The system does not know this command !\r",
+   "MA": "\r # The system does not know this command !\r",
+   "MAP": "\r # The system does not know this command !\r",
+   "MAPX": "\r # The system does not know this command !\r",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
    "MO": "\r # The system does not know this command !\r",
@@ -2105,6 +2118,9 @@
    "LOGOUT": "\r # The system does not know this command !\r",
    "LOGOUTX": "\r # The system does not know this command !\r",
    "M": "\r # The system does not know this command !\r",
+   "MA": "\r # The system does not know this command !\r",
+   "MAP": "\r # The system does not know this command !\r",
+   "MAPX": "\r # The system does not know this command !\r",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
    "MO": "\r # The system does not know this command !\r",
@@ -2685,6 +2701,12 @@
     "Send, change, stop own APRS bulletins"
    ],
    [
+    "MAP",
+    3,
+    false,
+    "Station map: ports, links, FWD partners, accesses"
+   ],
+   [
     "CHLIST",
     3,
     false,
@@ -2780,6 +2802,7 @@
    "GPIO",
    "ABLN",
    "ABTX",
+   "MAP",
    "NODES",
    "DEST",
    "ROUTES",
@@ -2806,7 +2829,7 @@
    "DAMA",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        GPIO\r LOGOUT    MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT\r TNLOG     WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     MAP       NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        GPIO\r LOGOUT    MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT\r TNLOG     WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # Invalid command. Try HELP.\r",
@@ -3078,7 +3101,10 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # Invalid command. Try HELP.\r",
-   "M": "\r # The system does not know this command !\r # MH MONITOR ?\r",
+   "M": "\r # The system does not know this command !\r # MH MONITOR MAP ?\r",
+   "MA": "MAP",
+   "MAP": "MAP",
+   "MAPX": "\r # Invalid command. Try HELP.\r",
    "ME": "\r # Invalid command. Try HELP.\r",
    "MES": "\r # Invalid command. Try HELP.\r",
    "MESH": "\r # Invalid command. Try HELP.\r",
@@ -3542,7 +3568,10 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # Invalid command. Try HELP.\r",
-   "M": "\r # The system does not know this command !\r # MH MONITOR MESH ?\r",
+   "M": "\r # The system does not know this command !\r # MH MONITOR MAP MESH ?\r",
+   "MA": "MAP",
+   "MAP": "MAP",
+   "MAPX": "\r # Invalid command. Try HELP.\r",
    "ME": "MESH",
    "MES": "MESH",
    "MESH": "MESH",
@@ -3735,7 +3764,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # Invalid command. Try HELP.\r"
   },
-  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON \r # BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT \r # DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME GPIO HELP INFO IPADDR IPROUTE IPSTAT \r # KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH \r # LOC LOGOUT MESH MH MONITOR NAME NEWS NODES OP PARMS PATH \r # PING PIPE POKER POPT PORT PRMAIL PSTAT QTH QUIT ROUTES \r # ROUTING RTT RULE SCHED SEC STAT SYS TALK TEXT TIME TNLOG \r # UDB UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON \r # BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT \r # DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME GPIO HELP INFO IPADDR IPROUTE IPSTAT \r # KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH \r # LOC LOGOUT MAP MESH MH MONITOR NAME NEWS NODES OP PARMS \r # PATH PING PIPE POKER POPT PORT PRMAIL PSTAT QTH QUIT \r # ROUTES ROUTING RTT RULE SCHED SEC STAT SYS TALK TEXT TIME \r # TNLOG UDB UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -4182,6 +4211,12 @@
     "Send, change, stop own APRS bulletins"
    ],
    [
+    "MAP",
+    3,
+    false,
+    "Station map: ports, links, FWD partners, accesses"
+   ],
+   [
     "NODES",
     1,
     false,
@@ -4411,9 +4446,10 @@
    "LOGOUT",
    "SEC",
    "MONITOR",
-   "BEACON"
+   "BEACON",
+   "MAP"
   ],
-  "help": "\r=== Help ===\r-- General --\r //?         //BELL      //BYE       //COMP      //ECHO      //HELP\r //QUIT\r-- Node / connect --\r //ALIAS     //BEACON    //C!        //CH        //CONNECT   //CONV\r //LCSTATUS  //MONITOR   //PORT      //USER\r-- MH / heard --\r //AXIP      //DXLIST    //LMH       //MH        //PATH\r-- Statistics --\r //BWSTAT    //CHIST     //CSTAT     //PSTAT     //RTT\r-- Info --\r //FS        //INFO      //LINFO     //NEWS      //POPT      //VERSION\r-- User data --\r //EMAIL     //LOC       //NAME      //PRMAIL    //QTH       //UDB\r //WEB       //ZIP\r-- APRS --\r //ATR       //WX\r-- CLI settings --\r //ENCODER   //LANG      //UMLAUT\r-- Games --\r //GAME      //POKER\r-- Sysop --\r //LOGOUT    //SEC       //SYS\r //HELP <cmd> = details, //HELP ALL = all with text, //HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r //?         //BELL      //BYE       //COMP      //ECHO      //HELP\r //QUIT\r-- Node / connect --\r //ALIAS     //BEACON    //C!        //CH        //CONNECT   //CONV\r //LCSTATUS  //MONITOR   //PORT      //USER\r-- MH / heard --\r //AXIP      //DXLIST    //LMH       //MH        //PATH\r-- Statistics --\r //BWSTAT    //CHIST     //CSTAT     //PSTAT     //RTT\r-- Info --\r //FS        //INFO      //LINFO     //MAP       //NEWS      //POPT\r //VERSION\r-- User data --\r //EMAIL     //LOC       //NAME      //PRMAIL    //QTH       //UDB\r //WEB       //ZIP\r-- APRS --\r //ATR       //WX\r-- CLI settings --\r //ENCODER   //LANG      //UMLAUT\r-- Games --\r //GAME      //POKER\r-- Sysop --\r //LOGOUT    //SEC       //SYS\r //HELP <cmd> = details, //HELP ALL = all with text, //HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -4617,7 +4653,10 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
-   "M": "\r # The system does not know this command !\r # MH MONITOR ?\r",
+   "M": "\r # The system does not know this command !\r # MH MONITOR MAP ?\r",
+   "MA": "MAP",
+   "MAP": "MAP",
+   "MAPX": "\r # The system does not know this command !\r",
    "MH": "MH",
    "MHX": "\r # The system does not know this command !\r",
    "MO": "MONITOR",
@@ -4945,7 +4984,10 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
-   "M": "\r # The system does not know this command !\r # MH MONITOR ?\r",
+   "M": "\r # The system does not know this command !\r # MH MONITOR MAP ?\r",
+   "MA": "MAP",
+   "MAP": "MAP",
+   "MAPX": "\r # The system does not know this command !\r",
    "MH": "MH",
    "MHX": "\r # The system does not know this command !\r",
    "MO": "MONITOR",
@@ -5070,7 +5112,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ALIAS ATR AXIP BEACON BELL BWSTAT BYE C! CH CHIST COMP \r # CONNECT CONV CSTAT DXLIST ECHO EMAIL ENCODER FS GAME HELP \r # INFO LANG LCSTATUS LINFO LMH LOC LOGOUT MH MONITOR NAME \r # NEWS PATH POKER POPT PORT PRMAIL PSTAT QTH QUIT RTT SEC \r # SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ALIAS ATR AXIP BEACON BELL BWSTAT BYE C! CH CHIST COMP \r # CONNECT CONV CSTAT DXLIST ECHO EMAIL ENCODER FS GAME HELP \r # INFO LANG LCSTATUS LINFO LMH LOC LOGOUT MAP MH MONITOR \r # NAME NEWS PATH POKER POPT PORT PRMAIL PSTAT QTH QUIT RTT \r # SEC SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -5509,6 +5551,12 @@
     4,
     false,
     "Send, change, stop own APRS bulletins"
+   ],
+   [
+    "MAP",
+    3,
+    false,
+    "Station map: ports, links, FWD partners, accesses"
    ]
   ]
  }

@@ -85,6 +85,7 @@ INVENTORY = {
     'MAILACC': 'none BOX',
     'MAILPW': 'none BOX',
     'MAILSRV': 'none BOX',
+    'MAP': 'basic+guest+tguest BOX,MCAST,NODE,SYSOP',
     'MESH': 'sysop:mesh_console NODE',
     'MH': 'basic+guest+tguest BOX,MCAST,NODE,SYSOP',
     'MONITOR': 'basic+guest BOX,MCAST,NODE,SYSOP',

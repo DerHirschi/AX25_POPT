@@ -1,0 +1,41 @@
+# PoPT CLI help (map, en) - lines <= 79 chars, see data/help/README.txt
+@short Station map: ports, links, FWD partners, accesses
+@syntax MAP [PORTS|LINKS|FWD|ACCESS]
+@see INFO, PORT, LINKS, FWDINFO
+Shows this station on one page: sysop, locator and QTH, a picture with
+the ports on the left, the station in the middle and the link partners
+(NET/ROM, INP, FlexNet, local links) on the right, then the BBS forward
+partners with locator, QTH, distance and direction, and the accesses the
+sysop has made public (Telnet, AXIP, web, FTP, ...).
+Long lists are cut in the overview ('+3 more (MAP LINKS)'); MAP with a
+part shows it in full. The part may be abbreviated: MAP L, MAP F.
+Accesses that are reachable in the home network only are never shown, and
+no address of the station's own configuration: only the public address the
+sysop has typed in.
+One MAP per connection every 10 seconds; earlier you get 'please wait'.
+An alias MAP of the station is hidden by this command.
+Examples:
+  MAP
+  MAP LINKS
+@sysop
+After SYS you also see hidden and disabled link partners, since when a
+forward partner fails, and every access with the column 'Shown to'.
+Which access is public: Settings > Station > General, button 'Station
+map (MAP): accesses'. Default for every access: home network only.
+The public address is a host name with TLD or a public IP address, with an
+optional port (telnet.example.org:10094). PoPT never resolves a host name:
+where it points to is your choice. A home network address is refused.
+@sub PORTS
+MAP PORTS lists every port: number, name, type, radio or ip, up or off.
+No port parameters (addresses, devices) are shown.
+@sub LINKS
+MAP LINKS lists the link partners of the node: call, type (I INP, N/N+/N-
+NET/ROM, F FlexNet, L local), quality, port and state. Hidden partners are
+shown to the sysop only.
+@sub FWD
+MAP FWD lists the BBS forward partners: locator and QTH from the user
+database, distance and direction (N NE E SE S SW W NW) from the locator of
+this station, and the port the forward uses.
+@sub ACCESS
+MAP ACCESS lists the public accesses of this station with the address the
+sysop has entered. An access that is off is not shown.

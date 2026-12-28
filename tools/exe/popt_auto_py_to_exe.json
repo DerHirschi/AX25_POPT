@@ -559,6 +559,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.station_info_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.station_text_cfg"
     },
     {
@@ -839,6 +843,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_map"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.cli_commands.cli_cmd_mesh"
     },
     {
@@ -984,6 +992,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "cli.cli_main.login_pw"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_map_data"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_map_render"
     },
     {
       "optionDest": "hiddenimports",
