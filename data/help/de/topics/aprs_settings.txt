@@ -1,0 +1,32 @@
+# PoPT CLI-Hilfe (aprs_settings, de) - Zeilen <= 79, siehe data/help/README.txt
+@short APRS-Einstellungen: Bulletins, Weg und Acks der Nachrichten
+@see ABLN, ABTX, AMSGS, ACHAT
+Einstellungen in den APRS-Einstellungen, Werkswert in Klammern.
+Bulletins empfangen:
+ Alarm bei neuem Bulletin (ein): Eine neue oder geänderte Zeile der
+   Bulletin-Tafel löst den APRS-Nachrichtenalarm aus. Die Wiederholung
+   derselben Zeile und eigene Bulletins nie.
+ Alarm wiederholen alle (5 min, 0-1440, 0 = nur einmal): bis das
+   Nachrichtenfenster geöffnet wird.
+ Alarm auch für Bulletins aus APRS-IS (aus): Zeilen aus dem APRS-IS werden
+   immer gespeichert und als ungelesen gezeigt, Alarm gibt es nur mit
+   diesem Schalter (ein weiter Filter bringt viele Bulletins).
+Bulletins senden:
+ Eigene Bulletins senden (aus): Hauptschalter aller eigenen Bulletins
+   (Sysop- und Nutzerzeilen), nur Funkports, nie APRS-IS. Auch der
+   Bakenschalter hält sie an.
+ Nutzer dürfen Bulletins senden (ABTX) (aus): nur mit bestätigtem
+   Rufzeichen, unter dem eigenen Rufzeichen, mit festen Grenzen (2 aktive,
+   4 am Tag, 6 je Station).
+ Ports für Nutzer-Bulletins (leer = keine): Funkports, auf denen
+   Nutzerzeilen gesendet werden.
+ Nur diese Rufe dürfen senden (leer = jedes bestätigte Rufzeichen) und
+   Diese Rufe dürfen nie senden (leer): Grundrufzeichen ohne SSID.
+Nachrichten:
+ Weg für Nachrichten (WIDE1-1,WIDE2-1): Digi-Weg eigener Nachrichten und
+   Acks auf Funk; leer = direkt. Höchstens 8 Hops werden genommen. APRS-IS
+   hat nie einen Weg.
+ Weg je Port (leer = direkt): ein eigener Weg je Port; er geht vor den
+   allgemeinen.
+ Reply-Acks senden (ein): APRS-1.1-Reply-Acks nur an Stationen, die sie
+   selbst benutzen.
