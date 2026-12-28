@@ -867,7 +867,40 @@ class BBS:
             from bbs.bbs_service_mail import ServiceMail
             from cfg.constant import CFG_bbs_data_path
             service = self._service_mail = ServiceMail(CFG_bbs_data_path)
+            service.register('WP', self.get_wp_in().read_pn)        # T1: WP PNs of partners, rank W
         return service
+
+    def get_wp_in(self):
+        """ NETX T1 (bbs_netx.md 3.9.2): the WP reader; the user DB writes (wp_apply), else rows are only read """
+        wp_in = self.__dict__.get('_wp_in')
+        if wp_in is None:
+            from bbs.bbs_wp_in import WpIn
+            wp_in = self._wp_in = WpIn(own_calls=self._wp_own_calls(), apply=self._wp_apply_fnc())
+        return wp_in
+
+    def _wp_own_calls(self) -> list:
+        """ userdb_sync.md 5.2 rule 0: the BBS call, every station and port call - never changed by WP """
+        calls = [str((self._pms_cfg or {}).get('user', '') or '')]
+        try:
+            from core.routing.config import get_own_calls
+            calls += get_own_calls(POPT_CFG)
+        except Exception:       # noqa: BLE001 - no station config (tests, early start): the BBS call still counts
+            pass
+        return calls
+
+    def _wp_apply_fnc(self):
+        try:
+            user_db = self.get_userDB()
+        except Exception:       # noqa: BLE001 - no user DB: the WP lines are only read and counted
+            return None
+        fnc = getattr(user_db, 'wp_apply', None)
+        return fnc if callable(fnc) else None
+
+    def note_wp_bulletin(self, msg: dict, partner: str) -> bool:
+        """ a bulletin to WP stored from the forward session of a configured partner (3.9.2, rank B) """
+        if str(partner or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
+            return False
+        return self.get_wp_in().read_bulletin(msg, partner)
 
     def get_partner_sid(self):
         store = self.__dict__.get('_partner_sid')

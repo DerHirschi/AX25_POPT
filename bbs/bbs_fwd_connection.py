@@ -1818,6 +1818,7 @@ class BBSConnection:
         if res:
             self._replace_passive(bid, copy_id, logTag)
             self._after_rx_stored(bid, path_data, logTag)
+            self._note_wp_bulletin(bid)
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
@@ -1843,6 +1844,22 @@ class BBSConnection:
                  getattr(self._dest_stat_id, 'version', ''))
         except Exception:
             logger.exception(self._logTag + 'partner SID not noted')
+
+    def _note_wp_bulletin(self, bid):
+        """ NETX T1 (bbs_netx.md 3.9.2): a stored bulletin to WP from this partner is read at rank B (never
+            answered, it stays a normal bulletin); a held one (flag H) is not read """
+        msg = self._rx_msg_header[bid]
+        if str(msg.get('message_type', '')).upper() != 'B' or str(msg.get('flag', '')).upper() == 'H':
+            return
+        if str(msg.get('receiver', '') or '').strip().upper().split('-')[0] != 'WP':
+            return
+        note = getattr(getattr(self, '_bbs', None), 'note_wp_bulletin', None)
+        if not callable(note):
+            return
+        try:
+            note(msg, self._dest_bbs_call)
+        except Exception:
+            logger.exception(self._logTag + f'WP bulletin {bid}: not read, the bulletin is stored')
 
     def _take_service_mail(self, bid, logTag: str) -> bool:
         """ True: a service mail (NETX / WP to the own box), handed to the intake and not to be stored """
