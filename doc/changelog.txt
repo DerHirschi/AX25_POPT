@@ -20,10 +20,15 @@ Neu:
   Neu ist eine Klartext-Option mit dem Telnet-Passwort für Stationen ohne gestellte Uhr: ab Werk aus, mit Warnung
   beim Einschalten und Audit-Zeile. Eigene Uploads löschen hat einen Schalter und höchstens 20 je Sitzung. Die
   Begrüßung zeigt die Serverzeit in UTC und sagt klar, dass PRIVAT nicht vertraulich ist.
-- PoPT-FTP-Client über die NET/ROM-IP (PRIO 148, in Arbeit): Der Server bietet dem PoPT-Client eine Anmeldung
-  per Challenge an. Es wird nichts getippt, und eine mitgehörte Antwort nützt niemandem. Der Kern des Clients
-  steht: Liste, Holen mit Fortsetzen (auch über die Stundengrenze des Servers), Hochladen in die Quarantäne,
-  Abbrechen. Im FT-Fenster gibt es ihn noch nicht.
+- PoPT-FTP-Client über die NET/ROM-IP (PRIO 148): Der Server bietet dem PoPT-Client eine Anmeldung
+  per Challenge an. Es wird nichts getippt, und eine mitgehörte Antwort nützt niemandem. Der Client kann
+  Liste, Holen mit Fortsetzen (auch über die Stundengrenze des Servers), Hochladen in die Quarantäne und
+  Abbrechen.
+  Im Reiter „Aktiv“ des FT-Managers öffnet „FTP-Client …“ ein eigenes Fenster, in dem die Gegenstellen mit
+  ihren Schlüsseln verwaltet werden. Das Verwalten geht nur am Kern-Rechner.
+  Benutzer und Passwort für einen fremden Server gehen nur im Heimnetz hinaus, nie über Funk; von der Fern-GUI
+  aus nur über TLS. Downloads landen im FT-Empfangsordner und halten dessen Größen- und Plattengrenzen ein. Von
+  der Fern-GUI wird nur aus dem FT-Sendeordner hochgeladen.
   Andere Befehle während einer Übertragung beantwortet der Server danach, statt sie zu verwerfen.
 - APRS in der Fern-GUI: Monitor, Nachrichten und Tracer laden große Tabellen (RX-Puffer, Stations- und
   Objekttabelle, Nachrichten-Pool, Tracer) in Seiten von höchstens 160 KB nach, statt an der Grenze einer

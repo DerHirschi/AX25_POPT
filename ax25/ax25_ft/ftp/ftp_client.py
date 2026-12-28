@@ -11,9 +11,9 @@ The PoPT FTP client over the NET/ROM IP (PRIO 148, doc/protokolle/ftp_ipoax25.md
     cl.abort()                       (from another thread: the running transfer sends ABOR)
     cl.quit()
 
-- Login without plain text (§3.6): the PoPT-H1 challenge of the 331 line, else the RFC 6238 code computed from the
-  stored secret (an older PoPT), else anonymous (no secret). A foreign server gets no password (F9 is open): no
-  secret -> anonymous only.
+- Login (§13.3): with a secret only the PoPT-H1 challenge of the 331 line (the RFC 6238 code only with
+  code_without_challenge, a per-peer setting). F9 (KOORDINATION 2026-12-28): a user and password only to a server
+  of the home network (password_allowed, set by the session from the way, never on a radio way); else anonymous.
 - Passive only: EPSV, else PASV - and of PASV only the port; the address is always that of the control
   connection (no bounce, RFC 2577).
 - Ports (§13.2): every socket binds to (source_ip, port of client_port(...)) when the core offers
@@ -26,6 +26,7 @@ No PoPT import beyond ftp_auth: the tests run it against the PoPT server and aga
 import os
 import re
 import socket
+import stat
 import threading
 import time
 
@@ -44,6 +45,9 @@ _SAFE_NAME_RE = re.compile(r'[^A-Za-z0-9._\-]')
 
 
 NO_CHALLENGE = 'ftp_no_challenge'   # the server offered no PoPT challenge and the code is not allowed for it
+PLAIN_RADIO = 'ftp_plain_radio'     # F9: a password never goes over a radio way
+DISK_FULL = 'ftp_disk_full'         # the file would leave less than the FT minimum free on the disk
+NOT_REGULAR = 'ftp_not_regular'     # an upload that is no regular file (a link is never followed)
 
 
 class FtpError(Exception):
@@ -72,11 +76,28 @@ class Result:
         return f'Result(ok={self.ok}, done={self.done}, {self.code} {self.text!r})'
 
 
+def disk_room(folder: str, need: int) -> bool:
+    """ need bytes are free on folder's disk; unknown: False (fail closed) """
+    import shutil
+    try:
+        return shutil.disk_usage(folder).free >= max(int(need), 0)
+    except OSError:
+        return False
+
+
 def local_name(name: str) -> str:
     """ a remote name as a file name of this computer: no folder part, nothing but [A-Za-z0-9._-] """
     base = str(name or '').replace('\\', '/').rsplit('/', 1)[-1].strip().lstrip('.')
     base = _SAFE_NAME_RE.sub('_', base)[:120]
     return base or 'file'
+
+
+def display_name(name: str, limit: int = 120) -> str:
+    """ a remote name for the window (KANN 3): no control, format or bidi characters (Cc, Cf, Zl, Zp), at most
+        limit characters - the name itself stays as the server sent it for RETR """
+    import unicodedata
+    text = ''.join(ch for ch in str(name or '') if unicodedata.category(ch) not in ('Cc', 'Cf', 'Zl', 'Zp', 'Cs'))
+    return text[:limit] + ('…' if len(text) > limit else '')
 
 
 def free_target(folder: str, name: str) -> str:
@@ -100,7 +121,8 @@ def _default_client_port():
 class FtpClient:
     def __init__(self, host: str, port: int, call: str = '', secret=None, source_ip: str = '',
                  client_port=None, timeout: float = STALL_S, clock=time.time, max_kb: int = 0,
-                 code_without_challenge: bool = False):
+                 code_without_challenge: bool = False, user: str = '', password: str = '',
+                 password_allowed: bool = False):
         self.host, self.port = str(host), int(port)
         self.call = str(call or '').upper()
         self._secret = bytes(secret) if secret else b''
@@ -113,6 +135,8 @@ class FtpClient:
         # sysop allowed it for that peer (off by default) - else a false server on the channel strips H1, takes
         # the code and logs in with it at the real one within the step
         self.code_without_challenge = code_without_challenge is True
+        self._user, self._password = str(user or ''), str(password or '')
+        self.password_allowed = password_allowed is True        # F9: the home network only
         self._sock = None
         self._file = None
         self._held = []             # the control connection's reservation of client_port, released in close()
@@ -227,6 +251,8 @@ class FtpClient:
 
     # ------------------------------------------------------------ login
     def login(self) -> str:
+        if self._password and not self._secret:
+            return self._password_login()
         if not (self.call and self._secret):
             self._want('USER anonymous', 331, 230)
             self._want('PASS popt@', 230)       # no address of this station
@@ -245,6 +271,21 @@ class FtpClient:
         self._want(f'PASS {answer}', 230)
         self.login_kind = kind
         return kind
+
+    def _password_login(self) -> str:
+        """ F9: never over radio - refused before anything is sent """
+        if not self.password_allowed:
+            raise FtpError(0, PLAIN_RADIO)
+        user = self._user or self.call
+        if not user or len(self._password) > 128:
+            raise FtpError(0, 'ftp_bad_login')
+        code, text = self.cmd(f'USER {user}')
+        if code == 331:
+            self._want(f'PASS {self._password}', 230)
+        elif code != 230:
+            raise FtpError(code, text)
+        self.login_kind = 'password'
+        return self.login_kind
 
     def _peer_ip(self) -> str:
         try:
@@ -344,8 +385,9 @@ class FtpClient:
     def abort(self):
         self._abort.set()
 
-    def retr(self, name: str, folder: str, progress=None, resume: bool = True) -> Result:
-        """ name in the current remote folder -> folder/<local name> (see the module text) """
+    def retr(self, name: str, folder: str, progress=None, resume: bool = True, min_free: int = 0) -> Result:
+        """ name in the current remote folder -> folder/<local name> (see the module text); min_free bytes must stay
+            free on the target disk (SECURITY>FILETRANSFER-33 KANN 3) """
         with self._busy:
             self._abort.clear()
             self._want('TYPE I', 200)
@@ -354,9 +396,13 @@ class FtpClient:
                 return Result(False, 0, 552, f'bigger than {self.max_kb} KB')
             target = local_name(name)
             part = os.path.join(folder, target + PART)
+            if os.path.islink(part):
+                os.unlink(part)         # RECHTE>FILETRANSFER-3 SOLL 3: never written through a link: start again
             offset = os.path.getsize(part) if (resume and os.path.isfile(part)) else 0
             if 0 <= size < offset:
                 offset = 0              # the remote file is shorter now: start again
+            if not disk_room(folder, max(size, 0) - offset + int(min_free or 0)):
+                return Result(False, 0, 452, DISK_FULL)
             data, _t, offset = self._transfer_start(f'RETR {name}', offset)
             done = offset
             mode = 'ab' if offset else 'wb'
@@ -397,11 +443,25 @@ class FtpClient:
     def stor(self, local_path: str, name: str, progress=None) -> Result:
         with self._busy:
             self._abort.clear()
+            # SECURITY>FILETRANSFER-35 KANN 1: opened once without following a link, then only that open file
+            try:
+                fd = os.open(local_path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+            except OSError:
+                return Result(False, 0, 553, NOT_REGULAR)       # a link, gone or not readable: nothing sent
+            fh = os.fdopen(fd, 'rb')
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                fh.close()
+                return Result(False, 0, 553, NOT_REGULAR)
+            total = st.st_size
             self._want('TYPE I', 200)
-            total = os.path.getsize(local_path)
-            data, _t, _r = self._transfer_start(f'STOR {name}')
+            try:
+                data, _t, _r = self._transfer_start(f'STOR {name}')
+            except BaseException:
+                fh.close()
+                raise
             done = 0
-            with open(local_path, 'rb') as fh:
+            with fh:
                 try:
                     while True:
                         if self._abort.is_set():

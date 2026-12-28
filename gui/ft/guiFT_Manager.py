@@ -167,6 +167,9 @@ class FileTransferManager(PoPTToplevel):
         page = ttk.Frame(nb, padding=6)
         nb.add(page, text=self._getTabStr('ft_tab_active').format(0))
         self._page_active = page
+        bar = ttk.Frame(page)
+        bar.pack(fill=tk.X, pady=(0, 6))
+        ttk.Button(bar, text=self._getTabStr('ft_ftpc_open'), command=self._open_ftp).pack(side=tk.LEFT)
         frame, self._tree_act = self._tree(
             page, ACTIVE_COLS,
             ('ft_col_dir', 'ft_col_call', 'ft_col_file', 'ft_col_proto', 'ft_col_progress', 'ft_col_rest',
@@ -690,7 +693,25 @@ class FileTransferManager(PoPTToplevel):
         except (AttributeError, tk.TclError):
             pass
 
+    def _open_ftp(self):
+        """ F10 (PRIO 148): the FTP client window, one at a time """
+        win = getattr(self, '_ftp_win', None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.lift()
+                return
+        except tk.TclError:
+            pass            # closed meanwhile: a new one
+        from gui.ft.ftp_client_win import FtpClientWin
+        self._ftp_win = FtpClientWin(self._root_win, owner=self._owner)
+
     def destroy_win(self):
+        win = getattr(self, '_ftp_win', None)
+        if win is not None:
+            try:
+                win.destroy_win()
+            except tk.TclError:
+                pass        # already closed
         self._rows_round.close()        # no round answer after the close
         self._paths_round.close()
         try:

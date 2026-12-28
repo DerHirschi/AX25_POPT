@@ -41,6 +41,8 @@ CORE_ONLY = frozenset({
     'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
     # PRIO 145 F3 (RECHTE>FILETRANSFER-2): the FTP code secrets - the secret never goes over the net
     'userdb.ftp_code_make', 'userdb.ftp_code_delete', 'userdb.ftp_code_state',
+    # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
+    'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
@@ -65,6 +67,11 @@ REMOTE_SYSTEM = frozenset({
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # PRIO 148 (SECURITY>FILETRANSFER-35): the FTP client window
+    'ft.ftp_cwd': 'path is a folder on the FTP peer, never one of this computer; Session.cwd refuses CR, LF, NUL '
+                  'and more than 500 characters',
+    'ft.ftp_send_files': 'only names and sizes in the FT send folder (F11): no content, no other folder, no links '
+                         'and dot files, at most 500',
     'security.own_call_known': 'path is an AX.25 digipeater path, no file',
     'security.own_call_known_remove': 'path is an AX.25 digipeater path, no file',
     'station.debug': 'switches the debug log of one station on/off for minutes; writes into the normal log',

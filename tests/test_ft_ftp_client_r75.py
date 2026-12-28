@@ -256,7 +256,7 @@ class Peer(socketserver.StreamRequestHandler):
                 self.say('502 Not here')
 
 
-class TestForeignPeer(unittest.TestCase):
+class ForeignBase(unittest.TestCase):
     def setUp(self):
         socketserver.TCPServer.allow_reuse_address = True
         self.srv = socketserver.ThreadingTCPServer((HOST, 0), Peer)
@@ -276,6 +276,8 @@ class TestForeignPeer(unittest.TestCase):
         self.assertIn('Welcome', cl.connect())
         return cl
 
+
+class TestForeignPeer(ForeignBase):
     def test_anonymous_get_over_pasv_with_a_foreign_address(self):
         cl = self.client()
         self.assertEqual(cl.login(), 'anonymous')
@@ -341,3 +343,33 @@ class TestForeignPeer(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestF9AndKann3(ForeignBase):
+    """ F9 (KOORDINATION 2026-12-28): a password only on the home network way; SECURITY>FILETRANSFER-33 KANN 3 """
+    def test_password_only_when_allowed(self):
+        cl = self.client(call='MD1ABC', password='geheim-1234')
+        with self.assertRaises(FtpError) as cm:
+            cl.login()
+        self.assertEqual(cm.exception.text, ftp_client.PLAIN_RADIO)
+        self.assertEqual([x for x in self.srv.seen if x.startswith(('USER', 'PASS'))], [], 'nothing sent')
+
+    def test_password_on_the_home_network(self):
+        cl = self.client(call='MD1ABC', password='geheim-1234', password_allowed=True)
+        self.assertEqual(cl.login(), 'password')
+        self.assertIn('PASS geheim-1234', self.srv.seen)
+
+    def test_disk_full_before_anything_is_written(self):
+        cl = self.client()
+        cl.login()
+        with mock.patch('shutil.disk_usage', return_value=mock.Mock(free=100)):
+            res = cl.retr('f.bin', self.dl, min_free=1024)
+        self.assertEqual((res.ok, res.text), (False, ftp_client.DISK_FULL))
+        self.assertEqual(os.listdir(self.dl), [])
+        self.assertNotIn('RETR f.bin', self.srv.seen)
+
+    def test_display_name(self):
+        d = ftp_client.display_name
+        self.assertEqual(d('evil‮txt.exe'), 'eviltxt.exe')           # bidi override gone
+        self.assertEqual(d('a\x1b[31mb\nc'), 'a[31mbc')
+        self.assertEqual(d('x' * 200, 10), 'x' * 10 + '…')

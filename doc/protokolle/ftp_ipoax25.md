@@ -35,6 +35,10 @@ Heimnetz (nur Absender aus privaten Netzen).
 - Der PoPT-eigene FTP-Client (PRIO 148, §13) meldet sich per Challenge an (§3.6): Der Server schickt eine
   Zufallszahl, der Client antwortet mit einem HMAC über das Geheimnis. Niemand tippt einen Code, und eine
   mitgehörte Antwort nützt nichts. Fremde FTP-Programme nehmen weiter den Einmal-Code.
+- Der Client hat ein eigenes Fenster, das sich über den Reiter „Aktiv“ des FT-Managers öffnet (§13.6). Es zeigt
+  Gegenstellen, Liste, Holen mit Fortsetzen, Hochladen und Abbrechen. Benutzer und Passwort gehen nur im
+  Heimnetz hinaus, nie über Funk. Von der Fern-GUI geht das nur über TLS. Eine fremde Gegenstelle ohne
+  Geheimnis wird anonym genutzt. Von der Fern-GUI lädt der Client nur aus dem FT-Sendeordner hoch.
 - NET/ROM-IP und IP über AX.25 kommen beide über den Router von PoPT und `popt0` an denselben Server.
 - Nur Standardbibliothek, eigener schlanker Server (kein pyftpdlib).
 
@@ -389,11 +393,14 @@ FS; the replay store is a file (§3.3), and after a start no code is taken for a
 Review DEV-Plan-Protokoll 2026-12-28 (`REVIEW_PRIO145_FTP.md`): M2, M3, M4 (a, b), S1–S13, K1–K5 and both NITs
 taken over; M1 (a, b) taken over, M1 (c) withdrawn (F6 above); M4 (c) is F7 (no HOTP).
 
-## 13. PoPT FTP client (PRIO 148, in progress)
+## 13. PoPT FTP client (PRIO 148)
 
-Sketch: `SKIZZE_PRIO148_FTP_CLIENT.md` (KOORDINATION notes). Built so far: the server side of §3.6 and the
-client core `ax25/ax25_ft/ftp/ftp_client.py` (no GUI, no key ring, no facade yet), tests
-`tests/test_ft_ftp_client_r75.py` against the PoPT server and against a foreign peer of the standard library.
+Sketch: `SKIZZE_PRIO148_FTP_CLIENT.md` (KOORDINATION notes). Built: the server side of §3.6, the client core
+`ax25/ax25_ft/ftp/ftp_client.py`, the key ring `ftp_peers.py`, the core's session `ftp_client_session.py`, the
+facade `ftp_client_ui_port.py` and the window `gui/ft/ftp_client_win.py`. Tests: `tests/test_ft_ftp_client_r75.py`
+(against the PoPT server and a foreign peer of the standard library), `tests/test_ft_ftp_client_session_p148.py`
+(key ring, session, F9, facade rules), `tests/test_gui_ft_ftp_client_p148.py` (window). Open: the client ports
+of §13.2 (DEV-Core, CORE-5 after P151).
 
 ### 13.1 How both ways arrive
 
@@ -435,7 +442,51 @@ that it works only while no server is on.
   name is never overwritten (`name_1`).
 - `LIST`/`MLSD`, `CWD`, `RETR` with `REST` (resume of a `.part` file in the FT receive folder; `426` of the budget
   keeps it), `STOR` into `/UPLOAD/`, `ABOR`, `QUIT`. Own limits: largest file, stall 180 s, small buffers.
-- Key ring `ftp_client_keys.json` (data folder, 0600, atomic): per remote station name, address, port, own login
-  call, secret. Local only: never exported, never in a remote snapshot (there only "secret set"), never logged
-  (`leaks.redact`); set and delete only in the local GUI (CORE_ONLY).
-- Progress and abort in the FT manager's "Active" tab; the browsing window is a dialog opened from there (F10).
+- Upload: the file is opened once with `O_NOFOLLOW` and only that open file is sent (`fstat` regular, else
+  `ftp_not_regular`): a name swapped for a link between the check and the open sends nothing
+  (SECURITY>FILETRANSFER-35 KANN 1). A `.part` that is a link is dropped, never continued (RECHTE SOLL 3).
+
+### 13.4 Key ring and ways (F9)
+
+- `ftp_client_peers.json` in the data folder (0600, atomic, `O_NOFOLLOW`), at most 50 peers: name, IPv4 address,
+  port, own login call (base call, empty = anonymous), secret (Base32, 10-64 bytes), `code_without_challenge`.
+  Local only: never exported, never in an answer (`public()` gives only `secret_set`), never logged. A new
+  address or call drops the secret.
+- Way of a peer: `lan` only for a private source address that is not a NET/ROM IP peer
+  (`ip_servers.is_netrom_ip_peer`), everything else and every error `radio` (fail closed).
+- Login: with a secret PoPT-H1 (§13.3); without one anonymous. User and password (a foreign server in the home
+  network) only on the `lan` way: on `radio` the session refuses before any socket (`plain_radio`), and the
+  client itself has `password_allowed` as a second lock. Password and secret together are refused (`both`).
+
+### 13.5 Session and facade
+
+- One session in the core (`ftp_client_session.SESSION`), one job at a time in a worker thread; phases off,
+  connecting, ready, busy. A `421` or a broken line drops the client.
+- Downloads go to the FT receive folder (`rx_root`) with the FT limits `rx_max_size_kb` and `rx_min_free_mb`
+  (`ftp_disk_full` before `RETR`). Remote names: base names only (no `/`, `\`, `.`, `..`).
+- Uploads: `ft.ftp_put` takes a name of the FT send folder `CFG_data_path/ft_send` only (F11; regular files, no
+  links or dot files, at most 500, `realpath` still in the folder); `ft.ftp_put_path` (any local path) is CORE_ONLY.
+- Facade `ft.ftp_*`, all role admin and `local_only`. Rights classes (RECHTE>FILETRANSFER-4):
+
+| Name | Class |
+|---|---|
+| `ft.ftp_peers`, `ft.ftp_state`, `ft.ftp_send_files` | query, admin (a remote admin may, N172) |
+| `ft.ftp_connect`, `ft.ftp_close`, `ft.ftp_abort`, `ft.ftp_cwd`, `ft.ftp_get`, `ft.ftp_put`, `ft.ftp_delete`, `ft.ftp_peer_delete` | command, admin |
+| `ft.ftp_peer_set`, `ft.ftp_key_set`, `ft.ftp_key_delete`, `ft.ftp_put_path` | command, CORE_ONLY (the core's target, the secret, any local path) |
+
+- `ft.ftp_connect` with a password from a net client is refused unless its record says TLS (`ft_ftpc_err_plain_net`,
+  N199, SECURITY>FILETRANSFER-35 SOLL 1). The argument `password` is masked in every audit line. The peer
+  setting is called `otp_fallback` in the facade (it is a bool, no secret). `ft.ftp_cwd` and `ft.ftp_send_files`
+  are in `net_admin.SAFE_REMOTE`: the path is a folder of the peer; the list has names and sizes of the send folder
+  only. Errors come as `JobFailed('ft_ftpc_err_<key>')`, the GUI translates them.
+
+### 13.6 Window (F10)
+
+- `gui/ft/ftp_client_win.py`, opened with "FTP client …" at the top of the FT manager's "Active" tab, once (a
+  second click raises it), closed with the manager. 900×560, fits 1280×720 without scrolling.
+- Peer list, connect/close, login kind, password field (only for a `lan` peer without a secret), folder and up,
+  list (name, size, time; names without control or bidi characters), get, resume, put, delete, abort, progress,
+  result. It asks `ft.ftp_state` once a second.
+- "Peers …" edits the key ring in the local GUI; a remote GUI shows it read-only with the hint that only the
+  core's computer may change it. Turning on `code_without_challenge` warns first (KANN 1).
+- Put in a remote GUI: a pick list of the FT send folder (`ft.ftp_send_files`), never a path of the GUI computer.
