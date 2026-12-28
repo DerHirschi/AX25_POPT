@@ -11,3 +11,11 @@ refused, over nodes it is allowed.
 The way with the S&F password also works if a BBS login password is set for the
 other box: then the PoPT SID is in the greeting before the login challenge. At
 most 3 negotiations a day per call, over Telnet also per IP address, 30 in all.
+Settings (BBS settings > Forward negotiation):
+ Accept the negotiation (off): the box answers an FWDNEG of another PoPT
+   box by its own settings: accept, one counter offer or refuse. Nothing is
+   saved before the sysop's click.
+ Send the path in the offer (on): the offer gives the way (PATH) the other
+   side reaches us on; calls only, no addresses.
+ Blocked calls (empty): the box accepts no negotiation from these
+   stations. An import does not take the list over.
