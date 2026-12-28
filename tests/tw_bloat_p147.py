@@ -301,32 +301,76 @@ class ConvStub:
         return {'admins': [], 'chanops': []}
 
 
-BASE.update({'stats_ports': 8, 'stats_metrics': 4})
+
+# statistics (coordination 28.12., live counts): PortStatistic 51283 minute rows (3 ports), ConnHistory 120609
+BASE.update({'stat_ports': 3, 'portstat_rows': 51283, 'conn_hist': 120609, 'conn_targets': 300})
 
 
-class HubStub:
-    """ the StatisticsHub as stats.cached reads it (lookup / _cache_key), answering with core/statistics/types in
-        live form: a day at minute resolution (periods.MAX_POINTS) for every entity, the stations as entities """
-    def __init__(self, entities: int, stations: int, metrics: int):
-        self.entities_n, self.stations_n, self.metrics_n = entities, stations, metrics
+def portstat_rows(port_id: int, start: datetime, minutes: int) -> list:
+    """ PortStatistic rows (SELECT * layout of core/statistics/port_provider.COL), one a minute, live-like values """
+    from core.statistics import port_provider as pp
+    ncol = max(pp.COL.values()) + 1
+    out = []
+    for m in range(minutes):
+        row = [0] * ncol
+        row[0] = m
+        row[pp.COL['time']] = (start + timedelta(minutes=m)).strftime('%Y-%m-%d %H:%M:%S')
+        row[pp.COL['port_id']] = port_id
+        busy = (m + port_id) % 7 == 0
+        row[pp.COL['N_pack']] = 12 if busy else 0
+        row[pp.COL['DATA_W_HEADER']] = 1900 if busy else 0
+        row[pp.COL['DATA']] = 1500 if busy else 0
+        row[pp.COL['n_I']] = row[pp.COL['I']] = 6 if busy else 0
+        row[pp.COL['n_RR']] = 4 if busy else 0
+        row[pp.COL['n_UI']] = 2 if busy else 0
+        out.append(row)
+    return out
 
-    @staticmethod
-    def _cache_key(kind, provider_id, args):
-        return (kind, provider_id, repr(sorted(args)))
+
+class PortStatMH:
+    """ what PortStatProvider reads of the MH: rows by port and range (the DB read), a statistic with a DB """
+    def __init__(self, ports: int, minutes: int, end: datetime):
+        start = end - timedelta(minutes=minutes)
+        self.rows = {p: portstat_rows(p, start, minutes) for p in range(ports)}
+        self.port_statistic = type('PS', (), {'_db': object()})()
+
+    def PortStat_get_data_by_port_range(self, port_id, start, end):
+        lo, hi = start.strftime('%Y-%m-%d %H:%M:%S'), end.strftime('%Y-%m-%d %H:%M:%S')
+        return [r for r in self.rows.get(port_id, ()) if lo <= r[1] < hi]
+
+
+def conn_hist_entries(n: int, targets: int) -> list:
+    """ ConnHistory entries in live form: connect + disconnect pairs, 0-2 digis, over targets stations """
+    from cfg.default_config import getNew_ConnHistory_struc
+    out = []
+    for i in range(n):
+        k = i // 2
+        tgt = call(k % targets)
+        via = [f'MD{j}DIG' for j in range(k % 3)]
+        disco = bool(i % 2)
+        out.append(getNew_ConnHistory_struc(
+            ch_id=k % 10 + 1, port_id=k % 3, from_call=tgt, own_call='MD1OWN', via=via, locator='JO40AB',
+            distance=12, typ='USER', conn_incoming=bool(k % 2), time=T0 + timedelta(minutes=k * 2 + disco),
+            disco=disco, inter_connect=False, duration=timedelta(seconds=75) if disco else 0,
+            tx_bytes_n=1000, rx_bytes_n=2000, tx_pack_n=10, rx_pack_n=20, image_typ='USER'))
+    return out
+
+
+class HubDirect:
+    """ a StatisticsHub with the given providers whose lookup answers at once (run_job): stats.cached gets the
+        providers' real result built from the tables, without the hub thread """
+    def __init__(self, *providers):
+        from core.statistics.hub import StatisticsHub
+        self.hub = StatisticsHub(popt_core=None, factories=())
+        for prov in providers:
+            self.hub.register(prov)
+        self._cache_key = self.hub._cache_key
+        self._kept = {}
 
     def lookup(self, kind, provider_id, callback=None, max_age=None, **args):
-        from core.statistics import types as ty
-        from core.statistics.periods import MAX_POINTS
-        if kind == 'series':
-            n = MAX_POINTS['minute']
-            t0 = T0.timestamp()
-            buckets = [t0 + 60 * k for k in range(n)]
-            series = [ty.Series(metric_id=f'metric_{m}', entity_id=f'port:{e}',
-                                values=[float((k * 7 + e) % 97) if k % 11 else None for k in range(n)])
-                      for m in range(self.metrics_n) for e in range(self.entities_n)]
-            return ty.SeriesSet(resolution='minute', buckets=buckets, series=series,
-                                coverage=[1.0] * n, source='ring'), False
-        if kind == 'entities':
-            return [ty.Entity(id=f'station:{call(i)}', label=f'{call(i)} (PORT{i % 8})')
-                    for i in range(self.stations_n)], False
-        return None, False
+        """ the result built now - or the one kept by an earlier lookup (as the real hub's cache: the hub thread
+            built it, stats.cached only reads it) """
+        key = repr(self._cache_key(kind, provider_id, args))
+        if key not in self._kept:
+            self._kept[key] = self.hub.run_job(kind, provider_id, args)
+        return self._kept[key], False
