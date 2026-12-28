@@ -19,6 +19,9 @@ import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads
 
 FACTORS = (1.0, 1.1)
 LANGS = range(len(LANG_IND))
+# GUI-2-108 (mac, Tk 9 aqua: every idle pass ~33 times dearer, TESTWACHE-116): each window test is split into one
+# method per font factor and third of the languages - same matrix, blocks of a few minutes on the mac too
+LANG_PARTS = 3
 
 
 class Cheap:
@@ -119,8 +122,9 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
         except tk.TclError:
             pass                        # closed by the window itself
 
-    def _fit(self, name, make, known=''):
-        """ known: a widget path part whose rows are reported elsewhere and left out here """
+    def _fit(self, name, make, known='', factors=FACTORS, langs=LANGS):
+        """ known: a widget path part whose rows are reported elsewhere and left out here;
+        factors / langs: the part of the matrix this method measures """
         from gui.gui_classes import guiCL_fit
         sizes = {}
         for font in guiCL_fit.NAMED_FONTS:
@@ -130,11 +134,11 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
                 continue
         bad = []
         try:
-            for factor in FACTORS:
+            for factor in factors:
                 for font, size in sizes.items():
                     tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
                 guiCL_fit.scale_fonts(self.root, factor)
-                for lang in LANGS:
+                for lang in langs:
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
                         win = make()
                         try:
@@ -179,11 +183,11 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
                 tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
         self.assertEqual([], bad)
 
-    def test_overview(self):
+    def fit_overview(self, **part):
         from gui.UserDB.guiUserDBoverview import UserDBtreeview
-        self._fit('userdb_overview', lambda: UserDBtreeview(self.rw))
+        self._fit('userdb_overview', lambda: UserDBtreeview(self.rw), **part)
 
-    def test_userdb_window(self):
+    def fit_userdb_window(self, **part):
         from gui.UserDB.guiUserDB import UserDB
 
         def make():
@@ -191,18 +195,32 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
             win._select_entry_fm_key('MD1ABX')
             return win
         # the rights tab is a grid on pages since KOORDINATION>RECHTE-20 (no scroll row any more)
-        self._fit('userdb', make)
+        self._fit('userdb', make, **part)
 
-    def test_userdb_window_save_blocked(self):
+    def fit_userdb_window_save_blocked(self, **part):
         """ L5: the hint 'not saved' at the top of the window fits as well """
         from gui.UserDB.guiUserDB import UserDB
         self.udb._save_blocked = True
-        self._fit('userdb_blocked', lambda: UserDB(self.rw), known='.!gui_prp_rights.')
+        self._fit('userdb_blocked', lambda: UserDB(self.rw), known='.!gui_prp_rights.', **part)
 
-    def test_mh_window(self):
+    def fit_mh_window(self, **part):
         from gui.guiMH.guiMH import MHWin
-        self._fit('mh', lambda: MHWin(self.rw))
+        self._fit('mh', lambda: MHWin(self.rw), **part)
 
+
+def _part_test(name, factor, part):
+    def test(self):
+        getattr(self, 'fit_' + name)(factors=(factor,), langs=LANGS[part::LANG_PARTS])
+    test.__doc__ = f'{name}: font factor {factor}, languages {list(LANGS[part::LANG_PARTS])}'
+    return test
+
+
+# test_overview_f10_l0 ... test_mh_window_f11_l2: together the whole matrix of FACTORS x LANGS per window
+for _name in ('overview', 'userdb_window', 'userdb_window_save_blocked', 'mh_window'):
+    for _factor in FACTORS:
+        for _part in range(LANG_PARTS):
+            setattr(TestUserDBAndMHFit, f'test_{_name}_f{int(round(_factor * 10))}_l{_part}',
+                    _part_test(_name, _factor, _part))
 
 if __name__ == '__main__':
     unittest.main()
