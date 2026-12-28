@@ -69,8 +69,8 @@ def _load_cfg() -> dict:
 
 
 def data_ports(cfg: dict, control_port: int) -> list:
-    """ the data ports: ft_cfg ftp_pasv_ports, empty: control port + 1, + 2 (1-65535, at most 4, not the control
-        port) """
+    """ the data ports: ft_cfg ftp_pasv_ports, empty: control port + 1, + 2 (1024-65535, at most 4, not the
+        control port) """
     want = list(cfg.get('ftp_pasv_ports') or []) or [control_port + 1, control_port + 2]
     out = []
     for p in want:
@@ -78,16 +78,16 @@ def data_ports(cfg: dict, control_port: int) -> list:
             p = int(p)
         except (TypeError, ValueError):
             continue
-        if 0 < p < 65536 and p != control_port and p not in out:
+        if 1024 <= p < 65536 and p != control_port and p not in out:     # never a well-known service port
             out.append(p)
     return out[:DATA_PORTS_MAX]
 
 
 class _DataPort:
-    __slots__ = ('port', 'sock', 'owner', 'until', 'listener')
+    __slots__ = ('port', 'sock', 'owner', 'until', 'listener', 'busy')
 
     def __init__(self, port):
-        self.port, self.sock, self.owner, self.until, self.listener = port, None, None, 0.0, None
+        self.port, self.sock, self.owner, self.until, self.listener, self.busy = port, None, None, 0.0, None, False
 
 
 class FtpServer:
@@ -112,7 +112,8 @@ class FtpServer:
         self._accept_thread = None
         self._stop = threading.Event()
         self._gate = None
-        self._data = {}             # port -> _DataPort
+        self._data = {}             # port -> _DataPort (the free list; a port listens only while it is lent)
+        self._data_cls = None
         self._sessions = {}         # FtpSession -> socket
         self.kernel_ip = ''
 
@@ -199,21 +200,64 @@ class FtpServer:
 
     # ------------------------------------------------------------- data ports
     def passive(self, session):
-        """ (port, '') of a data port now kept for this session, or (0, reason) """
+        """ (port, '') of a data port opened now for this session, or (0, reason). SECURITY>FILETRANSFER-32 SOLL 1:
+            a data port listens only while an EPSV / PASV waits or its transfer runs (at most DATA_WAIT_S without
+            a connection), never as a standing pool - the router lets every listening data port through """
         now = time.monotonic()
         with self._lock:
-            for dp in self._data.values():
-                if dp.owner is session or (dp.owner is not None and now > dp.until):
-                    dp.owner = None
-            for dp in self._data.values():
-                if dp.sock is not None and dp.owner is None:
-                    dp.owner, dp.until = session, now + DATA_WAIT_S
-                    sock = dp.sock
-                    break
-            else:
-                return 0, 'none' if not any(dp.sock is not None for dp in self._data.values()) else 'busy'
-        self._drain(sock, session)
+            done = [dp for dp in self._data.values()
+                    if dp.owner is session or (dp.owner is not None and now > dp.until and not dp.busy)
+                    or (dp.owner is None and dp.listener is not None)]     # closed from outside (owner off)
+        for dp in done:
+            self._shut_port(dp)
+        with self._lock:
+            if not self._data or self._data_cls is None:
+                return 0, 'none'
+            dp = next((d for d in self._data.values() if d.owner is None and d.listener is None), None)
+            if dp is None:
+                return 0, 'busy'
+            dp.owner, dp.until = session, now + DATA_WAIT_S
+        if not self._open_port(dp):
+            self._shut_port(dp)
+            return 0, 'none'
+        self._drain(dp.sock, session)
         return dp.port, ''
+
+    def _open_port(self, dp) -> bool:
+        """ the listener of one data port; never called under self._lock (it calls _data_open under its own) """
+        try:
+            listener = self._data_cls(NAME, dp.port, self._data_open, self._data_close)
+            with self._lock:
+                dp.listener = listener
+            listener.start()
+        except Exception as ex:     # noqa: BLE001  this port stays shut; the session gets 425
+            log_throttled(logger, logging.ERROR, ('ftp_data_port', dp.port),
+                          f'FTP: data port {dp.port} not opened: {ex!r}', exc_info=True)
+            return False
+        return dp.sock is not None
+
+    def _shut_port(self, dp):
+        """ closes and forgets the listener of one data port (tick_all never opens it again); not under the lock """
+        with self._lock:
+            listener, dp.listener, dp.owner = dp.listener, None, None
+        if listener is not None:
+            try:
+                listener.stop(forget=True)
+            except Exception as ex:     # noqa: BLE001  closing a gone listener
+                logger.debug(f'FTP: data port {dp.port} stop: {ex!r}')
+        with self._lock:
+            sock, dp.sock = dp.sock, None
+        if sock is not None:
+            _close_listening(sock)
+
+    def expire_data(self, now: float = None):
+        """ the core tasker: data ports nobody connected to within DATA_WAIT_S close """
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            old = [dp for dp in self._data.values() if dp.listener is not None
+                   and (dp.owner is None or (now > dp.until and not dp.busy))]
+        for dp in old:
+            self._shut_port(dp)
 
     def _drain(self, sock, session):
         """ connections still queued on a data port belong to nobody: closed (and reported) before it is
@@ -238,10 +282,11 @@ class FtpServer:
             log_throttled(logger, logging.WARNING, ('ftp_notice',), f'FTP: notice failed: {ex!r}')
 
     def _release(self, session):
+        """ the session's data port closes: the transfer is over, or the session """
         with self._lock:
-            for dp in self._data.values():
-                if dp.owner is session:
-                    dp.owner = None
+            mine = [dp for dp in self._data.values() if dp.owner is session]
+        for dp in mine:
+            self._shut_port(dp)
 
     def take_data(self, session, wait: float = DATA_WAIT_S):
         """ the data connection of the session: only from its address, within the wait; None """
@@ -249,6 +294,7 @@ class FtpServer:
             dp = next((d for d in self._data.values() if d.owner is session), None)
         if dp is None or dp.sock is None:
             return None
+        dp.busy = True          # expire_data leaves it to this wait
         deadline = time.monotonic() + wait
         try:
             while not self._stop.is_set():
@@ -271,7 +317,8 @@ class FtpServer:
         except (OSError, ValueError):
             return None
         finally:
-            self._release(session)
+            dp.busy = False
+            self._release(session)      # one connection per EPSV: the port closes at once
 
     def _data_open(self, addr, port):
         sock = _listen_socket(addr, port)
@@ -296,28 +343,16 @@ class FtpServer:
             return
         ports = (data_ports(self.cfg(), control_port) if self.way == WAY_RADIO
                  else [control_port + 1 + n for n in range(ftp_lan.LAN_DATA_PORTS)])
-        for port in ports:
-            dp = _DataPort(port)
-            with self._lock:
-                self._data[port] = dp
-            try:
-                dp.listener = cls(NAME, port, self._data_open, self._data_close)
-                dp.listener.start()
-            except Exception as ex:     # noqa: BLE001  this port stays shut; the others work
-                log_throttled(logger, logging.ERROR, ('ftp_data_port', port),
-                              f'FTP: data port {port} not started: {ex!r}', exc_info=True)
+        with self._lock:
+            self._data_cls = cls
+            for port in ports:          # only the free list: a port opens on EPSV / PASV (passive)
+                self._data[port] = _DataPort(port)
 
     def _stop_data(self):
         with self._lock:
             ports, self._data = list(self._data.values()), {}
         for dp in ports:
-            if dp.listener is not None:
-                try:
-                    dp.listener.stop(forget=True)
-                except Exception as ex:     # noqa: BLE001  closing a gone listener
-                    logger.debug(f'FTP: data port {dp.port} stop: {ex!r}')
-            if dp.sock is not None:
-                _close_listening(dp.sock)
+            self._shut_port(dp)
 
     # ------------------------------------------------------------- control listener
     def start(self):
@@ -332,7 +367,9 @@ class FtpServer:
         self._listener.start()
 
     def tick(self):
-        """ the core tasker: the LAN listener follows its switch (the radio one is the helper's) """
+        """ the core tasker: unused data ports close; the LAN listener follows its switch (the radio one is the
+            helper's) """
+        self.expire_data()
         listener = self._listener
         if self.way == WAY_LAN and listener is not None and hasattr(listener, 'tick'):
             listener.tick()
@@ -762,6 +799,7 @@ def start_service(handler=None):
             _server.start()
             _lan_server.start()
         else:
+            _server.tick()
             _lan_server.tick()
     except Exception as ex:     # noqa: BLE001  the core runs on without FTP
         log_throttled(logger, logging.ERROR, ('ftp_start',), f'FTP: not started: {ex!r}', exc_info=True)

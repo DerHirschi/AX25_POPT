@@ -289,7 +289,7 @@ _ALL = [
     P('ft_cfg.ftp_pasv_ports', 'ft.ftp', ('FTP: Datenports (passiv)', 'FTP: data ports (passive)'),
       ('TCP-Ports für die Datenverbindungen. Leer = Steuerport + 1 und + 2.',
        'TCP ports of the data connections. Empty = control port + 1 and + 2.'),
-      'list', item_type='int', range=(1, 65535), max_len=getattr(ft_cfg, 'FTP_PASV_MAX', 4), owner=_OWNER),
+      'list', item_type='int', range=(1024, 65535), max_len=getattr(ft_cfg, 'FTP_PASV_MAX', 4), owner=_OWNER),
     P('ft_cfg.ftp_call_kb_per_hour', 'ft.ftp', ('FTP: je Rufzeichen und Stunde', 'FTP: per call and hour'),
       ('So viel darf ein angemeldetes Rufzeichen je Stunde abholen (Luftzeit).',
        'This much one logged-in call may fetch per hour (airtime).'),

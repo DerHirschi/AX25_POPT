@@ -61,8 +61,12 @@ Out of scope (phase 1): the PACSAT store (phase 2 as `/PACSAT/` read only, F4), 
   `routing.ip.servers['ftp'].port` (DEV-Core adds `'ftp'` to `SERVER_NAMES`; import rule as the other servers:
   switch file AND local, port always local).
 - Data listener: passive only. A small fixed range `ftp_pasv_ports` (default: control port + 1 and + 2, at most 4,
-  local only). Each data port is its own `SecondListener('ftp.data.<n>', …)`, so it is in
-  `ip_servers.listening_ports()` and the router rule (`SERVER_NETROM_IP.md` §4) passes it without a new rule.
+  1024–65535, local only). A data port is an `ip_servers.DataListener('ftp', port, …)` (DEV-Core, d0117ee58): on
+  the control listener's address, only while that one listens; the router (rule 4, `data_ports_listening()`) passes
+  it only while it listens.
+- No standing pool (SECURITY>FILETRANSFER-32 SOLL 1): the range is only the free list. A port opens on `EPSV` /
+  `PASV` for that session and closes (`stop(forget=True)`, so no tick opens it again) after its one connection,
+  when the session ends, or when nobody connected within 60 s (`expire_data`, every core tick).
 - A data port takes exactly one connection, only while a session waits for it (`EPSV`/`PASV` sent, at most 60 s) and
   only from the control connection's peer address (RFC 2577 "port stealing"). On radio a sender address is not
   proven: who hears the channel can fake it and complete the handshake. So a connection from another address stops

@@ -118,7 +118,7 @@ class Base(unittest.TestCase):
         self.clock.t += 120
         self.sec = FakeSecurity()
         FakeListener.port = self.port
-        self.server = ftp_server.FtpServer(auth=self.auth, listener_cls=FakeListener,
+        self.server = ftp_server.FtpServer(auth=self.auth, listener_cls=self.listener_cls(),
                                            data_listener_cls=self.data_cls(), cfg_fn=lambda: dict(self.cfg),
                                            share_root=self.share, upload_root=self.upl,
                                            private_root=os.path.join(self.tmp, 'priv'), security=self.sec)
@@ -130,6 +130,9 @@ class Base(unittest.TestCase):
 
     def data_cls(self):
         return FakeData
+
+    def listener_cls(self):
+        return FakeListener
 
     def client(self) -> ftplib.FTP:
         ftp = ftplib.FTP()
@@ -360,6 +363,58 @@ class TestAdmission(Base):
             ftp.voidcmd('NOOP')
 
 
+@unittest.skipUnless(hasattr(ip_servers, 'DataListener'), 'ip_servers.DataListener of DEV-Core not here')
+class TestRealDataListener(Base):
+    """ SECURITY>FILETRANSFER-32 SOLL 1 with the real SecondListener and DataListener: without a waiting EPSV no
+        data port is in data_ports_listening() - the router lets nothing through """
+    def setUp(self):
+        ip_servers._reset_for_tests()
+        ip_servers.set_provider(lambda: (dict(my_ip='192.0.2.1', my_bits=24, allowed_nets=[],
+                                              kernel=dict(enabled=True, dev='popt0', ip=HOST, bits=32),
+                                              servers={'ftp': {'on': True, 'port': self.port}}),
+                                         dict(exists=True, operstate='unknown')))
+        self.addCleanup(ip_servers.set_provider, None)
+        self.addCleanup(ip_servers._reset_for_tests)
+        super().setUp()
+
+    def listener_cls(self):
+        return ip_servers.SecondListener
+
+    def data_cls(self):
+        return ip_servers.DataListener
+
+    def test_router_sees_a_data_port_only_while_lent(self):
+        class S:
+            peer_ip = HOST
+            who = 'MD1ABC'
+        self.assertIn(self.port, ip_servers.listening_ports())
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset())
+        ip_servers.tick_all()
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset(), 'the tick opens nothing either')
+        session = S()
+        port, _r = self.server.passive(session)
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset({port}))
+        c = socket.create_connection((HOST, port), timeout=5)
+        self.addCleanup(c.close)
+        conn = self.server.take_data(session, wait=3)
+        self.assertIsNotNone(conn)
+        conn.close()
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset())
+        ip_servers.tick_all()
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset(), 'forgotten: no tick opens it again')
+        port, _r = self.server.passive(session)
+        self.server.expire_data(time.monotonic() + ftp_server.DATA_WAIT_S + 1)
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset(), 'nobody came: closed')
+
+    def test_retr_over_the_real_listeners(self):
+        ftp = self.client()
+        self.login(ftp)
+        got = bytearray()
+        ftp.retrbinary('RETR big.bin', got.extend)
+        self.assertEqual(bytes(got), self.data)
+        self.assertEqual(ip_servers.data_ports_listening(), frozenset())
+
+
 class TestDataPorts(Base):
     def test_foreign_address_on_the_data_port_closed(self):
         class S:
@@ -377,7 +432,15 @@ class TestDataPorts(Base):
         self.assertIn('data_foreign', self.actions())
         self.assertIn(('ftp', 'data_foreign'), self.sec.notices)
 
-    def test_queued_connection_dropped_before_the_port_is_handed_out(self):
+    def _refused(self, port) -> bool:
+        try:
+            socket.create_connection((HOST, port), timeout=2).close()
+        except OSError:
+            return True
+        return False
+
+    def test_queued_connection_dies_with_the_port(self):
+        """ a connection nobody took is closed with the port; the next EPSV gets a fresh socket """
         class S:
             peer_ip = HOST
             who = 'MD1ABC'
@@ -387,9 +450,32 @@ class TestDataPorts(Base):
         self.addCleanup(stale.close)
         time.sleep(0.2)
         self.server._release(first)
+        self.assertTrue(self._refused(port), 'closed with the release')
         self.assertEqual(self.server.passive(second)[0], port)
-        self.assertIn('data_foreign', self.actions())
         self.assertIsNone(self.server.take_data(second, wait=0.5), 'the stale one is not the data connection')
+
+    def test_data_port_listens_only_while_lent(self):
+        """ SECURITY>FILETRANSFER-32 SOLL 1: no standing pool - only a waiting EPSV / PASV opens a port """
+        class S:
+            peer_ip = HOST
+            who = 'MD1ABC'
+        for port in self.pasv:
+            self.assertTrue(self._refused(port), f'{port}: no EPSV, no listener')
+        self.assertFalse([dp for dp in self.server._data.values() if dp.listener is not None])
+        session = S()
+        port, _r = self.server.passive(session)
+        self.assertFalse(self._refused(port))
+        self.assertEqual([p for p in self.pasv if p != port and not self._refused(p)], [], 'only that one')
+        self.server.expire_data(time.monotonic() + ftp_server.DATA_WAIT_S + 1)
+        self.assertTrue(self._refused(port), 'nobody came within DATA_WAIT_S: closed')
+        self.assertIsNone(self.server.take_data(session, wait=0.2))
+        port, _r = self.server.passive(session)
+        c = socket.create_connection((HOST, port), timeout=5)
+        self.addCleanup(c.close)
+        conn = self.server.take_data(session, wait=3)
+        self.assertIsNotNone(conn)
+        conn.close()
+        self.assertTrue(self._refused(port), 'one connection per EPSV: closed after it')
 
     def test_own_address_taken(self):
         class S:
@@ -412,7 +498,7 @@ class TestDataPorts(Base):
 
     def test_data_ports_from_cfg(self):
         self.assertEqual(ftp_server.data_ports({}, 10093), [10094, 10095])
-        self.assertEqual(ftp_server.data_ports({'ftp_pasv_ports': [10093, 10100, 10100, 0, 'x']}, 10093), [10100])
+        self.assertEqual(ftp_server.data_ports({'ftp_pasv_ports': [10093, 10100, 10100, 0, 21, 'x']}, 10093), [10100])
 
 
 class TestWithoutDataListener(Base):

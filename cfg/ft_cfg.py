@@ -67,7 +67,7 @@ ftp_lan_enabled     F5: FTP also on the home network (ax25/ax25_ft/ftp/ftp_lan.p
                     Bind and port stay local (import), the switch is never switched on by an import
 ftp_dele_enabled    F6: DELE of own uploads in /UPLOAD/ (at most 20 per session). On by default
 ftp_idle_s          idle time of an FTP session, 120..3600 s (radio: never shorter)
-ftp_pasv_ports      the passive data ports (1..65535, at most 4); empty: control port + 1 and + 2
+ftp_pasv_ports      the passive data ports (1024..65535, at most 4); empty: control port + 1 and + 2
 ftp_call_kb_per_hour  KB one logged-in call may fetch per hour over FTP (airtime)
 ftp_anon_kb_per_hour  KB all anonymous FTP sessions together may fetch per hour
 ftp_call_up_kb_per_hour  KB one call may upload per hour over FTP (counted into the total too)
@@ -458,7 +458,7 @@ def normalize_ft_cfg(raw) -> dict:
     for key in ('ftp_idle_s', 'ftp_call_kb_per_hour', 'ftp_anon_kb_per_hour', 'ftp_call_up_kb_per_hour',
                 'ftp_total_kb_per_hour'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
-    ret['ftp_pasv_ports'] = _int_list(raw.get('ftp_pasv_ports'), 1, 65535, FTP_PASV_MAX)
+    ret['ftp_pasv_ports'] = _int_list(raw.get('ftp_pasv_ports'), 1024, 65535, FTP_PASV_MAX)
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])
     for key in ('didadit_timeout_ip_s', 'didadit_blocksize', 'didadit_blocksize_ip', 'didadit_resume_back'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])
