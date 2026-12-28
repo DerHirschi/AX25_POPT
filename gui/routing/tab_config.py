@@ -19,7 +19,7 @@ from core.routing.config import get_node_stations, get_own_calls, resolve_node_c
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
-from core.routing import param_doc
+import core.routing.param_doc as param_doc   # R78 arch_s2: the allowed form (as gui/routing/param_tips)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg

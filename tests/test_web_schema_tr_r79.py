@@ -1,7 +1,7 @@
 """
 R78 gap audit B7 (KOORDINATION>WEB-46): the pages built from the web schema - the settings tab "Web"
 (gui/settings/web_model.py) and the System-Web settings form (web/sys_forms.py) - in all 11 languages through
-cfg/web_schema_tr.py; the TLS / allow_plain warnings first.
+cfg/string_tab_web_schema_tr.py; the TLS / allow_plain warnings first.
 
 - every text of cfg/schema/web.py (groups, labels, help, choices) and of web_model's map hints has 9 translations,
   none empty, the placeholders '{}' and the names (TLS, 127.0.0.1, web.gui...) kept; no entry without a text;
@@ -13,7 +13,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import re
 import unittest
 
-from cfg import web_schema_tr as tr
+from cfg import string_tab_web_schema_tr as tr
 from cfg.schema.web import ENTRIES, GROUPS
 from gui.settings import web_model as wm
 

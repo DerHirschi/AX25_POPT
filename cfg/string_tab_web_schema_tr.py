@@ -1,6 +1,7 @@
 """ Web settings built from the schema (cfg/schema/web.py; the settings tab "Web", gui/settings/web_model.py, and the
     System-Web settings form, web/sys_forms.py) in NL, FR, CZ, PL, PT, IT, RU, UA, ESP (R78 gap audit B7,
-    KOORDINATION>WEB-46; texts by DEV-Web, AI translated). The schema keeps DE and EN; here the other languages,
+    KOORDINATION>WEB-46; texts by DEV-Web, AI translated). A text module (string_tab_*: the arch rule of
+    tests/test_ui_port_arch_s2 lets the GUI import it; no STR_TABLE here, tools/lang_gen skips it). The schema keeps DE and EN; here the other languages,
     keyed by the English text of the schema (or of web_model), index 0..8 = language index 2..10 of PoPT.
 
     text(pair, lang) -> the text of (DE, EN) in language lang: DE 0, EN 1, the others from TR, else EN.
