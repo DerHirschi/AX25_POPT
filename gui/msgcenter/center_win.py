@@ -134,12 +134,20 @@ def mail_file_text(mail: dict, tr, folder: str = '') -> str:
     return '\n'.join(head) + '\n\n' + MessageCenter.preview_text(mail)
 
 
-def template_from_mail(mail: dict, own_call: str) -> dict:
+TEMPLATE_OWN_FOLDERS = ('sent', 'outbox')      # own mails: a PN template keeps its receiver
+
+
+def template_from_mail(mail: dict, own_call: str, folder: str = '') -> dict:
     """ PRIO 114: the row of bbs.template_save for a mail of the list - sender the own PMS call, subject and text
-        as they are (without the box's footer); a bulletin keeps its address (rubric@distribution), a PN none
-        (its addressee was one person) """
+        as they are (without the box's footer); a bulletin keeps its address (rubric@distribution). A PN needs a
+        receiver (DEV-BBS' save refuses none: 'no receiver'): an own PN (sent, outbox) keeps its receiver, a
+        received one goes back to its sender, as an answer would """
     msg = compose_msg(fm.A_FROM_TEMPLATE, mail)
-    to_field = '' if msg['typ'] != 'B' else msg['to_call'] + (f"@{msg['to_bbs']}" if msg['to_bbs'] else '')
+    if msg['typ'] == 'B' or fm.folder_of(folder) in TEMPLATE_OWN_FOLDERS:
+        call, box = msg['to_call'], msg['to_bbs']
+    else:
+        call, box = str(mail.get('from_call') or ''), str(mail.get('from_bbs') or '')
+    to_field = call + (f'@{box}' if call and box else '')
     return cm.template_row(own_call, to_field, msg['typ'], msg['subject'], msg['msg'])
 
 
@@ -763,12 +771,15 @@ class MessageCenter(PoPTToplevel):
             self._status.configure(text=self._getTabStr('mc_template_saved') if ok else
                                    f"{self._getTabStr('mc_rm_template_failed')} {error or ''}".strip())
 
+        folder = self._item
+
         def save(mail):
             own = self._own_call()
             if not own:
                 self._status.configure(text=self._getTabStr('mc_rm_template_no_call'))
                 return
-            if not core_query_then(self._root_win, TEMPLATE_QUERY, saved, row=template_from_mail(mail, own), mid=0):
+            if not core_query_then(self._root_win, TEMPLATE_QUERY, saved, row=template_from_mail(mail, own, folder),
+                                   mid=0):
                 saved(False, self._getTabStr('mc_no_answer'))
         return self._read_row(iid, save)
 

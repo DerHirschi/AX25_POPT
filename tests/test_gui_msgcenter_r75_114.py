@@ -110,7 +110,8 @@ class TestSaveTemplate(_Win):
         self.assertEqual(args['mid'], 0)                                 # a new template, never an old one
         row = args['row']
         self.assertEqual(row['from_call'], 'MD1HST')                     # the own PMS call (bbs.compose_cfg)
-        self.assertEqual((row['to_call'], row['to_bbs'], row['typ']), ('', '', 'P'))    # a PN: no addressee
+        # a received PN goes back to its sender (DEV-BBS refuses a template without receiver)
+        self.assertEqual((row['to_call'], row['to_bbs'], row['typ']), ('MD2ABC', 'MD2BBS', 'P'))
         self.assertEqual(row['subject'], 'Treffen')
         self.assertIn('Samstag passt.', row['msg'])
         self.base.pump(self.win, until=lambda: self.win._status.cget('text') == self.win._getTabStr(
@@ -129,6 +130,26 @@ class TestSaveTemplate(_Win):
         self.assertEqual((row['from_call'], row['to_call'], row['to_bbs'], row['typ']),
                          ('MD1HST', 'TECHNIK', 'DEU', 'B'))
         self.assertEqual((row['subject'], row['msg']), ('Antenne', 'Text\nzwei'))
+
+    def test_pn_rows_pass_the_receiver_check_of_the_box(self):
+        """ a PN template has a receiver: the own PN keeps its own, a received one gets its sender - the real
+            write of DEV-BBS (BbsCenterWrite._base) takes both; without a receiver it says 'no receiver' """
+        from bbs.bbs_center_write import BbsCenterWrite
+        bbs = mock.MagicMock()
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': '#HH.DEU.EU'}
+        write = BbsCenterWrite(lambda: bbs, own_calls=lambda: ['MD1HST'])
+        received = {'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS', 'to_call': 'MD1HST', 'to_bbs': '',
+                    'subject': b'Treffen', 'msg': b'Text', 'enc': 'UTF-8'}
+        own = dict(received, from_call='MD1HST', from_bbs='MD1BBS', to_call='MD5XYZ', to_bbs='MD5BBS')
+        row = cw.template_from_mail(received, 'MD1HST', 'pms_in')
+        self.assertEqual((row['to_call'], row['to_bbs']), ('MD2ABC', 'MD2BBS'))
+        self.assertEqual(write._base(bbs, row)[1], '')
+        row = cw.template_from_mail(own, 'MD1HST', 'sent')
+        self.assertEqual((row['to_call'], row['to_bbs']), ('MD5XYZ', 'MD5BBS'))
+        self.assertEqual(write._base(bbs, row)[1], '')
+        row = cw.template_from_mail(dict(received, from_bbs=''), 'MD1HST', 'bbs_pn')
+        self.assertEqual((row['to_call'], row['to_bbs']), ('MD2ABC', ''))
+        self.assertEqual(write._base(bbs, dict(row, to_call=''))[1], 'no receiver')     # what it was before
 
     def test_templates_folder_refused(self):
         self.win._item = 'templates'
