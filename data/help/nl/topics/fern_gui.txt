@@ -27,9 +27,11 @@ verbindt ze niet. Tot dan wordt het wachtwoord niet verstuurd.
 Opgeslagen verbindingen kiest men in het veld host; "Verwijderen …" verwijdert
 na een vraag de verbinding met vingerafdruk, bij de volgende verbinding wordt
 die opnieuw bevestigd.
-Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
-rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
-bedient het station, admin mag bijna alles zoals hier aan de computer.
+Aanmelden met roepnaam en sysop-wachtwoord (gebruikers-DB, tab "Remote
+rechten", kader "Sysop-toegang: externe GUI en systeem-web"; rol en wachtwoord
+daar gelden voor de externe GUI en het systeem-web tegelijk). De rol van de
+roepnaam geldt: viewer leest alleen, operator bedient het station, admin mag
+bijna alles zoals hier aan de computer.
 Melden meerdere personen zich aan met dezelfde roepnaam (bijv. een
 clubroepnaam, ook met verschillende SSID's), dan zijn ze voor de Fern-GUI één
 account. Ze zien en bedienen dezelfde eigen verbindingen en delen de grenzen:

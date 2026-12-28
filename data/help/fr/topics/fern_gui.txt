@@ -27,10 +27,11 @@ Jusque-là, le mot de passe n’est pas envoyé.
 Les connexions enregistrées se choisissent dans le champ hôte ; « Supprimer … »
 efface après confirmation la connexion avec son empreinte, la prochaine
 connexion la fait confirmer à nouveau.
-Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
-onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
-seulement, operator conduit la station, admin peut presque tout comme ici à
-l’ordinateur.
+Connexion avec l’indicatif et le mot de passe sysop (base utilisateurs, onglet
+« Droits distants », cadre « Accès sysop : GUI à distance et web système » ; le
+rôle et le mot de passe valent à la fois pour la GUI à distance et le web
+système). Le rôle de l’indicatif s’applique : viewer lit seulement, operator
+conduit la station, admin peut presque tout comme ici à l’ordinateur.
 Si plusieurs personnes se connectent avec le même indicatif (par exemple un
 indicatif de club, aussi avec des SSID différents), elles forment un seul
 compte pour la GUI distante. Elles voient et conduisent les mêmes connexions

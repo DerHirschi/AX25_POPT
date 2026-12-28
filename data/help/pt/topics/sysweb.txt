@@ -1,14 +1,14 @@
 # PoPT CLI help (sysweb, pt) - lines <= 79 chars, see data/help/README.txt
 @short Web do sistema: login do sysop no navegador
-@see WEBUSER, WEBCODE, SYS
+@see WEBUSER, WEBCODE, SYS, FERN_GUI
 A web do sistema mostra ao sysop o estado da estação no navegador (só
 leitura). Está desligada por omissão e corre só no computador da estação
 (Configurações › Web › Web do sistema, por omissão http://127.0.0.1:10082/).
-Acesso só no programa: base de dados de utilizadores, indicativo base do
-sysop, separador "Direitos Remotos", moldura "Web do sistema (acesso do
-sysop)": papel admin, operator ou viewer, depois "Definir senha …" (10 a
-128 caracteres, para admin pelo menos 12, sem o indicativo, uma senha
-própria). Sem GUI (PoPT parado):
+Acesso só no programa: base de dados de utilizadores, indicativo base do sysop,
+separador "Direitos Remotos", moldura "Sysop: GUI remota e web do sistema"
+(vale também para a GUI remota): papel admin, operator ou viewer, depois
+"Definir senha …" (10 a 128 caracteres, para admin pelo menos 12, sem o
+indicativo, uma senha própria). Sem GUI (PoPT parado):
 PoPT.py --set-password <call> --for web --role admin (--clear remove papel
 e senha). Nunca por rádio, Telnet ou web.
 O login faz-se com o indicativo e esta senha. Uma nova senha ou um novo

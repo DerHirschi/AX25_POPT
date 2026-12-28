@@ -1,15 +1,15 @@
 # PoPT CLI help (sysweb, esp) - lines <= 79 chars, see data/help/README.txt
 @short Web del sistema: inicio de sesión del sysop en el navegador
-@see WEBUSER, WEBCODE, SYS
+@see WEBUSER, WEBCODE, SYS, FERN_GUI
 La web del sistema muestra al sysop el estado de la estación en el
 navegador (solo lectura). Está desactivada por defecto y solo funciona en
 el ordenador de la estación (Ajustes › Web › System web, por defecto
 http://127.0.0.1:10082/).
 Acceso solo en el programa: base de datos de usuarios, indicativo base del
-sysop, pestaña "Derechos remotos", marco "Web del sistema (acceso sysop)":
-rol admin, operator o viewer, luego "Establecer contraseña …" (de 10 a 128
-caracteres, para admin al menos 12, sin el indicativo, una contraseña
-propia). Sin GUI (PoPT detenido):
+sysop, pestaña "Derechos remotos", marco "Acceso sysop: GUI remota y web del
+sistema" (vale también para la GUI remota): rol admin, operator o viewer, luego
+"Establecer contraseña …" (de 10 a 128 caracteres, para admin al menos 12, sin
+el indicativo, una contraseña propia). Sin GUI (PoPT detenido):
 PoPT.py --set-password <call> --for web --role admin (--clear quita rol y
 contraseña). Nunca por radio, Telnet ni web.
 Se inicia sesión con el indicativo y esta contraseña. Una contraseña nueva

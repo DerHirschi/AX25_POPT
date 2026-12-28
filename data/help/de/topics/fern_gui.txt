@@ -26,9 +26,11 @@ nicht. Bis dahin geht das Passwort nicht hinaus.
 Gespeicherte Verbindungen wählt man im Feld Rechner aus; „Löschen …“ entfernt
 nach Rückfrage die Verbindung samt Fingerabdruck, beim nächsten Verbinden wird
 er neu bestätigt.
-Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
-Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
-die Station, admin darf fast alles wie hier am Rechner.
+Anmeldung mit Rufzeichen und Sysop-Passwort (User-DB, Reiter „Remote Rechte“,
+Rahmen „Sysop-Zugang: Fern-GUI und System-Web“; Rolle und Passwort dort gelten
+für Fern-GUI und System-Web zugleich). Die Rolle des Rufzeichens gilt: viewer
+liest nur, operator bedient die Station, admin darf fast alles wie hier am
+Rechner.
 Melden sich mehrere Personen mit demselben Rufzeichen an (z. B. einem
 Klubrufzeichen, auch mit verschiedenen SSIDs), sind sie für die Fern-GUI ein
 Konto. Sie sehen und bedienen dieselben eigenen Verbindungen und teilen sich

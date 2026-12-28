@@ -22,9 +22,10 @@ certifikátu; změní-li se, vzdálené GUI varuje a zeptá se znovu; bez
 potvrzení se nepřipojí. Do té doby se heslo neodesílá.
 Uložená spojení se vybírají v poli počítač; „Smazat …“ po dotazu odstraní
 spojení i s otiskem, při dalším připojení se otisk potvrdí znovu.
-Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
-práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
-admin smí skoro vše jako zde u počítače.
+Přihlášení značkou a heslem sysopa (databáze uživatelů, karta „Vzdálená práva“,
+rámec „Přístup sysopa: vzdálené GUI a systémový web“; role a heslo tam platí
+zároveň pro vzdálené GUI i systémový web). Platí role značky: viewer jen čte,
+operator obsluhuje stanici, admin smí skoro vše jako zde u počítače.
 Přihlásí-li se více osob stejnou značkou (např. klubovou značkou, i s různými
 SSID), jsou pro vzdálené GUI jedním účtem. Vidí a obsluhují stejná vlastní
 spojení a sdílejí limity: nejvýše 3 spojení a stejnou brzdu vysílání. Kdo

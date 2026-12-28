@@ -26,9 +26,11 @@ the password is not sent.
 Stored connections are chosen in the host field; "Delete …" removes a
 connection with its fingerprint after a question, the next connect confirms it
 again.
-Log in with the call and the System-Web password (user DB, tab "Remote
-rights"). The role of the call holds: viewer only reads, operator runs the
-station, admin may do almost everything as here at the computer.
+Log in with the call and the sysop password (user DB, tab "Remote rights",
+frame "Sysop access: remote GUI and system web"; role and password there apply
+to the remote GUI and the system web alike). The role of the call holds: viewer
+only reads, operator runs the station, admin may do almost everything as here
+at the computer.
 If several people log in with the same call (for example a club call, also with
 different SSIDs), they are one account for the remote GUI. They see and work
 the same own connections and share the limits: at most 3 connections and the

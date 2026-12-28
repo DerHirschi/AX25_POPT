@@ -26,10 +26,11 @@ não é enviada.
 As ligações guardadas escolhem-se no campo anfitrião; "Apagar …" remove, após
 uma pergunta, a ligação com a impressão digital, que na próxima ligação é de
 novo confirmada.
-Entrada com o indicativo e a palavra-passe do System-Web (base de
-utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
-viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
-computador.
+Entrada com o indicativo e a palavra-passe sysop (base de utilizadores,
+separador «Direitos remotos», quadro «Sysop: GUI remota e web do sistema»; o
+papel e a palavra-passe valem ao mesmo tempo para a GUI remota e o web do
+sistema). Vale o papel do indicativo: viewer só lê, operator opera a estação,
+admin pode quase tudo como aqui no computador.
 Se várias pessoas entram com o mesmo indicativo (por exemplo um indicativo de
 clube, também com SSID diferentes), são para a GUI remota uma só conta. Veem e
 operam as mesmas ligações próprias e partilham os limites: no máximo 3 ligações

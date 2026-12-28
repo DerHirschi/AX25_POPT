@@ -24,9 +24,11 @@ potwierdzenia nie łączy. Do tego czasu hasło nie jest wysyłane.
 Zapisane połączenia wybiera się w polu host; „Usuń …” po pytaniu usuwa
 połączenie razem z odciskiem, przy następnym połączeniu potwierdza się go
 ponownie.
-Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
-prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
-stację, admin może prawie wszystko jak tutaj przy komputerze.
+Logowanie znakiem i hasłem sysopa (baza użytkowników, zakładka „Zdalne prawa”,
+ramka „Dostęp sysopa: zdalne GUI i web systemowy”; rola i hasło z tego miejsca
+dotyczą jednocześnie zdalnego GUI i webu systemowego). Obowiązuje rola znaku:
+viewer tylko czyta, operator obsługuje stację, admin może prawie wszystko jak
+tutaj przy komputerze.
 Jeśli kilka osób loguje się tym samym znakiem (np. znakiem klubowym, także z
 różnymi SSID), są dla zdalnego GUI jednym kontem. Widzą i obsługują te same
 własne połączenia i dzielą limity: najwyżej 3 połączenia i ten sam hamulec

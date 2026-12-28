@@ -25,10 +25,11 @@ sin confirmación no conecta. Hasta entonces la contraseña no se envía.
 Las conexiones guardadas se eligen en el campo equipo; "Borrar …" elimina tras
 una pregunta la conexión con su huella, en la próxima conexión se confirma de
 nuevo.
-Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
-pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
-operator maneja la estación, admin puede casi todo como aquí en el
-ordenador.
+Entrada con el indicativo y la contraseña sysop (base de usuarios, pestaña
+«Derechos remotos», marco «Acceso sysop: GUI remota y web del sistema»; rol y
+contraseña valen a la vez para la GUI remota y el web del sistema). Vale el rol
+del indicativo: viewer solo lee, operator maneja la estación, admin puede casi
+todo como aquí en el ordenador.
 Si varias personas entran con el mismo indicativo (por ejemplo un indicativo de
 club, también con SSID distintos), para la GUI remota son una sola cuenta. Ven
 y manejan las mismas conexiones propias y comparten los límites: como mucho 3
