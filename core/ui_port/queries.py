@@ -568,6 +568,10 @@ def _sized(name, value, bound: bool = True):
     from core.ui_port import wire
     size = len(wire.dumps(value).encode('utf-8'))
     if size > RESULT_MAX_BYTES:
+        # KOORDINATION P131: every 'result too large' in the log (name and size), once a minute per name - the
+        # callers gave it to the client only, the routing window dropped it without a word
+        log_throttled(logger, logging.WARNING, ('ui_result_too_large', name),
+                      f"UI queries: '{name}' result too large ({size} bytes, at most {RESULT_MAX_BYTES})")
         raise JobFailed(f'{name}: result too large ({size} bytes, at most {RESULT_MAX_BYTES})')
     return value
 

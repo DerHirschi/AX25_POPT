@@ -153,7 +153,15 @@ class TestBigTable(_World):
         open_q = next(x for x in queries.QUERIES.values() if not x.local_only)
         self.assertTrue(queries._wire_bound(open_q, 'local'))
         with self.assertRaises(queries.JobFailed):
-            queries._sized('x', 'x' * (queries.RESULT_MAX_BYTES + 1))
+            queries._sized('zz.p131_bound', 'x' * (queries.RESULT_MAX_BYTES + 1))
+
+    def test_too_large_is_logged_with_name_and_size(self):
+        """ KOORDINATION P131 (3): every 'result too large' writes a log line - name and size, for any query """
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            with self.assertRaises(queries.JobFailed):
+                queries._sized('zz.p131_logged', 'x' * (queries.RESULT_MAX_BYTES + 5))
+        self.assertTrue(any("'zz.p131_logged' result too large" in line and str(queries.RESULT_MAX_BYTES + 7) in line
+                            for line in cm.output), cm.output)
 
 
 class SimpleCore:
