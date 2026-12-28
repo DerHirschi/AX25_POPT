@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, nothing built; read by DEV-Security (SECURITY>PLAN-PROTOKOLL-1: 2 MUSS, 7 SOLL, 3 KANN, all taken in; facade released under conditions, 6.4; SECURITY>PLAN-PROTOKOLL-2: ready to build); DEV-Testwache asked (R75, 2026-12-28).** All three PRIOs are built **before the release** (user). Decisions are marked **[N1]** … **[N12]** (section 11): N2–N5, N7, N9–N12 decided by the coordination on 2026-12-28; N1, N6, N8 are open with the user. Build in the order of N12, starting with 127 a: DEV-BBS (NETX, FWDNEG, WP, report intake), DEV-UserDB (UDS1 by mail, fields `G`/`A`), DEV-Core (route audit, network picture), DEV-GUI (BBS window PRIO 120), DEV-Security (review before the build), DEV-Testwache (section 10) |
+| Status | **draft, nothing built; read by DEV-Security (SECURITY>PLAN-PROTOKOLL-1: 2 MUSS, 7 SOLL, 3 KANN, all taken in; facade released under conditions, 6.4; SECURITY>PLAN-PROTOKOLL-2: ready to build); reading of DEV-Testwache (`DEV-Testwache/berichte/BBS_NETX_10_LESUNG.md`, on e80e2b78f) taken in: A1/A2 were already in, B1–B7 and C added (R75, 2026-12-28).** All three PRIOs are built **before the release** (user). Decisions are marked **[N1]** … **[N12]** (section 11): N2–N5, N7, N9–N12 decided by the coordination on 2026-12-28; N1, N6, N8 are open with the user. Build in the order of N12, starting with 127 a: DEV-BBS (NETX, FWDNEG, WP, report intake), DEV-UserDB (UDS1 by mail, fields `G`/`A`), DEV-Core (route audit, network picture), DEV-GUI (BBS window PRIO 120), DEV-Security (review before the build), DEV-Testwache (section 10) |
 | Version | NETX format version 1 (`fmt=POPT-NETX/1`); additions to POPT-STATUS/1 (minor, old readers ignore them), UDS1 (two field codes appended), FWDNEG version 1 (one optional keyword) |
 | Owner | DEV-BBS (NETX, transport, FWDNEG, report intake); DEV-UserDB (UDS1 part, rank rule); DEV-Core (route audit, `core/netgraph`) |
 | Code (planned) | `bbs/bbs_service_mail.py` (intake of mail to the service addresses `NETX`, `WP`), `bbs/bbs_netx.py` (block build/parse, no Tk, no network), `bbs/bbs_netx_job.py` (intervals, cursors), `core/netrep/` (store of reports, `netrep.*` facade), `UserDB/sync/mail.py` (UDS1 by mail), `bbs/bbs_wp_out.py` (FBB WP updates); changes in `core/notify/status_report.py`, `status_block.py`, `bbs/bbs_fwdneg*.py`, `ax25/ax25_ft/ft_udb.py`, `core/route_audit/rules.py` |
@@ -44,7 +44,7 @@ Not the purpose: a new routing protocol, remote control of another box, any auto
 
 ### 2.1 Transport: service mail
 
-- A NETX message is one **private mail (PN)**: from `NETX@<own H address>` to `NETX@<H address of the partner>`, subject `NETX <kind> <seq36>`, BID `NX<seq36:4><base call:6>` (12 characters at most, like the BID of the monthly report). It travels with the normal forward of both boxes, so every hop may compress it (B1/B2).
+- A NETX message is one **private mail (PN)**: from `NETX@<own H address>` to `NETX@<H address of the partner>`, subject `NETX <kind> <seq36>`, BID `N<seq:4><part:1><base call:6>` (12 characters at most, like the BID of the monthly report): `seq` upper case and left-padded with `0` to 4 characters, `part` the digit 1–8 (1 for a run of one part), so every part has its own BID and the forward dupe check never drops parts 2–8 (TESTWACHE B4). Example: run `1k2`, part 2 of MD2BBS → `N01K22MD2BBS`. It travels with the normal forward of both boxes, so every hop may compress it (B1/B2).
 - **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when the partner's PoPT version is at least `NETX_MIN_VER` (from the SID). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
 - **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. **Only mails that came in by forward from a configured partner** count (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a); a mail to `NETX` or `WP` handed in locally (BOX `S`, SMTP, webmail, NNTP `POST`, PMS) never reaches the reader and is refused at hand-in with the answer of an unknown user. The origin box is never the own box. The service folder is invisible to users: not in `L`/`R`/`LM`, POP3, NNTP, webmail, search or the bulletin list (SOLL 5, test). The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer.
 - A mail through a foreign box (FBB between two PoPT boxes) is fine: the body is plain 7-bit ASCII, lines ≤ 64 characters.
@@ -79,12 +79,13 @@ crc=0B1C7E2A
 | `bbs` | H address of the sending box |
 | `sw` | `PoPT/<version>` |
 | `kind` | `routes`, `links`, `udb`, `ask` |
-| `seq` | number of this run, base 36, rising per sender and kind (replay check 6.3) |
+| `seq` | number of this run: base 36, lower case digits `0-9a-z` only (upper case: damaged), 1–4 characters, so at most `zzzz` = 1 679 615; rising per sender (one counter for all kinds, so the BID stays unique); all parts of a run carry the same `seq`. A sender that reaches `zzzz` stops sending and tells the sysop (never wraps; at one run a week that is far beyond any lifetime) |
 | `gen` | time of building, `YYYY-MM-DDTHH:MMZ` |
 | `part` | `<i>/<n>`, missing for one part; at most 8 parts per run |
 | `trunc` | `1` when rows were left out because of the limits (5.1) – a reader shows "shortened" |
-| `sig` | optional HMAC (6.2), before `crc` |
-| `lines`, `crc` | as POPT-STATUS (`lines` counts from `fmt` to the line before `lines`; `sig` comes after `lines` and is in the CRC) |
+| `lines` | number of lines from `fmt` up to the line before `lines` (as POPT-STATUS) |
+| `sig` | optional HMAC (6.2), right after `lines`; over `fmt` … `lines` |
+| `crc` | last line: CRC-32 over the normalized lines from `fmt` to the line before `crc` (so `sig`, when there, is inside the CRC). Order at the end of a block: `lines`, [`sig`], `crc` (TESTWACHE B1) |
 
 **Kind `routes`** (127 b, also the source of `fr.<i>` in the report, 2.4) – how the sender forwards, summarized per BBS or region:
 
@@ -119,7 +120,9 @@ crc=0B1C7E2A
 ### 2.3 Reading (every reader)
 
 - Mails over 64 KiB are not looked at; a NETX block has at most 6 KiB and 200 lines, a part with UDS1 at most 6 KiB in all.
-- Exactly one NETX block per mail. **Order of the checks** (SECURITY MUSS 2): patterns and field types (each field by its type: call, H address or region, number, letter – not only the general value pattern, so no host name gets into a call field), then `lines`, then `crc`, then the origin (next point), then `sig` (if a key is set, 6.2). Only a run that passed all of them moves `seq` and counts towards the rate (6.3).
+- Exactly one NETX block per mail. **Order of the checks** (SECURITY MUSS 2): patterns and field types (each field by its type: call, H address or region, number, letter – not only the general value pattern, so no host name gets into a call field), then `lines`, then `crc` (transmission damage), then the origin (next point), then `sig` (if a key is set, 6.2), and only then `seq`/`gen` (replay, stale, 6.3) and the rate. Only a run with the result `ok` stores `seq` and counts towards the rate; `damaged`, `foreign`, `signature` never do.
+- **Normalizing** (for `lines`, `crc` and `sig`, exactly as POPT-STATUS 3): split at CR and/or LF, strip blanks and tabs at both ends of each line, drop empty lines, join with LF. So CR, CRLF or LF and trailing blanks added by a forward change nothing (TESTWACHE B6).
+- `mask_ips` (`core/notify/targets.py`) masks IP literals only; an H address such as `MD2BBS.#AB.DEU.EU` is no hit (checked on R74). The host-name check is the typed field check above, not `mask_ips` (TESTWACHE B5).
 - **Origin:** `call` must equal (1) the first label of the H address of the From (the From user is `NETX`), (2) the BBS of the **lowest** R: line (the origin; the top R: line is the last hop, which may be a foreign box) and (3) must not be the own box. The mail must have come by forward from a configured partner (2.1). Otherwise: dropped as `foreign` (log line, throttled).
 - Unknown keys and unknown kinds are ignored (later minor versions). `POPT-NETX/2` needs a new reader.
 - Nothing is executed or used as a path, pattern or format string.
@@ -269,16 +272,17 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
 ### 6.2 Signature
 
 - If a UDS1 key is set for the partner (`data/UserDB_sync_keys.json`), the NETX block is signed: `sig` = HMAC-SHA256 over the fixed prefix `POPT-NETX/1` + LF followed by the normalized lines from `fmt` to `lines` (domain separation: the same partner key also signs UDS1, a signature never fits the other protocol; SECURITY SOLL 4), 8 bytes, base64url (11 characters), as UDS1 `s=`. A receiver that has a key for the sender requires it (missing or wrong: `signature`, dropped, no answer).
-- Without a key: "stated by the station" – shown so, never good enough alone for stage 2 (3.6).
+- Without a key: "stated by the station" – shown so, never good enough alone for stage 2 (3.6). That holds for the origin too: every hop on the way can write the lowest R: line; only `sig` proves the sender.
 - Status reports (bulletins to many) stay unsigned in v1 (no shared key with the whole network).
 
 ### 6.3 Rate and replay
 
 - `seq` must rise per sender and kind. It is stored per sender and kind in a file (mode 0600, atomic) and survives a restart.
-- **Signed sender:** an equal or lower `seq` is `replay`, dropped.
+- **Parts:** the parts of one run share `seq`; a part with a new index of a run not complete yet is fine, the same `(seq, part)` again is `replay` (signed) or a duplicate (unsigned) (TESTWACHE B3).
+- **Signed sender:** a `seq` of a complete earlier run, or a lower one, is `replay`, dropped.
 - **Unsigned sender** (SECURITY MUSS 2): a forged mail with a huge `seq` must not shut out the real runs. Therefore `replay` is only a mark there (shown, not dropped); a run with the same `seq` and the same `crc` as a stored one is a duplicate and dropped; a `seq` jump of more than +1000 is shown as suspicious.
 - `gen` older than 14 days or more than 2 days in the future: `stale`.
-- 3 runs a day per sender and kind (5.1), counting **accepted** runs only, so forgeries do not use up the rate; `ask` answered once a day per sender and kind.
+- 3 runs a day per sender and kind (5.1), counting **accepted** runs only, so forgeries do not use up the rate; `ask` answered once a day per sender and kind. Every "day" in this document is a UTC day (TESTWACHE B7).
 
 ### 6.4 Rights and defaults
 
@@ -304,6 +308,8 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
 - TNN/BPQ: nothing changes.
 
 ## 9. Examples
+
+A signed run in two parts: see 2.2 (`lines`, `sig`, `crc` at the end).
 
 `links` run of MD2BBS (one part, unsigned):
 
@@ -339,10 +345,18 @@ B: NEG SUMMARY A<B …
 ## 10. Test order to DEV-Testwache (before the build)
 
 - **Inflated pseudo data (PRIO 147):** the generators of DEV-Testwache, `tests/tw_bloat_p147.py` (branch `test/tw-r75-p147`, bc61a6290), factors ×1 / ×10 / ×20 / ×50 (`FACTORS`); ×1 = the counts of the anonymized live form in `BASE` (e.g. `userdb` 207, `fwd_paths` 147, `fwd_nodes` 96, `fwd_queue` 7070), the over-the-line tests at `NET_FACTOR` 20. NETX needs from it: forward ways (`fwd_paths`, `fwd_nodes`), user DB records (`userdb`), and a links generator (new, from `fwd_nodes` and the NET/ROM neighbours). Check: parts ≤ 8 and `trunc`/`m=1` at the limits, every part ≤ 6 KiB, parse ≤ 50 ms per mail, store bounded, BBS window and remote GUI tables fill without a Tk hang, no answer over 256 KiB.
+- **x1 per table** (live counts of the coordination, 28.12., TESTWACHE C): forward ways 147, forward nodes 96, user DB 207, forward queue 7070, net links 1607; ×10, ×20 (the user's 10–20 fold) and ×50. Parse limit 50 ms per mail measured on ws; on a Pi 1 a looser limit of 500 ms.
+- Store: at the 501st reporter the station with the oldest last report goes out, the list says `truncated`.
+- Every new query (`netrep.*`, `bbs.netx_state`, `bbs.fwdneg_status`) is paged from the start and is tested at ×20 over the real line (no answer over 256 KiB; the general split of DEV-Core, `fix/core-r75-wire-size`, is not relied on).
 - Status block worst case: 16/16/16/16/20 rows of 64 characters plus `fr` ≤ 16 → never over 4 KB / 120 lines (2.4).
-- Reader: damaged, foreign (call ≠ sender), replay, stale, rate, signature (with and without key), unknown keys.
+- Reader: damaged, foreign (call ≠ sender), replay, stale, rate, signature (with and without key), unknown keys; two NETX blocks in one mail; mail over 64 KiB not looked at; block over 6 KiB or 200 lines; `gen` more than 2 days ahead → `stale`; own call in reported rows ignored; `ask` twice a day; mail from a box without PoPT SID; intake with NETX off: one log line a day per sender, no answer.
+- Origin: mail over 1 and over 3 foreign boxes is `ok`; lowest R: ≠ `call` → `foreign`; top R: ≠ `call` with a right lowest one → `ok`; a locally handed-in mail to `NETX` never reaches the reader.
+- Order (mutation tests): a forged mail with a high `seq` (wrong origin or wrong `sig`), then a real one with a lower `seq` → `ok`; 3 forged mails, then a real one → not `rate`; the mutant "seq stored before sig" must turn the test red.
+- Parts and BID: 3 parts out of order, one part twice, one part after 3 days; highest `seq` `zzzz`, upper case `seq` → damaged; every part has its own BID.
+- Normalizing: the same block with CR, CRLF and LF and with trailing blanks has the same `crc` and `sig`; a block with an H address `…#AB.DEU.EU` goes out, a block with an IP literal or a host name in a value is dropped.
+- Reported never overwrites own: a reported route that differs from the own observation – the own one stays, the reported one is shown apart.
 - FWDNEG: `NEG BADDR` against R74 A (ignored) and new A (in the draft); drafts survive a restart; no secret in `data/bbs_fwdneg.json`.
-- `UDB GET` on KISS, NET/ROM (also over an AXIP neighbour), Telnet, AXIP.
+- `UDB GET`: Telnet and AXIP allowed; KISS, NET/ROM and NET/ROM over an AXIP neighbour refused with "UDB GET: only over Telnet or AXIP"; a local link by its first connection, unknown refused.
 - `A` field: only own record, only with opt-in, never relayed, never used for a connect; private entries never sent.
 - Automatic mode: limits per day/week, undo, self check, never a new partner, import never switches it on.
 - WP out: line format against FBB examples, `/U` only, 100 lines, cursor.
