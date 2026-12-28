@@ -464,7 +464,15 @@ class SideTabbedFrame:
         if channel_row(self._root_class, ch_id) is not None:
             on = bool(self._rnr_var.get())
             chan_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=on,
-                      undo=lambda: self._rnr_var.set(not on))         # refused: the box as the core has it
+                      undo=self._undo_on(ch_id, lambda: self._rnr_var.set(not on)))  # refused: the box as the core has
+
+    def _undo_on(self, ch_id, undo):
+        """ P151-7: the undo of a channel box only while its channel is shown - the boxes are shared by all
+        channels, after a switch they show the new one (its own values come with the next status round) """
+        def run():
+            if int(self._root_class.channel_index or 0) == int(ch_id):
+                undo()
+        return run
 
     def _ch_with_link(self):
         """ S2: the channel of the window if it has a connection (the setters below did nothing without), else 0 """
@@ -477,7 +485,8 @@ class SideTabbedFrame:
             # chan.linkholder: on -> the first text goes out at once (timer 0), as here before
             var = self._root_class.link_holder_var
             on = bool(var.get())
-            chan_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=on, undo=lambda: var.set(not on))
+            chan_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=on,
+                      undo=self._undo_on(ch_id, lambda: var.set(not on)))
             self._root_class.on_channel_status_change()
 
     def _chk_cliRemote(self):
@@ -487,7 +496,8 @@ class SideTabbedFrame:
             self._cliRemote.configure(state='disabled')
             return
         on = bool(self._cliRemote_var.get())
-        chan_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=on, undo=lambda: self._cliRemote_var.set(not on))
+        chan_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=on,
+                  undo=self._undo_on(ch_id, lambda: self._cliRemote_var.set(not on)))
 
     def _chk_t2auto(self):
         # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)

@@ -913,6 +913,23 @@ def channel_row(owner, ch_id: int):
     return core_query(owner, 'channel', ch_id=int(ch_id))
 
 
+def conn_ref(owner, ch_id: int) -> dict:
+    """ P151: uid / gen of the connection on ch_id as the snapshot 'channels' has it, the arguments of
+    chan.send / chan.disconnect; {} without connection (the core then takes the one on the channel) """
+    row = channel_snap(owner, ch_id) or {}
+    out = {}
+    uid = str(row.get('uid') or '')
+    if uid:
+        out['uid'] = uid
+    try:
+        gen = int(row.get('gen') or 0)
+    except (TypeError, ValueError):
+        gen = 0
+    if gen > 0:
+        out['gen'] = gen
+    return out
+
+
 def _row_of(rows, ch_id):
     rows = rows or {}
     return rows.get(int(ch_id), rows.get(str(int(ch_id))))      # int keys here, str keys after JSON
