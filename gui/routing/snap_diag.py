@@ -57,8 +57,8 @@ class SnapDiag:
     def missing(self, tab, parts, snap=None):
         self._safe(self._missing, tab, parts, snap)
 
-    def shown(self, tab, snap, took_s):
-        self._safe(self._shown, tab, snap, took_s)
+    def shown(self, tab, snap, took_s, copy_s=0.0):
+        self._safe(self._shown, tab, snap, took_s, copy_s)
 
     def _safe(self, fnc, *args):
         try:
@@ -87,17 +87,19 @@ class SnapDiag:
         if isinstance(snap, dict):
             t.snap_time = _num(snap.get('time'))
 
-    def _shown(self, tab, snap, took_s):
+    def _shown(self, tab, snap, took_s, copy_s=0.0):
         t = self._tab(tab)
         t.snap_time = _num(snap.get('time'))
         age = self._age(t.snap_time)
+        copied = f', copied in {copy_s * 1000:.0f} ms' if copy_s else ''
         if not t.shown:
             t.shown = True
             self._log.info(f'Routing window: {_name(tab)} shows the routing snapshot: {_rows(snap)}, '
-                           f'{_age_text(age)}, drawn in {took_s * 1000:.0f} ms '
+                           f'{_age_text(age)}, drawn in {took_s * 1000:.0f} ms{copied} '
                            f'(after {t.asks} asks, {self._clock() - t.since:.1f} s)')
-        if took_s >= SLOW_DRAW_S or (age is not None and age >= STALE_S):
-            self._warn(tab, t, f'{_rows(snap)}, {_age_text(age)}, drawn in {took_s:.1f} s')
+        if took_s + copy_s >= SLOW_DRAW_S or (age is not None and age >= STALE_S):
+            self._warn(tab, t, f'{_rows(snap)}, {_age_text(age)}, drawn in {took_s:.1f} s'
+                               f'{", copied in " + format(copy_s, ".1f") + " s" if copy_s else ""}')
 
     def _check(self, tab, t):
         if t.shown:
@@ -132,7 +134,9 @@ def _name(tab) -> str:
 def _rows(snap) -> str:
     def n(key):
         value = snap.get(key)
-        return len(value) if isinstance(value, (list, tuple, dict)) else '-'
+        shown = len(value) if isinstance(value, (list, tuple, dict)) else '-'
+        total = snap.get(f'{key}_total')
+        return f'{shown} of {total}' if isinstance(total, int) else shown
     return f'{n("nodes")} nodes, {n("peers")} links'
 
 
