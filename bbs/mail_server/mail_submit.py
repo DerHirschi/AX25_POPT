@@ -394,7 +394,8 @@ class Submitter:
     def bulletin(self, call: str, rubric: str, distribution: str = '') -> Rcpt:
         """ NNTP POST (bbs_smtp.md 7, bbs_nntp.md 10): the rubric of the one group, the distributor of the
             Distribution header if one is given, else the first of the list (_dists: web_bl_dist, then local_dist).
-            Raises Refused """
+            The own box call is a distributor too (TW-R75-1): an SMTP 'ALL@<own box>' is a bulletin of the own box
+            (classify, rule 3), a reply to it from a news client names that call. Raises Refused """
         bbs = self._bbs()
         dists = _dists(bbs)
         dist = str(distribution or '').strip().upper()
@@ -402,6 +403,10 @@ class Submitter:
             raise Refused('550', '5.7.1', f'no distributor for bulletins, the sysop list is empty ({DIST_PATH})')
         if not dist:
             dist = dists[0]
+        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+        own = str((cfg if isinstance(cfg, dict) else {}).get('user', '') or '').upper().split('-')[0]
+        if own and dist == own:
+            dists = dists + [own]           # the local distribution of the own box, like SMTP rule 3
         if not LABEL_RE.fullmatch(dist) or dist.startswith('#') or dist not in dists:
             raise Refused('550', '5.7.1', f'distributor {safe_text(dist, 12)} not allowed for bulletins ({DIST_PATH})')
         rubric = str(rubric or '').upper()

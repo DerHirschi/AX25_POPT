@@ -83,6 +83,45 @@ class TestPost(unittest.TestCase):
         self.assertIn(b'the sysop list is empty', reply.data)
 
 
+class TestReplyToOwnBox(unittest.TestCase):
+    """ TW-R75-1 (KOORDINATION>BBS-182): SMTP makes ALL@<own box> a bulletin of the own box (rule 3); a news reply
+        to it names the own box as distributor and was refused with 441 """
+    def world(self, web=('WW',), local=('LOCAL',)):
+        ctx, bbs, _l = post_world(dists=web)
+        bbs.cfg['local_dist'] = list(local)
+        add(ctx.feed._db, 31, rubric='AMSAT', dist=OWN)            # what SMTP stored for AMSAT@MD1BOX
+        ctx.feed._db.db.conn.commit()
+        return ctx, bbs
+
+    def test_reply_to_the_own_box_bulletin(self):
+        ctx, bbs = self.world()
+        s = logged_in(ctx)
+        self.assertEqual(code(post(s, reply_to('31_MD2BBS'))), b'240')
+        self.assertEqual(bbs.sent[-1][1:4], ('B', 'AMSAT', OWN))
+        self.assertEqual(code(post(s, reply_to('', dist_head=OWN.encode()))), b'240')     # the header names it
+        self.assertEqual(bbs.sent[-1][3], OWN)
+        self.assertEqual(code(post(s, reply_to('', dist_head=OWN.lower().encode() + b'-3'))), b'441')
+
+    def test_still_needs_a_distributor_list(self):
+        """ like SMTP rule 3: only while bulletins of mail clients are on (a list not empty) """
+        ctx, bbs = self.world(web=(), local=())
+        reply = post(logged_in(ctx), reply_to('31_MD2BBS'))
+        self.assertEqual(code(reply), b'441')
+        self.assertIn(b'the sysop list is empty', reply.data)
+        self.assertEqual(bbs.sent, [])
+
+    def test_another_box_is_still_refused(self):
+        ctx, bbs = self.world()
+        reply = post(logged_in(ctx), reply_to('', dist_head=b'MD3BOX'))
+        self.assertEqual(code(reply), b'441')
+        self.assertEqual(bbs.sent, [])
+
+    def test_without_own_call_nothing_changes(self):
+        ctx, bbs = self.world()
+        bbs.cfg['user'] = ''
+        self.assertEqual(code(post(logged_in(ctx), reply_to('31_MD2BBS'))), b'441')
+
+
 class TestOwnBoxOnlyRubrics(unittest.TestCase):
     """ SECURITY>BBS-86 tests """
     def cls(self, local, users=(), dists=('DL',)):
