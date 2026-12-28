@@ -1,9 +1,12 @@
 """
-Monthly status report as a local bulletin (PRIO 54, planung/MELDUNGEN/BAU_PRIO54.md). Off by default.
+Status report as a bulletin (PRIO 54, planung/MELDUNGEN/BAU_PRIO54.md; weekly PRIO 129 e). Off by default.
 
-Once a month (after the 1st, 03:00 local time) the report of the previous calendar month is built and
-handed to the own BBS as a bulletin that stays on this box (no distribution, no forward). The BID is
-fixed per station and month, so a second run (restart, retry) never makes a second bulletin.
+Monthly (default): after the 1st, 03:00 local time, the report of the previous calendar month. Weekly
+(notify.status_report.interval = 'weekly'): from Monday 03:00 the report of the previous ISO week, tables cut
+to TOP_STEPS_WEEKLY rows. It is handed to the own BBS as a bulletin. Without a distributor (default) it stays
+on this box (no distribution, no forward); with notify.status_report.dist set (the settings tab asks first)
+it goes into the network over the normal bulletin forward. The BID is fixed per sending BBS and period
+(PS<YYMM> / PW<YYWW> + call), so a second run (restart, retry) never makes a second bulletin.
 
 What goes in is a fixed positive list of public numbers:
     station call, BBS address, PoPT version, report month;

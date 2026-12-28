@@ -136,12 +136,12 @@ def _entries():
            'never sent as mail.'),
           'str', max_len=CALLS_FIELD_MAX, owner=OWNER),
         P('notify.status_report.enabled', 'notify.status_report', ('Monatsbericht erzeugen', 'Make a monthly report'),
-          ('Am 1. des Monats ab 03:00 geht ein Statusbericht des Vormonats als Bulletin in die eigene BBS. Er '
-           'wird nicht weitergeleitet. Inhalt sind nur öffentliche Zahlen: Funkports, Connects, BBS-Summen und '
+          ('Ab 03:00 am 1. des Monats (wöchentlich: montags) geht ein Statusbericht des Vorzeitraums als Bulletin '
+           'in die eigene BBS, ohne Verteiler wird er nicht weitergeleitet. Inhalt sind nur öffentliche Zahlen: Funkports, Connects, BBS-Summen und '
            'NET/ROM-Nachbarn. Keine IP-Adressen, Passwörter oder Nutzerdaten. Ab Werk aus. Unabhängig vom '
            'Hauptschalter.',
-           'From 03:00 on the 1st of a month a status report of the previous month goes to the own BBS as a '
-           'bulletin. It is not forwarded. It holds public numbers only: radio ports, connects, BBS sums and '
+           'From 03:00 on the 1st of a month (weekly: on Monday) a status report of the previous period goes to '
+           'the own BBS as a bulletin; without a distributor it is not forwarded. It holds public numbers only: radio ports, connects, BBS sums and '
            'NET/ROM neighbours. No IP addresses, passwords or user data. Off by default. Independent of the '
            'master switch.'),
           'bool', owner=OWNER),

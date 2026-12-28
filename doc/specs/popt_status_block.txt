@@ -1,8 +1,10 @@
-POPT-STATUS/1 - machine readable block of the PoPT monthly status report
-==========================================================================
+POPT-STATUS/1 - machine readable block of the PoPT status report (monthly or weekly)
+====================================================================================
 
-PoPT can put a monthly status report into its own BBS as a bulletin (Settings > Notifications > Monthly
-report, off by default). The text part is for people. At its very end stands this block, for programs:
+PoPT can put a status report into its own BBS as a bulletin (Settings > Notifications > Monthly report, off
+by default): monthly, or weekly with the interval 'weekly' (PRIO 129 e). Without a distributor it stays in
+the own BBS; with a distributor (notify.status_report.dist, asked before) it goes out over the normal
+bulletin forward. "In the month" below means "in the report period" for a weekly report. The text part is for people. At its very end stands this block, for programs:
 other PoPT stations (evaluator: stage 2) and any other software. Reading it needs no library.
 Code: core/notify/status_block.py (build_block, parse_block).
 

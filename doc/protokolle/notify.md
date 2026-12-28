@@ -33,8 +33,9 @@ eigenen BBS.
   (`core/notify/status_report.py`, `doc/specs/popt_status_block.txt`). It does not depend on the master
   switch. Monthly by default; since R75 (PRIO 129 e) `notify.status_report.interval` = `weekly` builds it from
   03:00 on Monday for the previous ISO week (BID `PW<YY><WW><call>`, tables cut to 5 rows), and the facade query
-  `notify.report_preview(note, dist, interval)` shows the text for the interval of the form. Help: HELP
-  STATUSREPORT.
+  `notify.report_preview(note, dist, interval)` shows the text for the interval of the form. Without a
+  distributor (`notify.status_report.dist`, default empty) the bulletin stays in the own BBS; with one (the
+  settings tab asks first) it goes out over the normal bulletin forward. Help: HELP STATUSREPORT.
 - Telegram wire details are in [foreign_protocols_telegram.md](foreign_protocols_telegram.md).
 
 ## 2. Frame format
@@ -242,6 +243,6 @@ Notify: Sysop-Glocke auf Kanal 2 | MD2ABC: bitte melden
 
 - Code and tests: see the header table.
 - [foreign_protocols_telegram.md](foreign_protocols_telegram.md) – Telegram Bot API calls, limits, tests.
-- `doc/specs/popt_status_block.txt` – monthly report and machine block `POPT-STATUS/1`.
+- `doc/specs/popt_status_block.txt` – status report (monthly or weekly) and machine block `POPT-STATUS/1`.
 - `cfg/schema/notify.py` – settings and help texts.
 - Content: DEV-Plan-Headless, internal contribution.
