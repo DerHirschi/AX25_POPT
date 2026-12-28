@@ -46,6 +46,7 @@ LOCAL_TYP_NEXT = {'L': 'L+', 'L+': 'L-', 'L-': 'L'}    # button 'Type L / L+ / L
 WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
 TELNET_DENSE_FROM = 3      # PRIO 105 (d): from this many TELNET ports their own denser rows
 TELNET_PER_ROW = 4
+AX25_LABEL = ''          # FILETRANSFER>CORE-5: the switch beside the port, its tooltip says it (width 1280x720)
 SERVERS_PER_ROW = 3        # PRIO 105: switch + port, three a row (one a row was 88-174 px too high at 1280x720)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
@@ -572,6 +573,7 @@ class ConfigTab(ttk.Frame):
         info_icon(box, s('rt_hint_ip_servers')).grid(row=0, column=SERVERS_PER_ROW * 2, sticky='ne')
         box.columnconfigure(SERVERS_PER_ROW * 2, weight=1)
         self._srv_vars = {}
+        self._srv_ax25 = {}         # FILETRANSFER>CORE-5: also over IP over AX.25 (servers[..]['ax25'])
         port_cfgs = self._mcfg.get_port_CFGs()
         names = ism.rows(port_cfgs, self._cfg.get('ip', {}).get('servers'))
         telnet = [n for n, _l in names if n.startswith('telnet.')]
@@ -588,11 +590,18 @@ class ConfigTab(ttk.Frame):
                                                          if dense else [])):
             parent_box, per = (box, SERVERS_PER_ROW) if index < len(general) else (tel_frame, TELNET_PER_ROW)
             row, col = divmod(index if index < len(general) else index - len(general), per)
-            on, port = tk.BooleanVar(self), tk.StringVar(self)
+            on, port, ax25 = tk.BooleanVar(self), tk.StringVar(self), tk.BooleanVar(self)
             check = ttk.Checkbutton(parent_box, text=label, variable=on, command=self._mark)
             check.grid(row=row, column=col * 2, sticky='w')
-            spin = ttk.Spinbox(parent_box, from_=0, to=ism.PORT_MAX, textvariable=port, width=5)
-            spin.grid(row=row, column=col * 2 + 1, sticky='w', padx=(2, 6))
+            cell = ttk.Frame(parent_box)
+            cell.grid(row=row, column=col * 2 + 1, sticky='w', padx=(1, 2))     # the switch: 10 % fonts, 1280
+            # an entry, not a spin box: 19 px less a server, the AX.25 switch fits (ES, 10 % fonts, 1280x720)
+            spin = ttk.Entry(cell, textvariable=port, width=6)
+            spin.pack(side=tk.LEFT)
+            way = ttk.Checkbutton(cell, text=AX25_LABEL, variable=ax25, command=self._mark)
+            way.pack(side=tk.LEFT)
+            Tooltip(way, s('rt_tip_ip_srv_ax25'))
+            self._srv_ax25[name] = ax25
             trace_owned(self, port, 'write', lambda *_a: self._mark())
             port_name = ism.telnet_name(port_cfgs, name)
             Tooltip(check, f"{port_name}: {s('rt_tip_ip_srv_on')}" if port_name else s('rt_tip_ip_srv_on'))
@@ -620,7 +629,8 @@ class ConfigTab(ttk.Frame):
         """ (servers, allowed_nets, [bad field labels]) of the section; bad: no draft value changed """
         ip_cfg = self._cfg.get('ip', {}) or {}
         form = {name: (on.get(), port.get()) for name, (on, port) in self._srv_vars.items()}
-        servers, bad_ports = ism.collect(ip_cfg.get('servers'), form)
+        ax25 = {name: var.get() for name, var in getattr(self, '_srv_ax25', {}).items()}
+        servers, bad_ports = ism.collect(ip_cfg.get('servers'), form, ax25)
         nets, bad_nets = ism.parse_nets(self._srv_nets.get())
         if not bad_nets and nets == list(ip_cfg.get('allowed_nets', []) or []):
             nets = ip_cfg.get('allowed_nets', [])       # untouched: as stored
@@ -766,6 +776,8 @@ class ConfigTab(ttk.Frame):
         for name, (on, port) in ism.form_of(ip_cfg.get('servers'), self._srv_vars).items():
             self._srv_vars[name][0].set(on)
             self._srv_vars[name][1].set(port)
+        for name, way in ism.ax25_of(ip_cfg.get('servers'), self._srv_ax25).items():
+            self._srv_ax25[name].set(way)
         self._srv_nets.set(ism.nets_text(ip_cfg.get('allowed_nets')))
         self._fill_links()
         self._fill_local()

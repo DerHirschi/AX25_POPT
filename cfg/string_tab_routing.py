@@ -3156,6 +3156,32 @@ STR_TABLE_ROUTING = {
         'Пропонувати цей сервер і через NET/ROM IP. Типово вимкнено.',
         'Ofrecer este servidor también por IP NET/ROM. Desactivado por defecto.',
     ),
+    'rt_tip_ip_srv_ax25': (
+        'AX.25: den Server auch über IP über AX.25 anbieten (IP-Rahmen direkt auf einem AX.25-Port, nicht über '
+        'NET/ROM). Ab Werk für FTP aus, die anderen Server wie bisher an. Klartext über Funk.',
+        'AX.25: offer the server over IP over AX.25 as well (IP frames straight on an AX.25 port, not over '
+        'NET/ROM). Factory off for FTP, the other servers on as before. Plain text over radio.',
+        'AX.25: de server ook via IP over AX.25 aanbieden (IP-frames direct op een AX.25-poort, niet via '
+        'NET/ROM). Standaard uit voor FTP, de andere servers aan zoals voorheen. Platte tekst via de radio.',
+        'AX.25 : proposer aussi le serveur via IP sur AX.25 (trames IP directement sur un port AX.25, pas via '
+        'NET/ROM). Désactivé par défaut pour FTP, les autres serveurs actifs comme avant. Texte clair par radio.',
+        'AX.25: nabízet server i přes IP přes AX.25 (IP rámce přímo na portu AX.25, ne přes NET/ROM). Výchozí '
+        'vypnuto pro FTP, ostatní servery zapnuté jako dosud. Otevřený text přes rádio.',
+        'AX.25: udostępnij serwer także przez IP po AX.25 (ramki IP wprost na porcie AX.25, nie przez '
+        'NET/ROM). Domyślnie wyłączone dla FTP, pozostałe serwery włączone jak dotąd. Jawny tekst przez radio.',
+        'AX.25: oferecer o servidor também via IP sobre AX.25 (tramas IP diretamente numa porta AX.25, não via '
+        'NET/ROM). Desligado por predefinição para FTP, os outros servidores ligados como antes. Texto simples '
+        'via rádio.',
+        'AX.25: offri il server anche via IP su AX.25 (frame IP direttamente su una porta AX.25, non via '
+        'NET/ROM). Disattivo di default per FTP, gli altri server attivi come prima. Testo in chiaro via radio.',
+        'AX.25: предлагать сервер и через IP поверх AX.25 (IP-кадры прямо на порту AX.25, не через NET/ROM). '
+        'По умолчанию выключено для FTP, остальные серверы включены как раньше. Открытый текст по радио.',
+        'AX.25: пропонувати сервер і через IP поверх AX.25 (IP-кадри прямо на порту AX.25, не через NET/ROM). '
+        'Типово вимкнено для FTP, інші сервери увімкнені як раніше. Відкритий текст по радіо.',
+        'AX.25: ofrecer el servidor también por IP sobre AX.25 (tramas IP directamente en un puerto AX.25, no '
+        'por NET/ROM). Desactivado por defecto para FTP, los demás servidores activos como antes. Texto plano '
+        'por radio.',
+    ),
     'rt_tip_ip_srv_port': (
         'TCP-Port auf der Kernel-IP, 0 = keiner (dann lauscht der Server dort nicht). Unter 1024 nur mit '
         'Systemrechten.',
