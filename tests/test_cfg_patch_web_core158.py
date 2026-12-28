@@ -26,7 +26,7 @@ from test_ui_port_net_admin_r69 import Base
 WEB = {'sys': {'enabled': False, 'host': '127.0.0.1', 'port': 10093, 'allowed_hosts': [], 'sys_actions': False,
                'tls_cert': '', 'max_conn': 16},
        'bbs': {'enabled': True, 'host': '127.0.0.1', 'port': 10094, 'allowed_hosts': ['bbs.example'],
-               'send': False, 'max_conn': 16},
+               'send': False, 'max_conn': 16, 'reg_radio': False},     # reg_radio: its default is on
        'gui': {'enabled': True, 'host': '192.0.2.10', 'port': 10095, 'max_gui': 3, 'step_up': True,
                'remote_system': False, 'secrets_plain': False, 'private_nets': ['10.0.0.0/8']}}
 DB = {'host': '198.51.100.7', 'password': 'MDpw-db', 'name': 'popt'}
@@ -183,6 +183,21 @@ class Facade(Base):
         for path, value in narrow.items():
             with self.subTest(path):
                 self.assertEqual(net_admin.web_widened(WEB, apply_patch(WEB, {path: value})), [])
+
+    def test_a_key_left_out_is_its_default(self):
+        """ SECURITY>CORE-131 MUSS 1: cfg.set replaces the area - a key left out of a sub-area becomes its
+        default; compared normalized """
+        import copy
+        old = copy.deepcopy(WEB)
+        old['bbs']['max_conn'] = 2
+        new = copy.deepcopy(old)
+        del new['bbs']['allowed_hosts']                 # [] = no limit any more
+        del new['bbs']['max_conn']                      # the default is higher
+        self.assertEqual(net_admin.web_widened(old, new), ['bbs.allowed_hosts', 'bbs.max_conn'])
+        self.assertEqual(net_admin.web_widened(WEB, copy.deepcopy(WEB)), [])
+        # bbs left out: its defaults (off, but another port and no host list - fail-closed, step-up only)
+        self.assertEqual(net_admin.web_widened(WEB, {'sys': WEB['sys'], 'gui': WEB['gui']}),
+                         ['bbs.allowed_hosts', 'bbs.port', 'bbs.reg_radio'])
 
     def test_registration_without_approval_is_wider(self):
         old = apply_patch(WEB, {'bbs.reg_approve': True})

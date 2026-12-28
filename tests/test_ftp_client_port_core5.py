@@ -239,7 +239,8 @@ class RoutingIpFailClosed(unittest.TestCase):
              ['ip.routes'], []),
             ('route changed', lambda ip: ip['routes'][0].update(gateway='10.0.0.9'), ['ip.routes'], ['ip.routes']),
             ('arp added', lambda ip: ip['arp'].append(dict(ip['arp'][0], ip='10.0.0.8')), ['ip.arp'], []),
-            ('unknown key', lambda ip: ip.update(future_switch=True), ['ip.future_switch'], []),
+            ('unknown key', lambda ip: ip.update(future_switch=True), ['ip.future_switch'],
+             ['ip.future_switch']),         # removed too: its meaning is unknown (fail-closed)
         )
         for name, change, there, back in cases:
             with self.subTest(name):
@@ -252,8 +253,25 @@ class RoutingIpFailClosed(unittest.TestCase):
         wire['ip']['ports'] = {'1': {'ip': False, 'arp': False}}     # a dict key over the wire is text
         self.assertEqual(na.routing_widened(old, wire), [])
         self.assertEqual(na.routing_widened(old, copy.deepcopy(old)), [])
-        self.assertEqual(na.routing_widened(old, {'enabled': True}), [])         # ip left out: kept
         self.assertEqual(na.routing_widened(old, {'ip': 'x'}), ['ip'])
+
+    def test_a_key_left_out_is_its_default(self):
+        """ SECURITY>CORE-131 MUSS 1: cfg.set replaces the area - a key left out becomes its default """
+        from core.ui_port import net_admin as na
+        old = self.base()
+        old['ip']['allowed_nets'] = ['10.0.0.0/24']
+        old['ip']['limits']['netrom_queue'] = 4
+        for key, hits in (('no_ip_links', ['ip.no_ip_links']), ('ports', ['ip.ports.1.ip', 'ip.ports.1.arp']),
+                          ('allowed_nets', ['ip.allowed_nets']), ('limits', ['ip.limits.netrom_queue'])):
+            with self.subTest(key):
+                new = copy.deepcopy(old)
+                del new['ip'][key]
+                self.assertEqual(na.routing_widened(old, new), hits)
+        widened = na.routing_widened(old, {'enabled': True})        # ip left out: all its defaults
+        for hit in ('ip.no_ip_links', 'ip.ports.1.ip', 'ip.allowed_nets', 'ip.limits.netrom_queue', 'ip.my_ip'):
+            self.assertIn(hit, widened)
+        narrow = {'ip': {}}                                         # the defaults stored, then the defaults sent
+        self.assertEqual(na.routing_widened(narrow, {'enabled': True}), [])
 
     def test_step_up_from_the_net(self):
         from types import SimpleNamespace

@@ -193,9 +193,13 @@ class TestArgRules(Base):
                     dict(old, secrets_plain=True)):
             self.assertEqual(net_admin.gui_change(old, new), net_admin.CORE_ONLY_TEXT, new)
         wide = {'host': '0.0.0.0', 'max_gui': 4, 'public_ok': True, 'private_nets': ['10.0.0.0/8', '172.16.0.0/12'],
-                'port': 10094, 'allow_plain': True, 'behind_proxy': True}
+                'port': 10094}
         for key, value in wide.items():
             self.assertEqual(net_admin.web_widened({'gui': old}, {'gui': dict(old, **{key: value})}), [f'gui.{key}'])
+        # SECURITY>CORE-131 MUSS 1: compared as the core runs it - the gui listener has allow_plain and behind_proxy
+        # always off (web_cfg.GUI_FORCED), so asking for them opens nothing
+        for key in ('allow_plain', 'behind_proxy'):
+            self.assertEqual(net_admin.web_widened({'gui': old}, {'gui': dict(old, **{key: True})}), [])
         for new in free[:4]:
             self.assertEqual(net_admin.web_widened({'gui': old}, {'gui': new}), [], new)
 

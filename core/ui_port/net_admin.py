@@ -524,13 +524,21 @@ def routing_widened(old, new) -> list:
       my_ip, my_bits, kernel  any change
       any other key any change
     Off and narrower: none. ['ip.servers.ftp.ax25', 'ip.kernel', ...] """
-    a, b = _ip_part(old), _ip_part(new)
+    from core.routing.ip.ip_config import normalize_ip_cfg
     if isinstance(new, dict) and 'ip' in new and not isinstance(new.get('ip'), dict):
         return ['ip']                       # no dict: the core's normalizing decides - never unchecked
+    raw_a, raw_b = _ip_part(old), _ip_part(new)
+    # SECURITY>CORE-131 MUSS 1: cfg.set replaces the whole area and normalize_ip_cfg fills a key left out with
+    # its default (no_ip_links [], ports {}, allowed_nets []) - compared as the core will run it. Keys the
+    # normalizing does not know are compared raw (fail-closed)
+    a, b = normalize_ip_cfg(raw_a), normalize_ip_cfg(raw_b)
+    for key in set(raw_a) | set(raw_b):
+        if key not in a and key not in b:
+            a[key], b[key] = raw_a.get(key), raw_b.get(key)
     out = []
     for key in sorted(set(a) | set(b), key=str):
-        if key not in b or a.get(key) == b.get(key):
-            continue                        # left out: the core keeps its value
+        if a.get(key) == b.get(key):
+            continue
         x, y = a.get(key), b.get(key)
         if key == 'servers':
             out += _servers_wider(x, y)
@@ -1085,9 +1093,19 @@ def gui_change(old, new) -> str:
     return ''
 
 
+def _web_norm(sub, value) -> dict:
+    """ SECURITY>CORE-131 MUSS 1: the area as the core will run it - cfg.set replaces the whole area and a key
+    left out becomes its default; compared normalized, leaving a key out cannot open anything unseen """
+    try:
+        from cfg.web_cfg import normalize_web_area_cfg
+        return normalize_web_area_cfg(sub, value)
+    except Exception:       # noqa: BLE001  in doubt the raw value: an unknown key still counts as wider
+        return value if isinstance(value, dict) else {}
+
+
 def _sub_widened(sub, old, new) -> list:
-    old = old if isinstance(old, dict) else {}
-    new = new if isinstance(new, dict) else {}
+    old = _web_norm(sub, old) if isinstance(old, dict) or sub != 'gui' else {}
+    new = _web_norm(sub, new) if isinstance(new, dict) or sub != 'gui' else {}
     out = []
     for key in sorted(set(old) | set(new), key=str):
         a, b = old.get(key), new.get(key)
@@ -1121,8 +1139,8 @@ def web_widened(old, new) -> list:
     new = new if isinstance(new, dict) else {}
     out = []
     for sub in WEB_SUBS:
-        if sub in new or sub in old:
-            out += _sub_widened(sub, old.get(sub), new.get(sub) if sub in new else old.get(sub))
+        if sub in new or sub in old:    # a sub-area left out: its defaults (cfg.set replaces the area, MUSS 1)
+            out += _sub_widened(sub, old.get(sub), new.get(sub))
     return out
 
 
