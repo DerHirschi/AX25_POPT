@@ -597,6 +597,7 @@ class BBS:
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
+                ('wp_out', self._wp_out_task),
                 ('net_data', self._net_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
@@ -867,7 +868,7 @@ class BBS:
             from bbs.bbs_service_mail import ServiceMail
             from cfg.constant import CFG_bbs_data_path
             service = self._service_mail = ServiceMail(CFG_bbs_data_path)
-            service.register('WP', self.get_wp_in().read_pn)        # T1: WP PNs of partners, rank W
+            service.register('WP', self._read_wp_pn)                # T1: WP PNs of partners, rank W
         return service
 
     def get_wp_in(self):
@@ -895,6 +896,76 @@ class BBS:
             return None
         fnc = getattr(user_db, 'wp_apply', None)
         return fnc if callable(fnc) else None
+
+    def _read_wp_pn(self, record: dict):
+        """ the WP reader of the service intake: the partner counts for WP out 'auto' (3.9.4), then rank W """
+        self.get_wp_out().note_rx(record.get('partner', ''))
+        return self.get_wp_in().read_pn(record)
+
+    # NETX T1 (bbs_netx.md 3.9.4): WP out per partner off / on / auto
+    WP_OUT_EVERY_S = 3600
+
+    def get_wp_out(self):
+        wp_out = self.__dict__.get('_wp_out')
+        if wp_out is None:
+            from bbs.bbs_wp_out import WpOut
+            from cfg.constant import CFG_bbs_data_path
+            wp_out = self._wp_out = WpOut(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
+        return wp_out
+
+    def _netx_udb_on(self, _call: str) -> bool:
+        """ a PoPT partner with the NETX kind udb on gets no WP lines (3.7); the NETX switches come with S2 """
+        return False
+
+    def _wp_out_task(self, now=None):
+        """ once an hour: a WP mail to every partner that is due (at most one a day each) """
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_wp_out_next', 0):
+            return 0
+        self._wp_out_next = now + self.WP_OUT_EVERY_S
+        rows_fnc = None
+        try:
+            rows_fnc = getattr(self.get_userDB(), 'wp_rows', None)
+        except Exception:       # noqa: BLE001 - no user DB: nothing to send
+            rows_fnc = None
+        if not callable(rows_fnc):
+            return 0
+        wp_out, sent = self.get_wp_out(), 0
+        for call, pcfg in dict(self._fwd_cfg or {}).items():
+            if not wp_out.due(call, pcfg, now, netx_udb=self._netx_udb_on(call)):
+                continue
+            try:
+                sent += bool(self._wp_out_one(wp_out, rows_fnc, call, pcfg, now))
+            except Exception as ex:     # noqa: BLE001 - one partner never stops the others
+                log_throttled(BBS_LOG, logging.ERROR, f'wp_out_{call}', self._logTag + f'WP out to {call}: {ex!r}')
+        return sent
+
+    def _wp_out_one(self, wp_out, rows_fnc, call: str, pcfg: dict, now: float) -> bool:
+        from bbs.bbs_wp_out import LINES_MAX, SUBJECT
+        cursor = wp_out.cursor(call)
+        rows, new_cursor = rows_fnc(cursor, LINES_MAX)
+        lines = wp_out.lines(rows)
+        if not lines:
+            if new_cursor != cursor:
+                wp_out.sent(call, new_cursor, wp_out.get(call).get('last', 0))      # only the cursor moves
+            return False
+        partner_at = submit.full_address(call, str(self._pms_cfg.get('user', '') or ''),
+                                         partner_regio=str(pcfg.get('regio', '') or ''))
+        if not partner_at:
+            log_throttled(BBS_LOG, logging.WARNING, f'wp_out_addr_{call}',
+                          self._logTag + f'WP out to {call}: no H address of the partner (regio), not sent')
+            return False
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type='P', sender='WP', sender_bbs=str(self._own_bbs_address), receiver='WP',
+                            recipient_bbs=partner_at, subject=SUBJECT, flag='S+',
+                            msg=('\r'.join(lines) + '\r').encode('ascii', 'replace')))
+        mid = self.new_msg(out_msg)         # a machine mail: no footer
+        if not mid or not self.add_local_msg_to_fwd_by_id(mid, fwd_bbs_call=call):
+            BBS_LOG.error(self._logTag + f'WP out to {call}: mail not queued (MID {mid})')
+            return False
+        wp_out.sent(call, new_cursor, now)
+        BBS_LOG.info(self._logTag + f'WP out to {call}: {len(lines)} line(s) queued (MID {mid})')
+        return True
 
     def note_wp_bulletin(self, msg: dict, partner: str) -> bool:
         """ a bulletin to WP stored from the forward session of a configured partner (3.9.2, rank B) """

@@ -345,7 +345,9 @@ means "as before".
   (`udb_private`), never the field `A`, never a locator. Order: oldest change first. At most 100 lines a mail,
   at most one mail a day per partner; the rest goes the next day. The data function comes from DEV-UserDB.
 - Mail: PN from `WP@<own H address>` to `WP@<partner H address>`, subject `WP Update`, own BID, into the
-  forward queue of that partner only (never routed elsewhere). The cursor moves when the mail is queued.
+  forward queue of that partner only (never routed elsewhere). The cursor moves when the mail is queued. A machine
+  mail: no mail footer; like every own PN it shows in the sent folder of the message center. Checked once an hour
+  (BBS cron step `wp_out`); a partner without an H address (`regio`) gets no mail (one WARNING).
 - A PoPT partner with the NETX kind `udb` on gets no WP lines (never both, 3.7).
 - No line to send: no mail.
 - The help text at the switch says that name, QTH and zip of the own users go public into the net (entries marked
