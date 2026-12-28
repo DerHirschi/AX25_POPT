@@ -557,6 +557,7 @@ class UserDB:
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
         self._rev = 0
+        self.removed = 0                # entries deleted (del_entry) since the start
         from_v1 = any(isinstance(v, dict) and 'meta' not in v for v in db_load.values())
         if from_v1:
             self._repair_never_connected()
@@ -987,6 +988,7 @@ class UserDB:
     def del_entry(self, call_str: str):
         if call_str in self.db.keys():
             del self.db[call_str]
+            self.removed += 1           # R75 (SECURITY>USERDB-43): the facade's kept page order is old now
             return True
         return False
 

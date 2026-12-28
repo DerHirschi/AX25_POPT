@@ -652,21 +652,22 @@ def _overview_rows(core, sort, reverse) -> list:
 
 
 ORDER_KEEP_S = 10.0         # the order of the pages after the first is kept this long (TW-P147-7)
-_order = {}                 # {'key': (id(db), sort, reverse, size), 'at': monotonic, 'entries': [...]}
+_order = None               # (key, monotonic, entries): replaced whole, never changed (SECURITY>USERDB-43)
 
 
 def _sorted_entries(udb, sort: str, reverse: bool, start: int) -> list:
-    """ the entries in the order of get_sort_entr; a page after the first of the same list (same database, sort,
-        direction and size, asked within ORDER_KEEP_S) takes the order made for the first page instead of sorting
-        all again (x20: 50 ms a page); the entries themselves are the live ones """
+    """ the entries in the order of get_sort_entr; a page after the first of the same list (same database,
+        sort, direction, size and deletions, asked within ORDER_KEEP_S) takes the order made for the first page
+        instead of sorting all again (x20: 50 ms a page); the entries themselves are the live ones """
+    global _order
     import time
-    key = (id(udb), sort, bool(reverse), len(udb.db))
+    key = (id(udb), id(udb.db), sort, bool(reverse), len(udb.db), getattr(udb, 'removed', 0))
     now = time.monotonic()
-    if start > 0 and _order.get('key') == key and now - _order.get('at', 0) < ORDER_KEEP_S:
-        return _order['entries']
+    kept = _order               # one read: another thread may put a new tuple meanwhile
+    if start > 0 and kept is not None and kept[0] == key and now - kept[1] < ORDER_KEEP_S:
+        return kept[2]
     entries = list(udb.get_sort_entr(flag_str=sort, reverse=reverse).values())
-    _order.clear()
-    _order.update(key=key, at=now, entries=entries)
+    _order = (key, now, entries)
     return entries
 
 

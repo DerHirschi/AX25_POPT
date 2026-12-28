@@ -193,11 +193,17 @@ class Overview(TmpDataDirMixin, unittest.TestCase):
             self.udb.get_entry('MD9NEW', add_new=True)
             fnc(core, sort='typ', reverse=True, start=first['next'], lead=True)
             self.assertEqual(srt.call_count, 3, 'another size: sorted')
+            fnc(core, sort='typ', reverse=True, start=0, lead=True)
+            self.assertEqual(srt.call_count, 4)
+            self.udb.del_entry('MD9NEW')
+            self.udb.get_entry('MD9NEX', add_new=True)          # one out, one in: the same size
+            fnc(core, sort='typ', reverse=True, start=first['next'], lead=True)
+            self.assertEqual(srt.call_count, 5, 'a deletion: sorted (SECURITY>USERDB-43)')
             with mock.patch('time.monotonic', return_value=__import__('time').monotonic() + up.ORDER_KEEP_S + 1):
                 fnc(core, sort='typ', reverse=True, start=first['next'], lead=True)
-            self.assertEqual(srt.call_count, 4, 'too old: sorted')
+            self.assertEqual(srt.call_count, 6, 'too old: sorted')
             fnc(core, sort='typ', reverse=True, start=0, lead=True)
-            self.assertEqual(srt.call_count, 5, 'a first page: always sorted')
+            self.assertEqual(srt.call_count, 7, 'a first page: always sorted')
 
     def test_map_without_waiting(self):
         import time
