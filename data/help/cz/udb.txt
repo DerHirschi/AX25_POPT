@@ -15,3 +15,6 @@ Příklad:
 UDB LIST [vzor] [strana]
              všechny značky, seřazené, 60 na stranu v 6 sloupcích;
              vzor s * a ? (bez nich: prefix), např. UDB LIST MD* 2
+Pozor: data/UserDB.json obsahuje tajemství jednorázových kódů
+FTP a hashe hesel. Soubor ani jeho zálohy nikdy nepředávejte
+(USB disk, žádost o pomoc, nahrání).

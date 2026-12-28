@@ -169,5 +169,19 @@ class NeverLeaves(Base):
         self.assertIsNone(leaks.redact_result({'ftp_code_secret': None})['ftp_code_secret'])
 
 
+class HelpSaysSo(unittest.TestCase):
+    def test_udb_help_warns_in_every_language(self):
+        """ KOORDINATION>USERDB-90 (SECURITY>USERDB-44 KANN 1): the sysop part of the UDB help says that
+            data/UserDB.json holds the FTP code secrets, in every language """
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for lang in ('de', 'en', 'nl', 'fr', 'cz', 'pl', 'pt', 'it', 'ru', 'ua', 'esp'):
+            with open(os.path.join(root, 'data', 'help', lang, 'udb.txt'), encoding='utf-8') as f:
+                text = f.read()
+            sysop = text.split('@sysop', 1)[1]
+            self.assertIn('data/UserDB.json', sysop, lang)
+            self.assertIn('FTP', sysop, lang)
+            self.assertTrue(all(len(line) <= 79 for line in text.splitlines()), lang)
+
+
 if __name__ == '__main__':
     unittest.main()

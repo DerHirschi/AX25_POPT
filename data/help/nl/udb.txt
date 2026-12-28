@@ -15,3 +15,6 @@ Voorbeeld:
 UDB LIST [patroon] [pagina]
              alle roepnamen, gesorteerd, 60 per pagina in 6 kolommen;
              patroon met * en ? (zonder: prefix), bijv. UDB LIST MD* 2
+Let op: data/UserDB.json bevat de geheimen van de FTP-eenmalige
+codes en de wachtwoord-hashes. Geef het bestand en de back-ups
+nooit door (USB-stick, hulpvraag, upload).

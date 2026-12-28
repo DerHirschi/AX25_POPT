@@ -15,3 +15,6 @@ Esempio:
 UDB LIST [modello] [pagina]
              tutti i nominativi, ordinati, 60 per pagina in 6 colonne;
              modello con * e ? (senza: prefisso), es. UDB LIST MD* 2
+Attenzione: data/UserDB.json contiene i segreti dei codici FTP
+monouso e gli hash delle password. Non passare mai il file né
+i suoi backup (chiavetta USB, richiesta di aiuto, upload).

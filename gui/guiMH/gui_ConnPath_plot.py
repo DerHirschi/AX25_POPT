@@ -30,6 +30,9 @@ def newest_paths(path_data: dict, now: datetime, max_days: int, limit: int = GRA
     return [k for _seen, k in rows[:max(int(limit), 0)]]
 
 
+FIRST_DRAW_MS = 300         # the graph's first draw this long after the MH window drew its list
+
+
 class ConnPathsPlot(ttk.Frame):
     def __init__(self, root_frame,  root_win):
         ttk.Frame.__init__(self, root_frame)
@@ -143,6 +146,8 @@ class ConnPathsPlot(ttk.Frame):
         # Pi measurement (10 000 user DB / 5 000 MH entries): drawing here held the opening of the MH window 2.3 s.
         # Drawn once the plot is shown (<Map>), after the window is on screen.
         self._drawn = False
+        self.first_drawn = False        # the first draw is done (tests wait for it)
+        self._first_job = None
         self.bind('<Map>', self._on_first_map, add='+')
 
     def _on_first_map(self, event=None):
@@ -150,15 +155,34 @@ class ConnPathsPlot(ttk.Frame):
             return
         if not self._drawn:
             self._drawn = True
-            self.after_idle(self._first_draw)
+            # R76 (KOORDINATION>USERDB-90): after the window drew its list and a moment more - the first draw
+            # (x20: 0.6 s of matplotlib) comes after the first picture, not in it
+            def arm():
+                self._first_job = self.after(FIRST_DRAW_MS, self._first_draw)
+            self._first_job = self.after_idle(arm)
+
+    def draw_now(self):
+        """ the first draw at once if it is still to come (a test, or a caller that wants the graph now) """
+        if self.first_drawn:
+            return
+        job, self._first_job = self._first_job, None
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass                        # already run or the widget gone: nothing to cancel
+        self._drawn = True
+        self._first_draw()
 
     def _first_draw(self):
+        self._first_job = None
         try:
             if not self.winfo_exists():
                 return                      # closed before the first draw
         except tk.TclError:
             return
         self._update_Graph()
+        self.first_drawn = True
 
     def _refresh_btn(self, event=None):
         self._pos = None

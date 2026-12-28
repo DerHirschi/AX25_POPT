@@ -15,3 +15,6 @@ Ejemplo:
 UDB LIST [patrón] [página]
              todos los indicativos, ordenados, 60 por página en 6
              columnas; patrón con * y ? (sin: prefijo), p. ej. UDB LIST MD* 2
+Atención: data/UserDB.json contiene los secretos de los códigos
+FTP de un solo uso y los hashes de las contraseñas. Nunca pases
+el archivo ni sus copias (memoria USB, petición de ayuda, subida).

@@ -15,3 +15,7 @@ Exemple :
 UDB LIST [motif] [page]
              tous les indicatifs, triés, 60 par page en 6 colonnes ;
              motif avec * et ? (sans : préfixe), ex. UDB LIST MD* 2
+Attention : data/UserDB.json contient les secrets des codes FTP
+à usage unique et les hachages des mots de passe. Ne jamais
+transmettre ce fichier ni ses sauvegardes (clé USB, demande
+d'aide, envoi).
