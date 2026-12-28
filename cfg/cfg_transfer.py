@@ -783,7 +783,10 @@ IMPORT_NEVER_SWITCHED_ON = {
                  # UDB GET (PRIO 91 S3f): giving the user DB out as a file is a decision of this sysop
                  ('udb_get_enabled',)),
     # RNR channel courtesy (R43, B-0500): PoPT then sends RNR to its peers by itself - switched on only locally
-    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode'), ('*', 'parm_rnr_courtesy')),
+    # timing automatic (P99 (2), SECURITY>DIREWOLF-24): changes port values from measurements the air can sway -
+    # switched on only locally
+    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode'), ('*', 'parm_rnr_courtesy'),
+                  ('*', 'parm_timing_auto')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
     'security': (('own_call_guard', 'measure'),),

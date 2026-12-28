@@ -62,6 +62,21 @@ class Defaults(unittest.TestCase):
                 self.assertEqual(PORT_LIMITS[name][1], tauto.HARD[key][1])
 
 
+class Import(unittest.TestCase):
+    """ SECURITY>DIREWOLF-24: a config import never switches the automatic on (the file may switch it off) """
+    def test_never_switched_on(self):
+        from cfg import cfg_transfer as T
+        self.assertIn(('*', 'parm_timing_auto'), T.IMPORT_NEVER_SWITCHED_ON['port_cfgs'])
+        old = {0: {'parm_timing_auto': True}, 1: {'parm_timing_auto': False}}
+        new = {0: {'parm_timing_auto': True, 'parm_timing_auto_txd_min': 200},
+               1: {'parm_timing_auto': True, 'parm_timing_auto_txd_min': 200},
+               2: {'parm_timing_auto': True}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['port_cfgs']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual({k: v['parm_timing_auto'] for k, v in new.items()}, {0: True, 1: False, 2: False})
+        self.assertEqual(new[1]['parm_timing_auto_txd_min'], 200)       # the limits come with the file
+
+
 class Limits(unittest.TestCase):
     def test_only_both_limits_count(self):
         cfg = dict(ON, parm_timing_auto_maxframe_min=1, parm_timing_auto_maxframe_max=-1)
