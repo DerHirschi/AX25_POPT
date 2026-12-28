@@ -143,6 +143,7 @@ INVENTORY = {
     'cfg.export': 'C:admin:remote_system+step_up',
     'cfg.get': 'Q:admin:admin',
     'cfg.import': 'C:admin:remote_system+step_up',
+    'cfg.patch': 'C:admin:rule',
     'cfg.save': 'C:admin:admin',
     'cfg.set': 'C:admin:rule',
     'cfg.set_many': 'C:admin:rule',

@@ -842,8 +842,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
       `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
       `set_many`/`cfg.patch` of `web` (CORE-158, SECURITY>KOORDINATION-662, N172): a listener `sys`/`bbs`/`gui`
-      opened wider (`net_admin.web_widened`: `enabled`, `allow_plain`, `behind_proxy`, `sys_actions`, `public_ok`
-      on; `host` not loopback; `port`; `allowed_hosts`/`private_nets` an entry added or emptied; a limit up) is
+      opened wider (`net_admin.web_widened`: `enabled`, `allow_plain`, `behind_proxy`, `sys_actions`, `public_ok`,
+      `send`, `send_bulletins`, `converse`, `reg_radio` on, `reg_approve` off; `host` not loopback; `port`;
+      `allowed_hosts`/`private_nets` an entry added or emptied; a limit up; fail-closed, SECURITY>CORE-127: any key
+      not in a list of net_admin - only `WEB_HARMLESS` (`aprs_map`, `map_tiles`, `map_max_age_min`) is free) is
       allowed with step-up `switch`, the notice `remote_listener` ("opens a listener", the keys) and an audit line
       `gui remote_listener` with the keys, never a value; narrowing is free; core_only stay only
       `gui.remote_system` on, `gui.step_up` off and `gui.secrets_plain` either way (`gui_change`); a TLS file of any

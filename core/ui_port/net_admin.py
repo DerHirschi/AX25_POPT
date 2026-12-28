@@ -918,7 +918,14 @@ def _account_step_up(name, args, rec) -> str:
 # Only the switches of the remote control itself stay at the core's computer (CORE_ONLY): gui.remote_system on,
 # gui.step_up off, gui.secrets_plain either way (N201). TLS files (tls_cert, tls_key): REMOTE_SYSTEM (cfg_hits).
 WEB_SUBS = ('sys', 'bbs', 'gui')
-WEB_OPEN_ON = ('enabled', 'allow_plain', 'behind_proxy', 'sys_actions', 'public_ok')    # False -> True: wider
+WEB_OPEN_ON = ('enabled', 'allow_plain', 'behind_proxy', 'sys_actions', 'public_ok',     # False -> True: wider
+               'send', 'send_bulletins', 'converse', 'reg_radio')     # who may do what (SECURITY>CORE-127 KANN 1)
+WEB_OPEN_OFF = ('reg_approve',)         # True -> False: wider (registration without approval)
+# SECURITY>CORE-127 SOLL 1 (fail-closed): only these keys change nothing about who reaches what; any other key
+# that changes (one of a newer PoPT, a new proxy list or listener switch) counts as wider - step-up and notice,
+# no lock. tests/test_cfg_patch_web_core158 holds every key of cfg/web_cfg against the lists
+WEB_HARMLESS = ('aprs_map', 'map_tiles', 'map_max_age_min')
+WEB_TLS_FILES = ('tls_cert', 'tls_key')     # REMOTE_SYSTEM (cfg_hits), not counted here
 WEB_LIMITS_UP = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
                  'keepalive', 'max_body', 'max_head', 'head_timeout', 'body_timeout', 'abs_hours', 'idle_minutes')
 WEB_LISTS_WIDER = ('allowed_hosts', 'private_nets')     # an entry added (or the list emptied: no limit any more)
@@ -971,6 +978,8 @@ def _sub_widened(sub, old, new) -> list:
             continue
         if key in WEB_OPEN_ON:
             wider = b is True and a is not True
+        elif key in WEB_OPEN_OFF:
+            wider = a is True and b is not True
         elif key in WEB_LIMITS_UP:
             wider = _num(b) is None or _num(a) is None or _num(b) > _num(a)
         elif key in WEB_LISTS_WIDER:
@@ -979,8 +988,11 @@ def _sub_widened(sub, old, new) -> list:
             wider = not _loopback(b)
         elif key == 'port':
             wider = True                    # a listener on another port
+        elif key in WEB_HARMLESS or key in WEB_TLS_FILES or (sub == 'gui' and key in GUI_META_ANY + GUI_META_ON
+                                                              + GUI_META_OFF):
+            wider = False                   # a feature of the area; TLS files: cfg_hits; meta: gui_change
         else:
-            wider = False                   # a feature or text of the area (and the TLS files: cfg_hits)
+            wider = True                    # unknown: fail-closed (SECURITY>CORE-127 SOLL 1)
         if wider:
             out.append(f'{sub}.{key}')
     return out

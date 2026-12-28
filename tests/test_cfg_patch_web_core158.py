@@ -141,11 +141,11 @@ class Facade(Base):
         self.step_up(True)
         sent = self.adm.query('cfg.get', area='web')
         self.assertEqual(sent['value']['gui']['host'], '***')
-        self.adm.call('cfg.set', area='web', value=dict(sent['value'], bbs=dict(sent['value']['bbs'], send=True)),
+        self.adm.call('cfg.set', area='web', value=dict(sent['value'], bbs=dict(sent['value']['bbs'], aprs_map=True)),
                       base_version=1)                       # a form changed one field, sent the whole area back
         self.run_jobs()
         self.assertEqual(self.area('web')['gui']['host'], '192.0.2.10')
-        self.assertIs(self.area('web')['bbs']['send'], True)
+        self.assertIs(self.area('web')['bbs']['aprs_map'], True)       # a harmless field (WEB_HARMLESS)
         self.assertEqual(self.notices(), [])
 
     def test_widening_needs_the_step_up_notice_audit(self):
@@ -170,17 +170,37 @@ class Facade(Base):
         wide = {'sys.enabled': True, 'sys.sys_actions': True, 'sys.host': '192.0.2.1', 'sys.port': 10096,
                 'bbs.allowed_hosts': ['bbs.example', 'other.example'],
                 'bbs.max_conn': 32, 'gui.private_nets': ['10.0.0.0/8', '172.16.0.0/12'], 'gui.max_gui': 4,
-                'sys.allow_plain': True, 'sys.behind_proxy': True}
+                'sys.allow_plain': True, 'sys.behind_proxy': True,
+                'bbs.send': True, 'bbs.converse': True, 'bbs.reg_radio': True,          # SECURITY>CORE-127 KANN 1
+                'sys.neu_x': 'x'}                       # SOLL 1: a key no list knows counts as wider (fail-closed)
         for path, value in wide.items():
             with self.subTest(path):
                 self.assertEqual(net_admin.web_widened(WEB, apply_patch(WEB, {path: value})), [path])
         self.assertEqual(net_admin.web_widened(WEB, apply_patch(WEB, {'bbs.allowed_hosts': []})),
                          ['bbs.allowed_hosts'])             # emptied: no limit any more
         narrow = {'bbs.enabled': False, 'gui.host': '127.0.0.1', 'gui.max_gui': 1, 'bbs.max_conn': 4,
-                  'bbs.allowed_hosts': ['bbs.example'], 'bbs.send': True}
+                  'bbs.allowed_hosts': ['bbs.example'], 'bbs.aprs_map': False, 'bbs.map_tiles': 'off'}
         for path, value in narrow.items():
             with self.subTest(path):
                 self.assertEqual(net_admin.web_widened(WEB, apply_patch(WEB, {path: value})), [])
+
+    def test_registration_without_approval_is_wider(self):
+        old = apply_patch(WEB, {'bbs.reg_approve': True})
+        self.assertEqual(net_admin.web_widened(old, apply_patch(old, {'bbs.reg_approve': False})),
+                         ['bbs.reg_approve'])
+        self.assertEqual(net_admin.web_widened(apply_patch(old, {'bbs.reg_approve': False}), old), [])
+
+    def test_every_web_key_is_classed(self):
+        """ SECURITY>CORE-127 SOLL 1: a new key of cfg/web_cfg must be put in a list of net_admin on purpose
+        (unlisted it counts as wider: safe, but say what it is) """
+        from cfg.web_cfg import ALL_AREAS, getNew_web_area_cfg
+        na = net_admin
+        known = (set(na.WEB_OPEN_ON) | set(na.WEB_OPEN_OFF) | set(na.WEB_LIMITS_UP) | set(na.WEB_LISTS_WIDER)
+                 | set(na.WEB_HARMLESS) | set(na.WEB_TLS_FILES) | {'host', 'port'}
+                 | set(na.GUI_META_ON + na.GUI_META_OFF + na.GUI_META_ANY))
+        for area in ALL_AREAS:
+            with self.subTest(area):
+                self.assertEqual(sorted(set(getNew_web_area_cfg(area)) - known), [])
 
     def test_the_remote_control_switches_stay_core_only(self):
         for changes in ({'gui.remote_system': True}, {'gui.step_up': False}, {'gui.secrets_plain': True}):
