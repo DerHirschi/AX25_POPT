@@ -297,6 +297,16 @@ def _parts(path):
     return parts
 
 
+def _dict_key(node: dict, part: str):
+    """ CORE-181: the key of node that a path part names. A path is text; a dict with int keys (port_cfgs: port
+        ids) is named by the digits of the key - '0' is 0 there, never a new str key '0' beside the int keys """
+    if part in node or not part.isdigit():
+        return part
+    if any(type(k) is int for k in node):     # type: a bool key (True == 1) is no int key
+        return int(part)
+    return part
+
+
 def apply_patch(current, changes):
     """ a copy of current with changes {path: value} set; PatchError when one cannot be applied (nothing set).
     Used by cfg.patch and by net_admin (the rules see the real new area) """
@@ -313,12 +323,13 @@ def apply_patch(current, changes):
         for depth, part in enumerate(parts):
             last = depth == len(parts) - 1
             if isinstance(node, dict):
+                key = _dict_key(node, part)
                 if last:
-                    node[part] = copy.deepcopy(value)
+                    node[key] = copy.deepcopy(value)
                     break
-                if part not in node:
+                if key not in node:
                     raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is not there')
-                node = node[part]
+                node = node[key]
             elif isinstance(node, list):
                 if not part.isdigit() or int(part) >= len(node):
                     raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is no index of the list')

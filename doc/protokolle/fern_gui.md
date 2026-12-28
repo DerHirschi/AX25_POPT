@@ -35,7 +35,8 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - `cfg.get` (CORE-158, WEB>CORE-20) wird aus dem Netz nicht mehr abgelehnt: Ohne reveal kommen Geheimnisse und
   Adressen als `***`. Ein admin über TLS/Loopback (P137) sieht die Adressen, Geheimnisse nur mit reveal.
 - `cfg.patch(area, changes, base_version)` (WEB>CORE-21) schreibt nur die genannten Pfade (`'gui.max_gui'`, eine
-  Zahl wählt ein Listenelement); `***` ist kein Wert. Die Regeln aus dem Netz sehen den echten alten und neuen
+  Zahl wählt ein Listenelement, in einem dict mit int-Schlüsseln wie `port_cfgs` den Schlüssel: `'0.parm_T2'`,
+  CORE-181); `***` ist kein Wert. Die Regeln aus dem Netz sehen den echten alten und neuen
   Bereich; auch bei `cfg.set` werden `***` vorher aufgelöst. Ein Formular, das geschwärzt liest und unverändert
   zurückschickt, weitet also nichts.
 - `web.sys`, `web.bbs`, `web.gui` aus dem Netz weiter öffnen (an, Host nicht mehr Loopback, Port, erlaubte Hosts,
@@ -937,7 +938,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     and key material `***` (`leaks.redact_secrets`); with `reveal` as every reveal (step-up, brake, audit).
   - `cfg.patch(area, changes, base_version)` (CORE-158, WEB>CORE-21), admin, local_only like `cfg.set`: changes
     `{path: value}`, a path `'key.key'` of 1-8 parts (≤ 200 characters, an int part indexes an existing list
-    element), at most 64 paths; the parent of each path must exist (a dict may get a new key). A value that is or
+    element; in a dict with int keys - `port_cfgs` - it names the int key, never a new str key, CORE-181), at most
+    64 paths; the parent of each path must exist (a dict may get a new key). A value that is or
     holds `'***'` refuses the patch (`PatchError`), nothing is written. The core sets the paths into its stored
     area and writes it as `cfg.set` does (StaleVersion, the schema of DEV-Config, `CORE_FIELDS`, audit
     `area_set`). `net_admin` rules on the stored area and the patched one (`cfg_port.apply_patch`); a patch that
