@@ -98,17 +98,36 @@ class TestStore(unittest.TestCase):
         st.part('B', b['id'], 0)
 
     def test_idle_counts_from_the_delivery(self):
-        served, _ = self.st.offer('A', 'zz.q', b'x' * 9000)
-        waiting, _ = self.st.offer('A', 'zz.q', b'x' * 9000, served=False)      # a job_done in the queue (M2)
-        self.clock.t += transfers.PART_IDLE_S + 1
-        with self.assertRaises(Gone):
-            self.st.part('A', served['id'], 1)
+        """ PLAN-PROTOKOLL>CORE-2 M2: the idle clock starts once the answer naming the transfer is written
+        (delivered), never at the build; while a part is on its way there is none; PART_MAX_S always holds """
+        idle = transfers.PART_IDLE_S
+        served, _ = self.st.offer('A', 'zz.q', b'x' * 9000)                     # a query answer with part 0
+        waiting, _ = self.st.offer('A', 'zz.q', b'x' * 9000, served=False)      # a job_done in the queue
+        self.clock.t += idle + 5                     # the answer with part 0 still on a slow line, events late
+        self.st.part('A', served['id'], 1)           # both still there
         self.st.part('A', waiting['id'], 0)
-        self.clock.t += transfers.PART_IDLE_S - 1
-        self.st.part('A', waiting['id'], 1)                         # each answer starts the idle time again
+        self.st.delivered([served['id']])            # part 0 written ...
+        self.st.delivered([served['id']])            # ... and part 1
+        self.st.delivered([waiting['id']], sending=False)       # the job_done reached the client
+        self.clock.t += idle - 1
+        self.st.part('A', waiting['id'], 1)          # on its way: no idle time
+        self.clock.t += idle + 5
+        with self.assertRaises(Gone):
+            self.st.part('A', served['id'], 0)       # idle since its last delivery
+        self.st.delivered([waiting['id']])           # part 0 (asked before the job_done went out) ...
+        self.st.delivered([waiting['id']])           # ... and part 1 written now
+        self.st.part('A', waiting['id'], 2)
         self.clock.t = 1000.0 + transfers.PART_MAX_S + 1
         with self.assertRaises(Gone):
             self.st.part('A', waiting['id'], 2)
+
+    def test_events_late_by_40_s(self):
+        """ M2 / §13 test 26: the client reads its events 40 s late - the transfer of the job_done is still there """
+        meta, _ = self.st.offer('A', 'zz.cmd', b'x' * 9000, served=False)
+        self.clock.t += 40
+        self.st.delivered([meta['id']], sending=False)
+        self.clock.t += 5
+        self.st.part('A', meta['id'], 0)
 
     def test_secret_is_held_briefly(self):
         meta, _ = self.st.offer('A', 'zz.q', b'x' * 9000, secret=True, served=False)
@@ -305,15 +324,36 @@ class TestOverTheLine(unittest.TestCase):
         self.assertEqual((ok, result), (True, None))                # it ran: never ok False (M1)
         self.assertEqual(self.api.transfers.count(), 0)
 
+    def test_idle_clock_starts_when_the_answer_is_written(self):
+        """ M2 over the real listener: web/server.py calls resp.sent after the write - the transfer's clock runs
+        from there and no part is still 'on its way' """
+        c = self.client()
+        status, answer = c._ctl_request(c._gen, 'query', {'name': 'zzgui.big', 'args': {'n': 200 * KIB}})
+        self.assertEqual(status, 200)
+        tid = answer['transfer']['id']
+
+        def settled():
+            end = time.monotonic() + 2
+            while time.monotonic() < end:
+                t = self.api.transfers._items.get(tid)
+                if t is not None and t.sending == 0 and t.last is not None:
+                    return True
+                time.sleep(0.01)
+            return False
+        self.assertTrue(settled())
+        status, answer = c._ctl_request(c._gen, 'part', {'transfer': tid, 'n': 1})
+        self.assertEqual((status, answer.get('n')), (200, 1))
+        self.assertTrue(settled())
+
     def test_parts_of_an_ended_login_are_gone(self):
         c = self.client()
         meta, _ = self.api.transfers.offer('nobody', 'zzgui.big', b'x' * (300 * KIB))
         status, answer = c._ctl_request(c._gen, 'part', {'transfer': meta['id'], 'n': 1})
         self.assertEqual((status, answer.get('error')), (410, 'Gone'))
         login = self.api.store.logins()[0]
-        self.api.transfers.offer(login.token_hash, 'zzgui.big', b'x' * (300 * KIB))
+        self.api.transfers.offer(login.client_id, 'zzgui.big', b'x' * (300 * KIB))
         self.api.store.end(login, 'logout')
-        self.assertEqual(self.api.transfers.count(login.token_hash), 0)
+        self.assertEqual(self.api.transfers.count(login.client_id), 0)     # owner: the client id (resume)
 
     def test_old_core_too_large_stays_job_failed(self):
         """ a core without parts sends the oversized answer as it is: JobFailed, the connection stays """
@@ -336,6 +376,47 @@ class TestOverTheLine(unittest.TestCase):
             self.assertEqual(len(c.query('zzgui.big', n=n)), n)
             took[factor] = time.monotonic() - t0
         self.assertLess(took[50], 20.0, took)
+
+
+
+class TestResume(unittest.TestCase):
+    """ §5.3 with TB-FG-2 (fern_gui.md §4.2a): the transfers belong to the login (its client id, not its token);
+    a resume drops them (the client resyncs and asks again) and shapes the new event stream as the old one """
+    def setUp(self):
+        from test_gui_net_resume_tbfg2 import ResumeEnv
+
+        class Env(ResumeEnv):
+            def runTest(self):
+                pass
+        self.env = Env()
+        self.env.setUp()
+        self.addCleanup(self.env.doCleanups)
+        self.api = self.env.api
+
+    def test_resume_drops_the_transfers_and_keeps_the_shape(self):
+        from test_gui_net_api_r66 import C1
+        a = self.env.ok_login(caps=['parts'])
+        self.assertIn('parts', a['caps'])
+        cid = a['client_id']
+        self.assertIn(cid, self.api._parts)
+        self.api.transfers.offer(cid, 'zz.q', b'x' * (300 * KIB))
+        self.api.conn_closed(C1)
+        b = self.env.ok_resume(a['resume'])
+        self.assertEqual(self.api.transfers.count(cid), 0)          # resync: asked again
+        self.assertIn('parts', b['caps'])
+        login = self.api.store.logins()[0]
+        self.assertIsNotNone(login.stream.shape)                    # a job_done over PART_BYTES still a transfer
+        kind, fields = login.stream.shape('job_done', {'name': 'zz.cmd', 'ok': True, 'result': 'r' * (200 * KIB)})
+        self.assertIn('transfer', fields)
+        self.assertNotIn('result', fields)
+
+    def test_resume_without_parts_offers_none(self):
+        from test_gui_net_api_r66 import C1
+        a = self.env.ok_login()
+        self.api.conn_closed(C1)
+        b = self.env.ok_resume(a['resume'])
+        self.assertNotIn('caps', b)
+        self.assertIsNone(self.api.store.logins()[0].stream.shape)
 
 
 if __name__ == '__main__':

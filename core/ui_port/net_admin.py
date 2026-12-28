@@ -931,7 +931,9 @@ WEB_LIMITS_UP = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', '
 WEB_LISTS_WIDER = ('allowed_hosts', 'private_nets')     # an entry added (or the list emptied: no limit any more)
 GUI_META_ON = ('remote_system',)        # on from the net: never (it is the gate of the rest)
 GUI_META_OFF = ('step_up',)             # off from the net: never
-GUI_META_ANY = ('secrets_plain',)       # N201: neither on nor off from the net
+# N201: neither on nor off from the net; result_max (fern_gui.md §5.3, SECURITY>CORE-122 KANN 1): no change from the
+# net - it bounds the core's memory for the remote GUI
+GUI_META_ANY = ('secrets_plain', 'result_max')
 GUI_LIMITS_DOWN = WEB_LIMITS_UP         # kept for the old name
 GUI_SWITCHES_OFF = WEB_OPEN_ON + GUI_META_ON
 GUI_SWITCHES_ON = GUI_META_OFF

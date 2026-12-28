@@ -37,9 +37,9 @@ RESULT_MAX_RANGE = (256 * 1024, 64 * 1024 * 1024)
 PART_IDLE_S = 30.0
 PART_MAX_S = 600.0
 SECRET_MAX_S = 60.0         # SECURITY>CORE-122 SOLL 2: a secret result is held this long at most
-TRANSFERS_PER_LOGIN = 4
+TRANSFERS_PER_LOGIN = 2     # PLAN-PROTOKOLL>CORE-2 S1: as the 2 results a client puts together at once
 TRANSFER_BYTES_MAX = 64 * 1024 * 1024
-LOGIN_SHARE = 2             # one login holds at most 1/LOGIN_SHARE of TRANSFER_BYTES_MAX (PLAN-PROTOKOLL>CORE-2 S1)
+LOGIN_SHARE = 4             # one login holds at most 1/LOGIN_SHARE of TRANSFER_BYTES_MAX (S1), at least one result_max
 CAP = 'parts'
 
 _result_max = RESULT_MAX_DEFAULT
@@ -71,17 +71,21 @@ def too_large_text(name: str, size: int, limit: int, for_client: bool = False) -
 
 
 class _Transfer:
-    __slots__ = ('id', 'owner', 'name', 'data', 'parts', 'secret', 'created', 'last')
+    __slots__ = ('id', 'owner', 'name', 'data', 'parts', 'secret', 'created', 'last', 'sending')
 
     def __init__(self, tid, owner, name, data, parts, secret, now, served):
         self.id, self.owner, self.name, self.data, self.secret = tid, owner, name, data, bool(secret)
         self.parts, self.created = parts, now
-        self.last = now if served else None      # None: not delivered yet - no idle time (M2)
+        # M2 (PLAN-PROTOKOLL>CORE-2): the idle clock starts once an answer with a part (or the job_done naming the
+        # transfer) is written to the client (delivered()), never at the build; while an answer is on its way
+        # (sending > 0) there is no idle time - only PART_MAX_S
+        self.last = None
+        self.sending = 1 if served else 0
 
     def expired(self, now) -> bool:
         if now - self.created > (SECRET_MAX_S if self.secret else PART_MAX_S):
             return True
-        return self.last is not None and now - self.last > PART_IDLE_S
+        return self.sending <= 0 and self.last is not None and now - self.last > PART_IDLE_S
 
 
 class TransferStore:
@@ -138,8 +142,21 @@ class TransferStore:
                 del self._items[tid]
                 raise Gone('transfer gone')
             data = self._b64(t, n)
-            t.last = self._clock()      # idle from this answer on (M2)
+            t.sending += 1              # idle again once this answer is written (delivered, M2)
             return data, t.parts, t.secret
+
+    def delivered(self, tids, sending: bool = True):
+        """ M2: the answers naming tids are written to the client (or failed): their idle clock starts now.
+            sending: an answer that carried a part (part 0 or n) - False for a job_done (it carries none) """
+        now = self._clock()
+        with self._lock:
+            for tid in tids:
+                t = self._items.get(tid) if isinstance(tid, str) else None
+                if t is None:
+                    continue
+                if sending:
+                    t.sending = max(0, t.sending - 1)
+                t.last = now
 
     def cancel(self, owner, tid) -> bool:
         """ idempotent: False when there was nothing (of this login) to cancel """

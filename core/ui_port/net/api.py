@@ -690,6 +690,33 @@ class GuiApi:
         out['transfer'], out['part'] = meta, {'n': 0, 'data': part0}
         return out
 
+    def delivery_hook(self, way, answer):
+        """ §5.3 M2: sent(ok) for an answer that names transfers - a query answer with part 0, a part answer, an
+            events answer with a job_done carrying a transfer; their idle clocks start when it is written. None:
+            the answer names none """
+        with_part, without = [], []
+        if isinstance(answer, dict):
+            t = answer.get('transfer')
+            if isinstance(t, dict) and isinstance(answer.get('part'), dict):
+                with_part.append(t.get('id'))               # a query answer: part 0 in it
+            elif way == 'part' and isinstance(t, str) and 'data' in answer:
+                with_part.append(t)
+            for ev in ((answer.get('events') or ()) if way == 'events' else ()):
+                f = ev.get('f') if isinstance(ev, dict) else None
+                if isinstance(f, dict) and isinstance(f.get('transfer'), dict):
+                    without.append(f['transfer'].get('id'))
+        if not with_part and not without:
+            return None
+        store = self.transfers
+
+        def sent(_ok):
+            # written or failed: either way the clock runs from here - a failed write leaves a part asked again
+            if with_part:
+                store.delivered(with_part)
+            if without:
+                store.delivered(without, sending=False)
+        return sent
+
     @staticmethod
     def _caps_of() -> dict:
         """ the login answer's offer of §5.3 (also in a resume answer: the client keeps or drops its caps) """

@@ -58,10 +58,11 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - Reißt die Verbindung ab, bevor ein gesendeter Befehl sein Ende gemeldet hat, liefert der Client ein drittes
   Ergebnis „Verbindung weg – Ergebnis unbekannt“ (§5.2a): weder Erfolg noch Fehler. Der Aufrufer lädt neu; der
   Client wiederholt den Befehl nie von selbst.
-- Große Ergebnisse (R75, §5.3): Alles über 128 KiB geht in nummerierten Teilen: Die erste Antwort trägt
-  Teil 0 und `transfer` (id, Zahl der Teile, Bytes, sha256), den Rest holt der Client mit `POST /gui/v1/part` einzeln,
-  dazwischen laufen seine anderen Anfragen. Zeitgrenze je Teil; der Kern verwirft eine Übertragung bei Logout,
-  Anmeldeende, Verbindungsende, Abbruch, 30 s ohne Abruf (gezählt erst ab der Zustellung) oder nach 10 min, ein
+- Große Ergebnisse (R75, §5.3): Ergebnisse, deren Drahtform über 128 KiB liegt, gehen in nummerierten Teilen:
+  Die erste Antwort trägt Teil 0 und `transfer` (id, Zahl der Teile, Bytes, sha256), den Rest holt der Client mit
+  `POST /gui/v1/part` einzeln, dazwischen laufen seine anderen Anfragen. Zeitgrenze je Teil; der Kern verwirft eine
+  Übertragung bei Logout, Anmeldeende, Verbindungsende, Resume, Abbruch, 30 s ohne Abruf (gezählt erst, wenn die
+  Antwort fertig gesendet ist) oder nach 10 min, ein
   geheimes Ergebnis nach 60 s. Vor jedem Teil prüft er Anmeldung und Rolle neu; unbekannt oder weg: 410 `Gone`. Der
   Client prüft jede Teilantwort, bevor er etwas behält. Obergrenze `web.gui.result_max` (16 MiB, höchstens 64 MiB,
   nur am Kern-Rechner einstellbar), darüber `result too large`, die Verbindung bleibt. Ein Befehl, dessen Ergebnis
@@ -609,12 +610,13 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
     "part": {"n": 0, "data": "<base64>"}, "version": 17}
 ```
 
-- `id`: 128 bit random (base64url), valid only for this login (token) and this result.
+- `id`: 128 bit random (base64url), valid only for this login and this result. The core keeps it under the
+  login's client id (not the token, which a resume changes); it never goes into a log or an audit line (K1).
 - `parts`: their count N; `bytes`: the length of the whole UTF-8 text; `sha256` over it.
 - Part `n` is the base64 (RFC 4648, no line breaks) of bytes `n*part_bytes .. (n+1)*part_bytes - 1` of the text.
   Base64 keeps a part at a fixed size (128 KiB -> 171 KiB in the message), whatever the text holds.
 - Part 0 comes with the first answer. `version`, `secret`, `job_id` of the envelope stay as they were.
-- In `job_done` the event carries `"transfer": {...}` and no `result` and no part (an event bundle stays small);
+- In `job_done` the event carries `"transfer": {...}` and no `result` and **no part** (an event bundle stays small);
   the client fetches part 0 too, in a thread of its own (never in the events thread).
 - A `secret` result carries `"secret": true` in `transfer` too; it is fixed for the whole transfer.
 - The transfer is a frozen copy of the result at its time (`version` of the envelope). A `snapshot_changed` during
@@ -629,7 +631,9 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
 <- {"ok": true}
 ```
 
-- The core answers the parts in any order and again (a lost answer: the same bytes). The PoPT client asks them in
+- The core answers the parts in any order and again (a lost answer: the same bytes), also two at once on two
+  connections of the login (S3): nothing is refused, each answer keeps the transfer from its idle end while it is
+  on its way, and `part_max_s` bounds the whole - parallel requests cannot stretch it. The PoPT client asks them in
   order, one request at a time, `n` from 1 (from 0 for a `job_done`) to N-1, and sends `cancel` when the result is
   whole or broken (`cancel` is idempotent: `{"ok": true}` also for a transfer that is gone). A part outside 0..N-1,
   a transfer of another login or one that is gone: 410 `Gone` ("transfer gone", 410 and not 404: an unknown way
@@ -646,10 +650,13 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   commands; a large result never holds the control connection longer than one part. The event connection is not
   touched.
 - **Time:** each part request has the request timeout of the client (`REQUEST_TIMEOUT_S`), not the whole transfer.
-  The core drops a transfer `part_idle_s` (30 s) after its last part answer, counted only from its delivery: a
-  query answer with part 0 counts as one, a transfer of a `job_done` has no idle time until its first part request
-  (it may wait in the events queue or behind a late long poll; PLAN-PROTOKOLL>CORE-2 M2). In any case it goes
-  `part_max_s` (600 s) after it was built, a `secret` one after 60 s (SECURITY>CORE-122 SOLL 2).
+  The core drops a transfer `part_idle_s` (30 s) after its last **delivery** (PLAN-PROTOKOLL>CORE-2 M2): the idle
+  clock starts only once an answer naming the transfer is written to the client - the query answer with part 0,
+  a part answer, the events answer carrying the `job_done` (`Response.sent`, called by `web/server.py` after the
+  write; `GuiApi.delivery_hook`, `TransferStore.delivered`). While a part answer is on its way there is no idle
+  time; before the `job_done` is delivered (a full events queue, a late long poll, a reconnect of the event
+  connection) only `part_max_s` holds. In any case it goes `part_max_s` (600 s) after it was built, a `secret`
+  one after 60 s (SECURITY>CORE-122 SOLL 2).
 - **Rights:** the result is built and redacted (`leaks.redact_result`, §8 `secret_read`) once, with the rights at
   the time of the request, as before. Before each part the core checks again that the login is valid and that its
   role still covers the name (as for `job_done`, SECURITY>CORE-48; for a query also `local_only` with `net_admin`);
@@ -665,6 +672,9 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   query (job name `<client>:?<query>:<n>`) fails with `ok: false` and the reason: asking again is harmless.
 - **Reconnect:** a new login has no transfers of the old one; the client asks again (an open `query_async` ends with
   `done(False, 'no connection to the core')` as before, §5.1a).
+- **Resume** (TB-FG-2, §4.2a): the login goes on, its open transfers do not - the client resyncs, a part asked
+  again is 410 `Gone` and it asks the query again (a command's result: `result_lost`, above). The new event stream
+  shapes `job_done` as the old one; the resume answer carries `caps`/`parts` again when the login had them.
 
 **Limits.**
 - `result_max`: the largest result in parts, setting `web.gui.result_max` (bytes, default 16 MiB, at most 64 MiB,
@@ -677,9 +687,11 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   and size, never content (`size_guard.note`).
 - For a login without `parts` the text says why: "<name>: result too large for this client (<n> bytes, at most
   262144; a newer PoPT GUI fetches it in parts)".
-- Core memory: open transfers per login at most `TRANSFERS_PER_LOGIN` 4 and the larger of `result_max` and
-  `TRANSFER_BYTES_MAX` / 2 bytes together; a new one beyond that drops the login's own oldest (PLAN-PROTOKOLL>CORE-2
-  S1). For all logins together `TRANSFER_BYTES_MAX` 64 MiB: a new transfer beyond it is `JobFailed` "<name>: busy,
+- Core memory: open transfers per login at most `TRANSFERS_PER_LOGIN` 2 (as the 2 assemblies of the client) and
+  the larger of `result_max` and `TRANSFER_BYTES_MAX` / 4 bytes together (so one login holds a quarter, but always
+  room for one result of `result_max`); a new one beyond that drops the login's own oldest (`Gone` for it,
+  PLAN-PROTOKOLL>CORE-2 S1). For all logins together `TRANSFER_BYTES_MAX` 64 MiB: a new transfer beyond it is
+  `JobFailed` "<name>: busy,
   too many large results open" (429); nothing of another login is dropped, and the client does not ask again by
   itself (S5).
 - Client memory: the client takes a transfer only up to its own limit (`NetClient.result_limit`, default 16 MiB,
@@ -698,8 +710,18 @@ a `slow` or `async` query and of a command with a result in `job_done.result` (�
   16 MiB (`client.ANSWER_MAX`) is not read: the connection is built anew (PLAN-PROTOKOLL>CORE-2 S4).
 - Same PoPT version on both sides: parts.
 
-**Errors (§7):** new class `Gone` (410): transfer unknown, gone or of another login. Status per case: `Gone` 410,
-busy 429, too large `JobFailed` (the status of §7), a part request of a login that ended 401 as every request.
+**Errors (§7):** new class `Gone` (410): transfer unknown, gone or of another login. Status per case (S5):
+
+| Case | Status | Answer |
+|---|---|---|
+| a part of a transfer that is gone, unknown, of another login, `n` outside 0..N-1 | 410 | `Gone` "transfer gone" |
+| `result too large` (over `result_max`) | 400 | `JobFailed` (as every failed job, §7) |
+| `result too large for this client` (no `parts`, over 256 KiB) | 400 | `JobFailed` |
+| `busy, too many large results open` (first answer or a `job_done`) | 429 | `JobFailed` |
+| a part request of a login that ended | 401 | as every request |
+
+On `busy` the client never asks again by itself - neither the first answer nor a part (as for every 429, §6); the
+user loads anew. `cancel` of a transfer that is already gone answers `{"ok": true}` (idempotent, K2).
 
 **Logging:** one WARNING per minute and name with way, name and size; never a transfer id, never content.
 
@@ -1173,7 +1195,16 @@ Large results (§5.3, R75; DEV-Core with the build, then DEV-Testwache):
 30. A command whose result is lost (broken, `Gone`, too large) keeps `ok: true` with `result_lost`; a query fails.
 31. The client's checks (a)-(d) before any buffer: a wrong `parts`, another `n` or `transfer`, a short or long part,
     loose base64, a changed `secret` mark -> 'transfer broken', nothing kept (SECURITY>CORE-122 SOLL 1).
-32. A `secret` transfer is gone after 60 s; a `job_done` transfer is not idle before its first part request.
+32. A `secret` transfer is gone after 60 s; a transfer has no idle time before an answer naming it is written
+    (M2): the client reads its events 40 s late and the `job_done` transfer is still there; a part on its way is
+    not idle; over the real listener the clock starts after the write (`Response.sent`).
+33. A command with a large result whose transfer breaks: `ok` stays, `result` null, never sent again (M1).
+34. A snapshot change during the parts: the transfer stays the frozen copy, the client asks anew after it (S2).
+35. Two part requests of one transfer at once: both answered, `part_max_s` still ends it (S3).
+36. An older core with a `Content-Length` over the client's limit: not read, the connection is built anew (S4).
+37. `busy` (429) on the first answer and on a part: the client does not ask again by itself (S5).
+38. Resume (TB-FG-2): the open transfers of the login are gone, the new event stream still shapes `job_done`; a
+    login without `parts` gets no `caps` in the resume answer.
 
 ## 14. Answers
 

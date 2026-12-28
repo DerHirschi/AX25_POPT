@@ -595,8 +595,11 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             st.phase = 'send'
             rate = listener.send_min_rate or SEND_MIN_RATE
             st.deadline = time.monotonic() + listener.cfg['body_timeout'] + len(data) / rate
+        ok = False
         try:
             self.wfile.write(data)
+            self.wfile.flush()
+            ok = True
         except OSError:
             self.close_connection = True
             return
@@ -604,7 +607,21 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             if st is not None and not st.timed_out:
                 st.deadline = 0.0           # sent (or failed): no deadline until the next request
                 st.phase = 'work'
+            _after_send(resp, ok)
         listener.security.count(self.ip, tx=len(data), packets=0)
+
+
+def _after_send(resp, ok: bool):
+    """ resp.sent(ok) once the answer is written (fern_gui.md §5.3 M2: the idle clock of a large result starts on
+    delivery); never raises """
+    fnc = getattr(resp, 'sent', None)
+    if fnc is None:
+        return
+    try:
+        fnc(ok)
+    except Exception as ex:     # noqa: BLE001 - a hook of the listener: the answer went out anyway
+        log_throttled(logger, logging.WARNING, ('web_after_send', ex.__class__.__name__),
+                      f'Web: after-send hook failed ({ex.__class__.__name__})')
 
 
 def key_open_to_others(path: str) -> bool:

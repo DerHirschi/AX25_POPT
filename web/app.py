@@ -43,7 +43,7 @@ class Request:
 
 
 class Response:
-    __slots__ = ('status', 'body', 'ctype', 'headers', 'cache', 'reason', 'keep')
+    __slots__ = ('status', 'body', 'ctype', 'headers', 'cache', 'reason', 'keep', 'sent')
 
     def __init__(self, status: int = 200, body: bytes = b'', ctype: str = JSON_TYPE, headers=None,
                  cache: str = 'no-store', reason: str = ''):
@@ -54,6 +54,7 @@ class Response:
         self.cache = cache
         self.reason = reason        # for the security report of a refused request (http_bad), not sent
         self.keep = False           # True: keep-alive also after a 4xx answer (gui listener: the token's connection)
+        self.sent = None            # sent(ok): called once the answer is written (or failed) - fern_gui.md §5.3 M2
 
 
 def json_response(data, status: int = 200, headers=None) -> Response:

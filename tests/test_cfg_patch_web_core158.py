@@ -203,7 +203,8 @@ class Facade(Base):
                 self.assertEqual(sorted(set(getNew_web_area_cfg(area)) - known), [])
 
     def test_the_remote_control_switches_stay_core_only(self):
-        for changes in ({'gui.remote_system': True}, {'gui.step_up': False}, {'gui.secrets_plain': True}):
+        for changes in ({'gui.remote_system': True}, {'gui.step_up': False}, {'gui.secrets_plain': True},
+                        {'gui.result_max': 64 * 1024 * 1024}):
             with self.subTest(changes), self.assertRaisesRegex(CommandRefused, net_admin.CORE_ONLY_TEXT):
                 self.adm.call('cfg.patch', area='web', changes=changes, base_version=1)
         self.adm.call('cfg.patch', area='web', changes={'gui.enabled': False}, base_version=1)    # off: free

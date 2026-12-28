@@ -397,7 +397,10 @@ class GuiListener(WebListener):
             status, answer = api.request(way, token, body, key, peer, query=query, still_bound=still_open)
         if status == 200 and conn is not None and not conn.was_bound and api.store.bound(key):
             conn.was_bound = True       # login or event attach: no slow_client once it is unbound again (S3)
-        return _sized_note(wire_response(status, answer), way, body)
+        resp = wire_response(status, answer)
+        if status == 200 and not getattr(resp, 'too_large', 0):
+            resp.sent = api.delivery_hook(way, answer)     # §5.3 M2: a large result's idle clock from the delivery
+        return _sized_note(resp, way, body)
 
     @staticmethod
     def _bearer(headers) -> str:
