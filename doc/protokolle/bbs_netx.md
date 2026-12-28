@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, nothing built; read by DEV-Security and DEV-Testwache requested (R75, 2026-12-28).** All three PRIOs are built **before the release** (user). Decisions are marked **[N1]** … **[N12]** (section 11): N2–N5, N7, N9–N12 decided by the coordination on 2026-12-28; N1, N6, N8 are open with the user. Build in the order of N12, starting with 127 a: DEV-BBS (NETX, FWDNEG, WP, report intake), DEV-UserDB (UDS1 by mail, fields `G`/`A`), DEV-Core (route audit, network picture), DEV-GUI (BBS window PRIO 120), DEV-Security (review before the build), DEV-Testwache (section 10) |
+| Status | **draft, nothing built; read by DEV-Security (SECURITY>PLAN-PROTOKOLL-1: 2 MUSS, 7 SOLL, 3 KANN, all taken in; facade released under conditions, 6.4); DEV-Testwache asked (R75, 2026-12-28).** All three PRIOs are built **before the release** (user). Decisions are marked **[N1]** … **[N12]** (section 11): N2–N5, N7, N9–N12 decided by the coordination on 2026-12-28; N1, N6, N8 are open with the user. Build in the order of N12, starting with 127 a: DEV-BBS (NETX, FWDNEG, WP, report intake), DEV-UserDB (UDS1 by mail, fields `G`/`A`), DEV-Core (route audit, network picture), DEV-GUI (BBS window PRIO 120), DEV-Security (review before the build), DEV-Testwache (section 10) |
 | Version | NETX format version 1 (`fmt=POPT-NETX/1`); additions to POPT-STATUS/1 (minor, old readers ignore them), UDS1 (two field codes appended), FWDNEG version 1 (one optional keyword) |
 | Owner | DEV-BBS (NETX, transport, FWDNEG, report intake); DEV-UserDB (UDS1 part, rank rule); DEV-Core (route audit, `core/netgraph`) |
 | Code (planned) | `bbs/bbs_service_mail.py` (intake of mail to the service addresses `NETX`, `WP`), `bbs/bbs_netx.py` (block build/parse, no Tk, no network), `bbs/bbs_netx_job.py` (intervals, cursors), `core/netrep/` (store of reports, `netrep.*` facade), `UserDB/sync/mail.py` (UDS1 by mail), `bbs/bbs_wp_out.py` (FBB WP updates); changes in `core/notify/status_report.py`, `status_block.py`, `bbs/bbs_fwdneg*.py`, `ax25/ax25_ft/ft_udb.py`, `core/route_audit/rules.py` |
@@ -19,6 +19,16 @@ Example calls: MD1BBS (own box), MD2BBS and MD3BBS (PoPT partners), MD4FBB (FBB 
 - **PRIO 127:** (a) FWDNEG wird durchgängig: Auslösen im BBS-Fenster, Status je Lauf, Protokoll der Zeilen ohne Geheimnisse, Entwürfe überleben einen Neustart, B nennt nach `NEG ACCEPT` seine H-Adresse (`NEG BADDR`, alte A ignorieren es). (b) Regelmäßiger Austausch `routes`/`links` (und auf Wunsch User-DB) mit PoPT-Partnern, wöchentlich oder monatlich, ab Werk aus.
 - **PRIO 129:** (a) Empfangene POPTST-Berichte werden mit `parse_block` gelesen und gespeichert (je Station und Zeitraum, mit Grenzen), nur als „gemeldet von …“, nie über eigene Beobachtungen. (b) Neue Schlüssel `fr.<i>` (FWD-Wege) im Bericht, Positivliste geändert (Security). (e) Wahlweise wöchentlich, BID `PW<JJWW><Call>` (12 Zeichen). (c) Lagebild und neue Vorschlagsregel B11. (d) Automodus in Stufen, ab Werk aus, mit harten Grenzen, Rücknahme und Audit.
 - **PRIO 122:** `UDB GET` nur noch über Telnet und AXIP (Telnet über IP über AX.25 ist Telnet). Per Mail: FBB-Partner bekommen Standard-WP-Zeilen (`/U`) an `WP@<Box>`, PoPT-Partner ein UDS1-Delta im NETX-Umschlag mit Locator, Typ, zuletzt gehört (`G`) und, nur mit Freigabe der Station selbst, ihrer AXIP-Adresse (`A`). Private Einträge nie.
+- **Lesung Security (SECURITY>PLAN-PROTOKOLL-1) eingearbeitet:**
+  - Herkunft: unterste R:-Zeile und From-H-Adresse; nur per Forward von einem Partner, nie lokal eingeliefert.
+  - `seq` und Rate zählen nur angenommene Läufe; Fälschungen von unsignierten Absendern sperren nichts.
+  - Infrastruktur nur aus eigener Quelle.
+  - `A` als genau eine Ausnahme von `mask_ips`, unter `ADDR_KEY` gespeichert.
+  - HMAC mit dem Präfix `POPT-NETX/1`.
+  - Dienstordner für Nutzer unsichtbar.
+  - PN bei `NO auth` einmal am Tag.
+  - `NEG BADDR` geprüft.
+  - Fassade auch für die Fern-GUI freigegeben.
 - **Sicherheit:** nur Rufzeichen, keine IP außer `A` mit Opt-in; nichts wird ausgeführt; HMAC mit dem UDS1-Schlüssel des Partners, wenn gesetzt; ohne Schlüssel nur „von der Station angegeben“. Alles ab Werk aus, nichts ohne Klick, außer dem Automodus, den der Sysop ausdrücklich einschaltet.
 
 ## 1. Purpose
@@ -36,7 +46,7 @@ Not the purpose: a new routing protocol, remote control of another box, any auto
 
 - A NETX message is one **private mail (PN)**: from `NETX@<own H address>` to `NETX@<H address of the partner>`, subject `NETX <kind> <seq36>`, BID `NX<seq36:4><base call:6>` (12 characters at most, like the BID of the monthly report). It travels with the normal forward of both boxes, so every hop may compress it (B1/B2).
 - **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when the partner's PoPT version is at least `NETX_MIN_VER` (from the SID). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
-- **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer.
+- **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. **Only mails that came in by forward from a configured partner** count (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a); a mail to `NETX` or `WP` handed in locally (BOX `S`, SMTP, webmail, NNTP `POST`, PMS) never reaches the reader and is refused at hand-in with the answer of an unknown user. The origin box is never the own box. The service folder is invisible to users: not in `L`/`R`/`LM`, POP3, NNTP, webmail, search or the bulletin list (SOLL 5, test). The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer.
 - A mail through a foreign box (FBB between two PoPT boxes) is fine: the body is plain 7-bit ASCII, lines ≤ 64 characters.
 
 ### 2.2 The NETX block
@@ -95,7 +105,7 @@ crc=0B1C7E2A
 
 | Field | Meaning |
 |---|---|
-| `call` | BBS, node or digi call (station type from the user DB is `BBS`, `NODE`, `DIGI` or `SYS-BBS`); a call without such a type is never sent |
+| `call` | BBS, node or digi call, **known as infrastructure from an own source only** (2.5 rule I); any other call is never sent |
 | `ltype` | `F` forward partner, `N` NET/ROM neighbour, `D` digi in own paths |
 | `medium` | `R` radio, `I` IP link, empty = not said; `I` only with the switch `netx_tell_ip_links` (default off) **[N7]** |
 | `state` | `1` up / works, `0` down, empty unknown |
@@ -109,8 +119,8 @@ crc=0B1C7E2A
 ### 2.3 Reading (every reader)
 
 - Mails over 64 KiB are not looked at; a NETX block has at most 6 KiB and 200 lines, a part with UDS1 at most 6 KiB in all.
-- Exactly one NETX block per mail. Patterns, then `lines`, then `crc`, then `sig` (if a key is set, 6.2).
-- `call` must equal the base call of the mail sender (From) **and** of the BBS in the first R: line. Otherwise: dropped as `foreign` (log line, throttled).
+- Exactly one NETX block per mail. **Order of the checks** (SECURITY MUSS 2): patterns and field types (each field by its type: call, H address or region, number, letter – not only the general value pattern, so no host name gets into a call field), then `lines`, then `crc`, then the origin (next point), then `sig` (if a key is set, 6.2). Only a run that passed all of them moves `seq` and counts towards the rate (6.3).
+- **Origin:** `call` must equal (1) the first label of the H address of the From (the From user is `NETX`), (2) the BBS of the **lowest** R: line (the origin; the top R: line is the last hop, which may be a foreign box) and (3) must not be the own box. The mail must have come by forward from a configured partner (2.1). Otherwise: dropped as `foreign` (log line, throttled).
 - Unknown keys and unknown kinds are ignored (later minor versions). `POPT-NETX/2` needs a new reader.
 - Nothing is executed or used as a path, pattern or format string.
 - **Reported data never overwrite own observations** (routes, neighbours, forward paths, user DB fields above rank `W`). They are stored apart (3.4) and shown as "reported by MD2BBS (2026-12-28)".
@@ -127,8 +137,10 @@ crc=0B1C7E2A
 
 | K | Field | Rule |
 |---|---|---|
-| `G` | last heard (day), `YYMMDD` | becomes final: only infrastructure calls (types `BBS`, `NODE`, `DIGI`, `SYS-BBS`) and only heard by the sender itself on radio; users never (privacy as the status block, no MH of users) **[N8]** |
-| `A` | AXIP address or domain name with port, `host:port` | **opt-in of the station itself:** only in the record of the sending station (origin = sender, hops 0), only with the switch `udb_publish_axip` of that station (default off). A receiver stores it as "reported", never passes it on (not in its own offers, not in `UDB GET`), and never uses it for a connect by itself (the rule of `bbs_fwdneg.md` 2.1 stays: AXIP only from the partner config). Host names only, no IPv6 literal in v1; an address that is not a public unicast address or a name is refused **[N7]** |
+| `G` | last heard (day), `YYMMDD` | becomes final: only infrastructure calls (rule I below) and only heard by the sender itself on radio; users never (privacy as the status block, no MH of users) **[N8]** |
+| `A` | AXIP address or domain name with port, `host:port` | **opt-in of the station itself:** only in the record of the sending station (origin = sender, hops 0), only with the switch `udb_publish_axip` of that station (default off). A receiver stores it as "reported", never passes it on (not in its own offers, not in `UDB GET`), and never uses it for a connect by itself (the rule of `bbs_fwdneg.md` 2.1 stays: AXIP only from the partner config). Host names only, no IPv6 literal in v1; an address that is not a public unicast address or a name is refused **[N7]**. Sender: only after the opt-in, no private, loopback, link-local, CGNAT (100.64/10) or multicast address, port 1–65535, checked before sending. Receiver (binding): takes `A` only when the record call equals the sender and hops is 0, else the field is dropped. Stored under a key that `core/ui_port/leaks.ADDR_KEY` matches (e.g. `axip_add`), so the facade blackens it below admin; never in user outputs (UDB info/list, Telnet, web, NNTP, WP out, `UDB GET`) – each one a test |
+
+**Rule I – infrastructure** (SECURITY SOLL 1): a call counts as BBS, node or digi only from an own source: a configured forward partner, the NET/ROM neighbour table, the own digi paths, a station type of source `M` (sysop), or a type PoPT recognised itself on a station that really connected as a box or node. Never the type `T` from UDS1 or any reported value, never a type taken over from a SID alone (`cliMain` sets `BBS` for any `[XYZ-1.0-$]`).
 
 `T` (station type) already covers nodes without a home BBS (`NODE`). `SYSOP` stays local. Entries with `udb_private` and every field of source `M` that the sysop marked private are never sent (as today).
 
@@ -142,9 +154,9 @@ Gaps found in R74 (`bbs/bbs_main.py` 1184–1335, `gui/bbs_gui/bbs_settings/guiB
 |---|---|---|
 | F1 | Start only in a dialog of the partner tab | Start also in the BBS window (PRIO 120 e), tab "Coordination": list of PoPT partners and known PoPT boxes, button "Negotiate", right-click on a partner. Facade `bbs.fwdneg_start` stays |
 | F2 | No status after "connecting" | New `bbs.fwdneg_status` (query, admin): per running negotiation call, side, state (section 4 of `bbs_fwdneg.md`), seconds in the state; per call the last result (`done`, `NO <reason>`, `timeout`, `foreign`, `no connection`) with time. Kept: last 50 results, in memory and in the file of F4 |
-| F3 | Failure only in the BBS log | Result line in the window and a monitor line; a PN to the sysop only for a draft (as today) and for `NO auth` at side B (someone tried a wrong secret) |
+| F3 | Failure only in the BBS log | Result line in the window and a monitor line; a PN to the sysop only for a draft (as today) and for `NO auth` at side B (someone tried a wrong secret), **at most one a day per peer call**; further cases are only counted (window, audit) (SECURITY SOLL 6) |
 | F4 | Drafts only in memory, lost at a restart | Drafts and results in `data/bbs_fwdneg.json`, mode 0600, written atomically, at most 20 drafts, a draft expires after 14 days. Never a secret, never a code in the file |
-| F5 | After `NEG ACCEPT` A does not know the H address of B | B sends `NEG BADDR <haddr>` after `NEG ACCEPT` and before its summary. A of R74 ignores unknown keywords outside a block (`NegA._feed`: `key not in _KNOWN`), so it is compatible without `FWDNEG 2`. A new A puts it into the draft |
+| F5 | After `NEG ACCEPT` A does not know the H address of B | B sends `NEG BADDR <haddr>` after `NEG ACCEPT` and before its summary. A of R74 ignores unknown keywords outside a block (`NegA._feed`: `key not in _KNOWN`), so it is compatible without `FWDNEG 2`. A new A checks the value as an H address (pattern as `bbs_submit`, ≤ 64 characters, first label = call of B) and puts it only into the draft, never into the partner config without the click (SECURITY SOLL 7) |
 | F6 | Transcript | The lines of the last 10 negotiations (without `NEG AUTH`/`NEG CODE` values and the challenge) in the window, for diagnosis |
 | F7 | Taking over | Unchanged: "Take" pre-fills the partner editor, storing needs the click; the window shows "draft taken, not saved yet" until the partner tab is saved |
 | F8 | Renegotiate | When a NETX `links` run of a partner shows changed capabilities (another `via`, a new region) the coordination tab shows "renegotiate?" – a suggestion only, no connection by itself |
@@ -178,7 +190,7 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - One store for status reports and NETX runs; Tk-free, in the core; SQLite table in the statistics DB or its own file `data/netrep.db` (choice DEV-Core).
 - Limits: 500 stations; per station 13 monthly and 26 weekly reports, the last 4 runs per NETX kind; rows per run as in 5.1. Oldest first out. A limit reached is shown (`truncated`), never hidden.
 - Every row keeps: reporter, kind, period or seq, received, signed yes/no.
-- Facade `netrep.list` (stations with last report), `netrep.get(call, kind)` (one run), both queries for admin, `local_only` until Security released them for the remote GUI. Answers ≤ 256 KiB (`fern_gui.md` limit), paged.
+- Facade `netrep.list` (stations with last report), `netrep.get(call, kind)` (one run), both queries for admin, also over the remote GUI (released by SECURITY>PLAN-PROTOKOLL-1 under the conditions of 6.4). Answers ≤ 256 KiB (`fern_gui.md` limit), paged.
 
 ### 3.5 Network picture and suggestions (PRIO 129 c)
 
@@ -207,7 +219,7 @@ Hard limits of stage 2 (not configurable in v1):
 
 ### 3.7 User DB by mail and UDB GET (PRIO 122)
 
-- **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
+- **`UDB GET` only on Telnet and AXIP** (user decision 28.12.): the CLI refuses it on every other port type with "UDB GET: only over Telnet or AXIP". Telnet that runs over IP over AX.25 arrives as a Telnet port and is allowed. A NET/ROM circuit counts as AX.25 even when its neighbour link is AXIP **[N9]**. A local link (user → node → box) counts by the port type of the first connection of the chain; unknown means refused (SECURITY KANN 2). The switch `udb_get_enabled` moves from the frame "Web" of the BBS settings to the user DB / sync part (PRIO 122 a).
 - **FBB partners** (last SID not PoPT; `TYP` BBS in the user DB): standard WP update lines (2.6), PN from `WP@<own box>` to `WP@<partner>`, subject `WP Update`, at most 100 lines per mail, at most one mail a day per partner, only changes since the cursor `wp_sent` of that partner. Switch per partner `wp_out` (default off), interval daily/weekly **[N10]**.
 - **PoPT partners:** a NETX run of kind `udb` (2.2) instead of WP lines, never both to one partner.
 - Rank on receipt: a signed UDS1 part gets the partner's rank cap (`userdb_sync.md` 3.2a, `W` by default); unsigned gets `C` (as the file of case b). Preview and apply stay as in UDS1 case (a) offer: nothing is written without the sysop, unless the sysop set "apply mail data without preview" for that partner (default off) **[N11]**.
@@ -252,23 +264,28 @@ Hard limits of stage 2 (not configurable in v1):
 
 ### 6.1 Positive list
 
-Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: IP addresses, host names, ports, which IP services run, user calls (MH, logins), mail subjects, rights, passwords, positions finer than a locator. The **only** exception is the UDS1 field `A` (2.5) with the opt-in of the station itself. The whole mail passes `mask_ips` once more before it leaves; a hit drops the block and logs a WARNING (as the report).
+Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: IP addresses, host names, ports, which IP services run, user calls (MH, logins), mail subjects, rights, passwords, positions finer than a locator. Exactly **two** exceptions: (1) the UDS1 field `A` (2.5), only in the own record (origin = sender, hops 0) and only after the opt-in `udb_publish_axip`; (2) `medium=I` in `links` ("an IP link exists", no address), only with `netx_tell_ip_links`, default off. `mask_ips` runs over everything else of the mail before it leaves (the field `A` of the own record is left out of that check, nothing else); a hit drops the block and logs a WARNING (as the report).
 
 ### 6.2 Signature
 
-- If a UDS1 key is set for the partner (`data/UserDB_sync_keys.json`), the NETX block is signed: `sig` = HMAC-SHA256 over the normalized lines from `fmt` to `lines`, 8 bytes, base64url (11 characters), as UDS1 `s=`. A receiver that has a key for the sender requires it (missing or wrong: `signature`, dropped, no answer).
+- If a UDS1 key is set for the partner (`data/UserDB_sync_keys.json`), the NETX block is signed: `sig` = HMAC-SHA256 over the fixed prefix `POPT-NETX/1` + LF followed by the normalized lines from `fmt` to `lines` (domain separation: the same partner key also signs UDS1, a signature never fits the other protocol; SECURITY SOLL 4), 8 bytes, base64url (11 characters), as UDS1 `s=`. A receiver that has a key for the sender requires it (missing or wrong: `signature`, dropped, no answer).
 - Without a key: "stated by the station" – shown so, never good enough alone for stage 2 (3.6).
 - Status reports (bulletins to many) stay unsigned in v1 (no shared key with the whole network).
 
 ### 6.3 Rate and replay
 
-- `seq` must rise per sender and kind; an equal or lower `seq` is `replay`. `gen` older than 14 days: `stale`.
-- 3 runs a day per sender and kind (5.1); `ask` answered once a day per sender and kind.
+- `seq` must rise per sender and kind. It is stored per sender and kind in a file (mode 0600, atomic) and survives a restart.
+- **Signed sender:** an equal or lower `seq` is `replay`, dropped.
+- **Unsigned sender** (SECURITY MUSS 2): a forged mail with a huge `seq` must not shut out the real runs. Therefore `replay` is only a mark there (shown, not dropped); a run with the same `seq` and the same `crc` as a stored one is a duplicate and dropped; a `seq` jump of more than +1000 is shown as suspicious.
+- `gen` older than 14 days or more than 2 days in the future: `stale`.
+- 3 runs a day per sender and kind (5.1), counting **accepted** runs only, so forgeries do not use up the rate; `ask` answered once a day per sender and kind.
 
 ### 6.4 Rights and defaults
 
 - All switches off by default: `netx` per partner, `wp_out` per partner, `route_auto` = 0, `udb_publish_axip`, `netx_tell_ip_links`. A config import never switches them on.
-- Facade, all admin: `bbs.fwdneg_status`, `bbs.netx_state`, `bbs.netx_send_now` (command), `bbs.netx_set` (command), `netrep.list`, `netrep.get`, `bbs.route_auto_set`, `bbs.route_auto_undo`. Remote GUI only after the Security review.
+- Facade, all admin (released by SECURITY>PLAN-PROTOKOLL-1):
+  - queries `bbs.fwdneg_status`, `bbs.netx_state`, `netrep.list`, `netrep.get`: also over the remote GUI (not `local_only`), when `A` and every address field fall under `leaks.ADDR_KEY` and the answers are paged below 256 KiB;
+  - commands `bbs.netx_set`, `bbs.netx_send_now`, `bbs.route_auto_set`, `bbs.route_auto_undo`: also remotely (N172), each with an audit line; `route_auto_set` to stage 2 like the remote switches with a warning, step-up when switching on.
 - Rest risk: on the forward path anyone can read a NETX mail (no encryption over radio). An unsigned block can be forged; it only ever becomes a "reported" fact and a suggestion.
 
 ## 7. Versions and compatibility
