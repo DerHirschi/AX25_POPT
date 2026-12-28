@@ -1,0 +1,167 @@
+"""
+User DB, rights tab, access page: the FTP one-time code of a base call (R78 A1, KOORDINATION>USERDB-93;
+doc/protokolle/ftp_ipoax25.md section 3.2 and 8: "User DB entry (local GUI only)").
+
+    state   userdb.ftp_code_state(call)   -> set / not set (never the secret)
+    make    userdb.ftp_code_make(call)    -> the secret, shown ONCE in a small window (text and otpauth line for
+                                             an authenticator app); closing it forgets it
+    delete  userdb.ftp_code_delete(call)
+
+The three are role admin and local only (RECHTE>FILETRANSFER-2: the secret never goes over the network): in the
+remote GUI the row only says so and has no buttons. The secret is never logged, never kept in this object and
+never put into a Tk variable of the tab. Tk thread only.
+"""
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
+from gui.guiMain import ui_access
+
+
+def otpauth_text(call: str, secret_b32: str) -> str:
+    """ the otpauth line of an authenticator app (as ftp_auth.otpauth_line, from the Base32 text the core sends) """
+    from ax25.ax25_ft.ftp.ftp_auth import DIGITS, STEP_S
+    return f'otpauth://totp/PoPT:{call}?secret={secret_b32}&issuer=PoPT&digits={DIGITS}&period={STEP_S}'
+
+
+def base_of(call: str) -> str:
+    return str(call or '').split('-')[0].strip().upper()
+
+
+class FtpCodeRow:
+    """ widgets in row `row` of `frame` (a grid LabelFrame of the access page) """
+
+    def __init__(self, frame, user_db_gui, row: int):
+        self._get = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
+        self._gui = user_db_gui
+        self._call = ''
+        self._ask = 0                   # generation of the state asked (an older answer is dropped)
+        self._busy = False
+        self.dialog = None
+        self.state_var = tk.StringVar(frame)
+        ttk.Label(frame, text=self._get('ftp_code_label')).grid(row=row, column=0, sticky='w', padx=(10, 4),
+                                                                pady=(0, 2))
+        ttk.Label(frame, textvariable=self.state_var).grid(row=row, column=1, columnspan=2, sticky='w', padx=4)
+        self.make_btn = self.delete_btn = None
+        if self.remote:
+            self.state_var.set(self._get('ftp_code_local_only'))
+            return
+        self.make_btn = ttk.Button(frame, text=self._get('ftp_code_make'), command=self.make)
+        self.make_btn.grid(row=row, column=3, columnspan=2, sticky='w', padx=(12, 4), pady=(0, 2))
+        self.delete_btn = ttk.Button(frame, text=self._get('ftp_code_delete'), command=self.delete)
+        self.delete_btn.grid(row=row, column=5, columnspan=2, sticky='w', padx=(4, 10), pady=(0, 2))
+
+    @property
+    def remote(self) -> bool:
+        return ui_access.remote(self._gui)
+
+    # ------------------------------------------------------------------ state
+    def load(self, call: str):
+        """ another entry: its state asked (base call) """
+        call = base_of(call)
+        if call != self._call:
+            self._close_dialog()        # the secret of another entry is never left open
+        self._call = call
+        if self.remote:
+            return
+        self._ask += 1
+        gen = self._ask
+        if not self._call:
+            self.state_var.set('')
+            return
+        self.state_var.set('…')
+
+        def came(ok, _error='', value=None):
+            if gen != self._ask:
+                return                  # another entry meanwhile
+            if not ok or not isinstance(value, dict) or not value.get('ready', False):
+                self.state_var.set(self._get('ftp_code_unknown'))
+                return
+            self.state_var.set(self._get('ftp_code_set' if value.get('set') else 'ftp_code_unset'))
+        if not ui_access.core_query_async(self._gui, 'userdb.ftp_code_state', came, call=self._call):
+            self.state_var.set(self._get('ftp_code_unknown'))
+
+    def _reload(self, call):
+        if call == self._call:
+            self.load(call)
+
+    # ------------------------------------------------------------------ make / delete
+    def make(self):
+        call = self._call
+        if not call or self._busy or self.remote:
+            return
+        if not messagebox.askyesno(self._get('ftp_code_label'), self._get('ftp_code_make_ask').format(call),
+                                   parent=self._gui):
+            return
+        self._busy = True
+
+        def done(ok, error='', result=None):
+            self._busy = False
+            secret = result.get('secret') if ok and isinstance(result, dict) else None
+            if not secret:
+                logger.info(f'User DB: FTP code for {call} not made: {error}')     # never a secret here
+                self._say_error(error)
+                self._reload(call)
+                return
+            self._show_once(call, str(secret))
+            self._reload(call)
+        if not ui_access.core_call_result(self._gui, 'userdb.ftp_code_make', done, call=call):
+            self._busy = False
+            self._say_error('not sent')
+
+    def delete(self):
+        call = self._call
+        if not call or self._busy or self.remote:
+            return
+        if not messagebox.askyesno(self._get('ftp_code_label'), self._get('ftp_code_delete_ask').format(call),
+                                   parent=self._gui):
+            return
+        self._busy = True
+
+        def done(ok, error=''):
+            self._busy = False
+            if not ok:
+                self._say_error(error)
+            self._reload(call)
+        if not ui_access.core_call_then(self._gui, 'userdb.ftp_code_delete', done, call=call):
+            self._busy = False
+            self._say_error('not sent')
+
+    def _say_error(self, error):
+        try:
+            messagebox.showerror(self._get('ftp_code_label'), self._get('ftp_code_failed').format(error or '?'),
+                                 parent=self._gui)
+        except tk.TclError:
+            pass                        # the window is gone: nothing to say
+
+    # ------------------------------------------------------------------ the secret, once
+    def _show_once(self, call: str, secret: str):
+        """ a small window with the secret and the otpauth line; nothing kept when it closes """
+        self._close_dialog()
+        try:
+            win = tk.Toplevel(self._gui)
+        except tk.TclError:
+            return                      # the User DB window closed meanwhile: the secret is dropped
+        self.dialog = win
+        win.title(self._get('ftp_code_label') + ' ' + call)
+        win.transient(self._gui)
+        ttk.Label(win, text=self._get('ftp_code_once'), wraplength=420, justify='left').pack(padx=10, pady=(8, 4),
+                                                                                           anchor='w')
+        for text in (secret, otpauth_text(call, secret)):
+            box = tk.Text(win, height=2 if len(text) > 60 else 1, width=64, wrap='char')
+            box.insert('1.0', text)
+            box.configure(state='disabled')
+            box.pack(padx=10, pady=2, fill='x')
+        ttk.Button(win, text=self._get('ftp_code_close'), command=self._close_dialog).pack(pady=(4, 8))
+        win.protocol('WM_DELETE_WINDOW', self._close_dialog)
+
+    def _close_dialog(self):
+        win, self.dialog = self.dialog, None
+        if win is None:
+            return
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass                        # gone already

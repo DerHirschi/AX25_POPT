@@ -1,0 +1,14 @@
+@short FTP-Einmalcode eines Rufzeichens einrichten (Sysop)
+@see rights, fs_share
+Der FTP-Server von PoPT kennt neben dem Passwort einen Login mit
+Einmalcode (TOTP, 6 Ziffern, 30 s, RFC 6238). Das Geheimnis dazu
+richtet der Sysop je Basisrufzeichen ein:
+User-DB > Eintrag > Rechte > Zugang, Zeile "FTP-Code".
+  Code erzeugen  neues Geheimnis; ein altes gilt nicht mehr. Es wird
+                 genau einmal als Text und otpauth-Zeile gezeigt:
+                 in die Authenticator-App übernehmen und dem Nutzer
+                 sicher übergeben (nie per Funk).
+  Code löschen   kein Code-Login mehr für dieses Rufzeichen.
+Nur am PoPT selbst, nicht über die Fern-GUI: das Geheimnis geht nie
+über das Netz. Gesperrte Rufzeichen können sich nie per Code anmelden.
+Das Geheimnis steht in data/UserDB.json: die Datei nie weitergeben.

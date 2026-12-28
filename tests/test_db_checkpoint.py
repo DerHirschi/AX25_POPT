@@ -337,10 +337,23 @@ class TestPace(ThreadBase):
         self.assertGreaterEqual(waited, 0.5)
         self.assertLess(time.monotonic() - start, 5.0)
         self.assertEqual((cp.paced, cp.pace_timeouts, cp.restarts), (1, 1, 0))
-        rounds = cp.rounds
+        rounds = self.quiet_rounds(cp)      # R78 flake: a round asked by the last wait could still run after it
         cp.pace(300_000, 5.0, should_stop=lambda: True)                # stop request: after one round
         self.assertEqual((cp.paced, cp.pace_timeouts, cp.rounds), (2, 1, rounds + 1))
         reader.execute("COMMIT;")
+
+    @staticmethod
+    def quiet_rounds(cp, still_s: float = 0.3, max_s: float = 5.0) -> int:
+        """ cp.rounds once no round came for still_s (the thread starts none by itself here: QUIET) """
+        end = time.monotonic() + max_s
+        last, since = cp.rounds, time.monotonic()
+        while time.monotonic() < end:
+            time.sleep(0.02)
+            if cp.rounds != last:
+                last, since = cp.rounds, time.monotonic()
+            elif time.monotonic() - since >= still_s and not cp._kick.is_set():
+                break
+        return last
 
     def test_thread_gone(self):
         cp, _calls = self.make(**self.QUIET)

@@ -61,6 +61,7 @@ INVENTORY = {
     'gui/guiMain/frames/guiMain_AlarmFrame.py': (TICK, 'sched.plan on the alarm frame refresh'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
+    'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
     'gui/guiMH/gui_ConnPath_plot.py': (AGAIN, 'mh.by_port pages of the first graph draw (R76): after_again'),
     'gui/guiMH/mh_facade.py': (AGAIN, 'mh.conn_hist_page (ConnHistPager)'),
     'gui/guiMH/rx_cells.py': (AGAIN, 'ext.rx_cells'),
