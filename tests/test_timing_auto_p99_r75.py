@@ -168,6 +168,25 @@ class Service(unittest.TestCase):
         self.assertIsNone(self.auto._thread)
 
 
+class RemoteUndo(unittest.TestCase):
+    """ SECURITY>DIREWOLF-29: undo writes port keys with remote=False - from the net only with the system switch
+        and the password again (like ext.start) """
+    def test_undo_needs_remote_system_and_step_up(self):
+        import core.ext_process.ext_ui_port  # noqa: F401  registers the commands
+        from core.ui_port import net_admin
+        from core.ui_port.commands import COMMANDS
+        entry = COMMANDS['ext.timing_auto_undo']
+        with mock.patch.object(net_admin, 'remote_system_on', lambda: False):
+            self.assertEqual(net_admin.refusal(entry, 'net', 'admin', {'port': 1, 'index': 0}),
+                             net_admin.REMOTE_SYSTEM_TEXT)
+        with mock.patch.object(net_admin, 'remote_system_on', lambda: True):
+            self.assertEqual(net_admin.refusal(entry, 'net', 'admin', {'port': 1, 'index': 0}), '')
+        self.assertEqual(net_admin.step_up_need(entry, {'port': 1, 'index': 0}), 'switch')
+        self.assertEqual(net_admin.refusal(entry, 'local', 'admin', {'port': 1, 'index': 0}), '')
+        for name in ('ext.timing_advice', 'ext.timing_auto_log'):
+            self.assertNotIn(name, net_admin.REMOTE_SYSTEM)
+
+
 class LockedCfg(FakeCfg):
     """ like Main_CFG: every writer under one RLock (_cfg_lock). The first read of the automatic lets a 'settings
         window' save the whole port config from another thread at that moment (its own copy, name changed) """

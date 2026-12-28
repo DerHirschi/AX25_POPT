@@ -47,6 +47,7 @@ REMOTE_SYSTEM = frozenset({
     'pipe.cfgs', 'pipe.of',
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
+    'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
     'ft.send', 'ft.paths',              # files of the core's computer
     'prp.file_save',                    # writes a downloaded file on the core's computer
     'cfg.import', 'cfg.export',         # a path on the core's computer (the file as content: not built yet)
