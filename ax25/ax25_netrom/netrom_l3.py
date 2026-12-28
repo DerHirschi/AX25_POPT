@@ -326,13 +326,21 @@ class NetRomL3:
             return
         self._rtt_due(peer)
 
+    def fixed_quality_up(self, peer):
+        """TB-NR-1: the sysop's fixed quality (ROUTES <call> QUAL=) of a N- link holds from the link up, with
+        the route to the neighbour itself - no broadcast and no measurement needed. A neighbour that sends
+        neither (Linux kernel NET/ROM without netromd; a link on demand, the default, is never measured)
+        stayed at q 0 and so unreachable (field test R77)."""
+        if peer.typ != THENET or not getattr(peer, 'cfg_quality', 0):
+            return
+        if peer.quality < 1:
+            peer.quality = peer.cfg_quality
+        if self.db.add_route(peer, peer.call, 1) is not None:
+            self.db.update_lt(peer, peer.call, 1)
+
     def _rtt_due(self, peer):
         if peer.typ == THENET:
-            if peer.quality < 1 and getattr(peer, 'cfg_quality', 0):
-                # TB-NR-1: the sysop's fixed quality (ROUTES <call> QUAL=) holds from the link up, not only
-                # after a first UI broadcast - a neighbour that never broadcasts (Linux kernel NET/ROM without
-                # netromd) stayed at q 0 and so unreachable
-                peer.quality = peer.cfg_quality
+            self.fixed_quality_up(peer)
             srtt = self.e.links.l2_srtt10(peer)
             self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
             if self.db.add_route(peer, peer.call, 1) is not None:

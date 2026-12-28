@@ -1447,6 +1447,7 @@ class RoutingEngine:
             if peer.typ != THENET:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
+            self.l3.fixed_quality_up(peer)      # TB-NR-1: N- with QUAL= reachable at once, without a measurement
             peer.l3_activity = time.time()      # TNN: L3 traffic restarts the link inactivity timer
             if peer.demand_queue:
                 self.l3.flush_demand_queue(peer)

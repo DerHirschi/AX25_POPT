@@ -10,7 +10,7 @@ import unittest
 
 from ax25.ax25_netrom import codec
 from core.routing.constants import THENET, DG, OBC_BRO, ROUTE_TIMEOUT
-from tests.test_routing_sim import WIRE, ENGINES, make_engine, link, pump, run_seconds
+from tests.test_routing_sim import WIRE, ENGINES, FakeConn, make_engine, link, pump, run_seconds
 
 
 class SilentThenetNeighbour(unittest.TestCase):
@@ -92,6 +92,60 @@ class SilentThenetNeighbourOnDemand(SilentThenetNeighbour):
         for _node, best, quality in self.minutes(ROUTE_TIMEOUT + OBC_BRO + 5):
             self.assertIs(best, self.peer)
             self.assertTrue(quality)
+
+
+class KernelNeighbourAsInTheField(unittest.TestCase):
+    """ Field test R77 (DEV-TestBBS): the kernel node connects in (link N-, QUAL 200, constatus as default),
+    sends neither broadcasts nor answers to a measurement. On 63a4336dd: netrom_unreachable from the first
+    second (L3SRTT ----, NODES empty) - the fixed quality waited for a measurement that never came """
+    quality = 200
+
+    def setUp(self):
+        WIRE.clear()
+        ENGINES.clear()
+        self.a = make_engine('MD1AAA', 'NODEA', [('MD9IPN', THENET)])
+        ENGINES['MD1AAA'] = self.a
+        self.a._sim_t = 0
+        self.a.tic10 = lambda: self.a._sim_t
+        self.peer = self.a.db.find_peer('MD9IPN')
+        self.peer.cfg_quality = self.quality
+        self.assertTrue(self.peer.constatus)                    # the default: N- link on demand
+        conn = FakeConn(self.a, 'MD1AAA', 'MD9IPN')
+        conn.other = FakeConn(None, 'MD9IPN', 'MD1AAA')         # frames to the kernel: dropped below
+        conn.is_incoming_conn = True                            # the kernel connected in
+        self.a._handle(('link_up', conn))
+        WIRE.clear()
+
+    def minutes(self, n):
+        for _ in range(n):
+            for _s in range(60):
+                self.a._sim_t += 100
+                run_seconds((self.a,), 1)
+                WIRE.clear()                                    # the kernel answers nothing
+            self.a.l3.obs_tick()
+            self.a.db.minute_tick(self.a.params['l3_max_lt'])
+            self.a.db.drop_unreachable_nodes()
+            yield self.a.db.iscall('MD9IPN', DG)
+
+    def test_reachable_from_the_link_up(self):
+        node, best, quality = self.a.db.iscall('MD9IPN', DG)
+        self.assertIsNotNone(node)
+        self.assertIs(best, self.peer)
+        self.assertTrue(quality)
+        self.assertEqual(self.peer.quality, 200)
+
+    def test_stays_reachable_beyond_the_route_timeout(self):
+        for _node, best, quality in self.minutes(ROUTE_TIMEOUT + OBC_BRO + 5):
+            self.assertIs(best, self.peer)
+            self.assertTrue(quality)
+        self.assertEqual(self.peer.stats['rx_rtt'], 0)          # no measurement came in all that time
+        self.assertEqual(self.peer.stats['rx_nodes'], 0)        # and no broadcast
+
+    def test_without_fixed_quality_unreachable_as_in_tnn(self):
+        self.a.db.clear_peer(self.peer)
+        self.peer.quality, self.peer.cfg_quality = 0, 0
+        self.a.l3.fixed_quality_up(self.peer)
+        self.assertIsNone(self.a.db.iscall('MD9IPN', DG)[1])
 
 
 class SilentThenetNeighbourWithoutFixedQuality(SilentThenetNeighbour):

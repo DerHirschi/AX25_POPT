@@ -677,11 +677,14 @@ N- segment whose broadcast lifetime (`obscnt`, `OBC_BRO`) has run out, the route
 included. PoPT deviates (63a4336dd, `ax25/ax25_netrom/netrom_l3.py` `_rtt_due`, `obs_tick`;
 `core/routing/routing_db.py` `clear_peer(keep=)`):
 
-- The fixed quality applies at the first L3 measurement after the link up (`_rtt_due`), not only after a first
-  UI broadcast. Before, the link stayed at quality 0 and `getquality()` made the neighbour unreachable.
+- The fixed quality applies at the link up, with the route to the neighbour itself (`fixed_quality_up`, called
+  from `core/routing/engine.py` link up and from `_rtt_due`), not only after a first UI broadcast. It needs no
+  measurement: a link on demand (`constatus` 1, the default) is never measured, and the kernel answers none
+  (field test R77: 63a4336dd waited for a measurement, `netrom_unreachable` from the first second). Before, the
+  link stayed at quality 0 and `getquality()` made the neighbour unreachable.
 - `obs_tick` keeps the route to the neighbour itself when a fixed quality is set, and renews it every minute
-  (TW-R77-1): it never runs out with `ROUTE_TIMEOUT`, also on a link on demand (`constatus` 1, the default),
-  which gets no L3 measurement. Before, it ran out after 60 minutes without a broadcast.
+  (TW-R77-1): it never runs out with `ROUTE_TIMEOUT`, also on a link on demand, which gets no measurement.
+  Before, it ran out after 60 minutes without a broadcast.
 
 Limits:
 
