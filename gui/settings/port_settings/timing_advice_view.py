@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.logger_config import logger
-from core.ext_process import timing_advice as ta
+from core.ext_process.timing_advice import STATE_NO_DATA, STATE_PROPOSE, advise, shown_rows, summary
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import core_link
@@ -43,7 +43,7 @@ def row_tip(get, row) -> str:
 
 
 def can_apply(row, fields) -> bool:
-    return (row['state'] == ta.STATE_PROPOSE and not row['auto'] and row['field'] is not None
+    return (row['state'] == STATE_PROPOSE and not row['auto'] and row['field'] is not None
             and row['field'] in fields and row['proposed'] is not None)
 
 
@@ -91,7 +91,7 @@ class TimingAdviceView:
         """ proposals and hints, a value already put into the form ("apply") left out: the next one shows """
         fields = getattr(self._tab, '_vars', {}) or {}
         out = []
-        for row in ta.shown_rows(rows, len(rows)):
+        for row in shown_rows(rows, len(rows)):
             var = fields.get(row['field']) if row['field'] else None
             try:
                 if var is not None and row['proposed'] is not None and str(var.get()).strip() == str(row['proposed']):
@@ -103,7 +103,7 @@ class TimingAdviceView:
 
     def _render(self, answer):
         # no answer (no core yet): the rows of the form's values, all without data
-        rows = list(answer.get('rows') or ()) if answer else ta.advise(dict(self._tab.port_setting), None)
+        rows = list(answer.get('rows') or ()) if answer else advise(dict(self._tab.port_setting), None)
         shown = self._pending(rows)
         key = (bool(answer and answer.get('txc')), [(r['key'], r['state'], r['current'], r['proposed'])
                                                     for r in shown], len(rows))
@@ -116,8 +116,8 @@ class TimingAdviceView:
             if answer is not None and not answer.get('txc') and rows:
                 text = self._get('dw_adv_no_txc')
             else:
-                count = ta.summary(rows)
-                text = self._get('dw_adv_none').format(len(rows) - count[ta.STATE_NO_DATA], len(rows))
+                count = summary(rows)
+                text = self._get('dw_adv_none').format(len(rows) - count[STATE_NO_DATA], len(rows))
             ttk.Label(self._lines, text=text, wraplength=WRAP, justify='left').grid(row=0, column=0, sticky='w')
             return
         # one line (settings without scroll): the most important row, the others behind "+n"
