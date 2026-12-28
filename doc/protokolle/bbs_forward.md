@@ -877,6 +877,27 @@ line first, bad line first); limits (51 lines, a line of 256, a non-ASCII line) 
 unchanged; header form; our R: line on top in the built forward header; a partner on the path left out; empty text
 after the cut refused; drafts keep it; the other ways unchanged.
 
+#### 3.15.1 R: lines of a received mail into the way table (KOORDINATION>BBS-202, JAGD_R_ZEILEN_R79)
+
+The way table (`fwdPaths`, `fwdNodes`; pn_auto_path 1/2) and the path check (`get_pathlist_fm_header`) read the R:
+lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
+
+- only lines that start with `R:` (any case); the address is the first field with `@` (`@:` or BPQ `2620@`), never
+  an `@` later in the line; upper case; no hop without a call; a box that stamps twice in a row counts once;
+- the way table takes at most `HOPS_MAX` (30) hops of a mail, the path check all of them;
+- `lastUpdate` is the time of the newest R: line (UTC), never later than now, without one the arrival; a way seen
+  again never moves its time back (an old mail arriving late does not make its old way the most current);
+- regions: the last two always at the end (`DEU.EU`), the call never in a region; a region over 10 characters
+  gives no regions; every value fits its MySQL column (node 10, Address 30, path 300, hops at most 30); an address
+  over 30 characters keeps the node with its call only and does not go into the user DB; a failed insert logs one
+  warning (throttled) and is never raised;
+- a mail whose R: lines hold the own box (a loop) teaches no way: the own box is never a node, never a destBBS and
+  never goes into the user DB;
+- K1: rows of older versions stay as they are (nothing deleted); the lookups compare calls in upper case and read
+  a way that is there in lower and upper case as one.
+
+Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`.
+
 ### 3.16 Order of the PN route choice: the direct partner before H rules (KOORDINATION, R68, spec first)
 
 Status: **built for R68** (`bbs_main._pn_lookup`, `_route_changed`; route_why reason `h_after_named`). Tests:

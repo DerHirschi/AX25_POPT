@@ -1813,6 +1813,7 @@ class BBSConnection:
             return
         #########################
         # SQL
+        self._own_box_learns_nothing(bid, logTag)
         copy_id = self._passive_copy(bid)           # PRIO 121: before the original is in
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
         if res:
@@ -1883,6 +1884,21 @@ class BBSConnection:
             BBS_LOG.error(logTag + f"{kind} mail {bid}: not kept in the service folder")
             self._keep_rx_error(msg.get('raw', b''), bid, 'service intake failed')
         return True
+
+    def _own_box_learns_nothing(self, bid, logTag: str):
+        """ KOORDINATION>BBS-202: a mail whose R: lines hold the own box went round (a loop): no way is learned from
+            it - the own box is never a node, never a destBBS and never goes into the user DB """
+        msg = self._rx_msg_header[bid]
+        try:
+            own = str((self._bbs.get_pms_cfg() or {}).get('user', '') or '').upper().split('-')[0]
+        except Exception:       # noqa: BLE001 - no own call known: nothing to compare, the way is learned
+            return
+        if not own or not isinstance(own, str):
+            return
+        if any(str(hop[0] if isinstance(hop, (tuple, list)) else hop).upper().split('.')[0].split('-')[0] == own
+               for hop in msg.get('fwd_path') or ()):
+            msg['fwd_path'] = []
+            BBS_LOG.info(logTag + f"BID {bid}: the own box is in its R: lines, no forward way learned")
 
     def _count_opt(self, stat_key: str, val: int = 1):
         """ counting patch: optional statistic keys, never breaks the session """

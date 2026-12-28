@@ -2,12 +2,11 @@
     DEV-Testwache R79 (KOORDINATION>TESTWACHE-111, Fehlerjagd): R: lines of received mails -> learned forward ways
     (bbs_fnc.parse_fwd_paths -> db_main._fwd_paths_insert / _fwd_path_node_insert -> bbs_get_fwdPaths_lowHop /
     _mostCurrent, used by bbs_main._pn_lookup with pn_auto_path 1/2).
-    Classes with a red finding are behind POPT_FUNK_TW_RLINES_OPEN (findings in
-    DEV-Koordination/berichte/JAGD_R_ZEILEN_R79.md); the rest pins what works.
+    The findings R1-R9 (DEV-Koordination/berichte/JAGD_R_ZEILEN_R79.md) are fixed (KOORDINATION>BBS-202) and run
+    always; the rest pins what works.
     In-memory SQLite (tests/db_fixtures.make_memory_db) and the MySQL stand-in; calls MD<n>xxx, invented
     H addresses, nothing on air.
 """
-import os
 import time
 import unittest
 
@@ -16,8 +15,6 @@ from bbs.bbs_fnc import parse_fwd_paths
 from bbs.bbs_net_data import parse_r_line
 from db_fixtures import make_memory_db, make_mysql_db
 
-OPEN = bool(os.environ.get('POPT_FUNK_TW_RLINES_OPEN'))
-WHY = 'TW-RLINES (DEV-BBS, JAGD_R_ZEILEN_R79): red until fixed; POPT_FUNK_TW_RLINES_OPEN=1 runs it'
 
 FBB = 'R:261227/1739Z @:MD2BBS.#SAW.SAA.DEU.EU #:18122 [Salzwedel] $:18122-MD2BBS'
 BPQ = 'R:261227/1112Z 2620@MD3BPQ.#KEH.BAY.DEU.EU BPQK6.0.23'
@@ -48,9 +45,8 @@ class ParseForms(unittest.TestCase):
             self.assertEqual(addr([line])[0].upper(), new[1], line)
 
 
-@unittest.skipUnless(OPEN, WHY)
 class ParseFindings(unittest.TestCase):
-    """ red on ec833a820 (findings R1-R4) """
+    """ red on ec833a820 (findings R1-R4), fixed by KOORDINATION>BBS-202 """
 
     def test_r1_at_in_a_later_field(self):
         """ R1: the address is the LAST '@' of the line - an '@' in the comment or the BID field wins """
@@ -126,9 +122,8 @@ class Store(unittest.TestCase):
               f'lookup {(time.perf_counter() - t) * 1000:.1f} ms')
 
 
-@unittest.skipUnless(OPEN, WHY)
 class StoreFindings(unittest.TestCase):
-    """ red on ec833a820 (findings R5-R9) """
+    """ red on ec833a820 (findings R5-R9), fixed by KOORDINATION>BBS-202 """
 
     def setUp(self):
         self.db = make_memory_db(with_data=False)

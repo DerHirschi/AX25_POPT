@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
+from bbs.bbs_net_data import parse_r_line, HOPS_MAX as R_HOPS_MAX
 from bbs.bbs_charset import cut_bytes, subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok, prop_bid_ok, BID_MAX
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.log_helpers import log_throttled
@@ -401,30 +402,30 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
 
     return msg_struc
 
+def r_hops(path_list, limit=None) -> list:
+    """ R: lines of a mail (newest first) -> [(call, address, ts|None)] newest first. One parser for the way table
+        and the path check (JAGD_R_ZEILEN_R79, KOORDINATION>BBS-202, bbs_forward.md 3.15): only lines that start
+        with R: (any case), the first field with '@' (never an '@' in a comment), upper case, no hop without a
+        call, a box that stamps twice in a row once (bbs_net_data.parse_r_line). limit: at most so many hops
+        (None: all - the path check must see every box). """
+    hops = []
+    for line in list(path_list or ()):
+        hop = parse_r_line(line)
+        if hop is None or (hops and hops[-1][0] == hop[0]):
+            continue
+        hops.append(hop)
+        if limit is not None and len(hops) >= limit:
+            break
+    return hops
+
+
 def parse_fwd_paths(path_list: list):
-    """
-    For FWD Route Tab
-    R:231004/1739Z @:MD2BBS.#SAW.SAA.DEU.EU #:18122 [Salzwedel] $:2620_KE2BBS
-    R:231004/1112Z 2620@KE2BBS.#KEH.BAY.DEU.EU BPQK6.0.23
-    :return [['MD2BBS.#SAW.SAA.DEU.EU', 'Salzwedel] $:2620_KE2BBS'], ['KE2BBS.#KEH.BAY.DEU.EU', 'KE2BBS.#KEH.BAY.DEU.EU BPQK6.0.23']]
-    """
-    path = []
-    for line in path_list:
-        if "R:" in line:
-            if "@" in line:
-                # print(line + "\n")
-                tmp = line.split("@")[-1]
-                add = tmp.split(" ")[0].replace(":", "")
-                if '[' and ']' in tmp:
-                    path.append((add, tmp.split(" [")[-1].split("]")[0]))
-                else:
-                    path.append((add,))
-                """
-                path.append([line.split("@")[-1].split(" ")[0].replace(":", ""),
-                             line.split("@")[-1].split(" [")[-1]])
-                """
-    # print(path)
-    return path
+    """ For the FWD route table: [(address, ts|None)] newest first, at most HOPS_MAX (bbs_net_data).
+        R:231004/1739Z @:MD2BBS.#SAW.SAA.DEU.EU #:18122 [Salzwedel] $:2620_KE2BBS
+        R:231004/1112Z 2620@KE2BBS.#KEH.BAY.DEU.EU BPQK6.0.23
+        -> [('MD2BBS.#SAW.SAA.DEU.EU', 1696441140.0), ('KE2BBS.#KEH.BAY.DEU.EU', 1696417920.0)]
+        ts: the time of the R: line (UTC epoch, R6: the way's time, not the arrival) """
+    return [(address, ts) for _call, address, ts in r_hops(path_list, R_HOPS_MAX)]
 
 def parse_header_timestamp(path_str: str):
     if path_str[:2] != 'R:':
@@ -441,15 +442,8 @@ def parse_header_timestamp(path_str: str):
         "00")
 
 def get_pathlist_fm_header(path_header: list):
-    # print(path_header)
-    path_list = parse_fwd_paths(path_header)
-    # print(path_list)
-    ret = []
-    for path in path_list:
-        bbs_address = path[0]
-        bbs_call    = bbs_address.split('.')[0]
-        ret.append(bbs_call)
-    return ret
+    """ the calls of every R: line (no limit: a box deep in a long path still counts) """
+    return [call for call, _address, _ts in r_hops(path_header)]
 
 def spilt_regio(bbs_address: str):
     temp = bbs_address.split('.')
