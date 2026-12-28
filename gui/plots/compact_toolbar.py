@@ -66,6 +66,27 @@ def _rgb(widget, color: str) -> tuple:
     return tuple(v // 257 for v in widget.winfo_rgb(color))
 
 
+_ICONS = {}         # (file, size, colour) -> PIL image (R77: every chart of the statistics window loaded them anew)
+_ICONS_MAX = 64
+
+
+def _icon_image(file, size, color):
+    """ the icon file in size x size, black drawing recoloured to color; kept (Tk-free PIL image, read only) """
+    key = (file, size, color)
+    img = _ICONS.get(key)
+    if img is None:
+        from PIL import Image
+        with Image.open(_icon_path(file)) as src:
+            img = src.convert('RGBA')
+        if color is not None:
+            img.putdata([(color + (a,)) if (r, g, b) == (0, 0, 0) else (r, g, b, a) for r, g, b, a in img.getdata()])
+        img = img.resize((size, size), Image.LANCZOS)
+        if len(_ICONS) >= _ICONS_MAX:
+            _ICONS.clear()
+        _ICONS[key] = img
+    return img
+
+
 class CompactToolbar(NavigationToolbar2, ttk.Frame):
     """ Small navigation toolbar; see the module text. """
 
@@ -114,7 +135,7 @@ class CompactToolbar(NavigationToolbar2, ttk.Frame):
     def _load_icons(self):
         """ icons in the bar's size; black drawing recoloured to the text colour under a dark theme """
         try:
-            from PIL import Image, ImageTk      # matplotlib depends on Pillow
+            from PIL import ImageTk      # matplotlib depends on Pillow
         except ImportError:
             for name, btn in self._buttons.items():
                 btn.configure(text=self._tr(BUTTONS[name][2]))
@@ -128,14 +149,7 @@ class CompactToolbar(NavigationToolbar2, ttk.Frame):
                 color = (230, 230, 230)
         for name, btn in self._buttons.items():
             try:
-                with Image.open(_icon_path(BUTTONS[name][0])) as src:
-                    img = src.convert('RGBA')
-                if color is not None:
-                    pixels = [(color + (a,)) if (r, g, b) == (0, 0, 0) else (r, g, b, a)
-                              for r, g, b, a in img.getdata()]
-                    img.putdata(pixels)
-                img = img.resize((size, size), Image.LANCZOS)
-                photo = ImageTk.PhotoImage(img, master=self)
+                photo = ImageTk.PhotoImage(_icon_image(BUTTONS[name][0], size, color), master=self)
             except (OSError, tk.TclError, ValueError) as ex:
                 logger.debug(f"CompactToolbar: icon {name}: {ex}")
                 btn.configure(text=self._tr(BUTTONS[name][2]))

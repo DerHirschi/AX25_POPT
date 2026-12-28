@@ -68,6 +68,9 @@ def _hub(core):
     return hub
 
 
+_SCALARS = frozenset((type(None), bool, int, float, str))
+
+
 def to_plain(value, _depth: int = 0):
     """ results of the hub as plain data: dataclasses -> dicts, tuples/sets -> lists, datetimes -> epoch, enums ->
         their value, dict keys str (int kept) """
@@ -84,6 +87,8 @@ def to_plain(value, _depth: int = 0):
     if isinstance(value, dict):
         return {(k if type(k) in (int, str) else str(k)): to_plain(v, _depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
+        if type(value) in (list, tuple) and all(type(v) in _SCALARS for v in value):
+            return list(value)              # R77: the values of a series at once (x20: 1 M calls, 0.6 s)
         return [to_plain(v, _depth + 1) for v in value]
     if isinstance(value, (bytes, bytearray)):
         return bytes(value).hex()
@@ -176,21 +181,37 @@ _memo = collections.OrderedDict()      # id(hub result) -> (result, plain, bytes
 _memo_lock = threading.Lock()
 
 
-def plain_sized(value):
-    """ (to_plain(value), wire bytes), kept per result object (the hub keeps the object while it is cached).
-        The plain value is shared: only read it, the cuts below build new containers """
+def _plain_memo(value, sized: bool):
+    """ [result, plain, bytes or None], kept per result object (the hub keeps the object while it is cached;
+        R77: the window polls the open requests, x20 0.6 s of to_plain each first picture) """
     with _memo_lock:
         hit = _memo.get(id(value))
         if hit is not None and hit[0] is value:
             _memo.move_to_end(id(value))
-            return hit[1], hit[2]
-    plain = to_plain(value)
-    size = wire_bytes(plain)
-    with _memo_lock:
-        _memo[id(value)] = (value, plain, size)
-        while len(_memo) > MEMO_MAX:
-            _memo.popitem(last=False)
-    return plain, size
+            entry = hit
+        else:
+            entry = None
+    if entry is None:
+        entry = [value, to_plain(value), None]
+        with _memo_lock:
+            _memo[id(value)] = entry
+            while len(_memo) > MEMO_MAX:
+                _memo.popitem(last=False)
+    if sized and entry[2] is None:
+        entry[2] = wire_bytes(entry[1])
+    return entry
+
+
+def plain_of(value):
+    """ to_plain(value), kept per result object. Shared: only read it (the cuts build new containers, the
+        facade's from_plain builds new objects) """
+    return None if value is None else _plain_memo(value, False)[1]
+
+
+def plain_sized(value):
+    """ (to_plain(value), wire bytes), kept per result object """
+    entry = _plain_memo(value, True)
+    return entry[1], entry[2]
 
 
 def _list_of(value):
@@ -282,7 +303,7 @@ def _cached(core, kind, provider, args, max_age, offset=0, client=None):
     hargs = hub_args(kind, args)
     value, pending = lookup(core, kind, provider, hargs, max_age=float(max_age))
     if value is None or not _from_net(core, client):
-        return {'value': to_plain(value), 'pending': bool(pending)}
+        return {'value': plain_of(value), 'pending': bool(pending)}
     plain, size = plain_sized(value)
     if kind == 'series' and size > net_fit() and getattr(hargs.get('query'), 'resolution', '') != 'day':
         plain, size, waiting = _coarser(kind, provider, hargs, plain, core, float(max_age))

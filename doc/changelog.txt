@@ -3294,6 +3294,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Statistikfenster: Gestapelte und Torten-Diagramme übernehmen neue Werte direkt, ohne das Diagramm neu aufzubauen
+  (bisher 0,65-0,9 s je Aktualisierung). Das erste Bild ist schneller (Werte und Toolbar-Symbole werden nicht mehr
+  mehrfach aufbereitet), eine Größenänderung baut beim nächsten Abruf nicht nochmals alles neu.
+- Statistikfenster über die Fern-GUI: Eine lange Stationsliste kommt in Teilen und wird vollständig nachgeladen.
 - Planer › Plan: Ein AutoMail-Eintrag zeigt Absender > Empfänger (Typ P/B) und den Betreff statt „AUTOMAIL > port ?“;
   die Spalte Ziel nennt den Empfänger. Gilt auch für alte AutoMail-Einträge aus früheren Configs.
 - Statistikfenster: Ein Diagramm wird nur noch neu gezeichnet, wenn sich etwas Sichtbares geändert hat. Bisher baute jede

@@ -107,7 +107,6 @@ class Routes(_MHCase, _Check):
 
 
 class OverTheLine(_Net):
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-5 statistics day view over the line (DEV-Scheduler): ' + bl.OPEN_WHY)
     def test_port_view_arrives(self):
         hub = port_hub(bl.BASE['stat_ports'] * bl.NET_FACTOR, 1440)
         self.env.core.get_statistics = lambda: hub

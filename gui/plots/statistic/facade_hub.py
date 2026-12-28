@@ -35,6 +35,7 @@ from gui.guiMain.ui_query_cache import QueryCache
 POLL_S = 0.1            # open requests asked again at most this often (a cache read in the core)
 PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
 EVENT_FALLBACK_S = 1.0  # PRIO 98: once stats_ready came, open requests are asked again only this often without it
+PAGES_MAX = 64          # R77: a long list a net client gets in parts (stats.cached 'more'): at most this many parts
 ASYNC_MAX = 16          # PRIO 98: stats.cached on their way at a time; the rest waits here, not in the Tk thread
                         # (the client allows MAX_OPEN_ASYNC['local'] = 32 for the whole window, a big view needs more)
 
@@ -68,6 +69,30 @@ def _table(raw):
         total = raw.get('rows_total')               # TW-P147-5: a net client got the first rows of this many
         table.rows_total = total if isinstance(total, int) and not isinstance(total, bool) else None
     return table
+
+
+def _long_list(value):
+    """ (list, key) of the long list stats.cached cuts for a net client: a list, 'rows' or 'series' """
+    if isinstance(value, list):
+        return value, None
+    if isinstance(value, Mapping):
+        for key in ('rows', 'series'):
+            if isinstance(value.get(key), list):
+                return value[key], key
+    return None, None
+
+
+def join_part(whole, part):
+    """ the value of one more part (offset) added to the parts before; None: the parts do not fit together """
+    items, key = _long_list(whole)
+    more, key2 = _long_list(part)
+    if items is None or more is None or key != key2:
+        return None
+    if key is None:
+        return list(items) + list(more)
+    out = dict(whole)
+    out[key] = list(items) + list(more)
+    return out
 
 
 def from_plain(kind: str, value):
@@ -186,6 +211,7 @@ class FacadeHub:
             clock=clock)
         self._flight = {}           # key of _open -> query_async ticket of stats.cached on its way (PRIO 98)
         self._hit = set()           # keys of _open whose first value went to the callbacks already
+        self._parts = {}            # key -> plain value of the parts so far, the next part on its way (R77)
         self._events = False        # stats_ready seen: the slow fall-back poll
 
     # ------------------------------------------------------------ as the hub
@@ -210,7 +236,7 @@ class FacadeHub:
         if answer.get('pending') and callback is not None:
             entry = self._open.setdefault(key, [kind, str(provider_id or ''), args, [], self._clock()])
             entry[3].append(callback)
-        return from_plain(kind, answer.get('value'))
+        return from_plain(kind, self._rest(kind, str(provider_id or ''), args, answer))
 
     def restart_audit_export(self) -> bool:
         """ the audit export settings changed: the core restarts the export (command stats.audit_export_restart,
@@ -245,7 +271,7 @@ class FacadeHub:
             if isinstance(answer, dict) and answer.get('pending') and not gave_up:
                 continue
             self._open.pop(key, None)
-            value = from_plain(kind, answer.get('value')) if isinstance(answer, dict) else None
+            value = from_plain(kind, self._rest(kind, provider, args, answer)) if isinstance(answer, dict) else None
             for callback in callbacks:
                 callback(value)
             done += 1
@@ -272,6 +298,7 @@ class FacadeHub:
         self._flight.clear()
         self._open.clear()
         self._hit.clear()
+        self._parts.clear()
 
     # ------------------------------------------------------------ stats.cached over query_async (PRIO 98)
     def _cached_async(self, key, kind, args, callback) -> bool:
@@ -289,8 +316,29 @@ class FacadeHub:
         self._open.pop(key, None)       # the old way: cached() asks and waits
         return False
 
-    def _send(self, key, kind, provider, args) -> bool:
-        ticket = self._ask_async('stats.cached', {'kind': kind, 'provider': provider, 'args': args},
+    def _next_part(self, key, entry, answer) -> bool:
+        """ the answer names more parts: the next one is sent, the parts so far kept; False: it is complete """
+        more = answer.get('more')
+        if not isinstance(more, Mapping) or not isinstance(more.get('offset'), int) or answer.get('value') is None:
+            return False
+        count = entry[5] if len(entry) > 5 else 0
+        if count >= PAGES_MAX:
+            return False
+        if len(entry) > 5:
+            entry[5] = count + 1
+        else:
+            entry.append(1)
+        self._parts[key] = answer['value']
+        if self._send(key, entry[0], entry[1], entry[2], offset=more['offset']):
+            return True
+        self._parts.pop(key, None)
+        return False
+
+    def _send(self, key, kind, provider, args, offset=0) -> bool:
+        call = {'kind': kind, 'provider': provider, 'args': args}
+        if offset:
+            call['offset'] = offset
+        ticket = self._ask_async('stats.cached', call,
                                  lambda ok, _error, value, k=key: self._answered(k, ok, value))
         if ticket:
             self._flight[key] = ticket
@@ -306,6 +354,13 @@ class FacadeHub:
             return                      # closed meanwhile
         gave_up = self._clock() - entry[4] > PENDING_MAX_S
         answer = thaw(answer) if isinstance(answer, Mapping) else answer    # frozen answer like a dict (GUI-2>GUI-48)
+        if key in self._parts:              # R77: one more part of a long list
+            whole = self._parts.pop(key)
+            joined = join_part(whole, answer.get('value')) if ok and isinstance(answer, dict) else None
+            answer = dict(answer, value=joined if joined is not None else whole, pending=False)
+            ok = True
+        if ok and isinstance(answer, dict) and not answer.get('pending') and self._next_part(key, entry, answer):
+            return
         pending = ok and isinstance(answer, dict) and bool(answer.get('pending')) and not gave_up
         value = from_plain(entry[0], answer.get('value')) if ok and isinstance(answer, dict) else None
         if pending:
@@ -329,6 +384,23 @@ class FacadeHub:
     def _ask_async(self, name, args, done) -> int:
         from gui.guiMain import ui_access
         return ui_access.core_query_async(self._owner, name, done, **args)
+
+    def _rest(self, kind, provider, args, answer):
+        """ R77: a net client got a long list in parts ('more': {offset, total}): the rest asked part by part
+            (the Tk thread waits as for the first part - only the old way without query_async) """
+        value = answer.get('value')
+        more = answer.get('more')
+        for _ in range(PAGES_MAX):
+            if not isinstance(more, Mapping) or not isinstance(more.get('offset'), int):
+                break
+            nxt = self._ask('stats.cached', None, kind=kind, provider=provider, args=args, offset=more['offset'])
+            if not isinstance(nxt, Mapping) or nxt.get('value') is None:
+                break
+            joined = join_part(value, nxt.get('value'))
+            if joined is None:
+                break
+            value, more = joined, nxt.get('more')
+        return value
 
     def _ask(self, name, default, **args):
         try:
