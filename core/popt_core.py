@@ -131,6 +131,15 @@ def db_fallback_text(lang_index=1) -> str:
 UI_TASK_SLOW_S = 0.3     # F6: a ui_task round over this logs its parts
 
 
+def _seal_gui_runtime():
+    """ GUI-247 (CORE-180 MUSS 3): the remote GUI 'for this start' can only be chosen before the core starts """
+    try:
+        from web import gui_runtime
+        gui_runtime.seal()
+    except ImportError:     # noqa: a build without the web package has no override to seal
+        pass
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
@@ -162,6 +171,7 @@ class PoPTCore(object):
         """
         setup_logging('core')      # CONFIG-86 safety net: nothing when the start path did it (it should)
         logger.info("PH: Init")
+        _seal_gui_runtime()
         for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
             setattr(self, name, None)
         self._closing       = False
