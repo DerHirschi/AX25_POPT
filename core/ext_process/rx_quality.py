@@ -22,6 +22,7 @@ import collections
 import re
 import threading
 import time
+from datetime import date
 from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 from cfg.logger_config import logger
@@ -58,6 +59,12 @@ MINUTE_S = 60.0             # spec 5: at most one ring entry per minute and kind
 RING_LEN = 32               # = UserDB.peer_params_model.RING_LEN
 RXQ_MAX_CALLS = 2000        # spec 5: entries kept in memory, the oldest 'last' goes
 FLUSH_S = 600.0             # spec 5: part records to peer_params at most every 10 min, and at the end
+# PRIO 162 (spec 5.1): day values per (call, port) kept with the MH entry
+RXQ_DAYS = 90               # days kept (factory value; MH setting parm_rxq_days within RXQ_DAYS_RANGE)
+RXQ_DAYS_RANGE = (7, 365)
+DEC_N = 10                  # decoder share: mean over the last DEC_N frames with a field of 2+ decoders
+DAY = ('tag', 'med', 'min', 'max', 'n', 'fx', 'il2p')    # one day value: [date ordinal, level med/min/max, frames,
+#                                                          FX.25 frames, IL2P frames] - a list of 7 int
 
 
 class Sample(NamedTuple):
@@ -199,7 +206,8 @@ class RxMatcher:
 
 
 class _Entry:
-    __slots__ = ('rings', 'minute', 'last', 'first', 'fields', 'last_level', 'last_fec', 'sent')
+    __slots__ = ('rings', 'minute', 'last', 'first', 'fields', 'last_level', 'last_fec', 'sent', 'days', 'dec',
+                 'dirty')
 
     def __init__(self, t):
         self.rings = {'rx_level': collections.deque(maxlen=RING_LEN), 'rx_fec': collections.deque(maxlen=RING_LEN)}
@@ -209,6 +217,9 @@ class _Entry:
         self.last_level = None
         self.last_fec = None
         self.sent = {'rx_level': -1, 'rx_fec': -1}     # kind -> last minute handed to peer_params
+        self.days = {}              # PRIO 162: date ordinal -> [Counter(level -> frames), fx frames, il2p frames]
+        self.dec = collections.deque(maxlen=DEC_N)      # decoder share (0..1) of the last frames
+        self.dirty = False          # changed since the last take_days()
 
 
 def _median(values):
@@ -217,6 +228,37 @@ def _median(values):
     if not n:
         return None
     return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+
+
+def decoder_share(field: str) -> Optional[float]:
+    """ PRIO 162: share of the parallel decoders that got the frame (spec 3.1: '|', ':', a digit or '+'; '_' and
+        '.' not), 0..1; None for no field or a single decoder (no share to tell) """
+    if not field or len(field) < 2 or not _FIELD_RE.match(field):
+        return None
+    c = field_counts(field)
+    return (c['bar'] + c['colon'] + c['digit'] + c['plus']) / c['len']
+
+
+def dec_pct(values) -> Optional[int]:
+    """ mean decoder share in % (0..100) of the values, None without any """
+    vals = [v for v in values or () if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return int(round(100.0 * sum(vals) / len(vals))) if vals else None
+
+
+def day_value(tag: int, levels: 'collections.Counter', fx: int, il2p: int) -> list:
+    """ one day value (DAY) from the level counts of the day: the median of every frame of the day (levels are
+        int, the counts keep it exact; with an even number the lower middle one), min, max, frames """
+    n = sum(levels.values())
+    if not n:
+        return [int(tag), 0, 0, 0, 0, int(fx), int(il2p)]
+    keys = sorted(levels)
+    half, run, med = (n - 1) // 2, 0, keys[-1]
+    for level in keys:
+        run += levels[level]
+        if run > half:
+            med = level
+            break
+    return [int(tag), int(med), int(keys[0]), int(keys[-1]), int(n), int(fx), int(il2p)]
 
 
 def _pct(values, p):
@@ -234,6 +276,7 @@ class RxAggregate:
         self._lock = threading.Lock()
         self._entries: 'collections.OrderedDict[Tuple[str, object], _Entry]' = collections.OrderedDict()
         self.version = 0            # + 1 with every sample: the MH asks again only after a change
+        self.sid = f'{clock():.3f}'  # PRIO 162: this run of the aggregate - apply_rxq merges a new run's days
 
     def add(self, port, sample: Sample):
         level = min(LEVEL_RANGE[1], max(LEVEL_RANGE[0], int(sample.level)))
@@ -254,6 +297,23 @@ class RxAggregate:
             self._put(e, 'rx_level', level, now)
             if sample.fec in (FEC_PLAIN, FEC_FX25):         # IL2P and unknown: no FX.25 share sample
                 self._put(e, 'rx_fec', sample.fec, now)
+            self._day(e, level, sample, now)
+
+    @staticmethod
+    def _day(e, level, sample, now):
+        """ PRIO 162: the frame into the counts of its local day, the decoder share into the last frames """
+        day = e.days.get(date.fromtimestamp(now).toordinal())
+        if day is None:
+            day = e.days[date.fromtimestamp(now).toordinal()] = [collections.Counter(), 0, 0]
+        day[0][level] += 1
+        if sample.fec == FEC_FX25:
+            day[1] += 1
+        elif sample.fec == FEC_IL2P:
+            day[2] += 1
+        share = decoder_share(sample.field)
+        if share is not None:
+            e.dec.append(share)
+        e.dirty = True
 
     @staticmethod
     def _put(e, kind, value, now):
@@ -293,8 +353,28 @@ class RxAggregate:
                     continue
                 if len(out) >= limit:
                     break
-                out.append({'call': call, 'port': p, 'last_level': e.last_level, 'last_fec': e.last_fec})
+                out.append({'call': call, 'port': p, 'last_level': e.last_level, 'last_fec': e.last_fec,
+                            'dec': dec_pct(e.dec)})          # PRIO 162: the stage of the MH cell
             return self.version, out
+
+    def take_days(self) -> list:
+        """ PRIO 162 (spec 5.1): [(call, port, part)] of the entries changed since the last call, for the MH
+            (MHList.put_rxq -> apply_rxq). part = {'ts', 'last', 'fec', 'dec', 'sid', 'days': [DAY, ...]}: the days
+            of this run, whole (each call hands the running day again, apply_rxq replaces it). A day before today
+            goes out once more and is then dropped here. """
+        today = date.fromtimestamp(self._clock()).toordinal()
+        out = []
+        with self._lock:
+            for (call, port), e in self._entries.items():
+                if not e.dirty:
+                    continue
+                days = [day_value(tag, d[0], d[1], d[2]) for tag, d in sorted(e.days.items())]
+                out.append((call, port, {'ts': e.last, 'last': e.last_level, 'fec': e.last_fec,
+                                         'dec': dec_pct(e.dec), 'sid': self.sid, 'days': days}))
+                e.dirty = False
+                for tag in [t for t in e.days if t < today]:
+                    del e.days[tag]
+        return out
 
     def take_new(self, final: bool = False) -> list:
         """ samples of finished minutes not handed out yet, per entry: [(call, port, {kind: [(ts, value), ...]})].
@@ -321,6 +401,75 @@ class RxAggregate:
     def __len__(self):
         with self._lock:
             return len(self._entries)
+
+
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _day_ok(day) -> bool:
+    return isinstance(day, (list, tuple)) and len(day) == len(DAY) and all(_int(v) and v >= 0 for v in day)
+
+
+def _merge_day(a, b) -> list:
+    """ a day of an earlier run (a) and of this run (b): frames and counts add up; the median is the mean of both
+        medians weighted by frames (the single frames are not kept - spec 5.1) """
+    if a is None:
+        return list(b)
+    n = a[4] + b[4]
+    med = int(round((a[1] * a[4] + b[1] * b[4]) / n)) if n else b[1]
+    return [b[0], med, min(a[2], b[2]) if a[4] and b[4] else (a[2] if a[4] else b[2]),
+            max(a[3], b[3]), n, a[5] + b[5], a[6] + b[6]]
+
+
+def keep_days(value) -> int:
+    """ parm_rxq_days within RXQ_DAYS_RANGE; anything else the factory value RXQ_DAYS """
+    if not _int(value) or not RXQ_DAYS_RANGE[0] <= value <= RXQ_DAYS_RANGE[1]:
+        return RXQ_DAYS
+    return value
+
+
+def apply_rxq(stored, part, days: int = RXQ_DAYS, now: Optional[float] = None) -> Optional[dict]:
+    """ PRIO 162 (spec 5.1): the MH value 'rxq' of an entry with a part of RxAggregate.take_days() - pure, for
+        MHList.put_rxq (DEV-Core) under its lock. Never raises; a broken stored value starts anew, a broken part
+        leaves stored as it is (None stays None).
+        rxq = {'ts', 'last', 'fec', 'dec', 'days': [DAY, ...] oldest first, at most `days` days back,
+               'sid': run of the last part, 'base': {tag: DAY} the days before that run (only days the run has)}.
+        A part of the same run replaces its days (they are whole for the run); a new run (PoPT restarted on the
+        same day) keeps the stored day as base and adds its own (_merge_day). """
+    try:
+        return _apply_rxq(stored, part, keep_days(days), time.time() if now is None else now)
+    except Exception as ex:     # noqa: data from a pickle file - never into the MH save
+        logger.error(f'rx quality: MH value not merged: {ex!r}')
+        return stored if isinstance(stored, dict) else None
+
+
+def _apply_rxq(stored, part, days, now):
+    if not isinstance(part, dict) or not isinstance(part.get('days'), list):
+        return stored if isinstance(stored, dict) else None
+    new_days = [list(d) for d in part['days'] if _day_ok(d)]
+    old = stored if isinstance(stored, dict) else {}
+    have = {d[0]: list(d) for d in old.get('days') or () if _day_ok(d)}
+    base = {t: list(d) for t, d in (old.get('base') or {}).items() if _int(t) and _day_ok(d)} \
+        if isinstance(old.get('base'), dict) else {}
+    sid = str(part.get('sid') or '')
+    if sid != old.get('sid'):
+        base = {d[0]: have[d[0]] for d in new_days if d[0] in have}     # a new run: what was there before it
+    for d in new_days:
+        have[d[0]] = _merge_day(base.get(d[0]), d)
+    first = date.fromtimestamp(now).toordinal() - days + 1
+    out = {'ts': old.get('ts'), 'last': old.get('last'), 'fec': old.get('fec'), 'dec': old.get('dec'),
+           'days': [have[t] for t in sorted(have) if t >= first], 'sid': sid,
+           'base': {t: d for t, d in base.items() if t >= first}}
+    ts = part.get('ts')
+    if isinstance(ts, (int, float)) and not isinstance(ts, bool) and \
+            not (isinstance(out['ts'], (int, float)) and out['ts'] > ts):
+        last, fec, dec = part.get('last'), part.get('fec'), part.get('dec')
+        out.update(ts=float(ts),
+                   last=last if _int(last) and LEVEL_RANGE[0] <= last <= LEVEL_RANGE[1] else None,
+                   fec=fec if fec in (FEC_PLAIN, FEC_FX25, FEC_IL2P) else None,
+                   dec=dec if _int(dec) and 0 <= dec <= 100 else None)
+    return out
 
 
 def port_for(port_cfgs: dict, instance: str, channel: int):

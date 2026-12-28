@@ -62,8 +62,8 @@ class Cells(unittest.TestCase):
             self.add(f'MD2X{i:02d}', port=1 + i % 2)
         self.assertTrue(all(c['port'] == 2 for c in self.agg.cells(2, 500)[1]))
         self.assertEqual(len(self.agg.cells(None, 7)[1]), 7)
-        self.assertEqual(set(self.agg.cells(None, 500)[1][0]), {'call', 'port', 'last_level', 'last_fec'},
-                         'only these fields')
+        self.assertEqual(set(self.agg.cells(None, 500)[1][0]), {'call', 'port', 'last_level', 'last_fec', 'dec'},
+                         'only these fields')       # 'dec': decoder share for the MH stage (PRIO 162 S1)
 
     def test_query_since(self):
         svc = mock.Mock(aggregate=self.agg)
