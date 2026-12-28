@@ -320,9 +320,16 @@ class TestToken(Env):
         self.assertEqual(len(self.sec.audits('logout')), 1)
 
     def test_control_connection_closed_ends(self):
+        self.api = self.make_api(resume_s=0)     # TB-FG-2: without resume (tests/test_gui_net_resume_tbfg2.py: with)
         a = self.ok_login()
         self.api.conn_closed(C1)
         self.assertIsNone(registry(self.core).get(a['client_id']))
+        self.assertEqual(self.req('query', a['token'], {'name': 'channels'})[0], 401)
+
+    def test_control_connection_closed_detaches(self):
+        a = self.ok_login()                     # TB-FG-2: the login waits RESUME_S for its client, takes nothing
+        self.api.conn_closed(C1)
+        self.assertIsNotNone(registry(self.core).get(a['client_id']))
         self.assertEqual(self.req('query', a['token'], {'name': 'channels'})[0], 401)
 
     def test_event_connection_closed_keeps_the_token(self):
@@ -449,7 +456,7 @@ class TestWays(Env):
     def test_snapshot_with_version(self):
         status, b = self.req('query', self.t, {'name': 'channels'})
         self.assertEqual(status, 200)
-        self.assertEqual(set(b), {'ok', 'value', 'version'})
+        self.assertEqual(set(b), {'ok', 'value', 'version', 'secret'})
 
     def test_local_only_query_refused(self):
         status, b = self.req('query', self.t, {'name': 'channel_states'})

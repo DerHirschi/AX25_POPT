@@ -372,6 +372,7 @@ class TestLost(Base):
         c, events, _ = self.logged_in()
         got = []
         c._calls.new('call#x', lambda *a: got.append(a), None, float('inf'))     # a sent command, no end yet
+        c._resume = ''          # TB-FG-2: without a resume secret the login is lost as before
         c._ctl.close()
         with self.assertRaises(ConnectionError):
             c.query('channels')
@@ -391,6 +392,7 @@ class TestLost(Base):
 
     def test_relogin_after_lost(self):
         c, events, _ = self.logged_in()
+        c._resume = ''          # TB-FG-2: without a resume secret
         c._ctl.close()
         with self.assertRaises(ConnectionError):
             c.query('channels')

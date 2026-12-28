@@ -5216,7 +5216,7 @@ STR_TABLE = {
     'fwd_autoPath_help': (
         ('0  = deaktiviert\n'
          '1  = am aktuellsten\n'
-         '2  = am besten (geringe Sprünge)'),
+         '2  = am besten (wenige Hops)'),
         ('0 = disabled\n'
          '1 = most recent\n'
          '2 = best (lowes hops)'),
@@ -6750,7 +6750,7 @@ STR_TABLE = {
         'Годин тому',
     ),
     'port_stat_tbl_frame': (
-        'Rahmen',
+        'Frame',
         'Frame',
         'Raam',
         'Trame',
@@ -6810,7 +6810,7 @@ STR_TABLE = {
         '%Байти',
     ),
     'port_stat_tbl_avg': (
-        'Ø/Rahmen',
+        'Ø/Frame',
         'Ø/Frame',
         'Ø/Raam',
         'Ø/Trame',

@@ -1,0 +1,54 @@
+# PoPT CLI-Hilfe (general_settings, de) - Zeilen <= 79, s. data/help/README.txt
+@short Allgemeine Einstellungen: Log, Einheiten, Statistik, Web, APRS-Server
+@see SYSWEB, MQTT, STATUSREPORT, APRS_SETTINGS
+Einstellungen ohne eigenes Thema, Werkswert in Klammern.
+Log und Beenden:
+ Logdateien aufbewahren (30 Tage, 1-3650): ältere Logdateien werden
+   gelöscht. Größe einer Logdatei (20 MB, 1-1000): dann beginnt eine neue.
+ Befehls-Log (ein): schreibt die Befehle der Nutzer nach cmd<datum>.log.
+ Abstand Stations-Dump (60 min, 5-1440): wie oft der Stations-Dump
+   geschrieben wird.
+ Beenden: Zeit zum Trennen (10 s, 0-120): Beim Beenden werden alle Links
+   erst sauber getrennt, nach dieser Zeit hart; 0 = gleich hart.
+Gästebuch:
+ Abstand je Rufzeichen (10 min, 0 = ohne Grenze) und Einträge je
+   Rufzeichen und Tag (5, 0-1000, 0 = ohne Grenze).
+Einheiten:
+ Einheitensystem (metrisch oder imperial) und Windgeschwindigkeit (leer =
+   nach Einheitensystem, sonst km/h, mph, m/s oder kn).
+Statistik:
+ Port zählt als (automatisch, Funk oder IP; je Port): für die Statistik
+   (Funk- und IP-Summen des Statusberichts) und die Werks-Sendegrenze der
+   BBS. Automatisch: KISS, seriell, Direwolf, Kernel, AGWPE und Mesh sind
+   Funk, AXIP, Telnet und alles andere IP. Ein KISS-TCP- oder Kernel-Port,
+   der in Wahrheit eine IP-Verbindung ist, hier auf IP stellen.
+ Minutenwerte aufbewahren (Tage, 0 = immer) (30): ältere Minutenwerte
+   werden zu Stunden verdichtet. Stundenwerte aufbewahren (Tage, 0 =
+   immer) (400): ältere Stundenwerte werden zu Tagen verdichtet.
+Benachrichtigungen:
+ Gleiche Meldungen zusammenfassen (60 s, 5-3600): gleiche Meldungen in
+   dieser Zeit werden eine Meldung mit Zahl.
+ Chat-IDs (Telegram): Chats, die Meldungen bekommen und /status fragen
+   dürfen, mit Kommas getrennt; Gruppen sind negativ. Ein Import der
+   Konfiguration behält die eigenen.
+ MQTT, TLS (aus): verschlüsselt; das Zertifikat des Brokers wird immer
+   samt Namen geprüft. Ohne TLS gehen Passwort und Daten im Klartext durchs
+   Netz (HELP MQTT).
+APRS-Server (für eigene APRS-Programme):
+ APRS-Server an (aus): Eigene APRS-Programme verbinden sich mit PoPT statt
+   mit dem APRS-IS. Sie lesen nur; nichts geht auf Funk oder ins APRS-IS.
+ Höchstzahl Programme (4, 1-16). APRS-IS-Empfang weitergeben (aus): auch
+   das, was PoPT vom eigenen APRS-IS bekommt.
+Web:
+ System-Web, Aktionen erlauben (aus): Der Sysop darf über die Seite
+   handeln (etwa eine Sperre aufheben, einen Login entsperren, eine Mail
+   freigeben), nicht nur lesen; jede Aktion mit Rolle, Bremse, Prüfung und
+   Audit, nur von diesem Rechner. Nur hier am Rechner umschaltbar.
+ BBS-Web, Karte: Zeitfenster (120 min, 15-1440): Die APRS-Karte zeigt, was
+   so lange gehört wurde.
+ BBS-Web, Karte: Hintergrund (aus = nur Maidenhead-Gitter): gespeicherte
+   Kacheln der GUI-Karte; holen (der PoPT-Rechner lädt fehlende Kacheln
+   vom Kachelserver, der dann die IP und das Gebiet sieht; erst nach
+   Rückfrage); eigener Ordner data/map_tiles_web/<z>/<x>/<y>.png oder eine
+   MBTiles-Datei data/map_tiles_web.mbtiles. Bei Ordner und Datei lädt
+   PoPT nichts herunter.

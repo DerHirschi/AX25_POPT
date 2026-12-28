@@ -51,7 +51,7 @@ STR_TABLE_QSOMENU = {
         'Synchronizovat User-DB', 'Synchronizuj User-DB', 'Sincronizar User-DB', 'Sincronizza User-DB',
         'Синхронизировать User-DB', 'Синхронізувати User-DB', 'Sincronizar User-DB'),
     'call_unproven_tip': (
-        'Rufzeichen, Name und Typ stammen aus der Knoten-Antwort und sind unbestätigt',
+        'Rufzeichen, Name und Typ stammen aus der Node-Antwort und sind unbestätigt',
         'Call, name and type come from the node answer and are not confirmed',
         'Roepnaam, naam en type komen uit het antwoord van de node en zijn onbevestigd',
         'Indicatif, nom et type proviennent de la réponse du nœud et ne sont pas confirmés',
@@ -62,6 +62,31 @@ STR_TABLE_QSOMENU = {
         'Позывной, имя и тип взяты из ответа узла и не подтверждены',
         'Позивний, ім’я і тип узято з відповіді вузла, вони не підтверджені',
         'Indicativo, nombre y tipo vienen de la respuesta del nodo y no están confirmados'),
+    # PRIO 113 (R75): the converse mark 'C' of a channel button (gui/guiMain/frames/guiMain_ChBtnFrame.py)
+    'conv_mark_tip_detected': (
+        'Converse: Die Gegenstelle hat dich in ihren Converse geschaltet (erkannt am Text)',
+        'Converse: the remote station has put you into its converse (recognised from the text)',
+        'Converse: het tegenstation heeft je in zijn converse gezet (herkend aan de tekst)',
+        'Converse : la station distante vous a mis dans son converse (reconnu au texte)',
+        'Converse: protistanice vás přepnula do svého converse (poznáno podle textu)',
+        'Converse: stacja zdalna przełączyła cię do swojego converse (rozpoznano po tekście)',
+        'Converse: a estação remota colocou-te no seu converse (reconhecido pelo texto)',
+        'Converse: la stazione remota ti ha messo nel suo converse (riconosciuto dal testo)',
+        'Converse: удалённая станция перевела тебя в свой converse (распознано по тексту)',
+        'Converse: віддалена станція перевела тебе у свій converse (розпізнано за текстом)',
+        'Converse: la estación remota te ha puesto en su converse (reconocido por el texto)'),
+    'conv_mark_tip_here': (
+        'Converse: Die Gegenstelle ist in deinem Converse',
+        'Converse: the remote station is in your converse',
+        'Converse: het tegenstation is in jouw converse',
+        'Converse : la station distante est dans votre converse',
+        'Converse: protistanice je ve vašem converse',
+        'Converse: stacja zdalna jest w twoim converse',
+        'Converse: a estação remota está no teu converse',
+        'Converse: la stazione remota è nel tuo converse',
+        'Converse: удалённая станция в твоём converse',
+        'Converse: віддалена станція у твоєму converse',
+        'Converse: la estación remota está en tu converse'),
     # KOORDINATION R72: the QSO state field of the status bar (guiMain_ConnStatusFrame, gui/guiMain/frames/qso_state)
     'qso_state_tip': (
         'S = Sysop-Rechte, L = Link-Halter an, R = RNR (nicht empfangsbereit),\n'
@@ -170,7 +195,7 @@ STR_TABLE_QSOMENU = {
         'La estación no permite conexiones desde la GUI remota (sistema remoto apagado).'),
     # PRIO 111 (gui/guiMain/frames/guiMain_MonFrame.py redraw_history): the first line of a redrawn monitor
     'mon_hist_redrawn': (
-        'Monitor neu gefiltert: {} von {} Rahmen des Verlaufs.',
+        'Monitor neu gefiltert: {} von {} Frames des Verlaufs.',
         'Monitor filtered anew: {} of {} frames of the history.',
         'Monitor opnieuw gefilterd: {} van {} frames van de geschiedenis.',
         'Moniteur refiltré : {} de {} trames de l’historique.',
@@ -182,7 +207,7 @@ STR_TABLE_QSOMENU = {
         'Монітор відфільтровано заново: {} з {} кадрів історії.',
         'Monitor filtrado de nuevo: {} de {} tramas del historial.'),
     'mon_hist_older_gone': (
-        '(Ältere Rahmen sind nicht mehr im Speicher.)',
+        '(Ältere Frames sind nicht mehr im Speicher.)',
         '(Older frames are no longer in memory.)',
         '(Oudere frames zijn niet meer in het geheugen.)',
         '(Les trames plus anciennes ne sont plus en mémoire.)',
@@ -460,4 +485,30 @@ STR_TABLE_QSOMENU = {
         'Завершить удалённый сеанс',
         'Завершити віддалений сеанс',
         'Terminar la sesión remota'),
+    # N200 KANN (DEV-Core): started with --start-blocked a restart starts the station blocked again, never the
+    # start choice - the switch to a remote session says so instead of ending in a blocked local start
+    'rcon_switch_blocked': (
+        'PoPT wurde mit --start-blocked gestartet: Ein Neustart startet die Station wieder lokal und gesperrt, '
+        'ohne Startauswahl. Eine Fernsitzung bitte mit PoPT --remote oder von einem anderen Rechner starten.',
+        'PoPT was started with --start-blocked: a restart starts the station again locally and blocked, '
+        'without the start choice. Please start a remote session with PoPT --remote or from another computer.',
+        'PoPT is gestart met --start-blocked: een herstart start het station weer lokaal en geblokkeerd, '
+        'zonder startkeuze. Start een sessie op afstand met PoPT --remote of vanaf een andere computer.',
+        'PoPT a été lancé avec --start-blocked : un redémarrage relance la station en local et bloquée, '
+        'sans choix de démarrage. Démarrez une session distante avec PoPT --remote ou depuis un autre '
+        'ordinateur.',
+        'PoPT byl spuštěn s --start-blocked: restart spustí stanici znovu místně a zablokovanou, bez volby '
+        'startu. Vzdálenou relaci spusťte pomocí PoPT --remote nebo z jiného počítače.',
+        'PoPT uruchomiono z --start-blocked: restart uruchomi stację znowu lokalnie i zablokowaną, bez wyboru '
+        'startu. Sesję zdalną uruchom przez PoPT --remote albo z innego komputera.',
+        'O PoPT foi iniciado com --start-blocked: um reinício inicia a estação de novo localmente e bloqueada, '
+        'sem a escolha de arranque. Inicie uma sessão remota com PoPT --remote ou a partir de outro computador.',
+        'PoPT è stato avviato con --start-blocked: un riavvio avvia di nuovo la stazione in locale e bloccata, '
+        'senza la scelta di avvio. Avvia una sessione remota con PoPT --remote o da un altro computer.',
+        'PoPT запущен с --start-blocked: перезапуск снова запустит станцию локально и заблокированной, без '
+        'выбора запуска. Удалённый сеанс запускайте через PoPT --remote или с другого компьютера.',
+        'PoPT запущено з --start-blocked: перезапуск знову запустить станцію локально й заблокованою, без '
+        'вибору запуску. Віддалений сеанс запускайте через PoPT --remote або з іншого компʼютера.',
+        'PoPT se inició con --start-blocked: un reinicio vuelve a iniciar la estación en local y bloqueada, '
+        'sin la elección de inicio. Inicie una sesión remota con PoPT --remote o desde otro ordenador.'),
 }

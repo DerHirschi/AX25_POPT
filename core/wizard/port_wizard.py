@@ -833,8 +833,11 @@ def apply(state: dict, ctx=None) -> list:
         inst, errors = dw_instance(state, port_cfg, check_files=ctx.get('check_files', True))
         if errors:
             return results + [ApplyResult(False, 'wz_res_pw_dw_fail', ('; '.join(errors),))]
-        from core.ext_process.direwolf_setup import store_port_instance
-        store_port_instance(cfg, inst)
+        from core.ext_process.direwolf_setup import InstanceRefused, store_port_instance
+        try:
+            store_port_instance(cfg, inst)
+        except InstanceRefused as ex:      # R77: nothing stored, no port without its instance
+            return results + [ApplyResult(False, 'wz_res_pw_dw_fail', (str(ex),))]
         cfg.request_save()
         results.append(ApplyResult(True, 'wz_res_pw_dw_saved', (inst['name'],)))
     if not cfg.set_port_CFG_fm_id(port_id, port_cfg):

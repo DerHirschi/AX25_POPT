@@ -102,6 +102,26 @@ def reason_text(get, key: str, arg: str = '') -> str:
     return text
 
 
+def reason_help(get, key: str, arg: str = '') -> str:
+    """ PRIO 119 (a): the reason in plain text, the way to the release and, where there is one, to the switch or
+        rule (bbs_hold_l_*); '' for no key. The names of tab, switch and menu item come from the string table """
+    key = str(key or '')
+    if not key:
+        return ''
+    try:
+        if key == REASON_RULE:
+            text = get('bbs_hold_l_rule').format(arg or '?', get('reject_settings'))
+        elif key == 'passive_pn':
+            text = get('bbs_hold_l_passive_pn').format(get('bbs_pf_hold'), get('passive_fwd_settings'))
+        elif key == 'no_crc':
+            text = get('bbs_hold_l_no_crc')
+        else:
+            text = get('bbs_hold_l_old')
+        return text + '\n' + get('bbs_hold_l_release').format(get('mc_a_release'))
+    except (KeyError, IndexError, ValueError):
+        return ''
+
+
 def row_values(entry: dict, get) -> tuple:
     """ one held mail of BBSHold.list() -> the values of the tree (nr, typ, from, to, subject, size, reason, time) """
     return (entry.get('nr', ''), entry.get('typ', ''), entry.get('frm', ''), entry.get('to', ''),

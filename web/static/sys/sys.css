@@ -24,6 +24,8 @@ header .call { font: 600 14px ui-monospace, monospace; padding: .1rem .45rem; bo
 .sview { min-height: 0; padding: 0 1.1rem .9rem; display: grid; gap: .9rem; }
 .sview.one { grid-template-rows: minmax(0, 1fr); }
 .sview.ov { grid-template-rows: auto minmax(0, 1fr); }
+/* W1 (PRIO 100): the facade view stacks one card per query and scrolls as a whole */
+.sview.ui { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; overflow-y: auto; }
 .sview.acc { grid-template-rows: auto minmax(0, 1fr); }
 .sview.acc .notice[hidden] + .card { grid-row: 1 / 3; }
 .tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .7rem; }

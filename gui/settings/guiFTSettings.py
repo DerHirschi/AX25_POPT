@@ -6,7 +6,7 @@ Three sub-tabs: receive, protocols and general, file area. Logic and limits in g
 switch is log_cfg['ft_log'] (DEV-Logs); it is read again when saving, so the general tab keeps its keys.
 """
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from cfg.ft_cfg import FT_CFG_LOCK, RANGES
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
@@ -60,7 +60,8 @@ class FTSettings(SettingsTab):
         value = self._form[key]
         if typ == 'bool':
             var = tk.BooleanVar(self, value=value)
-            box = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hint)
+            command = (lambda k=key: self._warn_on(k)) if key in fm.WARN_ON else self._update_hint
+            box = ttk.Checkbutton(frame, text=label, variable=var, command=command)
             box.grid(row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
             tip = get_strTab('ft_tip_' + key, self._lang, warning=False)
             if tip != 'ft_tip_' + key:          # R74 H6: a switch with a tooltip text has its tooltip
@@ -117,6 +118,19 @@ class FTSettings(SettingsTab):
             return
         if path:
             self._vars[key].set(path)
+
+    def _warn_on(self, key):
+        """ F1: switched on only after the warning was read and taken """
+        var = self._vars.get(key)
+        if var is not None and var.get():
+            try:
+                ok = messagebox.askokcancel(self._get(fm.label_key(key)), self._get(fm.WARN_ON[key]),
+                                            icon='warning', parent=self)
+            except tk.TclError:
+                ok = False
+            if not ok:
+                var.set(False)
+        self._update_hint()
 
     def _form_now(self) -> dict:
         form = {}

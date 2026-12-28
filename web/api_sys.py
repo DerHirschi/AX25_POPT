@@ -15,11 +15,14 @@ web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request 
 most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
 Every role of GUI_ROLES may read in stage A, except sections with a least role (rights: admin) and BBS parts
 with a higher role in the ROLES table of DEV-BBS (403 'role'); nothing here writes.
+W1 (PRIO 100, web/sys_bridge.py): /api/ui/query, /api/ui/events, /api/ui/views read through the facade of the remote
+GUI (core/ui_port GuiApi, origin net); the login logs in there too, logout and a new login end that login.
 Stage B (web/sys_actions.py): POST /api/act/<name> only for registered actions and with the GUI switch
 web.sys.sys_actions (B2: bbs_hold_release, admin). /api/me lists the actions the role may use now.
 """
 import time
 
+from cfg.logger_config import logger
 from core.security.remote_lock import is_remote_locked, lock_generation, refused as remote_lock_refused
 from web.api_bbs import _field, _pw_fingerprint
 from web.app import error_response, json_response
@@ -34,6 +37,8 @@ ROLE_SYSOP = 'sysop'
 
 
 class SysApi:
+    bridge = None       # W1 (PRIO 100): set by install_bridge; the login and logout run without it too
+
     def __init__(self, listener, accounts=None, facade=None):
         self.listener = listener
         self.accounts = accounts or SysAccounts()
@@ -56,6 +61,13 @@ class SysApi:
         # stage B (sketch §4, §10): the frame for actions - routes only for registered actions, all off by default
         from web.sys_actions import install_actions
         self.actions = install_actions(self)
+        # W1 (PRIO 100): the bridge to the facade of the remote GUI (web/sys_bridge.py)
+        from web.sys_bridge import install_bridge
+        try:
+            self.bridge = install_bridge(self, getattr(self.facade, 'core', None))
+        except Exception as ex:     # noqa: BLE001 - without the bridge System-Web runs on (/api/ui/ off), fail closed
+            logger.error(f'System-Web: facade bridge not installed ({ex.__class__.__name__}) - /api/ui/ is off')
+            self.bridge = None
 
     @staticmethod
     def _short_password(account, password) -> bool:
@@ -80,6 +92,9 @@ class SysApi:
             return error_response(503)
         if result != RESULT_OK:
             return error_response(401)
+        bridge = self.bridge                            # None: no bridge (a test, W1 not installed)
+        if bridge is not None:
+            bridge.close(req.session, req.ip)           # W1: the old session's facade login ends with it
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_SYSOP, req.ip)
         self.listener.security.audit('login', account.call, req.ip)
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
@@ -87,14 +102,18 @@ class SysApi:
         sess.data['rlock_gen'] = lock_generation()
         sess.data['auth_at'] = time.monotonic()        # the sudo window of stage B starts with the login (§10 4)
         short = self._short_password(account, password)
+        facade = bridge.open(sess, account.call, password, req.ip) if bridge is not None else False   # W1
         password = None
-        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf, 'pw_short': short},
+        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf, 'pw_short': short,
+                              'facade': facade},
                              headers=[self.listener.cookie_header(token)])
 
     def logout(self, req):
         sess = req.session
         if sess is not None and sess.user:
             self.listener.security.audit('logout', sess.user, req.ip)
+        if self.bridge is not None:
+            self.bridge.close(sess, req.ip)
         self.listener.sessions.drop(req.cookie)
         return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
 

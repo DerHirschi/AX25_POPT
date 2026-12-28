@@ -15,7 +15,8 @@ from cfg.logger_config import logger, prune_logs_at_start, setup_logging
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import (create_ext_process, dw_gpio_pins, shutdown_ext_process,
-                                         start_port_relink, start_rx_quality, stop_rx_quality)
+                                         start_port_relink, start_rx_quality, stop_rx_quality, start_timing_auto,
+                                         stop_timing_auto)
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -322,6 +323,8 @@ class PoPTCore(object):
         logger.info(f"PH: Port Init complete...")
         # Direwolf-Ports: reinit a port when its instance comes back (after the port init)
         self._ext_relink = start_port_relink(self._ext_process, self)
+        # P99 (2) step 2 (DEV-Direwolf): timing proposals applied automatically, only ports with it on (factory off)
+        start_timing_auto(self)
 
         #######################################################
         # Dual Port Init
@@ -635,6 +638,7 @@ class PoPTCore(object):
             logger.info("PH: Closing Pipes")
             step('pipes', self.pipe_manager.close_all)
         # Ports
+        step('timing automatic', stop_timing_auto)
         if getattr(self, 'port_manager', None) is not None:
             step('ports', self.port_manager.close_all_ports)
         # R49 (Testwache R48, AX25>USERDB-3): the peer_params writer after the ports, so the records of the links

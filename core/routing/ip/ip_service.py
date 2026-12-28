@@ -134,13 +134,20 @@ class IpService:
         the kernel, never the host's other networks (doc/protokolle/SERVER_NETROM_IP.md §4) """
         return any(entry['on'] for entry in self.cfg.get('servers', {}).values())
 
-    def kernel_server_ports(self) -> frozenset:
+    def kernel_server_ports(self, iface=None) -> frozenset:
         """ PRIO 105 (BBS>CORE-19 a, SECURITY-454 MUSS 1): the TCP ports of the servers switched on for the
         NET/ROM IP whose second listener listens right now - a switched-on port without a PoPT listener stays shut
-        (another program of the host could hold it) """
+        (another program of the host could hold it). FILETRANSFER>CORE-5 2 (F5): iface an AX.25 port (int, IP over
+        AX.25): only the servers with their switch 'ax25' on as well; NETROM or None: every switched-on one """
         from core.routing.ip import ip_servers
-        wanted = {entry['port'] for entry in self.cfg.get('servers', {}).values() if entry['on'] and entry['port']}
-        return frozenset(wanted & ip_servers.listening_ports())
+        from core.routing.ip.ip_config import ax25_way
+        ax25 = isinstance(iface, int) and not isinstance(iface, bool)
+        # one truth for the way (SECURITY>CORE-126 KANN 2): ip_config.ax25_way, as normalize_ip_cfg
+        names = {name for name, entry in self.cfg.get('servers', {}).items()
+                 if entry['on'] and entry['port'] and (not ax25 or ax25_way(name, entry))}
+        wanted = {self.cfg['servers'][name]['port'] for name in names}
+        # PRIO 145: and the data ports of such a server (passive FTP) while they and their owner listen
+        return frozenset(wanted & ip_servers.listening_ports()) | ip_servers.data_ports_listening(names)
 
     def forwarding_allowed(self, iface) -> bool:
         if iface == NETROM or iface == KERNEL:

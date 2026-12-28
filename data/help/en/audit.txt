@@ -8,5 +8,7 @@ ring (errors and warnings). ALL adds the info events, LOG shows only the log
 ring, EV only the events. A text after it filters. No addresses, passwords
 or e-mail addresses (cleaned like in the audit window). The list comes a
 moment later. Only after the SYS login.
+Routing events are named there e.g. Link down, Link up and RTT-Timeout (a
+NET/ROM link is gone, back, the round trip too long).
 Example:
   AUDIT 50 LOG timeout

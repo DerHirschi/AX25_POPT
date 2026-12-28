@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from bbs.mail_server import mail_auth
 from bbs.mail_server import newsfeed as nf
 from bbs.mail_server.maildrop import MaildropOff, dot_stuff
-from bbs.mail_server.mail_submit import RawLimits, Refused, article_heads, parse_message
+from bbs.mail_server.mail_submit import RawLimits, Refused, article_heads, article_refs, parse_message
 from bbs.mail_server.mail_net import is_local, norm_ip
 from bbs.mail_server.mail_tls import tls_context
 from bbs.mail_server.pop3_session import GARBAGE_KIND, MAX_ERRORS, MAX_LOGIN_FAILS, PASS_DELAY, USER_RE, Reply
@@ -34,6 +34,7 @@ GREETING = b'201 PoPT NNTP ready, posting not permitted\r\n'
 GREETING_POST = b'200 PoPT NNTP ready, posting allowed\r\n'
 POST_LINE_MAX = 1000                # bytes incl. CRLF of an article line (RFC 5322 2.1.1); commands keep 512
 E_POST_TLS = '440 posting only with TLS or from this computer'
+REFUSED_TEXT_MAX = 200             # the text of a refusal in '441 posting failed: ...' (a line stays < 512)
 E_POST_RIGHT = '440 posting not permitted for this call'
 E_LOGIN = '481 authentication failed'
 E_AUTH_FIRST = '480 authentication required'
@@ -378,6 +379,8 @@ class NntpSession:
             self.ctx.sec.report(self.ip, 'cmd_denied', reason='group', call=self.call)
             return _reply('441 posting failed: exactly one offered newsgroup needed')
         sub = self.ctx.submitter
+        if not dist:
+            dist = self._reply_dist(data)       # R74: a reply goes into the distributor of the article it answers
         try:
             entry = sub.bulletin(self.call, grp.rubric, dist)
             subject, text = parse_message(data)
@@ -386,12 +389,26 @@ class NntpSession:
             logger.info(f'NNTP: POST of {self.call} to {grp.name} refused ({ref.status})')
             if ref.event:
                 self.ctx.sec.report(self.ip, 'cmd_denied', reason=ref.event, call=self.call)
-            return _reply(f'441 posting failed: {safe_text(ref.text, 60)}')
+            return _reply(f'441 posting failed: {safe_text(ref.text, REFUSED_TEXT_MAX)}')
         self.ctx.sec.audit('post', call=self.call, ip=self.ip, group=grp.name, to=entry.text, size=raw.size,
                            stored=stored)
         if not stored:
             return _reply('441 posting failed: refused by the box')
         return _reply('240 article received')          # in the group once the box stored it (group cache 60 s)
+
+    def _reply_dist(self, data: bytes) -> str:
+        """ R74 (bbs_nntp.md 10.2): without a Distribution header the distributor of the first answered article
+            of the own box (In-Reply-To, References from the last back), '' if none - then the sysop list """
+        for mid in article_refs(data):
+            bid = nf.parse_msgid(mid, self.feed.own_call)
+            if bid:
+                try:
+                    dist = self.feed.dist_of(bid)
+                except MaildropOff:
+                    return ''
+                if dist:
+                    return dist
+        return ''
 
     def _authinfo(self, rest: bytes) -> Reply:
         sub, _sep, value = rest.partition(b' ')

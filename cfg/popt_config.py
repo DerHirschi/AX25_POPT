@@ -1,6 +1,7 @@
 import copy
 import functools
 import glob
+import logging
 import os
 import pickle
 import re
@@ -21,6 +22,7 @@ from cfg.constant import VER, CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
     CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
     load_all_port_cfg_fm_file, save_all_port_cfg_to_file
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
@@ -38,7 +40,7 @@ from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.mail_srv_cfg import getNew_mail_srv_cfg, normalize_mail_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
-from cfg.ext_process_cfg import normalize_ext_process_cfg
+from cfg.ext_process_cfg import normalize_ext_process_cfg, refused_adevice
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
@@ -593,8 +595,17 @@ class Main_CFG:
 
     @_locked
     def set_ext_process_cfg(self, ext_process_cfg: list):
-        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
-        self._config['ext_process'] = normalize_ext_process_cfg(ext_process_cfg)
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. False (nothing stored):
+        an old audio value the R77 check refuses that is not the stored one (refused_adevice, SECURITY>DIREWOLF-31:
+        never replaced silently) - cfg.set reports it as invalid """
+        new = normalize_ext_process_cfg(ext_process_cfg)
+        refused = refused_adevice(new, normalize_ext_process_cfg(self._config.get('ext_process', [])))
+        if refused:
+            log_throttled(logger, logging.WARNING, 'ext_process_adevice_refused',
+                          f"Config: ext_process not stored - audio device of {len(refused)} instance(s) does not "
+                          f"pass the check (letters, digits, : , . _ - = per device); the stored values stay")
+            return False
+        self._config['ext_process'] = new
 
     # File transfer (DEV-FileTransfer; cfg/ft_cfg.py)
     def get_ft_cfg(self) -> dict:

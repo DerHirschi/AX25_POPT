@@ -28,6 +28,7 @@ from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
 from gui.popt_logo import logo_image, ICON_SIZE
 from gui.guiNewConnWin import trim_conn_history
+from gui.new_conn_model import clean_favs
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -177,6 +178,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #####################
         # Buffer
         self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
+        # PRIO 142 F3: the connect dialog's favourites (a list, at most 20, order by hand)
+        self.connect_favs           = list(POPT_CFG.load_guiPARM_main().get('gui_parm_connect_favs', []) or [])
         self._remote_mon_pack_buff  = RemoteMonBuffers()   # G3: bounded per UID and in UIDs
         #####################
         # GUI VARS
@@ -578,6 +581,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
         guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())
         guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
+        guiCfg['gui_parm_connect_favs']     = clean_favs(getattr(self, 'connect_favs', []))       # PRIO 142
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         gui_cfg_set(self, 'gui_main_parm', guiCfg)

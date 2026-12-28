@@ -272,3 +272,43 @@ CATEGORY_TR = {
          'pierden entonces. Activado de fábrica.'),
     ),
 }
+
+
+# PRIO 129 e: settings fields (label, help, choice texts), index 0..8 = language 2..10 as above; no entry -> EN
+FIELD_TR = {
+    'notify.status_report.interval': {
+        'label': ('Interval', 'Intervalle', 'Interval', 'Interwał', 'Intervalo', 'Intervallo', 'Интервал',
+                  'Інтервал', 'Intervalo'),
+        'help': (
+            'Maandelijks (standaard): op de 1e vanaf 03:00 voor de vorige maand. Wekelijks: maandag vanaf 03:00 voor '
+            'de vorige week (ISO-week, maandag tot zondag), tabellen in de tekst ingekort tot de eerste 5 regels.',
+            'Mensuel (par défaut) : le 1er à partir de 03:00 pour le mois précédent. Hebdomadaire : le lundi à partir '
+            'de 03:00 pour la semaine précédente (semaine ISO, lundi à dimanche), tableaux du texte réduits aux 5 '
+            'premières lignes.',
+            'Měsíčně (výchozí): 1. dne od 03:00 za předchozí měsíc. Týdně: v pondělí od 03:00 za předchozí týden '
+            '(týden ISO, pondělí až neděle), tabulky v textu zkráceny na prvních 5 řádků.',
+            'Co miesiąc (domyślnie): 1. dnia od 03:00 za poprzedni miesiąc. Co tydzień: w poniedziałek od 03:00 za '
+            'poprzedni tydzień (tydzień ISO, poniedziałek–niedziela), tabele w tekście skrócone do 5 pierwszych '
+            'wierszy.',
+            'Mensal (predefinido): no dia 1 a partir das 03:00 para o mês anterior. Semanal: à segunda-feira a partir '
+            'das 03:00 para a semana anterior (semana ISO, segunda a domingo), tabelas do texto reduzidas às 5 '
+            'primeiras linhas.',
+            'Mensile (predefinito): il 1° dalle 03:00 per il mese precedente. Settimanale: il lunedì dalle 03:00 per '
+            'la settimana precedente (settimana ISO, da lunedì a domenica), tabelle del testo ridotte alle prime 5 '
+            'righe.',
+            'Ежемесячно (по умолчанию): 1-го числа с 03:00 за прошлый месяц. Еженедельно: в понедельник с 03:00 за '
+            'прошлую неделю (неделя ISO, с понедельника по воскресенье), таблицы в тексте сокращены до первых 5 '
+            'строк.',
+            'Щомісяця (типово): 1-го числа з 03:00 за минулий місяць. Щотижня: у понеділок з 03:00 за минулий '
+            'тиждень (тиждень ISO, з понеділка по неділю), таблиці в тексті скорочено до перших 5 рядків.',
+            'Mensual (predeterminado): el día 1 desde las 03:00 para el mes anterior. Semanal: el lunes desde las '
+            '03:00 para la semana anterior (semana ISO, de lunes a domingo), tablas del texto reducidas a las 5 '
+            'primeras filas.'),
+        'choices': {
+            'monthly': ('maandelijks', 'mensuel', 'měsíčně', 'co miesiąc', 'mensal', 'mensile', 'ежемесячно',
+                        'щомісяця', 'mensual'),
+            'weekly': ('wekelijks', 'hebdomadaire', 'týdně', 'co tydzień', 'semanal', 'settimanale', 'еженедельно',
+                       'щотижня', 'semanal'),
+        },
+    },
+}

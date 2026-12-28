@@ -27,9 +27,11 @@ verbindt ze niet. Tot dan wordt het wachtwoord niet verstuurd.
 Opgeslagen verbindingen kiest men in het veld host; "Verwijderen …" verwijdert
 na een vraag de verbinding met vingerafdruk, bij de volgende verbinding wordt
 die opnieuw bevestigd.
-Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
-rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
-bedient het station, admin mag bijna alles zoals hier aan de computer.
+Aanmelden met roepnaam en sysop-wachtwoord (gebruikers-DB, tab "Remote
+rechten", kader "Sysop-toegang: externe GUI en systeem-web"; rol en wachtwoord
+daar gelden voor de externe GUI en het systeem-web tegelijk). De rol van de
+roepnaam geldt: viewer leest alleen, operator bedient het station, admin mag
+bijna alles zoals hier aan de computer.
 Melden meerdere personen zich aan met dezelfde roepnaam (bijv. een
 clubroepnaam, ook met verschillende SSID's), dan zijn ze voor de Fern-GUI één
 account. Ze zien en bedienen dezelfde eigen verbindingen en delen de grenzen:
@@ -71,6 +73,13 @@ Elke rol wijzigt het eigen wachtwoord op afstand met het oude wachtwoord; de
 andere logins van hetzelfde account eindigen dan.
 Deze schakelaar geeft de Linux-console via PRP-admin nooit vrij: die gaat
 alleen op de kerncomputer aan (HELP PRP SHELL).
+"Toegestane hostnamen" (Instellingen › Diensten › Fern-GUI): naam of adres van
+DIT station zoals in de client als host ingevoerd, bv. popt.home - niet het
+adres van de client. Wie mag aanmelden bepalen roepnaam en wachtwoord. Een
+regel zonder poort geldt voor de poort van de toegang. Een geweigerde naam
+schrijft het station in het log (adressen alleen gemaskeerd). De client noemt
+de reden van een weigering: naam niet toegestaan, zonder TLS alleen thuisnet,
+aanmelding geweigerd (wachtwoord, account of rem) of al te veel GUI's.
 @sub START
 Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
 afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),
@@ -87,3 +96,7 @@ na een waarschuwing gaat het station offline (poorten, verbindingen, digi,
 forward, bakens) en PoPT start opnieuw met de startkeuze. In het venster
 op afstand brengt "Sessie op afstand beëindigen en lokaal starten" het
 station terug. Het wachtwoord wordt nooit opgeslagen.
+Gestart met --start-blocked start ook een herstart het station lokaal
+en geblokkeerd; de wissel naar een sessie op afstand meldt dat en beëindigt
+het station niet. Schrijf opties volledig uit: --start alleen is
+dubbelzinnig (--start-blocked, --start-local), PoPT stopt dan met een fout.

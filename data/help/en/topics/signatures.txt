@@ -21,3 +21,12 @@ out. Drafts and templates are saved without the signature, the choice for
 them is kept. An older draft with the signature in its text gives it up.
 The sender is an own call, not the one of the box: first one with its own
 signature, else the sender used last.
+Quote at most (lines) (20, 1-200): this many lines of the mail go into
+the quote; each line goes on air.
+Footer of the box (BBS settings, all on by default):
+ Add the footer: every mail of the box gets a short block with the
+   software and its version. Full version: off = the main version only
+   (e.g. 2.127). Machine line: a line other programs can read. On
+   bulletins too: the footer on bulletins too.
+ Extra line (empty): one line of the sysop, printable characters, at most
+   79; an invalid one is left out.

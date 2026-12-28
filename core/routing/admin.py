@@ -599,8 +599,9 @@ class RoutingAdmin:
                 kernel['dev'] = dev
         self._change_ip(fnc)
 
-    def ip_set_server(self, name: str, on: bool | None = None, port: int | None = None):
-        """ PRIO 105: a server on the NET/ROM IP (ip_config.SERVER_NAMES, telnet.<port id>); never web.gui / web.sys """
+    def ip_set_server(self, name: str, on: bool | None = None, port: int | None = None, ax25: bool | None = None):
+        """ PRIO 105: a server on the NET/ROM IP (ip_config.SERVER_NAMES, telnet.<port id>); never web.gui / web.sys.
+        ax25 (FILETRANSFER>CORE-5, F5): also over IP over AX.25 """
         from core.routing.ip.ip_config import server_name_ok
         if not server_name_ok(name):
             raise AdminError(f'unknown server {name}')
@@ -614,6 +615,8 @@ class RoutingAdmin:
                 entry['on'] = bool(on)
             if port is not None:
                 entry['port'] = int(port)
+            if ax25 is not None:
+                entry['ax25'] = bool(ax25)
             servers[name] = entry
         self._change_ip(fnc)
 

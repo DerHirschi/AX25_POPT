@@ -90,8 +90,8 @@ _DE_EN = {
     # PRIO 9 E12: CQ in the node CLI
     'cli_cq_sent': ('CQ gesendet auf Port {}.', 'CQ sent on port {}.'),
     'cli_cq_wait': ('Dein nächster CQ geht in {} min.', 'Your next CQ is possible in {} min.'),
-    'cli_cq_busy': ('Zu viele CQ auf diesem Knoten, wieder in {} min.', 'Too many CQ on this node, again in {} min.'),
-    'cli_cq_no_port': ('CQ geht nur über eine direkte Funkverbindung zu diesem Knoten.',
+    'cli_cq_busy': ('Zu viele CQ auf diesem Node, wieder in {} min.', 'Too many CQ on this node, again in {} min.'),
+    'cli_cq_no_port': ('CQ geht nur über eine direkte Funkverbindung zu diesem Node.',
                        'CQ works only over a direct radio link to this node.'),
     'cli_cq_guest': ('CQ geht erst nach dem Login.', 'CQ needs a login first.'),
     'cli_cq_long': ('Text zu lang, höchstens {} Zeichen.', 'Text too long, at most {} characters.'),
@@ -99,7 +99,7 @@ _DE_EN = {
     # R41 3a: C with a digi twice in the path (DEV-AX25 refuses it)
     'cli_dup_digi': ('Pfad abgelehnt: Digi {} steht doppelt im Weg.', 'Path refused: digi {} is in the path twice.'),
     'cli_c_bad_digi': ('Kein gültiger Digi oder Port: {}', 'Not a valid digi or port: {}'),
-    'cli_c_many_digis': ('Zu viele Digis: höchstens {} im Weg (mit diesem Knoten).',
+    'cli_c_many_digis': ('Zu viele Digis: höchstens {} im Weg (mit diesem Node).',
                          'Too many digis: at most {} in the path (this node included).'),
     'cli_dup_digi_any': ('Pfad abgelehnt: Ein Digi steht doppelt im Weg.',
                          'Path refused: a digi is in the path twice.'),

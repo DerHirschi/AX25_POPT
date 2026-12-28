@@ -50,8 +50,9 @@ from core.ui_port.call_book import RESULT_UNKNOWN, PendingCalls
 from core.ui_port.client import CALL_TICKET_BASE, UiClient
 from core.ui_port.clients import MAX_OPEN_ASYNC, MAX_OPEN_CALLS
 from core.ui_port.commands import CommandRefused
-from core.ui_port.jobs import JobFailed
-from core.ui_port.net import PROTOS
+from core.ui_port.jobs import JobFailed, lost_text
+from core.ui_port.net import PROTOS, assemble
+from core.ui_port.net.size_guard import is_query_job
 from core.ui_port.queries import QueryRefused, QueryTimeout
 
 PREFIX = '/gui/v1/'
@@ -67,7 +68,10 @@ HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the
 RECENT_DONE_MAX = 256                           # job_done seen before its request's answer bound the job ...
 RECENT_KEEP_S = 30.0                            # ... kept at most this long (a result is not held longer)
 PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
-STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
+STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
+RESUME_WAITS_S = (0.5, 1.0, 2.0, 3.0, 5.0)      # TB-FG-2: the waits between resume attempts ...
+RESUME_MARGIN_S = 5.0
+TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
           'listener_stop': 'remote_off'}
@@ -225,6 +229,9 @@ class _Conn:
             conn.sock.settimeout(timeout)
             conn.request(method, PREFIX + way, body=data, headers=headers)
             resp = conn.getresponse()
+            length = resp.getheader('Content-Length')
+            if length and length.strip().isdigit() and int(length) > ANSWER_MAX:
+                raise ValueError('answer too large')    # not read: the connection is built anew (§5.3, S4)
             raw = resp.read(ANSWER_MAX + 1)
             status = resp.status
             if resp.will_close:
@@ -235,6 +242,15 @@ class _Conn:
         if len(raw) > ANSWER_MAX:
             self.close()
             raise Lost(f'{NO_CONNECTION} (answer too large)')
+        if len(raw) > wire.MAX_TEXT_BYTES and self.http is not None and not way.startswith('events'):
+            # TW-P147-1: an answer read whole on a connection that stays open - only too large (an older core sends
+            # it so): the caller gets JobFailed with the reason, the connection stays. The event stream keeps the
+            # old way (Lost, heal): it cannot skip an answer
+            log_throttled(logger, logging.WARNING, ('ui_net_too_large', way.split('?')[0]),
+                          f"NetClient: answer to '{way.split('?')[0]}' too large ({len(raw)} bytes, at most "
+                          f"{wire.MAX_TEXT_BYTES}) - dropped, the connection stays")
+            return 413, {'error': 'JobFailed',
+                         'msg': f'result too large ({len(raw)} bytes, at most {wire.MAX_TEXT_BYTES})'}
         try:
             answer = wire.loads(raw.decode('utf-8')) if raw else {}
         except (ValueError, UnicodeDecodeError):
@@ -310,6 +326,7 @@ class NetClient(UiClient):
         self.client_id = ''
         self.remote_system = False
         self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
+        self.command_names = None               # PRIO 137: commands the core lets this login send (login answer)
         self.state = 'closed'
         self.why = ''
         self._since = time.time()
@@ -333,6 +350,12 @@ class NetClient(UiClient):
         self._call_keys = itertools.count(1)
         self._book = PendingCalls()
         self._closed = False
+        self._open_marks = {}                   # SECURITY>WEB-82: ticket of a marked query_async -> secret
+        self._resume = ''                       # TB-FG-2: the resume secret of the login - memory only, never logged
+        self._resume_s = 0.0
+        self.result_limit = assemble.CLIENT_LIMIT      # §5.3: the largest result taken in parts (<= 64 MiB)
+        self._part_bytes = None                         # the login's part size; None: the core sends no parts
+        self._assembling = threading.BoundedSemaphore(2)    # results put together at once (§5.3)
 
     # ------------------------------------------------------------------ properties
     @property
@@ -363,7 +386,9 @@ class NetClient(UiClient):
             self._gen += 1
             gen = self._gen
             self._call = call
+            self._resume, self._resume_s = '', 0.0
             self._set_state('connecting', '')
+        self._forget_recent()
         self._logout_quietly(old)
         if old:
             self._end_open()            # the tickets of the login before end here, as on a lost login
@@ -402,7 +427,7 @@ class NetClient(UiClient):
         except OSError as ex:
             return None, f'NoConnection: {type(ex).__name__}'
         body = {'call': call, 'password': password, 'proto': list(PROTOS), 'popt_ver': _own_version(),
-                'client': CLIENT_NAME}
+                'client': CLIENT_NAME, 'caps': [assemble.CAP]}
         try:
             with self._ctl_lock:
                 status, answer = ctl.request('POST', 'login', body)
@@ -424,7 +449,12 @@ class NetClient(UiClient):
             self.remote_system = answer.get('remote_system') is True
             names = answer.get('queries')
             self.query_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else None
+            names = answer.get('commands')
+            self.command_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) \
+                else None
             self._seq, self._versions = 0, {}
+            self._take_resume(answer)
+            self._take_parts(answer)
         try:
             self._attach(gen, answer.get('ticket'))
         except CertProblem as ex:
@@ -506,19 +536,109 @@ class NetClient(UiClient):
 
     # ------------------------------------------------------------------ queries
     def query(self, name: str, /, **args):
-        status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args})
+        gen = self._gen
+        status, answer = self._ctl_request(gen, 'query', {'name': name, 'args': args})
         if status != 200:
             raise self._refusal(answer, QueryRefused)
+        if 'transfer' in answer:
+            answer = dict(answer, value=self._pull(gen, name, answer))
         self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
             return int(answer['job_id'])
         return answer.get('value')
 
-    def query_reveal(self, name: str, /, **args):
-        status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args, 'reveal': True})
+    def query_marked(self, name: str, /, **args) -> tuple:
+        """ SECURITY>WEB-82: (value, secret) of a synchronous query - secret is True unless the station said False
+        (an older core without the mark: fail closed). The GUI never keeps a secret answer (ui_access) """
+        status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args})
         if status != 200:
             raise self._refusal(answer, QueryRefused)
+        secret = answer.get('secret') is not False
+        if not secret:
+            self._note_version(name, answer)
+        if 'job_id' in answer and 'value' not in answer:
+            return int(answer['job_id']), True
+        return answer.get('value'), secret
+
+    def query_reveal(self, name: str, /, **args):
+        gen = self._gen
+        status, answer = self._ctl_request(gen, 'query', {'name': name, 'args': args, 'reveal': True})
+        if status != 200:
+            raise self._refusal(answer, QueryRefused)
+        if 'transfer' in answer:
+            return self._pull(gen, name, answer)
         return answer.get('value')
+
+    # ------------------------------------------------------------------ §5.3 large results in parts
+    def _pull(self, gen, name, answer):
+        """ the value of a transfer answer (part 0 in it), pulled part by part on the control connection;
+            JobFailed 'transfer broken: ...' / 'transfer gone' (never a half result), Lost passes """
+        try:
+            return self._assemble(gen, answer.get('transfer'), answer.get('part'), answer.get('secret') is True)
+        except assemble.Broken as ex:
+            log_throttled(logger, logging.WARNING, ('ui_net_transfer', str(name)[:60]),
+                          f"NetClient: '{safe_text(str(name), 60)}' {ex}")
+            raise JobFailed(f'{name}: {ex}') from None
+
+    def _assemble(self, gen, meta, part0, secret):
+        tid = meta.get('id') if isinstance(meta, dict) else None
+        if not self._assembling.acquire(timeout=REQUEST_TIMEOUT_S):
+            self._cancel_transfer(gen, tid)
+            raise assemble.Broken('busy: two large results are being fetched')
+        try:
+            def fetch(n):
+                status, got = self._ctl_request(gen, 'part', {'transfer': tid, 'n': n})
+                if status == 410:
+                    raise assemble.Broken('transfer gone')
+                if status != 200:
+                    why = _error_text(got.get('error') or 'JobFailed', got.get('msg'))
+                    raise assemble.Broken(f'{assemble.BROKEN}: {why}')
+                return got
+            return assemble.assemble(meta, part0, fetch, self._part_bytes, min(self.result_limit,
+                                                                               assemble.CLIENT_LIMIT_MAX), secret)
+        finally:
+            self._assembling.release()
+            self._cancel_transfer(gen, tid)     # whole or broken: the core frees it now (idempotent)
+
+    def _pull_ticket(self, gen, ticket, name, answer):
+        try:
+            value = self._pull(gen, name, answer)
+        except JobFailed as ex:
+            self._tickets.answer(ticket, False, _error_text('JobFailed', str(ex)), None)
+            return
+        except Lost:
+            self._tickets.answer(ticket, False, NO_CONNECTION, None)
+            return
+        if not answer.get('secret'):
+            self._note_version(name, answer)
+        self._tickets.answer(ticket, True, '', value)
+
+    def _cancel_transfer(self, gen, tid):
+        if not isinstance(tid, str):
+            return
+        try:
+            self._ctl_request(gen, 'part', {'transfer': tid, 'cancel': True})
+        except Lost:
+            pass                # the login's end frees it in the core anyway
+
+    def _pull_job(self, gen, fields):
+        """ a job_done that announced a transfer: fetched in its own thread (never in the events thread), then
+            delivered as if it had come with its result. A query that fails gets ok False; a command ran -
+            ok stays, result_lost says why (PLAN-PROTOKOLL>CORE-2 M1) """
+        out = {k: v for k, v in fields.items() if k != 'transfer'}
+        try:
+            out['result'] = self._assemble(gen, fields.get('transfer'), None, fields.get('secret') is True)
+        except (assemble.Broken, Lost) as ex:
+            why = str(ex) if isinstance(ex, assemble.Broken) else NO_CONNECTION
+            log_throttled(logger, logging.WARNING, ('ui_net_transfer', 'job_done'), f'NetClient: job_done {why}')
+            if is_query_job(fields.get('name')):
+                out.update(ok=False, error=why, result=None)
+            else:
+                out.update(result=None, result_lost=why)
+        with self._lock:
+            if gen != self._gen:
+                return
+        self._take_event('job_done', out)
 
     def snapshot_version(self, name: str) -> int:
         return int(self._versions.get(name, 0))
@@ -530,25 +650,37 @@ class NetClient(UiClient):
         versions = self._versions
         return {n: int(versions[n]) for n in names if n in versions}
 
-    def query_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False) -> int:
+    def query_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False,
+                    marked: bool = False) -> int:
+        """ marked (SECURITY>WEB-82): done gets (value, secret) as its result - secret True unless the station said
+        False for this answer (a job answer, an older core: True, fail closed) """
         if not isinstance(reveal, bool):
             raise TypeError('reveal must be a bool')
+        if marked is True and done is not None:
+            done = self._marked_done(done)
         q = queries.QUERIES.get(name)
-        if q is None:
+        offered = self.query_names
+        if q is None and not (isinstance(offered, frozenset) and name in offered):
             log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
                           "NetClient: query_async '(unregistered)' refused: unknown query")
             return 0
         # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
-        # round must not let it run out), never shorter than one request
-        deadline = queries.SLOW_DEADLINE_S if q.slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
+        # round must not let it run out), never shorter than one request. PRIO 137: an area query this process does
+        # not know (only in the login's list) may be slow: the long deadline
+        slow = q.slow if q is not None else True
+        deadline = queries.SLOW_DEADLINE_S if slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
         ticket = self._tickets.new(name, done, owner, deadline)
         if not ticket:
-            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', q.name),
-                          f"NetClient: '{q.name}' refused: too many open queries")
+            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', name),
+                          f"NetClient: '{name}' refused: too many open queries")
             return 0
         body = {'name': name, 'args': dict(args or {}), 'async': True}
         if reveal:
             body['reveal'] = True
+        if marked is True and done is not None:
+            done.ticket = ticket
+            with self._lock:
+                self._open_marks[ticket] = True     # secret until the answer says False
         gen = self._gen
         self._ensure_sender()
         self._sendq.put(lambda: self._send_query(gen, ticket, name, body))
@@ -564,9 +696,17 @@ class NetClient(UiClient):
             self._tickets.answer(ticket, False, _error_text(answer.get('error') or 'QueryRefused',
                                                            answer.get('msg')), None)
             return
+        if 'transfer' in answer:      # the parts in their own thread: the sender goes on with other requests
+            threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer), daemon=True,
+                             name='NetClient-parts').start()
+            return
         if 'value' in answer:
             if not answer.get('secret'):
                 self._note_version(name, answer)
+            if answer.get('secret') is False:
+                with self._lock:
+                    if ticket in self._open_marks:
+                        self._open_marks[ticket] = False
             self._tickets.answer(ticket, True, '', answer.get('value'))
             return
         job_id = answer.get('job_id')
@@ -575,9 +715,20 @@ class NetClient(UiClient):
             return
         with self._jd_lock:
             self._tickets.bind_job(ticket, job_id)
-            early = self._recent.pop(job_id, None)
+            early = self._early(job_id)
         if early is not None:
             self._tickets.answer_job(job_id, *self._job_end(early[1]))
+
+    def _marked_done(self, done):
+        """ the done of a marked query_async: (value, secret); the mark of its ticket is read once """
+        client = self
+
+        def marked(ok, error, result):
+            with client._lock:
+                secret = client._open_marks.pop(getattr(marked, 'ticket', None), True)
+            done(ok, error, (result, secret) if ok else result)
+        marked.ticket = None
+        return marked
 
     # ------------------------------------------------------------------ commands
     def call(self, name: str, /, **args) -> int:
@@ -611,7 +762,7 @@ class NetClient(UiClient):
             return local
         with self._jd_lock:
             got = self._book.accepted(local, job_id)
-            early = self._recent.pop(job_id, None)
+            early = self._early(job_id)
         if early is not None:
             self._book.done(job_id)     # it ended already (the subscribers had its job_done): not open any more
         return got
@@ -619,7 +770,9 @@ class NetClient(UiClient):
     def call_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False) -> int:
         if not isinstance(reveal, bool):
             raise TypeError('reveal must be a bool')
-        if name not in commands.COMMANDS:
+        offered = self.command_names
+        if name not in commands.COMMANDS and not (isinstance(offered, frozenset) and name in offered):
+            # PRIO 137: an area command is in the login's list (this process has only the base table)
             log_throttled(logger, logging.WARNING, ('ui_call_async_refused', 'net', '(unregistered)'),
                           "NetClient: call_async '(unregistered)' refused: unknown command")
             return 0
@@ -655,7 +808,7 @@ class NetClient(UiClient):
             return
         with self._jd_lock:
             self._calls.bind_job(no, job_id)
-            early = self._recent.pop(job_id, None)
+            early = self._early(job_id)
         if early is not None:
             self._calls.answer_job(job_id, *self._job_end(early[1]))
 
@@ -746,7 +899,7 @@ class NetClient(UiClient):
             self._resync(gen, answer.get('seq'))
         for event in answer.get('events') or []:
             if isinstance(event, dict) and isinstance(event.get('kind'), str):
-                self._take_event(event['kind'], event.get('f') if isinstance(event.get('f'), dict) else {})
+                self._take_event(event['kind'], event.get('f') if isinstance(event.get('f'), dict) else {}, gen)
         with self._lock:
             if gen != self._gen:
                 return False
@@ -758,22 +911,30 @@ class NetClient(UiClient):
             return False
         return True
 
-    def _take_event(self, kind, fields):
+    def _take_event(self, kind, fields, gen=None):
+        """ gen: the login whose event connection read it (None: no check - callers of tests) """
         if kind == 'snapshot_changed':
             name, version = fields.get('name'), fields.get('version')
             if isinstance(name, str) and isinstance(version, int):
                 with self._lock:
                     if version > self._versions.get(name, 0):
                         self._versions[name] = version
+        if kind == 'job_done' and isinstance(fields.get('transfer'), dict):
+            gen = self._gen
+            threading.Thread(target=self._pull_job, args=(gen, fields), daemon=True,
+                             name='NetClient-parts').start()
+            return
         if kind == 'job_done':
             job_id = fields.get('id')
+            if gen is not None and gen != self._gen:
+                return      # P151-6: a job_done of an older login - its job ids may start at 1 again (core restart)
             with self._jd_lock:
                 if self._tickets.answer_job(job_id, *self._job_end(fields)) or \
                         self._calls.answer_job(job_id, *self._job_end(fields)):
                     return
                 if isinstance(job_id, int) and not isinstance(job_id, bool):
                     now = time.monotonic()
-                    self._recent[job_id] = (now, fields)
+                    self._recent[job_id] = (now, fields, self._gen if gen is None else gen)
                     while self._recent and (len(self._recent) > RECENT_DONE_MAX or
                                             next(iter(self._recent.values()))[0] < now - RECENT_KEEP_S):
                         self._recent.popitem(last=False)
@@ -783,7 +944,12 @@ class NetClient(UiClient):
 
     @staticmethod
     def _job_end(fields) -> tuple:
+        """ (ok, error, result) for done(); a command that ran but whose result did not arrive (result_lost,
+            §5.3 M1): done(True, 'ran, result not received: <why>', None) - never ok False (TW-R77-3) """
         ok = fields.get('ok') is True
+        lost = fields.get('result_lost')
+        if ok and lost:
+            return True, lost_text(safe_text(str(lost), 200)), None
         error = '' if ok else (_error_text('JobFailed', fields.get('error')) if fields.get('error') else 'JobFailed')
         return ok, error, fields.get('result') if ok else None
 
@@ -847,12 +1013,22 @@ class NetClient(UiClient):
             if sent_matters:
                 raise _NotSent(NO_CONNECTION)
             raise Lost(NO_CONNECTION)
+        # TB-FG-4 (R75): one request at a time on the control connection; while the sender thread's request hangs
+        # in a stall (up to REQUEST_TIMEOUT_S), a synchronous query of the Tk thread waited for the lock - the whole
+        # GUI stood. The main thread waits TK_LOCK_WAIT_S at most, then nothing is sent (the caller's 'no
+        # connection'; the login stays, nothing is resumed). Other threads wait as before
+        main = threading.current_thread() is threading.main_thread()
+        if not self._ctl_lock.acquire(timeout=TK_LOCK_WAIT_S if main else -1):
+            log_throttled(logger, logging.WARNING, ('netclient_busy', way),
+                          f"NetClient: control connection busy - '{way}' from the GUI thread not sent")
+            raise _NotSent(NO_CONNECTION)
         try:
-            with self._ctl_lock:
-                status, answer = ctl.request('POST', way, body, token)
+            status, answer = ctl.request('POST', way, body, token)
         except Lost:
-            self._lost(gen, 'connection_closed')
+            self._stalled(gen, 'connection_closed')     # TB-FG-2: resume without password, else lost
             raise
+        finally:
+            self._ctl_lock.release()
         if status == 401 and answer.get('error') == 'AuthFailed':
             self._lost(gen, 'ended')
         elif status == 503:
@@ -880,6 +1056,135 @@ class NetClient(UiClient):
                 if version > self._versions.get(name, 0):
                     self._versions[name] = version
 
+    # ------------------------------------------------------------------ resume after a stall (TB-FG-2)
+    def _take_resume(self, answer):
+        """ under the lock: the resume secret of a login or resume answer (memory only, fern_gui.md §4.2a) """
+        secret, keep = answer.get('resume'), answer.get('resume_s')
+        ok = isinstance(secret, str) and 0 < len(secret) <= 128 and isinstance(keep, (int, float)) \
+            and not isinstance(keep, bool) and keep > 0
+        self._resume, self._resume_s = (secret, float(keep)) if ok else ('', 0.0)
+
+    def _take_parts(self, answer):
+        """ under the lock: §5.3 - the part size the core offers in a login or resume answer (None: no parts) """
+        parts = answer.get('parts') if assemble.CAP in (answer.get('caps') or ()) else None
+        size = parts.get('part_bytes') if isinstance(parts, dict) else None
+        self._part_bytes = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else None
+
+    def _stalled(self, gen, why: str):
+        """ the control connection broke: with a resume secret the login goes on on a new connection (state
+        'resuming', the sender thread; never in the caller's thread - a Tk thread does not wait); else lost.
+        The new login generation drops every thread of the old connections; what was open ends as on a resync
+        (tickets: no connection, commands: result unknown, §5.2a) """
+        with self._lock:
+            if gen != self._gen or self.state in ('lost', 'closed', 'resuming'):
+                return
+            secret, keep = self._resume, self._resume_s
+            if not secret or self._closed or self.state not in ('connected', 'events_lost'):
+                resume = False
+            else:
+                resume = True
+                self._resume, self._resume_s = '', 0.0      # single use
+                self._gen += 1
+                new_gen = self._gen
+                self._close_conns_locked()
+                self._token = ''
+                self._set_state('resuming', why)
+                self._emit_state_locked(why)
+        if not resume:
+            self._lost(gen, why)
+            return
+        self._end_open()
+        logger.info('NetClient: connection broke - resuming the login')
+        deadline = time.monotonic() + max(keep - RESUME_MARGIN_S, 1.0)
+        self._ensure_sender()
+        self._sendq.put(lambda: self._resume_login(new_gen, secret, deadline, why))
+
+    def _resume_login(self, gen, secret, deadline, why):
+        """ sender thread: POST resume on a new connection until it answers or the time is over """
+        waits = itertools.chain(RESUME_WAITS_S, itertools.repeat(RESUME_WAITS_S[-1]))
+        while True:
+            with self._lock:
+                if gen != self._gen:
+                    return          # close(), a new login: this one is dropped
+            answer, error = self._resume_once(gen, secret)
+            if answer is not None:
+                break
+            if error != 'retry' or time.monotonic() + RESUME_WAITS_S[0] >= deadline:
+                self._resume_failed(gen, why if error in ('retry', 'refused') else error)
+                return
+            time.sleep(min(next(waits), max(deadline - time.monotonic(), 0.0)))
+        secret = None       # noqa: F841 - void now; the answer carries the next one
+        try:
+            self._attach(gen, answer.get('ticket'))
+        except CertProblem:
+            self._lost(gen, 'cert_changed')
+            return
+        except (OSError, RuntimeError):
+            pass            # the events thread heals it (a new ticket on the control connection)
+        with self._lock:
+            if gen != self._gen:
+                return
+            self._set_state('connected', 'resumed')
+            self._emit_state_locked('resumed')
+            self._events_thread = threading.Thread(target=self._events_loop, args=(gen,), daemon=True,
+                                                   name='NetClient-events')
+            self._events_thread.start()
+        self._put('resync', {'dropped': 0})     # the stream of the station is new: the subscribers read again
+        logger.info('NetClient: login resumed')
+
+    def _resume_once(self, gen, secret) -> tuple:
+        """ (answer, '') or (None, 'retry' | 'refused' | 'unavailable' | 'cert_changed') """
+        try:
+            ctl = self._open()
+        except CertProblem:
+            return None, 'cert_changed'
+        except OSError:
+            return None, 'retry'
+        try:
+            with self._ctl_lock:
+                status, answer = ctl.request('POST', 'resume', {'proto': list(PROTOS), 'resume': secret})
+        except Lost:
+            ctl.close()
+            return None, 'retry'
+        if status != 200 or not isinstance(answer.get('token'), str):
+            ctl.close()
+            return None, 'unavailable' if status == 503 else 'refused'
+        with self._lock:
+            if gen != self._gen:
+                ctl.close()
+                return None, 'refused'
+            self._ctl, self._token = ctl, answer['token']
+            role = answer.get('role')
+            if role in ('viewer', 'operator', 'admin'):
+                self.role = role
+            self.remote_system = answer.get('remote_system') is True
+            names = answer.get('queries')
+            if isinstance(names, list):
+                self.query_names = frozenset(n for n in names if isinstance(n, str))
+            names = answer.get('commands')
+            if isinstance(names, list):
+                self.command_names = frozenset(n for n in names if isinstance(n, str))
+            self._seq, self._versions = 0, {}
+            self._take_resume(answer)
+            self._take_parts(answer)
+        return answer, ''
+
+    def _resume_failed(self, gen, why):
+        self._lost(gen, why)                # the station refused or the time is over: log in again
+
+    def _early(self, job_id):
+        """ under _jd_lock: the job_done seen before its ticket was bound - only of THIS login (P151-6) """
+        early = self._recent.pop(job_id, None)
+        if early is not None and early[2] != self._gen:
+            return None
+        return early
+
+    def _forget_recent(self):
+        """ P151-6 (Testwache): a new login or a lost one forgets the early job_done of the one before - after a
+            core restart its job ids begin at 1 again and an old answer would be taken for a new ticket """
+        with self._jd_lock:
+            self._recent.clear()
+
     # ------------------------------------------------------------------ the end of a login
     def _lost(self, gen, why: str):
         with self._lock:
@@ -888,8 +1193,10 @@ class NetClient(UiClient):
             self._gen += 1
             self._close_conns_locked()
             self._token = ''
+            self._resume, self._resume_s = '', 0.0
             self._set_state('lost', why)
             self._emit_state_locked(why)
+        self._forget_recent()
         self._end_open()
         logger.info(f'NetClient: login ended ({why})')
 
@@ -932,6 +1239,7 @@ class NetClient(UiClient):
             if self._closed:
                 return
             self._closed = True
+            self._resume, self._resume_s = '', 0.0
             old = self._end_login_locked()
             was = self.state
             self._set_state('closed', '')

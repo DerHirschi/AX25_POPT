@@ -80,13 +80,21 @@ themselves. In order:
 
 1. no receiver (the prompt asks), a **call with a digit** in the base call, or the alias **`SYSOP`**
    (`PN_ALIASES`; the CC table copies it to the sysop) → PN, with or without `@BBS` / a full H address;
-2. `@` a distributor of the list (one label; SMTP: `web_bl_dist`, BOX: `web_bl_dist` and `local_dist`) or a local
-   topic (`local_theme`, BOX) → bulletin;
-3. a call (`is_call`, ASCII, SSID 0–15) addressed to a **packet BBS** → PN. In the CB net calls often have no digit
+2. `@` a distributor of the list (one label; SMTP and BOX: `web_bl_dist` and `local_dist`, decision A R75) → bulletin;
+3. a **rubric** → bulletin, also `@` a packet BBS (`S ALL@MD2BBS` stays a bulletin as before, no PN to `ALL`;
+   KOORDINATION R74): the fixed list `bbs_submit.RUBRICS` (`ALL`, `AMSAT`, `DX`, `HELP`, `INFO`, `KEPS`, `NEWS`,
+   `TEST`, `WX`), a topic of `local_theme`, or a rubric the bulletin DB already has (`BBS.is_rubric`, read at most
+   every 60 s). A real call of the user DB wins (`BBS.is_user_call`): a user named `INFO` gets a PN (rare). The
+   distributor is then the own box / its local distribution as the BOX always did; over SMTP a rubric to the own box
+   (also with its H route) becomes a bulletin of the own box (`RUBRIC@<own call>`), only while bulletins over SMTP
+   are on (the list not empty), to another box `550 5.7.1 distributor not allowed`. Only a rubric goes that way
+   (SECURITY>BBS-86, R75): another name to the own box (`XYZRUBRIK@<own call>`) needs the own call in the list,
+   else `550 5.7.1` - it would make a new rubric past the list;
+4. a call (`is_call`, ASCII, SSID 0–15) addressed to a **packet BBS** → PN. In the CB net calls often have no digit
    and a number (`12`) is a call too. A packet BBS (`is_packet_bbs`) is the first label of the address: a call with
    a digit, or a call the box knows - its own call or a forward partner (a CB box without a digit). Anything else is
    no packet BBS (fail closed): `GMX` of `GMX.DE` never is;
-4. anything else → bulletin (rubric), e.g. `ALL`, `AMSAT` without `@`, an unknown distributor.
+5. anything else → bulletin (rubric), e.g. `ALL`, `AMSAT` without `@`, an unknown distributor.
 
 | `RCPT TO` | Result | Check |
 |---|---|---|
@@ -95,6 +103,7 @@ themselves. In order:
 | `MD2ABC`, `MD2ABC@<own BBS>` | local PN | the same |
 | `SYSOP`, `SYSOP@MD2BBS`, `SYSOP@MD2BBS.#XX.DEU.EU` | PN to SYSOP (R74) | the same |
 | `KARL@MD2BBS`, `12@MD2BBS`, `KARL@<partner without digit>` | PN, CB call without a digit / a number (R74) | the same |
+| `ALL@MD2BBS` (own box), `INFO@MD2BBS.#XX.DEU.EU` | bulletin of the own box (R74; only a rubric, the list not empty) | rubric list, bulletin DB, user DB |
 | `AMSAT@WW` | bulletin, rubric AMSAT, distributor WW | `check_address('B', …)`, distributor in `web_bl_dist` |
 | `AMSAT` | `550 5.1.3` (a bulletin needs a distributor) | – |
 | `name@example.org`, `SYSOP@GMX.DE`, `KARL@<unknown BBS without digit>.DEU.EU` | `550 5.7.1 only packet addresses` | refused before anything is stored |
@@ -114,8 +123,9 @@ themselves. In order:
 - **`#` of the hierarchy:** `MD2BBS.#NRW.DEU.EU` is no valid domain (RFC 5321 4.1.2). The server accepts the
   hierarchy with and without `#`; how Thunderbird sends it is **open** (O1, test before the address rule is
   built, decided 8).
-- **Bulletin distributors:** only those of the sysop list `web_bl_dist` (the webmail's list, shared, decided 7;
-  default empty = no bulletins over SMTP).
+- **Bulletin distributors:** those of the sysop list `web_bl_dist` (the webmail's list, shared, decided 7) and
+  the local distributors `local_dist` (KOORDINATION decision A, R75: they stay in the box; default LOCAL, LOKAL,
+  HOME). Both empty = no bulletins over SMTP.
 - Rights as `SP`/`SB` at the BOX for this call (a call without `SB` gets `550 5.7.1` for a rubric).
 - At most `max_rcpt` recipients per mail (default 5) → `452 4.5.3`. Each recipient gets an own BBS mail (the box
   has no mail with several recipients); `Cc`/`Bcc` arrive as `RCPT TO` and count the same.
@@ -209,8 +219,10 @@ As POP3 6 with the service key `smtp`, group `mail`:
 
 - Config `nntp.allow_post`, default off (built in R70). On: `CAPABILITIES` lists `POST`, `LIST ACTIVE` status
   `y`, `POST` takes the article through `mail_submit` with the rules of `bbs_nntp.md` 10 (exactly one offered
-  group, distributor from `Distribution` in `web_bl_dist`, else the first entry of `web_bl_dist`; same limits,
-  rights, audit `post`).
+  group, distributor from `Distribution`, else the one of the answered article (R74, `bbs_nntp.md` 10), else the
+  first entry of the list (`web_bl_dist`, then `local_dist`), only from the list; same limits, rights, audit
+  `post`). The refusals of a distributor name the place in the GUI (`DIST_PATH`, Settings > BBS > General >
+  Bulletin distributors for the web and mail clients).
 - Both ways for bulletins (U1, N176, "as Thunderbird handles it"): a mail to `RUBRIC@DIST` goes over SMTP, a
   reply or a new article in a newsgroup over `POST`. Same acceptance, same checks, same day counter.
 

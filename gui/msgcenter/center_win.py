@@ -21,13 +21,13 @@ import cfg.pms_compose_cfg as pcc            # pure (IMPORT_PURE, R62)
 from cfg.constant import DEF_TEXTSIZE
 from cfg.schema.gui import MSGC_TEXT_SIZE_RANGE
 from cfg.popt_config import POPT_CFG
-from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_text
+from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_help, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
-from gui.guiMain.ui_access import core_call, core_call_then, has_query, mirror_of
+from gui.guiMain.ui_access import core_call, core_call_then, core_query_then, has_query, mirror_of, remote
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -102,6 +102,14 @@ COLUMNS = (('star', '', 26, 'center'), ('new', '', 26, 'center'), ('bid', 'mc_c_
 QUEUE_HEADINGS = {'to': 'mc_c_to_bbs', 'time': 'mc_c_waiting'}
 
 
+def hold_help(folder: str, row: dict, mail: dict, get) -> str:
+    """ PRIO 119 (a): the tooltip text of a held mail's way line (hold_view.reason_help), '' in other folders """
+    if folder != 'hold':
+        return ''
+    key = str(mail.get('reason') or row.get('reason') or 'old')
+    return reason_help(get, key, str(mail.get('reason_arg') or row.get('reason_arg') or ''))
+
+
 def fmt_time(row: dict) -> str:
     if row.get('time') is None:
         return row.get('time_text', '')
@@ -120,6 +128,34 @@ def row_values(row: dict, no_time: str = '') -> tuple:
     return (STAR if row.get('important') else '', NEW_MARK if row.get('new') else '', row.get('bid', ''),
             row.get('from', ''), row.get('to', ''), row.get('typ', ''), row.get('subject', ''),
             fmt_time(row) or no_time, fmt_size(row.get('size')))
+
+
+def mail_file_text(mail: dict, tr, folder: str = '') -> str:
+    """ PRIO 114: a mail as a text file - its head (from, to, date, subject, BID), an empty line, the text as the
+        preview shows it. tr: string key -> text """
+    row = dm.row_of(mail, folder)
+    head = [f"{tr('mc_c_from')}: {row['from']}", f"{tr('mc_c_to')}: {row['to']}",
+            f"{tr('mc_c_date')}: {fmt_time(row)}", f"{tr('mc_c_subject')}: {row['subject']}"]
+    if row.get('bid'):
+        head.append(f"{tr('mc_c_bid')}: {row['bid']}")
+    return '\n'.join(head) + '\n\n' + MessageCenter.preview_text(mail)
+
+
+TEMPLATE_OWN_FOLDERS = ('sent', 'outbox')      # own mails: a PN template keeps its receiver
+
+
+def template_from_mail(mail: dict, own_call: str, folder: str = '') -> dict:
+    """ PRIO 114: the row of bbs.template_save for a mail of the list - sender the own PMS call, subject and text
+        as they are (without the box's footer); a bulletin keeps its address (rubric@distribution). A PN needs a
+        receiver (DEV-BBS' save refuses none: 'no receiver'): an own PN (sent, outbox) keeps its receiver, a
+        received one goes back to its sender, as an answer would """
+    msg = compose_msg(fm.A_FROM_TEMPLATE, mail)
+    if msg['typ'] == 'B' or fm.folder_of(folder) in TEMPLATE_OWN_FOLDERS:
+        call, box = msg['to_call'], msg['to_bbs']
+    else:
+        call, box = str(mail.get('from_call') or ''), str(mail.get('from_bbs') or '')
+    to_field = call + (f'@{box}' if call and box else '')
+    return cm.template_row(own_call, to_field, msg['typ'], msg['subject'], msg['msg'])
 
 
 def quote_cfg(owner=None) -> dict:
@@ -386,7 +422,16 @@ class MessageCenter(PoPTToplevel):
         self._list.bind('<Configure>', self._sash_layout, add='+')
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
         # N5: the row menu only opens or files away, it never sends or deletes
-        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from')], self._getTabStr)
+        # PRIO 114 (user): save the mail as file or template, all read - open or file away only (N5)
+        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from'), ('sep',),
+                             ('action', 'mc_rm_save_file', self.save_mail_file, '#iid'),
+                             ('action', 'mc_rm_save_template', self.save_as_template, '#iid',
+                              lambda _v: self.can_save_template(), lambda _v: self.can_save_template(True)),
+                             ('sep',),
+                             ('action', 'mc_all_read', lambda _v: self.mark_all_read(fm.folder_of(self._item)),
+                              '#iid', lambda _v: self.can_all_read(fm.folder_of(self._item)),
+                              lambda _v: fm.folder_of(self._item) in ALL_READ_FOLDERS)],
+                self._getTabStr)
         self._tips.append(CellTip(self._list, self.cell_tip))
         right.add(top, weight=2)
         bottom = ttk.Frame(right)
@@ -433,7 +478,8 @@ class MessageCenter(PoPTToplevel):
         self._way.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(2, 0))
         self._way.grid_remove()
         self.way_text = ''
-        self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text,
+        self.way_help = ''          # PRIO 119 (a): a held mail - the reason in plain text and the way to release it
+        self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text, self.way_help,
                                                                          self._getTabStr('mc_tip_way')) if t)))
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
@@ -655,8 +701,10 @@ class MessageCenter(PoPTToplevel):
     def can_all_read(self, folder: str) -> bool:
         """ 'mark all as read' for this folder: an incoming one with new mail, and DEV-BBS' command is there """
         from core.ui_port.commands import COMMANDS
-        return (self._port and folder in ALL_READ_FOLDERS and ALL_READ_COMMAND in COMMANDS
-                and bool(self._new_counts.get(folder)))
+        # PRIO 114: the remote GUI's process has no BBS module, its own table lacks the command - the login's
+        # bbs.msg_list (self._port) says the box is there; the core decides anyway
+        known = ALL_READ_COMMAND in COMMANDS or remote(self._root_win)
+        return bool(self._port and folder in ALL_READ_FOLDERS and known and self._new_counts.get(folder))
 
     def _tree_popup(self, event):
         folder = self._tree.identify_row(event.y)
@@ -682,6 +730,66 @@ class MessageCenter(PoPTToplevel):
                 return 0
         return core_call_then(self._root_win, ALL_READ_COMMAND,
                               lambda ok, error: self._write_done((ok, error or ''), None), folder=folder)
+
+    # ------------------------------------------------------------------ PRIO 114: save as file / template
+    def _row_of_iid(self, iid):
+        try:
+            return self._rows[int(iid)]
+        except (TypeError, ValueError, IndexError):
+            return None
+
+    def _read_row(self, iid, then):
+        """ the mail of a list row (the right click does not change the selection): then(mail) in the Tk thread;
+            no mail: the reason in the status line """
+        row = self._row_of_iid(iid)
+        if row is None:
+            return False
+
+        def done(mail, error):
+            if self._closing or not self.winfo_exists():
+                return
+            if error is not None or not isinstance(mail, dict):
+                self._status.configure(text=self._no_data(error))
+                return
+            then(mail)
+        self._read('read', fm.folder_of(self._item), dm.key_of(self._item, row), on_done=done)
+        return True
+
+    def save_mail_file(self, iid) -> bool:
+        """ row menu 'save mail': the mail as text file on this computer (the remote GUI's: where its user sits) """
+        from gui.guiMsgBoxes import save_file_dialog
+        folder = self._item
+        return self._read_row(iid, lambda mail: save_file_dialog(mail_file_text(mail, self._getTabStr, folder), self))
+
+    def can_save_template(self, shown_only: bool = False) -> bool:
+        """ 'save as template': not in the templates themselves; greyed without bbs.template_save for this login """
+        if fm.folder_of(self._item) == 'templates':
+            return False
+        return shown_only or has_query('bbs.template_save')
+
+    def save_as_template(self, iid) -> bool:
+        """ row menu 'save as template': DEV-BBS' bbs.template_save (as the compose window's button), sender the
+            own PMS call; the status line says how it went """
+        if not self.can_save_template():
+            return False
+
+        def saved(ok, error='', _result=None):
+            if self._closing or not self.winfo_exists():
+                return
+            self._status.configure(text=self._getTabStr('mc_template_saved') if ok else
+                                   f"{self._getTabStr('mc_rm_template_failed')} {error or ''}".strip())
+
+        folder = self._item
+
+        def save(mail):
+            own = self._own_call()
+            if not own:
+                self._status.configure(text=self._getTabStr('mc_rm_template_no_call'))
+                return
+            if not core_query_then(self._root_win, 'bbs.template_save', saved, row=template_from_mail(mail, own, folder),
+                                   mid=0):
+                saved(False, self._getTabStr('mc_no_answer'))
+        return self._read_row(iid, save)
 
     def _all_tree_ids(self, parent=''):
         out = []
@@ -988,6 +1096,7 @@ class MessageCenter(PoPTToplevel):
                              lambda k, a: reason_text(self._getTabStr, k, a), fmt_time(row or {})) if mail else []
         # stage B: the why on a line of its own (at the end of the way line it was cut at 1280x720)
         why = wy.SEP.join(wy.why_parts(getattr(self, 'why', None), self._getTabStr)) if parts else ''
+        self.way_help = hold_help(folder, row or {}, mail or {}, self._getTabStr) if parts else ''
         self.way_text = wy.SEP.join(parts) + (f"\n{self._getTabStr('mc_w_why_title')} {why}" if why else '')
         if parts:
             self._way.configure(text=f"{self._getTabStr('mc_w_title')} {self.way_text}")

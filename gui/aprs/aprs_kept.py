@@ -16,6 +16,8 @@ Rules (in the manner of gui/guiMain/ui_query_cache.QueryCache, but no first read
     and waits as before - the answer is current, on_new is not called.
   * a failed answer keeps the last value (logged, throttled); a refresh without answer after REFRESH_MAX_S
     (lost done) is sent again on the next read.
+  * R75: a paged table (aprs_pages.PAGED) is asked page by page (offset); the value is replaced only when the
+    empty last page came - a failed page keeps the last value whole.
 Tk thread only (done runs in the collector's drain); standard library only, Python >= 3.8.
 """
 import logging
@@ -23,6 +25,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.aprs import aprs_pages
 from gui.guiMain.ui_query_cache import args_key
 
 REFRESH_MAX_S = 15.0
@@ -31,10 +34,11 @@ _UNSET = object()
 
 
 class _Entry:
-    __slots__ = ('value', 'ticket', 'sent', 'again', 'waiters', 'gen')
+    __slots__ = ('value', 'ticket', 'sent', 'again', 'waiters', 'gen', 'partial', 'pages')
 
     def __init__(self):
         self.value, self.ticket, self.sent, self.again, self.waiters, self.gen = _UNSET, 0, 0.0, False, [], 0
+        self.partial, self.pages = None, 0
 
 
 class KeptAnswers:
@@ -58,7 +62,10 @@ class KeptAnswers:
         elif not self._send(key, entry, name, args, now):
             entry.waiters.clear()
             self.asked += 1
-            entry.value = self._ask(name, **args)     # the old way: current now, nobody to tell later
+            if name in aprs_pages.PAGED:
+                entry.value = aprs_pages.collect(self._ask, name, **args)
+            else:
+                entry.value = self._ask(name, **args)     # the old way: current now, nobody to tell later
             return entry.value
         return default if entry.value is _UNSET else entry.value
 
@@ -76,23 +83,29 @@ class KeptAnswers:
             except Exception as ex:     # noqa: BLE001 - a client that is gone took its tickets along
                 log_throttled(logger, logging.WARNING, 'aprs_kept_cancel', f"APRS: cancel of a refresh ({ex})")
 
-    def _send(self, key, entry, name, args, now) -> bool:
+    def _send(self, key, entry, name, args, now, offset: int = 0) -> bool:
         if self._ask_async is None:
             return False
         self._drop(entry)
         self._gen += 1
         gen = entry.gen = self._gen
+        again = entry.again if offset else False
+        sent_args = dict(args)
+        if name in aprs_pages.PAGED:
+            sent_args['offset'] = offset
+            if not offset:
+                entry.partial, entry.pages = None, 0
 
         def done(ok, error='', value=None):
             self._done(key, gen, name, args, ok, error, value)
         try:
-            ticket = int(self._ask_async(name, dict(args), done) or 0)
+            ticket = int(self._ask_async(name, sent_args, done) or 0)
         except Exception as ex:     # noqa: BLE001 - any refusal of the client: the old way
             log_throttled(logger, logging.WARNING, ('aprs_kept_async', name), f"APRS: {name} not sent ({ex})")
             ticket = 0
         if not ticket:
             return False
-        entry.ticket, entry.sent, entry.again = ticket, now, False
+        entry.ticket, entry.sent, entry.again = ticket, now, again
         self.refreshed += 1
         return True
 
@@ -101,6 +114,15 @@ class KeptAnswers:
         if entry is None or entry.gen != gen:
             return                      # closed, or sent again meanwhile
         entry.ticket = 0
+        if ok and name in aprs_pages.PAGED:
+            n = aprs_pages.count(value)
+            entry.partial = aprs_pages.merge(entry.partial, value) if value is not None else entry.partial
+            entry.pages += 1
+            if n and entry.pages < aprs_pages.PAGES_MAX:
+                if self._send(key, entry, name, args, self._clock(), aprs_pages.count(entry.partial)):
+                    return              # the next page; the value waits for the last one
+                ok, error = False, 'next page not sent'
+            value, entry.partial = entry.partial, None
         changed = False
         if ok:
             changed = entry.value is _UNSET or entry.value != value

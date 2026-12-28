@@ -9,7 +9,11 @@ sender stays the real NET/ROM address (no NAT), so bans, rates and "local" (loop
     refuse(service, ip, name)   the security line of a refused sender ('not_whitelisted', detail netrom_ip)
     SecondListener(name, open_fn, close_fn)   start / stop / tick: binds only on kernel.ip, waits (and tries again
                             on tick) while the address is not there (popt0 down, EADDRNOTAVAIL)
-    tick_all()              the core tasker every 10 s: switches, a changed target, retries
+    DataListener(owner, port, open_fn, close_fn)   PRIO 145 (ftp_ipoax25.md §2): a data port of a server (passive
+                            FTP) on kernel.ip, bound only while the owner's SecondListener listens; at most
+                            DATA_PORTS_MAX per owner, never a port of another listener, never below 1024
+    data_ports_listening()  the data ports listening right now (the router opens them with the owner's port)
+    tick_all()              the core tasker every 10 s: switches, a changed target, retries (owners first)
     state()                 popt0 and every listener, for the status (local only: it holds addresses)
     host_only(cfg)          any server switched on: the router lets NET/ROM reach the kernel only at kernel.ip
                             (there ICMP and TCP to a switched-on server's port)
@@ -46,6 +50,9 @@ REASONS = ('switch_off', 'unknown_server', 'no_port', 'kernel_off', 'no_kernel_i
 _provider = None        # tests: callable() -> (ip cfg, interface state); None: the real config and /sys
 _lock = threading.RLock()
 _listeners = {}         # name -> SecondListener
+_data = {}              # (owner, port) -> DataListener
+DATA_PORTS_MAX = 4      # data ports per owner (ftp_server.DATA_PORTS_MAX)
+DATA_PORT_MIN = 1024    # a data port below it is refused
 
 
 def set_provider(fnc):
@@ -252,10 +259,95 @@ class ConnGate:
 
 
 def listening_ports() -> frozenset:
-    """ the ports a second listener listens on right now (the router opens only these, SECURITY-454 MUSS 1) """
+    """ the ports a second listener or a data listener listens on right now (the router opens only these,
+    SECURITY-454 MUSS 1) """
     with _lock:
-        items = list(_listeners.values())
+        items = list(_listeners.values()) + list(_data.values())
     return frozenset(li.bound[1] for li in items if li.state == LISTENING and li.bound)
+
+
+def data_ports_listening(owners=None) -> frozenset:
+    """ PRIO 145: the data ports listening right now whose owner listens too (ip_service.kernel_server_ports);
+    owners (FILETRANSFER>CORE-5 2): only those of these owners (the servers switched on for the way) """
+    with _lock:
+        items = list(_data.values())
+    return frozenset(d.bound[1] for d in items if d.state == LISTENING and d.bound and d.owner_bound() is not None
+                     and (owners is None or d.owner in owners))
+
+
+# ------------------------------------------------------------------ client ports (FILETRANSFER>CORE-5 1)
+# The PoPT FTP client (ftp_ipoax25.md §13.2) binds its sockets to kernel.ip and a port of CLIENT_PORTS. While a
+# server listens on the NET/ROM IP, rule 4 passes TCP to kernel.ip only to listening ports - the answers to a
+# client socket were dropped (kernel_port_shut). client_port() reserves a port for exactly one remote end
+# (ip, port): rule 4 lets TCP to it pass only from there, until release() (or CLIENT_PORT_MAX_S as a last stop).
+CLIENT_PORTS = range(30400, 30416)      # below the Linux ephemeral range (32768-60999): no clash with the host's
+CLIENT_PORT_MAX_S = 6 * 3600.0          # a forgotten reservation ends at the latest after this
+_clients = {}                           # port -> ClientPort
+_client_next = [0]                      # round robin (FILETRANSFER>CORE-7): a port just freed rests in TIME_WAIT
+
+
+class ClientPort:
+    """ one reserved client port: .port, .owner, .remote (ip text, port); release() frees it (idempotent) """
+    __slots__ = ('port', 'owner', 'remote', 'remote_int', 'since')
+
+    def __init__(self, port, owner, remote_ip, remote_port, remote_int, now):
+        self.port, self.owner = port, owner
+        self.remote, self.remote_int, self.since = (remote_ip, remote_port), remote_int, now
+
+    def release(self):
+        with _lock:
+            if _clients.get(self.port) is self:
+                del _clients[self.port]
+
+    def __repr__(self):
+        return f'ClientPort({self.owner}, {self.port})'
+
+
+def client_port(owner: str, remote_ip, remote_port, now: float = None):
+    """ a free port of CLIENT_PORTS reserved for the remote end remote_ip:remote_port, or None (a bad address
+    or port, all taken); never a port a listener or data listener uses """
+    from core.routing.ip.ip_codec import ip2int
+    try:
+        rport = int(remote_port)
+        rint = ip2int(str(remote_ip))
+    except (TypeError, ValueError):
+        return None
+    if not 0 < rport < 65536 or not rint:
+        return None
+    now = time.monotonic() if now is None else now
+    with _lock:
+        for port, held in list(_clients.items()):
+            if now - held.since > CLIENT_PORT_MAX_S:
+                del _clients[port]
+                log_throttled(logger, logging.WARNING, ('ip_client_port_old', held.owner),
+                              f'NET/ROM IP: client port {port} of {held.owner} held over '
+                              f'{int(CLIENT_PORT_MAX_S)} s - freed')
+        busy = set(_clients) | {li.bound[1] for li in list(_listeners.values()) + list(_data.values()) if li.bound}
+        n = len(CLIENT_PORTS)
+        order = [CLIENT_PORTS[(_client_next[0] + i) % n] for i in range(n)]
+        port = next((p for p in order if p not in busy), None)
+        if port is None:
+            log_throttled(logger, logging.WARNING, ('ip_client_port_full',),
+                          f'NET/ROM IP: no client port free ({len(CLIENT_PORTS)} held) - {owner} refused')
+            return None
+        held = _clients[port] = ClientPort(port, str(owner), str(remote_ip), rport, rint, now)
+        _client_next[0] = (CLIENT_PORTS.index(port) + 1) % n
+    return held
+
+
+def client_port_ok(port: int, src_ip: int, src_port: int, now: float = None) -> bool:
+    """ rule 4: TCP to kernel.ip:port passes - a reserved client port, not older than CLIENT_PORT_MAX_S
+    (SECURITY>CORE-126 KANN 1: also without a next reservation), and the datagram comes from its remote end """
+    held = _clients.get(port)
+    if held is None or held.remote_int != src_ip or held.remote[1] != src_port:
+        return False
+    return (time.monotonic() if now is None else now) - held.since <= CLIENT_PORT_MAX_S
+
+
+def client_ports() -> list:
+    """ state for the status: [(owner, port)] - no remote address """
+    with _lock:
+        return sorted((held.owner, port) for port, held in _clients.items())
 
 
 class SecondListener:
@@ -311,7 +403,8 @@ class SecondListener:
             self.bound = want
             self._set(LISTENING)
             logger.info(f'IP servers: {self.name} listening on the NET/ROM IP, port {want[1]}')
-            return self.state
+        _follow_owner(self.name)    # data ports made in open_fn (before LISTENING) open now, not a tick later
+        return self.state
 
     def _switch_on(self) -> bool:
         try:
@@ -337,6 +430,7 @@ class SecondListener:
             with _lock:
                 if _listeners.get(self.name) is self:
                     del _listeners[self.name]
+        _follow_owner(self.name)            # its data ports close with it
 
     def tick(self, now: float = None) -> str:
         """ switch off -> closed; switch on and the address there -> listening; a changed target -> again """
@@ -352,10 +446,134 @@ class SecondListener:
                         port=self.bound[1] if self.bound else 0, since=self.since)
 
 
-def tick_all(now: float = None):
-    """ the core tasker (every 10 s): never raises """
+class DataListener:
+    """ PRIO 145 (ftp_ipoax25.md §2, FILETRANSFER>CORE-4): a data port of the server owner on kernel.ip. It binds
+    on the owner's address only while the owner's SecondListener listens, and closes when the owner does (stop,
+    switch off, a changed target: at once; else on the next tick). The server decides who may connect there (only
+    the sender of its control connection while a passive command waits); the router lets the port through only
+    while it listens here. Same interface as SecondListener: start / stop(forget) / tick / snapshot. """
+
+    def __init__(self, owner: str, port: int, open_fn, close_fn=None):
+        self.owner = str(owner)
+        self.port = int(port) if isinstance(port, int) and not isinstance(port, bool) else 0
+        self.name = f'{self.owner}.data.{self.port}'
+        self._open = open_fn
+        self._close = close_fn
+        self._lock = threading.RLock()
+        self.handle = None
+        self.bound = None
+        self.state = OFF
+        self.reason = 'owner_off'
+        self.since = time.monotonic()
+        self._next_try = 0.0
+        with _lock:
+            old = _data.get((self.owner, self.port))
+            _data[(self.owner, self.port)] = self
+        if old is not None and old is not self:
+            old.stop()
+
+    _set = SecondListener._set
+
+    def owner_bound(self):
+        """ (addr, port) of the owner while it listens, else None """
+        with _lock:
+            owner = _listeners.get(self.owner)
+        if owner is None or owner.state != LISTENING or not owner.bound:
+            return None
+        return owner.bound
+
+    def _refusal(self, owner_bound) -> str:
+        if not DATA_PORT_MIN <= self.port < 65536:
+            return 'no_port'        # never a system port (22, 25, 80 ...) on kernel.ip (SECURITY>CORE-123 KANN 1)
+        if self.port == owner_bound[1]:
+            return 'port_taken'
+        with _lock:
+            others = [li for li in _listeners.values() if li.bound] + \
+                     [d for d in _data.values() if d is not self and d.bound]
+            mine = sum(1 for (o, _p), d in _data.items() if o == self.owner and d is not self and d.bound)
+        if any(li.bound[1] == self.port for li in others):
+            return 'port_taken'
+        if mine >= DATA_PORTS_MAX:
+            return 'too_many'
+        return ''
+
+    def start(self) -> str:
+        with self._lock:
+            owner = self.owner_bound()
+            want = (owner[0], self.port) if owner is not None else None
+            if self.handle is not None and want == self.bound:
+                return self.state
+            if self.handle is not None:
+                SecondListener._stop_locked(self)
+            if want is None:
+                self._set(OFF, 'owner_off')
+                return self.state
+            why = self._refusal(owner)
+            if why:
+                self._set(ERROR, why)
+                log_throttled(logger, logging.WARNING, ('ip_servers_data', self.owner, self.port, why),
+                              f'IP servers: {self.owner} data port {self.port} not opened ({why})')
+                return self.state
+            try:
+                self.handle = self._open(*want)
+            except OSError as ex:
+                self.handle = None
+                self._set(WAITING, 'bind')
+                self._next_try = time.monotonic() + RETRY_S
+                log_throttled(logger, logging.WARNING, ('ip_servers_bind', self.name),
+                              f'IP servers: {self.owner} data port {self.port} waits ({ex.strerror or ex})')
+                return self.state
+            except Exception as ex:     # noqa: BLE001  a server fault: shut, tried again on the next tick
+                self.handle = None
+                self._set(ERROR, 'open_failed')
+                self._next_try = time.monotonic() + RETRY_S
+                log_throttled(logger, logging.ERROR, ('ip_servers_open', self.name),
+                              f'IP servers: {self.owner} data port {self.port} did not open: {ex!r}', exc_info=True)
+                return self.state
+            self.bound = want
+            self._set(LISTENING)
+            return self.state
+
+    def stop(self, forget: bool = False):
+        with self._lock:
+            SecondListener._stop_locked(self)
+            self._set(OFF, 'owner_off')
+        if forget:
+            with _lock:
+                if _data.get((self.owner, self.port)) is self:
+                    del _data[(self.owner, self.port)]
+
+    def tick(self, now: float = None) -> str:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self.state in (WAITING, ERROR) and self.reason in ('bind', 'open_failed') and now < self._next_try \
+                    and self.owner_bound() is not None:
+                return self.state
+            return self.start()
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(name=self.name, owner=self.owner, state=self.state, reason=self.reason,
+                        port=self.bound[1] if self.bound else 0, since=self.since)
+
+
+def _follow_owner(owner: str):
+    """ the data ports of owner follow it now (closed when it no longer listens); never raises """
     with _lock:
-        items = list(_listeners.values())
+        items = [d for (o, _p), d in _data.items() if o == owner]
+    for item in items:
+        try:
+            if item.owner_bound() is None or item.bound is None or item.bound[0] != item.owner_bound()[0]:
+                item.start()
+        except Exception as ex:     # noqa: BLE001  one data port must not stop the owner
+            log_throttled(logger, logging.ERROR, ('ip_servers_data_follow', item.name),
+                          f'IP servers: {item.name}: {ex!r}')
+
+
+def tick_all(now: float = None):
+    """ the core tasker (every 10 s): the owners first, then their data ports; never raises """
+    with _lock:
+        items = list(_listeners.values()) + list(_data.values())
     for item in items:
         try:
             item.tick(now)
@@ -371,12 +589,13 @@ def state() -> dict:
         return dict(error=repr(ex), listeners=[])
     with _lock:
         items = sorted(_listeners.values(), key=lambda li: li.name)
+        data = sorted(_data.values(), key=lambda d: d.name)
     return dict(kernel_enabled=cfg['kernel']['enabled'], dev=cfg['kernel']['dev'], kernel_ip=cfg['kernel']['ip'],
                 kernel_bits=cfg['kernel']['bits'], exists=bool(dev.get('exists')),
                 operstate=str(dev.get('operstate') or ''), host_only=host_only(cfg),
                 allowed_nets=[str(n) for n in _nets(cfg)],
                 servers={k: dict(v) for k, v in cfg['servers'].items()},
-                listeners=[li.snapshot() for li in items])
+                listeners=[li.snapshot() for li in items], data=[d.snapshot() for d in data])
 
 
 def unsent_bytes(sock) -> int:
@@ -393,7 +612,10 @@ def unsent_bytes(sock) -> int:
 
 def _reset_for_tests():
     with _lock:
-        items = list(_listeners.values())
+        items = list(_listeners.values()) + list(_data.values())
         _listeners.clear()
+        _data.clear()
+        _clients.clear()
+        _client_next[0] = 0
     for item in items:
         item.stop()

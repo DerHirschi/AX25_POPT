@@ -399,6 +399,10 @@ class TkUiCollector:
         for method in SNAPSHOT_METHODS.get(f.get('name'), ()):
             self._call(method)
 
+    def _ev_client_state(self, f: dict):
+        """ PRIO 137: the remote GUI's NetClient tells every subscriber its login state; the session
+        (gui/remote_connect/session.py) and the snapshot versions (ui_snap_versions) follow it - nothing to do here """
+
     def _ev_notify_waiting(self, f: dict):
         """ S3.4b: the core has messages for the popup window; the next GUI tasker round takes them """
         self.notify_waiting = True

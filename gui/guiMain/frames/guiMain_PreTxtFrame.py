@@ -1,13 +1,16 @@
+import logging
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, PARAM_MAX_PRE_LEN
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_all_tags
 from gui.guiMain.frames import text_font
 from gui.guiMain.chan_mine import chan_free, net_operator
-from gui.guiMain.chan_refusal import chan_call, show_refusal
-from gui.guiMain.ui_access import channel_snap, core_call, core_query, snapshot
+from gui.guiMain.chan_refusal import chan_call, show_line, show_refusal
+from gui.guiMain.ui_access import channel_snap, channel_state, core_call, core_query, core_query_why, snapshot
 
 
 class PreTxtFrame(ttk.Frame):
@@ -77,7 +80,9 @@ class PreTxtFrame(ttk.Frame):
         # ==== Line Limit
         self._line_limit()
 
-        ch_vars.input_win = self._inp_txt.get('1.0', 'end-1c')
+        # PRIO 117: kept as _ch_btn_clk / save_Channel_Vars keep it (with Tk's last newline, cut above): with
+        # 'end-1c' every further load without a switch in between cut one more character of the text
+        ch_vars.input_win = self._inp_txt.get('1.0', tk.END)
 
         self._inp_txt.see(tk.END)
 
@@ -94,7 +99,7 @@ class PreTxtFrame(ttk.Frame):
                     show_refusal(self._gui_root, 'chan.send', ch_id, 'channel not readable')
                     return
             else:
-                station = core_query(self._gui_root, 'channel_detail', ch_id=ch_id)    # S2: a copy, None: no link
+                station = self._station(ch_id)     # PRIO 117: None only with a line why
             if station:
                 ch_vars = self._gui_root.get_ch_var(ch_index=self._gui_root.channel_index)
                 ind = str(ch_vars.input_win_index)
@@ -106,7 +111,8 @@ class PreTxtFrame(ttk.Frame):
                     ind = '1.0'
 
                 # the station's UserDB encoding wins (encoding '' = the core takes it), else the window's choice
-                txt_enc = '' if operator or station.get('userdb') else str(self._gui_root.stat_info_encoding_var.get())
+                txt_enc = '' if operator or station.get('userdb') or station.get('encoding') \
+                    else str(self._gui_root.stat_info_encoding_var.get())
                 # ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
                 tmp_txt = self._inp_txt.get(ind, tk.INSERT)
                 end = str(self._inp_txt.index(tk.INSERT))
@@ -114,6 +120,8 @@ class PreTxtFrame(ttk.Frame):
                 # refused (the send limit of the remote GUI: whole or nothing) the text stays unsent in the field
                 if not chan_call(self._gui_root, 'chan.send', undo=lambda: self._unsent(ch_id, ind, end),
                                  ch_id=ch_id, text=tmp_txt, encoding=txt_enc, use_prp=True):
+                    log_throttled(logger, logging.WARNING, ('pretxt_refused', ch_id),
+                                  f"Input window: Enter on channel {ch_id}: chan.send not sent (refused at once)")
                     return                  # not sent (refused at once, the line says why): nothing marked sent
                 # self._update_qso_tx(station, tmp_txt)
                 self._inp_txt.tag_remove('send', ind, str(self._inp_txt.index(tk.INSERT)))
@@ -130,6 +138,31 @@ class PreTxtFrame(ttk.Frame):
 
         else:
             self._send_UI()
+
+    def _station(self, ch_id: int):
+        """ PRIO 117 (user): the station row before chan.send - channel_detail (a copy, None: no link), else the
+        snapshot's state row: a local query waits only queries.JOB_WAIT_S for a busy core round, and Enter did
+        nothing then, without a word (the text unsent, only a new line). Neither knows a link: one line in the
+        channel's QSO, the text stays unsent in the field (the next Enter sends it). None: do not send """
+        station, why = core_query_why(self._gui_root, 'channel_detail', ch_id=ch_id)
+        if station:
+            return station
+        station = channel_state(self._gui_root, ch_id) or channel_snap(self._gui_root, ch_id)
+        if station:                         # the core did not answer in time; it refuses chan.send itself if gone
+            log_throttled(logger, logging.INFO, ('pretxt_late', ch_id),
+                          f"Input window: channel {ch_id}: channel_detail without answer ({why}), sent with the "
+                          f"snapshot's row")
+            return station
+        log_throttled(logger, logging.WARNING, ('pretxt_not_sent', ch_id),
+                      f"Input window: Enter on channel {ch_id} not sent: {why or 'no connection on the channel'}")
+        from fnc.str_fnc import get_strTab
+        lang = POPT_CFG.get_guiCFG_language()
+        if why:
+            text = get_strTab('pre_not_sent_why', lang).format(ch=ch_id, why=why)
+        else:
+            text = get_strTab('pre_not_sent_no_link', lang).format(ch=ch_id)
+        show_line(self._gui_root, ch_id, f'*** {text}')
+        return None
 
     def _unsent(self, ch_id: int, ind: str, end: str):
         """ chan.send was refused: the text from ind loses its 'sent' mark and is sent again with the next Enter """

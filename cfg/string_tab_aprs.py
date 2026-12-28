@@ -268,7 +268,7 @@ _APRS = {
     'aprs_det_seen': ('Gesehen', 'Seen', 'Gezien'),
     'aprs_det_seen_fmt': ('{n}× in ±{s} s ({rf}× RF, {is_}× IS)', '{n}× within ±{s} s ({rf}× RF, {is_}× IS)',
                           '{n}× binnen ±{s} s ({rf}× RF, {is_}× IS)'),
-    'aprs_det_own': ('Eigener Knoten', 'Own node', 'Eigen knooppunt'),
+    'aprs_det_own': ('Eigener Node', 'Own node', 'Eigen knooppunt'),
     'aprs_det_no_decision': ('keine Entscheidung von IGate/Digi gespeichert',
                              'no IGate/digi decision recorded', 'geen IGate/digi-beslissing opgeslagen'),
     'aprs_det_select': ('Paket in einer Tabelle wählen', 'Choose a packet in a table', 'Kies een pakket in een tabel'),

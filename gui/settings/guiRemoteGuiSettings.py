@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.gui_classes.guiCL_bind import trace_owned
+from gui.gui_classes.guiCL_tooltip import HelpButton
 from gui.routing.common import Tooltip
 from gui.settings import remote_gui_model as rm
 from gui.settings import web_apply
@@ -153,6 +154,9 @@ class RemoteGuiSettings(SettingsTab):
             wide = typ in ('path', 'list', 'host')
             widget = ttk.Entry(cell, textvariable=var, width=ENTRY_WIDTH.get(typ, 22))
             widget.pack(side='left', fill='x' if wide else None, expand=wide)
+            if key == 'allowed_hosts':  # PRIO 135: whose name belongs here (THIS station's, not the client's)
+                HelpButton(cell, lambda: self._get('rgui_help_hosts'), title=label).pack(side='left',
+                                                                                         padx=(4, 0))
             if typ == 'path':           # a path only: the page never reads or shows the file's content
                 ttk.Button(cell, text='…', width=2, command=lambda k=key: self._browse(k)).pack(side='left',
                                                                                              padx=(4, 0))

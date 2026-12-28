@@ -15,12 +15,14 @@ Python >= 3.8; the model part (wanted, Countdown, profile_text) needs no display
 """
 import math
 import os
+import sys
 import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.logger_config import logger
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.popt_logo import logo_label, set_window_icon
 from gui.remote_connect import connect_dialog
 from gui.remote_connect import connect_model as cm
 
@@ -94,6 +96,21 @@ def under_service(env=None) -> bool:
     return bool(env.get('INVOCATION_ID'))
 
 
+START_BLOCKED = '--start-blocked'
+
+
+def blocked_start(argv=None) -> bool:
+    """ N200 KANN (DEV-Core): this PoPT was started with --start-blocked (an abbreviation argparse took, too) - a
+        restart keeps it and starts the station blocked again, without the start choice (core/restart.next_args;
+        a test keeps both equal, the GUI does not import the core, S2) """
+    argv = sys.argv if argv is None else argv
+    for token in list(argv)[1:]:
+        name, eq, _value = str(token).partition('=')
+        if not eq and name.startswith('--') and len(name) > len('--start-') and START_BLOCKED.startswith(name):
+            return True
+    return False
+
+
 def save_settings(store):
     if not store._set:
         return
@@ -115,6 +132,7 @@ def run_choice(tr, store, factory, remote_start: bool = False, holder: str = '',
         logger.warning(f'Start choice: no display ({ex}), starting locally')
         return LOCAL, None
     root.withdraw()
+    set_window_icon(root, default=True)     # PRIO 136: the logo also in the dialogs and boxes of this root
     got = []
     try:
         (window or StartChoice)(root, tr, store, factory, got.append, remote_start=remote_start, holder=holder)
@@ -140,6 +158,7 @@ class StartChoice(tk.Toplevel):
         self._dialog = None
         self._job = None
         self.title(tr('rcon_start_title'))
+        set_window_icon(self)               # PRIO 136: the PoPT logo in the title bar
         self.resizable(False, False)
         seconds = 0 if holder else store.setting('start_countdown_s')
         self.countdown = Countdown(seconds, clock=clock)
@@ -148,6 +167,9 @@ class StartChoice(tk.Toplevel):
         self._keys = list(store.profiles)
         self._texts = [profile_text(store, k) for k in self._keys]
         ttk.Label(page, text=tr('rcon_start_pick')).grid(row=0, column=0, columnspan=3, sticky='w')
+        logo = logo_label(page)             # PRIO 136: small in the window, right of the choice
+        if logo is not None:
+            logo.grid(row=0, column=3, rowspan=4, sticky='ne', padx=(10, 0))
         self._pick = tk.StringVar(self)
         self._box = ttk.Combobox(page, textvariable=self._pick, values=self._texts, state='readonly', width=40)
         self._box.grid(row=1, column=0, columnspan=3, sticky='we', pady=(2, 6))

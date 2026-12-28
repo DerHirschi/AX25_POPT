@@ -44,7 +44,7 @@ from cfg.logger_config import logger
 from core.ui_port import leaks
 from core.ui_port.actor import running, who_of
 from core.ui_port.clients import ORIGINS, registry
-from core.ui_port.jobs import JobFailed
+from core.ui_port.jobs import JobFailed, ResultLost, lost_text
 from core.ui_port.plain import plain
 from core.ui_port.roles import ROLES, rank  # noqa: F401  (ROLES: re-exported)
 
@@ -110,7 +110,9 @@ class Command:
                  choices=None, secret_result=False):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
         self.result = bool(result)
-        self.secret_result = bool(secret_result)    # 421: the answer is a secret - never to the network (yet)
+        # 421: the answer is a secret - never to the network without reveal. 'redact' (WEB>CORE-20, cfg.get): without
+        # reveal the answer goes out, its secrets '***' also for an admin on a safe transport (secret_gate.MASKED)
+        self.secret_result = SECRET_REDACT if secret_result == SECRET_REDACT else bool(secret_result)
         self.args = dict(args or {})        # name -> type | (type, default)
         self.with_client = bool(with_client)
         if self.with_client and CLIENT_ARG in self.args:
@@ -240,6 +242,27 @@ def check_client(core, origin: str, role: str, client):
     return rec
 
 
+def names_for(origin: str, role: str) -> list:
+    """ PRIO 137: the commands a client of this origin and role may send (the checks of check() that need no
+    arguments: role, local_only below admin, the net_admin table's CORE_ONLY); sorted. The remote GUI gets them with
+    its login: its own process has only the base commands in COMMANDS (the core loads the area modules), so its
+    call_async took every area command for unknown. A REMOTE_SYSTEM name stays in the list (the switch may change
+    during the login; the core checks each command anyway) """
+    from core.ui_port import net_admin
+    out = []
+    for name, cmd in COMMANDS.items():
+        try:
+            if role_rank(role) < role_rank(cmd.role):
+                continue
+        except CommandRefused:
+            continue
+        if origin != 'local' and cmd.local_only and net_admin.refusal(cmd, origin, role, probe=True) in (
+                net_admin.LOCAL_TEXT, net_admin.CORE_ONLY_TEXT):
+            continue
+        out.append(name)
+    return sorted(out)
+
+
 def check(origin: str, role: str, name: str, args=None, reveal: bool = False, rec=None) -> tuple:
     """ (Command, checked args) or CommandRefused - nothing runs. local_only from the net (S4, net_admin.py): shut
     below admin; for admin open but for the core's table (CORE_ONLY, REMOTE_SYSTEM, ARG_RULES on the checked
@@ -279,11 +302,15 @@ def _reveal_gate(rec, origin, role, cmd, args, reveal):
     """ S4: the gate of a reveal (None: none asked or local); its refusal as CommandRefused """
     from core.ui_port import secret_gate
     try:
-        return secret_gate.open_gate(rec, origin, role, cmd, args, reveal=reveal)
+        gate = secret_gate.open_gate(rec, origin, role, cmd, args, reveal=reveal)
+        # PRIO 137: an admin on a safe transport gets the result plain (check() refused a secret_result already)
+        return gate if gate is not None else secret_gate.standing(rec, origin, role)
     except secret_gate.Refused as ex:
         raise CommandRefused(str(ex)) from None
 
 
+# secret_result=SECRET_REDACT: without reveal not refused, the secrets of the answer '***' (WEB>CORE-20)
+SECRET_REDACT = 'redact'
 # the listener maps it to HTTP 403 (DEV-Web, net/api.py): change only together with it
 SECRET_REFUSED = 'its result is a secret: only with reveal (secret_read) or from the local user interface'
 
@@ -292,7 +319,7 @@ def refuse_secret(entry, origin: str, gate=None):
     """ 421: a command or query with secret_result never runs for a network client without a granted reveal
     (gate, S4 secret_read: admin, step-up, brake, audit - core/ui_port/secret_gate.py); a missing mark counts as
     no secret, the redact still applies """
-    if origin != 'local' and getattr(entry, 'secret_result', False) and gate is None:
+    if origin != 'local' and getattr(entry, 'secret_result', False) is True and gate is None:
         raise CommandRefused(f'{entry.name}: {SECRET_REFUSED}')
 
 
@@ -477,7 +504,7 @@ def _net_guard(name, fnc):
     return run
 
 
-def _with_result(name: str, fnc, net: bool = False, gate=None):
+def _with_result(name: str, fnc, net: bool = False, gate=None, limit=None):
     """ the command's return value as plain data that fits into one wire message (JobFailed else); for a network
     client redacted (421: leaks.redact_result), with a granted reveal (S4) gate.out """
     def run():
@@ -485,7 +512,10 @@ def _with_result(name: str, fnc, net: bool = False, gate=None):
         value = plain(fnc())
         if net:
             value = gate.out(value) if gate is not None else leaks.redact_result(value)
-        return _sized(name, value)
+        try:
+            return _sized(name, value, limit=limit)
+        except JobFailed as ex:     # it ran: ok stays, result_lost says why (fern_gui.md §5.3 M1, TW-R77-2)
+            raise ResultLost(str(ex)) from None
     return run
 
 
@@ -528,6 +558,9 @@ def _with_end(fnc, on_end, with_result: bool):
     def run():
         try:
             result = fnc()
+        except ResultLost as ex:        # it ran: never 'failed', but the caller learns why there is no result
+            end(True, lost_text(str(ex)), None)
+            raise
         except JobFailed as ex:
             end(False, str(ex), None)
             raise
@@ -577,7 +610,8 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
     fnc = _as_origin(fnc, origin)
     if cmd.result:
-        fnc = _with_result(cmd.name, fnc, net=origin != 'local', gate=gate)
+        from core.ui_port.queries import _limit_of
+        fnc = _with_result(cmd.name, fnc, net=origin != 'local', gate=gate, limit=_limit_of(rec))
     if on_end is not None:
         fnc = _with_end(fnc, on_end, cmd.result)
     fnc.secret = gate is not None       # S4: job_done carries secret=True (never cached or logged by the client)
@@ -600,10 +634,25 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
 ALARMS = ('dx', 'aprs_mail', 'pms_mail', 'pms_fwd', 'tracer', 'diesel')     # the bell: chan.bell_ack
 
 
-def _live_conn(core, ch_id: int):
+CONN_CHANGED = 'the connection on this channel changed'      # P151: a uid given and another connection there
+
+
+def _live_conn(core, ch_id: int, uid: str = '', what: str = '', gen: int = 0):
+    """ the connection of the channel; uid / gen given (P151): only if it is that one - else JobFailed
+    CONN_CHANGED and a WARNING (the command was meant for a connection that left the channel: twin repair, move,
+    reconnect; gen tells a reconnect of the same pair from the first connection, core/ui_port/conn_gen.py) """
     conn = core.get_all_connections().get(ch_id)
     if conn is None:
         raise LookupError(f'no connection on channel {ch_id}')
+    if uid or gen:
+        from core.ui_port.conn_gen import gen as conn_gen
+        now = str(getattr(conn, 'uid', '') or '')
+        if (uid and now != str(uid)) or (gen and conn_gen(conn) != gen):
+            from cfg.log_helpers import log_throttled, safe_text
+            log_throttled(logger, logging.WARNING, ('ui_conn_changed', what, ch_id),
+                          f"UI commands: {what or 'command'} for channel {ch_id} refused: meant for "
+                          f"{safe_text(str(uid), 80)}, the channel holds {safe_text(now, 80)} now")
+            raise JobFailed(f'{CONN_CHANGED} (channel {ch_id})')    # JobFailed: the reason reaches a net client
     return conn
 
 

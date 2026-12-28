@@ -28,7 +28,9 @@ LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
 #   ground programs, a wrong value only costs air time or slows late listeners
 # - pb_tx_hole_gap_s: the least gap before a requested byte goes out again; flood protection of the own server,
 #   only tests and channel experiments need another value
-CONFIG_ONLY = frozenset(('didadit_compress_types', 'pb_tx_pfh_every', 'pb_tx_hole_gap_s'))
+# - ftp_pasv_ports: the FTP data ports; the default (control port + 1 and + 2) fits, a list is needed only when
+#   those ports are taken on the host (local only, never imported: ftp_ipoax25.md §2)
+CONFIG_ONLY = frozenset(('didadit_compress_types', 'pb_tx_pfh_every', 'pb_tx_hole_gap_s', 'ftp_pasv_ports'))
 # PACSAT_TAB: the PACSAT limits set in the file transfer manager, tab PACSAT, area "Limits" (gui/ft/ft_pacsat_view
 # LIMITS; audit R70 M2, R72); this page keeps only the three switches with their ports (one row, RC gap audit)
 PACSAT_TAB = frozenset(('pb_tx_hours', 'pb_tx_path', 'pb_tx_airtime_pct', 'pb_tx_max_size_kb', 'pb_tx_max_files',
@@ -90,7 +92,23 @@ GROUPS = {
         ('pb_req_enabled', 'ports', 'pb_req_ports'),
         ('pb_tx_enabled', 'ports', 'pb_tx_ports'),
     ),
+    # PRIO 145: the server switch and its port are in Routing › Configuration › IP (as the other second listeners)
+    'ft_grp_ftp': (
+        ('ftp_anon_enabled', 'bool', None),
+        ('ftp_plain_enabled', 'bool', None),
+        ('ftp_dele_enabled', 'bool', None),
+        ('ftp_lan_enabled', 'bool', None),
+        ('ftp_lan_bind', 'ipv4', None),
+        ('ftp_lan_port', 'int', None),
+        ('ftp_idle_s', 'int', 'ft_unit_s'),
+        ('ftp_call_kb_per_hour', 'int', 'ft_unit_kib'),
+        ('ftp_call_up_kb_per_hour', 'int', 'ft_unit_kib'),
+        ('ftp_anon_kb_per_hour', 'int', 'ft_unit_kib'),
+        ('ftp_total_kb_per_hour', 'int', 'ft_unit_kib'),
+    ),
 }
+# F1: a switch that asks before it goes on (the text key of the warning)
+WARN_ON = {'ftp_plain_enabled': 'ft_warn_ftp_plain'}
 NOPORT_ERR = {'pb_req_enabled': 'ft_err_pb_req_noport', 'pb_tx_enabled': 'ft_err_pb_tx_noport'}     # a 'ports' switch on without a port
 CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_ok_line': 'ft_okl_',
                'comp_family': 'ft_cfam_'}
@@ -220,6 +238,13 @@ def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict 
                 if call not in calls:
                     calls.append(call)
             new[key] = calls[:MAX_CALLS]
+        elif typ == 'ipv4':
+            import ipaddress
+            try:
+                new[key] = str(ipaddress.IPv4Address(str(value or '').strip()))
+            except ValueError:
+                errors.append((key, 'ft_err_ipv4', (label,)))
+                continue
         elif typ == 'path':
             path = str(value or '').strip()
             if path and _bad_dir(path):

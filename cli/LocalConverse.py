@@ -350,6 +350,10 @@ class LocalConverse:
             logger.warning(f"Converse: help not available: {ex}")
             return ''
 
+    def node_cmd_ok(self, connection) -> bool:
+        """ Flood protection for a '!' node command from the converse (R75 F3) """
+        return self._engine.node_cmd_ok(connection)
+
     def is_participant(self, connection) -> bool:
         return self._engine.is_logged_in(connection)
 

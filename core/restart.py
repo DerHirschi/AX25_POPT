@@ -28,7 +28,7 @@ def under_service(env=None) -> bool:
 # (bug hunt 22.12.): --setup --call ... ran the console setup again on every restart - it overwrote the station
 # data changed since (also by remote admin) or waited at the terminal for input, and PoPT never came back.
 # Console tools never reach a running PoPT, so nothing of theirs is lost.
-RESTART_KEEP = {'--nogui': 0, '--start-blocked': 0, '--heartbeat': 1}
+RESTART_KEEP = {'--nogui': 0, '--start-blocked': 0, '--heartbeat': 1, '--no-prompt': 0}
 
 # N200 (user, KOORDINATION): a restart never asks for the start choice (local or remote session, gui/remote_connect/
 # start_choice.py) - the new start gets START_LOCAL; the menu "end the station and start a remote session" asks

@@ -1,0 +1,28 @@
+# PoPT CLI help (fs_share, en) - lines <= 79 chars, see data/help/README.txt
+@short File area: uploads, release, private files per call
+@see FS, PACSAT
+The file area (command FS) shows connected stations the files under
+data/ft_share/. Switch on (sysop): Settings > File transfer, tab "File
+area", frame "File area". Everything is off by default.
+
+Uploads: with "allow uploads" a station may, after the SYS login, send
+exactly one file with FS PUT (or BPUT, YPUT, DPUT), which must start within
+120 s. It goes to the quarantine, not into the area. Limits: largest file,
+per call and quarantine total.
+A finished upload tells the sysop "Upload waiting (file area)" (Settings >
+Notifications, event ft_upload, on by default). The note names no call and
+no file name.
+
+Release (sysop at the prompt, SYS login, right file_sysop):
+ FS UPL [call]                 uploads in the quarantine
+ FS RELEASE <call> <file>      into the current folder of the area
+ FS RELEASE <call> <file> TO <target>
+                               into the folder PRIVAT of the target
+ FS UDEL <call> <file>         delete an upload
+
+Private files: with "private files per call" a station sees, after the SYS
+login, its folder data/ft_share_private/<CALL>/ as PRIVAT/, never over the
+YAPP server. Private only means: not in the list of others. It does NOT
+mean confidential: radio is open, every transfer can be read in the clear.
+If an SSID (MD1ABC-7) has in the user DB its own SYS password of another
+person, that person sees PRIVAT of MD1ABC.

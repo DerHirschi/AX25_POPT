@@ -22,3 +22,12 @@ weg. Entwürfe und Vorlagen werden ohne Signatur gespeichert, die Wahl dazu
 bleibt erhalten. Ein älterer Entwurf mit Signatur im Text gibt sie ab.
 Absender ist ein eigenes Rufzeichen, nicht das der Box: zuerst eines mit
 eigener Signatur, sonst der zuletzt benutzte Absender.
+Zitat höchstens (Zeilen) (20, 1-200): so viele Zeilen der Mail kommen ins
+Zitat; jede Zeile geht über Funk.
+Fußzeile der Box (BBS-Einstellungen, alles ab Werk an):
+ Fußzeile anhängen: Jede Mail der Box bekommt einen kurzen Block mit
+   Software und Version. Volle Version: aus = nur die Hauptversion (z. B.
+   2.127). Maschinenzeile: eine Zeile, die andere Programme lesen. Auch an
+   Bulletins: die Fußzeile auch an Bulletins.
+ Zusatzzeile (leer): eine Zeile des Sysops, druckbare Zeichen, höchstens
+   79; ungültig wird sie weggelassen.

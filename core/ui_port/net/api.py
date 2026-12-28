@@ -27,7 +27,13 @@ S4 secret_read (fern_gui.md 4.5, 5.1, 5.2; core: core/ui_port/secret_gate.py, DE
     calls ClientRecord.mark_step_up (valid clients.STEP_UP_S). Audit step_up / step_up_fail.
   * the login's peer address goes to ClientRecord.peer: the core's secret_read audit line names it (SKIZZE §3).
 N199 (SECURITY>KOORDINATION-594): web/gui_listener builds the api with tls (does the listener use TLS) and
-clear_net (outside loopback without TLS: the home network case). The audit of login and step-up names tls (SOLL A,
+clear_net (outside loopback without TLS: the home network case).
+TB-FG-2 (SECURITY>WEB-81, fern_gui.md §4.2a): the login answer carries a resume secret ('resume', 'resume_s'); after
+a stall the client takes its login over on a new connection with resume(body) - no password. The new connection's
+rules count (TLS, address group, N199 at accept, P137 at each answer), the step-up is dropped, the event stream is
+new (the answer says resync), the account is checked again (a changed one ends the login). An unknown secret counts
+into the login brake like login_fail; the answer is always the same. Audit resume_ok (ip_changed: a notice too) and
+resume_fail with tls. The audit of login and step-up names tls (SOLL A,
 C). With clear_net a reveal is refused before the core is asked (SOLL D: secrets never in clear text through the
 network; loopback without TLS stays as it is) - unless secrets_plain (N201, the local switch gui.secrets_plain
 "show secrets without TLS", off by default, read at each reveal): then as with TLS, each reveal audited
@@ -40,13 +46,14 @@ import threading
 
 from cfg.log_helpers import Throttle, log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
-from core.ui_port import commands, net_admin, queries
+from core.ui_port import commands, net_admin, queries, wire
 from core.ui_port.client import NetSession
 from core.ui_port.commands import CommandRefused
 from core.ui_port.jobs import JobFailed
 from core.ui_port.net import MAX_GUI, PROTO, PROTOS
 from core.ui_port.net.errors import (LOGIN_FAILED, AuthFailed, GuiError, ProtocolMismatch, Refused,
                                      Unavailable, WireError)
+from core.ui_port.net import size_guard, transfers
 from core.ui_port.net.stream import Collector, EventStream
 from core.ui_port.net.tokens import TokenStore
 from core.ui_port.queries import QueryRefused, QueryTimeout
@@ -55,8 +62,11 @@ CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?\Z')
 MAX_PASSWORD = 256
 MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
-WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up')
+WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up', 'part')
 SECRET_NO_TLS = 'secrets are shown only over TLS: this remote GUI listener runs without TLS (home network)'
+RESUME_FAILED = 'resume not possible, log in again'     # TB-FG-2: the one answer to every failed resume
+RESUME_WHY = ('unknown', 'ended', 'reused', 'tls', 'ip', 'bound', 'waiting', 'idle', 'max_age', 'account_changed',
+              'remote_off', 'check_failed', 'connection_closed')
 STEP_UP_ERROR = 'StepUpRequired'    # error class of a reveal that needs the password again (O9; secret_gate)
 
 
@@ -104,7 +114,7 @@ except ImportError:                     # noqa - without the gate no brake text
 
 # why a login ended, as the events answer may name it (R71 NetClient, WEB>GUI-9 d); anything else: 'ended'
 ENDED_WHY = ('logout', 'replaced', 'idle', 'max_age', 'account_changed', 'password_changed', 'remote_off',
-             'connection_closed', 'check_failed', 'listener_stop')
+             'connection_closed', 'check_failed', 'listener_stop', 'resume_misuse')
 
 
 def _remote_system() -> bool:
@@ -124,6 +134,18 @@ def _query_names(role: str) -> list:
         return names_for('net', role)
     except Exception as ex:     # noqa: BLE001 - a login never fails on the list; the GUI then greys all (fail-closed)
         logger.warning(f'GUI listener: query list not built ({ex!r})')
+        return []
+
+
+def _command_names(role: str) -> list:
+    """ PRIO 137: the commands this login may send (core/ui_port/commands.names_for): the remote GUI sends no other
+    (no clock-driven refusal, no audit line each tick); [] if the table cannot be read (the GUI then takes its own
+    base table, the core checks each command by itself anyway) """
+    try:
+        from core.ui_port.commands import names_for
+        return names_for('net', role)
+    except Exception as ex:     # noqa: BLE001 - a login never fails on the list
+        logger.warning(f'GUI listener: command list not built ({ex!r})')
         return []
 
 
@@ -165,16 +187,16 @@ def error_answer(ex) -> tuple:
 
 
 def _secret(answer: dict, reveal: bool) -> dict:
-    """ S4: a granted reveal answered without an error is unredacted - the client never caches or logs it """
-    if reveal:
-        answer['secret'] = True
+    """ S4: a granted reveal answered without an error is unredacted - the client never caches or logs it.
+    SECURITY>WEB-82: the mark is always there (False too) - a client takes an answer without it as secret """
+    answer['secret'] = bool(reveal)
     return answer
 
 
 class GuiApi:
     def __init__(self, core, get_security=None, login_fn=None, account_fn=None, lock=None, max_gui: int = MAX_GUI,
                  idle_s=None, max_s=None, clock=None, collector=None, tls: bool = True, clear_net: bool = False,
-                 secrets_plain: bool = False):
+                 secrets_plain: bool = False, resume_s=None):
         self.core = core
         self.tls = tls is True                      # N199: for the audit
         self.clear_net = clear_net is not False     # N199: no reveal (fail closed: anything but False counts)
@@ -191,8 +213,15 @@ class GuiApi:
             kw['max_s'] = max_s
         if clock is not None:
             kw['clock'] = clock
+        if resume_s is not None:
+            kw['resume_s'] = resume_s
+        self.transfers = transfers.TransferStore(clock=clock)     # §5.3 large results in parts
+        # client ids of the logins with caps 'parts' - the owner of their transfers: it stays over a resume
+        # (TB-FG-2), the token does not
+        self._parts = set()
         self.store = TokenStore(max_gui=max_gui, validate=self._validate, on_end=self._on_end,
-                                on_misuse=self._on_misuse, **kw)
+                                on_misuse=self._on_misuse, on_drop=self._on_drop, **kw)
+        self.drop_conn = None       # TB-FG-2: the listener's drop_conn(conn_key) closes a taken-over connection
         self.collector = collector or Collector()
         self._clock = clock
         self._replaced_throttle = Throttle(self.REPLACED_NOTICE_S, **({'clock': clock} if clock else {}))
@@ -214,7 +243,7 @@ class GuiApi:
                           f'GUI listener: security report {kind} failed ({ex.__class__.__name__})')
 
     TLS_AUDIT = ('login_ok', 'login_fail', 'step_up', 'step_up_fail', 'secret_refused',      # N199: tls=True/False
-                 'secret_plain')
+                 'secret_plain', 'secret_plain_session', 'resume_ok', 'resume_fail')
 
     def _audit(self, action, call='', ip='', **detail):
         if action in self.TLS_AUDIT:
@@ -273,6 +302,8 @@ class GuiApi:
         return ''
 
     def _on_end(self, login, why):
+        self.transfers.drop_login(login.client_id)         # §5.3: its large results go with it, at once
+        self._parts.discard(login.client_id)
         stream, login.stream = login.stream, None
         if stream is not None:
             stream.close()
@@ -284,6 +315,11 @@ class GuiApi:
         self._audit('session_end' if why != 'logout' else 'logout', call=login.call, ip=login.ip,
                     role=login.role, why=str(why))
         logger.info(f'GUI listener: {login.client_id} ({login.role}) ended: {why}')
+
+    def _on_drop(self, conn_key):
+        fn = self.drop_conn
+        if fn is not None:
+            fn(conn_key)
 
     def _on_misuse(self, kind, login, ip):
         self._report(ip, kind)
@@ -364,6 +400,9 @@ class GuiApi:
             rec = registry(self.core).get(session.client_id)
             if rec is not None:
                 rec.peer = str(ip or '')        # S4: for the core's secret_read audit line (SKIZZE §3)
+                if role == 'admin':
+                    rec.plain = self._plain_of(call, ip)    # PRIO 137: read at each answer (the switch may change)
+                    rec.plain()                             # on at the login: its audit line now
         except Exception as ex:     # noqa: BLE001 - only an audit detail; the login goes on
             log_throttled(logger, logging.WARNING, ('gui_peer', ex.__class__.__name__),
                           f'GUI listener: peer address not handed to the core ({ex.__class__.__name__})')
@@ -380,6 +419,11 @@ class GuiApi:
             session.close()
             raise
         login.stream = stream
+        login.tls = self.tls
+        resume = self.store.new_resume(login)
+        caps = body.get('caps')
+        if isinstance(caps, list) and transfers.CAP in caps:
+            self._use_parts(login, stream)
         if replaces:
             self._notice_replaced(call, ip)
         self._report(ip, 'login_ok', call=call)
@@ -392,7 +436,111 @@ class GuiApi:
         return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
                 'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
-                'queries': _query_names(role)}
+                'queries': _query_names(role), 'commands': _command_names(role),
+                'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0, **self._caps_of()}
+
+    # ------------------------------------------------------------------ resume (TB-FG-2)
+    def resume(self, body, conn_key, ip: str) -> tuple:
+        try:
+            return 200, self._resume(body, conn_key, ip)
+        except Exception as ex:     # noqa: BLE001 - every error refuses (MUSS 4); always the same answer
+            if not isinstance(ex, GuiError):
+                log_throttled(logger, logging.ERROR, ('gui_resume', ex.__class__.__name__),
+                              f'GUI listener: resume failed ({ex.__class__.__name__}) - refused', exc_info=True)
+            if not isinstance(ex, (Unavailable, ProtocolMismatch, WireError)):
+                ex = AuthFailed(RESUME_FAILED)
+            return error_answer(ex)
+
+    def _resume(self, body, conn_key, ip) -> dict:
+        if self._closing:
+            raise Unavailable('closing')
+        if not isinstance(body, dict):
+            raise WireError('a JSON object is needed')
+        proto = body.get('proto')
+        if not isinstance(proto, list) or not any(p in PROTOS for p in proto if isinstance(p, str)):
+            raise ProtocolMismatch(f'this core speaks {", ".join(PROTOS)}')
+        chosen = next(p for p in proto if isinstance(p, str) and p in PROTOS)
+        if self._lock_state()[0]:
+            raise Unavailable('remote control is off')
+        sec = self._sec()
+        try:
+            waiting = sec.login_wait_ip('gui', ip) > 0
+        except Exception as ex:     # noqa: BLE001 - a brake that raises refuses (MUSS 4)
+            log_throttled(logger, logging.ERROR, ('gui_resume_wait', ex.__class__.__name__),
+                          f'GUI listener: login brake not readable ({ex.__class__.__name__}) - resume refused')
+            waiting = True
+        if waiting:
+            self._audit('resume_fail', ip=ip, why='waiting')
+            raise AuthFailed(RESUME_FAILED)
+        try:
+            login, token, ticket, secret, ip_changed = self.store.resume(body.get('resume'), conn_key, ip, self.tls)
+        except AuthFailed:
+            why = self.store.resume_why() or 'unknown'
+            if why == 'unknown':
+                self._report(ip, 'login_fail')      # a guessed secret counts into the login brake
+            self._audit('resume_fail', ip=ip, why=why if why in RESUME_WHY else 'ended')
+            if why in ('reused', 'tls', 'ip'):
+                self._notice_resume_misuse(ip, why)     # the login ended: the station's sysop learns it
+            raise
+        call, role = login.call, login.role
+        old_stream, login.stream = login.stream, None
+        try:
+            login.stream = EventStream(self.core, login.client_id, role, self.collector, clock=self._clock)
+        except Exception:
+            self.store.end(login, 'check_failed')
+            raise
+        finally:
+            if old_stream is not None:
+                old_stream.close()      # SOLL 1: what waited for the old connections is gone: the client resyncs
+        if login.client_id in self._parts:
+            # §5.3 with TB-FG-2: the client resyncs - its open transfers go (a part asked again: Gone, it asks the
+            # query again); the new stream shapes job_done as the old one did
+            self.transfers.drop_login(login.client_id)
+            self._use_parts(login, login.stream)
+        try:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(login.client_id)
+            if rec is None:
+                raise Unavailable('the session is gone')
+            rec.step_up_until = None        # MUSS 2: the secret is no step-up - the password is needed again
+            rec.peer = str(ip or '')
+            if role == 'admin':
+                rec.plain = self._plain_of(call, ip)    # P137 of the new connection, read at each answer
+        except Exception:
+            self.store.end(login, 'check_failed')       # fail closed: an old step-up must not survive
+            raise
+        self._audit('resume_ok', call=call, ip=ip, role=role, ip_changed=bool(ip_changed))
+        if ip_changed:
+            self._notice_resumed(call, ip)
+        logger.info(f'GUI listener: {login.client_id} ({role}) resumed from {mask_host(ip)}')
+        return {'token': token, 'role': role, 'client_id': login.client_id, 'proto': chosen, 'ticket': ticket,
+                'resume': secret, 'resume_s': int(self.store.resume_s), 'resync': True,
+                'idle_s': int(self.store.idle_s), 'max_s': int(self.store.max_s), 'remote_system': _remote_system(),
+                'queries': _query_names(role), 'commands': _command_names(role),
+                **(self._caps_of() if login.client_id in self._parts else {})}
+
+    def _notice_resume_misuse(self, ip, why):
+        """ CORE>WEB-12 SOLL 1, SECURITY>WEB-83 KANN 1: a used secret again, or the right one on the wrong way -
+        a copy of it is around; the login ended. A notice at the core machine (never on the wire) """
+        try:
+            self._sec().notice('gui', 'resume_misuse', text=f'remote GUI: a resume secret was shown again or from '
+                                                             f'elsewhere ({why}) - the login ended',
+                               text_key='sec_ntc_gui_resume_misuse', args={'why': why, 'ip': mask_host(ip)},
+                               severity='warning', key=f'gui|resume_misuse|{why}')
+        except Exception as ex:     # noqa: BLE001 - the login ended anyway; the audit line has it
+            log_throttled(logger, logging.ERROR, ('gui_notice', ex.__class__.__name__),
+                          f'GUI listener: notice resume_misuse failed ({ex.__class__.__name__})')
+
+    def _notice_resumed(self, call, ip):
+        """ SECURITY>WEB-81 3): a resume over TLS from another address - a notice at the core machine """
+        try:
+            self._sec().notice('gui', 'resume_ip_changed', text=f'remote GUI: the login of {call} went on from '
+                                                                 f'another address', text_key='sec_ntc_gui_resume_ip',
+                               args={'call': call, 'ip': mask_host(ip)}, severity='warning',
+                               key=f'gui|resume_ip_changed|{call}')
+        except Exception as ex:     # noqa: BLE001 - the resume stands; the audit line has it
+            log_throttled(logger, logging.ERROR, ('gui_notice', ex.__class__.__name__),
+                          f'GUI listener: notice resume_ip_changed failed ({ex.__class__.__name__})')
 
     # ------------------------------------------------------------------ the other ways
     def request(self, way: str, token, body, conn_key, ip: str, query: dict = None, still_bound=None) -> tuple:
@@ -431,6 +579,8 @@ class GuiApi:
             return {'ok': True}
         if way == 'step_up':
             return self._step_up(login, body, ip)
+        if way == 'part':
+            return self._part(login, body)
         name, args = body.get('name'), body.get('args', {})
         if not isinstance(name, str) or not name or len(name) > MAX_NAME:
             raise (QueryRefused if way == 'query' else CommandRefused)('a name is needed')
@@ -459,7 +609,8 @@ class GuiApi:
             if kind == 'value':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return _secret({'ok': True, 'value': value, 'version': version}, reveal)
+                return self._sized_answer(login, name, _secret({'ok': True, 'value': value, 'version': version},
+                                                               reveal or self._shown_plain(session)))
             return {'ok': True, 'job_id': value}        # job_done carries secret (core)
         if way == 'query':
             value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id,
@@ -468,13 +619,175 @@ class GuiApi:
             if q is not None and q.kind == 'snapshot':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return _secret({'ok': True, 'value': value, 'version': version}, reveal)
+                return self._sized_answer(login, name, _secret({'ok': True, 'value': value, 'version': version},
+                                                               reveal or self._shown_plain(session)))
             if q is not None and q.slow:
                 return {'ok': True, 'job_id': value}
-            return _secret({'ok': True, 'value': value}, reveal)
+            return self._sized_answer(login, name, _secret({'ok': True, 'value': value},
+                                                           reveal or self._shown_plain(session)))
         job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id,
                                    reveal=reveal)
         return {'ok': True, 'job_id': job_id}
+
+    def _plain_of(self, call: str, ip: str):
+        """ PRIO 137: ClientRecord.plain of an admin login - _transport_plain read at each answer; every change
+        from off to on writes one audit line secret_plain_session (at the login, and N201 switched on during it:
+        SECURITY>GUI-2-20 KANN 2), none per answer """
+        state = {'on': False}
+        lock = threading.Lock()
+
+        def plain() -> bool:
+            on = self._transport_plain()
+            with lock:
+                turned_on = on and not state['on']
+                state['on'] = on
+            if turned_on:
+                self._audit('secret_plain_session', call=call, ip=ip)
+            return on
+        return plain
+
+    def _shown_plain(self, session) -> bool:
+        """ SECURITY>GUI-2-20 KANN 1: did this answer go out plain without reveal (secret_gate.standing) - then it
+        is marked secret like a revealed one (the client never caches or logs it). Never raises """
+        try:
+            from core.ui_port import secret_gate
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(session.client_id)
+            return secret_gate.standing(rec, 'net', session.role) is not None
+        except Exception:       # noqa: BLE001 - unmarked: the answer itself was decided by the core
+            return False
+
+    def _transport_plain(self) -> bool:
+        """ PRIO 137 (secret_gate.standing): may this listener carry what an admin sees unredacted - TLS or
+        loopback (no clear_net), or the local switch N201 'secrets without TLS' on. Never raises """
+        return (not self.clear_net) or self._secrets_plain()
+
+    # ------------------------------------------------------------------ §5.3 large results in parts
+    def _sized_answer(self, login, name, answer) -> dict:
+        """ a query answer whose value is over PART_BYTES in the wire form: a transfer for a login with caps
+            'parts' (part 0 in place of value), JobFailed 'too large for this client' for one without when it
+            would not fit a wire message; anything else as it is """
+        if 'value' not in answer:
+            return answer
+        try:
+            text = wire.dumps(answer['value']).encode('utf-8')
+        except (TypeError, ValueError):
+            return answer               # the listener answers 'no wire data' as before
+        size = len(text)
+        if size <= transfers.PART_BYTES:
+            return answer
+        if login.client_id not in self._parts:
+            if size + 4096 <= size_guard.ANSWER_BYTES:
+                return answer
+            size_guard.note('query', name, size)
+            raise JobFailed(transfers.too_large_text(name, size, size_guard.ANSWER_BYTES, for_client=True))
+        try:
+            meta, part0 = self.transfers.offer(login.client_id, name, text, secret=answer.get('secret') is True)
+        except JobFailed:
+            size_guard.note('query', name, size, transfers.result_max())
+            raise
+        out = {k: v for k, v in answer.items() if k != 'value'}
+        out['transfer'], out['part'] = meta, {'n': 0, 'data': part0}
+        return out
+
+    def delivery_hook(self, way, answer):
+        """ §5.3 M2: sent(ok) for an answer that names transfers - a query answer with part 0, a part answer, an
+            events answer with a job_done carrying a transfer; their idle clocks start when it is written. None:
+            the answer names none """
+        with_part, without = [], []
+        if isinstance(answer, dict):
+            t = answer.get('transfer')
+            if isinstance(t, dict) and isinstance(answer.get('part'), dict):
+                with_part.append(t.get('id'))               # a query answer: part 0 in it
+            elif way == 'part' and isinstance(t, str) and 'data' in answer:
+                with_part.append(t)
+            for ev in ((answer.get('events') or ()) if way == 'events' else ()):
+                f = ev.get('f') if isinstance(ev, dict) else None
+                if isinstance(f, dict) and isinstance(f.get('transfer'), dict):
+                    without.append(f['transfer'].get('id'))
+        if not with_part and not without:
+            return None
+        store = self.transfers
+
+        def sent(_ok):
+            # written or failed: either way the clock runs from here - a failed write leaves a part asked again
+            if with_part:
+                store.delivered(with_part)
+            if without:
+                store.delivered(without, sending=False)
+        return sent
+
+    @staticmethod
+    def _caps_of() -> dict:
+        """ the login answer's offer of §5.3 (also in a resume answer: the client keeps or drops its caps) """
+        return {'caps': [transfers.CAP], 'parts': {'part_bytes': transfers.PART_BYTES,
+                                                   'result_max': transfers.result_max()}}
+
+    def _use_parts(self, login, stream):
+        """ caps 'parts' at the login (and again on the new stream of a resume): answers and job_done over
+            PART_BYTES become transfers, slow results may reach result_max (queries._limit_of reads the record) """
+        owner = login.client_id
+        self._parts.add(owner)
+        stream.shape = lambda kind, fields: self._shape_event(owner, kind, fields)
+        try:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(login.client_id)
+            if rec is not None:
+                rec.result_max = transfers.result_max()
+        except Exception as ex:     # noqa: BLE001 - slow results then stay at RESULT_MAX_BYTES; the login goes on
+            log_throttled(logger, logging.WARNING, ('gui_parts_rec', ex.__class__.__name__),
+                          f'GUI listener: result_max not handed to the core ({ex.__class__.__name__})')
+
+    def _shape_event(self, owner, kind, fields):
+        """ EventStream.shape of a login with caps 'parts': a job_done whose result is over PART_BYTES carries a
+            transfer instead (the client pulls all parts); over result_max or no room: ok False with the reason """
+        if kind != 'job_done' or not isinstance(fields, dict) or fields.get('result') is None:
+            return kind, fields
+        try:
+            text = wire.dumps(fields['result']).encode('utf-8')
+        except (TypeError, ValueError):
+            return kind, fields
+        if len(text) <= transfers.PART_BYTES:
+            return kind, fields
+        out = {k: v for k, v in fields.items() if k != 'result'}
+        name = str(fields.get('name') or 'job_done')
+        try:
+            out['transfer'], _part0 = self.transfers.offer(owner, name, text, secret=fields.get('secret') is True,
+                                                        served=False)
+        except JobFailed as ex:
+            size_guard.note('job_done', name, len(text), transfers.result_max())
+            out.update(size_guard.result_lost(fields, str(ex)))
+        return kind, out
+
+    @staticmethod
+    def _may_name(login, name) -> bool:
+        """ before each part (§5.3): the login still there and its role still covering the query or command (a job
+            name '<client>:?<query>:<n>' or '<client>:<command>', or a plain query name) """
+        if login.ended or not isinstance(name, str):
+            return False
+        if ':?' in name:
+            name = name.split(':?', 1)[1].rsplit(':', 1)[0]
+        elif name not in queries.QUERIES and ':' in name:
+            name = name.split(':', 2)[1]        # '<client>:<command>[:<target>]' (commands.Command.job_name)
+        q = queries.QUERIES.get(name)
+        entry = q or commands.COMMANDS.get(name)
+        if entry is None:
+            return False
+        if commands.role_rank(login.role) < commands.role_rank(entry.role):
+            return False
+        return not (q is not None and queries._net_refused(q, 'net', login.role))
+
+    def _part(self, login, body) -> dict:
+        tid = body.get('transfer')
+        if body.get('cancel') is True:
+            self.transfers.cancel(login.client_id, tid)
+            return {'ok': True}
+        n = body.get('n')
+        data, of, secret = self.transfers.part(login.client_id, tid, n, may=lambda nm: self._may_name(login, nm))
+        out = {'ok': True, 'transfer': tid, 'n': n, 'of': of, 'data': data}
+        if secret:
+            out['secret'] = True
+        return out
 
     def _secrets_plain(self) -> bool:
         """ N201: the switch 'show secrets without TLS'; only exactly True counts, an error counts as off """
@@ -545,6 +858,12 @@ class GuiApi:
         answer = stream.wait(seq, wait, still_bound=bound)
         if not answer.get('resync'):    # a resync answer stays {'resync', 'seq'} (§6.2)
             answer['remote_system'] = _remote_system()  # KOORDINATION>WEB-32: the switch may change in a session
+            size = size_guard.wire_size(answer)
+            if size > size_guard.ANSWER_BYTES:
+                # TW-P147-1: the stream cut its events already - should the frame still not fit: resync (the client
+                # reads again), never an answer the client cannot take
+                size_guard.note('events', 'answer', size)
+                answer = {'resync': True, 'seq': stream.seq}
         if login.ended:     # the login ended while this request waited: the client learns why (no secret in it)
             answer['ended'] = login.ended if login.ended in ENDED_WHY else 'ended'
         return answer
@@ -553,6 +872,7 @@ class GuiApi:
     def tick(self):
         """ about once a second (reaper): ends what is no longer good; "remote off" ends every login """
         self.store.sweep()
+        self.transfers.sweep()
 
     def conn_closed(self, conn_key):
         self.store.conn_closed(conn_key)

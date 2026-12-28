@@ -15,3 +15,6 @@ Exemplo:
 UDB LIST [padrão] [página]
              todos os indicativos, ordenados, 60 por página em 6
              colunas; padrão com * e ? (sem: prefixo), ex. UDB LIST MD* 2
+Atenção: data/UserDB.json contém os segredos dos códigos FTP de
+uso único e os hashes das senhas. Nunca passe o ficheiro nem as
+suas cópias (pen USB, pedido de ajuda, envio).

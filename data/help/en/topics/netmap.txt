@@ -14,6 +14,21 @@ with ? = only assumed. "Legend" shows every sign.
 Way search: enter the target, Search. "Connect..." fills the connect dialog
 with target, digis and port; nothing is sent before you confirm there.
 Without a way the nearest node reached is marked.
-NET/ROM network: chain from node to node, "Connect the first link...".
+Besides plain AX.25 ways over digis the search shows mixed chains: over
+AX.25 to a node, there on with C, also over several nodes. Each stage names
+the kind of link (digi, node connect, NET/ROM) and the text to type there.
+"Connect..." fills in the first stage only; type the others in the QSO.
+Several stations at one place: all names one below the other at the first
+(at most 4, else +n). Port and search field of the audit filter its tables
+only; in the network frame they are grey, its own filters apply there.
+NET/ROM network: chain from node to node, "Connect the first link...". The
+node list shows every known node at once (call, alias, km, hops, transport
+time in ms), fewest hops first; with a target by distance.
+Reported NET/ROM routes carry the port of the neighbour that reports them,
+so they show also with a port chosen.
 FWD routes: boxes, edges (colour by run time), partners (red cross =
 down, lock = held), a double click opens the forwarding window.
+Route audit, Report to sysops automatically (off): sends the sysops of the
+boxes involved their open BBS suggestions as PN to SYSOP@box, per box at
+most once per Report to sysops: interval (30 days, 1-365) and only after
+changes.

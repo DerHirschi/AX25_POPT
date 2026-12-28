@@ -24,3 +24,6 @@ UDB LIST [muster] [seite]
              alle Rufzeichen der Datenbank, sortiert, 60 je Seite in
              6 Spalten; muster mit * und ? (ohne: Präfix), z. B.
              UDB LIST MD* 2 = Seite 2 aller Rufzeichen ab MD
+Achtung: data/UserDB.json enthält die Geheimnisse der FTP-Einmal-
+codes und die Passwort-Hashes. Die Datei und ihre Sicherungen
+nie weitergeben (USB-Stick, Hilfe-Anfrage, Upload).

@@ -40,6 +40,8 @@ POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
 REFRESH_MS = 60000
 ROWS_SHOWN = 2000                   # most rows a Tk table of this window gets (newest first; bug hunt many stations)
+ROWS_CHUNK = 250                    # TW-P147-8: rows put into the Tk table per Tk round (2000 at once: 300 ms)
+CHUNK_GAP_MS = 30                   # ... the pause between two chunks: clicks and redraws get their turn
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
@@ -130,9 +132,11 @@ class RouteAuditWindow(PoPTToplevel):
         self._range_lbl = ttk.Label(bar, text='', width=34, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT, padx=4)
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT)
-        ttk.Label(bar, text=s('ra_port')).pack(side=tk.LEFT, padx=(12, 2))
+        port_lbl = ttk.Label(bar, text=s('ra_port'))
+        port_lbl.pack(side=tk.LEFT, padx=(12, 2))
         self._port_var = tk.StringVar(bar)
-        ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
+        port_entry = ttk.Entry(bar, textvariable=self._port_var, width=8)
+        port_entry.pack(side=tk.LEFT)
         # R71 user find: a value that is no port sets no filter and is marked (symbol + tooltip, never colour only)
         self._port_warn = ttk.Label(bar, text='', width=2)
         self._port_warn.pack(side=tk.LEFT)
@@ -143,6 +147,11 @@ class RouteAuditWindow(PoPTToplevel):
         self._search_var = tk.StringVar(bar)
         self._search_entry = ttk.Entry(bar, textvariable=self._search_var, width=14)
         self._search_entry.pack(side=tk.LEFT)
+        # PRIO 143 (user 28.12.): this port and search filter the audit tables only - a network frame (Lagebild,
+        # NET/ROM, FWD) has its own filters. While one is shown they are greyed, the tooltip says why
+        self._audit_filters = list(self._period_btn.values()) + [port_entry, self._search_entry]
+        for widget in (port_lbl, port_entry):
+            Tooltip(widget, lambda: s('ra_port_net_tip') if self._net_area else '')
         for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
             self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
 
@@ -351,6 +360,8 @@ class RouteAuditWindow(PoPTToplevel):
         if area == self._net_area:
             return
         self._net_area = area
+        for widget in getattr(self, '_audit_filters', ()):
+            widget.state(['disabled'] if area else ['!disabled'])
         for frame in self._net_frames.values():
             frame.pack_forget()
         if not area:
@@ -551,8 +562,10 @@ class RouteAuditWindow(PoPTToplevel):
         elif self.model is not None and self.model.area == OVERVIEW:
             text = ''                                   # no routes here (the hint says where they are)
         else:
-            text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
-                    else s('ra_status').format(len(self._rows)))
+            total = max(len(self._rows), getattr(self, '_rows_total', 0) or 0)   # a net client got the newest
+            shown = min(ROWS_SHOWN, len(self._rows))
+            text = (s('ra_status_cut').format(shown, total) if total > shown
+                    else s('ra_status').format(total))
         if self._export_note:
             text = f'{text}  –  {self._export_note}'
         self._status.configure(text=text)
@@ -830,6 +843,8 @@ class RouteAuditWindow(PoPTToplevel):
     def _show_routes(self, table):
         s = self._getTabStr
         self._rows = list(getattr(table, 'rows', None) or [])
+        total = getattr(table, 'rows_total', None)
+        self._rows_total = total if isinstance(total, int) else 0
         direct = s('ra_direct')
         rows = []
         # rows come newest first: the Tk table gets at most ROWS_SHOWN (60 000 stations were 237 000 routes - the
@@ -847,7 +862,29 @@ class RouteAuditWindow(PoPTToplevel):
                                '–' if row[COL['ok']] is None else row[COL['ok']],
                                '–' if quality is None else f'{quality:.0f}',
                                rf.hops_text(hops, assumed=assumed, counted=counted)], tag))
-        self._table.set_rows(rows)
+        self._feed_rows(rows)
+
+    def _feed_rows(self, rows):
+        """ TW-P147-8: the first ROWS_CHUNK rows at once (rows no longer there go first), the rest a chunk per
+            Tk round - a big table never holds the Tk thread for long; a newer table stops an older feed """
+        self._feed_gen = getattr(self, '_feed_gen', 0) + 1
+        self._table.keep_only(iid for iid, _v, _t in rows)
+        self._table.add_rows(rows[:ROWS_CHUNK], sort=len(rows) <= ROWS_CHUNK)
+        if len(rows) > ROWS_CHUNK:
+            self._feed_next(self._feed_gen, rows, ROWS_CHUNK)
+
+    def _feed_next(self, gen, rows, start):
+        def step():
+            if gen != getattr(self, '_feed_gen', 0):
+                return                              # a newer table came meanwhile
+            try:
+                end = start + ROWS_CHUNK
+                self._table.add_rows(rows[start:end], sort=end >= len(rows))
+                if end < len(rows):
+                    self._feed_next(gen, rows, end)
+            except tk.TclError:                     # window closed meanwhile
+                pass
+        self.after(CHUNK_GAP_MS, step)
 
     def _clear_detail(self):
         self._detail_for = ''

@@ -19,13 +19,13 @@ PORTS = {0: dict(parm_PortTyp='KISSTCP', parm_PortName='VHF'), 3: dict(parm_Port
 class TestModel(unittest.TestCase):
     def test_rows_order_and_telnet(self):
         self.assertEqual([n for n, _l in ism.rows(PORTS, {})],
-                         ['pop3', 'nntp', 'smtp', 'web.bbs', 'telnet.3', 'telnet.5'])
+                         ['pop3', 'nntp', 'smtp', 'web.bbs', 'ftp', 'telnet.3', 'telnet.5'])     # ftp: PRIO 145
         self.assertEqual(dict(ism.rows(PORTS, {}))['telnet.3'], 'Telnet 3')
         self.assertEqual((ism.telnet_name(PORTS, 'telnet.3'), ism.telnet_name(PORTS, 'pop3')), ('TN', ''))
         # a telnet server of the config whose port is gone stays shown; never web.gui / web.sys
         names = [n for n, _l in ism.rows({}, {'telnet.7': {'on': True}, 'web.gui': {'on': True}})]
-        self.assertEqual(names, ['pop3', 'nntp', 'smtp', 'web.bbs', 'telnet.7'])
-        self.assertEqual([n for n, _l in ism.rows(MagicMock(), None)][:4], list(ism.ORDER))
+        self.assertEqual(names, ['pop3', 'nntp', 'smtp', 'web.bbs', 'ftp', 'telnet.7'])
+        self.assertEqual([n for n, _l in ism.rows(MagicMock(), None)][:len(ism.ORDER)], list(ism.ORDER))
 
     def test_collect_untouched_and_changed(self):
         servers = {'pop3': {'on': True, 'port': 1110}, 'nntp': {'on': False, 'port': 0}}
@@ -111,7 +111,7 @@ class TestSection(unittest.TestCase):
         self.assertEqual(pickle.dumps(draft['ip']['servers']), pickle.dumps(cfg['ip']['servers']))
         self.assertEqual(draft['ip']['allowed_nets'], ['10.91.4.0/24'])
         self.assertEqual(tab._srv_nets.get(), '10.91.4.0/24')
-        self.assertEqual(set(tab._srv_vars), {'pop3', 'nntp', 'smtp', 'web.bbs', 'telnet.3', 'telnet.5'})
+        self.assertEqual(set(tab._srv_vars), {'pop3', 'nntp', 'smtp', 'web.bbs', 'ftp', 'telnet.3', 'telnet.5'})
         self.assertEqual(tab._srv_warn.winfo_manager(), 'grid')      # the warning is always shown
 
     def test_switch_port_nets_into_the_draft(self):

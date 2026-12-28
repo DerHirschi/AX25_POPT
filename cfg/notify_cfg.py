@@ -10,7 +10,7 @@ MQTT optional and off by default). Tk-free, standard library only.
       'details':    False,        # privacy: by default no foreign calls, no QSO/mail text
       'categories': {name: bool}, # which events are sent (CATEGORIES)
       'targets':    {name: {'enabled': bool, ...}},   # 'log'; 'telegram', 'pr_mail', 'popup' when set up
-      'status_report': {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''},   # monthly bulletin (PRIO 54)
+      'status_report': {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': '', 'interval': 'monthly'},   # monthly bulletin (PRIO 54)
     }
 
 'status_report' does not depend on the master switch: it is its own feature (core/notify/status_report.py).
@@ -70,6 +70,7 @@ CALLS_FIELD_MAX = CALLS_MAX * (CALL_MAX_LEN + 2)
 REPORT_TOPIC_DEFAULT = 'POPTST'
 REPORT_TOPIC_MAX = 6            # FBB limit of a bulletin category
 REPORT_NOTE_MAX = 400           # characters; the report shows at most 5 lines
+REPORT_INTERVALS = ('monthly', 'weekly')   # PRIO 129 e: monthly by default
 REPORT_DIST_MAX = 6             # distributor of the bulletin (@ field); '' = this BBS only
 
 
@@ -145,6 +146,7 @@ def normalize_report_cfg(value) -> dict:
         'topic':   clean_topic(value.get('topic', REPORT_TOPIC_DEFAULT)) or REPORT_TOPIC_DEFAULT,
         'note':    note[:REPORT_NOTE_MAX] if isinstance(note, str) else '',
         'dist':    clean_dist(value.get('dist')) if isinstance(value.get('dist'), str) else '',
+        'interval': value.get('interval') if value.get('interval') in REPORT_INTERVALS else REPORT_INTERVALS[0],
     }
 
 

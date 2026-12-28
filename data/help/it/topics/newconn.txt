@@ -1,14 +1,15 @@
 # PoPT help (newconn, it) - lines <= 79 chars, see data/help/README.txt
-@short Connessione: porta, destinazione, percorso, stazione, locale
-In alto i pulsanti delle porte: quello verde è scelto. Destinazione: il
-nominativo e, separati da spazi, i digi del percorso (es. "MD2ABC MD3DIG").
-Sulle porte AXIP anche IP e porta dell’altra stazione. Sotto la stazione
-propria, il suo SSID e il canale. Il menu Cronologia cancella la lista delle
-destinazioni recenti.
-Locale (interno): collega la stazione propria scelta direttamente con un’altra
-stazione propria di questo PoPT, tramite il collegamento interno, senza porta,
-niente in aria. Percorso, AXIP e SSID spariscono; la destinazione è una scelta
-tra le altre stazioni proprie. "(senza CLI)" o "(spento)": quella stazione non
-accetta connessioni, PoPT rifiuta con un messaggio nel QSO. Il testo scritto va
-alla CLI della destinazione. Nella cronologia una tale connessione appare come
-"<destinazione> (LOCALE)". Niente arriva nella lista MH.
+@short Connessione: porta, destinazione, via, preferiti, recenti, locale
+A sinistra il modulo. In alto i pulsanti delle porte, quello verde è scelto.
+Destinazione: il nominativo dell'altra stazione. via: i digi del percorso,
+separati da spazi, al massimo 8. "MD2ABC MD3DIG" nella destinazione funziona
+ancora, i digi passano nel campo via quando lo lasci. AXIP: IP e porta, solo
+porte AXIP. Come: la stazione propria (prima il nominativo del sysop, se è
+sulla porta), SSID e canale. Invio connette, Esc chiude.
+A destra due liste. Un clic compila il modulo, un doppio clic connette.
+Preferiti (al massimo 20): "★ salva" prende il modulo, "rimuovi" cancella.
+Ordine: Ctrl+freccia su/giù o clic destro. Grigio: qui non si connette (motivo
+al clic). Recenti: le ultime destinazioni, la più nuova in alto. Il menu
+Cronologia cancella tutto. Locale (interno): la stazione propria diretta a
+un'altra stazione propria di questo PoPT, senza porta e senza radio.
+Nella lista MH non va nulla.

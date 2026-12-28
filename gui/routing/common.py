@@ -168,13 +168,22 @@ class SortableTree(ttk.Frame):
             self.tree.tag_configure(tag, foreground=color)
 
     def set_rows(self, rows: list[tuple]):
-        """rows: (iid, values, tags)"""
+        """rows: (iid, values, tags); rows not in it go"""
+        self.keep_only(iid for iid, _v, _t in rows)
+        self.add_rows(rows)
+
+    def keep_only(self, iids):
+        """rows whose iid is not in iids go (a table put in by chunks: keep_only, then add_rows, TW-P147-8)"""
         tree = self.tree
-        wanted = {str(iid) for iid, _v, _t in rows}
+        wanted = {str(iid) for iid in iids}
         for iid in tree.get_children(''):
             if iid not in wanted:
                 tree.delete(iid)
                 self._values.pop(iid, None)
+
+    def add_rows(self, rows: list[tuple], sort: bool = True):
+        """rows: (iid, values, tags) added or changed, the others stay"""
+        tree = self.tree
         changed = False
         for iid, values, tags in rows:
             iid = str(iid)
@@ -187,7 +196,7 @@ class SortableTree(ttk.Frame):
                 tree.insert('', tk.END, iid=iid, values=values, tags=tags)
             self._values[iid] = item
             changed = True
-        if changed and self._sort[0]:
+        if sort and changed and self._sort[0]:
             self._apply_sort()
 
     def selected(self) -> str:

@@ -59,6 +59,14 @@ _DE_EN = {
     'sec_ntc_own_call_ssid': ('Prüfen: {call} (unser Call, fremde SSID) ist auf Port {port} über {hop} zu hören ({n}×).', 'Check: {call} (our call, foreign SSID) is heard on port {port} via {hop} ({n}×).'),
     'sec_services': ('Überwachte Dienste', 'Watched services'),
     'sec_no_services': ('Noch kein IP-Dienst angemeldet.', 'No IP service registered yet.'),
+    # PRIO 133 a: the remote GUI listener in 'watched services', also while it is off
+    'sec_rgui_name': ('Fern-GUI', 'remote GUI'),
+    'sec_rgui_on': ('an, {} Sitzung(en)', 'on, {} session(s)'),
+    'sec_rgui_off': ('aus', 'off'),
+    'sec_rgui_problem': ('startet nicht: {}', 'does not start: {}'),
+    'sec_rgui_tls': ('TLS', 'TLS'),
+    'sec_rgui_no_tls': ('ohne TLS', 'no TLS'),
+    'sec_rgui_hidden': ('(Adresse verborgen)', '(address hidden)'),     # SECURITY-8: redacted host, no guess
     'sec_port_n': ('Port {}', 'port {}'),
     'sec_recent_events': ('Letzte Ereignisse (Doppelklick: alle Ereignisse dieser IP)',
                           'Recent events (double click: all events of this IP)'),
@@ -651,7 +659,7 @@ _DE_EN = {
         'Echo window (s):',
     ),
     'sec_cfg_oc_echo_tip': (
-        'Ein eigener Rahmen, der innerhalb dieser Zeit über einen Digi zurückkommt, ist ein Echo und keine fremde Nutzung. {}–{} s.',
+        'Ein eigenes Frame, das innerhalb dieser Zeit über einen Digi zurückkommt, ist ein Echo und keine fremde Nutzung. {}–{} s.',
         'An own frame coming back over a digi within this time is an echo, not foreign use. {}–{} s.',
     ),
     'sec_cfg_oc_count': (
@@ -853,6 +861,19 @@ _DE_EN = {
                              'kein eigenes Login, ist das GUI-Passwort von {call} vermutlich bekannt: ändern.',
                              'Remote GUI: a new login of {call} (from {ip}) replaced the previous one. If that was '
                              'not your own login, the GUI password of {call} is probably known: change it.'),
+    # TB-FG-2 (SECURITY>WEB-81): a login resumed over TLS from another address
+    'sec_ntc_gui_resume_ip': ('Fern-GUI: Die Anmeldung von {call} wurde nach einer Unterbrechung von einer anderen '
+                              'Adresse ({ip}) fortgesetzt. War das nicht dein eigenes Gerät (z. B. Wechsel ins '
+                              'Mobilnetz), Anmeldung beenden und das GUI-Passwort von {call} ändern.',
+                              'Remote GUI: the login of {call} went on from another address ({ip}) after a break. '
+                              'If that was not your own device (e.g. a switch to the mobile network), end the login '
+                              'and change the GUI password of {call}.'),
+    'sec_ntc_gui_resume_misuse': ('Fern-GUI: Ein Wiederaufnahme-Geheimnis kam ein zweites Mal oder über einen anderen '
+                                  'Weg ({why}, von {ip}). Es wurde wohl mitgelesen, die Anmeldung wurde beendet. '
+                                  'Fern-GUI nur über TLS nutzen und das GUI-Passwort ändern.',
+                                  'Remote GUI: a resume secret came a second time or over another way ({why}, from '
+                                  '{ip}). It was probably read along; the login was ended. Use the remote GUI over '
+                                  'TLS only and change the GUI password.'),
 
     # PRIO 107 (MQTT client): own kinds, rules warn only, a notice per trouble until acknowledged
     'sec_kind_mqtt_auth_fail': ('MQTT: Broker lehnt Login ab', 'MQTT: broker refused the login'),
@@ -2186,6 +2207,21 @@ _OTHER = {
         'Ще не зареєстровано жодної IP-служби.',
         'Aún no hay ningún servicio IP registrado.',
     ),
+    'sec_rgui_name': ('GUI op afstand', 'GUI distante', 'Vzdálené GUI', 'Zdalne GUI', 'GUI remota', 'GUI remota',
+                      'Удалённый GUI', 'Віддалений GUI', 'GUI remota'),
+    'sec_rgui_on': ('aan, {} sessie(s)', 'actif, {} session(s)', 'zapnuto, {} relace', 'wł., {} sesja(e)',
+                    'ligado, {} sessão(ões)', 'attivo, {} sessione/i', 'вкл., сеансов: {}', 'увімк., сеансів: {}',
+                    'activo, {} sesión(es)'),
+    'sec_rgui_off': ('uit', 'arrêté', 'vypnuto', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.', 'apagado'),
+    'sec_rgui_problem': ('start niet: {}', 'ne démarre pas : {}', 'nestartuje: {}', 'nie startuje: {}',
+                         'não arranca: {}', 'non parte: {}', 'не запускается: {}', 'не запускається: {}',
+                         'no arranca: {}'),
+    'sec_rgui_tls': ('TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS'),
+    'sec_rgui_hidden': ('(adres verborgen)', '(adresse masquée)', '(adresa skryta)', '(adres ukryty)',
+                        '(endereço oculto)', '(indirizzo nascosto)', '(адрес скрыт)', '(адресу приховано)',
+                        '(dirección oculta)'),
+    'sec_rgui_no_tls': ('zonder TLS', 'sans TLS', 'bez TLS', 'bez TLS', 'sem TLS', 'senza TLS', 'без TLS', 'без TLS',
+                        'sin TLS'),
     'sec_port_n': (
         'poort {}',
         'port {}',
@@ -6317,6 +6353,28 @@ _OTHER = {
         'Удалённый GUI: новый вход {call} (с {ip}) заменил предыдущий. Если это были не вы, пароль GUI для {call}, вероятно, известен: смените его.',
         'Віддалений GUI: новий вхід {call} (з {ip}) замінив попередній. Якщо це були не ви, пароль GUI для {call}, ймовірно, відомий: змініть його.',
         'GUI remota: un nuevo inicio de sesión de {call} (desde {ip}) reemplazó al anterior. Si no fue usted, la contraseña GUI de {call} probablemente es conocida: cámbiela.',
+    ),
+    'sec_ntc_gui_resume_ip': (
+        'Remote-GUI: de login van {call} is na een onderbreking voortgezet vanaf een ander adres ({ip}). Was dat niet uw eigen apparaat (bijv. overgang naar het mobiele netwerk), beëindig dan de login en wijzig het GUI-wachtwoord van {call}.',
+        'GUI distante : la connexion de {call} a repris après une coupure depuis une autre adresse ({ip}). Si ce n’était pas votre propre appareil (p. ex. passage au réseau mobile), terminez la connexion et changez le mot de passe GUI de {call}.',
+        'Vzdálené GUI: přihlášení {call} pokračovalo po přerušení z jiné adresy ({ip}). Pokud to nebylo vaše zařízení (např. přechod na mobilní síť), ukončete přihlášení a změňte heslo GUI pro {call}.',
+        'Zdalne GUI: logowanie {call} zostało wznowione po przerwie z innego adresu ({ip}). Jeśli to nie było Twoje urządzenie (np. przejście do sieci komórkowej), zakończ logowanie i zmień hasło GUI {call}.',
+        'GUI remota: o login de {call} continuou após uma interrupção a partir de outro endereço ({ip}). Se não foi o seu próprio dispositivo (p. ex. mudança para a rede móvel), termine o login e altere a senha GUI de {call}.',
+        'GUI remota: l’accesso di {call} è proseguito dopo un’interruzione da un altro indirizzo ({ip}). Se non era il tuo dispositivo (ad es. passaggio alla rete mobile), termina l’accesso e cambia la password GUI di {call}.',
+        'Удалённый GUI: вход {call} после перерыва продолжен с другого адреса ({ip}). Если это было не ваше устройство (например, переход в мобильную сеть), завершите вход и смените пароль GUI для {call}.',
+        'Віддалений GUI: вхід {call} після перерви продовжено з іншої адреси ({ip}). Якщо це був не ваш пристрій (наприклад, перехід у мобільну мережу), завершіть вхід і змініть пароль GUI для {call}.',
+        'GUI remota: el inicio de sesión de {call} continuó tras una interrupción desde otra dirección ({ip}). Si no fue su propio dispositivo (p. ej. cambio a la red móvil), termine la sesión y cambie la contraseña GUI de {call}.',
+    ),
+    'sec_ntc_gui_resume_misuse': (
+        'Remote-GUI: een hervattingsgeheim kwam een tweede keer of via een andere weg ({why}, van {ip}). Het is waarschijnlijk meegelezen; de login is beëindigd. Gebruik de remote-GUI alleen via TLS en wijzig het GUI-wachtwoord.',
+        'GUI distante : un secret de reprise est arrivé une seconde fois ou par un autre chemin ({why}, depuis {ip}). Il a probablement été intercepté ; la connexion a été terminée. Utilisez la GUI distante uniquement via TLS et changez le mot de passe GUI.',
+        'Vzdálené GUI: tajemství pro obnovení přišlo podruhé nebo jinou cestou ({why}, z {ip}). Pravděpodobně bylo odposlechnuto; přihlášení bylo ukončeno. Používejte vzdálené GUI jen přes TLS a změňte heslo GUI.',
+        'Zdalne GUI: sekret wznowienia przyszedł drugi raz lub inną drogą ({why}, z {ip}). Prawdopodobnie został podsłuchany; logowanie zakończono. Używaj zdalnego GUI tylko przez TLS i zmień hasło GUI.',
+        'GUI remota: um segredo de retomada chegou uma segunda vez ou por outro caminho ({why}, de {ip}). Provavelmente foi intercetado; o login foi terminado. Use a GUI remota apenas via TLS e altere a senha GUI.',
+        'GUI remota: un segreto di ripresa è arrivato una seconda volta o per un’altra via ({why}, da {ip}). Probabilmente è stato intercettato; l’accesso è stato terminato. Usa la GUI remota solo tramite TLS e cambia la password GUI.',
+        'Удалённый GUI: секрет возобновления пришёл второй раз или другим путём ({why}, с {ip}). Вероятно, его перехватили; вход завершён. Используйте удалённый GUI только через TLS и смените пароль GUI.',
+        'Віддалений GUI: секрет відновлення прийшов удруге або іншим шляхом ({why}, з {ip}). Імовірно, його перехопили; вхід завершено. Використовуйте віддалений GUI лише через TLS і змініть пароль GUI.',
+        'GUI remota: un secreto de reanudación llegó por segunda vez o por otra vía ({why}, desde {ip}). Probablemente fue interceptado; la sesión se terminó. Use la GUI remota solo mediante TLS y cambie la contraseña GUI.',
     ),
     # PRIO 107 (MQTT client)
     'sec_kind_mqtt_auth_fail': (

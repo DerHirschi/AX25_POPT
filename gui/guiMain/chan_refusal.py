@@ -56,13 +56,22 @@ def _lang() -> int:
 
 
 def _show(owner, name, ch_id, error, clock=time.monotonic):
+    _say(owner, ch_id, lambda: refusal_text(name, error, _lang()), clock)
+
+
+def show_line(owner, ch_id, text: str, clock=time.monotonic):
+    """ PRIO 117: a line of the GUI's own into the QSO of ch_id (a text not sent), at most once per REPEAT_S """
+    _say(owner, ch_id, lambda: text, clock)
+
+
+def _say(owner, ch_id, line, clock):
     main = ui_access.main_of(owner)
     say = getattr(main, 'sysMsg_to_qso', None)
     if say is None:
         return
     if ch_id is None:
         ch_id = getattr(main, 'channel_index', 0)
-    text = refusal_text(name, error, _lang())
+    text = line()
     now = clock()
     seen = _LAST.get((ch_id, text))
     if seen is not None and now - seen < REPEAT_S:
@@ -87,10 +96,19 @@ def _undo(undo):
             logger.debug(f'GUI: channel command undo failed: {ex!r}')
 
 
+# P151 (DEV-Core): these go with uid / gen of the connection shown - the core refuses them once another
+# connection holds the channel (twin repair, move, reconnect), the text never reaches the wrong station
+CONN_BOUND = ('chan.send', 'chan.disconnect')
+
+
 def chan_call(owner, name: str, /, undo=None, **args) -> int:
     """ core_call of a channel command, a refusal shown in the QSO of its channel (args ch_id, else the main
     window's channel); undo() on a refusal or when it was not sent. The job id, 0 if not sent """
     ch_id = args.get('ch_id')
+    if ch_id is None:       # P151-7: the channel shown now, not the one shown when the answer comes
+        ch_id = getattr(ui_access.main_of(owner), 'channel_index', 0)
+    if name in CONN_BOUND and ch_id and 'uid' not in args:
+        args.update(ui_access.conn_ref(owner, ch_id))
 
     def done(ok, error=''):
         if not ok:

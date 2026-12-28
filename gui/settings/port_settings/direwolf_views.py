@@ -181,10 +181,18 @@ class DirewolfView:
         self._adevice.grid(row=0, column=1, sticky='w', padx=(6, 4), pady=2)
         self._scan_btn = ttk.Button(frame, text=self._get('dw_g_scan'), command=self._scan_audio)
         self._scan_btn.grid(row=0, column=2, sticky='w', pady=2)
+        # R77: transmit device of its own, empty = the RX device (one ADEVICE value)
+        ttk.Label(frame, text=self._get('dw_g_adevice_out') + ':').grid(row=1, column=0, sticky='w', pady=2)
+        self._adevice_out = ttk.Combobox(frame, textvariable=self._gvar(frame, 'adevice_out'), width=20)
+        self._adevice_out.grid(row=1, column=1, sticky='w', padx=(6, 4), pady=2)
+        Tooltip(self._adevice_out, self._get('dw_g_adevice_out_tip'))
+        # under 'scan', not in a row of its own: the TX row made the tab 16 px too high (classic, +10 %, R77)
+        ttk.Button(frame, text=self._get('dw_g_preview'), command=self._preview).grid(row=1, column=2, sticky='w',
+                                                                                      pady=2)
         self._audio_label = ttk.Label(frame, wraplength=420, justify='left')
-        self._audio_label.grid(row=1, column=0, columnspan=3, sticky='w')
+        self._audio_label.grid(row=2, column=0, columnspan=3, sticky='w')
         line = ttk.Frame(frame)
-        line.grid(row=2, column=0, columnspan=3, sticky='w', pady=2)
+        line.grid(row=3, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(line, text=self._get('dw_g_arate') + ':').grid(row=0, column=0, sticky='w')
         ttk.Combobox(line, textvariable=self._gvar(frame, 'arate'), width=7, state='readonly',
                      values=[str(v) for v in dwg.ARATES]).grid(row=0, column=1, sticky='w', padx=(6, 16))
@@ -193,7 +201,7 @@ class DirewolfView:
                      values=[str(v) for v in dwg.MODEMS]).grid(row=0, column=3, sticky='w', padx=(6, 0))
         # PTT
         ptt = ttk.Frame(frame)
-        ptt.grid(row=3, column=0, columnspan=3, sticky='w', pady=2)
+        ptt.grid(row=4, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(ptt, text=self._get('dw_g_ptt_type') + ':').grid(row=0, column=0, sticky='w')
         ptt_var = self._gvar(frame, 'ptt_type')
         types = self._ptt_types()
@@ -203,7 +211,7 @@ class DirewolfView:
             ttk.Radiobutton(ptt, text=self._get(f'dw_ptt_{value}'), value=value, variable=ptt_var,
                             command=self._show_hints).grid(row=0, column=col + 1, sticky='w', padx=(6, 6))
         ptt2 = ttk.Frame(frame)
-        ptt2.grid(row=4, column=0, columnspan=3, sticky='w', pady=2)
+        ptt2.grid(row=5, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(ptt2, text=self._get('dw_g_ptt_device') + ':').grid(row=0, column=0, sticky='w')
         ttk.Entry(ptt2, textvariable=self._gvar(frame, 'ptt_device'), width=14
                   ).grid(row=0, column=1, sticky='w', padx=(6, 12))
@@ -217,7 +225,7 @@ class DirewolfView:
                         ).grid(row=0, column=6, sticky='w')
         # timing
         timing = ttk.Frame(frame)
-        timing.grid(row=5, column=0, columnspan=3, sticky='w', pady=2)
+        timing.grid(row=6, column=0, columnspan=3, sticky='w', pady=2)
         for i, key in enumerate(dm.timing_rows(TIMING_ROWS, self._form, self._ptt_types())):
             r, c = divmod(i, 2)
             ttk.Label(timing, text=self._get(f'dw_g_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=1)
@@ -225,10 +233,14 @@ class DirewolfView:
             field.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
             if key in TIMING_TIPS:
                 Tooltip(field, self._get(TIMING_TIPS[key]))
+            if key == 'dcd_gpio':           # R77: 'DCD GPIO -n' (by analogy to PTT)
+                ttk.Checkbutton(timing, text=self._get('dw_g_dcd_invert'),
+                                variable=self._gvar(frame, 'dcd_invert', tk.BooleanVar)
+                                ).grid(row=r, column=c * 2 + 2, sticky='w', pady=1)
         self._kiss_label = ttk.Label(timing, text='', wraplength=560, justify='left')
         self._kiss_label.grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 0))
         fec = ttk.Frame(frame)         # own row: next to rate/modem it was up to 75 px too wide (+10 %)
-        fec.grid(row=6, column=0, columnspan=3, sticky='w', pady=2)
+        fec.grid(row=7, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(fec, text=self._get('dw_g_fx25tx') + ':').grid(row=0, column=0, sticky='w')
         self._fec_fields['fx25tx'] = ttk.Combobox(fec, textvariable=self._gvar(frame, 'fx25tx'), width=4,
                                                   state='readonly', values=[str(v) for v in dwg.FX25_VALUES])
@@ -237,9 +249,6 @@ class DirewolfView:
         self._fec_fields['il2ptx'] = ttk.Combobox(fec, textvariable=self._gvar(frame, 'il2ptx'), width=4,
                                                   state='readonly', values=[str(v) for v in dwg.IL2P_VALUES])
         self._fec_fields['il2ptx'].grid(row=0, column=3, sticky='w', padx=(6, 0))
-        last = ttk.Frame(frame)
-        last.grid(row=7, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        ttk.Button(last, text=self._get('dw_g_preview'), command=self._preview).grid(row=0, column=0, sticky='w')
         return frame
 
     def focus_field(self, name: str) -> bool:
@@ -351,12 +360,13 @@ class DirewolfView:
                 self.show_audio([], 'failed')
                 return
             devices = [(str(d), str(label)) for d, label in answer.get('devices') or []]
-            self.show_audio(devices, str(answer.get('error') or ''))
+            out_devices = [(str(d), str(label)) for d, label in answer.get('out_devices') or []]
+            self.show_audio(devices, str(answer.get('error') or ''), out_devices, str(answer.get('out_error') or ''))
         except tk.TclError:
             self._alive = False
 
-    def show_audio(self, devices, err: str):
-        """ Tk thread: fill the device list and say what was found """
+    def show_audio(self, devices, err: str, out_devices=(), out_err: str = ''):
+        """ Tk thread: fill the device lists (RX: capture, TX: playback, R77) and say what was found """
         if err:
             key, tag, args = ('dw_audio_not_found' if err == 'not_found' else 'dw_audio_failed'), 'wait', ()
         elif not devices:
@@ -364,9 +374,13 @@ class DirewolfView:
         else:
             key, tag, args = 'dw_audio_found', 'up', (len(devices),)
         self._adevice.configure(values=dm.audio_choices(devices))
+        self._adevice_out.configure(values=[''] + dm.audio_choices(out_devices))
         text = self._get(key).format(*args)
         if devices:
             text += '\n' + '\n'.join(f'{dev}: {label}' for dev, label in devices)
+        if out_devices and not out_err:
+            # only the count: the names are in the TX list (the page has no scroll bar)
+            text += '\n' + self._get('dw_audio_found_out').format(len(out_devices))
         show_state(self._audio_label, tag, text)
 
     def _browse_exe(self):
@@ -385,6 +399,12 @@ class DirewolfView:
             return
         if path:
             self._vars[key].set(path)
+
+    def _vals(self) -> dict:
+        """ the widgets' values and the stored audio value as read (R77, dm.adevice_kept) """
+        vals = {key: var.get() for key, var in self._vars.items()}
+        vals[dm.ADEVICE_OLD_KEY] = self._form.get(dm.ADEVICE_OLD_KEY, '')
+        return vals
 
     def _changed(self, *_args):
         self._tab.set_need_reinit()
@@ -412,8 +432,7 @@ class DirewolfView:
 
     def _inst(self):
         """ the instance as the form stands, None while a value is not valid (nothing to check yet) """
-        form = {key: var.get() for key, var in self._vars.items()}
-        inst, errors = dm.instance_from_form(form, self._tab.port_setting)
+        inst, errors = dm.instance_from_form(self._vals(), self._tab.port_setting)
         return None if errors else inst
 
     def _ask_file_check(self):
@@ -460,12 +479,13 @@ class DirewolfView:
     def _render_hints_once(self):
         for child in self._hint_frame.winfo_children():
             child.destroy()
-        form = {key: self._vars[key].get() for key in ('conf', 'conf_mode', 'g_ptt_type', 'g_ptt_gpio')}
+        form = self._vals()
         conf = self._conf_state if str(form.get('conf') or '').strip() == self._conf_path else dm.CONF_WAIT
         hints = list(dm.conf_hints(form, self._tab.port_setting, conf))
         hints += dm.file_hints(self._file_check, self._inst())
+        hints += dm.gpio_clash_hints(form, getattr(getattr(self._tab, '_src', None), 'ext_cfgs', list)())
         if getattr(self, '_txc_var', None) is not None:      # R42 B-0141: why 'ptt' cannot work as set
-            txc_form = {key: var.get() for key, var in self._vars.items()}
+            txc_form = self._vals()
             txc_form['port_tx_confirm'] = self._txc_value()
             hints += dm.txc_hints(txc_form, self._tab.port_setting)
         for row, (tag, key, args) in enumerate(hints):
@@ -476,8 +496,7 @@ class DirewolfView:
 
     def sync(self, form: dict):
         """ widgets -> form['direwolf'] (called from PortSetTab._sync_form) """
-        for key, var in self._vars.items():
-            form[key] = var.get()
+        form.update(self._vals())
         if getattr(self, '_txc_var', None) is not None:
             form['port_tx_confirm'] = self._txc_value()
         form[dm.FILE_CHECK_KEY] = self._file_check if isinstance(self._file_check, dict) else None

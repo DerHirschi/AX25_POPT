@@ -162,7 +162,7 @@ class TestDwAudio(unittest.TestCase):
 
             def kill(self):
                 raise AssertionError('not killed: it ended')
-        with mock.patch.object(ext_ui_port.shutil, 'which', return_value='/usr/bin/arecord'), \
+        with mock.patch.object(ext_ui_port.shutil, 'which', side_effect=lambda name: f'/usr/bin/{name}'), \
                 mock.patch.object(ext_ui_port.subprocess, 'Popen', FakePopen), \
                 mock.patch.object(ext_ui_port.subprocess, 'run', side_effect=AssertionError('no run')):
             ans = ext_ui_port._dw_audio(None)
@@ -171,6 +171,11 @@ class TestDwAudio(unittest.TestCase):
         self.assertIs(kw['shell'], False)
         self.assertEqual(len(ans['devices']), ext_ui_port.AUDIO_DEVICES_MAX)
         self.assertEqual(ans['error'], '')
+        # R77: the playback devices for the TX device, the same fixed argv and limits
+        self.assertEqual([a for a, _kw in calls], [['/usr/bin/arecord', '-l'], ['/usr/bin/aplay', '-l']])
+        self.assertIs(calls[1][1]['shell'], False)
+        self.assertEqual(len(ans['out_devices']), ext_ui_port.AUDIO_DEVICES_MAX)
+        self.assertEqual(ans['out_error'], '')
 
     def test_reads_at_most_the_limit(self):
         """ SECURITY-296 KANN: more output than AUDIO_OUT_MAX is not read, the tool is killed """
@@ -210,13 +215,13 @@ class TestDwAudio(unittest.TestCase):
             gate.set()
             th.join(3)
             th2.join(3)
-        self.assertEqual(len(calls), 1)             # and takes its answer
+        self.assertEqual(len(calls), 2)             # and takes its answer (arecord and aplay of the first)
         self.assertEqual(second[0]['devices'], [['plughw:1,0', 'X']])
         # counter-check: an old answer is asked again
         ext_ui_port._audio_scan().at -= ext_ui_port.AUDIO_CACHE_S + 1
         with mock.patch.object(direwolf_conf, 'list_audio_devices', return_value=([], 'not_found')) as scan2:
             self.assertEqual(ext_ui_port._dw_audio(None)['error'], 'not_found')
-        scan2.assert_called_once()
+        self.assertEqual([c.kwargs['tool'] for c in scan2.call_args_list], ['arecord', 'aplay'])
 
 
 if __name__ == '__main__':

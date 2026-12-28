@@ -138,6 +138,19 @@ def _plain(value):
     return value
 
 
+# R74 (KOORDINATION, log: a rubric 'TEST ' the NNTP group list could not offer): the address fields of a mail
+# never keep a blank (a call, a rubric, a BBS address have none)
+ADDRESS_KEYS = ('sender', 'sender_bbs', 'receiver', 'recipient_bbs', 'recipient_bbs_call')
+
+
+def clean_address_fields(msg: dict) -> dict:
+    """ the address fields of a mail without blanks (in place, also returned); other values unchanged """
+    for key in ADDRESS_KEYS:
+        if isinstance(msg.get(key), str) and ' ' in msg[key]:
+            msg[key] = msg[key].replace(' ', '')
+    return msg
+
+
 def automail_msg_conf(msg_conf=None) -> dict:
     """ the msg_conf of a task: a copy without bytes and without the header; a missing one -> a new one """
     if not isinstance(msg_conf, dict):
@@ -146,6 +159,9 @@ def automail_msg_conf(msg_conf=None) -> dict:
     out = _plain(msg_conf)
     for key in AUTOMAIL_NOT_STORED:
         out.pop(key, None)
+    for key in ADDRESS_KEYS:            # R74: 'TEST @ DEU' was saved as 'TEST ' / ' DEU' (an old task too)
+        if isinstance(out.get(key), str):
+            out[key] = out[key].replace(' ', '').upper()
     return out
 
 

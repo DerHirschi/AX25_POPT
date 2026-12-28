@@ -1,0 +1,55 @@
+# PoPT CLI help (bbs_settings, en) - lines <= 79, see data/help/README.txt
+@short BBS settings: MAIL beacon, passive forward, guests, mail balancing
+@see FWDNEG, FWDINFO, MAILCLIENT
+Settings of the box in the BBS settings, default value in brackets.
+MAIL beacon (FBB format, on/off per port):
+ Send also without new mail (off): per port the beacon also goes out when
+   no unread mail is waiting.
+ At most calls per beacon (20, 1-50): $Q names this many calls in one
+   beacon; the next beacon goes on after them.
+ Mail at most this old (7 days, 1-60): only unread private mail younger
+   than this is listed in the beacon.
+ Read beacons of other boxes (on): notes "new mail for <own call> at <BBS>"
+   from the MAIL beacons of other boxes.
+ Known boxes only (on): only the beacons of the forward partners and of the
+   boxes under "Further boxes" (a list of calls, empty by default) count.
+ Forward on beacon (per partner, off): when a partner's beacon lists us, a
+   forward starts. FBB lists only mail for its own users, never mail to be
+   forwarded to us: so it helps only when one of our calls is a local
+   recipient there. The limits of the normal forward apply.
+ Forward delay (from, to) (60 to 600 s, each 0-3600): random wait before
+   a forward that a partner beacon starts.
+Passive forward:
+ Listen to passive forward (off): listens to the FBB forward between two
+   listed stations and takes complete mails for this box. Nothing is ever
+   sent.
+ Hold private mail (on): private mail taken by listening waits until the
+   sysop releases it, since senders can be faked.
+Guests and users:
+ Guests may write to the sysop (off): a Telnet guest without login may
+   write a personal message to the sysop of this box, local only, with
+   "[unverified]" before the subject. Otherwise a guest cannot send.
+ Allow UDB GET (off): stations with the right udb_get fetch the public
+   entries of the user DB as a file, once a day. Entries with UDB PRIVAT
+   and sysop data are never in it.
+Forward:
+ Outgoing forward connections (on): main switch for automatic calls to the
+   partners (queue, schedule, MAIL beacon). Off: partners that call are
+   still served, "FWD now" still works.
+ Forward paused (off): quick switch "FWD active". No new outgoing forward
+   starts, running ones end cleanly; partners that call are served. This
+   is not the PMS mode.
+Mail balancing and bulletin groups:
+ Take part in mail balancing (per partner, off): if several taking part
+   partners fit a personal message, it goes to the fastest one that is not
+   down. An import never switches it on.
+ Outage before switching (6 h, 1-168): after this long without a clean
+   forward session a taking part partner counts as down; the message then
+   goes to another one.
+ Bulletin group (per partner, empty = none; A-Z 0-9 _ -, up to 16 chars):
+   a bulletin goes only to the fastest member of the group; if a member is
+   already in the path, none gets it. Takes effect only when the group is
+   confirmed and has at least two partners.
+ Confirmed bulletin groups (empty): only these groups take effect. An
+   import does not take the list over.
+The settings of the forward negotiation are under HELP FWDNEG.

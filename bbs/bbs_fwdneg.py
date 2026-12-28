@@ -22,6 +22,7 @@ LINE_MAX        = 200
 BLOCK_MAX       = 40
 STEP_S          = 120
 TOTAL_S         = 600
+STEP_HARD_S     = 3 * STEP_S    # R75 (127 a F5, KOORDINATION decision a): a step waiting for L2 at most this long
 RATE_PER_DAY    = 3
 RATE_TOTAL_DAY  = 30          # R44 (SECURITY>BBS-33 c): all calls together per UTC day
 RATE_IP_DAY     = 3           # R44: per IP (Telnet / AXIP) and UTC day; radio has no IP
@@ -93,6 +94,19 @@ def _call_ok(call: str) -> bool:
 
 def _haddr_ok(haddr: str) -> bool:
     return prop_addr_ok(haddr) and _call_ok(haddr.split('.')[0])
+
+
+BADDR_MAX = 64              # PRIO 127 a F5: the H address B names after NEG ACCEPT
+
+
+def baddr_of(value: str, call_b: str) -> str:
+    """ F5 (bbs_netx.md 3.1): the H address in 'NEG BADDR' if it is one of B (at most BADDR_MAX characters, an
+        H address, first label = the call of B), else '' """
+    haddr = str(value or '').strip().upper()
+    base = str(call_b or '').upper().split('-')[0]
+    if not haddr or len(haddr) > BADDR_MAX or not _haddr_ok(haddr) or haddr.split('.')[0] != base:
+        return ''
+    return haddr
 
 
 # ---------------------------------------------------------------------------------------------------------- offer
@@ -268,6 +282,45 @@ class OneTimeCodes:
         return False
 
 
+# ---------------------------------------------------------------------------------------------------------- transcript
+TRANSCRIPT_LINES = 48       # PRIO 127 a F6: lines kept per run (a run has about 20, with a counter offer about 30)
+MASK, MASK_CHALLENGE = '***', '**********'
+_IPV4_LOOSE_RE = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)')   # also '10.0.0.5.#AB' (an H address)
+
+
+def _no_addresses(text: str) -> str:
+    """ SECURITY>BBS-91: an IP address in a line of the other side (HADDR, PATH ...) masked like in the log """
+    from core.notify.targets import mask_ips
+    from cfg.log_helpers import mask_host
+    return mask_ips(_IPV4_LOOSE_RE.sub(lambda m: mask_host(m.group(0)), text))
+
+
+def masked(line) -> str:
+    """ F6 (bbs_netx.md 3.1): a line for the transcript - the answer of NEG AUTH / NEG CODE becomes ***, the
+        challenge of NEG HELLO **********; a line that is no FWDNEG line (C-text, a prompt, the answer of a box
+        without FWDNEG), an unknown keyword or a broken line is not kept, only named; NEG NO keeps only a known
+        reason (else 'other'); an IP address is masked (SECURITY>BBS-91) """
+    if not isinstance(line, str) or not line_ok(line):
+        return '(broken line)'
+    if line.upper().startswith('FWDNEG '):
+        return _no_addresses(line)
+    neg = split_neg(line)
+    if neg is None:
+        return '(other line)'
+    key, value = neg
+    if key not in _KNOWN:
+        return '(unknown NEG line)'         # SECURITY>BBS-90 1: foreign keywords and their values never raw
+    if key == 'NO':
+        reason = value.split(' ')[0].lower()
+        return f'NEG NO {reason if reason in REASONS else "other"}' if value else 'NEG NO'
+    if key in ('AUTH', 'CODE') and value.upper() != 'OK':
+        return f'NEG {key} {MASK}' if value else f'NEG {key}'
+    if key == 'HELLO':
+        version = value.split(' ')[0]
+        return f'NEG HELLO {version} {MASK_CHALLENGE}' if ' ' in value else f'NEG HELLO {MASK_CHALLENGE}'
+    return _no_addresses(line)
+
+
 # ---------------------------------------------------------------------------------------------------------- base
 class _Neg:
     def __init__(self, peer: str, now: float):
@@ -277,6 +330,12 @@ class _Neg:
         self.draft = None
         self.disconnect = False
         self.log_lines = []         # steps for the BBS log, never with answer or code
+        self.transcript = []        # F6: (seconds since the start, '<' in / '>' out, masked line), bounded
+        # R75 (decision a): with l2_wait the step time starts when our lines are acknowledged on L2 (lines_left),
+        # not when they are queued - on a busy digi channel the own sending ate the step of the other side
+        self.l2_wait = False
+        self._queued = None         # when our lines were queued and not acknowledged yet
+        self._cut = 0               # lines beyond TRANSCRIPT_LINES
         self._start = now
         self._step = now
         self._step_lines = 0        # lines within the current step (block), BLOCK_MAX at most (spec 2.2)
@@ -285,27 +344,94 @@ class _Neg:
     def done(self) -> bool:
         return self.state in (S_DONE, S_ABORT)
 
+    @property
+    def state_since(self) -> float:
+        """ PRIO 127 a F2: when the current state (step) began """
+        return self._step
+
     def _log(self, text: str):
         self.log_lines.append(text)
+
+    def _rec(self, way: str, lines, now: float = None):
+        """ F6: lines in ('<') or out ('>') into the transcript, masked; never the secret, never foreign text """
+        for line in [lines] if isinstance(lines, str) else lines or ():
+            if len(self.transcript) >= TRANSCRIPT_LINES:
+                self._cut += 1
+                continue
+            at = max(0, int((self._step if now is None else now) - self._start))
+            self.transcript.append((at, way, masked(line)))
+
+    def transcript_lines(self) -> list:
+        """ the transcript as text lines: '+12s > NEG ACCEPT' """
+        out = [f'+{at}s {way} {text}' for at, way, text in self.transcript]
+        if self._cut:
+            out.append(f'(+{self._cut} more lines)')
+        return out
 
     def _abort(self, reason: str, send: bool = True) -> list:
         self.state, self.reason, self.disconnect = S_ABORT, reason, True
         self._log(f'abort: {reason}')
         return [f'NEG NO {reason}'] if send and reason in REASONS else []
 
+    def watch_l2(self, conn) -> bool:
+        """ the step timer waits for L2 when the connection can tell what it still has to send """
+        self.l2_wait = callable(getattr(conn, '_tx_pending_bytes', None))
+        return self.l2_wait
+
+    def l2_check(self, conn, now: float):
+        """ the transport's cron: nothing left to send or unacknowledged -> the step time starts now """
+        if self._queued is None or self.done:
+            return
+        try:
+            left = conn._tx_pending_bytes()
+        except Exception:           # noqa: BLE001 - not readable: as before, see below
+            left = None
+        if isinstance(left, bool) or not isinstance(left, (int, float)):
+            self.lines_left(self._queued)   # None or no number: the step from queueing, as before (no endless wait)
+        elif left <= 0:
+            self.lines_left(now)
+
+    def lines_left(self, now: float):
+        """ our lines are acknowledged on L2: the step time (STEP_S) runs from now """
+        if self._queued is not None:
+            self._queued = None
+            self._step = max(self._step, now)
+
+    def _sent(self, out, now: float):
+        if out and self.l2_wait and not self.done and self._queued is None:
+            self._queued = now
+
     def tick(self, now: float) -> list:
-        """ call regularly: 120 s per step, 10 minutes in all (spec 4) """
+        """ call regularly: 120 s per step, 10 minutes in all (spec 4); with l2_wait a step with our lines not
+            acknowledged yet waits, at most STEP_HARD_S from queueing them (spec 5.2) """
         if self.done:
+            return []
+        if self._queued is not None and self.state != S_CONNECT:
+            if now - self._queued > STEP_HARD_S or now - self._start > TOTAL_S:
+                out = self._abort(R_TIMEOUT)
+                self._rec('>', out, now)
+                return out
             return []
         if self.state == S_CONNECT:         # no PoPT SID within a step: end without a word (spec 3.1, FWD-F1)
             return self._abort(R_TIMEOUT, send=False) if now - self._step > STEP_S else []
         if now - self._step > STEP_S or now - self._start > TOTAL_S:
-            return self._abort(R_TIMEOUT)
+            out = self._abort(R_TIMEOUT)
+            self._rec('>', out, now)
+            return out
         return []
 
     def feed(self, line: str, now: float) -> list:
         if self.done:
             return []
+        self._rec('<', line, now)
+        if self._queued is not None:        # the other side answers: it has our lines
+            self.lines_left(now)
+        out = self._feed_checked(line, now)
+        self._rec('>', out, now)
+        self._sent(out, now)
+        return out
+
+    def _feed_checked(self, line: str, now: float) -> list:
         if not line_ok(line):
             return self._broken(line)
         state = self.state
@@ -467,7 +593,10 @@ class NegB(_Neg):
         self._log(f'offer received, {verdict.lower()}')
         if verdict == 'ACCEPT':
             self._agreed = agreement(self._offer, None)
-            return ['NEG ACCEPT'] + self._summary()
+            # F5: A learns our H address only here (an R74 A skips the unknown keyword, no FWDNEG 2 needed)
+            haddr = str(self.env['caps'].get('haddr') or '').upper()
+            baddr = [f'NEG BADDR {haddr}'] if 0 < len(haddr) <= BADDR_MAX and _haddr_ok(haddr) else []
+            return ['NEG ACCEPT'] + baddr + self._summary()
         self._counter = counter
         self.state = S_COUNTER
         return ['NEG COUNTER'] + encode_offer(counter, send_path=self.env.get('send_path', True))
@@ -508,6 +637,8 @@ class NegA(_Neg):
         self._counter = None
         self._agreed = None
         self._summary_in = []
+        self._baddr = ''                    # F5: B's H address from NEG BADDR (only for the draft)
+        self._baddr_seen = False
         self._noise = 0                     # lines without 'NEG ' while waiting for NEG HELLO (N3)
 
     def greeting(self, text: str, now: float = None) -> list:
@@ -520,6 +651,8 @@ class NegA(_Neg):
         self.state = S_HELLO
         self._start = self._step = now
         self._log('PoPT SID seen, start')
+        self._rec('>', f'FWDNEG {VERSION}', now)
+        self._sent(['FWDNEG'], now)
         return [f'FWDNEG {VERSION}']
 
     def no_sid(self) -> list:
@@ -562,6 +695,8 @@ class NegA(_Neg):
             return []
         if self.state == S_COUNTER:
             return self._counter_line(key, value)
+        if key == 'BADDR':
+            return self._baddr_line(value)
         if key not in _KNOWN:
             return []
         if self.state == S_HELLO:
@@ -585,6 +720,16 @@ class NegA(_Neg):
         if self.state == S_SUMMARY:
             return self._summary(key, value)
         raise NegError(R_PROTO)
+
+    def _baddr_line(self, value: str) -> list:
+        """ F5: only once, right after B's NEG ACCEPT and before its summary; anywhere else it is skipped like
+            an unknown keyword (never an abort: an older or other B may send it elsewhere) """
+        if self.state != S_SUMMARY or self._counter is not None or self._summary_in or self._baddr_seen:
+            return []
+        self._baddr_seen = True
+        self._baddr = baddr_of(value, self.peer)
+        self._log(f'H address of the partner: {self._baddr}' if self._baddr else 'H address of the partner refused')
+        return []
 
     def _counter_line(self, key: str, value: str) -> list:
         if not self._block.add(key, value):
@@ -620,21 +765,51 @@ class NegA(_Neg):
         if self._summary_in + ['NEG END'] != own:
             raise NegError(R_PROTO)
         self.state, self.disconnect = S_DONE, True
-        self.draft = make_draft(self.peer, 'A', self._offer, self._counter, self._agreed)
+        self.draft = make_draft(self.peer, 'A', self._offer, self._counter, self._agreed, baddr=self._baddr)
         self._log('done, draft for the sysop')
         return own
 
 
+# ---------------------------------------------------------------------------------------------------------- result
+RESULT_DONE, RESULT_TIMEOUT, RESULT_FOREIGN, RESULT_NO_CONN = 'done', 'timeout', 'foreign', 'no connection'
+R_OTHER = 'other'           # a reason in a received NEG NO that is not in REASONS (foreign text, never kept raw)
+
+
+def result_of(neg, lost: bool = False) -> str:
+    """ PRIO 127 a F2 (bbs_netx.md 3.1): the result of a negotiation for the status and the file - 'done',
+        'NO <reason>' (sent or received), 'timeout', 'foreign' (A: no FWDNEG box), 'no connection' (the link went
+        before the end) """
+    if neg is None:
+        return RESULT_NO_CONN
+    if neg.state == S_DONE:
+        return RESULT_DONE
+    if not neg.done:
+        return RESULT_NO_CONN if lost else ''
+    reason = str(neg.reason or '').lower()
+    if reason == R_FOREIGN:
+        return RESULT_FOREIGN
+    if reason == R_TIMEOUT:
+        return RESULT_TIMEOUT
+    return f'NO {reason if reason in REASONS or reason == R_ERROR else R_OTHER}'
+
+
+def checked_call(call) -> str:
+    """ a peer call for the status and the file: a valid call without SSID (at most 6+3 characters), else '' """
+    base = str(call or '').strip().upper().split('-')[0]
+    return base if 0 < len(base) <= 9 and _call_ok(base) else ''
+
+
 # ---------------------------------------------------------------------------------------------------------- draft
-def make_draft(peer: str, side: str, offer: dict, counter, agreed: dict) -> dict:
+def make_draft(peer: str, side: str, offer: dict, counter, agreed: dict, baddr: str = '') -> dict:
     """ the draft for the partner dialog of this side (BS3, pre-filled like 58c). Never stored here.
         side 'A': partner is B (H address only from a counter offer), 'B': partner is A (H address and path from
-        the offer). pn/bl: exchange switched on; dist_out/topic_out: bulletins this side sends to the partner. """
+        the offer; F5: after NEG ACCEPT the checked NEG BADDR, `baddr`). pn/bl: exchange switched on;
+        dist_out/topic_out: bulletins this side sends to the partner. """
     mine, theirs = ('a_from_b', 'b_from_a') if side == 'A' else ('b_from_a', 'a_from_b')
     if side == 'B':
         haddr, path = offer['haddr'], list(offer['path'])
     else:
-        haddr = counter['haddr'] if counter is not None else ''
+        haddr = counter['haddr'] if counter is not None else baddr
         path = list(counter['path']) if counter is not None else []
     return dict(call=peer, side=side, haddr=haddr, path=path, bin=list(agreed['bin']),
                 pn=agreed[mine]['pn'], bl=agreed[mine]['bl'],

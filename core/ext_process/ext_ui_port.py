@@ -17,8 +17,8 @@ For the Dire Wolf page, so it touches no file and runs no program on the compute
     ext.dw_env     query, admin: PTT types and platform of the core's computer
     ext.dw_check   query, admin, slow (inst): the file checks of an instance (program there, executable, nobody
                    else may change it; the conf readable) - only the reasons, no resolved paths
-    ext.dw_audio   query, admin, slow: the capture devices ('arecord -l', fixed argv, no shell, 3 s); one at a time,
-                   the answer is kept a few seconds
+    ext.dw_audio   query, admin, slow: the capture devices ('arecord -l') and, for the TX device (R77), the playback
+                   devices ('aplay -l'): fixed argv, no shell, 3 s each; one at a time, the answer is kept a few seconds
 
 Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the station view (DEV-GUI-2):
     ext.rx_quality query, admin (call, port): RxAggregate.summary() of that station on that port, or None
@@ -28,6 +28,13 @@ Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the 
                    values only, never its text) for the FX.25 / IL2P hint
     ext.rx_hints   query, admin (name): instance hints {kind: (count, last time, channel)} (level_high,
                    fx25_too_long, no_level, no_fx25, no_quiet_decode)
+
+Timing advice (P99 (2), core/ext_process/timing_advice.py; frame "Timing proposal" on the AX.25 tab of the port):
+    ext.timing_advice  query, admin (port): {'rows': timing_advice.advise() of the port, 'txc': the port measures
+                   its transmissions (TX confirmation runs), 'links': per-link data came (port.link_timing_stats)}.
+                   Reads only memory of the running port, no file, no program; numbers and row keys only
+    ext.timing_auto_log   query, admin (port): the automatic changes of the port (timing_auto.TimingAuto.changes)
+    ext.timing_auto_undo  command, admin (port, index): the old value of one automatic change back
                    Levels name who is heard how strongly: sysop (admin) only (user decision 25.12.); no file,
                    no program, frozen plain data. local_only as every admin query: a remote sysop reads them,
                    operator and viewer from the net do not (SECURITY>DIREWOLF-6).
@@ -152,6 +159,45 @@ def _rx_hints(core, name):
     """ hints of one instance: {kind: [count, last time, channel]} ({} without service) """
     svc = _rx_service()
     return {k: list(v) for k, v in svc.hints(name).items()} if (svc is not None and name) else {}
+
+
+def _live_port(core, port):
+    get = getattr(core, 'get_all_ports', None)
+    try:
+        ports = get() if callable(get) else None
+    except Exception:           # the port manager is not up (start, end): no live data
+        return None
+    return ports.get(port) if isinstance(ports, dict) else None
+
+
+@query('ext.timing_advice', role='admin', args={'port': int}, local_only=True)
+def _timing_advice(core, port):
+    """ P99 (2) timing proposals of one port: rows of timing_advice.advise() (row key, current, proposed, state,
+        why, basis), from the measurements of its TX confirmation and, if the port offers it, per-link data """
+    from core.ext_process import timing_advice as ta
+    pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
+    return ta.collect(pcfg, _live_port(core, port), time.monotonic())
+
+
+@query('ext.timing_auto_log', role='admin', args={'port': int}, local_only=True)
+def _timing_auto_log(core, port):
+    """ P99 (2) step 2: the automatic changes of one port, oldest first ({t, key, cfg_key, old, new, why, undo,
+        undone}); [] without the automatic """
+    from core.ext_process.core_setup import get_timing_auto
+    auto = get_timing_auto()
+    return auto.changes(port) if auto is not None else []
+
+
+@command('ext.timing_auto_undo', role='admin', local_only=True, args={'port': int, 'index': int}, key='port')
+def _timing_auto_undo(core, port, index):
+    """ P99 (2) step 2: the old value of automatic change number index back (never over a value changed by hand) """
+    from core.ext_process.core_setup import get_timing_auto
+    auto = get_timing_auto()
+    if auto is None:
+        raise JobFailed('timing automatic not running')
+    if not auto.undo(port, index):
+        raise JobFailed('nothing to undo')
+    return True
 
 
 @command('ext.release', role='admin', slow=True, local_only=True, args={'name': str}, key='name')
@@ -387,19 +433,23 @@ def _bounded_run(argv, **_kw):
 
 @query('ext.dw_audio', role='admin', slow=True, local_only=True)
 def _dw_audio(core):
-    """ capture devices of the core's computer: {devices: [[device, label]], error: '' | 'not_found' | 'failed'} """
+    """ audio devices of the core's computer: {devices: [[device, label]], error: '' | 'not_found' | 'failed'} for
+        capture (RX), out_devices / out_error the same for playback (TX, R77) """
     from core.ext_process import direwolf_conf as dwc
     scan = _audio_scan()
-    if not scan.lock.acquire(timeout=AUDIO_TIMEOUT_S + 2.0):
+    if not scan.lock.acquire(timeout=2 * AUDIO_TIMEOUT_S + 2.0):     # arecord and aplay
         raise JobFailed('ext.dw_audio: another scan is still running')
     try:
         now = time.monotonic()
         if scan.answer is not None and now - scan.at < AUDIO_CACHE_S:
             return scan.answer
-        devices, error = dwc.list_audio_devices(run=_bounded_run, which=shutil.which, timeout=AUDIO_TIMEOUT_S,
-                                                tool='arecord')
-        scan.answer = {'devices': [[str(d)[:128], str(label)[:200]] for d, label in devices][:AUDIO_DEVICES_MAX],
-                       'error': error}
+        answer = {}
+        for tool, dev_key, err_key in (('arecord', 'devices', 'error'), ('aplay', 'out_devices', 'out_error')):
+            devices, error = dwc.list_audio_devices(run=_bounded_run, which=shutil.which, timeout=AUDIO_TIMEOUT_S,
+                                                    tool=tool)
+            answer[dev_key] = [[str(d)[:128], str(label)[:200]] for d, label in devices][:AUDIO_DEVICES_MAX]
+            answer[err_key] = error
+        scan.answer = answer
         scan.at = time.monotonic()
         return scan.answer
     finally:

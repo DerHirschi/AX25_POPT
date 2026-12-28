@@ -1049,8 +1049,9 @@ class RoutingEngine:
                         second += 1
                         if self.enabled:
                             self._second_tick(second)
-                    if now >= self._publish_next:
-                        self._publish_snapshot(now)
+                # PRIO 131: published after the round, the lock free - the snapshot takes it in short holds
+                if now >= self._publish_next:
+                    self._publish_snapshot(now)
             except Exception as ex:
                 logger.exception(f'Routing worker error in event '
                                  f'{event[0] if isinstance(event, tuple) and event else "-"}: {ex}')
@@ -1446,6 +1447,7 @@ class RoutingEngine:
             if peer.typ != THENET:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
+            self.l3.fixed_quality_up(peer)      # TB-NR-1: N- with QUAL= reachable at once, without a measurement
             peer.l3_activity = time.time()      # TNN: L3 traffic restarts the link inactivity timer
             if peer.demand_queue:
                 self.l3.flush_demand_queue(peer)
@@ -1944,11 +1946,20 @@ class RoutingEngine:
             return self.build_snapshot(SNAP_PARTS)
 
     def build_snapshot(self, parts) -> dict:
-        """Copy of the requested parts. Caller holds db.lock."""
+        """Copy of the requested parts. Takes db.lock (PRIO 131: the node rows in short holds, the other parts in
+        one; a caller holding the lock keeps it - one consistent copy, as for the debug bundle)."""
         parts = set(parts)
         snap = {}
         if parts & {'peers', 'nodes', 'changes'}:
             snap.update(self.db.snapshot(with_nodes='nodes' in parts))
+        with self.db.lock:
+            self._build_rest(parts, snap)
+        snap['parts'] = frozenset(parts)
+        snap['time'] = time.time()
+        return snap
+
+    def _build_rest(self, parts, snap):
+        """ holds db.lock: the parts besides peers, nodes and changes """
         if 'circuits' in parts:
             snap['circuits'] = [cir.snapshot() for cir in self.l4.active()]
         if 'heard' in parts:
@@ -1984,9 +1995,6 @@ class RoutingEngine:
             snap['locks'] = self._locks()
         if 'stability' in parts:
             snap['stability'] = self.stability.snapshot()      # PRIO 96 9.1 (read only)
-        snap['parts'] = frozenset(parts)
-        snap['time'] = time.time()
-        return snap
 
     # PRIO 36: status icon of the main window (no logic in the GUI)
     PROBLEM_GRACE = 180     # s after start without any link up: still starting, no problem yet
@@ -2102,7 +2110,8 @@ class RoutingEngine:
         return self._published
 
     def _publish_snapshot(self, now: float):
-        """Worker (holds db.lock): build the parts that were asked for recently, at most 1/s."""
+        """Worker, after its round (PRIO 131: not holding db.lock - build_snapshot takes it in short holds): build
+        the parts that were asked for recently, at most 1/s."""
         self._publish_next = now + 1.0
         wanted = [part for part, ts in list(self._snap_want.items()) if now - ts <= SNAP_WANT_TTL]
         for part in [p for p in list(self._snap_want) if p not in wanted]:

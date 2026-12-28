@@ -26,9 +26,11 @@ the password is not sent.
 Stored connections are chosen in the host field; "Delete …" removes a
 connection with its fingerprint after a question, the next connect confirms it
 again.
-Log in with the call and the System-Web password (user DB, tab "Remote
-rights"). The role of the call holds: viewer only reads, operator runs the
-station, admin may do almost everything as here at the computer.
+Log in with the call and the sysop password (user DB, tab "Remote rights",
+frame "Sysop access: remote GUI and system web"; role and password there apply
+to the remote GUI and the system web alike). The role of the call holds: viewer
+only reads, operator runs the station, admin may do almost everything as here
+at the computer.
 If several people log in with the same call (for example a club call, also with
 different SSIDs), they are one account for the remote GUI. They see and work
 the same own connections and share the limits: at most 3 connections and the
@@ -58,15 +60,29 @@ limit lower).
 --web-remote-system): only then may a remote admin start programs and use
 files and paths of this computer, with the rights of PoPT, also files with
 password hashes and keys. Switch it on only when needed.
-The remote GUI shows passwords and addresses masked (***). An admin reads
-them with "Show", at most 30 times per hour; each one is in the audit. With
-"Ask for the password again" on (default off, --web-step-up) the remote GUI
-asks for the password once more there and for delicate commands; that holds
-10 minutes per login.
+The remote GUI shows passwords and addresses masked (***) to viewer and
+operator. An admin sees everything as at this computer when the connection
+has TLS or comes from this computer (or "secrets without TLS" is on);
+otherwise the admin reads a value with "Show", at most 30 times per hour,
+and each one is in the audit. Password hashes and keys always stay ***.
+With "Ask for the password again" on (default off, --web-step-up) the remote
+GUI asks for the password once more for "Show" and delicate commands; that
+holds 10 minutes per login, also for the admin's plain view. After that the
+values are masked again until the password is entered anew.
+Very large answers: long lists (MH, paths) come in pages, the remote GUI
+loads them one after the other. If an answer is too large all the same, it
+reports "result too large" with the size; the connection stays.
 Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
 This switch never releases the Linux console over PRP admin: it is
 switched on only at the core's computer (HELP PRP SHELL).
+"Allowed host names" (Settings › Services › Remote GUI): name or address of
+THIS station as typed in the client as host, e.g. popt.home - not the address
+of the client. Who may log in is decided by call and password. An entry without
+a port is for the port of the listener. The station logs a refused name
+(addresses only masked). The client names the reason of a refusal: name not
+allowed, without TLS only home network, login refused (password, account or
+brake) or too many remote GUIs already.
 @sub START
 Start: local or remote session. With a stored remote connection PoPT asks
 at a start with GUI: "Connect …" (stored), "New connection …" or "Start
@@ -83,3 +99,7 @@ a warning the station goes offline (ports, connections, digi, forward,
 beacons) and PoPT starts again with the start choice. In the remote window
 "End the remote session and start locally" brings the station back. The
 password is never stored.
+Started with --start-blocked, a restart starts the station locally and
+blocked as well; the switch to a remote session says so and does not end
+the station. Please write options out in full: --start alone is
+ambiguous (--start-blocked, --start-local), PoPT then stops with an error.

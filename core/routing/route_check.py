@@ -723,11 +723,14 @@ class RouteCheck:
         return ring.entries(self.LOCKLOG_SNAP) if ring is not None else []
 
     def hints(self) -> dict:
-        learn_only = []
-        for call in self.db.nodes:
-            routes = [p.routes[call].quality for p in self.db.peers if call in p.routes and p.routes[call].quality]
-            if routes and all(q == LEARN for q in routes):
-                learn_only.append(call)
+        # PRIO 131 (x50: 7500 nodes x 1100 links, 2.5 s under db.lock): one walk over the routes - a destination
+        # whose routes with a quality are all LEARN, as before; O(routes) instead of O(nodes x links)
+        all_learn = {}
+        for p in self.db.peers:
+            for call, entry in p.routes.items():
+                if entry.quality:
+                    all_learn[call] = all_learn.get(call, True) and entry.quality == LEARN
+        learn_only = [call for call in self.db.nodes if all_learn.get(call)]
         return dict(learn_only=sorted(learn_only), unstable=self._unstable(), recheck_window=self.recheck_window())
 
     def recheck_window(self) -> dict:

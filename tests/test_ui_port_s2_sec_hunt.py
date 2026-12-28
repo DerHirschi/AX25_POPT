@@ -37,13 +37,16 @@ class TestRoleAndOrigin(Base):
 
     def test_cfg_and_local_only_from_net_admin(self):
         """ local_only from the net: shut for an operator; a network admin: core/ui_port/net_admin.py (S4 core_only,
-        tests/test_ui_port_net_admin_r69.py) - cfg.get stays refused for it too (secret_result, no reveal) """
+        tests/test_ui_port_net_admin_r69.py). cfg.get: since CORE-158 (WEB>CORE-20) open to a network admin, but
+        only redacted (secret_result 'redact', tests/test_cfg_patch_web_core158.py); below admin still refused """
         net = NetSession(self.core, 'operator')
         for name in [n for n, c in COMMANDS.items() if c.local_only]:
             with self.subTest(name), self.assertRaises(CommandRefused):
                 net.call(name)
         with self.assertRaises(QueryRefused):
-            NetSession(self.core, 'admin').query('cfg.get', area='port_cfgs')
+            NetSession(self.core, 'operator').query('cfg.get', area='port_cfgs')
+        from core.ui_port.queries import QUERIES, SECRET_REDACT
+        self.assertEqual(QUERIES['cfg.get'].secret_result, SECRET_REDACT)
 
     def test_name_tricks(self):
         net = NetSession(self.core, 'admin')

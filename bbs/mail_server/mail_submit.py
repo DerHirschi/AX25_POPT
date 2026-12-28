@@ -40,6 +40,8 @@ SUBJECT_MAX = 79
 TEXT_MAX = 32768                                        # bbs_submit.WEB_MAX_BYTES
 LOG_TEXT = 40
 FALLBACK_ENC = 'cp437'
+# R74: where the sysop opens the distributors for mail clients (the refusals name it, NNTP / SMTP answer)
+DIST_PATH = 'Settings > BBS > General > Bulletin distributors for the web and mail clients'
 _BOUNDARY_RE = re.compile(rb'boundary\s*=\s*(?:"([^"\r\n]{1,70})"|([0-9A-Za-z\'()+_,./:=?-]{1,70}))', re.I)
 
 Rcpt = namedtuple('Rcpt', 'typ to at text')             # typ 'P'/'B', to and at for submit_user_msg, text for logs
@@ -81,23 +83,36 @@ def parse_path(arg: str):
     return local, domain
 
 
-def classify(local: str, domain: str, bl_dists, known_bbs=()) -> Rcpt:
+def classify(local: str, domain: str, bl_dists, known_bbs=(), own: str = '', themes=(), rubric=None,
+             is_user=None) -> Rcpt:
     """ the rule of the BOX command S (bbs_submit.mail_type, R74): a call with a digit, SYSOP, or a call - also a
         CB call without a digit, a number - to a packet BBS -> PN; a rubric to a distributor of bl_dists ->
-        bulletin. known_bbs: the own call and the forward partners (a CB BBS without a digit). Raises Refused """
+        bulletin. known_bbs: the own call and the forward partners (a CB BBS without a digit). A rubric (ALL,
+        INFO, local_theme, one of the bulletin DB; rubric/is_user as BBS.is_rubric / is_user_call) to the own
+        box (own, also with its H route) is a bulletin of the own box, like 'S ALL@<own box>' at the BOX - only
+        while bulletins over SMTP are on (bl_dists not empty); another name to the own box needs the own box in
+        bl_dists (SECURITY>BBS-86). Raises Refused """
     from bbs.bbs_submit import mail_type, is_packet_bbs
     text = safe_text(f'{local}@{domain}' if domain else local, LOG_TEXT)
-    if len(local) <= 6 and mail_type(local, domain, bl_dists, known_bbs) == 'P':
+    if len(local) <= 6 and mail_type(local, domain, bl_dists, known_bbs, themes, rubric, is_user) == 'P':
         if domain and not is_packet_bbs(domain.split('.')[0], known_bbs):
             raise Refused('550', '5.7.1', 'only packet addresses', event='relay')      # e.g. an Internet domain
         return Rcpt('P', local, domain, text)
     if not domain:
         raise Refused('550', '5.1.3', 'a bulletin needs @distributor')
+    own = str(own or '').upper().split('-')[0]
+    from bbs.bbs_submit import is_rubric_name
+    # SECURITY>BBS-86: only a rubric goes to the own box - any other name would make a new rubric past the list
+    if own and domain.split('.')[0].split('-')[0] == own and not domain.startswith('#') \
+            and is_rubric_name(local, themes, rubric, is_user):
+        if not bl_dists:
+            raise Refused('550', '5.7.1', f'no distributor for bulletins, the sysop list is empty ({DIST_PATH})')
+        return Rcpt('B', local, own, text)                  # the local distribution of the own box
     if '.' in domain or domain.startswith('#'):
         raise Refused('550', '5.7.1', 'only packet addresses', event='relay')              # RUBRIC@DIST, one label
     allowed = {str(d).upper() for d in (bl_dists or ())}
     if domain not in allowed:
-        raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
+        raise Refused('550', '5.7.1', f'distributor not allowed for bulletins ({DIST_PATH})')
     return Rcpt('B', local, domain, text)
 
 
@@ -368,21 +383,32 @@ class Submitter:
         if path is None or path == ('', ''):
             raise Refused('550', '5.7.1', 'only packet addresses', event='relay')
         bbs = self._bbs()
-        entry = classify(path[0], path[1], _dists(bbs), _known_bbs(bbs))
+        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+        cfg = cfg if isinstance(cfg, dict) else {}
+        rubric, is_user = getattr(bbs, 'is_rubric', None), getattr(bbs, 'is_user_call', None)
+        entry = classify(path[0], path[1], _dists(bbs), _known_bbs(bbs), own=str(cfg.get('user', '') or ''),
+                         themes=cfg.get('local_theme') or [], rubric=rubric if callable(rubric) else None,
+                         is_user=is_user if callable(is_user) else None)
         return self._admit(bbs, call, entry, pending)
 
     def bulletin(self, call: str, rubric: str, distribution: str = '') -> Rcpt:
         """ NNTP POST (bbs_smtp.md 7, bbs_nntp.md 10): the rubric of the one group, the distributor of the
-            Distribution header if one is given, else the first of web_bl_dist (the sysop's order). Raises Refused """
+            Distribution header if one is given, else the first of the list (_dists: web_bl_dist, then local_dist).
+            The own box call is a distributor too (TW-R75-1): an SMTP 'ALL@<own box>' is a bulletin of the own box
+            (classify, rule 3), a reply to it from a news client names that call. Raises Refused """
         bbs = self._bbs()
         dists = _dists(bbs)
         dist = str(distribution or '').strip().upper()
+        if not dists:                       # R74: also for a given distributor - the list is what to fix
+            raise Refused('550', '5.7.1', f'no distributor for bulletins, the sysop list is empty ({DIST_PATH})')
         if not dist:
-            if not dists:
-                raise Refused('550', '5.7.1', 'no distributor for bulletins (web_bl_dist empty)')
             dist = dists[0]
+        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+        own = str((cfg if isinstance(cfg, dict) else {}).get('user', '') or '').upper().split('-')[0]
+        if own and dist == own:
+            dists = dists + [own]           # the local distribution of the own box, like SMTP rule 3
         if not LABEL_RE.fullmatch(dist) or dist.startswith('#') or dist not in dists:
-            raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
+            raise Refused('550', '5.7.1', f'distributor {safe_text(dist, 12)} not allowed for bulletins ({DIST_PATH})')
         rubric = str(rubric or '').upper()
         if not LOCAL_RE.fullmatch(rubric):
             raise Refused('550', '5.1.3', 'no rubric')
@@ -495,9 +521,16 @@ def _known_bbs(bbs) -> list:
 
 
 def _dists(bbs) -> list:
-    """ web_bl_dist of the box in capitals, in the sysop's order """
+    """ the distributors of mail clients (SMTP, NNTP POST; KOORDINATION decision A, R75): web_bl_dist, then
+        local_dist (they stay in the box), in capitals, in the sysop's order, each once """
     cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
-    return [str(x).upper() for x in ((cfg or {}).get('web_bl_dist') or [])]
+    cfg = cfg if isinstance(cfg, dict) else {}
+    out = []
+    for x in list(cfg.get('web_bl_dist') or []) + list(cfg.get('local_dist') or []):
+        x = str(x).strip().upper()
+        if x and x not in out:
+            out.append(x)
+    return out
 
 
 def article_heads(raw: bytes) -> tuple:
@@ -510,6 +543,27 @@ def article_heads(raw: bytes) -> tuple:
         return groups, str(head.get('Distribution', '') or '').strip()
     except Exception:     # noqa: BLE001 - an unreadable head: no group, refused by the caller
         return [], ''
+
+
+REFS_MAX = 10                       # message-ids of In-Reply-To / References looked at (the direct parent first)
+
+
+def article_refs(raw: bytes) -> list:
+    """ NNTP POST (R74): the message-ids an article answers - In-Reply-To, then References from the last (the
+        direct parent) back - at most REFS_MAX, each '<...>'; never raises """
+    try:
+        from email.parser import BytesHeaderParser
+        from email import policy
+        head = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+        ids = re.findall(r'<[^<>\s]{1,250}>', str(head.get('In-Reply-To', '') or ''))
+        ids += reversed(re.findall(r'<[^<>\s]{1,250}>', str(head.get('References', '') or '')))
+    except Exception:     # noqa: BLE001 - an unreadable head: no reference, the sysop list decides
+        return []
+    out = []
+    for mid in ids:
+        if mid not in out:
+            out.append(mid)
+    return out[:REFS_MAX]
 
 
 def _encoding(get_user_db, call: str) -> str:

@@ -1,0 +1,51 @@
+# PoPT CLI-Hilfe (mailclient, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Mailprogramm: PN abholen (POP3), Bulletins (NNTP), senden (SMTP)
+@see MAILSRV, MAILACC, MAILPW
+Ein Mailprogramm wie Thunderbird kann mit der PoPT-BBS arbeiten:
+ POP3   holt die persönlichen Nachrichten (PN) eines Rufzeichens ab.
+ NNTP   zeigt die Bulletins, jede Rubrik ist eine Newsgruppe (bbs.amsat).
+        Mit „Posten erlauben“ geht eine Antwort in der Gruppe als Bulletin.
+ SMTP   schickt PN und Bulletins in die Box. SMTP ist kein Relay: es gehen
+        nur Paketadressen, nie Mails ins Internet.
+Alle drei sind ab Werk aus und lauschen nach dem Einschalten nur auf
+127.0.0.1, also nur auf diesem Rechner.
+
+Einrichten (Sysop): BBS-Einstellungen › Mail-Server. Je Server „ein“,
+einen freien Port ab 1024 und „Übernehmen“. Am Prompt geht das auch mit
+MAILSRV. Andere Adressen als 127.0.0.1 (LAN, 0.0.0.0) nur mit Absicht:
+dann gelten die IP-Sperren und Regeln des Security Centers.
+
+Zugang je Nutzer: Im Rahmen „Mail-Zugang (POP3, NNTP, SMTP)“ das Rufzeichen
+eintragen, „Zugang ein“ und ein Mail-Passwort setzen (8 bis 64 Zeichen).
+Es ist nicht das Login-Passwort der Box. Nutzer setzen es selbst mit MAILPW,
+aber nur über Telnet mit TLS, nie über Funk.
+
+Im Mailprogramm: Benutzername ist das Rufzeichen ohne SSID, Passwort das
+Mail-Passwort, Server die Adresse und Ports aus den BBS-Einstellungen,
+zum Beispiel POP3 127.0.0.1:10094, NNTP 127.0.0.1:10095, SMTP
+127.0.0.1:10096. Absender einer gesendeten Mail ist immer das angemeldete
+Rufzeichen. Empfänger wie beim Befehl S der Box: MD2ABC@MD9XBB gibt eine
+PN, ein erlaubter Verteiler wie AMSAT@DEU ein Bulletin.
+
+Verteiler für Bulletins: Ein Bulletin aus dem Mailprogramm (SMTP oder
+eine Antwort per NNTP) geht nur in einen erlaubten Verteiler. Erlaubt sind
+die Liste „Bulletin-Verteiler fürs Web und für Mail-Clients“ (BBS-
+Einstellungen › Allgemein, ab Werk leer, z. B. DEU EU) und die lokalen
+Verteiler (ab Werk LOCAL LOKAL HOME), die in der Box bleiben. Sind beide
+leer, nimmt die Box keine Bulletins von Mailprogrammen an.
+ SMTP   Die Adresse ist RUBRIK@VERTEILER, etwa AMSAT@DEU. Eine Rubrik ohne
+        @ wird abgelehnt (550 5.1.3), ein anderer Verteiler auch (550 5.7.1).
+        ALL@<eigene Box> wird ein Bulletin der eigenen Box.
+ NNTP   Der Verteiler kommt aus der Kopfzeile Distribution; fehlt sie, gilt
+        der Verteiler des Artikels, auf den man antwortet, sonst der erste
+        Eintrag der Liste. Ein Verteiler außerhalb der Liste: 441.
+Die Ablehnung nennt die Stelle in den Einstellungen. Mails je Tag zählen
+für SMTP und NNTP zusammen.
+
+TLS: Mit Zertifikat und Schlüssel (Datei 0600) bietet der Server STLS bzw.
+STARTTLS an. Ohne TLS ist ein Login von anderen Rechnern nur erlaubt, wenn
+„Klartext-Login von außen“ an ist; dann gehen Passwörter offen durchs Netz.
+Löschen im Mailprogramm legt eine PN in den Papierkorb der Box oder markiert
+sie nur als gelesen, je nach Einstellung „DELE im Mailprogramm“.
+Grenzen (Verbindungen, Mails je Tag, Größe) stehen im selben Reiter.
+Über NET/ROM-IP: siehe HELP POPT0.

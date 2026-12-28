@@ -286,11 +286,15 @@ class TestSnapshots(unittest.TestCase):
         tasker_round(self.core)
         version, rows = self.core.ui_snapshots.get('channels')
         self.assertEqual(version, 1)
-        self.assertEqual(thaw(rows), {3: {'ch_id': 3, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 1,
+        from core.ui_port.conn_gen import gen
+        self.assertEqual(thaw(rows)[3].get('gen'), gen(self.conn))     # P151: this connection object
+        self.assertEqual({k: v for k, v in thaw(rows)[3].items() if k != 'gen'},
+                                         {'ch_id': 3, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 1,
                                           'is_link': False, 'digi_call': '', 'cli_type': 'PoPT', 'bell': False,
                                           'rnr': False, 'time_start': None, 'link_ch': None, 'pipe': False,
                                           'port_name': '', 'uid': '', 'incoming': True,
-                                      'path': []}})      # R70 NETZ_LAGEBILD 4.2: the live path of the channel
+                                          'conv': '',    # PRIO 113 (R75): converse mark of the channel button
+                                      'path': []})       # R70 NETZ_LAGEBILD 4.2: the live path of the channel
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
         self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),

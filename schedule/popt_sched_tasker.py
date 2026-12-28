@@ -28,6 +28,25 @@ PLANNER_SOURCE = 'scheduler'
 REASON_DX_MODE = 'dx_mode'
 REASON_BAD_FILE = 'bad_file'      # L6: a File beacon whose file can never be sent (outside data/beacon)
 REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted, not started)
+def _automail_text(value) -> str:
+    if isinstance(value, (bytes, bytearray)):       # older configs held bytes
+        value = bytes(value).decode('UTF-8', 'replace')
+    return ' '.join(str(value or '').split())
+
+
+def _automail_fields(conf: dict) -> dict:
+    """ PRIO 123: sender, receiver (with @BBS), type and subject of an AutoMail task, also an old or broken one """
+    mc = conf.get('msg_conf') if isinstance(conf, dict) else None
+    mc = mc if isinstance(mc, dict) else {}
+    out = {k: _automail_text(mc.get(k, '')) for k in ('sender', 'receiver', 'recipient_bbs', 'message_type', 'subject')}
+    if out['recipient_bbs'] and out['receiver']:
+        out['receiver'] = f"{out['receiver']}@{out['recipient_bbs']}"
+    out['sender'] = out['sender'] or '-'
+    out['receiver'] = out['receiver'] or '-'
+    out['message_type'] = out['message_type'] or 'P'
+    return out
+
+
 _KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
 
 
@@ -177,8 +196,18 @@ class PoPTSchedule_Tasker:
             # R69 (live report): an APRS beacon has be_from / be_ports, not own_call / port_id - was 'port ?'
             ports = beacon_ports(conf.get('be_ports')) or ['-']
             return f"{TASK_TYP_APRS_BEACON} {conf.get('be_from', '')} port {','.join(str(p) for p in ports)}"
+        if conf.get('task_typ') == TASK_TYP_MAIL:
+            # PRIO 123: an AutoMail has no port - sender > receiver (type) and the subject, was 'port ?'
+            mc = _automail_fields(conf)
+            return f"{TASK_TYP_MAIL} {mc['sender']}>{mc['receiver']} ({mc['message_type']}) {mc['subject']}".rstrip()
         return (f"{conf.get('task_typ', '?')} {conf.get('own_call', '')}>{conf.get('dest_call', '')} "
                 f"port {conf.get('port_id', '?')}")
+
+    @staticmethod
+    def _task_target(typ, conf: dict) -> str:
+        if typ == TASK_TYP_MAIL:
+            return _automail_fields(conf)['receiver']
+        return str(conf.get('dest_call', '') or conf.get('be_from', '') or '')
 
     #################################
     # scheduled Tasks
@@ -221,7 +250,7 @@ class PoPTSchedule_Tasker:
             ports = beacon_ports(conf.get('be_ports')) if typ == TASK_TYP_APRS_BEACON else [conf.get('port_id')]
             specs.append(dict(
                 eid=eid, kind=_KINDS.get(typ, KIND_BEACON), title=self._task_name(conf),
-                target=str(conf.get('dest_call', '') or conf.get('be_from', '') or ''),
+                target=self._task_target(typ, conf),
                 port_ids=tuple(p for p in (ports or []) if p is not None),
                 rule=_QueueRule(sched), action=self._make_action(task), conf=[id(sched), id(conf)]))
         self._eids = eids

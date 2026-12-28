@@ -24,9 +24,11 @@ potwierdzenia nie łączy. Do tego czasu hasło nie jest wysyłane.
 Zapisane połączenia wybiera się w polu host; „Usuń …” po pytaniu usuwa
 połączenie razem z odciskiem, przy następnym połączeniu potwierdza się go
 ponownie.
-Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
-prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
-stację, admin może prawie wszystko jak tutaj przy komputerze.
+Logowanie znakiem i hasłem sysopa (baza użytkowników, zakładka „Zdalne prawa”,
+ramka „Dostęp sysopa: zdalne GUI i web systemowy”; rola i hasło z tego miejsca
+dotyczą jednocześnie zdalnego GUI i webu systemowego). Obowiązuje rola znaku:
+viewer tylko czyta, operator obsługuje stację, admin może prawie wszystko jak
+tutaj przy komputerze.
 Jeśli kilka osób loguje się tym samym znakiem (np. znakiem klubowym, także z
 różnymi SSID), są dla zdalnego GUI jednym kontem. Widzą i obsługują te same
 własne połączenia i dzielą limity: najwyżej 3 połączenia i ten sam hamulec
@@ -64,6 +66,13 @@ Każda rola zmienia zdalnie własne hasło starym hasłem; pozostałe logowania
 tego samego konta wtedy się kończą.
 Ten przełącznik nigdy nie zwalnia konsoli Linux przez admina PRP:
 włącza się ją tylko na komputerze rdzenia (HELP PRP SHELL).
+„Dozwolone nazwy hostów” (Ustawienia › Usługi › Zdalne GUI): nazwa lub adres
+TEJ stacji, jak wpisuje się go w kliencie jako host, np. popt.home - nie adres
+klienta. Kto może się zalogować, decydują znak i hasło. Wpis bez portu dotyczy
+portu dostępu. Odrzuconą nazwę stacja zapisuje w logu (adresy tylko
+zamaskowane). Klient podaje powód odmowy: nazwa niedozwolona, bez TLS tylko
+sieć domowa, logowanie odrzucone (hasło, konto lub hamulec) albo już za dużo
+zdalnych GUI.
 @sub START
 Start: lokalnie lub sesja zdalna. Gdy jest zapisane połączenie zdalne,
 PoPT pyta przy starcie z GUI: „Połącz …” (zapisane), „Nowe połączenie …”
@@ -80,3 +89,7 @@ ostrzeżeniu stacja przechodzi w offline (porty, połączenia, digi, forward,
 beacony), a PoPT uruchamia się ponownie z wyborem. W oknie zdalnym
 „Zakończ sesję zdalną i uruchom lokalnie” przywraca stację. Hasło nigdy
 nie jest zapisywane.
+Po starcie z --start-blocked także restart uruchamia stację lokalnie i
+zablokowaną; przejście do sesji zdalnej to zgłasza i nie kończy stacji.
+Opcje pisz w całości: samo --start jest niejednoznaczne (--start-blocked,
+--start-local), PoPT kończy się wtedy błędem.

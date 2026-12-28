@@ -43,6 +43,7 @@ from web.static_files import load_area
 from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
+POLL_POSTS = frozenset(('/api/ui/query',))     # POST reads that may say X-Poll (System-Web W1, PRIO 100)
 REAPER_INTERVAL = 0.2
 TICK_INTERVAL = 1.0                 # tick_hooks of the area APIs (converse: idle members, ended sessions)
 SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
@@ -115,6 +116,39 @@ def _norm_ip(ip: str) -> str:
     if ip.lower().startswith('::ffff:') and '.' in ip:
         return ip[7:]
     return ip
+
+
+def _with_port(entry, port: int) -> list:
+    """ PRIO 135: the Host header values an allowed_hosts entry stands for - one without a port also for the
+    listener's port (a client always sends the port it connects to: 'popt.home' never matched 'popt.home:10083');
+    IPv6 in brackets. Lower case; [] for an empty entry """
+    host = str(entry or '').strip().lower()
+    if not host:
+        return []
+    if host.startswith('['):
+        return [host] if ']:' in host else [host, f'{host}:{port}']
+    if host.count(':') > 1:             # a bare IPv6 address: the Host header has it in brackets
+        return [f'[{host}]', f'[{host}]:{port}']
+    if ':' in host:
+        return [host]
+    return [host, f'{host}:{port}']
+
+
+def host_shown(host) -> str:
+    """ PRIO 135: a refused Host header for the log - a name as it came (safe_text), an address only masked
+    (mask_host: no address in clear text in a log) """
+    import ipaddress
+    text = str(host or '').strip()
+    name = text
+    if name.startswith('['):
+        name = name[1:].split(']', 1)[0]
+    elif name.count(':') == 1:
+        name = name.split(':', 1)[0]
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return safe_text(text, 64) if text else '(none)'
+    return mask_host(name)
 
 
 def _host_names(host: str) -> list:
@@ -469,6 +503,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 self._refuse(400, 'dup_header', rx=rx)
                 return
         if not listener.host_allowed(self.headers.get('Host', '')):
+            listener.host_refused(self.headers.get('Host', ''), self.ip)
             self._refuse(listener.host_status, 'host', rx=rx)
             return
         if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
@@ -530,14 +565,23 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             listener.security.count(self.ip, rx=rx, packets=1)
         listener.security.bad_request(self.ip, reason)
         self.close_connection = True
-        self._send(listener.refusal(status))
+        self._send(listener.refusal(status, reason))
 
     # ------------------------------------------------------------------ writing
     def _send(self, resp: Response, head_only: bool = False):
+        # resp.sent(ok) on every way out - sent, refused by the tx limit, a failed write, an error while building
+        # the head (PLAN-PROTOKOLL>CORE-3 N3: a transfer is never left 'on its way')
+        ok = False
+        try:
+            ok = self._write(resp, head_only)
+        finally:
+            _after_send(resp, ok)
+
+    def _write(self, resp: Response, head_only: bool) -> bool:
         listener = self.server.listener
         if not listener.security.allow_tx(self.ip):
             self.close_connection = True
-            return
+            return False
         lines = [f'HTTP/1.1 {resp.status} {REASONS.get(resp.status, "Unknown")}',
                  f'Date: {email.utils.formatdate(usegmt=True)}',
                  'Server: PoPT']
@@ -562,14 +606,29 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             st.deadline = time.monotonic() + listener.cfg['body_timeout'] + len(data) / rate
         try:
             self.wfile.write(data)
+            self.wfile.flush()
         except OSError:
             self.close_connection = True
-            return
+            return False
         finally:
             if st is not None and not st.timed_out:
                 st.deadline = 0.0           # sent (or failed): no deadline until the next request
                 st.phase = 'work'
         listener.security.count(self.ip, tx=len(data), packets=0)
+        return True
+
+
+def _after_send(resp, ok: bool):
+    """ resp.sent(ok) once the answer is written (fern_gui.md §5.3 M2: the idle clock of a large result starts on
+    delivery); never raises """
+    fnc = getattr(resp, 'sent', None)
+    if fnc is None:
+        return
+    try:
+        fnc(ok)
+    except Exception as ex:     # noqa: BLE001 - a hook of the listener: the answer went out anyway
+        log_throttled(logger, logging.WARNING, ('web_after_send', ex.__class__.__name__),
+                      f'Web: after-send hook failed ({ex.__class__.__name__})')
 
 
 def key_open_to_others(path: str) -> bool:
@@ -753,11 +812,19 @@ class WebListener:
     # ------------------------------------------------------------------ checks
     def _make_allowed_hosts(self, port: int) -> set:
         hosts = {f'{name}:{port}' for name in _host_names(self.cfg['host'])}
-        hosts.update(h.lower() for h in self.cfg['allowed_hosts'])
+        for entry in self.cfg['allowed_hosts']:
+            hosts.update(_with_port(entry, port))         # PRIO 135: an entry without a port: the listener's port
         return hosts
 
     def host_allowed(self, host: str) -> bool:
         return str(host or '').strip().lower() in self._allowed_hosts
+
+    def host_refused(self, host, ip: str):
+        """ PRIO 135: one log line (throttled per listener) for a Host header not on the list - the name as it came,
+        an address and the client masked (host_shown, mask_host); the sysop sees what to add to allowed_hosts """
+        log_throttled(logger, logging.WARNING, ('web_host_refused', self.area),
+                      f'Web {self.security.service}: Host {host_shown(host)} is not an allowed host name - '
+                      f'{mask_host(ip)} refused (allowed_hosts: the name or address of this station)')
 
     def origin_allowed(self, headers) -> bool:
         site = headers.get('Sec-Fetch-Site')
@@ -849,8 +916,9 @@ class WebListener:
             return error_response(404)
         req.cookie = self._cookie(req.headers)
         # a background poll of the page (X-Poll: 1, only on GET) is no activity: an open tab nobody uses ends
-        # by the idle timeout, not only after abs_hours (hunt R42 W-H4)
-        touch = not (req.method in ('GET', 'HEAD') and req.headers.get('X-Poll') == '1')
+        # by the idle timeout, not only after abs_hours (hunt R42 W-H4); also the reads of System-Web W1, which
+        # are POSTs (PRIO 100: POST /api/ui/query) - only fewer touches, never more rights
+        touch = not ((req.method in ('GET', 'HEAD') or req.path in POLL_POSTS) and req.headers.get('X-Poll') == '1')
         req.session = self.sessions.get(req.cookie, touch) if req.cookie else None
         if req.method in ('POST', 'DELETE') and not self.origin_allowed(req.headers):
             return error_response(403, 'origin')
@@ -966,8 +1034,9 @@ class WebListener:
         return json_response({'csrf': token, 'user': ''},
                              headers=[self.cookie_header(token, name=self.pre_cookie_name)])
 
-    def refusal(self, status: int) -> Response:
-        """ the body of a refusal of the transport (the gui listener answers in its own wire form) """
+    def refusal(self, status: int, reason: str = '') -> Response:
+        """ the body of a refusal of the transport (the gui listener answers in its own wire form; reason: the
+        check that refused, e.g. 'host') """
         return error_response(status)
 
     def conn_closed(self, state):

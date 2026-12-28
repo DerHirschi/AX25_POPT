@@ -16,6 +16,9 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS 
     bbs.fwd_queue_load  command   reads the forward queue table from the DB (slow), then bbs_changed('fwd_queue')
     bbs.fwd_q_delete    command   deletes forward entries by FWDID and rebuilds the partners' queues (slow)
     bbs.timeout_reset / bbs.port_block_reset / bbs.statistic_reset   commands of the queue window (admin)
+    bbs.fwd_queue_page  query     a page of the loaded forward queue table, filtered (TW-P147-3, R75; admin)
+    bbs.fwd_q_partner   query     one partner: its counters, or a page of its queue / next queue (TW-P147-3; admin)
+    bbs.fwd_q_stats     query     a page of the partners' statistic (the statistic tab; TW-P147-3, R75; admin)
 
 The attachments are operator (sender calls are QSO content); state and action are admin (hold count, error
 reasons with addresses, sysop actions). All local only: paths on the PoPT computer never leave it; a network
@@ -24,6 +27,7 @@ inbox's worker publishes after the index or the spool changed.
 Tk-free, imports only core.ui_port, the BBS facade and the standard library.
 """
 import base64
+import json
 import itertools
 import os
 import stat
@@ -193,6 +197,37 @@ def _state(core):
     return snap
 
 
+EVENTS_PAGE_BYTES = 160 * 1024      # PRIO 119 (b): a page of bbs.events stays well under the wire limit (P147)
+
+
+@query('bbs.events', role='admin', local_only=True,
+       args={'kinds': (list, []), 'partner': (str, ''), 'severity': (str, ''), 'since_seq': (int, 0),
+             'before_seq': (int, 0), 'limit': (int, 200)})
+def _events(core, kinds=(), partner='', severity='', since_seq=0, before_seq=0, limit=200):
+    """ PRIO 119 (b): the BBS event log (bbs_events, memory, 500 events): {events [{seq, ts, kind, partner, bid,
+        text, severity, detail}] oldest first, last_seq, more, first_seq, kinds}. The newest `limit` (1..500) after
+        since_seq / before before_seq; a page ends at EVENTS_PAGE_BYTES (the oldest left out). more: older events
+        of the filter are left out - the next page with before_seq = first_seq ("weiter ab ..."). Polling: since_seq
+        = last_seq. ValueError for a wrong argument """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    res = dict(bbs.get_events(kinds=list(kinds or []), partner=partner, severity=severity, since_seq=since_seq,
+                              before_seq=before_seq, limit=limit))
+    events = list(res.get('events') or [])
+    keep, size = [], 0
+    for event in reversed(events):                  # newest first: the page keeps the newest
+        size += len(json.dumps(event)) + 1          # ASCII escapes: never shorter than the wire text
+        if keep and size > EVENTS_PAGE_BYTES:
+            break
+        keep.append(event)
+    keep.reverse()
+    res['more'] = bool(res.get('more')) or len(keep) < len(events)
+    res['events'] = keep
+    res['first_seq'] = keep[0]['seq'] if keep else 0
+    return res
+
+
 @command('bbs.action', role='admin', local_only=True, args={'action': str, 'call': str})
 def _action(core, action, call):
     """ the status view's right click on a partner: action 'block' or 'unblock' ('forward now' is bbs.fwd_start).
@@ -242,6 +277,14 @@ def _fwd_start(core, call):
 
 
 QUEUE_ROWS_MAX = 10000          # rows of bbs.fwd_queue (newest kept)
+# TW-P147-3 (R75): bbs.fwd_queue (1.2 MB at the live size of 7000 rows) and bbs.fwd_q_state (every queue entry of
+# every partner: 251 KB at x1, 2.5 MB at x10) broke off over the network. The window reads pages now; the state
+# has the counts, the entries of one partner come by bbs.fwd_q_partner.
+PAGE_MAX = 500                  # rows of one bbs.fwd_queue_page / bbs.fwd_q_partner (a row of the table < 300 bytes)
+PAGE_DEFAULT = 200
+PAGE_BYTES = 128 * 1024         # a page ends before its text reaches this (long subjects; wire: 256 KiB)
+FILTER_MAX = 40                 # characters of a text filter
+PARTNER_VIEWS = ('counters', 'queue', 'next_q')
 FWD_IDS_MAX = 500               # entries of one bbs.fwd_q_delete
 QUEUE_ATTR = '_bbs_fwd_queue'   # on the core: {'active_only', 'rows', 'ts'} of the last bbs.fwd_queue_load
 QUEUE_NEXT_ATTR = '_bbs_fwd_queue_next'     # loaded by the worker, taken over in the core round
@@ -265,45 +308,108 @@ def _num(value, default=0):
 @snapshot('bbs.fwd_q_state', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=1)
 def _fwd_q_state(core):
     """ the forward queue window (memory only): ports {port_id: {block_timer (epoch), block_byte_c, block_tasks}},
-        partners {call: {port_id, byte_c, error_c, timeout (epoch), queue [[bid, typ, msg_size, bytes_to_send]]
-        (flag F / S=), done, next_q [bid], statistic {counter: n}, info {bps, measured, runs, aborts, fail_since,
-        last_good, balance_pn, bl_group} (PRIO 101 c, BBS.fwd_partner_info; {} when unknown)}}. {} parts when
-        the BBS is off """
+        partners {call: port_id}. TW-P147-3 (R75): the counters, statistic and queues of a partner come by
+        bbs.fwd_q_partner, the statistic of all by bbs.fwd_q_stats (x50: 5000 partners in 100 KB, was 2.5 MB at
+        x10). {} parts when the BBS is off """
     bbs = _bbs(core)
     if bbs is None:
         return {'ports': {}, 'partners': {}}
+    return {'ports': _ports(bbs), 'partners': {str(call): _port_of(bbs, call)
+                                               for call in dict(bbs.get_bbsQ_vars() or {})}}
+
+
+def _port_of(bbs, call) -> int:
+    port_id = dict(bbs.get_fwdCfg(call) or {}).get('port_id', -1)
+    return port_id if isinstance(port_id, int) and not isinstance(port_id, bool) else -1
+
+
+def _ports(bbs) -> dict:
     ports = {}
     for port_id, var in dict(bbs.get_fwdPort_vars() or {}).items():
         var = dict(var or {})
         ports[int(port_id)] = {'block_timer': _num(var.get('block_timer')),
                                'block_byte_c': _num(var.get('block_byte_c')),
                                'block_tasks': len(list(var.get('block_fwd_tasks') or []))}
-    partners = {}
-    infos = _partner_infos(bbs)
-    for call, var in dict(bbs.get_bbsQ_vars() or {}).items():
-        var = dict(var or {})
-        queue, done = [], 0
-        for entry in list(dict(var.get('bbs_fwd_q') or {}).values()):
-            entry = dict(entry or {})
-            if entry.get('flag', '') in ('F', 'S='):
-                queue.append([str(entry.get('bid', '')), str(entry.get('typ', '')), _num(entry.get('msg_size')),
-                              _num(entry.get('bytes_to_send'))])
-            else:
-                done += 1
-        port_id = dict(bbs.get_fwdCfg(call) or {}).get('port_id', -1)
-        partners[str(call)] = {
-            'port_id': port_id if isinstance(port_id, int) else -1,
+    return ports
+
+
+def _statistic(var: dict) -> dict:
+    return {str(k): _num(v) for k, v in dict(var.get('bbs_fwd_statistic') or {}).items()}
+
+
+def _counters(bbs, call: str, var: dict) -> dict:
+    """ one partner: {port_id, byte_c, error_c, timeout (epoch), queue_n, queue_bytes, done, next_n, statistic
+        {counter: n}, info {bps, measured, runs, aborts, fail_since, last_good, balance_pn, bl_group} (PRIO 101 c,
+        BBS.fwd_partner_info; {} when unknown)} """
+    queue = _open_entries(var)
+    return {'port_id': _port_of(bbs, call),
             'byte_c': _num(var.get('bbs_fwd_byte_c')), 'error_c': _num(var.get('bbs_fwd_error_c')),
-            'timeout': _num(var.get('bbs_fwd_timeout')), 'queue': queue,
-            'done': done + int(_num(var.get('bbs_fwd_done_c'))),
-            'next_q': [str(b) for b in list(var.get('bbs_fwd_next_q') or [])],
-            'statistic': {str(k): _num(v) for k, v in dict(var.get('bbs_fwd_statistic') or {}).items()},
-            'info': infos.get(str(call), {})}
-    return {'ports': ports, 'partners': partners}
+            'timeout': _num(var.get('bbs_fwd_timeout')),
+            'queue_n': len(queue), 'queue_bytes': sum(row[3] for row in queue),
+            'done': len(dict(var.get('bbs_fwd_q') or {})) - len(queue) + int(_num(var.get('bbs_fwd_done_c'))),
+            'next_n': len(list(var.get('bbs_fwd_next_q') or [])),
+            'statistic': _statistic(var),
+            'info': _partner_infos(bbs, call).get(call, {})}
 
 
-def _partner_infos(bbs) -> dict:
-    """ BBS.fwd_partner_info as plain values (numbers, None, text, bool); {} when it fails """
+def _open_entries(var: dict) -> list:
+    """ the open forward entries (flag F / S=) of a partner: [[bid, typ, msg_size, bytes_to_send]] """
+    out = []
+    for entry in list(dict(var.get('bbs_fwd_q') or {}).values()):
+        entry = dict(entry or {})
+        if entry.get('flag', '') in ('F', 'S='):
+            out.append([str(entry.get('bid', '')), str(entry.get('typ', '')), _num(entry.get('msg_size')),
+                        _num(entry.get('bytes_to_send'))])
+    return out
+
+
+def _page_args(offset, limit):
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError('offset: a number >= 0')
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= PAGE_MAX:
+        raise ValueError(f'limit: a number 1..{PAGE_MAX}')
+
+
+@query('bbs.fwd_q_partner', role='admin', local_only=True,
+       args={'call': str, 'view': (str, 'queue'), 'offset': (int, 0), 'limit': (int, PAGE_DEFAULT)})
+def _fwd_q_partner(core, call, view='queue', offset=0, limit=PAGE_DEFAULT):
+    """ TW-P147-3: one partner - view 'counters': {call, view, partner (bbs_ui_port._counters, None for an unknown
+        partner)}; 'queue' / 'next_q': a page of its open queue (rows [bid, typ, msg_size, bytes_to_send], flag F /
+        S=) or next queue (rows [bid]): {call, view, total, offset, rows, more}, an unknown partner: total 0 """
+    call = _call_arg(call)
+    if view not in PARTNER_VIEWS:
+        raise ValueError(f'view one of {PARTNER_VIEWS}')
+    _page_args(offset, limit)
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    all_vars = dict(bbs.get_bbsQ_vars() or {})
+    var = dict(all_vars.get(call) or {})
+    if view == 'counters':
+        return {'call': call, 'view': view, 'partner': _counters(bbs, call, var) if call in all_vars else None}
+    rows = _open_entries(var) if view == 'queue' else [[str(b)] for b in list(var.get('bbs_fwd_next_q') or [])]
+    page = rows[offset:offset + limit]
+    return {'call': call, 'view': view, 'total': len(rows), 'offset': offset, 'rows': page,
+            'more': offset + len(page) < len(rows)}
+
+
+@query('bbs.fwd_q_stats', role='admin', local_only=True, args={'offset': (int, 0), 'limit': (int, PAGE_DEFAULT)})
+def _fwd_q_stats(core, offset=0, limit=PAGE_DEFAULT):
+    """ TW-P147-3: a page of the statistic of all partners, sorted by call: {total, offset, rows [[call,
+        {counter: n}]], more} """
+    _page_args(offset, limit)
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    all_vars = dict(bbs.get_bbsQ_vars() or {})
+    calls = sorted(str(c) for c in all_vars)
+    page = [[call, _statistic(dict(all_vars.get(call) or {}))] for call in calls[offset:offset + limit]]
+    return {'total': len(calls), 'offset': offset, 'rows': page, 'more': offset + len(page) < len(calls)}
+
+
+def _partner_infos(bbs, only=None) -> dict:
+    """ BBS.fwd_partner_info as plain values (numbers, None, text, bool), of one partner (only) or all; {} when it
+        fails """
     fnc = getattr(bbs, 'fwd_partner_info', None)
     try:
         raw = dict(fnc() or {}) if callable(fnc) else {}
@@ -316,6 +422,8 @@ def _partner_infos(bbs) -> dict:
         return {}
     out = {}
     for call, info in raw.items():
+        if only is not None and str(call) != only:
+            continue
         info = dict(info or {}) if isinstance(info, dict) else {}
         num = {k: (_num(info.get(k), None)) for k in ('bps', 'fail_since', 'last_good')}
         out[str(call)] = dict(num, measured=int(_num(info.get('measured'))), runs=int(_num(info.get('runs'))),
@@ -331,6 +439,47 @@ def _fwd_queue(core):
         as text, newest last, at most 10000 }. Built again only when a load arrived (marked dirty then) """
     hit = getattr(core, QUEUE_ATTR, None) or {}
     return {'active_only': bool(hit.get('active_only', True)), 'ts': hit.get('ts', 0), 'rows': hit.get('rows', [])}
+
+
+# column of a queue table row (bbs.fwd_queue rows)
+Q_FWDID, Q_BID, Q_FROM, Q_FROM_BBS, Q_TO, Q_TO_BBS, Q_FWD_BBS, Q_TYP, Q_SUBJECT, Q_SIZE, Q_FLAG, Q_TX = range(12)
+
+
+@query('bbs.fwd_queue_page', role='admin', local_only=True,
+       args={'offset': (int, 0), 'limit': (int, PAGE_DEFAULT), 'partner': (str, ''), 'typ': (str, ''),
+             'flag': (str, ''), 'text': (str, ''), 'newest_first': (bool, True)})
+def _fwd_queue_page(core, offset=0, limit=PAGE_DEFAULT, partner='', typ='', flag='', text='', newest_first=True):
+    """ TW-P147-3: a page of the table of the last bbs.fwd_queue_load (memory, no DB): {active_only, ts (0 = never
+        loaded), all (rows of the table), total (rows of the filter), offset, rows, more}. Filters: partner (the
+        forward BBS), typ (P/B), flag (e.g. F, S=, $), text (in BID, from, to, subject; any case) """
+    _page_args(offset, limit)
+    for name, value, size in (('partner', partner, 9), ('typ', typ, 1), ('flag', flag, 3), ('text', text, FILTER_MAX)):
+        if not isinstance(value, str) or len(value) > size:
+            raise ValueError(f'{name}: at most {size} characters')
+    hit = getattr(core, QUEUE_ATTR, None) or {}
+    rows = list(hit.get('rows') or [])
+    partner, typ, flag, text = partner.strip().upper(), typ.strip().upper(), flag.strip().upper(), text.strip().lower()
+
+    def match(row) -> bool:
+        if len(row) <= Q_TX:
+            return False
+        if partner and str(row[Q_FWD_BBS]).upper() != partner:
+            return False
+        if typ and str(row[Q_TYP]).upper() != typ:
+            return False
+        if flag and str(row[Q_FLAG]).upper() != flag:
+            return False
+        return not text or any(text in str(row[i]).lower() for i in (Q_BID, Q_FROM, Q_FROM_BBS, Q_TO, Q_TO_BBS,
+                                                                      Q_SUBJECT))
+    sel = [row for row in (reversed(rows) if newest_first else rows) if match(row)]
+    page, size = [], 0
+    for row in sel[offset:offset + limit]:
+        size += len(json.dumps(row)) + 1                        # as ASCII: the wire text is not longer
+        if page and size > PAGE_BYTES:
+            break
+        page.append(row)
+    return {'active_only': bool(hit.get('active_only', True)), 'ts': hit.get('ts', 0), 'all': len(rows),
+            'total': len(sel), 'offset': offset, 'rows': page, 'more': offset + len(page) < len(sel)}
 
 
 @command('bbs.fwd_queue_load', role='admin', slow=True, local_only=True, key='', args={'active_only': (bool, True)})

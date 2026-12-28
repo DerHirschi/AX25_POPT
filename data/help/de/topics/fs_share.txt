@@ -1,0 +1,28 @@
+# PoPT CLI-Hilfe (fs_share, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Dateibereich: Uploads, Freigabe, private Dateien je Rufzeichen
+@see FS, PACSAT
+Der Dateibereich (Befehl FS) zeigt verbundenen Stationen die Dateien unter
+data/ft_share/. Einschalten (Sysop): Einstellungen › Dateiübertragung,
+Reiter „Freigaben“, Rahmen „Dateibereich“. Ab Werk ist alles aus.
+
+Uploads: Mit „Uploads erlauben“ darf eine Station nach dem SYS-Login mit
+FS PUT (oder BPUT, YPUT, DPUT) genau eine Datei schicken, die innerhalb von
+120 s beginnen muss. Sie kommt in die Quarantäne, nicht in den Bereich.
+Grenzen: größte Datei, je Rufzeichen und Quarantäne gesamt.
+Ein fertiger Upload meldet dem Sysop „Upload wartet (Dateibereich)“
+(Einstellungen › Benachrichtigungen, Ereignis ft_upload, ab Werk an).
+Die Meldung nennt kein Rufzeichen und keinen Dateinamen.
+
+Freigeben (Sysop am Prompt, SYS-Login, Recht file_sysop):
+ FS UPL [call]                 Uploads in der Quarantäne
+ FS RELEASE <call> <datei>     in den aktuellen Ordner des Bereichs
+ FS RELEASE <call> <datei> TO <ziel>
+                               in den Ordner PRIVAT des Ziels
+ FS UDEL <call> <datei>        Upload löschen
+
+Private Dateien: Mit „Private Dateien je Rufzeichen“ sieht eine Station
+nach dem SYS-Login ihren Ordner data/ft_share_private/<CALL>/ als PRIVAT/,
+nie über den YAPP-Server. Privat heißt nur: nicht in der Liste anderer.
+Es heißt NICHT vertraulich: Funk ist offen, jede Übertragung ist im
+Klartext mitlesbar. Hat eine SSID (MD1ABC-7) in der User-DB ein eigenes
+SYS-Passwort einer anderen Person, sieht diese Person PRIVAT von MD1ABC.

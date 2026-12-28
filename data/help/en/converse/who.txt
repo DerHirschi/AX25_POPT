@@ -1,6 +1,11 @@
 # PoPT converse help (who, en) - /help in the converse, lines <= 79 chars
 @short who is in which channel (also /users, /list, /online)
-@syntax /who
-Shows each channel with its topic and the users in it.
+@syntax /who [a|l|q|*|u <name> ...]
+Without an option: each channel with its topic and the users in it.
 Marks after a name: ! sysop, @ channel operator, G away (/away),
 (web) writes through the web page of this host.
+  a        who is away, with the text
+  l        long: user, host, link, channels, login, RX/TX
+  q        short: name@host only
+  *        own channel with idle time and personal text
+  u <name> channels, personal text and away text of these users

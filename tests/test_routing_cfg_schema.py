@@ -90,7 +90,7 @@ class TestCover(unittest.TestCase):
                     self.assertEqual(tuple(entry['range']), (0, 65535))
         # the schema gives the form only: the names decides ip_config (web.gui / web.sys / unknown: dropped, N184)
         cfg = normalize_routing_cfg(dict(getNew_routing_cfg(), ip=dict(servers={
-            name: dict(on=True, port=10093) for name in ('web.gui', 'web.sys', 'ftp')})))
+            name: dict(on=True, port=10093) for name in ('web.gui', 'web.sys', 'ftpx')})))     # ftp: PRIO 145
         self.assertEqual(cfg['ip']['servers'], {})
         doc = R.D.DOC['ip.servers.*.on']
         self.assertIn('plain text', doc.advice[1])

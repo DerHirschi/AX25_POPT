@@ -126,6 +126,12 @@ class TestRealNetClient(Env):
             asked.append(name)
             return real(name, **args)
         client.query = counting
+        real_marked = client.query_marked
+
+        def counting_marked(name, /, **args):       # R76: the remote Tk thread asks with the mark (SECURITY>GUI-2-23)
+            asked.append(name)
+            return real_marked(name, **args)
+        client.query_marked = counting_marked
         reader = ust.StreamReader(main)
         with mock.patch.object(ust, 'busy_channels', return_value=[1]):
             self.assertEqual(reader.qso_entries(), {})

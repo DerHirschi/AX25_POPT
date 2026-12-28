@@ -26,9 +26,11 @@ non viene inviata.
 Le connessioni salvate si scelgono nel campo host; "Elimina …" rimuove dopo una
 domanda la connessione con l'impronta, alla prossima connessione la si conferma
 di nuovo.
-Accesso con nominativo e password System-Web (DB utenti, scheda «Diritti
-remoti»). Vale il ruolo del nominativo: viewer legge soltanto, operator
-gestisce la stazione, admin può quasi tutto come qui al computer.
+Accesso con nominativo e password sysop (DB utenti, scheda «Diritti remoti»,
+riquadro «Accesso sysop: GUI remota e web di sistema»; ruolo e password valgono
+insieme per la GUI remota e il web di sistema). Vale il ruolo del nominativo:
+viewer legge soltanto, operator gestisce la stazione, admin può quasi tutto
+come qui al computer.
 Se più persone accedono con lo stesso nominativo (per esempio un nominativo di
 club, anche con SSID diversi), per la GUI remota sono un solo account. Vedono e
 gestiscono le stesse connessioni proprie e condividono i limiti: al massimo 3
@@ -69,6 +71,13 @@ Ogni ruolo cambia da remoto la propria password con quella vecchia; gli
 altri accessi dello stesso account terminano allora.
 Questo interruttore non abilita mai la console Linux via admin PRP: si
 attiva solo sul computer del nucleo (HELP PRP SHELL).
+«Nomi host consentiti» (Impostazioni › Servizi › GUI remota): nome o indirizzo
+di QUESTA stazione come inserito nel client come host, p. es. popt.home - non
+l'indirizzo del client. Chi può accedere lo decidono nominativo e password. Una
+voce senza porta vale per la porta dell'accesso. La stazione scrive un nome
+rifiutato nel log (indirizzi solo mascherati). Il client indica il motivo di un
+rifiuto: nome non permesso, senza TLS solo rete di casa, accesso rifiutato
+(password, account o freno) o già troppe GUI remote.
 @sub START
 Avvio: locale o sessione remota. Con una connessione remota salvata PoPT
 chiede all'avvio con GUI: "Connetti …" (salvata), "Nuova connessione …" o
@@ -85,3 +94,8 @@ dopo un avviso la stazione va offline (porte, connessioni, digi, forward,
 beacon) e PoPT riparte con la scelta. Nella finestra remota "Termina la
 sessione remota e avvia in locale" riporta la stazione. La password non
 viene mai salvata.
+Avviato con --start-blocked, anche un riavvio avvia la stazione in
+locale e bloccata; il passaggio a una sessione remota lo segnala e non
+termina la stazione. Scrivete le opzioni per intero: --start da solo è
+ambiguo (--start-blocked, --start-local), PoPT si ferma allora con un
+errore.

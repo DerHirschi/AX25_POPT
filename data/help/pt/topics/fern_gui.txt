@@ -26,10 +26,11 @@ não é enviada.
 As ligações guardadas escolhem-se no campo anfitrião; "Apagar …" remove, após
 uma pergunta, a ligação com a impressão digital, que na próxima ligação é de
 novo confirmada.
-Entrada com o indicativo e a palavra-passe do System-Web (base de
-utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
-viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
-computador.
+Entrada com o indicativo e a palavra-passe sysop (base de utilizadores,
+separador «Direitos remotos», quadro «Sysop: GUI remota e web do sistema»; o
+papel e a palavra-passe valem ao mesmo tempo para a GUI remota e o web do
+sistema). Vale o papel do indicativo: viewer só lê, operator opera a estação,
+admin pode quase tudo como aqui no computador.
 Se várias pessoas entram com o mesmo indicativo (por exemplo um indicativo de
 clube, também com SSID diferentes), são para a GUI remota uma só conta. Veem e
 operam as mesmas ligações próprias e partilham os limites: no máximo 3 ligações
@@ -70,6 +71,13 @@ Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
 Este interruptor nunca liberta a consola Linux via admin PRP: ela só se
 liga no computador do núcleo (HELP PRP SHELL).
+«Nomes de host permitidos» (Definições › Serviços › GUI remota): nome ou
+endereço DESTA estação como introduzido no cliente como host, p. ex. popt.home
+- não o endereço do cliente. Quem pode entrar decidem indicativo e
+palavra-passe. Uma entrada sem porta vale para a porta do acesso. A estação
+regista um nome recusado no registo (endereços só ocultos). O cliente indica o
+motivo de uma recusa: nome não permitido, sem TLS só rede doméstica, sessão
+recusada (palavra-passe, conta ou travão) ou já demasiadas GUI remotas.
 @sub START
 Início: local ou sessão remota. Com uma ligação remota guardada, o PoPT
 pergunta ao iniciar com GUI: "Ligar …" (guardada), "Nova ligação …" ou
@@ -86,3 +94,7 @@ um aviso a estação fica offline (portas, ligações, digi, forward, balizas)
 e o PoPT reinicia com a escolha. Na janela remota, "Terminar a sessão
 remota e iniciar localmente" traz a estação de volta. A palavra-passe
 nunca é guardada.
+Iniciado com --start-blocked, também um reinício inicia a estação
+localmente e bloqueada; a passagem para uma sessão remota avisa disso e
+não termina a estação. Escreva as opções por extenso: --start sozinho é
+ambíguo (--start-blocked, --start-local), o PoPT para então com um erro.

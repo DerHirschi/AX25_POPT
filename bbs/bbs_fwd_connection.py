@@ -7,7 +7,7 @@ from bbs.bbs_cfg_check import dead_conn_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, FWD_RESP_N_OK, EOT, SOH, LF, STX
-from bbs.bbs_hold import rule_reason
+from bbs.bbs_hold import reason_log, reason_words, rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_sysop_text import spn
@@ -1648,6 +1648,7 @@ class BBSConnection:
             else:
                 self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
                 BBS_LOG.info(logTag + f"Rejected : BID-MID: {bid}")
+                self._event('reject', 'proposal refused by the reject table', bid)
                 for k, val in msg.items():
                     if _head_log_value(k, val):
                         BBS_LOG.info(logTag + f"{k} : {val}")
@@ -1658,8 +1659,8 @@ class BBSConnection:
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
             return FWD_RESP_REJ
         db_ret = {
-            'P': self._bbs.is_bid_in_db,
-            'B': self._bbs.is_bid_in_db,
+            'P': self._bid_wanted,          # PRIO 121: a held passive copy never refuses the original
+            'B': self._bid_wanted,
             'T': self._header_reject,       # NTS
         }.get(msg.get('message_type', ''), self._header_error)(bid)
         if not db_ret:
@@ -1687,6 +1688,8 @@ class BBSConnection:
         msg['hold'] = bool(hold)
         if hold:
             msg['hold_reason'] = rule_reason(self._bbs, msg)       # R41: shown to the sysop
+            BBS_LOG.info(logTag + f"BID-MID {bid} {reason_log(msg['hold_reason'])}")      # PRIO 119 (a)
+            self._event('hold', reason_words(msg['hold_reason']), bid)
         BBS_LOG.info(logTag + f"Add : BID-MID: {bid}")
         for k, val in msg.items():
             if _head_log_value(k, val):
@@ -1795,15 +1798,17 @@ class BBSConnection:
         #########################
         # R66 hunt (c): known by now (another session, the passive forward, a BID in other case): not stored twice.
         # The proposal check ('+') may be minutes old when the mail is complete.
-        if self._bbs.is_bid_in_db(bid) == FWD_RESP_N_OK:
+        if self._bid_wanted(bid) == FWD_RESP_N_OK:
             BBS_LOG.warning(logTag + f"BID {bid}: known meanwhile, the copy of {self._dest_bbs_call} is not stored")
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
             del self._rx_msg_header[bid]
             return
         #########################
         # SQL
+        copy_id = self._passive_copy(bid)           # PRIO 121: before the original is in
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
         if res:
+            self._replace_passive(bid, copy_id, logTag)
             self._after_rx_stored(bid, path_data, logTag)
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
@@ -1828,6 +1833,43 @@ class BBSConnection:
             self._bbs.count_opt_statistic(self._dest_bbs_call, stat_key, val)
         except Exception:
             logger.exception(self._logTag + f'statistic {stat_key}')
+
+    def _bid_wanted(self, bid):
+        """ PRIO 121 (live log 28.12.): the proposal check of the regular forward. As is_bid_in_db, but a BID known
+            only by a held passive copy is wanted ('+'): before, that copy refused the original as a duplicate and
+            the partner took the '-' for delivered - the original never came. The passive forward keeps
+            is_bid_in_db (bbs_forward.md 3.6). """
+        ret = self._bbs.is_bid_in_db(bid)
+        if ret != FWD_RESP_N_OK or not self._passive_copy(bid):
+            return ret
+        BBS_LOG.info(self._logTag + f"BID {bid}: only a held passive copy here, the original is taken and replaces it")
+        return FWD_RESP_OK
+
+    def _passive_copy(self, bid) -> int:
+        """ MSGID of a held passive copy (BBS.passive_held_copy), 0 if none; only a real MSGID counts (a fake BBS
+            of the tests answers something else) """
+        held = getattr(self._bbs, 'passive_held_copy', None)
+        msg_id = held(bid) if callable(held) else 0
+        return msg_id if type(msg_id) is int and msg_id > 0 else 0
+
+    def _replace_passive(self, bid, copy_id: int, logTag: str):
+        replace = getattr(self._bbs, 'replace_passive_copy', None)
+        if not copy_id or not callable(replace):
+            return
+        try:
+            replace(bid, copy_id, logTag)
+        except Exception:       # noqa: BLE001 - the original is stored, the copy only stays held
+            logger.exception(logTag + f"BID {bid}: passive copy not replaced")
+
+    def _event(self, kind: str, text: str, bid: str = ''):
+        """ PRIO 119 (b): one entry of the BBS event log (BBS.note_event), never raises """
+        note = getattr(self._bbs, 'note_event', None)
+        if not callable(note):
+            return
+        try:
+            note(kind, self._dest_bbs_call, text, bid)
+        except Exception as ex:     # noqa: BLE001 - the event log never stops a session
+            logger.debug(self._logTag + f"event: {ex!r}")
 
     def _after_rx_stored(self, bid: str, path_data, logTag: str):
         """ R42 hunt (review 4): the mail is in the DB. An error in these side notes was caught by _parse_msg_safe

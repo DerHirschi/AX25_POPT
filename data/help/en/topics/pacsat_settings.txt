@@ -1,0 +1,47 @@
+# PoPT CLI help (pacsat_settings, en) - lines <= 79, see data/help/README.txt
+@short PACSAT settings: collect, request, broadcast
+@see PACSAT, FT_SETTINGS
+Settings of PACSAT (HELP PACSAT), default value in brackets. Everything is
+off by default; empty ports always means: on no port.
+Collecting:
+ Collect PACSAT files (off): collects heard PACSAT broadcasts (UI to
+   QST-1, PID 0xBB). Complete, checked files go to
+   data/ft_pacsat/in/<call>. Nothing is sent, run or unpacked.
+ PACSAT: ports (empty), PACSAT: only from (empty = all), PACSAT: never
+   from (empty): senders are calls without SSID; a filter, no proof.
+ PACSAT: largest file (2048 KiB, 1-16383): larger ones are not collected.
+ PACSAT: refuse file types (6 and 7, MS-DOS .exe/.com).
+ PACSAT: files at once (32, 1-256), PACSAT: storage (50 MiB for partial
+   and received files together), PACSAT: keep partial files (3 days
+   without a new piece).
+Requesting (needs "Collect PACSAT files"):
+ PACSAT: request missing pieces (off): asks the sender for missing
+   pieces, one UI frame, only on its own ports, after a quiet time and
+   rate-limited. A station that hears a matching request of another
+   station does not ask itself.
+ PACSAT: ports for requests (empty), PACSAT: requests per hour (6 per
+   port, 1-30), PACSAT: gap per file (300 s, 60-3600).
+ PACSAT: request destination (empty = to the sending call): entries
+   SENDER=DEST, e.g. a broadcast call of its own.
+ PACSAT: quiet time before sending (5 s, 1-120): nothing is sent until no
+   foreign frame was heard on the channel for this long.
+Broadcasting:
+ PACSAT: broadcast files (off): sends the files of data/ft_pacsat/out/
+   again and again, only on its own ports, after the quiet time, in short
+   bursts and with an air-time cap. A port without a baud rate sends
+   nothing. Amateur radio content only, nothing encrypted.
+ PACSAT: ports to broadcast on (empty), PACSAT: send window (empty =
+   always, e.g. 22-06 local time; an invalid value means never).
+ PACSAT: largest file to send (2048 KiB), PACSAT: files in the rotation
+   (16, the oldest first), PACSAT: repeat the file header (after 32
+   pieces).
+ PACSAT: air time at most (20 %, per port in any 10 minutes).
+ PACSAT: hole gap (60 s): a requested byte at most once in this time.
+ PACSAT: requests per call (12 per hour; more are reported to the
+   security system).
+ PACSAT: digipeater path (empty = none; at most two digipeaters).
+ PACSAT: directory frames (off): PID 0xBD before each rotation, as TNN.
+Users with the right pacsat_tx (FS PACSAT):
+ PACSAT: users, largest file (256 KiB), PACSAT: users, per day (3 per
+   call, withdrawing gives nothing back), PACSAT: users, files (4, at most
+   the rotation minus one), PACSAT: users, total (1024 KiB).

@@ -3141,7 +3141,7 @@ STR_TABLE_PRP.update({
     'prp_ui_obj_enabled': ('Objekte über UI', 'Objects over UI', 'Objecten via UI', 'Objets via UI', 'Objekty přes UI',
                            'Obiekty przez UI', 'Objetos via UI', 'Oggetti via UI', 'Объекты через UI',
                            "Об'єкти через UI", 'Objetos por UI'),
-    'prp_ui_obj_enabled_tip': ('Dateien und Nachrichten in Stücken über UI-Rahmen senden und empfangen (getrennt vom '
+    'prp_ui_obj_enabled_tip': ('Dateien und Nachrichten in Stücken über UI-Frames senden und empfangen (getrennt vom '
                                'Schalter oben). Ab Werk aus.',
                                'Send and receive files and messages in pieces over UI frames (separate from the switch '
                                'above). Off by default.',

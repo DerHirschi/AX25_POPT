@@ -39,6 +39,10 @@ CORE_ONLY = frozenset({
     'prp.shell_key_remove', 'prp.shell_brake_lift',
     'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
     'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
+    # PRIO 145 F3 (RECHTE>FILETRANSFER-2): the FTP code secrets - the secret never goes over the net
+    'userdb.ftp_code_make', 'userdb.ftp_code_delete', 'userdb.ftp_code_state',
+    # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
+    'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
@@ -47,6 +51,7 @@ REMOTE_SYSTEM = frozenset({
     'pipe.cfgs', 'pipe.of',
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
+    'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
     'ft.send', 'ft.paths',              # files of the core's computer
     'prp.file_save',                    # writes a downloaded file on the core's computer
     'cfg.import', 'cfg.export',         # a path on the core's computer (the file as content: not built yet)
@@ -62,6 +67,11 @@ REMOTE_SYSTEM = frozenset({
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # PRIO 148 (SECURITY>FILETRANSFER-35): the FTP client window
+    'ft.ftp_cwd': 'path is a folder on the FTP peer, never one of this computer; Session.cwd refuses CR, LF, NUL '
+                  'and more than 500 characters',
+    'ft.ftp_send_files': 'only names and sizes in the FT send folder (F11): no content, no other folder, no links '
+                         'and dot files, at most 500',
     'security.own_call_known': 'path is an AX.25 digipeater path, no file',
     'security.own_call_known_remove': 'path is an AX.25 digipeater path, no file',
     'station.debug': 'switches the debug log of one station on/off for minutes; writes into the normal log',
@@ -166,11 +176,37 @@ def _account_rule(name):
     return rule
 
 
+CFG_WRITERS = ('cfg.set', 'cfg.set_many', 'cfg.patch')
+
+
 def _cfg_items(name, args):
-    """ (area, new value) of cfg.set / cfg.set_many """
+    """ (area, new value) of cfg.set / cfg.set_many / cfg.patch - the value as the core would write it: the redact
+    marks '***' of cfg.set / cfg.set_many become the core's values (KOORDINATION>CORE-158: the rules compare the real
+    old and new area, a form read redacted and sent back unchanged widens nothing); cfg.patch: its paths set into
+    the stored area (a patch that cannot be applied: the stored area - the command refuses it with its reason) """
+    if name == 'cfg.patch':
+        area = args.get('area')
+        stored = _stored(area)
+        try:
+            from core.ui_port.cfg_port import apply_patch
+            return [(area, apply_patch(stored, args.get('changes')))]
+        except ValueError:
+            return [(area, stored)]
     if name == 'cfg.set':
-        return [(args.get('area'), args.get('value'))]
-    return [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
+        pairs = [(args.get('area'), args.get('value'))]
+    else:
+        pairs = [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
+    return [(area, _unmarked(area, value)) for area, value in pairs]
+
+
+def _unmarked(area, value):
+    """ value with its '***' marks as the core's values (cfg_port._keep_redacted); a mark without a place stays:
+    the command refuses it (RedactedLeft) """
+    from core.ui_port.cfg_port import RedactedLeft, _keep_redacted
+    try:
+        return _keep_redacted(value, _stored(area))
+    except RedactedLeft:
+        return value
 
 
 # ------------------------------------------------------- facade setters: the cfg.set rules (SECURITY>RECHTE-41)
@@ -225,7 +261,8 @@ FACADE_ITEMS = {
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
                 'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
-                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled'}),
+                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled', 'ftp_anon_enabled',
+                                     'ftp_plain_enabled', 'ftp_lan_enabled', 'ftp_dele_enabled'}),
                 'converse': frozenset({'host_enabled', 'tcp_listen'})}    # R73 S1: host links / TCP server off
 
 
@@ -277,7 +314,7 @@ def opening_local_only(area, old, new) -> list:
 
 
 # a list of ways out (ports) the net may always shorten - fewer ports frees nothing (SECURITY>FILETRANSFER-30)
-CLOSE_SUBSET = {'ft_cfg': frozenset({'pb_tx_ports', 'pb_req_ports'})}
+CLOSE_SUBSET = {'ft_cfg': frozenset({'pb_tx_ports', 'pb_req_ports', 'ftp_pasv_ports'})}
 
 
 def _closing(area, key, new, old=None) -> bool:
@@ -317,7 +354,11 @@ NET_EXTRA_FIELDS = {
     # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send on the air by themselves; a new port is a
     # new way out; the YAPP server is a second way to the file area (KANN, for one rule)
     'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri',
-                         'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports'}),
+                         'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports',
+                         # PRIO 145 (B-0578): anonymous FTP reads the file area; a data port opens the router
+                         'ftp_anon_enabled', 'ftp_pasv_ports',
+                         # F1 / F5 / F6 (B-0580): plain password, the LAN way (switch, address, port), DELE
+                         'ftp_plain_enabled', 'ftp_dele_enabled', 'ftp_lan_enabled', 'ftp_lan_bind', 'ftp_lan_port'}),
     # R73 S1 (SECURITY>KOORDINATION-593): host links on, the TCP server (listen, bind, port), a partner's address
     # and port (way 'tcp' or 'accept') and to_radio (lines of an internet partner onto the air). Not LOCAL_FIELDS:
     # the config import has its own protection for converse (cfg_transfer), it stays as it is
@@ -401,11 +442,363 @@ def _local_field_match(area):
     return lambda key: is_local_field(key, fields)
 
 
+def _nets_wider(a, b) -> bool:
+    """ an entry of b not in a, or a limit emptied (empty = the own net only - still a change: counted) """
+    a = [str(x) for x in a] if isinstance(a, (list, tuple)) else []
+    b = [str(x) for x in b] if isinstance(b, (list, tuple)) else []
+    return bool(set(b) - set(a)) or (bool(a) and not b)
+
+
+def _ip_part(value) -> dict:
+    ip = value.get('ip') if isinstance(value, dict) else None
+    return ip if isinstance(ip, dict) else {}
+
+
+# SECURITY>CORE-129 SOLL 1: every key of routing.ip (ip_config.getNew_ip_cfg) is classed here; an unknown key that
+# changes counts as wider (fail-closed, as web). tests/test_ftp_client_port_core5 holds the keys against the lists
+ROUTING_IP_HARMLESS = ()            # none: every key of ip opens or moves something
+ROUTING_IP_ANY = ('my_ip', 'my_bits', 'kernel')     # any change: the own address / net / host side moves
+ROUTING_IP_RULES = ('servers', 'allowed_nets', 'ports', 'no_ip_links', 'limits', 'routes', 'arp')
+
+
+def _port_way(entry, key) -> bool:
+    """ a port's switch as ip_service reads it: a missing entry or key is on """
+    return not isinstance(entry, dict) or entry.get(key, True) is not False
+
+
+def _ports_wider(a, b) -> list:
+    a = {str(k): v for k, v in a.items()} if isinstance(a, dict) else {}
+    b = {str(k): v for k, v in b.items()} if isinstance(b, dict) else {}
+    return [f'ip.ports.{k}.{key}' for k in sorted(set(a) | set(b), key=str) for key in ('ip', 'arp')
+            if _port_way(b.get(k), key) and not _port_way(a.get(k), key)]
+
+
+def _entries_added(a, b) -> bool:
+    """ routes / arp: an entry of b not in a (added or changed) - a removal is narrower """
+    import json
+
+    def keys(v):
+        if not isinstance(v, (list, tuple)):
+            return set()
+        return {json.dumps(e, sort_keys=True, default=str) for e in v}
+    return bool(keys(b) - keys(a)) or (not isinstance(b, (list, tuple)) and b is not None)
+
+
+def _limits_up(a, b) -> list:
+    a = a if isinstance(a, dict) else {}
+    b = b if isinstance(b, dict) else {}
+    out = []
+    for key in sorted(set(a) | set(b), key=str):
+        x, y = a.get(key), b.get(key)
+        if x != y and (_num(y) is None or _num(x) is None or _num(y) > _num(x)):
+            out.append(f'ip.limits.{key}')
+    return out
+
+
+def _servers_wider(a, b) -> list:
+    from core.routing.ip.ip_config import ax25_way
+    sa = a if isinstance(a, dict) else {}
+    sb = b if isinstance(b, dict) else {}
+    out = []
+    for name in sorted(sb, key=str):
+        eb = sb[name] if isinstance(sb[name], dict) else {}
+        ea = sa.get(name) if isinstance(sa.get(name), dict) else {}
+        if eb.get('on') is True and ea.get('on') is not True:
+            out.append(f'ip.servers.{name}.on')
+        if ax25_way(name, eb) and not ax25_way(name, ea) and eb.get('on') is True:
+            out.append(f'ip.servers.{name}.ax25')
+        if eb.get('on') is True and ea.get('on') is True and eb.get('port') != ea.get('port'):
+            out.append(f'ip.servers.{name}.port')
+    return out
+
+
+def _ip_widened(old, new) -> list:
+    """ SECURITY>CORE-126 SOLL 1 / CORE-129 SOLL 1 (N172): what a routing area new opens on the NET/ROM IP
+    (SERVER_NETROM_IP.md) beyond old, fail-closed per key of routing.ip:
+      servers       on, its way over IP over AX.25 on (ip_config.ax25_way), the port of a server that is on
+      allowed_nets  an entry added or the list emptied (no limit any more)
+      ports         ip / arp of a port on (a missing entry is on, as ip_service reads it)
+      no_ip_links   an entry removed (a link open for IP again)
+      limits        a limit up
+      routes, arp   an entry added or changed (a removal is free)
+      my_ip, my_bits, kernel  any change
+      any other key any change
+    Off and narrower: none. ['ip.servers.ftp.ax25', 'ip.kernel', ...] """
+    from core.routing.ip.ip_config import normalize_ip_cfg
+    if isinstance(new, dict) and 'ip' in new and not isinstance(new.get('ip'), dict):
+        return ['ip']                       # no dict: the core's normalizing decides - never unchecked
+    raw_a, raw_b = _ip_part(old), _ip_part(new)
+    # SECURITY>CORE-131 MUSS 1: cfg.set replaces the whole area and normalize_ip_cfg fills a key left out with
+    # its default (no_ip_links [], ports {}, allowed_nets []) - compared as the core will run it. Keys the
+    # normalizing does not know are compared raw (fail-closed)
+    a, b = normalize_ip_cfg(raw_a), normalize_ip_cfg(raw_b)
+    for key in set(raw_a) | set(raw_b):
+        if key not in a and key not in b:
+            a[key], b[key] = raw_a.get(key), raw_b.get(key)
+    out = []
+    for key in sorted(set(a) | set(b), key=str):
+        if a.get(key) == b.get(key):
+            continue
+        x, y = a.get(key), b.get(key)
+        if key == 'servers':
+            out += _servers_wider(x, y)
+        elif key == 'allowed_nets':
+            if _nets_wider(x, y):
+                out.append('ip.allowed_nets')
+        elif key == 'ports':
+            out += _ports_wider(x, y)
+        elif key == 'no_ip_links':
+            if not isinstance(y, (list, tuple)) or set(map(str, x if isinstance(x, (list, tuple)) else ())) \
+                    - set(map(str, y)):
+                out.append('ip.no_ip_links')
+        elif key == 'limits':
+            out += _limits_up(x, y)
+        elif key in ('routes', 'arp'):
+            if _entries_added(x, y):
+                out.append(f'ip.{key}')
+        elif key in ROUTING_IP_HARMLESS:
+            continue
+        else:                               # ROUTING_IP_ANY and every key not known here (fail-closed)
+            out.append(f'ip.{key}')
+    return out
+
+
+# SECURITY>CORE-131 SOLL (KOORDINATION>CORE-162 3): the rest of the routing area from the net, fail-closed as ip and
+# web - compared normalized (config.normalize_routing_cfg: a key left out is its default); every key of
+# getNew_routing_cfg is classed below, a test holds them; an unknown key that changes counts as wider
+ROUTING_HARMLESS = ('version', 'params_rev', 'migrated_from', 'beacon', 'flap_damp')
+ROUTING_ANY = ('node_call', 'alias', 'cli_rights')     # any change: who the node is, which CLI rights merge
+ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check', 'auto', 'axip_share', 'stability',
+                 'debug', 'route_quality')
+ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
+# PRP>CORE-11 (DEV-PRP): limits that protect - only the weaker direction counts as wider; 0 of an *_ZERO key is off
+PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'), 'stability': ('new_dest_max', 'jump_factor'),
+              'axip_share': ('anomalies',)}             # higher: weaker
+PROTECT_DOWN = {'params': ('min_quality',), 'check': ('max_block', 'backoff_max', 'probation_factor'),
+                'axip_share': ('window',)}              # lower: weaker
+PROTECT_ZERO_OFF = ('params.l3_max_time',)              # 0 = no limit
+LINK_NARROW = ('enabled', 'info')       # a link changed only in these (off, its text) opens nothing
+AUTO_UP = ('max_links',)                # higher: more automatic links
+AUTO_ON = ('enabled', 'unknown')        # on: links to more stations
+AUTO_OFF = ('lock_export', 'lock_transit')      # off: a lock gone
+AUTO_HARMLESS = ('idle_min', 'ctext_hold')
+# check.links: which links the route check watches. A link taken out is less control, but opens nothing (no lock is
+# lifted - check.blocked is its own rule); SECURITY>CORE-132 KANN: left harmless on purpose
+CHECK_HARMLESS = ('links',)
+STABILITY_MODE_RANK = {'off': 0, 'observe': 1, 'active': 2}     # lower: less protection
+DEBUG_ON = ('frames',)
+DEBUG_OFF = ('anonymize',)              # off: calls in the debug log in clear (privacy)
+DEBUG_LISTS = ('categories', 'frame_calls')     # an entry added: more is logged
+DEBUG_HARMLESS = ('log_mb', 'log_files', 'status_min')
+
+
+def _rnorm(value) -> dict:
+    from core.routing.config import normalize_routing_cfg
+    out = normalize_routing_cfg(value if isinstance(value, dict) else {})
+    out.setdefault('cli_rights', 0)         # an empty area comes back as getNew_routing_cfg (without it)
+    return out
+
+
+def _added(a, b) -> bool:
+    import json
+
+    def keys(v):
+        return {json.dumps(e, sort_keys=True, default=str) for e in v} if isinstance(v, (list, tuple)) else set()
+    return bool(keys(b) - keys(a))
+
+
+def _link_changes(key, a, b, ident) -> list:
+    """ links / local: an entry new, or changed beyond LINK_NARROW (enabled only off) - wider; removed: free """
+    old = {ident(e): e for e in a if isinstance(e, dict)} if isinstance(a, list) else {}
+    out = []
+    for e in b if isinstance(b, list) else ():
+        if not isinstance(e, dict):
+            continue
+        k = ident(e)
+        before = old.get(k)
+        if before is None:
+            out.append(f'{key}.{k[0] if isinstance(k, tuple) else k}')
+            continue
+        moved = {f for f in set(before) | set(e) if before.get(f) != e.get(f)}
+        if moved - set(LINK_NARROW) or (e.get('enabled') is True and before.get('enabled') is not True):
+            out.append(f'{key}.{k[0] if isinstance(k, tuple) else k}')
+    return out
+
+
+def _protect(sub, a, b) -> list:
+    """ PRP>CORE-11: a protecting limit in its weaker direction """
+    out = []
+    for f in PROTECT_UP.get(sub, ()) + PROTECT_DOWN.get(sub, ()):
+        x, y = _num(a.get(f)), _num(b.get(f))
+        if x == y:
+            continue
+        if x is None or y is None:
+            out.append(f'{sub}.{f}')
+        elif f'{sub}.{f}' in PROTECT_ZERO_OFF and (y == 0 or x == 0):
+            if y == 0:
+                out.append(f'{sub}.{f}')           # off: no limit any more (0 -> n is narrower)
+        elif (y > x) if f in PROTECT_UP.get(sub, ()) else (y < x):
+            out.append(f'{sub}.{f}')
+    return out
+
+
+def _route_quality_wider(a, b) -> list:
+    """ PRP>CORE-11 A: a smaller quality value is the preferred way (draws traffic; with TB-NR-1 an entry makes
+        the N- neighbour reachable from link up on) - an entry new or smaller is wider """
+    out = []
+    for call in sorted(b, key=str):
+        x, y = _num(a.get(call)), _num(b.get(call))
+        if x is None or (y is not None and y < x):
+            out.append(f'route_quality.{call}')
+    return out
+
+
+def _switches(sub, a, b, on=(), off=(), any_change=()) -> list:
+    out = []
+    for f in on:
+        if b.get(f) is True and a.get(f) is not True:
+            out.append(f'{sub}.{f}')
+    for f in off:
+        if a.get(f) is True and b.get(f) is not True:
+            out.append(f'{sub}.{f}')
+    for f in any_change:
+        if a.get(f) != b.get(f):
+            out.append(f'{sub}.{f}')
+    return out
+
+
+def _sub_rest(sub, a, b, known) -> list:
+    """ fail-closed: a key of the sub-area no rule knows that changes """
+    return [f'{sub}.{f}' for f in sorted(set(a) | set(b), key=str) if f not in known and a.get(f) != b.get(f)]
+
+
+def _auto_wider(a, b) -> list:
+    from core.routing.config import AUTO_LIMITS
+    out = _switches('auto', a, b, on=AUTO_ON, off=AUTO_OFF)
+    for f in AUTO_UP:
+        if (_num(b.get(f)) or 0) > (_num(a.get(f)) or 0):
+            out.append(f'auto.{f}')
+    ka, kb = _num(a.get('max_km')) or 0, _num(b.get('max_km')) or 0
+    if ka != kb and (kb == 0 or (ka and kb > ka)):           # 0 = no distance limit
+        out.append('auto.max_km')
+    pa = {str(k): _num(v) or 0 for k, v in (a.get('ports') or {}).items()}
+    pb = {str(k): _num(v) or 0 for k, v in (b.get('ports') or {}).items()}
+    out += [f'auto.ports.{k}' for k in sorted(pb, key=str) if pb[k] > pa.get(k, 0)]
+    known = set(AUTO_ON + AUTO_OFF + AUTO_UP + AUTO_HARMLESS + ('max_km', 'ports')) | (set(AUTO_LIMITS) - {'max_km'})
+    return out + _sub_rest('auto', a, b, known)
+
+
+def _check_wider(a, b) -> list:
+    from core.routing.config import CHECK_LIMITS, CHECK_SWITCHES
+    out = []
+    def pairs(v):
+        return {tuple(p) for p in v if isinstance(p, (list, tuple))} if isinstance(v, list) else set()
+    if pairs(a.get('blocked')) - pairs(b.get('blocked')):
+        out.append('check.blocked')                     # a lock removed
+    out += _switches('check', a, b, any_change=tuple(CHECK_SWITCHES))  # what the check does or lets through
+    out += _protect('check', a, b)
+    return out + _sub_rest('check', a, b, set(CHECK_LIMITS) | set(CHECK_SWITCHES) | set(CHECK_HARMLESS) | {'blocked'})
+
+
+def _axip_share_wider(a, b) -> list:
+    from core.routing.config import AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES
+    out = ['axip_share.allow'] if _added(a.get('allow'), b.get('allow')) else []
+    out += _switches('axip_share', a, b, any_change=tuple(AXIP_SHARE_SWITCHES)) + _protect('axip_share', a, b)
+    return out + _sub_rest('axip_share', a, b, set(AXIP_SHARE_LIMITS) | set(AXIP_SHARE_SWITCHES) | {'allow'})
+
+
+def _stability_wider(a, b) -> list:
+    from core.routing.config import STABILITY_LIMITS
+    out = ['stability.trusted'] if _added(a.get('trusted'), b.get('trusted')) else []
+    rank = STABILITY_MODE_RANK
+    if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
+        out.append('stability.mode')
+    out += _protect('stability', a, b)
+    return out + _sub_rest('stability', a, b, set(STABILITY_LIMITS) | {'trusted', 'mode'})
+
+
+def _debug_wider(a, b) -> list:
+    out = _switches('debug', a, b, on=DEBUG_ON, off=DEBUG_OFF)
+    out += [f'debug.{f}' for f in DEBUG_LISTS if _added(a.get(f), b.get(f))]
+    return out + _sub_rest('debug', a, b, set(DEBUG_ON + DEBUG_OFF + DEBUG_LISTS + DEBUG_HARMLESS))
+
+
+def _bridge_wider(a, b) -> list:
+    out = []
+    for src in sorted(b if isinstance(b, dict) else {}, key=str):
+        tb = b[src] if isinstance(b[src], dict) else {}
+        ta = a.get(src) if isinstance(a.get(src), dict) else {}
+        out += [f'bridge.{src}.{dst}' for dst in sorted(tb, key=str) if tb[dst] is True and ta.get(dst) is not True]
+    return out
+
+
+def routing_widened(old, new) -> list:
+    """ N172 / SECURITY>CORE-131: what a routing area new opens beyond old, compared as the core will run it
+    (normalized; a key left out is its default). routing.ip: _ip_widened. The rest:
+      enabled             on
+      node_call, alias, cli_rights   any change
+      params              autoipr any change; min_quality down, l3_max_lt / max_nodes up, l3_max_time up or 0
+                          (PRP>CORE-11; timing harmless)
+      links, local        an entry new, or changed beyond its text or switching it off
+      bridge              an export on
+      check               a lock (blocked) removed, any switch changed, max_block / backoff_max /
+                          probation_factor down
+      auto                enabled / unknown on, a lock off, max_links up, max_km wider (0 = none), a port's mode up
+      axip_share          an allowed address added, any switch changed, anomalies up, window down
+      stability           a trusted call added, the mode lower, new_dest_max / jump_factor up
+      route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
+      debug               frames on, anonymize off, a category or frame call added
+      beacon, flap_damp, version   harmless
+      any other key       any change
+    ['ip.kernel', 'links.MD2XXX', 'auto.ports.1', ...] """
+    out = _ip_widened(old, new)
+    raw_a = old if isinstance(old, dict) else {}
+    raw_b = new if isinstance(new, dict) else {}
+    try:
+        a, b = _rnorm(raw_a), _rnorm(raw_b)
+    except Exception:       # noqa: BLE001  not normalizable: never unchecked - the whole area counts as wider
+        return out + ['routing']
+    for key in set(raw_a) | set(raw_b):
+        if key not in a and key not in b:
+            a[key], b[key] = raw_a.get(key), raw_b.get(key)
+    for key in sorted(set(a) | set(b), key=str):
+        x, y = a.get(key), b.get(key)
+        if key == 'ip' or x == y or key in ROUTING_HARMLESS:
+            continue
+        xd, yd = (x if isinstance(x, dict) else {}), (y if isinstance(y, dict) else {})
+        if key == 'enabled':
+            out += ['enabled'] if y is True and x is not True else []
+        elif key == 'params':
+            out += _switches('params', xd, yd, any_change=ROUTING_PARAMS_ANY) + _protect('params', xd, yd)
+        elif key == 'links':
+            out += _link_changes('links', x, y, lambda e: (e.get('call'), e.get('port_id')))
+        elif key == 'local':
+            out += _link_changes('local', x, y, lambda e: e.get('call'))
+        elif key == 'bridge':
+            out += _bridge_wider(xd, yd)
+        elif key == 'check':
+            out += _check_wider(xd, yd)
+        elif key == 'auto':
+            out += _auto_wider(xd, yd)
+        elif key == 'axip_share':
+            out += _axip_share_wider(xd, yd)
+        elif key == 'stability':
+            out += _stability_wider(xd, yd)
+        elif key == 'debug':
+            out += _debug_wider(xd, yd)
+        elif key == 'route_quality':
+            out += _route_quality_wider(xd, yd)
+        else:                               # ROUTING_ANY and every key not known here (fail-closed)
+            out.append(key)
+    return out
+
+
 def cfg_hits(area, old, new) -> tuple:
     """ (file fields, endpoint fields) the client changes in area """
-    if area == 'web':
-        sub = lambda v: {k: x for k, x in v.items() if k != 'gui'} if isinstance(v, dict) else v    # noqa: E731
-        return new_leaves(sub(old), sub(new), lambda k: k in WEB_FILE_FIELDS), []
+    if area == 'routing':
+        return [], routing_widened(old, new)
+    if area == 'web':           # the TLS files of every listener (web.gui too since CORE-158: no longer core only)
+        return new_leaves(old, new, lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)
     keys = new_leaves(old, new, match)
     extra = NET_EXTRA_FIELDS.get(area, ())
@@ -815,7 +1208,9 @@ def _cfg_secret(key) -> bool:
 
 def _endpoint_hits(area, old, value) -> list:
     """ the endpoint fields the client changes in area, but a CLOSE_ALWAYS switch it turns off (closing frees
-    nothing: no step-up, no notice) """
+    nothing: no step-up, no notice); web: what it opens wider (web_widened) """
+    if area == 'web':
+        return web_widened(old, value)
     return [k for k in cfg_hits(area, old, value)[1] if not _closing(area, k, value)]
 
 
@@ -836,6 +1231,7 @@ ARG_RULES = {
     'prp.admin_request': _prp_admin_rule,
     'cfg.set': _cfg_rule('cfg.set'),
     'cfg.set_many': _cfg_rule('cfg.set_many'),
+    'cfg.patch': _cfg_rule('cfg.patch'),
 }
 ARG_RULES.update({name: _cfg_rule(name) for name in FACADE_ITEMS})
 ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
@@ -859,7 +1255,7 @@ def _account_step_up(name, args, rec) -> str:
             return 'switch'
         if name == 'userdb.telnet_access_set' and args.get('password'):
             return 'switch'
-    if name in ('cfg.set', 'cfg.set_many'):
+    if name in CFG_WRITERS:
         for area, value in _cfg_items(name, args):          # set_many: per item (SECURITY KANN 3)
             if area in RIGHTS_AREAS and _rm('rights_opening')('cfg.set', {'area': area, 'value': value}):
                 return 'switch'
@@ -868,32 +1264,114 @@ def _account_step_up(name, args, rec) -> str:
         return _cfg_step_up(name, args)                     # an endpoint or a secret it sets (CORE-72)
     return ''
 
-# ---------------------------------------------------------------------------------------------- web.gui (area)
-# the listener of the remote GUI (cfg area 'web', key 'gui'): from the net only narrower (SKIZZE §4)
-GUI_LIMITS_DOWN = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
-                   'keepalive', 'max_body')
-GUI_SWITCHES_OFF = ('enabled', 'public_ok', 'allow_plain', 'remote_system')    # may go True -> False from the net
-GUI_SWITCHES_ON = ('step_up',)                                                 # may go False -> True from the net
+# ---------------------------------------------------------------------------------------------- web (area)
+# KOORDINATION>CORE-158 / SECURITY>KOORDINATION-662 (N172/N173: switch, warning, step-up, audit instead of locks):
+# from the net a WIDENING of the listeners web.sys, web.bbs and web.gui is allowed for an admin with step-up
+# ('switch'), a notice "opens a listener" and an audit line naming the keys (no values). Narrowing is free.
+# Only the switches of the remote control itself stay at the core's computer (CORE_ONLY): gui.remote_system on,
+# gui.step_up off, gui.secrets_plain either way (N201). TLS files (tls_cert, tls_key): REMOTE_SYSTEM (cfg_hits).
+WEB_SUBS = ('sys', 'bbs', 'gui')
+WEB_OPEN_ON = ('enabled', 'allow_plain', 'behind_proxy', 'sys_actions', 'public_ok',     # False -> True: wider
+               'send', 'send_bulletins', 'converse', 'reg_radio')     # who may do what (SECURITY>CORE-127 KANN 1)
+WEB_OPEN_OFF = ('reg_approve',)         # True -> False: wider (registration without approval)
+# SECURITY>CORE-127 SOLL 1 (fail-closed): only these keys change nothing about who reaches what; any other key
+# that changes (one of a newer PoPT, a new proxy list or listener switch) counts as wider - step-up and notice,
+# no lock. tests/test_cfg_patch_web_core158 holds every key of cfg/web_cfg against the lists
+WEB_HARMLESS = ('aprs_map', 'map_tiles', 'map_max_age_min')
+WEB_TLS_FILES = ('tls_cert', 'tls_key')     # REMOTE_SYSTEM (cfg_hits), not counted here
+WEB_LIMITS_UP = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
+                 'keepalive', 'max_body', 'max_head', 'head_timeout', 'body_timeout', 'abs_hours', 'idle_minutes')
+WEB_LISTS_WIDER = ('allowed_hosts', 'private_nets')     # an entry added (or the list emptied: no limit any more)
+GUI_META_ON = ('remote_system',)        # on from the net: never (it is the gate of the rest)
+GUI_META_OFF = ('step_up',)             # off from the net: never
+# N201: neither on nor off from the net; result_max (fern_gui.md §5.3, SECURITY>CORE-122 KANN 1): no change from the
+# net - it bounds the core's memory for the remote GUI
+GUI_META_ANY = ('secrets_plain', 'result_max')
+GUI_LIMITS_DOWN = WEB_LIMITS_UP         # kept for the old name
+GUI_SWITCHES_OFF = WEB_OPEN_ON + GUI_META_ON
+GUI_SWITCHES_ON = GUI_META_OFF
+
+
+def _loopback(host) -> bool:
+    try:
+        from web.web_cfg import is_loopback
+        return bool(is_loopback(host))
+    except Exception:       # noqa: BLE001  in doubt not loopback: the change counts as wider
+        return str(host or '') in ('127.0.0.1', '::1', 'localhost')
+
+
+def _list_wider(a, b) -> bool:
+    a = [str(x) for x in a] if isinstance(a, (list, tuple)) else []
+    b = [str(x) for x in b] if isinstance(b, (list, tuple)) else []
+    return bool(set(b) - set(a)) or (bool(a) and not b)
 
 
 def gui_change(old, new) -> str:
-    """ '' if the gui dict new is not wider than old for a network admin, else CORE_ONLY_TEXT. Wider: a switch of
-    GUI_SWITCHES_OFF on, step_up off, a limit up, any other key changed or added (host, port, certificate, the
-    private nets, behind_proxy ...) """
+    """ CORE_ONLY_TEXT if the gui dict new touches a switch of the remote control itself (GUI_META_*), else ''.
+    A wider listener is no longer refused here: web_widened (step-up, notice, audit) """
     old = old if isinstance(old, dict) else {}
     new = new if isinstance(new, dict) else {}
-    for key in set(old) | set(new):
+    for key in GUI_META_ANY:
+        if old.get(key) != new.get(key):
+            return CORE_ONLY_TEXT
+    for key in GUI_META_ON:
+        if new.get(key) is True and old.get(key) is not True:
+            return CORE_ONLY_TEXT
+    for key in GUI_META_OFF:
+        if old.get(key) is True and new.get(key) is not True:
+            return CORE_ONLY_TEXT
+    return ''
+
+
+def _web_norm(sub, value) -> dict:
+    """ SECURITY>CORE-131 MUSS 1: the area as the core will run it - cfg.set replaces the whole area and a key
+    left out becomes its default; compared normalized, leaving a key out cannot open anything unseen """
+    try:
+        from cfg.web_cfg import normalize_web_area_cfg
+        return normalize_web_area_cfg(sub, value)
+    except Exception:       # noqa: BLE001  in doubt the raw value: an unknown key still counts as wider
+        return value if isinstance(value, dict) else {}
+
+
+def _sub_widened(sub, old, new) -> list:
+    old = _web_norm(sub, old) if isinstance(old, dict) or sub != 'gui' else {}
+    new = _web_norm(sub, new) if isinstance(new, dict) or sub != 'gui' else {}
+    out = []
+    for key in sorted(set(old) | set(new), key=str):
         a, b = old.get(key), new.get(key)
         if a == b:
             continue
-        if key in GUI_SWITCHES_OFF and b is False:
-            continue
-        if key in GUI_SWITCHES_ON and b is True:
-            continue
-        if key in GUI_LIMITS_DOWN and _num(a) is not None and _num(b) is not None and _num(b) <= _num(a):
-            continue
-        return CORE_ONLY_TEXT
-    return ''
+        if key in WEB_OPEN_ON:
+            wider = b is True and a is not True
+        elif key in WEB_OPEN_OFF:
+            wider = a is True and b is not True
+        elif key in WEB_LIMITS_UP:
+            wider = _num(b) is None or _num(a) is None or _num(b) > _num(a)
+        elif key in WEB_LISTS_WIDER:
+            wider = _list_wider(a, b)
+        elif key == 'host':
+            wider = not _loopback(b)
+        elif key == 'port':
+            wider = True                    # a listener on another port
+        elif key in WEB_HARMLESS or key in WEB_TLS_FILES or (sub == 'gui' and key in GUI_META_ANY + GUI_META_ON
+                                                              + GUI_META_OFF):
+            wider = False                   # a feature of the area; TLS files: cfg_hits; meta: gui_change
+        else:
+            wider = True                    # unknown: fail-closed (SECURITY>CORE-127 SOLL 1)
+        if wider:
+            out.append(f'{sub}.{key}')
+    return out
+
+
+def web_widened(old, new) -> list:
+    """ ['sys.enabled', 'gui.host', ...] the area web new opens wider than old (old: the core's value) """
+    old = old if isinstance(old, dict) else {}
+    new = new if isinstance(new, dict) else {}
+    out = []
+    for sub in WEB_SUBS:
+        if sub in new or sub in old:    # a sub-area left out: its defaults (cfg.set replaces the area, MUSS 1)
+            out += _sub_widened(sub, old.get(sub), new.get(sub))
+    return out
 
 
 def _num(value):
@@ -901,7 +1379,9 @@ def _num(value):
 
 
 def area_rule(area: str, old, new) -> str:
-    """ cfg.set / cfg.set_many from a network admin: '' or the reason for one area (old: the core's value) """
+    """ cfg.set / cfg.set_many / cfg.patch from a network admin: '' or the reason for one area (old: the core's
+    value). web: only the switches of the remote control itself (gui_change); a wider listener is allowed with
+    step-up and notice (web_widened via _endpoint_hits) """
     if area == 'web':
         return gui_change((old or {}).get('gui') if isinstance(old, dict) else None,
                           (new or {}).get('gui') if isinstance(new, dict) else None)
@@ -1000,6 +1480,14 @@ _remote_system_said = collections.OrderedDict()     # login ids that got their f
 SAID_MAX = 1024
 
 
+class _Plan(tuple):
+    """ (kind, text) of plan_notice, with the keys for the audit line (decided before the job runs) """
+    def __new__(cls, kind, text, keys=()):
+        plan = super().__new__(cls, (kind, text))
+        plan.keys = list(keys)
+        return plan
+
+
 def plan_notice(entry, args, rec):
     """ (kind, text) of the SKIZZE §3 notice a network admin's command raises, or None - decided BEFORE the job
     is queued: it may run at once and then the stored state no longer shows the change (CORE-73 SOLL 4).
@@ -1015,15 +1503,17 @@ def plan_notice(entry, args, rec):
                 kind, target = f'remote_{f5}', safe_text(str((args or {}).get('call', '')), 12)
         if not kind and name in STEP_UP_ALWAYS:
             kind = 'remote_f5'
-        if not kind and (name in ('cfg.set', 'cfg.set_many') or name in FACADE_ITEMS):
+        if not kind and (name in CFG_WRITERS or name in FACADE_ITEMS):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
-                kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
+                # a listener of web opened wider (CORE-158): its own kind, the notice says it opens a listener
+                web = all(e.startswith('web.') for e in ends)
+                kind, target = 'remote_listener' if web else 'remote_endpoint', safe_text(','.join(ends), 80)
             offs = [o for area, old, value in _items3(name, dict(args or {})) for o in protection_off(area, old, value)]
             if offs:                                    # PROTECT_OFF: a protection switched off (R72), named too
                 kind = kind or 'remote_protection_off'
                 target = safe_text(','.join(ends + offs), 120)
-        if not kind and name in ('cfg.set', 'cfg.set_many') and any(
+        if not kind and name in CFG_WRITERS and any(
                 area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
                 for area, value in _cfg_items(name, dict(args or {}))):
             kind, target = 'remote_run_cmd', 'prp_cfg.admin_run_cmd'   # RUN_COMMAND opened from the net
@@ -1033,6 +1523,9 @@ def plan_notice(entry, args, rec):
         if not kind:
             return None
         what = f' ({target})' if target else ''
+        if kind == 'remote_listener':
+            return _Plan(kind, f'Remote GUI: {name} opens a listener{what} by {account} from the network',
+                         [e[len('web.'):] for e in ends])
         return kind, f'Remote GUI: {name}{what} by {account} from the network'
     except Exception as ex:     # noqa: BLE001  in doubt the notice (fail-closed for visibility)
         log_throttled(logger, logging.WARNING, ('net_admin_plan',), f'net admin: notice not decided: {ex!r}')
@@ -1048,6 +1541,9 @@ def after_dispatch(entry, args, rec, plan=None):
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         if plan:
             get_security().notice('gui', plan[0], text=plan[1], severity='warn')
+            keys = getattr(plan, 'keys', None)
+            if keys:                                    # CORE-158: the audit line names the keys, never a value
+                get_security().audit('gui', plan[0], by=account, keys=[safe_text(k, 40) for k in keys[:16]])
         if name in REMOTE_SYSTEM:
             login = str(getattr(rec, 'id', ''))
             with _lock:

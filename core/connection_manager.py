@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 from datetime import datetime
@@ -7,7 +8,7 @@ from cfg.constant import CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_TASK_FWD, CLI_TYP_B
     CLI_TYP_CONVERSE
 from cfg.default_config import getNew_ConnHistory_struc
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import fmt_logbook
+from cfg.log_helpers import fmt_logbook, log_throttled
 from cfg.popt_config import POPT_CFG
 from core.netgraph.live import forget_path, learn_livepath
 
@@ -29,6 +30,27 @@ def conn_incoming(conn):
 # constructor (S1 handle_rx -> _rx_SABM -> insert_new_connection), before the port puts it into port.connections.
 # Until a scan sees it there, the channel stays taken for at most this long
 CH_PENDING_S = 10.0
+
+
+def _started(conn):
+    """ time_start of a connection for the twin repair (P151); one without counts as the newest """
+    t = getattr(conn, 'time_start', None)
+    try:
+        return t.timestamp()
+    except (AttributeError, OverflowError, OSError, ValueError):
+        return float('inf')
+
+
+def _conn_name(conn) -> str:
+    port = getattr(conn, 'port_id', None)
+    return f"{getattr(conn, 'uid', '?')} on Port {port}" if port is not None else f"L4 {getattr(conn, 'uid', '?')}"
+
+
+def _conn_tag(conn) -> str:
+    """ uid and start time for the twin line (P151 diagnosis) """
+    t = getattr(conn, 'time_start', None)
+    when = t.strftime('%H:%M:%S') if hasattr(t, 'strftime') else '?'
+    return f"{getattr(conn, 'uid', '?')} since {when}"
 
 
 def _next_free_ch(used, start: int) -> int:
@@ -199,6 +221,17 @@ class ConnectionManager:
         # Conn History
         self.update_conn_history(connection, disco=False)
 
+    def _warn_if_taken(self, ch_id, conn, uid):
+        """ P151 diagnosis: the channel of an ending connection holds another one already """
+        try:
+            now = self.get_all_connections().get(ch_id)
+        except Exception:       # noqa: BLE001  only a diagnosis line
+            return
+        if now is not None and now is not conn:
+            log_throttled(logger, logging.WARNING, ('conn_end_taken', ch_id),
+                          f'Connection-Manager: {uid} ended on channel {ch_id}, which holds '
+                          f'{getattr(now, "uid", "?")} already')
+
     def end_connection(self, conn):
         self.forget_pending(conn)
         call_str = str(conn.to_call_str)
@@ -207,10 +240,15 @@ class ConnectionManager:
         LOG_BOOK.info(fmt_logbook(ch_id, conn.my_call_str, msg, conn.uid, int(conn.port_id)))
         #conn.send_sys_Msg_to_gui(msg)
         if ch_id:
-            # S1 U2: QSO line, live path and channel state as UI events
-            self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id)
+            # S1 U2: QSO line, live path and channel state as UI events. P151 (Fund 5): with the uid and gen of the
+            # connection that ended - the event comes from the port thread after del_connections, the channel may
+            # hold the next connection already (a GUI files the line by them, not by the channel alone)
+            from core.ui_port.conn_gen import gen as conn_gen
+            uid, gen = str(getattr(conn, 'uid', '') or ''), conn_gen(conn)
+            self._warn_if_taken(ch_id, conn, uid)
+            self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id, uid=uid, gen=gen)
             forget_path(getattr(self, '_popt_handler', None), ch_id)
-            self._ui('livepath', ch_id=ch_id, reset=True)
+            self._ui('livepath', ch_id=ch_id, reset=True, uid=uid, gen=gen)
             self._ui('channel_changed', what='status')
             self._ui('channel_changed', what='buttons')
             if self._gui():
@@ -492,21 +530,27 @@ class ConnectionManager:
         return ret
 
     def repair_channel_twins(self) -> int:
-        """ core tasker check step (every second, S2 order 1d): a second connection on a channel gets the next
-        free channel of its range (from 1, service from SERVICE_CH_START), logged; the GUI is told after the
-        lock. Number of connections moved """
+        """ core tasker check step (every second, S2 order 1d): of two connections on a channel the one that came
+        first (time_start; P151: whatever its port or kind - not the one the scan happens to find first) keeps it,
+        the newer one gets the next free channel of its range (from 1, service from SERVICE_CH_START), logged with
+        both uids and start times; the GUI is told after the lock. Number of connections moved """
         moved = []
         with self._ch_lock:
             ret, twins = self._scan(False)
             for name, conn, ch in twins:
-                new_ch = _next_free_ch(ret, SERVICE_CH_START if ch >= SERVICE_CH_START else 1)
-                conn.ch_index = new_ch
+                keeper = ret[ch]
+                if _started(conn) < _started(keeper):
+                    conn, keeper = keeper, conn         # the newer one goes, the established QSO stays
+                    ret[ch] = keeper
+                    name = _conn_name(conn)
+                conn.ch_index = new_ch = _next_free_ch(ret, SERVICE_CH_START if ch >= SERVICE_CH_START else 1)
                 ret[new_ch] = conn
-                moved.append((name, ch, new_ch))
-        for name, ch, new_ch in moved:
+                moved.append((name, ch, new_ch, conn, keeper))
+        for name, ch, new_ch, conn, keeper in moved:
             # WARNING since R68 B1: repaired here; the known cause (a link inside its constructor) is closed by
             # _ch_pending - one left over is no lost connection, both links go on
-            logger.warning(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch}")
+            logger.warning(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch} "
+                           f"(moved {_conn_tag(conn)}, kept {_conn_tag(keeper)})")
         if moved:
             self._gui_conn_btn_update()
         return len(moved)

@@ -91,8 +91,15 @@ class MHEnt:
         else:                           # mh.station: calls only
             self.to_calls = list(tos)
         addr, fail = axip if axip else (('', 0), 0)
-        self.axip_add = (str(addr[0]), int(addr[1] or 0))
-        self.axip_fail = int(fail or 0)
+        self.axip_add = (str(addr[0]), _int(addr[1]))      # a redacted port ('*', remote GUI without plain): 0
+        self.axip_fail = _int(fail)
+
+
+def _int(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def conn_hist_seq(ask, since: int = 0) -> tuple:
@@ -303,6 +310,7 @@ class FacadeMH:
                     done(True, '', thaw(value))     # plain dicts and lists, kept once
                 else:
                     self._log_failed(name, error)   # no done: the last answer stays, sent again after REFRESH_MAX_S
+            answer.logs_failure = True              # P131: _log_failed writes the line, the async gate not
             return ui_access.core_query_async(owner, name, answer, **args)
         return QueryCache(lambda name, default, **args: self._ask_now(name, default, **args), ask_async,
                           lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S)
@@ -312,8 +320,10 @@ class FacadeMH:
         from gui.guiMain import ui_access
 
         def ask_async(name, args, done):
-            return ui_access.core_query_async(owner, name, lambda ok, error='', value=None: done(
-                ok, error, thaw(value) if ok else None), **args)
+            def answer(ok, error='', value=None):
+                done(ok, error, thaw(value) if ok else None)
+            answer.logs_failure = True              # P131: ConnHistMirror's on_failed logs it, the async gate not
+            return ui_access.core_query_async(owner, name, answer, **args)
         return ConnHistMirror(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
                               on_failed=self._log_failed)
 
@@ -403,9 +413,13 @@ class FacadeMH:
                 break
             got = list(page.get('rows') or [])
             rows += got
-            offset += len(got)
-            if not got or offset >= int(page.get('total') or 0):
+            # TW-P147-1: the core cuts a page by bytes and says where the next one starts (None: the end); an older
+            # core without 'next': by the rows
+            nxt = page.get('next', offset + len(got))
+            if not got or not isinstance(nxt, int) or isinstance(nxt, bool) or nxt <= offset \
+                    or nxt >= int(page.get('total') or 0):
                 break
+            offset = nxt
         return rows[:ROWS_MAX]
 
     def _axip(self) -> dict:

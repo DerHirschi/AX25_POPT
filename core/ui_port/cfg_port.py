@@ -8,6 +8,8 @@ DEV-Config) reads and writes only through these:
     client.call('cfg.set_many', items=[{'area', 'value', 'base_version'}, ...])   several areas in one job, all or
                                                                      nothing (an OK of a settings window)
     client.call('cfg.save')                                       -> the config is written soon (writer thread)
+    client.call('cfg.patch', area=..., changes={'gui.max_gui': 2}, base_version=n)   only the paths given change
+                                                                     (WEB>CORE-21: a form sends what it changed)
 cfg.set jobs carry the area in their name: two areas do not wait for each other (CONFIG>KOORDINATION-141, 24).
     event cfg_changed(area, version)    after every change of an area, whoever changed it (GUI, web, console, core)
 
@@ -23,7 +25,13 @@ that sent its old copy with another glb key would else free a call blocked just 
 CONFIG-104 SOLL, RECHTE>KOORDINATION-81). Other ways (file import over cfg_transfer, console) are unchanged.
 
 From the net (N172, before cfg.* opens there; KOORDINATION>CORE-135): a remote cfg.get gives '***' (leaks.REDACTED)
-for secrets and addresses. cfg.set / cfg.set_many with origin net take that mark as "unchanged": the core's value at
+for secrets and addresses (WEB>CORE-20: secret_result 'redact' - not refused; an admin on a safe transport sees the
+addresses, the secrets only with reveal).
+cfg.patch (WEB>CORE-21): changes {path: value}, a path 'key.key' (an int part indexes a list), at most
+PATCH_MAX paths of at most PATH_PARTS parts; the parent of each path must exist (a dict may get a new key, a list
+only an existing index); a value never carries the mark '***'. The core sets them into its stored area and writes
+it like cfg.set (same checks, CORE_FIELDS, audit); net_admin rules on the real old and new area.
+cfg.set / cfg.set_many with origin net take that mark as "unchanged": the core's value at
 the same place (dict by key; in a list a dict by its identity - ID_KEYS -, anything else by position at the same
 length; SECURITY>CORE-68). A mark that has no place: refused
 (RedactedLeft), nothing written. Local clients are unchanged.
@@ -176,7 +184,7 @@ def attach(events, cfg=None):
 
 
 @query('cfg.get', role='admin', args={'area': str},
-       secret_result=True)       # 421: the passwords of the area - not to the network (until secret_read)
+       secret_result='redact')   # WEB>CORE-20: from the net '***' for secrets (and addresses), a reveal shows them
 def _cfg_get(core, area):
     """ one area of the main config: {'area', 'version', 'value'} (deep copy). The GUI's own areas (Art H,
     cfg_mirror.GUI_AREAS) never cross the facade: they live on the GUI's computer """
@@ -261,6 +269,90 @@ def _audit_area(area: str, before, after):
 
 
 MAX_ITEMS = 32
+PATCH_MAX = 64          # paths in one cfg.patch
+PATH_PARTS = 8          # parts of one path
+PATH_LEN = 200          # characters of one path
+
+
+class PatchError(ValueError):
+    """ a cfg.patch that cannot be applied: nothing is written """
+
+
+def _has_mark(value) -> bool:
+    if isinstance(value, str):
+        return value == REDACTED
+    if isinstance(value, dict):
+        return any(_has_mark(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_mark(v) for v in value)
+    return False
+
+
+def _parts(path):
+    if not isinstance(path, str) or not path or len(path) > PATH_LEN:
+        raise PatchError(f'a path is a str of 1-{PATH_LEN} characters')
+    parts = path.split('.')
+    if len(parts) > PATH_PARTS or any(not p for p in parts):
+        raise PatchError(f'path {safe_text(path, 60)!r}: 1-{PATH_PARTS} parts, none empty')
+    return parts
+
+
+def apply_patch(current, changes):
+    """ a copy of current with changes {path: value} set; PatchError when one cannot be applied (nothing set).
+    Used by cfg.patch and by net_admin (the rules see the real new area) """
+    if not isinstance(changes, dict) or not 1 <= len(changes) <= PATCH_MAX:
+        raise PatchError(f'changes: a dict of 1-{PATCH_MAX} paths')
+    out = copy.deepcopy(current)
+    for path in sorted(changes, key=lambda p: str(p)):
+        value = changes[path]
+        parts = _parts(path)
+        if _has_mark(value):
+            raise PatchError(f"path {safe_text(path, 60)!r}: the mark '{REDACTED}' is no value "
+                             "(send only what changed)")
+        node = out
+        for depth, part in enumerate(parts):
+            last = depth == len(parts) - 1
+            if isinstance(node, dict):
+                if last:
+                    node[part] = copy.deepcopy(value)
+                    break
+                if part not in node:
+                    raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is not there')
+                node = node[part]
+            elif isinstance(node, list):
+                if not part.isdigit() or int(part) >= len(node):
+                    raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is no index of the list')
+                if last:
+                    node[int(part)] = copy.deepcopy(value)
+                    break
+                node = node[int(part)]
+            else:
+                raise PatchError(f'path {safe_text(path, 60)!r}: {safe_text(part, 30)!r} is below a value')
+    return out
+
+
+@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int})
+def _cfg_patch(core, area, changes, base_version):
+    """ WEB>CORE-21: only the paths of changes are set into the stored area (base_version still the current one),
+    then written as cfg.set writes it; saved soon """
+    from cfg.cfg_mirror import GUI_AREAS
+    if area in GUI_AREAS:
+        raise JobFailed(f"ValueError: config area {area!r} belongs to the user interface, not to the core")
+    cfg = _cfg()
+    try:
+        with _lock(cfg):
+            current = cfg.get_area(area)[1]     # an old base_version: set_area refuses it (StaleVersion)
+            value = apply_patch(current, changes)
+            before = _area_now(cfg, area)
+            cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
+            after = _area_now(cfg, area)
+            if area == 'routing' and isinstance(value, dict):
+                _note_routing_writer(core, value)
+    except ValueError as ex:            # PatchError, StaleVersion, a value the schema refuses: nothing written
+        raise JobFailed(f'{type(ex).__name__}: {ex}') from None
+    _audit_area(area, before, after)
+    cfg.request_save()
+
 
 
 @command('cfg.set_many', role='admin', args={'items': list}, key='')

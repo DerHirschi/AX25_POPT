@@ -3,8 +3,16 @@ S2 facade of APRS (core/ui_port/REGISTRIEREN.md, GUI>KOORDINATION-294 Q7): the A
 beacon tracer and auto tracer on/off, their timers, the traces and the alarm history count.
 Queries only: the APRS events stay closed for clients until U8d, switching stays in the GUI for now.
 All local only until DEV-Security releases names for the network (S3). Tk-free (Python >= 3.8).
+
+Big tables come in pages (R75, Testwache TW-P147-4): aprs.rx_buffer, aprs.mon_tables, aprs.msg_pool and
+aprs.tracer_rows take offset (int, default 0) and answer the entries from there on, in the same form as before, up to
+PAGE_BYTES in the wire form (one entry at least). For {name: [...]} answers offset counts over the lists one after
+the other. An answer without entries is the end; the window asks offset += entries got (gui/aprs/aprs_ui.all_pages).
+The snapshot aprs.traces (side frame) keeps the newest traces that fit into PAGE_BYTES.
 """
 import dataclasses
+import itertools
+import json
 import re
 import time
 
@@ -28,6 +36,58 @@ def _epoch(value) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     return 0.0
+
+
+PAGE_BYTES = 160 * 1024     # one page in the wire form; below queries.RESULT_MAX_BYTES and wire.MAX_TEXT_BYTES
+PAGES_MAX = 1000            # pages the window asks at most for one table (all_pages)
+
+
+def _offset(offset) -> int:
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError('offset must be an int >= 0')
+    return offset
+
+
+def _size(value) -> int:
+    """ bytes of value in the wire form - packed entries are plain JSON already: json directly (a quarter of
+    wire.dumps' time, R75), wire.dumps for anything else """
+    try:
+        return len(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+    except (TypeError, ValueError):
+        from core.ui_port import wire
+        return len(wire.dumps(value).encode('utf-8'))
+
+
+def _page(items, offset: int = 0, build=None, budget: int = PAGE_BYTES) -> list:
+    """ the built items from offset on while their wire form fits into budget (one at least); build(item) -> value
+    (default: the item itself), called only for the items of the page """
+    out, used = [], 2
+    for item in itertools.islice(items, _offset(offset), None):
+        value = item if build is None else build(item)
+        size = _size(value) + 1
+        if out and used + size > budget:
+            break
+        out.append(value)
+        used += size
+    return out
+
+
+def _page_parts(parts: dict, offset: int, build=None) -> dict:
+    """ {name: [...]} as one page: offset counts over the lists one after the other; every name stays in it """
+    offset, out, budget = _offset(offset), {}, PAGE_BYTES
+    for name, items in parts.items():
+        items = list(items)
+        got = []
+        if offset < len(items) and budget > 0:
+            got = _page(items, offset, build, budget)
+            if any(out.values()) and _size(got) > budget:
+                got = []                # the next list's first entry waits for the next page
+            if offset + len(got) < len(items):
+                budget = 0              # this list goes on in the next page: nothing of the lists after it
+        offset = max(0, offset - len(items))
+        out[name] = got
+        budget -= _size(got) if got else 0
+    return out
 
 
 def _count(fnc) -> int:
@@ -84,7 +144,7 @@ def _traces(core):
                      'distance': distance, 'path': [str(p) for p in pack.get('path', []) or []],
                      'rx_time': _epoch(pack.get('rx_time'))})
     rows.sort(key=lambda row: row['rx_time'], reverse=True)
-    return rows
+    return _page(rows)          # R75: the newest that fit; the count is aprs.state['traces']
 
 
 
@@ -103,35 +163,34 @@ def _float(value) -> float:
         return 0.0
 
 
-@query('aprs.tracer_rows', role='operator', local_only=True)
-def _tracer_rows(core):
+@query('aprs.tracer_rows', role='operator', args={'offset': (int, 0)}, local_only=True)
+def _tracer_rows(core, offset=0):
     """ the beacon tracer table (MH window, tab 'Tracer'): the newest trace per station, last traced first:
     [{rx_time (epoch, 0 = none), call, port_id, path [str], rtt, locator, distance, alarm}]. Reading takes the
-    alarm marks: alarm is True once, as the window showed them before """
+    alarm marks: alarm is True once, as the window showed them before (only the rows of the page). One page from
+    offset (R75) """
     ais = _ais(core)
     if ais is None:
         return []
     traces = dict(ais.tracer_traces_get())
-    rows = []
-    for key in reversed(list(traces.keys())):
-        packs = traces[key]
-        if not packs:
-            continue
-        pack = packs[-1]
-        call = pack.get('call', '')
-        if not call:
-            continue
-        alarm = bool(pack.get('tr_alarm', False))
-        pack['tr_alarm'] = False            # the packet of the tracer itself (shallow copies): seen
-        port_id = pack.get('port_id', -1)
-        distance = pack.get('distance', 0)
-        rows.append({'rx_time': _epoch(pack.get('rx_time')), 'call': str(call),
-                     'port_id': port_id if isinstance(port_id, int) else str(port_id),
-                     'path': [str(p) for p in pack.get('path', []) or []], 'rtt': _float(pack.get('rtt', 0)),
-                     'locator': str(pack.get('locator', '') or ''),
-                     'distance': distance if isinstance(distance, (int, float)) else _float(distance),
-                     'alarm': alarm})
+    packs_of = [traces[key][-1] for key in reversed(list(traces.keys()))
+                if traces[key] and traces[key][-1].get('call', '')]
+    rows = _page(packs_of, offset, _tracer_row)
+    for pack in packs_of[offset:offset + len(rows)]:
+        pack['tr_alarm'] = False        # the packet of the tracer itself (shallow copies): seen - only those sent
     return rows
+
+
+def _tracer_row(pack) -> dict:
+    alarm = bool(pack.get('tr_alarm', False))
+    port_id = pack.get('port_id', -1)
+    distance = pack.get('distance', 0)
+    return {'rx_time': _epoch(pack.get('rx_time')), 'call': str(pack.get('call', '')),
+            'port_id': port_id if isinstance(port_id, int) else str(port_id),
+            'path': [str(p) for p in pack.get('path', []) or []], 'rtt': _float(pack.get('rtt', 0)),
+            'locator': str(pack.get('locator', '') or ''),
+            'distance': distance if isinstance(distance, (int, float)) else _float(distance),
+            'alarm': alarm}
 
 
 @command('aprs.tracer_send', role='operator', local_only=True)
@@ -198,15 +257,16 @@ def _check_path(path: list) -> list:
 # The packets carry the APRS recipient (a call) under 'addresse' / 'address' / 'address_str': on the wire they
 # are 'dest' / 'dest_call' / 'dest_str' (ax25aprs/aprs_wire.py), so the leak rule of core/ui_port/leaks.py stays
 # as strict as for every area (CORE>APRS-10).
-@query('aprs.msg_pool', role='operator', local_only=True)
-def _msg_pool(core):
+@query('aprs.msg_pool', role='operator', args={'offset': (int, 0)}, local_only=True)
+def _msg_pool(core, offset=0):
     """ the message pool {'message': [...], 'bulletin': [...]}, times and bytes packed
-    (core.ui_port.streams.pack; the window unpacks it) """
+    (core.ui_port.streams.pack; the window unpacks it); one page from offset (R75) """
     ais = _ais(core)
     if ais is None:
         return {'message': [], 'bulletin': []}
     pool = ais.get_aprs_msg_pool()
-    return _packed({'message': list(pool.get('message', [])), 'bulletin': list(pool.get('bulletin', []))})
+    return _page_parts({'message': list(pool.get('message', [])), 'bulletin': list(pool.get('bulletin', []))},
+                       offset, _packed)
 
 
 @query('aprs.spooler', role='operator', local_only=True)
@@ -418,24 +478,25 @@ def _list(fnc) -> list:
         return []
 
 
-@query('aprs.rx_buffer', role='operator', local_only=True)
-def _rx_buffer(core):
+@query('aprs.rx_buffer', role='operator', args={'offset': (int, 0)}, local_only=True)
+def _rx_buffer(core, offset=0):
     """ the monitor's RX buffer, oldest first, packed (monitor text on opening and after a filter change); None
-    without APRS """
+    without APRS. One page from offset (R75) """
     ais = _ais(core)
     if ais is None:
         return None
-    return _packed(_list(lambda: ais.ais_rx_buff))
+    return _page(_list(lambda: ais.ais_rx_buff), offset, _packed)
 
 
-@query('aprs.mon_tables', role='operator', local_only=True)
-def _mon_tables(core):
-    """ the station and object tables on opening: {nodes, objects} (their entries), packed """
+@query('aprs.mon_tables', role='operator', args={'offset': (int, 0)}, local_only=True)
+def _mon_tables(core, offset=0):
+    """ the station and object tables on opening: {nodes, objects} (their entries), packed; one page from
+    offset (R75) """
     ais = _ais(core)
     nodes = getattr(ais, 'get_node_tab', None)
     objects = getattr(ais, 'get_obj_tab', None)
-    return _packed({'nodes': list(dict(nodes()).values()) if callable(nodes) else [],
-                    'objects': list(dict(objects()).values()) if callable(objects) else []})
+    return _page_parts({'nodes': list(dict(nodes()).values()) if callable(nodes) else [],
+                        'objects': list(dict(objects()).values()) if callable(objects) else []}, offset, _packed)
 
 
 @query('aprs.rx_packets', role='operator', args={'call': str}, local_only=True)

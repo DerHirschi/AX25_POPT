@@ -8,8 +8,9 @@ buffer deleted) drops what is waiting and any answer still under way.
     q = MonTextQueue(send, insert)      send(packs, done) -> job (0 = refused); done(ok, error, texts)
                                         insert(texts) in the order of the packets
     q.add(packs)                        packets that pass the monitor filter
-    q.retry()                           from the tasker: a refused batch (busy, no connection yet) goes out again,
-                                        a batch without answer after OPEN_MAX_S is given up
+    q.retry()                           from the tasker: the next batch (R77: one per round, never from inside an
+                                        answer), a refused batch (busy, no connection yet) goes out again, a batch
+                                        without answer after OPEN_MAX_S is given up
 """
 import logging
 import time
@@ -75,7 +76,8 @@ class MonTextQueue:
             else:
                 log_throttled(logger, logging.WARNING, ('aprs_mon_text', str(error)[:40]),
                               f"APRS-Monitor: no monitor text from the core: {error}")
-            self._next()
+            # R77: the next batch from the tasker (retry), not from inside this answer - else the opening chain
+            # of batches runs in one collector drain without a Tk update in between
 
         job = self._send(batch, done)          # asynchronous (aprs_ui.query_then, job_done.result)
         if job:

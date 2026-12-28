@@ -4,7 +4,7 @@ S3.1 (doc/protokolle/fern_gui.md §2, §4-§7): the listener 'gui' of the remote
 It is the tested WebListener (limits, Slowloris, TLS, Host list, security service allow/admit/allow_tx) with its own
 dispatch and no web page:
 
-  * seven ways under /gui/v1/ (login, ticket, events/attach, events, query, call, logout), carried to
+  * the ways under /gui/v1/ (login, resume [TB-FG-2], ticket, events/attach, events, query, call, logout, step_up), to
     core/ui_port/net/api.GuiApi; body and answer in the wire form of core/ui_port/wire.py;
   * no browser: a request with an Origin header is refused (403), so there is no cookie and no CSRF token;
     content type application/json only (415); a POST needs Content-Length (411), chunked is refused (411), a body
@@ -32,6 +32,9 @@ from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from cfg.web_cfg import GUI_AREA
 from core.ui_port import wire
+from core.ui_port.jobs import JobFailed
+from core.ui_port.net import size_guard
+from core.ui_port.net.api import error_answer
 from core.ui_port.net.errors import Refused, TooLarge, Unavailable, WireError
 from web.app import App, Response
 from web.security_hook import WebSecurity
@@ -41,17 +44,40 @@ from web.web_cfg import clean_area_cfg, gui_plain, is_loopback, start_problem, u
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
-POST_WAYS = ('login', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up')
+POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up', 'part')
 GET_WAYS = ('events',)
 
 
+class WireResponse(Response):
+    """ too_large: the size of an answer refused for its size (TW-P147-1), else 0 """
+    __slots__ = ('too_large',)
+
+
 def wire_response(status: int, data, keep: bool = True) -> Response:
+    """ TW-P147-1: an answer over size_guard.ANSWER_BYTES (the client takes no larger wire message) goes out as
+    JobFailed 'result too large' - never as it is (the client closed the connection on it). resp.too_large: the
+    size then (the caller logs it with the way and name, _sized_note), else 0 """
     try:
         body = wire.dumps(data).encode('utf-8')
     except (TypeError, ValueError):
         status, body = 500, wire.dumps({'error': 'RuntimeError', 'msg': 'answer is no wire data'}).encode('utf-8')
-    resp = Response(status, body, WIRE_TYPE)
+    too_large = len(body) if len(body) > size_guard.ANSWER_BYTES else 0
+    if too_large:
+        status, error = error_answer(JobFailed(f'{size_guard.TOO_LARGE} ({too_large} bytes, at most '
+                                               f'{size_guard.ANSWER_BYTES})'))
+        body = wire.dumps(error).encode('utf-8')
+    resp = WireResponse(status, body, WIRE_TYPE)
     resp.keep = keep
+    resp.too_large = too_large
+    return resp
+
+
+def _sized_note(resp, way: str, body) -> Response:
+    """ TW-P147-1: the log line of a refused oversized answer, with the way and the name asked """
+    size = getattr(resp, 'too_large', 0)
+    if size:
+        name = body.get('name') if way in ('query', 'call') and isinstance(body, dict) else ''
+        size_guard.note(way, name if isinstance(name, str) and name else way, size)
     return resp
 
 
@@ -65,6 +91,8 @@ def _bad(resp: Response, reason: str) -> Response:
     return resp
 
 
+# PRIO 135: the text of a refused Host header (core/ui_port/net/client and gui/remote_connect/connect_model read it)
+HOST_REFUSED = 'host name not allowed'
 _STATUS_CLASS = {400: WireError, 403: Refused, 411: WireError, 413: TooLarge, 415: WireError, 503: Unavailable}
 
 
@@ -163,6 +191,7 @@ class GuiListener(WebListener):
         self.plain = gui_plain(self.cfg)        # N199: outside loopback without TLS - only private sources
         if self._api is not None:               # a given api (tests, the core) learns the case as well
             self._api.tls, self._api.clear_net = self.secure, self.plain
+            self._api.drop_conn = self.drop_conn
         self._known_ips = {}            # address -> time.monotonic() of its last valid login (free place, 24 h)
         self._known_lock = threading.Lock()     # logins and _verify run in several threads (KANN, R68)
         self.security_headers = ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer',
@@ -179,8 +208,12 @@ class GuiListener(WebListener):
     def api(self):
         if self._api is None:
             from core.ui_port.net.api import GuiApi
+            from core.ui_port.net import transfers
+            transfers.set_result_max(self.cfg.get('result_max', transfers.RESULT_MAX_DEFAULT))     # §5.3, clamped
             self._api = GuiApi(self.core, tls=self.secure, clear_net=self.plain, secrets_plain=secrets_plain_on,
                                idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'], max_gui=self.cfg['max_gui'])
+        if getattr(self._api, 'drop_conn', None) is None:
+            self._api.drop_conn = self.drop_conn        # TB-FG-2: a resume closes the login's old connection
         return self._api
 
     # ------------------------------------------------------------------ life cycle
@@ -266,11 +299,27 @@ class GuiListener(WebListener):
         if api is not None:
             api.conn_closed(state.key)
 
-    def refusal(self, status: int) -> Response:
+    def drop_conn(self, conn_key):
+        """ TB-FG-2 (SECURITY>WEB-81 SOLL 1): a resume took the login over - its old (half open) connection is
+        closed at once; a login never has two control connections """
+        server = self.server
+        if server is None or conn_key is None:
+            return
+        with server._conn_lock:
+            socks = [st.sock for st in server._conns.values() if st.key == conn_key]
+        for sock in socks:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass            # already closed: nothing to end
+
+    def refusal(self, status: int, reason: str = '') -> Response:
         cls = _STATUS_CLASS.get(status)
+        # PRIO 135: the client tells a refused Host header apart (its own text, not "refused (403)")
+        msg = HOST_REFUSED if reason == 'host' else f'refused ({status})'
         if cls is None:
-            return wire_response(status, {'error': 'Refused', 'msg': f'refused ({status})'}, keep=False)
-        return wire_response(status, {'error': cls.__name__, 'msg': f'refused ({status})'}, keep=False)
+            return wire_response(status, {'error': 'Refused', 'msg': msg}, keep=False)
+        return wire_response(status, {'error': cls.__name__, 'msg': msg}, keep=False)
 
     def _api_health(self, req):     # no /api/health on this listener (no route)
         return error_wire(Refused('unknown way'))
@@ -336,6 +385,10 @@ class GuiListener(WebListener):
             status, answer = api.login(body, key, peer)
             if status == 200:
                 self._note_login(peer)
+        elif way == 'resume':           # TB-FG-2: the login of a stalled connection goes on here (no password)
+            status, answer = api.resume(body, key, peer)
+            if status == 200:
+                self._note_login(peer)
         else:
             token = self._bearer(req.headers)
 
@@ -344,7 +397,10 @@ class GuiListener(WebListener):
             status, answer = api.request(way, token, body, key, peer, query=query, still_bound=still_open)
         if status == 200 and conn is not None and not conn.was_bound and api.store.bound(key):
             conn.was_bound = True       # login or event attach: no slow_client once it is unbound again (S3)
-        return wire_response(status, answer)
+        resp = wire_response(status, answer)
+        if status == 200 and not getattr(resp, 'too_large', 0):
+            resp.sent = api.delivery_hook(way, answer)     # §5.3 M2: a large result's idle clock from the delivery
+        return _sized_note(resp, way, body)
 
     @staticmethod
     def _bearer(headers) -> str:

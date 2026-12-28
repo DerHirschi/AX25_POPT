@@ -23,6 +23,7 @@ import core.statistics.audit as audit
 import core.statistics.csv_export as csv_export
 from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import call_from_shown, open_station_monitor
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.mon_filter_model import only_call_config
@@ -698,6 +699,7 @@ class StatWindow(PoPTToplevel):
             out.append(('rm_filter_call', self._filter_only_call))
         if getattr(root, 'toplevel_manager', None) is not None:
             out.append(('sm_menu', lambda call: open_station_monitor(root, call)))
+            out.append((call_menu.KEYS['userdb'], lambda call: call_menu.show_userdb(root, call)))     # PRIO 149
         return out
 
     def _filter_only_call(self, call: str):

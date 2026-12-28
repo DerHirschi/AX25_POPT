@@ -1441,15 +1441,18 @@ class BoxCLI(DefaultCLI):
         return self._cmd_box_sp() if cmd == 'SP' else self._cmd_box_sb()
 
     def _s_lists(self) -> tuple:
-        """ (distributors, known BBS, topics) for mail_type: web_bl_dist + local_dist, own call + forward
-            partners, local_theme; empty lists without a box """
+        """ (distributors, known BBS, topics, rubric, is_user) for mail_type: web_bl_dist + local_dist, own call +
+            forward partners, local_theme, the box's bulletin rubrics and user DB; empty without a box """
         get_bbs = getattr(getattr(self, '_port_handler', None), 'get_bbs', None)
         bbs = get_bbs() if callable(get_bbs) else None
         cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
         cfg = cfg if isinstance(cfg, dict) else {}
         partners = bbs.get_fwd_partner_calls() if callable(getattr(bbs, 'get_fwd_partner_calls', None)) else []
         dists = list(cfg.get('web_bl_dist') or []) + list(cfg.get('local_dist') or [])
-        return dists, [cfg.get('user', '')] + list(partners or []), list(cfg.get('local_theme') or [])
+        rubric = getattr(bbs, 'is_rubric', None)
+        is_user = getattr(bbs, 'is_user_call', None)
+        return (dists, [cfg.get('user', '')] + list(partners or []), list(cfg.get('local_theme') or []),
+                rubric if callable(rubric) else None, is_user if callable(is_user) else None)
 
     def _cmd_box_ll(self):
         bbs = self._port_handler.get_bbs()
@@ -2513,6 +2516,8 @@ class BoxCLI(DefaultCLI):
                           self._logTag + f"FWDNEG: caller IP not known ({type(ex).__name__}), rate per call only")
             env['ip'] = ''
         self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env)
+        self._fwdneg.watch_l2(self._connection)                     # R75: the step time from the L2 ack on
+        self._fwdneg_bbs('fwdneg_begin', self._fwdneg, 'B')        # PRIO 127 a F2: status of the run
         # TESTBBS>BBS-65 N1: no paging in the negotiation. BoxCLI.send_output pages in every state when the UserDB
         # entry has a side stop, and the pager puts the state back to 1: every line after the first went to _s1.
         self.can_sidestop = False
@@ -2560,19 +2565,30 @@ class BoxCLI(DefaultCLI):
             take = getattr(bbs, 'fwdneg_draft', None)
             if callable(take):
                 take(neg.draft)
+        self._fwdneg_bbs('fwdneg_end', neg, 'B')                    # F2/F3: the result (one per run)
         self.change_cli_state(5)                # no more input
         self._crone_state_index = 100           # Quit State
+
+    def _fwdneg_bbs(self, name: str, *args, **kwargs):
+        """ PRIO 127 a: begin / end of a negotiation to the BBS (status, result); a BBS without them is skipped """
+        fnc = getattr(self._port_handler.get_bbs(), name, None)
+        if callable(fnc):
+            fnc(*args, **kwargs)
 
     def cli_conn_cleanup(self):
         super().cli_conn_cleanup()
         if self._fwdneg is not None:
+            if not self._fwdneg.done:
+                self._fwdneg_bbs('fwdneg_end', self._fwdneg, 'B', lost=True)
             self._fwdneg.close()
 
     def cli_cron(self):
         super().cli_cron()
         neg = self._fwdneg
         if neg is not None and not neg.done:
-            self._fwdneg_send(neg.tick(time.time()))
+            now = time.time()
+            neg.l2_check(self._connection, now)
+            self._fwdneg_send(neg.tick(now))
 
     def _baycom_auto_login(self):
         return False

@@ -31,7 +31,17 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   `leaks.redact_result`, ob Befehlsergebnis, Query oder Momentaufnahme. Werte unter Geheimnis- und Adressschlüsseln
   werden zu `***`; ja/nein und leer bleiben stehen.
 - Ist die Antwort selbst das Geheimnis, trägt der Name `secret_result` und wird vom Netz abgelehnt, bevor er läuft:
-  `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`, `cfg.get`.
+  `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`.
+- `cfg.get` (CORE-158, WEB>CORE-20) wird aus dem Netz nicht mehr abgelehnt: Ohne reveal kommen Geheimnisse und
+  Adressen als `***`. Ein admin über TLS/Loopback (P137) sieht die Adressen, Geheimnisse nur mit reveal.
+- `cfg.patch(area, changes, base_version)` (WEB>CORE-21) schreibt nur die genannten Pfade (`'gui.max_gui'`, eine
+  Zahl wählt ein Listenelement); `***` ist kein Wert. Die Regeln aus dem Netz sehen den echten alten und neuen
+  Bereich; auch bei `cfg.set` werden `***` vorher aufgelöst. Ein Formular, das geschwärzt liest und unverändert
+  zurückschickt, weitet also nichts.
+- `web.sys`, `web.bbs`, `web.gui` aus dem Netz weiter öffnen (an, Host nicht mehr Loopback, Port, erlaubte Hosts,
+  Grenzen hoch, `allow_plain`, `behind_proxy`, `sys_actions`): erlaubt mit Step-up, Hinweis „öffnet einen Listener“
+  (`remote_listener`) und Audit mit den Schlüsseln. Nur `gui.remote_system` an, `gui.step_up` aus und
+  `gui.secrets_plain` bleiben am PoPT-Rechner.
 - `secret_read` (S4, §8): Ein Fern-admin sieht, was die lokale GUI zeigt, aber nur, wenn der Nutzer „anzeigen“
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
@@ -48,6 +58,16 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - Reißt die Verbindung ab, bevor ein gesendeter Befehl sein Ende gemeldet hat, liefert der Client ein drittes
   Ergebnis „Verbindung weg – Ergebnis unbekannt“ (§5.2a): weder Erfolg noch Fehler. Der Aufrufer lädt neu; der
   Client wiederholt den Befehl nie von selbst.
+- Große Ergebnisse (R75, §5.3): Ergebnisse, deren Drahtform über 128 KiB liegt, gehen in nummerierten Teilen:
+  Die erste Antwort trägt Teil 0 und `transfer` (id, Zahl der Teile, Bytes, sha256), den Rest holt der Client mit
+  `POST /gui/v1/part` einzeln, dazwischen laufen seine anderen Anfragen. Zeitgrenze je Teil; der Kern verwirft eine
+  Übertragung bei Logout, Anmeldeende, Verbindungsende, Resume, Abbruch, 30 s ohne Abruf (gezählt erst, wenn die
+  Antwort fertig gesendet ist) oder nach 10 min, ein
+  geheimes Ergebnis nach 60 s. Vor jedem Teil prüft er Anmeldung und Rolle neu; unbekannt oder weg: 410 `Gone`. Der
+  Client prüft jede Teilantwort, bevor er etwas behält. Obergrenze `web.gui.result_max` (16 MiB, höchstens 64 MiB,
+  nur am Kern-Rechner einstellbar), darüber `result too large`, die Verbindung bleibt. Ein Befehl, dessen Ergebnis
+  nicht ankommt, bleibt `ok` (mit `result_lost`), damit niemand ihn erneut sendet. Nur Clients mit `caps: ["parts"]`
+  bekommen Teile; ältere bekommen eine klare Fehlermeldung.
 - Die Protokollversion muss passen; eine andere PoPT-Version ergibt nur eine Warnung (N165).
 - Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
@@ -59,6 +79,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - `idle_minutes` hat beim Listener `gui` keine Wirkung. Eine Anmeldung endet nach `idle_s` ohne Anfrage, spätestens
   nach `max_s`. Nur in der Konfigurationsdatei, nicht auf der Seite: `login_deadline_s` (Standardwert 10 s),
   `max_body` (256 KiB), `keepalive` (960 s) und `idle_minutes` (15, ohne Wirkung, `idle_s` gilt).
+- Kanalwechsel (P151, §6.6a): Kanalzeilen, QSO-Einträge und „*** Disconnected“ tragen `uid` und `gen` der
+  Verbindung. Eine QSO-Zeile bleibt auf dem Kanal, auf dem sie geschrieben wurde. `chan.send` und
+  `chan.disconnect` mit `uid`/`gen` lehnt der Kern ab, wenn inzwischen eine andere Verbindung auf dem Kanal ist.
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -98,6 +121,8 @@ their own ways (§12).
 - **No browser** (MUSS 3): a request with an `Origin` header is refused (403). That is why there is no cookie and
   no CSRF token. Content type `application/json; charset=utf-8` only; anything else 415.
 - **Limits**:
+  - every message at most `wire.MAX_TEXT_BYTES` (256 KiB): a larger answer goes in parts (§5.3) or is refused
+    with `result too large` (connection open); an events bundle is cut by bytes (§6.1);
   - request body at most `wire.MAX_TEXT_BYTES` (256 KiB), refused before it is read (413); a body needs
     `Content-Length` (411 without), `Transfer-Encoding: chunked` is refused (411); header lines and their total
     size limited as in the web stack; nesting at most
@@ -194,6 +219,12 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   - An older core without the field (or a value that is no list): the NetClient keeps `query_names = None`, and
     `has_query` falls back to the GUI process's own table, as before R71. Entries that are no strings are dropped.
 
+- `commands` (PRIO 137, R75, 84205622c): the command names the login may send, built like `queries`
+  (`commands.names_for`: role, `local_only`, `CORE_ONLY`). The remote GUI's own process knows only the base command
+  table; `NetClient.call_async` / `query_async` take a name of these lists, and `ui_access` / `core_link` send no
+  command the login does not offer (no locally refused `'(unregistered)'` call, no repeated refused sending such as
+  `notify.popup_take` every second). An older core without the field: as for `queries`.
+
 - `remote_system` (R71, KOORDINATION>WEB-32): the switch `web.gui.remote_system` of the station now (exactly
   `true` or `false`; an error reads as `false`). Each events answer carries it again (§6.1): the switch is set
   only at the core's computer and may change during a login.
@@ -232,6 +263,55 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   `logout`, when the **control** connection closes (a broken event connection does not end it: a new ticket, §4.3), on a password or role change of the account, when the account is switched
   off, when the same call logs in again (`replaced`, §4.1), when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
   (§6.5).
+- TB-FG-2 (R75): when the control connection closes, a login with a resume secret is not ended at once but
+  waits for its client (§4.2a); only after `resume_s` without a resume it ends (`connection_closed`).
+
+### 4.2a Resume after a stall: `POST /gui/v1/resume` (TB-FG-2, SECURITY>WEB-81)
+
+A data stall of about 10 s (the client gives a request up after `REQUEST_TIMEOUT_S` and closes the connection)
+must not cost the password. The login answer (§4.1) carries:
+
+- `resume`: a single-use resume secret, `secrets.token_urlsafe(32)`; the core keeps only its SHA-256, compared with
+  `hmac.compare_digest`. Treated like the token: never in a URL, a log, a file, a cache or a crash report; the client
+  keeps it in memory only and drops it on logout and when the window closes.
+- `resume_s`: how long the core keeps a detached login: 60 s by default, clamped to 10..120 s (`RESUME_S`,
+  `RESUME_MIN_S`, `RESUME_MAX_S`); 0 (and `resume` = `''`): resume is off, the login ends with its connection as
+  before.
+
+Detached: the control connection closed. The login takes no request and no events (its event connection is
+unbound and closed); `idle_s` and `max_s` go on - a resume is no request and never resets them.
+
+`POST /gui/v1/resume` on a new connection, without a token and without a password:
+
+    {"proto": ["gui/1"], "resume": "<secret>"}
+    -> {"token", "ticket", "resume", "resume_s", "role", "client_id", "proto", "resync": true,
+        "idle_s", "max_s", "remote_system", "queries", "commands"}
+
+- Single use: the answer carries a new token, ticket and secret; the old ones are void. The client attaches its
+  event connection with the new ticket (§4.3) and resyncs (`resync`: the event stream is new; what waited for the
+  old connections - job_done, partial answers §5.3 - is gone; a command in flight is "result unknown", §5.2a).
+- One control connection (SOLL 1): if the old control or event connection is still (half) open, the core closes it
+  at once, as for `replaced`.
+- The rules of the **new** connection count (MUSS 1): a login made over TLS resumes only over TLS (else refused: a
+  new login is needed); without TLS only from the same address group (IPv4: the address, IPv6: its /64); with TLS
+  another address is allowed, with audit `resume_ok` `ip_changed` and a Security Center notice. N199 (home network
+  without TLS) is checked at accept as for every connection, P137 at each answer.
+- The step-up is not taken over (MUSS 2): after a resume a command or reveal that needs it answers `StepUpRequired`
+  until `step_up` (§4.5) ran again.
+- Rights fresh (SOLL 2): the account is checked again (role, GUI password, switched off); a changed account ends the
+  login (`account_changed`) - no resume, a new login gives the new role.
+- Never after `logout`, `replaced`, "remote off", a password or account change, `max_s`, `idle_s` or a core restart:
+  these end the login for good.
+- The answer to a wrong, foreign, used or expired secret is always the same: 401 `AuthFailed`
+  "resume not possible, log in again" - the client then logs in again. While the address waits in the login brake a
+  resume is refused the same way; an unknown secret counts into the brake as `login_fail` (a secret of a login that
+  ended in the last 120 s does not). Audit `resume_ok` / `resume_fail` (why from a fixed list) with `tls`.
+- The client shows "reconnecting" instead of "lost" while it tries; a resume answer that refuses: lost as before.
+- A stolen secret (CORE>WEB-12 SOLL 1, SECURITY>WEB-83 KANN 1): a used secret shown again within 120 s (a copy of
+  it is around), or the right secret on the wrong way (without TLS from another address group, or without TLS for a
+  TLS login) ends the login at once (`resume_misuse`), with audit `resume_fail` (why `reused`, `ip`, `tls`) and a
+  Security Center notice; a replay is reported as `token_reuse`. None of these counts into the login brake. The
+  real client then logs in again (a resume answer lost on the way ends the same way: the retry shows a used secret).
 
 ### 4.3 The event connection: `POST /gui/v1/events/attach`
 
@@ -504,6 +584,156 @@ client.poll()                                                   # done(ok, error
   thread, `done` in the next `poll()`.
 
 
+### 5.3 Large results in parts (TW-P147, R75)
+
+A wire message is at most `wire.MAX_TEXT_BYTES` (256 KiB, §2). Many answers are larger at live size: the MH list,
+the User-DB overview, the BBS forward queue (`bbs.fwd_queue` 1.2 MB with 7000 entries), `routing.snapshot`.
+Before R75 such an answer went out as it was, the client could not read it and closed the connection. Since
+8470e313a it is refused (`result too large`, connection open). With this section it travels **in parts**: an
+answer of any size up to `result_max` reaches the client whole, and nothing breaks the connection. The pages of
+single queries (`mh.list` `next`, User-DB, slim routing) stay: they keep the GUI fast, the parts keep it working.
+
+**Capability, not a new protocol version** (§3: a new way and an optional field). The client announces it at
+`login` with `"caps": ["parts"]`; the core answers with `"caps": ["parts"]` and `"parts": {"part_bytes": 131072,
+"result_max": 16777216}` when it speaks it. Only a login that announced `parts` gets parts.
+
+**Which answers.** Every answer of the core that carries a result: `query` (job query and snapshot), the result of
+a `slow` or `async` query and of a command with a result in `job_done.result` (§5.1, §5.1a, §5.2). Not: `login`,
+`events` bundles (they are cut by bytes, §6.1), `ticket`, `logout`, `step_up`, errors.
+
+**The first answer.** When the wire form of the result (`wire.dumps(value)`, UTF-8) is at most `part_bytes`
+(128 KiB) nothing changes. Above it the core builds a **transfer** and answers in place of `value` (or of
+`job_done.result`):
+
+```
+<- {"ok": true, "transfer": {"id": "t7Qa...", "parts": 9, "bytes": 1153024, "sha256": "<hex>"},
+    "part": {"n": 0, "data": "<base64>"}, "version": 17}
+```
+
+- `id`: 128 bit random (base64url), valid only for this login and this result. The core keeps it under the
+  login's client id (not the token, which a resume changes); it never goes into a log or an audit line (K1).
+- `parts`: their count N; `bytes`: the length of the whole UTF-8 text; `sha256` over it.
+- Part `n` is the base64 (RFC 4648, no line breaks) of bytes `n*part_bytes .. (n+1)*part_bytes - 1` of the text.
+  Base64 keeps a part at a fixed size (128 KiB -> 171 KiB in the message), whatever the text holds.
+- Part 0 comes with the first answer. `version`, `secret`, `job_id` of the envelope stay as they were.
+- In `job_done` the event carries `"transfer": {...}` and no `result` and **no part** (an event bundle stays small);
+  the client fetches part 0 too, in a thread of its own (never in the events thread).
+- A `secret` result carries `"secret": true` in `transfer` too; it is fixed for the whole transfer.
+- The transfer is a frozen copy of the result at its time (`version` of the envelope). A `snapshot_changed` during
+  the fetch does not change it; the client reads anew after the end as for any answer (PLAN-PROTOKOLL>CORE-2 S2).
+
+**The other parts: `POST /gui/v1/part`** (control connection, token as for `query`):
+
+```
+-> {"transfer": "t7Qa...", "n": 1}
+<- {"ok": true, "transfer": "t7Qa...", "n": 1, "of": 9, "data": "<base64>"}
+-> {"transfer": "t7Qa...", "cancel": true}
+<- {"ok": true}
+```
+
+- The core answers the parts in any order and again (a lost answer: the same bytes), also two at once on two
+  connections of the login (S3): nothing is refused, each answer keeps the transfer from its idle end while it is
+  on its way, and `part_max_s` bounds the whole - parallel requests cannot stretch it. The PoPT client asks them in
+  order, one request at a time, `n` from 1 (from 0 for a `job_done`) to N-1, and sends `cancel` when the result is
+  whole or broken (`cancel` is idempotent: `{"ok": true}` also for a transfer that is gone). A part outside 0..N-1,
+  a transfer of another login or one that is gone: 410 `Gone` ("transfer gone"; 410 so that it differs from an
+  unknown way, which the listener refuses 403 `Refused` 'unknown way', KOORDINATION>CORE-164). The client then
+  ends the call with `JobFailed` 'transfer gone' and **never asks again by itself**
+  (PLAN-PROTOKOLL>CORE-3 N1: with S1 a third large query would drop the oldest transfer, which would ask again and
+  drop the next - a loop); the caller (the GUI) loads anew when it wants to. It never mixes parts of two transfers.
+- **Checks of the client, before it keeps anything** (SECURITY>CORE-122 SOLL 1; `core/ui_port/net/assemble.py`):
+  (a) `bytes` at most its own limit and `parts == ceil(bytes / part_bytes)` of the login answer - checked before a
+  buffer is made, else `cancel` and 'transfer broken'; (b) each part answer: the same `transfer`, exactly the `n`
+  asked, `of == parts`, the length `part_bytes` (the last: the rest); (c) base64 decoded strictly
+  (`validate=True`), more bytes than announced: broken; (d) `secret` of each part equal to that of the transfer,
+  else broken (a mixed result never reaches a cache). At the end the length and `sha256`, then
+  `wire.loads(text, limit=bytes)`.
+- **Interleaving:** a part is an ordinary request. Between two parts the client sends its other queries and
+  commands; a large result never holds the control connection longer than one part. The event connection is not
+  touched.
+- **Time:** each part request has the request timeout of the client (`REQUEST_TIMEOUT_S`), not the whole transfer.
+  The core drops a transfer `part_idle_s` (30 s) after its last **delivery** (PLAN-PROTOKOLL>CORE-2 M2): the idle
+  clock starts only once an answer naming the transfer is written to the client - the query answer with part 0,
+  a part answer, the events answer carrying the `job_done` (`Response.sent`, called by `web/server.py` after the
+  write; `GuiApi.delivery_hook`, `TransferStore.delivered`). While a part answer is on its way there is no idle
+  time; before the `job_done` is delivered (a full events queue, a late long poll, a reconnect of the event
+  connection) only `part_max_s` holds. In any case it goes `part_max_s` (600 s) after it was built, a `secret`
+  one after 60 s (SECURITY>CORE-122 SOLL 2).
+- **Rights:** the result is built and redacted (`leaks.redact_result`, §8 `secret_read`) once, with the rights at
+  the time of the request, as before. Before each part the core checks again that the login is valid and that its
+  role still covers the name (as for `job_done`, SECURITY>CORE-48; for a query also `local_only` with `net_admin`);
+  else the transfer is dropped and the part answers 410 `Gone`. A `secret` transfer is marked `"secret": true` in each part answer; the client handles it as a
+  `secret` answer (no cache, no log, masked).
+- **End of a transfer:** `cancel` (the client sends it when the result is whole), logout, end of the login (any `ended` reason, §6.1),
+  closed control connection, "remote off", `part_idle_s`, `part_max_s`. The core then frees its bytes at once and
+  sends nothing more of it: the core never pushes parts, the client pulls.
+- **A command's result** (PLAN-PROTOKOLL>CORE-2 M1): the command ran when its `job_done` comes. When its result
+  cannot reach the client (too large for `result_max` - already in the core, `jobs.ResultLost` -, busy, `Gone`,
+  'transfer broken', no connection while fetching, or the stand-in of §6.1) the `job_done` keeps `ok` and `error`
+  as they were, `result` is `null` and `"result_lost": "<why>"` says why - never `ok: false`, which would invite
+  sending the command again (§5.2a). The caller's `done` gets `(True, 'ran, result not received: <why>', None)`
+  (`NetClient` and `LocalClient` alike, TW-R77-2/-3). A query (job name `<client>:?<query>:<n>`) fails with
+  `ok: false` and the reason: asking again is harmless.
+- **Reconnect:** a new login has no transfers of the old one; the caller loads anew (an open `query_async` ends with
+  `done(False, 'no connection to the core')` as before, §5.1a).
+- **Resume** (TB-FG-2, §4.2a): the login goes on, its open transfers do not - the client resyncs, a part asked
+  again is 410 `Gone` and the call ends with 'transfer gone' (a command's result: `result_lost`, above). The new
+  event stream shapes `job_done` as the old one; the resume answer carries `caps`/`parts` again when the login had
+  them.
+
+**Limits.**
+- `result_max`: the largest result in parts, setting `web.gui.result_max` (bytes, default 16 MiB, at most 64 MiB,
+  a higher value becomes 64 MiB, below 256 KiB the default). Changed only at the core's computer: from the net any
+  change of it is refused (`net_admin.gui_change`, SECURITY>CORE-122 KANN 1). For a login with `parts` it is also
+  the bound of slow and async results and of command results (`queries._limit_of`, the login's client record);
+  every other client keeps `queries.RESULT_MAX_BYTES` (192 KiB) for them. Above it, or above `part_bytes` for a login without `parts`: `JobFailed` "<name>: result too large
+  (<n> bytes, at most <max>)": a synchronous query gets the error answer of §7, a `job_done` of a query comes `ok: false` with
+  that text, one of a command keeps `ok` with `result_lost` (above). The connection stays. One WARNING per minute and name with way, name
+  and size, never content (`size_guard.note`).
+- For a login without `parts` the text says why: "<name>: result too large for this client (<n> bytes, at most
+  262144; a newer PoPT GUI fetches it in parts)".
+- Core memory: open transfers per login at most `TRANSFERS_PER_LOGIN` 2 (as the 2 assemblies of the client) and
+  the larger of `result_max` and `TRANSFER_BYTES_MAX` / 4 bytes together (so one login holds a quarter, but always
+  room for one result of `result_max`); a new one beyond that drops the login's own oldest (`Gone` for it,
+  PLAN-PROTOKOLL>CORE-2 S1). For all logins together `TRANSFER_BYTES_MAX` 64 MiB: a new transfer beyond it is
+  `JobFailed` "<name>: busy,
+  too many large results open" (429); nothing of another login is dropped, and the client does not ask again by
+  itself (S5).
+- Client memory: the client takes a transfer only up to its own limit (`NetClient.result_limit`, default 16 MiB,
+  at most 64 MiB) and keeps at most 2 assemblies open at once (more wait up to the request timeout); above: it
+  cancels the transfer, the call gets `JobFailed` 'transfer broken: ... this client takes at most ...'. Parts are joined into one buffer of the announced length; a part of other
+  length or a wrong `sha256` ends the transfer with `JobFailed` 'transfer broken'.
+- The text is read with `wire.loads(text, limit=result_max)`; the depth limit (`MAX_DEPTH`) holds as for every
+  message.
+
+**Older and newer sides.**
+- Older client (no `caps`), new core: a result over 256 KiB answers `JobFailed` "... too large for this client ...",
+  connection open (since 8470e313a). A result up to 256 KiB as before.
+- New client, older core (no `caps` in the login answer): the client asks no parts; a too large answer of that core
+  comes as `JobFailed` (8470e313a) or, from a core before it, as an oversized body: the client reads it whole and
+  reports `JobFailed` 'result too large', the connection stays (§6.7). An answer whose `Content-Length` is over
+  16 MiB (`client.ANSWER_MAX`) is not read: the connection is built anew (PLAN-PROTOKOLL>CORE-2 S4).
+- Same PoPT version on both sides: parts.
+
+**Errors (§7):** new class `Gone` (410): transfer unknown, gone or of another login. Status per case (S5):
+
+| Case | Status | Answer |
+|---|---|---|
+| a part of a transfer that is gone, unknown, of another login, `n` outside 0..N-1 | 410 | `Gone` "transfer gone" |
+| `result too large` (over `result_max`) | 400 | `JobFailed` (as every failed job, §7) |
+| `result too large for this client` (no `parts`, over 256 KiB) | 400 | `JobFailed` |
+| `busy, too many large results open` (first answer or a `job_done`) | 429 | `JobFailed` |
+| a part request of a login that ended | 401 | as every request |
+
+On `busy` the client never asks again by itself - neither the first answer nor a part (as for every 429, §6); the
+user loads anew. `cancel` of a transfer that is already gone answers `{"ok": true}` (idempotent, K2).
+
+**Logging:** one WARNING per minute and name with way, name and size; never a transfer id, never content.
+
+**Code:** `core/ui_port/net/transfers.py` (the core's store), `core/ui_port/net/assemble.py` (the client's checks),
+`GuiApi._sized_answer` / `_shape_event` / `_part`, `NetClient._pull` / `_pull_job`. Tests:
+`tests/test_gui_parts_p147.py`.
+
 ## 6. Events
 
 ### 6.1 `GET /gui/v1/events?seq=N&wait=S`
@@ -529,6 +759,10 @@ client.poll()                                                   # done(ok, error
   came in that time (Q10). **`job_done` and `resync` end the bundle at once** (GUI SOLL): with 200 ms round trip a
   button answers its command without the extra 250 ms.
 - `f` are the fields of `events.KINDS[kind]`, plain data in the wire form. A client ignores kinds it does not know.
+- **Bytes** (TW-P147-1, R75): the events of one answer are at most `size_guard.EVENTS_BYTES` (224 KiB); the rest
+  comes with the next request. One event over it alone is replaced: a `job_done` of a query by `ok: false` with
+  `result too large`, one of a command by `result_lost` with that text (`ok` stays, §5.3), any other by `resync` (`{"dropped": 1}`). A `job_done` with a large result carries `transfer`
+  instead (§5.3).
 - What reaches a client: `roles.KIND_ROLE` (allow-list by role), never `LOCAL_KINDS` over the net, `job_done` only of
   its own jobs, `snapshot_changed` only for snapshots that are not `local_only` and whose query role the client has
   (`events.Subscription._may_see_snapshot`, R66).
@@ -580,6 +814,26 @@ another connection), then steps 2–5; with `seq` of the tail no event is lost, 
   - `monitor` from role operator (it shows AXIP, Telnet and TCP traffic that is not public); entries of ports
     that are not radio only from admin.
   - Both with the throttle above.
+
+### 6.6a Which connection a line, a channel row or a command belongs to (P151, R75)
+
+A channel can change its connection between two reads (twin repair, channel move, a reconnect). The GUI files
+by the connection, not by the channel number alone:
+
+- `uid`: the AX.25 call chain (`from:to[:via]`, the key frames find their connection by) or the L4 session id.
+  The same pair on a reconnect, or on two ports, has the same uid.
+- `gen` (int > 0): this connection object, unique for the life of the core process (`core/ui_port/conn_gen.py`).
+  A reconnect of the same pair gets a new gen. 0 = unknown.
+- The `channels` snapshot rows carry `uid` and `gen`; every `qso` entry carries `uid` and `gen`; the `qso`
+  answer carries `uid` / `gen` of the connection on the channel now (a new one: the window starts again).
+- A QSO line is filed on the channel it was written on (the connection stores its channel with each line):
+  lines of a connection that moved stay on the old channel, the next lines go to the new one. The core logs a
+  WARNING when it files lines on another channel than the one the connection sits on now.
+- `chan.send` and `chan.disconnect` take optional `uid` (str) and `gen` (int) - the connection the user typed
+  for. Another connection on the channel by now: refused with `the connection on this channel changed (channel
+  N)` and a WARNING; nothing is sent, nothing ends. Without them as before.
+- `sysmsg` (`*** Disconnected ...`) and `livepath` with `reset` carry `uid` and `gen` of the connection that
+  ended: the event can come after the channel holds the next connection (the core logs a WARNING then).
 
 ### 6.7 The client: `NetClient` (R71, `core/ui_port/net/client.py`, GUI>WEB-11 / WEB>GUI-9)
 
@@ -634,7 +888,21 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 | `TooLarge` | 413 | body over 256 KiB |
 | `Refused` | 403 | Origin header, host not on the list |
 | `Unavailable` | 503 | listener closing, "remote off", core shutting down |
+| `Gone` | 410 | `part`: the transfer is unknown, gone (end, timeout, rights) or of another login (§5.3); the call fails 'transfer gone', no new request by itself |
+| `JobFailed` | 400 / 429 (§5.3) | `result too large` over `result_max` or for a client without `parts`; `busy, too many large results open` (429); the connection stays (§5.3) |
 
+- **Answers over the wire limit** (TW-P147-1, R75, 8470e313a; `core/ui_port/net/size_guard.py`): one wire message
+  is at most `wire.MAX_TEXT_BYTES` (256 KiB), the client takes nothing larger. An answer to a query, a command, the
+  login or the logout over it goes out as `JobFailed` with the text `<name>: result too large (<n> bytes, at most
+  <max>)`; the connection stays, one throttled WARNING per way and name in the core's log. The event stream sends at
+  most `EVENTS_BYTES` (256 KiB − 32 KiB) of events per answer, the rest with the next request; one event alone over
+  it is replaced: a `job_done` by a failed `job_done` with that reason, any other event by `resync`.
+- **Pages of big lists** (TW-P147-1; `ax25/ax25_util/mh_ui_port.py`): `mh.list`, `mh.by_port` and `mh.paths`
+  answer `{'total', 'offset', 'rows', 'next'}` with at most `LIST_MAX` (1000) rows and at most `PAGE_BYTES`
+  (`queries.RESULT_MAX_BYTES` 192 KiB − 4 KiB) in the wire form. `next` is the offset of the following page, `None`
+  at the end; a page cut by bytes is shorter than the limit, the client reads on from `next` (the first row always
+  comes, so `next` moves). Page 0 sorts anew; the following pages of the same order within 10 s
+  (`ORDER_KEEP_S`) keep that order, so one read of all pages shows no station twice or not at all.
 - **Errors mean refused** (MUSS 4): if the role check, the token check, `sections_for`, Security `allow` or any other
   check raises, the request is refused, logged throttled, never let through. One test per path with a raising stub.
 - Error texts for the net never carry paths, stack traces, passwords or tokens.
@@ -663,7 +931,19 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     `jobs.submit`): `udbsync.key_new` would otherwise replace the partner's key and drop the new one. Refused also
     for admin; `snapshot_versions` leaves such a snapshot out. Marked today: `udbsync.key_new` (the key),
     `bbs.fwdneg_code` (one-time code), `converse.console` (free host answer, users' addresses), `userdb.access`
-    (SYS password in clear), `cfg.get` (the area's passwords).
+    (SYS password in clear). `cfg.get` carries `secret_result='redact'` (CORE-158, WEB>CORE-20): from the net
+    without reveal it is not refused - the answer goes through `leaks.redact_result` (secrets and addresses
+    `***`); an admin on a safe transport (P137 standing) gets `secret_gate.MASKED`: the addresses plain, secrets
+    and key material `***` (`leaks.redact_secrets`); with `reveal` as every reveal (step-up, brake, audit).
+  - `cfg.patch(area, changes, base_version)` (CORE-158, WEB>CORE-21), admin, local_only like `cfg.set`: changes
+    `{path: value}`, a path `'key.key'` of 1-8 parts (≤ 200 characters, an int part indexes an existing list
+    element), at most 64 paths; the parent of each path must exist (a dict may get a new key). A value that is or
+    holds `'***'` refuses the patch (`PatchError`), nothing is written. The core sets the paths into its stored
+    area and writes it as `cfg.set` does (StaleVersion, the schema of DEV-Config, `CORE_FIELDS`, audit
+    `area_set`). `net_admin` rules on the stored area and the patched one (`cfg_port.apply_patch`); a patch that
+    cannot be applied counts as no change there and the command refuses it with its reason.
+  - Before the `net_admin` rules (CORE-158) the `'***'` of `cfg.set`/`cfg.set_many` become the core's values
+    (`_keep_redacted`): the rules compare the real old and new area.
   - DEV-Core (KOORDINATION>CORE-135): `cfg.set`/`cfg.set_many` from `net` take a value equal to `leaks.REDACTED`
     as unchanged, also nested - a client never writes the mark back as a password. Required before `cfg.*` opens
     to the network. The core puts its own value in the place of each mark: in dicts by key; in a list a dict by its
@@ -696,6 +976,24 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     the core's computer (`secret_gate.NOTICE_ENTRIES`); the stored key stays unreadable (`udbsync.link`: `key_set`
     only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener).
     Without reveal nothing changed. Local clients: no gate, no audit.
+  - **A remote admin on a safe transport sees answers plain** (PRIO 137, R75, user decision 28.12.; 5d9a3ccc7,
+    f3c33956d; `secret_gate.standing`). The reveal above stays for viewer/operator and for `secret_result` entries;
+    for an admin login the core sends queries, command results, snapshots and events like the local GUI, without a
+    reveal, when the login's transport may carry secrets (`ClientRecord.plain` = `GuiApi._transport_plain`, read
+    at each answer):
+    - TLS or loopback; or the local switch N201 "show secrets without TLS" (`web.gui.secrets_plain`, default off,
+      only exactly `true` counts) on. Switching it off during a login redacts again at once.
+    - Values under `leaks.NEVER_READ` (hashes, key material) stay `'***'` all the same.
+    - With `gui.step_up` on only while the login's step-up window (10 min) runs; without it, or once it ends,
+      redacted at once. A switch that cannot be read counts as on (fail-closed).
+    - Such an answer carries the mark `'secret': true` like a revealed one (a synchronous value, snapshot, async
+      `value`; `GuiApi._shown_plain`): the client keeps it in no cache and no log.
+    - Audit: one line `secret_plain_session` per login when plain goes on (at the login, or when N201 is switched
+      on during it), never per answer; the reveal brake (30 per hour) does not count these.
+    - Below admin, local, or an error in the decision: `None`, the normal redact (fail-closed).
+  - **The GUI readers take redacted values** (PRIO 137, 84205622c): a decoder that gets `'***'` where it expects a
+    number or an address (monitor `axip`, schema host, routing IP) leaves the field out or shows the mark - never a
+    traceback. Rule for every new reader of the remote GUI: a redacted value is a valid input.
 - **Remote admin: `core_only`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §4/§5, SECURITY>CORE-70, RECHTE>CORE-9..11;
   `core/ui_port/net_admin.py`, one table, changed only with DEV-Security). `local_only` means for `net`:
   - `viewer`/`operator`: shut, as before (the allow-list is the `local_only=False` names).
@@ -711,8 +1009,27 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       names only, no access);
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
       `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
-      `set_many` of `web` only narrower for the `gui` listener (a switch off, `step_up` on, a limit down - anything
-      else, host, port, certificate, private nets, `behind_proxy`: core_only); accounts (`userdb.sysweb_access_set`,
+      `set_many`/`cfg.patch` of `web` (CORE-158, SECURITY>KOORDINATION-662, N172): a listener `sys`/`bbs`/`gui`
+      opened wider (`net_admin.web_widened`: `enabled`, `allow_plain`, `behind_proxy`, `sys_actions`, `public_ok`,
+      `send`, `send_bulletins`, `converse`, `reg_radio` on, `reg_approve` off; `host` not loopback; `port`;
+      `allowed_hosts`/`private_nets` an entry added or emptied; a limit up; fail-closed, SECURITY>CORE-127: any key
+      not in a list of net_admin - only `WEB_HARMLESS` (`aprs_map`, `map_tiles`, `map_max_age_min`) is free) is
+      allowed with step-up `switch`, the notice `remote_listener` ("opens a listener", the keys) and an audit line
+      `gui remote_listener` with the keys, never a value; narrowing is free; core_only stay only
+      `gui.remote_system` on, `gui.step_up` off and `gui.secrets_plain` either way (`gui_change`); a TLS file of any
+      listener needs `gui.remote_system`. Old and new are compared as the core runs them (normalized: a key left
+      out is its default, SECURITY>CORE-131 MUSS 1). `cfg.set` of `routing` the same way (`net_admin.routing_widened`,
+      step-up `switch` and notice, SECURITY>CORE-126/-129/-131): `routing.ip` per SERVER_NETROM_IP.md; outside it
+      the node on, `node_call`/`alias`/`cli_rights` changed, `params.autoipr` changed, a link or local link new or
+      changed beyond its `info` or switching it off, a bridge export on, a `check.blocked` lock removed or a check
+      switch changed, `auto` on/`unknown` on/a lock off/`max_links` up/`max_km` wider (0 = none)/a port's mode up,
+      an `axip_share.allow` address added or a share switch changed, a `stability.trusted` call added or the mode
+      lower, `debug.frames` on/`anonymize` off/a category or frame call added, a `route_quality` entry new or
+      smaller, a protecting limit weaker (`net_admin.PROTECT_UP`/`PROTECT_DOWN`, PRP>CORE-11: `min_quality` down,
+      `l3_max_lt`/`max_nodes` up, `l3_max_time` up or 0, `new_dest_max`/`jump_factor` up, `max_block`/
+      `backoff_max`/`probation_factor` down, `anomalies` up, share `window` down); free: `beacon`, `flap_damp`,
+      the timing params and limits; any key not classed counts as wider
+      (tests/test_routing_failclosed_core162). Accounts (`userdb.sysweb_access_set`,
       `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
       in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).
     - `cfg.set`/`set_many` (SECURITY>CORE-72): a field of `cfg/schema.LOCAL_FIELDS` the client changes (any depth,
@@ -877,6 +1194,34 @@ Roles and data:
 Run time:
 23. The GUI groups and the smoke test with the S3.3 test stand at 200 ms: no wait in the Tk thread above the limit
     of the S3.3 report.
+
+Large results (§5.3, R75; DEV-Core with the build, then DEV-Testwache):
+24. Live forms x1/x10/x20/x50 (`tw_bloat_p147`) of `mh.list`, `userdb.overview`, `bbs.fwd_queue`,
+    `bbs.fwd_q_state` and `routing.snapshot` over loopback with `NetClient`: the whole result arrives (equal to
+    the local answer), no message over 256 KiB, the client stays connected.
+25. Interleaving: while a transfer is fetched, another query and a command of the same client are answered between
+    two parts; the event connection keeps delivering.
+26. End: cancel, logout, end of the login, closed control connection, `part_idle_s`, `part_max_s` -> the next part
+    is 410 `Gone` and the core holds no bytes of it; a part of another login -> `Gone`.
+27. Rights: a role change between two parts -> `Gone`; a `secret` result: every part `secret`, no cache, no log.
+28. Limits: over `result_max` -> `result too large`, connection open, one log line with name and size; the clamp of
+    `web.gui.result_max`; transfers per login and in all; the client's own limit (cancel, `JobFailed`); a wrong
+    `sha256` or part length -> `transfer broken`.
+29. Old and new: a client without `caps` gets `too large for this client`; a new client at a core without `caps`
+    asks no parts; `job_done` with `transfer` (slow and async queries, commands with a result).
+30. A command whose result is lost (broken, `Gone`, too large) keeps `ok: true` with `result_lost`; a query fails.
+31. The client's checks (a)-(d) before any buffer: a wrong `parts`, another `n` or `transfer`, a short or long part,
+    loose base64, a changed `secret` mark -> 'transfer broken', nothing kept (SECURITY>CORE-122 SOLL 1).
+32. A `secret` transfer is gone after 60 s; a transfer has no idle time before an answer naming it is written
+    (M2): the client reads its events 40 s late and the `job_done` transfer is still there; a part on its way is
+    not idle; over the real listener the clock starts after the write (`Response.sent`).
+33. A command with a large result whose transfer breaks: `ok` stays, `result` null, never sent again (M1).
+34. A snapshot change during the parts: the transfer stays the frozen copy, the client asks anew after it (S2).
+35. Two part requests of one transfer at once: both answered, `part_max_s` still ends it (S3).
+36. An older core with a `Content-Length` over the client's limit: not read, the connection is built anew (S4).
+37. `busy` (429) on the first answer and on a part: the client does not ask again by itself (S5).
+38. Resume (TB-FG-2): the open transfers of the login are gone, the new event stream still shapes `job_done`; a
+    login without `parts` gets no `caps` in the resume answer.
 
 ## 14. Answers
 

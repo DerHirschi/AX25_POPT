@@ -728,7 +728,12 @@ class TestSysPage(unittest.TestCase):
         js = self.read('sys.js')
         posts = set(re.findall(r"api\('POST', '([^']+)'", js))
         # stage B (R43): /api/sudo and /api/act/<name>; the page sends only B2 bbs_hold_release and B3 bbs_mail_trash, B4 (R46) sec_unban
-        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/sudo', '/api/act/'})
+        # PRIO 100 W1: POST /api/ui/query is a read through the facade (web/sys_bridge.py: no reveal, no command way)
+        # PRIO 100 W2: POST /api/ui/form saves a settings form; the password once more goes to pendingWay
+        # ('/api/sudo' of the actions or '/api/ui/step_up' of the facade)
+        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/act/', '/api/ui/query', '/api/ui/form'})
+        self.assertIn("api('POST', pendingWay,", js)
+        self.assertEqual(set(re.findall(r"pendingWay = '([^']+)'", js)), {'/api/sudo', '/api/ui/step_up'})
         self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release', 'bbs_mail_trash', 'sec_unban', 'web_account_down', 'login_unlock'})
 
 

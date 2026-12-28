@@ -409,29 +409,29 @@ _ROUTING = {
     'stat_area_mesh': ('Mesh (Meshtastic)', 'Mesh (Meshtastic)', 'Mesh (Meshtastic)'),
     'stat_no_mesh': ('kein Mesh-Port', 'no mesh port', 'geen mesh-poort'),
     'stat_v_mesh_traffic': ('Nachrichten', 'Messages', 'Berichten'),
-    'stat_v_mesh_nodes': ('Knoten', 'Nodes', 'Knooppunten'),
+    'stat_v_mesh_nodes': ('Nodes', 'Nodes', 'Knooppunten'),
     'stat_m_mesh_rx_text': ('Textnachrichten empfangen', 'Text messages received', 'Tekstberichten ontvangen'),
     'stat_m_mesh_rx_ax25': ('AX.25 empfangen', 'AX.25 received', 'AX.25 ontvangen'),
     'stat_m_mesh_tx_ax25': ('AX.25 gesendet', 'AX.25 sent', 'AX.25 verzonden'),
     'stat_m_mesh_tx_dropped': ('nicht gesendet', 'not sent', 'niet verzonden'),
-    'stat_m_mesh_nodes': ('Knoten gehört', 'Nodes heard', 'Knooppunten gehoord'),
+    'stat_m_mesh_nodes': ('Nodes gehört', 'Nodes heard', 'Knooppunten gehoord'),
     'stat_t_mesh_ports': ('Mesh-Ports (seit Start)', 'Mesh ports (since start)', 'Mesh-poorten (sinds start)'),
-    'stat_t_mesh_nodes': ('Knoten (jetzt)', 'Nodes (now)', 'Knooppunten (nu)'),
+    'stat_t_mesh_nodes': ('Nodes (jetzt)', 'Nodes (now)', 'Knooppunten (nu)'),
     'stat_c_mesh_port': ('Port', 'Port', 'Poort'),
     'stat_c_mesh_backend': ('Gerät', 'Device', 'Apparaat'),
     'stat_c_mesh_state': ('Zustand', 'State', 'Toestand'),
-    'stat_c_mesh_nodes': ('Knoten', 'Nodes', 'Knooppunten'),
+    'stat_c_mesh_nodes': ('Nodes', 'Nodes', 'Knooppunten'),
     'stat_c_mesh_rx_text': ('Text RX', 'Text RX', 'Tekst RX'),
     'stat_c_mesh_rx_ax25': ('AX.25 RX', 'AX.25 RX', 'AX.25 RX'),
     'stat_c_mesh_tx_ax25': ('AX.25 TX', 'AX.25 TX', 'AX.25 TX'),
     'stat_c_mesh_tx_dropped': ('verworfen', 'dropped', 'verworpen'),
     'stat_c_mesh_refused': ('abgelehnt', 'refused', 'geweigerd'),
     'stat_c_mesh_call': ('Rufzeichen', 'Call', 'Roepnaam'),
-    'stat_c_mesh_node': ('Knoten-ID', 'Node id', 'Knooppunt-ID'),
+    'stat_c_mesh_node': ('Node-ID', 'Node id', 'Knooppunt-ID'),
     'stat_c_mesh_hops': ('Hops', 'Hops', 'Hops'),
     'stat_c_mesh_last': ('zuletzt vor', 'last heard ago', 'laatst gehoord'),
     'stat_k_mesh_ports': ('Mesh-Ports', 'Mesh ports', 'Mesh-poorten'),
-    'stat_k_mesh_nodes': ('Knoten jetzt', 'Nodes now', 'Knooppunten nu'),
+    'stat_k_mesh_nodes': ('Nodes jetzt', 'Nodes now', 'Knooppunten nu'),
     'stat_k_mesh_rx_text': ('Textnachrichten', 'Text messages', 'Tekstberichten'),
     'stat_k_mesh_rx_text_start': ('Textnachrichten seit Start', 'Text messages since start',
                                   'Tekstberichten sinds start'),
@@ -490,7 +490,7 @@ _ROUTING = {
     'stat_m_routing_rtt_min': ('Laufzeit min.', 'Round trip min', 'Looptijd min.'),
     'stat_m_routing_rtt_p90': ('Laufzeit 90 %', 'Round trip 90 %', 'Looptijd 90 %'),
     'stat_m_routing_link_up_pct': ('Link verfügbar', 'Link available', 'Link beschikbaar'),
-    'stat_m_routing_rtt_timeouts': ('Laufzeit-Timeouts', 'Round trip timeouts', 'Looptijd-time-outs'),
+    'stat_m_routing_rtt_timeouts': ('RTT-Timeouts', 'Round trip timeouts', 'Looptijd-time-outs'),
     'stat_m_routing_flaps': ('Flaps', 'Flaps', 'Flaps'),
     'stat_m_routing_quality': ('Qualität', 'Quality', 'Kwaliteit'),
     'stat_m_routing_his_quality_min': ('Gemeldet min.', 'Reported min', 'Gemeld min.'),
@@ -512,9 +512,9 @@ _ROUTING = {
     'stat_k_routing_links_up': ('Links aktiv', 'Links up', 'Links actief'),
     'stat_k_routing_worst_rtt': ('Schlechtester Link Ø', 'Worst link avg', 'Slechtste link gem.'),
     'stat_k_routing_availability': ('Verfügbarkeit gesamt', 'Total availability', 'Totale beschikbaarheid'),
-    'stat_e_routing_link_down': ('Link ab', 'Link down', 'Link weg'),
-    'stat_e_routing_link_up': ('Link auf', 'Link up', 'Link op'),
-    'stat_e_routing_rtt_timeout': ('Laufzeit-Timeout', 'Round trip timeout', 'Looptijd-time-out'),
+    'stat_e_routing_link_down': ('Link down', 'Link down', 'Link weg'),
+    'stat_e_routing_link_up': ('Link up', 'Link up', 'Link op'),
+    'stat_e_routing_rtt_timeout': ('RTT-Timeout', 'Round trip timeout', 'Looptijd-time-out'),
 }
 for _i, _label in enumerate(('< 0,1 s', '< 0,2 s', '< 0,5 s', '< 1 s', '< 2 s', '< 5 s', '< 10 s', '>= 10 s')):
     _ROUTING[f'stat_c_routing_class_{_i}'] = (_label, _label.replace(',', '.'), _label)
@@ -1264,6 +1264,29 @@ _ROUTE_AUDIT = {
         'Порт:',
         'Порт:',
         'Puerto:',
+    ),
+    # PRIO 143: the audit's port and search do not filter a network frame (it has its own filters)
+    'ra_port_net_tip': (
+        'Port und Suche gelten nur für die Routen-Tabellen. Das Netz-Lagebild, das NET/ROM-Netz und die '
+        'FWD-Routen haben eigene Filter.',
+        'Port and search apply to the route tables only. The network picture, the NET/ROM network and the FWD '
+        'routes have their own filters.',
+        'Poort en zoeken gelden alleen voor de routetabellen. Het netwerkbeeld, het NET/ROM-netwerk en de '
+        'FWD-routes hebben eigen filters.',
+        'Le port et la recherche ne valent que pour les tableaux de routes. La vue du réseau, le réseau NET/ROM '
+        'et les routes FWD ont leurs propres filtres.',
+        'Port a hledání platí jen pro tabulky tras. Obraz sítě, síť NET/ROM a trasy FWD mají vlastní filtry.',
+        'Port i wyszukiwanie dotyczą tylko tabel tras. Obraz sieci, sieć NET/ROM i trasy FWD mają własne filtry.',
+        'A porta e a pesquisa valem só para as tabelas de rotas. A vista da rede, a rede NET/ROM e as rotas FWD '
+        'têm filtros próprios.',
+        'Porta e ricerca valgono solo per le tabelle delle rotte. Il quadro della rete, la rete NET/ROM e le '
+        'rotte FWD hanno filtri propri.',
+        'Порт и поиск действуют только для таблиц маршрутов. Картина сети, сеть NET/ROM и маршруты FWD имеют '
+        'свои фильтры.',
+        'Порт і пошук діють лише для таблиць маршрутів. Картина мережі, мережа NET/ROM і маршрути FWD мають '
+        'власні фільтри.',
+        'El puerto y la búsqueda solo valen para las tablas de rutas. La vista de la red, la red NET/ROM y las '
+        'rutas FWD tienen filtros propios.',
     ),
     'ra_export_calls': (
         'Rufzeichen exportieren',
@@ -2904,7 +2927,7 @@ _ROUTE_AUDIT_SUG = {
         'Acortar la ruta de baliza de {call}',
     ),
     'ra_s_p1_reason_echo': (
-        'Der Pfad {path} verlangt {hops} Sprünge; das eigene Echo kam über höchstens {need} Digis zurück',
+        'Der Pfad {path} verlangt {hops} Hops; das eigene Echo kam über höchstens {need} Digis zurück',
         'The path {path} asks for {hops} hops; the own echo came back over at most {need} digis',
         "Het pad {path} vraagt {hops} sprongen; de eigen echo kwam via hoogstens {need} digi's terug",
         "Le chemin {path} demande {hops} sauts ; l'écho propre est revenu par {need} digis au plus",
@@ -2917,7 +2940,7 @@ _ROUTE_AUDIT_SUG = {
         'La ruta {path} pide {hops} saltos; el eco propio volvió como mucho por {need} digis',
     ),
     'ra_s_p1_reason_rule': (
-        'Der Pfad {path} verlangt {hops} Sprünge; ohne Echo gilt die Faustregel {need} (fest WIDE2-1, mobil WIDE1-1,WIDE2-1)',
+        'Der Pfad {path} verlangt {hops} Hops; ohne Echo gilt die Faustregel {need} (fest WIDE2-1, mobil WIDE1-1,WIDE2-1)',
         'The path {path} asks for {hops} hops; without an echo the rule of thumb is {need} (fixed WIDE2-1, mobile WIDE1-1,WIDE2-1)',
         'Het pad {path} vraagt {hops} sprongen; zonder echo geldt de vuistregel {need} (vast WIDE2-1, mobiel WIDE1-1,WIDE2-1)',
         'Le chemin {path} demande {hops} sauts ; sans écho la règle est {need} (fixe WIDE2-1, mobile WIDE1-1,WIDE2-1)',

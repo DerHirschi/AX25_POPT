@@ -281,7 +281,15 @@ class PortSetTab:
                 if self._remote:
                     _disable_all(conn)
         if 'ax25' in groups:
-            self._build_ax25(page('pset_grp_ax25'), groups).grid(row=0, column=0, sticky='nw')
+            ax25_page = page('pset_grp_ax25')
+            self._build_ax25(ax25_page, groups).grid(row=0, column=0, sticky='nw')
+            if 'direwolf' in groups and not self._is_new:
+                # P99 (2) DEV-Direwolf: timing proposal from the port's own Dire Wolf measurements (no new tab)
+                from gui.settings.port_settings.timing_advice_view import TimingAdviceView
+                self._timing_view = TimingAdviceView(ax25_page, self)
+                # below the AX.25 group, one line: three lines were 42-69 px too high (ws), beside it 32-69 px too
+                # wide (vps fonts) - small room, +10 %
+                self._timing_view.frame.grid(row=1, column=0, sticky='nwe', pady=(4, 0))
         if protocol_model.shows(groups):
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
@@ -1389,9 +1397,18 @@ class PortSetTab:
                     self._tnc2emu_view.set_errors(self.errors)
                 self._show_errors()
                 return False
+        dw_changed = False
+        if self._kind() == direwolf_model.KIND:
+            try:
+                dw_changed = direwolf_model.save_instance(self._form, cfg=tx,
+                                                          port_cfg=dict(self.port_setting, **new_cfg))
+            except direwolf_model.InstanceRefused as ex:
+                # R77: the config refused the instance (audio check): shown at the field, nothing saved
+                self.errors = [('dw_g_adevice', 'dw_err_text', (str(ex),))]
+                self._show_errors()
+                return False
         self.port_setting.update(new_cfg)
-        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, cfg=tx,
-                                                                              port_cfg=self.port_setting):
+        if dw_changed:
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
         old_dw = old_cfg.get('parm_ext_instance') or ''
@@ -1528,3 +1545,6 @@ class PortSetTab:
         if self._dw_view is not None:
             self._dw_view.stop()
             self._dw_view = None
+        view, self._timing_view = getattr(self, '_timing_view', None), None
+        if view is not None:
+            view.stop()

@@ -255,6 +255,7 @@ class DamaDiagWin(PoPTToplevel):
         if rq is None:
             from gui.guiMain.ui_round import RoundQuery
             rq = self._rounds[name] = RoundQuery(self._owner, name, ask=lambda: self._ui.query(name))
+            rq.logs_failure = True      # its failure is logged below (P131: not twice)
         return rq
 
     def _snapshots(self) -> list:

@@ -54,6 +54,16 @@ class FakeBbs:
     def get_status_snapshot(self):
         return self.status
 
+    def get_events(self, **kw):                         # PRIO 119: bbs.events, the real event log
+        from bbs.bbs_events import EventLog
+        log = EventLog(clock=lambda: 1.8e9)            # fixed times: the direct and the wire call answer the same
+        log.add('hold', 'MD2BBS', 'held: no route', severity='warning', now=1.8e9)
+        return log.query(**kw)
+
+    def get_fwdneg_status(self):                        # PRIO 127 a F2: bbs.fwdneg_status
+        return dict(running=[dict(call='MD2BBS', side='A', state='OFFER', seconds=3)],
+                    results=[dict(call='MD3BBS', side='B', result='NO auth', time=1.8e9)], auth_tries={'MD3BBS': 2})
+
     def fwd_start(self, call):
         self.done.append(('now', call))
         return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')
@@ -437,10 +447,14 @@ class TestQueueWindow(unittest.TestCase):
     def test_state(self):
         state = thaw(self.admin.query('bbs.fwd_q_state'))
         self.assertEqual(state['ports'], {1: {'block_timer': 1.5, 'block_byte_c': 2048, 'block_tasks': 2}})
-        self.assertEqual(state['partners']['MD4BBS'], {
+        self.assertEqual(state['partners'], {'MD4BBS': 1})          # TW-P147-3: the port, the rest apart
+        got = thaw(self.admin.query('bbs.fwd_q_partner', call='MD4BBS', view='counters'))
+        self.assertEqual(got['partner'], {
             'port_id': 1, 'byte_c': 100, 'error_c': 2, 'timeout': 9.5,
-            'queue': [['B1', 'P', 10, 5], ['B2', 'B', 0, 0]], 'done': 4, 'next_q': ['B1'],
+            'queue_n': 2, 'queue_bytes': 5, 'done': 4, 'next_n': 1,
             'statistic': {'mail_pn_rx': 4, 'bad': 0}, 'info': {}})       # PRIO 101 c: no values from a fake
+        page = thaw(self.admin.query('bbs.fwd_q_partner', call='MD4BBS'))
+        self.assertEqual(page['rows'], [['B1', 'P', 10, 5], ['B2', 'B', 0, 0]])
 
     def test_queue_load_and_table(self):
         self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['ts'], 0)        # never loaded

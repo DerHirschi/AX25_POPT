@@ -1,6 +1,6 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """R68 (DEV-GUI/berichte/WARTESTELLEN_R67.md #9): the User-DB window and its map keep userdb.own_position,
-userdb.state, userdb.calls and userdb.map_points per main window (QueryCache) instead of asking them at every open
+userdb.state, userdb.calls_page (R75) and userdb.map_points per main window (QueryCache) instead of asking them at every open
 and tab - the first read waits, later reads get the kept answer; a command sent through UserDbAccess renews them
 (query_async, no wait) once it ran. Other queries (userdb.entry, userdb.access ...) are asked each time as before;
 a new client starts empty. Calls invented (MD<n>xxx), Tk-free."""
@@ -19,7 +19,7 @@ class Client(UiClient):
         self.asked, self.async_asked, self.calls = [], [], []
         self.answers = {'userdb.own_position': {'lat': 50.5, 'lon': 7.1},
                         'userdb.state': {'save_blocked': False, 'peer_params_learning': True},
-                        'userdb.calls': ['MD1ABC', 'MD2XYZ'],
+                        'userdb.calls_page': {'calls': ['MD1ABC', 'MD2XYZ'], 'next': -1, 'total': 2},   # R75: pages
                         'userdb.map_points': {'points': [['MD1ABC', 50.0, 7.0, 'BBS', ['/', '-']]], 'total': 1},
                         'userdb.entry': {'call_str': 'MD1ABC'}}
         self.done_of = {}
@@ -61,7 +61,7 @@ class TestKept(Base):
             self.assertEqual(self.db.keys(), ['MD1ABC', 'MD2XYZ'])
             self.assertEqual(self.db.map_points(500)[1], 1)
         self.assertEqual(sorted(self.names()),
-                         ['userdb.calls', 'userdb.map_points', 'userdb.own_position', 'userdb.state'])
+                         ['userdb.calls_page', 'userdb.map_points', 'userdb.own_position', 'userdb.state'])
 
     def test_args_apart(self):
         self.db.keys()
@@ -69,7 +69,7 @@ class TestKept(Base):
         self.db.get_keys_by_typ('SYSOP')
         self.db.map_points(100)
         self.db.map_points(200)
-        self.assertEqual(self.names(), ['userdb.calls', 'userdb.calls', 'userdb.map_points', 'userdb.map_points'])
+        self.assertEqual(self.names(), ['userdb.calls_page', 'userdb.calls_page', 'userdb.map_points', 'userdb.map_points'])
 
     def test_copy_given(self):
         self.db.keys().append('MD9BAD')
@@ -88,8 +88,8 @@ class TestKept(Base):
         self.assertEqual(self.client.async_asked, [])          # not before the command ran
         self.waiters.pop(job)(True, '')                         # its job_done
         self.assertEqual(got, [True])
-        self.assertEqual(self.client.async_asked, ['userdb.calls'])     # renewed without waiting
-        self.assertEqual(self.names(), ['userdb.calls'])
+        self.assertEqual(self.client.async_asked, ['userdb.calls_page'])     # renewed without waiting
+        self.assertEqual(self.names(), ['userdb.calls_page'])
 
     def test_new_client_starts_empty(self):
         self.db.own_position()

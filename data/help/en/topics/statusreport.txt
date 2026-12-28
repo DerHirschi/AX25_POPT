@@ -1,0 +1,31 @@
+# PoPT CLI help (statusreport, en) - lines <= 79, see data/help/README.txt
+@short Status report: the station's numbers as a bulletin, monthly or weekly
+@see ROUTING, STAT
+The status report sums up the public numbers of the station as a bulletin.
+It is off by default; it does not depend on the master switch of the
+notifications. Settings > Notifications > Monthly report:
+ Make a monthly report   on/off
+ Interval    monthly (default): from 03:00 on the 1st for the previous month.
+             weekly: from 03:00 on Monday for the previous week (ISO week,
+             Monday to Sunday). The tables then have 5 rows only.
+ Category    the To field of the bulletin, POPTST by default.
+ Note        a short text at the end, at most 5 lines.
+ Distributor empty (default): the report stays in the own BBS. With a
+             distributor it goes into the network over the normal bulletin
+             forward; PoPT asks before.
+"Preview" shows the text as it would look with the fields of the form for
+the last period, also with the interval chosen. Nothing is sent.
+There is exactly one bulletin per period: the BID is fixed (PS<YY><MM><call>
+for the month, PW<YY><WW><call> for the week, call of the sending BBS). A
+restart or a second run makes no second one.
+It holds public numbers only: call, BBS address, version, radio ports
+(frames, load, own TX share), connects, number of stations heard, BBS sums,
+NET/ROM neighbours with quality. Never in it: IP addresses, host names,
+paths, passwords, calls of users, subjects, times of outages.
+At the end there is a block for programs (doc/specs/popt_status_block.txt).
+It also names the forward routes of the BBS, rows fr.<i>: target (BBS or
+region), the own partner the mails come over, the usual hops and how often
+the way was seen in 30 days (at least 2). It holds only calls of BBS and
+forward partners and regions, never users or stations in the middle of a
+path. The block stays under 4 KB and 120 lines; if too much, fr rows go
+first, then nr.rt rows.

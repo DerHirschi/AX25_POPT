@@ -58,6 +58,8 @@ class TestKept(unittest.TestCase):
         self.assertEqual(self.kept.get('aprs.msg_pool', 'empty', redraw), 'empty')
         self.assertEqual(self.waited, [])
         self.cl.deliver({'message': [1]})
+        redraw.assert_not_called()                  # R75: a paged table - the value after its empty last page
+        self.cl.deliver({'message': []})
         redraw.assert_called_once_with()
         self.assertEqual(self.kept.get('aprs.msg_pool', 'empty', redraw), {'message': [1]})
 

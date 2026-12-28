@@ -1485,7 +1485,7 @@ _ACKW = {
                           "Celkové držení T1", "Łączne wstrzymanie T1", "Retenção total de T1", "Blocco T1 totale",
                           "Удержание T1 всего", "Утримання T1 загалом", "Retención total de T1"),
     't2e_t1_hold_total_tip': (
-        "Hält der TNC einen Rahmen wegen belegtem Kanal fest, wartet T1 je Verbindung höchstens so viele Sekunden "
+        "Hält der TNC ein Frame wegen belegtem Kanal fest, wartet T1 je Verbindung höchstens so viele Sekunden "
         "seit die Gegenstation zuletzt zu hören war. 0 = ohne Grenze, ab Werk 300.",
         "While the TNC holds a frame for a busy channel, T1 waits at most this many seconds per link since the peer "
         "was last heard. 0 = no limit, default 300.",

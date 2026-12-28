@@ -1,0 +1,30 @@
+# PoPT CLI help (aprs_settings, en) - lines <= 79, see data/help/README.txt
+@short APRS settings: bulletins, path and acks of messages
+@see ABLN, ABTX, AMSGS, ACHAT
+Settings in the APRS settings, default value in brackets.
+Receiving bulletins:
+ Alarm on a new bulletin (on): a new or replaced line of the bulletin
+   board raises the APRS message alarm. The repeat of the same line and
+   own bulletins never.
+ Repeat the alarm every (5 min, 0-1440, 0 = only once): until the message
+   window is opened.
+ Alarm also for APRS-IS bulletins (off): lines from the APRS-IS are always
+   stored and shown as unread; the alarm only with this switch (a wide
+   filter brings many bulletins).
+Sending bulletins:
+ Send own bulletins (off): master switch of all own bulletins (sysop and
+   user lines), RF ports only, never APRS-IS. The beacon switch stops them
+   as well.
+ Users may send bulletins (ABTX) (off): only with a proven call, under the
+   own call, with fixed limits (2 active, 4 a day, 6 per station).
+ Ports for user bulletins (empty = none): RF ports user lines are sent on.
+ Only these calls may send (empty = every proven call) and These calls may
+   never send (empty): base calls without SSID.
+Messages:
+ Path for messages (WIDE1-1,WIDE2-1): digipeater path of own messages and
+   acks on radio; empty = direct. At most 8 hops are used. APRS-IS: never
+   a path.
+ Path per port (empty = direct): a path of its own per port; it comes
+   before the general one.
+ Send reply-acks (on): APRS 1.1 reply-acks only to stations that use them
+   themselves.

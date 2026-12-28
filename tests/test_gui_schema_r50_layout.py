@@ -36,7 +36,9 @@ class TestRouterLine(unittest.TestCase):
                 continue
             for width, height in CANVAS_SIZES:
                 length = host_router_length(view, width, height)
-                if length < (MIN_CROWDED if name in ('many_ip', 'mail_many_ip', 'aprs_srv_many_ip') else MIN_HOST_ROUTER):
+                crowded = ('many_ip', 'mail_many_ip', 'aprs_srv_many_ip', 'rgui_on', 'all_services',
+                           'all_services_few_ports')       # nine rows (PRIO 133: the same nine)
+                if length < (MIN_CROWDED if name in crowded else MIN_HOST_ROUTER):
                     short.append((name, width, height, round(length)))
         self.assertEqual(short, [])
 

@@ -10,6 +10,7 @@ from fnc.str_fnc import get_time_delta, get_kb_str_fm_bytes, get_strTab
 from gui.guiMH.mh_facade import ConnHistSource
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
 from gui.gui_classes.table_models import connect_rows, side_mh_rows, trace_rows
 from gui.schema.frame import SystemSchemaFrame
@@ -44,6 +45,15 @@ def grey_for_operator(side, ch_id) -> bool:
         side._mine_seen = seen
         side._ch_is_disc = free         # forces the state switch below once (grey or open)
     return not free
+
+
+def undo_on(root, ch_id, undo):
+    """ P151-7: the undo of a side frame check box only while its channel is shown - the boxes are shared by
+    all channels, after a switch they show the new one (its own values come with the next status round) """
+    def run():
+        if int(getattr(root, 'channel_index', 0) or 0) == int(ch_id):
+            undo()
+    return run
 
 
 class SideTabbedFrame:
@@ -207,8 +217,10 @@ class SideTabbedFrame:
 
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
         # RM2: right-click menu without selecting (selecting a row opens the connect dialog)
-        self._mh_menu = RowMenu(self._tree, (
-            ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
+        # PRIO 149: the call menu (connect prefilled, route in the route audit) in front
+        self._mh_menu = RowMenu(self._tree, tuple(call_menu.call_entries(
+            self._root_class, 'mh_call', ('connect', 'route'), port_column='mh_port')) + (
+            ('sep',), ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
             ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call'),
             station_monitor_entry(self._root_class, 'mh_call'), remote_gpio_entry(self._root_class, 'mh_call')),
             self._getTabStr)
@@ -460,8 +472,9 @@ class SideTabbedFrame:
         ch_id = self._root_class.channel_index
         if channel_row(self._root_class, ch_id) is not None:
             on = bool(self._rnr_var.get())
+            # refused: the box as the core has it
             chan_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=on,
-                      undo=lambda: self._rnr_var.set(not on))         # refused: the box as the core has it
+                      undo=undo_on(self._root_class, ch_id, lambda: self._rnr_var.set(not on)))
 
     def _ch_with_link(self):
         """ S2: the channel of the window if it has a connection (the setters below did nothing without), else 0 """
@@ -474,7 +487,8 @@ class SideTabbedFrame:
             # chan.linkholder: on -> the first text goes out at once (timer 0), as here before
             var = self._root_class.link_holder_var
             on = bool(var.get())
-            chan_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=on, undo=lambda: var.set(not on))
+            chan_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=on,
+                      undo=undo_on(self._root_class, ch_id, lambda: var.set(not on)))
             self._root_class.on_channel_status_change()
 
     def _chk_cliRemote(self):
@@ -484,7 +498,8 @@ class SideTabbedFrame:
             self._cliRemote.configure(state='disabled')
             return
         on = bool(self._cliRemote_var.get())
-        chan_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=on, undo=lambda: self._cliRemote_var.set(not on))
+        chan_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=on,
+                  undo=undo_on(self._root_class, ch_id, lambda: self._cliRemote_var.set(not on)))
 
     def _chk_t2auto(self):
         # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)
@@ -599,10 +614,26 @@ class SideTabbedFrame:
         return False
 
     def _bbs_action(self, action: str, call: str):
-        """Right-click on a partner: forward now / block / release (as the FWD queue window does); command
-        bbs.action, the view follows when the core ran it"""
+        """Right-click on a partner: forward now / block / release (as the FWD queue window does). Block and
+        release: command bbs.action, the view follows when the core ran it. Forward now (A6, R75: bbs.action knows
+        only block/unblock, 'now' was refused): bbs.fwd_start of that partner over StartWatch, its answer as a
+        note in the view"""
+        from gui.bbs_gui.bbs_status_view import ACT_NOW
+        if action == ACT_NOW:
+            self._bbs_fwd_now(call)
+            return
         core_call_then(self._root_class, 'bbs.action', lambda _ok, _err: self._update_bbs_status(),
                        action=action, call=call)
+
+    def _bbs_fwd_now(self, call: str):
+        from gui.bbs_gui.guiBBS_fwd_start import StartWatch, result_text
+        watch = getattr(self, '_bbs_start_watch', None)
+        if watch is None:
+            watch = self._bbs_start_watch = StartWatch(self._bbs_status, self._root_class)
+        def done(results):
+            self._bbs_status.set_note(result_text(results, self._getTabStr))
+            self._update_bbs_status()
+        watch.start([call], done)       # False: a start still runs (its answer comes) or no core (done said so)
 
     def _open_bbs(self, area: str, key: str):
         """Click on a line: new mail and hold -> message center at that folder (PRIO 86), partner -> FWD queue

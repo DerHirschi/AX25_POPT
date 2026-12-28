@@ -234,6 +234,50 @@ ENTRIES = [
                'Ab Werk 100 ms. 0 bis 5000.',
                'Only with source "GPIO input": the channel counts as busy this long after the line went idle. '
                'Factory 100 ms. 0 to 5000.'), 'ms'),
+    # P99 (2) step 2: timing proposals applied automatically (core/ext_process/timing_auto.py), factory off
+    _port_bool('parm_timing_auto', 'ax25.timer', ('Timing-Vorschlag automatisch', 'Timing proposal automatic'),
+               ('Übernimmt die Vorschläge aus den eigenen Dire-Wolf-Messungen für TXD, T1 mindestens und Maxframe '
+                'selbst, nur innerhalb der Grenzen darunter (ohne Grenze nie), höchstens eine Änderung je Wert und '
+                'Stunde, jede im Log und zurücknehmbar. Ab Werk aus.',
+                'Applies the proposals from the own Dire Wolf measurements for TXD, T1 at least and Maxframe by '
+                'itself, only inside the limits below (never without a limit), at most one change per value and '
+                'hour, each logged and undoable. Factory off.')),
+    _port_int('parm_timing_auto_txd_min', 'ax25.timer',
+              ('TXD (RTT): kleinster Wert automatisch', 'TXD (RTT): lowest automatic value'),
+              ('Grenze der Automatik für diesen Wert. -1 = keine Grenze: dann ändert die Automatik ihn nie. '
+               'Ab Werk -1.',
+               'Limit of the automatic for this value. -1 = no limit: then the automatic never changes it. '
+               'Factory -1.'), 'ms'),
+    _port_int('parm_timing_auto_txd_max', 'ax25.timer',
+              ('TXD (RTT): größter Wert automatisch', 'TXD (RTT): highest automatic value'),
+              ('Grenze der Automatik für diesen Wert. -1 = keine Grenze: dann ändert die Automatik ihn nie. '
+               'Ab Werk -1.',
+               'Limit of the automatic for this value. -1 = no limit: then the automatic never changes it. '
+               'Factory -1.'), 'ms'),
+    _port_int('parm_timing_auto_t1_min_min', 'ax25.timer',
+              ('T1 mindestens: kleinster Wert automatisch', 'T1 at least: lowest automatic value'),
+              ('Grenze der Automatik für diesen Wert. -1 = keine Grenze: dann ändert die Automatik ihn nie. '
+               'Ab Werk -1.',
+               'Limit of the automatic for this value. -1 = no limit: then the automatic never changes it. '
+               'Factory -1.'), 'ms'),
+    _port_int('parm_timing_auto_t1_min_max', 'ax25.timer',
+              ('T1 mindestens: größter Wert automatisch', 'T1 at least: highest automatic value'),
+              ('Grenze der Automatik für diesen Wert. -1 = keine Grenze: dann ändert die Automatik ihn nie. '
+               'Ab Werk -1.',
+               'Limit of the automatic for this value. -1 = no limit: then the automatic never changes it. '
+               'Factory -1.'), 'ms'),
+    _port_int('parm_timing_auto_maxframe_min', 'ax25.timer',
+              ('Maxframe: kleinster Wert automatisch', 'Maxframe: lowest automatic value'),
+              ('Grenze der Automatik für diesen Wert. -1 = keine Grenze: dann ändert die Automatik ihn nie. '
+               'Ab Werk -1.',
+               'Limit of the automatic for this value. -1 = no limit: then the automatic never changes it. '
+               'Factory -1.'), ''),
+    _port_int('parm_timing_auto_maxframe_max', 'ax25.timer',
+              ('Maxframe: größter Wert automatisch', 'Maxframe: highest automatic value'),
+              ('Grenze der Automatik für diesen Wert. -1 = keine Grenze: dann ändert die Automatik ihn nie. '
+               'Ab Werk -1.',
+               'Limit of the automatic for this value. -1 = no limit: then the automatic never changes it. '
+               'Factory -1.'), ''),
     # RNR channel courtesy (R43, doc/protokolle/AX25_RNR_HOEFLICHKEIT.md 5.7): port values = defaults of its links
     _port_bool('parm_rnr_courtesy', 'ax25.courtesy', ('RNR-Höflichkeit', 'RNR courtesy'),
                ('Hört PoPT fremden Verkehr auf dem Kanal, bittet es die Gegenstation mit RNR, eine Weile nicht zu '

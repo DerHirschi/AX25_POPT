@@ -1,10 +1,28 @@
+from cfg.logger_config import logger
 from cli.LocalConverse import LocalConverse
+from cli import cli_alias
+from cli import cli_cmd_log as cmd_log
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_CONVERSE
 from cli.cli_main.cliMain import DefaultCLI, quit_connection
 from fnc.str_fnc import get_time_delta
 
 # Longest input line; a longer line without CR is passed on in parts (TNN: 2000)
 CONV_MAX_LINE = 2000
+
+# '!<command>': a node command from the converse (TNN; R75 converse interop F3, KOORDINATION>TNC-35/36,
+# SECURITY>TNC-10). Allowlist of the command names AFTER resolve(): only commands that show something and
+# open no dialog or other CLI state; a command without an entry stays closed. The node CLI still checks
+# the rights of each command and its arguments as always.
+NODE_PREFIX = b'!'
+NODE_CMDS_OK = frozenset((
+    'PORT', 'LCSTATUS', 'MH', 'LMH', 'AXIP', 'DXLIST', 'CHIST', 'ATR', 'PATH', 'PSTAT', 'BWSTAT', 'CSTAT', 'WX',
+    'INFO', 'LINFO', 'NEWS', 'POPT', 'VERSION', 'HELP', '?', 'USER', 'UDB', 'NAME', 'QTH', 'LOC', 'ZIP', 'CITY',
+    'LOCATOR', 'WEB', 'EMAIL', 'PRMAIL', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB', 'SI', 'LANG', 'UMLAUT', 'ENCODER',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'L3MHEARD', 'TIME', 'STAT', 'CH', 'RTT', 'BELL', 'AMSGS', 'FS', 'MESH',
+    'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
+))
+# connect: first a clean logout from the converse (like /quit), then the connect in the node CLI
+NODE_CMDS_CONNECT = frozenset(('CONNECT', 'C!'))
 
 
 class ConverseCLI(DefaultCLI):
@@ -119,8 +137,9 @@ class ConverseCLI(DefaultCLI):
         self._leave_converse()
         return ''
 
-    def _leave_converse(self, logout=True):
-        """ Back to the previous CLI (after /quit, /bye, /leave of the last channel) """
+    def _leave_converse(self, logout=True, prompt=True):
+        """ Back to the previous CLI (after /quit, /bye, /leave of the last channel; prompt=False: a '!'
+            command runs there next) """
         self._left = True
         self._port_handler.connection_manager.update_conn_history(self._connection, disco=True, inter_connect=True)
         if logout:
@@ -132,7 +151,7 @@ class ConverseCLI(DefaultCLI):
         ret = f"\r*** {self._getTabStr_CLI('time_connected')}: {conn_dauer}\r"
         ret += "*** Converse session terminated.\r\r"
         self.send_output(ret, env_vars=True)
-        if not self._connection.cli_type == CLI_TYP_SYSOP:
+        if prompt and not self._connection.cli_type == CLI_TYP_SYSOP:
             self._connection.cli.send_prompt()
 
     #######################################################
@@ -173,8 +192,136 @@ class ConverseCLI(DefaultCLI):
                 # /quit switched back to the previous CLI: the rest of the frame belongs to it
                 self._connection.cli.cli_exec(b'\r'.join(lines[i:]) + b'\r')
                 break
-            self._engine_cmd(line)
+            if line.startswith(NODE_PREFIX):
+                self._node_line(line[len(NODE_PREFIX):])
+            else:
+                self._engine_cmd(line)
         return ''
+
+    ######################################
+    # '!' node commands (R75 converse interop F3)
+    def _conv_out(self, text: str):
+        self.send_output(text, env_vars=False)
+
+    def _node_line(self, rest: bytes):
+        """ '!<command>': one node command with the rights the user has in the node CLI right now
+            (self._prev_cli, read live), output only to the user. Never goes to the engine: not into the
+            channel, not to the links, not into the converse trace. """
+        prev = self._prev_cli
+        if prev is None or prev.state_index != 1 or prev._crone_state_index == 100:
+            self._conv_out("*** No node here: ! commands are not available.\r")
+            return
+        # SECURITY>TNC-10 MUSS 1: exactly one command per line, before anything else
+        for eol in (b'\r', b'\n'):
+            rest = rest.split(eol, 1)[0]
+        if any((c < 0x20 and c != 0x09) or c == 0x7f for c in rest):
+            self._conv_out("*** Control characters are not allowed in a ! command.\r")
+            return
+        enc = prev._encoding[0]
+        text = rest.decode(enc, 'ignore').replace('\t', ' ').strip()
+        if not text:
+            self._conv_out("*** Usage: !<node command>, e.g. !MH\r")
+            return
+        # flood protection before anything that answers or logs (SECURITY>TNC-11 KANN): refused lines too
+        if not self._converse.node_cmd_ok(self._connection):
+            return                              # the engine told the user
+        word = text.split(' ', 1)[0]
+        if self._node_is_alias(prev, word):
+            self._conv_out("*** An alias works only outside the converse.\r")
+            return
+        cmd = self._node_resolve(prev, word)
+        if not cmd:
+            return
+        if cmd not in NODE_CMDS_OK and cmd not in NODE_CMDS_CONNECT:
+            self._node_log(prev, cmd, text, cmd_log.RES_DENIED)
+            self._conv_out(f"*** {cmd} is not possible from the converse.\r")
+            return
+        line = text.encode(enc, 'ignore') + b'\r'
+        if cmd in NODE_CMDS_CONNECT:
+            # KOORDINATION>TNC-36 (1): clean logout (channel and links see it), back to the node CLI, then C
+            self._leave_converse(logout=True, prompt=False)
+            if self._connection.cli is prev:
+                self._node_exec(prev, line)
+            return
+        self._node_run(prev, line)
+
+    @staticmethod
+    def _node_is_alias(prev, word: str) -> bool:
+        """ A command alias of the sysop or an own station by call/alias (KOORDINATION>TNC-36 (2)). Fail closed. """
+        try:
+            if prev._alias_word_wins(word):
+                return True
+            if cli_alias.expand(prev._alias_cfg(), prev.cli_name, cli_alias.norm_alias(word) or word):
+                return True
+            up = word.upper()
+            for st in prev._local_stations():
+                if up in (str(st.get('call', '')).upper(), str(st.get('alias', '')).upper()):
+                    return True
+            return False
+        except Exception as ex:
+            logger.error(f"Converse: ! alias check: {ex!r}")
+            return True
+
+    def _node_resolve(self, prev, word: str) -> str:
+        """ The command name as the node CLI resolves it (SECURITY>TNC-10 SOLL 1); '' = answered here
+            like the node CLI ('unknown', also for a command without the right, logged DENIED) """
+        up = word.upper()
+        hits = prev.resolve(up, prev.get_allowed_cmds())
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            self._node_log(prev, up, '', cmd_log.RES_AMBIGUOUS)
+            self._conv_out(f"*** Not unique: {' '.join(hits)}\r")
+            return ''
+        known = prev.resolve(up, list(prev._command_set))
+        if len(known) == 1:
+            self._node_log(prev, known[0], '', cmd_log.RES_DENIED)
+        else:
+            self._node_log(prev, up, '', cmd_log.RES_UNKNOWN)
+        self._conv_out(prev._unknown_cmd_text())
+        return ''
+
+    @staticmethod
+    def _node_log(prev, cmd: str, text: str, res: str):
+        prev._parameter = [w.encode(prev._encoding[0], 'ignore') for w in text.split()[1:]]
+        prev.log_via = 'converse'
+        try:
+            prev._log_cmd(cmd, res)
+        finally:
+            prev.log_via = ''
+            prev._parameter = []
+
+    @staticmethod
+    def _node_exec(prev, line: bytes):
+        """ The line through the normal input path of the node CLI (_find_cmd: rights, command log, audit) """
+        prev.log_via = 'converse'
+        try:
+            prev._exec_input(line)
+        finally:
+            prev.log_via = ''
+
+    def _node_run(self, prev, line: bytes):
+        """ Run in the node CLI and come back; the guard (SECURITY>TNC-10 (c)) logs the user out of the
+            converse if the command changed the state after all """
+        conn = self._connection
+        conn.cli = prev
+        prev.skip_prompt = True                 # no node prompt inside the converse
+        try:
+            self._node_exec(prev, line)
+        finally:
+            prev.skip_prompt = False
+            changed = (conn.cli is not prev or self._prev_cli is not prev
+                       or prev.state_index != 1 or prev._crone_state_index == 100)
+            if not changed:
+                conn.cli = self
+        if changed:
+            logger.error(f"Converse: ! command changed the CLI state of {getattr(conn, 'to_call_str', '?')}, "
+                         f"user logged out of the converse")
+            if conn.cli is prev and self._prev_cli is prev:
+                self._leave_converse(logout=True, prompt=False)     # clean logout, the node CLI stays
+            else:
+                self._left = True               # another CLI took over: out of the converse, send nothing
+                self._remove_fm_converse()
 
     def _get_lines(self, data: bytes):
         """ Complete input lines (CR, LF or CRLF); keeps the rest until the next frame.
@@ -259,7 +406,7 @@ class ConverseStationCLI(ConverseCLI):
         self.change_cli_state(5)
         self._crone_state_index = 100               # Quit State: disconnect once everything is sent
 
-    def _leave_converse(self, logout=True):
+    def _leave_converse(self, logout=True, prompt=True):
         """ /quit, /bye, the last /leave, a refused login: end the connection """
         self._port_handler.connection_manager.update_conn_history(self._connection, disco=True, inter_connect=True)
         if logout:

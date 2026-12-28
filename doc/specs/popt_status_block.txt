@@ -1,8 +1,10 @@
-POPT-STATUS/1 - machine readable block of the PoPT monthly status report
-==========================================================================
+POPT-STATUS/1 - machine readable block of the PoPT status report (monthly or weekly)
+====================================================================================
 
-PoPT can put a monthly status report into its own BBS as a bulletin (Settings > Notifications > Monthly
-report, off by default). The text part is for people. At its very end stands this block, for programs:
+PoPT can put a status report into its own BBS as a bulletin (Settings > Notifications > Monthly report, off
+by default): monthly, or weekly with the interval 'weekly' (PRIO 129 e). Without a distributor it stays in
+the own BBS; with a distributor (notify.status_report.dist, asked before) it goes out over the normal
+bulletin forward. "In the month" below means "in the report period" for a weekly report. The text part is for people. At its very end stands this block, for programs:
 other PoPT stations (evaluator: stage 2) and any other software. Reading it needs no library.
 Code: core/notify/status_block.py (build_block, parse_block).
 
@@ -52,7 +54,8 @@ Code: core/notify/status_block.py (build_block, parse_block).
   call         station call
   bbs          hierarchical address of the own BBS (may be empty)
   sw           PoPT/<version>
-  period       report month, YYYY-MM (local calendar month of the station)
+  period       report month, YYYY-MM (local calendar month of the station), or with the weekly report
+               (2.127.x, PRIO 129 e) the ISO week YYYY-Www (Monday to Sunday, e.g. 2026-W53)
   gen          time the report was made, YYYY-MM-DDTHH:MMZ
   up_pct       share of the month PoPT was running, percent
   up_down_s    sum of the downtime in the month, seconds (never points in time)
@@ -71,10 +74,18 @@ Code: core/notify/status_block.py (build_block, parse_block).
   nr.nodes     number of known NET/ROM nodes (at the time of 'gen')
   nr.nb.<i>    NET/ROM neighbour: call, quality (as in the status beacon)
   nr.rt.<i>    best route: node call, alias, neighbour call, quality (transport time, 10 ms; lower is better)
+  fr.<i>       forward route of the BBS (2.127.x, PRIO 129 b): target, tkind, via, hops, n30.
+               target: a BBS call (tkind B) or an H region (tkind R, A-Z 0-9 # and '.', up to 30 characters);
+               via: the own forward partner the mails come over; hops: median of the BBS hops;
+               n30: stored paths on this way seen in the last 30 days (at least 2, else no row).
+               A BBS target only when it is shown to be a BBS (forward partner or hop of an R: line); BBS
+               without a row of their own are counted under their region. Old readers ignore the key.
   lines        number of lines from 'fmt' up to the line before 'lines'
   crc          CRC-32 (zlib, 8 hex digits, upper case) over the normalized lines from 'fmt' to 'lines'
 
-Not more than 16 port (and 16 tx), 16 bbs.fwd, 16 nr.nb and 20 nr.rt lines.
+Not more than 16 port (and 16 tx), 16 bbs.fwd, 16 nr.nb, 20 nr.rt and 16 fr lines.
+The builder never writes a block over the reader limits (4 KB, 120 lines, section 4): it drops fr rows first,
+then nr.rt rows, and leaves the block out if it still does not fit.
 
 
 3. Checksum
@@ -108,6 +119,8 @@ before 'crc'); readers of version 1 ignore unknown keys.
 
 Never in the block or in the text part: IP addresses, host names, ports of IP services, which IP services
 run, error texts, points in time of outages, versions other than PoPT, user rights, passwords, tokens,
-keys, calls of users (MH, logins), mail contents and subjects, security numbers, positions. Before the
+keys, calls of users (MH, logins), mail contents and subjects, security numbers, positions.
+Forward routes (fr) carry calls of BBS and forward partners and H regions only, never calls of users, BIDs,
+points in time or the stations in the middle of a path. Before the
 report is handed to the BBS the whole text is checked for IP addresses once more; if the block would
 contain one, the block is left out and a warning is logged.

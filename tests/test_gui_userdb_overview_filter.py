@@ -67,7 +67,8 @@ class WindowTest(TmpDataDirMixin, unittest.TestCase):
         from gui.UserDB.guiUserDBoverview import UserDBtreeview
         win = UserDBtreeview(self.rw)
         self.addCleanup(lambda: (win._map_widget.destroy(), tk.Toplevel.destroy(win)))
-        return win
+        from userdb_facade_bench import map_now
+        return map_now(win)         # R75 TW-P147-7: the markers come after the first picture
 
     def _calls(self, win):
         return [win._tree.item(i)['values'][0] for i in win._tree.get_children()]
@@ -97,6 +98,8 @@ class WindowTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual('10 of 30 shown', win._map_shown_var.get())
             win._map_max_var.set('100')
             win._map_max_changed()
+            from userdb_facade_bench import map_now
+            map_now(win)
             store.assert_called_once_with(self.rw, 'gui_main_parm', {ovm.MAP_MAX_KEY: 100})
         self.assertEqual(30, len(win._markers))
         self.assertEqual('', win._map_shown_var.get())                  # nothing cut: no hint

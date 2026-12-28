@@ -56,6 +56,22 @@ share_upload_total_kb whole quarantine, 1..MAX_SIZE_KB
 share_private_enabled private files (PRIO 109): FS shows a station the files of data/ft_share_private/<CALL>/ as
                     PRIVAT/ - only after the SYS login with a proven call, never over YAPP RI; the sysop fills the
                     folders (FS RELEASE <call> <file> TO <target>). Private is not confidential. Off by default
+ftp_anon_enabled    PRIO 145 FTP over the NET/ROM IP (ax25/ax25_ft/ftp, doc/protokolle/ftp_ipoax25.md): anonymous
+                    (USER anonymous / ftp) may read the file area, nothing else. Off by default; the server switch
+                    and port are routing['ip']['servers']['ftp']
+ftp_plain_enabled   F1: the telnet password in plain text as an FTP login besides the one-time codes. Off by default;
+                    the password goes readable over radio - a warning when it is switched on, an audit line, the brake
+ftp_lan_enabled     F5: FTP also on the home network (ax25/ax25_ft/ftp/ftp_lan.py): own switch, off by default; only
+                    sources in the private nets, the same login. ftp_lan_bind: an IPv4 address of this computer
+                    (127.0.0.1 by default), ftp_lan_port: 1024..65533 (0 = none); data ports are port + 1, + 2.
+                    Bind and port stay local (import), the switch is never switched on by an import
+ftp_dele_enabled    F6: DELE of own uploads in /UPLOAD/ (at most 20 per session). On by default
+ftp_idle_s          idle time of an FTP session, 120..3600 s (radio: never shorter)
+ftp_pasv_ports      the passive data ports (1024..65535, at most 4); empty: control port + 1 and + 2
+ftp_call_kb_per_hour  KB one logged-in call may fetch per hour over FTP (airtime)
+ftp_anon_kb_per_hour  KB all anonymous FTP sessions together may fetch per hour
+ftp_call_up_kb_per_hour  KB one call may upload per hour over FTP (counted into the total too)
+ftp_total_kb_per_hour KB the FTP server sends per hour in all
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -132,6 +148,7 @@ SHARE_MAX_KB = 8 * 1024             # file area: largest file ever sent (8 MiB, 
 PB_MAX_SIZE_KB = 16 * 1024 - 1     # PACSAT: 24-bit offsets, files below 16 MiB
 PB_MAX_PORT = 9                     # cfg.constant.MAX_PORTS - 1 (not imported here: ft_cfg stays light; a test checks)
 PB_MAX_PORTS = 10                   # entries of pb_rx_ports
+FTP_PASV_MAX = 4                    # PRIO 145: passive data ports of the FTP server
 PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
 PB_MAX_DEST = 32                    # entries of pb_req_dest
 PB_MAX_PATH = 2                     # digipeaters of pb_tx_path
@@ -193,6 +210,13 @@ RANGES = {
     'share_upload_max_file_kb': (1, MAX_SIZE_KB),
     'share_upload_call_kb': (1, MAX_SIZE_KB),
     'share_upload_total_kb': (1, MAX_SIZE_KB),
+    # PRIO 145 FTP over the NET/ROM IP
+    'ftp_idle_s': (120, 3600),
+    'ftp_lan_port': (0, 65533),       # 0 = none; 1..1023 are refused (normalize: 0)
+    'ftp_call_kb_per_hour': (1, MAX_SIZE_KB),
+    'ftp_anon_kb_per_hour': (1, MAX_SIZE_KB),
+    'ftp_call_up_kb_per_hour': (1, MAX_SIZE_KB),
+    'ftp_total_kb_per_hour': (1, MAX_SIZE_KB),
     # PACSAT broadcast reception (doc/protokolle/PACSAT_BROADCAST.md, stage 1)
     'pb_rx_max_size_kb': (1, PB_MAX_SIZE_KB),
     'pb_rx_max_active': (1, 256),
@@ -256,6 +280,18 @@ def getNew_ft_cfg() -> dict:
         share_upload_max_file_kb=1024,
         share_upload_call_kb=4096,
         share_upload_total_kb=32768,
+        ftp_anon_enabled=False,     # PRIO 145: FTP over the NET/ROM IP, anonymous read only
+        ftp_plain_enabled=False,    # F1: telnet password in plain text over radio
+        ftp_dele_enabled=True,      # F6: DELE of own uploads
+        ftp_lan_enabled=False,      # F5: the home network way
+        ftp_lan_bind='127.0.0.1',
+        ftp_lan_port=0,
+        ftp_idle_s=300,
+        ftp_pasv_ports=[],
+        ftp_call_kb_per_hour=256,   # 1200 Bd: about an hour of airtime
+        ftp_anon_kb_per_hour=64,
+        ftp_call_up_kb_per_hour=128,   # uploads of one call (PLAN-PROTOKOLL S7), in the total too
+        ftp_total_kb_per_hour=512,
         comp_allow_peer=True,       # the peer may switch COMP on (like WinSTOP); per station: UserDB comp_peer
         comp_family='sp',           # COMP without a name: 'sp' (//COMP) or 'top' (#HUF#)
         # PACSAT broadcast reception (stage 1): all off, no port
@@ -361,6 +397,14 @@ def didadit_link_cfg(cfg: dict, port_cfg=None) -> tuple:
     return blocksize, timeout_s
 
 
+def _ipv4(value, default: str) -> str:
+    import ipaddress
+    try:
+        return str(ipaddress.IPv4Address(str(value).strip()))
+    except (ValueError, TypeError):
+        return default
+
+
 def normalize_ft_cfg(raw) -> dict:
     """ a valid copy of raw; never raises """
     default = getNew_ft_cfg()
@@ -403,6 +447,18 @@ def normalize_ft_cfg(raw) -> dict:
         if isinstance(raw.get('share_private_enabled'), bool) else default['share_private_enabled']
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
+    ret['ftp_anon_enabled'] = raw.get('ftp_anon_enabled') is True
+    ret['ftp_plain_enabled'] = raw.get('ftp_plain_enabled') is True
+    ret['ftp_dele_enabled'] = raw.get('ftp_dele_enabled', True) is not False
+    ret['ftp_lan_enabled'] = raw.get('ftp_lan_enabled') is True
+    ret['ftp_lan_bind'] = _ipv4(raw.get('ftp_lan_bind'), default['ftp_lan_bind'])
+    lan_port = raw.get('ftp_lan_port', 0)
+    ret['ftp_lan_port'] = (lan_port if isinstance(lan_port, int) and not isinstance(lan_port, bool)
+                           and 1024 <= lan_port <= 65533 else 0)
+    for key in ('ftp_idle_s', 'ftp_call_kb_per_hour', 'ftp_anon_kb_per_hour', 'ftp_call_up_kb_per_hour',
+                'ftp_total_kb_per_hour'):
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
+    ret['ftp_pasv_ports'] = _int_list(raw.get('ftp_pasv_ports'), 1024, 65535, FTP_PASV_MAX)
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])
     for key in ('didadit_timeout_ip_s', 'didadit_blocksize', 'didadit_blocksize_ip', 'didadit_resume_back'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])

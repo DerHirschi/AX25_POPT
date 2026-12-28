@@ -5,6 +5,8 @@ S2 (Fern-GUI, security review S4/S5): no secret crosses the facade.
                                                     IP address or a host name
     redact(value)                                   copy with the values of secret and address keys replaced by
                                                     '***' (audit)
+    redact_secrets(value)                           only secrets and key material '***' (cfg.get of an admin on a
+                                                    safe transport without reveal, WEB>CORE-20)
     redact_result(value)                            the same for what goes out to a network client (results of
                                                     commands and queries, SECURITY>KOORDINATION-421), but a
                                                     bool or None under such a key stays: a state, no secret
@@ -138,10 +140,25 @@ def redact_result(value):
     return value
 
 
+def redact_secrets(value):
+    """ WEB>CORE-20 (cfg.get for an admin on a safe transport without reveal): only the secrets and key material
+    '***' (SECRET_KEY, KEY_MATERIAL, NEVER_READ), the addresses stay; a bool or None stays (a state) """
+    if isinstance(value, dict) or hasattr(value, 'items'):
+        return {k: (v if v is None or isinstance(v, bool) else REDACTED)
+                if isinstance(k, str) and (SECRET_KEY.search(k) or KEY_MATERIAL.search(k) or NEVER_READ.search(k))
+                else redact_secrets(v)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_secrets(v) for v in value]
+    return value
+
+
 # Never readable, also not for a remote admin with secret_read (SKIZZE_FERN_ADMIN_TRANSPORT §4, N173): hashes and key
 # material - the local GUI does not show them either; the PRP hash is itself the access (N169). Set, renew, remove:
 # allowed by their own commands. Only a key the redact masks counts (SECRET_KEY / ADDR_KEY first).
-NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key)($|[_\-.])')
+# P145 F3 (KOORDINATION): code_secret - the FTP one-time code secret (UserDB ftp_code_secret)
+NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key'
+                        r'|code_?secret)($|[_\-.])')
 
 
 def _masked_key(k, v) -> bool:

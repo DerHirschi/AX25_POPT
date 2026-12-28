@@ -10,6 +10,7 @@ Never raises: a refused command or query is logged (throttled) and answered with
 not take it. Tk-free.
 """
 import logging
+import threading
 import time
 import weakref
 
@@ -27,6 +28,8 @@ def transport(fnc, name: str, /, *args, **kwargs):
     """ fnc(*args, **kwargs) of a client; a transport error becomes the client's refusal CommandRefused(no
     connection), which every caller of a client already handles (None / 0, logged throttled). A local client has
     no connection to lose: its OSError (a file of a query handler) keeps its own text (GUI-2 NIT 1) """
+    if getattr(fnc, '__name__', '') in COMMAND_WAYS:
+        _forget_queries(getattr(fnc, '__self__', None))     # TB-FG: a command may change what a query answers
     try:
         return fnc(*args, **kwargs)
     except TRANSPORT_ERRORS as ex:
@@ -225,6 +228,9 @@ def _core_call_try(owner, name: str, args: dict, retry=None, cancel=None) -> tup
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
         return 0, NO_CONNECTION
+    refused = command_refused_before(client, name)
+    if refused:
+        return 0, refused               # PRIO 137: not offered to this login - not sent (no round trip, no audit)
     if name in FIRE_AND_FORGET:
         ticket = _fire_and_forget(owner, client, name, args)
         if ticket is not None:
@@ -238,6 +244,7 @@ def _core_call_try(owner, name: str, args: dict, retry=None, cancel=None) -> tup
                 return STEP_UP_PENDING, ''
             if retry is None:
                 ask_step_up(owner)      # the password again; the caller says the command was refused
+        note_command_refused(client, name, ex)
         log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
         return 0, str(ex) or NO_CONNECTION
     return job, '' if job else NO_CONNECTION
@@ -557,6 +564,139 @@ def core_query(owner, name: str, /, **args):
     return core_query_why(owner, name, **args)[0]
 
 
+# ------------------------------------------------------------------ R75 TB-FG-1 (DEV-TestBBS, remote GUI, slow link)
+# A window read the same query again and again in the Tk thread (its tasker, a second open): each one a round trip.
+# In the remote GUI's Tk thread a query read before answers at once from what came last: younger than QUERY_FRESH_S
+# as it is, older with ONE query_async per (name, args) behind it - the next read has the new one. The FIRST read of
+# a query still waits as before (a window that reads once at its start would stay empty); only the window itself
+# can open with 'loading ...' there (per window, the owners). Every command the GUI sends forgets the kept answers:
+# a read after a write never shows the value from before it. Locally and in other threads: as before.
+QUERY_FRESH_S = 2.0
+QUERY_PENDING_MAX_S = 15.0      # a fetch without its answer - or a failed one (no hammering) - waits this long
+REFRESH_MAX = 2                 # WEB>GUI-2-16: refreshes in flight at once - below async_gate.KEEP_FREE (the places
+                                # the gate leaves to direct query_async callers); the rest waits for a later read
+QUERIES_KEPT_MAX = 256          # (name, args) kept per login; beyond it the oldest go (paging, filters, calls)
+COMMAND_WAYS = ('call', 'call_async')
+
+
+def _forget_queries(client):
+    if client is not None:
+        client.__dict__.pop('_gui_queries', None)
+
+
+def _marked(client) -> bool:
+    """ SECURITY>GUI-2-23/24, WEB>GUI-2-14: only an answer the client marked as no secret is kept - the mark comes
+        WITH the answer (query_marked -> (value, secret), query_async(marked=True) -> done(ok, error, (value,
+        secret))), never as a field of the client (a query and a query_async's done could cross). A client without
+        query_marked keeps nothing (fail-closed): a kept plain answer would pass the core's P137 check (step-up,
+        transport, role) on its next read """
+    return callable(getattr(client, 'query_marked', None))
+
+
+def _plain(result):
+    """ (value, True) when the marked result says no secret; otherwise (value or None, False) """
+    if isinstance(result, tuple) and len(result) == 2:
+        return result[0], result[1] is False
+    return result, False
+
+
+def _queries_of(client) -> dict:
+    """ the kept answers of THIS login of the client: a new generation (lost, reconnect, resume) forgets them """
+    gen = getattr(client, '_gen', None)
+    if client.__dict__.get('_gui_queries_gen', gen) != gen:
+        client.__dict__.pop('_gui_queries', None)
+    client.__dict__['_gui_queries_gen'] = gen
+    return client.__dict__.setdefault('_gui_queries', {})
+
+
+def _query_kept(owner, client, name: str, args: dict):
+    """ the kept answer of a query in the remote GUI's Tk thread ((True, value)), a fetch behind an old one; (False,
+        None): read it the old way (first read, locally, another thread) """
+    if not remote(owner) or threading.current_thread() is not threading.main_thread():
+        return False, None
+    from gui.guiMain.ui_query_cache import args_key
+    kept = _queries_of(client)
+    key = (name, args_key(args))
+    hit = kept.get(key)
+    if hit is None:
+        return False, None
+    now = time.monotonic()
+    stamp, value, sent = hit
+    if now - stamp < QUERY_FRESH_S or (sent and now - sent < QUERY_PENDING_MAX_S):
+        return True, value
+
+    def done(ok, _error, result):
+        mine = client.__dict__.get('_gui_queries')
+        entry = mine.get(key) if mine is not None else None
+        if entry is None:
+            return              # forgotten meanwhile (a command, a new login): the next read asks again
+        if not ok:
+            # WEB>GUI-2-12 SOLL 1: a failed fetch keeps its 'sent' - asked again only after QUERY_PENDING_MAX_S, not
+            # in every tasker round of a core that refuses (429, QueryRefused)
+            mine[key] = (entry[0], entry[1], time.monotonic())
+            return
+        answer, plain = _plain(result)
+        if not plain:
+            mine.pop(key, None)     # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
+            return
+        mine[key] = (time.monotonic(), answer, 0.0)
+    flying = client.__dict__.setdefault('_gui_refreshing', {})
+    for k in [k for k, t in flying.items() if now - t >= QUERY_PENDING_MAX_S]:
+        del flying[k]           # a done that never came (lost): no longer counted
+    if len(flying) >= REFRESH_MAX:
+        return True, value      # the old answer; this one is refreshed at a later read
+    kept[key] = (stamp, value, now)
+    flying[key] = now
+    done = _counted(client, key, done)
+    if _refresh_marked(owner, client, name, args, done) <= 0:
+        flying.pop(key, None)
+        kept[key] = (stamp, value, 0.0)
+        return False, None      # no asynchronous path: the old way
+    return True, value
+
+
+def _counted(client, key, done):
+    def counted(ok, error, result):
+        mine = client.__dict__.get('_gui_refreshing')
+        if mine is not None:
+            mine.pop(key, None)
+        done(ok, error, result)
+    return counted
+
+
+def _refresh_marked(owner, client, name: str, args: dict, done) -> int:
+    """ the refresh of a kept answer: query_async(marked=True) straight to the client (the gate of core_query_async
+        knows no mark); one per key, a refusal waits QUERY_PENDING_MAX_S (done(False)) - the ticket, 0: not sent """
+    fnc = getattr(client, 'query_async', None)
+    if not callable(fnc):
+        return 0
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner), marked=True) or 0)
+    except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection), the client's limit, an old client
+        log_throttled(logger, logging.WARNING, ('ui_query_refresh', name), f'GUI: query refresh {name!r}: {ex}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+    return ticket
+
+
+def _keeps(owner, client) -> bool:
+    """ answers are kept here: the remote GUI's Tk thread, a client that marks its answers """
+    return remote(owner) and threading.current_thread() is threading.main_thread() and _marked(client)
+
+
+def _query_keep(owner, client, name: str, args: dict, value):
+    if _keeps(owner, client):
+        from gui.guiMain.ui_query_cache import args_key
+        kept = _queries_of(client)
+        key = (name, args_key(args))
+        kept.pop(key, None)
+        kept[key] = (time.monotonic(), value, 0.0)
+        while len(kept) > QUERIES_KEPT_MAX:     # WEB>GUI-2-12 SOLL 2: the oldest first (dict keeps the order)
+            kept.pop(next(iter(kept)))
+
+
 def core_query_why(owner, name: str, /, **args) -> tuple:
     """ core_query and why there is no answer: (value, '') or (None, reason) - NO_CONNECTION without a client,
     else the core's text (PRIO 108: a refused channel 'channel not readable' is not asked again each round) """
@@ -570,11 +710,19 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
                       f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
         return None, 'slow query'
+    took, value = _query_kept(owner, client, name, args)
+    if took:
+        return value, ''
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        return transport(client.query, name, name, **args), ''
+        if not _keeps(owner, client):
+            return transport(client.query, name, name, **args), ''
+        value, plain = _plain(transport(client.query_marked, name, name, **args))
+        if plain:               # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
+            _query_keep(owner, client, name, args, value)
+        return value, ''
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
             local_only_refused(client).add(name)
@@ -670,7 +818,31 @@ def local_only_refused(client) -> set:
     return client.__dict__.setdefault('_gui_local_only', set())
 
 
-PER_LOGIN = ('_gui_local_only', '_gui_snapshots')
+CORE_ONLY = "only at the core's computer"     # net_admin.CORE_ONLY_TEXT: refused to every network client
+
+
+def command_refused_before(client, name: str) -> str:
+    """ PRIO 137: '' when the command name may go to the core, else why not - a remote GUI does not send a command
+    its login does not offer (NetClient.command_names, the core's commands.names_for; this process has only the base
+    commands in its own table) or one refused as local / core only before in this login. A clock-driven caller
+    (notify.popup_take each second) then costs neither a round trip nor an audit line at the core """
+    if name in getattr(client, '__dict__', {}).get('_gui_cmd_refused', ()):
+        return LOCAL_ONLY
+    names = getattr(client, 'command_names', None)
+    if isinstance(names, frozenset) and name not in names:
+        return LOCAL_ONLY
+    return ''
+
+
+def note_command_refused(client, name: str, why) -> None:
+    """ PRIO 137: a refusal as local / core only is kept for the login (not asked again, forget_login drops it) """
+    text = str(why)
+    if (LOCAL_ONLY in text or CORE_ONLY in text) and hasattr(client, '__dict__'):
+        client.__dict__.setdefault('_gui_cmd_refused', set()).add(name)
+
+
+PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries',
+             '_gui_queries_gen', '_gui_refreshing')
 
 
 def forget_login(client):
@@ -697,11 +869,44 @@ def snapshot(owner, name: str):
     hit = cache.get(name)
     if hit is not None and version and hit[0] == version:
         return hit[1]
+    if _snapshot_later(owner, client, name, version, cache, hit):
+        return hit[1] if hit is not None else None
     value = core_query(owner, name)
     if value is None and hit is not None:
         return hit[1]                   # refused (rate) or no answer: the last one is better than nothing
     cache[name] = (version, value)
     return value
+
+
+SNAP_PENDING_MAX_S = 15.0     # TB-FG: a snapshot fetch without its answer this long: its done got lost, ask again
+
+
+def _snapshot_later(owner, client, name: str, version: int, cache: dict, hit) -> bool:
+    """ R75 TB-FG-2/4 (DEV-TestBBS, remote GUI behind a slow link): in the remote GUI's Tk thread a snapshot never
+        waits for the network - the held value stays (None the first time) and ONE query_async per name fetches
+        the new one, its answer is taken with the version asked for. Snapshots are read in every tasker round, so
+        the window shows it in the next round. Before, every changed or unknown version (core_state has none, a
+        new login has none yet, aprs.state changes every round) was a round trip in the Tk thread: the whole GUI
+        stood 10.6 s while the link stalled, 1-3.6 s after each new login. False: the old way (locally, another
+        thread, or no asynchronous path - stand-ins of tests) """
+    if not remote(owner) or threading.current_thread() is not threading.main_thread():
+        return False
+    pending = client.__dict__.setdefault('_gui_snap_pending', {})
+    now = time.monotonic()
+    sent = pending.get(name)
+    if sent is not None and now - sent < SNAP_PENDING_MAX_S:
+        return True                 # its answer is on the way
+    asked = version
+
+    def done(ok, _error, value):
+        pending.pop(name, None)
+        if ok:
+            cache[name] = (asked, value)
+    pending[name] = now
+    if core_query_async(owner, name, done) > 0:
+        return True
+    pending.pop(name, None)
+    return False
 
 
 def held_snapshot(owner, name: str):
@@ -725,6 +930,23 @@ def channel_row(owner, ch_id: int):
     if not ch_id:
         return None
     return core_query(owner, 'channel', ch_id=int(ch_id))
+
+
+def conn_ref(owner, ch_id: int) -> dict:
+    """ P151: uid / gen of the connection on ch_id as the snapshot 'channels' has it, the arguments of
+    chan.send / chan.disconnect; {} without connection (the core then takes the one on the channel) """
+    row = channel_snap(owner, ch_id) or {}
+    out = {}
+    uid = str(row.get('uid') or '')
+    if uid:
+        out['uid'] = uid
+    try:
+        gen = int(row.get('gen') or 0)
+    except (TypeError, ValueError):
+        gen = 0
+    if gen > 0:
+        out['gen'] = gen
+    return out
 
 
 def _row_of(rows, ch_id):

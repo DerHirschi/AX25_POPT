@@ -369,7 +369,35 @@ def _check_remote_gui(web_cfg) -> list:
     return []
 
 
-def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
+def host_dev_routes(dev: str, path: str = '/proc/net/route'):
+    """ FILETRANSFER>CORE-5 3: the number of IPv4 routes of the host over dev (Linux), None when not known. Only
+    reads """
+    try:
+        with open(path, encoding='ascii') as f:
+            lines = f.read().splitlines()[1:]
+    except OSError:
+        return None
+    return sum(1 for line in lines if line.split('\t', 1)[0].strip() == str(dev))
+
+
+def _check_kernel_route(cfg, dev_routes=None) -> list:
+    """ FILETRANSFER>CORE-5 3 (ftp_ipoax25.md §13.1): the kernel interface on but the host has no route into the
+    radio net over it - the PoPT FTP client (a host socket) cannot reach a station there. dev_routes(dev) -> int or
+    None (not known: nothing said) """
+    kernel = cfg['kernel']
+    if not kernel['enabled'] or not kernel['ip'] or not callable(dev_routes):
+        return []
+    try:
+        n = dev_routes(kernel['dev'])
+    except Exception:       # noqa: BLE001 - not known: nothing is said
+        return []
+    if n is None or n > 0:
+        return []
+    # only the device name in the text, never an address (§5)
+    return [Finding(LEVEL_INFO, 'wz_ck_nrip_no_route', (kernel['dev'], kernel['dev']), '', 'routing')]
+
+
+def _check_netrom_ip(ip_cfg, ip_forward=None, dev_routes=None) -> list:
     """ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §5): a server switched on for the NET/ROM IP that cannot
     work or opens too much - the kernel interface off or without its address, the host side not /32, no net a sender
     may come from, an allowed net wider than /8. IP forwarding of the host on (the LAN behind it): already with the
@@ -385,6 +413,7 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
     if ip_forward is True and (on or kernel['enabled']):
         # also without a server: KERNELIF routes into the host, its forwarding opens the LAN (SECURITY>CORE-79 3)
         out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_forward', (), '', 'routing'))
+    out += _check_kernel_route(cfg, dev_routes)
     if not on:
         return out
     names = ', '.join(on)
@@ -833,7 +862,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
                 pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
                 mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
                 gpio_has_read=None, ext_cfg=None, shell_pairs=None, notify_cfg=None, ft_private=None,
-                pacsat=None, operators=None) -> list:
+                pacsat=None, operators=None, kernel_routes=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -904,7 +933,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
         out.append(Finding(LEVEL_INFO, 'wz_ck_pacsat_off', (), FIX_FILES, 'ft'))
     out += _check_pacsat(ft, ports, pb_out_files)
     out += _check_remote_gui(web_cfg)
-    out += _check_netrom_ip(ip_cfg, ip_forward)
+    out += _check_netrom_ip(ip_cfg, ip_forward, kernel_routes)
     out += _check_mqtt(mqtt_cfg, mqtt_paho)
     out += _check_remote_gpio(prp_cfg, gpio_cfg, gpio_pairs, gpio_has_read, calls)
     out += _check_rx_quality(ports, ext_cfg)
@@ -986,4 +1015,5 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=N
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
                        pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
-                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private, pacsat, operators)
+                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private, pacsat, operators,
+                       host_dev_routes if kernel_on else None)

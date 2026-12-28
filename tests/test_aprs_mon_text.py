@@ -50,6 +50,8 @@ class TestQueue(unittest.TestCase):
         self.q.add([pk('MD2AAA'), pk('MD3AAA')])
         self.assertEqual(len(self.core.sent), 1)                # the second waits for the first answer
         self.core.answer()
+        self.assertEqual(len(self.core.sent), 1)                # R77: the next batch from the tasker, not the answer
+        self.q.retry()
         self.assertEqual(len(self.core.sent), 2)
         self.core.answer()
         self.assertEqual(self.shown, ['MD1AAA', 'MD2AAA', 'MD3AAA'])
@@ -59,6 +61,7 @@ class TestQueue(unittest.TestCase):
         self.q.add([pk('MD1A%03d' % n) for n in range(mon_text.BATCH_MAX + 5)])
         self.assertEqual(len(self.core.sent[0]), mon_text.BATCH_MAX)
         self.core.answer()
+        self.q.retry()
         self.assertEqual(len(self.core.sent[1]), 5)
 
     def test_reset_drops_the_old_answer(self):
@@ -74,6 +77,7 @@ class TestQueue(unittest.TestCase):
         self.q.add([pk('MD1AAA')])
         self.q.add([pk('MD2AAA')])
         self.core.answer(ok=False)
+        self.q.retry()
         self.core.answer()
         self.assertEqual(self.shown, ['MD2AAA'])
 

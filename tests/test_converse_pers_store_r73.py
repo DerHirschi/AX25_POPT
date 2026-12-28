@@ -54,7 +54,7 @@ class TestLocalUser(Base):
         eng = self.restart(eng)
         u = User(eng, 'MD2ABC')
         text = u.out()
-        self.assertIn('Hello, Ali in MD-Stadt, 2 m', text)
+        self.assertIn('set.\rAli in MD-Stadt, 2 m\r***\r', text)        # TNN form (R75 interop F4)
         self.assertEqual(eng.find_login('md2abc').nick, 'Ali')
         self.assertEqual(self.file()['local']['md2abc']['pers'], 'Ali in MD-Stadt, 2 m')
 
@@ -116,7 +116,7 @@ class TestFromTheNet(Base):
         self.assertEqual(a.pers_store.net('md5xyz', 'md2bbb'), ('Zed', 'far away text'))
         self.assertEqual(t0, self.clock.t)
         here = User(a, 'MD5XYZ')                                            # the user comes here later
-        self.assertIn('Hello, far away text', here.out())
+        self.assertIn('set.\rfar away text\r***\r', here.out())
 
     def test_update_and_delete_from_the_net(self):
         far = User(self.b, 'MD5XYZ')
@@ -144,7 +144,7 @@ class TestFromTheNet(Base):
         self.b.logout(far)                                                  # one login per name in the net
         self.net.pump()
         again = User(self.a, 'MD5XYZ')
-        self.assertIn('Hello, my own', again.out())
+        self.assertIn('set.\rmy own\r***\r', again.out())
 
     def test_net_flood_never_pushes_a_local_entry_out(self):
         store = ps.PersStore(clock=self.clock, local_max=2, net_max=3)

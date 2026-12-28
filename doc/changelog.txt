@@ -1,6 +1,41 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS-Monitor: Das Fenster zeigt die ersten Pakete sofort und lädt den Rest des RX-Puffers und der Stationstabellen
+  im Hintergrund nach, ohne die Oberfläche zu blockieren. Ein Filterwechsel baut die Anzeige aus der Kopie im
+  Fenster neu auf, statt den Puffer erneut beim Kern abzufragen.
+- Statusbericht wahlweise wöchentlich (Einstellungen › Benachrichtigungen › Monatsbericht › Intervall, ab Werk
+  monatlich): montags ab 03:00 für die Vorwoche (ISO-Woche), BID PW<JJ><WW><Call>, Text mit den ersten 5 Zeilen
+  je Tabelle. Der Maschinenblock nennt neu die Forward-Wege der BBS (fr.<i>: Ziel-BBS oder Region, Partner,
+  Hops, Anzahl) und bleibt immer in den Lesergrenzen (4 KB, 120 Zeilen): erst fallen fr-, dann nr.rt-Zeilen.
+- FTP über IP über AX.25 / NET/ROM (PRIO 145, Phase 1, ab Werk aus): Ein schlanker FTP-Server bietet den
+  Dateibereich über die NET/ROM-IP an, als zweiter Listener wie Telnet und POP3. Ins Passwort-Feld kommt nur ein
+  Einmal-Code aus einer Authenticator-App (RFC 6238); jeder Code gilt einmal, falsche Versuche bremsen. Nach dem
+  Login gibt es PRIVAT/ des eigenen Rufzeichens und UPLOAD/ (Hochladen in die Quarantäne, eigene Uploads löschen).
+  Anonym nur lesend und nur mit eigenem Schalter. Nur passiv, Grenzen je Stunde gegen zu viel Luftzeit, Fortsetzen
+  mit REST. Kein Sysop-Login über Funk. Erreichbar erst, wenn Kern und UserDB ihren Teil haben.
+  Nach der Protokoll-Prüfung: Benutzte Codes überstehen einen Neustart. Die Bremse zählt je Absender, damit ein
+  Mithörer niemanden aussperren kann. Eine fremde Datenverbindung bricht die Übertragung ab und wird gemeldet.
+  Größere Dateien als das Stundenbudget kommen in Teilen (REST in der nächsten Stunde). Hochladen hat ein eigenes
+  Stundenbudget. Der Status zeigt die Serverzeit in UTC und warnt bei nicht gestellter Uhr.
+- FTP nach den Nutzerentscheiden: drei Wege (IP über AX.25, NET/ROM-IP, Heimnetz), jeder mit eigenem Schalter,
+  ab Werk aus. Das Heimnetz nimmt nur Absender aus privaten Netzen. Alle Listener stehen im Security Center.
+  Neu ist eine Klartext-Option mit dem Telnet-Passwort für Stationen ohne gestellte Uhr: ab Werk aus, mit Warnung
+  beim Einschalten und Audit-Zeile. Eigene Uploads löschen hat einen Schalter und höchstens 20 je Sitzung. Die
+  Begrüßung zeigt die Serverzeit in UTC und sagt klar, dass PRIVAT nicht vertraulich ist.
+- PoPT-FTP-Client über die NET/ROM-IP (PRIO 148): Der Server bietet dem PoPT-Client eine Anmeldung
+  per Challenge an. Es wird nichts getippt, und eine mitgehörte Antwort nützt niemandem. Der Client kann
+  Liste, Holen mit Fortsetzen (auch über die Stundengrenze des Servers), Hochladen in die Quarantäne und
+  Abbrechen.
+  Im Reiter „Aktiv“ des FT-Managers öffnet „FTP-Client …“ ein eigenes Fenster, in dem die Gegenstellen mit
+  ihren Schlüsseln verwaltet werden. Das Verwalten geht nur am Kern-Rechner.
+  Benutzer und Passwort für einen fremden Server gehen nur im Heimnetz hinaus, nie über Funk; von der Fern-GUI
+  aus nur über TLS. Downloads landen im FT-Empfangsordner und halten dessen Größen- und Plattengrenzen ein. Von
+  der Fern-GUI wird nur aus dem FT-Sendeordner hochgeladen.
+  Andere Befehle während einer Übertragung beantwortet der Server danach, statt sie zu verwerfen.
+- APRS in der Fern-GUI: Monitor, Nachrichten und Tracer laden große Tabellen (RX-Puffer, Stations- und
+  Objekttabelle, Nachrichten-Pool, Tracer) in Seiten von höchstens 160 KB nach, statt an der Grenze einer
+  Netzantwort zu scheitern. Die Seitenleiste „Tracer“ zeigt die neuesten Spuren, die in eine Antwort passen.
 - FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
   dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern
   sagt, wie es geht; „Ordner öffnen“ nennt den Ordner am Kern-Rechner. Ablehnungen des Kerns kommen übersetzt.
@@ -3259,6 +3294,18 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Statistikfenster: Gestapelte und Torten-Diagramme übernehmen neue Werte direkt, ohne das Diagramm neu aufzubauen
+  (bisher 0,65-0,9 s je Aktualisierung). Das erste Bild ist schneller (Werte und Toolbar-Symbole werden nicht mehr
+  mehrfach aufbereitet), eine Größenänderung baut beim nächsten Abruf nicht nochmals alles neu.
+- Statistikfenster über die Fern-GUI: Eine lange Stationsliste kommt in Teilen und wird vollständig nachgeladen.
+- Planer › Plan: Ein AutoMail-Eintrag zeigt Absender > Empfänger (Typ P/B) und den Betreff statt „AUTOMAIL > port ?“;
+  die Spalte Ziel nennt den Empfänger. Gilt auch für alte AutoMail-Einträge aus früheren Configs.
+- Statistikfenster: Ein Diagramm wird nur noch neu gezeichnet, wenn sich etwas Sichtbares geändert hat. Bisher baute jede
+  eintreffende Entitäten- oder Ereignisliste alle Diagramme voll neu (bis ~0,4 s Stillstand je Mal).
+- Statistik: Große Antworten (Zeitreihe einer Tagesansicht mit vielen Ports, Stationsliste) kamen über die Fern-GUI
+  nicht an (Verbindung verloren). Eine zu große Zeitreihe kommt jetzt eine Auflösung gröber (Minute → Stunde),
+  lange Listen (Stationen, Zeitreihen, Tabellen) werden geteilt und mit offset weiter abgefragt; jede Antwort an
+  die Fern-GUI bleibt unter 144 KiB. Ein Weg mit dem Schnitt der Routen-Tabelle (rows_total).
 - AX.25-Kernel-Port: Der Hinweis zum Recht CAP_NET_RAW nannte setcap auf das System-Python. Jetzt: eigenes venv mit
   --copies, setcap nur auf dessen python, PoPT als normaler Benutzer. Neu: --add-port AX25KERNEL,ax0[,NAME] mit
   Warnung, wenn das Interface das Rufzeichen einer PoPT-Station hat.

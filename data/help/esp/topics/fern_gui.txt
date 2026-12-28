@@ -25,10 +25,11 @@ sin confirmación no conecta. Hasta entonces la contraseña no se envía.
 Las conexiones guardadas se eligen en el campo equipo; "Borrar …" elimina tras
 una pregunta la conexión con su huella, en la próxima conexión se confirma de
 nuevo.
-Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
-pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
-operator maneja la estación, admin puede casi todo como aquí en el
-ordenador.
+Entrada con el indicativo y la contraseña sysop (base de usuarios, pestaña
+«Derechos remotos», marco «Acceso sysop: GUI remota y web del sistema»; rol y
+contraseña valen a la vez para la GUI remota y el web del sistema). Vale el rol
+del indicativo: viewer solo lee, operator maneja la estación, admin puede casi
+todo como aquí en el ordenador.
 Si varias personas entran con el mismo indicativo (por ejemplo un indicativo de
 club, también con SSID distintos), para la GUI remota son una sola cuenta. Ven
 y manejan las mismas conexiones propias y comparten los límites: como mucho 3
@@ -69,6 +70,14 @@ Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
 Este interruptor nunca libera la consola Linux por admin PRP: solo se
 activa en el ordenador del núcleo (HELP PRP SHELL).
+«Nombres de host permitidos» (Ajustes › Servicios › GUI remota): nombre o
+dirección de ESTA estación tal como se escribe en el cliente como host, p. ej.
+popt.home - no la dirección del cliente. Quién puede entrar lo deciden
+indicativo y contraseña. Una entrada sin puerto vale para el puerto del acceso.
+La estación anota un nombre rechazado en el registro (direcciones solo
+ocultas). El cliente indica el motivo de un rechazo: nombre no permitido, sin
+TLS solo red de casa, inicio rechazado (contraseña, cuenta o freno) o ya
+demasiadas GUI remotas.
 @sub START
 Inicio: local o sesión remota. Con una conexión remota guardada, PoPT
 pregunta al iniciar con GUI: "Conectar …" (guardada), "Nueva conexión …" o
@@ -86,3 +95,7 @@ tras un aviso la estación queda fuera de línea (puertos, conexiones, digi,
 forward, balizas) y PoPT se reinicia con la elección. En la ventana remota
 "Terminar la sesión remota e iniciar en local" devuelve la estación. La
 contraseña nunca se guarda.
+Iniciado con --start-blocked, también un reinicio inicia la estación
+en local y bloqueada; el cambio a una sesión remota lo avisa y no termina
+la estación. Escriba las opciones completas: --start solo es ambiguo
+(--start-blocked, --start-local), PoPT se detiene entonces con un error.

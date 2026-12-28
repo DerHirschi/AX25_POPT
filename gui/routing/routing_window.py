@@ -20,6 +20,7 @@ win_gc, stops its runner and the MapView threads, and destroys the Toplevel only
 when all of them have ended (all_dead()). No own GC.
 """
 import time
+from time import perf_counter     # P131: bound once - a test may stand in its own clock for time (monotonic)
 import tkinter as tk
 from collections.abc import Mapping
 from tkinter import ttk, messagebox
@@ -48,6 +49,11 @@ from gui.routing.tab_traffic import TrafficTab
 from gui.routing.tab_stats import StatsTab
 from gui.routing.tab_debug import DebugTab
 
+FAILED_SHOWN_MAX = 120      # characters of a failure's reason in the status line (P131)
+ASIDE_AFTER_S = 0.1         # P131: a local snapshot that cost the Tk thread this much is asked aside next time
+ASIDE_NODES = 1000          # P131: a table known to hold more nodes is asked aside from the first time
+DUTY = 4.0                  # P131: the next snapshot not before DUTY x its cost in the Tk thread
+DUTY_ASIDE = 2.0            # P131: ... and DUTY_ASIDE x the helper thread's copy (it holds the GIL meanwhile)
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
 HEALTH_RETRY_S = (2.0, 30.0)  # s: routing.health unknown (NETMAP-LEER): asked again after 2 s, doubling to 30 s
@@ -289,27 +295,122 @@ class RoutingWindow:
                 self._next_trace = now + TRACE_INTERVAL
                 if not self._ask_frames():
                     self.monitor.collect(self.fetch_frames, decode=tab is self.monitor)
-            if now >= self._next_data and not self._snap_ticket:
+            ret = self._fetched() or ret
+            if now >= self._next_data and not self._snap_ticket and not self._fetch().busy:
                 self._next_data = now + DATA_INTERVAL
                 parts = {'status'} | set(getattr(tab, 'parts', ()))
-                if not self._ask_snapshot(parts):
-                    ret = self._show_snapshot(tab, self.fetch_snapshot(parts)) or ret
+                if hasattr(tab, 'update_snapshot'):
+                    self._snap_diag().asked(tab)
+                if self._fetch_aside():
+                    self._fetch().start(lambda: self._timed_aside(parts))
+                else:
+                    started = perf_counter()
+                    asked = self._ask_snapshot(parts)
+                    self._tk_cost = perf_counter() - started    # a local any_thread answer: copied here
+                    if not asked:
+                        ret = self._show_snapshot(tab, self.fetch_snapshot(parts)) or ret
         except tk.TclError:
             return False
         except Exception as ex:
             logger.exception(f'Routing window: {ex}')
         return ret
 
+    def _say_failed(self, error):
+        """ P131: a failed routing.snapshot in the status line (and on a tab that shows it, e.g. the count line of
+        the network tab) - an empty window says why; cleared with the next shown snapshot """
+        tr = getattr(self, '_getTabStr', None)
+        if not callable(tr) or not callable(getattr(self, 'set_status', None)):
+            return                      # a window not built (stand-in): nothing to show on
+        text = tr('rt_query_failed').format(reason=str(error or '-')[:FAILED_SHOWN_MAX])
+        self._failed_said = True
+        self.set_status(text, 'down')
+        said = getattr(self.visible_tab(), 'query_failed', None)
+        if callable(said):
+            said(text)
+
+    # ---- PRIO 131: a big table - copied aside, asked as often as the Tk thread can afford ------------------------
+    def _fetch(self):
+        fetch = getattr(self, '_snap_fetch', None)
+        if fetch is None:
+            from gui.routing.snap_fetch import SnapFetch
+            fetch = self._snap_fetch = SnapFetch()
+        return fetch
+
+    def _fetch_aside(self) -> bool:
+        """ the local snapshot cost the Tk thread more than ASIDE_AFTER_S: asked in the helper thread (a remote
+        client's answer comes over the wire, its copy is made in the client's poll - nothing to win there) """
+        from gui.guiMain.ui_access import remote
+        status = (getattr(self, 'snap', None) or {}).get('status') or {}
+        known = status.get('num_nodes') if isinstance(status, Mapping) else None
+        big = isinstance(known, int) and known > ASIDE_NODES        # an earlier snapshot told the table's size
+        if (getattr(self, '_tk_cost', 0.0) > ASIDE_AFTER_S or big) and not remote(self):
+            self._aside = True
+        return getattr(self, '_aside', False)
+
+    def _timed_aside(self, parts):
+        """ helper thread: the snapshot and how long it took (the table is still big: stay aside) """
+        started = perf_counter()
+        snap = self._as_snapshot(self._client_query(parts))
+        return snap, perf_counter() - started
+
+    def _client_query(self, parts):
+        """ helper thread: routing.snapshot of the local client (any_thread query, R73) """
+        from gui.guiMain.ui_access import client_of
+        return client_of(self).query('routing.snapshot', parts=sorted(parts))
+
+    def _fetched(self) -> bool:
+        """ Tk thread: the helper thread's snapshot, if it is there """
+        got = self._fetch().poll() if getattr(self, '_snap_fetch', None) is not None else None
+        if got is None:
+            return False
+        ok, value = got
+        if not ok:
+            self._snap_diag().refused(self.visible_tab(), value)
+            self._say_failed(value)
+            return False
+        snap, work_s = value
+        self._tk_cost = 0.0             # asked aside: the Tk thread paid only for drawing
+        self._aside = work_s >= ASIDE_AFTER_S / 2       # a table that got small again: back to the plain way
+        self._next_data = max(getattr(self, '_next_data', 0.0), time.monotonic() + DUTY_ASIDE * work_s)
+        return self._show_snapshot(self.visible_tab(), snap)
+
+    def _pace(self, drawn_s: float):
+        """ the next ask not before DUTY times what this one cost the Tk thread: it stays free for the user """
+        spent = getattr(self, '_tk_cost', 0.0) + drawn_s
+        self._next_data = max(getattr(self, '_next_data', 0.0), time.monotonic() + DUTY * spent)
+
+    def _snap_diag(self):
+        """ PRIO 131: why a tab shows no snapshot, in the log (gui/routing/snap_diag.py) """
+        diag = getattr(self, '_diag', None)
+        if diag is None:
+            from gui.routing.snap_diag import SnapDiag
+            diag = self._diag = SnapDiag()
+        return diag
+
     def _show_snapshot(self, tab, snap) -> bool:
         """ a snapshot to the visible tab if it holds the tab's parts and is new (or the tab is dirty) """
         parts = {'status'} | set(getattr(tab, 'parts', ()))
-        if snap is None or not parts <= snap['parts'] or not hasattr(tab, 'update_snapshot') \
-                or (snap['time'] == self._tab_snap_time.get(tab) and not getattr(tab, 'dirty', False)):
+        if not hasattr(tab, 'update_snapshot'):
+            return False
+        if snap is None:
+            self._snap_diag().empty(tab)
+            return False
+        if not parts <= snap['parts']:
+            self._snap_diag().missing(tab, parts - snap['parts'], snap)
+            return False
+        if snap['time'] == self._tab_snap_time.get(tab) and not getattr(tab, 'dirty', False):
             return False
         self._tab_snap_time[tab] = snap['time']
         self.snap = snap
         tab.dirty = False
+        started = time.monotonic()
         tab.update_snapshot(snap)
+        drawn = time.monotonic() - started
+        self._snap_diag().shown(tab, snap, drawn, getattr(self, '_tk_cost', 0.0))
+        self._pace(drawn)
+        if getattr(self, '_failed_said', False):
+            self._failed_said = False
+            self.set_status('')
         if tab in self._pending_select:
             tab.select_item(self._pending_select.pop(tab))
         return True
@@ -322,10 +423,17 @@ class RoutingWindow:
     def _snapshot_done(self, ok, _error, value):
         """ Tk thread (collector round): the answer to _ask_snapshot - shown on the tab visible now """
         self._snap_ticket = 0
-        if self._quit or not ok:
+        if self._quit:
+            return
+        if not ok:
+            self._snap_diag().refused(self.visible_tab(), _error)       # PRIO 131: was dropped without a word
+            self._say_failed(_error)
             return
         try:
-            self._show_snapshot(self.visible_tab(), self._as_snapshot(value))
+            started = perf_counter()
+            snap = self._as_snapshot(value)
+            self._tk_cost = getattr(self, '_tk_cost', 0.0) + perf_counter() - started
+            self._show_snapshot(self.visible_tab(), snap)
         except tk.TclError:
             pass
         except Exception as ex:

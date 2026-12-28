@@ -67,6 +67,14 @@ class TestGraphsDrawWhenShown(_Tk):
             plot.event_generate('<Map>')
             plot.event_generate('<Map>')                        # only the first one
             self.root.update()
+            # R76 (KOORDINATION>USERDB-90): the conn path graph draws after the first picture (after_idle + after)
+            import time
+            end = time.monotonic() + 5
+            while not draw.called and time.monotonic() < end:
+                self.root.update()
+                time.sleep(0.01)
+            for _ in range(5):
+                self.root.update()
             draw.assert_called_once_with()
         plot.destroy()
 

@@ -37,6 +37,7 @@ class RoundQuery:
         self._closed = False
         self.waited = 0             # waiting reads (tests, measurement)
         self.sent = 0               # query_async rounds sent
+        self.logs_failure = False   # P131: True - the window logs a failure (self.error) itself, the async gate not
 
     def get(self):
         if self._closed:
@@ -72,6 +73,7 @@ class RoundQuery:
             self.error = '' if ok else str(error or 'failed')
             if self._on_answer is not None:
                 self._on_answer(self._value)
+        done.logs_failure = self.logs_failure       # P131: the window logs .error itself - the gate says nothing
         try:
             ticket[0] = int(ui_access.core_query_async(self._owner, self.name, done, **self._args) or 0)
         except Exception:       # noqa: BLE001 - a client refusing the owner: asked the old way

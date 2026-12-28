@@ -87,6 +87,35 @@ def attach_facade(main_win, udb, aprs=None):
     return core
 
 
+def map_now(win, timeout: float = 10.0):
+    """ R75 TW-P147-7: the overview window draws its markers after the first picture, from an async answer; here
+        at once - the map asked now and the core rounds run until the answer is drawn """
+    import time
+    from test_ui_port_s2_facade import tasker_round
+    if getattr(win, '_map_job', None) is not None:
+        win.after_cancel(win._map_job)
+        win._map_job = None
+    drawn = []
+    orig = win._draw_points
+
+    def draw(points, total):
+        orig(points, total)
+        drawn.append(1)
+    win._draw_points = draw
+    try:
+        win._update_map()
+        end = time.monotonic() + timeout
+        rw = win._root_win
+        while not drawn and time.monotonic() < end:
+            tasker_round(rw.facade_core)
+            rw.ui_collector.drain()
+            win.update()
+    finally:
+        del win._draw_points
+    assert drawn, 'the map was not drawn'
+    return win
+
+
 def facade_for(udb, aprs=None):
     """ the window side (gui/UserDB/userdb_access.UserDbAccess) over a fake core holding udb - for a test that gave
         a window part the User-DB directly (USER_DB patched) and now hands it gui.user_db """

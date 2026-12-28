@@ -34,7 +34,7 @@ def to_plain(value):
     return str(value)
 
 
-def _cached(core, kind, provider, args, max_age):
+def _cached(core, kind, provider, args, max_age, offset=0):
     """ dummy of stats.cached (see the module text) """
     from core.statistics.types import Query
     if kind not in KINDS:
@@ -58,7 +58,7 @@ def _cached(core, kind, provider, args, max_age):
     return {'value': to_plain(value), 'pending': bool(pending)}
 
 
-SPEC = {'kind': str, 'provider': (str, ''), 'args': (dict, {}), 'max_age': (float, 30.0)}
+SPEC = {'kind': str, 'provider': (str, ''), 'args': (dict, {}), 'max_age': (float, 30.0), 'offset': (int, 0)}
 
 
 def register(test):

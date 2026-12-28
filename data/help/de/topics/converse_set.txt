@@ -14,6 +14,15 @@ Converse auf diesem Node:
   Hostname: leer = Node-Rufzeichen ohne SSID, 4 bis 9 Zeichen a-z 0-9 . -
   Converse-Station: eigene Station mit Typ CONV; Host-Links rufen unter
   ihrem Rufzeichen an. NODES-Alias: Alias im NET/ROM-Rundspruch.
+  SSID beim Wählen (0, 0-15): SSID des Node-Rufzeichens für ausgehende
+  Host-Links, wenn keine Converse-Station gesetzt ist.
+  TCP-Server für Host-Links (aus): nur mit „Host-Links ein“ und nur von
+  eingetragenen Partnern, geprüft vom Security-System. TCP-Server: Adresse
+  (127.0.0.1 = nur dieser Rechner, 0.0.0.0 = alle), TCP-Server: Port (3600
+  wie conversd, 1-65535).
+  Web-Nutzer im Host-Netz sichtbar (aus): Aus bleiben Nutzer des
+  Web-Converse und ihre Texte auf diesem Host, also nicht über Host-Links
+  und nicht auf Funk. Wirkt ab dem nächsten Login.
 Partner: Rufzeichen, Port, Art (anrufen über AX.25, NET/ROM oder TCP,
   oder nur annehmen), Digis (höchstens 7, nur AX.25), TCP-Adresse[:Port]
   (ab Werk 3600) mit Rückfall auf AX.25 oder NET/ROM.

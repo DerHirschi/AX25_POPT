@@ -114,7 +114,7 @@ class TestDraft(unittest.TestCase):
     def test_limit(self):
         b = box()
         for i in range(b.FWDNEG_DRAFTS_MAX + 5):
-            b.fwdneg_draft(dict(call=f'MD{i}BBS'))
+            b.fwdneg_draft(dict(call=f'MD{i % 9 + 1}B{chr(65 + i)}'))          # valid calls only (127 a)
         self.assertEqual(len(b.get_fwdneg_drafts()), b.FWDNEG_DRAFTS_MAX)
 
 

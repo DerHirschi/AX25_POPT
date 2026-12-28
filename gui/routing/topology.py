@@ -106,6 +106,20 @@ def _hop_calls(hops: list) -> list:
     return calls
 
 
+def num_routes(node: dict) -> int:
+    """ the node's number of ways; a remote GUI's slim row carries only some routes and says how many (P131) """
+    count = node.get('num_routes')
+    return count if isinstance(count, int) and not isinstance(count, bool) else len(node.get('routes', []) or [])
+
+
+def ways_count(node: dict) -> int:
+    """ the 'ways' column: routes with a transport time; a slim row (P131, remote GUI) counts all its ways, the
+    left-out routes' times are not known """
+    if node.get('routes_cut'):
+        return num_routes(node)
+    return sum(1 for r in node.get('routes', []) or [] if r.get('quality'))
+
+
 def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = None) -> Network:
     flt = flt or NetFilter()
     status = snap.get('status', {})
@@ -136,13 +150,13 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
         if call in net.nodes:                       # destination that is also a link
             item = net.nodes[call]
             item.ip, item.hops, item.best_peer = node.get('ip', ''), node.get('hops', 0), node.get('best_peer', '')
-            item.routes = len(node.get('routes', []))
+            item.routes = num_routes(node)
             continue
         net.nodes[call] = NetNode(
             call=call, alias=node.get('alias', ''), kind='dest',
             state=('hidden' if node.get('hidden') else 'up') if reachable else 'down',
             best_peer=node.get('best_peer', ''), hops=node.get('hops', 0), quality=node.get('best_quality', 0),
-            ip=node.get('ip', ''), routes=len(node.get('routes', [])))
+            ip=node.get('ip', ''), routes=num_routes(node))
         if not reachable:
             net.nodes[call].last_peer = next((r['peer'] for r in node.get('routes', [])
                                               if getattr(net.nodes.get(r['peer']), 'kind', '') == 'link'), '')

@@ -761,11 +761,12 @@ class TestView(_Files):
             self.view._scan_audio()
             self.assertEqual(str(self.view._scan_btn.cget('state')), 'disabled')
             answer_jobs(self.win)
-        self.assertEqual(scan.call_count, 1)
+        self.assertEqual([c.kwargs['tool'] for c in scan.call_args_list], ['arecord', 'aplay'])   # R77: TX list
         self.assertEqual(self.win.ui_client.queries[-1][0], 'ext.dw_audio')
         self.assertIsNone(self.view._audio_job)
         self.assertEqual(str(self.view._scan_btn.cget('state')), 'normal')
         self.assertEqual(list(self.view._adevice.cget('values')), ['plughw:2,0'])
+        self.assertEqual(list(self.view._adevice_out.cget('values')), ['', 'plughw:2,0'])   # '' = same as RX
         # counter-check: without a core no program runs and the view says it failed
         self.fake_tab._main_cl = SimpleNamespace()
         with patch.object(direwolf_conf, 'list_audio_devices') as scan:

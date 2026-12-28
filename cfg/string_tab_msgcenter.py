@@ -347,7 +347,7 @@ _MC = {
     # R50 stage B (KOORDINATION>GUI-158): why this partner, reroute dialog
     'mc_w_via': ('über {}', 'via {}', 'via {}', 'via {}', 'přes {}', 'przez {}', 'via {}', 'via {}', 'через {}',
                  'через {}', 'vía {}'),
-    'mc_w_hops': ('{} Sprünge', '{} hops', '{} hops', '{} sauts', '{} skoků', '{} skoków', '{} saltos',
+    'mc_w_hops': ('{} Hops', '{} hops', '{} hops', '{} sauts', '{} skoků', '{} skoków', '{} saltos',
                   '{} salti', '{} прыжков', '{} стрибків', '{} saltos'),
     'mc_w_learned': ('gelernt {}', 'learned {}', 'geleerd {}', 'appris {}', 'naučeno {}', 'nauczono {}',
                      'aprendido {}', 'appreso {}', 'изучено {}', 'вивчено {}', 'aprendido {}'),
@@ -705,6 +705,29 @@ _MC = {
                        'Пішла лише частина листів вкладення:\n{}\nВибір очищено, щоб нічого не пішло двічі.',
                        'Solo salió una parte de los correos del adjunto:\n{}\nLa selección se vació para que '
                        'nada vaya dos veces.'),
+    # PRIO 114 (user): row menu of the list - the mail as file or template
+    'mc_rm_save_file': ('Mail speichern …', 'Save mail …', 'Mail opslaan …', 'Enregistrer le message …',
+                        'Uložit zprávu …', 'Zapisz wiadomość …', 'Guardar mensagem …', 'Salva messaggio …',
+                        'Сохранить письмо …', 'Зберегти лист …', 'Guardar mensaje …'),
+    'mc_rm_save_template': ('Als Vorlage speichern', 'Save as template', 'Opslaan als sjabloon',
+                            'Enregistrer comme modèle', 'Uložit jako šablonu', 'Zapisz jako szablon',
+                            'Guardar como modelo', 'Salva come modello', 'Сохранить как шаблон',
+                            'Зберегти як шаблон', 'Guardar como plantilla'),
+    'mc_rm_template_failed': ('Vorlage nicht gespeichert:', 'Template not saved:', 'Sjabloon niet opgeslagen:',
+                              'Modèle non enregistré :', 'Šablona neuložena:', 'Szablon nie zapisany:',
+                              'Modelo não guardado:', 'Modello non salvato:', 'Шаблон не сохранён:',
+                              'Шаблон не збережено:', 'Plantilla no guardada:'),
+    'mc_rm_template_no_call': ('Vorlage nicht gespeichert: kein eigenes PMS-Rufzeichen eingestellt.',
+                               'Template not saved: no own PMS call set.',
+                               'Sjabloon niet opgeslagen: geen eigen PMS-roepnaam ingesteld.',
+                               'Modèle non enregistré : aucun indicatif PMS propre défini.',
+                               'Šablona neuložena: není nastavena vlastní značka PMS.',
+                               'Szablon nie zapisany: brak własnego znaku PMS.',
+                               'Modelo não guardado: nenhum indicativo PMS próprio definido.',
+                               'Modello non salvato: nessun nominativo PMS proprio impostato.',
+                               'Шаблон не сохранён: собственный позывной PMS не задан.',
+                               'Шаблон не збережено: власний позивний PMS не задано.',
+                               'Plantilla no guardada: no hay indicativo PMS propio.'),
 }
 
 STR_TABLE_MC = dict(_MC)

@@ -130,6 +130,54 @@ def open_gate(rec, origin: str, role: str, entry, args=None, reveal: bool = Fals
     return Reveal(rec, role, name, args)
 
 
+class Standing:
+    """ PRIO 137 (user decision, first live test 28.12.): a remote admin whose transport may carry secrets (TLS,
+    loopback, or N201 'secrets without TLS' on: ClientRecord.plain, set by the listener) gets every answer as the
+    local GUI sees it - streams and snapshots too (monitor addresses, the schema's host, the routing IP area), without
+    asking for each. Hashes and key material (leaks.NEVER_READ) stay '***'. An entry with secret_result still needs
+    the explicit reveal (open_gate: audit per read, brake). No audit line per answer: the listener writes one per
+    login (secret_plain_session) - a stream each second would flood the audit """
+    secret = True           # job_done carries secret=True: not redacted again on its way, never cached by the client
+
+    @staticmethod
+    def out(value):
+        return leaks.reveal(value)[0]
+
+
+STANDING = Standing()
+
+
+class Masked(Standing):
+    """ WEB>CORE-20: Standing for an entry with secret_result='redact' (cfg.get) - the addresses plain, the secrets
+    and key material '***' (leaks.redact_secrets); the secrets only with an explicit reveal (open_gate) """
+    @staticmethod
+    def out(value):
+        return leaks.redact_secrets(leaks.reveal(value)[0])
+
+
+MASKED = Masked()
+
+
+def standing(rec, origin: str, role: str):
+    """ PRIO 137: the gate of a plain answer without reveal (Standing), or None: local (nothing is masked there),
+    below admin, or a login whose transport may not carry secrets. SECURITY>GUI-2-20 SOLL 1: while the switch
+    gui.step_up is on only with a valid step-up of the login (its window running) - else redacted as before, and
+    again at once when the window ends. Fail-closed: any error counts as None """
+    if origin == 'local' or rec is None:
+        return None
+    try:
+        from core.ui_port.roles import rank
+        if rank(role) < rank('admin') or rank(getattr(rec, 'role', '')) < rank('admin'):
+            return None
+        plain = getattr(rec, 'plain', None)
+        ok = plain() if callable(plain) else plain
+        if ok is True and step_up_on() and not step_up_ok(rec):
+            return None
+    except Exception:       # noqa: BLE001  fail-closed: redacted
+        return None
+    return STANDING if ok is True else None
+
+
 class Reveal:
     """ one granted reveal: out(value) gives the answer and writes its audit line """
     secret = True

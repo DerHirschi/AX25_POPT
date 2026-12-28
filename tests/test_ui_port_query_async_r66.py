@@ -358,7 +358,7 @@ class TestWire(Env):
 
     def test_snapshot_async_answers_at_once(self):
         status, b = self.req('query', self.t, {'name': 'channels', 'async': True})
-        self.assertEqual((status, set(b)), (200, {'ok', 'value', 'version'}))
+        self.assertEqual((status, set(b)), (200, {'ok', 'value', 'version', 'secret'}))
 
     def test_refusals_as_for_query(self):
         for body, want in (({'name': 'channel_states', 'async': True}, 403),       # local_only, fail-closed
@@ -375,7 +375,7 @@ class TestWire(Env):
 
     def test_async_false_is_the_plain_query(self):
         status, b = self.req('query', self.t, {'name': FAST, 'args': {'n': 1}, 'async': False})
-        self.assertEqual((status, b), (200, {'ok': True, 'value': {'n': 1}}))
+        self.assertEqual((status, b), (200, {'ok': True, 'value': {'n': 1}, 'secret': False}))
 
 
 class TestServerLimits(unittest.TestCase):

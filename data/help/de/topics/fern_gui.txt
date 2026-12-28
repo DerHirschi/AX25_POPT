@@ -26,9 +26,11 @@ nicht. Bis dahin geht das Passwort nicht hinaus.
 Gespeicherte Verbindungen wählt man im Feld Rechner aus; „Löschen …“ entfernt
 nach Rückfrage die Verbindung samt Fingerabdruck, beim nächsten Verbinden wird
 er neu bestätigt.
-Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
-Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
-die Station, admin darf fast alles wie hier am Rechner.
+Anmeldung mit Rufzeichen und Sysop-Passwort (User-DB, Reiter „Remote Rechte“,
+Rahmen „Sysop-Zugang: Fern-GUI und System-Web“; Rolle und Passwort dort gelten
+für Fern-GUI und System-Web zugleich). Die Rolle des Rufzeichens gilt: viewer
+liest nur, operator bedient die Station, admin darf fast alles wie hier am
+Rechner.
 Melden sich mehrere Personen mit demselben Rufzeichen an (z. B. einem
 Klubrufzeichen, auch mit verschiedenen SSIDs), sind sie für die Fern-GUI ein
 Konto. Sie sehen und bedienen dieselben eigenen Verbindungen und teilen sich
@@ -61,15 +63,30 @@ kleiner).
 --web-remote-system): erst damit darf ein Fern-admin Programme starten und
 Dateien und Pfade dieses Rechners nutzen, mit den Rechten von PoPT, auch
 Dateien mit Passwort-Hashes und Schlüsseln. Nur einschalten, wenn nötig.
-Passwörter und Adressen zeigt die Fern-GUI verdeckt (***). Ein admin liest
-sie mit „Anzeigen“, höchstens 30 Mal je Stunde; jedes Anzeigen steht im
-Audit. Ist „Passwort erneut abfragen“ an (ab Werk aus, --web-step-up), fragt
-die Fern-GUI dabei und bei heiklen Befehlen das Passwort noch einmal; das
-gilt 10 Minuten je Anmeldung.
+Passwörter und Adressen zeigt die Fern-GUI viewer und operator verdeckt
+(***). Ein admin sieht alles wie hier am Rechner, wenn die Verbindung TLS hat
+oder von diesem Rechner kommt (oder „Geheimnisse ohne TLS“ an ist); sonst
+liest er einen Wert mit „Anzeigen“, höchstens 30 Mal je Stunde, und jedes
+Anzeigen steht im Audit. Passwort-Hashes und Schlüssel bleiben immer ***.
+Ist „Passwort erneut abfragen“ an (ab Werk aus, --web-step-up), fragt die
+Fern-GUI beim Anzeigen und bei heiklen Befehlen das Passwort noch einmal;
+das gilt 10 Minuten je Anmeldung, auch für die Klartext-Ansicht des admin.
+Danach sind die Werte wieder verdeckt, bis man das Passwort neu eingibt.
+Sehr große Antworten: Lange Listen (MH, Pfade) kommen seitenweise, die
+Fern-GUI lädt die Seiten nacheinander. Ist eine Antwort trotzdem zu groß,
+meldet sie „result too large“ mit der Größe; die Verbindung bleibt.
 Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
 anderen Anmeldungen desselben Kontos enden dann.
 Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie
 wird nur am Kernrechner eingeschaltet (HELP PRP SHELL).
+„Erlaubte Host-Namen“ (Einstellungen › Dienste › Fern-GUI): Name oder Adresse
+DIESER Station, so wie man sie im Client als Rechner eingibt, z. B. popt.home -
+nicht die Adresse des Clients. Wer sich anmelden darf, regeln Rufzeichen und
+Passwort. Ein Eintrag ohne Port gilt für den Port des Zugangs. Einen
+abgelehnten Namen schreibt die Station ins Log (Adressen nur verdeckt). Der
+Client nennt den Grund einer Ablehnung: Name nicht erlaubt, ohne TLS nur
+Heimnetz, Anmeldung abgelehnt (Passwort, Konto oder Bremse) oder schon zu viele
+Fern-GUIs.
 @sub START
 Start: lokal oder Fernsitzung. Gibt es eine gespeicherte Fernverbindung,
 fragt PoPT beim Start mit GUI: „Verbinden …“ (gespeichert), „Neue
@@ -86,3 +103,7 @@ Warnung geht die Station offline (Ports, Verbindungen, Digi, Forward,
 Baken) und PoPT startet mit der Startauswahl neu. Im Fernfenster bringt
 „Fernsitzung beenden und lokal starten“ die Station zurück. Das Passwort
 wird nie gespeichert.
+Mit --start-blocked gestartet, startet auch ein Neustart die Station
+lokal und gesperrt; der Wechsel zur Fernsitzung sagt das und beendet die
+Station nicht. Optionen bitte ausschreiben: --start allein ist mehrdeutig
+(--start-blocked, --start-local), PoPT bricht dann mit einem Fehler ab.

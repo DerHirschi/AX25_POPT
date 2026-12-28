@@ -26,12 +26,18 @@ FIELDS = ('host', 'port', 'tls', 'call')
 FILE_NAME = 'remote_gui.json'
 
 # client states (WEB>GUI-9): connected / events_lost work; lost needs the password again; closed: logged out
-STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
+# TB-FG-2 (DEV-Web 060947b21): resuming - the control connection broke, the client takes the login up again on a
+# new one (no password); read only meanwhile, then connected (resumed) or lost
+STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
 WORKING = ('connected', 'events_lost')
 # login errors by class (fern_gui 7 and the client's own); the order of the check does not matter
 ERROR_KINDS = {'AuthFailed': 'auth', 'ProtocolMismatch': 'proto', 'Unavailable': 'unavailable',
                'Refused': 'refused', 'NoConnection': 'no_conn', 'CertUnknown': 'cert_unknown',
                'CertChanged': 'cert_changed'}
+# PRIO 135: 'Refused' by what the listener or the client says - each its own text instead of "host name not
+# allowed" for all (web/gui_listener.HOST_REFUSED, NetClient's plain-address refusal, api 'too many remote GUIs')
+REFUSED_KINDS = (('host name not allowed', 'refused_host'), ('without TLS only', 'refused_plain'),
+                 ('too many remote GUIs', 'refused_full'))
 # why a login ended (client_state, state lost); anything else: the general text
 # (R72 hunt: the listener says 'max_age', not 'max'; the client adds cert_changed, unavailable and ended -
 # core/ui_port/net/api.ENDED_WHY and NetClient._lost, a test keeps them covered)
@@ -39,7 +45,7 @@ WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_wh
             'account_changed': 'rcon_why_account', 'remote_off': 'rcon_why_remote_off', 'idle': 'rcon_why_idle',
             'max': 'rcon_why_max', 'max_age': 'rcon_why_max', 'replaced': 'rcon_why_replaced',
             'listener_stop': 'rcon_why_unavailable', 'unavailable': 'rcon_why_unavailable',
-            'cert_changed': 'rcon_why_cert'}
+            'cert_changed': 'rcon_why_cert', 'resume_misuse': 'rcon_why_resume_misuse'}
 WHY_OTHER = ('logout', 'check_failed', 'ended')     # said with the general text (rcon_why_other)
 _FP = re.compile(r'^[0-9a-f]{64}\Z')
 LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)
@@ -133,8 +139,13 @@ def show_fingerprint(fp: str) -> str:
 
 def error_kind(error) -> str:
     """ the kind of a login error of the client (its class in front, 'Class: text'); 'other' for the rest """
-    head = str(error or '').split(':', 1)[0].strip()
-    return ERROR_KINDS.get(head, 'other')
+    head, _sep, text = str(error or '').partition(':')
+    kind = ERROR_KINDS.get(head.strip(), 'other')
+    if kind == 'refused':
+        for marker, sub in REFUSED_KINDS:
+            if marker in text:
+                return sub
+    return kind
 
 
 def error_key(error) -> str:
@@ -164,8 +175,8 @@ def status_text(tr, state: str, call: str = '', role: str = '', remote_system=No
     role_txt = tr(f'rcon_role_{role}') if role in ('admin', 'operator', 'viewer') else str(role or '-')
     if state in WORKING:
         short = f"⇄ {call} {role_txt}".strip() + (' ⟳' if state == 'events_lost' else '')
-    elif state == 'connecting':
-        short = f"… {tr('rcon_st_connecting')}"
+    elif state in ('connecting', 'resuming'):
+        short = f"… {tr('rcon_st_' + state)}"
     else:
         short = f"⚠ {tr('rcon_st_' + state)}"
     if len(short) > SHORT_MAX:

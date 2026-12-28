@@ -138,7 +138,7 @@ class TestWays(Env):
         a = self.ok_login(ctl)
         status, b, r = self.send(ctl, 'POST', '/gui/v1/query', {'name': 'channels'}, a['token'])
         self.assertEqual(status, 200)
-        self.assertEqual(set(b), {'ok', 'value', 'version'})
+        self.assertEqual(set(b), {'ok', 'value', 'version', 'secret'})
         self.assertEqual(r.getheader('Cache-Control'), 'no-store')
         self.assertIsNone(r.getheader('Set-Cookie'))
         self.assertEqual(self.send(ev, 'POST', '/gui/v1/events/attach', {'ticket': a['ticket']}, a['token'])[0], 200)
@@ -164,6 +164,7 @@ class TestWays(Env):
         self.assertTrue(self.sec.reports('token_reuse'))
 
     def test_closing_the_control_connection_ends_the_token(self):
+        self.listener.api.store.resume_s = 0.0      # TB-FG-2: without resume (with: test_gui_net_resume_tbfg2)
         ctl = self.conn()
         a = self.ok_login(ctl)
         ctl.close()

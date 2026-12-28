@@ -48,6 +48,18 @@ class UserDBtreeview(tk.Toplevel):
         self._selected          = []
         self._tree_data         = []
         self._data              = []            # rows of userdb.overview
+        self._loaded            = None          # R75 TW-P147-7: (flag, reverse) of _data
+        self._symbols           = {}            # call -> APRS symbol, asked once per call
+        self._shown             = {}            # iid (call) -> values shown in the tree
+        self._fill_job          = None          # after() of the next chunk of a rebuild
+        self._fill_data         = []            # the rows the chunks put in (self._tree_data)
+        self._fill_pos          = 0
+        self._more              = -1            # start of the next page of userdb.overview_page, -1: all there
+        self._more_job          = None
+        self._gen               = 0             # one per fresh list: a late page of an old one is dropped
+        self._map_job           = None
+        self._map_ask           = 0             # one per map question: an older answer is dropped
+        self._sort_flag_loaded, self._rev_loaded = '', False
         self._key_is_pressed    = False
         self._filter_var        = tk.StringVar(self, value='')
         self._map_max_var       = tk.StringVar(self, value=str(ovm.norm_map_max(
@@ -143,7 +155,8 @@ class UserDBtreeview(tk.Toplevel):
         ##########################################################################################
         self._root_win.toplevel_manager.userDB_tree_win = self
         self._init_tree_data()          # sorts by call and builds the tree once
-        self._update_map()
+        # R75 TW-P147-7: the markers after the first picture of the list
+        self._map_job = self.after(250, self._first_map)
         self.bind('<Key>', lambda event: self._on_key_press(event))
         self.bind('<KeyRelease>', lambda event: self._on_key_release(event))
         #self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
@@ -184,13 +197,28 @@ class UserDBtreeview(tk.Toplevel):
             _lat, _lon, _loc, stat_typ, symbol = self._user_db.location(call)
         return ovm.marker_icon(self._aprs_icon_tab_24, tuple(symbol) if isinstance(symbol, list) else (symbol or ('', '')), stat_typ)
 
+    def _first_map(self):
+        self._map_job = None
+        if not self._quit:
+            self._update_map()
+
     def _update_map(self):
         """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien."""
-        self._clear_map()  # Vorherige Marker und Pfade löschen
         # at most the cap, the stations connected last first; the label says when it cuts (USERDB-34 c).
-        # The core picks them (userdb.map_points).
+        # The core picks them (userdb.map_points) - R75 TW-P147-7: without waiting in the Tk thread where the
+        # client can (x20: 0.3 s); the markers when the answer is there
         limit = ovm.norm_map_max(self._map_max_var.get())
-        points, total = self._user_db.map_points(limit)
+        self._map_ask += 1
+        ask = self._map_ask
+
+        def done(points, total):
+            if ask == self._map_ask and not self._quit:
+                self._draw_points(points, total)
+        if not self._user_db.map_points_async(limit, done):
+            self._draw_points(*self._user_db.map_points(limit))
+
+    def _draw_points(self, points: list, total: int):
+        self._clear_map()  # Vorherige Marker und Pfade löschen
         self._map_shown_var.set(self._getTabStr('userdb_ov_map_shown').format(len(points), total)
                                 if total > len(points) else '')
         for call, lat, lon, stat_typ, symbol in points:
@@ -275,23 +303,80 @@ class UserDBtreeview(tk.Toplevel):
         self._sort_entry('call')
 
     def _update_tree(self):
+        """ R75 TW-P147-7: the same rows in another order are only moved (one set_children); else the tree is
+            built anew, the first FILL_CHUNK rows at once and the rest in chunks after it (each Tk call short) """
         self._format_tree_ent()
-
+        rows = {str(r[0]): r for r in self._tree_data}
+        if self._fill_job is None and len(rows) == len(self._tree_data) and len(rows) == len(self._shown) \
+                and all(self._shown.get(k) == v for k, v in rows.items()):
+            self._tree.set_children('', *[str(r[0]) for r in self._tree_data])
+            return
+        self._cancel_fill()
         children = self._tree.get_children()
         if children:
             self._tree.delete(*children)
+        self._shown = {}
+        self._fill_data, self._fill_pos = self._tree_data, 0
+        self._fill()
 
-        symbols = self._user_db.symbols([ent[0] for ent in self._tree_data])
+    FILL_CHUNK = 150         # rows a Tk step (ws2 x20: 300 rows and a sort came to 110 ms)
+    NEXT_MS = 20            # the next chunk or page this much later: Tk draws and takes clicks in between
 
-        for ret_ent in self._tree_data:
-            call   = ret_ent[0]
-            symbol = symbols.get(str(call).upper(), '')
+    def _fill(self):
+        """ the next FILL_CHUNK rows of _fill_data into the tree; again after Tk drew, until all are in """
+        self._fill_job = None
+        data, pos = self._fill_data, self._fill_pos
+        part = data[pos:pos + self.FILL_CHUNK]
+        self._fill_pos = pos + len(part)
+        missing = [str(r[0]) for r in part if str(r[0]).upper() not in self._symbols]
+        if missing:
+            got = self._user_db.symbols(missing)
+            for call in missing:
+                self._symbols[call.upper()] = got.get(call.upper(), got.get(call, ''))
+        for ret_ent in part:
+            call = str(ret_ent[0])
+            if call in self._shown:             # a call twice: once only (the iid is the call)
+                continue
+            symbol = self._symbols.get(call.upper(), '')
             symbol = tuple(symbol) if isinstance(symbol, list) else symbol
-            image  = self._aprs_icon_tab_16.get(symbol, None)
+            image = self._aprs_icon_tab_16.get(symbol, None)
             if image:
-                self._tree.insert('', 'end', values=ret_ent, image=image)
+                self._tree.insert('', 'end', iid=call, values=ret_ent, image=image)
             else:
-                self._tree.insert('', 'end', values=ret_ent)
+                self._tree.insert('', 'end', iid=call, values=ret_ent)
+            self._shown[call] = ret_ent
+        if self._fill_pos < len(data):
+            self._later('_fill_job', self._fill)
+
+    def _load_more(self, gen: int):
+        """ the next page of the list asked last; its rows the filter lets through go to the end of the tree """
+        self._more_job = None
+        if gen != self._gen or self._more < 0 or self._quit:
+            return
+        rows, self._more = self._user_db.overview_page(self._sort_flag_loaded, self._rev_loaded, self._more, lead=True)
+        if gen != self._gen:
+            return
+        self._data.extend(rows)
+        self._tree_data.extend(ovm.facade_rows(rows, self._filter_var.get()))
+        if self._fill_data is self._tree_data and self._fill_job is None:
+            self._fill()
+        if self._more >= 0:
+            self._later('_more_job', self._load_more, gen)
+
+    def _later(self, attr: str, fnc, *args):
+        """ fnc(*args) NEXT_MS after Tk drew what is there (after_idle, then after): the window shows the rows and
+            takes clicks between two chunks; the job id in attr (after_cancel takes both) """
+        def arm():
+            setattr(self, attr, self.after(self.NEXT_MS, fnc, *args))
+        setattr(self, attr, self.after_idle(arm))
+
+    def _cancel_fill(self):
+        if self._fill_job is not None:
+            try:
+                self.after_cancel(self._fill_job)
+            except tk.TclError:
+                pass
+            self._fill_job = None
 
     def _on_key_press(self, event: tk.Event):
         self._key_is_pressed = True
@@ -329,11 +414,34 @@ class UserDBtreeview(tk.Toplevel):
         self._update_tree()
 
     def _update_entry(self):
-        self._load_sorted()
+        self._symbols = {}                  # asked anew with the fresh list
+        self._load_sorted(fresh=True)
         self._update_tree()
 
-    def _load_sorted(self):
-        self._data = self._user_db.overview(self._sort_flag, self._rev_ent)
+    def _load_sorted(self, fresh: bool = False):
+        """ R75 TW-P147-7: the other direction of the loaded order is the loaded list reversed (the core
+            reverses its whole sorted list, ties too) - no new question; a new flag or fresh asks the core """
+        want = (self._sort_flag, bool(self._rev_ent))
+        if not fresh and self._more < 0 and self._loaded is not None and self._loaded[0] == want[0] \
+                and self._loaded[1] != want[1]:
+            self._data = list(reversed(self._data))
+        elif fresh or self._loaded != want or self._more >= 0:
+            # the first small page now, the others one by one after it (_load_more): each Tk call short
+            self._gen += 1
+            self._cancel_more()
+            self._sort_flag_loaded, self._rev_loaded = want
+            self._data, self._more = self._user_db.overview_page(self._sort_flag, self._rev_ent, 0, lead=True)
+            if self._more >= 0:
+                self._later('_more_job', self._load_more, self._gen)
+        self._loaded = want
+
+    def _cancel_more(self):
+        if self._more_job is not None:
+            try:
+                self.after_cancel(self._more_job)
+            except tk.TclError:
+                pass
+            self._more_job = None
 
     def _format_tree_ent(self):
         self._tree_data = ovm.facade_rows(self._data, self._filter_var.get())
@@ -358,6 +466,14 @@ class UserDBtreeview(tk.Toplevel):
         if self._quit:
             return
         self._quit = True
+        self._cancel_fill()
+        self._cancel_more()
+        if self._map_job is not None:
+            try:
+                self.after_cancel(self._map_job)
+            except tk.TclError:
+                pass
+            self._map_job = None
         self._on_close()
         self._clear_map()
         self._map_widget.running = False

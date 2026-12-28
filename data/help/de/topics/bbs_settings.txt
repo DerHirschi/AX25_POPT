@@ -1,0 +1,55 @@
+# PoPT CLI-Hilfe (bbs_settings, de) - Zeilen <= 79, siehe data/help/README.txt
+@short BBS-Einstellungen: MAIL-Bake, passiver Forward, Gäste, PN-Verteilung
+@see FWDNEG, FWDINFO, MAILCLIENT
+Einstellungen der Box in den BBS-Einstellungen, mit Werkswert in Klammern.
+MAIL-Bake (FBB-Format, je Port ein/aus):
+ Auch ohne neue Mail senden (aus): Die Bake geht je Port auch hinaus, wenn
+   keine ungelesene Mail wartet.
+ Höchstens Rufzeichen je Bake (20, 1-50): So viele Rufzeichen nennt $Q in
+   einer Bake; die nächste Bake macht danach weiter.
+ Mail höchstens so alt (7 Tage, 1-60): Nur ungelesene PN, die jünger ist,
+   steht in der Bake.
+ Baken anderer Boxen lesen (ein): Merkt sich „neue Mail für <eigenes Call>
+   bei <BBS>“ aus den MAIL-Baken anderer Boxen.
+ Nur bekannte Boxen (ein): Es zählen nur die Baken der Forward-Partner und
+   der Boxen unter „Weitere Boxen“ (Liste der Rufzeichen, ab Werk leer).
+ Forward auf Bake (je Partner, aus): Nennt die Bake eines Partners uns,
+   startet ein Forward. FBB nennt nur Mail für eigene Nutzer, nie Mail zum
+   Weiterleiten an uns: Das hilft also nur, wenn eines unserer Rufzeichen
+   dort lokaler Empfänger ist. Es gelten die Grenzen des normalen Forwards.
+ Forward-Verzögerung (von, bis) (60 bis 600 s, je 0-3600): Zufällige
+   Wartezeit vor einem Forward, den eine Partner-Bake auslöst.
+Passiver Forward:
+ Passiven Forward mithören (aus): Hört den FBB-Forward zwischen zwei
+   eingetragenen Stationen mit und übernimmt vollständige Mails für diese
+   Box. Gesendet wird nie etwas.
+ PN zurückhalten (ein): Mitgehörte PN bleiben liegen, bis der Sysop sie
+   freigibt, denn Absender lassen sich fälschen.
+Gäste und Nutzer:
+ Gäste dürfen dem Sysop schreiben (aus): Ein Telnet-Gast ohne Login darf
+   dem Sysop dieser Box eine PN schreiben, nur lokal, mit „[unverified]“ vor
+   dem Betreff. Sonst kann ein Gast nichts senden.
+ UDB GET erlauben (aus): Stationen mit dem Recht udb_get holen die
+   öffentlichen Einträge der User-DB einmal am Tag als Datei. Einträge mit
+   UDB PRIVAT und Daten des Sysops sind nie dabei.
+Forward:
+ Ausgehende Forward-Verbindungen (ein): Hauptschalter für das automatische
+   Anrufen der Partner (Warteschlange, Zeitplan, MAIL-Bake). Aus: Anrufende
+   Partner werden weiter bedient, „FWD jetzt“ geht weiter.
+ Forward angehalten (aus): Schnellschalter „FWD aktiv“. Kein neuer
+   ausgehender Forward startet, laufende enden sauber; anrufende Partner
+   werden bedient. Das ist nicht der PMS-Modus.
+PN-Verteilung und Bulletin-Gruppen:
+ An der PN-Verteilung teilnehmen (je Partner, aus): Passen mehrere
+   teilnehmende Partner zu einer PN, geht sie an den schnellsten, der nicht
+   ausgefallen ist. Ein Import schaltet das nie ein.
+ Ausfall bis zum Wechsel (6 h, 1-168): So lange ohne sauberen Forward gilt
+   ein teilnehmender Partner als ausgefallen; die PN geht dann an einen
+   anderen.
+ Bulletin-Gruppe (je Partner, leer = keine; A-Z 0-9 _ -, bis 16 Zeichen):
+   Ein Bulletin geht nur an das schnellste Mitglied der Gruppe; steht ein
+   Mitglied schon im Pfad, bekommt es keines. Wirkt nur, wenn die Gruppe
+   bestätigt ist und mindestens zwei Partner hat.
+ Bestätigte Bulletin-Gruppen (leer): Nur diese Gruppen wirken. Ein Import
+   übernimmt die Liste nicht.
+Die Einstellungen der Forward-Aushandlung stehen unter HELP FWDNEG.

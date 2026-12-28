@@ -6,5 +6,7 @@ With a number: long output stops after that many lines and waits:
   Return = next page, O = rest without stop, A = abort.
 In mail lists: Return = next page, R <nr> = read, A = abort.
 Without a number: page stop off.
+Never a page stop for own stations, forward partners and stations with
+TYP BBS in the user DB, nor for the C-text (the value stays stored).
 Example:
   OP 20

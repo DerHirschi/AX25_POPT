@@ -90,3 +90,23 @@ def normalize_ext_process_cfg(raw) -> list:
         if len(ret) >= EXT_PROCESS_MAX:
             break
     return ret
+
+
+
+def refused_adevice(new_list: list, old_list) -> list:
+    """ R77 (SECURITY>DIREWOLF-30 SOLL 1, -31): names of the instances in new_list whose audio value is of the old
+        one-field form the per-device rule refuses (e.g. with '@') and is not the stored value of the same instance
+        - checked against the stored config, never by what a client or form says. Set new that way (cfg.set, an
+        import, a new instance) it is refused as a whole: nothing is replaced silently (never the factory device,
+        that could be another radio). Lists normalized. """
+    stored = {i.get('name'): i.get('gen') or {} for i in old_list or [] if isinstance(i, dict)}
+    refused = []
+    for inst in new_list:
+        gen = inst.get('gen') or {}
+        if dwc.split_adevice(gen.get('adevice', ''), gen.get('adevice_out', ''))[2]:
+            continue
+        was = stored.get(inst.get('name'))
+        if not (was is not None and was.get('adevice') == gen.get('adevice')
+                and not was.get('adevice_out') and not gen.get('adevice_out')):
+            refused.append(str(inst.get('name', '')))
+    return refused

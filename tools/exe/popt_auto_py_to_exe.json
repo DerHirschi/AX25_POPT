@@ -119,6 +119,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.ftp.ftp_client_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.ftp.ftp_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ft.pacsat.pb_ui_port"
     },
     {
@@ -328,6 +336,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.guestbook_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.lang_packs"
     },
     {
       "optionDest": "hiddenimports",
@@ -1007,6 +1019,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.conv_detect"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.conv_detect_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.converse_help"
     },
     {
@@ -1611,7 +1631,27 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "web.sys_bridge"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "web.sys_facade"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_forms"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_views"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_views.areas"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_views.base"
     },
     {
       "optionDest": "hiddenimports",

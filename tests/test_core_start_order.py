@@ -30,7 +30,9 @@ BUILDERS = ('SQL_Database', 'StatisticsHub', 'DbNightJob', 'MH', 'ThreadManager'
             # P99: the receive quality thread on the (mock) manager, same reason
             'start_rx_quality',
             # P99 B: the GPIO edge input thread, same reason
-            'start_edge_inputs')
+            'start_edge_inputs',
+            # P99 (2) step 2: the timing automatic thread (after the port init), same reason
+            'start_timing_auto')
 
 
 def _read(core, getter):

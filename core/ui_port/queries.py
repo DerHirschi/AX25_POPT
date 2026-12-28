@@ -43,8 +43,10 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from cli.conv_detect import conv_state
 from core.ui_port import leaks, secret_gate
-from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
+from core.ui_port.commands import (SECRET_REDACT, Command, CommandRefused, check_client, local_only_for,
+                                   refuse_secret, role_rank)
 from core.ui_port.jobs import JobFailed
 from core.ui_port.jobs import _log_failure as _log_job_failure
 from core.ui_port.plain import freeze, plain
@@ -136,7 +138,8 @@ def _run_here(core, origin, rec, q, args, gate):
     refused = rec.take_rate()
     if refused:
         raise QueryRefused(f'{q.name}: {refused}')
-    return _sized(q.name, _answer(origin, f'{rec.id}:?{q.name}', lambda: q.call(core, rec.id, args), gate))
+    return _sized(q.name, _answer(origin, f'{rec.id}:?{q.name}', lambda: q.call(core, rec.id, args), gate),
+                  _wire_bound(q, origin))
 
 
 SNAPSHOT_SLOW_S = 0.1      # F6 (live log 2.127.88): a snapshot build over this is logged with its name
@@ -272,6 +275,10 @@ def _check(core, origin, role, name, args, client, reveal=False):
             raise QueryRefused(f'{secret_gate.STEP_UP_REQUIRED}: {name}: enter the password again')
         gate = secret_gate.open_gate(rec, origin, role, q, args, reveal=reveal)
         refuse_secret(q, origin, gate)
+        if gate is None:
+            gate = secret_gate.standing(rec, origin, role)      # PRIO 137: an admin on a safe transport: plain
+            if gate is not None and q.secret_result == SECRET_REDACT:
+                gate = secret_gate.MASKED       # WEB>CORE-20: plain but the secrets ('***' until a reveal)
     except (CommandRefused, secret_gate.Refused) as ex:
         raise QueryRefused(str(ex)) from None
     return rec, q, args, gate
@@ -308,7 +315,8 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     query ('value', answer) or ('failed', error text) at once, in the caller's thread. Else ('job', job id):
     deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
     - the answer goes out as job_done with result to this client only (tag = client id). At most
-    clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
+    clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES (not a local_only one asked here,
+    _wire_bound); over the net only general error
     texts (S1). reveal: S4 secret_read (secret_gate) - a granted one sends job_done with secret=True """
     rec, q, args, gate = _check(core, origin, role, name, args, client, reveal)
     if q.kind == 'snapshot':
@@ -339,6 +347,7 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
                       f"UI queries: '{q.name}' of {rec.id} refused: {refused}")
         raise QueryRefused(f'{name}: {refused}')
     label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
+    bound = _wire_bound(q, origin)
     ended = []
     key = []                            # (client id, job id) in _OPEN_ASYNC once queued (give_up)
 
@@ -359,13 +368,15 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     def job():
         if deliver is None:
             try:
-                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate))
+                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound,
+                               limit=_limit_of(rec))
                 _still_allowed(core, rec, q)
                 return value
             finally:
                 end(True, '', None)
         try:
-            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate))
+            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate), bound,
+                           limit=_limit_of(rec))
         except JobFailed as ex:
             end(False, str(ex), None)
         except Exception as ex:         # local: the text as for a failed job (for the sysop)
@@ -496,7 +507,8 @@ def _run_slow(core, origin, rec, q, args, gate=None) -> int:
 
     def job():
         try:
-            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args), gate))
+            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args), gate),
+                           _wire_bound(q, origin), limit=_limit_of(rec))
             if origin != 'local':
                 _still_allowed(core, rec, q)    # SECURITY>CORE-49: the rights at the result, not only at the start
             return value
@@ -546,12 +558,36 @@ def _net_refused(q, origin, role) -> bool:
     return bool(net_admin.refusal(q, origin, role, probe=True))
 
 
-def _sized(name, value):
-    """ the answer, if its wire form fits into RESULT_MAX_BYTES - else JobFailed (no partial answer) """
+def _wire_bound(q, origin) -> bool:
+    """ PRIO 131 (live: routing.snapshot of ~150 NET/ROM nodes, 260 KB, failed without a log line - the routing
+    window's network view stayed empty): a local_only query asked in this process never goes on the wire, its
+    answer needs no wire bound (and no wire form built only to measure it) """
+    return not (origin == 'local' and getattr(q, 'local_only', False))
+
+
+def _limit_of(rec) -> int:
+    """ fern_gui.md §5.3: a remote login that fetches large results in parts takes a slow result up to its
+    result_max (set by the listener at the login); everyone else RESULT_MAX_BYTES """
+    got = getattr(rec, 'result_max', None)
+    if isinstance(got, bool) or not isinstance(got, int) or got <= RESULT_MAX_BYTES:
+        return RESULT_MAX_BYTES
+    return got
+
+
+def _sized(name, value, bound: bool = True, limit=None):
+    """ the answer, if its wire form fits into limit (RESULT_MAX_BYTES) - else JobFailed (no partial answer);
+    bound False: as it is (_wire_bound) """
+    if not bound:
+        return value
     from core.ui_port import wire
+    limit = RESULT_MAX_BYTES if limit is None else limit
     size = len(wire.dumps(value).encode('utf-8'))
-    if size > RESULT_MAX_BYTES:
-        raise JobFailed(f'{name}: result too large ({size} bytes, at most {RESULT_MAX_BYTES})')
+    if size > limit:
+        # KOORDINATION P131: every 'result too large' in the log (name and size), once a minute per name - the
+        # callers gave it to the client only, the routing window dropped it without a word
+        log_throttled(logger, logging.WARNING, ('ui_result_too_large', name),
+                      f"UI queries: '{name}' result too large ({size} bytes, at most {limit})")
+        raise JobFailed(f'{name}: result too large ({size} bytes, at most {limit})')
     return value
 
 
@@ -615,8 +651,16 @@ def _conn_row(ch_id, conn) -> dict:
         'port_name': str(getattr(conn, 'port_name', '') or ''),
         # GUI>KOORDINATION-301 (3): the QSO lines of a connection without channel/channel_detail jobs
         'uid': str(getattr(conn, 'uid', '') or ''),
+        'gen': _conn_gen(conn),         # P151: this connection object (a reconnect of the same pair: a new gen)
         'incoming': _incoming(conn),
+        # PRIO 113 (R75): the remote station in a converse - 'detected' (its node), 'here' (ours), '' none
+        'conv': conv_state(conn),
     }
+
+
+def _conn_gen(conn) -> int:
+    from core.ui_port.conn_gen import gen
+    return gen(conn)
 
 
 def _incoming(conn):

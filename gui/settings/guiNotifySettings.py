@@ -235,8 +235,25 @@ class NotifySettings(SettingsTab):
         trace_owned(self, self._vars['report_dist'], 'write', lambda *_a: self._changed())
         info_icon(frame, self._get('notify_report_hint')).grid(row=4, column=2, sticky='w', padx=(6, 0),
                                                               pady=(4, 0))
+        # PRIO 129 e: monthly (default) or weekly
+        ttk.Label(frame, text=nm.label('notify.status_report.interval', lang) + ':').grid(
+            row=5, column=0, sticky='w', pady=(4, 0))
+        self._intervals = nm.choices('notify.status_report.interval', lang)
+        self._vars['report_interval'] = tk.StringVar(self, value=self._interval_text(rep['interval']))
+        box = ttk.Combobox(frame, textvariable=self._vars['report_interval'], state='readonly', width=12,
+                           values=[text for _v, text in self._intervals])
+        box.grid(row=5, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
+        self._tip(box, nm.help_text('notify.status_report.interval', lang))
+        trace_owned(self, self._vars['report_interval'], 'write', lambda *_a: self._changed())
         self._preview_btn = ttk.Button(frame, text=self._get('notify_report_preview'), command=self._preview)
         self._preview_btn.grid(row=6, column=0, columnspan=2, sticky='w', pady=(4, 0))
+
+    def _interval_text(self, value) -> str:
+        return next((text for v, text in self._intervals if v == value), self._intervals[0][1])
+
+    def _interval_value(self) -> str:
+        text = self._vars['report_interval'].get()
+        return next((v for v, t in self._intervals if t == text), self._intervals[0][0])
 
     def _on_note(self, _event=None):
         if self._note.edit_modified():
@@ -253,7 +270,8 @@ class NotifySettings(SettingsTab):
             return                          # one preview at a time
         job = core_link.query_then(self, 'notify.report_preview', self._preview_done,
                                    note=self._note_text()[:nm.REPORT_NOTE_MAX],
-                                   dist=self._vars['report_dist'].get().strip()[:nm.REPORT_DIST_MAX])
+                                   dist=self._vars['report_dist'].get().strip()[:nm.REPORT_DIST_MAX],
+                                   interval=self._interval_value())
         if not job:
             self._preview_info('notify_report_no_core')
             return
@@ -338,7 +356,7 @@ class NotifySettings(SettingsTab):
             'pr_mail': {'call': self._vars['pr_call'].get()},
             'report': {'enabled': bool(self._vars['report_on'].get()),
                        'topic': self._vars['report_topic'].get().strip(), 'note': self._note_text(),
-                       'dist': self._vars['report_dist'].get().strip()},
+                       'dist': self._vars['report_dist'].get().strip(), 'interval': self._interval_value()},
         }
 
     def _on_target(self, name, key):
@@ -512,6 +530,7 @@ class NotifySettings(SettingsTab):
         self._vars['pr_call'].set(self._form['pr_mail']['call'])
         self._vars['report_topic'].set(self._form['report']['topic'])
         self._vars['report_dist'].set(self._form['report']['dist'])
+        self._vars['report_interval'].set(self._interval_text(self._form['report']['interval']))
         if self._note_text() != self._form['report']['note']:
             self._note.delete('1.0', 'end')
             self._note.insert('1.0', self._form['report']['note'])

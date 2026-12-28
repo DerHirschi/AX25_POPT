@@ -1,12 +1,14 @@
 // PoPT System-Web, stage A: read only. Sysop login (GUI role + own password), views fed by /api/<section>
 // every 5 s (less often while the tab is hidden). Every text from the server goes into the page only via
 // textContent - calls, log lines and reasons may come from the network.
+// W1 (PRIO 100): the views of the facade (/api/ui/*): rows of text from the server, a long poll for new versions and
+// for job_done of slow queries; the page asks only for the view it shows and never sends a command by itself.
 'use strict';
 (function () {
   const $ = function (id) { return document.getElementById(id); };
   const POLL_MS = 5000;
   const POLL_HIDDEN_MS = 30000;
-  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'rights', 'log'];
+  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'rights', 'log', 'ui'];
   const NA = 'nicht verfügbar';
   let csrf = '';
   let current = 'overview';
@@ -23,6 +25,7 @@
   let sel = {};               // hold, P, B: selected BID -> fp of its row (kept over the poll, dropped when it changes)
   let secMsg = 'ban-msg';     // the list of the security view whose action answered last
   let pending = null;         // an action waiting for the password (sudo window)
+  let pendingWay = '/api/sudo';   // W2: '/api/ui/step_up' when the facade asked for the step-up
   let selMsg = '';            // result of the last action: stays in the action bar (the reload clears status)
   // stage B: the action of the rows of a BBS tab (B2 release held mails, B3 incoming mails to the trash)
   const SEL_ACT = { hold: ['bbs_hold_release', 'Freigeben', 'Mails auswählen, die weitergeleitet werden sollen'],
@@ -33,6 +36,7 @@
 
   // longer than the converse poll waits on the server (web/conv_hub.py POLL_WAIT 20 s)
   const REQ_TIMEOUT_MS = 30000;
+  const ACT_WAYS = ['/api/ui/call', '/api/ui/form', '/api/ui/step_up'];   // W2: X-Act like the actions
   function status(text) { $('status').textContent = text || ''; }
   // browser hunt: a request the network lost - say so instead of an unhandled rejection ('Anmeldung …' stayed)
   function offline() { status('Server nicht erreichbar.'); }
@@ -40,10 +44,11 @@
   // poll: the timer of the page - no activity for the idle timeout of the sysop session (hunt R42 W-H4)
   function api(method, path, body, poll) {
     const opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
-    if (poll && method === 'GET') { opt.headers['X-Poll'] = '1'; }
+    if (poll) { opt.headers['X-Poll'] = '1'; }      // also on POST /api/ui/query: a poll is no activity (W1)
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
-      if (path.indexOf('/api/act/') === 0) { opt.headers['X-Act'] = '1'; }   // stage B: no plain form post
+      if (path.indexOf('/api/act/') === 0) { opt.headers['X-Act'] = '1'; }   // stage B
+      if (ACT_WAYS.indexOf(path) >= 0) { opt.headers['X-Act'] = '1'; }      // W2: the facade ways too
       opt.headers['Content-Type'] = 'application/json';
       opt.body = JSON.stringify(body || {});
     }
@@ -340,7 +345,7 @@
     if (current === 'rules') { $('rule-msg').textContent = text; }
     if (current === 'accounts') { $('acc-msg').textContent = text; }
   }
-  function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; }
+  function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; pendingWay = '/api/sudo'; }
   function act(name, target, fp, done) {
     status('Aktion läuft …');
     api('POST', '/api/act/' + name, { target: target, fp: fp }).then(function (r) {
@@ -390,10 +395,10 @@
     ev.preventDefault();
     const pw = $('sudo-pw').value;
     $('sudo-pw').value = '';
-    api('POST', '/api/sudo', { password: pw }).then(function (r) {
+    api('POST', pendingWay, { password: pw }).then(function (r) {
       if (r.status === 200) {
         $('sudo').hidden = true;
-        const again = pending; pending = null;
+        const again = pending; pending = null; pendingWay = '/api/sudo';
         if (again) { again(); }
         return;
       }
@@ -624,6 +629,309 @@
     fill($('rows-log'), list && list.map(function (l) { return row([[lvl(l.level), ''], l.text]); }), 2, 'keine Zeilen');
   }
 
+  // ------------------------------------------------------------------ W1 (PRIO 100): views of the facade
+  const UI_WAIT_S = 20;           // web/sys_bridge.py WAIT_MAX
+  const UI_RETRY_MS = 10000;
+  let uiViews = [];               // GET /api/ui/views: [{name, title, group, queries}]
+  let uiName = '';
+  let uiOffset = {};              // query name -> first row of the page shown
+  let uiJobs = {};                // job id -> query name: a slow query, its rows come with job_done
+  let uiSeq = 0;
+  let uiVersions = {};
+  let uiLoop = 0;                 // generation of the long poll: a new login or the logout ends the old one
+  let uiBusy = false;
+  let uiCalls = {};               // W2: job id -> form name: a save, its end comes with job_done
+  let uiForm = null;              // W2: the form shown {form, version, fields}
+
+  function uiView() { return uiViews.filter(function (v) { return v.name === uiName; })[0] || null; }
+  function uiNav() {
+    const nav = $('nav-ui');
+    clear(nav);
+    let group = '';
+    uiViews.forEach(function (v) {
+      if (v.group !== group) { group = v.group; nav.appendChild(el('h3', 'Fassade · ' + group)); }
+      const b = el('button');
+      b.type = 'button';
+      b.appendChild(el('span', '▤', 'i'));
+      b.appendChild(document.createTextNode(v.title));
+      b.addEventListener('click', function () { uiName = v.name; uiOffset = {}; show('ui'); });
+      nav.appendChild(b);
+    });
+    nav.hidden = !uiViews.length;
+  }
+  function uiCard(name) {
+    let card = document.querySelector('#ui-tables [data-q="' + name + '"]');
+    if (!card) {
+      card = el('div', null, 'card');
+      card.setAttribute('data-q', name);
+      $('ui-tables').appendChild(card);
+    }
+    return card;
+  }
+  function uiText(name, text) {
+    const card = uiCard(name);
+    if (card.getAttribute('data-k') === 'text:' + text) { return; }
+    card.setAttribute('data-k', 'text:' + text);
+    clear(card); card.appendChild(el('p', text, 'mute'));
+  }
+  function uiTable(name, t) {
+    const card = uiCard(name);
+    const key = JSON.stringify(t);           // the same rows as shown: nothing to do (no jump, no flicker)
+    if (card.getAttribute('data-k') === key) { return; }
+    card.setAttribute('data-k', key);
+    clear(card);
+    if (!t || !Array.isArray(t.cols) || !Array.isArray(t.rows)) { card.appendChild(el('p', NA, 'na')); return; }
+    const wrap = el('div', null, 'scroll');
+    const table = document.createElement('table');
+    const head = document.createElement('tr');
+    t.cols.forEach(function (c) { head.appendChild(el('th', c)); });
+    const thead = document.createElement('thead');
+    thead.appendChild(head);
+    const tbody = document.createElement('tbody');
+    fill(tbody, t.rows.map(function (cells) { return row(cells.map(function (c) { return String(c); })); }),
+      t.cols.length, 'keine Einträge');
+    table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table); card.appendChild(wrap);
+    const from = t.total ? t.offset + 1 : 0;
+    const foot = el('p', from + '–' + (t.offset + t.rows.length) + ' von ' + t.total, 'mute small');
+    if (t.offset > 0) {
+      const back = el('button', 'zurück', 'link');
+      back.type = 'button';
+      back.addEventListener('click', function () { uiOffset[name] = Math.max(t.offset - (t.page || t.rows.length), 0); loadUi(); });
+      foot.appendChild(back);
+    }
+    if (t.more) {
+      const next = el('button', 'weiter', 'link');
+      next.type = 'button';
+      next.addEventListener('click', function () { uiOffset[name] = t.offset + t.rows.length; loadUi(); });
+      foot.appendChild(next);
+    }
+    card.appendChild(foot);
+  }
+  // one answer of POST /api/ui/query: false when the session ended
+  function uiAnswer(name, r) {
+    const d = r.data || {};
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return false; }
+    if (r.status === 200 && d.view) { uiTable(name, d.view); return true; }
+    if (r.status === 200 && d.job_id !== undefined && d.job_id !== null) {
+      uiJobs[String(d.job_id)] = name; uiText(name, 'wird geladen …'); return true;
+    }
+    if (r.status === 413) {         // P131: never dropped silently
+      uiText(name, 'Antwort zu groß (' + Math.round((d.size || 0) / 1024) + ' KiB) – bitte blättern oder filtern.');
+      return true;
+    }
+    // 403 of the web layer (a number: remote lock, csrf, session) ends the session; 403 of the facade (a class name)
+    // is a question of rights for this one query
+    if (r.status === 403 && typeof d.error === 'number' && d.key !== 'role') {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return false;
+    }
+    if (r.status === 403) { uiText(name, 'Nicht für deine Rolle' + (d.msg ? ': ' + d.msg : '.')); return true; }
+    if (r.status === 503) { uiText(name, 'Die Fassade ist für diese Anmeldung nicht verfügbar.'); return true; }
+    uiText(name, NA + (d.msg ? ': ' + d.msg : ''));
+    return true;
+  }
+  function loadUi(poll) {
+    const view = uiView();
+    if (!view) { $('ui-title').textContent = 'Fassade'; $('ui-msg').textContent = NA; return; }
+    if (view.form) { if (poll !== true) { loadForm(view); } return; }   // W2: a form only on open and after a save
+    if (uiBusy) { return; }
+    uiBusy = true;
+    $('ui-title').textContent = view.title;
+    $('ui-msg').textContent = '';
+    Array.prototype.slice.call($('ui-tables').children).forEach(function (c) {
+      if (view.queries.indexOf(c.getAttribute('data-q')) < 0) { $('ui-tables').removeChild(c); }
+    });
+    Promise.all(view.queries.map(function (q) {
+      return api('POST', '/api/ui/query', { name: q, offset: uiOffset[q] || 0 }, poll === true);
+    })).then(function (res) {
+      uiBusy = false;
+      for (let i = 0; i < res.length; i += 1) { if (!uiAnswer(view.queries[i], res[i])) { return; } }
+      $('ui-stamp').textContent = 'Stand ' + new Date().toLocaleTimeString();
+      status('');
+    }).catch(function () { uiBusy = false; offline(); });
+  }
+  function uiEvents(gen) {
+    if (gen !== uiLoop) { return; }
+    api('GET', '/api/ui/events?seq=' + uiSeq + '&wait=' + UI_WAIT_S, null, true).then(function (r) {
+      if (gen !== uiLoop) { return; }
+      if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+      if (r.status !== 200) { setTimeout(function () { uiEvents(gen); }, UI_RETRY_MS); return; }
+      const d = r.data || {};
+      uiSeq = typeof d.seq === 'number' ? d.seq : uiSeq;
+      (Array.isArray(d.events) ? d.events : []).forEach(function (e) {
+        const f = e && e.f;
+        if (e && e.kind === 'job_done' && f && f.call === true && uiCalls[String(f.id)] !== undefined) {
+          const form = uiCalls[String(f.id)];
+          delete uiCalls[String(f.id)];
+          formDone(form, f.ok === true, f.error);
+          return;
+        }
+        if (!e || e.kind !== 'job_done' || !f || uiJobs[String(f.id)] === undefined) { return; }
+        const name = uiJobs[String(f.id)];
+        delete uiJobs[String(f.id)];
+        if (current !== 'ui') { return; }
+        if (f.ok && f.view) { uiTable(name, f.view); } else { uiText(name, NA + (f.error ? ': ' + f.error : '')); }
+      });
+      const versions = d.versions && typeof d.versions === 'object' ? d.versions : {};
+      const view = uiView();
+      const changed = view && view.queries.some(function (q) {
+        return versions[q] !== undefined && versions[q] !== uiVersions[q];
+      });
+      uiVersions = versions;
+      if (changed && current === 'ui' && !document.hidden) { loadUi(true); }
+      if (d.ended) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+      setTimeout(function () { uiEvents(gen); }, 0);
+    }).catch(function () { setTimeout(function () { uiEvents(gen); }, UI_RETRY_MS); });
+  }
+  function uiStart() {
+    uiLoop += 1;
+    uiViews = []; uiJobs = {}; uiSeq = 0; uiVersions = {};
+    uiNav();
+    const gen = uiLoop;
+    api('GET', '/api/ui/views').then(function (r) {
+      if (gen !== uiLoop || r.status !== 200 || !r.data.available) { return; }
+      uiViews = Array.isArray(r.data.views) ? r.data.views : [];
+      (Array.isArray(r.data.forms) ? r.data.forms : []).forEach(function (f) {    // W2: settings forms
+        uiViews.push({ name: 'form:' + f.name, title: f.title, group: 'Einstellungen', queries: [], form: f.name });
+      });
+      uiNav();
+      if (current === 'ui') { loadUi(); }
+      uiEvents(gen);
+    }).catch(function () { /* without the facade the old views stay */ });
+  }
+  function uiStop() { uiLoop += 1; uiViews = []; uiJobs = {}; uiCalls = {}; uiForm = null; uiNav(); clear($('ui-tables')); }
+
+  // ------------------------------------------------------------------ W2 (PRIO 100): settings forms
+  // fields from the config schema (server), values of the facade; a save sends only the changed fields. rule:
+  // 'off' a switch only off, 'down' a number only smaller, 'fixed' shown only (the server checks it again)
+  function loadForm(view) {
+    $('ui-title').textContent = 'Einstellungen: ' + view.title;
+    $('ui-msg').textContent = '';
+    clear($('ui-tables'));
+    uiText('form', 'wird geladen …');
+    api('GET', '/api/ui/form?form=' + encodeURIComponent(view.form)).then(function (r) {
+      const d = r.data || {};
+      if (r.status === 200 && Array.isArray(d.fields)) { uiForm = d; renderForm(d); return; }
+      uiForm = null;
+      uiAnswer('form', r);
+    }).catch(offline);
+  }
+  function fieldText(v) {
+    if (v === null || v === undefined || v === '') { return '–'; }
+    if (typeof v === 'boolean') { return v ? 'an' : 'aus'; }
+    if (typeof v === 'object') { return JSON.stringify(v); }
+    return String(v);
+  }
+  function fieldInput(f) {
+    if (f.rule === 'off' && f.type === 'bool') {
+      const box = document.createElement('input');
+      box.type = 'checkbox'; box.checked = f.value === true; box.disabled = f.value !== true;   // only off from here
+      return box;
+    }
+    if (f.rule === 'down' && (f.type === 'int' || f.type === 'float') && typeof f.value === 'number') {
+      const num = document.createElement('input');
+      num.type = 'number'; num.value = String(f.value); num.max = String(f.value);
+      if (Array.isArray(f.range)) { num.min = String(f.range[0]); }
+      num.step = f.type === 'float' ? 'any' : '1';
+      num.className = 'num';
+      return num;
+    }
+    return null;
+  }
+  function fieldValue(f, input) {
+    if (input.type === 'checkbox') { return input.checked; }
+    const n = Number(input.value);
+    return input.value === '' || isNaN(n) ? input.value : n;
+  }
+  function renderForm(d) {
+    clear($('ui-tables'));
+    const card = uiCard('form');
+    card.setAttribute('data-k', 'form');
+    const table = document.createElement('table');
+    table.className = 'form';
+    const inputs = [];
+    let group = '';
+    d.fields.forEach(function (f) {
+      if (f.group !== group) {
+        group = f.group;
+        const h = document.createElement('tr');
+        const th = el('th', f.group_label || f.group); th.colSpan = 2; h.appendChild(th); table.appendChild(h);
+      }
+      const tr = document.createElement('tr');
+      const label = el('td', f.label + (f.unit ? ' (' + f.unit + ')' : ''));
+      if (f.help) { label.title = f.help; }
+      tr.appendChild(label);
+      const cell = document.createElement('td');
+      const input = d.writable ? fieldInput(f) : null;
+      if (input) { input.setAttribute('aria-label', f.label); cell.appendChild(input); inputs.push([f, input]); }
+      else { cell.appendChild(el('span', f.redacted ? '*** (geschwärzt)' : fieldText(f.value), 'mute')); }
+      tr.appendChild(cell);
+      table.appendChild(tr);
+    });
+    const wrap = el('div', null, 'scroll');
+    wrap.appendChild(table);
+    card.appendChild(wrap);
+    if (!d.writable) {
+      card.appendChild(el('p', 'Nur lesen: Speichern geht nur für admin mit eingeschalteten System-Web-Aktionen.', 'mute'));
+      return;
+    }
+    card.appendChild(el('p', 'Von hier nur enger: Schalter nur aus, Grenzen nur kleiner. Alles andere am PoPT-Rechner.', 'mute'));
+    const save = el('button', 'Speichern');
+    save.type = 'button';
+    save.addEventListener('click', function () { formSave(d, inputs); });
+    card.appendChild(save);
+  }
+  function formSave(d, inputs) {
+    const changes = {};
+    const lines = [];
+    let restart = false;
+    inputs.forEach(function (p) {
+      const v = fieldValue(p[0], p[1]);
+      if (v === p[0].value) { return; }
+      changes[p[0].path] = v;
+      lines.push(p[0].label + ': ' + fieldText(p[0].value) + ' → ' + fieldText(v));
+      restart = restart || p[0].restart;
+    });
+    if (!lines.length) { $('ui-msg').textContent = 'Nichts geändert.'; return; }
+    const ask = 'Einstellungen „' + d.title + '“ ändern?\n\n' + lines.join('\n') +
+      (restart ? '\n\nWirksam erst nach dem Neustart des Listeners.' : '');
+    if (!window.confirm(ask)) { return; }
+    const send = function () {
+      $('ui-msg').textContent = 'Wird gespeichert …';
+      api('POST', '/api/ui/form', { form: d.form, version: d.version, changes: changes }).then(function (r) {
+        formAnswer(d, r, send);
+      }).catch(offline);
+    };
+    send();
+  }
+  function formAnswer(d, r, again) {
+    const a = r.data || {};
+    if (r.status === 200 && a.unchanged) { $('ui-msg').textContent = 'Nichts geändert.'; return; }
+    if (r.status === 200 && a.job_id !== undefined && a.job_id !== null) {
+      uiCalls[String(a.job_id)] = d.form; $('ui-msg').textContent = 'Gesendet, warte auf den Kern …'; return;
+    }
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+    if (r.status === 403 && a.error === 'StepUpRequired') {
+      pending = again; pendingWay = '/api/ui/step_up';
+      $('sudo').hidden = false; $('sudo-pw').value = ''; $('sudo-pw').focus();
+      $('ui-msg').textContent = 'Bitte das Passwort noch einmal eingeben.'; return;
+    }
+    if (r.status === 403 && typeof a.error === 'number' && (!a.key || a.key === 'local')) {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return;
+    }
+    const why = { changed: 'Inzwischen anders gespeichert – das Formular ist neu geladen, bitte noch einmal.',
+      rule: 'Dieses Feld geht von hier nicht so' + (a.path ? ' (' + a.path + ')' : '') + '.',
+      value: 'Ungültiger Wert' + (a.path ? ' (' + a.path + ')' : '') + '.', rate: 'Zu viele Aktionen – bitte eine Minute warten.',
+      role: 'Nur für admin.', act: 'Abgelehnt.', call: 'Speichern ist aus (Schalter System-Web-Aktionen in der GUI).' };
+    $('ui-msg').textContent = why[a.key] || ('Abgelehnt' + (a.msg ? ': ' + a.msg : ' (' + r.status + ')') + '.');
+    if (a.key === 'changed') { const v = uiView(); if (v && v.form) { loadForm(v); } }
+  }
+  function formDone(form, ok, error) {
+    const v = uiView();
+    if (!v || v.form !== form || current !== 'ui') { return; }
+    if (ok) { loadForm(v); $('ui-msg').textContent = 'Gespeichert.'; return; }
+    $('ui-msg').textContent = 'Nicht gespeichert' + (error ? ': ' + error : '.');
+  }
+
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
     accounts: renderAccounts, security: renderSecurity, rules: renderRules, rights: renderRights, log: renderLog };
   // what one view needs (the overview also fills its mini lists)
@@ -632,6 +940,7 @@
   function path(s) { return s === 'bbs' ? bbsPath() : '/api/' + s; }
 
   function load(poll) {
+    if (current === 'ui') { loadUi(poll); return; }       // W1: the facade view asks by itself
     if (busy) { if (poll !== true) { again = true; } return; }
     busy = true;
     again = false;
@@ -666,7 +975,7 @@
       if (b.getAttribute('data-v') === v) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
     });
     menu(false);
-    if (cache[v] !== undefined) { RENDER[v](cache[v]); }
+    if (v !== 'ui' && cache[v] !== undefined) { RENDER[v](cache[v]); }
     load();
     schedule();
   }
@@ -684,6 +993,7 @@
   }
   function showLogin(text) {
     if (timer) { clearTimeout(timer); timer = null; }
+    uiStop();
     Object.keys(cache).forEach(function (k) { delete cache[k]; });
     shellOn(false);
     $('pw-short').hidden = true;
@@ -707,6 +1017,8 @@
     $('role').textContent = role ? 'Rolle: ' + role : '';
     $('nav-rights').hidden = role !== 'admin';           // the server answers 403 'role' to anyone else anyway
     if (current === 'rights' && role !== 'admin') { current = 'overview'; }
+    if (current === 'ui') { current = 'overview'; }
+    uiStart();
     show(current);
   }
   function start() {

@@ -29,6 +29,7 @@ BLOCK_MAX = 4 * 1024
 BLOCK_LINES_MAX = 120
 # rows per numbered key (the text part may show more)
 MAX_PORTS, MAX_NB, MAX_RT, MAX_FWD = 16, 16, 20, 16
+MAX_FR = 16                     # PRIO 129 b: forward routes (fr.<i>)
 
 
 def _val(value) -> str:
@@ -53,13 +54,32 @@ def checksum(lines) -> str:
     return f'{zlib.crc32(chr(10).join(normalize(lines)).encode("ascii", "replace")) & 0xFFFFFFFF:08X}'
 
 
+def _period(period) -> str:
+    if len(period) == 3:                # PRIO 129 e: weekly, ISO week
+        return f'{period[0]:04d}-W{period[1]:02d}'
+    return f'{period[0]:04d}-{period[1]:02d}'
+
+
+def _seal(out) -> list:
+    lines = [f'{k}={v}'[:LINE_MAX] for k, v in out]
+    lines.append(f'lines={len(lines)}')
+    lines.append(f'crc={checksum(lines)}')
+    return lines
+
+
+def _fits(lines) -> bool:
+    """ the reader limits of version 1 (parse_block): body <= BLOCK_MAX, <= BLOCK_LINES_MAX lines """
+    return len(lines) <= BLOCK_LINES_MAX and len('\n' + '\n'.join(lines) + '\n') <= BLOCK_MAX
+
+
 def build_block(data: dict, now: float = None) -> str:
-    """ The block (with BEGIN/END lines) from collect() data """
+    """ The block (with BEGIN/END lines) from collect() data. PRIO 129 b: never over the reader limits -
+        fr rows go first, then nr.rt rows; '' if it still does not fit """
     now = time.time() if now is None else now
     st = data.get('station') or {}
     period = data['period']
     out = [('fmt', FMT), ('call', _val(st.get('call'))), ('bbs', _val(st.get('bbs'))),
-           ('sw', 'PoPT/' + _val(st.get('version'))), ('period', f'{period[0]:04d}-{period[1]:02d}'),
+           ('sw', 'PoPT/' + _val(st.get('version'))), ('period', _period(period)),
            ('gen', time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(now)))]
     up = data.get('uptime')
     if up is not None:
@@ -95,9 +115,18 @@ def build_block(data: dict, now: float = None) -> str:
             out.append((f'nr.nb.{i}', _fields(call, qual)))
     for i, (dest, alias, via, qual) in enumerate((data.get('routes') or [])[:MAX_RT], start=1):
         out.append((f'nr.rt.{i}', _fields(dest, alias, via, qual)))
-    lines = [f'{k}={v}'[:LINE_MAX] for k, v in out]
-    lines.append(f'lines={len(lines)}')
-    lines.append(f'crc={checksum(lines)}')
+    for i, row in enumerate((data.get('fwd_routes') or [])[:MAX_FR], start=1):
+        out.append((f'fr.{i}', _fields(*row[:5])))
+    lines = _seal(out)
+    for prefix in ('fr.', 'nr.rt.'):            # drop the last row of the kind until the block fits
+        while not _fits(lines):
+            idx = [n for n, (k, _v) in enumerate(out) if k.startswith(prefix)]
+            if not idx:
+                break
+            del out[idx[-1]]
+            lines = _seal(out)
+    if not _fits(lines):
+        return ''
     return '\n'.join([BEGIN] + lines + [END])
 
 

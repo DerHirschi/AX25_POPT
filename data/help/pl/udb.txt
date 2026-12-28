@@ -15,3 +15,6 @@ Przykład:
 UDB LIST [wzorzec] [strona]
              wszystkie znaki, posortowane, 60 na stronę w 6 kolumnach;
              wzorzec z * i ? (bez nich: prefiks), np. UDB LIST MD* 2
+Uwaga: data/UserDB.json zawiera sekrety jednorazowych kodów FTP
+i skróty haseł. Nigdy nie przekazuj tego pliku ani jego kopii
+(pendrive, prośba o pomoc, wysyłka).

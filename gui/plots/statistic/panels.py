@@ -10,6 +10,7 @@
     AuditPanel   audit area list (PRIO 71): time, severity, area, event, entity; at most LIST_MAX rows
     Theme like gui/routing/tab_stats._apply_theme (DEV-GUI): background, text, grid and series colours.
 """
+import math
 import tkinter as tk
 import tkinter.font as tkfont
 import warnings
@@ -104,6 +105,8 @@ class ChartPanel(ttk.Frame, _Themed):
         self.events = None                  # [(provider id, Event)] for options['events'] marks
         self.entity_labels = {}             # entity id -> label (window, from the entity list)
         self.entity_order = None            # selected entity ids (None: all, provider order)
+        self._drawn = None                  # _draw_state() of the last draw (TW-P147-8)
+        self._live = None                   # stacked/pie: the artists a new result may update in place (R77)
 
     def _opt(self, name, default=None):
         return (self.panel.get('options') or {}).get(name, default)
@@ -139,6 +142,8 @@ class ChartPanel(ttk.Frame, _Themed):
     def dispose(self):
         """ free the figure and its Tk image (window close, Tk thread) """
         self._selector = None
+        self._drawn = None
+        self._live = None
         self.fig.clear()
         self.canvas.get_tk_widget().destroy()
 
@@ -168,7 +173,103 @@ class ChartPanel(ttk.Frame, _Themed):
         if not keep:
             self.result = result
             self.compare = compare
+        elif self._drawn is not None and self._same_draw(self._drawn, self._draw_state()):
+            return                          # TW-P147-8: nothing the chart shows changed - no rebuild
+        if keep and self._in_place():      # the window's refresh; set_data(result) always builds anew
+            return
         self.draw()
+
+    # ---------------------------------------------------------------- in place (R77, TW-P147-8)
+    def _in_place(self) -> bool:
+        """ only the result changed and the chart keeps its shape (stacked: same series shown and as many buckets;
+            pie: the same wedges in the same order): the artists get the new values, no fig.clear() and no
+            tight_layout (a real refresh of a stacked/pie chart cost 650-900 ms). False: draw() builds it anew """
+        live, old = self._live, self._drawn
+        if live is None or old is None or self.compare is not None or self.result is None:
+            return False
+        if old[2:] != self._draw_state()[2:] or self.toolbar.has_user_view():
+            return False
+        try:
+            done = self._stacked_in_place(live) if live[0] == 'stacked' else self._pie_in_place(live)
+        except Exception as ex:             # noqa: BLE001 - odd data: the full draw decides
+            logger.debug(f'statistics window: in place update not done: {ex!r}')
+            done = False
+        if not done:
+            return False
+        self.canvas.draw_idle()
+        self._drawn = self._draw_state()
+        return True
+
+    def _stack_rows(self, result):
+        """ (buckets, keep, ys) of a stacked chart: keep = the series with any value (by refs) """
+        refs = list(self.panel.get('refs') or [])
+        unit = self._unit()
+        data = fmt.combine_by_metric(result, refs, self._kinds())
+        ys = [[fmt.to_display(v, unit, self._unit_cfg) or 0.0 for v in data[r]] for r in refs]
+        return list(result.buckets), [i for i, row in enumerate(ys) if any(row)], ys
+
+    def _stacked_in_place(self, live) -> bool:
+        _kind, ax, keep, n, polys = live
+        buckets, keep2, ys = self._stack_rows(self.result)
+        if keep2 != keep or len(buckets) != n or not keep:
+            return False
+        if buckets != self._buckets and self._opt('events'):
+            return False                    # the marks sit on bucket places: built anew
+        totals = [sum(ys[i][j] for i in keep) for j in range(n)]
+        top = max(totals) if totals else 0.0
+        if len(f'{int(ax.get_ylim()[1])}') != len(f'{int(top * 1.05)}'):
+            return False                    # wider or narrower y labels: tight_layout again
+        xs = list(range(n))
+        low = [0.0] * n
+        for poly, i in zip(polys, keep):
+            high = [a + b for a, b in zip(low, ys[i])]
+            poly.set_verts([list(zip(xs, low)) + list(zip(reversed(xs), reversed(high)))])
+            low = high
+        ax.set_ylim(0, top * 1.05 if top > 0 else 1)
+        if buckets != self._buckets:
+            self._buckets = buckets
+            self._tick_labels = (ax, xs, fmt.bucket_labels(buckets, self.result.resolution))
+            self._place_ticks()
+        self.toolbar.reset(None)
+        return True
+
+    def _pie_in_place(self, live) -> bool:
+        _kind, labels, wedges, texts, autotexts = live
+        got = self._pie_rows(self.result)
+        if got is None or got[1] != labels:
+            return False
+        values = got[0]
+        total = sum(values)
+        if total <= 0:
+            return False
+        theta = 90.0
+        for value, wedge, text, auto in zip(values, wedges, texts, autotexts):
+            frac = value / total
+            wedge.set_theta1(theta)
+            wedge.set_theta2(theta + 360.0 * frac)
+            mid = math.radians(theta + 180.0 * frac)
+            theta += 360.0 * frac
+            x, y = math.cos(mid), math.sin(mid)
+            text.set_position((1.1 * x, 1.1 * y))
+            text.set_horizontalalignment('left' if x > 0 else 'right' if x < 0 else 'center')
+            auto.set_position((0.6 * x, 0.6 * y))
+            auto.set_text('%1.0f%%' % (100.0 * frac))
+        return True
+
+    def _draw_state(self) -> tuple:
+        """ everything a draw() depends on besides the panel definition: the results, events, entity labels and order, figure size, theme and title """
+        size = tuple(round(v, 3) for v in self.fig.get_size_inches())
+        order = tuple(self.entity_order) if self.entity_order is not None else None
+        return (self.result, self.compare, tuple(self.events or ()), tuple(self.entity_labels.items()), order,
+                size, self.bg, self.fg, tuple(self.colors), self.title())
+
+    @staticmethod
+    def _same_draw(old: tuple, new: tuple) -> bool:
+        """ by value: the facade hands in a new object with every answer (DEV-GUI review); the same object is
+        the same at once. A NaN never equals itself: that result just draws again """
+        def same(a, b):
+            return a is b or a == b
+        return same(old[0], new[0]) and same(old[1], new[1]) and old[2:] == new[2:]
 
     def _empty(self, ax, text):
         ax.text(0.5, 0.5, text, color=self.fg, ha='center', va='center', transform=ax.transAxes)
@@ -187,12 +288,14 @@ class ChartPanel(ttk.Frame, _Themed):
         ptype = self.panel.get('type')
         result = self.result
         self._selector = None
+        self._live = None
         try:
             self._draw_type(ax, result, ptype)
         except Exception as ex:             # odd data must never break the window (user crash 20.12.)
             logger.warning(f'statistics window: panel {ptype} {self.panel.get("refs")} not drawn: {ex!r}')
             self._tick_labels = None
             self._selector = None
+            self._live = None
             self.fig.clear()
             ax = self.fig.add_subplot(111)
             self._style(ax)
@@ -210,7 +313,8 @@ class ChartPanel(ttk.Frame, _Themed):
         key, self._view_key = self._view_key, self._layout_key()
         self.toolbar.reset(views if key == self._view_key else None)
         self._toolbar_mode(self.toolbar.mode_name())
-        self.canvas.draw_idle()
+        self.canvas.draw()          # R77: the picture is there when the answer is shown, not in the next Tk call
+        self._drawn = self._draw_state()
 
     def _reset_margins(self):
         """ fig.clear() keeps the margins of the last tight_layout: every draw starts from the defaults, so
@@ -288,8 +392,10 @@ class ChartPanel(ttk.Frame, _Themed):
                 fixed = self._opt('colors') or {}     # {metric id: palette name}, e.g. severities
                 colors = [self.palette.get(fixed.get(refs[i], ''), self.colors[j % len(self.colors)])
                           for j, i in enumerate(keep)]
-                ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep], colors=colors,
-                             alpha=0.85)
+                polys = ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep], colors=colors,
+                                     alpha=0.85)
+                if self.compare is None and not (ptype == 'timeseries' and self._opt('by_entity')):
+                    self._live = ('stacked', ax, keep, n, list(polys))
             else:                           # only zeros: a zero line (stackplot without series raises)
                 ax.plot(xs, [0.0] * n, color=self.colors[0], linewidth=0.8)
         elif ptype == 'bar' and len(refs) > 1:
@@ -437,6 +543,8 @@ class ChartPanel(ttk.Frame, _Themed):
             self._place_ticks()
         if self._legends or self._tick_labels:
             self.canvas.draw_idle()
+        if self._drawn is not None:         # R77: the new size is handled here - set_data(keep) need not rebuild
+            self._drawn = self._draw_state()
 
     def _max_ticks(self, ax, labels) -> int:
         """ how many x labels fit next to each other (font size 7, about 5 px per character) """
@@ -518,11 +626,12 @@ class ChartPanel(ttk.Frame, _Themed):
             self._legend(ax, 'upper right', 1)
 
     # ---------------------------------------------------------------- pie
-    def _draw_pie(self, ax, table):
+    @staticmethod
+    def _pie_rows(table):
+        """ (values, labels) of the wedges (the PIE_TOP biggest, the rest as '…') or None """
         rows = [r for r in (table.rows or []) if len(r) > 1 and fmt.is_finite(r[1]) and r[1] > 0]   # wedges > 0
         if not rows:
-            self._empty(ax, self._tr('stat_win_no_data'))
-            return
+            return None
         rows = sorted(rows, key=lambda r: -float(r[1]))
         top, rest = rows[:PIE_TOP], rows[PIE_TOP:]
         values = [float(r[1]) for r in top]
@@ -530,12 +639,21 @@ class ChartPanel(ttk.Frame, _Themed):
         if rest:
             values.append(sum(float(r[1]) for r in rest))
             labels.append('…')
-        _wedges, texts, autotexts = ax.pie(values, labels=labels, autopct='%1.0f%%', startangle=90,
+        return values, labels
+
+    def _draw_pie(self, ax, table):
+        got = self._pie_rows(table)
+        if got is None:
+            self._empty(ax, self._tr('stat_win_no_data'))
+            return
+        values, labels = got
+        wedges, texts, autotexts = ax.pie(values, labels=labels, autopct='%1.0f%%', startangle=90,
                                            colors=[self.colors[i % len(self.colors)] for i in range(len(values))],
                                            textprops={'fontsize': 7})
         for text in list(texts) + list(autotexts):
             text.set_color(self.fg)
         ax.axis('equal')
+        self._live = ('pie', labels, list(wedges), list(texts), list(autotexts))
 
 
 class TablePanel(ttk.Frame):
@@ -578,7 +696,7 @@ class TablePanel(ttk.Frame):
                 return values.get('#iid') != 'total'
             entries = [('action', key, callback, self.call_column, not_total) for key, callback in call_actions]
             self.tree.menu = RowMenu(self.tree.tree, entries + [('sep',), ('copy_rows', 'rm_copy_rows')],
-                                     lambda key: get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key)
+                                     lambda key: get(key) if key.startswith(('rt_', 'rm_', 'sm_', 'cm_')) else key)
         else:
             self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
 

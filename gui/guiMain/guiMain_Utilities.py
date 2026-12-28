@@ -305,10 +305,13 @@ class GuiUtilities:
     def _remote_switch(self):
         """ end this station (as Quit: data saved, ports and links closed) and start PoPT again with the start
         choice on the remote login. Asks first with a warning (default Cancel); as a service only says why not """
-        from gui.remote_connect.start_choice import under_service
+        from gui.remote_connect.start_choice import blocked_start, under_service
         title = self._getTabStr('rcon_switch_title')
         if under_service():
             messagebox.showinfo(title, self._getTabStr('rcon_switch_service'), parent=self._main_win)
+            return False
+        if blocked_start():
+            messagebox.showinfo(title, self._getTabStr('rcon_switch_blocked'), parent=self._main_win)
             return False
         if not self._core_can_restart():
             return False

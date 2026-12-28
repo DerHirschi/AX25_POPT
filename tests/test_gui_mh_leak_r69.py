@@ -101,9 +101,17 @@ class MhWindowWorld(TmpDataDirMixin):
             if not self.rw.ui_collector.drain() and not ran:
                 break
 
+    def graph_drawn(self, win):
+        """ R76 (KOORDINATION>USERDB-90): the path graph draws once after the first picture; drawn here at once, so
+            its one first draw is no growth in a measurement (a growth per refresh still is) """
+        graph = getattr(win, '_mh_graph', None)
+        if graph is not None and hasattr(graph, 'draw_now'):
+            graph.draw_now()
+        return win
+
     def window(self):
         from gui.guiMH.guiMH import MHWin
-        win = MHWin(self.rw)
+        win = self.graph_drawn(MHWin(self.rw))
         self.addCleanup(lambda: fit_close(win))
         return win
 
@@ -122,7 +130,7 @@ class TestMhWindowPilesNothingUp(MhWindowWorld, unittest.TestCase):
 
     def test_fifty_refreshes_and_reopenings(self):
         from gui.guiMH.guiMH import MHWin
-        win = MHWin(self.rw)
+        win = self.graph_drawn(MHWin(self.rw))
         self.addCleanup(lambda: fit_close(win))
         tracemalloc.start()                     # from the start: a cache replaced later is no growth then
         self.addCleanup(tracemalloc.stop)
@@ -147,7 +155,7 @@ class TestMhWindowPilesNothingUp(MhWindowWorld, unittest.TestCase):
     def test_without_new_entries_flat(self):
         """ the same data refreshed 50 times: traced memory does not grow (nothing kept per refresh) """
         from gui.guiMH.guiMH import MHWin
-        win = MHWin(self.rw)
+        win = self.graph_drawn(MHWin(self.rw))
         self.addCleanup(lambda: fit_close(win))
         tracemalloc.start()
         self.addCleanup(tracemalloc.stop)
@@ -169,7 +177,7 @@ class TestMhWindowPilesNothingUp(MhWindowWorld, unittest.TestCase):
     def test_history_beyond_the_table_limit(self):
         from gui.gui_classes.conn_hist_model import MH_MAX_ROWS
         from gui.guiMH.guiMH import MHWin
-        win = MHWin(self.rw)
+        win = self.graph_drawn(MHWin(self.rw))
         self.addCleanup(lambda: fit_close(win))
         self.add_hist(MH_MAX_ROWS + 300)
         self.refresh(win)
@@ -187,7 +195,7 @@ class TestMhWindowPilesNothingUp(MhWindowWorld, unittest.TestCase):
     def test_destroyed_window_lets_go(self):
         """ Tk destroys the window (end of the program, a failed build): the facade's subscription goes """
         from gui.guiMH.guiMH import MHWin
-        win = MHWin(self.rw)
+        win = self.graph_drawn(MHWin(self.rw))
         self.refresh(win)
         names = [s.name for s in self.core.ui_events.subscribers()]
         self.assertIn('mh_window', names)
@@ -203,7 +211,7 @@ class TestMhWindowPilesNothingUp(MhWindowWorld, unittest.TestCase):
             windows (e.g. a BBS mail sent) reach its queue, too. They are read each tasker round, also while the
             window is hidden, not only while an alarm setting is on the way """
         from gui.guiMH.guiMH import MHWin
-        win = MHWin(self.rw)
+        win = self.graph_drawn(MHWin(self.rw))
         self.addCleanup(lambda: fit_close(win))
         self.refresh(win)
         client = self.rw.ui_client.client_id

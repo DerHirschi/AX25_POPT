@@ -1,0 +1,54 @@
+# PoPT CLI help (general_settings, en) - lines <= 79, see data/help/README.txt
+@short General settings: log, units, statistics, web, APRS server
+@see SYSWEB, MQTT, STATUSREPORT, APRS_SETTINGS
+Settings without a topic of their own, default value in brackets.
+Log and shutdown:
+ Keep log files (30 days, 1-3650): older log files are deleted. Size of a
+   log file (20 MB, 1-1000): then a new file starts.
+ Command log (on): writes the commands of the users to cmd<date>.log.
+ Station dump interval (60 min, 5-1440): how often the station dump is
+   written.
+ Shutdown: time to disconnect (10 s, 0-120): at shutdown all links are
+   first disconnected cleanly, after this time hard; 0 = hard at once.
+Guest book:
+ Interval per call (10 min, 0 = no limit) and Entries per call and day (5,
+   0-1000, 0 = no limit).
+Units:
+ Unit system (metric or imperial) and Wind speed (empty = by the unit
+   system, else km/h, mph, m/s or kn).
+Statistics:
+ Port counts as (automatic, radio or IP; per port): for the statistics
+   (radio and IP sums of the status report) and the factory BBS send
+   limit. Automatic: KISS, serial, Direwolf, kernel, AGWPE and mesh count
+   as radio, AXIP, Telnet and everything else as IP. For a KISS TCP or
+   kernel port that is in fact an IP link, choose IP here.
+ Keep minute values (days, 0 = always) (30): older minute values are
+   compacted to hours. Keep hour values (days, 0 = always) (400): older
+   hour values are compacted to days.
+Notifications:
+ Group equal messages (60 s, 5-3600): equal messages within this time
+   become one message with a count.
+ Chat IDs (Telegram): chats that get messages and may ask /status,
+   separated by commas; groups are negative. A config import keeps the
+   local ones.
+ MQTT, TLS (off): encrypted; the certificate of the broker is always
+   checked, with its name. Without TLS password and data go through the
+   network in plain text (HELP MQTT).
+APRS server (for own APRS programs):
+ APRS server on (off): own APRS programs connect to PoPT instead of the
+   APRS-IS. They only read; nothing goes on air or into the APRS-IS.
+ Maximum programs (4, 1-16). Pass on APRS-IS reception (off): also what
+   PoPT gets from its own APRS-IS.
+Web:
+ System web, Allow actions (off): the sysop may act over the page (e.g.
+   lift a ban, unlock a login, release a mail), not only read; every
+   action with role, rate limit, checks and audit, from this computer
+   only. Can only be set at this computer.
+ BBS web, Map: time window (120 min, 15-1440): the APRS map shows what was
+   heard within this time.
+ BBS web, Map: background (off = Maidenhead grid only): stored tiles of
+   the GUI map; fetch (the PoPT computer loads missing tiles from the tile
+   server, which then sees the IP and the area; only after a
+   confirmation); own folder data/map_tiles_web/<z>/<x>/<y>.png or an
+   MBTiles file data/map_tiles_web.mbtiles. With folder and file PoPT
+   downloads nothing.

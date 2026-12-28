@@ -24,6 +24,8 @@ class FwdNegLink:
         self._buf = b''
         self._since = time.time() if now is None else now
         self._ended = False
+        self._drafted = False
+        neg.watch_l2(ax25_conn)             # R75: the step time from the L2 ack of our lines on
 
     # ------------------------------------------------------------------ hooks of the connection
     def connection_rx(self, raw_data) -> bool:
@@ -63,6 +65,7 @@ class FwdNegLink:
             if now - self._since > GREETING_WAIT_S:
                 self._send(self.neg.no_sid())
             return
+        self.neg.l2_check(self._conn, now)
         self._send(self.neg.tick(now))
 
     def end_conn(self):
@@ -73,6 +76,7 @@ class FwdNegLink:
         if not self.neg.done:
             self.neg.log_lines.append('connection lost')
         self._flush_log()
+        self._end(lost=True)
         release = getattr(self._bbs, '_fwdneg_a_release', None)
         if callable(release):
             release(self.neg.peer)
@@ -84,11 +88,19 @@ class FwdNegLink:
         self._flush_log()
         if not self.neg.done:
             return
-        if self.neg.draft is not None:
+        if self.neg.draft is not None and not self._drafted:
+            self._drafted = True
             self._bbs.fwdneg_draft(self.neg.draft)
+        self._end()
         if self.neg.disconnect and not self._ended:
             self.end_conn()
             self._conn.conn_disco()
+
+    def _end(self, lost: bool = False):
+        """ PRIO 127 a F2: the result to the BBS once (fwdneg_end keeps one result per run) """
+        end = getattr(self._bbs, 'fwdneg_end', None)
+        if callable(end):
+            end(self.neg, 'A', lost=lost)
 
     def _flush_log(self):
         for text in self.neg.log_lines:

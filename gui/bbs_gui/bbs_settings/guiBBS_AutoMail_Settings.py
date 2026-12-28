@@ -282,8 +282,9 @@ class BBSAutoMailSettings(ttk.Frame):
                 logger.error(self._logTag + f"_save_cfg() no gui_vars for ind: {i}")
                 new_tasker_cfg.append(task_cfg)
                 continue
-            from_add  = gui_var.get('from_var').get()
-            to_add    = gui_var.get('to_var').get()
+            # R74: 'TEST @ DEU' kept its blanks ('TEST ', a rubric no newsreader is offered); like split_address
+            from_add  = str(gui_var.get('from_var').get() or '').replace(' ', '')
+            to_add    = str(gui_var.get('to_var').get() or '').replace(' ', '')
             subject   = gui_var.get('subject_var').get()
             msg_typ   = gui_var.get('msg_typ_var').get()
             #text_ent   = gui_var.get('text_ent')

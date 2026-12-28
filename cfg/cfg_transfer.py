@@ -539,6 +539,8 @@ IMPORT_LOCAL_KEYS = {
 IMPORT_LOCAL_PATHS = {
     # DX mode: port ids of another station mean other ports here (GUI>CONFIG-24, R43); --local takes them
     'dx_mode_cfg': (('ports',), ('port_params',)),
+    # PRIO 145 (B-0578): the FTP data ports are ports of this computer, as the server ports (routing ip servers)
+    'ft_cfg': (('ftp_pasv_ports',), ('ftp_lan_bind',), ('ftp_lan_port',)),     # PRIO 145 F5: this computer's
     'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
                  ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
                  ('own_call_guard', 'shared_ports')),
@@ -783,7 +785,10 @@ IMPORT_NEVER_SWITCHED_ON = {
                  # UDB GET (PRIO 91 S3f): giving the user DB out as a file is a decision of this sysop
                  ('udb_get_enabled',)),
     # RNR channel courtesy (R43, B-0500): PoPT then sends RNR to its peers by itself - switched on only locally
-    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode'), ('*', 'parm_rnr_courtesy')),
+    # timing automatic (P99 (2), SECURITY>DIREWOLF-24): changes port values from measurements the air can sway -
+    # switched on only locally
+    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode'), ('*', 'parm_rnr_courtesy'),
+                  ('*', 'parm_timing_auto')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
     'security': (('own_call_guard', 'measure'),),
@@ -825,7 +830,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'ft_cfg': (('share_enabled',), ('share_upload_enabled',), ('share_private_enabled',), ('share_yapp_ri',),
                # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send by themselves; the port lists
                # stay as the file has them - without the switch they do nothing
-               ('pb_tx_enabled',), ('pb_req_enabled',)),
+               ('pb_tx_enabled',), ('pb_req_enabled',),
+               # PRIO 145 (B-0578): anonymous FTP over the NET/ROM IP; F1 plain password, F5 the LAN way (B-0580)
+               ('ftp_anon_enabled',), ('ftp_plain_enabled',), ('ftp_lan_enabled',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -1123,6 +1130,11 @@ def _routing_import_rules(old, new):
                 if isinstance(entry, dict):
                     # a file never sets a port, on or off (Testwache MUSS 1: a later 'on' would open it)
                     entry['port'] = old_entry.get('port', 0)
+                    # FILETRANSFER>CORE-5 (F5): the way over IP over AX.25 file AND local, written whenever one side
+                    # has it - a missing key would else mean the default of its name, wider than a local 'off'
+                    from core.routing.ip.ip_config import ax25_way, ax25_written
+                    if ax25_written(name, entry, old_entry):
+                        entry['ax25'] = ax25_way(name, entry) and ax25_way(name, old_entry)
         if 'allowed_nets' in ip or 'allowed_nets' in old_ip:
             ip['allowed_nets'] = list(old_ip.get('allowed_nets') or [])
     # bridges: a class of routes may go out only if it may locally (missing locally: default open)
@@ -1927,7 +1939,12 @@ def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds
 # ---------------------------------------------------------------------------
 # Import: backup + write
 
+EXT_PROCESS_REFUSED = 'ext_process: not taken (audio device)'      # R77: set_ext_process_cfg said False
+
+
 def _write_section(cfg, name, new):
+    """ write section name; -> the report lines of the keys a setter refused (nothing written for them) """
+    not_taken = []
     if name == 'stations':
         for call, conf in new['stat_cfgs'].items():
             cfg.set_stat_CFG_fm_conf(conf)
@@ -1939,7 +1956,7 @@ def _write_section(cfg, name, new):
                 if text is not None:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     save_str_to_file(path, text)
-        return
+        return not_taken
     for key in SECTIONS[name]:
         if key not in new:          # a key newer than the caller's dict (_new_section fills every key): stays
             continue
@@ -1979,7 +1996,9 @@ def _write_section(cfg, name, new):
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         elif key == 'ext_process':
-            cfg.set_ext_process_cfg(value)      # normalized (cfg/ext_process_cfg.py)
+            # normalized (cfg/ext_process_cfg.py); False: an audio value the R77 check refuses - nothing stored
+            if cfg.set_ext_process_cfg(value) is False:
+                not_taken.append(EXT_PROCESS_REFUSED)
         elif key == 'db_cfg':
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
         elif key == 'db_maint_cfg':
@@ -1995,6 +2014,7 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, pms_footer_cfg.normalize(value))    # mail footer (PRIO 90)
         else:
             cfg.set_CFG_by_key(key, value)
+    return not_taken
 
 
 def _reload_security(who: str, planned: list):
@@ -2100,7 +2120,9 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     for name, old, new in planned:
         if name in RESTART_SECTIONS and _diff(old, new, limit=1):
             restart = True
-        _write_section(cfg, name, new)
+        for line in _write_section(cfg, name, new) or ():
+            logger.warning(f'Config import: section {name}: {line}')
+            refused.append(line)        # shown in the report of the import window (cfg_import_refused)
     if planned:
         cfg.save_MAIN_CFG_to_file()
         if any(name == 'ports' for name, _, _ in planned):

@@ -115,6 +115,15 @@ def getNew_port_cfg():
         parm_dcd_gpio_active_low = True,    # True: active at 0 V (optocoupler with pull-up)
         parm_dcd_gpio_debounce_ms = 20,     # ms a new level must stand before it counts
         parm_dcd_gpio_hold_ms = 100,        # ms the channel stays busy after the line went idle
+        # P99 (2) step 2 (core/ext_process/timing_auto.py): timing proposals applied automatically, factory off;
+        # only inside the sysop's limits, -1 = no limit = never changed automatically
+        parm_timing_auto = False,
+        parm_timing_auto_txd_min = -1,      # ms, parm_TXD
+        parm_timing_auto_txd_max = -1,
+        parm_timing_auto_t1_min_min = -1,   # ms, parm_T1_min
+        parm_timing_auto_t1_min_max = -1,
+        parm_timing_auto_maxframe_min = -1,  # parm_MaxFrame
+        parm_timing_auto_maxframe_max = -1,
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
         parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
         parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame
@@ -639,6 +648,7 @@ def getNew_maniGUI_parm():
         gui_parm_channel_index      = 1,
         gui_parm_text_size          = int(DEF_TEXTSIZE),
         gui_parm_connect_history    = {},
+        gui_parm_connect_favs       = [],     # PRIO 142: favourites of the connect dialog (at most 20)
         # Map tile cache size in MB, 0 = cache off (DEV-GUI PRIO 27, GUI>CONFIG-11)
         gui_parm_map_tile_cache_mb  = 500,
         # 'gui_parm__mon_buff': [],

@@ -21,6 +21,8 @@ from core.netgraph.limits import (AX25_HOPS_MAX, EDGES_MAX, GRAPH_CACHE_MAX, GRA
 from core.netgraph.model import DEFAULT_LAYERS, LAYERS, norm_name
 from core.ui_port.queries import RESULT_MAX_BYTES, query, snapshot
 
+ROUTE_LAYERS = LAYERS              # net.route (PRIO 144, §5.4): mixed chains need onward, live and NET/ROM links
+
 VERSION_REFRESH_S = 10.0
 FIT_BYTES = RESULT_MAX_BYTES - 4096        # room for version, built and the job frame
 _cache = {'lock': threading.Lock(), 'graphs': {}}     # key -> (monotonic time, version, (graph, own, own_set, rc))
@@ -155,13 +157,14 @@ def _view(graph, port_id, call, depth, layers):
 @query('net.route', role='operator', slow=True, local_only=True,
        args={'dest': str, 'mode': (str, 'all'), 'since_h': (int, SINCE_H_DEFAULT), 'max_hops': (int, AX25_HOPS_MAX)})
 def _net_route(core, dest, mode, since_h, max_hops):
-    """ AX.25 way to dest (§5): {dest, dest_known, paths: [{mode, cost, hops, port, connect, reason}], nearest} """
+    """ AX.25 way to dest (§5): {dest, dest_known, paths: [{mode, kind, cost, hops, port, connect, reason, stages}],
+    nearest}; PRIO 144 (§5.4): also mixed chains over nodes, so the graph carries the NET/ROM layer here """
     dest, since_h = _call_arg(dest), _since_h(since_h)
     if mode not in ax25_route.MODES:
         raise ValueError(f"mode: {', '.join(ax25_route.MODES)}")
     if not 1 <= max_hops <= AX25_HOPS_MAX:
         raise ValueError(f'max_hops: 1..{AX25_HOPS_MAX}')
-    graph, own, own_set, _rc = _graph(core, since_h, DEFAULT_LAYERS)
+    graph, own, own_set, _rc = _graph(core, since_h, ROUTE_LAYERS)
     return ax25_route.search(graph, [own] + sorted(own_set), dest, mode=mode, max_hops=max_hops)
 
 

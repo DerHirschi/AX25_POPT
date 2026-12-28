@@ -18,6 +18,7 @@ from cfg.logger_config import logger
 from gui.remote_connect import connect_dialog
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.remote_connect.connect_model import ProfileStore
+from gui.popt_logo import set_window_icon
 from gui.remote_connect.remote_boot import RemoteBoot
 from gui.remote_connect.session import RemoteSession
 
@@ -62,6 +63,7 @@ def ask_login(factory, tr, store):
     xft_guard()                 # R53: old libXft and colour emoji end the process at the first Tk root
     root = tk.Tk()
     root.withdraw()
+    set_window_icon(root, default=True)     # PRIO 136: the logo in its dialogs and boxes
     got = []
 
     def connected(client, info, profile):
@@ -83,6 +85,7 @@ def no_client(tr):
     xft_guard()                 # R53: old libXft and colour emoji end the process at the first Tk root
     root = tk.Tk()
     root.withdraw()
+    set_window_icon(root, default=True)     # PRIO 136: the logo in its dialogs and boxes
     try:
         messagebox.showerror(tr('rcon_title'), tr('rcon_no_client'), parent=root)
     finally:

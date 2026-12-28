@@ -50,7 +50,7 @@ _DE_EN = {
     'mh_tip_rxq': ('Letzter Empfangspegel der Station (Dire Wolf); FX = mit FX.25, IL2P = mit IL2P empfangen',
                    'Last receive level of the station (Dire Wolf); FX = received with FX.25, IL2P = with IL2P'),
     'nm_fwd_why': ('Route erklären', 'Explain the route'),
-    'nm_fwd_why_open': ('Weiterleitung öffnen', 'Open the forwarding'),
+    'nm_fwd_why_open': ('Forward öffnen', 'Open the forwarding'),
     'nm_fwd_findings': ('{n} Befunde → Vorschläge', '{n} findings → suggestions'),
     'nm_fwd_why_to': ('PN an {at} geht über {partner}', 'A PM to {at} goes via {partner}'),
     'nm_fwd_why_none': ('Keine Route für eine PN an {at}', 'No route for a PM to {at}'),
@@ -59,6 +59,9 @@ _DE_EN = {
     'nm_fwd_why_blocked': ('Nicht genommen:', 'Not taken:'),
     'nm_fwd_queue': ('Warteschlange', 'Queue'),
     'rm_show_lagebild': ('Im Lagebild zeigen', 'Show in the network picture'),
+    # PRIO 149: the call menu (gui/gui_classes/call_menu.py) - connect opens New connection prefilled, sends nothing
+    'cm_connect': ('Mit Station verbinden …', 'Connect to station …'),
+    'cm_show_route': ('Route anzeigen', 'Show route'),
     'nm_layer_bbs': ('BBS-Partner', 'BBS partners'),
     'nm_fwd_to_lagebild': ('Lagebild', 'Network picture'),
     'nm_fwd_kpi': ('{b} Boxen · {e} Kanten · {p} Partner · Laufzeit (Median) {m} · {d} ausgefallen', '{b} boxes · {e} edges · {p} partners · run time (median) {m} · {d} down'),
@@ -79,7 +82,7 @@ _DE_EN = {
     'nm_leg_user': ('Station', 'station'),
     'nm_leg_hollow': ('hohl = Call nur behauptet', 'hollow = call only claimed'),
     'nm_leg_way': ('gefundener Weg', 'found way'),
-    'nm_leg_nearest': ('nächster erreichter Knoten', 'nearest node reached'),
+    'nm_leg_nearest': ('nächster erreichter Node', 'nearest node reached'),
     'nm_connect': ('Verbinden…', 'Connect…'),
     'nm_nr_connect_first': ('Erstes Glied verbinden…', 'Connect the first link…'),
     'nm_st_unknown': ('{call}: nicht im Lagebild', '{call}: not in the picture'),
@@ -109,11 +112,11 @@ _DE_EN = {
     'nm_refused': ('Keine Antwort: {error}', 'No answer: {error}'),
     'nm_no_route': ('Kein Weg zu {dest} bekannt', 'No known way to {dest}'),
     'nm_nearest': ('nächster bekannter: {call}', 'nearest known: {call}'),
-    'nm_path': ('{n} Sprünge, {u} unsicher', '{n} hops, {u} uncertain'),
+    'nm_path': ('{n} Hops, {u} unsicher', '{n} hops, {u} uncertain'),
     'nm_c_call': ('Rufzeichen', 'Callsign'),
     'nm_c_alias': ('Alias', 'Alias'),
     'nm_c_typ': ('Typ', 'Type'),
-    'nm_c_hops': ('Sprünge', 'Hops'),
+    'nm_c_hops': ('Hops', 'Hops'),
     'nm_c_last': ('Zuletzt', 'Last'),
     'nm_c_pos': ('Ort', 'Position'),
     'nm_c_km': ('km', 'km'),
@@ -143,6 +146,12 @@ _DE_EN = {
     'nm_nr_copy': ('Kopieren', 'Copy'),
     'nm_nr_no_chain': ('Keine NET/ROM-Kette zu {dest} bekannt', 'No known NET/ROM chain to {dest}'),
     'nm_nr_status': ('{n} NET/ROM-Nodes · Stand {t}', '{n} NET/ROM nodes · as of {t}'),
+    # PRIO 143: the node list shows every node without a target
+    'nm_nr_hint': ('Ohne Ziel: alle bekannten Nodes. Ziel (Call, Alias oder Locator) + Suchen ordnet nach Nähe '
+                   'und sucht die Connect-Kette.',
+                   'Without a target: every known node. A target (call, alias or locator) + Search orders by '
+                   'distance and finds the connect chain.'),
+    'nm_c_tt': ('Laufzeit ms', 'Time ms'),
     'nm_fwd_days': ('Tage', 'Days'),
     'nm_fwd_addr': ('H-Adresse', 'H address'),
     'nm_fwd_more': ('gekürzt', 'cut'),
@@ -239,7 +248,7 @@ _DE_EN = {
     'sy_stopped': ('gestoppt', 'stopped'),
     'sy_uptime': ('Laufzeit', 'Uptime'),
     'sy_links': ('Links', 'Links'),
-    'sy_nodes': ('Knoten', 'Nodes'),
+    'sy_nodes': ('Nodes', 'Nodes'),
     'sy_circuits': ('Circuits', 'Circuits'),
     'sy_locks': ('Sperren', 'Locks'),
     'sy_locks_hint': ('Doppelklick: Routing-Fenster, Reiter Ziele nach Sperren sortiert. '
@@ -304,6 +313,26 @@ _DE_EN = {
     'sy_web_sys_na': ('SYS: noch nicht verfügbar', 'SYS: not available yet'),
     'sy_web_sessions': ('Sitzungen', 'sessions'),
     'sy_web_local': ('nur lokal', 'local only'),
+    # PRIO 133 b: the remote GUI box of the system schema
+    'sy_rgui': ('FERN-GUI', 'REMOTE GUI'),
+    'sy_rgui_clients': ('Clients', 'clients'),
+    'sy_rgui_port': ('Port', 'port'),
+    'sy_rgui_no_tls': ('ohne TLS', 'no TLS'),
+    'sy_rgui_system': ('Systemzugriff an', 'system access on'),
+    # PRIO 133: further service boxes of the IP column
+    'sy_mqtt_connected': ('verbunden', 'connected'),
+    'sy_mqtt_connecting': ('verbindet', 'connecting'),
+    'sy_mqtt_waiting': ('wartet auf Broker', 'waiting for broker'),
+    'sy_mqtt_auth_failed': ('Anmeldung abgelehnt', 'login refused'),
+    'sy_mqtt_tls_failed': ('TLS-Fehler', 'TLS error'),
+    'sy_mqtt_off': ('aus', 'off'),
+    'sy_mqtt_queued': ('Warteschlange', 'queued'),
+    'sy_mqtt_sent': ('gesendet', 'sent'),
+    'sy_mqtt_dropped': ('verworfen', 'dropped'),
+    'sy_ip_srv': ('NETROM-IP', 'NETROM-IP'),
+    'sy_ip_listening': ('hören', 'listening'),
+    'sy_ip_waiting': ('warten', 'waiting'),
+    'sy_ip_error': ('Fehler', 'failed'),
     'sy_outgoing': ('TCP ausgehend', 'TCP outgoing'),
     'sy_sec_reg': ('Security: registriert ({})', 'Security: registered ({})'),
     'sy_sec_unreg_ip': ('Security: nicht registriert ({}), nicht überwacht', 'Security: not registered ({}), not watched'),
@@ -486,11 +515,25 @@ _DE_EN = {
     'rgui_tip_host': (
         '127.0.0.1: nur dieser Rechner. Jede andere Adresse braucht TLS-Zertifikat und -Schlüssel.',
         '127.0.0.1: this computer only. Any other address needs a TLS certificate and key.'),
+    # PRIO 135: the name or address of THIS station as the client types it; without a port: the listener's port
     'rgui_tip_hosts': (
-        'Host-Namen, unter denen die Station erreichbar ist (zusätzlich zur Adresse oben), mit Komma '
-        'getrennt. Sie legen nicht fest, wer sich verbinden darf.',
-        'Host names the station is reached by (in addition to the address above), separated by commas. '
-        'They do not decide who may connect.'),
+        'Name oder Adresse DIESER Station, wie der Client sie als Rechner eingibt (zusätzlich zur Adresse oben), '
+        'mit Komma getrennt - nicht die Adresse des Clients. Ohne Port gilt der Eintrag für den Port oben. '
+        'Die Namen legen nicht fest, wer sich verbinden darf.',
+        'Name or address of THIS station as the client types it as host (in addition to the address above), '
+        'separated by commas - not the address of the client. Without a port the entry is for the port above. '
+        'The names do not decide who may connect.'),
+    'rgui_help_hosts': (
+        'Erlaubte Host-Namen: Die Fern-GUI schickt mit jeder Anfrage den Namen oder die Adresse, die man im '
+        'Client als Rechner eingegeben hat. Die Station nimmt nur ihre eigene Adresse oben und die Namen dieser '
+        'Liste an. Hier also eintragen, wie die Clients DIESE Station ansprechen, z. B. popt.home oder '
+        '10.0.0.5 - nicht die Adressen der Clients; wer sich anmelden darf, regeln Rufzeichen und Passwort. '
+        'Ohne Port gilt ein Eintrag für den Port oben. Ein abgelehnter Name steht im Log der Station.',
+        'Allowed host names: the remote GUI sends with every request the name or address typed in the client as '
+        'host. The station only takes its own address above and the names of this list. So enter here how the '
+        'clients address THIS station, e.g. popt.home or 10.0.0.5 - not the addresses of the clients; who may '
+        'log in is decided by call and password. Without a port an entry is for the port above. A refused name '
+        'is in the station\'s log.'),
     'rgui_tip_tls': (
         'Pfad zur Datei (PEM). Die Schlüsseldatei darf für andere nicht lesbar sein.',
         'Path to the file (PEM). The key file must not be readable by others.'),
@@ -830,7 +873,7 @@ _DE_EN = {
         'Yellow: routing is on, but the router worker is stopped',
     ),
     'svc_router_no_links_up': (
-        'Gelb: kein Link oben, obwohl einer oben sein sollte',
+        'Gelb: kein Link up, obwohl einer up sein sollte',
         'Yellow: no link up, though one should be',
     ),
     'svc_router_neighbour_lost': ('Gelb: ein Nachbar-Link ist weggefallen', 'Yellow: a neighbour link was lost'),
@@ -1026,7 +1069,7 @@ _DE_EN = {
     'pg_save_first': ('Erst die Änderungen im Reiter Einstellungen speichern.',
                      'Save the changes in the Settings tab first.'),
     # connect dialog, R41 3a (DEV-AX25 refuses a path with the same digi twice)
-    'gtab_newcon_dup_digi': ('Der Digi {} steht zweimal im Pfad. Jeder Rahmen ginge doppelt über ihn – bitte den '
+    'gtab_newcon_dup_digi': ('Der Digi {} steht zweimal im Pfad. Jedes Frame ginge doppelt über ihn – bitte den '
                              'Pfad korrigieren.',
                              'The digi {} is twice in the path. Every frame would go over it twice - please '
                              'correct the path.'),
@@ -1041,6 +1084,30 @@ _DE_EN = {
     'gtab_newcon_local_hist': ('lokal', 'local'),
     'gtab_newcon_no_target': ('Keine andere eigene Station als Ziel gewählt.',
                               'No other own station chosen as target.'),
+    # PRIO 142: connect dialog with favourites and history
+    'gtab_newcon_as': ('Als', 'As'),
+    'gtab_newcon_no_station': ('{} ist keine eigene Station - lokal nur zu eigenen Stationen.',
+                               '{} is no own station - local only between own stations.'),
+    'gtab_newcon_connect': ('Verbinden', 'Connect'),
+    'gtab_newcon_via': ('via', 'via'),
+    'gtab_newcon_via_hint': ('Digis mit Leerzeichen, höchstens 8', 'digis with spaces, at most 8'),
+    'gtab_newcon_axip_only': ('(nur AXIP)', '(AXIP only)'),
+    'gtab_newcon_favs': ('★ Favoriten', '★ Favourites'),
+    'gtab_newcon_recent': ('⟲ Zuletzt', '⟲ Recent'),
+    'gtab_newcon_fav_add': ('★ merken', '★ keep'),
+    'gtab_newcon_fav_del': ('entfernen', 'remove'),
+    'gtab_newcon_up': ('nach oben', 'up'),
+    'gtab_newcon_down': ('nach unten', 'down'),
+    'gtab_newcon_hist_del': ('aus dem Verlauf löschen', 'delete from the history'),
+    'gtab_newcon_col_dest': ('Ziel', 'Target'),
+    'gtab_newcon_col_via': ('via / Typ', 'via / type'),
+    'gtab_newcon_col_port': ('Port', 'Port'),
+    'gtab_newcon_fav_full': ('Höchstens {} Favoriten.', 'At most {} favourites.'),
+    'gtab_newcon_fav_known': ('Das ist schon ein Favorit.', 'That is a favourite already.'),
+    'gtab_newcon_fav_no': ('Dieser Favorit verbindet hier nicht: {}', 'This favourite does not connect here: {}'),
+    'gtab_newcon_why_local': ('kein lokaler Connect aus der Fern-GUI', 'no local connect from the remote GUI'),
+    'gtab_newcon_why_port': ('der Port fehlt oder hat kein eigenes Rufzeichen', 'the port is gone or has no own call'),
+    'gtab_newcon_why_call': ('fremdes eigenes Rufzeichen', 'not your own call'),
     # settings window, left column groups (DEV-GUI-2, settings_nav)
     'settings_grp_station': ('Station', 'Station'),
     'settings_grp_radio': ('Funk / Ports', 'Radio / ports'),
@@ -1415,6 +1482,11 @@ _TR_MON = {
     'nm_fwd_why_alt': ('Andere:', 'Autres :', 'Jiné:', 'Inne:', 'Outros:', 'Altri:', 'Другие:', 'Інші:', 'Otros:'),
     'nm_fwd_why_blocked': ('Niet genomen:', 'Non pris :', 'Nevybráno:', 'Nie wybrano:', 'Não escolhido:', 'Non preso:', 'Не выбрано:', 'Не вибрано:', 'No elegido:'),
     'nm_fwd_queue': ('Wachtrij', "File d'attente", 'Fronta', 'Kolejka', 'Fila', 'Coda', 'Очередь', 'Черга', 'Cola'),
+    'cm_connect': ('Met station verbinden …', 'Se connecter à la station …', 'Připojit ke stanici …',
+                   'Połącz ze stacją …', 'Ligar à estação …', 'Collegati alla stazione …', 'Подключиться к станции …',
+                   'Підʼєднатися до станції …', 'Conectar con la estación …'),
+    'cm_show_route': ('Route tonen', 'Afficher la route', 'Zobrazit trasu', 'Pokaż trasę', 'Mostrar rota',
+                      'Mostra percorso', 'Показать маршрут', 'Показати маршрут', 'Mostrar ruta'),
     'rm_show_lagebild': ('In het netwerkbeeld tonen', "Afficher dans l'image du réseau", 'Ukázat v obrazu sítě', 'Pokaż w obrazie sieci', 'Mostrar na imagem da rede', 'Mostra nel quadro della rete', 'Показать в картине сети', 'Показати в картині мережі', 'Mostrar en la imagen de la red'),
     'nm_layer_bbs': ('BBS-partners', 'Partenaires BBS', 'BBS partneři', 'Partnerzy BBS', 'Parceiros BBS', 'Partner BBS', 'BBS-партнёры', 'BBS-партнери', 'Socios BBS'),
     'nm_fwd_to_lagebild': ('Netwerkbeeld', 'Image du réseau', 'Obraz sítě', 'Obraz sieci', 'Imagem da rede', 'Quadro della rete', 'Картина сети', 'Картина мережі', 'Imagen de la red'),
@@ -1499,6 +1571,27 @@ _TR_MON = {
     'nm_nr_cmd': ('Opdracht', 'Commande', 'Příkaz', 'Polecenie', 'Comando', 'Comando', 'Команда', 'Команда', 'Comando'),
     'nm_nr_copy': ('Kopiëren', 'Copier', 'Kopírovat', 'Kopiuj', 'Copiar', 'Copia', 'Копировать', 'Копіювати', 'Copiar'),
     'nm_nr_no_chain': ('Geen bekende NET/ROM-keten naar {dest}', 'Aucune chaîne NET/ROM connue vers {dest}', 'Žádný známý řetězec NET/ROM k {dest}', 'Brak znanego łańcucha NET/ROM do {dest}', 'Nenhuma cadeia NET/ROM conhecida para {dest}', 'Nessuna catena NET/ROM nota verso {dest}', 'Цепочка NET/ROM к {dest} неизвестна', 'Ланцюжок NET/ROM до {dest} невідомий', 'Ninguna cadena NET/ROM conocida a {dest}'),
+    'nm_nr_hint': (
+        'Zonder doel: alle bekende nodes. Een doel (call, alias of locator) + Zoeken ordent op afstand en zoekt de '
+        'connect-keten.',
+        'Sans cible : tous les nœuds connus. Une cible (indicatif, alias ou locator) + Chercher trie par distance '
+        'et cherche la chaîne de connexion.',
+        'Bez cíle: všechny známé uzly. Cíl (značka, alias nebo lokátor) + Hledat seřadí podle vzdálenosti a najde '
+        'řetěz připojení.',
+        'Bez celu: wszystkie znane węzły. Cel (znak, alias lub lokator) + Szukaj sortuje według odległości i '
+        'szuka łańcucha połączeń.',
+        'Sem destino: todos os nós conhecidos. Um destino (indicativo, alias ou locator) + Procurar ordena pela '
+        'distância e procura a cadeia de ligação.',
+        'Senza destinazione: tutti i nodi noti. Una destinazione (nominativo, alias o locator) + Cerca ordina per '
+        'distanza e cerca la catena di connessione.',
+        'Без цели: все известные узлы. Цель (позывной, алиас или локатор) + Поиск сортирует по расстоянию и '
+        'ищет цепочку подключений.',
+        'Без цілі: усі відомі вузли. Ціль (позивний, аліас або локатор) + Пошук сортує за відстанню й шукає '
+        'ланцюжок з’єднань.',
+        'Sin destino: todos los nodos conocidos. Un destino (indicativo, alias o locator) + Buscar ordena por '
+        'distancia y busca la cadena de conexión.'),
+    'nm_c_tt': ('Looptijd ms', 'Délai ms', 'Doba ms', 'Czas ms', 'Tempo ms', 'Tempo ms', 'Время мс', 'Час мс',
+                'Tiempo ms'),
     'nm_nr_status': ('{n} NET/ROM-nodes · stand {t}', '{n} nœuds NET/ROM · état {t}', '{n} uzlů NET/ROM · stav {t}', '{n} węzłów NET/ROM · stan {t}', '{n} nós NET/ROM · estado {t}', '{n} nodi NET/ROM · stato {t}', '{n} узлов NET/ROM · на {t}', '{n} вузлів NET/ROM · на {t}', '{n} nodos NET/ROM · estado {t}'),
     'nm_fwd_days': ('Dagen', 'Jours', 'Dny', 'Dni', 'Dias', 'Giorni', 'Дни', 'Дні', 'Días'),
     'nm_fwd_addr': ('H-adres', 'Adresse H', 'H adresa', 'Adres H', 'Endereço H', 'Indirizzo H', 'H-адрес', 'H-адреса', 'Dirección H'),
@@ -1614,6 +1707,28 @@ _TR_MON = {
                               'Не выбрана другая своя станция как цель.',
                               'Не вибрано іншу власну станцію як ціль.',
                               'No se eligió otra estación propia como destino.'),
+    'gtab_newcon_via': ('via', 'via', 'via', 'via', 'via', 'via', 'via', 'via', 'via'),
+    'gtab_newcon_no_station': ('{} is geen eigen station - lokaal alleen tussen eigen stations.', "{} n'est pas une station propre - local seulement entre stations propres.", '{} není vlastní stanice - místně jen mezi vlastními stanicemi.', '{} nie jest własną stacją - lokalnie tylko między własnymi stacjami.', '{} não é uma estação própria - local só entre estações próprias.', '{} non è una stazione propria - locale solo tra stazioni proprie.', '{} - не своя станция, локально только между своими станциями.', '{} - не власна станція, локально лише між власними станціями.', '{} no es una estación propia - local solo entre estaciones propias.'),
+    'gtab_newcon_as': ('Als', 'En tant que', 'Jako', 'Jako', 'Como', 'Come', 'Как', 'Як', 'Como'),
+    'gtab_newcon_connect': ('Verbinden', 'Connecter', 'Připojit', 'Połącz', 'Ligar', 'Connetti', 'Соединить', 'З’єднати', 'Conectar'),
+    'gtab_newcon_via_hint': ('digi’s met spaties, max. 8', 'digis séparés par espaces, 8 max.', 'digi s mezerami, max. 8', 'digi ze spacjami, maks. 8', 'digis com espaços, máx. 8', 'digi con spazi, max 8', 'диги через пробел, до 8', 'дігі через пробіл, до 8', 'digis con espacios, máx. 8'),
+    'gtab_newcon_axip_only': ('(alleen AXIP)', '(AXIP seul.)', '(jen AXIP)', '(tylko AXIP)', '(só AXIP)', '(solo AXIP)', '(только AXIP)', '(лише AXIP)', '(solo AXIP)'),
+    'gtab_newcon_favs': ('★ Favorieten', '★ Favoris', '★ Oblíbené', '★ Ulubione', '★ Favoritos', '★ Preferiti', '★ Избранное', '★ Обране', '★ Favoritos'),
+    'gtab_newcon_recent': ('⟲ Recent', '⟲ Récents', '⟲ Nedávné', '⟲ Ostatnie', '⟲ Recentes', '⟲ Recenti', '⟲ Недавние', '⟲ Нещодавні', '⟲ Recientes'),
+    'gtab_newcon_fav_add': ('★ bewaren', '★ garder', '★ uložit', '★ zapamiętaj', '★ guardar', '★ salva', '★ запомнить', '★ запам’ятати', '★ guardar'),
+    'gtab_newcon_fav_del': ('verwijderen', 'retirer', 'odebrat', 'usuń', 'remover', 'rimuovi', 'удалить', 'видалити', 'quitar'),
+    'gtab_newcon_up': ('omhoog', 'monter', 'nahoru', 'w górę', 'para cima', 'su', 'вверх', 'вгору', 'subir'),
+    'gtab_newcon_down': ('omlaag', 'descendre', 'dolů', 'w dół', 'para baixo', 'giù', 'вниз', 'вниз', 'bajar'),
+    'gtab_newcon_hist_del': ('uit de geschiedenis wissen', 'supprimer de l’historique', 'smazat z historie', 'usuń z historii', 'apagar do histórico', 'elimina dalla cronologia', 'удалить из истории', 'видалити з історії', 'borrar del historial'),
+    'gtab_newcon_col_dest': ('Doel', 'Cible', 'Cíl', 'Cel', 'Destino', 'Destinazione', 'Цель', 'Ціль', 'Destino'),
+    'gtab_newcon_col_via': ('via / type', 'via / type', 'via / typ', 'via / typ', 'via / tipo', 'via / tipo', 'via / тип', 'via / тип', 'via / tipo'),
+    'gtab_newcon_col_port': ('Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
+    'gtab_newcon_fav_full': ('Hoogstens {} favorieten.', 'Au plus {} favoris.', 'Nejvýše {} oblíbených.', 'Najwyżej {} ulubionych.', 'No máximo {} favoritos.', 'Al massimo {} preferiti.', 'Не более {} избранных.', 'Не більше {} обраних.', 'Como máximo {} favoritos.'),
+    'gtab_newcon_fav_known': ('Dat is al een favoriet.', 'C’est déjà un favori.', 'To už je oblíbené.', 'To już jest ulubione.', 'Isso já é um favorito.', 'È già un preferito.', 'Это уже в избранном.', 'Це вже в обраному.', 'Ya es un favorito.'),
+    'gtab_newcon_fav_no': ('Deze favoriet verbindt hier niet: {}', 'Ce favori ne se connecte pas ici : {}', 'Toto oblíbené se zde nepřipojí: {}', 'Ten ulubiony nie połączy się tutaj: {}', 'Este favorito não liga aqui: {}', 'Questo preferito qui non si connette: {}', 'Это избранное здесь не соединяется: {}', 'Це обране тут не з’єднується: {}', 'Este favorito no conecta aquí: {}'),
+    'gtab_newcon_why_local': ('geen lokale connect vanuit de remote-GUI', 'pas de connexion locale depuis la GUI distante', 'žádné místní spojení ze vzdáleného GUI', 'brak połączenia lokalnego ze zdalnego GUI', 'sem ligação local a partir da GUI remota', 'nessuna connessione locale dalla GUI remota', 'нет локального соединения из удалённого GUI', 'немає локального з’єднання з віддаленого GUI', 'sin conexión local desde la GUI remota'),
+    'gtab_newcon_why_port': ('de poort ontbreekt of heeft geen eigen roepnaam', 'le port manque ou n’a pas d’indicatif propre', 'port chybí nebo nemá vlastní značku', 'brak portu lub nie ma własnego znaku', 'a porta falta ou não tem indicativo próprio', 'la porta manca o non ha un nominativo proprio', 'порта нет или нет своего позывного', 'порту немає або немає власного позивного', 'falta el puerto o no tiene indicativo propio'),
+    'gtab_newcon_why_call': ('niet je eigen roepnaam', 'pas votre indicatif', 'není vaše značka', 'nie twój znak', 'não é o seu indicativo', 'non è il tuo nominativo', 'не ваш позывной', 'не ваш позивний', 'no es su indicativo'),
     # side frame (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_side_stations': ('Stations', 'Stations', 'Stanice', 'Stacje', 'Estações', 'Stazioni', 'Станции', 'Станції',
                            'Estaciones'),
@@ -2614,6 +2729,29 @@ _TR_MON = {
         'не запускається',
         'no arranca',
     ),
+    'sy_rgui': ('GUI OP AFSTAND', 'GUI DISTANTE', 'VZDÁLENÉ GUI', 'ZDALNE GUI', 'GUI REMOTA', 'GUI REMOTA',
+                'УДАЛЁННЫЙ GUI', 'ВІДДАЛЕНИЙ GUI', 'GUI REMOTA'),
+    'sy_rgui_clients': ('clients', 'clients', 'klienti', 'klienci', 'clientes', 'client', 'клиенты', 'клієнти',
+                        'clientes'),
+    'sy_rgui_port': ('poort', 'port', 'port', 'port', 'porta', 'porta', 'порт', 'порт', 'puerto'),
+    'sy_rgui_no_tls': ('zonder TLS', 'sans TLS', 'bez TLS', 'bez TLS', 'sem TLS', 'senza TLS', 'без TLS', 'без TLS',
+                       'sin TLS'),
+    'sy_mqtt_connected': ('verbonden', 'connecté', 'připojeno', 'połączono', 'ligado', 'connesso', 'подключено', 'підключено', 'conectado'),
+    'sy_mqtt_connecting': ('verbindt', 'connexion', 'připojuje', 'łączy', 'a ligar', 'in connessione', 'подключается', 'підключається', 'conectando'),
+    'sy_mqtt_waiting': ('wacht op broker', 'attend le broker', 'čeká na broker', 'czeka na broker', 'à espera do broker', 'attende il broker', 'ждёт брокер', 'чекає на брокер', 'esperando al broker'),
+    'sy_mqtt_auth_failed': ('aanmelding geweigerd', 'connexion refusée', 'přihlášení odmítnuto', 'logowanie odrzucone', 'início de sessão recusado', 'accesso rifiutato', 'вход отклонён', 'вхід відхилено', 'acceso rechazado'),
+    'sy_mqtt_tls_failed': ('TLS-fout', 'erreur TLS', 'chyba TLS', 'błąd TLS', 'erro TLS', 'errore TLS', 'ошибка TLS', 'помилка TLS', 'error TLS'),
+    'sy_mqtt_off': ('uit', 'arrêté', 'vypnuto', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.', 'apagado'),
+    'sy_mqtt_queued': ('wachtrij', 'en file', 'fronta', 'kolejka', 'fila', 'in coda', 'очередь', 'черга', 'en cola'),
+    'sy_mqtt_sent': ('verzonden', 'envoyés', 'odesláno', 'wysłano', 'enviados', 'inviati', 'отправлено', 'надіслано', 'enviados'),
+    'sy_mqtt_dropped': ('verworpen', 'rejetés', 'zahozeno', 'odrzucono', 'descartados', 'scartati', 'отброшено', 'відкинуто', 'descartados'),
+    'sy_ip_srv': ('NETROM-IP', 'NETROM-IP', 'NETROM-IP', 'NETROM-IP', 'NETROM-IP', 'NETROM-IP', 'NETROM-IP', 'NETROM-IP', 'NETROM-IP'),
+    'sy_ip_listening': ('luisteren', 'à l’écoute', 'naslouchá', 'nasłuchuje', 'à escuta', 'in ascolto', 'слушают', 'слухають', 'escuchando'),
+    'sy_ip_waiting': ('wachten', 'en attente', 'čeká', 'czeka', 'à espera', 'in attesa', 'ждут', 'чекають', 'esperando'),
+    'sy_ip_error': ('fout', 'en échec', 'chyba', 'błąd', 'falha', 'errore', 'ошибка', 'помилка', 'fallo'),
+    'sy_rgui_system': ('systeemtoegang aan', 'accès système actif', 'systémový přístup zapnut',
+                       'dostęp systemowy wł.', 'acesso ao sistema ligado', 'accesso al sistema attivo',
+                       'системный доступ вкл.', 'системний доступ увімк.', 'acceso al sistema activo'),
     'sy_web_plain': (
         'onversleuteld',
         'non chiffré',
@@ -2912,21 +3050,72 @@ _TR_MON = {
         '127.0.0.1: лише цей комп’ютер. Інша адреса потребує сертифіката й ключа TLS.',
         '127.0.0.1: solo este ordenador. Otra dirección necesita certificado y clave TLS.'),
     'rgui_tip_hosts': (
-        'Hostnamen waarmee het station bereikt wordt (naast het adres hierboven), gescheiden door '
-        'komma’s. Ze bepalen niet wie mag verbinden.',
-        'Noms d’hôte de la station (en plus de l’adresse ci-dessus), séparés par des virgules. Ils ne '
-        'décident pas qui peut se connecter.',
-        'Jména hostitele stanice (navíc k adrese výše), oddělená čárkou. Neurčují, kdo se smí připojit.',
-        'Nazwy hosta stacji (oprócz adresu powyżej), oddzielone przecinkami. Nie decydują, kto może się '
+        'Naam of adres van DIT station zoals de client het als host invoert (naast het adres hierboven), '
+        'gescheiden door komma’s - niet het adres van de client. Zonder poort geldt de regel voor de poort hierboven. '
+        'Ze bepalen niet wie mag verbinden.',
+        'Nom ou adresse de CETTE station tel que le client le saisit comme hôte (en plus de l’adresse ci-dessus), '
+        'séparés par des virgules - pas l’adresse du client. Sans port, l’entrée vaut pour le port ci-dessus. '
+        'Ils ne décident pas qui peut se connecter.',
+        'Název nebo adresa TÉTO stanice, jak ji klient zadá jako hostitele (navíc k adrese výše), oddělené čárkou '
+        '- ne adresa klienta. Bez portu platí záznam pro port výše. Neurčují, kdo se smí připojit.',
+        'Nazwa lub adres TEJ stacji, jak klient wpisuje go jako host (oprócz adresu powyżej), oddzielone '
+        'przecinkami - nie adres klienta. Bez portu wpis dotyczy portu powyżej. Nie decydują, kto może się '
         'połączyć.',
-        'Nomes de host da estação (além do endereço acima), separados por vírgulas. Não decidem quem se '
-        'pode ligar.',
-        'Nomi host della stazione (oltre all’indirizzo sopra), separati da virgole. Non decidono chi '
-        'può collegarsi.',
-        'Имена хоста станции (кроме адреса выше), через запятую. Они не решают, кто может подключиться.',
-        'Імена хоста станції (крім адреси вище), через кому. Вони не вирішують, хто може під’єднатися.',
-        'Nombres de host de la estación (además de la dirección de arriba), separados por comas. No '
-        'deciden quién puede conectarse.'),
+        'Nome ou endereço DESTA estação como o cliente o introduz como host (além do endereço acima), separados '
+        'por vírgulas - não o endereço do cliente. Sem porta, a entrada vale para a porta acima. Não decidem '
+        'quem se pode ligar.',
+        'Nome o indirizzo di QUESTA stazione come il client lo inserisce come host (oltre all’indirizzo sopra), '
+        'separati da virgole - non l’indirizzo del client. Senza porta la voce vale per la porta sopra. Non '
+        'decidono chi può collegarsi.',
+        'Имя или адрес ЭТОЙ станции, как клиент вводит его как хост (кроме адреса выше), через запятую - не адрес '
+        'клиента. Без порта запись действует для порта выше. Они не решают, кто может подключиться.',
+        'Імʼя або адреса ЦІЄЇ станції, як клієнт вводить її як хост (крім адреси вище), через кому - не адреса '
+        'клієнта. Без порту запис діє для порту вище. Вони не вирішують, хто може під’єднатися.',
+        'Nombre o dirección de ESTA estación tal como el cliente la escribe como host (además de la dirección de '
+        'arriba), separados por comas - no la dirección del cliente. Sin puerto, la entrada vale para el puerto '
+        'de arriba. No deciden quién puede conectarse.'),
+    'rgui_help_hosts': (
+        'Toegestane hostnamen: de GUI op afstand stuurt bij elk verzoek de naam of het adres dat in de client als '
+        'host is ingevoerd. Het station neemt alleen zijn eigen adres hierboven en de namen in deze lijst aan. Vul '
+        'hier dus in hoe de clients DIT station aanspreken, bv. popt.home of 10.0.0.5 - niet de adressen van de '
+        'clients; wie mag aanmelden bepalen roepnaam en wachtwoord. Zonder poort geldt een regel voor de poort '
+        'hierboven. Een geweigerde naam staat in het log van het station.',
+        'Noms d’hôte permis : la GUI distante envoie à chaque requête le nom ou l’adresse saisi comme hôte dans le '
+        'client. La station n’accepte que sa propre adresse ci-dessus et les noms de cette liste. Saisissez donc '
+        'ici comment les clients s’adressent à CETTE station, p. ex. popt.home ou 10.0.0.5 - pas les adresses des '
+        'clients ; qui peut se connecter dépend de l’indicatif et du mot de passe. Sans port, une entrée vaut pour '
+        'le port ci-dessus. Un nom refusé figure dans le journal de la station.',
+        'Povolená jména hostitelů: vzdálené GUI posílá s každým požadavkem název nebo adresu, kterou v klientu '
+        'zadáte jako hostitele. Stanice přijme jen svou adresu výše a názvy z tohoto seznamu. Zadejte sem tedy, '
+        'jak klienti oslovují TUTO stanici, např. popt.home nebo 10.0.0.5 - ne adresy klientů; kdo se smí '
+        'přihlásit, určuje značka a heslo. Bez portu platí záznam pro port výše. Odmítnutý název je v logu stanice.',
+        'Dozwolone nazwy hostów: zdalne GUI wysyła z każdym żądaniem nazwę lub adres wpisany w kliencie jako host. '
+        'Stacja przyjmuje tylko własny adres powyżej i nazwy z tej listy. Wpisz więc, jak klienci zwracają się do '
+        'TEJ stacji, np. popt.home lub 10.0.0.5 - nie adresy klientów; kto może się zalogować, decydują znak i '
+        'hasło. Bez portu wpis dotyczy portu powyżej. Odrzucona nazwa jest w logu stacji.',
+        'Nomes de host permitidos: a GUI remota envia em cada pedido o nome ou endereço introduzido no cliente como '
+        'host. A estação só aceita o seu endereço acima e os nomes desta lista. Introduza aqui como os clientes '
+        'se dirigem a ESTA estação, p. ex. popt.home ou 10.0.0.5 - não os endereços dos clientes; quem pode '
+        'entrar decidem indicativo e palavra-passe. Sem porta, uma entrada vale para a porta acima. Um nome '
+        'recusado fica no registo da estação.',
+        'Nomi host permessi: la GUI remota invia con ogni richiesta il nome o l’indirizzo inserito nel client come '
+        'host. La stazione accetta solo il proprio indirizzo sopra e i nomi di questo elenco. Inserisci quindi come '
+        'i client chiamano QUESTA stazione, p. es. popt.home o 10.0.0.5 - non gli indirizzi dei client; chi può '
+        'accedere lo decidono nominativo e password. Senza porta una voce vale per la porta sopra. Un nome '
+        'rifiutato compare nel log della stazione.',
+        'Разрешённые имена хоста: удалённый GUI отправляет с каждым запросом имя или адрес, введённый в клиенте '
+        'как хост. Станция принимает только свой адрес выше и имена из этого списка. Впишите сюда, как клиенты '
+        'обращаются к ЭТОЙ станции, напр. popt.home или 10.0.0.5 - не адреса клиентов; кто может войти, решают '
+        'позывной и пароль. Без порта запись действует для порта выше. Отклонённое имя есть в журнале станции.',
+        'Дозволені імена хоста: віддалений GUI надсилає з кожним запитом імʼя або адресу, введену в клієнті як '
+        'хост. Станція приймає лише свою адресу вище та імена з цього списку. Впишіть сюди, як клієнти звертаються '
+        'до ЦІЄЇ станції, напр. popt.home або 10.0.0.5 - не адреси клієнтів; хто може увійти, вирішують позивний '
+        'і пароль. Без порту запис діє для порту вище. Відхилене імʼя є в журналі станції.',
+        'Nombres de host permitidos: la GUI remota envía con cada petición el nombre o la dirección escrita en el '
+        'cliente como host. La estación solo acepta su propia dirección de arriba y los nombres de esta lista. '
+        'Escriba aquí cómo llaman los clientes a ESTA estación, p. ej. popt.home o 10.0.0.5 - no las direcciones '
+        'de los clientes; quién puede entrar lo deciden indicativo y contraseña. Sin puerto, una entrada vale para '
+        'el puerto de arriba. Un nombre rechazado figura en el registro de la estación.'),
     'rgui_tip_tls': (
         'Pad naar het bestand (PEM). Het sleutelbestand mag niet leesbaar zijn voor anderen.',
         'Chemin du fichier (PEM). Le fichier de clé ne doit pas être lisible par les autres.',

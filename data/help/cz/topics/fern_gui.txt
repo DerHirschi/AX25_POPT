@@ -22,9 +22,10 @@ certifikátu; změní-li se, vzdálené GUI varuje a zeptá se znovu; bez
 potvrzení se nepřipojí. Do té doby se heslo neodesílá.
 Uložená spojení se vybírají v poli počítač; „Smazat …“ po dotazu odstraní
 spojení i s otiskem, při dalším připojení se otisk potvrdí znovu.
-Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
-práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
-admin smí skoro vše jako zde u počítače.
+Přihlášení značkou a heslem sysopa (databáze uživatelů, karta „Vzdálená práva“,
+rámec „Přístup sysopa: vzdálené GUI a systémový web“; role a heslo tam platí
+zároveň pro vzdálené GUI i systémový web). Platí role značky: viewer jen čte,
+operator obsluhuje stanici, admin smí skoro vše jako zde u počítače.
 Přihlásí-li se více osob stejnou značkou (např. klubovou značkou, i s různými
 SSID), jsou pro vzdálené GUI jedním účtem. Vidí a obsluhují stejná vlastní
 spojení a sdílejí limity: nejvýše 3 spojení a stejnou brzdu vysílání. Kdo
@@ -61,6 +62,12 @@ Každá role mění na dálku své heslo se starým heslem; ostatní přihláše
 téhož účtu pak skončí.
 Tento přepínač nikdy neuvolní linuxovou konzoli přes PRP admin: zapíná
 se jen na počítači jádra (HELP PRP SHELL).
+„Povolená jména hostitelů“ (Nastavení › Služby › Vzdálené GUI): název nebo
+adresa TÉTO stanice, jak ji v klientu zadáte jako hostitele, např. popt.home -
+ne adresa klienta. Kdo se smí přihlásit, určuje značka a heslo. Záznam bez
+portu platí pro port přístupu. Odmítnutý název zapíše stanice do logu (adresy
+jen skrytě). Klient uvede důvod odmítnutí: název nepovolen, bez TLS jen domácí
+síť, přihlášení odmítnuto (heslo, účet nebo brzda) nebo už příliš mnoho GUI.
 @sub START
 Start: místně nebo vzdálená relace. S uloženým vzdáleným spojením se PoPT
 při startu s GUI zeptá: „Připojit …“ (uložené), „Nové spojení …“ nebo
@@ -76,3 +83,7 @@ Menu Spojení › „Ukončit stanici a spustit vzdálenou relaci …“: po var
 přejde stanice do offline (porty, spojení, digi, forward, majáky) a PoPT
 se znovu spustí s výběrem. Ve vzdáleném okně vrátí stanici „Ukončit
 vzdálenou relaci a spustit místně“. Heslo se nikdy neukládá.
+Při spuštění s --start-blocked spustí i restart stanici místně a
+zablokovanou; přechod na vzdálenou relaci to oznámí a stanici neukončí.
+Volby pište celé: samotné --start je nejednoznačné (--start-blocked,
+--start-local), PoPT pak skončí s chybou.

@@ -7,7 +7,7 @@
 | Owner | DEV-NetRom |
 | Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT incl. 3.11, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/link_fault.py` (3.18), `core/routing/link_manager.py` (3.20), `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10, 3.19) |
 | Layer | NET/ROM L3/L4 and INP (RIF/RIP, L3RTT) over AX.25 (I frames PID 0xCF, UI NODES); NRR; IP (PID 0xCC) over NET/ROM and AX.25 |
-| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_routing_l3rtt_l2_alive.py`, `tests/test_routing_l4_l2_window.py`, `tests/test_routing_l4_ack_queue.py`, `tests/test_routing_link_fault.py`, `tests/test_routing_l4_grace.py`, `tests/test_routing_link_retry_b1.py`, `tests/test_routing_dead_neighbour_replay.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
+| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_routing_l3rtt_l2_alive.py`, `tests/test_routing_l4_l2_window.py`, `tests/test_routing_l4_ack_queue.py`, `tests/test_routing_link_fault.py`, `tests/test_routing_l4_grace.py`, `tests/test_routing_link_retry_b1.py`, `tests/test_routing_dead_neighbour_replay.py`, `tests/test_routing_tb_nr1_r77.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
 
 ## Kurzfassung (Deutsch)
 
@@ -21,6 +21,8 @@ Wege-Prüfungen und automatische Sperren sind ab Werk aus, die Filter leer. Tipp
 Live-Netz setzt man `export_self_only` und `transit_self_only` am Link ZUM Testknoten: das erste verschweigt das
 Netz dahinter, das zweite trennt den Verkehr; der Testknoten selbst bleibt erreichbar. `no_export_via` am Link ins
 übrige Netz und `no_transit_with` würden auch den Testknoten selbst verschweigen bzw. sperren.
+Ein N--Nachbar ohne Rundsprüche (z. B. Linux-Kernel-NET/ROM ohne netromd) bleibt mit fester Qualität
+(`ROUTES <call> QUAL=`) erreichbar; TNN räumt seine Route jede Minute (ab R77, 3.21).
 L4 über langsame Links (ab R41, NR-F1): Ein Circuit gibt nur so viele Rahmen an den Link, wie dessen
 L2-Warteschlange fassen soll (`params.l4_l2_queue`, 4), und wiederholt nie einen Rahmen, der dort noch wartet;
 sein T1 läuft erst ab dem Verlassen der Warteschlange; ab R42 (NR-F5) ruht er auch im L2-Fenster, solange L2
@@ -233,6 +235,8 @@ Visible:
 | IP datagram longer than the AX.25 MTU | fragmented to `ax25_mtu` 256 (RFC 791, 0 = one frame as before; options after the first fragment only with the copy bit, also on NET/ROM); with DF ICMP 'fragmentation needed' with the MTU | fragments on NET/ROM (manual, (ARP)); on AX.25 not described | `ip_router.py`, `ip_service.py` |
 | IP fragments to the own address | reassembled (RFC 791, one buffer per src/dst/protocol/ident); `reasm_timeout` 30 s (checked every second), then dropped and ICMP time exceeded (code 1) if fragment 0 was there; 65535 bytes per datagram, 256 KiB and 64 buffers in all (the oldest gives way, without ICMP); a piece beyond the known end drops the buffer; no ICMP error for a single fragment (RFC 1122 3.2.2) | not reassembled (capture S1, 22.12.): fragment 0 gets ICMP 3/2 (protocol unreachable), later fragments are dropped silently (ipInUnknownProtos); `STAT I` shows ipReasmTimeout 30 | `ip_reasm.py`; replay `test_routing_ip_tnn_replay` |
 | IP over NET/ROM | queue over `netrom_queue`: dropped | – | `ip_netrom.py` |
+| Wait after RX (R75) | an IP/ARP UI frame to the node call of the running engine, through all its digis, does not restart the port's wait after RX (`parm_TXD`, PoPT's own, 0.4 s): its answer goes out at once (before: ~405 ms per datagram, ping RTT ~410 ms, TCP ~1.3 KB/s). The digi still waits; The same for IP over NET/ROM: an I frame of an established link, PID 0xCF, L3 destination our node call, IP transport header 0x0C 0x0C (`_rx_netrom_ip_for_node`). IP to other calls, ARP to QST, NET/ROM through us, NET/ROM circuits and an engine that is off keep the wait. TXDELAY/PERSIST/SLOTTIME are the TNC's | no wait after RX | `ax25Port.py` (`_rx_ip_for_node`) |
+| IP/ARP UI frame | AX.25 command (C bit in the destination), poll bit off, as Linux and PoPT PACSAT; before R75 a response | – | `ip_ax25.py` |
 | AX.25 VC mode (ARP entry `VC`) | not built; such entries are sent as UI datagrams and counted (`ax25_vc_as_dg`). Not usable on DAMA ports, where the TNN manual requires VC. Planned after the switch (sketch S3) | AX.25 connection as IP link | `ip_ax25.py` |
 | Dynamic addresses for users (`IPR +`, `ARP +`) | not built; only the `D` flag of a route exists, users get "sysop only". Planned after the switch (sketch S4) | user gets an address from the dynamic range of the port (1 h after last use) and switches the connection to IP | `cli_cmd_ip.py` |
 
@@ -661,6 +665,40 @@ unset values only, saved values stay; config revision 1 changed the old defaults
 - On the wire: fewer SABM to a dead neighbour (TNN calls one about every 2 minutes).
 - Tests: `tests/test_routing_link_retry_b1.py`, `tests/test_routing_dead_neighbour_replay.py`.
 
+### 3.21 Silent N- neighbour with a fixed quality (TB-NR-1, R77; nothing new on the wire)
+
+Seen in the test network: a Linux kernel NET/ROM node without netromd sends no NODES broadcasts. As a N- link
+with `ROUTES <call> QUAL=200` (`routing.route_quality`) PoPT lost the route to it every minute while the L2 link
+stood (`clear: routes via <call> dropped`, `node-`), and IP over NET/ROM to it was dropped
+(`netrom_unreachable`).
+
+TNN does the same: the fixed quality only comes with a first broadcast, and `OBSinitTimer` drops all routes of a
+N- segment whose broadcast lifetime (`obscnt`, `OBC_BRO`) has run out, the route to the neighbour itself
+included. PoPT deviates (63a4336dd, `ax25/ax25_netrom/netrom_l3.py` `_rtt_due`, `obs_tick`;
+`core/routing/routing_db.py` `clear_peer(keep=)`):
+
+- The fixed quality applies at the link up, with the route to the neighbour itself (`fixed_quality_up`, called
+  from `core/routing/engine.py` link up and from `_rtt_due`), not only after a first UI broadcast. It needs no
+  measurement: a link on demand (`constatus` 1, the default) is never measured, and the kernel answers none
+  (field test R77: 63a4336dd waited for a measurement, `netrom_unreachable` from the first second). Before, the
+  link stayed at quality 0 and `getquality()` made the neighbour unreachable.
+- `obs_tick` keeps the route to the neighbour itself when a fixed quality is set, and renews it every minute
+  (TW-R77-1): it never runs out with `ROUTE_TIMEOUT`, also on a link on demand, which gets no measurement.
+  Before, it ran out after 60 minutes without a broadcast.
+
+Limits:
+
+- Only with a fixed quality (`ROUTES <call> QUAL=n`). Without it, the TNN behaviour is unchanged: quality only
+  with a broadcast, all routes go after `OBC_BRO` minutes without one.
+- Only the route to the neighbour itself stays. Destinations it reported earlier still age out with
+  `obs_tick`, as in TNN.
+- A link down still drops the routes as before (`core/routing/engine.py` `_link_down`).
+- Link type `N` (without `-`) to such a node stays unreachable without broadcasts: PoPT measures a `N` link with
+  L3RTT frames, which the Linux kernel does not answer, so its quality stays 0. Use `N-` with `QUAL=` for it.
+- Neighbours see no difference: no frame is added or changed. Our NODES broadcasts to a N- neighbour still
+  carry entries only while `obscnt` runs.
+- Tests: `tests/test_routing_tb_nr1_r77.py`.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -751,6 +789,7 @@ Whether and where a neighbour shows the `POPT<minor>` ident is up to that system
 
 Deliberate deviations from TNN: fast measurement of new links (faster first report to INP neighbours); NRR over
 a chosen first hop; filters `no_export_via`, `export_self_only`, `no_transit_with`, `transit_self_only`, `bridge`, `hidden`; locks with probation;
+the route to a silent N- neighbour with a fixed quality stays (3.21);
 autorouting filters; IP: first reporter wins, ARP per address, ICMP and queue limits, no AX.25 VC mode.
 
 ## 9. Examples

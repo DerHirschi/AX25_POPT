@@ -34,6 +34,19 @@ STR_TABLE_ROUTING = {
         'Маршрутизація',
         'Enrutamiento',
     ),
+    'rt_query_failed': (            # P131: an empty window says why ({reason}: the core's text)
+        'Abfrage fehlgeschlagen: {reason}',
+        'Query failed: {reason}',
+        'Opvraging mislukt: {reason}',
+        'Échec de la requête : {reason}',
+        'Dotaz selhal: {reason}',
+        'Zapytanie nie powiodło się: {reason}',
+        'Falha na consulta: {reason}',
+        'Interrogazione non riuscita: {reason}',
+        'Ошибка запроса: {reason}',
+        'Помилка запиту: {reason}',
+        'La consulta falló: {reason}',
+    ),
     'rt_no_engine': (
         'Die Routing-Maschine ist nicht gestartet.',
         'The routing engine is not running.',
@@ -2765,7 +2778,7 @@ STR_TABLE_ROUTING = {
         'Intentos de enlace con pausa corta',
     ),
     'rt_par_l4_l2_queue': (
-        'L4: max. Rahmen in L2-Warteschlange',
+        'L4: max. Frames in L2-Warteschlange',
         'L4: max frames in L2 queue',
         'L4: max. frames in L2-wachtrij',
         'L4 : trames max. file L2',
@@ -2804,7 +2817,7 @@ STR_TABLE_ROUTING = {
         'L4: espera máx. en cola L2 (s)',
     ),
     'rt_par_l4_node_gone': (
-        'L4: Frist Knoten weg (s, 0 = aus)',
+        'L4: Frist Node weg (s, 0 = aus)',
         'L4: node gone term (s, 0 = off)',
         'L4: termijn node weg (s, 0 = uit)',
         'L4 : délai nœud perdu (s, 0 = arrêt)',
@@ -3142,6 +3155,32 @@ STR_TABLE_ROUTING = {
         'Предлагать этот сервер и через NET/ROM IP. По умолчанию выключено.',
         'Пропонувати цей сервер і через NET/ROM IP. Типово вимкнено.',
         'Ofrecer este servidor también por IP NET/ROM. Desactivado por defecto.',
+    ),
+    'rt_tip_ip_srv_ax25': (
+        'AX.25: den Server auch über IP über AX.25 anbieten (IP-Rahmen direkt auf einem AX.25-Port, nicht über '
+        'NET/ROM). Ab Werk für FTP aus, die anderen Server wie bisher an. Klartext über Funk.',
+        'AX.25: offer the server over IP over AX.25 as well (IP frames straight on an AX.25 port, not over '
+        'NET/ROM). Factory off for FTP, the other servers on as before. Plain text over radio.',
+        'AX.25: de server ook via IP over AX.25 aanbieden (IP-frames direct op een AX.25-poort, niet via '
+        'NET/ROM). Standaard uit voor FTP, de andere servers aan zoals voorheen. Platte tekst via de radio.',
+        'AX.25 : proposer aussi le serveur via IP sur AX.25 (trames IP directement sur un port AX.25, pas via '
+        'NET/ROM). Désactivé par défaut pour FTP, les autres serveurs actifs comme avant. Texte clair par radio.',
+        'AX.25: nabízet server i přes IP přes AX.25 (IP rámce přímo na portu AX.25, ne přes NET/ROM). Výchozí '
+        'vypnuto pro FTP, ostatní servery zapnuté jako dosud. Otevřený text přes rádio.',
+        'AX.25: udostępnij serwer także przez IP po AX.25 (ramki IP wprost na porcie AX.25, nie przez '
+        'NET/ROM). Domyślnie wyłączone dla FTP, pozostałe serwery włączone jak dotąd. Jawny tekst przez radio.',
+        'AX.25: oferecer o servidor também via IP sobre AX.25 (tramas IP diretamente numa porta AX.25, não via '
+        'NET/ROM). Desligado por predefinição para FTP, os outros servidores ligados como antes. Texto simples '
+        'via rádio.',
+        'AX.25: offri il server anche via IP su AX.25 (frame IP direttamente su una porta AX.25, non via '
+        'NET/ROM). Disattivo di default per FTP, gli altri server attivi come prima. Testo in chiaro via radio.',
+        'AX.25: предлагать сервер и через IP поверх AX.25 (IP-кадры прямо на порту AX.25, не через NET/ROM). '
+        'По умолчанию выключено для FTP, остальные серверы включены как раньше. Открытый текст по радио.',
+        'AX.25: пропонувати сервер і через IP поверх AX.25 (IP-кадри прямо на порту AX.25, не через NET/ROM). '
+        'Типово вимкнено для FTP, інші сервери увімкнені як раніше. Відкритий текст по радіо.',
+        'AX.25: ofrecer el servidor también por IP sobre AX.25 (tramas IP directamente en un puerto AX.25, no '
+        'por NET/ROM). Desactivado por defecto para FTP, los demás servidores activos como antes. Texto plano '
+        'por radio.',
     ),
     'rt_tip_ip_srv_port': (
         'TCP-Port auf der Kernel-IP, 0 = keiner (dann lauscht der Server dort nicht). Unter 1024 nur mit '
@@ -4641,7 +4680,7 @@ STR_TABLE_ROUTING = {
         'Bucle – destino {dest} no alcanzado',
     ),
     'rt_nrr_missing_tip': (
-        '? = Knoten ohne NRR-Eintrag: Er hat die Anfrage weitergeleitet, sich aber nicht eingetragen (z. B. ein Digipeater ohne NRR). Ein ? je fehlendem Lebensdauer-Schritt.',
+        '? = Node ohne NRR-Eintrag: Er hat die Anfrage weitergeleitet, sich aber nicht eingetragen (z. B. ein Digipeater ohne NRR). Ein ? je fehlendem Lebensdauer-Schritt.',
         '? = node without NRR entry: it passed the request on but did not add itself (e.g. a digipeater without NRR). One ? per missing time-to-live step.',
         '? = knooppunt zonder NRR-vermelding: het stuurde het verzoek door maar voegde zich niet toe (bijv. een digipeater zonder NRR). Eén ? per ontbrekende levensduurstap.',
         "? = nœud sans entrée NRR : il a transmis la requête sans s'y inscrire (p. ex. un digipeater sans NRR). Un ? par pas de durée de vie manquant.",
@@ -7508,7 +7547,7 @@ STR_TABLE_ROUTING = {
         'Otros flaps fuera del top por hora: {num}',
     ),
     'rt_metric_flaps': (
-        'Flaps (Knoten an/aus)',
+        'Flaps (Node an/aus)',
         'Flaps (nodes on/off)',
         'Flaps (nodes aan/uit)',
         'Flaps (nœuds on/off)',
@@ -9238,7 +9277,7 @@ STR_TABLE_ROUTING = {
     ),
     # PRIO 67 stage 2: right-click actions that only show or filter
     'rt_rm_show_node': (
-        'Knoten im Netz zeigen',
+        'Node im Netz zeigen',
         'Show node in network',
         'Knooppunt in netwerk tonen',
         'Afficher le nœud dans le réseau',
@@ -9251,7 +9290,7 @@ STR_TABLE_ROUTING = {
         'Mostrar nodo en la red',
     ),
     'rt_rm_monitor_node': (
-        'Nur diesen Knoten im Monitor',
+        'Nur diesen Node im Monitor',
         'Only this node in monitor',
         'Alleen dit knooppunt in monitor',
         'Seulement ce nœud dans le moniteur',

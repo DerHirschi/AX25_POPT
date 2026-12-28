@@ -33,10 +33,11 @@ class Config(unittest.TestCase):
         self.assertEqual(normalize_ip_cfg({}).get('allowed_nets'), [])
 
     def test_names(self):
-        for ok in ('web.bbs', 'pop3', 'nntp', 'smtp', 'telnet.0', 'telnet.255'):
+        for ok in ('web.bbs', 'pop3', 'nntp', 'smtp', 'ftp', 'telnet.0', 'telnet.255'):     # ftp: PRIO 145
             self.assertTrue(server_name_ok(ok), ok)
         for bad in ('web.gui', 'web.sys', 'WEB.BBS', 'web.bbs ', ' pop3', 'Pop3', 'web', 'gui', 'telnet', 'telnet.',
-                    'telnet.256', 'telnet.-1', 'telnet.x', 'telnet.1000', 'ftp', '', None, 3, 'web.bbs\n'):
+                    'telnet.256', 'telnet.-1', 'telnet.x', 'telnet.1000', 'FTP', 'ftp.lan', '', None, 3,
+                    'web.bbs\n'):
             self.assertFalse(server_name_ok(bad), repr(bad))
 
     def test_web_gui_and_sys_dropped_when_read(self):

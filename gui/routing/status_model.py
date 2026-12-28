@@ -133,7 +133,8 @@ def bridge_light(snap: dict) -> tuple[str, dict]:
 
 def ip_light(snap: dict, now: float | None = None) -> tuple[str, dict]:
     now = time.time() if now is None else now
-    ip = snap.get('ip') or {}
+    ip = snap.get('ip')
+    ip = ip if isinstance(ip, dict) else {}     # PRIO 137: redacted for a network client ('***' under key 'ip')
     routes = ip.get('routes', [])
     announcements = ip.get('announcements', [])
     drops = [d for d in ip.get('drops', []) if now - d.get('time', 0) <= DROP_WINDOW]

@@ -96,7 +96,9 @@ RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c',
                       'aprs_msgwin_layout'),     # window state of this machine (CONFIG>APRS-9)
     # ax25_details_open: window state, saved on close (GUI>CONFIG-20)
-    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_ax25_details_open', 'gui_parm_settings_page'),
+    # connect_favs: the connect dialog's favourites stay at this computer like its history (PRIO 142)
+    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_connect_favs', 'gui_parm_ax25_details_open',
+                      'gui_parm_settings_page'),
     # last_alive: downtime (A16); alarm_v2: marker of the one-time takeover of the station alarm (R41 S3)
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive', 'alarm_v2'),
     # suggestions the sysop hid (PRIO 73 R6, STATISTIK>CONFIG-12)

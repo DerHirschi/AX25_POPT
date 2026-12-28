@@ -536,15 +536,17 @@ class RoutingDB:
         return bool(quality) and quality < HORIZON
 
     def find_best(self, call: str, options: int = DG,
-                  notthis: Peer | None = None, port_ok=None) -> tuple[int, Peer | None]:
+                  notthis: Peer | None = None, port_ok=None, candidates=None) -> tuple[int, Peer | None]:
         """do_find_best_qual(): lowest transport time over usable peers.
-        port_ok(port_id) -> bool (PoPT): only links on allowed ports (Telnet uplink: link_ports)."""
+        port_ok(port_id) -> bool (PoPT): only links on allowed ports (Telnet uplink: link_ports).
+        candidates (PRIO 131, snapshot): the peers with a route to call, in the order of self.peers - the same
+        answer as all peers (one without a route is skipped anyway), without a walk over every link per node."""
         damp = self.flap_damp if self.flap_damp is not None and self.flap_damp.damped else None
         stab = self.stability if self.stability is not None and self.stability.on else None
         cands = []
         usable = 0
         factored = False
-        for peer in self.peers:
+        for peer in (self.peers if candidates is None else candidates):
             if peer is notthis or not (peer.options & options):
                 continue
             if port_ok is not None and not port_ok(peer.port_id):
@@ -612,11 +614,14 @@ class RoutingDB:
                 entry.reported_quality = 0
 
     # ---- peer link events ------------------------------------------------
-    def clear_peer(self, peer: Peer):
-        """Drop all routes learned via this peer (connect/disconnect)."""
-        if peer.routes:
+    def clear_peer(self, peer: Peer, keep=()):
+        """Drop all routes learned via this peer (connect/disconnect); keep: destinations whose route stays
+        (TB-NR-1: the N- neighbour with a fixed quality itself)."""
+        dropped = [call for call in peer.routes if call not in keep]
+        if dropped:
             self.log_change('clear', f'routes via {peer.call} dropped')
-        peer.routes.clear()
+        for call in dropped:
+            del peer.routes[call]
         self.drop_unreachable_nodes()
 
     def reset_peer(self, peer: Peer):
@@ -663,30 +668,55 @@ class RoutingDB:
                     entry.timeout = ROUTE_TIMEOUT
 
     # ---- snapshot for GUI / CLI ------------------------------------------
+    SNAP_CHUNK = 500        # PRIO 131: node rows built per hold of the lock (a caller holding it: all at once)
+
     def snapshot(self, with_nodes: bool = True) -> dict:
+        """ peers, nodes (with their routes) and the last changes. PRIO 131 (x50: 7500 nodes x 1100 links, the
+        lock held 9-21 s): the peers with a route to each node are found once, in the order of self.peers -
+        O(nodes + routes) instead of O(nodes x links); the node rows are built SNAP_CHUNK at a time, the lock
+        free in between (a caller that holds it keeps it: one consistent copy as before) """
         with self.lock:
             peers = [peer.snapshot() for peer in self.peers]
-            nodes = []
-            for node in (self.nodes.values() if with_nodes else ()):
-                routes = []
+            changes = list(self.changes[-200:])
+            via = {}
+            if with_nodes:
                 for peer in self.peers:
-                    entry = peer.routes.get(node.call)
-                    if entry is None:
-                        continue
-                    routes.append(dict(
-                        peer=peer.call, port_id=peer.port_id, typ=peer.type_code,
-                        route_quality=entry.quality, quality=self.getquality(entry.quality, peer),
-                        lt=entry.lt, timeout=entry.timeout, reported=entry.reported_quality,
-                        updated=entry.updated,
-                    ))
-                best_q, best_p = self.find_best(node.call, DG | 2 | 4)
-                routes.sort(key=lambda r: (r['quality'] == 0, r['quality']))
-                nodes.append(dict(
-                    call=node.call, alias=node.alias, hidden=node.hidden, ip=node.ip,
-                    best_quality=best_q, best_peer=best_p.call if best_p else '',
-                    best_port=best_p.port_id if best_p else -1,
-                    hops=(best_p.routes[node.call].lt if best_p else 0),
-                    routes=routes, first_seen=node.first_seen, changed=node.changed,
+                    for call in peer.routes:
+                        via.setdefault(call, []).append(peer)
+            calls = list(self.nodes) if with_nodes else []
+        nodes = []
+        for start in range(0, len(calls), self.SNAP_CHUNK):
+            if start:
+                time.sleep(0)       # the lock is not fair: a thread waiting for it gets it between two chunks
+            with self.lock:
+                self._node_rows(calls[start:start + self.SNAP_CHUNK], via, nodes)
+        nodes.sort(key=lambda n: (n['alias'] or n['call']).upper())
+        return dict(peers=peers, nodes=nodes, changes=changes)
+
+    def _node_rows(self, calls, via, nodes):
+        """ holds the lock: the rows of these nodes (one that went meanwhile is left out) """
+        for call in calls:
+            node = self.nodes.get(call)
+            if node is None:
+                continue
+            routes = []
+            cands = via.get(node.call, ())
+            for peer in cands:
+                entry = peer.routes.get(node.call)
+                if entry is None:
+                    continue
+                routes.append(dict(
+                    peer=peer.call, port_id=peer.port_id, typ=peer.type_code,
+                    route_quality=entry.quality, quality=self.getquality(entry.quality, peer),
+                    lt=entry.lt, timeout=entry.timeout, reported=entry.reported_quality,
+                    updated=entry.updated,
                 ))
-            nodes.sort(key=lambda n: (n['alias'] or n['call']).upper())
-            return dict(peers=peers, nodes=nodes, changes=list(self.changes[-200:]))
+            best_q, best_p = self.find_best(node.call, DG | 2 | 4, candidates=cands)
+            routes.sort(key=lambda r: (r['quality'] == 0, r['quality']))
+            nodes.append(dict(
+                call=node.call, alias=node.alias, hidden=node.hidden, ip=node.ip,
+                best_quality=best_q, best_peer=best_p.call if best_p else '',
+                best_port=best_p.port_id if best_p else -1,
+                hops=(best_p.routes[node.call].lt if best_p else 0),
+                routes=routes, first_seen=node.first_seen, changed=node.changed,
+            ))

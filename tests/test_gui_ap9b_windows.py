@@ -141,7 +141,7 @@ class TestGroupE(_Case):
         self.assertIsInstance(win, NewConnWin)
         self.assertIsInstance(win, PoPTToplevel)
         size, x, y = self.geometry(win)
-        self.assertEqual(size, '660x230')         # N191 ec9499c9b: 640x220 cut at 10 % wider fonts
+        self.assertEqual(size, '840x320')         # PRIO 142 F1: two columns (N191: 660x230)
         self.assert_offset(x, y, (0, 0))
         self.assertEqual(win.resizable(), (True, True))
         self.assertIs(self.open(), win)                            # second open: same window

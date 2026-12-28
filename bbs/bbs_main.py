@@ -34,6 +34,7 @@ from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_constant import clean_address_fields
 from bbs import bbs_empty_at
 from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
@@ -46,7 +47,7 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state, r_block, r_header, R_LINES_MAX, \
     R_LINE_CHARS, header_r_lines
 from bbs import bbs_mail_beacon as mail_beacon
-from bbs.bbs_passive_fwd import PassiveForward, heard_calls
+from bbs.bbs_passive_fwd import PassiveForward, heard_calls, MARK_HEARD
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
 from bbs import bbs_fwdneg as fwdneg
@@ -178,6 +179,7 @@ class BBS:
         # of the partners over a restart (bbs_speed_store, spec 3.18)
         self._status                = BBSStatus()
         self._speed_store_on        = True
+        self._fwdneg_persist        = True      # PRIO 127 a F4: drafts and results in bbs_fwdneg.json
         self._speed_load()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
@@ -460,6 +462,7 @@ class BBS:
         self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
         self._step('speed_store', self._speed_store_flush, True)
+        self._step('fwdneg_store', self._fwdneg_flush)
 
     # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
     # and writes the file (tests building one without it never touch the data folder)
@@ -1014,7 +1017,7 @@ class BBS:
 
     def get_hold(self) -> BBSHold:
         """ R41: the facade for held mails (DB calls: not from the port/RX thread) """
-        return BBSHold(self.get_db)
+        return BBSHold(self.get_db, on_event=self.note_event)
 
     def get_mail_trash(self) -> BBSMailTrash:
         """ R43: incoming mails to the trash and back, with log (DB calls: not from the port/RX thread) """
@@ -1188,9 +1191,20 @@ class BBS:
     def _fwdneg_shared(self) -> dict:
         shared = getattr(self, '_fwdneg_state', None)
         if shared is None:
+            # PRIO 127 a F4: drafts and results over a restart (bbs_fwdneg_store); only a BBS built by __init__
+            # reads and writes the file (tests building one without it never touch the data folder)
+            from bbs.bbs_fwdneg_store import FwdNegStore
+            from cfg.constant import CFG_bbs_data_path
+            store = FwdNegStore(CFG_bbs_data_path, persist=bool(self.__dict__.get('_fwdneg_persist')))
             shared = self._fwdneg_state = dict(rate=fwdneg.RateGuard(), codes=fwdneg.OneTimeCodes(), busy=set(),
-                                               drafts=[], lock=threading.Lock())
+                                               store=store, lock=threading.Lock())
         return shared
+
+    def _fwdneg_flush(self):
+        """ the BBS stop: a draft or result not written yet goes to the file now """
+        shared = getattr(self, '_fwdneg_state', None)
+        if shared is not None:
+            shared['store'].flush()
 
     def fwdneg_caps(self) -> dict:
         """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
@@ -1233,11 +1247,7 @@ class BBS:
             as a partner here. """
         if not isinstance(draft, dict) or not draft.get('call'):
             return False
-        shared = self._fwdneg_shared()
-        with shared['lock']:
-            drafts = [d for d in shared['drafts'] if d.get('call') != draft['call']]
-            drafts.append(dict(draft, time=time.time()))
-            shared['drafts'] = drafts[-self.FWDNEG_DRAFTS_MAX:]
+        self._fwdneg_shared()['store'].add_draft(draft)        # F4: kept over a restart, never a secret
         BBS_LOG.info(self._logTag + f"FWDNEG: draft for {draft['call']} ready (side {draft.get('side', '?')})")
         yes_no = {True: spn('bbs_spn_yes'), False: spn('bbs_spn_no')}
         text = spn('bbs_spn_fwdneg', draft['call'], draft.get('haddr') or '-', yes_no[bool(draft.get('pn'))],
@@ -1281,9 +1291,11 @@ class BBS:
         if not conn:
             self._fwdneg_a_release(call)
             BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {msg}')
+            self._fwdneg_result(call, 'A', fwdneg.RESULT_NO_CONN)
             return False, str(msg or 'no connection')
         offer = self.fwdneg_caps()
         neg = fwdneg.NegA(call, offer, (kind, secret), send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
+        self.fwdneg_begin(neg, 'A')
         conn.bbs_connection = FwdNegLink(self, conn, neg, log=lambda text: BBS_LOG.info(self._logTag + text))
         BBS_LOG.info(self._logTag + f'FWDNEG: connecting {call} (access by {kind.lower()})')
         return True, 'connecting'
@@ -1320,19 +1332,132 @@ class BBS:
         with shared['lock']:
             shared.setdefault('a_running', set()).discard(str(call or '').upper())
 
-    def get_fwdneg_drafts(self) -> list:
+    # PRIO 127 a F2/F3 (bbs_netx.md 3.1): the running negotiations and their results
+    FWDNEG_AUTH_PN_DAY = 1      # F3 (SECURITY SOLL 6): PNs about a wrong secret per peer call and UTC day
+    FWDNEG_AUTH_PN_ALL = 3      # SECURITY>BBS-91: ... and over all peers a day; more only counted (window)
+    FWDNEG_TRANSCRIPTS = 10     # F6: transcripts of the last runs, memory only (masked, bbs_fwdneg.masked)
+    FWDNEG_AUTH_KEPT = 200      # SECURITY>BBS-90 / RECHTE>BBS-5: calls counted for wrong accesses, in memory
+    FWDNEG_AUTH_SHOWN = 50      # ... and in the status answer (the most tries first)
+
+    def fwdneg_begin(self, neg, side: str):
+        """ a negotiation runs (A: fwdneg_start, B: cliBOX); for bbs.fwdneg_status. A peer that is no valid
+            call is not shown (SECURITY>BBS-90 2) """
+        call = fwdneg.checked_call(getattr(neg, 'peer', ''))
+        if not call:
+            return
         shared = self._fwdneg_shared()
         with shared['lock']:
-            return [dict(d) for d in shared['drafts']]
+            shared.setdefault('running', {})[(call, side)] = neg
+
+    def fwdneg_end(self, neg, side: str, lost: bool = False) -> str:
+        """ a negotiation ended (or its link went): the result kept (file, status), one BBS log line and one
+            monitor line; side B with 'NO auth': one PN to the sysop a day per peer call, more only counted.
+            Never raises (the link and the BOX call it while closing) -> the result """
+        try:
+            return self._fwdneg_end(neg, side, lost)
+        except Exception as ex:     # noqa: BLE001 - the result is a view, the connection ends anyway
+            log_throttled(BBS_LOG, logging.ERROR, ('fwdneg_end', type(ex).__name__),
+                          self._logTag + f'FWDNEG: result not kept ({type(ex).__name__})')
+            return ''
+
+    def _fwdneg_end(self, neg, side: str, lost: bool) -> str:
+        shared = self._fwdneg_shared()
+        call = fwdneg.checked_call(getattr(neg, 'peer', ''))
+        with shared['lock']:
+            running = shared.setdefault('running', {})
+            if not call or running.get((call, side)) is not neg:
+                return ''                       # ended before (done, then the link went): one result per run
+            running.pop((call, side), None)
+        result = fwdneg.result_of(neg, lost)
+        lines = getattr(neg, 'transcript_lines', None)
+        if result and callable(lines):
+            entry = dict(call=call, side=side, result=result, time=time.time(), lines=list(lines()))
+            with shared['lock']:
+                kept = shared.setdefault('transcripts', [])
+                kept.append(entry)
+                del kept[:-self.FWDNEG_TRANSCRIPTS]
+        return self._fwdneg_result(call, side, result)
+
+    def _fwdneg_result(self, call: str, side: str, result: str) -> str:
+        call = fwdneg.checked_call(call)
+        if not result or not call:
+            return ''
+        self._fwdneg_shared()['store'].add_result(call, side, result)
+        BBS_LOG.info(self._logTag + f'FWDNEG {call} (side {side}): {result}')
+        self._fwdneg_monitor(call, side, result)
+        if side == 'B' and result == f'NO {fwdneg.R_AUTH}':
+            self._fwdneg_auth_pn(call)
+        return result
+
+    def _fwdneg_monitor(self, call: str, side: str, result: str):
+        api = getattr(self.__dict__.get('_port_handler'), 'api', None)
+        say = getattr(api, 'sysmsg_to_gui', None)
+        if not callable(say):
+            return
+        try:
+            say(get_strTab('bbs_fwdneg_mon', POPT_CFG.get_guiCFG_language()).format(call, side, result))
+        except Exception as ex:     # noqa: BLE001 - the monitor line is a hint only
+            log_throttled(BBS_LOG, logging.WARNING, ('fwdneg_monitor', type(ex).__name__),
+                          self._logTag + f'FWDNEG: monitor line not shown ({type(ex).__name__})')
+
+    def _fwdneg_auth_pn(self, call: str):
+        """ F3: someone tried a wrong secret for call - one PN a day per call and at most FWDNEG_AUTH_PN_ALL a day
+            over all calls (SECURITY>BBS-91: changing calls make no flood of PNs), further tries only counted """
+        shared = self._fwdneg_shared()
+        day = int(time.time() // 86400)
+        with shared['lock']:
+            seen = shared.setdefault('auth_pn', {})
+            n = seen[call][1] + 1 if call in seen and seen[call][0] == day else 1
+            seen[call] = (day, n)
+            if len(seen) > self.FWDNEG_AUTH_KEPT:      # bounded: the oldest days, then the fewest tries go
+                others = sorted((c for c in seen if c != call), key=lambda c: seen[c])
+                for old in others[:len(seen) - self.FWDNEG_AUTH_KEPT]:
+                    seen.pop(old, None)
+            if n > self.FWDNEG_AUTH_PN_DAY:
+                return
+            sent_day, sent = shared.get('auth_pn_all', (day, 0))
+            sent = sent if sent_day == day else 0
+            if sent >= self.FWDNEG_AUTH_PN_ALL:
+                held_day, held = shared.get('auth_pn_held', (day, 0))
+                shared['auth_pn_held'] = (day, (held if held_day == day else 0) + 1)
+                return
+            shared['auth_pn_all'] = (day, sent + 1)
+        try:
+            self.send_sysop_msg(spn('bbs_spn_t_fwdneg_auth', call), spn('bbs_spn_fwdneg_auth', call))
+        except Exception as ex:     # noqa: BLE001
+            BBS_LOG.error(self._logTag + f'FWDNEG: sysop PN failed ({type(ex).__name__})')
+
+    def get_fwdneg_status(self, now: float = None) -> dict:
+        """ F2: {running [{call, side, state, seconds}], results [{call, side, result, time}] (the last per call
+            and side, newest first), auth_tries {call: tries today}, transcripts [{call, side, result, time,
+            lines}] (F6: the last 10 runs, newest first, masked), auth_pn_held: PNs about a wrong access not sent
+            today (more than FWDNEG_AUTH_PN_ALL) } """
+        now = time.time() if now is None else now
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            running = [dict(call=call, side=side, state=str(neg.state),
+                            seconds=max(0, int(now - float(getattr(neg, 'state_since', now) or now))))
+                       for (call, side), neg in sorted(shared.get('running', {}).items())]
+            today = int(now // 86400)
+            today_tries = sorted(((n, c) for c, (d, n) in shared.get('auth_pn', {}).items() if d == today),
+                                 reverse=True)[:self.FWDNEG_AUTH_SHOWN]
+            tries = {c: n for n, c in today_tries}
+            transcripts = [dict(t, lines=list(t['lines'])) for t in reversed(shared.get('transcripts', []))]
+            held_day, held = shared.get('auth_pn_held', (today, 0))
+        last = {}
+        for res in shared['store'].results():
+            last[(res['call'], res['side'])] = res
+        results = sorted(last.values(), key=lambda r: r['time'], reverse=True)
+        return dict(running=running, results=results, auth_tries=tries, transcripts=transcripts,
+                    auth_pn_held=held if held_day == today else 0)
+
+    def get_fwdneg_drafts(self) -> list:
+        """ the drafts not expired (14 days), oldest first """
+        return self._fwdneg_shared()['store'].drafts()
 
     def drop_fwdneg_draft(self, call: str) -> bool:
         """ after the sysop stored or rejected it """
-        shared = self._fwdneg_shared()
-        call = str(call or '').upper()
-        with shared['lock']:
-            before = len(shared['drafts'])
-            shared['drafts'] = [d for d in shared['drafts'] if d.get('call') != call]
-            return len(shared['drafts']) != before
+        return self._fwdneg_shared()['store'].drop_draft(call)
 
     #############################################
     # Forward refused on the way (KOORDINATION>BBS-42)
@@ -1853,6 +1978,31 @@ class BBS:
         return submit.check_address(str(typ or '').upper(), call, bbs_addr, str(cfg.get('user', '') or ''),
                                     user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
 
+    RUBRIC_CACHE_S = 60
+
+    def is_rubric(self, name: str) -> bool:
+        """ R74: a rubric the bulletin DB already has (bbs_submit.mail_type, BOX S and SMTP). Read from the DB at
+            most every RUBRIC_CACHE_S; False without a DB (any thread) """
+        now = time.monotonic()
+        cache = self.__dict__.get('_rubric_cache')
+        if cache is None or now - cache[0] > self.RUBRIC_CACHE_S:
+            try:
+                rows = self._db.bbs_web_rubrics('B', exclude_flags=('DL',), limit=1000) or []
+                names = frozenset(str(row[0] or '').upper() for row in rows)
+            except Exception as ex:
+                BBS_LOG.debug(self._logTag + f'rubrics: {ex!r}')
+                names = frozenset()
+            cache = self._rubric_cache = (now, names)
+        return str(name or '').upper() in cache[1]
+
+    def is_user_call(self, call: str) -> bool:
+        """ R74: the user DB has an entry of this call (then a rubric-like name gets a PN); never adds one """
+        try:
+            user_db = self.get_userDB()
+            return user_db is not None and user_db.get_entry(str(call or ''), add_new=False) is not None
+        except Exception:       # noqa: BLE001 - no user DB: no real call known, the rubric rule decides
+            return False
+
     def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
                         max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '', src: str = '') -> dict:
         """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
@@ -2284,6 +2434,10 @@ class BBS:
         self._import_last = dict(time=time.time(), stored=len(taken.mails), failed=int(taken.failed or 0),
                                  skipped=int(taken.skipped or 0), bad=bool(taken.bad_file),
                                  not_queued=len(not_queued))
+        last = self._import_last          # PRIO 119 (b)
+        self.note_event('import', '', f"stored {last['stored']}, failed {last['failed']}, skipped {last['skipped']}"
+                                      f"{', file refused' if last['bad'] else ''}",
+                        severity='warn' if last['failed'] or last['bad'] or last['not_queued'] else 'info')
 
     def import_state(self) -> dict:
         """ R66: the import folder (absolute, on this computer), the file name and the last import ({} none yet) """
@@ -3722,6 +3876,7 @@ class BBS:
     ########################################################################
     #
     def new_msg(self, msg_struc: dict):
+        clean_address_fields(msg_struc)         # R74: no 'TEST ' rubric from any way in (an old auto-mail task)
         msg_struc['message_size'] = int(len(msg_struc['msg']))
         return self._db.bbs_insert_new_msg(msg_struc)
 
@@ -4837,6 +4992,44 @@ class BBS:
         ret = bool(self._db.bbs_check_mid_exists(bid_mid)) or self._bids().known(bid_mid)
         return FWD_RESP_TAB[ret]    # +/-
 
+    def passive_held_copy(self, bid) -> int:
+        """ PRIO 121 (live log 28.12.): MSGID of a held copy from the passive forward with this BID (flag 'H' and a
+            PF_HEARD: mark), 0 if there is none. Such a copy never went on and may hold an incomplete or forged
+            text: the original of the regular forward replaces it (bbs_forward.md 3.6). """
+        try:
+            row = self._db.bbs_hold_get(str(bid or ''))
+            if not row or row[-1] != 'H':
+                return 0
+            marks = self._db.bbs_get_in_marks(str(bid)) or []
+        except Exception as ex:     # noqa: BLE001 - no DB / no hold tables: the BID stays known as before
+            log_throttled(BBS_LOG, logging.WARNING, ('bbs_passive_held', type(ex).__name__),
+                          self._logTag + f'passive held copy of {bid}: {ex!r}')
+            return 0
+        if not any(str(m).startswith(MARK_HEARD) for m in marks):
+            return 0
+        return int(row[0] or 0)
+
+    def replace_passive_copy(self, bid, copy_id: int, log_tag: str = '') -> bool:
+        """ PRIO 121: the original of a held passive copy (copy_id, taken before the original was stored) is in: the
+            copy goes - only after the original is in and only that MSGID, so no mail is ever lost and an original
+            held by a rule stays. Its PF_HEARD: marks go to the original (the heard stations have the mail). """
+        tag = log_tag or self._logTag
+        try:
+            rows = self._db._send_query_bin("SELECT MSGID FROM pms_in_msg WHERE BID = %s;", (str(bid),)) or ()
+            ids = {int(r[0]) for r in rows}
+            if copy_id not in ids or len(ids) < 2:          # the original is not in: never delete the only text
+                return False
+            heard = [m for m in (self._db.bbs_get_in_marks(str(bid)) or []) if str(m).startswith(MARK_HEARD)]
+            self._db.bbs_trash_in_msg_by_MID([copy_id])
+            if heard:
+                self._db.bbs_add_in_marks(str(bid), heard)
+        except Exception as ex:     # noqa: BLE001 - the copy stays held next to the original, the sysop sees both
+            BBS_LOG.warning(tag + f"BID {bid}: held passive copy not replaced ({ex!r})")
+            return False
+        BBS_LOG.info(tag + f"BID {bid}: the held passive copy (MSGID {copy_id}) is replaced by the original of the "
+                           "regular forward")
+        return True
+
     # PRIO 58a: own BIDs from the BID table (bbs/bbs_bid.py)
     def _bids(self) -> OwnBids:
         bids = getattr(self, '_own_bids', None)
@@ -4936,6 +5129,18 @@ class BBS:
         self._st().note_error(bbs_call, text)
 
     # PRIO 58b: status overview and the sysop actions of its partner lines
+    def note_event(self, kind: str, partner: str = '', text: str = '', bid: str = '', severity: str = 'info'):
+        """ PRIO 119 (b): one event of the BBS event log (bbs_events; memory, any thread, never raises) """
+        try:
+            self._st().log.add(kind, partner, text, bid, severity)
+        except Exception as ex:     # noqa: BLE001 - the log is a view, never a reason to stop
+            log_throttled(BBS_LOG, logging.WARNING, ('bbs_event', type(ex).__name__), self._logTag + f'event: {ex!r}')
+
+    def get_events(self, **query) -> dict:
+        """ PRIO 119 (b): the event log (bbs_events.EventLog.query: kinds, partner, severity, since_seq, limit);
+            ValueError for a wrong argument """
+        return self._st().log.query(**query)
+
     def _st(self) -> BBSStatus:
         """ The overview model; created on first use for BBS objects built without __init__ (tests) """
         status = getattr(self, '_status', None)

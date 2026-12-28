@@ -13,6 +13,7 @@ from datetime import datetime
 
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
+from ax25.ax25_l3 import link_timing
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
@@ -45,6 +46,17 @@ from ax25.ax25_ft.ft_transport import ft_link_end
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
 from core.boxmail.hub import boxmail_tap
+from cli.conv_detect import conv_tap
+
+
+def _ch_of(conn) -> int:
+    """ P151: the channel of a QSO line when it is written (core/ui_port/streams.pump_qso files it there, also when
+        the connection moved before the pump) """
+    try:
+        return int(conn.ch_index or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
 
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
@@ -1788,6 +1800,7 @@ class AX25Conn:
             self.tx_buf_2send.append(pac)
         if self.diag is not None:
             self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
+        link_timing.of(self).repeats += 1       # P99 (2)
         self._karn_discard(self._nr)            # Karn: no RTT sample from a repeated frame
         self.set_T1()
         self._is_resented = True
@@ -1811,6 +1824,7 @@ class AX25Conn:
                 # wait for the repeat - once is enough, not twice in the same burst
                 self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
+        link_timing.of(self).repeats += min(max_pac, len(index_list))      # P99 (2)
         if self.diag is not None:
             count = min(max_pac, len(index_list))
             self.diag.event('resend', count=count, ns_from=int(index_list[0]), ns_to=int(index_list[count - 1]),
@@ -1828,9 +1842,8 @@ class AX25Conn:
         if self.ft_obj or self.pipe or self.app_bind is not None:
             return
         boxmail_tap(self, 'TX', data)       # R62b: the core's box mail hub (one flag check while off)
-        self.rx_tx_buf_guiData.buffer_write(
-            ('TX', data)
-        )
+        conv_tap(self, 'TX', data)         # PRIO 113: converse mark of the channel button
+        self.rx_tx_buf_guiData.buffer_write(('TX', data, _ch_of(self)))
 
 
     def _send_gui_QSO_rx(self, data: bytes):
@@ -1838,15 +1851,12 @@ class AX25Conn:
         if self.ft_obj or self.pipe or self.app_bind is not None:
             return
         boxmail_tap(self, 'RX', data)       # R62b: the core's box mail hub (one flag check while off)
-        self.rx_tx_buf_guiData.buffer_write(
-            ('RX', data)
-        )
+        conv_tap(self, 'RX', data)         # PRIO 113: converse mark of the channel button
+        self.rx_tx_buf_guiData.buffer_write(('RX', data, _ch_of(self)))
 
     def _send_gui_QSO_sysMsg(self, data: str):
         """ Sys Msg to QSO with Timestamp """
-        self.rx_tx_buf_guiData.buffer_write(
-            ('SYS', data)
-        )
+        self.rx_tx_buf_guiData.buffer_write(('SYS', data, _ch_of(self)))
 
     def send_sys_Msg_to_gui(self, data: str):
         """ to QSO Connect Status (Link Setup, Disconnected, ...)"""
@@ -1867,9 +1877,7 @@ class AX25Conn:
 
         if no_eol:
             data = '\n' + data
-        self.rx_tx_buf_guiData.buffer_write(
-            (tag, data)
-        )
+        self.rx_tx_buf_guiData.buffer_write((tag, data, _ch_of(self)))
 
     #############################
     # Crone
@@ -3282,6 +3290,7 @@ class AX25Conn:
         if sample < 0:
             return
         self._srtt_end = sample if self._srtt_end is None else (7 * self._srtt_end + sample) / 8
+        link_timing.of(self).answer(sample)     # P99 (2): the same samples, for the timing advice
 
     def _t1_jitter_draw(self) -> float:
         """ AX-HT1: random part of T1, 0 .. parm_T1_jitter. Deterministic per link (seeded from the call pair, which
@@ -3638,6 +3647,7 @@ class AX25Conn:
         # Statistics                          #
         self.tx_byte_count += int(data_len)   # Byte Counter
         self.tx_pack_count += 1               # Packet Counter
+        link_timing.of(self).i_sent += 1      # P99 (2): read by the timing advice (DEV-Direwolf)
 
     def send_UA(self, pf=True):
         """ UA with F = P of the SABM/SABME/DISC it answers (AX.25 2.2; before always F = 1, R41) """
@@ -3699,6 +3709,7 @@ class AX25Conn:
         new_axFrame.ctl_byte.pf = bool(pf_bit)  # Poll/Final Bit / True if REJ is received
         new_axFrame.ctl_byte.nr = self.vr  # Receive PAC Counter
         new_axFrame.ctl_byte.RRcByte()
+        self._timing_rr(pf_bit, cmd_bit)
         if cmd_bit and pf_bit:
             self._poll_no_sample()
         if not self.REJ_is_set:
@@ -3706,6 +3717,14 @@ class AX25Conn:
         elif pf_bit and not self._final_on_pending_rej(cmd_bit):
             self.tx_buf_ctl.append(new_axFrame)
         self._final_now(pf_bit, cmd_bit)
+
+    def _timing_rr(self, pf_bit, cmd_bit):
+        """ P99 (2), read only: an RR/RNR of ours - in a foreign carrier? a poll because T1 ran out (_t1_firing,
+            set by the state table around the T1 expiry)? """
+        timing = link_timing.of(self)
+        timing.rr_sent(getattr(self, 'own_port', None))
+        if pf_bit and cmd_bit and self.__dict__.get('_t1_firing'):
+            timing.polls_t1 += 1
 
     def _final_on_pending_rej(self, cmd_bit) -> bool:
         """ A poll while our REJ still waits for T2: the REJ answers it with F (AX.25 2.2: RR, RNR or REJ response).
@@ -3738,6 +3757,7 @@ class AX25Conn:
         new_axFrame.ctl_byte.pf = bool(pf_bit)  # Poll/Final Bit / True if REJ is received
         new_axFrame.ctl_byte.nr = self.vr  # Receive PAC Counter
         new_axFrame.ctl_byte.RNRcByte()
+        self._timing_rr(pf_bit, cmd_bit)
         if cmd_bit and pf_bit:
             self._poll_no_sample()
         self.tx_buf_ctl = [new_axFrame]

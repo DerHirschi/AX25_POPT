@@ -251,6 +251,14 @@ class Newsfeed:
             return None
         return int(row[O_MSGID]), self.over_fields(row)
 
+    def dist_of(self, bid: str) -> str:
+        """ R74 (KOORDINATION, user bug): the distributor of an offered bulletin with this BID (its to_bbs, first
+            label, capitals), '' if there is none or the DB is off - the distributor of a reply in its group """
+        row = self._call('over_bid', self._db.bbs_nntp_over_bid, bid, EXCLUDE) if self._db is not None else None
+        if not row or not self._offered(row[O_TO]):
+            return ''
+        return str(row[O_TO_BBS] or '').strip().upper().split('.')[0]
+
     def _offered(self, rubric) -> bool:
         return rubric_ok(rubric) and rubric not in self._hidden()
 

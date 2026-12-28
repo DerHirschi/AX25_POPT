@@ -87,6 +87,31 @@ def reason_parts(code) -> tuple:
     return code, ''
 
 
+# PRIO 119 (a): the reason in the BBS log in words, with the way to the release (the log is English; the GUI has the
+# texts bbs_hold_l_* of the string table)
+_REASON_LOG = {
+    REASON_RULE: 'reject rule {} with action H (BBS settings > Reject/Hold)',
+    REASON_PASSIVE_PN: 'private mail heard in the passive forward (AX.25 senders can be forged; switch '
+                       'passive_fwd_hold_p, BBS settings > Passive forward)',
+    REASON_NO_CRC: 'heard in the passive forward without CRC16 (text forward or B without B1/B2), never goes on '
+                   'by itself',
+    REASON_OLD: 'held before R41, reason unknown',
+}
+RELEASE_WAY = 'release by the sysop: message center > Hold (right click) or BOX RE <no>'
+
+
+def reason_words(code) -> str:
+    """ stored reason code -> 'held: <reason in words>' (the event log) """
+    key, arg = reason_parts(code)
+    text = _REASON_LOG.get(key, _REASON_LOG[REASON_OLD])
+    return 'held: ' + (text.format(arg or '?') if '{}' in text else text)
+
+
+def reason_log(code) -> str:
+    """ stored reason code -> 'held: <reason in words> - release by the sysop: ...' for one BBS log line """
+    return f'{reason_words(code)} - {RELEASE_WAY}'
+
+
 # --- display ---------------------------------------------------------------------------------------------------
 def clean_body(raw) -> bytes:
     """ Text of a held mail for the sysop: CR, LF and TAB stay, every other control byte (C0, DEL, C1) becomes '?'.
@@ -125,9 +150,10 @@ def _ts(value):
 class BBSHold:
     """ Held mails over the DB (DEV-DB functions bbs_hold_*). db: the DB object or a function returning it. """
 
-    def __init__(self, db):
+    def __init__(self, db, on_event=None):
         # the DB object itself, or a function returning it (BBS.get_db)
         self._db_fnc = (lambda: db) if hasattr(db, 'bbs_hold_list') or db is None else db
+        self._on_event = on_event   # PRIO 119 (b): BBS.note_event(kind, partner, text, bid) after a change
 
     def _get_db(self):
         db = self._db_fnc()
@@ -178,7 +204,17 @@ class BBSHold:
         changed = list(self._get_db().bbs_hold_apply(bids, action, by_call, via) or [])
         if changed:
             logger.info(_LOG_TAG + f"{action} by {by_call} via {via}: {', '.join(changed)}")
+            self._event(action, changed, by_call, via)
         return changed
+
+    def _event(self, action: str, changed: list, by_call: str, via: str):
+        if not callable(self._on_event):
+            return
+        try:
+            text = f"{len(changed)} mail(s) by {by_call} via {via}"
+            self._on_event(action, '', text, changed[0] if len(changed) == 1 else '')
+        except Exception as ex:     # noqa: BLE001 - the event log never stops a release
+            logger.debug(_LOG_TAG + f"event: {ex!r}")
 
     def log(self, limit: int = LOG_MAX) -> list:
         """ [dict(ts, bid, msgid, action, reason, reason_arg, by, via)], newest first """

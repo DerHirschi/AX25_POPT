@@ -90,15 +90,16 @@ def _check_depth(text: str):
             depth -= 1
 
 
-def loads(text):
-    """ ValueError for anything that is not wire data: too large, too deep, NaN/Infinity, broken int keys """
+def loads(text, limit: int = MAX_TEXT_BYTES):
+    """ ValueError for anything that is not wire data: too large, too deep, NaN/Infinity, broken int keys.
+    limit: the largest text in bytes (fern_gui.md §5.3: a result put together from parts, up to result_max) """
     if isinstance(text, (bytes, bytearray)):
-        if len(text) > MAX_TEXT_BYTES:
+        if len(text) > limit:
             raise ValueError('wire: too large')
         text = text.decode('utf-8')
     if not isinstance(text, str):
         raise ValueError('wire: text expected')
-    if len(text.encode('utf-8')) > MAX_TEXT_BYTES:
+    if len(text.encode('utf-8')) > limit:
         raise ValueError('wire: too large')
     _check_depth(text)
     try:

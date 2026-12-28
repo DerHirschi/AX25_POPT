@@ -1,12 +1,13 @@
 # PoPT help (newconn, pl) - lines <= 79 chars, see data/help/README.txt
-@short Okno połączenia: port, cel, ścieżka, własna stacja, lokalnie
-U góry przyciski portów: zielony jest wybrany. Cel: znak i, oddzielone
-spacjami, digi ścieżki (np. "MD2ABC MD3DIG"). Przy portach AXIP także IP i port
-drugiej stacji. Poniżej własna stacja, jej SSID i kanał. Menu Historia czyści
-listę ostatnich celów.
-Lokalnie (wewn.): łączy wybraną własną stację bezpośrednio z inną własną stacją
-tego PoPT, przez połączenie wewnętrzne, bez portu, nic w eterze. Ścieżka, AXIP
-i SSID znikają; celem jest wybór spośród pozostałych własnych stacji. "(bez
-CLI)" lub "(wył.)": ta stacja nie przyjmuje połączeń, PoPT odmawia wtedy z
-komunikatem w QSO. Wpisany tekst trafia do CLI celu. W historii takie
-połączenie widać jako "<cel> (LOKALNIE)". Nic nie trafia na listę MH.
+@short Połączenie: port, cel, via, ulubione, ostatnie, lokalnie (wewn.)
+Po lewej formularz. U góry przyciski portów, zielony jest wybrany. Cel: znak
+stacji. via: digi ścieżki rozdzielone spacjami, najwyżej 8. "MD2ABC MD3DIG"
+wpisane w cel nadal działa, digi przechodzą do pola via po jego opuszczeniu.
+AXIP: IP i port, tylko porty AXIP. Jako: własna stacja (najpierw znak sysopa,
+jeśli jest na porcie), SSID i kanał. Enter łączy, Esc zamyka.
+Po prawej dwie listy. Klik wypełnia formularz, podwójny klik łączy. Ulubione
+(najwyżej 20): "★ zapamiętaj" bierze formularz, "usuń" kasuje. Kolejność:
+Ctrl+strzałka w górę/dół lub prawy klik. Szare: tu nie połączy (powód po
+kliknięciu). Ostatnie: ostatnie cele, najnowsze u góry. Menu Historia kasuje
+wszystko. Lokalnie: własna stacja wprost do innej własnej stacji tego PoPT,
+bez portu i bez radia. Do listy MH nic nie trafia.

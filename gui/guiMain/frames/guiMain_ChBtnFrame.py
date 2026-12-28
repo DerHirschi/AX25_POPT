@@ -23,6 +23,7 @@ class ChBtnFrame(ttk.Frame):
         self._comp_marks          = {}      # ch -> (Label, (text, bg)) of the compression mark (sketch 22.12.)
         self._full_text           = {}      # ch -> text the button stands for (shown shortened when narrow)
         self._unproven            = {}      # ch -> True: the call ends with UNPROVEN_MARK (call_unproven, R65)
+        self._conv_marks          = {}      # ch -> (Label, conv state) of the converse mark (PRIO 113)
         # ================================
         self._init_ch_btn_frame()
 
@@ -89,6 +90,7 @@ class ChBtnFrame(ttk.Frame):
                 self._unproven[i] = bool((states.get(i) or {}).get('call_unproven'))
                 self._show_text(i, btn_txt + (UNPROVEN_MARK if self._unproven[i] else ''))
                 self._set_comp_mark(i, comp_mark((states.get(i) or {}).get('comp')))
+                self._set_conv_mark(i, rows[i].get('conv') or '')
                 if i == self._gui_root.channel_index:
                     if is_link:
                         if self._con_btn_dict[i][0].cget('bg') != 'SteelBlue2':
@@ -127,6 +129,7 @@ class ChBtnFrame(ttk.Frame):
                                 self._con_btn_dict[i][0].configure(bg='green4')
             else:
                 self._set_comp_mark(i, None)
+                self._set_conv_mark(i, '')
                 self._show_text(i, str(i))
 
                 if not self._get_ch_new_data_tr(i):
@@ -169,6 +172,9 @@ class ChBtnFrame(ttk.Frame):
         lines = [full] if self.shown_text(ch) != full else []
         if self._unproven.get(ch):
             lines.append(unproven_tip())
+        conv = self.conv_mark_of(ch)
+        if conv:
+            lines.append(conv_tip(conv))
         return '\n'.join(lines)
 
     def shown_text(self, ch: int) -> str:
@@ -193,6 +199,30 @@ class ChBtnFrame(ttk.Frame):
         label.place(relx=1.0, x=-2, rely=0.5, anchor='e')
         self._comp_marks[ch] = (label, mark)
 
+    def _set_conv_mark(self, ch: int, conv: str):
+        """ PRIO 113: a small mark at the left end of a channel button while the remote station is in a converse
+            ('detected': its node's, 'here': ours); the tooltip tells which. A click on it opens the channel """
+        label, now = self._conv_marks.get(ch, (None, ''))
+        conv = conv if conv in CONV_TIP_KEYS else ''
+        if conv == now:
+            return
+        if not conv:
+            if label is not None:
+                label.place_forget()
+            self._conv_marks[ch] = (label, '')
+            return
+        if label is None:
+            label = tk.Label(self._con_btn_dict[ch][0], text=CONV_MARK, fg=CONV_MARK_FG, bg=CONV_MARK_BG,
+                             font=('DejaVu Sans', 7, 'bold'), bd=0, padx=1, pady=0, cursor='hand2')
+            label.bind('<Button-1>', lambda _e, c=ch: self._gui_root.switch_channel(c))
+            Tooltip(label, lambda c=ch: conv_tip(self.conv_mark_of(c)), focus=False)
+        label.place(relx=0.0, x=2, rely=0.5, anchor='w')
+        self._conv_marks[ch] = (label, conv)
+
+    def conv_mark_of(self, ch: int) -> str:
+        """ 'detected', 'here' or '' : the converse mark of a channel button now (tests, smoke) """
+        return self._conv_marks.get(ch, (None, ''))[1]
+
     def comp_mark_of(self, ch: int):
         """ (text, bg) shown on a channel button now, or None (tests, smoke) """
         return self._comp_marks.get(ch, (None, None))[1]
@@ -211,6 +241,22 @@ class ChBtnFrame(ttk.Frame):
 
 
 UNPROVEN_MARK = '?'
+# PRIO 113: the converse mark (a letter on its own colour, no picture file); set apart from the button colours
+# (green, SteelBlue, cyan, yellow, red and the random blink colours are behind the letter, not on it)
+CONV_MARK = 'C'
+CONV_MARK_FG = '#ffffff'
+CONV_MARK_BG = '#6a1b9a'
+CONV_TIP_KEYS = {'detected': 'conv_mark_tip_detected', 'here': 'conv_mark_tip_here'}
+
+
+def conv_tip(conv: str) -> str:
+    """ PRIO 113: the tooltip of the converse mark; '' without a mark """
+    key = CONV_TIP_KEYS.get(conv)
+    if not key:
+        return ''
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    return get_strTab(key, POPT_CFG.get_guiCFG_language())
 
 
 def unproven_tip() -> str:

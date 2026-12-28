@@ -1,0 +1,35 @@
+# PoPT CLI help (mh_settings, en) - lines <= 79, see data/help/README.txt
+@short MH settings: size of the list and station alarm
+@see MH, LMH, DXLIST
+Settings of the MH list (heard list), default value in brackets.
+Size:
+ MH: at most entries (500, 100-100000): entries (station per port) over
+   all ports; those heard longest ago go first. AXIP stations, own
+   stations and the DX alarm list always stay.
+ MH: routes per station (20, 5-1000): stored digipeater routes per entry,
+   the oldest go first.
+ MH: destinations per station (50, 5-1000): stored destinations per entry,
+   those seen longest ago go first.
+Station alarm:
+ Alarm ports (empty): alarms only on these ports, empty = on none.
+   "Always alarm" reports on other ports too.
+ Alarm on a new station (off): when a station is heard for the first time.
+ Alarm from distance (50 km, 0-20000, 0 = off): when a station is at least
+   this far away.
+ Distance alarm only direct (on): only for stations heard directly, not
+   via digis.
+ Alarm: back again (30 days, 0-3650, 0 = off): when a station has not been
+   heard for this long and is back.
+ Alarm: rarely heard (on): for a station heard on few of the last days.
+   Rare: on at most days (2, 0-30) counts as rare; Rare: period (30 days,
+   7-62) are the last days with PoPT running.
+ Alarm: unknown station (off): for a station not in the user DB.
+ Always alarm (patterns) / Never alarm (patterns) (both empty): calls or
+   patterns with * and ?, e.g. MD* or *-15; without - a pattern covers
+   every SSID. A station in both lists: "Never alarm" wins.
+ Reset alarm automatically (10 min, 0-1440): then the alarm resets
+   itself, 0 = only by hand.
+ Per station at most every (6 h, 0-168, 0 = always): the same station
+   raises an alarm at most this often.
+ At most alarms per hour (20, 1-1000): flood brake, more alarms in the
+   hour are only counted.

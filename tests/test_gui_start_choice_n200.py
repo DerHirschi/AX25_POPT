@@ -284,6 +284,20 @@ class TestGuiWithoutCore(unittest.TestCase):
         for env in ({}, {'INVOCATION_ID': ''}, {'INVOCATION_ID': 'abc'}):
             self.assertEqual(sc.under_service(env), restart.under_service(env), env)
 
+    def test_blocked_start_like_the_core(self):
+        """ KANN 1 (DEV-Core): the GUI says 'blocked' exactly when the core's restart gives no start choice """
+        for args in ([], ['--start-blocked'], ['--start-bl'], ['--start-b'], ['--start-blocked', '--heartbeat', '5'],
+                     ['--nogui'], ['--start-local'], ['--heartbeat', '5'], ['--start-blockedx'], ['-v'],
+                     ['--remote-start'], ['--start-blocked=1']):
+            argv = ['py', 'PoPT.py'] + args
+            with self.subTest(args=args):
+                core_says = restart.next_args(restart.restart_argv(frozen=False, executable='py', argv=argv)) == []
+                if '--nogui' in args:
+                    continue                    # no GUI: no menu to ask from
+                self.assertEqual(sc.blocked_start(argv), core_says)
+        self.assertTrue(sc.blocked_start(['py', 'PoPT.py', '--start-blocked']))
+        self.assertFalse(sc.blocked_start(['py', 'PoPT.py', '--start-local']))
+
     def test_local_check_from_popt(self):
         self.addCleanup(rs.LOCAL_CHECK.__setitem__, slice(None), [lambda: ''])
         self.assertFalse(rs.local_runs())
@@ -335,7 +349,8 @@ class TestMenuModel(unittest.TestCase):
         keys = ('rcon_start_title', 'rcon_start_pick', 'rcon_start_connect', 'rcon_start_new', 'rcon_start_local',
                 'rcon_start_countdown', 'rcon_start_local_running', 'rcon_start_countdown_set',
                 'rcon_start_countdown_tip', 'rcon_start_show', 'rcon_start_show_menu', 'rcon_switch',
-                'rcon_switch_title', 'rcon_switch_ask', 'rcon_switch_service', 'rcon_back_local', 'rcon_back_close')
+                'rcon_switch_title', 'rcon_switch_ask', 'rcon_switch_service', 'rcon_switch_blocked', 'rcon_back_local',
+                'rcon_back_close')
         for key in keys:
             texts = [get_strTab(key, lang) for lang in range(11)]
             self.assertNotIn(key, texts, key)
@@ -496,6 +511,7 @@ class TestMenu(TkCase):
         u = self.utils()
         g = 'gui.guiMain.guiMain_Utilities'
         with patch.object(sc, 'under_service', return_value=False), \
+                patch.object(sc, 'blocked_start', return_value=False), \
                 patch.object(u, '_core_can_restart', return_value=True), \
                 patch('gui.guiMain.quit_ask.active_connections', return_value=3), \
                 patch(f'{g}.messagebox.askokcancel', return_value=False) as ask, \
@@ -516,6 +532,21 @@ class TestMenu(TkCase):
                 patch(f'{g}.core_call') as call:
             self.assertFalse(u._remote_switch())
         info.assert_called_once()
+        ask.assert_not_called()
+        call.assert_not_called()
+
+    def test_switch_with_start_blocked_only_says_why(self):
+        """ KANN 1 (DEV-Core): the restart would start blocked and locally again: say so, end nothing """
+        u = self.utils()
+        g = 'gui.guiMain.guiMain_Utilities'
+        with patch.object(sc, 'under_service', return_value=False), \
+                patch.object(sc.sys, 'argv', ['PoPT.py', '--start-blocked']), \
+                patch.object(u, '_core_can_restart', return_value=True), \
+                patch(f'{g}.messagebox.showinfo') as info, patch(f'{g}.messagebox.askokcancel') as ask, \
+                patch(f'{g}.core_call') as call:
+            self.assertFalse(u._remote_switch())
+        info.assert_called_once()
+        self.assertIn('--start-blocked', info.call_args.args[1])
         ask.assert_not_called()
         call.assert_not_called()
 
@@ -558,6 +589,7 @@ class TestHelp(unittest.TestCase):
                     text = f.read()
                 part = text.split('@sub START', 1)[1]
                 self.assertIn('--start-local', part)
+                self.assertIn('--start ', part)             # KANN 2: --start alone is ambiguous
                 self.assertIn('20', part)
                 self.assertTrue(all(len(line) <= 79 for line in part.splitlines()))
 

@@ -1,0 +1,48 @@
+# PoPT CLI-Hilfe (pacsat_settings, de) - Zeilen <= 79, s. data/help/README.txt
+@short PACSAT-Einstellungen: sammeln, nachfordern, rundsenden
+@see PACSAT, FT_SETTINGS
+Einstellungen von PACSAT (HELP PACSAT), Werkswert in Klammern. Alles ist ab
+Werk aus; Ports leer heißt immer: auf keinem Port.
+Sammeln:
+ PACSAT-Dateien sammeln (aus): sammelt gehörte PACSAT-Rundsendungen (UI an
+   QST-1, PID 0xBB). Vollständige, geprüfte Dateien kommen nach
+   data/ft_pacsat/in/<call>. Gesendet, ausgeführt oder entpackt wird nichts.
+ PACSAT: Ports (leer), PACSAT: nur von (leer = alle), PACSAT: nie von
+   (leer): Sender sind Rufzeichen ohne SSID; ein Filter, kein Nachweis.
+ PACSAT: größte Datei (2048 KiB, 1-16383): größere werden nicht gesammelt.
+ PACSAT: Dateitypen ablehnen (6 und 7, MS-DOS .exe/.com).
+ PACSAT: Dateien gleichzeitig (32, 1-256), PACSAT: Speicher (50 MiB für
+   Teil- und fertige Dateien zusammen), PACSAT: Teildateien aufheben
+   (3 Tage ohne neues Stück).
+Nachfordern (braucht „PACSAT-Dateien sammeln“):
+ PACSAT: Lücken nachfordern (aus): fragt den Sender nach fehlenden
+   Stücken, ein UI-Frame, nur auf eigenen Ports, nach einer Ruhezeit und
+   gebremst. Hört die Station die passende Anforderung einer anderen,
+   fragt sie selbst nicht.
+ PACSAT: Ports für Anforderungen (leer), PACSAT: Anforderungen je Stunde
+   (6 je Port, 1-30), PACSAT: Abstand je Datei (300 s, 60-3600).
+ PACSAT: Anforderungsziel (leer = an das sendende Rufzeichen): Einträge
+   SENDER=ZIEL, etwa ein eigenes Rundsende-Rufzeichen.
+ PACSAT: Ruhezeit vor dem Senden (5 s, 1-120): gesendet wird erst, wenn
+   so lange kein fremder Frame auf dem Kanal war.
+Rundsenden:
+ PACSAT: Dateien rundsenden (aus): sendet die Dateien aus
+   data/ft_pacsat/out/ immer wieder, nur auf eigenen Ports, nach der
+   Ruhezeit, in kurzen Schüben und mit einer Grenze der Luftzeit. Ein Port
+   ohne Baudrate sendet nichts. Nur Amateurfunk-Inhalte, nichts
+   verschlüsselt.
+ PACSAT: Ports zum Rundsenden (leer), PACSAT: Sendezeit (leer = immer,
+   z. B. 22-06 Ortszeit; ein ungültiger Wert heißt nie).
+ PACSAT: größte Sendedatei (2048 KiB), PACSAT: Dateien im Umlauf (16,
+   die ältesten zuerst), PACSAT: Dateikopf wiederholen (nach 32 Stücken).
+ PACSAT: Luftzeit höchstens (20 %, je Port in 10 Minuten).
+ PACSAT: Lücken-Abstand (60 s): ein angefordertes Byte höchstens einmal in
+   dieser Zeit.
+ PACSAT: Anfragen je Rufzeichen (12 je Stunde; mehr meldet PoPT dem
+   Security-System).
+ PACSAT: Digi-Pfad (leer = keiner; höchstens zwei Digis).
+ PACSAT: Verzeichnis-Frames (aus): PID 0xBD vor jedem Umlauf, wie TNN.
+Nutzer mit dem Recht pacsat_tx (FS PACSAT):
+ PACSAT: Nutzer, größte Datei (256 KiB), PACSAT: Nutzer, je Tag (3 je
+   Rufzeichen, Zurückziehen gibt nichts zurück), PACSAT: Nutzer, Dateien
+   (4, höchstens der Umlauf minus eins), PACSAT: Nutzer, gesamt (1024 KiB).

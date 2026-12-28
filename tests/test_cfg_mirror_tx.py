@@ -267,7 +267,8 @@ class SideEffectGuard(unittest.TestCase):
     """ a writer that calls a new module function: it must be pure or switched off on the copy (TX_NOOP_FUNCS) """
 
     PURE = {'_valid_port_id', 'cfg_from_links', 'remove_port_from_groups', 'dualport_cfg_from_portgroup',
-            '_normalize_alias_cfg', 'is_safe_call_dirname', '_cfg_sizes'}
+            '_normalize_alias_cfg', 'is_safe_call_dirname', '_cfg_sizes',
+            'refused_adevice'}      # R77 (cfg/ext_process_cfg.py): only compares two lists
 
     def test_writer_callees(self):
         with open(SRC, encoding='utf-8') as f:

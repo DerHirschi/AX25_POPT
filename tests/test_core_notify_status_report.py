@@ -82,14 +82,14 @@ class TestCalendar(unittest.TestCase):
 
 class TestConfig(unittest.TestCase):
     def test_defaults_off(self):
-        self.assertEqual(sr.normalize_report_cfg(None), {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''})
+        self.assertEqual(sr.normalize_report_cfg(None), {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': '', 'interval': 'monthly'})
         self.assertEqual(getNew_notify_cfg()['status_report'], sr.normalize_report_cfg(None))
         self.assertEqual(normalize_notify_cfg({'status_report': {'enabled': True, 'topic': 'x' * 9}})
-                         ['status_report'], {'enabled': True, 'topic': 'POPTST', 'note': '', 'dist': ''})
+                         ['status_report'], {'enabled': True, 'topic': 'POPTST', 'note': '', 'dist': '', 'interval': 'monthly'})
 
     def test_topic_and_note(self):
         cfg = sr.normalize_report_cfg({'enabled': True, 'topic': 'stat', 'note': 5})
-        self.assertEqual(cfg, {'enabled': True, 'topic': 'STAT', 'note': '', 'dist': ''})
+        self.assertEqual(cfg, {'enabled': True, 'topic': 'STAT', 'note': '', 'dist': '', 'interval': 'monthly'})
         for bad in ('TOOLONG', 'A B', 'ÄÖ', ''):
             self.assertEqual(sr.normalize_report_cfg({'topic': bad})['topic'], 'POPTST', bad)
         self.assertFalse(sr.normalize_report_cfg({'enabled': 'yes'})['enabled'])

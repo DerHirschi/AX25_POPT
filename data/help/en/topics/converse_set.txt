@@ -14,6 +14,15 @@ Converse on this node:
   Host name: empty = node call without SSID, 4 to 9 characters a-z 0-9 . -
   Converse station: an own station of type CONV; host links call under
   its call. NODES alias: the alias in the NET/ROM broadcast.
+  SSID when dialing (0, 0-15): SSID of the node call for outgoing host
+  links when no converse station is set.
+  TCP server for host links (off): only with "Host links on" and only from
+  configured partners, checked by the security system. TCP server:
+  address (127.0.0.1 = this computer only, 0.0.0.0 = all), TCP server:
+  port (3600 as conversd, 1-65535).
+  Web users visible in the host network (off): off, users of the web
+  converse and their texts stay on this host, so not over host links and
+  not on the air. Applies from the next login.
 Partner: call, port, kind (call over AX.25, NET/ROM or TCP, or accept
   only), digis (at most 7, AX.25 only), TCP address[:port] (default 3600)
   with a fallback to AX.25 or NET/ROM.

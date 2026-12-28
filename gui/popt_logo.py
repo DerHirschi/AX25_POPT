@@ -64,3 +64,44 @@ def logo_image(master, size: int = SPLASH_SIZE):
     except Exception as ex:
         logger.debug(f"PoPT logo: {ex!r}")
         return None
+
+
+# PRIO 136: the logo in a window - the title bar (set_window_icon) and small in the window (logo_label)
+IN_WINDOW_SIZE = 48
+ICO_FILE = 'favicon.ico'
+
+
+def set_window_icon(win, default: bool = False) -> bool:
+    """ the PoPT logo in the title bar of win: favicon.ico where Tk takes it (Windows), else the cached 64 px logo
+    (Linux/macOS). default=True (a root): every later window of that root gets it too - message boxes and dialogs.
+    True if an icon was set. Never raises (one warning) """
+    try:
+        if default:
+            win.iconbitmap(default=bundled(ICO_FILE))
+        else:
+            win.iconbitmap(bundled(ICO_FILE))
+        return True
+    except tk.TclError:
+        pass
+    except Exception as ex:     # noqa: BLE001 - a window without icon is no error
+        logger.debug(f'Window icon (ico): {ex!r}')
+    try:
+        icon = logo_image(win, ICON_SIZE)
+        if icon is None:
+            raise OSError('no logo file')
+        win.iconphoto(bool(default), icon)
+        return True
+    except Exception as ex:     # noqa: BLE001
+        logger.warning(f'Window icon: {ex}')
+        return False
+
+
+def logo_label(parent, size: int = IN_WINDOW_SIZE):
+    """ a ttk.Label with the logo (size px) for a dialog, None without a logo (the dialog then shows none) """
+    image = logo_image(parent, size)
+    if image is None:
+        return None
+    from tkinter import ttk
+    label = ttk.Label(parent, image=image)
+    label.image = image             # keep a reference with the widget
+    return label

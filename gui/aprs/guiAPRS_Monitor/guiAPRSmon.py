@@ -9,12 +9,12 @@ from tkinter.scrolledtext import ScrolledText
 from gui.guiToplevelBase import theme_scrolled_text
 
 from cfg.bundled import bundled
-from cfg.constant import APRS_MAX_TREE_ITEMS
+from cfg.constant import APRS_MAX_BUFFER, APRS_MAX_TREE_ITEMS
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
-from gui.aprs import aprs_ui
+from gui.aprs import aprs_pages, aprs_ui
 from gui.aprs.guiAPRS_Monitor.mon_core import MonCore, Symbols
 from gui.aprs.guiAPRS_Monitor.mon_text import MonTextQueue
 from gui.MapView.tkMapView_override import SafeTkinterMapView
@@ -29,6 +29,7 @@ from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
 from gui import fonts
 
+FILL_ROUND_S = 0.025            # R77: opening fill per tasker round (Tk step < 100 ms)
 APRS_MON_MAX_LINES = 10000      # R47: the monitor text keeps the newest lines only
 
 
@@ -39,7 +40,18 @@ def trim_text_lines(text_widget, max_lines: int = APRS_MON_MAX_LINES):
         text_widget.delete('1.0', f'{last - max_lines + 1}.0')
 
 
+def _pack_key(pack: dict) -> tuple:
+    """ one received packet: the same RAW line on the same port at the same time (R77 fill dedup) """
+    rx_time = pack.get('rx_time')
+    stamp = rx_time.timestamp() if hasattr(rx_time, 'timestamp') else rx_time
+    return pack.get('raw'), pack.get('port_id'), stamp
+
+
 class AISmonitor(tk.Toplevel):
+    _rx_next = None                 # R77: offset of the next RX buffer page (None: all there)
+    _tab_next = None                # R77: offset of the next aprs.mon_tables page
+    _live_keys = None               # R77: keys of the packets that came during the fill (shown already)
+
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         try:
@@ -112,6 +124,13 @@ class AISmonitor(tk.Toplevel):
         # R47 A2: the opening fill (stations, objects, RX buffer) has its own queue. It is bounded by
         # the sources themselves; in the shared queue the stations were pushed out by the RX buffer.
         self._tasker_q_init          = deque()
+        # R77 (TW-P147-8): the RX buffer and the station tables come page by page - the first page at once (first
+        # picture), one more page per tasker round. The window keeps its copy of the buffer: a filter change
+        # rebuilds from it without asking the core again
+        self._rx_local               = deque(maxlen=APRS_MAX_BUFFER)
+        self._rx_next                = None     # offset of the next RX buffer page, None: all there
+        self._tab_next               = None     # offset of the next aprs.mon_tables page
+        self._objects_n              = 0
         self._tasker_q_dropped       = 0
         self._tasker_q_drop_log_time = 0.0
         self._10_sec_task_timer      = time.time() + 10
@@ -272,9 +291,9 @@ class AISmonitor(tk.Toplevel):
         self.bind('<Control-plus>', lambda event: self._increase_textsize())
         self.bind('<Control-minus>', lambda event: self._decrease_textsize())
         ########################################################
+        self.init_ais_mon()             # R77: the packets first - the first picture
         self._init_station_tables()
         self._igate_tab.init_tree()
-        self.init_ais_mon()
         self._igate_mon_cl.init_tree()
         self._digi_mon_cl.init_tree()
         sms_tab_f.update_aprs_msg_frame()
@@ -356,14 +375,27 @@ class AISmonitor(tk.Toplevel):
                 self._table_add(table_id, pack)
 
     def _init_station_tables(self):
-        tables = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.mon_tables')) or {}
+        self._objects_n = 0
+        self._tab_next = 0
+        self._station_page()
+
+    def _station_page(self):
+        """ one page of aprs.mon_tables into the init queue; the next one in a later tasker round (R77) """
+        offset, self._tab_next = self._tab_next, None
+        page = aprs_ui.query(self, 'aprs.mon_tables', offset=offset)
+        n = aprs_pages.count(page)
+        if not n:
+            return
+        tables = aprs_ui.unpacked(page)
         for ent in tables.get('nodes') or []:
             if ent.get('node_id'):
                 self._symbols.node(ent)
                 self._tasker_q_init.append(('table_add', ('nodes', ent)))
-        for ent in (tables.get('objects') or [])[:APRS_MAX_TREE_ITEMS]:
-            if ent.get('node_id'):
+        for ent in tables.get('objects') or []:
+            if ent.get('node_id') and self._objects_n < APRS_MAX_TREE_ITEMS:
+                self._objects_n += 1
                 self._tasker_q_init.append(('table_add', ('objects', ent)))
+        self._tab_next = offset + n
 
     def _filter_applied(self, flt):
         """ filter bar: the tables re-decide every row, the text monitor is rebuilt from the buffer (M1) """
@@ -475,25 +507,44 @@ class AISmonitor(tk.Toplevel):
     # Obj Tree
     #############################################################
     def init_ais_mon(self, init_tree=True):
-        rx = aprs_ui.query(self, 'aprs.rx_buffer')
-        if rx is None:
+        """ opening (init_tree): the first page of the RX buffer now, the rest in the tasker (R77). A filter
+        change: the text monitor again from the window's copy of the buffer, without asking the core """
+        self._mon_text.reset()          # texts still under way belong to the old filter
+        if not init_tree:
+            self._mon_text.add(self._mon_shown(self._rx_local))
+            return
+        self._rx_local.clear()
+        self._rx_next = 0
+        self._live_keys = set()
+        if self._rx_page() is None:
             self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
             logger.error("*** ERROR: No AIS found ***")
-            return
-        flt         = self._mon_filter
-        mon_filter  = flt.applies_to_monitor()
-        shown       = []
-        for el in aprs_ui.unpacked(rx):
-            if not el:
-                continue
-            el: dict
-            if init_tree:
-                self._pack_to_tables(el, init=True)
-            if mon_filter and not flt.matches(el):
-                continue
-            shown.append(el)
-        self._mon_text.reset()          # texts still under way belong to the old filter
-        self._mon_text.add(shown)
+
+    def _mon_shown(self, packs) -> list:
+        flt = self._mon_filter
+        if not flt.applies_to_monitor():
+            return [el for el in packs if el]
+        return [el for el in packs if el and flt.matches(el)]
+
+    def _rx_page(self):
+        """ one page of the RX buffer: into the tables (init queue), the copy and the text monitor; the entries
+        got, None without APRS """
+        offset, self._rx_next = self._rx_next, None
+        page = aprs_ui.query(self, 'aprs.rx_buffer', offset=offset)
+        if page is None:
+            return None
+        packs = [el for el in aprs_ui.unpacked(page) if el]
+        if self._live_keys:
+            packs = [el for el in packs if _pack_key(el) not in self._live_keys]    # came live, shown already
+        for el in packs:
+            self._pack_to_tables(el, init=True)
+        self._rx_local.extend(packs)
+        self._mon_text.add(self._mon_shown(packs))
+        if page:
+            self._rx_next = offset + len(page)
+        else:
+            self._live_keys = None      # the fill is through
+        return len(page)
 
     def _telemetry_came(self):
         """ R68: new telemetry (asked without waiting): the visible telemetry list follows at once (not only with
@@ -542,41 +593,49 @@ class AISmonitor(tk.Toplevel):
         if hasattr(self._map_widget, 'tasker'):
             ret = self._map_widget.tasker()
         self._mon_text.retry()
+        busy = False
+        if (self._tasker_q or self._tasker_q_prio) and not getattr(self, '_paused', False):
+            tasker_n = 20
+            while (self._tasker_q_prio or self._tasker_q) and tasker_n:
+                queue = self._tasker_q_prio if self._tasker_q_prio else self._tasker_q
+                self._run_task(*queue.popleft())
+                tasker_n -= 1
+            busy = True
+        if not getattr(self, '_paused', False):
+            self._fill_round()
+        return ret or busy or bool(self._mon_text.pending())     # texts waiting: the next batch soon
 
-        if not self._tasker_q and not self._tasker_q_prio and not self._tasker_q_init:
-            return ret
-        if getattr(self, '_paused', False):
-            return ret                      # pause: the queue keeps the packets (bounded), resume catches up
-
-        tasker_n = 20
-
-        while any((self._tasker_q_prio, self._tasker_q_init, self._tasker_q)) and tasker_n:
-            if self._tasker_q_prio:
-                task, arg = self._tasker_q_prio.popleft()
-            elif self._tasker_q_init:
-                task, arg = self._tasker_q_init.popleft()
-            elif self._tasker_q:
-                task, arg = self._tasker_q.popleft()
+    def _fill_round(self):
+        """ R77: the opening fill in the background - pages and the init queue for at most FILL_ROUND_S per round.
+        It does not count as busy: the main loop keeps its normal pace and the window stays responsive, the first
+        picture comes with the first page """
+        end = time.perf_counter() + FILL_ROUND_S
+        while time.perf_counter() < end:
+            if self._tasker_q_init:
+                self._run_task(*self._tasker_q_init.popleft())
+            elif self._rx_next is not None:
+                self._rx_page()
+            elif self._tab_next is not None:
+                self._station_page()
             else:
-                break
-            if task == 'pack_to_mon':
-                self._pack_to_mon_task(arg)
-            elif task == 'update_node_tab':
-                self._update_node_tab_task(arg)
-            elif task == '_add_to_tree':
-                tree_data, tree, add_to_end, auto_scroll, replace_ent = arg
-                self._add_to_tree_task(tree_data, tree, add_to_end, auto_scroll, replace_ent)
-            elif task == 'table_add':
-                self._table_add(*arg)
-            elif task == 'update_igate_tab':
-                self._update_igate_tab_task(arg)
-            elif task == 'igate_tree_update':
-                self._igate_mon_cl.igate_tree_update(arg)
-            elif task == 'digi_tree_update':
-                self._digi_mon_cl.digi_tree_update(arg)
-            tasker_n -= 1
+                return
 
-        return True
+    def _run_task(self, task, arg):
+        if task == 'pack_to_mon':
+            self._pack_to_mon_task(arg)
+        elif task == 'update_node_tab':
+            self._update_node_tab_task(arg)
+        elif task == '_add_to_tree':
+            tree_data, tree, add_to_end, auto_scroll, replace_ent = arg
+            self._add_to_tree_task(tree_data, tree, add_to_end, auto_scroll, replace_ent)
+        elif task == 'table_add':
+            self._table_add(*arg)
+        elif task == 'update_igate_tab':
+            self._update_igate_tab_task(arg)
+        elif task == 'igate_tree_update':
+            self._igate_mon_cl.igate_tree_update(arg)
+        elif task == 'digi_tree_update':
+            self._digi_mon_cl.digi_tree_update(arg)
 
     def _add_tasker_q(self, fnc: str, arg, prio=True):
         queue = self._tasker_q_prio if prio else self._tasker_q
@@ -603,6 +662,9 @@ class AISmonitor(tk.Toplevel):
         self._add_tasker_q("pack_to_mon", pack)
 
     def _pack_to_mon_task(self, pack):
+        if self._rx_next is not None and self._live_keys is not None:
+            self._live_keys.add(_pack_key(pack))   # a later page of the buffer holds it too
+        self._rx_local.append(pack)
         self._symbols.packet(pack)
         self._pack_to_tables(pack)
         flt = self._mon_filter
@@ -816,6 +878,9 @@ class AISmonitor(tk.Toplevel):
                                   message=self._getTabStr('msg_box_delete_data_msg'),
                                   parent=self):
             aprs_ui.call(self, 'aprs.rx_buffer_delete')
+            self._rx_local.clear()
+            self._rx_next = None
+            self._live_keys = None
             self._mon_text.reset()
             self.text_widget.delete(0.0, tk.END)
             for table in self._tables.values():

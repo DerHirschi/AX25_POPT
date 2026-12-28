@@ -24,3 +24,6 @@ UDB LIST [pattern] [page]
              every call of the database, sorted, 60 a page in 6
              columns; pattern with * and ? (none: prefix), e.g.
              UDB LIST MD* 2 = page 2 of all calls starting with MD
+Note: data/UserDB.json holds the secrets of the FTP one-time
+codes and the password hashes. Never pass on the file or its
+backups (USB stick, help request, upload).

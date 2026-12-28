@@ -15,11 +15,16 @@ TO_WIRE = {'addresse': 'dest', 'address': 'dest_call', 'address_str': 'dest_str'
 FROM_WIRE = {v: k for k, v in TO_WIRE.items()}
 
 
+_FLAT = (str, int, float, bool, type(None))
+
+
 def _rename(value, names: dict):
+    # R77: plain values are taken as they are without a call (a packet has ~25 keys, the buffer 5000 packets)
     if isinstance(value, dict):
-        return {names.get(k, k) if isinstance(k, str) else k: _rename(v, names) for k, v in value.items()}
+        return {names.get(k, k) if isinstance(k, str) else k: v if type(v) in _FLAT else _rename(v, names)
+                for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_rename(v, names) for v in value]
+        return [v if type(v) in _FLAT else _rename(v, names) for v in value]
     return value
 
 

@@ -13,19 +13,39 @@
       "MD9DIG",
       "proven",
       100,
-      "mh"
+      "mh",
+      "digi"
      ],
      [
       "MD9DIG",
       "MD7USR",
       "reported",
       150,
-      "mh"
+      "mh",
+      "digi"
      ]
     ],
+    "kind": "ax25",
     "mode": "short",
     "port": 1,
-    "reason": ""
+    "reason": "",
+    "stages": [
+     {
+      "at": "MD1NOD",
+      "cert": "reported",
+      "connect": "C MD7USR via MD9DIG",
+      "kind": "ax25",
+      "port": 1,
+      "span": [
+       0,
+       2
+      ],
+      "to": "MD7USR",
+      "via": [
+       "MD9DIG"
+      ]
+     }
+    ]
    }
   ],
   "truncated": false

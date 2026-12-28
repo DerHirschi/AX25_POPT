@@ -46,6 +46,9 @@ def parse_args(argv=None, nogui_default=None):
                         help="GUI start: start this station at once, without the start choice (local or remote "
                              "session; for autostart and shortcuts). A restart of PoPT always starts locally")
     parser.add_argument('--remote-start', action='store_true', help=argparse.SUPPRESS)  # N200: menu switch, internal
+    parser.add_argument('--no-prompt', action='store_true',
+                        help="without GUI in a terminal: no console prompt ([B] quit, [G] start GUI, [S] status), "
+                             "for scripts")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
@@ -714,7 +717,7 @@ def _run_locked(args, gui, tool, first_setup):
         from core.headless import run_core
         from core.headless_status import Heartbeat, HEARTBEAT_DEFAULT_MIN
         hb_min = HEARTBEAT_DEFAULT_MIN if args.heartbeat is None else args.heartbeat
-        run_core(popt_core, shutdown, heartbeat=Heartbeat(hb_min))
+        run_core(popt_core, shutdown, heartbeat=Heartbeat(hb_min), prompt=_console_prompt(args, popt_core, shutdown))
 
     # ========================================
     # Popt Ende
@@ -725,6 +728,19 @@ def _run_locked(args, gui, tool, first_setup):
         logger.info(f"PoPT: restart requested by {popt_core.restart_by}")
         return RESTART_RC
     return 0
+
+
+def _console_prompt(args, popt_core, shutdown):
+    """ PRIO 138 (B7): the console prompt of a core without GUI, only in a terminal and without --no-prompt """
+    from core.console_prompt import ConsolePrompt, prompt_allowed
+    if not prompt_allowed(getattr(args, 'no_prompt', False)):
+        return None
+    import time
+    from core.headless_status import status_line
+    t_start = time.monotonic()
+    # [G]: the local GUI over localhost comes with B8; until then no GUI start is offered
+    return ConsolePrompt(shutdown, status=lambda: status_line(popt_core, time.monotonic() - t_start),
+                         gui_start=None)
 
 
 EXIT_GRACE_S = 15.0     # s: threads that still run after the end get this long, then the process ends anyway

@@ -43,6 +43,62 @@ class TestMailType(unittest.TestCase):
                 self.assertFalse(sub.is_packet_bbs(label))
 
 
+class TestRubricAtTheBox(unittest.TestCase):
+    """ KOORDINATION decision: 'S ALL@<box>' stays a bulletin (as before), no PN to 'ALL'; a CB call stays a PN """
+    def test_rubrics(self):
+        for to, at in (('ALL', 'MD2BBS'), ('INFO', 'MD2BBS.#XX.DEU.EU'), ('WX', 'HANSBX'), ('ALL', 'MD3BBS')):
+            with self.subTest(to=to, at=at):
+                self.assertEqual(sub.mail_type(to, at, DISTS, KNOWN), 'B')
+        self.assertEqual(sub.mail_type('FUNK', 'MD2BBS', DISTS, KNOWN, rubric=lambda n: n == 'FUNK'), 'B')
+        self.assertEqual(sub.mail_type('KARL', 'MD2BBS', DISTS, KNOWN, rubric=lambda n: n == 'FUNK'), 'P')
+
+    def test_a_real_user_call_wins(self):
+        self.assertEqual(sub.mail_type('INFO', 'MD2BBS', DISTS, KNOWN, is_user=lambda n: n == 'INFO'), 'P')
+        self.assertEqual(sub.mail_type('FUNK', 'MD2BBS', DISTS, KNOWN, rubric=lambda n: True,
+                                       is_user=lambda n: n == 'FUNK'), 'P')
+
+    def test_a_mock_box_is_no_rubric(self):
+        """ only a real True counts (a Mock as box in other tests must not turn a call into a rubric) """
+        self.assertEqual(sub.mail_type('KARL', 'MD2BBS', DISTS, KNOWN, rubric=MagicMock(), is_user=MagicMock()), 'P')
+
+    def test_smtp_rubric_to_the_own_box(self):
+        for domain in ('MD2BBS', 'MD2BBS.#XX.DEU.EU'):
+            with self.subTest(domain=domain):
+                self.assertEqual(ms.classify('ALL', domain, DISTS, KNOWN, own='MD2BBS'),
+                                 ms.Rcpt('B', 'ALL', 'MD2BBS', f'ALL@{domain}'))
+        with self.assertRaises(ms.Refused) as ref:
+            ms.classify('ALL', 'MD2BBS', [], KNOWN, own='MD2BBS')            # no bulletins over SMTP at all
+        self.assertEqual(ref.exception.status, '5.7.1')
+        with self.assertRaises(ms.Refused):
+            ms.classify('ALL', 'MD3BBS', DISTS, KNOWN, own='MD2BBS')        # another box: no distributor
+        self.assertEqual(ms.classify('KARL', 'MD2BBS', DISTS, KNOWN, own='MD2BBS').typ, 'P')
+
+
+class TestBbsLookups(unittest.TestCase):
+    def test_is_rubric_from_the_db_cached(self):
+        from bbs.bbs_main import BBS
+        b = object.__new__(BBS)
+        b._logTag = ''
+        b._db = MagicMock()
+        b._db.bbs_web_rubrics.return_value = [('FUNK', 3), ('ALL', 9)]
+        self.assertTrue(b.is_rubric('funk'))
+        self.assertFalse(b.is_rubric('KARL'))
+        self.assertEqual(b._db.bbs_web_rubrics.call_count, 1)
+        b._db.bbs_web_rubrics.side_effect = RuntimeError('db off')
+        b._rubric_cache = None
+        self.assertFalse(b.is_rubric('FUNK'))
+
+    def test_is_user_call(self):
+        from bbs.bbs_main import BBS
+        b = object.__new__(BBS)
+        db = MagicMock()
+        db.get_entry.side_effect = lambda call, add_new=False: object() if call == 'INFO' else None
+        b.get_userDB = lambda: db
+        self.assertTrue(b.is_user_call('INFO'))
+        self.assertFalse(b.is_user_call('ALL'))
+        db.get_entry.assert_called_with('ALL', add_new=False)
+
+
 class TestSmtpClassify(unittest.TestCase):
     def cls(self, local, domain):
         return ms.classify(local, domain, DISTS, KNOWN)
@@ -92,13 +148,19 @@ class FakeBBS:
         self.checked.append((typ, to, at))
         return {'ok': True}
 
+    def is_rubric(self, name):
+        return name == 'FUNK'
+
+    def is_user_call(self, call):
+        return False
+
 
 class TestSubmitterRcpt(unittest.TestCase):
     def test_rcpt_end_to_end(self):
         bbs = FakeBBS()
         s = ms.Submitter(lambda: bbs, lambda: None, {}, rights=lambda call: ['SP', 'SB'])
         for arg, typ in (('<sysop@md2bbs>', 'P'), ('<sysop@md2bbs.#xx.deu.eu>', 'P'), ('<karl@hansbx>', 'P'),
-                         ('<12@md2bbs>', 'P'), ('<all@ww>', 'B')):
+                         ('<12@md2bbs>', 'P'), ('<all@ww>', 'B'), ('<all@md2bbs>', 'B'), ('<funk@md2bbs>', 'B')):
             with self.subTest(arg=arg):
                 self.assertEqual(s.rcpt('MD2XYZ', arg, {}).typ, typ)
         self.assertIn(('P', 'SYSOP', 'MD2BBS.#XX.DEU.EU'), bbs.checked)
@@ -114,6 +176,8 @@ class TestBoxS(unittest.TestCase):
         bbs.get_pms_cfg.return_value = dict({'user': 'MD2BBS', 'web_bl_dist': ['WW'], 'local_dist': ['DEU'],
                                              'local_theme': ['TEST']}, **(cfg or {}))
         bbs.get_fwd_partner_calls.return_value = list(partners)
+        bbs.is_rubric = lambda name: name == 'FUNK'
+        bbs.is_user_call = lambda call: False
         c._port_handler = MagicMock(get_bbs=MagicMock(return_value=bbs))
         c._cmd_box_sp = MagicMock(return_value='SP')
         c._cmd_box_sb = MagicMock(return_value='SB')
@@ -124,7 +188,8 @@ class TestBoxS(unittest.TestCase):
         for addr, cmd in (('SYSOP', 'SP'), ('sysop @ MD2BBS', 'SP'), ('SYSOP@MD2BBS.#XX.DEU.EU', 'SP'),
                           ('KARL@MD2BBS', 'SP'), ('KARL@HANSBX', 'SP'), ('12@MD2BBS', 'SP'), ('MD2DEF', 'SP'),
                           ('ALL@WW', 'SB'), ('KARL@DEU', 'SB'), ('ALL', 'SB'), ('TEST@MD2BBS', 'SB'),
-                          ('KARL@UNKNWN', 'SB')):
+                          ('KARL@UNKNWN', 'SB'), ('ALL@MD2BBS', 'SB'), ('INFO@MD2BBS.#XX.DEU.EU', 'SB'),
+                          ('FUNK@MD2BBS', 'SB'), ('KARL@MD2BBS.#XX.DEU.EU', 'SP')):
             with self.subTest(addr=addr):
                 self.assertEqual(self._s(addr, partners=('HANSBX',)), cmd)
 

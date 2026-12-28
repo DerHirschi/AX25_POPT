@@ -191,7 +191,7 @@ class TestCallSites(unittest.TestCase):
         cls = next(c for _n, c in inspect.getmembers(side, inspect.isclass) if hasattr(c, '_chk_rnr'))
         for meth, var in (('_chk_rnr', '_rnr_var'), ('_chk_link_holder', 'var'), ('_chk_cliRemote', '_cliRemote_var')):
             src = inspect.getsource(getattr(cls, meth))
-            self.assertIn('undo=lambda:', src, meth)
+            self.assertIn('undo=undo_on(self._root_class, ch_id, lambda:', src, meth)   # P151-7: its channel
             self.assertIn(f'{var}.set(not on)', src, meth)
 
 

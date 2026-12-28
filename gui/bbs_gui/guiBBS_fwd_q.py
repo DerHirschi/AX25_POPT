@@ -12,6 +12,7 @@ from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timest
 from gui.bbs_gui import bbs_async_snap
 from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
+from gui.bbs_gui.bbs_pages import PageReader
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
@@ -31,6 +32,12 @@ INFO_NAMES = ('speed', 'runs', 'fail_since', 'last_good', 'balance', 'bl_group')
 NO_VALUE = '–'
 VIEW_NEXT_Q, VIEW_FWD_Q, VIEW_CONN = 'next_q', 'fwd_q', 'conns'
 STAT_PARTNER, STAT_HIST = 'partner', 'history'
+# TW-P147-3 (R75): the queue table (bbs.fwd_queue: 1.2 MB at 7000 rows) and the partner queues broke off over the
+# network; they come in pages now (bbs.fwd_queue_page, bbs.fwd_q_partner), the newest first, so the first rows
+# show at once
+QUEUE_PAGE = 500
+QUEUE_PAGES = 20                    # 10000 rows, bbs_ui_port.QUEUE_ROWS_MAX
+PARTNER_PAGES = 20
 
 
 START_WIDTH, START_HEIGHT = 1430, 420
@@ -124,7 +131,17 @@ class BBS_fwd_Q(tk.Toplevel):
         self._fwd_q_polled              = -FWD_Q_POLL_S     # monotonic time of the last read
         # PRIO 98 (R71): the two snapshots without waiting in the Tk thread (query_async when the version changed)
         self._snap_state                = AsyncSnap(root_win, 'bbs.fwd_q_state')
-        self._snap_queue                = AsyncSnap(root_win, 'bbs.fwd_queue')
+        self._q_reader                  = PageReader(root_win, 'bbs.fwd_queue_page', QUEUE_PAGE, QUEUE_PAGES)
+        self._q_shown                   = None      # (active_only, ts) of the table shown
+        self._q_version                 = None      # version of bbs.fwd_queue the last round read
+        self._p_reader                  = PageReader(root_win, 'bbs.fwd_q_partner', QUEUE_PAGE, PARTNER_PAGES)
+        self._p_key                     = None      # (call, view, counts) the partner table was read for
+        self._p_rows                    = {}        # view -> rows of the partner read last
+        self._p_counters                = {}        # call -> counters of bbs.fwd_q_partner (view 'counters')
+        self._p_counter_ticket          = 0         # the open counters ask, 0 = none
+        self._s_reader                  = PageReader(root_win, 'bbs.fwd_q_stats', QUEUE_PAGE, PARTNER_PAGES)
+        self._s_rows                    = []        # [[call, statistic]] of the last bbs.fwd_q_stats round
+        self._s_polled                  = -FWD_Q_POLL_S
         self._conn_hist_label_var       = tk.StringVar(self, value='')
         self._port_filter_var           = tk.StringVar(self, value='')
         self._typ_filter_var            = tk.StringVar(self, value='')
@@ -436,15 +453,23 @@ class BBS_fwd_Q(tk.Toplevel):
         self._stat_tree_data = new_data
 
     def _state(self) -> dict:
-        """ the snapshot bbs.fwd_q_state: {'ports': {port_id: {...}}, 'partners': {call: {...}}} """
+        """ the snapshot bbs.fwd_q_state: {'ports': {port_id: {...}}, 'partners': {call: port_id}} """
         state = self._snap_state.get()
         return state if hasattr(state, 'get') else {}
 
     def _update_stat_tree_data(self):
         ret = []
-        for bbs_call, bbs_var in self._state().get('partners', {}).items():
-            # Statistics
-            statistics = bbs_var.get('statistic', {})
+        # TW-P147-3: the statistic of all partners in pages (bbs.fwd_q_stats), read every FWD_Q_POLL_S seconds
+        now = time.monotonic()
+        if now - self._s_polled >= FWD_Q_POLL_S and not self._s_reader.busy:
+            self._s_polled = now
+
+            def done(rows, _page):
+                self._s_rows = [list(row) for row in rows if isinstance(row, (list, tuple)) and len(row) == 2]
+                self._update_stat_tree()
+            self._s_reader.start({}, done=done)
+        for bbs_call, statistics in self._s_rows:
+            statistics = statistics if hasattr(statistics, 'get') else {}
             mail_rx_sum = statistics.get('mail_pn_rx', 0) + statistics.get('mail_bl_rx', 0)
             mail_tx_sum = statistics.get('mail_pn_tx', 0) + statistics.get('mail_bl_tx', 0)
             ret.append((
@@ -590,13 +615,11 @@ class BBS_fwd_Q(tk.Toplevel):
         return [str(p) for p in sorted(state.get('ports', {}), key=lambda p: (str(type(p)), p))]
 
     def _partners_of(self, state, port: str) -> list:
-        return sorted(call for call, var in state.get('partners', {}).items()
-                      if str((var or {}).get('port_id', -1)) == port)
+        return sorted(call for call, port_id in state.get('partners', {}).items() if str(port_id) == port)
 
     def _fill_route_choices(self, state):
         """ the two switches follow the config (a partner added or moved shows at once, nothing grows) """
-        self._partner_ports = {call: str((var or {}).get('port_id', -1))
-                               for call, var in state.get('partners', {}).items()}
+        self._partner_ports = {call: str(port_id) for call, port_id in state.get('partners', {}).items()}
         ports = self._port_values(state)
         self._port_box.configure(values=ports)
         if self._port_sel_var.get() not in ports:
@@ -669,7 +692,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _update_partner_counters(self, state):
         var = self._route_vars
-        bbs_var = state.get('partners', {}).get(self._bbs_sel_var.get()) or {}
+        bbs_var = self._counters_of(self._bbs_sel_var.get())
         names = ('byte_c', 'error_c', 'timeout', 'q', 'q_done', 'next_q', 'connect_c', 'connect_e', 'bytes_rx',
                  'bytes_tx', 'mail_pn_rx', 'mail_pn_tx', 'mail_bl_rx', 'mail_bl_tx', 'mail_bytes_rx',
                  'mail_rx_hold', 'mail_tx_hold', 'mail_rx_rej', 'mail_tx_rej', 'mail_rx_error', 'mail_tx_error')
@@ -686,9 +709,9 @@ class BBS_fwd_Q(tk.Toplevel):
             'byte_c': f"Mail sent: {round(float(bbs_var.get('byte_c', 0) or 0) / 1024, 2)} kB",
             'error_c': f"Errors: {bbs_var.get('error_c', 0)}",
             'timeout': f"Timeout: {timeout} Min",
-            'q': f"FWD-Q: {len(tuple(bbs_var.get('queue', ())))}",
+            'q': f"FWD-Q: {int(bbs_var.get('queue_n', 0) or 0)}",
             'q_done': f"FWD-Q Done: {int(bbs_var.get('done', 0) or 0)}",
-            'next_q': f"Next-Q: {len(list(bbs_var.get('next_q', [])))}",
+            'next_q': f"Next-Q: {int(bbs_var.get('next_n', 0) or 0)}",
             'connect_c': f"Connects: {st.get('connect_c', 'Error')}",
             'connect_e': f"Connect Errors: {st.get('connect_e', 'Error')}",
             'bytes_rx': f"Total RX: {self._kb(st.get('bytes_rx', 'Error'))} kB",
@@ -748,13 +771,44 @@ class BBS_fwd_Q(tk.Toplevel):
             rows = [self._partner_conn_row(ent) for ent in reversed(self._conn_entries)
                     if _base(ent.get('from_call', '')) == call] if call else []
         else:
-            state = self._state() if state is None else state
-            bbs_var = state.get('partners', {}).get(call) or {}
-            if view == VIEW_NEXT_Q:
-                rows = [(bid,) for bid in bbs_var.get('next_q', [])]
-            else:
-                rows = [tuple(row) for row in bbs_var.get('queue', ())]
+            rows = self._partner_rows(view, call, self._counters_of(call))
         self._fill_if_changed(tree, rows)
+
+    def _counters_of(self, call: str) -> dict:
+        """ TW-P147-3: the counters of the partner chosen (bbs.fwd_q_partner, view 'counters'), asked again in
+            every round (one ticket at a time); the values of the last answer until then, {} before the first """
+        if not call:
+            return {}
+        if not self._p_counter_ticket:
+            def came(ok, _error, value=None):
+                self._p_counter_ticket = 0
+                if self._conn_closed or not ok or not hasattr(value, 'get'):
+                    return
+                got = value.get('partner')
+                self._p_counters = {str(value.get('call', '')): dict(got)} if hasattr(got, 'get') else {}
+            self._p_counter_ticket = 1                  # an answer at once (stand-in) clears it in came()
+            ticket = bbs_async_snap.ask_soon(self._root_win, 'bbs.fwd_q_partner', came, call=call, view='counters')
+            if self._p_counter_ticket:
+                self._p_counter_ticket = ticket if ticket > 0 else 0
+        return self._p_counters.get(call, {})
+
+    def _partner_rows(self, view: str, call: str, bbs_var) -> list:
+        """ TW-P147-3: the partner's queue / next queue in pages (bbs.fwd_q_partner), read again when the
+            partner, the view or its counts changed; the rows read last until then """
+        if not call:
+            return []
+        name = 'next_q' if view == VIEW_NEXT_Q else 'queue'
+        key = (call, name, bbs_var.get('queue_n'), bbs_var.get('next_n'), bbs_var.get('queue_bytes'))
+        if key != self._p_key:
+            self._p_key = key
+            self._p_rows[name] = []
+
+            def done(rows, _page, k=key):
+                if k == self._p_key:
+                    self._p_rows[name] = [tuple(row) for row in rows]
+                    self._update_route_table()
+            self._p_reader.start({'call': call, 'view': name}, done=done)
+        return self._p_rows.get(name, [])
 
     @staticmethod
     def _partner_conn_row(ent) -> tuple:
@@ -835,11 +889,32 @@ class BBS_fwd_Q(tk.Toplevel):
         if force_update or now - self._fwd_q_polled >= FWD_Q_POLL_S:
             self._fwd_q_polled = now
             call_soon(self._root_win, 'bbs.fwd_queue_load', active_only=active_only)    # DB: worker, no wait
-        table = self._snap_queue.get()
-        if not hasattr(table, 'get') or bool(table.get('active_only')) != active_only or not table.get('ts'):
-            return                                      # the load of this filter is not there yet
-        data = [list(row) for row in table.get('rows', ())]
-        data.reverse()
+        # TW-P147-3: the loaded table in pages, newest first; a new round when the table was built again (its
+        # version), at every poll without versions, at once for a filter change or a delete
+        version = ui_access.snapshot_version(self._root_win, 'bbs.fwd_queue')
+        due = version != self._q_version if version else now == self._fwd_q_polled
+        if not (force_update or due) or (self._q_reader.busy and not force_update):
+            return                                      # a filter change or a delete starts a new round at once
+        self._q_version = version
+        shown = self._q_shown
+
+        def on_page(rows, page):
+            this = (bool(page.get('active_only')), page.get('ts'))
+            if this[0] != active_only or not this[1]:
+                return False                            # the load of this filter is not there yet
+            if this == shown and not force_update:
+                return False                            # the table shown: nothing new
+            if not self._data and rows:
+                self._show_queue(rows, force_update)    # the first page at once
+            return True
+
+        def done(rows, page):
+            self._q_shown = (bool(page.get('active_only')), page.get('ts'))
+            self._show_queue(rows, force_update)
+        self._q_reader.start({'newest_first': True}, on_page=on_page, done=done)
+
+    def _show_queue(self, rows, force_update=False):
+        data = [list(row) for row in rows]
         if self._data != data or force_update:
             self._data = data
             self._format_tree_data()
@@ -1163,6 +1238,11 @@ class BBS_fwd_Q(tk.Toplevel):
         self._drop_conn_ask()
         self._start_watch.close()
         self._snap_state.close()
-        self._snap_queue.close()
+        self._q_reader.close()
+        self._p_reader.close()
+        self._s_reader.close()
+        if self._p_counter_ticket > 0:
+            ui_access.core_query_cancel(self._root_win, self._p_counter_ticket)
+        self._p_counter_ticket = 0
         self._root_win.toplevel_manager.BBS_fwd_q_list = None
         self.destroy()

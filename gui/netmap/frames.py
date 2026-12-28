@@ -732,12 +732,17 @@ class NetromFrame(_NetFrame):
         ttk.Button(bar, text=s('nm_route_go'), command=self.find).pack(side=tk.LEFT)
         ttk.Button(bar, text=s('nm_reload'), command=lambda: self.ask(force=True)).pack(side=tk.RIGHT)
         ttk.Label(self, text=s('nm_nr_by_hand'), anchor=tk.W).pack(fill=tk.X, padx=2)
+        # PRIO 143 (user 28.12.): the list was empty until a search - it shows every node now, the target orders it
+        hint = ttk.Label(self, text=s('nm_nr_hint'), anchor=tk.W, justify=tk.LEFT, wraplength=500)
+        hint.pack(fill=tk.X, padx=2)        # wrapped from the start: never asks the window for more width
+        self.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)), add='+')
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True)
         left = ttk.LabelFrame(pane, text=s('nm_nr_nodes'))
         self.nodes = _tree(left, [('call', s('nm_c_call'), 100), ('alias', s('nm_c_alias'), 70),
-                                  ('km', s('nm_c_km'), 60, tk.E), ('hops', s('nm_c_hops'), 50, tk.E)])
+                                  ('km', s('nm_c_km'), 60, tk.E), ('hops', s('nm_c_hops'), 50, tk.E),
+                                  ('tt', s('nm_c_tt'), 70, tk.E)])
         self.nodes.pack(fill=tk.BOTH, expand=True)
         self.nodes.bind('<<TreeviewSelect>>', self._node_selected)
         pane.add(left, weight=1)
@@ -769,22 +774,26 @@ class NetromFrame(_NetFrame):
         self.graph = model.parse_graph(value)
         nodes = model.netrom_nodes(self.graph)
         self.set_status(self.s('nm_nr_status').format(n=len(nodes), t=_fmt_time(self.graph.built)))
+        if not self.target_var.get().strip():
+            _fill(self.nodes, model.node_rows(self.graph))      # no target: every known node, nearest hops first
 
     def find(self):
         """ an area (locator) gives the nearest known nodes, the first is searched; a call or alias is searched
         as it is (the core resolves an alias, spec 6.3) """
         text = self.target_var.get().strip()
         if not text:
+            _fill(self.nodes, model.node_rows(self.graph))      # PRIO 143: back to every node
             return
-        hops = model.hops_from(self.graph.own_calls(),
-                               [e for e in self.graph.edges if e.layer in model.NETROM_KINDS])
         call = model.norm_call(text)
-        point = None if call in self.graph.stations else model.area_point(text, self.graph)
-        rows = model.nearest_nodes(self.graph, point) if point is not None else []
-        if not rows:
-            rows = [(call, '-')]
-        _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), km, hops.get(c, '-'))
-                           for c, km in rows])
+        known = call in self.graph.stations
+        point = model.area_point(text, self.graph)
+        rows = model.node_rows(self.graph, point, first=call if known else '') if point is not None else []
+        if not rows or (known and rows[0][0] != call):
+            # a call or alias as typed (the core resolves it), the known nodes after it
+            st = self.graph.stations.get(call)
+            rows = [(call, getattr(st, 'alias', '') or '', '-', '-', '-')] + \
+                [r for r in model.node_rows(self.graph) if r[0] != call]
+        _fill(self.nodes, rows)
         self.nodes.selection_set('0')
         self.search(rows[0][0])
 
@@ -818,7 +827,7 @@ class NetromFrame(_NetFrame):
                                          for i, c in enumerate(result.chains)])
         self.nrr_btn.configure(state='normal' if result.nrr_possible and result.nrr_node else 'disabled')
         if result.ambiguous:
-            _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), '-', '-')
+            _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), '-', '-', '-')
                                for c in result.ambiguous])
             self.chain_var.set('')
             _fill(self.links, [])

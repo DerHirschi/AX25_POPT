@@ -12,3 +12,11 @@ Der Weg mit dem S&F-Passwort geht auch, wenn für die andere Box ein
 BBS-Login-Passwort gesetzt ist: Dann steht die PoPT-SID im Gruß vor der
 Login-Abfrage. Höchstens 3 Aushandlungen am Tag je Rufzeichen, über Telnet auch
 je IP-Adresse, 30 insgesamt.
+Einstellungen (BBS-Einstellungen › Forward-Aushandlung):
+ Aushandlung annehmen (aus): Die Box beantwortet ein FWDNEG einer anderen
+   PoPT-Box nach den eigenen Einstellungen: annehmen, ein Gegenangebot oder
+   ablehnen. Gespeichert wird nichts vor dem Klick des Sysops.
+ Pfad im Angebot senden (ein): Das Angebot nennt den Weg (PATH), auf dem
+   die andere Seite uns erreicht; nur Rufzeichen, keine Adressen.
+ Gesperrte Rufzeichen (leer): Von diesen Stationen nimmt die Box keine
+   Aushandlung an. Ein Import übernimmt die Liste nicht.
