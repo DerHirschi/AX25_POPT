@@ -187,9 +187,9 @@ def error_answer(ex) -> tuple:
 
 
 def _secret(answer: dict, reveal: bool) -> dict:
-    """ S4: a granted reveal answered without an error is unredacted - the client never caches or logs it """
-    if reveal:
-        answer['secret'] = True
+    """ S4: a granted reveal answered without an error is unredacted - the client never caches or logs it.
+    SECURITY>WEB-82: the mark is always there (False too) - a client takes an answer without it as secret """
+    answer['secret'] = bool(reveal)
     return answer
 
 

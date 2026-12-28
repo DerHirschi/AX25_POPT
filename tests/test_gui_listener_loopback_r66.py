@@ -138,7 +138,7 @@ class TestWays(Env):
         a = self.ok_login(ctl)
         status, b, r = self.send(ctl, 'POST', '/gui/v1/query', {'name': 'channels'}, a['token'])
         self.assertEqual(status, 200)
-        self.assertEqual(set(b), {'ok', 'value', 'version'})
+        self.assertEqual(set(b), {'ok', 'value', 'version', 'secret'})
         self.assertEqual(r.getheader('Cache-Control'), 'no-store')
         self.assertIsNone(r.getheader('Set-Cookie'))
         self.assertEqual(self.send(ev, 'POST', '/gui/v1/events/attach', {'ticket': a['ticket']}, a['token'])[0], 200)

@@ -77,7 +77,7 @@ class TestReveal(Wire):
         status, a = self.q(Q)
         self.assertEqual(status, 200, a)
         self.assertEqual(a['value'], MASKED)
-        self.assertNotIn('secret', a)
+        self.assertIs(a['secret'], False)      # SECURITY>WEB-82: the mark is always there
         self.assertEqual(self.sec.audits('secret_read'), [])
 
     def test_reveal_unredacted_and_marked(self):
@@ -91,7 +91,7 @@ class TestReveal(Wire):
         self.no_plain()
         status, a = self.q(Q, reveal=False)
         self.assertEqual((status, a['value']), (200, MASKED))
-        self.assertNotIn('secret', a)
+        self.assertIs(a['secret'], False)
 
     def test_secret_result_only_with_reveal(self):
         status, a = self.q(Q_CODE)
@@ -110,7 +110,7 @@ class TestReveal(Wire):
         self.no_plain()
         status, a = self.q(SNAP, **{'async': True})
         self.assertEqual(a['value'], MASKED)
-        self.assertNotIn('secret', a)
+        self.assertIs(a['secret'], False)
 
     def test_reveal_must_be_bool(self):
         for bad in ('yes', 1, None, [True]):

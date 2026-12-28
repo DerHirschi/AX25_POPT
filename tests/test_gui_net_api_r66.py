@@ -456,7 +456,7 @@ class TestWays(Env):
     def test_snapshot_with_version(self):
         status, b = self.req('query', self.t, {'name': 'channels'})
         self.assertEqual(status, 200)
-        self.assertEqual(set(b), {'ok', 'value', 'version'})
+        self.assertEqual(set(b), {'ok', 'value', 'version', 'secret'})
 
     def test_local_only_query_refused(self):
         status, b = self.req('query', self.t, {'name': 'channel_states'})

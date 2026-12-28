@@ -345,6 +345,7 @@ class NetClient(UiClient):
         self._call_keys = itertools.count(1)
         self._book = PendingCalls()
         self._closed = False
+        self._open_marks = {}                   # SECURITY>WEB-82: ticket of a marked query_async -> secret
         self._resume = ''                       # TB-FG-2: the resume secret of the login - memory only, never logged
         self._resume_s = 0.0
 
@@ -533,6 +534,19 @@ class NetClient(UiClient):
             return int(answer['job_id'])
         return answer.get('value')
 
+    def query_marked(self, name: str, /, **args) -> tuple:
+        """ SECURITY>WEB-82: (value, secret) of a synchronous query - secret is True unless the station said False
+        (an older core without the mark: fail closed). The GUI never keeps a secret answer (ui_access) """
+        status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args})
+        if status != 200:
+            raise self._refusal(answer, QueryRefused)
+        secret = answer.get('secret') is not False
+        if not secret:
+            self._note_version(name, answer)
+        if 'job_id' in answer and 'value' not in answer:
+            return int(answer['job_id']), True
+        return answer.get('value'), secret
+
     def query_reveal(self, name: str, /, **args):
         status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args, 'reveal': True})
         if status != 200:
@@ -549,9 +563,14 @@ class NetClient(UiClient):
         versions = self._versions
         return {n: int(versions[n]) for n in names if n in versions}
 
-    def query_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False) -> int:
+    def query_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False,
+                    marked: bool = False) -> int:
+        """ marked (SECURITY>WEB-82): done gets (value, secret) as its result - secret True unless the station said
+        False for this answer (a job answer, an older core: True, fail closed) """
         if not isinstance(reveal, bool):
             raise TypeError('reveal must be a bool')
+        if marked is True and done is not None:
+            done = self._marked_done(done)
         q = queries.QUERIES.get(name)
         offered = self.query_names
         if q is None and not (isinstance(offered, frozenset) and name in offered):
@@ -571,6 +590,10 @@ class NetClient(UiClient):
         body = {'name': name, 'args': dict(args or {}), 'async': True}
         if reveal:
             body['reveal'] = True
+        if marked is True and done is not None:
+            done.ticket = ticket
+            with self._lock:
+                self._open_marks[ticket] = True     # secret until the answer says False
         gen = self._gen
         self._ensure_sender()
         self._sendq.put(lambda: self._send_query(gen, ticket, name, body))
@@ -589,6 +612,10 @@ class NetClient(UiClient):
         if 'value' in answer:
             if not answer.get('secret'):
                 self._note_version(name, answer)
+            if answer.get('secret') is False:
+                with self._lock:
+                    if ticket in self._open_marks:
+                        self._open_marks[ticket] = False
             self._tickets.answer(ticket, True, '', answer.get('value'))
             return
         job_id = answer.get('job_id')
@@ -600,6 +627,17 @@ class NetClient(UiClient):
             early = self._recent.pop(job_id, None)
         if early is not None:
             self._tickets.answer_job(job_id, *self._job_end(early[1]))
+
+    def _marked_done(self, done):
+        """ the done of a marked query_async: (value, secret); the mark of its ticket is read once """
+        client = self
+
+        def marked(ok, error, result):
+            with client._lock:
+                secret = client._open_marks.pop(getattr(marked, 'ticket', None), True)
+            done(ok, error, (result, secret) if ok else result)
+        marked.ticket = None
+        return marked
 
     # ------------------------------------------------------------------ commands
     def call(self, name: str, /, **args) -> int:

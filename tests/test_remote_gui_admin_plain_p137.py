@@ -194,7 +194,7 @@ class TestListenerLanPlain(_ListenerPlain, _N.PlainLan):
         state['on'] = False
         b = self.answer(c, a)
         self.assertEqual(b['value']['host'], leaks.REDACTED)
-        self.assertNotIn('secret', b)
+        self.assertIs(b['secret'], False)      # SECURITY>WEB-82: the mark is always there
 
     def test_one_audit_line_per_login(self):
         self.listener.api.secrets_plain = lambda: True
