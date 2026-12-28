@@ -35,6 +35,8 @@ def mh_list(n: int, ports: int = 8):
     from ax25.ax25_util.ax25MHList import MHList, MyHeard
     mh = MHList.__new__(MHList)
     mh._MH_db, mh._dx_alarm_hist = {}, []
+    from collections import deque
+    mh._short_MH = deque()
     mh.parm_new_call_alarm, mh.parm_distance_alarm, mh.parm_lastseen_alarm = False, 50, 1
     mh.parm_alarm_ports, mh.parm_alarm_auto_reset_min, mh.parm_distance_direct_only = [], 0, False
     for i in range(n):
@@ -111,3 +113,71 @@ def userdb(n: int):
         ent.PRmail = f'{ent.call_str}@MD{i % 10}BBS' if ent.TYP == 'SYSOP' else ''
         ent.last_conn = T0 - timedelta(minutes=i)
     return db
+
+
+def fwd_queue_rows(n: int) -> list:
+    """ rows of BBS.get_active_fwd_q_tab as bbs.fwd_queue_load stores them (text): FWDID, BID, from_call, from_bbs,
+        to_call, to_bbs, fwd_bbs, typ, subject, size, flag, tx_time """
+    rows = []
+    for i in range(n):
+        rows.append([str(100000 + i), f'{i:06d}MD{i % 10}BBS'[:12], call(i, ssid=False),
+                     f'MD{i % 10}BBS.#XX.DEU.EU', 'ALL' if i % 3 else call(i + 7, ssid=False),
+                     f'MD{(i + 3) % 10}BBS.#YY.DEU.EU' if i % 3 == 0 else 'WW', f'MD{(i + 5) % 10}BBS',
+                     'B' if i % 3 else 'P', f'Rundspruch Nummer {i} zum Thema Packet-Radio und mehr', str(1500 + i % 9000),
+                     'F' if i % 4 else 'S=', (T0 + timedelta(seconds=i)).strftime('%Y-%m-%d %H:%M:%S')])
+    return rows
+
+
+class BbsStub:
+    """ the getters the bbs.* facade reads (bbs_ui_port, bbs_ui_port_paths), filled in live form """
+    def __init__(self, queue_n: int, nodes: int, paths: int, path_len: int = 100):
+        self.nodes = [f'MD{i % 10}B{chr(65 + i // 10 % 26)}{chr(65 + i // 260 % 26)}' for i in range(nodes)]
+        self.q = {c: {'bbs_fwd_q': {}, 'bbs_fwd_next_q': [], 'bbs_fwd_statistic': {'pn_out': 3, 'bl_out': 99}}
+                  for c in self.nodes}
+        for i in range(queue_n):
+            c = self.nodes[i % nodes]
+            self.q[c]['bbs_fwd_q'][i] = {'bid': f'{i:06d}MD{i % 10}BBS'[:12], 'typ': 'B' if i % 3 else 'P',
+                                         'msg_size': 1500 + i % 9000, 'bytes_to_send': 1500 + i % 9000,
+                                         'flag': 'F' if i % 4 else 'S='}
+            if len(self.q[c]['bbs_fwd_next_q']) < 5:
+                self.q[c]['bbs_fwd_next_q'].append(self.q[c]['bbs_fwd_q'][i]['bid'])
+        self.paths_n, self.path_len = paths, path_len
+
+    def sevenplus_inbox(self):
+        return None
+
+    def get_status_snapshot(self):
+        return {'bbs_call': 'MD1OWN', 'fwd_on': True, 'partners': [], 'events': []}
+
+    def get_fwdPort_vars(self):
+        return {p: {'block_timer': 0, 'block_byte_c': 0, 'block_fwd_tasks': []} for p in range(8)}
+
+    def get_bbsQ_vars(self):
+        return self.q
+
+    def get_fwdCfg(self, c):
+        return {'port_id': 1, 'noConnect': False}
+
+    def get_fwd_partner_calls(self):
+        return list(self.nodes)
+
+    def fwd_partner_info(self):
+        return {c: {'bps': 120.5, 'measured': 3, 'runs': 10, 'aborts': 1, 'fail_since': None, 'last_good': 1.7e9,
+                    'balance_pn': False, 'bl_group': 'GRP'} for c in self.nodes}
+
+    def get_pms_cfg(self):
+        return {'user': 'MD1OWN'}
+
+    def get_db(self):
+        return self
+
+    def bbs_get_fwdPaths(self):
+        out = []
+        for i in range(self.paths_n):
+            path = ' '.join(self.nodes[(i + k) % len(self.nodes)] for k in range(20))[:self.path_len]
+            out.append((self.nodes[i % len(self.nodes)], f'MD{i % 10}BBS.#XX.DEU.EU', path, i % 12 + 1, 'MD1OWN',
+                        self.nodes[(i + 1) % len(self.nodes)], 'PN', '5', 'x', 'y', T0 + timedelta(minutes=i)))
+        return out
+
+    def fwd_node_get(self):
+        return [(c, f'{c}.#XX.DEU.EU', 'EU', 'DEU', '#XX', '3', '1', 'z', 'w', T0) for c in self.nodes]
