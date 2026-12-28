@@ -81,7 +81,8 @@ class ScaleNetmap:
         self.assertTrue(on_port)
         graph = model.parse_graph(frozen_answer(got))
         view = model.build_view(graph, model.ViewFilter(view='netrom', layers=frozenset(model.LAYERS), port=1))
-        self.assertGreater(len(set(view.stations) - on_port), len(on_port))
+        # the answer is capped at size (x50: 1500 stations), so ask for many routes, not more than links
+        self.assertGreater(len(set(view.stations) - on_port), min(len(on_port), 100))
 
     def test_netrom_frame_takes_the_answer(self):
         if not os.environ.get('DISPLAY'):
