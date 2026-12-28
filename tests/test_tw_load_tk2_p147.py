@@ -193,8 +193,6 @@ class RouteAuditWindowTimes(_MHCase):
             bad.append(f'route audit x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
         return bad
 
-    @unittest.skipUnless(bl.OPEN, 'TW-P147-8 route audit x20 first picture 1.0-1.4 s on ws2 (DEV-GUI): '
-                         + bl.OPEN_WHY)
     def test_route_audit_window(self):
         bad = []
         for factor in TK_FACTORS:
