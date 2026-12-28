@@ -99,6 +99,7 @@ INVENTORY = {
     'bbs.fwdneg_drafts': 'Q:admin:admin',
     'bbs.fwdneg_drop': 'C:admin:admin',
     'bbs.fwdneg_start': 'C:admin:admin',
+    'bbs.fwdneg_status': 'Q:admin:admin',
     'bbs.import_state': 'Q:admin:remote_system+step_up',
     'bbs.mailsrv_apply': 'C:admin:rule',
     'bbs.mailsrv_cfg': 'Q:admin:admin',
