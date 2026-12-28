@@ -160,6 +160,8 @@ class Graph:
         if port is not None and int(port) >= 0 and e.port < 0:
             e.port = int(port)
         if quality is not None:
+            # merged with max(): for a NET/ROM edge quality is a transport time (10 ms, PRIO 143), smaller is
+            # better - two values of one edge keep the worse one. Pessimistic on purpose (KOORDINATION P143)
             e.quality = int(quality) if e.quality is None else max(e.quality, int(quality))
         if rtt_ms is not None:
             e.rtt_ms = int(rtt_ms) if e.rtt_ms is None else min(e.rtt_ms, int(rtt_ms))
