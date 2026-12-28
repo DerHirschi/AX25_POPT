@@ -21,7 +21,9 @@ Neu:
   beim Einschalten und Audit-Zeile. Eigene Uploads löschen hat einen Schalter und höchstens 20 je Sitzung. Die
   Begrüßung zeigt die Serverzeit in UTC und sagt klar, dass PRIVAT nicht vertraulich ist.
 - PoPT-FTP-Client über die NET/ROM-IP (PRIO 148, in Arbeit): Der Server bietet dem PoPT-Client eine Anmeldung
-  per Challenge an. Es wird nichts getippt, und eine mitgehörte Antwort nützt niemandem.
+  per Challenge an. Es wird nichts getippt, und eine mitgehörte Antwort nützt niemandem. Der Kern des Clients
+  steht: Liste, Holen mit Fortsetzen (auch über die Stundengrenze des Servers), Hochladen in die Quarantäne,
+  Abbrechen. Im FT-Fenster gibt es ihn noch nicht.
   Andere Befehle während einer Übertragung beantwortet der Server danach, statt sie zu verwerfen.
 - FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
   dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern

@@ -47,6 +47,9 @@ BIND_SITES = {
                                       'never switched on, ftp_pasv_ports local; the LAN way (ftp_lan.py): '
                                       'ftp_lan_enabled never switched on, ftp_lan_bind/ftp_lan_port local '
                                       '(tests/test_ft_share_switches_r73.py)',
+    'ax25/ax25_ft/ftp/ftp_client.py': 'PoPT FTP client (PRIO 148): binds only the source address of an outgoing '
+                                      'connection (kernel.ip and a port reserved by ip_servers.client_port), no '
+                                      'listener, no config key',
     'web/gui_listener.py': 'web.gui (S3.1): the same as every web area (ALL_AREAS); its settings page writes only '
                            'with set_web_cfg and has no allow_plain (tests/test_gui_remote_gui_settings.py: '
                            'TestPage.test_switch_on_yes_writes_only_with_set_web_cfg, TestModel.test_no_allow_'
