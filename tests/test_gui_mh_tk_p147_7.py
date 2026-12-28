@@ -109,5 +109,101 @@ class GraphLater(unittest.TestCase):
         self.assertIn('self._init_vars_fm_raw_data()', inspect.getsource(g.ConnPathsPlot._update_Graph))
 
 
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class GraphInSteps(unittest.TestCase):
+    """ R76 (KOORDINATION>USERDB-91): the first draw of the path graph in short Tk steps - its data asked
+        without waiting, the picture made in a worker, shown by blit; the Tk canvas does not draw meanwhile """
+    def setUp(self):
+        from cfg_tmpdir import TmpDataDirMixin  # noqa: F401
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.addCleanup(self.root.destroy)
+        from gui.MapView import tkMapView_override as mv
+        from test_gui_userdb_mh_fit import _NoTiles, root_win
+        p = mock.patch.object(mv, 'shared_cache', lambda: _NoTiles())
+        p.start()
+        self.addCleanup(p.stop)
+        import tw_bloat_p147 as bl
+        from test_tw_load_tk_p147 import real_mh
+        from UserDB.UserDBmain import UserDB  # noqa: F401
+        udb = bl.userdb(bl.BASE['userdb'])
+        self.mh = real_mh(bl.BASE['mh'])
+        self.rw = root_win(self.root, udb, self.mh)
+        self.rw.facade_core.get_mh = lambda: self.mh
+        self.rw.get_ui_client = lambda: self.rw.ui_client
+
+    def pump(self, until, timeout=15.0):
+        import time
+        from test_ui_port_s2_facade import tasker_round
+        steps, end = [], time.monotonic() + timeout
+        while not until() and time.monotonic() < end:
+            t = time.perf_counter()
+            tasker_round(self.rw.facade_core)
+            self.rw.ui_collector.drain()
+            self.root.update()
+            steps.append(time.perf_counter() - t)
+            time.sleep(0.005)
+        return steps
+
+    def window(self):
+        from gui.guiMH.guiMH import MHWin
+        win = MHWin(self.rw)
+
+        def close():
+            try:
+                win._map_widget.destroy()
+            except (tk.TclError, AttributeError):
+                pass                        # gone with the window
+            try:
+                tk.Toplevel.destroy(win)
+            except tk.TclError:
+                pass                        # closed already
+        self.addCleanup(close)
+        return win
+
+    def test_first_draw_in_steps(self):
+        win = self.window()
+        graph = win._mh_graph
+        with mock.patch.object(type(graph), '_update_Graph', side_effect=AssertionError('drawn in one step')):
+            self.pump(lambda: graph.first_drawn)
+        self.assertTrue(graph.first_drawn)
+        self.assertGreater(len(graph._plot1.texts), 0, 'labels made')
+        self.assertFalse(graph._steps_busy)
+        self.assertIsNone(graph._opts, 'the worker copy of the settings is dropped')
+
+    def test_canvas_waits_while_the_worker_draws(self):
+        win = self.window()
+        graph = win._mh_graph
+        graph._steps_busy = True
+        with mock.patch.object(graph, '_canvas_draw_real') as real:
+            graph._canvas.draw()
+            real.assert_not_called()
+        graph._steps_busy = False
+        with mock.patch.object(graph, '_canvas_draw_real') as real:
+            graph._canvas.draw()
+            real.assert_called_once_with()
+
+    def test_without_async_drawn_at_once(self):
+        win = self.window()
+        graph = win._mh_graph
+        with mock.patch('gui.guiMain.ui_access.core_query_async', return_value=0), \
+                mock.patch.object(type(graph), '_update_Graph') as one:
+            graph.draw_now() if not graph._steps_busy else None
+            graph.first_drawn = False
+            graph._first_draw()
+        self.assertTrue(one.called)
+
+    def test_closed_while_steps_run(self):
+        win = self.window()
+        graph = win._mh_graph
+        self.pump(lambda: graph._steps_busy or graph.first_drawn, timeout=5)
+        graph._steps_gen += 1               # as destroy_plot: a late answer is dropped
+        self.pump(lambda: False, timeout=0.5)
+        self.assertFalse(graph.first_drawn and graph._steps_busy)
+
+
 if __name__ == '__main__':
     unittest.main()

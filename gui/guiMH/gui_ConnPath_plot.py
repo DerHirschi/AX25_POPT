@@ -1,3 +1,5 @@
+import queue
+import threading
 import tkinter as tk
 from tkinter import ttk
 from datetime import datetime
@@ -31,6 +33,10 @@ def newest_paths(path_data: dict, now: datetime, max_days: int, limit: int = GRA
 
 
 FIRST_DRAW_MS = 300         # the graph's first draw this long after the MH window drew its list
+STEP_PAGE_ROWS = 500        # R76: rows of mh.by_port a page in the first draw
+STEP_ROWS_MAX = 5000        # ... at most (as the facade's ROWS_MAX)
+STEP_CONVERT = 400          # rows made into MHEnt a Tk step
+STEP_POLL_MS = 30           # the worker's picture looked for this often
 
 
 class ConnPathsPlot(ttk.Frame):
@@ -148,6 +154,12 @@ class ConnPathsPlot(ttk.Frame):
         self._drawn = False
         self.first_drawn = False        # the first draw is done (tests wait for it)
         self._first_job = None
+        self._steps_gen = 0             # R76: the first draw in steps
+        self._steps_job = None
+        self._steps_busy = False        # the worker makes the picture: the Tk canvas does not draw meanwhile
+        self._opts = None               # the settings the worker uses (read in the Tk thread)
+        self._canvas_draw_real = self._canvas.draw
+        self._canvas.draw = self._canvas_draw
         self.bind('<Map>', self._on_first_map, add='+')
 
     def _on_first_map(self, event=None):
@@ -172,17 +184,149 @@ class ConnPathsPlot(ttk.Frame):
             except tk.TclError:
                 pass                        # already run or the widget gone: nothing to cancel
         self._drawn = True
-        self._first_draw()
+        if self._steps_busy:
+            return                          # the steps run already: their picture comes
+        self._update_Graph()
+        self.first_drawn = True
 
     def _first_draw(self):
+        """ R76 (KOORDINATION>USERDB-91): the first draw in steps, each Tk step short (ws2 x20: one step of
+            790 ms before) - the MH data of the port asked without waiting (mh.by_port pages, query_async), the
+            graph, its layout, labels and the picture (Agg) made in a worker thread, the picture shown (blit) in
+            the Tk thread. Without a client that asks so: drawn at once as before (stand-in windows, tests). """
         self._first_job = None
         try:
             if not self.winfo_exists():
                 return                      # closed before the first draw
         except tk.TclError:
             return
-        self._update_Graph()
+        if not self._start_steps():
+            self._update_Graph()
+            self.first_drawn = True
+
+    # ---------------------------------------------------------------- the first draw in steps (R76)
+    def _start_steps(self) -> bool:
+        from gui.guiMain import ui_access
+        self._steps_gen += 1
+        gen = self._steps_gen
+        port = int(self._port.get())
+        pages = []
+
+        def answer(ok, _error='', value=None):
+            if gen != self._steps_gen or self._steps_dead():
+                return
+            if not ok or not isinstance(value, dict):
+                self._steps_fail()
+                return
+            rows = list(value.get('rows') or [])
+            pages.extend(rows)
+            nxt = value.get('next', len(pages))
+            if rows and isinstance(nxt, int) and not isinstance(nxt, bool) and len(pages) < STEP_ROWS_MAX \
+                    and 0 < nxt < int(value.get('total') or 0):
+                if not ask(nxt):
+                    self._steps_fail()
+                return
+            self._steps_job = self.after(0, self._steps_convert, gen, pages, 0, {})
+
+        def ask(offset) -> bool:
+            return bool(ui_access.core_query_async(self._root_win, 'mh.by_port', answer, port_id=port,
+                                                   offset=int(offset), limit=STEP_PAGE_ROWS))
+        if not ask(0):
+            return False
+        self._steps_busy = True
+        return True
+
+    def _steps_dead(self) -> bool:
+        try:
+            return not self.winfo_exists()
+        except tk.TclError:
+            return True
+
+    def _steps_fail(self):
+        """ no answer: drawn the old way once (it asks and waits) """
+        self._steps_busy = False
+        if not self._steps_dead():
+            self._update_Graph()
+            self.first_drawn = True
+
+    def _steps_convert(self, gen, rows, pos, data):
+        """ the rows of mh.by_port as the facade gives them ({call: MHEnt}), STEP_CONVERT rows a Tk step """
+        self._steps_job = None
+        if gen != self._steps_gen or self._steps_dead():
+            return
+        from core.ui_port.plain import thaw
+        from gui.guiMH.mh_facade import MHEnt
+        for r in rows[pos:pos + STEP_CONVERT]:
+            r = thaw(r)
+            data[str(r.get('call'))] = MHEnt(r)
+        pos += STEP_CONVERT
+        if pos < len(rows):
+            self._steps_job = self.after(0, self._steps_convert, gen, rows, pos, data)
+            return
+        self._opts = self._read_opts()          # the Tk variables, read here (never in the worker)
+        out = queue.Queue()
+
+        def work():
+            try:
+                self._init_vars_fm_raw_data(data)
+                self._update_Node_pos()
+                if self._pos:
+                    self._update_node_label()
+                    self._plot1.axis('off')
+                    self._fig.set_facecolor('#191621')
+                    from matplotlib.backends.backend_agg import FigureCanvasAgg
+                    FigureCanvasAgg.draw(self._canvas)          # the picture, without Tk
+                out.put(True)
+            except Exception as ex:     # noqa: BLE001 - closed meanwhile or a layout error: no picture
+                logger.debug(f'Conn path plot: first draw: {type(ex).__name__}: {ex}')
+                out.put(False)
+        threading.Thread(target=work, name='ConnPathFirstDraw', daemon=True).start()
+        self._steps_job = self.after(STEP_POLL_MS, self._steps_show, gen, out)
+
+    def _steps_show(self, gen, out):
+        self._steps_job = None
+        if gen != self._steps_gen or self._steps_dead():
+            return
+        try:
+            done = out.get_nowait()
+        except queue.Empty:
+            self._steps_job = self.after(STEP_POLL_MS, self._steps_show, gen, out)
+            return
+        self._opts = None
+        self._steps_busy = False
+        if done:
+            try:
+                self._canvas.blit()                         # the made picture into the Tk canvas
+            except (tk.TclError, AttributeError) as ex:
+                logger.debug(f'Conn path plot: blit: {ex}')
         self.first_drawn = True
+
+    def _read_opts(self) -> dict:
+        own = []
+        tmp = mirror_of(getattr(self._root_win, '_root_win', self._root_win)).get_stat_CFG_keys()
+        if tmp:
+            own = list(tmp)
+        try:
+            days = int(self._last_seen_days_var.get())
+        except (ValueError, tk.TclError):
+            days = None
+        return dict(last_route=self._show_last_route_var.get(), days=days, add_dest=self._show_dest_var.get(),
+                    beacon=self._filter_beacon_var.get(), style=self._style_var.get(), own=own)
+
+    def _opt(self, name, var):
+        """ a setting: from the copy of the worker step, else the Tk variable (Tk thread) """
+        opts = self._opts
+        return opts[name] if opts is not None else var()
+
+    def _canvas_draw(self, *args, **kw):
+        """ the Tk canvas draws only when the worker does not (a resize while the first picture is made) """
+        if self._steps_busy:
+            try:
+                self.after(STEP_POLL_MS, self._canvas.draw_idle)
+            except tk.TclError:
+                pass                        # closed: nothing to draw
+            return None
+        return self._canvas_draw_real(*args, **kw)
 
     def _refresh_btn(self, event=None):
         self._pos = None
@@ -194,6 +338,8 @@ class ConnPathsPlot(ttk.Frame):
 
     def _update_Graph(self, event=None):
         self._drawn = True
+        if self._steps_busy:
+            return                          # R76: the first picture is being made in the worker
         self._init_vars_fm_raw_data()
         self._update_Node_pos()
         if self._pos:
@@ -203,24 +349,30 @@ class ConnPathsPlot(ttk.Frame):
             self._fig.set_facecolor('#191621')
             self._canvas.draw()
 
-    def _init_vars_fm_raw_data(self):
-        mh = self._root_win.get_mh()
-        if not hasattr(mh, 'get_mh_db_by_port'):
-            return
+    def _init_vars_fm_raw_data(self, data=None):
+        """ data: {call: MHEnt} of the port already read (the worker step), else asked here """
+        if data is None:
+            mh = self._root_win.get_mh()
+            if not hasattr(mh, 'get_mh_db_by_port'):
+                return
         self._path_data = {}
         self._node_key = []
         self._dest_key = []
-        port = self._port.get()
-        data = mh.get_mh_db_by_port(port)
+        if data is None:
+            port = self._port.get()
+            data = mh.get_mh_db_by_port(port)
         if not data:
             return
         self._own_calls = []
         # tmp = PORT_HANDLER.ax25_port_settings.get(port, None)
         # S2: the main window's config mirror (root_win is the MH window)
-        tmp = mirror_of(getattr(self._root_win, '_root_win', self._root_win)).get_stat_CFG_keys()
-        if tmp:
-            self._own_calls = list(tmp)
-        last_route = self._show_last_route_var.get()
+        if self._opts is not None:
+            self._own_calls = list(self._opts['own'])
+        else:
+            tmp = mirror_of(getattr(self._root_win, '_root_win', self._root_win)).get_stat_CFG_keys()
+            if tmp:
+                self._own_calls = list(tmp)
+        last_route = self._opt('last_route', self._show_last_route_var.get)
         for k in list(data.keys()):
             el = data[k]
             to_calls_routes = el.to_calls
@@ -265,12 +417,17 @@ class ConnPathsPlot(ttk.Frame):
         self._g.clear()
         self._pos = None
         now = datetime.now()
-        try:
-            last_seen_var = int(self._last_seen_days_var.get())
-        except ValueError:
-            return
-        add_dest = self._show_dest_var.get()
-        filter_beacon_of_hope = self._filter_beacon_var.get()
+        if self._opts is not None:
+            last_seen_var = self._opts['days']
+            if last_seen_var is None:
+                return
+        else:
+            try:
+                last_seen_var = int(self._last_seen_days_var.get())
+            except ValueError:
+                return
+        add_dest = self._opt('add_dest', self._show_dest_var.get)
+        filter_beacon_of_hope = self._opt('beacon', self._filter_beacon_var.get)
 
         # is_markt = False
 
@@ -311,7 +468,7 @@ class ConnPathsPlot(ttk.Frame):
                 self._add_edge(from_call, 'HOME', '', 1)
 
         if not self._pos:
-            layout = self._style_opt.get(self._style_var.get(), None)
+            layout = self._style_opt.get(self._opt('style', self._style_var.get), None)
             # layout = nx.spring_layout
             if layout:
                 if layout.__name__ == nx.spring_layout.__name__:
@@ -396,6 +553,7 @@ class ConnPathsPlot(ttk.Frame):
                                  )
 
     def destroy_plot(self):
+        self._steps_gen += 1                # a first draw on its way is dropped
         self._plot1.clear()
         self._g.clear()
         self._fig.clear()

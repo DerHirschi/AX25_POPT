@@ -319,7 +319,7 @@ class UserDBtreeview(tk.Toplevel):
         self._fill_data, self._fill_pos = self._tree_data, 0
         self._fill()
 
-    FILL_CHUNK = 300
+    FILL_CHUNK = 150         # rows a Tk step (ws2 x20: 300 rows and a sort came to 110 ms)
     NEXT_MS = 20            # the next chunk or page this much later: Tk draws and takes clicks in between
 
     def _fill(self):
