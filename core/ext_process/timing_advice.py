@@ -319,3 +319,25 @@ def summary(rows: List[dict]) -> Dict[str, int]:
     for row in rows:
         out[row['state']] = out.get(row['state'], 0) + 1
     return out
+
+
+LINKS_MAX = 256             # links of one port taken into the advice at most
+
+
+def collect(port_cfg: dict, live_port, now: float) -> dict:
+    """ the advice of one port from its live object (ext.timing_advice, timing_auto): {'rows', 'txc', 'links'}.
+        live_port: the running port or None; its TxConfirm (_txc) gives the measurements, link_timing_stats()
+        (DEV-Core) the per-link data - a fault there costs only the link rows """
+    tracker = getattr(live_port, '_txc', None)
+    log = getattr(tracker, 'timing', None)
+    snap = log.snapshot(now) if isinstance(log, TimingLog) else None
+    links = None
+    stats = getattr(live_port, 'link_timing_stats', None)
+    if callable(stats):
+        try:
+            got = stats()
+        except Exception:       # DEV-Core's part: only the link rows have no data
+            got = None
+        links = list(got)[:LINKS_MAX] if isinstance(got, (list, tuple)) else None
+    rows = advise(dict(port_cfg) if isinstance(port_cfg, dict) else {}, snap, links)
+    return {'rows': rows, 'txc': snap is not None, 'links': links is not None}

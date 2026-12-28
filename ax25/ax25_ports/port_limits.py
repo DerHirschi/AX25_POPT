@@ -30,6 +30,12 @@ PORT_LIMITS = dict(
     parm_dcd_gpio_pin=(-1, 511),      # BCM number of the GPIO DCD input, -1 = none (P99 B step 2)
     parm_dcd_gpio_debounce_ms=(0, 1000),  # ms
     parm_dcd_gpio_hold_ms=(0, 5000),  # ms
+    parm_timing_auto_txd_min=(-1, 10000),       # ms, P99 (2) automatic limits, -1 = none (timing_auto.HARD)
+    parm_timing_auto_txd_max=(-1, 10000),
+    parm_timing_auto_t1_min_min=(-1, 60000),    # ms
+    parm_timing_auto_t1_min_max=(-1, 60000),
+    parm_timing_auto_maxframe_min=(-1, 7),
+    parm_timing_auto_maxframe_max=(-1, 7),
     parm_T3=(0, 86400),               # s
     parm_N2=(1, 255),
     parm_frmr_resets_max=(1, 20),     # own link resets after FRMR without progress, then DISC (AX-FRMR1, factory 3)

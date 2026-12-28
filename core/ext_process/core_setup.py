@@ -122,6 +122,51 @@ def stop_rx_quality(svc=None):
         _rx_quality = None
 
 
+_timing_auto = None     # the running TimingAuto (P99 (2) step 2), for ext.timing_auto_log / _undo
+
+
+def start_timing_auto(popt_handler, cfg=None):
+    """ After the core port init: the automatic timing proposals (core/ext_process/timing_auto.py). It runs for
+        every port with parm_timing_auto on (factory off) and does nothing for the others. Never raises into the
+        core start """
+    global _timing_auto
+    try:
+        import time as _time
+        from core.ext_process import timing_advice as ta
+        from core.ext_process.timing_auto import TimingAuto
+        if cfg is None:
+            from cfg.popt_config import POPT_CFG as cfg
+
+        def collect(port_id):
+            live = getattr(getattr(popt_handler, 'port_manager', None), 'ax25_ports', {}).get(port_id)
+            return ta.collect(cfg.get_port_CFG_fm_id(port_id), live, _time.monotonic())['rows']
+        auto = TimingAuto(cfg, collect)
+        auto.start()
+        _timing_auto = auto
+        return auto
+    except Exception as ex:
+        logger.error(f"PH: Timing automatic start failed: {ex!r}", exc_info=True)
+        return None
+
+
+def get_timing_auto():
+    return _timing_auto
+
+
+def stop_timing_auto(auto=None):
+    """ At PoPT exit, before the ports close """
+    global _timing_auto
+    auto = auto if auto is not None else _timing_auto
+    if auto is None:
+        return
+    try:
+        auto.stop()
+    except Exception as ex:
+        logger.error(f"PH: Timing automatic stop failed: {ex!r}", exc_info=True)
+    if auto is _timing_auto:
+        _timing_auto = None
+
+
 def dw_gpio_pins(ext_cfgs) -> set:
     """ P99 B: GPIO pins the managed Dire Wolf instances drive (PTT GPIO, DCD GPIO of their conf, and of 'gen'
         in conf_mode 'popt'): never an edge input of PoPT (poptGPIO/edge_service.py). An int is the SoC chip,

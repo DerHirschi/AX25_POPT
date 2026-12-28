@@ -33,6 +33,8 @@ Timing advice (P99 (2), core/ext_process/timing_advice.py; frame "Timing proposa
     ext.timing_advice  query, admin (port): {'rows': timing_advice.advise() of the port, 'txc': the port measures
                    its transmissions (TX confirmation runs), 'links': per-link data came (port.link_timing_stats)}.
                    Reads only memory of the running port, no file, no program; numbers and row keys only
+    ext.timing_auto_log   query, admin (port): the automatic changes of the port (timing_auto.TimingAuto.changes)
+    ext.timing_auto_undo  command, admin (port, index): the old value of one automatic change back
                    Levels name who is heard how strongly: sysop (admin) only (user decision 25.12.); no file,
                    no program, frozen plain data. local_only as every admin query: a remote sysop reads them,
                    operator and viewer from the net do not (SECURITY>DIREWOLF-6).
@@ -159,9 +161,6 @@ def _rx_hints(core, name):
     return {k: list(v) for k, v in svc.hints(name).items()} if (svc is not None and name) else {}
 
 
-LINKS_MAX = 256             # links of one port taken into the advice at most
-
-
 def _live_port(core, port):
     get = getattr(core, 'get_all_ports', None)
     try:
@@ -175,23 +174,30 @@ def _live_port(core, port):
 def _timing_advice(core, port):
     """ P99 (2) timing proposals of one port: rows of timing_advice.advise() (row key, current, proposed, state,
         why, basis), from the measurements of its TX confirmation and, if the port offers it, per-link data """
-    import time as _time
     from core.ext_process import timing_advice as ta
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
-    live = _live_port(core, port)
-    tracker = getattr(live, '_txc', None)
-    log = getattr(tracker, 'timing', None)
-    snap = log.snapshot(_time.monotonic()) if isinstance(log, ta.TimingLog) else None
-    links = None
-    stats = getattr(live, 'link_timing_stats', None)
-    if callable(stats):
-        try:
-            got = stats()
-        except Exception:       # DEV-Core's part: a fault there costs only the link rows
-            got = None
-        links = list(got)[:LINKS_MAX] if isinstance(got, (list, tuple)) else None
-    rows = ta.advise(dict(pcfg), snap, links)
-    return {'rows': rows, 'txc': snap is not None, 'links': links is not None}
+    return ta.collect(pcfg, _live_port(core, port), time.monotonic())
+
+
+@query('ext.timing_auto_log', role='admin', args={'port': int}, local_only=True)
+def _timing_auto_log(core, port):
+    """ P99 (2) step 2: the automatic changes of one port, oldest first ({t, key, cfg_key, old, new, why, undo,
+        undone}); [] without the automatic """
+    from core.ext_process.core_setup import get_timing_auto
+    auto = get_timing_auto()
+    return auto.changes(port) if auto is not None else []
+
+
+@command('ext.timing_auto_undo', role='admin', local_only=True, args={'port': int, 'index': int}, key='port')
+def _timing_auto_undo(core, port, index):
+    """ P99 (2) step 2: the old value of automatic change number index back (never over a value changed by hand) """
+    from core.ext_process.core_setup import get_timing_auto
+    auto = get_timing_auto()
+    if auto is None:
+        raise JobFailed('timing automatic not running')
+    if not auto.undo(port, index):
+        raise JobFailed('nothing to undo')
+    return True
 
 
 @command('ext.release', role='admin', slow=True, local_only=True, args={'name': str}, key='name')
