@@ -5,8 +5,8 @@ filled from the database tables in live form (coordination 28.12.): PortStatisti
 the route audit table 'routes', grouped in the database, E5). The hub answers at once (HubDirect: run_job of the
 real StatisticsHub, no hub thread). Blind as part MH: the answer fits into wire.MAX_TEXT_BYTES or is a clean
 refusal; over the real listener the port view arrives at x NET_FACTOR.
-x1: 3 ports, PortStatistic 51283 minute rows, ConnHistory 120609 entries over 300 stations (station count: no live
-value, start value). Factors: ports (series) and stations (routes). Calls MD<n>xxx.
+x1: 3 ports, PortStatistic 51283 minute rows, ConnHistory 120609 entries over 99 stations (live, coordination
+28.12.). Factors: ports (series) and stations (routes). Calls MD<n>xxx.
 """
 import cli  # noqa: F401
 import unittest
@@ -88,7 +88,7 @@ class Routes(_MHCase, _Check):
         self.sql.check_tables_exists('conn_hist')
 
     def test_routes_fit_or_are_refused(self):
-        for factor in (1, 10, 20):
+        for factor in bl.FACTORS:
             with self.subTest(factor=factor):
                 self.sql.conn_hist_delete_all()
                 entries = bl.conn_hist_entries(bl.BASE['conn_hist'], bl.BASE['conn_targets'] * factor)

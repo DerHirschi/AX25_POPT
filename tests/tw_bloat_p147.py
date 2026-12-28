@@ -305,7 +305,7 @@ class ConvStub:
 
 
 # statistics (coordination 28.12., live counts): PortStatistic 51283 minute rows (3 ports), ConnHistory 120609
-BASE.update({'stat_ports': 3, 'portstat_rows': 51283, 'conn_hist': 120609, 'conn_targets': 300})
+BASE.update({'stat_ports': 3, 'portstat_rows': 51283, 'conn_hist': 120609, 'conn_targets': 99})
 
 
 def portstat_rows(port_id: int, start: datetime, minutes: int) -> list:
