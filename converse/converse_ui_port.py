@@ -11,6 +11,7 @@ converse settings page reads the state of the running LocalConverse and has the 
 admin: the partner rows carry host, address and TCP port. Local only until DEV-Security releases it (S3).
 Tk-free (Python >= 3.8).
 """
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -212,19 +213,83 @@ def mask_addresses(text: str) -> str:
     return _ADDR_TEXT.sub(one, text)
 
 
+# TW-P147-6 (KOORDINATION>TNC-34): a big converse (x10: 250 + 250 users) gave a picture over RESULT_MAX_BYTES; the
+# slow job refused it and the window had no picture at all, also locally. fit() makes it smaller instead: the link
+# history first, then the lists in this order (the local users last: the admin acts on them). 'cut' tells the
+# window how many entries of each list are not in the picture ({} = all of it).
+PICTURE_MAX_BYTES = 160 * 1024      # wire form; RESULT_MAX_BYTES (192 KiB) with room for the frame of the answer
+HISTORY_KEEP = (20, 5, 0)           # entries per link, the newest
+CUT_LISTS = ('dests', 'remote_users', 'channels', 'users')     # snapshot lists, the first one is cut first
+
+
+def _wire_size(value) -> int:
+    from core.ui_port import wire
+    return len(wire.dumps(value).encode('utf-8'))
+
+
+def fit(pic, limit: int = PICTURE_MAX_BYTES):
+    """ the picture in at most limit bytes of wire form, with pic['cut'] = {list name: entries left out}
+        ('history' counts the link history entries). Never raises: a picture it cannot judge stays as it is """
+    if not isinstance(pic, dict):
+        return pic
+    pic = dict(pic, cut={})
+    try:
+        size = _wire_size(pic)
+        if size <= limit:
+            return pic
+        cut = {}
+        history = pic.get('history')
+        if isinstance(history, dict):
+            for keep in HISTORY_KEEP:
+                dropped = sum(max(0, len(v) - keep) for v in history.values() if isinstance(v, list))
+                trimmed = {k: (v[len(v) - keep:] if keep else []) if isinstance(v, list) else v
+                           for k, v in history.items()}
+                if dropped:
+                    cut['history'] = dropped
+                pic['history'] = trimmed
+                size = _wire_size(dict(pic, cut=cut))
+                if size <= limit:
+                    break
+        snap = pic.get('snapshot')
+        if size > limit and isinstance(snap, dict):
+            snap = pic['snapshot'] = dict(snap)
+            for name in CUT_LISTS:
+                items = snap.get(name)
+                if size <= limit or not isinstance(items, list) or not items:
+                    continue
+                part = _wire_size(items)
+                room = limit - (size - part)
+                keep = max(0, min(len(items), int(len(items) * room / part) - 1)) if part > 0 else len(items)
+                while True:
+                    snap[name] = items[:keep]
+                    cut[name] = len(items) - keep
+                    size = _wire_size(dict(pic, cut=cut))
+                    if size <= limit or keep == 0:
+                        break
+                    keep = keep * 9 // 10
+                if not cut[name]:
+                    del cut[name]
+        pic['cut'] = cut
+        return pic
+    except Exception as ex:     # noqa: BLE001 - the picture as it was; the job may still refuse it
+        logger.debug(f"converse window: fit failed: {ex!r}")
+        pic.pop('cut', None)
+        return pic
+
+
 @query('converse.win_state', role='admin', local_only=True, slow=True)
 def _win_state(core):
     """ the converse window's picture: engine snapshot, link rows, host status, conditions, link history, guard
-        (with bans), roles, clock; None without a running converse """
+        (with bans), roles, clock, cut (TW-P147-6: what fit() left out); None without a running converse """
     conv = _conv(core)
-    return None if conv is None else collect(conv)
+    return None if conv is None else fit(collect(conv))
 
 
 @query('converse.win_view', role='operator', local_only=True, slow=True)
 def _win_view(core):
     """ converse.win_state without addresses: no link host/addr, host ban values empty """
     conv = _conv(core)
-    return None if conv is None else redact(collect(conv))
+    return None if conv is None else fit(redact(collect(conv)))
 
 
 # ------------------------------------------------------------------ trace
