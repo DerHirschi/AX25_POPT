@@ -513,7 +513,8 @@ class TestSysApiRoutes(unittest.TestCase):
         api.bridge = sys_bridge.install_bridge(api, None)
         self.assertEqual(listener.app.routes, {('POST', '/api/ui/query'): 'sysop', ('GET', '/api/ui/events'): 'sysop',
                                                ('GET', '/api/ui/views'): 'sysop', ('POST', '/api/ui/call'): 'sysop',
-                                               ('POST', '/api/ui/step_up'): 'sysop'})
+                                               ('POST', '/api/ui/step_up'): 'sysop', ('GET', '/api/ui/form'): 'sysop',
+                                               ('POST', '/api/ui/form'): 'sysop'})
         self.assertEqual(len(listener.tick_hooks), 1)
         self.assertTrue(TestSysApi)
 
@@ -535,7 +536,7 @@ class TestPage(unittest.TestCase):
         js = self.read('sys.js')
         for way in ('/api/ui/query', '/api/ui/events', '/api/ui/views'):
             self.assertIn(way, js)
-        self.assertNotIn('/api/ui/call', js)            # W1: no command way
+        self.assertNotIn("'/api/ui/call', {", js)      # W1/W2: no free command from the page (forms only)
         self.assertNotIn('setInterval', js)             # no beat at all
         self.assertNotIn('innerHTML', js)               # text only
         self.assertIn("r.status === 413", js)            # P131: too large is shown

@@ -8,6 +8,8 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
     GET  /api/ui/views                                    -> {"views": [...], "queries": [...], "calls": [...]}
     POST /api/ui/call    {"name": "...", "args": {...}}   -> {"ok": true, "job_id": n} | 4xx/5xx   (W2)
     POST /api/ui/step_up {"password": "..."}              -> {"ok": true} | 4xx/5xx                (W2)
+    GET  /api/ui/form?form=web                            -> {"form", "title", "version", "fields"} (W2)
+    POST /api/ui/form    {"form", "version", "changes": {path: value}} -> {"ok": true, "job_id"} | 4xx (W2)
 
 - At the System-Web login (web/api_sys.py) the bridge logs in at its own GuiApi with the same call and password
   (checked there once more, the password is not kept). Its token and the two connection keys stay in the server
@@ -31,6 +33,11 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
   password and sends it to /api/ui/step_up; the facade checks it like a login (brake, audit step_up with
   via=sysweb). The password is not kept. Same checks 1-7 as a call.
 - No 'reveal' (400): secrets are not shown in System-Web (W2 forms send the mark '***' back = unchanged).
+- Settings forms (W2, web/sys_forms.py): the fields from the config schema, the values through the facade
+  (sys_forms.READ, redacted). A save sends only the changed paths; the bridge checks them (schema group, validate,
+  no secret, no redacted field, the form's rule 'off' / 'down' / 'fixed'), reads the area again, refuses when its
+  version is not the one of the page (409 'changed') and sends cfg.set of the area with that base_version - the
+  same checks 1-7 and the same audit as a call ('ui:cfg.set', the area).
 - Only names with a view (web/sys_views FORMATS) are asked (else 404 'view'): the page gets the view's rows of
   text, never the raw value - also in job_done of a slow query (its 'result' becomes 'view'). So a redacted value
   never reaches code in the browser that expects a number (P137).
@@ -64,7 +71,9 @@ CALLS = {
     'cfg.set': 'admin',             # settings form of an area: the whole area with base_version (W2 Web)
 }
 CALL_TARGET_KEYS = ('area',)        # the args shown in the audit (names, never values)
+TARGET_MAX = 32                     # characters of a target name in the audit
 PASSWORD_MAX = 256
+FORM_BODY = ('form', 'version', 'changes')      # W2: the only keys of a form save
 
 
 class _SecurityVia:
@@ -262,7 +271,13 @@ class SysBridge:
         entry = self._entry(req)
         if entry is None:
             return json_response({'error': 503, 'key': 'facade'}, 503)
-        target = ' '.join(f'{k}={args[k]}' for k in CALL_TARGET_KEYS if isinstance(args.get(k), str))
+        return self._send(req, entry, name, args)
+
+    def _send(self, req, entry, name: str, args: dict):
+        """ one admitted facade command: its job is remembered for the page's job_done, the audit names it """
+        gate = self.gate
+        act = 'ui:' + name
+        target = ' '.join(f'{k}={_target_text(args.get(k))}' for k in CALL_TARGET_KEYS if k in args)
         try:
             status, answer = self.api.request('call', entry['token'], {'name': name, 'args': args}, entry['ctl'],
                                               req.ip)
@@ -280,6 +295,81 @@ class SysBridge:
         why = answer.get('error') if isinstance(answer, dict) and isinstance(answer.get('error'), str) else status
         gate.audit(req, act, target, 'refused', str(why)[:32])
         return self._answer(status, answer, name)
+
+    # ------------------------------------------------------------------ W2 settings forms
+    def _read_area(self, req, entry, area: str):
+        """ (area answer {area, version, value}, None) through the facade, or (None, the answer for the page) """
+        from web.sys_forms import READ
+        try:
+            status, answer = self.api.request('query', entry['token'], {'name': READ, 'args': {'area': area}},
+                                              entry['ctl'], req.ip)
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            log_throttled(logger, logging.ERROR, ('sysweb_form_read', ex.__class__.__name__),
+                          f'SYS-Web bridge: form read failed ({ex.__class__.__name__})')
+            return None, json_response({'error': 500, 'key': 'form'}, 500)
+        got = answer.get('value') if status == 200 and isinstance(answer, dict) else None
+        if not isinstance(got, dict) or not isinstance(got.get('version'), int) \
+                or not isinstance(got.get('value'), dict):
+            if status == 200:       # a slow read (job) or another shape: not for a form
+                return None, json_response({'error': 503, 'key': 'form'}, 503)
+            return None, self._answer(status, answer, READ)
+        return got, None
+
+    def form(self, req):
+        """ GET: the fields of a form with the values of the facade; 'writable': the page may offer saving """
+        from web.sys_forms import FORMS, form_fields
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        name = _form_name(req.query)
+        if name not in FORMS:
+            return json_response({'error': 404, 'key': 'form'}, 404)
+        got, refused = self._read_area(req, entry, FORMS[name][0])
+        if refused is not None:
+            return refused
+        try:
+            fields = form_fields(name, got['value'])
+        except Exception as ex:     # noqa: BLE001 - fail closed: no form
+            log_throttled(logger, logging.ERROR, ('sysweb_form_fields', ex.__class__.__name__),
+                          f'SYS-Web bridge: form {name} not built ({ex.__class__.__name__})')
+            return json_response({'error': 500, 'key': 'form'}, 500)
+        return self._answer(200, {'ok': True, 'form': name, 'title': FORMS[name][2], 'version': got['version'],
+                                  'fields': fields, 'writable': 'cfg.set' in self.calls_for(req, entry)}, name)
+
+    def form_save(self, req):
+        """ POST: the changed fields of a form -> cfg.set of the area with the version the page showed """
+        from web import sys_forms
+        gate = self.gate
+        if gate is None or 'cfg.set' not in CALLS:
+            return json_response({'error': 404, 'key': 'call'}, 404)
+        refused = gate.admit(req, 'ui:cfg.set', CALLS['cfg.set'])
+        if refused is not None:
+            return refused
+        body = req.json()
+        if not isinstance(body, dict) or any(key not in FORM_BODY for key in body) \
+                or body.get('form') not in sys_forms.FORMS or type(body.get('version')) is not int:
+            gate.audit(req, 'ui:cfg.set', '', 'refused', 'body')
+            return json_response({'error': 400, 'key': 'body'}, 400)
+        name = body['form']
+        area = sys_forms.FORMS[name][0]
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        got, refused = self._read_area(req, entry, area)
+        if refused is not None:
+            return refused
+        if got['version'] != body['version']:
+            gate.audit(req, 'ui:cfg.set', 'area=' + area, 'refused', 'changed')
+            return json_response({'error': 409, 'key': 'changed'}, 409)
+        checked, err = sys_forms.check(name, got['value'], body.get('changes'))
+        if err is not None:
+            status, key, path = err
+            gate.audit(req, 'ui:cfg.set', 'area=' + area, 'refused', key)
+            return json_response({'error': status, 'key': key, 'path': path}, status)
+        if not checked:
+            return json_response({'ok': True, 'unchanged': True})
+        value = sys_forms.apply(name, got['value'], checked)
+        return self._send(req, entry, 'cfg.set', {'area': area, 'value': value, 'base_version': got['version']})
 
     def step_up(self, req):
         """ W2: the password once more for the facade's step-up (sketch §5: step-up instead of sudo) """
@@ -359,8 +449,10 @@ class SysBridge:
         entry = self._entry(req)
         role = req.session.data.get('gui_role', '') if req.session is not None else ''
         names = entry['queries'] if entry is not None else []
+        from web.sys_forms import FORMS, READ
+        forms = [{'name': n, 'title': f[2]} for n, f in FORMS.items()] if READ in names else []
         return json_response({'available': entry is not None, 'views': views_for(role, names), 'queries': names,
-                              'calls': self.calls_for(req, entry)})
+                              'calls': self.calls_for(req, entry), 'forms': forms})
 
     def calls_for(self, req, entry) -> list:
         """ W2: the CALLS this session may try now (switch on, its role, the facade offers it); [] = no forms """
@@ -396,6 +488,27 @@ class SysBridge:
         return json_response(answer, status)
 
 
+def _target_text(value) -> str:
+    """ SECURITY>WEB-79 SOLL 1: a target argument in the audit only as a name (letters, digits, _ . -, at most
+    TARGET_MAX), else '?' - a client's text never goes raw into the audit """
+    if isinstance(value, str) and 0 < len(value) <= TARGET_MAX and all(c.isascii() and (c.isalnum() or c in '_.-')
+                                                                     for c in value):
+        return value
+    return '?'
+
+
+def _form_name(query: str) -> str:
+    from urllib.parse import parse_qs
+    query = str(query or '')
+    if len(query) > 64:
+        return ''
+    try:
+        values = parse_qs(query, max_num_fields=2).get('form') or ['']
+    except ValueError:
+        return ''
+    return values[0] if len(values) == 1 else ''
+
+
 def _query_dict(query: str) -> dict:
     from urllib.parse import parse_qs
     query = str(query or '')
@@ -425,6 +538,8 @@ def install_bridge(sys_api, core):
     app.route('GET', '/api/ui/views', _locked(sys_api, 'views'), role='sysop')
     app.route('POST', '/api/ui/call', _locked(sys_api, 'call'), role='sysop')
     app.route('POST', '/api/ui/step_up', _locked(sys_api, 'step_up'), role='sysop')
+    app.route('GET', '/api/ui/form', _locked(sys_api, 'form'), role='sysop')
+    app.route('POST', '/api/ui/form', _locked(sys_api, 'form_save'), role='sysop')
     hooks.append(lambda: sys_api.bridge is not None and sys_api.bridge.tick())
     return bridge
 

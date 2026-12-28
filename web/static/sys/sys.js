@@ -25,6 +25,7 @@
   let sel = {};               // hold, P, B: selected BID -> fp of its row (kept over the poll, dropped when it changes)
   let secMsg = 'ban-msg';     // the list of the security view whose action answered last
   let pending = null;         // an action waiting for the password (sudo window)
+  let pendingWay = '/api/sudo';   // W2: '/api/ui/step_up' when the facade asked for the step-up
   let selMsg = '';            // result of the last action: stays in the action bar (the reload clears status)
   // stage B: the action of the rows of a BBS tab (B2 release held mails, B3 incoming mails to the trash)
   const SEL_ACT = { hold: ['bbs_hold_release', 'Freigeben', 'Mails auswählen, die weitergeleitet werden sollen'],
@@ -35,6 +36,7 @@
 
   // longer than the converse poll waits on the server (web/conv_hub.py POLL_WAIT 20 s)
   const REQ_TIMEOUT_MS = 30000;
+  const ACT_WAYS = ['/api/ui/call', '/api/ui/form', '/api/ui/step_up'];   // W2: X-Act like the actions
   function status(text) { $('status').textContent = text || ''; }
   // browser hunt: a request the network lost - say so instead of an unhandled rejection ('Anmeldung …' stayed)
   function offline() { status('Server nicht erreichbar.'); }
@@ -45,7 +47,7 @@
     if (poll) { opt.headers['X-Poll'] = '1'; }      // also on POST /api/ui/query: a poll is no activity (W1)
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
-      if (path.indexOf('/api/act/') === 0) { opt.headers['X-Act'] = '1'; }   // stage B: no plain form post
+      if (path.indexOf('/api/act/') === 0 || ACT_WAYS.indexOf(path) >= 0) { opt.headers['X-Act'] = '1'; }  // stage B
       opt.headers['Content-Type'] = 'application/json';
       opt.body = JSON.stringify(body || {});
     }
@@ -342,7 +344,7 @@
     if (current === 'rules') { $('rule-msg').textContent = text; }
     if (current === 'accounts') { $('acc-msg').textContent = text; }
   }
-  function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; }
+  function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; pendingWay = '/api/sudo'; }
   function act(name, target, fp, done) {
     status('Aktion läuft …');
     api('POST', '/api/act/' + name, { target: target, fp: fp }).then(function (r) {
@@ -392,10 +394,10 @@
     ev.preventDefault();
     const pw = $('sudo-pw').value;
     $('sudo-pw').value = '';
-    api('POST', '/api/sudo', { password: pw }).then(function (r) {
+    api('POST', pendingWay, { password: pw }).then(function (r) {
       if (r.status === 200) {
         $('sudo').hidden = true;
-        const again = pending; pending = null;
+        const again = pending; pending = null; pendingWay = '/api/sudo';
         if (again) { again(); }
         return;
       }
@@ -637,6 +639,8 @@
   let uiVersions = {};
   let uiLoop = 0;                 // generation of the long poll: a new login or the logout ends the old one
   let uiBusy = false;
+  let uiCalls = {};               // W2: job id -> form name: a save, its end comes with job_done
+  let uiForm = null;              // W2: the form shown {form, version, fields}
 
   function uiView() { return uiViews.filter(function (v) { return v.name === uiName; })[0] || null; }
   function uiNav() {
@@ -727,6 +731,7 @@
   function loadUi(poll) {
     const view = uiView();
     if (!view) { $('ui-title').textContent = 'Fassade'; $('ui-msg').textContent = NA; return; }
+    if (view.form) { if (poll !== true) { loadForm(view); } return; }   // W2: a form only on open and after a save
     if (uiBusy) { return; }
     uiBusy = true;
     $('ui-title').textContent = view.title;
@@ -753,6 +758,12 @@
       uiSeq = typeof d.seq === 'number' ? d.seq : uiSeq;
       (Array.isArray(d.events) ? d.events : []).forEach(function (e) {
         const f = e && e.f;
+        if (e && e.kind === 'job_done' && f && f.call === true && uiCalls[String(f.id)] !== undefined) {
+          const form = uiCalls[String(f.id)];
+          delete uiCalls[String(f.id)];
+          formDone(form, f.ok === true, f.error);
+          return;
+        }
         if (!e || e.kind !== 'job_done' || !f || uiJobs[String(f.id)] === undefined) { return; }
         const name = uiJobs[String(f.id)];
         delete uiJobs[String(f.id)];
@@ -778,12 +789,147 @@
     api('GET', '/api/ui/views').then(function (r) {
       if (gen !== uiLoop || r.status !== 200 || !r.data.available) { return; }
       uiViews = Array.isArray(r.data.views) ? r.data.views : [];
+      (Array.isArray(r.data.forms) ? r.data.forms : []).forEach(function (f) {    // W2: settings forms
+        uiViews.push({ name: 'form:' + f.name, title: f.title, group: 'Einstellungen', queries: [], form: f.name });
+      });
       uiNav();
       if (current === 'ui') { loadUi(); }
       uiEvents(gen);
     }).catch(function () { /* without the facade the old views stay */ });
   }
-  function uiStop() { uiLoop += 1; uiViews = []; uiJobs = {}; uiNav(); clear($('ui-tables')); }
+  function uiStop() { uiLoop += 1; uiViews = []; uiJobs = {}; uiCalls = {}; uiForm = null; uiNav(); clear($('ui-tables')); }
+
+  // ------------------------------------------------------------------ W2 (PRIO 100): settings forms
+  // fields from the config schema (server), values of the facade; a save sends only the changed fields. rule:
+  // 'off' a switch only off, 'down' a number only smaller, 'fixed' shown only (the server checks it again)
+  function loadForm(view) {
+    $('ui-title').textContent = 'Einstellungen: ' + view.title;
+    $('ui-msg').textContent = '';
+    clear($('ui-tables'));
+    uiText('form', 'wird geladen …');
+    api('GET', '/api/ui/form?form=' + encodeURIComponent(view.form)).then(function (r) {
+      const d = r.data || {};
+      if (r.status === 200 && Array.isArray(d.fields)) { uiForm = d; renderForm(d); return; }
+      uiForm = null;
+      uiAnswer('form', r);
+    }).catch(offline);
+  }
+  function fieldText(v) {
+    if (v === null || v === undefined || v === '') { return '–'; }
+    if (typeof v === 'boolean') { return v ? 'an' : 'aus'; }
+    if (typeof v === 'object') { return JSON.stringify(v); }
+    return String(v);
+  }
+  function fieldInput(f) {
+    if (f.rule === 'off' && f.type === 'bool') {
+      const box = document.createElement('input');
+      box.type = 'checkbox'; box.checked = f.value === true; box.disabled = f.value !== true;   // only off from here
+      return box;
+    }
+    if (f.rule === 'down' && (f.type === 'int' || f.type === 'float') && typeof f.value === 'number') {
+      const num = document.createElement('input');
+      num.type = 'number'; num.value = String(f.value); num.max = String(f.value);
+      if (Array.isArray(f.range)) { num.min = String(f.range[0]); }
+      num.step = f.type === 'float' ? 'any' : '1';
+      num.className = 'num';
+      return num;
+    }
+    return null;
+  }
+  function fieldValue(f, input) {
+    if (input.type === 'checkbox') { return input.checked; }
+    const n = Number(input.value);
+    return input.value === '' || isNaN(n) ? input.value : n;
+  }
+  function renderForm(d) {
+    clear($('ui-tables'));
+    const card = uiCard('form');
+    card.setAttribute('data-k', 'form');
+    const table = document.createElement('table');
+    table.className = 'form';
+    const inputs = [];
+    let group = '';
+    d.fields.forEach(function (f) {
+      if (f.group !== group) {
+        group = f.group;
+        const h = document.createElement('tr');
+        const th = el('th', f.group_label || f.group); th.colSpan = 2; h.appendChild(th); table.appendChild(h);
+      }
+      const tr = document.createElement('tr');
+      const label = el('td', f.label + (f.unit ? ' (' + f.unit + ')' : ''));
+      if (f.help) { label.title = f.help; }
+      tr.appendChild(label);
+      const cell = document.createElement('td');
+      const input = d.writable ? fieldInput(f) : null;
+      if (input) { input.setAttribute('aria-label', f.label); cell.appendChild(input); inputs.push([f, input]); }
+      else { cell.appendChild(el('span', f.redacted ? '*** (geschwärzt)' : fieldText(f.value), 'mute')); }
+      tr.appendChild(cell);
+      table.appendChild(tr);
+    });
+    const wrap = el('div', null, 'scroll');
+    wrap.appendChild(table);
+    card.appendChild(wrap);
+    if (!d.writable) {
+      card.appendChild(el('p', 'Nur lesen: Speichern geht nur für admin mit eingeschalteten System-Web-Aktionen.', 'mute'));
+      return;
+    }
+    card.appendChild(el('p', 'Von hier nur enger: Schalter nur aus, Grenzen nur kleiner. Alles andere am PoPT-Rechner.', 'mute'));
+    const save = el('button', 'Speichern');
+    save.type = 'button';
+    save.addEventListener('click', function () { formSave(d, inputs); });
+    card.appendChild(save);
+  }
+  function formSave(d, inputs) {
+    const changes = {};
+    const lines = [];
+    let restart = false;
+    inputs.forEach(function (p) {
+      const v = fieldValue(p[0], p[1]);
+      if (v === p[0].value) { return; }
+      changes[p[0].path] = v;
+      lines.push(p[0].label + ': ' + fieldText(p[0].value) + ' → ' + fieldText(v));
+      restart = restart || p[0].restart;
+    });
+    if (!lines.length) { $('ui-msg').textContent = 'Nichts geändert.'; return; }
+    const ask = 'Einstellungen „' + d.title + '“ ändern?\n\n' + lines.join('\n') +
+      (restart ? '\n\nWirksam erst nach dem Neustart des Listeners.' : '');
+    if (!window.confirm(ask)) { return; }
+    const send = function () {
+      $('ui-msg').textContent = 'Wird gespeichert …';
+      api('POST', '/api/ui/form', { form: d.form, version: d.version, changes: changes }).then(function (r) {
+        formAnswer(d, r, send);
+      }).catch(offline);
+    };
+    send();
+  }
+  function formAnswer(d, r, again) {
+    const a = r.data || {};
+    if (r.status === 200 && a.unchanged) { $('ui-msg').textContent = 'Nichts geändert.'; return; }
+    if (r.status === 200 && a.job_id !== undefined && a.job_id !== null) {
+      uiCalls[String(a.job_id)] = d.form; $('ui-msg').textContent = 'Gesendet, warte auf den Kern …'; return;
+    }
+    if (r.status === 401) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+    if (r.status === 403 && a.error === 'StepUpRequired') {
+      pending = again; pendingWay = '/api/ui/step_up';
+      $('sudo').hidden = false; $('sudo-pw').value = ''; $('sudo-pw').focus();
+      $('ui-msg').textContent = 'Bitte das Passwort noch einmal eingeben.'; return;
+    }
+    if (r.status === 403 && typeof a.error === 'number' && (!a.key || a.key === 'local')) {
+      showLogin('Sitzung beendet – bitte neu anmelden.'); return;
+    }
+    const why = { changed: 'Inzwischen anders gespeichert – das Formular ist neu geladen, bitte noch einmal.',
+      rule: 'Dieses Feld geht von hier nicht so' + (a.path ? ' (' + a.path + ')' : '') + '.',
+      value: 'Ungültiger Wert' + (a.path ? ' (' + a.path + ')' : '') + '.', rate: 'Zu viele Aktionen – bitte eine Minute warten.',
+      role: 'Nur für admin.', act: 'Abgelehnt.', call: 'Speichern ist aus (Schalter System-Web-Aktionen in der GUI).' };
+    $('ui-msg').textContent = why[a.key] || ('Abgelehnt' + (a.msg ? ': ' + a.msg : ' (' + r.status + ')') + '.');
+    if (a.key === 'changed') { const v = uiView(); if (v && v.form) { loadForm(v); } }
+  }
+  function formDone(form, ok, error) {
+    const v = uiView();
+    if (!v || v.form !== form || current !== 'ui') { return; }
+    if (ok) { loadForm(v); $('ui-msg').textContent = 'Gespeichert.'; return; }
+    $('ui-msg').textContent = 'Nicht gespeichert' + (error ? ': ' + error : '.');
+  }
 
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
     accounts: renderAccounts, security: renderSecurity, rules: renderRules, rights: renderRights, log: renderLog };

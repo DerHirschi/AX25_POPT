@@ -7,20 +7,25 @@ the System-Web bridge (web/sys_bridge.py) behind the ActionGate checks 1-7 (web/
 - the facade decides as for the remote GUI: its refusal (CommandRefused) and StepUpRequired come back; the step-up
   goes to the facade's step_up (the password is not kept, not logged);
 - job_done of a call reaches the page with name, ok and error text, never a result;
-- the audit names 'ui:<name>' and the area, never a value.
+- the audit names 'ui:<name>' and the area, never a value;
+- settings forms (web/sys_forms.py): fields from the schema with the facade's redacted values, a save sends only
+  the changed fields; the bridge refuses a field outside the form, a bad value, a redacted or fixed field, a switch
+  turned on, a limit raised and an old version, before the facade; else cfg.set of the area with base_version.
 Calls MD<n>xxx, addresses loopback and RFC 5737.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
+import copy
 import json
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from core.ui_port import commands, net_admin
+from cfg.web_cfg import getNew_web_cfg
+from core.ui_port import commands, net_admin, queries
 from test_gui_net_api_r66 import PW
 from test_web_sys_bridge_p100 import ADMIN, IP, OP, Env
-from web import sys_bridge
+from web import sys_bridge, sys_forms
 from web.app import error_response
 from web.sys_actions import ACT_RATE, ActionGate, ActionRegistry
 
@@ -117,6 +122,16 @@ class TestCall(W2Env):
         self.assertEqual((line[1], line[3]['act'], line[3]['target'], line[3]['result']),
                          (ADMIN, 'ui:' + CMD, 'area=web', 'sent'))
         self.assertNotIn(SECRET_VALUE, json.dumps(self.sys_api.listener.security.lines))
+
+    def test_audit_target_is_a_name_only(self):
+        # SECURITY>WEB-79 SOLL 1: a client's area text never raw in the audit
+        sess = self.admin()
+        for i, area in enumerate(('web\r\nX=1', 'a' * 1000, 'wäb', 3)):
+            with self.subTest(area=area):
+                self.call(sess, {'name': CMD, 'args': {'area': area, 'value': i}})
+                self.assertEqual(self.audits()[-1][3]['target'], 'area=?')
+        self.call(sess, {'name': CMD, 'args': {'area': 'port_cfgs', 'value': 9}})
+        self.assertEqual(self.audits()[-1][3]['target'], 'area=port_cfgs')
 
     def test_only_names_of_calls(self):
         sess = self.admin()
@@ -237,11 +252,164 @@ class TestCallsForPage(W2Env):
                 self.assertEqual(commands.COMMANDS[name].role, role)
 
 
+class FormEnv(W2Env):
+    def setUp(self):
+        super().setUp()
+        self.area = getNew_web_cfg()
+        self.area.pop('gui', None)
+        self.area['sys']['host'] = '***'            # an address redacted by the facade (no TLS)
+        self.area['sys']['enabled'] = True
+        self.area['bbs']['enabled'] = False
+        self.version = 7
+        queries.query(sys_forms.READ, role='admin', local_only=True, args={'area': str})(
+            lambda core, area: {'area': area, 'version': self.version, 'value': copy.deepcopy(self.area)})
+        self.addCleanup(queries.QUERIES.pop, sys_forms.READ, None)
+        self.sets = []
+
+        def fake_set(core, area, value, base_version):
+            self.sets.append((area, value, base_version))
+        old = commands.COMMANDS.pop('cfg.set', None)
+        commands.command('cfg.set', role='admin', local_only=True,
+                         args={'area': str, 'value': object, 'base_version': int})(fake_set)
+        self.addCleanup(lambda: commands.COMMANDS.__setitem__('cfg.set', old) if old is not None
+                        else commands.COMMANDS.pop('cfg.set', None))
+        # net_admin's own cfg.set rules belong to DEV-Core (tests there); here only the bridge's rules
+        patcher = mock.patch.dict(net_admin.ARG_RULES, {'cfg.set': lambda args, rec: ''})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def get_form(self, sess, query='form=web'):
+        req = self.req(sess, query=query)
+        return self.bridge.form(req)
+
+    def save(self, sess, changes, version=None, **extra):
+        body = dict({'form': 'web', 'version': self.version if version is None else version, 'changes': changes},
+                    **extra)
+        return self.bridge.form_save(self.call_req(sess, body))
+
+
+class TestForm(FormEnv):
+    def test_fields_from_the_schema_with_the_values_of_the_facade(self):
+        sess = self.admin()
+        resp = self.get_form(sess)
+        self.assertEqual(resp.status, 200, resp.body)
+        data = self.body(resp)
+        self.assertEqual((data['form'], data['version'], data['writable']), ('web', 7, True))
+        fields = {f['path']: f for f in data['fields']}
+        self.assertEqual(fields['web.sys.max_conn']['value'], self.area['sys']['max_conn'])
+        self.assertEqual(fields['web.sys.max_conn']['rule'], 'down')
+        self.assertEqual(fields['web.sys.enabled']['rule'], 'off')
+        self.assertEqual(fields['web.sys.port']['rule'], 'fixed')
+        self.assertEqual((fields['web.sys.host']['value'], fields['web.sys.host']['redacted'],
+                          fields['web.sys.host']['rule']), ('***', True, 'fixed'))
+        self.assertTrue(all(f['label'] for f in data['fields']))
+
+    def test_not_writable_with_the_switch_off_or_for_an_operator_page(self):
+        sess = self.admin()
+        self.on = False
+        self.assertFalse(self.body(self.get_form(sess))['writable'])
+        self.on = True
+        sess.data['gui_role'] = 'operator'
+        self.assertFalse(self.body(self.get_form(sess))['writable'])
+
+    def test_unknown_form(self):
+        sess = self.admin()
+        for query in ('form=gui', 'form=web&form=web', 'x=1', 'form=' + 'w' * 80):
+            with self.subTest(query=query):
+                self.assertEqual(self.get_form(sess, query).status, 404)
+
+    def test_the_facade_decides_the_read(self):
+        # the facade login is an operator: its read of the area is refused there, the form says so
+        sess = self.sess('o2', 'admin')
+        sess.user = OP
+        self.assertTrue(self.bridge.open(sess, OP, PW, IP))
+        self.assertEqual(self.get_form(sess).status, 403)
+
+
+class TestFormSave(FormEnv):
+    def test_only_narrower_goes_to_cfg_set_with_the_version(self):
+        sess = self.admin()
+        shown = {f['path']: f['value'] for f in self.body(self.get_form(sess))['fields']}
+        resp = self.save(sess, {'web.sys.max_conn': 8, 'web.sys.enabled': False})
+        self.assertEqual(resp.status, 200, resp.body)
+        for _ in range(100):
+            if self.sets:
+                break
+            self.events(sess)
+        area, value, base = self.sets[0]
+        self.assertEqual((area, base), ('web', 7))
+        self.assertEqual((value['sys']['max_conn'], value['sys']['enabled']), (8, False))
+        self.assertEqual(value['sys']['host'], '***')           # unchanged mark (CORE-135)
+        # everything else as the facade gave it (its redaction marks too: unchanged for cfg.set)
+        self.assertEqual({'web.bbs.' + k: v for k, v in value['bbs'].items() if 'web.bbs.' + k in shown},
+                         {p: v for p, v in shown.items() if p.startswith('web.bbs.')})
+        line = self.audits()[-1]
+        self.assertEqual((line[3]['act'], line[3]['target'], line[3]['result']), ('ui:cfg.set', 'area=web', 'sent'))
+
+    def test_refused_before_the_facade(self):
+        sess = self.admin()
+        cases = (({'web.sys.host': '192.0.2.5'}, 403, 'rule'),          # redacted and fixed
+                 ({'web.sys.port': 10099}, 403, 'rule'),                # fixed
+                 ({'web.bbs.enabled': True}, 403, 'rule'),              # a switch on
+                 ({'web.sys.max_conn': 200}, 403, 'rule'),              # a limit up
+                 ({'web.sys.max_conn': 'many'}, 400, 'value'),          # schema
+                 ({'web.sys.max_conn': 0}, 400, 'value'),               # range
+                 ({'web.gui.enabled': False}, 400, 'path'),             # not in the form
+                 ({'bbs_main.x': 1}, 400, 'path'),
+                 ({}, 400, 'changes'),
+                 ({'web.sys.max_conn': 8, 'web.sys.port': 1}, 403, 'rule'))     # one refused: all
+        for changes, status, key in cases:
+            with self.subTest(changes=changes):
+                resp = self.save(sess, changes)
+                self.assertEqual((resp.status, self.body(resp)['key']), (status, key))
+        self.assertEqual(self.sets, [])
+
+    def test_old_version_body_and_unchanged(self):
+        sess = self.admin()
+        resp = self.save(sess, {'web.sys.max_conn': 8}, version=6)
+        self.assertEqual((resp.status, self.body(resp)['key']), (409, 'changed'))
+        for body in ({'form': 'web', 'version': '7', 'changes': {}}, {'form': 'gui', 'version': 7, 'changes': {}},
+                     {'form': 'web', 'version': 7, 'changes': {}, 'reveal': True}):
+            with self.subTest(body=body):
+                self.assertEqual(self.bridge.form_save(self.call_req(sess, body)).status, 400)
+        same = self.save(sess, {'web.sys.max_conn': self.area['sys']['max_conn']})
+        self.assertEqual((same.status, self.body(same).get('unchanged')), (200, True))
+        self.assertEqual(self.sets, [])
+
+    def test_gate_first(self):
+        sess = self.admin()
+        self.on = False
+        self.assertEqual(self.save(sess, {'web.sys.max_conn': 8}).status, 404)
+        self.on = True
+        req = self.call_req(sess, {'form': 'web', 'version': 7, 'changes': {'web.sys.max_conn': 8}}, act='')
+        self.assertEqual(self.bridge.form_save(req).status, 403)
+        self.assertEqual(self.sets, [])
+
+
+class TestFormRules(unittest.TestCase):
+    def test_every_rule_names_a_field_of_its_form(self):
+        from cfg import cfg_schema
+        for name, (area, group, _title, rules) in sys_forms.FORMS.items():
+            paths = {item['path'] for item in cfg_schema.describe(group, 0)}
+            for path, rule in rules.items():
+                with self.subTest(path=path):
+                    self.assertIn(path, paths)
+                    self.assertIn(rule, ('off', 'down', 'fixed', 'free'))
+
+    def test_web_listener_fields_are_never_widened(self):
+        self.assertNotIn('web.sys.sys_actions', sys_forms.FORMS['web'][3])     # SECURITY>WEB-79: never here
+        for key in ('host', 'port', 'allowed_hosts', 'tls_cert', 'tls_key'):
+            for sub in ('sys', 'bbs'):
+                self.assertNotIn(f'web.{sub}.{key}', sys_forms.FORMS['web'][3])
+        self.assertNotIn('free', sys_forms.FORMS['web'][3].values())
+
+
 class TestPageWays(unittest.TestCase):
     def test_no_command_in_a_beat(self):
         with open('web/static/sys/sys.js', encoding='utf-8') as f:
             js = f.read()
         self.assertNotIn('setInterval', js)
+        self.assertIn('window.confirm(ask)', js[js.index('function formSave'):js.index('function formAnswer')])
 
 
 if __name__ == '__main__':
