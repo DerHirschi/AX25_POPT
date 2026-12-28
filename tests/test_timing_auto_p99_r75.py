@@ -222,6 +222,11 @@ class OneStationNoVote(unittest.TestCase):
         links = [self.link('MD1AAA', 4.0), self.link('MD2BBB', 4.0)] * 3       # several links of one call: 1 vote
         self.assertNotIn('t1_min', self.changes(links))
 
+    def test_ssids_of_one_station_are_one_vote(self):
+        links = [self.link(c, 20.0) for c in ('MD1AAA-1', 'MD1AAA-2', 'md1aaa-3')]
+        links += [self.link('MD2BBB', 2.0), self.link('MD3CCC', 2.0)]
+        self.assertNotIn('t1_min', self.changes(links))
+
     def test_repeats_of_one_station_keep_maxframe(self):
         links = [self.link('MD1AAA', 2.0, 40, 30), self.link('MD2BBB', 2.0), self.link('MD3CCC', 2.0)]
         rows = {r['key']: r for r in ta.advise(dict(self.CFG), None, links)}

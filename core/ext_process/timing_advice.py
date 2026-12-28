@@ -268,7 +268,8 @@ def _advise_links(cfg, links, span_s) -> List[dict]:
         repeats += n_rep
         call = link.get('call')
         if isinstance(call, str) and call:
-            entry = per_call.setdefault(call.upper(), [[], 0, 0])
+            # base call without SSID: MD1AAA-1, -2, -3 are one station, one vote (SECURITY>DIREWOLF-28)
+            entry = per_call.setdefault(call.strip().upper().split('-', 1)[0], [[], 0, 0])
             entry[0] += got
             entry[1] += n_i
             entry[2] += n_rep
