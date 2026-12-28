@@ -58,6 +58,12 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - Reißt die Verbindung ab, bevor ein gesendeter Befehl sein Ende gemeldet hat, liefert der Client ein drittes
   Ergebnis „Verbindung weg – Ergebnis unbekannt“ (§5.2a): weder Erfolg noch Fehler. Der Aufrufer lädt neu; der
   Client wiederholt den Befehl nie von selbst.
+- Große Ergebnisse (R75, §5.3): Alles über 128 KiB geht in nummerierten Teilen: Die erste Antwort trägt
+  Teil 0 und `transfer` (id, Zahl der Teile, Bytes, sha256), den Rest holt der Client mit `POST /gui/v1/part` einzeln,
+  dazwischen laufen seine anderen Anfragen. Zeitgrenze je Teil; der Kern verwirft eine Übertragung bei Logout,
+  Anmeldeende, Verbindungsende, Abbruch, 30 s ohne Abruf oder nach 10 min. Vor jedem Teil prüft er Anmeldung und Rolle
+  neu. Obergrenze `web.gui.result_max` (16 MiB, Klemme 256 KiB–64 MiB), darüber `result too large`, die Verbindung
+  bleibt. Nur Clients mit `caps: ["parts"]` bekommen Teile; ältere bekommen eine klare Fehlermeldung.
 - Die Protokollversion muss passen; eine andere PoPT-Version ergibt nur eine Warnung (N165).
 - Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
@@ -111,6 +117,8 @@ their own ways (§12).
 - **No browser** (MUSS 3): a request with an `Origin` header is refused (403). That is why there is no cookie and
   no CSRF token. Content type `application/json; charset=utf-8` only; anything else 415.
 - **Limits**:
+  - every message at most `wire.MAX_TEXT_BYTES` (256 KiB): a larger answer goes in parts (§5.3) or is refused
+    with `result too large` (connection open); an events bundle is cut by bytes (§6.1);
   - request body at most `wire.MAX_TEXT_BYTES` (256 KiB), refused before it is read (413); a body needs
     `Content-Length` (411 without), `Transfer-Encoding: chunked` is refused (411); header lines and their total
     size limited as in the web stack; nesting at most
@@ -572,6 +580,98 @@ client.poll()                                                   # done(ok, error
   thread, `done` in the next `poll()`.
 
 
+### 5.3 Large results in parts (TW-P147, R75)
+
+A wire message is at most `wire.MAX_TEXT_BYTES` (256 KiB, §2). Many answers are larger at live size: the MH list,
+the User-DB overview, the BBS forward queue (`bbs.fwd_queue` 1.2 MB with 7000 entries), `routing.snapshot`.
+Before R75 such an answer went out as it was, the client could not read it and closed the connection. Since
+8470e313a it is refused (`result too large`, connection open). With this section it travels **in parts**: an
+answer of any size up to `result_max` reaches the client whole, and nothing breaks the connection. The pages of
+single queries (`mh.list` `next`, User-DB, slim routing) stay: they keep the GUI fast, the parts keep it working.
+
+**Capability, not a new protocol version** (§3: a new way and an optional field). The client announces it at
+`login` with `"caps": ["parts"]`; the core answers with `"caps": ["parts"]` and `"parts": {"part_bytes": 131072,
+"result_max": 16777216}` when it speaks it. Only a login that announced `parts` gets parts.
+
+**Which answers.** Every answer of the core that carries a result: `query` (job query and snapshot), the result of
+a `slow` or `async` query and of a command with a result in `job_done.result` (§5.1, §5.1a, §5.2). Not: `login`,
+`events` bundles (they are cut by bytes, §6.1), `ticket`, `logout`, `step_up`, errors.
+
+**The first answer.** When the wire form of the result (`wire.dumps(value)`, UTF-8) is at most `part_bytes`
+(128 KiB) nothing changes. Above it the core builds a **transfer** and answers in place of `value` (or of
+`job_done.result`):
+
+```
+<- {"ok": true, "transfer": {"id": "t7Qa...", "parts": 9, "bytes": 1153024, "sha256": "<hex>"},
+    "part": {"n": 0, "data": "<base64>"}, "version": 17}
+```
+
+- `id`: 128 bit random (base64url), valid only for this login (token) and this result.
+- `parts`: their count N; `bytes`: the length of the whole UTF-8 text; `sha256` over it.
+- Part `n` is the base64 (RFC 4648, no line breaks) of bytes `n*part_bytes .. (n+1)*part_bytes - 1` of the text.
+  Base64 keeps a part at a fixed size (128 KiB -> 171 KiB in the message), whatever the text holds.
+- Part 0 comes with the first answer. `version`, `secret`, `job_id` of the envelope stay as they were.
+- In `job_done` the event carries `"transfer": {...}` and no `result` and no part (an event bundle stays small);
+  the client fetches part 0 too.
+
+**The other parts: `POST /gui/v1/part`** (control connection, token as for `query`):
+
+```
+-> {"transfer": "t7Qa...", "n": 1}
+<- {"ok": true, "transfer": "t7Qa...", "n": 1, "of": 9, "data": "<base64>"}
+-> {"transfer": "t7Qa...", "cancel": true}
+<- {"ok": true}
+```
+
+- The client asks the parts in order, one request each, `n` from 1 (from 0 for a `job_done`) to N-1. A part may be
+  asked again (a lost answer): the same bytes. A part outside 0..N-1, a transfer of another login or one that is
+  gone: 404 `Gone` ("transfer gone") - the client asks the whole result again as a new request, never mixes parts
+  of two transfers (it checks `transfer` and `n` of each answer, and `bytes` and `sha256` at the end).
+- **Interleaving:** a part is an ordinary request. Between two parts the client sends its other queries and
+  commands; a large result never holds the control connection longer than one part. The event connection is not
+  touched.
+- **Time:** each part request has the request timeout of the client (`REQUEST_TIMEOUT_S`), not the whole transfer.
+  The core drops a transfer `part_idle_s` (30 s) after its last request, and in any case `part_max_s` (600 s) after
+  it was built.
+- **Rights:** the result is built and redacted (`leaks.redact_result`, §8 `secret_read`) once, with the rights at
+  the time of the request, as before. Before each part the core checks again that the login is valid and that its
+  role still covers the name (as for `job_done`, SECURITY>CORE-48); else the transfer is dropped and the part
+  answers 404 `Gone`. A `secret` transfer is marked `"secret": true` in each part answer; the client handles it as a
+  `secret` answer (no cache, no log, masked).
+- **End of a transfer:** the last part fetched, `cancel`, logout, end of the login (any `ended` reason, §6.1),
+  closed control connection, "remote off", `part_idle_s`, `part_max_s`. The core then frees its bytes at once and
+  sends nothing more of it: the core never pushes parts, the client pulls.
+- **Reconnect:** a new login has no transfers of the old one; the client asks again (an open `query_async` ends with
+  `done(False, 'no connection to the core')` as before, §5.1a).
+
+**Limits.**
+- `result_max`: the largest result in parts, setting `web.gui.result_max` (bytes, default 16 MiB, clamp 256 KiB ..
+  64 MiB). Above it, or above `part_bytes` for a login without `parts`: `JobFailed` "<name>: result too large
+  (<n> bytes, at most <max>)": a synchronous query gets the error answer of §7, a `job_done` comes `ok: false` with
+  that text. The connection stays. One WARNING per minute and name with way, name
+  and size, never content (`size_guard.note`).
+- For a login without `parts` the text says why: "<name>: result too large for this client (<n> bytes, at most
+  262144; a newer PoPT GUI fetches it in parts)".
+- Core memory: open transfers per login at most `TRANSFERS_PER_LOGIN` 4 and `result_max` x 2 bytes together; for
+  all logins together `TRANSFER_BYTES_MAX` 64 MiB. A new transfer beyond that: `JobFailed` "<name>: busy, too many
+  large results open" (429), nothing is dropped of the others.
+- Client memory: the client takes a transfer only up to its own limit (default the `result_max` of the login answer,
+  at most 64 MiB) and keeps at most 2 assemblies open at once (more wait); above: it cancels the transfer, the call
+  gets `JobFailed` 'result too large'. Parts are joined into one buffer of the announced length; a part of other
+  length or a wrong `sha256` ends the transfer with `JobFailed` 'transfer broken'.
+- The text is read with `wire.loads(text, limit=result_max)`; the depth limit (`MAX_DEPTH`) holds as for every
+  message.
+
+**Older and newer sides.**
+- Older client (no `caps`), new core: a result over 256 KiB answers `JobFailed` "... too large for this client ...",
+  connection open (since 8470e313a). A result up to 256 KiB as before.
+- New client, older core (no `caps` in the login answer): the client asks no parts; a too large answer of that core
+  comes as `JobFailed` (8470e313a) or, from a core before it, as an oversized body: the client reads it whole and
+  reports `JobFailed` 'result too large', the connection stays (§6.7).
+- Same PoPT version on both sides: parts.
+
+**Errors (§7):** new class `Gone` (404): transfer unknown, gone or of another login.
+
 ## 6. Events
 
 ### 6.1 `GET /gui/v1/events?seq=N&wait=S`
@@ -597,6 +697,10 @@ client.poll()                                                   # done(ok, error
   came in that time (Q10). **`job_done` and `resync` end the bundle at once** (GUI SOLL): with 200 ms round trip a
   button answers its command without the extra 250 ms.
 - `f` are the fields of `events.KINDS[kind]`, plain data in the wire form. A client ignores kinds it does not know.
+- **Bytes** (TW-P147-1, R75): the events of one answer are at most `size_guard.EVENTS_BYTES` (224 KiB); the rest
+  comes with the next request. One event over it alone is replaced: a `job_done` by `ok: false` with
+  `result too large`, any other by `resync` (`{"dropped": 1}`). A `job_done` with a large result carries `transfer`
+  instead (§5.3).
 - What reaches a client: `roles.KIND_ROLE` (allow-list by role), never `LOCAL_KINDS` over the net, `job_done` only of
   its own jobs, `snapshot_changed` only for snapshots that are not `local_only` and whose query role the client has
   (`events.Subscription._may_see_snapshot`, R66).
@@ -722,6 +826,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 | `TooLarge` | 413 | body over 256 KiB |
 | `Refused` | 403 | Origin header, host not on the list |
 | `Unavailable` | 503 | listener closing, "remote off", core shutting down |
+| `Gone` | 404 | `part`: the transfer is unknown, gone (end, timeout, rights) or of another login (§5.3); the client asks again |
+| `JobFailed` | (error answer) | `result too large` over `result_max` or for a client without `parts`; `busy, too many large results open` (429); the connection stays (§5.3) |
 
 - **Answers over the wire limit** (TW-P147-1, R75, 8470e313a; `core/ui_port/net/size_guard.py`): one wire message
   is at most `wire.MAX_TEXT_BYTES` (256 KiB), the client takes nothing larger. An answer to a query, a command, the
@@ -1014,6 +1120,21 @@ Roles and data:
 Run time:
 23. The GUI groups and the smoke test with the S3.3 test stand at 200 ms: no wait in the Tk thread above the limit
     of the S3.3 report.
+
+Large results (§5.3, R75; DEV-Core with the build, then DEV-Testwache):
+24. Live forms x1/x10/x20/x50 (`tw_bloat_p147`) of `mh.list`, `userdb.overview`, `bbs.fwd_queue`,
+    `bbs.fwd_q_state` and `routing.snapshot` over loopback with `NetClient`: the whole result arrives (equal to
+    the local answer), no message over 256 KiB, the client stays connected.
+25. Interleaving: while a transfer is fetched, another query and a command of the same client are answered between
+    two parts; the event connection keeps delivering.
+26. End: cancel, logout, end of the login, closed control connection, `part_idle_s`, `part_max_s` -> the next part
+    is 404 `Gone` and the core holds no bytes of it; a part of another login -> `Gone`.
+27. Rights: a role change between two parts -> `Gone`; a `secret` result: every part `secret`, no cache, no log.
+28. Limits: over `result_max` -> `result too large`, connection open, one log line with name and size; the clamp of
+    `web.gui.result_max`; transfers per login and in all; the client's own limit (cancel, `JobFailed`); a wrong
+    `sha256` or part length -> `transfer broken`.
+29. Old and new: a client without `caps` gets `too large for this client`; a new client at a core without `caps`
+    asks no parts; `job_done` with `transfer` (slow and async queries, commands with a result).
 
 ## 14. Answers
 
