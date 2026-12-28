@@ -69,6 +69,10 @@ With "Ask for the password again" on (default off, --web-step-up) the remote
 GUI asks for the password once more for "Show" and delicate commands; that
 holds 10 minutes per login, also for the admin's plain view. After that the
 values are masked again until the password is entered anew.
+When the admin's plain view becomes possible for a login, the audit says so
+once (secret_plain_session); it only means the transport allows plain, not
+that a value was shown. The system schema shows masked parts as a box
+"hidden".
 Very large answers: long lists (MH, paths) come in pages, the remote GUI
 loads them one after the other. If an answer is too large all the same, it
 reports "result too large" with the size; the connection stays.

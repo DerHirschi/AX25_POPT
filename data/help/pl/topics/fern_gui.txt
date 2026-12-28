@@ -57,11 +57,19 @@ Zdalnie tylko to, co zawęża dostęp (przełącznik wyłączony, niższy limit)
 --web-remote-system): dopiero wtedy zdalny admin może uruchamiać programy i
 używać plików i ścieżek tego komputera z prawami PoPT, także plików z
 hashami haseł i kluczami. Włączać tylko w razie potrzeby.
-Hasła i adresy zdalne GUI pokazuje zakryte (***). Admin odczytuje je
-przyciskiem „Pokaż”, najwyżej 30 razy na godzinę; każde pokazanie jest w
-audycie. Z włączonym „Ponownie pytać o hasło” (domyślnie wyłączone,
---web-step-up) zdalne GUI pyta wtedy i przy wrażliwych poleceniach jeszcze
-raz o hasło; obowiązuje 10 minut na logowanie.
+Hasła i adresy zdalne GUI pokazuje viewerowi i operatorowi zakryte (***).
+Admin widzi wszystko jak tu na komputerze, gdy połączenie ma TLS albo
+pochodzi z tego komputera (albo włączone jest „Sekrety bez TLS”); inaczej
+odczytuje wartość przyciskiem „Pokaż”, najwyżej 30 razy na godzinę, a każde
+pokazanie jest w audycie. Hashe haseł i klucze zostają zawsze ***. Z
+włączonym „Ponownie pytać o hasło” (domyślnie wyłączone, --web-step-up)
+zdalne GUI przy „Pokaż” i przy wrażliwych poleceniach pyta jeszcze raz o
+hasło; obowiązuje 10 minut na logowanie, także dla jawnego widoku admina.
+Potem wartości są znów zakryte, aż hasło zostanie podane ponownie. Gdy dla
+logowania jawny widok admina staje się możliwy, audyt zapisuje to raz
+(secret_plain_session); znaczy to tylko, że połączenie na to pozwala, nie że
+pokazano jakąś wartość. Zakryte części schemat systemu pokazuje jako ramkę
+„ukryte”.
 Każda rola zmienia zdalnie własne hasło starym hasłem; pozostałe logowania
 tego samego konta wtedy się kończą.
 Ten przełącznik nigdy nie zwalnia konsoli Linux przez admina PRP:

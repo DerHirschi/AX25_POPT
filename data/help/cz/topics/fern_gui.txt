@@ -53,11 +53,18 @@ to, co přístup zužuje (přepínač vypnout, mez snížit).
 --web-remote-system): teprve pak smí vzdálený admin spouštět programy a
 používat soubory a cesty tohoto počítače s právy PoPT, i soubory s hashi
 hesel a klíči. Zapínejte jen v případě potřeby.
-Hesla a adresy ukazuje vzdálené GUI skrytě (***). Admin je přečte tlačítkem
-„Zobrazit“, nejvýše 30× za hodinu; každé zobrazení je v auditu. Se zapnutým
-„Znovu vyžádat heslo“ (výchozí vypnuto, --web-step-up) se vzdálené GUI
-přitom i u citlivých příkazů zeptá na heslo znovu; platí 10 minut na
-přihlášení.
+Hesla a adresy ukazuje vzdálené GUI pro viewer a operator skrytě (***). Admin
+vidí vše jako zde na počítači, má-li spojení TLS nebo vede-li z tohoto
+počítače (nebo je-li zapnuto „Tajemství bez TLS“); jinak čte hodnotu
+tlačítkem „Zobrazit“, nejvýše 30× za hodinu, a každé zobrazení je v auditu.
+Hashe hesel a klíče zůstávají vždy ***. Se zapnutým „Znovu vyžádat heslo“
+(výchozí vypnuto, --web-step-up) se vzdálené GUI u „Zobrazit“ a u citlivých
+příkazů zeptá na heslo znovu; platí 10 minut na přihlášení, i pro čitelné
+zobrazení admina. Poté jsou hodnoty opět skryté, dokud se heslo nezadá znovu.
+Stane-li se čitelné zobrazení admina pro přihlášení možným, zapíše to audit
+jednou (secret_plain_session); znamená to jen, že spojení to dovoluje, ne že
+byla nějaká hodnota ukázána. Skryté části ukazuje schéma systému jako rámeček
+„skryto“.
 Každá role mění na dálku své heslo se starým heslem; ostatní přihlášení
 téhož účtu pak skončí.
 Tento přepínač nikdy neuvolní linuxovou konzoli přes PRP admin: zapíná

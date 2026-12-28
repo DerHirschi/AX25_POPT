@@ -62,11 +62,19 @@ um limite mais baixo).
 ficheiros e caminhos deste computador, com os direitos do PoPT, também
 ficheiros com hashes de palavras-passe e chaves. Ligar só quando for
 preciso.
-A GUI remota mostra palavras-passe e endereços ocultos (***). Um admin lê-os
-com «Mostrar», no máximo 30 vezes por hora; cada vez fica na auditoria. Com
-«Pedir de novo a palavra-passe» ligado (desligado por omissão,
---web-step-up) a GUI remota pede aí e em comandos delicados a palavra-passe
-outra vez; vale 10 minutos por sessão.
+A GUI remota mostra palavras-passe e endereços ocultos (***) a viewer e
+operator. Um admin vê tudo como aqui no computador, se a ligação tem TLS ou
+vem deste computador (ou se «Segredos sem TLS» está ligado); senão lê um
+valor com «Mostrar», no máximo 30 vezes por hora, e cada vez fica na
+auditoria. Hashes de palavras-passe e chaves ficam sempre ***. Com «Pedir de
+novo a palavra-passe» ligado (desligado por omissão, --web-step-up) a GUI
+remota pede a palavra-passe outra vez em «Mostrar» e em comandos delicados;
+vale 10 minutos por sessão, também para a vista legível do admin. Depois os
+valores ficam de novo ocultos até a palavra-passe ser dada outra vez. Quando
+a vista legível do admin se torna possível numa sessão, a auditoria regista-o
+uma vez (secret_plain_session); quer só dizer que a ligação o permite, não
+que um valor foi mostrado. O esquema do sistema mostra as partes ocultas como
+caixa «oculto».
 Cada papel muda à distância a própria palavra-passe com a antiga; as outras
 sessões da mesma conta terminam então.
 Este interruptor nunca liberta a consola Linux via admin PRP: ela só se

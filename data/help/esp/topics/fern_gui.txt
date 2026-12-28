@@ -61,11 +61,19 @@ límite más bajo).
 --web-remote-system): solo entonces un admin remoto puede iniciar programas
 y usar archivos y rutas de este ordenador, con los derechos de PoPT, también
 archivos con hashes de contraseñas y claves. Activar solo si hace falta.
-La GUI remota muestra contraseñas y direcciones ocultas (***). Un admin las
-lee con «Mostrar», como mucho 30 veces por hora; cada vez queda en la
-auditoría. Con «Pedir de nuevo la contraseña» encendido (apagado de fábrica,
---web-step-up) la GUI remota pide ahí y en órdenes delicadas la contraseña
-otra vez; vale 10 minutos por sesión.
+La GUI remota muestra contraseñas y direcciones ocultas (***) a viewer y
+operator. Un admin ve todo como aquí en el ordenador si la conexión tiene TLS
+o viene de este ordenador (o si «Secretos sin TLS» está encendido); si no,
+lee un valor con «Mostrar», como mucho 30 veces por hora, y cada vez queda en
+la auditoría. Los hashes de contraseñas y las claves quedan siempre ***. Con
+«Pedir de nuevo la contraseña» encendido (apagado de fábrica, --web-step-up)
+la GUI remota pide la contraseña otra vez en «Mostrar» y en órdenes
+delicadas; vale 10 minutos por sesión, también para la vista en claro del
+admin. Después los valores vuelven a estar ocultos hasta que se dé de nuevo
+la contraseña. Cuando la vista en claro del admin se hace posible en una
+sesión, la auditoría lo anota una vez (secret_plain_session); solo significa
+que la conexión lo permite, no que se mostrara un valor. El esquema del
+sistema muestra las partes ocultas como recuadro «oculto».
 Cada rol cambia en remoto su propia contraseña con la antigua; las otras
 sesiones de la misma cuenta terminan entonces.
 Este interruptor nunca libera la consola Linux por admin PRP: solo se

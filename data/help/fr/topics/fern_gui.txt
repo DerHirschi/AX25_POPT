@@ -66,12 +66,20 @@ défaut, --web-remote-system) : seulement alors un admin à distance peut
 lancer des programmes et utiliser les fichiers et chemins de cet ordinateur,
 avec les droits de PoPT, y compris les fichiers avec des hachages de mots de
 passe et des clés. À activer seulement si nécessaire.
-La GUI à distance affiche les mots de passe et adresses masqués (***). Un
-admin les lit avec « Afficher », au plus 30 fois par heure ; chaque
-affichage est dans l’audit. Avec « Redemander le mot de passe » activé
-(désactivé par défaut, --web-step-up), la GUI à distance redemande alors le
-mot de passe, ainsi que pour les commandes délicates ; valable 10 minutes
-par connexion.
+La GUI à distance affiche les mots de passe et adresses masqués (***) pour
+viewer et operator. Un admin voit tout comme ici sur l’ordinateur si la
+connexion a TLS ou vient de cet ordinateur (ou si « Secrets sans TLS » est
+activé) ; sinon il lit une valeur avec « Afficher », au plus 30 fois par
+heure, et chaque affichage est dans l’audit. Les hachages de mots de passe et
+les clés restent toujours ***. Avec « Redemander le mot de passe » activé
+(désactivé par défaut, --web-step-up), la GUI à distance redemande le mot de
+passe pour « Afficher » et les commandes délicates ; valable 10 minutes par
+connexion, aussi pour la vue en clair de l’admin. Ensuite les valeurs sont de
+nouveau masquées jusqu’à la nouvelle saisie du mot de passe. Quand la vue en
+clair de l’admin devient possible pour une connexion, l’audit le note une
+fois (secret_plain_session) ; cela veut seulement dire que la connexion le
+permet, pas qu’une valeur a été montrée. Le schéma du système montre les
+parties masquées comme une case « masqué ».
 Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
 autres connexions du même compte se terminent alors.
 Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle

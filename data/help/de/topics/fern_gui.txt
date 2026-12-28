@@ -72,6 +72,10 @@ Ist „Passwort erneut abfragen“ an (ab Werk aus, --web-step-up), fragt die
 Fern-GUI beim Anzeigen und bei heiklen Befehlen das Passwort noch einmal;
 das gilt 10 Minuten je Anmeldung, auch für die Klartext-Ansicht des admin.
 Danach sind die Werte wieder verdeckt, bis man das Passwort neu eingibt.
+Wird für eine Anmeldung die Klartext-Ansicht des admin möglich, steht das
+einmal im Audit (secret_plain_session); das heißt nur, dass der Weg Klartext
+erlaubt, nicht, dass ein Wert gezeigt wurde. Verdeckte Teile zeigt das
+System-Schema als Kasten „verborgen“.
 Sehr große Antworten: Lange Listen (MH, Pfade) kommen seitenweise, die
 Fern-GUI lädt die Seiten nacheinander. Ist eine Antwort trotzdem zu groß,
 meldet sie „result too large“ mit der Größe; die Verbindung bleibt.
