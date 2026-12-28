@@ -1017,7 +1017,16 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       allowed with step-up `switch`, the notice `remote_listener` ("opens a listener", the keys) and an audit line
       `gui remote_listener` with the keys, never a value; narrowing is free; core_only stay only
       `gui.remote_system` on, `gui.step_up` off and `gui.secrets_plain` either way (`gui_change`); a TLS file of any
-      listener needs `gui.remote_system`; accounts (`userdb.sysweb_access_set`,
+      listener needs `gui.remote_system`. Old and new are compared as the core runs them (normalized: a key left
+      out is its default, SECURITY>CORE-131 MUSS 1). `cfg.set` of `routing` the same way (`net_admin.routing_widened`,
+      step-up `switch` and notice, SECURITY>CORE-126/-129/-131): `routing.ip` per SERVER_NETROM_IP.md; outside it
+      the node on, `node_call`/`alias`/`cli_rights` changed, `params.autoipr` changed, a link or local link new or
+      changed beyond its `info` or switching it off, a bridge export on, a `check.blocked` lock removed or a check
+      switch changed, `auto` on/`unknown` on/a lock off/`max_links` up/`max_km` wider (0 = none)/a port's mode up,
+      an `axip_share.allow` address added or a share switch changed, a `stability.trusted` call added or the mode
+      lower, `debug.frames` on/`anonymize` off/a category or frame call added; free: `beacon`, `flap_damp`,
+      `route_quality`, the other params and limits; any key not classed counts as wider
+      (tests/test_routing_failclosed_core162). Accounts (`userdb.sysweb_access_set`,
       `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
       in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).
     - `cfg.set`/`set_many` (SECURITY>CORE-72): a field of `cfg/schema.LOCAL_FIELDS` the client changes (any depth,

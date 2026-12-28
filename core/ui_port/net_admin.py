@@ -512,7 +512,7 @@ def _servers_wider(a, b) -> list:
     return out
 
 
-def routing_widened(old, new) -> list:
+def _ip_widened(old, new) -> list:
     """ SECURITY>CORE-126 SOLL 1 / CORE-129 SOLL 1 (N172): what a routing area new opens on the NET/ROM IP
     (SERVER_NETROM_IP.md) beyond old, fail-closed per key of routing.ip:
       servers       on, its way over IP over AX.25 on (ip_config.ax25_way), the port of a server that is on
@@ -560,6 +560,193 @@ def routing_widened(old, new) -> list:
             continue
         else:                               # ROUTING_IP_ANY and every key not known here (fail-closed)
             out.append(f'ip.{key}')
+    return out
+
+
+# SECURITY>CORE-131 SOLL (KOORDINATION>CORE-162 3): the rest of the routing area from the net, fail-closed as ip and
+# web - compared normalized (config.normalize_routing_cfg: a key left out is its default); every key of
+# getNew_routing_cfg is classed below, a test holds them; an unknown key that changes counts as wider
+ROUTING_HARMLESS = ('version', 'params_rev', 'migrated_from', 'beacon', 'flap_damp', 'route_quality')
+ROUTING_ANY = ('node_call', 'alias', 'cli_rights')     # any change: who the node is, which CLI rights merge
+ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check', 'auto', 'axip_share', 'stability',
+                 'debug')
+ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
+LINK_NARROW = ('enabled', 'info')       # a link changed only in these (off, its text) opens nothing
+AUTO_UP = ('max_links',)                # higher: more automatic links
+AUTO_ON = ('enabled', 'unknown')        # on: links to more stations
+AUTO_OFF = ('lock_export', 'lock_transit')      # off: a lock gone
+AUTO_HARMLESS = ('idle_min', 'ctext_hold')
+CHECK_HARMLESS = ('links',)             # which links are checked; the check's limits are timing (CHECK_LIMITS)
+STABILITY_MODE_RANK = {'off': 0, 'observe': 1, 'active': 2}     # lower: less protection
+DEBUG_ON = ('frames',)
+DEBUG_OFF = ('anonymize',)              # off: calls in the debug log in clear (privacy)
+DEBUG_LISTS = ('categories', 'frame_calls')     # an entry added: more is logged
+DEBUG_HARMLESS = ('log_mb', 'log_files', 'status_min')
+
+
+def _rnorm(value) -> dict:
+    from core.routing.config import normalize_routing_cfg
+    out = normalize_routing_cfg(value if isinstance(value, dict) else {})
+    out.setdefault('cli_rights', 0)         # an empty area comes back as getNew_routing_cfg (without it)
+    return out
+
+
+def _added(a, b) -> bool:
+    import json
+
+    def keys(v):
+        return {json.dumps(e, sort_keys=True, default=str) for e in v} if isinstance(v, (list, tuple)) else set()
+    return bool(keys(b) - keys(a))
+
+
+def _link_changes(key, a, b, ident) -> list:
+    """ links / local: an entry new, or changed beyond LINK_NARROW (enabled only off) - wider; removed: free """
+    old = {ident(e): e for e in a if isinstance(e, dict)} if isinstance(a, list) else {}
+    out = []
+    for e in b if isinstance(b, list) else ():
+        if not isinstance(e, dict):
+            continue
+        k = ident(e)
+        before = old.get(k)
+        if before is None:
+            out.append(f'{key}.{k[0] if isinstance(k, tuple) else k}')
+            continue
+        moved = {f for f in set(before) | set(e) if before.get(f) != e.get(f)}
+        if moved - set(LINK_NARROW) or (e.get('enabled') is True and before.get('enabled') is not True):
+            out.append(f'{key}.{k[0] if isinstance(k, tuple) else k}')
+    return out
+
+
+def _switches(sub, a, b, on=(), off=(), any_change=()) -> list:
+    out = []
+    for f in on:
+        if b.get(f) is True and a.get(f) is not True:
+            out.append(f'{sub}.{f}')
+    for f in off:
+        if a.get(f) is True and b.get(f) is not True:
+            out.append(f'{sub}.{f}')
+    for f in any_change:
+        if a.get(f) != b.get(f):
+            out.append(f'{sub}.{f}')
+    return out
+
+
+def _sub_rest(sub, a, b, known) -> list:
+    """ fail-closed: a key of the sub-area no rule knows that changes """
+    return [f'{sub}.{f}' for f in sorted(set(a) | set(b), key=str) if f not in known and a.get(f) != b.get(f)]
+
+
+def _auto_wider(a, b) -> list:
+    from core.routing.config import AUTO_LIMITS
+    out = _switches('auto', a, b, on=AUTO_ON, off=AUTO_OFF)
+    for f in AUTO_UP:
+        if (_num(b.get(f)) or 0) > (_num(a.get(f)) or 0):
+            out.append(f'auto.{f}')
+    ka, kb = _num(a.get('max_km')) or 0, _num(b.get('max_km')) or 0
+    if ka != kb and (kb == 0 or (ka and kb > ka)):           # 0 = no distance limit
+        out.append('auto.max_km')
+    pa = {str(k): _num(v) or 0 for k, v in (a.get('ports') or {}).items()}
+    pb = {str(k): _num(v) or 0 for k, v in (b.get('ports') or {}).items()}
+    out += [f'auto.ports.{k}' for k in sorted(pb, key=str) if pb[k] > pa.get(k, 0)]
+    known = set(AUTO_ON + AUTO_OFF + AUTO_UP + AUTO_HARMLESS + ('max_km', 'ports')) | (set(AUTO_LIMITS) - {'max_km'})
+    return out + _sub_rest('auto', a, b, known)
+
+
+def _check_wider(a, b) -> list:
+    from core.routing.config import CHECK_LIMITS, CHECK_SWITCHES
+    out = []
+    def pairs(v):
+        return {tuple(p) for p in v if isinstance(p, (list, tuple))} if isinstance(v, list) else set()
+    if pairs(a.get('blocked')) - pairs(b.get('blocked')):
+        out.append('check.blocked')                     # a lock removed
+    out += _switches('check', a, b, any_change=tuple(CHECK_SWITCHES))  # what the check does or lets through
+    return out + _sub_rest('check', a, b, set(CHECK_LIMITS) | set(CHECK_SWITCHES) | set(CHECK_HARMLESS) | {'blocked'})
+
+
+def _axip_share_wider(a, b) -> list:
+    from core.routing.config import AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES
+    out = ['axip_share.allow'] if _added(a.get('allow'), b.get('allow')) else []
+    out += _switches('axip_share', a, b, any_change=tuple(AXIP_SHARE_SWITCHES))
+    return out + _sub_rest('axip_share', a, b, set(AXIP_SHARE_LIMITS) | set(AXIP_SHARE_SWITCHES) | {'allow'})
+
+
+def _stability_wider(a, b) -> list:
+    from core.routing.config import STABILITY_LIMITS
+    out = ['stability.trusted'] if _added(a.get('trusted'), b.get('trusted')) else []
+    rank = STABILITY_MODE_RANK
+    if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
+        out.append('stability.mode')
+    return out + _sub_rest('stability', a, b, set(STABILITY_LIMITS) | {'trusted', 'mode'})
+
+
+def _debug_wider(a, b) -> list:
+    out = _switches('debug', a, b, on=DEBUG_ON, off=DEBUG_OFF)
+    out += [f'debug.{f}' for f in DEBUG_LISTS if _added(a.get(f), b.get(f))]
+    return out + _sub_rest('debug', a, b, set(DEBUG_ON + DEBUG_OFF + DEBUG_LISTS + DEBUG_HARMLESS))
+
+
+def _bridge_wider(a, b) -> list:
+    out = []
+    for src in sorted(b if isinstance(b, dict) else {}, key=str):
+        tb = b[src] if isinstance(b[src], dict) else {}
+        ta = a.get(src) if isinstance(a.get(src), dict) else {}
+        out += [f'bridge.{src}.{dst}' for dst in sorted(tb, key=str) if tb[dst] is True and ta.get(dst) is not True]
+    return out
+
+
+def routing_widened(old, new) -> list:
+    """ N172 / SECURITY>CORE-131: what a routing area new opens beyond old, compared as the core will run it
+    (normalized; a key left out is its default). routing.ip: _ip_widened. The rest:
+      enabled             on
+      node_call, alias, cli_rights   any change
+      params              autoipr any change (timing and sizes harmless)
+      links, local        an entry new, or changed beyond its text or switching it off
+      bridge              an export on
+      check               a lock (blocked) removed, any switch changed
+      auto                enabled / unknown on, a lock off, max_links up, max_km wider (0 = none), a port's mode up
+      axip_share          an allowed address added, any switch changed
+      stability           a trusted call added, the mode lower
+      debug               frames on, anonymize off, a category or frame call added
+      beacon, flap_damp, route_quality, version   harmless
+      any other key       any change
+    ['ip.kernel', 'links.MD2XXX', 'auto.ports.1', ...] """
+    out = _ip_widened(old, new)
+    raw_a = old if isinstance(old, dict) else {}
+    raw_b = new if isinstance(new, dict) else {}
+    try:
+        a, b = _rnorm(raw_a), _rnorm(raw_b)
+    except Exception:       # noqa: BLE001  not normalizable: never unchecked - the whole area counts as wider
+        return out + ['routing']
+    for key in set(raw_a) | set(raw_b):
+        if key not in a and key not in b:
+            a[key], b[key] = raw_a.get(key), raw_b.get(key)
+    for key in sorted(set(a) | set(b), key=str):
+        x, y = a.get(key), b.get(key)
+        if key == 'ip' or x == y or key in ROUTING_HARMLESS:
+            continue
+        xd, yd = (x if isinstance(x, dict) else {}), (y if isinstance(y, dict) else {})
+        if key == 'enabled':
+            out += ['enabled'] if y is True and x is not True else []
+        elif key == 'params':
+            out += _switches('params', xd, yd, any_change=ROUTING_PARAMS_ANY)
+        elif key == 'links':
+            out += _link_changes('links', x, y, lambda e: (e.get('call'), e.get('port_id')))
+        elif key == 'local':
+            out += _link_changes('local', x, y, lambda e: e.get('call'))
+        elif key == 'bridge':
+            out += _bridge_wider(xd, yd)
+        elif key == 'check':
+            out += _check_wider(xd, yd)
+        elif key == 'auto':
+            out += _auto_wider(xd, yd)
+        elif key == 'axip_share':
+            out += _axip_share_wider(xd, yd)
+        elif key == 'stability':
+            out += _stability_wider(xd, yd)
+        elif key == 'debug':
+            out += _debug_wider(xd, yd)
+        else:                               # ROUTING_ANY and every key not known here (fail-closed)
+            out.append(key)
     return out
 
 

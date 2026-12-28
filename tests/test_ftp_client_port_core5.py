@@ -271,7 +271,7 @@ class RoutingIpFailClosed(unittest.TestCase):
         for hit in ('ip.no_ip_links', 'ip.ports.1.ip', 'ip.allowed_nets', 'ip.limits.netrom_queue', 'ip.my_ip'):
             self.assertIn(hit, widened)
         narrow = {'ip': {}}                                         # the defaults stored, then the defaults sent
-        self.assertEqual(na.routing_widened(narrow, {'enabled': True}), [])
+        self.assertEqual(na.routing_widened(narrow, {'enabled': False}), [])
 
     def test_step_up_from_the_net(self):
         from types import SimpleNamespace
