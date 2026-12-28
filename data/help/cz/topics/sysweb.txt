@@ -1,7 +1,7 @@
 # PoPT CLI help (sysweb, cz) - lines <= 79 chars, see data/help/README.txt
 @short Systémový web: přihlášení sysopa v prohlížeči
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Systémový web ukazuje sysopovi stav stanice v prohlížeči (jen ke čtení).
+Systémový web ukazuje sysopovi stav stanice v prohlížeči.
 Ve výchozím stavu je vypnutý a běží jen na počítači stanice
 (Nastavení › Web › Systémový web, výchozí http://127.0.0.1:10082/).
 Přístup se nastavuje jen u programu: databáze uživatelů, základní značka
@@ -14,5 +14,8 @@ i heslo). Nikdy přes rádio, Telnet ani web.
 Přihlášení značkou a tímto heslem. Nové heslo nebo nová role ukončí běžící
 relace. Když je dálkové ovládání zamčené, systémový web odmítne každé
 přihlášení sysopa.
+S volbou "Povolit akce" (výchozí vypnuto, jen zde u programu) umí také
+akce a nastavení, která přístup jen zpřísní (admin, někdy znovu heslo).
+Podrobnosti: anglická nebo německá nápověda.
 Uživatelé schránky používají web BBS: tam se zaregistrují a pak zde potvrdí
 kód příkazem WEBCODE <code>.

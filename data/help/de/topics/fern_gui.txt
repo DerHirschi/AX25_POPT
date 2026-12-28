@@ -79,6 +79,9 @@ System-Schema als Kasten „verborgen“.
 Sehr große Antworten: Lange Listen (MH, Pfade) kommen seitenweise, die
 Fern-GUI lädt die Seiten nacheinander. Ist eine Antwort trotzdem zu groß,
 meldet sie „result too large“ mit der Größe; die Verbindung bleibt.
+Die Grenze ist web.gui.result_max (nur in der Konfigurationsdatei): ab Werk
+16 MiB, erlaubt 256 KiB bis 64 MiB. Ein größerer Wert gilt als 64 MiB, ein
+kleinerer als 16 MiB. Sie gilt ab dem nächsten Start des Fern-GUI-Zugangs.
 Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
 anderen Anmeldungen desselben Kontos enden dann.
 Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie

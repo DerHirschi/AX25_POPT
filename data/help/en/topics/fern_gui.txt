@@ -76,6 +76,9 @@ that a value was shown. The system schema shows masked parts as a box
 Very large answers: long lists (MH, paths) come in pages, the remote GUI
 loads them one after the other. If an answer is too large all the same, it
 reports "result too large" with the size; the connection stays.
+The limit is web.gui.result_max (only in the config file): default 16 MiB,
+allowed 256 KiB to 64 MiB. A larger value counts as 64 MiB, a smaller one
+as 16 MiB. It applies from the next start of the remote GUI access.
 Every role changes its own password from afar with the old password; the
 other logins of the same account end then.
 This switch never releases the Linux console over PRP admin: it is

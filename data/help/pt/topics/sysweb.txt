@@ -1,8 +1,8 @@
 # PoPT CLI help (sysweb, pt) - lines <= 79 chars, see data/help/README.txt
 @short Web do sistema: login do sysop no navegador
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-A web do sistema mostra ao sysop o estado da estação no navegador (só
-leitura). Está desligada por omissão e corre só no computador da estação
+A web do sistema mostra ao sysop o estado da estação no navegador.
+Está desligada por omissão e corre só no computador da estação
 (Configurações › Web › Web do sistema, por omissão http://127.0.0.1:10082/).
 Acesso só no programa: base de dados de utilizadores, indicativo base do sysop,
 separador "Direitos Remotos", moldura "Sysop: GUI remota e web do sistema"
@@ -14,5 +14,8 @@ e senha). Nunca por rádio, Telnet ou web.
 O login faz-se com o indicativo e esta senha. Uma nova senha ou um novo
 papel termina as sessões em curso. Enquanto o controlo remoto estiver
 bloqueado, a web do sistema recusa qualquer login de sysop.
+Com "Permitir ações" (desligado por omissão, só aqui no programa) permite
+também ações e configurações que só restringem o acesso (admin, às vezes
+de novo a palavra-passe). Detalhes: a ajuda em inglês ou alemão.
 Os utilizadores da caixa de correio usam a web da BBS: registam-se lá e
 depois confirmam aqui o código com WEBCODE <código>.

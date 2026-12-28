@@ -1,8 +1,8 @@
 # PoPT CLI help (sysweb, nl) - lines <= 79 chars, see data/help/README.txt
 @short Systeem-web: sysop-login in de browser
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Het systeem-web toont de sysop de toestand van het station in de browser
-(alleen lezen). Het staat standaard uit en draait alleen op de computer
+Het systeem-web toont de sysop de toestand van het station in de browser.
+Het staat standaard uit en draait alleen op de computer
 van het station (Instellingen › Web › System web, standaard
 http://127.0.0.1:10082/).
 Toegang alleen in het programma: gebruikersdatabase, basisroepnaam van de
@@ -15,5 +15,8 @@ rol en wachtwoord). Nooit via radio, Telnet of web.
 Inloggen met roepnaam en dit wachtwoord. Een nieuw wachtwoord of een nieuwe
 rol beëindigt lopende sessies. Zolang de afstandsbediening geblokkeerd is,
 weigert het systeem-web elke sysop-login.
+Met "Acties toestaan" (standaard uit, alleen hier aan het programma) kan
+het ook acties uitvoeren en instellingen alleen strenger maken (admin,
+soms opnieuw het wachtwoord). Details: de Engelse of Duitse hulp.
 Gebruikers van de mailbox gebruiken het BBS-web: daar registreren, dan de
 code hier bevestigen met WEBCODE <code>.

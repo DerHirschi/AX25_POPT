@@ -1,7 +1,7 @@
 # PoPT CLI help (sysweb, pl) - lines <= 79 chars, see data/help/README.txt
 @short Web systemowy: logowanie sysopa w przeglądarce
 @see WEBUSER, WEBCODE, SYS, FERN_GUI
-Web systemowy pokazuje sysopowi stan stacji w przeglądarce (tylko odczyt).
+Web systemowy pokazuje sysopowi stan stacji w przeglądarce.
 Domyślnie jest wyłączony i działa tylko na komputerze stacji
 (Ustawienia › Web › Web systemowy, domyślnie http://127.0.0.1:10082/).
 Dostęp ustawia się tylko przy programie: baza użytkowników, znak bazowy sysopa,
@@ -14,5 +14,8 @@ i hasło). Nigdy przez radio, Telnet ani web.
 Logowanie znakiem i tym hasłem. Nowe hasło lub nowa rola kończy trwające
 sesje. Gdy zdalne sterowanie jest zablokowane, web systemowy odrzuca każde
 logowanie sysopa.
+Z opcją "Zezwól na akcje" (domyślnie wyłączona, tylko tu przy programie)
+pozwala też na akcje i ustawienia, które tylko zawężają dostęp (admin,
+czasem ponownie hasło). Szczegóły: pomoc angielska lub niemiecka.
 Użytkownicy skrzynki korzystają z webu BBS: tam się rejestrują, a potem
 potwierdzają tutaj kod poleceniem WEBCODE <code>.
