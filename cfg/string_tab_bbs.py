@@ -2507,7 +2507,7 @@ _TR_BBS = {
                             'Distribuzioni bollettini per il web e i client di posta',
                             'Рассылки бюллетеней для веба и почтовых клиентов',
                             'Розсилки бюлетенів для вебу та поштових клієнтів',
-                            'Distribuciones de boletines para la web y los clientes de correo'),
+                            'Distribuciones de boletines (web y correo)'),
     'bbs_tip_web_bl_dist': (
         'Verdelers waarin gebruikers via het web en mailclients (SMTP, NNTP) bulletins mogen schrijven (bijv. DEU EU). '
         'Leeg: geen bulletins vanaf het web. De lokale verdelers zijn voor mailclients altijd toegestaan.',
