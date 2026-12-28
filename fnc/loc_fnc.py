@@ -244,3 +244,35 @@ def coordinates_to_locator(latitude, longitude):
         qth_locator += chr(lat_ext_sq + ASCII_0)
 
     return qth_locator
+
+
+COMPASS_8 = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
+
+
+def locator_bearing(loc_from, loc_to):
+    """ P159 (MAP): initial great-circle bearing from loc_from to loc_to in degrees 0..359.9, None when one of
+    the two is no valid locator or both are the same cell. Never raises. """
+    try:
+        if not (is_valid_locator(loc_from) and is_valid_locator(loc_to)):
+            return None
+        lat1, lon1 = locator_to_coordinates(clean_locator(loc_from))
+        lat2, lon2 = locator_to_coordinates(clean_locator(loc_to))
+        if (lat1, lon1) == (lat2, lon2):
+            return None
+        phi1, phi2 = math.radians(lat1), math.radians(lat2)
+        dlon = math.radians(lon2 - lon1)
+        x = math.sin(dlon) * math.cos(phi2)
+        y = math.cos(phi1) * math.sin(phi2) - math.sin(phi1) * math.cos(phi2) * math.cos(dlon)
+        return round(math.degrees(math.atan2(x, y)) % 360.0, 1)
+    except (TypeError, ValueError):
+        return None
+
+
+def compass_point(degrees) -> str:
+    """ one of the 8 compass points (N NE E SE S SW W NW) for a bearing in degrees, '' for None """
+    if degrees is None:
+        return ''
+    try:
+        return COMPASS_8[int(((float(degrees) % 360.0) + 22.5) // 45.0) % 8]
+    except (TypeError, ValueError):
+        return ''
