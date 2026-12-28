@@ -10,6 +10,7 @@ client and of the two radio ways.
 Addresses 10.0.0.x / 172.16.x / RFC 5737, ports from 10093.
 """
 import cli  # noqa: F401
+import copy
 import os
 import tempfile
 import unittest
@@ -197,6 +198,73 @@ class FromTheNet(unittest.TestCase):
         from core.ui_port import net_admin as na
         self.assertEqual(na.routing_widened(self.routing(on=False), self.routing(ax25=True)),
                          ['ip.servers.ftp.on', 'ip.servers.ftp.ax25'])
+
+
+class RoutingIpFailClosed(unittest.TestCase):
+    """ SECURITY>CORE-129 SOLL 1: every key of routing.ip classed, an unknown one counts as wider """
+    @staticmethod
+    def base():
+        from core.routing.ip.ip_config import getNew_ip_cfg
+        ip = getNew_ip_cfg()
+        ip.update(my_ip='10.0.0.1', my_bits=24, ports={1: {'ip': False, 'arp': False}}, no_ip_links=['MD6XXX'],
+                  routes=[{'dest': '10.0.0.0', 'bits': 24, 'iface': 'NETROM', 'gateway': '', 'metric': 0,
+                           'dynamic': False}],
+                  arp=[{'ip': '10.0.0.7', 'iface': 'NETROM', 'call': 'MD7XXX', 'digis': [], 'mode': 0,
+                        'publish': False}])
+        return {'ip': ip}
+
+    def widened(self, change):
+        from core.ui_port import net_admin as na
+        old = self.base()
+        new = copy.deepcopy(old)
+        change(new['ip'])
+        return na.routing_widened(old, new), na.routing_widened(new, old)
+
+    def test_every_ip_key_is_classed(self):
+        from core.routing.ip.ip_config import getNew_ip_cfg
+        from core.ui_port import net_admin as na
+        known = set(na.ROUTING_IP_HARMLESS) | set(na.ROUTING_IP_ANY) | set(na.ROUTING_IP_RULES)
+        self.assertEqual(sorted(set(getNew_ip_cfg()) - known), [])
+
+    def test_wider_and_back(self):
+        cases = (
+            ('port ip on', lambda ip: ip['ports'][1].update(ip=True), ['ip.ports.1.ip'], []),
+            ('port entry gone = default on', lambda ip: ip.update(ports={}), ['ip.ports.1.ip', 'ip.ports.1.arp'],
+             []),
+            ('link open for IP', lambda ip: ip.update(no_ip_links=[]), ['ip.no_ip_links'], []),
+            ('limit up', lambda ip: ip['limits'].update(netrom_queue=500), ['ip.limits.netrom_queue'], []),
+            ('own address', lambda ip: ip.update(my_ip='10.0.0.2'), ['ip.my_ip'], ['ip.my_ip']),
+            ('own net', lambda ip: ip.update(my_bits=16), ['ip.my_bits'], ['ip.my_bits']),
+            ('route added', lambda ip: ip['routes'].append(dict(ip['routes'][0], dest='172.16.0.0', bits=12)),
+             ['ip.routes'], []),
+            ('route changed', lambda ip: ip['routes'][0].update(gateway='10.0.0.9'), ['ip.routes'], ['ip.routes']),
+            ('arp added', lambda ip: ip['arp'].append(dict(ip['arp'][0], ip='10.0.0.8')), ['ip.arp'], []),
+            ('unknown key', lambda ip: ip.update(future_switch=True), ['ip.future_switch'], []),
+        )
+        for name, change, there, back in cases:
+            with self.subTest(name):
+                self.assertEqual(self.widened(change), (there, back))
+
+    def test_unchanged_and_int_or_text_port_keys(self):
+        from core.ui_port import net_admin as na
+        old = self.base()
+        wire = copy.deepcopy(old)
+        wire['ip']['ports'] = {'1': {'ip': False, 'arp': False}}     # a dict key over the wire is text
+        self.assertEqual(na.routing_widened(old, wire), [])
+        self.assertEqual(na.routing_widened(old, copy.deepcopy(old)), [])
+        self.assertEqual(na.routing_widened(old, {'enabled': True}), [])         # ip left out: kept
+        self.assertEqual(na.routing_widened(old, {'ip': 'x'}), ['ip'])
+
+    def test_step_up_from_the_net(self):
+        from types import SimpleNamespace
+        from core.ui_port import net_admin as na
+        from core.ui_port.commands import COMMANDS
+        old = self.base()
+        new = copy.deepcopy(old)
+        new['ip']['no_ip_links'] = []
+        with mock.patch.object(na, '_stored', lambda area: old):
+            self.assertEqual(na.step_up_need(COMMANDS['cfg.set'], {'area': 'routing', 'value': new},
+                                             SimpleNamespace(account='MD5ADM', id=7)), 'switch')
 
 
 class Router(unittest.TestCase):

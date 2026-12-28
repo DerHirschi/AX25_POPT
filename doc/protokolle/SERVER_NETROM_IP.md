@@ -54,7 +54,10 @@ without a restart. The whole `routing` section stays local only (L17) below admi
 GUI (N172) may set it over `cfg.set`; what opens a server on the NET/ROM IP (`net_admin.routing_widened`: a server
 on, its `ax25` on, the port of a server that is on, any change of `ip.kernel`, an allowed net added or the list
 emptied) needs the step-up `switch` and gives the notice, as an endpoint (SECURITY>CORE-126); off and narrower are
-free.
+free. The rest of `routing.ip` is fail-closed the same way (SECURITY>CORE-129): `ip`/`arp` of a port on (a missing
+entry is on), an entry of `no_ip_links` removed, a limit up, a route or ARP entry added or changed, any change of
+`my_ip` / `my_bits`, and any key not classed in `net_admin` (`ROUTING_IP_*`; a test holds every key of
+`getNew_ip_cfg` against the lists).
 Config import (`cfg/cfg_transfer._routing_import_rules`): a server switch from a file stays on only if it was on
 locally (file AND local). The server ports, the whole `ip.kernel` (address, bits, device; `enabled` file AND
 local) and `allowed_nets` always stay local (a

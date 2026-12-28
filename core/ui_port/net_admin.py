@@ -454,16 +454,52 @@ def _ip_part(value) -> dict:
     return ip if isinstance(ip, dict) else {}
 
 
-def routing_widened(old, new) -> list:
-    """ SECURITY>CORE-126 SOLL 1 (N172): what a routing area new opens on the NET/ROM IP (SERVER_NETROM_IP.md)
-    beyond old - a server switched on, its way over IP over AX.25 on (ip_config.ax25_way), the port of a server that
-    is on, any change of the kernel interface (where the host side points), an allowed net added or the list
-    emptied (no limit any more). Off and narrower: none. ['ip.servers.ftp.ax25', 'ip.kernel', ...] """
-    from core.routing.ip.ip_config import ax25_way
-    a, b = _ip_part(old), _ip_part(new)
+# SECURITY>CORE-129 SOLL 1: every key of routing.ip (ip_config.getNew_ip_cfg) is classed here; an unknown key that
+# changes counts as wider (fail-closed, as web). tests/test_ftp_client_port_core5 holds the keys against the lists
+ROUTING_IP_HARMLESS = ()            # none: every key of ip opens or moves something
+ROUTING_IP_ANY = ('my_ip', 'my_bits', 'kernel')     # any change: the own address / net / host side moves
+ROUTING_IP_RULES = ('servers', 'allowed_nets', 'ports', 'no_ip_links', 'limits', 'routes', 'arp')
+
+
+def _port_way(entry, key) -> bool:
+    """ a port's switch as ip_service reads it: a missing entry or key is on """
+    return not isinstance(entry, dict) or entry.get(key, True) is not False
+
+
+def _ports_wider(a, b) -> list:
+    a = {str(k): v for k, v in a.items()} if isinstance(a, dict) else {}
+    b = {str(k): v for k, v in b.items()} if isinstance(b, dict) else {}
+    return [f'ip.ports.{k}.{key}' for k in sorted(set(a) | set(b), key=str) for key in ('ip', 'arp')
+            if _port_way(b.get(k), key) and not _port_way(a.get(k), key)]
+
+
+def _entries_added(a, b) -> bool:
+    """ routes / arp: an entry of b not in a (added or changed) - a removal is narrower """
+    import json
+
+    def keys(v):
+        if not isinstance(v, (list, tuple)):
+            return set()
+        return {json.dumps(e, sort_keys=True, default=str) for e in v}
+    return bool(keys(b) - keys(a)) or (not isinstance(b, (list, tuple)) and b is not None)
+
+
+def _limits_up(a, b) -> list:
+    a = a if isinstance(a, dict) else {}
+    b = b if isinstance(b, dict) else {}
     out = []
-    sa = a.get('servers') if isinstance(a.get('servers'), dict) else {}
-    sb = b.get('servers') if isinstance(b.get('servers'), dict) else {}
+    for key in sorted(set(a) | set(b), key=str):
+        x, y = a.get(key), b.get(key)
+        if x != y and (_num(y) is None or _num(x) is None or _num(y) > _num(x)):
+            out.append(f'ip.limits.{key}')
+    return out
+
+
+def _servers_wider(a, b) -> list:
+    from core.routing.ip.ip_config import ax25_way
+    sa = a if isinstance(a, dict) else {}
+    sb = b if isinstance(b, dict) else {}
+    out = []
     for name in sorted(sb, key=str):
         eb = sb[name] if isinstance(sb[name], dict) else {}
         ea = sa.get(name) if isinstance(sa.get(name), dict) else {}
@@ -473,10 +509,49 @@ def routing_widened(old, new) -> list:
             out.append(f'ip.servers.{name}.ax25')
         if eb.get('on') is True and ea.get('on') is True and eb.get('port') != ea.get('port'):
             out.append(f'ip.servers.{name}.port')
-    if 'kernel' in b and b.get('kernel') != a.get('kernel'):
-        out.append('ip.kernel')
-    if 'allowed_nets' in b and _nets_wider(a.get('allowed_nets'), b.get('allowed_nets')):
-        out.append('ip.allowed_nets')
+    return out
+
+
+def routing_widened(old, new) -> list:
+    """ SECURITY>CORE-126 SOLL 1 / CORE-129 SOLL 1 (N172): what a routing area new opens on the NET/ROM IP
+    (SERVER_NETROM_IP.md) beyond old, fail-closed per key of routing.ip:
+      servers       on, its way over IP over AX.25 on (ip_config.ax25_way), the port of a server that is on
+      allowed_nets  an entry added or the list emptied (no limit any more)
+      ports         ip / arp of a port on (a missing entry is on, as ip_service reads it)
+      no_ip_links   an entry removed (a link open for IP again)
+      limits        a limit up
+      routes, arp   an entry added or changed (a removal is free)
+      my_ip, my_bits, kernel  any change
+      any other key any change
+    Off and narrower: none. ['ip.servers.ftp.ax25', 'ip.kernel', ...] """
+    a, b = _ip_part(old), _ip_part(new)
+    if isinstance(new, dict) and 'ip' in new and not isinstance(new.get('ip'), dict):
+        return ['ip']                       # no dict: the core's normalizing decides - never unchecked
+    out = []
+    for key in sorted(set(a) | set(b), key=str):
+        if key not in b or a.get(key) == b.get(key):
+            continue                        # left out: the core keeps its value
+        x, y = a.get(key), b.get(key)
+        if key == 'servers':
+            out += _servers_wider(x, y)
+        elif key == 'allowed_nets':
+            if _nets_wider(x, y):
+                out.append('ip.allowed_nets')
+        elif key == 'ports':
+            out += _ports_wider(x, y)
+        elif key == 'no_ip_links':
+            if not isinstance(y, (list, tuple)) or set(map(str, x if isinstance(x, (list, tuple)) else ())) \
+                    - set(map(str, y)):
+                out.append('ip.no_ip_links')
+        elif key == 'limits':
+            out += _limits_up(x, y)
+        elif key in ('routes', 'arp'):
+            if _entries_added(x, y):
+                out.append(f'ip.{key}')
+        elif key in ROUTING_IP_HARMLESS:
+            continue
+        else:                               # ROUTING_IP_ANY and every key not known here (fail-closed)
+            out.append(f'ip.{key}')
     return out
 
 
