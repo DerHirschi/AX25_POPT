@@ -895,6 +895,12 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   never goes into the user DB;
 - K1: rows of older versions stay as they are (nothing deleted); the lookups compare calls in upper case and read
   a way that is there in lower and upper case as one.
+- route audit B3 (KOORDINATION>BBS-214/215): a row with the own box comes from before R79 and before the BID table
+  (PRIO 58a: a mail whose original was gone came in again). Today impossible, so it is no loop: `bbs_routes`
+  hides it (no B3, no pair state `loop`, no KPI Loops) and counts it per destination in the detail
+  (`ra_d_bbs_own_old`). It is not deleted (the sysop decides on real data). B3 is a foreign box twice in a path
+  seen within `window_days`, one suggestion per destination (the newest path, the count, the boxes), risk low.
+  The table is never pruned (no age limit): open retention question, PRIO 164.
 
 Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`.
 

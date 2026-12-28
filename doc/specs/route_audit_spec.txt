@@ -334,8 +334,13 @@ Regeln (Schwellen in route_audit_cfg, ab Werk):
   B2 bbs  der neueste Weg zu einem Ziel ist teuer (Entwurf: Routing-Regel
           „Ziel/Region → Partner“ auf den kürzeren Partner; ohne ihn nur
           Hinweis)                                                  mittel
-  B3 bbs  Schleife im Pfad; nur Hinweis (Fehlkonfig hier oder beim Partner,
-          wirkt aufs Netz wie N4/N5)                                  hoch
+  B3 bbs  Schleife im Pfad: eine fremde Box zweimal in einem Weg, der im
+          Audit-Zeitraum (window_days) gesehen wurde; ein Vorschlag je Ziel
+          (neuester Weg als Beispiel, Anzahl der Wege, die doppelten
+          Boxen); nur Hinweis. Wege mit der eigenen Box sind Altbestand
+          (vor R79 und vor der BID-Tabelle gelernt, heute unmöglich):
+          ausgeblendet, kein B3, kein Zustand loop, nur Zähler im Detail
+          (BBS-214/215)                                            niedrig
   B4 bbs  eingetragener Partner forwardet schlecht: errors seit b4_err_h
           (24) h, letzte Sitzung fehlgeschlagen und älter als b4_err_h, oder
           < b4_bad_pct (50) % ok bei >= b4_min_tries (5) Sitzungen seit
