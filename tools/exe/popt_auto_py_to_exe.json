@@ -119,6 +119,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.ftp.ftp_client_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.ftp.ftp_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ft.pacsat.pb_ui_port"
     },
     {
@@ -1628,6 +1636,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "web.sys_facade"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_forms"
     },
     {
       "optionDest": "hiddenimports",
