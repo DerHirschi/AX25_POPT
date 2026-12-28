@@ -189,6 +189,24 @@ MIN_PREFIX = {'SYS': 2}
 TNN_LONG_NAMES = {'SYSOP': 'SYS', 'MHEARD': 'MH', 'AXIPR': 'AXIP'}
 
 
+def script_session(conn) -> bool:
+    """ PRIO 115: a connection that no person reads - a forward or connect script task (AutoConnTask: cli_type
+        'Task: ..'), a running BBS forward, or the node side of a local link whose other end is the box's forward
+        over the own node (core/routing/local_link.connect_outgoing, onward_detect). Object flags only; an error:
+        False (the side stop stays) """
+    try:
+        if str(getattr(conn, 'cli_type', '') or '').startswith('Task:'):
+            return True
+        if getattr(conn, 'bbs_connection', None) not in (None, False):
+            return True
+        check = getattr(conn, 'is_local_link', None)
+        if callable(check) and check() is True:
+            return getattr(getattr(conn, '_wire', None), 'onward_detect', False) is True
+        return False
+    except Exception:       # noqa: BLE001  half built connection: no special case, the side stop stays
+        return False
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -781,11 +799,28 @@ class DefaultCLI(object):
         if all((
                 self.can_sidestop,
                 self.cli_sidestop,
-                self.state_index == 1
+                self.state_index == 1,
+                not self.no_sidestop(),
         )):
             self._send_out_sidestop(ret)
             return
         send_cli(self._connection, ret, use_prp=True)
+
+    def no_sidestop(self) -> bool:
+        """ PRIO 115 (live 2.127.91): no side stop for the C-text of a connect, and none on a forward or connect
+            script session. A long C-text stopped after cli_sidestop lines; the box's 'C <partner>' of its forward
+            over the own node landed in that stop and was swallowed. The stop of command output stays. """
+        if self.__dict__.get('_ctext_sending', False):
+            return True
+        return script_session(self._connection)
+
+    def ctext_unpaged(self, fnc):
+        """ runs fnc (a C-text state, _s0) with the side stop off for all it sends """
+        self._ctext_sending = True
+        try:
+            return fnc()
+        finally:
+            self._ctext_sending = False
 
     def _send_out_sidestop(self, cli_out: bytes):
         if not self.cli_sidestop:

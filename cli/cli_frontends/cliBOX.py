@@ -711,7 +711,7 @@ class BoxCLI(DefaultCLI):
         self._report_login('login_ok', pw_type)
         self._user_login_done = True
         self._user_login_passed = True
-        self._s0()
+        self.ctext_unpaged(self._s0)
         if rest.strip() and self.state_index == 1:
             self.set_input(rest.encode(self._encoding[0], 'ignore'))
             self.send_output(self.exec_cmd(), self._env_var_cmd)
@@ -752,7 +752,7 @@ class BoxCLI(DefaultCLI):
             logger.info(self._logTag + f"_s1: forward partner {self._to_call} sent no SID, serving as BOX user")
             self._partner_as_user = True
             self._user_login_done = False       # the user login (if set for this call) applies to a human
-            return self._s0()
+            return self.ctext_unpaged(self._s0)
         elif is_partner:
             if not self._input_has_bbs_sid() and not bytes(self._raw_input or b'').strip():
                 return ''                       # an empty line first: still waiting for the SID
@@ -1158,6 +1158,7 @@ class BoxCLI(DefaultCLI):
             if all((
                     self.can_sidestop,
                     self.cli_sidestop,
+                    not self.no_sidestop(),     # PRIO 115: C-text and forward/script sessions
             )):
                 self._send_out_sidestop(ret)
                 return
