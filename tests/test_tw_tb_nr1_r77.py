@@ -8,7 +8,6 @@ Harness: the three engines of test_routing_sim (A -N-> B, B sees A as N- after A
 the core's minute service (core/routing/engine.py second % 60): broadcast_bake, obs_tick, minute_tick,
 drop_unreachable_nodes. Calls of the sim (AAA/BBB/CCC, DDD made up), no addresses.
 """
-import os
 import unittest
 
 import cli  # noqa: F401
@@ -100,10 +99,8 @@ class WithQual(_Base):
         self.assertIsNotNone(gone, 'a reported destination of the silent neighbour aged out')
         self.assertIs(self.neighbour_way()[1], self.pb, f'the neighbour itself stays (minute {gone})')
 
-    @unittest.skipUnless(os.environ.get('POPT_TW_TBNR1_OPEN'), 'TW-R77-1 open question: should the neighbour '
-                         'route with QUAL outlive the route timeout? Set POPT_TW_TBNR1_OPEN=1 to run it')
     def test_neighbour_route_outlives_the_route_timeout(self):
-        """ TW-R77-1: on 63a4336dd the way to the silent N- neighbour with QUAL survives obs_tick, but its own route
+        """ TW-R77-1 (fixed by DEV-PRP 6215d916c): on 63a4336dd the way to the silent N- neighbour with QUAL survives obs_tick, but its own route
         entry runs out with ROUTE_TIMEOUT (minute 60): a link with a fixed quality is then unusable after an hour
         without broadcast. Expected here (fixed quality = static link): it stays """
         self.pb.obscnt = 1
