@@ -586,3 +586,96 @@ def center_rows(rows, assignment: Assignment) -> list:
         out.append(dict(row, theme=tid, theme_pos=assignment.themes.index(theme) + 1 if theme else 0,
                         theme_label=str(theme.get('label', '')), theme_default=tid == assignment.default))
     return out
+
+
+# ---------------------------------------------------------------------------------------------- import THEMES.SYS
+# bbs.themes_parse (PRIO 163 step 2, sketch 5): the text of an FBB THEMES.SYS -> a bl_themes value for the dialog.
+# Format and behaviour after the FBB documentation and a run on a test box (DEV-TestBBS WISSEN_FBB.md 11, no
+# source code): one line per theme, the first word its name, the other words the rubrics (TO fields) of it;
+# '*' in front, at the end or both; a line with the name alone is the catch-all (here the default theme). The
+# client reads the file on ITS computer and sends the text; nothing is written (saving is bbs.cfg_apply).
+PARSE_BYTES_MAX = 64 * 1024
+PARSE_HINTS_MAX = 20
+PARSE_HINT_TEXT = 60
+
+
+def themes_parse(text) -> dict:
+    """ -> {'ok': True, 'value': bl_themes value, 'hints': [text], 'lines': n} or {'ok': False, 'error': text key,
+        'hints': [...]}. The size is checked in bytes before decoding (SECURITY>BBS-101 SOLL 2); too many themes
+        or entries are an error, never cut silently """
+    raw = text.encode('utf-8', 'replace') if isinstance(text, str) else bytes(text or b'')
+    if len(raw) > PARSE_BYTES_MAX:
+        return {'ok': False, 'error': 'bbs_err_themes_many', 'hints': [f'more than {PARSE_BYTES_MAX} bytes']}
+    try:
+        body = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        body = raw.decode('latin-1')            # an FBB file of the box: 8 bit
+    hints = []
+
+    def hint(line_no: int, what: str):
+        if len(hints) < PARSE_HINTS_MAX:
+            hints.append(_cut_hint(f'line {line_no}: {what}'))
+        elif len(hints) == PARSE_HINTS_MAX:
+            hints.append('... more hints left out')
+    themes, ids, default, lines = [], set(), '', 0
+    for line_no, line in enumerate(body.splitlines(), 1):
+        words = line.split()
+        if not words:
+            continue
+        lines += 1
+        name, entries = words[0], words[1:]
+        if len(themes) >= THEMES_MAX:
+            return {'ok': False, 'error': 'bbs_err_themes_many', 'hints': [f'more than {THEMES_MAX} themes']}
+        tid = _theme_id(name, len(themes) + 1, ids)
+        if tid != name.upper():
+            hint(line_no, f'name {_ascii(name)[:20]} -> id {tid}')
+        ids.add(tid)
+        label = _ascii(name)[:LABEL_MAX] if tid != name.upper() else ''
+        match = []
+        for word in entries:
+            entry = word.upper()
+            if RUBRIC_RE.match(entry) or PREFIX_RE.match(entry):
+                if entry not in match:
+                    match.append(entry)
+            elif entry.startswith('*'):
+                hint(line_no, f'{_ascii(word)[:12]} left out: only RUBRIC or PREFIX* - assign by hand')
+            else:
+                hint(line_no, f'{_ascii(word)[:12]} left out: not a rubric')
+        if len(match) > MATCH_MAX:
+            return {'ok': False, 'error': 'bbs_err_themes_match_many',
+                    'hints': [f'line {line_no}: more than {MATCH_MAX} entries']}
+        if not entries:
+            if default:
+                hint(line_no, f'{tid}: a second catch-all, an empty theme')
+            else:
+                default = tid
+        themes.append({'id': tid, 'label': label, 'match': match})
+    if not themes:
+        return {'ok': False, 'error': 'bbs_err_themes_form', 'hints': ['no theme in the text']}
+    if not default:
+        if len(themes) >= THEMES_MAX:
+            return {'ok': False, 'error': 'bbs_err_themes_many', 'hints': ['no catch-all line and 50 themes']}
+        default = _theme_id(DEFAULT_ID, len(themes) + 1, ids)
+        themes.append({'id': default, 'label': '', 'match': []})
+        hints.insert(0, f'no catch-all line: default theme {default} added')
+        if len(hints) > PARSE_HINTS_MAX + 1:
+            hints = hints[:PARSE_HINTS_MAX] + ['... more hints left out']
+    value = {'themes': themes, 'default': default}
+    cfg, errors = norm(value)
+    if errors:
+        return {'ok': False, 'error': errors[0][1], 'hints': [_cut_hint(e[2]) for e in errors[:PARSE_HINTS_MAX]]}
+    return {'ok': True, 'value': cfg, 'hints': hints, 'lines': lines}
+
+
+def _theme_id(name: str, n: int, ids: set) -> str:
+    base = ''.join(c for c in _ascii(name).upper() if c.isalnum() or c == '-').lstrip('-')[:12] or f'T{n}'
+    tid, k = base, 2
+    while tid in ids:
+        tail = f'-{k}'
+        tid, k = base[:12 - len(tail)] + tail, k + 1
+    return tid
+
+
+def _cut_hint(text) -> str:
+    text = _ascii(text)
+    return text if len(text) <= PARSE_HINT_TEXT else text[:PARSE_HINT_TEXT - 3] + '...'

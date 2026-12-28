@@ -45,7 +45,8 @@ class TestBbsUiPortSettingsContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port_settings'
     AREA = 'bbs'
     SAMPLE_ARGS = {'cfg': {'user': 'MD1BBS'}, 'mid': 7, 'kind': 'direct', 'subject': 'MD3BBS', 'state': 'declined',
-                   'call': 'MD4BBS', 'code': '', 'port_id': -1}
+                   'call': 'MD4BBS', 'code': '', 'port_id': -1,
+                   'text': 'DIVERS\nSAT AMSAT SAT*\n'}
 
     def make_core(self):
         core = FacadeWorld(self, bbs_mock(), role='admin').core

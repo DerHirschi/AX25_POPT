@@ -634,5 +634,73 @@ class Preview(unittest.TestCase):
         self.assertEqual([(r['rubric'], r['theme']) for r in rows], [('AMSAT', 'SAT'), ('QTC', 'DIVERS')])
 
 
+class Import(unittest.TestCase):
+    """ step 2: FBB THEMES.SYS (format after DEV-TestBBS WISSEN_FBB.md 11, no source code) -> bl_themes """
+    SYS = ('POUBELLE\n'
+           'COMPUTER  LINUX  WIN*  *DIG\n'
+           'SATELLITE\tAMSAT KEPS SAT* *SAT*\n'
+           '\n'
+           'DX DX QSL* *DX* dx\n'
+           'ASSOCIATIONEN ARRL DARC\n'
+           'Amateur-Funk AFU\n')
+
+    def test_example(self):
+        got = th.themes_parse(self.SYS)
+        self.assertTrue(got['ok'], got)
+        value = got['value']
+        self.assertEqual(value['default'], 'POUBELLE', 'the line with the name alone is the catch-all')
+        self.assertEqual([(t['id'], t['label'], t['match']) for t in value['themes']], [
+            ('POUBELLE', '', []), ('COMPUTER', '', ['LINUX', 'WIN*']), ('SATELLITE', '', ['AMSAT', 'KEPS', 'SAT*']),
+            ('DX', '', ['DX', 'QSL*']), ('ASSOCIATIONE', 'ASSOCIATIONEN', ['ARRL', 'DARC']),
+            ('AMATEUR-FUNK', '', ['AFU'])])
+        self.assertEqual(got['lines'], 6)
+        text = '\n'.join(got['hints'])
+        for part in ('line 2: *DIG left out', 'line 3: *SAT* left out', 'line 5: *DX* left out',
+                     'line 6: name ASSOCIATIONEN -> id ASSOCIATIONE'):
+            self.assertIn(part, text)
+        self.assertEqual(th.norm(value)[1], [], 'the value passes the one check of bbs.cfg_apply')
+        a = th.Assignment(value)
+        self.assertEqual([a.theme_of(r) for r in ('SATXY', 'QSLMD', 'LINUX', 'ZZTEST')],
+                         ['SATELLITE', 'DX', 'COMPUTER', 'POUBELLE'], 'as the run on the test box')
+
+    def test_no_catch_all_and_duplicates(self):
+        got = th.themes_parse('SAT AMSAT\nSAT KEPS\n')
+        self.assertTrue(got['ok'])
+        self.assertEqual([t['id'] for t in got['value']['themes']], ['SAT', 'SAT-2', 'DIVERS'])
+        self.assertEqual(got['value']['default'], 'DIVERS')
+        self.assertTrue(got['hints'][0].startswith('no catch-all line'))
+        got = th.themes_parse('A\nB\n')
+        self.assertEqual(got['value']['default'], 'A')
+        self.assertIn('a second catch-all', got['hints'][0])
+
+    def test_limits_are_errors(self):
+        self.assertEqual(th.themes_parse('x' * (th.PARSE_BYTES_MAX + 1))['error'], 'bbs_err_themes_many')
+        self.assertEqual(th.themes_parse('ä' * (th.PARSE_BYTES_MAX // 2 + 1))['ok'], False, 'bytes, not characters')
+        many = ''.join(f'T{n} R{n}\n' for n in range(th.THEMES_MAX + 1))
+        self.assertEqual(th.themes_parse(many)['error'], 'bbs_err_themes_many')
+        wide = 'W ' + ' '.join(f'R{n}' for n in range(th.MATCH_MAX + 1))
+        self.assertEqual(th.themes_parse(wide)['error'], 'bbs_err_themes_match_many')
+        self.assertEqual(th.themes_parse('\n \n')['ok'], False)
+        self.assertEqual(th.themes_parse('')['error'], 'bbs_err_themes_form')
+
+    def test_hints_short_and_few(self):
+        text = 'X ' + ' '.join('*' + 'Q' * 40 for _ in range(30)) + '\n\x1b[31mBÖSE\x00 AFU\n'
+        got = th.themes_parse(text)
+        self.assertTrue(got['ok'])
+        self.assertLessEqual(len(got['hints']), th.PARSE_HINTS_MAX + 1)
+        self.assertEqual(got['hints'][-1], '... more hints left out')
+        self.assertTrue(all(len(h) <= th.PARSE_HINT_TEXT and h.isprintable() and h.isascii() for h in got['hints']))
+        self.assertTrue(all(t['label'].isprintable() for t in got['value']['themes']))
+
+    def test_latin1_file_and_facade(self):
+        from bbs import bbs_ui_port_settings as ps
+        got = th.themes_parse('Ger\xe4te GERAET\n'.encode('latin-1'))
+        self.assertEqual(got['value']['themes'][0]['id'], 'GERAETE')
+        self.assertEqual(ps._themes_parse(None, 'DIVERS\nSAT AMSAT\n')['value']['default'], 'DIVERS')
+        from core.ui_port.queries import QUERIES
+        entry = QUERIES['bbs.themes_parse']
+        self.assertEqual((entry.role, entry.local_only), ('admin', True))
+
+
 if __name__ == '__main__':
     unittest.main()

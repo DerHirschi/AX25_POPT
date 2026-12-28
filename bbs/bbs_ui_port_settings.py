@@ -274,6 +274,15 @@ def _themes_preview(core, themes):
     return _bbs(core).themes_preview(themes or None)
 
 
+@query('bbs.themes_parse', role='admin', local_only=True, args={'text': str})
+def _themes_parse(core, text):
+    """ PRIO 163 step 2: the text of an FBB THEMES.SYS (read by the client on ITS computer) -> a bl_themes value for
+        the dialog with hints (bbs_themes.themes_parse). Parses only: no path, nothing written; works with the BBS
+        off too (pure) """
+    from bbs.bbs_themes import themes_parse
+    return themes_parse(text)
+
+
 @query('bbs.reach_profile', role='admin', local_only=True, args={'call': str, 'way': (str, '')})
 def _reach_profile(core, call, way):
     """ {call, way, grid {n, k} 7x24, hours, reached, since, suggestion, conn_window, adopted, probe}; {} unknown """

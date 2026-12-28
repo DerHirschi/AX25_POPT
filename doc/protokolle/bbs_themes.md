@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | built (R80): step 1 config, check, factory themes, assignment, unassigned rubrics and their warning; step 3 CLI `LT`; step 4 NNTP theme groups (`bbs_nntp.md` 2.3, 3.3a, 10); step 5 core part: `bbs.themes_preview`, themes in `bbs.rubrics` (5). Import (step 2) and the dialog / tree of the GUI follow |
+| Status | built (R80): step 1 config, check, factory themes, assignment, unassigned rubrics and their warning; step 3 CLI `LT`; step 4 NNTP theme groups (`bbs_nntp.md` 2.3, 3.3a, 10); step 5 core part: `bbs.themes_preview`, themes in `bbs.rubrics` (5). step 2 import `bbs.themes_parse` (5a). The dialog / tree of the GUI follow |
 | Decisions | KOORDINATION>BBS-210/211/212 (user 28.12.), sketch `DEV-BBS/planung/SKIZZE_P163_THEMEN.md` |
 | Code | `bbs/bbs_themes.py` (pure: `norm`, `factory`, `Assignment`, `Unassigned`), `bbs/bbs_cfg_check.check_themes`, K1 `bbs/bbs_cfg_compat.NEW_KEYS['bl_themes']`, `BBS.get_themes` / `get_themes_unassigned` / `_themes_task` |
 | Tests | `tests/test_bbs_themes_p163.py` |
@@ -113,6 +113,26 @@ names as a start, not taken from any live box (`bbs_themes.FACTORY`).
   themes, `theme` (id), `theme_pos` (1..), `theme_label` (as above) and `theme_default`. The core assigns, the GUI
   only groups; without themes the rows stay as they are (older GUIs ignore the new fields). Tree ids
   `theme:<id>` are the GUI's.
+
+## 5a. Import of an FBB THEMES.SYS (step 2)
+
+`bbs.themes_parse(text)` (query, admin, local only, `Q:admin:admin`, SECURITY>BBS-101): the client reads the file
+on ITS computer and sends the text; the core only parses (no path, nothing written, works with the BBS off) and
+gives a `bl_themes` value for the dialog, which saves it with `bbs.cfg_apply` after the sysop looked at it.
+Format and behaviour after the FBB documentation and a run on a test box (DEV-TestBBS `WISSEN_FBB.md` 11; FBB is
+GPL, its source code was not read):
+
+| FBB | PoPT |
+|---|---|
+| one line per theme, the first word the name, the other words its rubrics | one theme per line in file order; id = the name in capitals, `[A-Z0-9-]`, 12 characters (a hint if it changed; the full name then becomes the label); the same id twice → `-2` |
+| a line with the name alone = the catch-all | the default theme (a second one: an empty theme, hint); no such line → a theme `DIVERS` added as default (hint) |
+| `SAT*` | prefix `SAT*` |
+| `*DIG`, `*DX*` (end, contains) | left out with a hint "assign by hand" - only prefixes (SECURITY>BBS-101: no costly pattern) |
+| the theme number = the line position | the order of the list |
+
+The text is checked in bytes before it is decoded (64 KiB; UTF-8, else Latin-1); more than 50 themes or 64
+entries in a line is an error (`bbs_err_themes_many` / `_match_many`), never cut. At most 20 hints of 60 ASCII
+characters, no control character. A rubric in two lines goes to the first (as everywhere here; FBB leaves it open).
 
 ## 6. Remote GUI, security
 
