@@ -271,8 +271,10 @@ class UserDB(tk.Toplevel):
         typ_ent = field(0, 2, 'Typ', ttk.OptionMenu(tab1, self._typ_var, *([self._typ_var.get()] + STATION_TYPS)))
         typ_ent.configure(width=8)
         field(1, 0, 'QTH', ttk.Entry(tab1, textvariable=self._qth_var, width=22))
-        opt = sorted(self._user_db.get_keys_by_typ(typ='SYSOP')) or ['']
-        self._sysop_ent = field(1, 2, 'Sysop', ttk.OptionMenu(tab1, self._sysop_var, *([self._sysop_var.get()] + opt)))
+        # R79 audit 122 A4: the sysop calls come async (_ask_sysops); until then the menu has the known ones
+        self._sysop_calls = []
+        self._sysop_ask = 0
+        self._sysop_ent = field(1, 2, 'Sysop', ttk.OptionMenu(tab1, self._sysop_var, self._sysop_var.get(), ''))
         self._sysop_ent.configure(width=8)
         field(2, 0, 'LOC', ttk.Entry(tab1, textvariable=self._loc_var, width=8))
         field(2, 2, 'LAND', ttk.Entry(tab1, textvariable=self._land_var, width=8))
@@ -733,8 +735,33 @@ class UserDB(tk.Toplevel):
             # print(f"Sysop_ca: {self._db_ent.Sysop_Call}")
             self._sysop_ent.setvar(self.current_ent.Sysop_Call)
 
-            for opt in sorted(self._user_db.get_keys_by_typ(typ='SYSOP')):
-                self._sysop_ent['menu'].add_command(label=opt, command=tk._setit(self._sysop_var, opt))
+            self._fill_sysop_menu()
+            self._ask_sysops()
+
+    def _fill_sysop_menu(self):
+        try:
+            menu = self._sysop_ent['menu']
+            menu.delete(0, 'end')
+            if self.current_ent is None or self.current_ent.TYP == 'SYSOP':
+                return
+            for opt in self._sysop_calls:
+                menu.add_command(label=opt, command=tk._setit(self._sysop_var, opt))
+        except tk.TclError:
+            pass                                # the window is gone
+
+    def _ask_sysops(self):
+        """ R79 audit 122 A4: one async run over the pages of userdb.calls_page (no blocking query a selection in
+            the Tk thread); an older answer is dropped, a refused / lost one keeps the list known so far """
+        self._sysop_ask += 1
+        gen = self._sysop_ask
+
+        def got(ok, calls):
+            if gen != self._sysop_ask:
+                return
+            if ok:
+                self._sysop_calls = sorted(str(c) for c in calls)
+            self._fill_sysop_menu()
+        self._user_db.get_keys_by_typ_async('SYSOP', got)
 
     def _update_stations(self):
         sysop_key = ''

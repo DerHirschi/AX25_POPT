@@ -89,6 +89,28 @@ def _pages(owner, name: str, key: str, /, **args) -> list:
     return out
 
 
+def _pages_async(owner, name: str, key: str, done, /, **args) -> int:
+    """ R79 audit 122 A4: _pages without waiting in the Tk thread - the pages one after another through
+        core_query_async, done(ok, items) exactly once at the end (ok False: a page refused / lost, items what came
+        so far). The ticket of the first page; 0 without an async client (done is not called then) """
+    out = []
+
+    def ask(start, pages):
+        def got(ok, _error, value):
+            if not ok or not isinstance(value, dict):
+                done(False, list(out))
+                return
+            out.extend(value.get(key) or [])
+            nxt = value.get('next')
+            if (not isinstance(nxt, int) or isinstance(nxt, bool) or nxt <= start) or pages + 1 >= PAGES_MAX:
+                done(True, list(out))
+                return
+            if not ask(nxt, pages + 1):
+                done(False, list(out))
+        return ui_access.core_query_async(owner, name, got, start=start, **args)
+    return int(ask(0, 0) or 0)
+
+
 class EntryView:
     """ a plain copy of a User-DB entry; attribute access like the live Client object """
 
@@ -135,6 +157,11 @@ class UserDbAccess:
 
     def get_keys_by_typ(self, typ: str = 'SYSOP') -> list:
         return list(_pages(self._owner, 'userdb.calls_page', 'calls', typ=typ))
+
+    def get_keys_by_typ_async(self, typ: str, done) -> int:
+        """ R79 audit 122 A4: the calls of one station type without waiting - done(ok, calls) once, 0: no async
+            client (done never follows) """
+        return _pages_async(self._owner, 'userdb.calls_page', 'calls', done, typ=typ)
 
     def get_keys_by_sysop(self, sysop: str) -> dict:
         got = core_query(self._owner, 'userdb.sysop_stations', call=sysop) if sysop else None
