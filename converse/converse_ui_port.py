@@ -237,15 +237,25 @@ def _list_size(sizes, keep: int, tail: bool = False) -> int:
 def fit(pic, limit: int = PICTURE_MAX_BYTES):
     """ the picture in at most limit bytes of wire form, with pic['cut'] = {list name: entries left out}
         ('history' counts the link history entries). Never raises: a picture it cannot judge stays as it is.
-        P147-8 (x20 first picture): the same steps and the same result as _fit_exact, but each list item is sized
-        once and a step only changes the size by its lists - one wire form of the whole picture at the start and
-        one at the end instead of one per step (x20: 12 of about 80 ms each) """
+        P147-8 (x20 first picture and refresh): the same steps and the same result as _fit_exact, without the whole
+        picture in wire form: each item of the lists that may be cut is sized once, the rest of the picture once,
+        and a step changes the size only by its lists (compact JSON: a list is '[' items joined by ',' ']') """
     if not isinstance(pic, dict):
         return pic
-    src = pic
     pic = dict(pic, cut={})
     try:
-        size = _wire_size(pic)
+        history = pic.get('history') if isinstance(pic.get('history'), dict) else None
+        snap = pic.get('snapshot') if isinstance(pic.get('snapshot'), dict) else None
+        h_sizes = {k: [_wire_size(x) for x in v] for k, v in (history or {}).items() if isinstance(v, list)}
+        s_sizes = {n: [_wire_size(x) for x in snap[n]] for n in CUT_LISTS
+                   if snap is not None and isinstance(snap.get(n), list)}
+        rest = dict(pic)
+        if h_sizes:
+            rest['history'] = {k: ([] if k in h_sizes else v) for k, v in history.items()}
+        if s_sizes:
+            rest['snapshot'] = dict(snap, **{n: [] for n in s_sizes})
+        size = (_wire_size(rest) + sum(_list_size(v, len(v)) - 2 for v in h_sizes.values())
+                + sum(_list_size(v, len(v)) - 2 for v in s_sizes.values()))
         if size <= limit:
             return pic
         cut = {}
@@ -256,10 +266,8 @@ def fit(pic, limit: int = PICTURE_MAX_BYTES):
             new = _wire_size(cut)
             size += new - cut_size
             cut_size = new
-        history = pic.get('history')
-        if isinstance(history, dict):
-            sizes = {k: [_wire_size(x) for x in v] for k, v in history.items() if isinstance(v, list)}
-            now = {k: _list_size(v, len(v)) for k, v in sizes.items()}
+        if history is not None:
+            now = {k: _list_size(v, len(v)) for k, v in h_sizes.items()}
             for keep in HISTORY_KEEP:
                 dropped = sum(max(0, len(v) - keep) for v in history.values() if isinstance(v, list))
                 trimmed = {k: (v[len(v) - keep:] if keep else []) if isinstance(v, list) else v
@@ -267,21 +275,20 @@ def fit(pic, limit: int = PICTURE_MAX_BYTES):
                 if dropped:
                     cut['history'] = dropped
                 pic['history'] = trimmed
-                for k, v in sizes.items():
+                for k, v in h_sizes.items():
                     new = _list_size(v, min(keep, len(v)), tail=True)
                     size += new - now[k]
                     now[k] = new
                 cut_now()
                 if size <= limit:
                     break
-        snap = pic.get('snapshot')
-        if size > limit and isinstance(snap, dict):
+        if size > limit and snap is not None:
             snap = pic['snapshot'] = dict(snap)
             for name in CUT_LISTS:
                 items = snap.get(name)
                 if size <= limit or not isinstance(items, list) or not items:
                     continue
-                sizes = [_wire_size(x) for x in items]
+                sizes = s_sizes[name]
                 part = _list_size(sizes, len(items))
                 room = limit - (size - part)
                 keep = max(0, min(len(items), int(len(items) * room / part) - 1)) if part > 0 else len(items)
@@ -300,9 +307,6 @@ def fit(pic, limit: int = PICTURE_MAX_BYTES):
                     del cut[name]
                     cut_now()
         pic['cut'] = cut
-        if _wire_size(pic) != size:         # never seen: the sum missed something - the long way decides
-            logger.debug("converse window: fit sum differs, exact fit")
-            return _fit_exact(src, limit)
         return pic
     except Exception as ex:     # noqa: BLE001 - the picture as it was; the job may still refuse it
         logger.debug(f"converse window: fit failed: {ex!r}")
@@ -311,7 +315,7 @@ def fit(pic, limit: int = PICTURE_MAX_BYTES):
 
 
 def _fit_exact(pic, limit: int = PICTURE_MAX_BYTES):
-    """ fit() the long way: the whole picture in wire form after each step (its fall back and its reference) """
+    """ fit() the long way: the whole picture in wire form after each step (the reference of the tests) """
     if not isinstance(pic, dict):
         return pic
     pic = dict(pic, cut={})
