@@ -285,6 +285,11 @@ unbound and closed); `idle_s` and `max_s` go on - a resume is no request and nev
   resume is refused the same way; an unknown secret counts into the brake as `login_fail` (a secret of a login that
   ended in the last 120 s does not). Audit `resume_ok` / `resume_fail` (why from a fixed list) with `tls`.
 - The client shows "reconnecting" instead of "lost" while it tries; a resume answer that refuses: lost as before.
+- A stolen secret (CORE>WEB-12 SOLL 1, SECURITY>WEB-83 KANN 1): a used secret shown again within 120 s (a copy of
+  it is around), or the right secret on the wrong way (without TLS from another address group, or without TLS for a
+  TLS login) ends the login at once (`resume_misuse`), with audit `resume_fail` (why `reused`, `ip`, `tls`) and a
+  Security Center notice; a replay is reported as `token_reuse`. None of these counts into the login brake. The
+  real client then logs in again (a resume answer lost on the way ends the same way: the retry shows a used secret).
 
 ### 4.3 The event connection: `POST /gui/v1/events/attach`
 

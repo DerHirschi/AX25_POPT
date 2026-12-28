@@ -65,7 +65,7 @@ WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fa
 WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up')
 SECRET_NO_TLS = 'secrets are shown only over TLS: this remote GUI listener runs without TLS (home network)'
 RESUME_FAILED = 'resume not possible, log in again'     # TB-FG-2: the one answer to every failed resume
-RESUME_WHY = ('unknown', 'ended', 'tls', 'ip', 'bound', 'waiting', 'idle', 'max_age', 'account_changed',
+RESUME_WHY = ('unknown', 'ended', 'reused', 'tls', 'ip', 'bound', 'waiting', 'idle', 'max_age', 'account_changed',
               'remote_off', 'check_failed', 'connection_closed')
 STEP_UP_ERROR = 'StepUpRequired'    # error class of a reveal that needs the password again (O9; secret_gate)
 
@@ -114,7 +114,7 @@ except ImportError:                     # noqa - without the gate no brake text
 
 # why a login ended, as the events answer may name it (R71 NetClient, WEB>GUI-9 d); anything else: 'ended'
 ENDED_WHY = ('logout', 'replaced', 'idle', 'max_age', 'account_changed', 'password_changed', 'remote_off',
-             'connection_closed', 'check_failed', 'listener_stop')
+             'connection_closed', 'check_failed', 'listener_stop', 'resume_misuse')
 
 
 def _remote_system() -> bool:
@@ -470,6 +470,8 @@ class GuiApi:
             if why == 'unknown':
                 self._report(ip, 'login_fail')      # a guessed secret counts into the login brake
             self._audit('resume_fail', ip=ip, why=why if why in RESUME_WHY else 'ended')
+            if why in ('reused', 'tls', 'ip'):
+                self._notice_resume_misuse(ip, why)     # the login ended: the station's sysop learns it
             raise
         call, role = login.call, login.role
         old_stream, login.stream = login.stream, None
@@ -501,6 +503,18 @@ class GuiApi:
                 'resume': secret, 'resume_s': int(self.store.resume_s), 'resync': True,
                 'idle_s': int(self.store.idle_s), 'max_s': int(self.store.max_s), 'remote_system': _remote_system(),
                 'queries': _query_names(role), 'commands': _command_names(role)}
+
+    def _notice_resume_misuse(self, ip, why):
+        """ CORE>WEB-12 SOLL 1, SECURITY>WEB-83 KANN 1: a used secret again, or the right one on the wrong way -
+        a copy of it is around; the login ended. A notice at the core machine (never on the wire) """
+        try:
+            self._sec().notice('gui', 'resume_misuse', text=f'remote GUI: a resume secret was shown again or from '
+                                                             f'elsewhere ({why}) - the login ended',
+                               text_key='sec_ntc_gui_resume_misuse', args={'why': why, 'ip': mask_host(ip)},
+                               severity='warning', key=f'gui|resume_misuse|{why}')
+        except Exception as ex:     # noqa: BLE001 - the login ended anyway; the audit line has it
+            log_throttled(logger, logging.ERROR, ('gui_notice', ex.__class__.__name__),
+                          f'GUI listener: notice resume_misuse failed ({ex.__class__.__name__})')
 
     def _notice_resumed(self, call, ip):
         """ SECURITY>WEB-81 3): a resume over TLS from another address - a notice at the core machine """

@@ -126,6 +126,7 @@ class TokenStore:
         self._logins = {}                   # token hash -> Login
         self._gone = collections.OrderedDict()  # token hash -> (why, time) of an ended login (ended_why)
         self._gone_resume = collections.OrderedDict()   # resume hash -> time of an ended login (resume_why)
+        self._used_resume = collections.OrderedDict()   # resume hash used once -> (token hash, time) (replay)
         self._resume_why = threading.local()
 
     # ------------------------------------------------------------------ new
@@ -317,12 +318,20 @@ class TokenStore:
 
     def resume_why(self) -> str:
         """ why the last resume() of this thread failed: 'unknown' (no such secret: counts into the brake),
-        'ended' (the secret of an ended login), 'tls', 'ip', 'bound', or a _still_good reason """
+        'ended' (the secret of an ended login), 'reused' (a used one again: the login ended), 'tls' / 'ip' (the
+        right secret on the wrong way: the login ended), 'bound', or a _still_good reason """
         return getattr(self._resume_why, 'why', '')
 
     def _resume_fail(self, why):
         self._resume_why.why = why
         raise AuthFailed('resume not possible, log in again')
+
+    def _note_used(self, digest, login, now):
+        """ lock held: a used secret is remembered GONE_KEEP_S - shown again it is a stolen one (CORE>WEB-12) """
+        self._used_resume[digest] = (login.token_hash, now)
+        while self._used_resume and (len(self._used_resume) > GONE_MAX
+                                     or next(iter(self._used_resume.values()))[1] < now - GONE_KEEP_S):
+            self._used_resume.popitem(last=False)
 
     def resume(self, secret, conn_key, ip: str, tls: bool):
         """ -> (login, token, ticket, secret, ip_changed): the login of the secret on this connection, with a new
@@ -332,19 +341,39 @@ class TokenStore:
             self._resume_fail('unknown')
         digest = _hash(secret)
         now = self.clock()
+        misuse = None
+        try:
+            with self._lock:
+                login = next((lg for lg in self._logins.values()
+                              if lg.resume_hash is not None and hmac.compare_digest(lg.resume_hash, digest)), None)
+                if login is None:
+                    used = self._used_resume.pop(digest, None)
+                    victim = self._logins.get(used[0]) if used is not None and used[1] >= now - GONE_KEEP_S \
+                        else None
+                    if victim is not None:
+                        # CORE>WEB-12 SOLL 1: a used secret again - a copy of it is around; the login ends at once
+                        # (the real client logs in again), reported as token_reuse, never into the brake
+                        self._end(victim, 'resume_misuse')
+                        misuse = ('token_reuse', victim)
+                        self._resume_fail('reused')
+                    gone = self._gone_resume.get(digest)
+                    self._resume_fail('ended' if gone is not None and gone >= now - GONE_KEEP_S else 'unknown')
+                if conn_key is None or self.bound(conn_key):
+                    self._resume_fail('bound')
+                if login.tls and not tls:
+                    self._end(login, 'resume_misuse')     # SECURITY>WEB-83 KANN 1: the right secret, wrong way
+                    self._resume_fail('tls')        # MUSS 1: the rules of the new connection, never weaker
+                ip_changed = ip_group(ip) != ip_group(login.ip)
+                if ip_changed and not tls:
+                    self._end(login, 'resume_misuse')     # ... read along without TLS and shown from elsewhere
+                    self._resume_fail('ip')         # without TLS only from the same address group
+        except AuthFailed:
+            if misuse is not None:
+                self._misuse(misuse[0], misuse[1], ip)
+            raise
         with self._lock:
-            login = next((lg for lg in self._logins.values()
-                          if lg.resume_hash is not None and hmac.compare_digest(lg.resume_hash, digest)), None)
-            if login is None:
-                gone = self._gone_resume.get(digest)
-                self._resume_fail('ended' if gone is not None and gone >= now - GONE_KEEP_S else 'unknown')
-            if conn_key is None or self.bound(conn_key):
-                self._resume_fail('bound')
-            if login.tls and not tls:
-                self._resume_fail('tls')        # MUSS 1: the rules of the new connection, never weaker
-            ip_changed = ip_group(ip) != ip_group(login.ip)
-            if ip_changed and not tls:
-                self._resume_fail('ip')         # without TLS only from the same address group
+            if self._logins.get(login.token_hash) is not login:
+                self._resume_fail('ended')          # ended between the two locks
             why = self._still_good(login, now)
             if why:
                 self._end(login, why)
@@ -356,6 +385,7 @@ class TokenStore:
             self._logins.pop(login.token_hash, None)
             login.token_hash = _hash(token)
             self._logins[login.token_hash] = login
+            self._note_used(digest, login, now)
             login.resume_hash = _hash(new_secret)
             login.conn_key = conn_key
             login.event_conn = None

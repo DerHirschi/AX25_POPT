@@ -144,10 +144,24 @@ class TestResume(ResumeEnv):
         self.assertNotEqual(b['resume'], self.a['resume'])
         self.assertNotEqual(b['ticket'], self.a['ticket'])
         self.api.conn_closed(C2)
-        self.assert_refused(*self.resume(self.a['resume'], conn=C3))        # the old secret is void
         status, _ = self.req('query', self.a['token'], {'name': 'ui.status'}, conn=C3)
-        self.assertEqual(status, 401)                                       # the old token too
-        self.ok_resume(b['resume'], conn=C3)                                # the new one works
+        self.assertEqual(status, 401)                                       # the old token is void
+        self.ok_resume(b['resume'], conn=C3)                                # the new secret works
+
+    def test_used_secret_again_ends_the_login(self):
+        """ CORE>WEB-12 SOLL 1 / KANN 1: a replay of a used secret - a copy is around: the login ends, reported as
+        token_reuse, never into the brake """
+        b = self.ok_resume(self.a['resume'])
+        self.assert_refused(*self.resume(self.a['resume'], conn=C3))
+        self.assertEqual(self.fail_why(), ['reused'])
+        self.assertEqual(len(self.api.store), 0)
+        self.assertEqual(self.api.store.ended_why(b['token']), 'resume_misuse')
+        self.assertEqual(len(self.sec.reports('token_reuse')), 1)
+        self.assertEqual(self.sec.reports('login_fail'), [])
+        status, _ = self.req('query', b['token'], {'name': 'ui.status'}, conn=C2)
+        self.assertEqual(status, 401)
+        self.assert_refused(*self.resume(b['resume'], conn='conn-d'))       # the new secret is void too
+        self.assertEqual(self.fail_why()[-1], 'ended')
 
     def test_new_ticket_attaches(self):
         b = self.ok_resume(self.a['resume'])
@@ -260,8 +274,12 @@ class TestTransport(ResumeEnv):
         self.api.tls = False                     # the same store behind a listener without TLS
         self.assert_refused(*self.resume(a['resume']))
         self.assertEqual(self.fail_why(), ['tls'])
+        self.assertEqual(len(self.api.store), 0)         # SECURITY>WEB-83 KANN 1: the right secret, wrong way: ended
+        self.assertEqual(self.api.store.ended_why(a['token']), 'resume_misuse')
         self.api.tls = True
-        self.ok_resume(a['resume'])
+        self.assert_refused(*self.resume(a['resume']))
+        self.assertEqual(self.sec.reports('login_fail'), [])
+        self.assertEqual(len([c for c in self.sec.calls if c[0] == 'notice' and c[1][1] == 'resume_misuse']), 1)
 
     def test_without_tls_same_group_only(self):
         api = self.make_api(tls=False, clear_net=True)
@@ -269,6 +287,14 @@ class TestTransport(ResumeEnv):
         api.conn_closed(C1)
         self.assert_refused(*self.resume(a['resume'], api=api, ip=NET_B))
         self.assertEqual(self.fail_why(), ['ip'])
+        self.assertEqual(len(api.store), 0)              # read along without TLS: the login ends (WEB-83 KANN 1)
+        self.assert_refused(*self.resume(a['resume'], api=api, ip=NET_A))
+        self.assertEqual(self.sec.reports('login_fail'), [])
+
+    def test_without_tls_same_address_resumes(self):
+        api = self.make_api(tls=False, clear_net=True)
+        a = self.ok_login(api=api, ip=NET_A)
+        api.conn_closed(C1)
         b = self.ok_resume(a['resume'], api=api, ip=NET_A)
         self.assertIs(self.sec.audits('resume_ok')[0][5]['tls'], False)
         self.assertTrue(b['token'])
