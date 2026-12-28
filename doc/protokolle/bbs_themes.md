@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | built (R80): step 1 config, check, factory themes, assignment, unassigned rubrics and their warning; step 3 CLI `LT`; step 4 NNTP theme groups (`bbs_nntp.md` 2.3, 3.3a, 10). Import (step 2), theme dialog and message center tree (5) follow |
+| Status | built (R80): step 1 config, check, factory themes, assignment, unassigned rubrics and their warning; step 3 CLI `LT`; step 4 NNTP theme groups (`bbs_nntp.md` 2.3, 3.3a, 10); step 5 core part: `bbs.themes_preview`, themes in `bbs.rubrics` (5). Import (step 2) and the dialog / tree of the GUI follow |
 | Decisions | KOORDINATION>BBS-210/211/212 (user 28.12.), sketch `DEV-BBS/planung/SKIZZE_P163_THEMEN.md` |
 | Code | `bbs/bbs_themes.py` (pure: `norm`, `factory`, `Assignment`, `Unassigned`), `bbs/bbs_cfg_check.check_themes`, K1 `bbs/bbs_cfg_compat.NEW_KEYS['bl_themes']`, `BBS.get_themes` / `get_themes_unassigned` / `_themes_task` |
 | Tests | `tests/test_bbs_themes_p163.py` |
@@ -85,7 +85,36 @@ names as a start, not taken from any live box (`bbs_themes.FACTORY`).
   subject, old rubric groups as aliases, the rubric of a POST from `Keywords`, the answered article or the one
   exact rubric of the theme (`bbs_nntp.md` 10).
 
-## 5. Remote GUI, security
+## 5. Theme dialog and message center (facade for DEV-GUI-2 / DEV-GUI)
+
+- **`bbs.themes_preview(themes)`** (query, admin, local only; SECURITY>BBS-101: `Q:admin:admin`): the assignment of
+  an UNSAVED `bl_themes` value (`{}` = no themes) with the counts of the box - the three lists and the tree of the
+  dialog, computed in the core, the same answer for the local and the remote GUI. Read only; saving is
+  `bbs.cfg_apply`. A value over 64 KiB (JSON, UTF-8) is refused (`bbs_err_themes_many`), not cut. The rubric
+  counts come from one `GROUP BY` at most every 10 s (`BBS.THEMES_COUNTS_S`); at most 1000 rubrics.
+  ```
+  {'ok': False, 'errors': [['bl_themes', 'bbs_err_themes_id', '2 a b'], ...]}           # as bbs.cfg_apply
+  {'ok': True, 'on': True, 'default': 'DIVERS', 'rubrics': 7, 'bulletins': 182,
+   'themes': [{'id': 'SAT', 'label': 'Satellit', 'pos': 1, 'default': False, 'group': 'bbs.sat', 'count': 92,
+               'rubrics': [{'rubric': 'AMSAT', 'count': 80, 'assigned': True, 'hidden': False}, ...],
+               'entries': [{'entry': 'SAT*', 'hits': ['SATNEWS'], 'more': 0, 'lost_to': []},
+                           {'entry': 'SATNEWS', 'hits': [], 'more': 0, 'lost_to': ['SAT']}, ...]}, ...],
+   'free': [{'rubric': 'QTC', 'count': 4, 'first': 1798000000, 'last': 1798100000, 'bid': '9_MD2BBS',
+             'box': 'MD2BBS'}]}
+  ```
+  `entries[].hits` are the rubrics of the box the entry brings into THIS theme (20 at most, `more` the rest);
+  `lost_to` the earlier themes that take rubrics the entry also matches (the dialog shows them grey, "in <theme>").
+  `hidden` marks a rubric of the NNTP `hide_rubrics` (the dialog may show that NNTP leaves it out). `free` are the
+  rubrics no theme takes (they go to the default theme), with first/last seen of the warning list (3) when known.
+  `label` '' = the factory name: text key `bbs_theme_<id>` in the language of the GUI, else the id.
+  With the BBS off the query answers `BBS is off`; the dialog can call `bbs_themes.preview(value, {})` itself (no
+  counts) and save with the settings window's offline way.
+- **Message center** (sketch 7, tree built by DEV-GUI): the rows of `bbs.rubrics` (`[{rubric, count}]`) get, with
+  themes, `theme` (id), `theme_pos` (1..), `theme_label` (as above) and `theme_default`. The core assigns, the GUI
+  only groups; without themes the rows stay as they are (older GUIs ignore the new fields). Tree ids
+  `theme:<id>` are the GUI's.
+
+## 6. Remote GUI, security
 
 Themes are data of the BBS config: read and written with the settings (`bbs.cfg_apply`), admin. No file path of
 the core's computer, no secret, entries are prefixes only (no costly pattern). The import (step 2) takes the file

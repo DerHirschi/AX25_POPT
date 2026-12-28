@@ -135,6 +135,7 @@ INVENTORY = {
     'bbs.suggestion_state': 'C:admin:admin',
     'bbs.suggestions': 'Q:admin:admin',
     'bbs.template_save': 'Q:operator:local',
+    'bbs.themes_preview': 'Q:admin:admin',
     'bbs.timeout_reset': 'C:admin:admin',
     'beacon.file_preview': 'Q:admin:admin',
     'beacon.files': 'Q:admin:admin',

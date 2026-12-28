@@ -549,5 +549,90 @@ class Lt(unittest.TestCase):
         self.assertTrue(all(len(t) <= 73 for t in STR_TABLE_BBS['cmd_lt']))
 
 
+class Preview(unittest.TestCase):
+    """ bbs.themes_preview (sketch 4.2/4.3): the dialog's lists for an unsaved value, computed in the core """
+    COUNTS = {'AMSAT': 80, 'KEPS': 7, 'SATNEWS': 3, 'DXNEWS': 85, 'QTC': 4, 'ALLE': 2, 'TEST': 1}
+
+    def value(self):
+        return {'themes': [dict(SAT, match=['SAT*', 'AMSAT', 'KEPS', 'ALLE']), dict(DX, match=['DX*', 'SATNEWS']),
+                           {'id': 'LOKAL', 'label': '', 'match': ['@LOCAL']}, DIV], 'default': 'DIVERS'}
+
+    def test_lists_hits_and_lost_entries(self):
+        rows = [{'rubric': 'QTC', 'first': 100, 'last': 200, 'bid': '9_MD2BBS', 'box': 'MD2BBS', 'n': 4}]
+        got = th.preview(self.value(), self.COUNTS, local=['TEST'], unassigned_rows=rows, hidden=['ALLE'],
+                         group_of=lambda tid: f'bbs.{tid.lower()}')
+        self.assertTrue(got['ok'])
+        self.assertEqual((got['rubrics'], got['bulletins'], got['default']), (7, 182, 'DIVERS'))
+        sat, dx, lokal, div = got['themes']
+        self.assertEqual((sat['pos'], sat['group'], sat['count']), (1, 'bbs.sat', 92))
+        self.assertEqual([(r['rubric'], r['hidden']) for r in sat['rubrics']],
+                         [('ALLE', True), ('AMSAT', False), ('KEPS', False), ('SATNEWS', False)])
+        self.assertEqual(sat['entries'][0], {'entry': 'SAT*', 'hits': ['SATNEWS'], 'more': 0, 'lost_to': []})
+        self.assertEqual(dx['entries'][1], {'entry': 'SATNEWS', 'hits': [], 'more': 0, 'lost_to': ['SAT']},
+                         'a later exact entry loses to an earlier prefix: the dialog shows it grey')
+        self.assertEqual([r['rubric'] for r in lokal['rubrics']], ['TEST'])
+        self.assertEqual(lokal['entries'][0]['hits'], ['TEST'])
+        self.assertTrue(div['default'])
+        self.assertEqual([r['rubric'] for r in div['rubrics']], ['QTC'])
+        self.assertEqual(got['free'], [{'rubric': 'QTC', 'count': 4, 'first': 100, 'last': 200, 'bid': '9_MD2BBS',
+                                        'box': 'MD2BBS'}])
+
+    def test_errors_and_no_themes(self):
+        got = th.preview({'themes': [{'id': 'a b', 'label': '', 'match': []}], 'default': 'a b'}, {})
+        self.assertFalse(got['ok'])
+        self.assertTrue(all(e[0] == 'bl_themes' for e in got['errors']))
+        got = th.preview(None, {'QTC': 1, 'AMSAT': 2})
+        self.assertEqual((got['ok'], got['on'], got['themes']), (True, False, []))
+        self.assertEqual([r['rubric'] for r in got['free']], ['AMSAT', 'QTC'])
+
+    def test_many_hits_cut(self):
+        counts = {f'SAT{n:03d}': 1 for n in range(30)}
+        entry = th.preview(cfg(SAT, DIV), counts)['themes'][0]['entries'][2]
+        self.assertEqual((len(entry['hits']), entry['more']), (th.PREVIEW_HITS, 10))
+
+    def test_center_rows(self):
+        rows = [{'rubric': 'AMSAT', 'count': 3}, {'rubric': b'QTC', 'count': 1}, {'rubric': 'DXNEWS', 'count': 2}]
+        got = th.center_rows(rows, th.Assignment(cfg(SAT, DX, DIV)))
+        self.assertEqual([(r['theme'], r['theme_pos'], r['theme_label'], r['theme_default']) for r in got],
+                         [('SAT', 1, 'Satellit', False), ('DIVERS', 3, '', True), ('DX', 2, '', False)])
+        self.assertEqual(got[1]['rubric'], b'QTC', 'the row itself unchanged')
+        self.assertEqual(th.center_rows(rows, th.Assignment(None)), rows, 'without themes as before')
+
+    def test_box_and_facade(self):
+        from unittest import mock
+        from tests import test_bbs_status as ts
+        from bbs import bbs_ui_port_settings as ps
+        from core.ui_port.jobs import JobFailed
+        box = ts.bare_bbs()
+        box._pms_cfg = dict(box._pms_cfg, local_theme=['TEST'])
+        box._db = mock.Mock()
+        box._db.bbs_web_rubrics.return_value = [('AMSAT', 3), ('QTC', 1)]
+        core = mock.Mock(get_bbs=lambda: box)
+        got = ps._themes_preview(core, cfg(SAT, DIV))
+        self.assertEqual([t['id'] for t in got['themes']], ['SAT', 'DIVERS'])
+        self.assertTrue(got['themes'][0]['group'].endswith('.sat'))
+        ps._themes_preview(core, cfg(SAT, DIV))
+        self.assertEqual(box._db.bbs_web_rubrics.call_count, 1, 'counts cached (SOLL 2)')
+        box._db.bbs_web_rubrics.assert_called_with('B', exclude_flags=('DL', 'H'), limit=th.PREVIEW_RUBRICS)
+        self.assertEqual(ps._themes_preview(core, {})['on'], False)
+        big = {'themes': [{'id': 'X', 'label': '', 'match': ['A' * 70000]}], 'default': 'X'}
+        with self.assertRaises(JobFailed):
+            ps._themes_preview(core, big)
+        from core.ui_port.queries import QUERIES
+        entry = QUERIES['bbs.themes_preview']
+        self.assertEqual((entry.role, entry.local_only), ('admin', True))
+
+    def test_center_facade_gives_themes(self):
+        from unittest import mock
+        from bbs import bbs_center_facade as cf
+        db = mock.Mock()
+        db.bbs_web_rubrics.return_value = [('AMSAT', 3), ('QTC', 1)]
+        box = mock.Mock(get_themes=lambda: th.Assignment(cfg(SAT, DIV)), get_db=lambda: db)
+        reader = cf.BbsCenterRead.__new__(cf.BbsCenterRead)
+        reader._get_bbs = lambda: box
+        rows = reader._rubrics()
+        self.assertEqual([(r['rubric'], r['theme']) for r in rows], [('AMSAT', 'SAT'), ('QTC', 'DIVERS')])
+
+
 if __name__ == '__main__':
     unittest.main()

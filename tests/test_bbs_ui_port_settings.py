@@ -36,6 +36,8 @@ def bbs_mock():
     bbs.drop_fwdneg_draft.return_value = True
     bbs.fwdneg_start.return_value = (False, 'no S&F password for this BBS')
     bbs.fwdneg_issue_code.return_value = 'K7Q2'
+    bbs.themes_preview.return_value = {'ok': True, 'on': False, 'default': '', 'rubrics': 0, 'bulletins': 0,
+                                       'themes': [], 'free': []}     # PRIO 163
     return bbs
 
 

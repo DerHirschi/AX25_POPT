@@ -1007,6 +1007,35 @@ class BBS:
         unassigned.save()
         return warn
 
+    THEMES_COUNTS_S = 10        # the rubric counts of the dialog preview are read at most this often
+
+    def themes_preview(self, value) -> dict:
+        """ PRIO 163, the theme dialog (sketch 4.2/4.3, bbs.themes_preview): the assignment of an unsaved bl_themes
+            value with the counts of the box, the rubrics without a theme (first/last seen) and the NNTP group of each
+            theme. Read only; one GROUP BY at most every THEMES_COUNTS_S (SECURITY>BBS-101 SOLL 2) """
+        from bbs import bbs_themes
+        from bbs.mail_server.newsfeed import group_name
+        now = time.time()
+        cached = self.__dict__.get('_themes_counts')
+        if cached is None or now - cached[0] >= self.THEMES_COUNTS_S or now < cached[0]:
+            rows = self._db.bbs_web_rubrics(TYP_BL, exclude_flags=BL_HIDDEN,
+                                            limit=bbs_themes.PREVIEW_RUBRICS) or []
+            cached = self._themes_counts = (now, [(str(r), int(c)) for r, c in rows])
+        nntp = {}
+        try:
+            from cfg.mail_srv_cfg import normalize_mail_srv_cfg
+            from cfg.popt_config import POPT_CFG
+            nntp = normalize_mail_srv_cfg(POPT_CFG.get_CFG_mail_srv())['nntp']
+        except Exception as ex:     # no mail server config: no group names, no hidden rubrics
+            BBS_LOG.debug(self._logTag + f'themes preview: no NNTP config ({ex!r})')
+        prefix = str(nntp.get('group_prefix') or 'bbs')
+        case = 'upper' if nntp.get('group_case') == 'upper' else 'lower'
+        unassigned = self.__dict__.get('_themes_unassigned')
+        return bbs_themes.preview(value, cached[1], local=(self._pms_cfg or {}).get('local_theme') or (),
+                                  unassigned_rows=unassigned.rows() if unassigned is not None else (),
+                                  hidden=nntp.get('hide_rubrics') or (),
+                                  group_of=lambda tid: group_name(prefix, tid, case))
+
     def themes_lt(self, arg: str = '', text_of=None) -> list:
         """ PRIO 163: the lines of the CLI command LT [<no>|<id>|ALL] (read only, the rubric counts of the box) """
         from bbs import bbs_themes

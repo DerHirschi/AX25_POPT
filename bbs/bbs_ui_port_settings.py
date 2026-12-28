@@ -257,6 +257,23 @@ def _reach_key(key) -> str:
     return key
 
 
+THEMES_VALUE_MAX = 64 * 1024     # bytes of the bl_themes value of the dialog (SECURITY>BBS-101 SOLL 2)
+
+
+@query('bbs.themes_preview', role='admin', local_only=True, args={'themes': (dict, {})})
+def _themes_preview(core, themes):
+    """ PRIO 163: the theme dialog - the assignment of an unsaved bl_themes value ({} = no themes) with the counts
+        of the box (BBS.themes_preview). Read only: saving is bbs.cfg_apply. Too big a value: refused, not cut """
+    import json
+    try:
+        size = len(json.dumps(themes, ensure_ascii=False).encode('utf-8'))
+    except (TypeError, ValueError):
+        raise JobFailed('bbs_err_themes_form')
+    if size > THEMES_VALUE_MAX:
+        raise JobFailed('bbs_err_themes_many')
+    return _bbs(core).themes_preview(themes or None)
+
+
 @query('bbs.reach_profile', role='admin', local_only=True, args={'call': str, 'way': (str, '')})
 def _reach_profile(core, call, way):
     """ {call, way, grid {n, k} 7x24, hours, reached, since, suggestion, conn_window, adopted, probe}; {} unknown """

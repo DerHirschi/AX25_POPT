@@ -511,3 +511,78 @@ def format_lt(assignment: Assignment, counts, box: str = '', arg: str = '', text
     lines.append('* default theme' + (f': {unassigned} rubrics have no theme of their own' if unassigned else ''))
     lines.append(CLI_HINT)
     return [line[:CLI_WIDTH] for line in lines]
+
+
+# ---------------------------------------------------------------------------------------------- the theme dialog
+# bbs.themes_preview (PRIO 163, sketch 4.2/4.3): the three lists and the tree of the dialog for an unsaved value,
+# computed in the core (local and remote GUI get the same answer). Read only; saving is bbs.cfg_apply.
+PREVIEW_HITS = 20               # rubrics shown per pattern entry
+PREVIEW_RUBRICS = 1000          # rubrics of the box looked at (bbs_web_rubrics limit)
+
+
+def preview(value, counts, local=(), unassigned_rows=(), hidden=(), group_of=None) -> dict:
+    """ value: the bl_themes value of the dialog; counts {rubric: bulletins} of the box (visible bulletins);
+        unassigned_rows: Unassigned.rows() (first/last seen); hidden: NNTP hide_rubrics; group_of(theme id) -> the
+        NNTP group name. -> {'ok': False, 'errors': [[field, key, where]]} or {'ok': True, 'themes': [...],
+        'free': [...], 'rubrics': n, 'bulletins': n} - see doc/protokolle/bbs_themes.md 5 """
+    cfg, errors = norm(value)
+    if errors:
+        return {'ok': False, 'errors': [list(e) for e in errors]}
+    counts = {str(r).upper(): int(c or 0)
+              for r, c in (counts.items() if isinstance(counts, dict) else counts or ()) if r and int(c or 0) > 0}
+    hidden = {str(h).upper() for h in hidden or ()}
+    assign = Assignment(cfg, local)
+    out = {'ok': True, 'on': assign.on, 'default': assign.default, 'rubrics': len(counts),
+           'bulletins': sum(counts.values()), 'themes': [], 'free': []}
+    seen = {r['rubric']: r for r in unassigned_rows or () if isinstance(r, dict) and r.get('rubric')}
+    if not assign.on:
+        out['free'] = [_free_row(r, n, seen) for r, n in sorted(counts.items())]
+        return out
+    per = {}
+    for rubric in sorted(counts):
+        per.setdefault(assign.theme_of(rubric), []).append(rubric)
+    local = [str(r).upper() for r in local or () if isinstance(r, str)]
+    for n, theme in enumerate(assign.themes):
+        rubrics = per.get(theme['id'], [])
+        entries = []
+        for entry in theme['match']:
+            words = local if entry == LOCAL else None
+            hits = sorted(r for r in counts if (r in words if words is not None else
+                                                (r.startswith(entry[:-1]) if entry.endswith('*') else r == entry)))
+            mine = [r for r in hits if assign.theme_of(r) == theme['id']]
+            lost = sorted({assign.theme_of(r) for r in hits if assign.theme_of(r) != theme['id']})
+            entries.append({'entry': entry, 'hits': mine[:PREVIEW_HITS], 'more': max(0, len(mine) - PREVIEW_HITS),
+                            'lost_to': lost[:5]})
+        out['themes'].append({
+            'id': theme['id'], 'label': theme['label'], 'pos': n + 1, 'default': theme['id'] == assign.default,
+            'group': group_of(theme['id']) if group_of is not None else '',
+            'count': sum(counts[r] for r in rubrics),
+            'rubrics': [{'rubric': r, 'count': counts[r], 'assigned': assign.is_assigned(r), 'hidden': r in hidden}
+                        for r in rubrics],
+            'entries': entries})
+    out['free'] = [_free_row(r, counts[r], seen) for r in sorted(counts) if not assign.is_assigned(r)]
+    return out
+
+
+def _free_row(rubric: str, count: int, seen: dict) -> dict:
+    row = seen.get(rubric) or {}
+    return {'rubric': rubric, 'count': count, 'first': row.get('first'), 'last': row.get('last'),
+            'bid': row.get('bid', ''), 'box': row.get('box', '')}
+
+
+def center_rows(rows, assignment: Assignment) -> list:
+    """ the rubric rows of the message center ([{rubric, count}], bbs.rubrics) with the theme of each (sketch 7):
+        theme (id), theme_pos (1..), theme_label (the sysop's label, '' = the factory name: text key
+        bbs_theme_<id> in the language of the GUI, else the id), theme_default. Without themes the rows as they are
+        (old GUIs ignore the new fields) """
+    if not isinstance(assignment, Assignment) or not assignment.on:
+        return list(rows)
+    out = []
+    for row in rows:
+        name = row.get('rubric', '')
+        name = bytes(name).decode('latin-1') if isinstance(name, (bytes, bytearray)) else str(name or '')
+        tid = assignment.theme_of(name)
+        theme = assignment.theme(tid)
+        out.append(dict(row, theme=tid, theme_pos=assignment.themes.index(theme) + 1 if theme else 0,
+                        theme_label=str(theme.get('label', '')), theme_default=tid == assignment.default))
+    return out
