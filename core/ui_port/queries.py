@@ -45,7 +45,8 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.conv_detect import conv_state
 from core.ui_port import leaks, secret_gate
-from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
+from core.ui_port.commands import (SECRET_REDACT, Command, CommandRefused, check_client, local_only_for,
+                                   refuse_secret, role_rank)
 from core.ui_port.jobs import JobFailed
 from core.ui_port.jobs import _log_failure as _log_job_failure
 from core.ui_port.plain import freeze, plain
@@ -276,6 +277,8 @@ def _check(core, origin, role, name, args, client, reveal=False):
         refuse_secret(q, origin, gate)
         if gate is None:
             gate = secret_gate.standing(rec, origin, role)      # PRIO 137: an admin on a safe transport: plain
+            if gate is not None and q.secret_result == SECRET_REDACT:
+                gate = secret_gate.MASKED       # WEB>CORE-20: plain but the secrets ('***' until a reveal)
     except (CommandRefused, secret_gate.Refused) as ex:
         raise QueryRefused(str(ex)) from None
     return rec, q, args, gate

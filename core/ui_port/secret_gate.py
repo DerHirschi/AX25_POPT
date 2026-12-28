@@ -147,6 +147,17 @@ class Standing:
 STANDING = Standing()
 
 
+class Masked(Standing):
+    """ WEB>CORE-20: Standing for an entry with secret_result='redact' (cfg.get) - the addresses plain, the secrets
+    and key material '***' (leaks.redact_secrets); the secrets only with an explicit reveal (open_gate) """
+    @staticmethod
+    def out(value):
+        return leaks.redact_secrets(leaks.reveal(value)[0])
+
+
+MASKED = Masked()
+
+
 def standing(rec, origin: str, role: str):
     """ PRIO 137: the gate of a plain answer without reveal (Standing), or None: local (nothing is masked there),
     below admin, or a login whose transport may not carry secrets. SECURITY>GUI-2-20 SOLL 1: while the switch

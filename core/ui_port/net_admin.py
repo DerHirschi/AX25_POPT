@@ -176,11 +176,37 @@ def _account_rule(name):
     return rule
 
 
+CFG_WRITERS = ('cfg.set', 'cfg.set_many', 'cfg.patch')
+
+
 def _cfg_items(name, args):
-    """ (area, new value) of cfg.set / cfg.set_many """
+    """ (area, new value) of cfg.set / cfg.set_many / cfg.patch - the value as the core would write it: the redact
+    marks '***' of cfg.set / cfg.set_many become the core's values (KOORDINATION>CORE-158: the rules compare the real
+    old and new area, a form read redacted and sent back unchanged widens nothing); cfg.patch: its paths set into
+    the stored area (a patch that cannot be applied: the stored area - the command refuses it with its reason) """
+    if name == 'cfg.patch':
+        area = args.get('area')
+        stored = _stored(area)
+        try:
+            from core.ui_port.cfg_port import apply_patch
+            return [(area, apply_patch(stored, args.get('changes')))]
+        except ValueError:
+            return [(area, stored)]
     if name == 'cfg.set':
-        return [(args.get('area'), args.get('value'))]
-    return [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
+        pairs = [(args.get('area'), args.get('value'))]
+    else:
+        pairs = [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
+    return [(area, _unmarked(area, value)) for area, value in pairs]
+
+
+def _unmarked(area, value):
+    """ value with its '***' marks as the core's values (cfg_port._keep_redacted); a mark without a place stays:
+    the command refuses it (RedactedLeft) """
+    from core.ui_port.cfg_port import RedactedLeft, _keep_redacted
+    try:
+        return _keep_redacted(value, _stored(area))
+    except RedactedLeft:
+        return value
 
 
 # ------------------------------------------------------- facade setters: the cfg.set rules (SECURITY>RECHTE-41)
@@ -418,9 +444,8 @@ def _local_field_match(area):
 
 def cfg_hits(area, old, new) -> tuple:
     """ (file fields, endpoint fields) the client changes in area """
-    if area == 'web':
-        sub = lambda v: {k: x for k, x in v.items() if k != 'gui'} if isinstance(v, dict) else v    # noqa: E731
-        return new_leaves(sub(old), sub(new), lambda k: k in WEB_FILE_FIELDS), []
+    if area == 'web':           # the TLS files of every listener (web.gui too since CORE-158: no longer core only)
+        return new_leaves(old, new, lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)
     keys = new_leaves(old, new, match)
     extra = NET_EXTRA_FIELDS.get(area, ())
@@ -830,7 +855,9 @@ def _cfg_secret(key) -> bool:
 
 def _endpoint_hits(area, old, value) -> list:
     """ the endpoint fields the client changes in area, but a CLOSE_ALWAYS switch it turns off (closing frees
-    nothing: no step-up, no notice) """
+    nothing: no step-up, no notice); web: what it opens wider (web_widened) """
+    if area == 'web':
+        return web_widened(old, value)
     return [k for k in cfg_hits(area, old, value)[1] if not _closing(area, k, value)]
 
 
@@ -851,6 +878,7 @@ ARG_RULES = {
     'prp.admin_request': _prp_admin_rule,
     'cfg.set': _cfg_rule('cfg.set'),
     'cfg.set_many': _cfg_rule('cfg.set_many'),
+    'cfg.patch': _cfg_rule('cfg.patch'),
 }
 ARG_RULES.update({name: _cfg_rule(name) for name in FACADE_ITEMS})
 ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
@@ -874,7 +902,7 @@ def _account_step_up(name, args, rec) -> str:
             return 'switch'
         if name == 'userdb.telnet_access_set' and args.get('password'):
             return 'switch'
-    if name in ('cfg.set', 'cfg.set_many'):
+    if name in CFG_WRITERS:
         for area, value in _cfg_items(name, args):          # set_many: per item (SECURITY KANN 3)
             if area in RIGHTS_AREAS and _rm('rights_opening')('cfg.set', {'area': area, 'value': value}):
                 return 'switch'
@@ -883,32 +911,90 @@ def _account_step_up(name, args, rec) -> str:
         return _cfg_step_up(name, args)                     # an endpoint or a secret it sets (CORE-72)
     return ''
 
-# ---------------------------------------------------------------------------------------------- web.gui (area)
-# the listener of the remote GUI (cfg area 'web', key 'gui'): from the net only narrower (SKIZZE §4)
-GUI_LIMITS_DOWN = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
-                   'keepalive', 'max_body')
-GUI_SWITCHES_OFF = ('enabled', 'public_ok', 'allow_plain', 'remote_system')    # may go True -> False from the net
-GUI_SWITCHES_ON = ('step_up',)                                                 # may go False -> True from the net
+# ---------------------------------------------------------------------------------------------- web (area)
+# KOORDINATION>CORE-158 / SECURITY>KOORDINATION-662 (N172/N173: switch, warning, step-up, audit instead of locks):
+# from the net a WIDENING of the listeners web.sys, web.bbs and web.gui is allowed for an admin with step-up
+# ('switch'), a notice "opens a listener" and an audit line naming the keys (no values). Narrowing is free.
+# Only the switches of the remote control itself stay at the core's computer (CORE_ONLY): gui.remote_system on,
+# gui.step_up off, gui.secrets_plain either way (N201). TLS files (tls_cert, tls_key): REMOTE_SYSTEM (cfg_hits).
+WEB_SUBS = ('sys', 'bbs', 'gui')
+WEB_OPEN_ON = ('enabled', 'allow_plain', 'behind_proxy', 'sys_actions', 'public_ok')    # False -> True: wider
+WEB_LIMITS_UP = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s', 'login_deadline_s',
+                 'keepalive', 'max_body', 'max_head', 'head_timeout', 'body_timeout', 'abs_hours', 'idle_minutes')
+WEB_LISTS_WIDER = ('allowed_hosts', 'private_nets')     # an entry added (or the list emptied: no limit any more)
+GUI_META_ON = ('remote_system',)        # on from the net: never (it is the gate of the rest)
+GUI_META_OFF = ('step_up',)             # off from the net: never
+GUI_META_ANY = ('secrets_plain',)       # N201: neither on nor off from the net
+GUI_LIMITS_DOWN = WEB_LIMITS_UP         # kept for the old name
+GUI_SWITCHES_OFF = WEB_OPEN_ON + GUI_META_ON
+GUI_SWITCHES_ON = GUI_META_OFF
+
+
+def _loopback(host) -> bool:
+    try:
+        from web.web_cfg import is_loopback
+        return bool(is_loopback(host))
+    except Exception:       # noqa: BLE001  in doubt not loopback: the change counts as wider
+        return str(host or '') in ('127.0.0.1', '::1', 'localhost')
+
+
+def _list_wider(a, b) -> bool:
+    a = [str(x) for x in a] if isinstance(a, (list, tuple)) else []
+    b = [str(x) for x in b] if isinstance(b, (list, tuple)) else []
+    return bool(set(b) - set(a)) or (bool(a) and not b)
 
 
 def gui_change(old, new) -> str:
-    """ '' if the gui dict new is not wider than old for a network admin, else CORE_ONLY_TEXT. Wider: a switch of
-    GUI_SWITCHES_OFF on, step_up off, a limit up, any other key changed or added (host, port, certificate, the
-    private nets, behind_proxy ...) """
+    """ CORE_ONLY_TEXT if the gui dict new touches a switch of the remote control itself (GUI_META_*), else ''.
+    A wider listener is no longer refused here: web_widened (step-up, notice, audit) """
     old = old if isinstance(old, dict) else {}
     new = new if isinstance(new, dict) else {}
-    for key in set(old) | set(new):
+    for key in GUI_META_ANY:
+        if old.get(key) != new.get(key):
+            return CORE_ONLY_TEXT
+    for key in GUI_META_ON:
+        if new.get(key) is True and old.get(key) is not True:
+            return CORE_ONLY_TEXT
+    for key in GUI_META_OFF:
+        if old.get(key) is True and new.get(key) is not True:
+            return CORE_ONLY_TEXT
+    return ''
+
+
+def _sub_widened(sub, old, new) -> list:
+    old = old if isinstance(old, dict) else {}
+    new = new if isinstance(new, dict) else {}
+    out = []
+    for key in sorted(set(old) | set(new), key=str):
         a, b = old.get(key), new.get(key)
         if a == b:
             continue
-        if key in GUI_SWITCHES_OFF and b is False:
-            continue
-        if key in GUI_SWITCHES_ON and b is True:
-            continue
-        if key in GUI_LIMITS_DOWN and _num(a) is not None and _num(b) is not None and _num(b) <= _num(a):
-            continue
-        return CORE_ONLY_TEXT
-    return ''
+        if key in WEB_OPEN_ON:
+            wider = b is True and a is not True
+        elif key in WEB_LIMITS_UP:
+            wider = _num(b) is None or _num(a) is None or _num(b) > _num(a)
+        elif key in WEB_LISTS_WIDER:
+            wider = _list_wider(a, b)
+        elif key == 'host':
+            wider = not _loopback(b)
+        elif key == 'port':
+            wider = True                    # a listener on another port
+        else:
+            wider = False                   # a feature or text of the area (and the TLS files: cfg_hits)
+        if wider:
+            out.append(f'{sub}.{key}')
+    return out
+
+
+def web_widened(old, new) -> list:
+    """ ['sys.enabled', 'gui.host', ...] the area web new opens wider than old (old: the core's value) """
+    old = old if isinstance(old, dict) else {}
+    new = new if isinstance(new, dict) else {}
+    out = []
+    for sub in WEB_SUBS:
+        if sub in new or sub in old:
+            out += _sub_widened(sub, old.get(sub), new.get(sub) if sub in new else old.get(sub))
+    return out
 
 
 def _num(value):
@@ -916,7 +1002,9 @@ def _num(value):
 
 
 def area_rule(area: str, old, new) -> str:
-    """ cfg.set / cfg.set_many from a network admin: '' or the reason for one area (old: the core's value) """
+    """ cfg.set / cfg.set_many / cfg.patch from a network admin: '' or the reason for one area (old: the core's
+    value). web: only the switches of the remote control itself (gui_change); a wider listener is allowed with
+    step-up and notice (web_widened via _endpoint_hits) """
     if area == 'web':
         return gui_change((old or {}).get('gui') if isinstance(old, dict) else None,
                           (new or {}).get('gui') if isinstance(new, dict) else None)
@@ -1015,6 +1103,14 @@ _remote_system_said = collections.OrderedDict()     # login ids that got their f
 SAID_MAX = 1024
 
 
+class _Plan(tuple):
+    """ (kind, text) of plan_notice, with the keys for the audit line (decided before the job runs) """
+    def __new__(cls, kind, text, keys=()):
+        plan = super().__new__(cls, (kind, text))
+        plan.keys = list(keys)
+        return plan
+
+
 def plan_notice(entry, args, rec):
     """ (kind, text) of the SKIZZE §3 notice a network admin's command raises, or None - decided BEFORE the job
     is queued: it may run at once and then the stored state no longer shows the change (CORE-73 SOLL 4).
@@ -1030,15 +1126,17 @@ def plan_notice(entry, args, rec):
                 kind, target = f'remote_{f5}', safe_text(str((args or {}).get('call', '')), 12)
         if not kind and name in STEP_UP_ALWAYS:
             kind = 'remote_f5'
-        if not kind and (name in ('cfg.set', 'cfg.set_many') or name in FACADE_ITEMS):
+        if not kind and (name in CFG_WRITERS or name in FACADE_ITEMS):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
-                kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
+                # a listener of web opened wider (CORE-158): its own kind, the notice says it opens a listener
+                web = all(e.startswith('web.') for e in ends)
+                kind, target = 'remote_listener' if web else 'remote_endpoint', safe_text(','.join(ends), 80)
             offs = [o for area, old, value in _items3(name, dict(args or {})) for o in protection_off(area, old, value)]
             if offs:                                    # PROTECT_OFF: a protection switched off (R72), named too
                 kind = kind or 'remote_protection_off'
                 target = safe_text(','.join(ends + offs), 120)
-        if not kind and name in ('cfg.set', 'cfg.set_many') and any(
+        if not kind and name in CFG_WRITERS and any(
                 area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
                 for area, value in _cfg_items(name, dict(args or {}))):
             kind, target = 'remote_run_cmd', 'prp_cfg.admin_run_cmd'   # RUN_COMMAND opened from the net
@@ -1048,6 +1146,9 @@ def plan_notice(entry, args, rec):
         if not kind:
             return None
         what = f' ({target})' if target else ''
+        if kind == 'remote_listener':
+            return _Plan(kind, f'Remote GUI: {name} opens a listener{what} by {account} from the network',
+                         [e[len('web.'):] for e in ends])
         return kind, f'Remote GUI: {name}{what} by {account} from the network'
     except Exception as ex:     # noqa: BLE001  in doubt the notice (fail-closed for visibility)
         log_throttled(logger, logging.WARNING, ('net_admin_plan',), f'net admin: notice not decided: {ex!r}')
@@ -1063,6 +1164,9 @@ def after_dispatch(entry, args, rec, plan=None):
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         if plan:
             get_security().notice('gui', plan[0], text=plan[1], severity='warn')
+            keys = getattr(plan, 'keys', None)
+            if keys:                                    # CORE-158: the audit line names the keys, never a value
+                get_security().audit('gui', plan[0], by=account, keys=[safe_text(k, 40) for k in keys[:16]])
         if name in REMOTE_SYSTEM:
             login = str(getattr(rec, 'id', ''))
             with _lock:

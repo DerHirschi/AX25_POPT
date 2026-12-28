@@ -110,7 +110,9 @@ class Command:
                  choices=None, secret_result=False):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
         self.result = bool(result)
-        self.secret_result = bool(secret_result)    # 421: the answer is a secret - never to the network (yet)
+        # 421: the answer is a secret - never to the network without reveal. 'redact' (WEB>CORE-20, cfg.get): without
+        # reveal the answer goes out, its secrets '***' also for an admin on a safe transport (secret_gate.MASKED)
+        self.secret_result = SECRET_REDACT if secret_result == SECRET_REDACT else bool(secret_result)
         self.args = dict(args or {})        # name -> type | (type, default)
         self.with_client = bool(with_client)
         if self.with_client and CLIENT_ARG in self.args:
@@ -307,6 +309,8 @@ def _reveal_gate(rec, origin, role, cmd, args, reveal):
         raise CommandRefused(str(ex)) from None
 
 
+# secret_result=SECRET_REDACT: without reveal not refused, the secrets of the answer '***' (WEB>CORE-20)
+SECRET_REDACT = 'redact'
 # the listener maps it to HTTP 403 (DEV-Web, net/api.py): change only together with it
 SECRET_REFUSED = 'its result is a secret: only with reveal (secret_read) or from the local user interface'
 
@@ -315,7 +319,7 @@ def refuse_secret(entry, origin: str, gate=None):
     """ 421: a command or query with secret_result never runs for a network client without a granted reveal
     (gate, S4 secret_read: admin, step-up, brake, audit - core/ui_port/secret_gate.py); a missing mark counts as
     no secret, the redact still applies """
-    if origin != 'local' and getattr(entry, 'secret_result', False) and gate is None:
+    if origin != 'local' and getattr(entry, 'secret_result', False) is True and gate is None:
         raise CommandRefused(f'{entry.name}: {SECRET_REFUSED}')
 
 

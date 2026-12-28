@@ -31,7 +31,17 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   `leaks.redact_result`, ob Befehlsergebnis, Query oder Momentaufnahme. Werte unter Geheimnis- und Adressschlüsseln
   werden zu `***`; ja/nein und leer bleiben stehen.
 - Ist die Antwort selbst das Geheimnis, trägt der Name `secret_result` und wird vom Netz abgelehnt, bevor er läuft:
-  `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`, `cfg.get`.
+  `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`.
+- `cfg.get` (CORE-158, WEB>CORE-20) wird aus dem Netz nicht mehr abgelehnt: Ohne reveal kommen Geheimnisse und
+  Adressen als `***`. Ein admin über TLS/Loopback (P137) sieht die Adressen, Geheimnisse nur mit reveal.
+- `cfg.patch(area, changes, base_version)` (WEB>CORE-21) schreibt nur die genannten Pfade (`'gui.max_gui'`, eine
+  Zahl wählt ein Listenelement); `***` ist kein Wert. Die Regeln aus dem Netz sehen den echten alten und neuen
+  Bereich; auch bei `cfg.set` werden `***` vorher aufgelöst. Ein Formular, das geschwärzt liest und unverändert
+  zurückschickt, weitet also nichts.
+- `web.sys`, `web.bbs`, `web.gui` aus dem Netz weiter öffnen (an, Host nicht mehr Loopback, Port, erlaubte Hosts,
+  Grenzen hoch, `allow_plain`, `behind_proxy`, `sys_actions`): erlaubt mit Step-up, Hinweis „öffnet einen Listener“
+  (`remote_listener`) und Audit mit den Schlüsseln. Nur `gui.remote_system` an, `gui.step_up` aus und
+  `gui.secrets_plain` bleiben am PoPT-Rechner.
 - `secret_read` (S4, §8): Ein Fern-admin sieht, was die lokale GUI zeigt, aber nur, wenn der Nutzer „anzeigen“
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
@@ -753,7 +763,19 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     `jobs.submit`): `udbsync.key_new` would otherwise replace the partner's key and drop the new one. Refused also
     for admin; `snapshot_versions` leaves such a snapshot out. Marked today: `udbsync.key_new` (the key),
     `bbs.fwdneg_code` (one-time code), `converse.console` (free host answer, users' addresses), `userdb.access`
-    (SYS password in clear), `cfg.get` (the area's passwords).
+    (SYS password in clear). `cfg.get` carries `secret_result='redact'` (CORE-158, WEB>CORE-20): from the net
+    without reveal it is not refused - the answer goes through `leaks.redact_result` (secrets and addresses
+    `***`); an admin on a safe transport (P137 standing) gets `secret_gate.MASKED`: the addresses plain, secrets
+    and key material `***` (`leaks.redact_secrets`); with `reveal` as every reveal (step-up, brake, audit).
+  - `cfg.patch(area, changes, base_version)` (CORE-158, WEB>CORE-21), admin, local_only like `cfg.set`: changes
+    `{path: value}`, a path `'key.key'` of 1-8 parts (≤ 200 characters, an int part indexes an existing list
+    element), at most 64 paths; the parent of each path must exist (a dict may get a new key). A value that is or
+    holds `'***'` refuses the patch (`PatchError`), nothing is written. The core sets the paths into its stored
+    area and writes it as `cfg.set` does (StaleVersion, the schema of DEV-Config, `CORE_FIELDS`, audit
+    `area_set`). `net_admin` rules on the stored area and the patched one (`cfg_port.apply_patch`); a patch that
+    cannot be applied counts as no change there and the command refuses it with its reason.
+  - Before the `net_admin` rules (CORE-158) the `'***'` of `cfg.set`/`cfg.set_many` become the core's values
+    (`_keep_redacted`): the rules compare the real old and new area.
   - DEV-Core (KOORDINATION>CORE-135): `cfg.set`/`cfg.set_many` from `net` take a value equal to `leaks.REDACTED`
     as unchanged, also nested - a client never writes the mark back as a password. Required before `cfg.*` opens
     to the network. The core puts its own value in the place of each mark: in dicts by key; in a list a dict by its
@@ -819,8 +841,13 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       names only, no access);
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
       `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
-      `set_many` of `web` only narrower for the `gui` listener (a switch off, `step_up` on, a limit down - anything
-      else, host, port, certificate, private nets, `behind_proxy`: core_only); accounts (`userdb.sysweb_access_set`,
+      `set_many`/`cfg.patch` of `web` (CORE-158, SECURITY>KOORDINATION-662, N172): a listener `sys`/`bbs`/`gui`
+      opened wider (`net_admin.web_widened`: `enabled`, `allow_plain`, `behind_proxy`, `sys_actions`, `public_ok`
+      on; `host` not loopback; `port`; `allowed_hosts`/`private_nets` an entry added or emptied; a limit up) is
+      allowed with step-up `switch`, the notice `remote_listener` ("opens a listener", the keys) and an audit line
+      `gui remote_listener` with the keys, never a value; narrowing is free; core_only stay only
+      `gui.remote_system` on, `gui.step_up` off and `gui.secrets_plain` either way (`gui_change`); a TLS file of any
+      listener needs `gui.remote_system`; accounts (`userdb.sysweb_access_set`,
       `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
       in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).
     - `cfg.set`/`set_many` (SECURITY>CORE-72): a field of `cfg/schema.LOCAL_FIELDS` the client changes (any depth,

@@ -178,36 +178,45 @@ class TestArgRules(Base):
         self.run_jobs()
         self.assertEqual([a['sub_op'] for _, a in self.ran], ['GET_STATS', 'RUN_COMMAND'])
 
-    def test_gui_change_only_narrower(self):
-        old = {'enabled': True, 'host': '127.0.0.1', 'max_gui': 3, 'public_ok': False, 'step_up': False,
-               'remote_system': True, 'private_nets': ['10.0.0.0/8']}
-        ok = [dict(old, enabled=False), dict(old, max_gui=2), dict(old, step_up=True), dict(old, remote_system=False),
-              dict(old)]
-        wide = [dict(old, host='0.0.0.0'), dict(old, max_gui=4), dict(old, public_ok=True),
-                dict(old, step_up=None),
+    def test_gui_change_only_the_remote_control_switches(self):
+        """ CORE-158 (SECURITY>KOORDINATION-662, N172): a wider gui listener is no longer core only - web_widened
+        (step-up, notice, audit); core only stay remote_system on, step_up off, secrets_plain """
+        old = {'enabled': True, 'host': '127.0.0.1', 'max_gui': 3, 'public_ok': False, 'step_up': True,
+               'remote_system': False, 'private_nets': ['10.0.0.0/8']}
+        free = [dict(old, enabled=False), dict(old, max_gui=2), dict(old, remote_system=False), dict(old),
+                dict(old, host='0.0.0.0'), dict(old, max_gui=4), dict(old, public_ok=True),
                 dict(old, private_nets=['10.0.0.0/8', '172.16.0.0/12']), dict(old, port=10094),
                 dict(old, allow_plain=True), dict(old, behind_proxy=True)]
-        for new in ok:
+        for new in free:
             self.assertEqual(net_admin.gui_change(old, new), '', new)
-        for new in wide:
+        for new in (dict(old, remote_system=True), dict(old, step_up=False), dict(old, step_up=None),
+                    dict(old, secrets_plain=True)):
             self.assertEqual(net_admin.gui_change(old, new), net_admin.CORE_ONLY_TEXT, new)
-        self.assertEqual(net_admin.gui_change(dict(old, step_up=True), dict(old, step_up=False)),
-                         net_admin.CORE_ONLY_TEXT)
-        self.assertEqual(net_admin.gui_change(dict(old, enabled=False), dict(old, enabled=True)),
-                         net_admin.CORE_ONLY_TEXT)
+        wide = {'host': '0.0.0.0', 'max_gui': 4, 'public_ok': True, 'private_nets': ['10.0.0.0/8', '172.16.0.0/12'],
+                'port': 10094, 'allow_plain': True, 'behind_proxy': True}
+        for key, value in wide.items():
+            self.assertEqual(net_admin.web_widened({'gui': old}, {'gui': dict(old, **{key: value})}), [f'gui.{key}'])
+        for new in free[:4]:
+            self.assertEqual(net_admin.web_widened({'gui': old}, {'gui': new}), [], new)
 
     def test_cfg_set_web_gui(self):
         name = self.cmd('cfg.set', args={'area': str, 'value': dict})
-        stored = {'gui': {'enabled': True, 'max_gui': 3}, 'bbs': {'enabled': False}}
+        stored = {'gui': {'enabled': True, 'max_gui': 3, 'step_up': True}, 'bbs': {'enabled': False}}
         fake = mock.MagicMock()
         fake.get_area.return_value = (1, stored)
-        with mock.patch('core.ui_port.cfg_port._cfg', lambda: fake):
-            self.adm.call(name, area='web', value={'gui': {'enabled': True, 'max_gui': 2}, 'bbs': {'enabled': True}})
+        with mock.patch('core.ui_port.cfg_port._cfg', lambda: fake), \
+                mock.patch.object(net_admin, '_stored', lambda area: stored if area == 'web' else {}):
+            self.adm.call(name, area='web', value={'gui': {'enabled': True, 'max_gui': 2, 'step_up': True},
+                                                   'bbs': {'enabled': True}})
+            self.run_jobs()                     # the same command waits only once (the queue)
             with self.assertRaisesRegex(CommandRefused, net_admin.CORE_ONLY_TEXT):
-                self.adm.call(name, area='web', value={'gui': {'enabled': True, 'max_gui': 8}})
+                self.adm.call(name, area='web', value={'gui': {'enabled': True, 'max_gui': 3, 'step_up': False}})
+            self.adm.call(name, area='web', value={'gui': {'enabled': True, 'max_gui': 8, 'step_up': True}})
+            self.run_jobs()
             self.adm.call(name, area='beacon', value={'x': 1})
-        self.run_jobs()
-        self.assertEqual(len(self.ran), 2)
+            self.run_jobs()
+        self.assertEqual(len(self.ran), 3)
+        self.assertEqual(len(self.notices('remote_listener')), 2)     # bbs.enabled on, gui.max_gui up
 
 
 class TestCfgLocalFields(Base):
