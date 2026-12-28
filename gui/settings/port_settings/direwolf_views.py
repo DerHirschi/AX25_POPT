@@ -186,6 +186,9 @@ class DirewolfView:
         self._adevice_out = ttk.Combobox(frame, textvariable=self._gvar(frame, 'adevice_out'), width=20)
         self._adevice_out.grid(row=1, column=1, sticky='w', padx=(6, 4), pady=2)
         Tooltip(self._adevice_out, self._get('dw_g_adevice_out_tip'))
+        # under 'scan', not in a row of its own: the TX row made the tab 16 px too high (classic, +10 %, R77)
+        ttk.Button(frame, text=self._get('dw_g_preview'), command=self._preview).grid(row=1, column=2, sticky='w',
+                                                                                      pady=2)
         self._audio_label = ttk.Label(frame, wraplength=420, justify='left')
         self._audio_label.grid(row=2, column=0, columnspan=3, sticky='w')
         line = ttk.Frame(frame)
@@ -246,9 +249,6 @@ class DirewolfView:
         self._fec_fields['il2ptx'] = ttk.Combobox(fec, textvariable=self._gvar(frame, 'il2ptx'), width=4,
                                                   state='readonly', values=[str(v) for v in dwg.IL2P_VALUES])
         self._fec_fields['il2ptx'].grid(row=0, column=3, sticky='w', padx=(6, 0))
-        last = ttk.Frame(frame)
-        last.grid(row=8, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        ttk.Button(last, text=self._get('dw_g_preview'), command=self._preview).grid(row=0, column=0, sticky='w')
         return frame
 
     def focus_field(self, name: str) -> bool:
