@@ -226,7 +226,7 @@ FACADE_ITEMS = {
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
                 'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
-                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled'}),
+                                     'share_yapp_ri', 'pb_tx_enabled', 'pb_req_enabled', 'ftp_anon_enabled'}),
                 'converse': frozenset({'host_enabled', 'tcp_listen'})}    # R73 S1: host links / TCP server off
 
 
@@ -278,7 +278,7 @@ def opening_local_only(area, old, new) -> list:
 
 
 # a list of ways out (ports) the net may always shorten - fewer ports frees nothing (SECURITY>FILETRANSFER-30)
-CLOSE_SUBSET = {'ft_cfg': frozenset({'pb_tx_ports', 'pb_req_ports'})}
+CLOSE_SUBSET = {'ft_cfg': frozenset({'pb_tx_ports', 'pb_req_ports', 'ftp_pasv_ports'})}
 
 
 def _closing(area, key, new, old=None) -> bool:
@@ -318,7 +318,9 @@ NET_EXTRA_FIELDS = {
     # PACSAT (SECURITY>FILETRANSFER-30): the server and the requests send on the air by themselves; a new port is a
     # new way out; the YAPP server is a second way to the file area (KANN, for one rule)
     'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri',
-                         'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports'}),
+                         'pb_tx_enabled', 'pb_tx_ports', 'pb_req_enabled', 'pb_req_ports',
+                         # PRIO 145 (B-0578): anonymous FTP reads the file area; a data port opens the router
+                         'ftp_anon_enabled', 'ftp_pasv_ports'}),
     # R73 S1 (SECURITY>KOORDINATION-593): host links on, the TCP server (listen, bind, port), a partner's address
     # and port (way 'tcp' or 'accept') and to_radio (lines of an internet partner onto the air). Not LOCAL_FIELDS:
     # the config import has its own protection for converse (cfg_transfer), it stays as it is

@@ -5,6 +5,12 @@ Neu:
   monatlich): montags ab 03:00 für die Vorwoche (ISO-Woche), BID PW<JJ><WW><Call>, Text mit den ersten 5 Zeilen
   je Tabelle. Der Maschinenblock nennt neu die Forward-Wege der BBS (fr.<i>: Ziel-BBS oder Region, Partner,
   Hops, Anzahl) und bleibt immer in den Lesergrenzen (4 KB, 120 Zeilen): erst fallen fr-, dann nr.rt-Zeilen.
+- FTP über IP über AX.25 / NET/ROM (PRIO 145, Phase 1, ab Werk aus): Ein schlanker FTP-Server bietet den
+  Dateibereich über die NET/ROM-IP an, als zweiter Listener wie Telnet und POP3. Ins Passwort-Feld kommt nur ein
+  Einmal-Code aus einer Authenticator-App (RFC 6238); jeder Code gilt einmal, falsche Versuche bremsen. Nach dem
+  Login gibt es PRIVAT/ des eigenen Rufzeichens und UPLOAD/ (Hochladen in die Quarantäne, eigene Uploads löschen).
+  Anonym nur lesend und nur mit eigenem Schalter. Nur passiv, Grenzen je Stunde gegen zu viel Luftzeit, Fortsetzen
+  mit REST. Kein Sysop-Login über Funk. Erreichbar erst, wenn Kern und UserDB ihren Teil haben.
 - FT-Manager in der Fern-GUI: Lehnt der Kern die Liste des Dateibereichs oder der privaten Dateien ab, steht
   dort der Grund statt „aus“. PACSAT „Datei hinzufügen …“ schickt keinen Pfad des GUI-Rechners mehr, sondern
   sagt, wie es geht; „Ordner öffnen“ nennt den Ordner am Kern-Rechner. Ablehnungen des Kerns kommen übersetzt.

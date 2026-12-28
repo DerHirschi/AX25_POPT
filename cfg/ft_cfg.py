@@ -56,6 +56,14 @@ share_upload_total_kb whole quarantine, 1..MAX_SIZE_KB
 share_private_enabled private files (PRIO 109): FS shows a station the files of data/ft_share_private/<CALL>/ as
                     PRIVAT/ - only after the SYS login with a proven call, never over YAPP RI; the sysop fills the
                     folders (FS RELEASE <call> <file> TO <target>). Private is not confidential. Off by default
+ftp_anon_enabled    PRIO 145 FTP over the NET/ROM IP (ax25/ax25_ft/ftp, doc/protokolle/ftp_ipoax25.md): anonymous
+                    (USER anonymous / ftp) may read the file area, nothing else. Off by default; the server switch
+                    and port are routing['ip']['servers']['ftp']
+ftp_idle_s          idle time of an FTP session, 120..3600 s (radio: never shorter)
+ftp_pasv_ports      the passive data ports (1..65535, at most 4); empty: control port + 1 and + 2
+ftp_call_kb_per_hour  KB one logged-in call may fetch per hour over FTP (airtime)
+ftp_anon_kb_per_hour  KB all anonymous FTP sessions together may fetch per hour
+ftp_total_kb_per_hour KB the FTP server sends per hour in all
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -132,6 +140,7 @@ SHARE_MAX_KB = 8 * 1024             # file area: largest file ever sent (8 MiB, 
 PB_MAX_SIZE_KB = 16 * 1024 - 1     # PACSAT: 24-bit offsets, files below 16 MiB
 PB_MAX_PORT = 9                     # cfg.constant.MAX_PORTS - 1 (not imported here: ft_cfg stays light; a test checks)
 PB_MAX_PORTS = 10                   # entries of pb_rx_ports
+FTP_PASV_MAX = 4                    # PRIO 145: passive data ports of the FTP server
 PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
 PB_MAX_DEST = 32                    # entries of pb_req_dest
 PB_MAX_PATH = 2                     # digipeaters of pb_tx_path
@@ -193,6 +202,11 @@ RANGES = {
     'share_upload_max_file_kb': (1, MAX_SIZE_KB),
     'share_upload_call_kb': (1, MAX_SIZE_KB),
     'share_upload_total_kb': (1, MAX_SIZE_KB),
+    # PRIO 145 FTP over the NET/ROM IP
+    'ftp_idle_s': (120, 3600),
+    'ftp_call_kb_per_hour': (1, MAX_SIZE_KB),
+    'ftp_anon_kb_per_hour': (1, MAX_SIZE_KB),
+    'ftp_total_kb_per_hour': (1, MAX_SIZE_KB),
     # PACSAT broadcast reception (doc/protokolle/PACSAT_BROADCAST.md, stage 1)
     'pb_rx_max_size_kb': (1, PB_MAX_SIZE_KB),
     'pb_rx_max_active': (1, 256),
@@ -256,6 +270,12 @@ def getNew_ft_cfg() -> dict:
         share_upload_max_file_kb=1024,
         share_upload_call_kb=4096,
         share_upload_total_kb=32768,
+        ftp_anon_enabled=False,     # PRIO 145: FTP over the NET/ROM IP, anonymous read only
+        ftp_idle_s=300,
+        ftp_pasv_ports=[],
+        ftp_call_kb_per_hour=256,   # 1200 Bd: about an hour of airtime
+        ftp_anon_kb_per_hour=64,
+        ftp_total_kb_per_hour=512,
         comp_allow_peer=True,       # the peer may switch COMP on (like WinSTOP); per station: UserDB comp_peer
         comp_family='sp',           # COMP without a name: 'sp' (//COMP) or 'top' (#HUF#)
         # PACSAT broadcast reception (stage 1): all off, no port
@@ -403,6 +423,10 @@ def normalize_ft_cfg(raw) -> dict:
         if isinstance(raw.get('share_private_enabled'), bool) else default['share_private_enabled']
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
+    ret['ftp_anon_enabled'] = raw.get('ftp_anon_enabled') is True
+    for key in ('ftp_idle_s', 'ftp_call_kb_per_hour', 'ftp_anon_kb_per_hour', 'ftp_total_kb_per_hour'):
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
+    ret['ftp_pasv_ports'] = _int_list(raw.get('ftp_pasv_ports'), 1, 65535, FTP_PASV_MAX)
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])
     for key in ('didadit_timeout_ip_s', 'didadit_blocksize', 'didadit_blocksize_ip', 'didadit_resume_back'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])

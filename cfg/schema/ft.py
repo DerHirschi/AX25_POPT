@@ -60,6 +60,7 @@ GROUPS = {
     'ft.rx': ('Dateiempfang', 'File reception'),
     'ft.proto': ('Übertragungsprotokolle', 'Transfer protocols'),
     'ft.share': ('Dateibereich', 'File area'),
+    'ft.ftp': ('FTP über NET/ROM-IP', 'FTP over the NET/ROM IP'),
     'ft.pacsat': ('PACSAT-Rundsendung', 'PACSAT broadcast'),
 }
 
@@ -251,6 +252,32 @@ _ALL = [
     P('ft_cfg.share_upload_total_kb', 'ft.share', ('Hochladen: Quarantäne gesamt', 'Upload: whole quarantine'),
       ('Höchstmenge der ganzen Quarantäne.', 'Maximum amount of the whole quarantine.'),
       'int', range=_RANGES['share_upload_total_kb'], unit='KiB', owner=_OWNER),
+    # == PRIO 145: FTP over the NET/ROM IP (doc/protokolle/ftp_ipoax25.md); switch and port: routing ip servers
+    P('ft_cfg.ftp_anon_enabled', 'ft.ftp', ('FTP: anonym lesen', 'FTP: anonymous read'),
+      ('Über FTP (IP über AX.25) darf sich jeder als „anonymous“ anmelden und den Dateibereich lesen, sonst nichts. '
+       'Funk ist offen und unverschlüsselt.',
+       'Over FTP (IP over AX.25) anyone may log in as "anonymous" and read the file area, nothing else. Radio is '
+       'open and not encrypted.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.ftp_idle_s', 'ft.ftp', ('FTP: Leerlauf', 'FTP: idle time'),
+      ('Eine FTP-Sitzung ohne Befehl endet nach dieser Zeit (über Funk nie unter 120 s).',
+       'An FTP session without a command ends after this time (over radio never under 120 s).'),
+      'int', range=_RANGES.get('ftp_idle_s', (120, 3600)), unit='s', owner=_OWNER),
+    P('ft_cfg.ftp_pasv_ports', 'ft.ftp', ('FTP: Datenports (passiv)', 'FTP: data ports (passive)'),
+      ('TCP-Ports für die Datenverbindungen. Leer = Steuerport + 1 und + 2.',
+       'TCP ports of the data connections. Empty = control port + 1 and + 2.'),
+      'list', item_type='int', range=(1, 65535), max_len=getattr(ft_cfg, 'FTP_PASV_MAX', 4), owner=_OWNER),
+    P('ft_cfg.ftp_call_kb_per_hour', 'ft.ftp', ('FTP: je Rufzeichen und Stunde', 'FTP: per call and hour'),
+      ('So viel darf ein angemeldetes Rufzeichen je Stunde abholen (Luftzeit).',
+       'This much one logged-in call may fetch per hour (airtime).'),
+      'int', range=_RANGES.get('ftp_call_kb_per_hour', (1, _MAX_SIZE_KB)), unit='KiB', owner=_OWNER),
+    P('ft_cfg.ftp_anon_kb_per_hour', 'ft.ftp', ('FTP: anonym je Stunde', 'FTP: anonymous per hour'),
+      ('So viel dürfen alle anonymen Sitzungen zusammen je Stunde abholen.',
+       'This much all anonymous sessions together may fetch per hour.'),
+      'int', range=_RANGES.get('ftp_anon_kb_per_hour', (1, _MAX_SIZE_KB)), unit='KiB', owner=_OWNER),
+    P('ft_cfg.ftp_total_kb_per_hour', 'ft.ftp', ('FTP: gesamt je Stunde', 'FTP: in all per hour'),
+      ('So viel sendet der FTP-Server je Stunde insgesamt.', 'This much the FTP server sends per hour in all.'),
+      'int', range=_RANGES.get('ftp_total_kb_per_hour', (1, _MAX_SIZE_KB)), unit='KiB', owner=_OWNER),
     # == PACSAT broadcast, reception (doc/protokolle/PACSAT_BROADCAST.md, stage 1)
     P('ft_cfg.pb_rx_enabled', 'ft.pacsat', ('PACSAT-Dateien sammeln', 'Collect PACSAT files'),
       ('Gehörte PACSAT-Rundsendungen (UI an QST-1, PID 0xBB) mitsammeln. Fertige, geprüfte Dateien kommen in '

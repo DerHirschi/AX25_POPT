@@ -1,7 +1,9 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """R73 S2 (GUI-2>KOORDINATION-246, SECURITY>KOORDINATION-593): the file area switches share_enabled,
 share_upload_enabled and share_private_enabled of ft_cfg; SECURITY>FILETRANSFER-30: the same for the PACSAT
-senders pb_tx_enabled / pb_req_enabled (their port lists: net only, shortening free) and share_yapp_ri.
+senders pb_tx_enabled / pb_req_enabled (their port lists: net only, shortening free) and share_yapp_ri;
+PRIO 145 (B-0578): ftp_anon_enabled like a switch, ftp_pasv_ports net like the PACSAT ports and never taken from
+a file (ports of this computer).
 - Config import: a file may switch them off, never on (IMPORT_NEVER_SWITCHED_ON).
 - Net admin (N172): turning one on needs the step-up 'switch' and sends a notice; turning it off is always free
   (CLOSE_ALWAYS); rx_dir stays a path of this computer (remote_system). Counter checks in every test.
@@ -19,8 +21,8 @@ from unittest import mock
 import test_ui_port_net_admin_r69 as NA
 
 SWITCHES = ('share_enabled', 'share_upload_enabled', 'share_private_enabled', 'share_yapp_ri', 'pb_tx_enabled',
-            'pb_req_enabled')
-PORTS = ('pb_tx_ports', 'pb_req_ports')
+            'pb_req_enabled', 'ftp_anon_enabled')
+PORTS = ('pb_tx_ports', 'pb_req_ports', 'ftp_pasv_ports')
 
 
 def _section_of(key):
@@ -60,12 +62,22 @@ class TestImport(TmpDataDirMixin, unittest.TestCase):
     def test_listed(self):
         self.assertEqual({path[0] for path in T.IMPORT_NEVER_SWITCHED_ON['ft_cfg']}, set(SWITCHES))
 
+    def test_ftp_data_ports_stay_local(self):
+        cfg = Main_CFG()
+        ft = cfg.get_ft_cfg()
+        ft['ftp_pasv_ports'] = [10094, 10095]
+        cfg.set_ft_cfg(ft)
+        T.apply_import(cfg, self.doc(cfg, ftp_pasv_ports=[22, 10096]), backup=False)
+        self.assertEqual(self.stored(cfg)['ftp_pasv_ports'], [10094, 10095])
+        T.apply_import(cfg, self.doc(cfg, ftp_call_kb_per_hour=99), backup=False)
+        self.assertEqual(self.stored(cfg)['ftp_call_kb_per_hour'], 99, 'counter check: a limit comes from the file')
+
 
 class TestNet(NA.Base):
     def setUp(self):
         super().setUp()
         self.stored = {'ft_cfg': dict({k: False for k in SWITCHES}, rx_dir='/home/md1abc/ft', auto_accept=False,
-                                      pb_tx_ports=[0], pb_req_ports=[0, 1])}
+                                      pb_tx_ports=[0], pb_req_ports=[0, 1], ftp_pasv_ports=[0, 1])}
         p = mock.patch.object(net_admin, '_stored', lambda area: self.stored.get(area, {}))
         p.start()
         self.addCleanup(p.stop)
@@ -113,8 +125,9 @@ class TestNet(NA.Base):
                 self.assertEqual(len(self.ran), 1)
 
     def test_import_keeps_the_port_lists(self):
-        """ a list is no switch: the file brings its ports, without the switch they do nothing """
+        """ a list is no switch: the file brings its PACSAT ports, without the switch they do nothing """
         self.assertNotIn(('pb_tx_ports',), T.IMPORT_NEVER_SWITCHED_ON['ft_cfg'])
+        self.assertNotIn(('pb_tx_ports',), T.IMPORT_LOCAL_PATHS['ft_cfg'])
 
     def test_rx_dir_stays_a_file_field(self):
         with self.assertRaisesRegex(CommandRefused, 'remote system'):
