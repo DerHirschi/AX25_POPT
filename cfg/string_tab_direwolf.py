@@ -201,10 +201,188 @@ _DE_EN = {
                            'mit „Aus“.',
                            'The port runs KISS full duplex: there is no TX confirmation there, it works as with '
                            '"Off".'),
+    # P99 (2) timing proposal (frame on the AX.25 tab of a Dire Wolf port, core/ext_process/timing_advice.py)
+    'dw_adv_grp': ('Timing-Vorschlag', 'Timing proposal'),
+    'dw_adv_btn': ('übernehmen', 'apply'),
+    'dw_adv_info': ('PoPT misst an den eigenen Sendungen dieses Ports (TX-Bestätigung, Dire Wolf mit -d o) und an '
+                    'den DCD-Zeilen. Ein Vorschlag kommt erst ab genug Proben. „übernehmen“ trägt den Wert nur ins '
+                    'Formular ein; gespeichert wird mit „Speichern“. TXDELAY wird nie kürzer vorgeschlagen.',
+                    'PoPT measures the own transmissions of this port (TX confirmation, Dire Wolf with -d o) and '
+                    'the DCD lines. A proposal only comes with enough samples. "apply" only puts the value into '
+                    'the form; "Save" stores it. TXDELAY is never proposed shorter.'),
+    'dw_adv_none': ('Nichts vorzuschlagen ({} von {} Werten mit genug Daten).',
+                    'Nothing to propose ({} of {} values with enough data).'),
+    'dw_adv_no_txc': ('Keine Messung: Die TX-Bestätigung des Ports läuft nicht (Dire Wolf mit -d o, '
+                      '„PTT-Ende von Dire Wolf“).',
+                      'No measurement: the TX confirmation of the port does not run (Dire Wolf with -d o, '
+                      '"PTT end from Dire Wolf").'),
+    'dw_adv_basis': ('n = {}, Median {}, p95 {}', 'n = {}, median {}, p95 {}'),
+    'dw_adv_other_win': ('(KISS-Einstellungen)', '(KISS settings)'),
+    'dw_adv_auto_on': ('(Automatik an)', '(automatic on)'),
+    'dw_adv_k_txd': ('TXD (RTT)', 'TXD (RTT)'),
+    'dw_adv_k_kiss_txd': ('TXDELAY (KISS)', 'TXDELAY (KISS)'),
+    'dw_adv_k_persist': ('Persistence', 'Persistence'),
+    'dw_adv_k_slottime': ('Slottime', 'Slottime'),
+    'dw_adv_k_t1_min': ('T1 mindestens', 'T1 at least'),
+    'dw_adv_k_t2': ('T2', 'T2'),
+    'dw_adv_k_maxframe': ('Maxframe', 'Maxframe'),
+    'dw_adv_why_txd': ('Dire Wolf tastet im Median so lange vor und nach den Frames.',
+                       'Dire Wolf keys this long before and after the frames (median).'),
+    'dw_adv_why_kiss_txd_long': ('Dire Wolf tastet länger, als TXDELAY und TXTAIL sagen (eigene conf?).',
+                                 'Dire Wolf keys longer than TXDELAY and TXTAIL say (own conf?).'),
+    'dw_adv_why_persist': ('Aus der Zahl der in 10 min gehörten Stationen: p ≈ 255/(n+1).',
+                           'From the number of stations heard in 10 min: p ≈ 255/(n+1).'),
+    'dw_adv_why_hidden': ('Viele Träger ohne dekodierten Rahmen: versteckte Stationen? Persistence und Slottime '
+                          'vorsichtiger wählen.',
+                          'Many carriers without a decoded frame: hidden stations? Choose persistence and '
+                          'slottime more carefully.'),
+    'dw_adv_why_t1': ('p95 der Antwortzeit ab Sendeende × 1,5.', 'p95 of the answer time from end of sending × 1.5.'),
+    'dw_adv_why_t2_busy': ('Über 10 % unserer RR fielen in einen fremden Träger: T2 länger wählen.',
+                           'Over 10 % of our RR fell into a foreign carrier: choose a longer T2.'),
+    'dw_adv_why_mf_repeats': ('Über 20 % der I-Frames wurden wiederholt.', 'Over 20 % of the I frames were repeated.'),
+    'dw_adv_why_mf_burst': ('Ein volles Bündel dauert länger als die Hälfte von T1.',
+                            'A full burst takes longer than half of T1.'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_DIREWOLF = {
+    # P99 (2) timing proposal (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+    'dw_adv_grp': ('Timingvoorstel', 'Proposition de timing', 'Návrh časování', 'Propozycja czasów',
+                   'Proposta de temporização', 'Proposta di temporizzazione', 'Предложение таймингов',
+                   'Пропозиція таймінгів', 'Propuesta de temporización'),
+    'dw_adv_btn': ('overnemen', 'appliquer', 'převzít', 'przejmij', 'aplicar', 'applica', 'применить', 'застосувати',
+                   'aplicar'),
+    'dw_adv_info': (
+        'PoPT meet de eigen uitzendingen van deze poort (TX-bevestiging, Dire Wolf met -d o) en de DCD-regels. Een '
+        'voorstel komt pas bij genoeg metingen. "overnemen" zet de waarde alleen in het formulier; "Opslaan" bewaart '
+        'haar. TXDELAY wordt nooit korter voorgesteld.',
+        'PoPT mesure les émissions propres de ce port (confirmation TX, Dire Wolf avec -d o) et les lignes DCD. Une '
+        'proposition ne vient qu\'avec assez de mesures. « appliquer » met seulement la valeur dans le formulaire ; '
+        '« Enregistrer » la garde. TXDELAY n\'est jamais proposé plus court.',
+        'PoPT měří vlastní vysílání tohoto portu (potvrzení TX, Dire Wolf s -d o) a řádky DCD. Návrh přijde až při '
+        'dostatku vzorků. „převzít“ jen vloží hodnotu do formuláře; uloží ji „Uložit“. TXDELAY se nikdy nenavrhuje '
+        'kratší.',
+        'PoPT mierzy własne nadawanie tego portu (potwierdzenie TX, Dire Wolf z -d o) i linie DCD. Propozycja '
+        'pojawia się dopiero przy wystarczającej liczbie próbek. „przejmij” wpisuje wartość tylko do formularza; '
+        'zapisuje ją „Zapisz”. TXDELAY nigdy nie jest proponowany krótszy.',
+        'O PoPT mede as emissões próprias desta porta (confirmação TX, Dire Wolf com -d o) e as linhas DCD. Uma '
+        'proposta só surge com amostras suficientes. "aplicar" só coloca o valor no formulário; "Guardar" grava-o. '
+        'O TXDELAY nunca é proposto mais curto.',
+        'PoPT misura le trasmissioni proprie di questa porta (conferma TX, Dire Wolf con -d o) e le righe DCD. Una '
+        'proposta arriva solo con abbastanza campioni. "applica" mette il valore solo nel modulo; "Salva" lo '
+        'memorizza. TXDELAY non viene mai proposto più corto.',
+        'PoPT измеряет собственные передачи этого порта (подтверждение TX, Dire Wolf с -d o) и строки DCD. '
+        'Предложение появляется только при достаточном числе замеров. «применить» лишь вносит значение в форму; '
+        'сохраняет его «Сохранить». TXDELAY никогда не предлагается короче.',
+        'PoPT вимірює власні передачі цього порту (підтвердження TX, Dire Wolf з -d o) і рядки DCD. Пропозиція '
+        'з\'являється лише за достатньої кількості вимірів. «застосувати» лише вносить значення у форму; зберігає '
+        'його «Зберегти». TXDELAY ніколи не пропонується коротшим.',
+        'PoPT mide las emisiones propias de este puerto (confirmación TX, Dire Wolf con -d o) y las líneas DCD. Una '
+        'propuesta solo llega con suficientes muestras. «aplicar» solo pone el valor en el formulario; «Guardar» lo '
+        'almacena. TXDELAY nunca se propone más corto.'),
+    'dw_adv_none': ('Niets voor te stellen ({} van {} waarden met genoeg gegevens).',
+                    'Rien à proposer ({} sur {} valeurs avec assez de données).',
+                    'Nic k návrhu ({} z {} hodnot s dostatkem dat).',
+                    'Brak propozycji ({} z {} wartości z wystarczającymi danymi).',
+                    'Nada a propor ({} de {} valores com dados suficientes).',
+                    'Niente da proporre ({} di {} valori con dati sufficienti).',
+                    'Нечего предложить ({} из {} значений с достаточными данными).',
+                    'Нічого запропонувати ({} з {} значень із достатніми даними).',
+                    'Nada que proponer ({} de {} valores con datos suficientes).'),
+    'dw_adv_no_txc': (
+        'Geen meting: de TX-bevestiging van de poort loopt niet (Dire Wolf met -d o, "PTT-einde van Dire Wolf").',
+        'Pas de mesure : la confirmation TX du port ne tourne pas (Dire Wolf avec -d o, « fin PTT de Dire Wolf »).',
+        'Žádné měření: potvrzení TX portu neběží (Dire Wolf s -d o, „konec PTT z Dire Wolf“).',
+        'Brak pomiaru: potwierdzenie TX portu nie działa (Dire Wolf z -d o, „koniec PTT z Dire Wolf”).',
+        'Sem medição: a confirmação TX da porta não está ativa (Dire Wolf com -d o, "fim de PTT do Dire Wolf").',
+        'Nessuna misura: la conferma TX della porta non è attiva (Dire Wolf con -d o, "fine PTT da Dire Wolf").',
+        'Нет замеров: подтверждение TX порта не работает (Dire Wolf с -d o, «конец PTT от Dire Wolf»).',
+        'Немає вимірів: підтвердження TX порту не працює (Dire Wolf з -d o, «кінець PTT від Dire Wolf»).',
+        'Sin medición: la confirmación TX del puerto no funciona (Dire Wolf con -d o, «fin de PTT de Dire Wolf»).'),
+    'dw_adv_basis': ('n = {}, mediaan {}, p95 {}', 'n = {}, médiane {}, p95 {}', 'n = {}, medián {}, p95 {}',
+                     'n = {}, mediana {}, p95 {}', 'n = {}, mediana {}, p95 {}', 'n = {}, mediana {}, p95 {}',
+                     'n = {}, медиана {}, p95 {}', 'n = {}, медіана {}, p95 {}', 'n = {}, mediana {}, p95 {}'),
+    'dw_adv_other_win': ('(KISS-instellingen)', '(réglages KISS)', '(nastavení KISS)', '(ustawienia KISS)',
+                         '(definições KISS)', '(impostazioni KISS)', '(настройки KISS)', '(налаштування KISS)',
+                         '(ajustes KISS)'),
+    'dw_adv_auto_on': ('(automatisch aan)', '(automatique activé)', '(automatika zapnuta)', '(automatyka wł.)',
+                       '(automático ligado)', '(automatico attivo)', '(автоматика вкл.)', '(автоматика ввімк.)',
+                       '(automático activado)'),
+    'dw_adv_k_t1_min': ('T1 minstens', 'T1 au moins', 'T1 nejméně', 'T1 co najmniej', 'T1 no mínimo', 'T1 almeno',
+                        'T1 не меньше', 'T1 щонайменше', 'T1 como mínimo'),
+    'dw_adv_why_txd': ('Dire Wolf sleutelt (mediaan) zo lang voor en na de frames.',
+                       'Dire Wolf émet (médiane) aussi longtemps avant et après les trames.',
+                       'Dire Wolf klíčuje (medián) tak dlouho před a po rámcích.',
+                       'Dire Wolf kluczuje (mediana) tak długo przed i po ramkach.',
+                       'O Dire Wolf transmite (mediana) este tempo antes e depois das tramas.',
+                       'Dire Wolf trasmette (mediana) così a lungo prima e dopo i frame.',
+                       'Dire Wolf держит передачу (медиана) столько до и после кадров.',
+                       'Dire Wolf тримає передачу (медіана) стільки до і після кадрів.',
+                       'Dire Wolf transmite (mediana) este tiempo antes y después de las tramas.'),
+    'dw_adv_why_kiss_txd_long': ('Dire Wolf sleutelt langer dan TXDELAY en TXTAIL zeggen (eigen conf?).',
+                                 'Dire Wolf émet plus longtemps que TXDELAY et TXTAIL (conf propre ?).',
+                                 'Dire Wolf klíčuje déle, než říkají TXDELAY a TXTAIL (vlastní conf?).',
+                                 'Dire Wolf kluczuje dłużej, niż mówią TXDELAY i TXTAIL (własny conf?).',
+                                 'O Dire Wolf transmite mais do que dizem TXDELAY e TXTAIL (conf própria?).',
+                                 'Dire Wolf trasmette più a lungo di TXDELAY e TXTAIL (conf propria?).',
+                                 'Dire Wolf передаёт дольше, чем TXDELAY и TXTAIL (свой conf?).',
+                                 'Dire Wolf передає довше, ніж TXDELAY і TXTAIL (власний conf?).',
+                                 'Dire Wolf transmite más de lo que dicen TXDELAY y TXTAIL (¿conf propia?).'),
+    'dw_adv_why_persist': ('Uit het aantal in 10 min gehoorde stations: p ≈ 255/(n+1).',
+                           'D\'après le nombre de stations entendues en 10 min : p ≈ 255/(n+1).',
+                           'Z počtu stanic slyšených za 10 min: p ≈ 255/(n+1).',
+                           'Z liczby stacji słyszanych w 10 min: p ≈ 255/(n+1).',
+                           'Do número de estações ouvidas em 10 min: p ≈ 255/(n+1).',
+                           'Dal numero di stazioni udite in 10 min: p ≈ 255/(n+1).',
+                           'По числу станций, слышимых за 10 мин: p ≈ 255/(n+1).',
+                           'За кількістю станцій, чутних за 10 хв: p ≈ 255/(n+1).',
+                           'Por el número de estaciones oídas en 10 min: p ≈ 255/(n+1).'),
+    'dw_adv_why_hidden': ('Veel draaggolven zonder gedecodeerd frame: verborgen stations? Persistence en slottime '
+                          'voorzichtiger kiezen.',
+                          'Beaucoup de porteuses sans trame décodée : stations cachées ? Choisir persistence et '
+                          'slottime plus prudemment.',
+                          'Mnoho nosných bez dekódovaného rámce: skryté stanice? Volte persistence a slottime '
+                          'opatrněji.',
+                          'Wiele nośnych bez zdekodowanej ramki: ukryte stacje? Wybierz persistence i slottime '
+                          'ostrożniej.',
+                          'Muitas portadoras sem trama descodificada: estações ocultas? Escolher persistence e '
+                          'slottime com mais cuidado.',
+                          'Molte portanti senza frame decodificato: stazioni nascoste? Scegliere persistence e '
+                          'slottime con più cautela.',
+                          'Много несущих без декодированного кадра: скрытые станции? Выбирайте persistence и '
+                          'slottime осторожнее.',
+                          'Багато несучих без декодованого кадру: приховані станції? Обирайте persistence і '
+                          'slottime обережніше.',
+                          'Muchas portadoras sin trama decodificada: ¿estaciones ocultas? Elegir persistence y '
+                          'slottime con más cuidado.'),
+    'dw_adv_why_t1': ('p95 van de antwoordtijd vanaf zendeinde × 1,5.', 'p95 du temps de réponse depuis la fin '
+                      'd\'émission × 1,5.', 'p95 doby odpovědi od konce vysílání × 1,5.',
+                      'p95 czasu odpowiedzi od końca nadawania × 1,5.', 'p95 do tempo de resposta desde o fim da '
+                      'emissão × 1,5.', 'p95 del tempo di risposta dalla fine della trasmissione × 1,5.',
+                      'p95 времени ответа от конца передачи × 1,5.', 'p95 часу відповіді від кінця передачі × 1,5.',
+                      'p95 del tiempo de respuesta desde el fin de la emisión × 1,5.'),
+    'dw_adv_why_t2_busy': ('Meer dan 10 % van onze RR viel in een vreemde draaggolf: langere T2 kiezen.',
+                           'Plus de 10 % de nos RR sont tombés dans une porteuse étrangère : choisir un T2 plus '
+                           'long.',
+                           'Přes 10 % našich RR padlo do cizí nosné: zvolte delší T2.',
+                           'Ponad 10 % naszych RR trafiło w obcą nośną: wybierz dłuższy T2.',
+                           'Mais de 10 % dos nossos RR caíram numa portadora alheia: escolher T2 mais longo.',
+                           'Oltre il 10 % dei nostri RR è caduto in una portante altrui: scegliere un T2 più lungo.',
+                           'Более 10 % наших RR попали в чужую несущую: выберите T2 длиннее.',
+                           'Понад 10 % наших RR потрапили в чужу несучу: оберіть довший T2.',
+                           'Más del 10 % de nuestros RR cayó en una portadora ajena: elegir un T2 más largo.'),
+    'dw_adv_why_mf_repeats': ('Meer dan 20 % van de I-frames werd herhaald.',
+                              'Plus de 20 % des trames I ont été répétées.', 'Přes 20 % rámců I se opakovalo.',
+                              'Ponad 20 % ramek I powtórzono.', 'Mais de 20 % das tramas I foram repetidas.',
+                              'Oltre il 20 % dei frame I è stato ripetuto.', 'Более 20 % I-кадров повторено.',
+                              'Понад 20 % I-кадрів повторено.', 'Más del 20 % de las tramas I se repitieron.'),
+    'dw_adv_why_mf_burst': ('Een vol pakket duurt langer dan de helft van T1.',
+                            'Une salve complète dure plus que la moitié de T1.',
+                            'Plný shluk trvá déle než polovina T1.', 'Pełna seria trwa dłużej niż połowa T1.',
+                            'Uma rajada completa dura mais de metade de T1.', 'Una raffica completa dura più di '
+                            'metà di T1.', 'Полная пачка длится дольше половины T1.',
+                            'Повна пачка триває довше за половину T1.', 'Una ráfaga completa dura más de la mitad '
+                            'de T1.'),
     # P99 receive quality (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
     'dw_rxq_level': ('Ontvangstniveau', 'Niveau de réception', 'Úroveň příjmu', 'Poziom odbioru',
                      'Nível de receção', 'Livello di ricezione', 'Уровень приёма', 'Рівень прийому',

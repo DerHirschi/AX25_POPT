@@ -281,7 +281,15 @@ class PortSetTab:
                 if self._remote:
                     _disable_all(conn)
         if 'ax25' in groups:
-            self._build_ax25(page('pset_grp_ax25'), groups).grid(row=0, column=0, sticky='nw')
+            ax25_page = page('pset_grp_ax25')
+            self._build_ax25(ax25_page, groups).grid(row=0, column=0, sticky='nw')
+            if 'direwolf' in groups and not self._is_new:
+                # P99 (2) DEV-Direwolf: timing proposal from the port's own Dire Wolf measurements (no new tab)
+                from gui.settings.port_settings.timing_advice_view import TimingAdviceView
+                self._timing_view = TimingAdviceView(ax25_page, self)
+                # below the AX.25 group, one line: three lines were 42-69 px too high (ws), beside it 32-69 px too
+                # wide (vps fonts) - small room, +10 %
+                self._timing_view.frame.grid(row=1, column=0, sticky='nwe', pady=(4, 0))
         if protocol_model.shows(groups):
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
@@ -1528,3 +1536,6 @@ class PortSetTab:
         if self._dw_view is not None:
             self._dw_view.stop()
             self._dw_view = None
+        view, self._timing_view = getattr(self, '_timing_view', None), None
+        if view is not None:
+            view.stop()

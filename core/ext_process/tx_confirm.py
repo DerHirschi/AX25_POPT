@@ -31,6 +31,7 @@ from typing import Callable, List, NamedTuple, Optional, Tuple
 
 from cfg.logger_config import logger
 from core.ext_process.ext_const import STATE_RUNNING
+from core.ext_process.timing_advice import TimingLog
 
 SOURCE_PTT  = 'ptt'         # end of the transmission measured (Dire Wolf's PTT off)
 SOURCE_NONE = 'none'        # no confirmation (time out, no clean match, tracker off): today's behaviour
@@ -158,10 +159,11 @@ def _fits(keys, shown: FrameKey) -> bool:
 
 
 class _Pending:
-    __slots__ = ('frame_id', 'keys', 'deadline', 'since', 'on_air', 'missed', 'held')
+    __slots__ = ('frame_id', 'keys', 'deadline', 'since', 'on_air', 'missed', 'held', 'nbytes')
 
-    def __init__(self, frame_id, keys, deadline, since):
+    def __init__(self, frame_id, keys, deadline, since, nbytes=0):
         self.frame_id = frame_id
+        self.nbytes = nbytes    # the AX.25 bytes handed over (P99 (2): air time of the transmission)
         self.keys = keys        # the readings of the frame Dire Wolf may show (two at modulo 128)
         self.deadline = deadline
         self.since = since
@@ -191,6 +193,7 @@ class TxConfirm:
         self._expired = deque(maxlen=32)            # keys of frames that ran out of time while waiting
         self.enabled = True
         self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0, stray=0)
+        self.timing = TimingLog(self.channel)       # P99 (2): transmissions, carriers, stations (timing_advice)
 
     def reset(self):
         """ port restart: start again, switched on, nothing pending (the caller dropped its frames) """
@@ -230,13 +233,17 @@ class TxConfirm:
                 return False
             start = max(now, self._pending[-1].deadline - self._base) if self._pending else now
             deadline = start + self._base + 2.0 * max(0.0, float(airtime_s))
-            self._pending.append(_Pending(frame_id, keys, deadline, now))
+            self._pending.append(_Pending(frame_id, keys, deadline, now, len(frame_bytes or b'')))
             return True
 
     def feed(self, line: str, t: Optional[float] = None):
         """ one log line of the instance (reader thread); t = when it was read (time.monotonic()) """
         parsed = parse_line(line)
-        if parsed is None or parsed[1] != self.channel:
+        if parsed is None:
+            if self.enabled:
+                self.timing.note_line(line, self._clock() if t is None else t)
+            return
+        if parsed[1] != self.channel:
             return
         t = self._clock() if t is None else t
         with self._lock:
@@ -244,6 +251,7 @@ class TxConfirm:
                 return
             if parsed[0] == 'dcd':
                 self._hold(t)
+                self.timing.note_dcd(parsed[2], t)
                 self._dcd_since = t if parsed[2] else None
                 if not parsed[2]:
                     self._dcd_start = None
@@ -296,6 +304,8 @@ class TxConfirm:
         if not done:
             return
         self._pending = deque(it for it in self._pending if not it.on_air)
+        self.timing.note_burst(min(it.since for it in done), self._ptt_on_t, t, sum(it.nbytes for it in done),
+                               len(done))
         for item in done:
             self._out.append(Confirm(item.frame_id, t, SOURCE_PTT))
         self.stats['ptt'] += len(done)
