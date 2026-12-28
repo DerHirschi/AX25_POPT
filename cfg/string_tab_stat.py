@@ -3411,6 +3411,20 @@ _MH_LIMITS = {
         'Цілей на станцію',
         'Destinos por estación',
     ),
+    # PRIO 162: days of the receive quality of Dire Wolf stations in the MH entry (mh_cfg.parm_rxq_days)
+    'mh_lim_rxq_days': (
+        'Tage Empfangsgüte (Dire Wolf)',
+        'Days of receive quality (Dire Wolf)',
+        'Dagen ontvangstkwaliteit (Dire Wolf)',
+        'Jours de qualité de réception (Dire Wolf)',
+        'Dní kvality příjmu (Dire Wolf)',
+        'Dni jakości odbioru (Dire Wolf)',
+        'Dias de qualidade de receção (Dire Wolf)',
+        'Giorni di qualità di ricezione (Dire Wolf)',
+        'Дней качества приёма (Dire Wolf)',
+        'Днів якості прийому (Dire Wolf)',
+        'Días de calidad de recepción (Dire Wolf)',
+    ),
 }
 for _key, _texts in _MH_LIMITS.items():
     _DE_EN[_key] = _texts[:2]

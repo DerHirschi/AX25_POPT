@@ -31,6 +31,8 @@ class RxCells:
         self._owner = owner
         self._version = -1
         self._cells = {}            # (CALL, port) -> text
+        self._live = {}             # PRIO 162: (CALL, port) -> rx_quality_view.mh_cell (text with stage, sort)
+        self._dec = {}              # PRIO 162: (CALL, port) -> decoder share in % (tooltip)
         self._ticket = 0
         self._refused = 0
         self._closed = False
@@ -59,14 +61,16 @@ class RxCells:
         self._again.answered()
         cells = value.get('cells')
         if cells is not None:
-            new = {}
+            new, live, dec = {}, {}, {}
             for cell in cells if isinstance(cells, (list, tuple)) else ():
                 key = _key(cell.get('call'), cell.get('port')) if isinstance(cell, Mapping) else None
                 if key is not None and key not in new:          # newest first: the first one counts
                     text = rqv.text_cell(cell)
                     if text:
                         new[key] = text
-            self._cells = new
+                        live[key] = rqv.mh_cell(live=cell)      # PRIO 162: with the stage of the decoder share
+                        dec[key] = cell.get('dec')
+            self._cells, self._live, self._dec = new, live, dec
         version = value.get('version')
         if isinstance(version, int) and not isinstance(version, bool):
             self._version = version
@@ -74,6 +78,21 @@ class RxCells:
     def cell(self, call, port) -> str:
         key = _key(call, port)
         return self._cells.get(key, '') if key is not None else ''
+
+    def live(self, call, port):
+        """ PRIO 162: the live cell {'text', 'sort', 'old'} of a station, None while PoPT does not hear it """
+        key = _key(call, port)
+        return self._live.get(key) if key is not None else None
+
+    def dec(self, call, port):
+        """ the decoder share of the live cell in %, None without one (for the tooltip) """
+        key = _key(call, port)
+        value = self._dec.get(key) if key is not None else None
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    @property
+    def any_live(self) -> bool:
+        return bool(self._live)
 
     def close(self):
         """ the window goes: the open ticket is cancelled, no answer after that """

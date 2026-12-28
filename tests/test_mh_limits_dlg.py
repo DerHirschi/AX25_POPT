@@ -12,7 +12,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order: avoids circular imports)
 from ax25.ax25_util import ax25MHList
 from cfg.constant import LANG_IND
-from gui.guiMH.mh_limits_dlg import MHLimitsDialog, TEXT_KEYS, current
+from gui.guiMH.mh_limits_dlg import MHLimitsDialog, RXQ_DAYS, ROWS, TEXT_KEYS, current
 from core_cfg_world import CoreCfgWorld
 
 
@@ -21,14 +21,15 @@ KEY = 'mh_cfg'
 
 class TestKeys(unittest.TestCase):
     def test_every_limit_has_a_field(self):
-        self.assertEqual(sorted(TEXT_KEYS), sorted(key for key, *_ in ax25MHList.MH_LIMITS))
+        self.assertEqual(sorted(TEXT_KEYS), sorted([key for key, *_ in ax25MHList.MH_LIMITS] + [RXQ_DAYS[0]]))
+        self.assertEqual(ROWS[-1], RXQ_DAYS)                    # PRIO 162: the last row
 
     def test_current_reads_clamped_or_factory(self):
         self.assertEqual(current(None), {'parm_mh_max_entries': 500, 'parm_mh_max_routes': 20,
-                                                  'parm_mh_max_to_calls': 50})
+                                         'parm_mh_max_to_calls': 50, 'parm_rxq_days': 90})
         self.assertEqual(current({'parm_mh_max_entries': 7}), {'parm_mh_max_entries': 100,
-                                                                         'parm_mh_max_routes': 20,
-                                                                         'parm_mh_max_to_calls': 50})
+                                                               'parm_mh_max_routes': 20,
+                                                               'parm_mh_max_to_calls': 50, 'parm_rxq_days': 90})
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
@@ -58,7 +59,7 @@ class TestDialog(unittest.TestCase):
         dlg.vars['parm_mh_max_to_calls'].set('viele')        # not a number: stored value stays
         saved = dlg.save()
         self.assertEqual(saved, {'parm_mh_max_entries': 5000, 'parm_mh_max_routes': 5, 'parm_mh_max_to_calls': 50,
-                                 'parm_distance_alarm': 120, 'parm_alarm_ports': [1]})
+                                 'parm_rxq_days': 90, 'parm_distance_alarm': 120, 'parm_alarm_ports': [1]})
         self.assertTrue(self.world.drain(lambda: not dlg.winfo_exists(), tk_root=self.root))
         stored = self.world.core_cfg.get_CFG_MH()
         self.assertEqual({k: stored.get(k) for k in saved}, saved)            # in the core
@@ -106,7 +107,7 @@ class TestDialog(unittest.TestCase):
         dlg = self.open()
         dlg.defaults()
         self.assertEqual({k: int(v.get()) for k, v in dlg.vars.items()},
-                         {key: default for key, default, *_ in ax25MHList.MH_LIMITS})
+                         {key: default for key, default, *_ in ROWS})
         dlg.destroy()
 
     def test_fits_in_every_language(self):

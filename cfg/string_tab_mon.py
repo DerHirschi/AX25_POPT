@@ -45,10 +45,14 @@ _DE_EN = {
     'nm_uncertain': ('Unsichere zeigen', 'Show uncertain'),
     'nm_reload': ('Neu laden', 'Reload'),
     'mail_sig_preview': ('Signatur/Footer (Vorschau)', 'Signature/footer (preview)'),
-    'mh_col_rxq': ('Güte', 'Quality'),
+    'mh_col_rxq': ('Signal', 'Signal'),            # PRIO 162: the column 'Signal' (before: Güte / Quality)
     'rxq_hint_il2p': ('{} sendet IL2P, eigenes IL2P-Senden ist aus', '{} sends IL2P, own IL2P transmit is off'),
-    'mh_tip_rxq': ('Letzter Empfangspegel der Station (Dire Wolf); FX = mit FX.25, IL2P = mit IL2P empfangen',
-                   'Last receive level of the station (Dire Wolf); FX = received with FX.25, IL2P = with IL2P'),
+    'mh_tip_rxq': ('Letzter Empfangspegel der Station (Dire Wolf); FX = mit FX.25, IL2P = mit IL2P empfangen'
+                   '; ▂ ▄ ▆ = Anteil der Decoder, die den Rahmen dekodiert haben (nicht der Pegel); in Klammern: '
+                   'älter als 24 h',
+                   'Last receive level of the station (Dire Wolf); FX = received with FX.25, IL2P = with IL2P'
+                   '; ▂ ▄ ▆ = share of the decoders that decoded the frame (not the level); in brackets: older than '
+                   '24 h'),
     'nm_fwd_why': ('Route erklären', 'Explain the route'),
     'nm_fwd_why_open': ('Forward öffnen', 'Open the forwarding'),
     'nm_fwd_findings': ('{n} Befunde → Vorschläge', '{n} findings → suggestions'),
@@ -1466,21 +1470,35 @@ _TR_MON = {
                          'Podpis/patička (náhled)', 'Podpis/stopka (podgląd)', 'Assinatura/rodapé (pré-visualização)',
                          'Firma/piè di pagina (anteprima)', 'Подпись/нижний колонтитул (просмотр)',
                          'Підпис/нижній колонтитул (перегляд)', 'Firma/pie de página (vista previa)'),
-    'mh_col_rxq': ('Kwaliteit', 'Qualité', 'Kvalita', 'Jakość', 'Qualidade', 'Qualità', 'Качество', 'Якість', 'Calidad'),
+    'mh_col_rxq': ('Signaal', 'Signal', 'Signál', 'Sygnał', 'Sinal', 'Segnale', 'Сигнал', 'Сигнал', 'Señal'),
     'rxq_hint_il2p': ('{} zendt IL2P, eigen IL2P-zenden staat uit', "{} émet en IL2P, l'émission IL2P propre est désactivée",
                       '{} vysílá IL2P, vlastní vysílání IL2P je vypnuté', '{} nadaje IL2P, własne nadawanie IL2P jest wyłączone',
                       '{} envia IL2P, o envio IL2P próprio está desligado', '{} trasmette IL2P, la trasmissione IL2P propria è spenta',
                       '{} передаёт IL2P, собственная передача IL2P выключена', '{} передає IL2P, власне передавання IL2P вимкнено',
                       '{} envía IL2P, el envío IL2P propio está apagado'),
-    'mh_tip_rxq': ('Laatste ontvangstniveau van het station (Dire Wolf); FX = met FX.25, IL2P = met IL2P ontvangen',
-                   "Dernier niveau de réception de la station (Dire Wolf) ; FX = reçu en FX.25, IL2P = en IL2P",
-                   'Poslední úroveň příjmu stanice (Dire Wolf); FX = přijato s FX.25, IL2P = s IL2P',
-                   'Ostatni poziom odbioru stacji (Dire Wolf); FX = odebrano z FX.25, IL2P = z IL2P',
-                   'Último nível de receção da estação (Dire Wolf); FX = recebido com FX.25, IL2P = com IL2P',
-                   'Ultimo livello di ricezione della stazione (Dire Wolf); FX = ricevuto con FX.25, IL2P = con IL2P',
-                   'Последний уровень приёма станции (Dire Wolf); FX = принято с FX.25, IL2P = с IL2P',
-                   'Останній рівень прийому станції (Dire Wolf); FX = прийнято з FX.25, IL2P = з IL2P',
-                   'Último nivel de recepción de la estación (Dire Wolf); FX = recibido con FX.25, IL2P = con IL2P'),
+    'mh_tip_rxq': ('Laatste ontvangstniveau van het station (Dire Wolf); FX = met FX.25, IL2P = met IL2P ontvangen'
+                   '; ▂ ▄ ▆ = aandeel decoders dat het frame decodeerde (niet het niveau); tussen haakjes: ouder dan'
+                   ' 24 u',
+                   'Dernier niveau de réception de la station (Dire Wolf) ; FX = reçu en FX.25, IL2P = en IL2P'
+                   ' ; ▂ ▄ ▆ = part des décodeurs ayant décodé la trame (pas le niveau) ; entre parenthèses : plus '
+                   'de 24 h',
+                   'Poslední úroveň příjmu stanice (Dire Wolf); FX = přijato s FX.25, IL2P = s IL2P'
+                   '; ▂ ▄ ▆ = podíl dekodérů, které rámec dekódovaly (ne úroveň); v závorce: starší než 24 h',
+                   'Ostatni poziom odbioru stacji (Dire Wolf); FX = odebrano z FX.25, IL2P = z IL2P'
+                   '; ▂ ▄ ▆ = udział dekoderów, które zdekodowały ramkę (nie poziom); w nawiasie: starsze niż 24 h',
+                   'Último nível de receção da estação (Dire Wolf); FX = recebido com FX.25, IL2P = com IL2P'
+                   '; ▂ ▄ ▆ = parte dos descodificadores que descodificaram a trama (não o nível); entre parênteses:'
+                   ' mais de 24 h',
+                   'Ultimo livello di ricezione della stazione (Dire Wolf); FX = ricevuto con FX.25, IL2P = con IL2P'
+                   '; ▂ ▄ ▆ = quota dei decoder che hanno decodificato la trama (non il livello); tra parentesi: più'
+                   ' di 24 h',
+                   'Последний уровень приёма станции (Dire Wolf); FX = принято с FX.25, IL2P = с IL2P'
+                   '; ▂ ▄ ▆ = доля декодеров, декодировавших кадр (не уровень); в скобках: старше 24 ч',
+                   'Останній рівень прийому станції (Dire Wolf); FX = прийнято з FX.25, IL2P = з IL2P'
+                   '; ▂ ▄ ▆ = частка декодерів, що декодували кадр (не рівень); у дужках: старше 24 год',
+                   'Último nivel de recepción de la estación (Dire Wolf); FX = recibido con FX.25, IL2P = con IL2P'
+                   '; ▂ ▄ ▆ = parte de los decodificadores que decodificaron la trama (no el nivel); entre '
+                   'paréntesis: más de 24 h'),
     'nm_fwd_why': ('Route uitleggen', 'Expliquer la route', 'Vysvětlit trasu', 'Wyjaśnij trasę', 'Explicar a rota', 'Spiega la rotta', 'Объяснить маршрут', 'Пояснити маршрут', 'Explicar la ruta'),
     'nm_fwd_why_open': ('Doorsturen openen', 'Ouvrir le forward', 'Otevřít přeposílání', 'Otwórz przekazywanie', 'Abrir o reencaminhamento', "Apri l'inoltro", 'Открыть пересылку', 'Відкрити пересилання', 'Abrir el reenvío'),
     'nm_fwd_findings': ('{n} bevindingen → voorstellen', '{n} constats → suggestions', '{n} nálezů → návrhy', '{n} ustaleń → propozycje', '{n} constatações → sugestões', '{n} rilievi → proposte', '{n} находок → предложения', '{n} знахідок → пропозиції', '{n} hallazgos → sugerencias'),
