@@ -9,11 +9,15 @@ them only through the facade (KOORDINATION>BBS-116: bbs.fwdneg_* by bbs_link.Bbs
 - One-time code for the other box: shown here only - never logged, never in a tooltip or the monitor.
 - Drafts: 'Take ...' pre-fills the partner editor (nothing is saved; the draft is dropped only after the window
   was saved, BBSPartnerSettings.saved), 'Discard' drops it.
-- One request at a time; the buttons are locked while it runs. The main frame never scrolls, only the list does.
+- One request at a time; the buttons are locked while it runs. The main frame never scrolls, only the lists do.
+- PRIO 127 a F1/F6 (bbs_netx.md 3.1): 'Runs and results' from bbs.fwdneg_status, asked every STATUS_MS by its own
+  worker (never in the Tk thread, never locks the buttons); a row fills the call field, its masked transcript shows
+  below. F7: 'Take ...' leaves the window open, the draft shows 'taken, not saved yet' until the window was saved.
 """
 import tkinter as tk
 from tkinter import ttk
 
+from gui.bbs_gui.bbs_settings import fwdneg_model as fm
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BTN_STYLE, BTN_WRAP, POLL_MS, info_text
@@ -22,6 +26,7 @@ from gui.settings.port_settings.common import show_state
 
 KINDS = ('AUTH', 'CODE')
 WRAP = 560
+STATUS_MS = 3000                # F2/F1: how often the window asks bbs.fwdneg_status
 
 
 class BBSFwdnegDialog(tk.Toplevel):
@@ -39,12 +44,17 @@ class BBSFwdnegDialog(tk.Toplevel):
         self._worker = None
         self._on_done = None
         self._after_id = None
+        self._status = {}               # last answer of bbs.fwdneg_status
+        self._st_worker = None
+        self._st_after = None
+        self._drafts_stale = False      # F7: the partner tab was saved, taken drafts were dropped
         self.title(tr('bbs_fwdneg_btn').rstrip(' .…'))
         self.transient(tab.winfo_toplevel())
         self.protocol('WM_DELETE_WINDOW', self.close)
         self._build(port_text)
         self.bind('<Escape>', lambda _e: self.close())
         self._load()
+        self._st_after = self.after(1, self._status_tick)
 
     # ------------------------------------------------------------------ build
     def _build(self, port_text: str):
@@ -53,6 +63,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         page.pack(fill=tk.BOTH, expand=True)
         page.columnconfigure(0, weight=1)
         page.rowconfigure(2, weight=1)
+        page.rowconfigure(5, weight=1)
         hint = ttk.Label(page, text=self._tr('bbs_fwdneg_tip'), wraplength=WRAP, justify=tk.LEFT)
         hint.grid(row=0, column=0, sticky='w', pady=(0, 6))
 
@@ -84,11 +95,12 @@ class BBSFwdnegDialog(tk.Toplevel):
                                        command=self._issue_code)
         self._btn['code'].pack(side=tk.LEFT, padx=(8, 0))
 
+        self._build_runs(page)
         drafts = ttk.LabelFrame(page, text=self._tr('bbs_fwdneg_drafts'), padding=4)
-        drafts.grid(row=2, column=0, sticky='nsew', pady=(4, 0))
+        drafts.grid(row=5, column=0, sticky='nsew', pady=(4, 0))
         drafts.columnconfigure(0, weight=1)
         drafts.rowconfigure(0, weight=1)
-        tree = ttk.Treeview(drafts, columns=('call', 'info'), show='headings', selectmode='browse', height=5)
+        tree = ttk.Treeview(drafts, columns=('call', 'info'), show='headings', selectmode='browse', height=3)
         tree.heading('call', text=self._tr('bbs_p_col_call'))
         tree.heading('info', text=self._tr('bbs_fwdneg_col_info'))
         tree.column('call', width=90, minwidth=60, stretch=False)
@@ -109,17 +121,96 @@ class BBSFwdnegDialog(tk.Toplevel):
 
         # code and results: selectable, so the sysop can copy the code; never logged
         self._msg = ttk.Label(page, text='', wraplength=WRAP, justify=tk.LEFT)
-        self._msg.grid(row=3, column=0, sticky='w', pady=(6, 0))
+        self._msg.grid(row=6, column=0, sticky='w', pady=(6, 0))
         self._code_out = tk.Text(page, height=2, width=60, wrap='word', relief='flat', takefocus=0)
-        self._code_out.grid(row=4, column=0, sticky='we')
+        self._code_out.grid(row=7, column=0, sticky='we')
         self._code_out.grid_remove()
         ttk.Button(page, text=self._tr('close'), style=BTN_STYLE, command=self.close) \
-            .grid(row=5, column=0, sticky='e', pady=(8, 0))
+            .grid(row=8, column=0, sticky='e', pady=(8, 0))
         self._tips = [attach_texts(self._btn['start'], self._tr('bbs_fwdneg_tip'))]
         page.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(200, e.width - 24))
                                             for lbl in (hint, self._msg)])
         self._kind_changed()
         self._update_buttons()
+
+    def _build_runs(self, page):
+        """ F1/F6: runs and results (rows of fwdneg_model.status_rows) and the transcript of the chosen row """
+        runs = ttk.LabelFrame(page, text=self._tr('bbs_fwdneg_runs'), padding=4)
+        runs.grid(row=2, column=0, sticky='nsew', pady=(4, 0))
+        runs.columnconfigure(0, weight=1)
+        runs.rowconfigure(0, weight=1)
+        cols = ('call', 'side', 'state', 'time')
+        tree = ttk.Treeview(runs, columns=cols, show='headings', selectmode='browse', height=3)
+        for col, key, width, stretch in (('call', 'bbs_p_col_call', 90, False), ('side', 'bbs_fwdneg_col_side', 50, False),
+                                         ('state', 'bbs_fwdneg_col_state', 280, True),
+                                         ('time', 'bbs_fwdneg_col_time', 100, False)):
+            tree.heading(col, text=self._tr(key))
+            tree.column(col, width=width, minwidth=40, stretch=stretch)
+        bar = ttk.Scrollbar(runs, orient=tk.VERTICAL, command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        tree.grid(row=0, column=0, sticky='nsew')
+        bar.grid(row=0, column=1, sticky='ns')
+        tree.bind('<<TreeviewSelect>>', lambda _e: self._run_chosen())
+        self._runs = tree
+        self._run_rows = {}
+        ttk.Label(runs, text=self._tr('bbs_fwdneg_transcript') + ':').grid(row=1, column=0, sticky='w', pady=(4, 0))
+        self._transcript = tk.Text(runs, height=3, width=60, wrap='none', relief='flat', takefocus=0)
+        self._transcript.grid(row=2, column=0, columnspan=2, sticky='we')
+        self._transcript.configure(state='disabled')
+
+    # ------------------------------------------------------------------ runs (F1/F2/F6)
+    def _status_tick(self):
+        """ asks bbs.fwdneg_status in its own worker; the buttons stay as they are """
+        self._st_after = None
+        if self._off:
+            return
+        if self._st_worker is None:
+            self._st_worker = self._link.request('bbs.fwdneg_status')
+        res = self._st_worker.poll()
+        if res is None:
+            self._st_after = self.after(POLL_MS, self._status_tick)
+            return
+        self._st_worker = None
+        if res[0] == 'ok':
+            self._show_status(res[1])
+            if self._drafts_stale and self._worker is None:
+                self._drafts_stale = False
+                self._load()
+        self._st_after = self.after(STATUS_MS, self._status_tick)
+
+    def _show_status(self, status):
+        self._status = status if isinstance(status, dict) else {}
+        chosen = self._runs.selection()
+        rows = fm.status_rows(self._status, self._tr)
+        self._run_rows = {row['iid']: row for row in rows}
+        self._runs.delete(*self._runs.get_children())
+        for row in rows:
+            self._runs.insert('', tk.END, iid=row['iid'], values=(row['call'], row['side'], row['state'], row['time']))
+        if chosen and chosen[0] in self._run_rows:
+            self._runs.selection_set(chosen[0])
+        self._show_transcript()
+
+    def _run_chosen(self):
+        sel = self._runs.selection()
+        row = self._run_rows.get(sel[0]) if sel else None
+        if row is not None and self._worker is None:
+            self._call_var.set(row['call'])     # F1: negotiate this one (again) with the button above
+        self._show_transcript()
+
+    def _show_transcript(self):
+        sel = self._runs.selection()
+        row = self._run_rows.get(sel[0]) if sel else None
+        lines = fm.transcript_lines(self._status, row['call'], row['side']) if row is not None else []
+        out = self._transcript
+        out.configure(state='normal')
+        out.delete('1.0', tk.END)
+        out.insert('1.0', '\n'.join(lines))
+        out.configure(state='disabled')
+
+    def drafts_changed(self):
+        """ F7: the partner tab was saved; the taken drafts are dropped - the list is read again at the next tick """
+        self._drafts_stale = True
+        self._load_taken_marks()
 
     # ------------------------------------------------------------------ state
     def _kind_changed(self):
@@ -181,8 +272,19 @@ class BBSFwdnegDialog(tk.Toplevel):
                 continue
             self._rows[iid] = row
             self._drafts[iid] = raw.get(iid, {})
-            self._tree.insert('', tk.END, iid=iid, values=(row['call'], info_text(row, self._tr)))
+            self._tree.insert('', tk.END, iid=iid, values=(row['call'], self._draft_info(row)))
         self._update_buttons()
+
+    def _draft_info(self, row) -> str:
+        info = info_text(row, self._tr)
+        if row['call'] in set(getattr(self._tab, '_fwdneg_taken', ()) or ()):
+            return f"{self._tr('bbs_fwdneg_taken')} · {info}"       # F7
+        return info
+
+    def _load_taken_marks(self):
+        for iid, row in self._rows.items():
+            if self._tree.exists(iid):
+                self._tree.set(iid, 'info', self._draft_info(row))
 
     def _draft_action(self, action: str):
         sel = self._tree.selection()
@@ -191,7 +293,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         call = sel[0]
         if action == 'take':
             if self._tab.take_fwdneg(dict(self._drafts.get(call) or {})):
-                self.close()
+                self._load_taken_marks()        # F7: the window stays, the draft says 'taken, not saved yet'
             return
         self._run('bbs.fwdneg_drop', {'call': call}, lambda _ok: self._load())
 
@@ -232,12 +334,14 @@ class BBSFwdnegDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ close
     def close(self):
-        if self._after_id is not None:
-            try:
-                self.after_cancel(self._after_id)
-            except tk.TclError:
-                pass                    # already gone
-            self._after_id = None
+        for name in ('_after_id', '_st_after'):
+            after_id = getattr(self, name)
+            if after_id is not None:
+                try:
+                    self.after_cancel(after_id)
+                except tk.TclError:
+                    pass                # already gone
+                setattr(self, name, None)
         closed = getattr(self._tab, 'fwdneg_closed', None)
         if callable(closed):
             closed()

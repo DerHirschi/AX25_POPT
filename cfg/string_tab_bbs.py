@@ -547,6 +547,31 @@ _DE_EN = {
     'bbs_fwdneg_col_info': (
         'Ausgehandelt',
         'Negotiated'),
+    # PRIO 127 a F1/F6/F7: runs and results, transcript, taken drafts (FWDNEG window)
+    'bbs_fwdneg_runs': (
+        'Läufe und Ergebnisse',
+        'Runs and results'),
+    'bbs_fwdneg_col_side': (
+        'Seite',
+        'Side'),
+    'bbs_fwdneg_col_state': (
+        'Stand',
+        'State'),
+    'bbs_fwdneg_col_time': (
+        'Zeit',
+        'Time'),
+    'bbs_fwdneg_running': (
+        'läuft: {} ({} s)',
+        'running: {} ({} s)'),
+    'bbs_fwdneg_transcript': (
+        'Mitschrift (ohne Passwort und Code)',
+        'Transcript (without password and code)'),
+    'bbs_fwdneg_taken': (
+        'übernommen, noch nicht gespeichert',
+        'taken, not saved yet'),
+    'bbs_fwdneg_tries': (
+        '{} Fehlversuche heute',
+        '{} wrong accesses today'),
     'bbs_lbl_udb_get_enabled': ('UDB GET erlauben (User-DB als Datei)', 'Allow UDB GET (user DB as a file)'),
     'bbs_tip_udb_get_enabled': (
         'Stationen mit dem Recht udb_get holen die öffentlichen Einträge der User-DB als Datei, einmal am Tag. '
@@ -3763,6 +3788,86 @@ _TR_BBS = {
         'Согласовано',
         'Узгоджено',
         'Negociado'),
+    'bbs_fwdneg_runs': (
+        'Verlopen en resultaten',
+        'Négociations et résultats',
+        'Průběhy a výsledky',
+        'Przebiegi i wyniki',
+        'Execuções e resultados',
+        'Esecuzioni e risultati',
+        'Сеансы и результаты',
+        'Сеанси та результати',
+        'Ejecuciones y resultados'),
+    'bbs_fwdneg_col_side': (
+        'Kant',
+        'Côté',
+        'Strana',
+        'Strona',
+        'Lado',
+        'Lato',
+        'Сторона',
+        'Сторона',
+        'Lado'),
+    'bbs_fwdneg_col_state': (
+        'Stand',
+        'État',
+        'Stav',
+        'Stan',
+        'Estado',
+        'Stato',
+        'Состояние',
+        'Стан',
+        'Estado'),
+    'bbs_fwdneg_col_time': (
+        'Tijd',
+        'Heure',
+        'Čas',
+        'Czas',
+        'Hora',
+        'Ora',
+        'Время',
+        'Час',
+        'Hora'),
+    'bbs_fwdneg_running': (
+        'loopt: {} ({} s)',
+        'en cours : {} ({} s)',
+        'běží: {} ({} s)',
+        'trwa: {} ({} s)',
+        'em curso: {} ({} s)',
+        'in corso: {} ({} s)',
+        'идёт: {} ({} с)',
+        'триває: {} ({} с)',
+        'en curso: {} ({} s)'),
+    'bbs_fwdneg_transcript': (
+        'Verloop (zonder wachtwoord en code)',
+        'Transcription (sans mot de passe ni code)',
+        'Záznam (bez hesla a kódu)',
+        'Zapis (bez hasła i kodu)',
+        'Transcrição (sem senha e código)',
+        'Trascrizione (senza password e codice)',
+        'Протокол (без пароля и кода)',
+        'Протокол (без пароля і коду)',
+        'Transcripción (sin contraseña ni código)'),
+    'bbs_fwdneg_taken': (
+        'overgenomen, nog niet opgeslagen',
+        'repris, pas encore enregistré',
+        'převzato, ještě neuloženo',
+        'przejęte, jeszcze nie zapisane',
+        'adotado, ainda não guardado',
+        'ripreso, non ancora salvato',
+        'принято, ещё не сохранено',
+        'прийнято, ще не збережено',
+        'adoptado, aún sin guardar'),
+    'bbs_fwdneg_tries': (
+        '{} mislukte pogingen vandaag',
+        "{} accès erronés aujourd'hui",
+        '{} chybných přístupů dnes',
+        '{} błędnych dostępów dziś',
+        '{} acessos errados hoje',
+        '{} accessi errati oggi',
+        '{} неверных доступов сегодня',
+        '{} хибних доступів сьогодні',
+        '{} accesos erróneos hoy'),
     # Lücken-Audit R42 A18 (AI translated by DEV-BBS)
     'bbs_lbl_udb_get_enabled': (
         'UDB GET toestaan (gebruikersdatabase als bestand)',

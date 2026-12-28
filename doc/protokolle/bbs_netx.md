@@ -181,6 +181,12 @@ Gaps found in R74 (`bbs/bbs_main.py` 1184–1335, `gui/bbs_gui/bbs_settings/guiB
 | F7 | Taking over | Unchanged: "Take" pre-fills the partner editor, storing needs the click; the window shows "draft taken, not saved yet" until the partner tab is saved |
 | F8 | Renegotiate | When a NETX `links` run of a partner shows changed capabilities (another `via`, a new region) the coordination tab shows "renegotiate?" – a suggestion only, no connection by itself |
 
+State R78: until the BBS window of PRIO 120 e exists, F1/F6/F7 live in the window "Negotiate partner …" of the partner tab
+(`guiBBS_Fwdneg.py`, rows in `fwdneg_model.py`): "Runs and results" from `bbs.fwdneg_status` (own request every 3 s,
+never in the Tk thread, never locking the buttons), a row fills the call for "Negotiate", the masked transcript of
+the chosen row below; "Take" keeps the window open and marks the draft "taken, not saved yet" until the partner tab
+was saved. F8 waits for the NETX `links` run (A6).
+
 ### 3.2 Regular exchange (PRIO 127 b)
 
 ```

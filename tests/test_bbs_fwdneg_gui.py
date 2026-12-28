@@ -82,7 +82,8 @@ class TestWindow(_Tab):
         self.tab._fwdneg()
         self.assertIs(self.tab._fwdneg_win, dlg)
         self.assertEqual(list(dlg._rows), ['MD5NEW'])
-        self.assertEqual([n for n, _a in self.link.asked if n.startswith('bbs.fwdneg')], ['bbs.fwdneg_drafts'])
+        self.assertEqual(sorted({n for n, _a in self.link.asked if n.startswith('bbs.fwdneg')}),
+                         ['bbs.fwdneg_drafts', 'bbs.fwdneg_status'])         # PRIO 127 a F1: runs and results
         self.assertFalse(hasattr(dlg, '_bbs'))
         self.assertEqual(dlg._call_var.get(), 'MD2BBS')          # the chosen partner
         dlg.close()
@@ -135,7 +136,7 @@ class TestWindow(_Tab):
         dlg = self.open()
         dlg._tree.selection_set('MD5NEW')
         dlg._draft_action('take')
-        self.assertIsNone(self.tab._fwdneg_win)                        # closed: the editor shows the partner
+        self.assertIs(self.tab._fwdneg_win, dlg)                       # PRIO 127 a F7: stays open, draft marked
         self.assertIn('MD5NEW', self.cfg['fwd_bbs_cfg'])
         self.assertTrue(self.cfg['fwd_bbs_cfg']['MD5NEW']['pn_fwd'])
         self.assertNotIn(('drop', 'MD5NEW'), self.bbs.calls)          # not saved yet

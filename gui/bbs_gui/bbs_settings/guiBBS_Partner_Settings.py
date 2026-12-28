@@ -817,6 +817,8 @@ class BBSPartnerSettings(SettingsTab):
         self._fwdneg_taken = set()
         for call in sorted(done):
             self._link.send('bbs.fwdneg_drop', call=call)
+        if self._fwdneg_win is not None:
+            self._fwdneg_win.drafts_changed()       # F7: 'taken, not saved yet' ends, the list is read again
 
     def _mark_accepted(self):
         """ after a save: suggestions taken as partners -> 'accepted' (bbs.suggestion_state in the core's worker; a
