@@ -36,7 +36,7 @@ class SlowClient:
     def __init__(self, versions=None):
         self.versions = dict(versions or {})
         self.sync, self.pending, self.asked, self.calls = [], [], [], []
-        self.last_secret = False        # SECURITY>GUI-2-23: the client's mark of the last answer
+        self.secret = False             # WEB>GUI-2-14: the mark the station gives its answers
         self._gen = 1
 
     def snapshot_version(self, name):
@@ -48,9 +48,12 @@ class SlowClient:
         time.sleep(self.DELAY_S)
         return {'name': name, 'sync': True}
 
-    def query_async(self, name, args, done, owner=None):
+    def query_marked(self, name, **args):
+        return self.query(name, **args), self.secret
+
+    def query_async(self, name, args, done, owner=None, marked=False):
         self.asked.append(name)
-        self.pending.append((name, done))
+        self.pending.append((name, done, marked))
         return len(self.asked)
 
     def call(self, name, **args):
@@ -59,8 +62,9 @@ class SlowClient:
 
     def poll(self):
         while self.pending:
-            name, done = self.pending.pop(0)
-            done(True, '', {'name': name, 'v': self.versions.get(name, 0)})
+            name, done, marked = self.pending.pop(0)
+            value = {'name': name, 'v': self.versions.get(name, 0)}
+            done(True, '', (value, self.secret) if marked else value)
 
 
 def main_with(client):
@@ -186,7 +190,7 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
         self.read()
         with self.later(self.ua.QUERY_FRESH_S + 1):
             self.read()
-        name, done = self.client.pending.pop()
+        name, done, _marked = self.client.pending.pop()
         done(False, 'QueryRefused: too many open queries', None)
         with self.later(self.ua.QUERY_FRESH_S + 2):
             for _ in range(5):
@@ -208,13 +212,13 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
 
     def test_secret_answer_never_kept(self):
         """ SECURITY>GUI-2-23: a secret answer read twice - the second read goes to the core again """
-        self.client.last_secret = True
+        self.client.secret = True
         self.read()
         self.read()
         self.assertEqual(len(self.client.sync), 2)
 
     def test_unmarked_answer_never_kept(self):
-        del self.client.last_secret                     # an older client: no mark - counts as a secret
+        self.client.query_marked = None                 # an older client: no mark - nothing kept
         self.read()
         self.read()
         self.assertEqual(len(self.client.sync), 2)
@@ -223,10 +227,28 @@ class TestQueryReadAgain(TestSnapshotNeverWaits):
         self.read()
         with self.later(self.ua.QUERY_FRESH_S + 1):
             self.read()
-        self.client.last_secret = True                  # the new answer is a secret now (admin, plain transport)
+        self.client.secret = True                       # the new answer is a secret now (admin, plain transport)
         self.client.poll()
         self.read()
         self.assertEqual(len(self.client.sync), 2)      # not kept: asked of the core
+
+    def test_mark_comes_with_each_answer(self):
+        """ SECURITY>GUI-2-24 KANN 1: two queries side by side, one secret - the secret one is never kept """
+        self.read('a')
+        self.read('b')
+        with self.later(self.ua.QUERY_FRESH_S + 1):
+            self.read('a')
+            self.read('b')
+        (na, da, ma), (nb, db, mb) = self.client.pending
+        self.assertTrue(ma and mb)                      # the refresh asks for the mark
+        da(True, '', ({'name': 'a', 'v': 1}, True))     # a: secret now
+        db(True, '', ({'name': 'b', 'v': 1}, False))
+        self.client.pending.clear()
+        n = len(self.client.sync)
+        self.assertEqual(self.read('b')[0], {'name': 'b', 'v': 1})
+        self.assertEqual(len(self.client.sync), n)      # b kept
+        self.read('a')
+        self.assertEqual(len(self.client.sync), n + 1)  # a asked of the core again
 
     def test_new_generation_forgets(self):
         """ reconnect / resume / lost (the client's login generation) """

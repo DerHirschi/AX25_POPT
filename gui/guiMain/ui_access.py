@@ -582,12 +582,20 @@ def _forget_queries(client):
         client.__dict__.pop('_gui_queries', None)
 
 
-def _plain_answer(client) -> bool:
-    """ SECURITY>GUI-2-23: only an answer the client marked as no secret is kept. Contract with DEV-Web: the client
-        sets last_secret (bool) for the answer query() just returned, and before it calls the done of a query_async.
-        Without the mark (an older client, another form) it counts as a secret - kept never (fail-closed): a kept
-        plain answer would pass the core's P137 check (step-up, transport, role) on its next read """
-    return getattr(client, 'last_secret', None) is False
+def _marked(client) -> bool:
+    """ SECURITY>GUI-2-23/24, WEB>GUI-2-14: only an answer the client marked as no secret is kept - the mark comes
+        WITH the answer (query_marked -> (value, secret), query_async(marked=True) -> done(ok, error, (value,
+        secret))), never as a field of the client (a query and a query_async's done could cross). A client without
+        query_marked keeps nothing (fail-closed): a kept plain answer would pass the core's P137 check (step-up,
+        transport, role) on its next read """
+    return callable(getattr(client, 'query_marked', None))
+
+
+def _plain(result):
+    """ (value, True) when the marked result says no secret; otherwise (value or None, False) """
+    if isinstance(result, tuple) and len(result) == 2:
+        return result[0], result[1] is False
+    return result, False
 
 
 def _queries_of(client) -> dict:
@@ -615,29 +623,53 @@ def _query_kept(owner, client, name: str, args: dict):
     if now - stamp < QUERY_FRESH_S or (sent and now - sent < QUERY_PENDING_MAX_S):
         return True, value
 
-    def done(ok, _error, answer):
+    def done(ok, _error, result):
         mine = client.__dict__.get('_gui_queries')
         entry = mine.get(key) if mine is not None else None
         if entry is None:
             return              # forgotten meanwhile (a command, a new login): the next read asks again
-        # WEB>GUI-2-12 SOLL 1: a failed fetch keeps its 'sent' - asked again only after QUERY_PENDING_MAX_S, not in
-        # every tasker round of a core that refuses (429, QueryRefused)
-        if ok and not _plain_answer(client):
+        if not ok:
+            # WEB>GUI-2-12 SOLL 1: a failed fetch keeps its 'sent' - asked again only after QUERY_PENDING_MAX_S, not
+            # in every tasker round of a core that refuses (429, QueryRefused)
+            mine[key] = (entry[0], entry[1], time.monotonic())
+            return
+        answer, plain = _plain(result)
+        if not plain:
             mine.pop(key, None)     # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
             return
-        mine[key] = (time.monotonic(), answer, 0.0) if ok else (entry[0], entry[1], time.monotonic())
+        mine[key] = (time.monotonic(), answer, 0.0)
     kept[key] = (stamp, value, now)
-    if core_query_async(owner, name, done, **args) <= 0:
+    if _refresh_marked(owner, client, name, args, done) <= 0:
         kept[key] = (stamp, value, 0.0)
         return False, None      # no asynchronous path: the old way
     return True, value
 
 
+def _refresh_marked(owner, client, name: str, args: dict, done) -> int:
+    """ the refresh of a kept answer: query_async(marked=True) straight to the client (the gate of core_query_async
+        knows no mark); one per key, a refusal waits QUERY_PENDING_MAX_S (done(False)) - the ticket, 0: not sent """
+    fnc = getattr(client, 'query_async', None)
+    if not callable(fnc):
+        return 0
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner), marked=True) or 0)
+    except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection), the client's limit, an old client
+        log_throttled(logger, logging.WARNING, ('ui_query_refresh', name), f'GUI: query refresh {name!r}: {ex}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+    return ticket
+
+
+def _keeps(owner, client) -> bool:
+    """ answers are kept here: the remote GUI's Tk thread, a client that marks its answers """
+    return remote(owner) and threading.current_thread() is threading.main_thread() and _marked(client)
+
+
 def _query_keep(owner, client, name: str, args: dict, value):
-    if remote(owner) and threading.current_thread() is threading.main_thread():
+    if _keeps(owner, client):
         from gui.guiMain.ui_query_cache import args_key
-        if not _plain_answer(client):
-            return                  # SECURITY>GUI-2-23: secret or unmarked - asked of the core again next time
         kept = _queries_of(client)
         key = (name, args_key(args))
         kept.pop(key, None)
@@ -666,8 +698,11 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        value = transport(client.query, name, name, **args)
-        _query_keep(owner, client, name, args, value)
+        if not _keeps(owner, client):
+            return transport(client.query, name, name, **args), ''
+        value, plain = _plain(transport(client.query_marked, name, name, **args))
+        if plain:               # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
+            _query_keep(owner, client, name, args, value)
         return value, ''
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
