@@ -48,7 +48,8 @@ def column_widths(cols, avail: int, least: int = 40) -> list:
 
 class ConverseSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
-        SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+        # GUI-2-101: 8 px at the sides, not 14 - the Limits tab (two columns) was 8 px too wide (NL clam, +10 %, vps)
+        SettingsTab.__init__(self, tabctl, root_win, padding=(8, 8))
         self._conv_state = None     # converse.state of this refresh round (None: not read yet)
         self._start_cfg = self.cfg_view().get_converse_cfg()
         form = model.form_from_cfg(self._start_cfg)
@@ -219,11 +220,13 @@ class ConverseSettings(SettingsTab):
         for nr, key in enumerate(model.LIMIT_KEYS):
             low, high = model.HOST_LIMIT_RANGES[key]
             row, col = 1 + nr % half, 4 * (nr // half)
+            # GUI-2-101: narrow gaps (EN in the settings window was 10 px too wide, clam, +10 %, vps); the names do
+            # not wrap - two lines made FR 12-24 px too tall
             ttk.Label(grid, text=self._get('cv_lim_' + key)).grid(row=row, column=col, sticky='w',
-                                                                  padx=(12 if col else 0, 6), pady=1)
+                                                                  padx=(6 if col else 0, 3), pady=1)
             var = tk.StringVar(self, str(form['host_limits'][key]))
             ttk.Spinbox(grid, from_=low, to=high, width=8, textvariable=var).grid(row=row, column=col + 1, sticky='w')
-            ttk.Label(grid, text=str(model.limit_default(key))).grid(row=row, column=col + 2, sticky='w', padx=(4, 0))
+            ttk.Label(grid, text=str(model.limit_default(key))).grid(row=row, column=col + 2, sticky='w', padx=(2, 0))
             self._limit_vars[key] = var
         ttk.Button(grid, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
             row=half + 1, column=0, columnspan=3, sticky='w', pady=(6, 0))

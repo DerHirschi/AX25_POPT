@@ -38,14 +38,15 @@ from gui.settings.port_settings.common import state_color
 STATUS_WRAP = 900
 ENTRY_NUM = 7
 ENTRY_NAME = 8          # 8 bytes at most (NAME_MAX)
-GAP = 5                 # between the columns of the pin grid (Ukrainian in the narrow room, vps fonts)
+GAP = 4                 # between the columns of the pin grid (Ukrainian in the narrow room, vps fonts; GUI-2-101:
+#                         UK in awdark with 10 % wider fonts was 10 px too wide at 5, with side padding 8)
 
 
 class RemoteGpioFrame(ttk.LabelFrame):
     def __init__(self, parent, tab, has_device=True):
         self._tab = tab
         self._get = tab._get
-        ttk.LabelFrame.__init__(self, parent, text=self._get('rg_s_frame'), padding=(8, 4))
+        ttk.LabelFrame.__init__(self, parent, text=self._get('rg_s_frame'), padding=(4, 4))
         self._has_device = bool(has_device)
         self._remote = self._is_remote()
         self._forms = {}                    # entry name -> form (the pins the user looked at)

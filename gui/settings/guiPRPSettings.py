@@ -125,7 +125,7 @@ class PRPSettings(ttk.Frame):
 
         ttk.Entry(
             main_frame,
-            width=40,
+            width=36,       # GUI-2-101: 40 was 5 px too wide (FR, awdark, 10 % wider fonts, vps)
             textvariable=self._run_cmd_whitelist_var,
         ).grid(row=8, column=1, sticky="w", padx=15, pady=8)
 

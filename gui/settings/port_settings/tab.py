@@ -1207,18 +1207,19 @@ class PortSetTab:
 
     def _build_telnet_limits(self, parent):
         tn = self._form['telnet']
-        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 6))
+        # GUI-2-101: rows without spacing - FR was 9-17 px too tall (awdark/awlight, ws and vps)
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 3))
         for row, key in enumerate(model.LIMIT_KEYS):
             _default, low, high = TELNET_LIMITS[key]
             ttk.Label(frame, text=self._label(f'tn_lim_{key}'), wraplength=TN_LABEL_WRAP, justify='left'
-                      ).grid(row=row, column=0, sticky='w', pady=2)
+                      ).grid(row=row, column=0, sticky='w')
             ttk.Spinbox(frame, from_=low, to=high, width=7, textvariable=self._var(f'tn_{key}', tk.StringVar, tn[key])
-                        ).grid(row=row, column=1, sticky='w', padx=(6, 6), pady=2)
+                        ).grid(row=row, column=1, sticky='w', padx=(6, 6))
             unit = model.LIMIT_UNITS.get(key)
             if unit:
                 ttk.Label(frame, text=self._get(unit)).grid(row=row, column=2, sticky='w')
         ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=TN_WRAP, justify='left'
-                  ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(6, 0))
+                  ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(3, 0))
         return frame
 
     def _build_telnet_links(self, parent):

@@ -533,7 +533,8 @@ class MulticastSettings(ttk.Frame):
         member_to.pack(side=tk.LEFT, anchor=tk.W, padx=5)
         ###
         init_to_frame = ttk.Frame(upper_frame_1)
-        init_to_frame.pack(side=tk.LEFT, anchor=tk.W, padx=80)
+        # GUI-2-101: 40 px, not 80 - 'Allow new Members' was cut by 8 px (awdark, 10 % wider fonts, vps)
+        init_to_frame.pack(side=tk.LEFT, anchor=tk.W, padx=40)
         ttk.Label(init_to_frame, text='Init Timeout').pack(side=tk.LEFT, padx=5)
         init_to = ttk.Spinbox(init_to_frame,
                                # text='CH-ID',
