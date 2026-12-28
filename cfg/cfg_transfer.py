@@ -1939,7 +1939,12 @@ def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds
 # ---------------------------------------------------------------------------
 # Import: backup + write
 
+EXT_PROCESS_REFUSED = 'ext_process: not taken (audio device)'      # R77: set_ext_process_cfg said False
+
+
 def _write_section(cfg, name, new):
+    """ write section name; -> the report lines of the keys a setter refused (nothing written for them) """
+    not_taken = []
     if name == 'stations':
         for call, conf in new['stat_cfgs'].items():
             cfg.set_stat_CFG_fm_conf(conf)
@@ -1951,7 +1956,7 @@ def _write_section(cfg, name, new):
                 if text is not None:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     save_str_to_file(path, text)
-        return
+        return not_taken
     for key in SECTIONS[name]:
         if key not in new:          # a key newer than the caller's dict (_new_section fills every key): stays
             continue
@@ -1991,7 +1996,9 @@ def _write_section(cfg, name, new):
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         elif key == 'ext_process':
-            cfg.set_ext_process_cfg(value)      # normalized (cfg/ext_process_cfg.py)
+            # normalized (cfg/ext_process_cfg.py); False: an audio value the R77 check refuses - nothing stored
+            if cfg.set_ext_process_cfg(value) is False:
+                not_taken.append(EXT_PROCESS_REFUSED)
         elif key == 'db_cfg':
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
         elif key == 'db_maint_cfg':
@@ -2007,6 +2014,7 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, pms_footer_cfg.normalize(value))    # mail footer (PRIO 90)
         else:
             cfg.set_CFG_by_key(key, value)
+    return not_taken
 
 
 def _reload_security(who: str, planned: list):
@@ -2112,7 +2120,9 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     for name, old, new in planned:
         if name in RESTART_SECTIONS and _diff(old, new, limit=1):
             restart = True
-        _write_section(cfg, name, new)
+        for line in _write_section(cfg, name, new) or ():
+            logger.warning(f'Config import: section {name}: {line}')
+            refused.append(line)        # shown in the report of the import window (cfg_import_refused)
     if planned:
         cfg.save_MAIN_CFG_to_file()
         if any(name == 'ports' for name, _, _ in planned):

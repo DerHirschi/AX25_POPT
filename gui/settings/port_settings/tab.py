@@ -1397,9 +1397,18 @@ class PortSetTab:
                     self._tnc2emu_view.set_errors(self.errors)
                 self._show_errors()
                 return False
+        dw_changed = False
+        if self._kind() == direwolf_model.KIND:
+            try:
+                dw_changed = direwolf_model.save_instance(self._form, cfg=tx,
+                                                          port_cfg=dict(self.port_setting, **new_cfg))
+            except direwolf_model.InstanceRefused as ex:
+                # R77: the config refused the instance (audio check): shown at the field, nothing saved
+                self.errors = [('dw_g_adevice', 'dw_err_text', (str(ex),))]
+                self._show_errors()
+                return False
         self.port_setting.update(new_cfg)
-        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, cfg=tx,
-                                                                              port_cfg=self.port_setting):
+        if dw_changed:
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
         old_dw = old_cfg.get('parm_ext_instance') or ''

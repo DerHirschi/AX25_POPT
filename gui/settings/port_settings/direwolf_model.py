@@ -22,6 +22,7 @@ import shlex
 import core.ext_process.direwolf_gen as dwg
 import core.ext_process.ext_const as em
 from core.ext_process.direwolf_setup import default_name, port_mycall, port_tcp  # noqa: F401 (also used by the views)
+from core.ext_process.direwolf_setup import InstanceRefused  # noqa: F401 (the port tab catches it)
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
 BASE_TYPE = 'KISSTCP'               # what is saved as parm_PortTyp
@@ -299,7 +300,8 @@ def merge_instance(ext_cfgs: list, inst: dict) -> list:
 
 def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
     """ Store form['direwolf'] in 'ext_process' (call after a successful collect, port_cfg =
-        the saved port). True if the instance config changed (port reinit restarts the program). """
+        the saved port). True if the instance config changed (port reinit restarts the program). Raises
+        InstanceRefused when the config refuses the instance list (nothing stored). """
     if cfg is None:
         return False                    # S2: always the settings window's transaction (cfg_tx)
     inst, errors = instance_from_form(form.get('direwolf') or {}, port_cfg)
@@ -310,7 +312,9 @@ def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
     if old is not None and not isinstance((form.get('direwolf') or {}).get('tx_confirm'), bool):
         inst['tx_confirm'] = old.get('tx_confirm') is True     # R42: a stored instance keeps its switch
     new_list = merge_instance(old_list, inst)
-    cfg.set_ext_process_cfg(new_list)
+    if cfg.set_ext_process_cfg(new_list) is False:
+        # R77: the config refused it (audio check, logged there) - the window says so, the save stops
+        raise InstanceRefused(InstanceRefused.TEXT)
     stored = find_instance(inst['name'], cfg.get_ext_process_cfg())
     return stored != find_instance(inst['name'], old_list)
 

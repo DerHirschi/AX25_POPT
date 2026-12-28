@@ -278,6 +278,54 @@ class PinsAcrossPorts(unittest.TestCase):
         self.assertEqual(dm.gpio_clash_hints(form, [other]), [])
 
 
+class _RefusingCfg:
+    """ a config whose set_ext_process_cfg refuses (as Main_CFG does for a refused audio value) """
+    def __init__(self, stored=None):
+        self.stored = list(stored or [])
+        self.calls = 0
+
+    def get_ext_process_cfg(self):
+        return [dict(i) for i in self.stored]
+
+    def set_ext_process_cfg(self, value):
+        self.calls += 1
+        return False
+
+
+class RefusalReported(unittest.TestCase):
+    """ KOORDINATION after SECURITY>DIREWOLF-32 KANN: a False of set_ext_process_cfg is never taken as stored """
+    def test_store_port_instance_raises(self):
+        from core.ext_process import direwolf_setup as ds
+        cfg = _RefusingCfg()
+        with self.assertRaises(ds.InstanceRefused):
+            ds.store_port_instance(cfg, _inst(adevice='a@b'))
+        self.assertEqual(cfg.calls, 1)
+
+    def test_dialog_save_raises(self):
+        form = dict(direwolf=dm.dw_form(_inst()))
+        with self.assertRaises(dm.InstanceRefused):
+            dm.save_instance(form, _RefusingCfg(), PORT)
+
+    def test_import_reports(self):
+        from cfg import cfg_transfer as ct
+        cfg = _RefusingCfg()
+        cfg.get_CFG_by_key = lambda key: []
+        self.assertEqual(ct._write_section(cfg, 'extproc', {'ext_process': [_inst(adevice='a@b')]}),
+                         [ct.EXT_PROCESS_REFUSED])
+        cfg.set_ext_process_cfg = lambda value: None        # stored: nothing to report
+        self.assertEqual(ct._write_section(cfg, 'extproc', {'ext_process': [_inst()]}), [])
+
+    def test_tab_stops_and_shows(self):
+        """ the port tab catches it before the port values change (source check: the window needs a display) """
+        import inspect
+        from gui.settings.port_settings import tab
+        src = inspect.getsource(tab)
+        i = src.index('except direwolf_model.InstanceRefused')
+        j = src.index('self.port_setting.update(new_cfg)', i)
+        self.assertIn('self._show_errors()', src[i:j])
+        self.assertIn('return False', src[i:j])
+
+
 class Texts(unittest.TestCase):
     def test_all_languages(self):
         from cfg.string_tab_direwolf import _DE_EN, _TR_DIREWOLF

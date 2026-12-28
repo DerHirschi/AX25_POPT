@@ -313,7 +313,11 @@ def store(cfg, inst: dict, port_id: int, port_cfg: dict, out=print) -> int:
     main_file = CFG_data_path + CFG_MAIN_data_file
     port_file = f'{CFG_data_path}port{port_id}.popt'
     watch = FileWatch([main_file, port_file])
-    ds.store_port_instance(cfg, inst)
+    try:
+        ds.store_port_instance(cfg, inst)
+    except ds.InstanceRefused as ex:        # R77: nothing stored (logged there)
+        out(f"Dire Wolf not set: {ex}")
+        return EXIT_ERROR
     if not cfg.set_port_CFG_fm_id(port_id, port_cfg):
         cfg.set_ext_process_cfg(old_list)
         out("Dire Wolf not set: port configuration refused")

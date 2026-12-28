@@ -18,6 +18,8 @@ import sys
 import threading
 from typing import List, Tuple
 
+from cfg.logger_config import logger
+
 from core.ext_process import direwolf as dw
 from core.ext_process import direwolf_conf as dwc
 
@@ -101,16 +103,23 @@ def new_port_instance(port_cfg: dict, exe: str, autostart: bool = False, check_f
     return inst, errors
 
 
+class InstanceRefused(ValueError):
+    """ the config refused the instance list (set_ext_process_cfg -> False, R77 audio check): nothing stored """
+    TEXT = "Dire Wolf instance not stored: audio device refused (per device letters, digits, : , . _ - =)"
+
+
 def store_port_instance(popt_cfg, inst: dict) -> bool:
     """ put inst into popt_cfg's 'ext_process' list. One with the same name (left over from a deleted port with
         the same number) is replaced as a whole: the wizard makes a NEW instance, with the values of a new one.
-        True if the stored list changed. """
+        True if the stored list changed. Raises InstanceRefused when the config refuses the list (logged). """
     old_list = popt_cfg.get_ext_process_cfg() or []
     new = dict(inst)
     new_list = [dict(i) for i in old_list if i.get('name') != new.get('name')] + [new]
     if new_list == [dict(i) for i in old_list]:
         return False
-    popt_cfg.set_ext_process_cfg(new_list)
+    if popt_cfg.set_ext_process_cfg(new_list) is False:
+        logger.warning(f"Direwolf setup: {InstanceRefused.TEXT}")
+        raise InstanceRefused(InstanceRefused.TEXT)
     return True
 
 
