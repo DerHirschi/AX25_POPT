@@ -69,7 +69,8 @@ RECENT_KEEP_S = 30.0                            # ... kept at most this long (a 
 PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
 STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
 RESUME_WAITS_S = (0.5, 1.0, 2.0, 3.0, 5.0)      # TB-FG-2: the waits between resume attempts ...
-RESUME_MARGIN_S = 5.0                           # ... until resume_s of the station less this is over
+RESUME_MARGIN_S = 5.0
+TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
           'listener_stop': 'remote_off'}
@@ -913,12 +914,22 @@ class NetClient(UiClient):
             if sent_matters:
                 raise _NotSent(NO_CONNECTION)
             raise Lost(NO_CONNECTION)
+        # TB-FG-4 (R75): one request at a time on the control connection; while the sender thread's request hangs
+        # in a stall (up to REQUEST_TIMEOUT_S), a synchronous query of the Tk thread waited for the lock - the whole
+        # GUI stood. The main thread waits TK_LOCK_WAIT_S at most, then nothing is sent (the caller's 'no
+        # connection'; the login stays, nothing is resumed). Other threads wait as before
+        main = threading.current_thread() is threading.main_thread()
+        if not self._ctl_lock.acquire(timeout=TK_LOCK_WAIT_S if main else -1):
+            log_throttled(logger, logging.WARNING, ('netclient_busy', way),
+                          f"NetClient: control connection busy - '{way}' from the GUI thread not sent")
+            raise _NotSent(NO_CONNECTION)
         try:
-            with self._ctl_lock:
-                status, answer = ctl.request('POST', way, body, token)
+            status, answer = ctl.request('POST', way, body, token)
         except Lost:
             self._stalled(gen, 'connection_closed')     # TB-FG-2: resume without password, else lost
             raise
+        finally:
+            self._ctl_lock.release()
         if status == 401 and answer.get('error') == 'AuthFailed':
             self._lost(gen, 'ended')
         elif status == 503:
