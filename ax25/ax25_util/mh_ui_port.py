@@ -74,6 +74,12 @@ ANY_PORT = -1
 NETPLAN_NODES_MAX = 64          # mh.netplan_add: nodes per call
 NETPLAN_HOPS_MAX = 32           # ... hops per path
 NETPLAN_NAME_MAX = 16           # ... characters per node / hop ('HOME' and calls with SSID)
+# KOORDINATION>CORE-179 (GUI-516): the UserDB fields of a row (locator, distance, qth, lat/lon, typ - 5 lookups
+# under the UserDB lock) are kept per call this long; the MH window reads the whole list every 1-10 s. A change in
+# the UserDB shows in the MH list after at most this time (the UserDB has no change counter: its fields are set in
+# many places). Bounded; a new UserDB object (import, reload) starts empty.
+USERDB_ROW_TTL_S = 5.0
+USERDB_ROW_MAX = 20000
 
 
 def _mh(core):
@@ -137,15 +143,72 @@ def _call_of(core, getter, method, call, default):
         return default
 
 
-def _lat_lon(core, call):
-    """ (lat, lon) of the UserDB or (None, None); 0/0 is UserDB's 'unknown' """
-    loc = _call_of(core, 'get_userDB', 'get_location', call, None)
+def _lat_lon_of(loc):
+    """ (lat, lon) of a UserDB location or (None, None); 0/0 is UserDB's 'unknown' """
     if not isinstance(loc, (list, tuple)) or len(loc) < 2:
         return None, None
     lat, lon = _num(loc[0], None), _num(loc[1], None)
     if lat is None or lon is None or (lat == 0 and lon == 0):
         return None, None
     return float(lat), float(lon)
+
+
+class _UserRows:
+    """ CORE-179: the UserDB fields of MH rows per call, USERDB_ROW_TTL_S long (monotonic clock) """
+    def __init__(self, ttl=USERDB_ROW_TTL_S, max_n=USERDB_ROW_MAX, clock=time.monotonic):
+        self.ttl, self.max_n, self._clock = ttl, max_n, clock
+        self._db_ref = None
+        self._rows = {}
+        self._lock = threading.Lock()
+        self.lookups = 0            # calls read from the UserDB (tests, measurement)
+
+    def fields(self, core, call: str, fresh: bool = False) -> dict:
+        """ fresh: read the UserDB now (one station shown alone) and keep that """
+        user_db = _opt(core, 'get_userDB')
+        now = self._clock()
+        with self._lock:
+            if user_db is not self._db_ref:
+                self._db_ref, self._rows = user_db, {}
+            hit = None if fresh else self._rows.get(call)
+            if hit is not None and 0 <= now - hit[0] < self.ttl:
+                return hit[1]
+        out = _user_fields(user_db, call)
+        self.lookups += 1
+        with self._lock:
+            if user_db is self._db_ref:
+                if len(self._rows) >= self.max_n:
+                    self._rows = {k: v for k, v in self._rows.items() if 0 <= now - v[0] < self.ttl}
+                    if len(self._rows) >= self.max_n:
+                        self._rows.clear()
+                self._rows[call] = (now, out)
+        return out
+
+    def clear(self):
+        with self._lock:
+            self._rows = {}
+
+
+def _user_get(user_db, method, call, default):
+    fnc = getattr(user_db, method, None)
+    if not callable(fnc):
+        return default
+    try:
+        return fnc(call)
+    except Exception:       # noqa: BLE001  one unreadable entry: empty cell, as in the window
+        return default
+
+
+def _user_fields(user_db, call) -> dict:
+    """ the five UserDB cells of a row; no UserDB: the empty cells as before """
+    lat, lon = _lat_lon_of(_user_get(user_db, 'get_location', call, None))
+    return {'locator': _text(_user_get(user_db, 'get_locator', call, '')),
+            'distance': _num(_user_get(user_db, 'get_distance', call, -1), -1),
+            'qth': _text(_user_get(user_db, 'get_qth', call, '')),
+            'lat': lat, 'lon': lon,
+            'typ': _text(_user_get(user_db, 'get_typ', call, ''))}
+
+
+USER_ROWS = _UserRows()
 
 
 def dest_routes(ent) -> dict:
@@ -165,8 +228,9 @@ def dest_routes(ent) -> dict:
     return {to_call: rts for _, to_call, rts in dests[-DEST_MAX:]}
 
 
-def row(core, mh, ent) -> dict:
-    """ one MH entry as the window shows it (without AXIP address) """
+def row(core, mh, ent, fresh: bool = False) -> dict:
+    """ one MH entry as the window shows it (without AXIP address); fresh: UserDB cells read now (else kept up
+        to USERDB_ROW_TTL_S, CORE-179) """
     call = _text(getattr(ent, 'own_call', ''))
     proto = ''
     if callable(getattr(mh, 'proto_label', None)):
@@ -176,16 +240,16 @@ def row(core, mh, ent) -> dict:
             proto = ''
     symbol = _call_of(core, 'get_aprs_ais', 'get_symbol_fm_node_tab', call, None)
     dx = mh.is_dx_alarm_f_call(call) if callable(getattr(mh, 'is_dx_alarm_f_call', None)) else False
-    lat, lon = _lat_lon(core, call)
+    user = USER_ROWS.fields(core, call, fresh)  # CORE-179: kept per call USERDB_ROW_TTL_S
     return {'call': call,
             'port_id': int(_num(getattr(ent, 'port_id', 0))),
             'port': _text(getattr(ent, 'port', '')),
-            'locator': _text(_call_of(core, 'get_userDB', 'get_locator', call, '')),
-            'distance': _num(_call_of(core, 'get_userDB', 'get_distance', call, -1), -1),
-            'qth': _text(_call_of(core, 'get_userDB', 'get_qth', call, '')),
-            'lat': lat,
-            'lon': lon,
-            'typ': _text(_call_of(core, 'get_userDB', 'get_typ', call, '')),
+            'locator': user['locator'],
+            'distance': user['distance'],
+            'qth': user['qth'],
+            'lat': user['lat'],
+            'lon': user['lon'],
+            'typ': user['typ'],
             'aprs_symbol': [_text(s) for s in symbol] if isinstance(symbol, (list, tuple)) else [],
             'pac_n': int(_num(getattr(ent, 'pac_n', 0))),
             'rej_n': int(_num(getattr(ent, 'rej_n', 0))),
@@ -360,7 +424,7 @@ def _station(core, call, port_id):
     ent = mh.mh_get_data_fm_call(call.upper(), port_id)
     if not ent:
         return None
-    out = row(core, mh, ent)
+    out = row(core, mh, ent, fresh=True)
     out['all_routes'] = [[_text(h) for h in r] for r in (getattr(ent, 'all_routes', None) or [])][:50]
     out['to_calls'] = sorted(_text(c) for c in (getattr(ent, 'to_calls', None) or {}))[:100]
     return out
