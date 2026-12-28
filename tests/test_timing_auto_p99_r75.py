@@ -3,6 +3,7 @@ R75 P99 (2) step 2: timing proposals applied automatically (core/ext_process/tim
 are a must, at most one change per value and hour, every change logged and undoable, never over a value changed by
 hand. Fake config and fake rows only; nothing on the air, no file written.
 """
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -165,6 +166,86 @@ class Service(unittest.TestCase):
             self.auto.start()
             self.auto.stop(1.0)
         self.assertIsNone(self.auto._thread)
+
+
+class LockedCfg(FakeCfg):
+    """ like Main_CFG: every writer under one RLock (_cfg_lock). The first read of the automatic lets a 'settings
+        window' save the whole port config from another thread at that moment (its own copy, name changed) """
+    def __init__(self, **port):
+        super().__init__(**port)
+        self._cfg_lock = threading.RLock()
+        self.hand = None
+
+    def _hand_save(self):
+        cfg = dict(self.ports[1], parm_PortName='hand')
+        self.set_port_CFG_fm_id(1, cfg)
+
+    def get_port_CFG_fm_id(self, port_id):
+        got = super().get_port_CFG_fm_id(port_id)
+        if self.hand is None:
+            self.hand = threading.Thread(target=self._hand_save, daemon=True)
+            self.hand.start()
+            self.hand.join(0.3)             # unlocked: the save lands now, between read and write
+        return got
+
+    def set_port_CFG_fm_id(self, port_id, cfg):
+        with self._cfg_lock:
+            return super().set_port_CFG_fm_id(port_id, cfg)
+
+
+class OneStationNoVote(unittest.TestCase):
+    """ SECURITY>DIREWOLF-27: one station must not steer T1 / Maxframe of the whole port - at least 3 calls, each
+        call one vote, the median decides """
+    CFG = dict(getNew_port_cfg(), parm_PortTyp='KISSTCP', parm_T1_min=3000, parm_T1_max=30000, parm_MaxFrame=3,
+               parm_MaxFrameAuto=False, parm_baud=9600, parm_PacLen=128, **ON,
+               parm_timing_auto_maxframe_min=1, parm_timing_auto_maxframe_max=7)
+
+    def changes(self, links):
+        rows = ta.advise(dict(self.CFG), None, links)
+        return {c['key']: c['new'] for c in tauto.plan(dict(self.CFG), rows, {}, 10000.0)}
+
+    @staticmethod
+    def link(call, answer, i_sent=40, repeats=0):
+        return {'call': call, 'answers_s': [answer] * 20, 'i_sent': i_sent, 'repeats': repeats}
+
+    def test_slow_station_beside_two_normal_changes_nothing(self):
+        links = [self.link('MD1AAA', 20.0), self.link('MD2BBB', 1.8), self.link('MD3CCC', 2.0)]
+        rows = {r['key']: r for r in ta.advise(dict(self.CFG), None, links)}
+        self.assertEqual(rows['t1_min']['state'], ta.STATE_PROPOSE)        # the display still tells
+        self.assertNotIn('t1_min', self.changes(links))                     # the vote: about 3000 already
+
+    def test_three_slow_stations_vote(self):
+        links = [self.link(c, 4.0) for c in ('MD1AAA', 'MD2BBB', 'MD3CCC')]
+        self.assertEqual(self.changes(links).get('t1_min'), 6000)
+
+    def test_two_calls_never(self):
+        links = [self.link('MD1AAA', 4.0), self.link('MD2BBB', 4.0)] * 3       # several links of one call: 1 vote
+        self.assertNotIn('t1_min', self.changes(links))
+
+    def test_repeats_of_one_station_keep_maxframe(self):
+        links = [self.link('MD1AAA', 2.0, 40, 30), self.link('MD2BBB', 2.0), self.link('MD3CCC', 2.0)]
+        rows = {r['key']: r for r in ta.advise(dict(self.CFG), None, links)}
+        self.assertEqual(rows['maxframe']['state'], ta.STATE_PROPOSE)
+        self.assertNotIn('maxframe', self.changes(links))
+        links = [self.link(c, 2.0, 40, 30) for c in ('MD1AAA', 'MD2BBB', 'MD3CCC')]
+        self.assertEqual(self.changes(links).get('maxframe'), 2)
+
+
+class Race(unittest.TestCase):
+    """ R75 check (coordination): the automatic and a save of the settings window at the same time - no lost
+        update: the sysop's save is never overwritten by the automatic's older copy of the port config """
+    def test_save_between_read_and_write_is_kept(self):
+        cfg = LockedCfg(parm_PortName='old', **ON)
+        auto = tauto.TimingAuto(cfg, lambda port_id: [row('txd', 400, 600)], clock=lambda: 10000.0)
+        auto.step()
+        cfg.hand.join(2)
+        self.assertFalse(cfg.hand.is_alive())
+        self.assertEqual(cfg.ports[1]['parm_PortName'], 'hand')
+
+    def test_main_cfg_has_the_lock(self):
+        from cfg.popt_config import POPT_CFG
+        lock = getattr(POPT_CFG, '_cfg_lock', None)
+        self.assertTrue(hasattr(lock, 'acquire') and hasattr(lock, '_is_owned'))      # an RLock
 
 
 class Facade(unittest.TestCase):

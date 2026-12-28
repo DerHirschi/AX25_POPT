@@ -19,6 +19,7 @@ MIN_GAP_S (an undo counts as a change). Written with POPT_CFG.set_port_CFG_fm_id
 change goes to the PoPT log (INFO) and to the change log of the port (CHANGES_MAX, memory): undo(port, index) sets
 the old value back. Tk-free, Python >= 3.8.
 """
+import contextlib
 import threading
 import time
 from collections import deque
@@ -65,7 +66,7 @@ def plan(port_cfg: dict, rows: List[dict], last_change: Dict[str, float], now: f
         key = row.get('key')
         if key not in limits or row.get('state') != ta.STATE_PROPOSE or row.get('auto'):
             continue
-        proposed = row.get('proposed')
+        proposed = ta.auto_value(row)        # T1 and Maxframe: only a majority of calls (SECURITY>DIREWOLF-27)
         if type(proposed) is not int:
             continue
         low, high = limits[key]
@@ -118,12 +119,17 @@ class TimingAuto:
         return changed
 
     def _write(self, port_id: int, cfg_key: str, old, new) -> bool:
-        cfg = dict(self._cfg.get_port_CFG_fm_id(port_id) or {})
-        if not cfg or cfg.get(cfg_key) != old:
-            return False        # changed meanwhile (settings window, console): never over the sysop's value
-        cfg[cfg_key] = new
-        if not self._cfg.set_port_CFG_fm_id(port_id, cfg):
-            return False
+        # read, compare and write in one step under the config lock (RLock of Main_CFG, the one every config
+        # writer takes): without it a save of the settings window between the read and the write was lost -
+        # this copy of the whole port config would overwrite it (lost update, R75 check)
+        lock = getattr(self._cfg, '_cfg_lock', None) or contextlib.nullcontext()
+        with lock:
+            cfg = dict(self._cfg.get_port_CFG_fm_id(port_id) or {})
+            if not cfg or cfg.get(cfg_key) != old:
+                return False        # changed meanwhile (settings window, console): never over the sysop's value
+            cfg[cfg_key] = new
+            if not self._cfg.set_port_CFG_fm_id(port_id, cfg):
+                return False
         if callable(self._save):
             try:
                 self._save()
@@ -184,3 +190,37 @@ class TimingAuto:
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout)
+
+
+# ---------------------------------------------------------------------- settings dialog (Tk-free part)
+def form_from_cfg(port_cfg: dict) -> dict:
+    """ the dialog's fields: {'on': bool, '<key>_min': text, '<key>_max': text}; -1 / missing shows as '' """
+    cfg = port_cfg if isinstance(port_cfg, dict) else {}
+    form = {'on': cfg.get(AUTO_KEY) is True}
+    for key in AUTO_KEYS:
+        for end in ('min', 'max'):
+            value = cfg.get(f'{LIMIT_PREFIX}{key}_{end}', -1)
+            form[f'{key}_{end}'] = str(value) if type(value) is int and value >= 0 else ''
+    return form
+
+
+def collect_form(form: dict) -> Tuple[dict, List[Tuple[str, tuple]]]:
+    """ dialog fields -> ({port config key: value}, errors [(row key, (low, high))]). Empty = -1 (no limit); a row
+        needs both limits or none, each an int in HARD, lowest <= highest. With errors nothing may be stored """
+    values = {AUTO_KEY: form.get('on') is True}
+    errors = []
+    for key in AUTO_KEYS:
+        texts = [str(form.get(f'{key}_{end}', '') or '').strip() for end in ('min', 'max')]
+        if texts == ['', '']:
+            pair = (-1, -1)
+        else:
+            try:
+                pair = tuple(int(t, 10) for t in texts)
+            except ValueError:
+                pair = None
+            hard_low, hard_high = HARD[key]
+            if pair is None or not all(hard_low <= v <= hard_high for v in pair) or pair[0] > pair[1]:
+                errors.append((key, HARD[key]))
+                continue
+        values[f'{LIMIT_PREFIX}{key}_min'], values[f'{LIMIT_PREFIX}{key}_max'] = pair
+    return values, errors

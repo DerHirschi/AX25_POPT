@@ -50,6 +50,12 @@ RR_BUSY_SHARE = 0.10        # T2 hint above this share of own RR sent into a for
 HIDDEN_SHARE = 0.20         # slottime hint above this share of carriers without a decoded frame
 T1_FACTOR = 1.5             # T1 at least p95 of the answer times x this
 T1_FLOOR_MS = 1000
+# SECURITY>DIREWOLF-27: the automatic (not the display) must not follow one station: T1 and Maxframe of the whole
+# port are changed automatically only from at least AUTO_CALLS_MIN calls with enough samples each, each call one
+# vote (its own p95 / repeat share), the median of the votes decides
+AUTO_CALLS_MIN = 3
+CALL_ANSWERS_MIN = 5        # answer times of one call before it votes on T1
+CALL_I_MIN = 5              # I frames to one call before it votes on Maxframe
 
 STATE_NO_DATA = 'no_data'
 STATE_OK = 'ok'
@@ -249,14 +255,23 @@ def _advise_links(cfg, links, span_s) -> List[dict]:
                 _row('t2', t2, STATE_NO_DATA, 'adv_why_no_links', auto=t2_auto),
                 _row('maxframe', mf, STATE_NO_DATA, 'adv_why_no_links', auto=mf_auto)]
     answers, i_sent, repeats, rr_sent, rr_busy = [], 0, 0, 0, 0
+    per_call = {}           # call -> [answers, i_sent, repeats] (several links of one call are one call)
     paclen = _int(cfg.get('parm_PacLen'), 160)
     for link in links:
         if not isinstance(link, dict):
             continue
-        answers += [float(a) for a in (link.get('answers_s') or ())
-                    if isinstance(a, (int, float)) and not isinstance(a, bool) and 0 < a < 600]
-        i_sent += max(0, _int(link.get('i_sent')))
-        repeats += max(0, _int(link.get('repeats')))
+        got = [float(a) for a in (link.get('answers_s') or ())
+               if isinstance(a, (int, float)) and not isinstance(a, bool) and 0 < a < 600]
+        answers += got
+        n_i, n_rep = max(0, _int(link.get('i_sent'))), max(0, _int(link.get('repeats')))
+        i_sent += n_i
+        repeats += n_rep
+        call = link.get('call')
+        if isinstance(call, str) and call:
+            entry = per_call.setdefault(call.upper(), [[], 0, 0])
+            entry[0] += got
+            entry[1] += n_i
+            entry[2] += n_rep
         rr_sent += max(0, _int(link.get('rr_sent')))
         rr_busy += max(0, _int(link.get('rr_in_busy')))
         paclen = max(paclen, _int(link.get('paclen'), 0))
@@ -265,12 +280,14 @@ def _advise_links(cfg, links, span_s) -> List[dict]:
     if len(answers) < MIN_ANSWERS:
         rows.append(_row('t1_min', t1_min, STATE_NO_DATA, 'adv_why_few_answers', basis=a_basis))
     else:
-        prop = int(math.ceil(a_basis['p95'] * T1_FACTOR * 10.0)) * 100
-        prop = max(T1_FLOOR_MS, min(t1_max, prop))
+        prop = _t1_of(a_basis['p95'], t1_max)
         if _off_by(prop, t1_min):
             rows.append(_row('t1_min', t1_min, STATE_PROPOSE, 'adv_why_t1', prop, a_basis))
         else:
             rows.append(_row('t1_min', t1_min, STATE_OK, 'adv_why_ok', basis=a_basis))
+    votes = [_p95(v[0]) for v in per_call.values() if len(v[0]) >= CALL_ANSWERS_MIN]
+    rows[-1]['auto_proposed'] = _t1_of(_median(votes), t1_max) if len(votes) >= AUTO_CALLS_MIN else None
+    rows[-1]['basis']['calls'] = len(votes)
     r_basis = {'n': rr_sent, 'span_s': int(span_s), 'median': None, 'p95': None,
                'share': round(rr_busy / rr_sent, 2) if rr_sent else None}
     if rr_sent < MIN_RR:
@@ -291,7 +308,29 @@ def _advise_links(cfg, links, span_s) -> List[dict]:
                          auto=mf_auto))
     else:
         rows.append(_row('maxframe', mf, STATE_OK, 'adv_why_ok', basis=m_basis, auto=mf_auto))
+    shares = [v[2] / v[1] for v in per_call.values() if v[1] >= CALL_I_MIN]
+    m_basis['calls'] = len(shares)
+    if rows[-1]['proposed'] is None:
+        rows[-1]['auto_proposed'] = None
+    elif burst > BURST_T1_SHARE * t1_min / 1000.0:
+        rows[-1]['auto_proposed'] = mf - 1      # own frames and own T1 only: no station can cause this
+    elif len(shares) >= AUTO_CALLS_MIN and _median(shares) > REPEAT_RATE_MAX:
+        rows[-1]['auto_proposed'] = mf - 1
+    else:
+        rows[-1]['auto_proposed'] = None
     return rows
+
+
+def _t1_of(p95_s, t1_max: int):
+    if p95_s is None:
+        return None
+    return max(T1_FLOOR_MS, min(t1_max, int(math.ceil(p95_s * T1_FACTOR * 10.0)) * 100))
+
+
+def auto_value(row: dict):
+    """ the value the automatic may set from a row: rows from the links carry 'auto_proposed' (None = the
+        automatic leaves it, SECURITY>DIREWOLF-27), the others their proposal """
+    return row.get('auto_proposed') if 'auto_proposed' in row else row.get('proposed')
 
 
 def advise(port_cfg: dict, snap: Optional[dict], links=None) -> List[dict]:
