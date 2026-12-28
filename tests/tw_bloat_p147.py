@@ -95,3 +95,19 @@ def timed(fnc):
     t = time.perf_counter()
     value = fnc()
     return value, time.perf_counter() - t
+
+
+def userdb(n: int):
+    """ a real UserDB (UserDBmain) with n entries in live form (call a temp data dir first: TmpDataDirMixin) """
+    from UserDB.UserDBmain import UserDB
+    db = UserDB()
+    typs = ('SYSOP', 'NODE', 'BBS', 'USER', 'DIGI')
+    for i in range(n):
+        ent = db.get_entry(call(i, ssid=False), add_new=True)
+        ent.Name, ent.TYP = f'Name{i % 97}', typs[i % len(typs)]
+        ent.LOC, ent.QTH, ent.Land = 'JO40AB', SHAPE['qth'], 'Deutschland'
+        ent.Lat, ent.Lon, ent.Distance = 50.0 + (i % 1000) / 1000.0, 8.0 + (i % 777) / 1000.0, 10.0 + i % 900
+        ent.Sysop_Call = call(i + 1, ssid=False) if i % 3 else ''
+        ent.PRmail = f'{ent.call_str}@MD{i % 10}BBS' if ent.TYP == 'SYSOP' else ''
+        ent.last_conn = T0 - timedelta(minutes=i)
+    return db
