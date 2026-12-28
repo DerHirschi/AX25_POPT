@@ -66,6 +66,7 @@ _DE_EN = {
     'sec_rgui_problem': ('startet nicht: {}', 'does not start: {}'),
     'sec_rgui_tls': ('TLS', 'TLS'),
     'sec_rgui_no_tls': ('ohne TLS', 'no TLS'),
+    'sec_rgui_hidden': ('(Adresse verborgen)', '(address hidden)'),     # SECURITY-8: redacted host, no guess
     'sec_port_n': ('Port {}', 'port {}'),
     'sec_recent_events': ('Letzte Ereignisse (Doppelklick: alle Ereignisse dieser IP)',
                           'Recent events (double click: all events of this IP)'),
@@ -2203,6 +2204,9 @@ _OTHER = {
                          'não arranca: {}', 'non parte: {}', 'не запускается: {}', 'не запускається: {}',
                          'no arranca: {}'),
     'sec_rgui_tls': ('TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS', 'TLS'),
+    'sec_rgui_hidden': ('(adres verborgen)', '(adresse masquée)', '(adresa skryta)', '(adres ukryty)',
+                        '(endereço oculto)', '(indirizzo nascosto)', '(адрес скрыт)', '(адресу приховано)',
+                        '(dirección oculta)'),
     'sec_rgui_no_tls': ('zonder TLS', 'sans TLS', 'bez TLS', 'bez TLS', 'sem TLS', 'senza TLS', 'без TLS', 'без TLS',
                         'sin TLS'),
     'sec_port_n': (

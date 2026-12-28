@@ -177,11 +177,23 @@ class TestSecurityCenter(unittest.TestCase):
         self.assertTrue(line.endswith('sec_rgui_problem'))
         self.assertEqual(sm.rgui_line(None, None, self.S), '')
 
+    def test_redacted_host_is_hidden_not_guessed(self):
+        """ SECURITY-8: a redacted or empty host never falls back to 127.0.0.1 """
+        for host in ('***', '', None, ['***'], 5):
+            with self.subTest(host=host):
+                line = sm.rgui_line(None, {'host': host, 'port': 10094}, self.S)
+                self.assertIn('TCP sec_rgui_hidden:10094', line)
+                self.assertNotIn('127.0.0.1', line)
+        line = sm.rgui_line({'running': True, 'address': ['***', 10094]}, {'port': 10094}, self.S)
+        self.assertIn('TCP sec_rgui_hidden:10094', line)
+        line = sm.rgui_line(None, {'port': 10094}, self.S)          # key host not there: the default
+        self.assertIn('TCP 127.0.0.1:10094', line)
+
     def test_texts_in_every_language(self):
         from cfg.string_tab_mon import STR_TABLE_MON
         from cfg.string_tab_security import STR_TABLE_SECURITY
         for table, keys in ((STR_TABLE_SECURITY, ('sec_rgui_name', 'sec_rgui_on', 'sec_rgui_off', 'sec_rgui_problem',
-                                                  'sec_rgui_no_tls')),
+                                                  'sec_rgui_no_tls', 'sec_rgui_hidden')),
                             (STR_TABLE_MON, ('sy_rgui', 'sy_rgui_clients', 'sy_rgui_no_tls', 'sy_rgui_system',
                                              'sy_mqtt_auth_failed', 'sy_ip_srv', 'sy_ip_listening'))):
             for key in keys:

@@ -218,6 +218,13 @@ def service_lines(snap: dict, s=tr) -> list:
     return rows or [s('sec_no_services')]
 
 
+def _rgui_host(host, s=tr) -> str:
+    """ the host as shown: a plain address, else (redacted '***', empty, no string) 'address hidden' """
+    if isinstance(host, str) and host.strip() and host.strip('*'):
+        return host
+    return s('sec_rgui_hidden')
+
+
 def rgui_line(status, gui_cfg, s=tr) -> str:
     """ PRIO 133 a (user): the remote GUI listener in 'watched services', also while it is off - address and
     port (running: where it listens, else what is set), TLS, state. status: web.status()['gui'] (None: not
@@ -229,9 +236,12 @@ def rgui_line(status, gui_cfg, s=tr) -> str:
     running = bool(st.get('running'))
     addr = st.get('address') if running else None
     if isinstance(addr, (list, tuple)) and len(addr) >= 2:
-        where = f'{addr[0]}:{addr[1]}'
+        where = f'{_rgui_host(addr[0], s)}:{addr[1]}'
     elif cfg.get('port'):
-        where = f"{cfg.get('host') or '127.0.0.1'}:{cfg.get('port')}"
+        # SECURITY-8: 127.0.0.1 (the default) only when the key host is not there at all; a redacted or empty
+        # host is no address to guess
+        host = _rgui_host(cfg['host'], s) if 'host' in cfg else '127.0.0.1'
+        where = f"{host}:{cfg.get('port')}"
     else:
         where = ''
     tls = bool(st.get('tls')) if running else bool(cfg.get('tls_cert') and cfg.get('tls_key'))
