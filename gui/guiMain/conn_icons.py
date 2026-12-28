@@ -3,11 +3,13 @@
 * Link = a NET/ROM L4 session or a local link (an object with ``circuit``, see ax25/ax25_netrom/l4_session.py):
   APRS icon 0-82 (radio mast).
 * Converse = the local Converse CLI ('CONV') and a Converse host link ('Task: CONV'): APRS icon 0-04 (telephone).
+* Router link = the L2 connection of a node interlink (NET/ROM, INP, FlexNet: an AX25Conn with ``l3_link``,
+  PRIO 118, user 28.12.): APRS icon 0-39 (grid), history tables only.
 
 The connects table (16x16 column, 35 px wide) shows the APRS icon itself. The connection history tables
 (32x16) show a composite made at run time: the arrow half of an existing history icon (conn/disco, in/out/inter)
 on the left, the APRS icon on the right - no new image files.
-History entries name their icon in ``image_typ`` (core/connection_manager.py): 'LINK-...' and 'CONV-...';
+History entries name their icon in ``image_typ`` (core/connection_manager.py): 'LINK-', 'ROUTER-', 'CONV-...';
 old entries keep the icon they had ('DIGI-...', 'USER-...'), old 'Task: CONV-...' entries get the Converse one.
 
 Tk-free: compose() returns a PIL image; gui/guiMain/guiMain_Icons.py makes PhotoImages of them.
@@ -20,6 +22,8 @@ LINK = 'LINK'
 CONV = CLI_TYP_CONVERSE              # 'CONV', as the Converse CLI and the old history keys
 CONV_LINK = 'Task: CONV'             # cli_type of a Converse host link (cli/cli_frontends/cliConvLink.py)
 LINK_ICON = '0-82.png'
+ROUTER = 'ROUTER'
+ROUTER_ICON = '0-39.png'
 CONV_ICON = '0-04.png'
 # history key suffix -> history image whose left half is the arrow (link: digi arrows, conv: conv arrows)
 SUFFIXES = ('CONN-IN', 'CONN-OUT', 'DISCO-IN', 'DISCO-OUT', 'CONN-INTER', 'DISCO-INTER')
@@ -46,7 +50,7 @@ def arrow_file(kind: str, suffix: str) -> str:
     """ file name (in the conn_hist folder) whose left half is the arrow for kind/suffix """
     if suffix in _INTER_SRC:
         return _INTER_SRC[suffix]
-    base = 'digi' if kind == LINK else 'conv'
+    base = 'conv' if kind == CONV else 'digi'
     conn, direction = suffix.lower().split('-')
     return f'{base}_{conn}_{direction}.png'
 
@@ -72,9 +76,9 @@ def compose(arrow_path: str, icon_path: str, size=SIZE):
 
 
 def history_images(hist_dir: str, aprs_dir: str) -> dict:
-    """ {image_typ key: PIL image} for LINK-*, CONV-* and the old 'Task: CONV-*' keys """
+    """ {image_typ key: PIL image} for LINK-*, ROUTER-*, CONV-* and the old 'Task: CONV-*' keys """
     ret = {}
-    for kind, icon in ((LINK, LINK_ICON), (CONV, CONV_ICON)):
+    for kind, icon in ((LINK, LINK_ICON), (ROUTER, ROUTER_ICON), (CONV, CONV_ICON)):
         for suffix in SUFFIXES:
             img = compose(os.path.join(hist_dir, arrow_file(kind, suffix)), os.path.join(aprs_dir, icon))
             if img is None:

@@ -289,6 +289,11 @@ class ConnectionManager:
             image_typ = CLI_TYP_CONVERSE
         elif hasattr(conn, 'circuit') and conn_typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE):
             image_typ = 'LINK'
+        elif getattr(conn, 'l3_link', None) is not None:
+            # PRIO 118 (user 28.12.): the L2 connection of a node interlink (NET/ROM, INP, FlexNet) gets its own
+            # history icon (gui/guiMain/conn_icons.py ROUTER); an auto link is claimed with its first I-frame,
+            # so only its DISCO entry has it
+            image_typ = 'ROUTER'
         image_typ += '-DISCO' if disco else '-CONN'
         image_typ += '-INTER' if inter_connect else '-IN' if conn.is_incoming_conn else '-OUT'
 
