@@ -1162,6 +1162,15 @@ args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H addres
     ("weiter ab ...").
   - Polling asks `since_seq` = `last_seq`.
   - The view itself comes with the BBS window (PRIO 120, sketch first).
+- Constants (the table is checked against the code, `tests/test_bbs_spec_58cd_r70.py`):
+
+| Constant | Value |
+|---|---|
+| `bbs_events.EVENTS_LOG_MAX` | 500 |
+| `bbs_events.QUERY_MAX` | 500 |
+| `bbs_events.TEXT_MAX` | 200 |
+| `bbs_ui_port.EVENTS_PAGE_BYTES` | 163840 |
+
 - Tests: `tests/test_bbs_hold_reason_events_p119.py`.
 
 ## 4. States
