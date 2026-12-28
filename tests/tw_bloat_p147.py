@@ -1,19 +1,21 @@
 """
 Testwache PRIO 147: pseudo data in live form, blown up by a factor (x1 live form, x10, x20, x50), for the load tests
 of the big tables (test_tw_load_*_p147.py). Only made-up calls MD<n>xxx and addresses 10.0.x.x / 172.16.x.x.
-The x1 sizes are the coordination's start values (P147 order); SHAPE holds the per-entry form and can be calibrated
-from the anonymised live forms without touching the tests.
+x1 = the counts of the anonymised live form (coordination, 28.12., counts only, no contents); SHAPE holds the
+per-entry form. NET_FACTOR: the inflation the over-the-line tests use (user: 10-20 fold).
 """
 import time
 from datetime import datetime, timedelta
 
 FACTORS = (1, 10, 20, 50)
 
-BASE = {'mh': 2000, 'userdb': 1500, 'fwd_queue': 7000, 'fwd_paths': 150, 'fwd_nodes': 100}
+BASE = {'mh': 112, 'userdb': 207, 'fwd_queue': 7070, 'fwd_paths': 147, 'fwd_nodes': 96}
+NET_FACTOR = 20
 
 SHAPE = {
     'mh_digis': 4,              # digis on the last route: 0 .. mh_digis - 1 (cycled)
     'mh_dests': 5,              # to_calls destinations per station
+    'mh_ports': 3,              # live: 3 ports (15 / 75 / 22 entries)
     'qth': 'Musterstadt an der Musterau',
 }
 
@@ -30,9 +32,10 @@ def addr(i: int):
     return (f'10.0.{i // 250 % 250}.{i % 250 + 1}', 10093 + i % 5)
 
 
-def mh_list(n: int, ports: int = 8):
+def mh_list(n: int, ports: int = None):
     """ a real MHList (ax25MHList) holding n MyHeard entries in live form over ports ports """
     from ax25.ax25_util.ax25MHList import MHList, MyHeard
+    ports = ports or SHAPE['mh_ports']
     mh = MHList.__new__(MHList)
     mh._MH_db, mh._dx_alarm_hist = {}, []
     from collections import deque
@@ -183,7 +186,8 @@ class BbsStub:
         return [(c, f'{c}.#XX.DEU.EU', 'EU', 'DEU', '#XX', '3', '1', 'z', 'w', T0) for c in self.nodes]
 
 
-BASE.update({'aprs_nodes': 500, 'aprs_objects': 100, 'aprs_msgs': 300, 'mon_frames': 2000})
+BASE.update({'aprs_nodes': 360, 'aprs_igates': 26, 'aprs_objects': 100, 'aprs_msgs': 2, 'aprs_wx': 3486,
+             'mon_frames': 2000})   # objects, monitor: no live count yet
 
 
 def aprs_packet(i: int) -> dict:

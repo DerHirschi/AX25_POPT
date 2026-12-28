@@ -5,7 +5,7 @@ most wire.MAX_TEXT_BYTES (256 KiB), else the client cannot read it; what goes ov
 logged refusal with a hint - never a lost connection or a silently empty window (P131).
 - Sizes: every page the remote GUI asks (FacadeMH: limit LIST_MAX) at x1..x50 fits into a wire message, or the core
   refuses it with an error text.
-- Over the line (real GuiListener + NetClient, loopback, admin): the MH page of the facade at x1 arrives, the client
+- Over the line (real GuiListener + NetClient, loopback, admin): the MH page of the facade at x NET_FACTOR arrives, the client
   stays connected; FacadeMH over NetClient gets every row (the remote MH window).
 - Locally the answer is complete at x50, and the times are measured (printed, bound generous).
 Calls MD<n>xxx, 10.0.x.x, 127.0.0.1.
@@ -89,7 +89,7 @@ class _Net(unittest.TestCase):
         self.addCleanup(self.env.doCleanups)
         self.env.acc.users['MD4ADM'] = ['admin', PW, 'h-admin', False]
         self.pw = PW
-        self.mh = bl.attach_mh(self.env.core, bl.BASE['mh'])
+        self.mh = bl.attach_mh(self.env.core, bl.BASE['mh'] * bl.NET_FACTOR)
 
     def client(self):
         from core.ui_port.net.client import NetClient
@@ -112,9 +112,9 @@ class OverTheLine(_Net):
         try:
             page = c.query('mh.list', limit=fm.LIST_MAX)
         except Exception as ex:     # noqa: BLE001
-            self.fail(f'mh.list limit={fm.LIST_MAX} at x1 over the line: {type(ex).__name__}: {ex} '
+            self.fail(f'mh.list limit={fm.LIST_MAX} at x{bl.NET_FACTOR} over the line: {type(ex).__name__}: {ex} '
                       f'(client {c.state})')
-        self.assertEqual(len(page['rows']), fm.LIST_MAX)
+        self.assertEqual(len(page['rows']), min(fm.LIST_MAX, bl.BASE['mh'] * bl.NET_FACTOR))
         self.assertEqual(c.state, 'connected')
 
     def test_smaller_page_arrives(self):
@@ -128,7 +128,8 @@ class OverTheLine(_Net):
         c = self.client()
         facade = fm.FacadeMH(c)
         ents = list(facade.get_sort_mh_entry('last', False).values())
-        self.assertEqual(len(ents), bl.BASE['mh'], f'remote MH window: {len(ents)} of {bl.BASE["mh"]} rows')
+        n = bl.BASE['mh'] * bl.NET_FACTOR
+        self.assertEqual(len(ents), min(n, fm.ROWS_MAX), f'remote MH window: {len(ents)} of {n} rows')
 
 
 if __name__ == '__main__':

@@ -46,7 +46,7 @@ class OverTheLine(TmpDataDirMixin, _Net):
     def setUp(self):
         TmpDataDirMixin.setUp(self)
         _Net.setUp(self)
-        self.db = bl.userdb(bl.BASE['userdb'])
+        self.db = bl.userdb(bl.BASE['userdb'] * bl.NET_FACTOR)
         self.env.core.get_userDB = lambda: self.db
 
     def test_overview_arrives_and_client_stays(self):
@@ -54,14 +54,14 @@ class OverTheLine(TmpDataDirMixin, _Net):
         try:
             rows = c.query('userdb.overview', sort='call')
         except Exception as ex:     # noqa: BLE001
-            self.fail(f'userdb.overview at x1 over the line: {type(ex).__name__}: {ex} (client {c.state})')
-        self.assertGreaterEqual(len(rows), bl.BASE['userdb'])
+            self.fail(f'userdb.overview at x{bl.NET_FACTOR} over the line: {type(ex).__name__}: {ex} (client {c.state})')
+        self.assertGreaterEqual(len(rows), bl.BASE['userdb'] * bl.NET_FACTOR)
         self.assertEqual(c.state, 'connected')
 
     def test_map_points_default_arrives(self):
         c = self.client()
         got = c.query('userdb.map_points', limit=om.MAP_MAX_DEFAULT)
-        self.assertEqual(len(got['points']), om.MAP_MAX_DEFAULT)
+        self.assertEqual(len(got['points']), min(om.MAP_MAX_DEFAULT, bl.BASE['userdb'] * bl.NET_FACTOR))
         self.assertEqual(c.state, 'connected')
 
 

@@ -3,7 +3,7 @@ Testwache PRIO 147, part APRS and monitor: aprs.rx_buffer (the whole RX buffer, 
 aprs.mon_tables (station and object table), aprs.msg_pool, aprs.traces / aprs.tracer_rows; the monitor stream
 (query monitor: READ_MAX frames per answer). Blind as part MH: a network answer fits into wire.MAX_TEXT_BYTES or is a
 clean refusal; over the real listener the APRS monitor gets its buffer and the remote monitor a full read at x1.
-x1 (start values of this part, the coordination calibrates): 500 stations, 100 objects, 300 messages, the RX buffer
+x1 (live counts, coordination 28.12.): 360 stations, 100 objects (no live count), 2 messages, the RX buffer
 full (it fills within hours on a live station), 2000 monitored frames. Calls MD<n>xxx, 10.0.x.x.
 """
 import cli  # noqa: F401

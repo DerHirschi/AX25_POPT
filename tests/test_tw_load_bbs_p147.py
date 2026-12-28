@@ -2,7 +2,7 @@
 Testwache PRIO 147, part BBS: bbs.fwd_queue (the forward queue table, a snapshot, at most QUEUE_ROWS_MAX rows),
 bbs.fwd_q_state (the forward queue window, a snapshot), bbs.fwd_partners, bbs.fwd_paths (slow, its own caps).
 Blind as part MH: a network answer fits into wire.MAX_TEXT_BYTES or is a clean refusal with a text; over the real
-listener the forward queue window gets its table at x1 and the client stays connected. x1 = 7000 queue entries,
+listener the forward queue window gets its table at x1 and the client stays connected. x1 = 7070 queue entries (live),
 100 forward nodes, 150 paths. Calls MD<n>xxx.
 """
 import cli  # noqa: F401
