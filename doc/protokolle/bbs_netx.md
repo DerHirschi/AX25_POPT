@@ -96,12 +96,12 @@ crc=0B1C7E2A
 
 | Field | Meaning |
 |---|---|
-| `target` | BBS call or H region (`#AB.DEU.EU`, `DEU.EU`) |
+| `target` | BBS call or H region (`#AB.DEU.EU`, `DEU.EU`; A-Z 0-9 `#` `.`, up to 30 characters). A BBS target only when it is shown to be a BBS (forward partner or hop of an R: line, rule I); other BBS are counted under the row of their region |
 | `tkind` | `B` BBS, `R` region |
 | `via` | the sender's forward partner for this target (a call) |
 | `hops` | BBS hops seen in the R: lines (median of 30 days) |
-| `age_d` | days since the last mail on this way |
-| `n30` | mails on this way in the last 30 days |
+| `age_d` | days since the newest stored path on this way (`lastUpdate` in `fwdPaths`) |
+| `n30` | stored paths on this way (`fwdPaths`, one row per path) seen in the last 30 days – **not mails**: the BBS keeps no mail count per way (built so in A3, 7a83bf315, SCHEDULER>PLAN-PROTOKOLL-1). A row needs `n30` ≥ 2 |
 
 **Kind `links`** (127 b) – the sender's own neighbours in the infrastructure, never users:
 
@@ -133,7 +133,7 @@ crc=0B1C7E2A
 
 ### 2.4 Additions to POPT-STATUS/1 (PRIO 129 b, e)
 
-- New key **`fr.<i>=<target>,<tkind>,<via>,<hops>,<n30>`** (forward routes of the station, as `r.<i>` without `age_d`), at most 16. Changes the positive list of `popt_status_block.txt` 5: forward routes are calls only. **Security reads this before the build.**
+- New key **`fr.<i>=<target>,<tkind>,<via>,<hops>,<n30>`** (forward routes of the station, as `r.<i>` without `age_d`; same source and rules, `n30` = stored paths, not mails), at most 16. Built in A3 (7a83bf315) and described in `popt_status_block.txt` 2. Changes the positive list of `popt_status_block.txt` 5: forward routes are calls only. **Security reads this before the build.**
 - **Size:** the block must stay within the reader limits of version 1 (4 KB, 120 lines), or old readers call it damaged. Today the worst case is 100 lines; `fr` takes the rest. The builder drops `fr` rows first, then `nr.rt`, until the block fits; it never writes a block over the limits. Measured on R74 (aa54c7a6c) with all tables full and long values: 3071 bytes, 102 lines; 16 `fr` rows add about 700 bytes, close to 4 KB. Today's builder does not check the 4 KB, so the check comes with `fr` (test in section 10).
 - **Weekly report** (129 e): `period=YYYY-Www` (ISO week, e.g. `2026-W52`; the value pattern allows it, old readers just show it). Interval `monthly` (default) or `weekly` **[N4]**. The weekly report covers Monday to Sunday and is built on Monday from 03:00 local time. BID `PW<YY><WW><base call>` (12 characters); the monthly BID stays `PS<YYMM><call>`. The PRIO text proposed `PSW<YYWW><call>` = 13 characters, over the BID limit of 12 of FBB **[N4]**.
 - Size on 1200 Bd: a report stays ≤ 6 KiB (about 50 s). Weekly on 1200 Bd: the text part is shortened to the top 5 rows per table (`TOP_STEPS`), the block stays whole.
@@ -216,7 +216,7 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 
 - `core/netgraph` gets the source `rep` (certainty `reported`, `NETZ_LAGEBILD.md` 3.4): NET/ROM neighbours and routes of reports into the layer `netrom`; forward ways (`r.<i>`, `fr.<i>`) into a new layer `fwd` (BBS forward graph), off by default like `netrom`.
 - Route audit (`core/route_audit/rules.py`) gets rule **B11 "shorter reported way"**: partner P reports target T with `hops_P`; the own way to T goes via Q with `hops_Q > hops_P + 1`, and P is a configured, working partner → suggestion "T via P", reasons: the report (who, when), own numbers. At least 2 reports of P in a row, not older than 30 days.
-- Rule **B12 "dead way"**: a partner's report shows a target 0 mails in 30 days and `state=0` on its link to it, while we send that target via the partner → suggestion to check.
+- Rule **B12 "dead way"**: a partner's report shows no stored path to a target in 30 days (no row, or `age_d` > 30) and `state=0` on its link to it, while we send that target via the partner → suggestion to check.
 - Suggestions go into `suggestions` of `fwd_route_data` as today (kind `reported`), with the reporter named.
 
 ### 3.6 Automatic mode (PRIO 129 d)
