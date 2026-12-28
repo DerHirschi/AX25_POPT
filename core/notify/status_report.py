@@ -147,10 +147,37 @@ def is_due_time(dt: datetime) -> bool:
 
 
 def bid(call: str, period: tuple) -> str:
-    """ Fixed BID per station and month: 'PS' + YYMM + call without SSID (12 characters at most) """
+    """ Fixed BID per sender and month: 'PS' + YYMM + call without SSID (12 characters at most). The call is the
+        one of the BBS that sends the bulletin (PRIO 128), see report_call """
     base = str(call or '').split('-')[0].upper()
     base = ''.join(c for c in base if c.isalnum())[:6]
     return f'PS{period[0] % 100:02d}{period[1]:02d}{base}'
+
+
+def report_call(bbs, station_call: str) -> str:
+    """ PRIO 128 (user 28.12.): the BID goes with the sending BBS (its call, BBS settings 'user'), not with the
+        station - two stations in one instance would share it. The station call only without a BBS call. """
+    try:
+        get_cfg = getattr(bbs, 'get_pms_cfg', None)
+        cfg = get_cfg() if callable(get_cfg) else None
+        call = cfg.get('user', '') if isinstance(cfg, dict) else ''
+    except Exception as ex:             # noqa: BLE001 - no BBS config: the station call as before
+        logger.debug(f"Status report: BBS call: {ex!r}")
+        call = ''
+    return call if isinstance(call, str) and call.strip() else str(station_call or '')
+
+
+def sent_before(bbs, old_bid: str) -> bool:
+    """ PRIO 128: the month went out already with the BID of the station call (before the update) - never twice
+        into the network after a restart; True only on a clear '-' of the BBS """
+    check = getattr(bbs, 'is_bid_in_db', None)
+    if not old_bid or not callable(check):
+        return False
+    try:
+        return check(old_bid) == '-'
+    except Exception as ex:             # noqa: BLE001 - unknown: send (the new BID is checked by the BBS)
+        logger.debug(f"Status report: BID check: {ex!r}")
+        return False
 
 
 # ---------------------------------------------------------------- config (cfg/notify_cfg.py)
@@ -687,7 +714,14 @@ class StatusReportJob:
             self._log_problem('BBS not running' if bbs is None else 'BBS cannot take system bulletins')
             return False                    # again at the next check, no try counted
         try:
-            call = ((collect_station(self._core) or {}).get('call') if self._core is not None else '') or ''
+            station = ((collect_station(self._core) or {}).get('call') if self._core is not None else '') or ''
+            call = report_call(bbs, station)
+            old = bid(station, period)
+            if old != bid(call, period) and sent_before(bbs, old):
+                logger.info(f"Status report {period_text(period)}: already handed in with the BID of the station")
+                self._problem = None
+                self._done = period
+                return True
             if cfg['dist']:                 # into the network: only when the sysop set it (tab asks first)
                 try:
                     ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period), dist=cfg['dist']))
