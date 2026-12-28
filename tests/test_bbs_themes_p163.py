@@ -228,6 +228,33 @@ class UnassignedList(unittest.TestCase):
             warn, _s = u.sync(self.a, {'Q': 1, 'W': 1}, lambda r: 1 / 0)
         self.assertEqual(warn, [('W', '', '')], 'the warning goes out without the bulletin')
 
+    def test_full_list_one_summary_a_day_kept_over_a_restart(self):
+        """ SECURITY>BBS-101 SOLL 1: 500 made-up rubrics of a foreign box flood neither the log nor the notes """
+        u = self.make()
+        u.sync(self.a, {}, self.newest)
+        counts = {f'R{n}': 1 for n in range(th.UNASSIGNED_MAX + 7)}
+        counts.update({'A B': 1, 'TOOLONGRUB': 1, 'ÄÖ': 2})
+        warn, _s = u.sync(self.a, counts, self.newest)
+        self.assertEqual((len(warn), u.over, u.invalid), (th.UNASSIGNED_MAX, 7, 3))
+        self.assertEqual(len(self.asked), th.UNASSIGNED_MAX, 'no lookup for a rubric left out')
+        self.assertEqual(u.full_notice(), 7)
+        self.assertEqual(u.full_notice(), 0, 'once a day')
+        counts['R999'] = 1
+        self.assertEqual(u.sync(self.a, counts, self.newest), ([], 0), 'full: no single warning')
+        self.assertEqual((u.over, u.full_notice()), (8, 0))
+        u.save(force=True)
+        u = self.make()
+        u.sync(self.a, counts, self.newest)
+        self.assertEqual(u.full_notice(), 0, 'kept over a restart')
+        self.now += 86400
+        self.assertEqual(u.full_notice(), 8, 'the next day again')
+        kept = {r['rubric'] for r in u.rows()}
+        first_out = sorted(r for r in counts if r.startswith('R') and r not in kept)[0]
+        del counts['R0']
+        self.assertEqual([w[0] for w in u.sync(self.a, counts, self.newest)[0]], [first_out], 'room again: a warning')
+        u.sync(self.a, {'QTC': 1}, self.newest)
+        self.assertEqual((u.over, u.full_notice()), (0, 0))
+
     def test_broken_or_too_big_file_set_aside(self):
         path = os.path.join(self.dir, th.FILE_NAME)
         for content in ('{not json', json.dumps(['x']), ' ' * (th.FILE_MAX + 1)):
@@ -322,6 +349,22 @@ class Wiring(unittest.TestCase):
 
     def run_task(self, now):
         return self.box._themes_task(now)
+
+    def test_full_list_one_summary_line(self):
+        self.run_task(1000)
+        self.run_task(1030)
+        self.published.clear()
+        self.log.reset_mock()
+        self.rubrics = [(f'R{n}', 1) for n in range(th.UNASSIGNED_MAX + 3)] + [('A-B', 4)]
+        self.assertEqual(len(self.run_task(1090)), th.UNASSIGNED_MAX, 'QTC left (no bulletin): 500 places')
+        lines = [c[0][0] for c in self.log.warning.call_args_list]
+        self.assertEqual(sum('3 more rubrics have no theme, the list of 500 is full' in x for x in lines), 1)
+        self.assertEqual([a[1]['key'] for a in self.published][-1], 'theme_full')
+        self.published.clear()
+        self.log.reset_mock()
+        self.rubrics.append(('R9999', 1))
+        self.assertEqual(self.run_task(1150), [])
+        self.assertEqual((self.published, self.log.warning.call_args_list), ([], []), 'once a day')
 
     def test_summary_then_one_warning_per_rubric_once_a_minute(self):
         self.assertEqual(self.run_task(1000), [], 'the first call only sets the time')

@@ -69,6 +69,10 @@ names as a start, not taken from any live box (`bbs_themes.FACTORY`).
   rubric only count. `bbs_changed(what='themes')` for open views.
 - **Switching themes on** (the first sync with themes, e.g. the factory themes on a kept box): one summary
   `<n> rubrics have no theme ...` instead of a warning each.
+- **Against a flood** (SECURITY>BBS-101 SOLL 1; rubrics come from foreign boxes): only rubrics of the form
+  `[A-Z0-9]{1,8}` are listed, others are counted and left out (one info line, throttled). With 500 rubrics in the
+  list a new one gets no warning of its own: one summary `<n> more rubrics have no theme, the list of 500 is
+  full` a day (BBS log, event log, notify `bbs_theme_many`), the day kept over a restart (`od`).
 - A rubric that gets a theme, or has no bulletin left, leaves the list; it is warned about again if it comes back
   without a theme. Themes switched off: the list is emptied, the next switching on is a summary again.
 

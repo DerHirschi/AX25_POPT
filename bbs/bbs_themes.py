@@ -272,6 +272,9 @@ class Unassigned:
         self._on = False            # themes were on at the last sync (else the next sync is the summary)
         self._dirty = False
         self._saved_at = 0.0
+        self.invalid = 0            # rubrics of the last sync not of the form [A-Z0-9]{1,8}: counted, not kept
+        self.over = 0               # rubrics of the last sync not kept because the list is full
+        self._over_day = 0          # the day (epoch // 86400) of the last summary of a full list
         if self._persist:
             self._load()
 
@@ -284,7 +287,10 @@ class Unassigned:
             return [], 0
         counts = {str(r).upper(): int(c or 0) for r, c in (counts.items() if isinstance(counts, dict) else counts)
                   if r and int(c or 0) > 0}
-        free = [r for r in assignment.unassigned(counts) if RUBRIC_RE.match(r)]
+        free = assignment.unassigned(counts)
+        self.invalid = sum(1 for r in free if not RUBRIC_RE.match(r))
+        free = [r for r in free if RUBRIC_RE.match(r)]
+        self.over = 0
         gone = [r for r in self._data if r not in counts or assignment.is_assigned(r)]
         for rubric in gone:
             del self._data[rubric]
@@ -298,7 +304,8 @@ class Unassigned:
                     self._dirty = True
                 continue
             if len(self._data) >= UNASSIGNED_MAX:
-                break                   # the list is full: the rest is warned about when there is room
+                self.over += 1          # full (SECURITY>BBS-101 SOLL 1): no single warning, a summary a day
+                continue
             bid, box = '', ''
             if self._on and newest is not None:
                 try:
@@ -315,6 +322,14 @@ class Unassigned:
             self._dirty = True
         self._on = True
         return warn, summary
+
+    def full_notice(self) -> int:
+        """ the number of rubrics left out of the full list, once a day (kept over a restart), else 0 """
+        day = int(self._clock()) // 86400
+        if not self.over or day == self._over_day:
+            return 0
+        self._over_day, self._dirty = day, True
+        return self.over
 
     def rows(self) -> list:
         """ [{rubric, n, first, last, bid, box}] newest first (the theme dialog, LT DIVERS, remote GUI) """
@@ -338,6 +353,8 @@ class Unassigned:
             if not isinstance(raw, dict):
                 raise ValueError('not a dict')
             self._data, self._on = _clean(raw.get('r') or {}), raw.get('on') is True
+            day = raw.get('od', 0)
+            self._over_day = day if isinstance(day, int) and not isinstance(day, bool) and day >= 0 else 0
         except (OSError, ValueError, TypeError, AttributeError) as ex:
             BBS_LOG.warning(f'BBS themes: {FILE_NAME} not read, set aside as {FILE_NAME}.bad ({ex!r})')
             self._data = {}
@@ -359,7 +376,8 @@ class Unassigned:
                 if hasattr(os, 'fchmod'):
                     os.fchmod(fd, 0o600)
                 with os.fdopen(fd, 'w', encoding='ascii') as f:
-                    json.dump({'r': self._data, 'on': self._on}, f, separators=(',', ':'), sort_keys=True)
+                    json.dump({'r': self._data, 'on': self._on, 'od': self._over_day}, f, separators=(',', ':'),
+                              sort_keys=True)
                 os.replace(tmp, self._path())
             except BaseException:
                 try:

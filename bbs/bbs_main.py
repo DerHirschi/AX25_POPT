@@ -989,7 +989,18 @@ class BBS:
             BBS_LOG.warning(self._logTag + f'themes: {text}' + (f', from {box}' if box else ''))
             self.note_event('theme', partner=box, text=text, bid=bid, severity='warn')
             self._themes_notify('bbs_theme', rubric, f'{bid} {box}'.strip(), rubric=rubric, default=default)
-        if warn or summary:
+        full = unassigned.full_notice()
+        if full:
+            text = (f'{full} more rubrics have no theme, the list of {len(unassigned.rows())} is full - '
+                    f'see the theme dialog')
+            BBS_LOG.warning(self._logTag + f'themes: {text}')
+            self.note_event('theme', text=text, severity='warn')
+            self._themes_notify('bbs_theme_many', 'full', '', n=full, default=default)
+        if unassigned.invalid:
+            log_throttled(BBS_LOG, logging.INFO, 'themes_invalid',
+                          self._logTag + f'themes: {unassigned.invalid} rubrics not of the form A-Z/0-9 (1-8), '
+                                         f'not listed')
+        if warn or summary or full:
             events = getattr(getattr(self._port_handler, 'ui_events', None), 'publish', None)
             if callable(events):
                 events('bbs_changed', what='themes')
