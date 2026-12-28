@@ -114,11 +114,15 @@ class World:
                     where = conn.ch_index
                     self.written.setdefault((where, conn.uid), []).append(k)
                     line = f'CH{where:02d} U{conn.uid} L{k:06d}\r'
-                    # written under the lock, as the port thread writes while the connection sits on its channel
+                    # written under the lock, as the port thread writes while the connection sits on its channel;
+                    # with the channel it was written on, as AX25Conn / NET/ROM L4 _send_gui_QSO_rx/_tx do since
+                    # P151 (e44db5fb1: (tag, data, ch), streams.pump_qso files it there)
+                    # the counter-check's writer is the old one (no channel): a shared list then mixes channels
+                    tag = () if conn.rx_tx_buf_guiData is self.shared else (where,)
                     if k % 2:
-                        conn.rx_tx_buf_guiData.buffer_write(('RX', line.encode()))
+                        conn.rx_tx_buf_guiData.buffer_write(('RX', line.encode()) + tag)
                     else:
-                        conn.rx_tx_buf_guiData.buffer_write(('TX', line))
+                        conn.rx_tx_buf_guiData.buffer_write(('TX', line) + tag)
             time.sleep(rnd.uniform(0.0005, 0.003))
 
     def tasker(self):
@@ -255,8 +259,8 @@ class LocalStress(unittest.TestCase):
 
     def test_moved_connection_keeps_its_lines_on_their_channel(self):
         """ a connection moved to another channel (twin repair, channel move): the lines written while it sat on
-        channel A and not yet pumped are filed under channel B - pump_qso takes the channel at pump time
-        (core/ui_port/streams.py pump_qso), the window of B shows text of the QSO on A """
+        channel A and not yet pumped stay on A - since P151 every entry carries the channel it was written on and
+        pump_qso (core/ui_port/streams.py) files it there, not under the channel at pump time """
         world = World(moves=True)
         readers = self.run_local(world)
         bad = [b for b in check(world, readers[0]) if 'written on channel' in b]
@@ -264,7 +268,8 @@ class LocalStress(unittest.TestCase):
         self.assertEqual([], bad[:10])
 
     def test_counter_check_shared_buffer_is_caught(self):
-        """ the same check on a core with one buffer for channels 3 and 4: it must report lines on the wrong one """
+        """ the same check on a core with one buffer for channels 3 and 4, written the old way (no channel in the
+        entry, before P151): it must report lines on the wrong one """
         world = World(shared_buffer=True)
         readers = self.run_local(world)
         bad = check(world, readers[0])

@@ -315,7 +315,11 @@ class TestSites(unittest.TestCase):
             cm.end_connection(SimpleNamespace(to_call_str='MD2NBA', ch_index=4, my_call_str='MD1NOD', uid='u1',
                                               port_id=1))
         self.assertEqual(core.net_live.path(4), [])
-        self.assertIn(('livepath', {'ch_id': 4, 'reset': True}), core.ui_events.got)
+        resets = [f for k, f in core.ui_events.got if k == 'livepath' and f.get('reset')]
+        self.assertEqual(len(resets), 1)
+        # P151 (e44db5fb1): the reset names the connection it ends (uid, gen), so a window drops only its path
+        self.assertEqual({k: resets[0][k] for k in ('ch_id', 'reset', 'uid')}, {'ch_id': 4, 'reset': True, 'uid': 'u1'})
+        self.assertIsInstance(resets[0]['gen'], int)
 
     def test_accept_unproven_call(self):
         core = SimpleNamespace(net_live=LiveEdges(), ui_events=_Events())
