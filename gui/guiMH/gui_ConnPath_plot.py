@@ -107,8 +107,9 @@ class ConnPathsPlot(ttk.Frame):
                                      increment=5,
                                      width=4,
                                      command=self._refresh_btn)
-        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=4)
-        last_seen_days.pack(side=tk.LEFT, padx=4)
+        # label and its spin box closer (KOORDINATION>USERDB-108: the row was 5 px too wide in clam on a Pi)
+        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=(4, 0))
+        last_seen_days.pack(side=tk.LEFT, padx=(2, 4))
 
         show_hops_chk = ttk.Checkbutton(btn_frame,
                                        variable=self._show_last_route_var,
@@ -123,8 +124,8 @@ class ConnPathsPlot(ttk.Frame):
                            increment=1,
                            width=4,
                            command=self._update_Graph)
-        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=4)
-        port.pack(side=tk.LEFT, padx=4)
+        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=(4, 0))
+        port.pack(side=tk.LEFT, padx=(2, 4))
         #############################################################################
 
         g_frame = ttk.Frame(self)
