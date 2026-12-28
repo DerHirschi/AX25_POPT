@@ -176,6 +176,18 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
   (2.5). After a counter offer the draft has the `HADDR` from it.
 - The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
+### 3.4 Drafts and results over a restart (PRIO 127 a, `bbs_netx.md` 3.1 F4)
+
+- **Storage** (F4, `bbs/bbs_fwdneg_store.py`): `data/bbs/bbs_fwdneg.json`, mode 0600, written atomically
+  (`write_file_atomic`) in a small daemon thread; the BBS stop writes what is left. Loaded at the BBS start.
+- **Contents**, a whitelist, nothing else is kept: a draft has `call, side, haddr, path, bin, pn, bl, dist_out,
+  topic_out, window, source, time`, a result `call, side, result, time`. Never an S&F password, a one-time code or
+  a challenge. Texts at most 64 characters, lists at most 20 items.
+- **Bounds:** at most 20 drafts (one per call, the newest wins), a draft expires after 14 days; the last 50 results;
+  the file at most 256 KiB.
+- **Damaged file** (not JSON, wrong form, too big): renamed to `bbs_fwdneg.json.broken-<epoch>`, one WARNING, the box
+  starts without drafts.
+
 ## 4. States
 
 States of one negotiation. A and B each run their own copy.

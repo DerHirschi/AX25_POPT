@@ -179,6 +179,7 @@ class BBS:
         # of the partners over a restart (bbs_speed_store, spec 3.18)
         self._status                = BBSStatus()
         self._speed_store_on        = True
+        self._fwdneg_persist        = True      # PRIO 127 a F4: drafts and results in bbs_fwdneg.json
         self._speed_load()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
@@ -461,6 +462,7 @@ class BBS:
         self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
         self._step('speed_store', self._speed_store_flush, True)
+        self._step('fwdneg_store', self._fwdneg_flush)
 
     # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
     # and writes the file (tests building one without it never touch the data folder)
@@ -1189,9 +1191,20 @@ class BBS:
     def _fwdneg_shared(self) -> dict:
         shared = getattr(self, '_fwdneg_state', None)
         if shared is None:
+            # PRIO 127 a F4: drafts and results over a restart (bbs_fwdneg_store); only a BBS built by __init__
+            # reads and writes the file (tests building one without it never touch the data folder)
+            from bbs.bbs_fwdneg_store import FwdNegStore
+            from cfg.constant import CFG_bbs_data_path
+            store = FwdNegStore(CFG_bbs_data_path, persist=bool(self.__dict__.get('_fwdneg_persist')))
             shared = self._fwdneg_state = dict(rate=fwdneg.RateGuard(), codes=fwdneg.OneTimeCodes(), busy=set(),
-                                               drafts=[], lock=threading.Lock())
+                                               store=store, lock=threading.Lock())
         return shared
+
+    def _fwdneg_flush(self):
+        """ the BBS stop: a draft or result not written yet goes to the file now """
+        shared = getattr(self, '_fwdneg_state', None)
+        if shared is not None:
+            shared['store'].flush()
 
     def fwdneg_caps(self) -> dict:
         """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
@@ -1234,11 +1247,7 @@ class BBS:
             as a partner here. """
         if not isinstance(draft, dict) or not draft.get('call'):
             return False
-        shared = self._fwdneg_shared()
-        with shared['lock']:
-            drafts = [d for d in shared['drafts'] if d.get('call') != draft['call']]
-            drafts.append(dict(draft, time=time.time()))
-            shared['drafts'] = drafts[-self.FWDNEG_DRAFTS_MAX:]
+        self._fwdneg_shared()['store'].add_draft(draft)        # F4: kept over a restart, never a secret
         BBS_LOG.info(self._logTag + f"FWDNEG: draft for {draft['call']} ready (side {draft.get('side', '?')})")
         yes_no = {True: spn('bbs_spn_yes'), False: spn('bbs_spn_no')}
         text = spn('bbs_spn_fwdneg', draft['call'], draft.get('haddr') or '-', yes_no[bool(draft.get('pn'))],
@@ -1322,18 +1331,12 @@ class BBS:
             shared.setdefault('a_running', set()).discard(str(call or '').upper())
 
     def get_fwdneg_drafts(self) -> list:
-        shared = self._fwdneg_shared()
-        with shared['lock']:
-            return [dict(d) for d in shared['drafts']]
+        """ the drafts not expired (14 days), oldest first """
+        return self._fwdneg_shared()['store'].drafts()
 
     def drop_fwdneg_draft(self, call: str) -> bool:
         """ after the sysop stored or rejected it """
-        shared = self._fwdneg_shared()
-        call = str(call or '').upper()
-        with shared['lock']:
-            before = len(shared['drafts'])
-            shared['drafts'] = [d for d in shared['drafts'] if d.get('call') != call]
-            return len(shared['drafts']) != before
+        return self._fwdneg_shared()['store'].drop_draft(call)
 
     #############################################
     # Forward refused on the way (KOORDINATION>BBS-42)
