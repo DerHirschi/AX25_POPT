@@ -899,7 +899,9 @@ class BBS:
 
     def _read_wp_pn(self, record: dict):
         """ the WP reader of the service intake: the partner counts for WP out 'auto' (3.9.4), then rank W """
-        self.get_wp_out().note_rx(record.get('partner', ''))
+        from bbs.bbs_wp_in import is_wp_sender
+        if is_wp_sender(record):                    # SECURITY>BBS-96: a user's PN to WP never counts for 'auto'
+            self.get_wp_out().note_rx(record.get('partner', ''))
         return self.get_wp_in().read_pn(record)
 
     # NETX T1 (bbs_netx.md 3.9.4): WP out per partner off / on / auto

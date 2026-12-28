@@ -312,7 +312,9 @@ means "as before".
   are recognised and counted, answered only by the WP server (T4, R80). At most 64 KiB and 1000 lines per mail.
   The date may not be more than 1 day ahead (else skipped); it is the time of the fields.
 - **Sources and ranks** (`userdb_sync.md` 5.2, applied by DEV-UserDB's merge, never written by the BBS itself):
-  - WP PN of a partner (3.9.1): rank `W`;
+  - WP PN of a partner (3.9.1): rank `W`, **only when its sender (without SSID) is `WP`** - the WP update of a
+    box (SECURITY>BBS-96 MUSS 1: any user can write `SP WP@<our box>`). A PN to WP from anyone else stays in the
+    service folder and is not read (no rank, never `PRmail`, never an origin, never counts for WP out `auto`);
   - **WP bulletin** (a bulletin to `WP`, user 28.12.: sent by mistake as a bulletin): read at rank `B`, **never
     answered**, the bulletin stays a normal visible bulletin. Read only when it came by forward from a partner
     (not passive, not local). Rank `B` may fill fields of low rank but **never sets `PRmail`** (not even an empty

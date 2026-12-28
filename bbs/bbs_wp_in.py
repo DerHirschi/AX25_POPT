@@ -32,6 +32,11 @@ def _base(value) -> str:
     return text.strip().upper().split('.')[0].split('-')[0]
 
 
+def is_wp_sender(record: dict) -> bool:
+    """ rank W only for the WP update of a box: the sender (without SSID) is WP (SECURITY>BBS-96 MUSS 1) """
+    return _base((record or {}).get('sender', '')) == 'WP'
+
+
 def origin_box(path) -> str:
     """ the lowest R: line of a mail (its first box), '' when there is none - only for the B limit per box """
     for line in reversed(list(path or [])):
@@ -50,7 +55,7 @@ class WpIn:
         self._pn = {}           # partner -> PNs read today
         self._bl = {}           # origin box -> bulletins read today
         self._bl_all = 0
-        self.stats = {'pn': 0, 'bl': 0, 'rows': 0, 'queries': 0, 'skipped': 0, 'limit': 0, 'own': 0}
+        self.stats = {'pn': 0, 'bl': 0, 'rows': 0, 'queries': 0, 'skipped': 0, 'limit': 0, 'own': 0, 'not_wp': 0}
 
     def set_apply(self, apply):
         self._apply = apply
@@ -65,6 +70,11 @@ class WpIn:
         """ the reader of the service intake for kind WP; True when read """
         partner = _base(record.get('partner', ''))
         if not partner:
+            return False
+        if not is_wp_sender(record):
+            # SECURITY>BBS-96 MUSS 1: any user of any box can write 'SP WP@<our box>'; only a box sends as WP
+            self.stats['not_wp'] += 1
+            self._limit(f'not_wp_{partner}', f'PN to WP from a user (not WP) via {partner}: kept, not read')
             return False
         self._new_day()
         if self._pn.get(partner, 0) >= PN_DAY_PER_PARTNER:

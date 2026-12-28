@@ -138,7 +138,7 @@ class Task(unittest.TestCase):
 
     def test_auto_after_a_wp_pn_of_the_partner(self):
         self.box._wp_in = mock.Mock()
-        self.box._read_wp_pn({'partner': 'MD4BBS', 'msg': b''})
+        self.box._read_wp_pn({'sender': 'WP', 'partner': 'MD4BBS', 'msg': b''})
         self.box._wp_out._data['MD4BBS']['rx'] = T0
         self.assertEqual(self.box._wp_out_task(T0), 2)
 

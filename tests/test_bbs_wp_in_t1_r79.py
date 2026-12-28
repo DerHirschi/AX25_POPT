@@ -33,7 +33,7 @@ class Reader(unittest.TestCase):
                           {'taken': len(rows)}, clock=lambda: self.now[0])
 
     def test_pn_rank_w_partner_of_the_session(self):
-        self.assertTrue(self.wp.read_pn({'partner': 'md2bbs-3', 'bid': 'W1', 'msg': LINE}))
+        self.assertTrue(self.wp.read_pn({'sender': 'WP', 'partner': 'md2bbs-3', 'bid': 'W1', 'msg': LINE}))
         rows, rank, partner = self.calls[0]
         self.assertEqual((rank, partner, [r['call'] for r in rows]), ('W', 'MD2BBS', ['MD5USR']))
 
@@ -43,19 +43,19 @@ class Reader(unittest.TestCase):
 
     def test_own_calls_never_handed_on(self):
         text = LINE + b'On 261227 MD1OWN-4/U @ MD9BBS zip 1 A B\rOn 261227 MD1OWS/U @ MD9BBS zip 1 A B\r'
-        self.wp.read_pn({'partner': 'MD2BBS', 'msg': text})
+        self.wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': text})
         self.assertEqual([r['call'] for r in self.calls[0][0]], ['MD5USR'])
         self.assertEqual(self.wp.stats['own'], 2)
 
     def test_pn_limit_per_partner_before_the_parser(self):
         with mock.patch.object(wi.bbs_wp, 'parse', wraps=wi.bbs_wp.parse) as parse:
             for _ in range(wi.PN_DAY_PER_PARTNER):
-                self.assertTrue(self.wp.read_pn({'partner': 'MD2BBS', 'msg': LINE}))
-            self.assertFalse(self.wp.read_pn({'partner': 'MD2BBS', 'msg': LINE}))
+                self.assertTrue(self.wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': LINE}))
+            self.assertFalse(self.wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': LINE}))
             self.assertEqual(parse.call_count, wi.PN_DAY_PER_PARTNER)
-            self.assertTrue(self.wp.read_pn({'partner': 'MD3BBS', 'msg': LINE}))       # another partner
+            self.assertTrue(self.wp.read_pn({'sender': 'WP', 'partner': 'MD3BBS', 'msg': LINE}))       # another partner
             self.now[0] += 86400                                                        # next day
-            self.assertTrue(self.wp.read_pn({'partner': 'MD2BBS', 'msg': LINE}))
+            self.assertTrue(self.wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': LINE}))
 
     def test_bulletin_limits(self):
         for n in range(wi.BL_DAY_PER_ORIGIN):
@@ -73,13 +73,13 @@ class Reader(unittest.TestCase):
         self.assertEqual(self.wp.stats['bl'], wi.BL_DAY)
 
     def test_no_partner_no_read(self):
-        self.assertFalse(self.wp.read_pn({'partner': '', 'msg': LINE}))
+        self.assertFalse(self.wp.read_pn({'sender': 'WP', 'partner': '', 'msg': LINE}))
         self.assertFalse(self.wp.read_bulletin(bl(), ''))
         self.assertEqual(self.calls, [])
 
     def test_without_apply_only_counted(self):
         wp = wi.WpIn(clock=lambda: T0)
-        self.assertTrue(wp.read_pn({'partner': 'MD2BBS', 'msg': LINE}))
+        self.assertTrue(wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': LINE}))
         self.assertEqual(wp.stats['rows'], 1)
 
     def test_apply_error_never_stops(self):
@@ -88,11 +88,11 @@ class Reader(unittest.TestCase):
         wp = wi.WpIn(apply=bad, clock=lambda: T0)
         logging.disable(logging.NOTSET)
         with self.assertLogs('BBS', logging.ERROR):
-            self.assertTrue(wp.read_pn({'partner': 'MD2BBS', 'msg': LINE}))
+            self.assertTrue(wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': LINE}))
 
     def test_queries_never_answered(self):
         """ the reader has no way to send: a query is only counted (the WP server answers, T4) """
-        self.wp.read_pn({'partner': 'MD2BBS', 'msg': b'MD8USR ?\r'})
+        self.wp.read_pn({'sender': 'WP', 'partner': 'MD2BBS', 'msg': b'MD8USR ?\r'})
         self.assertEqual((self.wp.stats['queries'], self.calls), (1, []))
 
     def test_origin_box(self):
@@ -119,10 +119,41 @@ class Wiring(unittest.TestCase):
         box._service_persist = True
         with mock.patch('cfg.constant.CFG_bbs_data_path', self.dir):
             svc = box.get_service_mail()
-        msg = {'message_type': 'P', 'receiver': 'WP', 'recipient_bbs': OWN, 'bid_mid': 'W5_MD2BBS', 'msg': LINE}
+        msg = {'message_type': 'P', 'receiver': 'WP', 'recipient_bbs': OWN, 'bid_mid': 'W5_MD2BBS', 'msg': LINE,
+               'sender': 'WP', 'sender_bbs': 'MD2BBS'}
         svc.take(msg, sm.service_kind(msg, OWN), 'MD2BBS')
         self.assertEqual(svc.run(), 1)
         self.assertEqual(box.get_wp_in().stats['pn'], 1)
+
+    def intake(self, sender):
+        """ SECURITY>BBS-96 MUSS 1: a PN to WP@<own> through the partner MD2BBS, written by sender """
+        box = self.box()
+        box._service_persist = True
+        udb = mock.Mock()
+        udb.wp_apply.return_value = {'taken': 1}
+        box.get_userDB = lambda: udb
+        with mock.patch('cfg.constant.CFG_bbs_data_path', self.dir):
+            svc = box.get_service_mail()
+            box.get_wp_out()
+        msg = {'message_type': 'P', 'receiver': 'WP', 'recipient_bbs': OWN, 'bid_mid': f'W6_{len(sender)}', 'msg': LINE,
+               'sender': sender, 'sender_bbs': 'MD3BBS'}
+        svc.take(msg, sm.service_kind(msg, OWN), 'MD2BBS')
+        svc.run()
+        return box, udb
+
+    def test_pn_of_a_user_to_wp_never_rank_w(self):
+        for sender in ('MD2USR', 'md2usr-7', 'WPX', ''):
+            box, udb = self.intake(sender)
+            udb.wp_apply.assert_not_called()
+            self.assertEqual((box.get_wp_in().stats['pn'], box.get_wp_in().stats['not_wp']), (0, 1), sender)
+            self.assertFalse(box.get_wp_out()._data.get('MD2BBS', {}).get('rx'), 'never counts for auto')
+
+    def test_pn_of_wp_of_the_partner_box_rank_w(self):
+        for sender in ('WP', 'wp-1'):
+            box, udb = self.intake(sender)
+            rows, rank, partner, _now = udb.wp_apply.call_args[0]
+            self.assertEqual((rank, partner), ('W', 'MD2BBS'), sender)
+            self.assertTrue(box.get_wp_out()._data['MD2BBS']['rx'])
 
     def test_bulletin_only_from_a_configured_partner(self):
         box = self.box()
