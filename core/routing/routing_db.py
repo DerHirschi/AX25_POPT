@@ -668,6 +668,15 @@ class RoutingDB:
                     entry.timeout = ROUTE_TIMEOUT
 
     # ---- snapshot for GUI / CLI ------------------------------------------
+    def route_index(self) -> dict:
+        """ caller holds the lock: node call -> the peers with a route to it, in the order of self.peers - the
+        candidates of find_best, found once in O(routes) (PRIO 131; PRP-120 for the CLI tables) """
+        via = {}
+        for peer in self.peers:
+            for call in peer.routes:
+                via.setdefault(call, []).append(peer)
+        return via
+
     SNAP_CHUNK = 500        # PRIO 131: node rows built per hold of the lock (a caller holding it: all at once)
 
     def snapshot(self, with_nodes: bool = True) -> dict:
@@ -678,11 +687,7 @@ class RoutingDB:
         with self.lock:
             peers = [peer.snapshot() for peer in self.peers]
             changes = list(self.changes[-200:])
-            via = {}
-            if with_nodes:
-                for peer in self.peers:
-                    for call in peer.routes:
-                        via.setdefault(call, []).append(peer)
+            via = self.route_index() if with_nodes else {}
             calls = list(self.nodes) if with_nodes else []
         nodes = []
         for start in range(0, len(calls), self.SNAP_CHUNK):
