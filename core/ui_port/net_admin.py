@@ -36,11 +36,6 @@ LOCAL_TEXT = 'only from the local user interface'
 # whole names that never run for a network client, whatever the role (SKIZZE §4)
 CORE_ONLY = frozenset({
     'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
-    # PRIO 104 (spec prp.md D.2/D.3, SECURITY>PRP-64 MUSS 2): the console switch and its keys, also with remote_system
-    'prp.shell_state', 'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set',
-    'prp.shell_key_remove', 'prp.shell_brake_lift',
-    'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
-    'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
     # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
     'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
 })
@@ -49,6 +44,10 @@ CORE_ONLY = frozenset({
 REMOTE_SYSTEM = frozenset({
     'pipe.attach', 'pipe.detach', 'pipe.remove', 'pipe.save',      # the pipe tool starts programs
     'pipe.cfgs',            # holds the program command lines (SECURITY>CORE-160: free only with them '***')
+    # R80 (prp.md D.11, PRP_GPIO.md, SECURITY>PRP-97 / KOORDINATION-782/788): the PRP console and remote GPIO
+    # through the core while gui.remote_system is on; the step-up per op: _prp_step_up
+    'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
+    'prp.shell_brake_lift', 'prp.shell_client', 'prp.shell_client_send', 'prp.gpio_client', 'prp.gpio_client_send',
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
     'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
@@ -71,6 +70,8 @@ REMOTE_SYSTEM = frozenset({
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # R80 (prp.md D.11): the console settings and the pairs with a key - never a key (key fields masked)
+    'prp.shell_state': 'reads the console settings, never a key, starts nothing',
     # R80 (SECURITY>KOORDINATION-783, FILETRANSFER>CORE-10): for a remote admin without switch and step-up
     'ft.paths': 'reads four folder names, no file, no content',
     # R80 (KOORDINATION>CORE-208, SECURITY>CORE-160): the pipe window reads it; starting a pipe stays in
@@ -1697,6 +1698,38 @@ def _cfg_endpoints(name, args) -> list:
     return [f'{area}.{k}' for area, old, value in _items3(name, args) for k in _endpoint_hits(area, old, value)]
 
 
+# R80 (SECURITY>CORE-164 MUSS): a command that carries a secret IN its arguments goes to the core only over a
+# transport that may carry it (rec.plain exactly True: TLS, loopback or the switch secrets_plain) - the listener
+# checks only the way out (reveal). Fail-closed: no record, no plain, an error - refused. Not standing: that is None
+# without a valid step-up too, and this rule runs before the step-up. Each new entry: a reading of DEV-Security
+SECRET_ARGS = {'prp.shell_key_set': ('secret',)}
+SECRET_ARG_TEXT = ('secrets go to the core only over TLS, loopback or with the switch secrets_plain: this remote GUI '
+                   'link runs without - the key went over the line in clear, make a new key')
+
+
+def _transport_plain(rec) -> bool:
+    try:
+        plain = getattr(rec, 'plain', None) if rec is not None else None
+        return (plain() if callable(plain) else plain) is True
+    except Exception as ex:     # noqa: BLE001  fail-closed: an error is no safe transport
+        log_throttled(logger, logging.WARNING, ('net_admin_plain',), f'net admin: transport check failed: {ex!r}')
+        return False
+
+
+def _secret_arg_rule(name):
+    def rule(args, rec):
+        if _transport_plain(rec):
+            return ''
+        try:
+            from core.security import get_security
+            get_security().audit('gui', 'secret_refused', by=safe_text(str(getattr(rec, 'account', '') or '?'), 12),
+                                 why='no_tls', name=name)       # the name only, never the argument
+        except Exception as ex:     # noqa: BLE001  the refusal stands without its audit line
+            log_throttled(logger, logging.WARNING, ('net_admin_secret_audit',), f'net admin: audit: {ex!r}')
+        return SECRET_ARG_TEXT
+    return rule
+
+
 ARG_RULES = {
     'security.remote_lock_set': _remote_lock_rule,
     'prp.admin_request': _prp_admin_rule,
@@ -1708,6 +1741,42 @@ ARG_RULES.update({name: _cfg_rule(name) for name in FACADE_ITEMS})
 ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
 ARG_RULES.update({name: _automation_rule(name) for name in ('automation.rules_add', 'automation.rules_update',
                                                               'automation.rules_switch_on')})
+ARG_RULES.update({name: _secret_arg_rule(name) for name in SECRET_ARGS})
+
+
+# R80 prp.md D.11 (table "Remote admin / Step-up"): the PRP console and remote GPIO ask the step-up per op, not
+# per name (REMOTE_SYSTEM alone would be 'switch' for each). None: no rule here
+PRP_KEY_COMMANDS = frozenset({'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove'})
+PRP_NO_STEP_UP = frozenset({'prp.shell_client', 'prp.shell_check', 'prp.gpio_client'})
+GPIO_SWITCHING = ('set', 'pulse')
+
+
+def _prp_step_up(name, args):
+    if name == 'prp.shell_client_send':
+        return 'always' if args.get('op') == 'open' else 'switch'      # open: the console of another station
+    if name == 'prp.shell_set':
+        # switching on (off -> on): the GUI sends on=True with every apply (PRP>CORE-13); a read error is off
+        return 'always' if args.get('on') is True and not _prp_shell_on() else 'switch'
+    if name in PRP_KEY_COMMANDS:
+        return 'always'
+    if name == 'prp.shell_brake_lift':
+        return 'switch'
+    if name == 'prp.gpio_client_send':
+        return 'switch' if args.get('op') in GPIO_SWITCHING else ''
+    if name in PRP_NO_STEP_UP:
+        return ''
+    return None
+
+
+def _prp_shell_on() -> bool:
+    """ the console switch of the core now; an error counts as off (the step-up 'always' then) """
+    try:
+        from prp.prp_shell import shell_enabled
+        from prp.prp_shell.ui_port import AREA, _cfg
+        return shell_enabled(_cfg().get_area(AREA)[1]) is True
+    except Exception as ex:     # noqa: BLE001  fail-closed: off
+        log_throttled(logger, logging.WARNING, ('net_admin_prp_shell_on',), f'net admin: console state: {ex!r}')
+        return False
 
 
 def _account_step_up(name, args, rec) -> str:
@@ -1930,6 +1999,9 @@ def step_up_need(entry, args=None, rec=None) -> str:
             return 'always'
         need = _account_step_up(name, dict(args or {}), rec)
         if need:
+            return need
+        need = _prp_step_up(name, dict(args or {}))
+        if need is not None:
             return need
         if name in STEP_UP:
             return 'switch'

@@ -353,7 +353,14 @@ AUDIT_REDACT = {
     'bbs.fwdneg_start': ('code',),      # the forward code (bbs.fwdneg_code is secret_result)
     'chan.send': ('text',),             # PRIO 108: never the QSO text, only its length (net_chan.audit_send)
     'tncterm.send': ('data',),          # SECURITY>CORE-173: raw bytes to a TNC - the token and the port only
+    # R80 (prp.md D.11, SECURITY>CORE-163): a console line may hold a password (su, the login of the peer
+    # station) - never its text; '<key>_len' (AUDIT_LENGTH) gives its length
+    'prp.shell_client_send': ('line',),
 }
+AUDIT_LENGTH = {'prp.shell_client_send': ('line',)}     # '<key>_len': the length of a redacted text
+# R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN
+# code (SECRET_KEY would make it '***'). Only this entry: each new one needs a reading of DEV-Security (a test holds it)
+AUDIT_PLAIN = {'prp.gpio_client_send': ('pin',)}
 
 
 def _audit_args(name, args):
@@ -369,6 +376,13 @@ def _audit_args(name, args):
     hide = AUDIT_REDACT.get(name)
     if hide and isinstance(out, dict):
         out = {k: (leaks.REDACTED if k in hide else v) for k, v in out.items()}
+    if isinstance(out, dict) and isinstance(args, dict):
+        for k in AUDIT_LENGTH.get(name, ()):
+            if k in out:
+                out[k + '_len'] = len(str(args.get(k) or ''))
+        for k in AUDIT_PLAIN.get(name, ()):
+            if k in out and isinstance(args.get(k), int) and not isinstance(args.get(k), bool):
+                out[k] = args[k]            # a number only: never a text through this door
     return out
 
 
