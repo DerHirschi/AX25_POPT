@@ -677,7 +677,8 @@ class RoutingEngine:
         try:
             return bool(query(ip=str(axip[0] or ''), call=str(peer.call)))
         except Exception as e:
-            logger.warning(f'Routing: axip_watch query {peer.call} port {peer.port_id}: {e}')
+            log_throttled(logger, logging.WARNING, ('axip_lost', int(peer.port_id)),
+                          f'Routing: axip_watch query {peer.call} port {peer.port_id}: {e}')
             return False            # one port's error must not stop the round; the proof itself still decides
 
     def get_port(self, port_id: int):
