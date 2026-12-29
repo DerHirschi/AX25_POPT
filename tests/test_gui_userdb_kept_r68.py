@@ -83,13 +83,28 @@ class TestKept(Base):
     def test_command_renews_once_it_ran(self):
         self.db.keys()
         got = []
-        job = self.db.call('entry_delete', lambda ok, err='': got.append(ok), call='MD2XYZ')
+        job = self.db.call('copy_from_sysop', lambda ok, err='': got.append(ok), call='MD2XYZ', sysop='MD1ABC')
         self.assertEqual(job, 41)
         self.assertEqual(self.client.async_asked, [])          # not before the command ran
         self.waiters.pop(job)(True, '')                         # its job_done
         self.assertEqual(got, [True])
         self.assertEqual(self.client.async_asked, ['userdb.calls_page'])     # renewed without waiting
         self.assertEqual(self.names(), ['userdb.calls_page'])
+
+    def test_delete_drops_the_call_list(self):
+        """ R81 user find: after entry_delete / entry_new the next list read waits for the new list (no renew of
+            the old one, which the window's done would read) """
+        for name in ('entry_delete', 'entry_new'):
+            with self.subTest(name=name):
+                self.db.keys()
+                got = []
+                job = self.db.call(name, lambda ok, err='': got.append(ok), call='MD2XYZ')
+                self.waiters.pop(job)(True, '')
+                self.assertEqual(got, [True])
+                self.assertEqual(self.client.async_asked, [])
+                before = len(self.names())
+                self.db.keys()
+                self.assertEqual(len(self.names()), before + 1, 'the list was not asked again')
 
     def test_new_client_starts_empty(self):
         self.db.own_position()
