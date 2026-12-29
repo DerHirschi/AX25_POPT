@@ -36,6 +36,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_fwdPort_Settings import BBS_FWD_PortSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings import BBSMailSrvSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Attach_Settings import BBSAttachSettings
+from gui.bbs_gui.bbs_settings.guiBBS_Housekeeping_Settings import BBSHousekeepingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_MailAccess_Settings import BBSMailAccessSettings
 
 
@@ -91,6 +92,7 @@ class BBSSettingsMain(tk.Toplevel):
             'mail_srv_settings' : BBSMailSrvSettings,       # BBS-126: POP3 (own apply: bbs.mailsrv_apply)
             'attach_settings'   : BBSAttachSettings,        # R69 BBS-168: 7PLUS files (bulletins, unpack ZIP)
             'mail_access_settings': BBSMailAccessSettings,  # R70 N179: users of POP3, NNTP, SMTP (actions at once)
+            'hk_settings'       : BBSHousekeepingSettings,  # A7: lifetimes, dry run, archive, HOLDTIME (bbs_hk_cfg)
         }
         ###############################################################
         main_f = ttk.Frame(self)
@@ -134,7 +136,7 @@ class BBSSettingsMain(tk.Toplevel):
 
     TITLE_KEY = {'fwd_settings': 'bbs_tab_partner', 'mail_srv_settings': 'mailsrv_tab',
                  'attach_settings': 'bbs_tab_attach',
-                 'mail_access_settings': 'mailacc_tab'}
+                 'mail_access_settings': 'mailacc_tab', 'hk_settings': 'bbs_tab_hk'}
 
     def _tab_title(self, name: str) -> str:
         return self._getTabStr(self.TITLE_KEY.get(name, name))

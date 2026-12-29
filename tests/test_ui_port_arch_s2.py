@@ -205,6 +205,7 @@ IMPORT_PURE = frozenset((
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
     'ax25.ax25_l3.rnr_courtesy',
     # R62 (DEV-BBS, BBS-146): checks and pure helpers of the BBS settings and the message center
+    'bbs.bbs_housekeeping',             # A7: lifetime defaults, ranges and rule checks (settings part Housekeeping)
     'bbs.bbs_cfg_check',                # value checks of the BBS settings; FWD_MODES/SF_PW_TYPES from bbs_constant
     'bbs.bbs_bl_group',                 # BL group names and overview of the given config
     'bbs.bbs_fwd_window',               # forward windows: norm, text, state of the given config (automation.rules)
