@@ -13,8 +13,13 @@ not connect.
 
 You can use the same pair for System-Web, BBS-Web and the mail server (STARTTLS/STLS) too.
 
-Without TLS it works as well when the path is protected already (SSH tunnel, VPN). Passwords and addresses then
-stay masked as `***` in the remote GUI as long as the switch "secrets in plain text" is off.
+Without TLS it works as well, best only when the path is protected already (SSH tunnel, VPN). Safest is to keep the
+access on `127.0.0.1` for that and reach it through an SSH tunnel (`ssh -L 10083:127.0.0.1:10083 <station>`, then
+connect to `127.0.0.1`). Another address without TLS is accepted with a clear text warning: password and contents
+then go through the network unencrypted, also from and to public addresses. Passwords and addresses stay masked as
+`***` in the remote GUI as long as the switch "secrets in plain text" is off; a login from a public address is
+audited, and the remote GUI asks before it connects without TLS to a public address. Recommended are still TLS, a
+VPN or an SSH tunnel.
 
 German version: `doc/fern_gui_tls.md`.
 
@@ -71,7 +76,8 @@ openssl x509 -in cert.pem -noout -fingerprint -sha256
 - TLS key: full path to `key.pem`
 - Save
 
-Any address other than `127.0.0.1` needs certificate and key – both or none.
+Certificate and key belong together – both or none. Without them the access on an address other than `127.0.0.1`
+starts only with the clear text warning (see above).
 
 **Without a GUI (Pi, server):**
 

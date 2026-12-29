@@ -1,20 +1,22 @@
 # PoPT CLI help (fern_gui, fr) - lines <= 79 chars, see data/help/README.txt
 @short GUI à distance : l’interface PoPT depuis un autre ordinateur
 @see WEB, SYSWEB
-La GUI à distance commande la station depuis un autre ordinateur. L’accès
-est désactivé par défaut (Réglages › Services › GUI à distance, sans GUI :
-PoPT.py --web gui on). Par défaut il n’écoute que sur cet ordinateur
-(127.0.0.1, port 10083) ; une autre adresse avec certificat et
-clé TLS, ou sans TLS dans le réseau domestique : seules les adresses privées
-entrent alors (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), mot
-de passe et contenus passent en clair sur le réseau, et la GUI à distance ne
-montre pas les secrets (mots de passe, jetons). À n’utiliser que dans un
-réseau de confiance ; donner à la GUI à distance un mot de passe à elle. La
-page des réglages avertit alors en rouge.
-Pas de redirection de port ni de proxy ou tunnel vers ce port : une connexion
-depuis internet paraît alors privée. Pour un accès de l’extérieur, activer TLS.
-Un réseau domestique en IPv6 global seul (2001:…) n’entre pas sans TLS : se
-connecter en IPv4 ou par des adresses fd….
+La GUI à distance commande la station depuis un autre ordinateur. L’accès est
+désactivé par défaut (Réglages › Services › GUI à distance, sans GUI : PoPT.py
+--web gui on). Par défaut il n’écoute que sur cet ordinateur (127.0.0.1, port
+10083) ; une autre adresse de préférence avec certificat et clé TLS. Sans TLS
+l’accès démarre aussi sur une autre adresse, avec un avertissement : mot de
+passe et contenus passent en clair sur le réseau, aussi depuis et vers des
+adresses publiques ; qui écoute peut les lire et les modifier. La GUI à
+distance ne montre alors pas les secrets (mots de passe, jetons), chaque
+connexion depuis une adresse publique est dans l’audit, et la GUI à distance
+demande avant de se connecter sans TLS à une adresse publique (ne cocher «
+Mémoriser pour cette cible » que volontairement ; « Oublier » dans le dialogue
+de connexion l’annule). À n’utiliser que sur un chemin protégé (VPN, tunnel
+SSH) ou dans un réseau de confiance ; donner à la GUI à distance un mot de
+passe à elle. La page des réglages avertit alors en rouge. Recommandés restent
+TLS, un VPN ou un tunnel SSH : laisser l’accès sur 127.0.0.1,
+ssh -L 10083:127.0.0.1:10083 <station>, puis se connecter à 127.0.0.1.
 L’interrupteur "Secrets sans TLS" (désactivé par défaut, ne se change que sur
 cet ordinateur) montre quand même les secrets, en clair sur le réseau ; chaque
 affichage est dans l’audit.
@@ -97,8 +99,9 @@ de CETTE station tel que saisi comme hôte dans le client, p. ex. popt.home -
 pas l'adresse du client. Qui peut se connecter dépend de l'indicatif et du mot
 de passe. Une entrée sans port vaut pour le port de l'accès. La station note un
 nom refusé dans le journal (adresses masquées). Le client donne la raison d'un
-refus : nom non permis, sans TLS seulement le réseau domestique, connexion
-refusée (mot de passe, compte ou frein) ou déjà trop de GUI à distance.
+refus : nom non permis, sans TLS vers une adresse publique seulement après
+l’avertissement, connexion refusée (mot de passe, compte ou frein) ou déjà trop
+de GUI à distance.
 @sub START
 Démarrage : local ou session distante. Avec une connexion distante
 enregistrée, PoPT demande au démarrage avec GUI : « Se connecter … »

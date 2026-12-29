@@ -1,19 +1,21 @@
 # PoPT CLI help (fern_gui, esp) - lines <= 79 chars, see data/help/README.txt
 @short GUI remota: la interfaz de PoPT desde otro ordenador
 @see WEB, SYSWEB
-La GUI remota maneja la estación desde otro ordenador. El acceso viene
-apagado (Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on).
-De fábrica solo escucha en este ordenador (127.0.0.1, puerto 10083); otra
-dirección con certificado y clave TLS, o sin TLS en la red de casa: entonces
-solo entran direcciones privadas (127/8, 10/8, 172.16/12, 192.168/16,
-fe80::/10, fc00::/7), la contraseña y todo el contenido van por la red en
-texto claro, y la GUI remota no muestra secretos (contraseñas, tokens). Usarlo
-solo en una red de confianza; dar a la GUI remota una contraseña propia. La
-página de ajustes avisa entonces en rojo.
-Sin redirección de puerto, proxy ni túnel a este puerto: una conexión desde
-internet parece entonces privada. Para acceso desde fuera, activar TLS. Una red
-de casa solo con IPv6 global (2001:…) no entra sin TLS: conectar por IPv4 o
-direcciones fd….
+La GUI remota maneja la estación desde otro ordenador. El acceso viene apagado
+(Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on). De fábrica
+solo escucha en este ordenador (127.0.0.1, puerto 10083); otra dirección mejor
+con certificado y clave TLS. Sin TLS el acceso arranca también en otra
+dirección, con un aviso: la contraseña y todo el contenido van por la red en
+texto claro, también desde y hacia direcciones públicas; quien escuche puede
+leerlos y cambiarlos. La GUI remota no muestra entonces secretos (contraseñas,
+tokens), cada inicio desde una dirección pública queda en la auditoría, y la
+GUI remota pregunta antes de conectar sin TLS a una dirección pública (marcar
+«Recordar para este destino» solo a propósito; «Olvidar» en el diálogo de
+conexión lo deshace). Usarlo solo por un camino protegido (VPN, túnel SSH) o en
+una red de confianza; dar a la GUI remota una contraseña propia. La página de
+ajustes avisa entonces en rojo. Recomendados siguen TLS, VPN o un túnel SSH:
+dejar el acceso en 127.0.0.1, ssh -L 10083:127.0.0.1:10083 <estación>, luego
+conectar a 127.0.0.1.
 El interruptor "Secretos sin TLS" (apagado de fábrica, solo se cambia en este
 equipo) muestra igualmente los secretos, en claro por la red; cada muestra
 queda en la auditoría.
@@ -91,8 +93,8 @@ popt.home - no la dirección del cliente. Quién puede entrar lo deciden
 indicativo y contraseña. Una entrada sin puerto vale para el puerto del acceso.
 La estación anota un nombre rechazado en el registro (direcciones solo
 ocultas). El cliente indica el motivo de un rechazo: nombre no permitido, sin
-TLS solo red de casa, inicio rechazado (contraseña, cuenta o freno) o ya
-demasiadas GUI remotas.
+TLS a una dirección pública solo después del aviso, inicio rechazado
+(contraseña, cuenta o freno) o ya demasiadas GUI remotas.
 @sub START
 Inicio: local o sesión remota. Con una conexión remota guardada, PoPT
 pregunta al iniciar con GUI: "Conectar …" (guardada), "Nueva conexión …" o

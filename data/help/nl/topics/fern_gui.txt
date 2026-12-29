@@ -4,17 +4,18 @@
 De Fern-GUI bedient het station vanaf een andere computer. De toegang staat
 standaard uit (Instellingen › Diensten › Fern-GUI, zonder GUI: PoPT.py --web
 gui on). Standaard luistert hij alleen op deze computer (127.0.0.1, poort
-10083); een ander adres met TLS-certificaat
-en -sleutel, of zonder TLS in het thuisnet: dan komen alleen privé-adressen
-binnen (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), wachtwoord
-en alle inhoud gaan onversleuteld door het netwerk, en geheimen (wachtwoorden,
-tokens) toont de Fern-GUI dan niet. Alleen gebruiken in een netwerk dat u
-vertrouwt; geef de Fern-GUI een eigen wachtwoord. De instellingenpagina
-waarschuwt dan in rood.
-Geen port forwarding en geen proxy of tunnel naar deze poort: dan lijkt een
-verbinding uit het internet privé. Voor toegang van buiten TLS inschakelen. Een
-thuisnet met alleen globaal IPv6 (2001:…) komt zonder TLS niet binnen: via IPv4
-of fd…-adressen verbinden.
+10083); een ander adres het best met TLS-certificaat en -sleutel. Zonder TLS
+start de toegang ook op een ander adres, met een waarschuwing: wachtwoord en
+alle inhoud gaan onversleuteld door het netwerk, ook van en naar openbare
+adressen; wie meeluistert, kan ze lezen en wijzigen. Geheimen (wachtwoorden,
+tokens) toont de Fern-GUI dan niet, elke aanmelding vanaf een openbaar adres
+staat in de audit, en de Fern-GUI vraagt het eerst voordat hij zonder TLS met
+een openbaar adres verbindt ("Voor dit doel onthouden" alleen bewust aanvinken;
+"Vergeten" in de verbindingsdialoog maakt het ongedaan). Alleen gebruiken over
+een beschermde weg (VPN, SSH-tunnel) of in een netwerk dat u vertrouwt; geef de
+Fern-GUI een eigen wachtwoord. De instellingenpagina waarschuwt dan in rood.
+Aanbevolen blijven TLS, VPN of een SSH-tunnel: de toegang op 127.0.0.1 laten,
+ssh -L 10083:127.0.0.1:10083 <station>, dan met 127.0.0.1 verbinden.
 De schakelaar "Geheimen zonder TLS" (standaard uit, alleen op deze computer te
 schakelen) toont de geheimen toch, onversleuteld door het netwerk; elke
 weergave staat in de audit.
@@ -93,8 +94,9 @@ DIT station zoals in de client als host ingevoerd, bv. popt.home - niet het
 adres van de client. Wie mag aanmelden bepalen roepnaam en wachtwoord. Een
 regel zonder poort geldt voor de poort van de toegang. Een geweigerde naam
 schrijft het station in het log (adressen alleen gemaskeerd). De client noemt
-de reden van een weigering: naam niet toegestaan, zonder TLS alleen thuisnet,
-aanmelding geweigerd (wachtwoord, account of rem) of al te veel GUI's.
+de reden van een weigering: naam niet toegestaan, zonder TLS naar een openbaar
+adres alleen na de waarschuwing, aanmelding geweigerd (wachtwoord, account of
+rem) of al te veel GUI's.
 @sub START
 Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
 afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),

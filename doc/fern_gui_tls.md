@@ -13,8 +13,13 @@ unerwartet, warnt sie und verbindet nicht.
 
 Dasselbe Paar kannst du auch für System-Web, BBS-Web und den Mailserver (STARTTLS/STLS) nehmen.
 
-Ohne TLS geht es auch, wenn der Weg schon geschützt ist (SSH-Tunnel, VPN). Dann bleiben Passwörter und Adressen
-in der Fern-GUI als `***` maskiert, solange der Schalter „Geheimnisse im Klartext“ aus ist.
+Ohne TLS geht es auch, am besten nur, wenn der Weg schon geschützt ist (SSH-Tunnel, VPN). Am sichersten bleibt der
+Zugang dafür auf `127.0.0.1`, erreicht über einen SSH-Tunnel (`ssh -L 10083:127.0.0.1:10083 <Station>`, dann mit
+`127.0.0.1` verbinden). Eine andere Adresse ohne TLS nimmt PoPT mit einer Klartext-Warnung an: Passwort und Inhalte
+gehen dann unverschlüsselt durchs Netz, auch von und zu öffentlichen Adressen. Passwörter und Adressen bleiben in der
+Fern-GUI als `***` maskiert, solange der Schalter „Geheimnisse im Klartext“ aus ist; jede Anmeldung von einer
+öffentlichen Adresse steht im Audit, und die Fern-GUI fragt nach, bevor sie ohne TLS zu einer öffentlichen Adresse
+verbindet. Empfohlen bleiben TLS, VPN oder ein SSH-Tunnel.
 
 Englische Fassung: `doc/remote_gui_tls_en.md`.
 
@@ -71,7 +76,8 @@ openssl x509 -in cert.pem -noout -fingerprint -sha256
 - TLS-Schlüssel: voller Pfad zu `key.pem`
 - Speichern
 
-Jede andere Adresse als `127.0.0.1` braucht Zertifikat und Schlüssel – beide oder keins.
+Zertifikat und Schlüssel gehören zusammen – beide oder keins. Ohne beide startet der Zugang auf einer anderen Adresse
+als `127.0.0.1` nur mit der Klartext-Warnung (siehe oben).
 
 **Ohne GUI (Pi, Server):**
 

@@ -2,17 +2,18 @@
 @short Vzdálené GUI: rozhraní PoPT z jiného počítače
 @see WEB, SYSWEB
 Vzdálené GUI ovládá stanici z jiného počítače. Přístup je ve výchozím stavu
-vypnutý (Nastavení › Služby › Vzdálené GUI, bez GUI: PoPT.py --web gui on).
-Ve výchozím stavu naslouchá jen na tomto počítači (127.0.0.1, port 10083);
-jiná adresa s certifikátem a klíčem TLS, nebo bez TLS v domácí síti: pak
-dovnitř jen soukromé adresy (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10,
-fc00::/7), heslo a veškerý obsah jdou sítí nešifrovaně a tajemství (hesla,
-tokeny) vzdálené GUI neukáže. Používat jen v důvěryhodné síti; vzdálenému
-GUI dát vlastní heslo. Stránka nastavení pak varuje červeně.
-Žádné přesměrování portu, proxy ani tunel na tento port: spojení z internetu
-pak vypadá jako soukromé. Pro přístup zvenku zapnout TLS. Domácí síť jen s
-globálním IPv6 (2001:…) se bez TLS nedostane dovnitř: připojit přes IPv4 nebo
-adresy fd….
+vypnutý (Nastavení › Služby › Vzdálené GUI, bez GUI: PoPT.py --web gui on). Ve
+výchozím stavu naslouchá jen na tomto počítači (127.0.0.1, port 10083); jiná
+adresa nejlépe s certifikátem a klíčem TLS. Bez TLS se přístup spustí i na jiné
+adrese, s varováním: heslo a veškerý obsah jdou sítí nešifrovaně, i z veřejných
+adres a na ně; kdo odposlouchává, může je číst a měnit. Tajemství (hesla,
+tokeny) vzdálené GUI pak neukáže, každé přihlášení z veřejné adresy je v auditu
+a vzdálené GUI se zeptá, než se bez TLS připojí k veřejné adrese („Zapamatovat
+pro tento cíl“ zaškrtnout jen vědomě; „Zapomenout“ v dialogu připojení to
+vrátí). Používat jen na chráněné cestě (VPN, tunel SSH) nebo v důvěryhodné
+síti; vzdálenému GUI dát vlastní heslo. Stránka nastavení pak varuje červeně.
+Doporučené zůstávají TLS, VPN nebo tunel SSH: přístup nechat na 127.0.0.1,
+ssh -L 10083:127.0.0.1:10083 <stanice>, pak se připojit k 127.0.0.1.
 Přepínač "Tajemství bez TLS" (výchozí vypnuto, přepnout jen na tomto počítači)
 přesto ukáže tajemství, nešifrovaně sítí; každé zobrazení je v auditu.
 Připojení z jiného počítače: nabídka Spojení › „Připojit ke vzdálenému PoPT
@@ -79,8 +80,9 @@ se jen na počítači jádra (HELP PRP SHELL).
 adresa TÉTO stanice, jak ji v klientu zadáte jako hostitele, např. popt.home -
 ne adresa klienta. Kdo se smí přihlásit, určuje značka a heslo. Záznam bez
 portu platí pro port přístupu. Odmítnutý název zapíše stanice do logu (adresy
-jen skrytě). Klient uvede důvod odmítnutí: název nepovolen, bez TLS jen domácí
-síť, přihlášení odmítnuto (heslo, účet nebo brzda) nebo už příliš mnoho GUI.
+jen skrytě). Klient uvede důvod odmítnutí: název nepovolen, bez TLS k veřejné
+adrese jen po varování, přihlášení odmítnuto (heslo, účet nebo brzda) nebo už
+příliš mnoho GUI.
 @sub START
 Start: místně nebo vzdálená relace. S uloženým vzdáleným spojením se PoPT
 při startu s GUI zeptá: „Připojit …“ (uložené), „Nové spojení …“ nebo

@@ -2,18 +2,19 @@
 @short GUI remota: a interface do PoPT a partir de outro computador
 @see WEB, SYSWEB
 A GUI remota comanda a estação a partir de outro computador. O acesso vem
-desligado (Definições › Serviços › GUI remota, sem GUI: PoPT.py --web gui
-on). Por omissão só escuta neste computador (127.0.0.1, porta 10083); outro
-endereço com certificado e chave TLS, ou sem TLS na rede doméstica: então
-só entram endereços privados (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10,
-fc00::/7), a palavra-passe e todo o conteúdo passam pela rede em texto
-simples, e a GUI remota não mostra segredos (palavras-passe, tokens). Usar
-só numa rede de confiança; dar à GUI remota uma palavra-passe própria. A
-página de definições avisa então a vermelho.
-Sem reencaminhamento de porta, proxy ou túnel para esta porta: uma ligação da
-internet parece então privada. Para acesso de fora, ligar TLS. Uma rede
-doméstica só com IPv6 global (2001:…) não entra sem TLS: ligar por IPv4 ou
-endereços fd….
+desligado (Definições › Serviços › GUI remota, sem GUI: PoPT.py --web gui on).
+Por omissão só escuta neste computador (127.0.0.1, porta 10083); outro endereço
+de preferência com certificado e chave TLS. Sem TLS o acesso arranca também
+noutro endereço, com um aviso: a palavra-passe e todo o conteúdo passam pela
+rede em texto simples, também de e para endereços públicos; quem escuta pode
+lê-los e alterá-los. A GUI remota não mostra então segredos (palavras-passe,
+tokens), cada sessão a partir de um endereço público fica na auditoria, e a GUI
+remota pergunta antes de ligar sem TLS a um endereço público (marcar «Lembrar
+para este destino» só de propósito; «Esquecer» no diálogo de ligação desfaz).
+Usar só num caminho protegido (VPN, túnel SSH) ou numa rede de confiança; dar à
+GUI remota uma palavra-passe própria. A página de definições avisa então a
+vermelho. Recomendados continuam TLS, VPN ou um túnel SSH: deixar o acesso em
+127.0.0.1, ssh -L 10083:127.0.0.1:10083 <estação>, depois ligar a 127.0.0.1.
 O interruptor "Segredos sem TLS" (desligado por omissão, só se muda neste
 computador) mostra os segredos mesmo assim, em claro pela rede; cada exibição
 fica na auditoria.
@@ -91,8 +92,9 @@ endereço DESTA estação como introduzido no cliente como host, p. ex. popt.hom
 - não o endereço do cliente. Quem pode entrar decidem indicativo e
 palavra-passe. Uma entrada sem porta vale para a porta do acesso. A estação
 regista um nome recusado no registo (endereços só ocultos). O cliente indica o
-motivo de uma recusa: nome não permitido, sem TLS só rede doméstica, sessão
-recusada (palavra-passe, conta ou travão) ou já demasiadas GUI remotas.
+motivo de uma recusa: nome não permitido, sem TLS para um endereço público só
+depois do aviso, sessão recusada (palavra-passe, conta ou travão) ou já
+demasiadas GUI remotas.
 @sub START
 Início: local ou sessão remota. Com uma ligação remota guardada, o PoPT
 pergunta ao iniciar com GUI: "Ligar …" (guardada), "Nova ligação …" ou
