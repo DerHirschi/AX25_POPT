@@ -616,6 +616,29 @@ class SyncHub:
         self._audit('review', partner or '-', kind='file', n=len(items))
         return rid
 
+    def mail_review(self, partner: str, msg: uds1.Message, cap: str, direct: bool = False):
+        """ PRIO 122 S4: a UDS1 part by mail (UserDB/sync/mail.take_part checked it) into a preview with cap;
+            direct (signed only, the partner's switch): applied at once. The review id, or an error key """
+        own = self._own_bases(partner)
+        if own is None:
+            return E_OWN_UNKNOWN
+        dropped: list = []
+        with self._lock:
+            items = merge.preview(self.db, msg, own_calls=own, cap=cap, dropped=dropped)
+            rid = next(self._ids)
+            self._reviews[rid] = Review(rid, partner, 'mail', items, None, False, msg.skipped, self._clock())
+            mine = sorted(r for r, v in self._reviews.items() if v.partner == partner)
+            for old in mine[:-REVIEWS_PER_PARTNER]:
+                self._reviews.pop(old, None)
+            for old in sorted(self._reviews)[:-REVIEWS_MAX]:
+                self._reviews.pop(old, None)
+        if dropped:
+            self._audit('own_dropped', partner, kind='mail', n=sum(dropped))
+        self._audit('review', partner, kind='mail', n=len(items), cap=cap)
+        if direct:
+            self.apply(rid)
+        return rid
+
     def reviews(self) -> list:
         with self._lock:
             return [self._reviews[r].info() for r in sorted(self._reviews)]

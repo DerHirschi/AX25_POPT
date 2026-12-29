@@ -88,6 +88,8 @@ def secure_userdb_files() -> int:
     if changed:
         logger.warning(f"User-DB: {changed} file(s) of the user DB were readable by others, now owner only (0600)")
     return changed
+WP_FIELD_KEYS = frozenset(('home_bbs', 'name', 'qth', 'zip'))     # PRIO 122 S4: the fields of a WP line
+
 # Client fields with a mutable default (module level: every class attribute is saved)
 _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
@@ -102,7 +104,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'mail_access', 'mail_pw', 'mail_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
     'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
-    'meta', 'rev',
+    'meta', 'rev', 'wp_rev',
     'ab_member', 'ab_fav', 'ab_note',
     'mail_hint',
     'udb_private',
@@ -257,6 +259,7 @@ class Client(object):
     ftp_code_set: str or None           = None              # P145 F3: when it was made, ISO UTC
     AXIP_reported                       = ''                # PRIO 122 S2: UDS1 A, 'host:port' the station published
     heard_reported                      = ''                # PRIO 122 S3a: UDS1 G, YYMMDD a partner last heard it
+    wp_rev                              = 0                 # PRIO 122 S4: rev of the last U/M change of a WP field
     prp_pw_len_ok: bool or None         = None              # K-4: the PRP password had >= 10 characters; None unknown
     blocked                             = False             # Allow remote Access
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
@@ -1579,6 +1582,8 @@ class UserDB:
         if changed:
             self._rev += 1
             ent.rev = self._rev
+            if source in ('M', 'U') and not migrate and set(changed) & WP_FIELD_KEYS:
+                ent.wp_rev = self._rev      # PRIO 122 S4 (GUI editor, CLI self entry)
         ent.__dict__['_meta__seen'] = seen
         return changed
 
@@ -1650,6 +1655,8 @@ class UserDB:
             ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
             self._rev += 1
             ent.rev = self._rev
+            if src in ('M', 'U') and key in WP_FIELD_KEYS:
+                ent.wp_rev = self._rev      # PRIO 122 S4: only a change by the user / the sysop makes a WP line
             if src in ('M', 'U'):           # learned values are no edit of the entry (SECURITY>USERDB-1 NIT)
                 ent.last_edit = conv_time_DE_str()
             done.append(key)

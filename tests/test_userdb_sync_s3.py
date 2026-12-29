@@ -43,7 +43,7 @@ class TestPartnersKeys(Base):
         p.set_key('md2bbb', KEY.upper())
         self.assertEqual(stat.S_IMODE(os.stat(p.path).st_mode), 0o600)
         self.assertEqual(p.get('MD2BBB'), {'call': 'MD2BBB', 'cap': 'W', 'enabled': True, 'key_set': True,
-                                            'key_expected': True})
+                                            'key_expected': True, 'apply_mail_direct': False})   # PRIO 122 S4
         self.assertNotIn(KEY, repr(p.list()))
         self.assertEqual(p.key_bytes('MD2BBB'), bytes.fromhex(KEY))
         again = keys.SyncPartners(p.path)

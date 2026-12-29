@@ -112,6 +112,8 @@ class SyncPartners:
             except KeyError_:
                 return {}, 'key'
             out[call] = {'cap': cap, 'enabled': enabled, 'key_expected': expected, 'key': key}
+            if item.get('apply_mail_direct') is True:
+                out[call]['apply_mail_direct'] = True
         return out, ''
 
     def _broken(self, why: str) -> dict:
@@ -162,8 +164,9 @@ class SyncPartners:
         self._partners = partners
 
     # ------------------------------------------------------------------ partners
-    def set_partner(self, call, cap: str = DEFAULT_CAP, enabled: bool = True) -> str:
-        """ register or change a partner; the call as normalized """
+    def set_partner(self, call, cap: str = DEFAULT_CAP, enabled: bool = True, apply_mail_direct=None) -> str:
+        """ register or change a partner; the call as normalized. apply_mail_direct (PRIO 122 S4, N11, default
+            off): signed mail data of this partner written without preview; None keeps it """
         call = norm_call(call)
         if cap not in CAPS:
             raise KeyError_('cap')
@@ -173,6 +176,8 @@ class SyncPartners:
             new = copy.deepcopy(self._partners)
             ent = new.setdefault(call, {'key': '', 'key_expected': self.load_failed})
             ent['cap'], ent['enabled'] = cap, bool(enabled)
+            if apply_mail_direct is not None:
+                ent['apply_mail_direct'] = bool(apply_mail_direct)
             self._commit(new)
         return call
 
@@ -197,7 +202,7 @@ class SyncPartners:
             if ent is None:
                 return {}
             return {'call': call, 'cap': ent['cap'], 'enabled': ent['enabled'], 'key_set': bool(ent['key']),
-                    'key_expected': ent['key_expected']}
+                    'key_expected': ent['key_expected'], 'apply_mail_direct': ent.get('apply_mail_direct') is True}
 
     def list(self) -> list:
         with self._lock:
