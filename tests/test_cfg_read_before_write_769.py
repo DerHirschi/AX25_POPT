@@ -94,6 +94,26 @@ class ReadBeforeWrite(Base):
         self.assertLessEqual(len(cfg_port._read_by), 2)
         self.assertIn('digi_cfg', cfg_port._read_by[self.adm.client_id])
 
+    def test_drop_forgets_the_reads(self):
+        """ KANN 1: a client that leaves takes its reads along """
+        from core.ui_port.clients import registry
+        self.adm.query('cfg.get', area='digi_cfg')
+        self.assertIn(self.adm.client_id, cfg_port._read_by)
+        registry(self.core).drop(self.adm.client_id)
+        self.assertNotIn(self.adm.client_id, cfg_port._read_by)
+
+    def test_failed_get_notes_nothing(self):
+        """ KANN 2: an unknown area and a GUI area are not noted """
+        from cfg.cfg_mirror import GUI_AREAS
+        for area in ('no_such_area', sorted(GUI_AREAS)[0]):
+            with self.subTest(area), self.assertRaises(Exception):
+                self.adm.query('cfg.get', area=area)
+        self.assertEqual(cfg_port._read_by.get(self.adm.client_id, set()), set())
+        low = NetSession(self.core, 'viewer', 'MD4USR')       # role too low: refused before the read
+        with self.assertRaises(Exception):
+            low.query('cfg.get', area='digi_cfg')
+        self.assertNotIn(low.client_id, cfg_port._read_by)
+
 
 if __name__ == '__main__':
     unittest.main()

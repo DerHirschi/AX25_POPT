@@ -209,6 +209,11 @@ class ClientRegistry:
                 sl = self._accounts.get(rec.account)
                 if sl is not None:
                     sl.records = max(0, sl.records - 1)
+        try:
+            from core.ui_port.cfg_port import forget_reads
+            forget_reads(client_id)         # SECURITY-769 KANN 1: the reads go with the record
+        except Exception as ex:     # noqa: BLE001  the record is gone anyway; the reads go at _READ_MAX
+            logger.warning(f'UI clients: reads of {client_id!r} not dropped ({ex!r})')
 
     def __len__(self):
         return len(self._clients)
