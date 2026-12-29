@@ -585,7 +585,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # guiCfg['gui_cfg_tracer']          = bool(self.setting_tracer.get())
         guiCfg['gui_cfg_tracer']            = False
         guiCfg['gui_cfg_auto_tracer']       = bool(self.setting_auto_tracer.get())
-        guiCfg['gui_cfg_dx_alarm']          = bool(self.setting_dx_alarm.get())
+        # PRIO 170: the DX alarm switch is the core's (mh_cfg.parm_dx_alarm_on); gui_cfg_dx_alarm stays as it is
         guiCfg['gui_cfg_noty_bell']         = bool(self.setting_noty_bell.get())
         guiCfg['gui_cfg_stat_bar_top']      = bool(self.setting_stat_bar_top.get())
         guiCfg['gui_cfg_stat_bar_bottom']   = bool(self.setting_stat_bar_bottom.get())
@@ -682,7 +682,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """"""
         self.setting_tracer.set(guiCfg.get('gui_cfg_tracer', False))
         self.setting_auto_tracer.set(guiCfg.get('gui_cfg_auto_tracer', False))
-        self.setting_dx_alarm.set(guiCfg.get('gui_cfg_dx_alarm', True))
+        # PRIO 170: the station's switch (core); the old GUI value until the copy can be read (sync_dx_alarm)
+        from gui.guiMain import dx_alarm_switch
+        stored = dx_alarm_switch.read(self)
+        self.setting_dx_alarm.set(stored if stored is not None else guiCfg.get('gui_cfg_dx_alarm', True))
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
         # B-0195; R63 S2: the engine of sound.state, the stored choice while the snapshot is not there yet
         self.setting_sprech_gtts.set(

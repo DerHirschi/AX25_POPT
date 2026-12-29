@@ -597,6 +597,15 @@ class AlarmIconFrame(tk.Frame):
             if name not in off and name in packs:
                 tab[name].icon.pack(**packs[name])
 
+    def _sync_dx_alarm(self):
+        """ PRIO 170: the main window's DX alarm switch follows the station's """
+        sync = getattr(getattr(self, '_main_gui', None), 'sync_dx_alarm', None)
+        if callable(sync):
+            try:
+                sync()
+            except Exception as ex:     # noqa: BLE001 - the bar must never stop for it
+                logger.debug(f'Alarm bar: DX alarm switch: {type(ex).__name__}')
+
     def statusbar_tasker(self):
         self._status_frame.tasker()
         self._init_icon_tasker()
@@ -605,6 +614,7 @@ class AlarmIconFrame(tk.Frame):
             self._TracerIcon_tasker()
         else:
             self.service_icons_tasker()
+            self._sync_dx_alarm()
             self.dx_tasker()
             self.activity_tasker()
         self._flip05 = not self._flip05

@@ -89,7 +89,28 @@ class GuiAlarmMixin:
 
     ########
     def set_dx_alarm(self, event=None):
+        """ a switch (side frame Global, MH window) changed: to the core (PRIO 170, the station's switch); not sent
+        (refused, no copy): the switch shows the station's value again """
+        from gui.guiMain import dx_alarm_switch
         dx_alarm = bool(self.setting_dx_alarm.get())
+        if not dx_alarm_switch.write(self, dx_alarm):
+            stored = dx_alarm_switch.read(self)
+            if stored is not None and stored != dx_alarm:
+                dx_alarm = stored
+                self.setting_dx_alarm.set(stored)
+        self._show_dx_alarm(dx_alarm)
+
+    def sync_dx_alarm(self):
+        """ every second (alarm bar): the station's switch changed elsewhere (CLI, remote GUI, MH settings) - the
+        switches follow; Tk only on a change """
+        from gui.guiMain import dx_alarm_switch
+        stored = dx_alarm_switch.read(self)
+        if stored is None or stored == bool(self.setting_dx_alarm.get()):
+            return
+        self.setting_dx_alarm.set(stored)
+        self._show_dx_alarm(stored)
+
+    def _show_dx_alarm(self, dx_alarm: bool):
         if not dx_alarm:
             self.setting_auto_tracer.set(False)
         self.set_auto_tracer()
