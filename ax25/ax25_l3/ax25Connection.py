@@ -18,7 +18,7 @@ from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import (by_alias, fwd_state, is_end_answer, is_progress_line, norm_call, parse_answer,
-                                      target_matches)
+                                      target_matches, alias_hop_is_own)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC, CLI_TYP_NODE
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -4197,6 +4197,11 @@ class AX25Conn:
                 elif not target_matches(expect['target'], call, alias):
                     # never another destination than typed (Security SOLL S1): foreign text in the window
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
+                    continue
+                elif alias_hop_is_own(expect['target'], call):
+                    # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
+                    logger.info(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, alias {expect['target']} names an own "
+                                f"call")
                     continue
                 unproven = True if typed else by_alias(expect['target'])
                 reconnect = False

@@ -15,7 +15,8 @@ The target side can link on (BBS -> NODE): it is a complete session, as an L4 se
 import time
 
 from classes.CLbuffers import ByteArrayBuffer
-from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, norm_call, parse_answer, target_matches
+from ax25.ax25_l3.fwd_connect import (alias_hop_is_own, by_alias, fwd_state, is_end_answer, norm_call, parse_answer,
+                                      target_matches)
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
 from cfg.logger_config import logger
 
@@ -76,6 +77,10 @@ class LocalLinkSession(NetRomL4Session):
                 continue
             again, call, alias = answer
             if again or expect is None or not target_matches(expect['target'], call, alias):
+                continue
+            if alias_hop_is_own(expect['target'], call):
+                # BBS-243 a): an alias target resolved to one of our own calls - never our own next hop
+                logger.info(f'{self._log_ctx()} onward connect to an own call by alias ignored')
                 continue
             fwd.expect = None
             self._onward_taken = True
