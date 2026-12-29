@@ -9,6 +9,7 @@ Only one APRS wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 import core.wizard.aprs_wizard as aprs_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.core_link import build_args, link, ui_client
@@ -59,8 +60,9 @@ def open_aprs_wizard(main_gui):
     parts = build_args(client, 'aprs')
     if parts is None:
         return None
+    own_loc = ui_access.mirror_of(main_gui).get_guiCFG_locator()     # P172 S5: the station's, not POPT_CFG
     wizard = aprs_wizard.build(parts['aprs_ais'], parts['aprs_igate'], parts['ports'], parts['station_keys'],
-                               POPT_CFG.get_guiCFG_locator(), settings_open=_aprs_settings_open_fnc(main_gui))
+                               own_loc, settings_open=_aprs_settings_open_fnc(main_gui))
     run = WizardRun(wizard, ctx=link(wizard, 'aprs', client, lang))      # the save runs in the core
 
     def on_close(_run):

@@ -124,7 +124,7 @@ class BoxMailView(ttk.Frame):
 
         # KOORDINATION>GUI-107 / DOKU>GUI-6: the switch gui_parm_boxmail_on (schema 'Keep the box mail list');
         # R65 (fit of the upper side frame at 1280x720): right in the filter row when it has room, else its own line
-        self._on = tk.BooleanVar(self, value=hook.is_enabled())
+        self._on = tk.BooleanVar(self, value=hook.is_enabled(self._gui_root))
         self._on_box = ttk.Checkbutton(self, text=self._tr('bxm_switch'), variable=self._on, command=self._on_switch)
         self.switch_inline = None
         self._place_switch(False)

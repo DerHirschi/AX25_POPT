@@ -767,7 +767,8 @@ class ConfigTab(ttk.Frame):
             self._auto_locks[key] = var
         ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=WRAP_AUTO,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        locator = POPT_CFG.get_guiCFG_locator()
+        # P172 S5 point 6: a station key - over the mirror (a remote GUI: the station's value)
+        locator = self._mcfg.get_guiCFG_locator()
         self._auto_loc = ttk.Label(limits, wraplength=WRAP_AUTO, justify=tk.LEFT,
                                    text=s('rt_auto_locator').format(loc=locator) if locator
                                    else s('rt_auto_no_locator'))
@@ -1061,7 +1062,7 @@ class ConfigTab(ttk.Frame):
         draft = self._collect()
         problems = validate(draft, ports=set(self._win.port_choices()), node_stations=get_node_stations(self._mcfg),
                             node_ports=get_station_ports(self._mcfg, draft.get('node_call', '')),
-                            own_locator=POPT_CFG.get_guiCFG_locator(), own_calls=get_own_calls(self._mcfg))
+                            own_locator=self._mcfg.get_guiCFG_locator(), own_calls=get_own_calls(self._mcfg))
         text = self._check
         text.configure(state=tk.NORMAL)
         text.delete('1.0', tk.END)

@@ -9,6 +9,7 @@ Only one beacon wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 import core.wizard.beacon_wizard as beacon_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.core_link import build_args, link, ui_client
@@ -41,7 +42,8 @@ def beacon_switch(main_gui) -> bool:
             return bool(var.get())
     except Exception:
         pass
-    return bool(POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'))
+    # P172 S5 point 6: a station key - over the mirror (a remote GUI: the station's value)
+    return bool(ui_access.mirror_of(main_gui).get_guiPARM_main_param_by_key('gui_cfg_beacon'))
 
 
 def open_beacon_wizard(main_gui):
