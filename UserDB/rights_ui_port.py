@@ -10,7 +10,8 @@ the global rights are config areas (right_level_tab, glb_rights): the window wri
     query   rights.function_right(call, name)   bool: the call would have this function right (FUNCTION_RIGHTS,
                                                 e.g. gpio_read) after the login - its own rights included, which
                                                 userdb.access does not show (setup check, R72 PRIO 106)
-    command rights.level_rename(old, new)       every entry with level old gets new; the User-DB is saved soon;
+    command rights.level_rename(old, new)       every entry with level old gets new (a level of the table, or the
+                                                new name of old: level_rename_target_error); saved soon;
                                                 audited (level_renamed: old, new, changed calls, by)
     command rights.level_clear(level)           a deleted level: its entries get 'not set'; saved soon;
                                                 audited (level_cleared: level, changed calls, by)
@@ -122,6 +123,10 @@ def _function_right(core, call, name):
 def _level_rename(core, old, new):
     """ every User-DB entry with level old gets level new; the User-DB is saved soon """
     old, new = _level(old, 'old'), _level(new, 'new')
+    from UserDB.rights_manager import level_rename_target_error
+    error = level_rename_target_error(old, new)     # R80 (KOORDINATION>RECHTE-57): local and remote the same
+    if error:
+        raise ValueError(f'new: {error}')
     udb = _udb(core)
     changed = udb.rename_right_level(old_level_name=old, new_level_name=new)
     _save_soon(udb)

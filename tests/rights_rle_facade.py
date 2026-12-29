@@ -59,9 +59,10 @@ class RleFacade:
         self.mirror = None
 
     def install(self, test, gui_root):
-        patch = mock.patch('core.ui_port.cfg_port._cfg', return_value=self.cfg)
-        patch.start()
-        test.addCleanup(patch.stop)
+        for target in ('core.ui_port.cfg_port._cfg', 'UserDB.rights_manager._cfg'):     # R80: the rename target
+            patch = mock.patch(target, return_value=self.cfg)
+            patch.start()
+            test.addCleanup(patch.stop)
         test.addCleanup(self.core.ui_jobs.stop, 2.0)
         tasker_round(self.core)
         self.client = LocalClient(self.core)

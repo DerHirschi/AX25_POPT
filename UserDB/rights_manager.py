@@ -630,6 +630,16 @@ def rights_opening(cmd: str, args: dict, user_db=None, global_rights=None, level
                     continue                    # removed without a fallback: no rights at all
                 if _opened(_grant_sets(name, levels), new_sets):
                     return 'level_more'
+            # R80: a level new in the table that stations already have (rights.level_rename to a new name came
+            # first): today they get the fallback of a missing level ('minimal', then 'guest')
+            have = {getattr(e, 'rights', None) for _c, e in _db_items(user_db)}
+            now = next((n for n in ('minimal', 'guest') if isinstance(levels.get(n), dict)), None)
+            for name, table in value.items():
+                if name in levels or name not in have or not isinstance(table, dict):
+                    continue
+                now_sets = _grant_sets(now, levels) if now is not None else (set(), set(), False)
+                if _opened(now_sets, _grant_sets(name, value)):
+                    return 'level_more'
             return ''
     return ''
 
@@ -845,6 +855,91 @@ def set_custom_rights(call_str: str, no_login, with_login, user_db=None, by: str
         log_throttled(logger, logging.WARNING, ('rights_custom_audit', type(ex).__name__),
                       f"PoPT Rights: audit of the custom rights failed ({type(ex).__name__})")
     return ''
+
+
+# == R80 (KOORDINATION>RECHTE-57, CORE>RECHTE-7, SECURITY>CORE-173): the target of rights.level_rename and the
+# fallback of rights.level_clear. Pure: they read the levels and the User-DB, never write. Fail closed: an unknown
+# level or an error counts as 'grants more' (the core then asks for the step-up, net_admin.STEP_UP_IF).
+
+def level_rename_target_error(old, new, levels=None) -> str:
+    """ '' if rights.level_rename(old, new) may run, else the reason. new is a level of the table a station can
+    be given (known_rights_levels: not the fixed telnet guest level), or - the level itself is renamed, as the
+    rights level editor does it - old is such a level and new is no level yet (the window puts old's table under
+    the new name right after). The same as old, an unknown old with an unknown new, or the telnet guest: refused. """
+    if levels is None:
+        levels = _cfg().right_level_tab
+    if not isinstance(levels, dict):
+        return 'no rights table'
+    names = {str(name) for name in levels if name != TELNET_GUEST_LEVEL and isinstance(levels[name], dict)}
+    if new == old:
+        return 'the same level'
+    if new in names:
+        return ''
+    if new not in levels and old in names:
+        return ''
+    return 'not a level of the rights table'
+
+
+def level_grants_more(old_level, new_level, levels=None) -> bool:
+    """ True if a station moved from old_level to new_level gets any right it did not have (rights_opened, the
+    PRP admin included). An unknown or not comparable level on either side, or an error: True (fail closed). """
+    try:
+        if levels is None:
+            levels = _cfg().right_level_tab
+        if not isinstance(levels, dict) or not isinstance(old_level, str) or not isinstance(new_level, str):
+            return True
+        if not isinstance(levels.get(old_level), dict) or not isinstance(levels.get(new_level), dict):
+            return True
+        return bool(rights_opened(old_level, new_level, levels))
+    except Exception as ex:     # noqa: BLE001 - fail closed
+        log_throttled(logger, logging.WARNING, ('rights_level_more', type(ex).__name__),
+                      f'PoPT Rights: level comparison failed ({type(ex).__name__})')
+        return True
+
+
+def level_clear_grants_more(level, user_db=None, levels=None, global_rights=None) -> bool:
+    """ True if rights.level_clear(level) gives any entry with this level more: its fallback (an SSID entry: the
+    base call's own rights unless they are this level too; else the default level) grants a right the level does
+    not. No entry with the level: False (nothing changes). An unknown level or fallback, or an error: True. """
+    try:
+        if user_db is None:
+            user_db = _default_db()
+        if levels is None:
+            levels = _cfg().right_level_tab
+        if global_rights is None:
+            global_rights = _cfg().global_rights
+        if not isinstance(level, str) or user_db is None or not isinstance(levels, dict):
+            return True
+        if not isinstance(getattr(user_db, 'db', None), dict):
+            return True
+        stored = dict(_db_items(user_db))
+        default = str((global_rights or {}).get('default_level', 'basic') or 'basic')
+        level_sets = None
+        for call, entry in stored.items():
+            if getattr(entry, 'rights', None) != level:
+                continue
+            if level_sets is None:
+                if not isinstance(levels.get(level), dict):
+                    return True
+                level_sets = _grant_sets(level, levels)
+            key = str(getattr(entry, 'call_str', '') or call).upper()
+            base = _base_call_of(key)
+            fallback = None
+            if base != key:
+                fallback = _explicit_rights(stored.get(base))
+                if fallback == level:
+                    fallback = None             # cleared too: the base gets the default level
+            if fallback is None:
+                fallback = default
+            if isinstance(fallback, str) and not isinstance(levels.get(fallback), dict):
+                return True                     # the fallback is no level of the table (or the one cleared)
+            if fallback == level or _opened(level_sets, _grant_sets(fallback, levels)):
+                return True
+        return False
+    except Exception as ex:     # noqa: BLE001 - fail closed
+        log_throttled(logger, logging.WARNING, ('rights_clear_more', type(ex).__name__),
+                      f'PoPT Rights: level clear comparison failed ({type(ex).__name__})')
+        return True
 
 
 def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
