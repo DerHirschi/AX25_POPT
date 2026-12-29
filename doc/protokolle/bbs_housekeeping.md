@@ -85,8 +85,10 @@ count. A rule with a bad form is not saved (error), never guessed.
 ## 4. Archive (H1 a)
 
 - One file per month: `data/bbs/archive/bbs_YYYY-MM.zip`, holding `bbs_YYYY-MM.txt` in the import format
-  (`bbs_mail_import.md`, `S<typ> … /EX`), so the import of PoPT reads it back.
-- The mails of one night go in as one append: one write a night (P164).
+  (`bbs_mail_import.md`, `S<typ> … /EX`; a text line `/EX` gets a leading `>`), so the import of PoPT reads it
+  back. Each night that archives adds one member `bbs_YYYY-MM-DD.txt`; the ZIP is replaced atomically (temp + rename).
+- The mails of one night go in with one write a night (P164); the month file is written anew then (it holds one
+  month at most).
 - **SECURITY>BBS-127 MUSS 2:** the archive holds PNs (private data). The dir `data/bbs/archive` is made with mode
   0700 (`make_private_dir` / `secure_dir` as `data/security`), the files 0600, written atomically. Never under a web
   or FTP path. Test: the mode of dir and file.
