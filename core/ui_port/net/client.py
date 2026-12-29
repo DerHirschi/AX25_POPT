@@ -41,6 +41,7 @@ import queue
 import re
 import socket
 import ssl
+import tempfile
 import threading
 import time
 
@@ -205,16 +206,27 @@ class PlainConsent:
         return [k for k in data if isinstance(k, str)][:self.MAX] if isinstance(data, list) else []
 
     def _write(self, keys: list) -> bool:
-        tmp = self.path + '.tmp'
+        """ a new temporary file of its own in the same folder (mkstemp: 0600, never one that is there already,
+        SECURITY>WEB-100 KANN 1), then a rename """
+        tmp = None
         try:
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            fd, tmp = tempfile.mkstemp(prefix='.plain_ok.', dir=os.path.dirname(os.path.abspath(self.path)))
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                if hasattr(os, 'fchmod'):           # mkstemp makes 0600 already; a umask never widens it
+                    os.fchmod(f.fileno(), 0o600)
                 json.dump(keys[-self.MAX:], f)
             os.replace(tmp, self.path)
+            tmp = None
             return True
         except OSError as ex:
             logger.warning(f'Remote GUI: confirmed targets not stored ({type(ex).__name__})')
             return False
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     def known(self, host: str, port: int) -> bool:
         with self._lock:

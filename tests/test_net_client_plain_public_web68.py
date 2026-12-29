@@ -88,6 +88,18 @@ class Consent(unittest.TestCase):
         self.store.remember(PUBLIC, PORT)
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
 
+    def test_a_planted_tmp_file_is_not_used(self):
+        """ KANN 1: a file at the old fixed name path + '.tmp' with other rights neither is written nor decides """
+        planted = self.path + '.tmp'
+        with open(planted, 'w', encoding='utf-8') as f:
+            f.write('x')
+        os.chmod(planted, 0o644)
+        self.store.remember(PUBLIC, PORT)
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        with open(planted, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'x')
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path))), ['plain_ok.json', 'plain_ok.json.tmp'])
+
     def test_broken_file_remembers_nothing(self):
         for text in ('{', '{"a": 1}', '[1, 2]'):
             with open(self.path, 'w', encoding='utf-8') as f:
