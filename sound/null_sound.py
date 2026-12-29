@@ -32,6 +32,18 @@ class NullSound:
     def sprech(self, text: str, wait=True):
         return False
 
+    def voices(self, fresh: bool = False) -> dict:          # PRIO 193
+        return {'program': None, 'voices': [], 'variants': []}
+
+    def set_voice(self, voice='', variant='', rate=100) -> dict:
+        return {'voice': '', 'variant': '', 'rate': 100}
+
+    def get_voice(self) -> dict:
+        return {'voice': '', 'variant': '', 'rate': 100}
+
+    def probe_voice(self, text: str, voice='', variant='', rate=100) -> bool:
+        return False
+
     def new_conn_sound(self):
         return None
 

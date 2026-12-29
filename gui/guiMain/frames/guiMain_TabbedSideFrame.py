@@ -19,7 +19,7 @@ from gui.gui_classes.guiCL_tooltip import TabTip
 from gui.guiMain.frames.side_kanal import build_kanal
 from gui.guiMain.frames.side_monitor import build_mon_options, build_mon_tx, sync_mon_pause
 from gui.guiMain.frames.side_global import GlobalTab
-from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
+from gui.guiMain.frames.side_pages import FIXED, FULL_NAME_PAGES, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
 from gui.guiMain.chan_mine import chan_mine_of, disco_all_keys, net_operator
@@ -1008,9 +1008,10 @@ class SideTabbedFrame:
             chan_call(self._root_class, 'chan.disconnect_all')
 
     # ================================ pages (side_pages.py)
-    _FULL_KEY = {'kanal': 'channel', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab', 'bbs': 'bbs_side_tab',
-                 'boxmail': 'bxm_side_tab', 'prp': 'prp_settings', 'plot': 'stat_bw_tab', 'aprs': 'aprs_side_tab_tip'}
-    _FULL_TEXT = {'global': 'Global', 'connects': 'Connects', 'mh': 'MH', 'tracer': 'Tracer', 'monitor': 'Monitor'}
+    _FULL_KEY = {'kanal': 'channel', 'global': 'side_tab_global', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab',
+                 'bbs': 'bbs_side_tab', 'boxmail': 'bxm_side_tab', 'prp': 'prp_settings', 'plot': 'stat_bw_tab',
+                 'aprs': 'aprs_side_tab_tip'}
+    _FULL_TEXT = {'connects': 'Connects', 'mh': 'MH', 'tracer': 'Tracer', 'monitor': 'Monitor'}
 
     def _full_text(self, page: str) -> str:
         if page == 'plot' and getattr(self, '_plot_text', None):
@@ -1049,7 +1050,7 @@ class SideTabbedFrame:
     def _add_page(self, notebook, page: str, frame, text: str = None):
         if text is not None:
             self._plot_text = text      # Pacman: its own name, no short text
-        notebook.add(frame, text=text or SHORT[page])
+        notebook.add(frame, text=text or (self._full_text(page) if page in FULL_NAME_PAGES else SHORT[page]))
         self._pages[page] = frame
         return frame
 
@@ -1167,6 +1168,7 @@ class SideTabbedFrame:
             last_group = group_of(page)
             var = tk.BooleanVar(menu, value=page not in self._hidden)
             own = page == 'plot' and getattr(self, '_plot_text', None)          # Pacman: no short text
+            own = own or page in FULL_NAME_PAGES                                  # PRIO 193: full name on the tab
             label = self._full_text(page) if own else f"{SHORT[page]} – {self._full_text(page)}"
             if group_of(page):
                 label = f"{GROUP_SHORT[group_of(page)]} › {label}"

@@ -17,7 +17,10 @@ SHORT = {'kanal': 'Ch', 'global': 'Gl', 'connects': 'Con', 'mh': 'MH', 'tracer':
 # groups with inner tabs (user 22.12. ~18:10/~18:20, KOORDINATION>GUI-99/-100): Einstellungen (channel, Global) and
 # Post (with the APRS messages of DEV-APRS, KOORDINATION>GUI-98); every other page is a tab of its own
 GROUPS = {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail', 'aprs')}
-GROUP_SHORT = {'settings': 'Set', 'post': 'Post'}
+# PRIO 193 (user 29.12.): 'Set' became the gear (its tooltip: the full, translated name); its inner tabs carry their
+# full, translated names ('Kanal | Global') - "Set > Gl" was not found. The saved codes stay (CODE_BASE + place)
+GROUP_SHORT = {'settings': '\u2699', 'post': 'Post'}
+FULL_NAME_PAGES = ('kanal', 'global')      # inner tabs with the full name instead of SHORT
 GROUP_KEY = {'settings': 'settings', 'post': 'gtab_side_post'}     # full name (tooltip)
 TAB_STYLE = 'Side.TNotebook'       # the side frames' notebooks: less padding per tab (~425 px, +10 % fonts)
 TAB_PAD = (2, 1)

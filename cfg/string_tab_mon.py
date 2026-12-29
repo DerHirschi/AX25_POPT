@@ -1336,7 +1336,7 @@ _DE_EN = {
     'gtab_glb_block_tip': ('Eingehende Connects auf allen Ports abweisen. Ignorieren oder mit Text: Menü Netz.',
                            'Reject incoming connects on all ports. Ignore or with a text: menu Net.'),
     'gtab_win_change': ('Ändern …', 'Change …'),
-    'gtab_glb_speech': ('Sprache', 'Speech'),
+    'gtab_glb_speech': ('Vorlesen', 'Read aloud'),     # PRIO 193: 'Sprache' read like the GUI language
     'gtab_glb_voice_local': ('Lokale Stimme', 'Local voice'),
     'gtab_glb_voice_tip': ('Stimme der Sprachausgabe', 'Voice of the speech output'),
     # GUI-195: tooltip of the voice menu, before the Google voice is chosen
@@ -1867,7 +1867,7 @@ _TR_MON = {
                            'Rechazar conexiones entrantes en todos los puertos. Ignorar o con texto: menú Net.'),
     'gtab_win_change': ('Wijzigen …', 'Modifier …', 'Změnit …', 'Zmień …', 'Alterar …', 'Modifica …', 'Изменить …',
                         'Змінити …', 'Cambiar …'),
-    'gtab_glb_speech': ('Spraak', 'Voix', 'Hlas', 'Głos', 'Voz', 'Voce', 'Голос', 'Голос', 'Voz'),
+    'gtab_glb_speech': ('Voorlezen', 'Voix', 'Hlas', 'Głos', 'Voz', 'Voce', 'Голос', 'Голос', 'Voz'),
     'gtab_glb_voice_local': ('Lokale stem', 'Voix locale', 'Místní hlas', 'Głos lokalny', 'Voz local',
                              'Voce locale', 'Локальный голос', 'Локальний голос', 'Voz local'),
     'gtab_glb_voice_tip': ('Stem van de spraakuitvoer', 'Voix de la synthèse vocale', 'Hlas hlasového výstupu',

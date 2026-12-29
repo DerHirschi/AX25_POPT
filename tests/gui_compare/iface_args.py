@@ -242,6 +242,7 @@ QUERY_ARGS = {
     'settings.port_live': {'port_id': 0},
     'settings.rx_echo': {},
     'sound.state': {},
+    'sound.voices': {},                                     # PRIO 193: voice dialog (slow, local program list)
     'stat.texts': {'call': 'MD2AAA'},
     'station.snapshot': {},
     'stats.cached': {'kind': 'all'},

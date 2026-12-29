@@ -305,6 +305,9 @@ class GlobalTab:
                              variable=self._root.setting_sprech_gtts, command=self._root.set_google_voice)
         menu.add_radiobutton(label=self._tr('sprech_gtts'), value=True, variable=self._root.setting_sprech_gtts,
                              command=self._root.set_google_voice)
+        # PRIO 193 (user 29.12., GUI-2-146): the voice of the local engine - Settings > General > speech output
+        menu.add_separator()
+        menu.add_command(label=self._tr('vc_menu'), command=self._open_voice_dialog)
         # R63 S2: gTTS installed comes from the snapshot sound.state (before: SOUND.is_gTTS()), asked again on
         # every opening - at start-up the snapshot may not be there yet
         menu.configure(postcommand=lambda: self._voice_menu_state(menu))
@@ -314,6 +317,10 @@ class GlobalTab:
         # GUI-195: say before the choice that the Google voice sends the spoken texts to Google
         Tooltip(btn, f"{self._tr('gtab_glb_voice_tip')}\n{self._tr('gtab_glb_voice_google')}")
         return box
+
+    def _open_voice_dialog(self):
+        from gui.settings.speech_block import open_speech_settings
+        return open_speech_settings(self._root)
 
     def _voice_menu_state(self, menu):
         """ the Google voice can be chosen only with gTTS installed at the core """

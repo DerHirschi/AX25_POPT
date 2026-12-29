@@ -1,0 +1,14 @@
+# PoPT CLI help (speech, fr) - lines <= 79 chars, see data/help/README.txt
+@short Synthèse vocale : où l'activer et choisir la voix
+Cadre latéral › ⚙ Paramètres › Global, groupe "Son · pause" : l'interrupteur
+"Voix" active la synthèse vocale (il faut "Son"). Par canal : cadre latéral ›
+Canal › "Sortie vocale".
+La petite flèche près de l'interrupteur ouvre son menu : Voix locale (par
+défaut, rien ne quitte l'ordinateur), Voix Google (en ligne) (envoie les textes
+à Google) et "Voix …".
+"Voix …" → Paramètres › Général › Sortie vocale.
+"Voix …" montre les voix installées : Linux espeak-ng/espeak avec variantes (p.
+ex. m3, f2) ou spd-say, macOS say, Windows SAPI. Aussi la vitesse (50-200 %,
+100 = normal) ; "Essai" dit une phrase exemple sans enregistrer, "Par défaut"
+revient à la voix du système : la langue suit alors l'interface.
+Aucune voix trouvée : sous Linux installer espeak-ng.

@@ -635,16 +635,18 @@ _TR_GENERAL = {
                               'примусово. 0 = одразу примусово. Без перезапуску.',
                               'Al salir, PoPT primero desconecta todos los enlaces de forma limpia, tras este tiempo '
                               'de forma forzada. 0 = forzado al instante. Sin reiniciar.'),
+    # only DE/EN/NL with '(CLI ...)': with the sixth inner tab of General (PRIO 193 speech output) the tab row was
+    # 29-45 px too wide on vps in RU/UA/ES, PT 6 px on the Pi (classic, +10 %); the guestbook's ⓘ names the node CLI
     'cfg_gen_guestbook': (
         'Gastenboek (node-CLI)',
-        'Livre d’or (CLI du nœud)',
-        'Kniha návštěv (CLI uzlu)',
-        'Księga gości (CLI węzła)',
-        'Livro de visitas (CLI do nó)',
-        'Libro degli ospiti (CLI del nodo)',
-        'Гостевая книга (CLI узла)',
-        'Гостьова книга (CLI вузла)',
-        'Libro de visitas (CLI del nodo)',
+        'Livre d’or',
+        'Kniha návštěv',
+        'Księga gości',
+        'Livro de visitas',
+        'Libro degli ospiti',
+        'Гостевая книга',
+        'Гостьова книга',
+        'Libro de visitas',
     ),
     'cfg_gen_gb_on': (
         'Gastenboek in de node-CLI (SHOUT/GUEST)',

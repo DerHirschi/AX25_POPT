@@ -86,6 +86,13 @@ class GeneralSettings(SettingsTab):
         self._build_map_cache(save, form)
         self._build_guestbook(page('cfg_gen_guestbook'), form)
         self._build_logs(page('cfg_gen_logs'), form)
+        # PRIO 193 (user 29.12., KOORDINATION>GUI-2-146): speech output - on/off, local / Google voice, system
+        # voice, tempo, test; over the core facade sound.* (local_only: not in the remote form)
+        self._speech = None
+        if not self._remote:
+            from gui.settings.speech_block import PAGE_KEY, SpeechBlock
+            self._speech = SpeechBlock(page(PAGE_KEY), root_win, self._get)
+            self._speech.grid(row=0, column=0, sticky='nw', **PAD_GROUP)
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
@@ -356,7 +363,15 @@ class GeneralSettings(SettingsTab):
 
     def has_changes(self) -> bool:
         """ Changed by the user since the tab was built. """
-        return self.get_form() != self._start_form
+        return self.get_form() != self._start_form or bool(self._speech is not None and self._speech.has_changes())
+
+    def show_speech(self):
+        """ PRIO 193: the side frame's menu "Voice ...": the inner tab of the speech output to the front """
+        from gui.settings.speech_block import PAGE_KEY
+        frame = self._inner_pages.get(PAGE_KEY)
+        if frame is not None:
+            self._inner_nb.select(frame)
+        return self._speech
 
     def remote_changes(self) -> tuple:
         """ P1b: {<section>.<key>: value} the user changed in this remote form """
@@ -381,6 +396,8 @@ class GeneralSettings(SettingsTab):
             return False            # P1b: a remote form never writes the local config
         current = self._current()
         result, self.errors = model.collect(self.get_form(), *current)
+        if self._speech is not None:
+            self.errors += self._speech.errors()
         self.show_errors()
         if self.errors:
             return False
@@ -400,7 +417,8 @@ class GeneralSettings(SettingsTab):
             if 'guestbook' in parts:
                 tx.set_guestbook_cfg(result['guestbook'])     # read by the node CLI at each command
         self._start_form = self.get_form()
-        return bool(parts)
+        speech = self._speech is not None and self._speech.save()      # sound.set / sound.voice_set (the core saves)
+        return bool(parts) or bool(speech)
 
     def _apply_gui(self, ax25_details: bool):
         """ after the transaction: the main window takes the new GUI values """

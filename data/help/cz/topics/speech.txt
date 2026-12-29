@@ -1,0 +1,13 @@
+# PoPT CLI help (speech, cz) - lines <= 79 chars, see data/help/README.txt
+@short Hlasový výstup: kde ho zapnout a vybrat hlas
+Boční panel › ⚙ Nastavení › Globální, skupina "Zvuk · pauza": přepínač "Hlas"
+zapne hlasový výstup (potřebuje "Zvuk"). Pro kanál: boční panel › Kanál ›
+"Hlasový výstup".
+Malá šipka u přepínače otevře menu: Místní hlas (výchozí, nic neopustí
+počítač), Hlas Google (online) (posílá texty Googlu) a "Hlas …".
+"Hlas …" → Nastavení › Obecné › Hlasový výstup.
+"Hlas …" ukáže hlasy nainstalované v počítači: Linux espeak-ng/espeak s
+variantami (např. m3, f2) nebo spd-say, macOS say, Windows SAPI. Také tempo
+(50-200 %, 100 = normální); "Zkouška" řekne ukázkovou větu bez uložení,
+"Výchozí" vrátí hlas systému: jazyk pak podle rozhraní.
+Nenalezen žádný hlas: v Linuxu nainstalujte espeak-ng.

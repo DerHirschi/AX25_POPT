@@ -38,6 +38,7 @@ from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
 from cfg.string_tab_db import STR_TABLE_DB
+from cfg.string_tab_voice import STR_TABLE_VOICE
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -7086,6 +7087,7 @@ STR_TABLE.update(STR_TABLE_PRINTER)
 STR_TABLE.update(STR_TABLE_PLANNER)
 # DEV-DB (gap audit R42 U2: settings page 'Database'), see cfg/string_tab_db.py
 STR_TABLE.update(STR_TABLE_DB)
+STR_TABLE.update(STR_TABLE_VOICE)                  # PRIO 193 (DEV-GUI-2)
 # DEV-GUI-2 (gap audit U7: pipe fields, pipe folder), see cfg/string_tab_pipe.py
 STR_TABLE.update(STR_TABLE_PIPE)
 # DEV-GUI-2 (R64 PRIO 92: QSO menu compression / User-DB sync), see cfg/string_tab_qsomenu.py

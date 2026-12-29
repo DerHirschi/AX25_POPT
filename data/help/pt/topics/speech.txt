@@ -1,0 +1,13 @@
+# PoPT CLI help (speech, pt) - lines <= 79 chars, see data/help/README.txt
+@short Saída de voz: onde ligar e escolher a voz
+Painel lateral › ⚙ Configurações › Global, grupo "Som · pausa": o interruptor
+"Voz" liga a saída de voz (precisa de "Som"). Por canal: painel lateral › Canal
+› "Saída de voz".
+A pequena seta no interruptor abre o menu: Voz local (padrão, nada sai do
+computador), Voz Google (online) (envia os textos ao Google) e "Voz …".
+"Voz …" → Configurações › Geral › Saída de voz.
+"Voz …" mostra as vozes instaladas no computador: Linux espeak-ng/espeak com
+variantes (p. ex. m3, f2) ou spd-say, macOS say, Windows SAPI. Também a
+velocidade (50-200 %, 100 = normal); "Teste" diz uma frase de exemplo sem
+guardar, "Padrão" volta à voz do sistema: o idioma segue então a interface.
+Nenhuma voz encontrada: no Linux instalar espeak-ng.
