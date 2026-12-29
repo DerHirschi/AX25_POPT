@@ -25,8 +25,7 @@ from test_gui_remote_connect_r71 import PW, FakeClient, tr
 PUBLIC, HOME = '203.0.113.5', '10.0.0.5'
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
-class TestPlainWarning(unittest.TestCase):
+class _Dialog(unittest.TestCase):
     def setUp(self):
         try:
             self.root = tk.Tk()
@@ -75,6 +74,10 @@ class TestPlainWarning(unittest.TestCase):
                 time.sleep(0.01)
         return dlg
 
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestPlainWarning(_Dialog):
     def test_cancel_at_the_warning(self):
         dlg = self.connect(PUBLIC)
         self.assertEqual(self.warned, [f'{PUBLIC}:10093'])
@@ -113,6 +116,89 @@ class TestPlainWarning(unittest.TestCase):
         self.connect('127.0.0.1', port='10094')
         self.assertEqual((self.checked, self.warned), ([], []))
         self.assertEqual([c.kw for c in self.made], [{}, {}])
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestForget(_Dialog):
+    """ N199 SOLL (SECURITY>GUI-2-27): a remembered target can be forgotten - the button in the dialog, and with the
+        profile deleted or a connect with TLS on; the next connect without TLS warns again """
+    def remember(self):
+        cm.plain_consent(self.store).remember(PUBLIC, 10093)
+
+    def open(self):
+        cd._OPEN = None
+        dlg = cd.open_dialog(self.root, tr, self.store, factory=self.factory, on_connected=lambda *a: None)
+        dlg._host.set(PUBLIC)
+        dlg._port.set('10093')
+        self.root.update()
+        return dlg
+
+    def test_button_forgets(self):
+        self.remember()
+        dlg = self.open()
+        self.assertEqual(dlg._plain_row.winfo_manager(), 'grid')
+        dlg.forget_plain()
+        self.assertFalse(cm.plain_consent(self.store).known(PUBLIC, 10093))
+        self.assertEqual(dlg._plain_row.winfo_manager(), '')
+        self.assertEqual(dlg._state.cget('text'), tr('rcon_plain_forgotten'))
+        cd._OPEN = None
+        self.connect(PUBLIC)
+        self.assertEqual(self.warned, [f'{PUBLIC}:10093'])          # asks again
+
+    def test_fits_every_language_with_wider_fonts(self):
+        """ the row with "Forget" in the dialog's own size: 11 languages, fonts +10 %, no widget cut """
+        from fnc.str_fnc import get_strTab
+        from gui.gui_classes import guiCL_fit
+        from test_bbs_settings_bs3 import wider_fonts
+        self.remember()
+        cuts = []
+        with wider_fonts(self.root):
+            for lang in range(11):
+                cd._OPEN = None
+                dlg = cd.open_dialog(self.root, lambda k, lang=lang: get_strTab(k, lang), self.store,
+                                     factory=self.factory)
+                dlg._host.set(PUBLIC)
+                dlg._port.set('10093')
+                dlg.say('rcon_plain_forgotten')
+                for _ in range(3):
+                    self.root.update()
+                self.assertEqual(dlg._plain_row.winfo_manager(), 'grid', lang)
+                cuts += [(lang, c) for c in guiCL_fit.overflow(dlg)]
+                dlg.destroy()
+        self.assertEqual(cuts, [])
+
+    def test_counter_check_row_only_while_remembered(self):
+        dlg = self.open()
+        self.assertEqual(dlg._plain_row.winfo_manager(), '')
+        dlg._host.set(HOME)
+        self.root.update()
+        self.assertEqual(dlg._plain_row.winfo_manager(), '')
+
+    def test_delete_profile_forgets(self):
+        self.store.put({'host': PUBLIC, 'port': 10093, 'tls': False, 'call': 'MD2ABC'})
+        self.remember()
+        dlg = self.open()
+        with patch.object(cd.messagebox, 'askyesno', return_value=True):
+            self.assertTrue(dlg.delete())
+        self.assertFalse(cm.plain_consent(self.store).known(PUBLIC, 10093))
+
+    def test_connect_with_tls_forgets(self):
+        self.remember()
+        cd._OPEN = None
+        dlg = self.connect(PUBLIC, tls=True)
+        self.made[0].poll()
+        self.root.update()
+        self.assertFalse(cm.plain_consent(self.store).known(PUBLIC, 10093))
+        self.assertEqual(self.checked, [])                         # with TLS: no plain check
+
+    def test_counter_check_connect_without_tls_keeps_it(self):
+        self.remember()
+        cd._OPEN = None
+        self.connect(PUBLIC)
+        self.made[0].poll()
+        self.root.update()
+        self.assertTrue(cm.plain_consent(self.store).known(PUBLIC, 10093))
+        self.assertEqual(self.warned, [])
 
 
 class TestModel(unittest.TestCase):

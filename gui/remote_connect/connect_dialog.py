@@ -89,10 +89,16 @@ class ConnectDialog(tk.Toplevel):
         ttk.Label(page, text=tr('rcon_password')).grid(row=5, column=0, sticky='w', padx=(0, 6), pady=1)
         self._pw = ttk.Entry(page, show='•', width=24)
         self._pw.grid(row=5, column=1, sticky='w', pady=1)
+        # N199 SOLL (SECURITY>GUI-2-27): a target remembered without TLS says so, with "Forget" (only while it is)
+        self._plain_row = ttk.Frame(page)
+        ttk.Label(self._plain_row, text=tr('rcon_plain_known'), wraplength=WRAP - 110, justify=tk.LEFT).pack(
+            side=tk.LEFT)
+        ttk.Button(self._plain_row, text=tr('rcon_plain_forget'), command=self.forget_plain).pack(side=tk.LEFT,
+                                                                                                  padx=(8, 0))
         self._state = ttk.Label(page, text='', foreground='firebrick', wraplength=WRAP, justify=tk.LEFT)
-        self._state.grid(row=6, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._state.grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 0))
         buttons = ttk.Frame(page)
-        buttons.grid(row=7, column=0, columnspan=2, sticky='e', pady=(8, 0))
+        buttons.grid(row=8, column=0, columnspan=2, sticky='e', pady=(8, 0))
         self._send_btn = ttk.Button(buttons, text=tr('rcon_connect'), command=self.send)
         self._send_btn.pack(side=tk.RIGHT)
         ttk.Button(buttons, text=tr('rcon_cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
@@ -136,6 +142,53 @@ class ConnectDialog(tk.Toplevel):
             self._delete_btn.state(['!disabled'] if self._store.has(self._key()) else ['disabled'])
         except tk.TclError:
             pass        # the dialog goes: nothing to show
+        self._show_plain()
+
+    # ------------------------------------------------------------------ N199 SOLL: forget a remembered target
+    def _target(self):
+        """ (host, port) of the fields, None while they name none """
+        try:
+            host, port = self._host.get().strip(), int(self._port.get().strip())
+        except (ValueError, tk.TclError):
+            return None
+        return (host, port) if host else None
+
+    def plain_known(self) -> bool:
+        target = self._target()
+        consent = cm.plain_consent(self._store) if target else None
+        try:
+            return bool(consent is not None and consent.known(*target))
+        except Exception:       # noqa: BLE001 - not readable: nothing remembered
+            return False
+
+    def _show_plain(self):
+        try:
+            if not self._again and self.plain_known():
+                self._plain_row.grid(row=6, column=0, columnspan=2, sticky='w', pady=(6, 0))
+            else:
+                self._plain_row.grid_remove()
+        except (tk.TclError, AttributeError):
+            pass        # the dialog goes / not built yet
+
+    def _forget_target(self, target=None) -> bool:
+        target = target or self._target()
+        consent = cm.plain_consent(self._store) if target else None
+        if consent is None:
+            return False
+        try:
+            if not consent.known(*target):
+                return False
+            consent.forget(*target)
+        except Exception as ex:     # noqa: BLE001 - not written: it stays remembered
+            logger.warning(f'Remote GUI: target not forgotten ({type(ex).__name__})')
+            return False
+        return True
+
+    def forget_plain(self):
+        """ the button: the next connect without TLS to this target warns again """
+        if self._forget_target():
+            self.say('rcon_plain_forgotten')
+        self._show_plain()
 
     def delete(self):
         """ KOORDINATION D8: the stored profile and TLS pin of the address in the fields, after a question """
@@ -149,6 +202,7 @@ class ConnectDialog(tk.Toplevel):
             return False
         self._store.remove(key)
         self._save()
+        self._forget_target()           # N199 SOLL: with the profile its consent without TLS
         self._host_box.configure(values=self._store.keys())
         self._show_delete()
         self.say('rcon_deleted', key)
@@ -279,6 +333,8 @@ class ConnectDialog(tk.Toplevel):
         if ok:
             self._store.put(prof)
             self._save()
+            if prof.get('tls'):
+                self._forget_target()   # N199 SOLL: with TLS on the consent without TLS is not needed any more
             self._done_ok = True
             client, on_connected = self._client, self._on_connected
             self.destroy()
