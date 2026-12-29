@@ -338,7 +338,7 @@ class LagebildFrame(_NetFrame):
         self.port_box.pack(side=tk.LEFT)
         self.port_box.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed())
         ttk.Label(row, text=s('nm_f_near')).pack(side=tk.LEFT, padx=(8, 2))
-        near = ttk.Entry(row, textvariable=self.near_var, width=10)
+        near = ttk.Entry(row, textvariable=self.near_var, width=9)     # a call with SSID (NETX: room for 'rep')
         near.pack(side=tk.LEFT)
         near.bind('<Return>', lambda _e: self.filter_changed())
         ttk.Label(row, text=s('nm_f_depth')).pack(side=tk.LEFT, padx=(4, 2))
@@ -353,11 +353,11 @@ class LagebildFrame(_NetFrame):
                         command=self.toggle_legend).pack(side=tk.RIGHT)
         # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts)
         ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var,
-                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 6))
+                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 4))
         # NETX: a toolbutton like the legend - the row is full in the route audit pane (fit, classic, +10 %)
         rep = ttk.Checkbutton(row, text=s('nm_layer_rep'), variable=self.rep_var, style='Toolbutton',
                               command=self.toggle_rep)
-        rep.pack(side=tk.RIGHT, padx=(0, 4))
+        rep.pack(side=tk.RIGHT, padx=(0, 2))
         Tooltip(rep, lambda: s('nm_layer_rep_tip'))
 
     def toggle_rep(self):
