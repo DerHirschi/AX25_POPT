@@ -337,8 +337,9 @@ class TestSideFits(unittest.TestCase):
         import sys
         import fit_themes
         over = self.measure(side=True)
-        self.assertEqual(set(fit_themes.BUILT_IN + fit_themes.AWTHEMES) - set(self.themes), set(),
-                         'all six themes (POPT_FUNK_AWTHEMES_DIR)')
+        if not fit_themes.win_limited():         # the Windows fit runs 'default' only
+            self.assertEqual(set(fit_themes.BUILT_IN + fit_themes.AWTHEMES) - set(self.themes), set(),
+                             'all six themes (POPT_FUNK_AWTHEMES_DIR)')
         print(f'\nGPIO side tab: tightest rest {self.rest[0]} px wide, {self.rest[1]} px high ({self.rest[2]}), '
               f'{len(self.themes)} themes x 11 languages', file=sys.stderr)
         self.assertEqual(over[:10], [])
