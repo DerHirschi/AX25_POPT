@@ -1,5 +1,5 @@
 #!/bin/sh
-# PoPT: eigenes TLS-Zertifikat und Schlüssel für Fern-GUI, System-Web, BBS-Web und Mailserver erzeugen.
+# PoPT: eigenes TLS-Zertifikat und Schlüssel für Fern-GUI, BBS-Web und Mailserver erzeugen.
 # Linux und macOS. Braucht nur openssl (Linux: Paket openssl, macOS: schon dabei).
 #
 #   sh tls_schluessel.sh               -> legt ~/popt_tls/cert.pem und ~/popt_tls/key.pem an

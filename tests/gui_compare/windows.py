@@ -138,8 +138,9 @@ MENU_KEY = {
 }
 MENU_ACTION = frozenset((
     'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',
-    'quit', 'remote_connect', 'remote_switch', 'remote_back_local', 'remote_start_show', 'copy', 'paste',
-    'paste_from_file', 'save_qso', 'save_monitor', 'clear_qso', 'clear_monitor', 'clear_all_qso', 'show_monitor',
+    'quit', 'gui_only_close', 'remote_connect', 'remote_switch', 'remote_back_local', 'remote_start_show', 'copy',
+    'paste', 'paste_from_file', 'save_qso', 'save_monitor', 'clear_qso', 'clear_monitor', 'clear_all_qso',
+    'show_monitor',
     'font_bigger', 'font_smaller', 'coffee'))
 NOT_YET = {         # menu id -> why it is not compared yet (only shrinks)
     'setup_center': 'setup center (wizards) - kind wizard, next stage',

@@ -176,8 +176,9 @@ class TncTerm(Base):
 
 
 class Gaps(unittest.TestCase):
-    def test_only_axip_unlock_left(self):
-        self.assertEqual(set(na.KNOWN_GAPS), {'routing.axip_unlock'})      # waits for the user (SECURITY 29.12.)
+    def test_no_gap_left(self):
+        self.assertEqual(set(na.KNOWN_GAPS), set())     # R81: axip_unlock in STEP_UP (KOORDINATION>CORE-232)
+        self.assertIn('routing.axip_unlock', na.STEP_UP)
 
 
 if __name__ == '__main__':

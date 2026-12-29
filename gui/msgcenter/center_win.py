@@ -1290,6 +1290,9 @@ class MessageCenter(PoPTToplevel):
                     pass                    # already ran or window gone
                 setattr(self, attr, None)
         self._runner.stop(self)             # jobs on their way are dropped in the Tk thread
+        close = getattr(getattr(self, '_write_facade', None), 'close', None)
+        if callable(close):
+            close()                         # TW-158: the write time-outs go with the window
         if self._port:
             self._facade.close()            # a slow answer after this calls nothing
 

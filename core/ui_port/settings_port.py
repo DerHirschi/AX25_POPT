@@ -52,6 +52,57 @@ def _web_status(core):
     return service.status() if service is not None else None
 
 
+RGUI_STATUS_MAX = 16       # GUI-287: at most this many login rows (the listener allows a few: max_gui)
+
+
+@query('rgui.status', role='viewer', local_only=False, with_client=True)
+def _rgui_status(core, client=None):
+    """ GUI-287 (KOORDINATION, SECURITY): the remote GUI icon of the main window - {'listener': 'on'|'off',
+    'count': n} and, only for an admin who asks (the local GUI is one), 'logins': [{'call', 'role', 'since'}].
+    Built anew from the login record: no address, token, fingerprint, session or client id, origin or user agent;
+    the call through safe_text, the role from ROLES only, since the login's start in whole minutes (epoch). Cheap:
+    no job, no wait """
+    import time
+    from cfg.log_helpers import safe_text
+    from core.ui_port.clients import registry
+    from core.ui_port.roles import ROLES, rank
+    rec = registry(core).get(client) if client else None
+    role_of = getattr(rec, 'role', '') if rec is not None else ''
+    admin = role_of in ROLES and rank(role_of) >= rank('admin')    # SECURITY KANN 1: holds above admin too
+    logins, running = _rgui_logins()
+    out = {'listener': 'on' if running else 'off', 'count': len(logins)}
+    if admin:
+        now_wall, now_mono = time.time(), time.monotonic()
+        rows = []
+        for login in logins[:RGUI_STATUS_MAX]:
+            created = getattr(login, 'created', None)
+            since = None
+            if isinstance(created, (int, float)) and not isinstance(created, bool):
+                since = int((now_wall - max(0.0, now_mono - created)) // 60 * 60)
+            role = getattr(login, 'role', '')
+            rows.append({'call': safe_text(str(getattr(login, 'call', '') or ''), 12),
+                         'role': role if role in ROLES else '', 'since': since})
+        out['logins'] = rows
+    return out
+
+
+def _rgui_logins() -> tuple:
+    """ (the live logins of the remote GUI listener, it runs); ((), False) without the web service or listener """
+    try:
+        from web.service import GUI_AREA, get_web_service
+        service = get_web_service()
+        listener = service.listeners.get(GUI_AREA) if service is not None else None
+        if listener is None:
+            return [], False
+        store = getattr(getattr(listener, '_api', None), 'store', None)
+        logins = store.logins() if store is not None else []
+        return [lg for lg in logins if not getattr(lg, 'ended', '')], True
+    except Exception as ex:     # noqa: BLE001 - the icon shows 'off' rather than nothing
+        from cfg.logger_config import logger
+        logger.debug(f'rgui.status: listener not read ({type(ex).__name__})')
+        return [], False
+
+
 @command('dx.set_cfg', role='admin', local_only=True, args={'changes': dict})
 def _dx_set_cfg(core, changes):
     """ changes of the DX mode settings (keys of cfg/dx_mode_cfg; unknown ones are ignored, values normalized);

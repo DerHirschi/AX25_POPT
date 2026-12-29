@@ -21,7 +21,9 @@ import threading
 
 from cfg.logger_config import logger
 
-PROMPT_LINE   = "PoPT runs without GUI.  [B] quit   {gui}[S] status  > "
+PROMPT_LINE   = "{head}  [B] quit   {gui}[S] status  > "
+HEAD_NOGUI    = "PoPT runs without GUI."
+HEAD_GUI_OFF  = "GUI closed, PoPT core runs."       # R81: after "close GUI only"
 GUI_ITEM      = "[G] start GUI   "
 YES           = ('y', 'yes', 'j', 'ja')
 
@@ -78,7 +80,8 @@ def _console_handlers(loggers):
 class ConsolePrompt:
     """ start() after the core runs, stop() when run_core() ends """
 
-    def __init__(self, shutdown, status=None, gui_start=None, desktop=None, inp=None, out=None, loggers=None):
+    def __init__(self, shutdown, status=None, gui_start=None, desktop=None, inp=None, out=None, loggers=None,
+                 head=HEAD_NOGUI):
         self._shutdown  = shutdown              # core.headless.ShutdownRequest
         self._status    = status                # () -> str
         self._gui_start = gui_start             # () -> None, starts the local GUI (B8); None = no [G]
@@ -89,13 +92,14 @@ class ConsolePrompt:
         self._levels    = []                    # (handler, old level) to give back in stop()
         self._thread    = None
         self._stopped   = threading.Event()
+        self._head      = head
 
     @property
     def gui_offered(self) -> bool:
         return self._desktop and callable(self._gui_start)
 
     def prompt_text(self) -> str:
-        return PROMPT_LINE.format(gui=GUI_ITEM if self.gui_offered else '')
+        return PROMPT_LINE.format(head=self._head, gui=GUI_ITEM if self.gui_offered else '')
 
     # ------------------------------------------------------------------ run
     def start(self):
@@ -132,6 +136,8 @@ class ConsolePrompt:
             if self._stopped.is_set() or self._shutdown.is_set():
                 return
             self.handle(answer)
+            if self._stopped.is_set():
+                return
 
     def handle(self, answer: str):
         """ one answer of the prompt (also used by the tests) """
@@ -155,6 +161,7 @@ class ConsolePrompt:
             try:
                 self._gui_start()
                 self._out("GUI is starting ...")
+                self._stopped.set()     # R81: the GUI takes over; this reader ends (no second stdin reader later)
             except Exception as ex:      # noqa: the GUI start must not end the core
                 logger.error(f"Headless: GUI start failed: {ex!r}", exc_info=True)
                 self._out("GUI start failed, see the log")

@@ -142,6 +142,15 @@ fallback applies (section 5).
     `getattr`, and a missing method counts as None.
 
 ## 5. Rules for the state machine (DEV-AX25)
+Sources of a confirmation (`TX_END_SOURCES`, R81): `ptt` (Dire Wolf's PTT lines), `gpio` and `gpio_poll` (the
+radio's PTT line on a GPIO input, §7b). Up to R80 the link took `ptt` only and dropped the GPIO confirmations. Any
+other source (`none`, unknown, missing) and a missing `t_end` change nothing. `t_end` reaches the link on the
+`time.time()` base; the port converts the monotonic time of the trackers once (`_txc_deliver`). `gpio_poll`
+(input without edges, read every 10 ms) gives its end up to 10 ms late: T1 counts that much later (safe side)
+and the answer time sample (rule 4) is that much shorter. In T1 (3 x the sample) that is at most 1 % of the T1
+floor (3 s), so `gpio_poll` gives the sample like `gpio` (decision R81, DEV-Core). A longer poll period needs that
+decision again (test `test_ptt_gpio_link_r81`).
+
 1. **Without confirmation** (`none`, matcher off, switch off): everything as today, T1 from enqueueing.
 2. **With confirmation:** T1 = `t_end` + estimator "response time from end of transmission". The start value is
    today's estimator. T1 can therefore also expire earlier than today.

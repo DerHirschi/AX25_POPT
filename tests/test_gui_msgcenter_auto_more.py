@@ -105,6 +105,18 @@ class TestAutoMore(tw._Base):
         self.pump(win)
         self.assertEqual(self.more_calls(), [998])
 
+    def test_close_leaves_no_timer(self):
+        """ TW-158: after closing, nothing of the window is left in Tk's timer list - a timer of it would call a
+        deleted command in a later test or after PoPT closed the window ('invalid command name ..._reap') """
+        before = set(self.root.tk.splitlist(self.root.tk.call('after', 'info')))
+        win = self.open()
+        self.to_end(win)
+        self.pump(win)
+        win.destroy_win()
+        self.root.update()
+        left = set(self.root.tk.splitlist(self.root.tk.call('after', 'info'))) - before
+        self.assertEqual([self.root.tk.call('after', 'info', i) for i in left], [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,23 +1,25 @@
 # PoPT CLI help (fern_gui, esp) - lines <= 79 chars, see data/help/README.txt
 @short GUI remota: la interfaz de PoPT desde otro ordenador
 @see WEB, SYSWEB
-La GUI remota maneja la estación desde otro ordenador. El acceso viene
-apagado (Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on).
-De fábrica solo escucha en este ordenador (127.0.0.1, puerto 10083); otra
-dirección con certificado y clave TLS, o sin TLS en la red de casa: entonces
-solo entran direcciones privadas (127/8, 10/8, 172.16/12, 192.168/16,
-fe80::/10, fc00::/7), la contraseña y todo el contenido van por la red en
-texto claro, y la GUI remota no muestra secretos (contraseñas, tokens). Usarlo
-solo en una red de confianza; dar a la GUI remota una contraseña propia. La
-página de ajustes avisa entonces en rojo.
-Sin redirección de puerto, proxy ni túnel a este puerto: una conexión desde
-internet parece entonces privada. Para acceso desde fuera, activar TLS. Una red
-de casa solo con IPv6 global (2001:…) no entra sin TLS: conectar por IPv4 o
-direcciones fd….
+La GUI remota maneja la estación desde otro ordenador. El acceso viene apagado
+(Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on). De fábrica
+solo escucha en este ordenador (127.0.0.1, puerto 10083); otra dirección mejor
+con certificado y clave TLS. Sin TLS el acceso arranca también en otra
+dirección, con un aviso: la contraseña y todo el contenido van por la red en
+texto claro, también desde y hacia direcciones públicas; quien escuche puede
+leerlos y cambiarlos. La GUI remota no muestra entonces secretos (contraseñas,
+tokens), cada inicio desde una dirección pública queda en la auditoría, y la
+GUI remota pregunta antes de conectar sin TLS a una dirección pública (marcar
+«Recordar para este destino» solo a propósito; «Olvidar» en el diálogo de
+conexión lo deshace). Usarlo solo por un camino protegido (VPN, túnel SSH) o en
+una red de confianza; dar a la GUI remota una contraseña propia. La página de
+ajustes avisa entonces en rojo. Recomendados siguen TLS, VPN o un túnel SSH:
+dejar el acceso en 127.0.0.1, ssh -L 10083:127.0.0.1:10083 <estación>, luego
+conectar a 127.0.0.1.
 El interruptor "Secretos sin TLS" (apagado de fábrica, solo se cambia en este
 equipo) muestra igualmente los secretos, en claro por la red; cada muestra
 queda en la auditoría.
-Conectar desde otro ordenador: menú Conecxiones › «Conectar a un PoPT remoto
+Conectar desde otro ordenador: menú Conexiones › «Conectar a un PoPT remoto
 …» o PoPT.py --remote (una ventana propia sin núcleo propio). Pide host,
 puerto, indicativo y contraseña GUI. Con TLS se confirma la primera vez la
 huella del certificado; si cambia, la GUI remota avisa y vuelve a preguntar;
@@ -91,21 +93,23 @@ popt.home - no la dirección del cliente. Quién puede entrar lo deciden
 indicativo y contraseña. Una entrada sin puerto vale para el puerto del acceso.
 La estación anota un nombre rechazado en el registro (direcciones solo
 ocultas). El cliente indica el motivo de un rechazo: nombre no permitido, sin
-TLS solo red de casa, inicio rechazado (contraseña, cuenta o freno) o ya
-demasiadas GUI remotas.
+TLS a una dirección pública solo después del aviso, inicio rechazado
+(contraseña, cuenta o freno) o ya demasiadas GUI remotas.
 @sub START
-Inicio: local o sesión remota. Con una conexión remota guardada, PoPT
-pregunta al iniciar con GUI: "Conectar …" (guardada), "Nueva conexión …" o
-"Iniciar en local". Sin elección, la estación arranca en local tras 20 s
-(ajustable, 0 = espera sin límite; una estación con arranque automático
-solo arranca entonces tras un clic). Cualquier tecla o clic detiene la
-cuenta atrás. Cerrar termina PoPT, no se inicia nada.
+Inicio: local o sesión remota. La elección al iniciar viene desactivada de
+fábrica. Cuando está activada, PoPT pregunta en cada inicio con GUI, incluso
+sin una conexión remota guardada: "Conectar …" (guardada), "Nueva
+conexión …", "Iniciar en local" o "Iniciar sin GUI". Sin elección, la
+estación arranca en local tras 20 s (ajustable, 0 = espera sin límite; una
+estación con arranque automático solo arranca entonces tras un clic).
+Cualquier tecla o clic detiene la cuenta atrás. Cerrar termina PoPT, no se
+inicia nada.
 Nunca pregunta: sin GUI, como servicio, en un reinicio, con
 --start-blocked o con PoPT.py --start-local (recomendado para arranque
 automático y accesos directos). La casilla "Mostrar esta elección al
-iniciar" y el menú Conecxiones › "Elección al iniciar" la apagan y
+iniciar" y el menú Conexiones › "Elección al iniciar" la apagan y
 encienden.
-Menú Conecxiones › "Terminar la estación e iniciar una sesión remota …":
+Menú Conexiones › "Terminar la estación e iniciar una sesión remota …":
 tras un aviso la estación queda fuera de línea (puertos, conexiones, digi,
 forward, balizas) y PoPT se reinicia con la elección. En la ventana remota
 "Terminar la sesión remota e iniciar en local" devuelve la estación. La
@@ -114,9 +118,12 @@ Iniciado con --start-blocked, también un reinicio inicia la estación
 en local y bloqueada; el cambio a una sesión remota lo avisa y no termina
 la estación. Escriba las opciones completas: --start solo es ambiguo
 (--start-blocked, --start-local), PoPT se detiene entonces con un error.
-En la ventana principal de la estación, el símbolo ⌨ de la barra de
-iconos muestra si hay una GUI remota conectada: rojo = al menos una, gris =
-ninguna. La ayuda emergente da el número, el puerto y si TLS está activo;
-un clic abre el esquema del sistema. Cuando una GUI remota entra o sale,
-aparece una línea en el monitor. La GUI remota misma no tiene este
-símbolo.
+En la ventana principal, el símbolo ⌨ arriba en la barra de iconos muestra el
+acceso de la GUI remota: gris = apagado, verde = activo, naranja = al menos una
+GUI remota conectada. La ayuda emergente indica el número, para un admin
+también indicativo, rol y desde cuándo, en la propia estación puerto y TLS; un
+clic abre el esquema del sistema. Cuando en la estación una GUI remota se
+conecta o se desconecta, aparece una línea en el monitor. La GUI remota también
+muestra el símbolo (se cuenta a sí misma) y a su derecha su sesión «⇄
+indicativo rol»: rojo = desconectada; un clic conecta con otra estación o de
+nuevo tras la desconexión.

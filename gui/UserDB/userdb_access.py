@@ -24,6 +24,7 @@ NOT_SENT = 'refused by the core'     # flush: the command was refused at once (t
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
 _PW_FIELDS = ('sys_pw', 'bbs_pw')
 KEPT = ('userdb.own_position', 'userdb.state', 'userdb.calls_page', 'userdb.map_points')
+LIST_CHANGED = ('userdb.entry_delete', 'userdb.entry_new')     # their done reads the call list at once
 _KEPT_ATTR = '_userdb_kept'     # on the main window: (client, QueryCache) - a new client starts empty
 
 
@@ -273,6 +274,8 @@ class UserDbAccess:
         def ran(ok, error=''):
             cache = _kept(owner, create=False)
             if cache is not None:
+                if ok and name in LIST_CHANGED:
+                    cache.drop('userdb.calls_page')     # R81 user find: the window's next list is the new one
                 cache.invalidate()
             if done is not None:
                 done(ok, error)

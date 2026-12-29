@@ -43,6 +43,9 @@ NET_NAMES = frozenset((
     'netrep.list', 'netrep.get',
     # KOORDINATION>BBS-226 (Security 770, P176): the mail server state, admin, read only, addresses masked
     'bbs.mailsrv_state',
+    # GUI-287 (KOORDINATION, SECURITY conditions via DEV-GUI): the remote GUI icon, read only, viewer; the login rows
+    # (call, role, since) only for an admin by the asker's own client record, no addresses
+    'rgui.status',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -52,7 +55,7 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
              'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
              **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin',
-             'bbs.mailsrv_state': 'admin'}
+             'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer'}
 
 
 def _load_registry():

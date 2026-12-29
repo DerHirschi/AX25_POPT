@@ -839,11 +839,7 @@ def _run_locked(args, gui, tool, first_setup):
     if gui:
         # ========================================
         # Popt GUI
-        from gui.guiMain.guiMain import PoPT_GUI_Main
-        logger.info("PoPT: starting GUI")
-        try:
-            PoPT_GUI_Main(popt_core, stop_request=shutdown)
-        finally:
+        if _gui_rounds(popt_core, shutdown, args) == 'closed':
             shutdown.done.set()                 # Windows console close/logoff handler waits for this
     else:
         from core.headless import run_core
@@ -888,6 +884,71 @@ def _remote_gui_lines(shutdown, expect: bool = False, status=None) -> bool:
                  f"PoPT ends now (data saved). Start it with GUI.")
     shutdown.request('remote GUI not running')
     return False
+
+
+def gui_only_state(args, stdin=None, stdout=None) -> str:
+    """ R81: the menu item "close GUI only" of the local window: 'ok' (a console takes over), otherwise the reason
+        it is greyed out: 'no_prompt' (--no-prompt) or 'no_console' (stdin/stdout no terminal: desktop icon,
+        pythonw, service) """
+    from core.console_prompt import prompt_allowed
+    if getattr(args, 'no_prompt', False):
+        return 'no_prompt'
+    return 'ok' if prompt_allowed(False, stdin, stdout) else 'no_console'
+
+
+def _gui_rounds(popt_core, shutdown, args, gui_main=None, prompt_factory=None):
+    """ R81 "close GUI only": the window, then - when it was closed with "close GUI only" - the core runs on in its
+        own tasker thread and the console prompt ([B] quit, [G] start GUI, [S] status) waits; [G] builds the window
+        again with the same core. Returns 'closed' (the core is closed, by the window or by run_core). """
+    import threading
+    from core.headless import run_core
+    from core.headless_status import Heartbeat, HEARTBEAT_DEFAULT_MIN
+    if gui_main is None:
+        from gui.guiMain.guiMain import PoPT_GUI_Main as gui_main
+    state = gui_only_state(args)
+    rounds = 0
+    while True:
+        rounds += 1
+        logger.info("PoPT: starting GUI" + (f" (again, {rounds}.)" if rounds > 1 else ''))
+        try:
+            win = gui_main(popt_core, stop_request=shutdown, gui_only=state)
+        except Exception as ex:
+            if rounds == 1:
+                shutdown.done.set()
+                raise
+            # a new window failed: the core goes on without it, back to the console prompt
+            logger.error(f"PoPT: GUI start failed ({ex!r}), the core keeps running", exc_info=True)
+            win = None
+        if win is not None and not getattr(win, 'gui_only_closed', False):
+            return 'closed'                     # the normal end: the window closed the core
+        del win
+        logger.info("PoPT: GUI closed, the core keeps running (console prompt)")
+        popt_core.gui_detached()
+        if shutdown.is_set():                   # a stop came while the window closed
+            run_core(popt_core, shutdown)
+            return 'closed'
+        hb_min = HEARTBEAT_DEFAULT_MIN if args.heartbeat is None else args.heartbeat
+        while True:
+            wanted = threading.Event()
+            prompt = (prompt_factory or _gui_off_prompt)(popt_core, shutdown, wanted.set)
+            if run_core(popt_core, shutdown, heartbeat=Heartbeat(hb_min), prompt=prompt,
+                        gui_request=wanted) != 'gui':
+                return 'closed'
+            # CORE>PLAN-HEADLESS-40 (1): the own tasker thread must end first - never two drivers of the core
+            if popt_core.gui_attached():
+                break
+            logger.warning("PoPT: the core is busy, the GUI was not started - please [G] again")
+            print("Core busy, GUI not started - please [G] again.", flush=True)
+
+
+def _gui_off_prompt(popt_core, shutdown, gui_start):
+    """ R81: the console prompt after "close GUI only" - [G] is always offered (the GUI ran a moment ago) """
+    import time
+    from core.console_prompt import ConsolePrompt, HEAD_GUI_OFF
+    from core.headless_status import status_line
+    t_start = time.monotonic()
+    return ConsolePrompt(shutdown, status=lambda: status_line(popt_core, time.monotonic() - t_start),
+                         gui_start=gui_start, desktop=True, head=HEAD_GUI_OFF)
 
 
 def _console_prompt(args, popt_core, shutdown):

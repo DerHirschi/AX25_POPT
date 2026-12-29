@@ -204,6 +204,7 @@ QUERY_ARGS = {
     'prp.stations': {},
     'prp.ui_keys': {},
     'qso': {'ch_id': 1},
+    'rgui.status': {},                                      # GUI-287: the remote GUI icon (CORE>GUI-52)
     'rights.function_right': {'call': 'MD2AAA', 'name': 'prp_admin'},
     'rights.level_calls': {'level': 'info'},
     'rights.report': SKIP("required argument 'glb_rights' without a test value"),

@@ -90,6 +90,8 @@ class DeleteButtonTest(unittest.TestCase):
         win.current_ent = mock.Mock(call_str=current) if current else None
         win._getTabStr = lambda key: key + ' {}'
         win._del_selected = lambda: gudb.UserDB._del_selected(win)
+        win._send_delete = lambda calls: gudb.UserDB._send_delete(win, calls)     # R81: the answer is followed
+        win._tree_rows = lambda: list(selected)
         return win
 
     def test_several_selected_one_question(self):

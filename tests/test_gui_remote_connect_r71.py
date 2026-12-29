@@ -539,41 +539,7 @@ class TestLink(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
-class TestStatusBarEntry(unittest.TestCase):
-    """ ConnStatusBar.show_remote: a short entry at the front of the tail, packed only over the network """
-
-    def setUp(self):
-        from gui.guiMain.frames import guiMain_ConnStatusFrame as M
-        from tests.test_gui_main_status_bars import _Gui
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as ex:
-            self.skipTest(f'no Tk: {ex}')
-        self.addCleanup(self.root.destroy)
-        self.bar = M.ConnStatusBar(_Gui(self.root), self.root)
-        self.bar.pack(fill='x')
-        self.root.update()
-
-    def test_hidden_until_shown_then_first_and_clickable(self):
-        self.assertFalse(self.bar._remote_f.winfo_manager())
-        clicks = []
-        self.bar.show_remote('⇄ MD2ABC admin', 'tip', on_click=lambda: clicks.append(1))
-        self.root.update()
-        self.assertIs(self.bar._tail.pack_slaves()[0], self.bar._remote_f)
-        self.assertEqual(self.bar.remote_label.cget('text'), '⇄ MD2ABC admin')
-        normal_bg = self.bar.remote_label.cget('bg')
-        self.bar.remote_label.event_generate('<Button-1>')
-        self.assertEqual(clicks, [1])
-        self.bar.show_remote('⚠ disconnected - read only', 'tip', alarm=True)
-        self.assertEqual(self.bar.remote_label.cget('bg'), 'firebrick')
-        self.assertNotEqual(normal_bg, 'firebrick')
-        self.assertEqual(self.bar._tail.pack_slaves().count(self.bar._remote_f), 1)
-        self.bar.show_remote('')
-        self.assertFalse(self.bar._remote_f.winfo_manager())
-        self.bar.remote_label.event_generate('<Button-1>')     # no handler left: nothing happens
-        self.assertEqual(clicks, [1])
-
+# ConnStatusBar.show_remote moved into the icon bar (GUI-286): tests/test_gui_rgui_iconbar_gui286.py TestRemoteEntry
 
 
 class TestRemoteBoot(unittest.TestCase):
@@ -636,10 +602,10 @@ class TestRemoteBoot(unittest.TestCase):
         from gui.guiMain.core_boot import CoreBoot
         from gui.remote_connect.remote_link import link_window
         bar, win = FakeBar(), FakeWin()
-        self.assertIsNone(link_window(SimpleNamespace(core_boot=CoreBoot(None), ConnStatusBar=bar, main_win=win)))
+        self.assertIsNone(link_window(SimpleNamespace(core_boot=CoreBoot(None), Alarm_Frame=bar, main_win=win)))
         self.assertEqual(bar.shown, [])
         with patch('gui.remote_connect.connect_model.ProfileStore.load', return_value=False):
-            link = link_window(SimpleNamespace(core_boot=self.boot, ConnStatusBar=bar, main_win=win))
+            link = link_window(SimpleNamespace(core_boot=self.boot, Alarm_Frame=bar, main_win=win))
         self.assertIs(link.session, self.session)
         self.assertEqual(bar.shown[-1][1], False)
         self.client.emit(state='lost', why='connection_closed')

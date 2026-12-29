@@ -1,18 +1,20 @@
 # PoPT CLI help (fern_gui, pl) - lines <= 79 chars, see data/help/README.txt
 @short Zdalne GUI: interfejs PoPT z innego komputera
 @see WEB, SYSWEB
-Zdalne GUI obsługuje stację z innego komputera. Dostęp jest domyślnie
-wyłączony (Ustawienia › Usługi › Zdalne GUI, bez GUI: PoPT.py --web gui on).
-Domyślnie nasłuchuje tylko na tym komputerze (127.0.0.1, port 10083); inny
-adres z certyfikatem i kluczem TLS albo bez TLS w sieci domowej: wtedy
-wchodzą tylko adresy prywatne (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10,
-fc00::/7), hasło i cała treść idą przez sieć otwartym tekstem, a sekretów
-(haseł, tokenów) zdalne GUI nie pokazuje. Używać tylko w zaufanej sieci;
-nadać zdalnemu GUI własne hasło. Strona ustawień ostrzega wtedy na czerwono.
-Bez przekierowania portu, proxy ani tunelu na ten port: połączenie z internetu
-wygląda wtedy na prywatne. Dla dostępu z zewnątrz włączyć TLS. Sieć domowa
-tylko z globalnym IPv6 (2001:…) nie wejdzie bez TLS: łączyć przez IPv4 lub
-adresy fd….
+Zdalne GUI obsługuje stację z innego komputera. Dostęp jest domyślnie wyłączony
+(Ustawienia › Usługi › Zdalne GUI, bez GUI: PoPT.py --web gui on). Domyślnie
+nasłuchuje tylko na tym komputerze (127.0.0.1, port 10083); inny adres
+najlepiej z certyfikatem i kluczem TLS. Bez TLS dostęp startuje też na innym
+adresie, z ostrzeżeniem: hasło i cała treść idą przez sieć otwartym tekstem,
+także z adresów publicznych i do nich; kto podsłuchuje, może je czytać i
+zmieniać. Sekretów (haseł, tokenów) zdalne GUI wtedy nie pokazuje, każde
+logowanie z adresu publicznego jest w audycie, a zdalne GUI pyta, zanim połączy
+się bez TLS z adresem publicznym („Zapamiętaj dla tego celu” zaznaczać tylko
+świadomie; „Zapomnij” w oknie łączenia to cofa). Używać tylko na chronionej
+drodze (VPN, tunel SSH) lub w zaufanej sieci; nadać zdalnemu GUI własne hasło.
+Strona ustawień ostrzega wtedy na czerwono. Zalecane pozostają TLS, VPN lub
+tunel SSH: zostawić dostęp na 127.0.0.1, ssh -L 10083:127.0.0.1:10083 <stacja>,
+potem łączyć z 127.0.0.1.
 Przełącznik "Sekrety bez TLS" (domyślnie wył., przełączany tylko na tym
 komputerze) i tak pokazuje sekrety, otwartym tekstem przez sieć; każde
 wyświetlenie jest w audycie.
@@ -84,15 +86,16 @@ włącza się ją tylko na komputerze rdzenia (HELP PRP SHELL).
 TEJ stacji, jak wpisuje się go w kliencie jako host, np. popt.home - nie adres
 klienta. Kto może się zalogować, decydują znak i hasło. Wpis bez portu dotyczy
 portu dostępu. Odrzuconą nazwę stacja zapisuje w logu (adresy tylko
-zamaskowane). Klient podaje powód odmowy: nazwa niedozwolona, bez TLS tylko
-sieć domowa, logowanie odrzucone (hasło, konto lub hamulec) albo już za dużo
-zdalnych GUI.
+zamaskowane). Klient podaje powód odmowy: nazwa niedozwolona, bez TLS do adresu
+publicznego tylko po ostrzeżeniu, logowanie odrzucone (hasło, konto lub
+hamulec) albo już za dużo zdalnych GUI.
 @sub START
-Start: lokalnie lub sesja zdalna. Gdy jest zapisane połączenie zdalne,
-PoPT pyta przy starcie z GUI: „Połącz …” (zapisane), „Nowe połączenie …”
-lub „Uruchom lokalnie”. Bez wyboru stacja uruchamia się lokalnie po 20 s
-(do ustawienia, 0 = czeka bez limitu; stacja z autostartem uruchomi się
-wtedy dopiero po kliknięciu). Każdy klawisz lub klik zatrzymuje
+Start: lokalnie lub sesja zdalna. Wybór przy starcie jest fabrycznie
+wyłączony. Gdy jest włączony, PoPT pyta przy każdym starcie z GUI, także bez
+zapisanego połączenia zdalnego: „Połącz …” (zapisane), „Nowe połączenie …”,
+„Uruchom lokalnie” lub „Uruchom bez GUI”. Bez wyboru stacja uruchamia się
+lokalnie po 20 s (do ustawienia, 0 = czeka bez limitu; stacja z autostartem
+uruchomi się wtedy dopiero po kliknięciu). Każdy klawisz lub klik zatrzymuje
 odliczanie. Zamknięcie kończy PoPT, nic nie jest uruchamiane.
 Nigdy nie pyta: bez GUI, jako usługa, przy restarcie, z --start-blocked
 lub z PoPT.py --start-local (zalecane dla autostartu i skrótów). Pole
@@ -107,8 +110,11 @@ Po starcie z --start-blocked także restart uruchamia stację lokalnie i
 zablokowaną; przejście do sesji zdalnej to zgłasza i nie kończy stacji.
 Opcje pisz w całości: samo --start jest niejednoznaczne (--start-blocked,
 --start-local), PoPT kończy się wtedy błędem.
-W głównym oknie stacji symbol ⌨ na pasku ikon pokazuje, czy zalogowane
-jest zdalne GUI: czerwony = co najmniej jedno, szary = żadne. Podpowiedź
-podaje liczbę, port i czy TLS jest włączony; kliknięcie otwiera schemat
-systemu. Gdy zdalne GUI się zaloguje lub wyloguje, w monitorze pojawia się
-wiersz. Samo zdalne GUI nie ma tego symbolu.
+W oknie głównym symbol ⌨ u góry paska ikon pokazuje dostęp zdalnego GUI: szary
+= wyłączony, zielony = włączony, pomarańczowy = zalogowane co najmniej jedno
+zdalne GUI. Podpowiedź podaje liczbę, dla admina także znak, rolę i od kiedy,
+na samej stacji port i TLS; kliknięcie otwiera schemat systemu. Gdy na stacji
+zdalne GUI zaloguje się lub wyloguje, w monitorze pojawia się wiersz. Zdalne
+GUI też pokazuje symbol (liczy samo siebie), a na prawo od niego swoje
+logowanie „⇄ znak rola”: czerwony = rozłączono; kliknięcie łączy z inną stacją
+lub ponownie po rozłączeniu.

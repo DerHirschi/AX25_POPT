@@ -61,8 +61,8 @@ def wanted(args, gui: bool, tool: bool, store, service: bool = False) -> str:
         return 'service'
     if getattr(args, 'remote_start', False):
         return ''
-    if not store.profiles and store.setting('start_pick') != HEADLESS:
-        return 'no stored connection'
+    # KOORDINATION>GUI-2-138 (user 29.12.): switched on it comes always, also without a stored connection (local,
+    # without GUI, new connection); it is off from the factory (connect_model._start_choice_on)
     if not store.setting('start_choice'):
         return 'switched off'
     return ''
@@ -295,6 +295,7 @@ class StartChoice(tk.Toplevel):
         self.touched()
 
     def _show_changed(self):
+        self._show_touched = True
         self._store.set_setting('start_choice', bool(self._show.get()))
 
     # -------------------------------------------------------------- choices
@@ -366,6 +367,10 @@ class StartChoice(tk.Toplevel):
             return
         if self._store.setting('start_pick') != HEADLESS:
             self._store.set_setting('start_pick', HEADLESS)
+        # KOORDINATION>GUI-2-140 (user 29.12.): "without GUI" stores start_choice=True too - the choice comes again
+        # at the next start (off from the factory, GUI-2-138); a box the user switched off here stays off
+        if not getattr(self, '_show_touched', False) and self._store.setting('start_choice') is not True:
+            self._store.set_setting('start_choice', True)
         self._end((HEADLESS, None))
 
     def close(self):
@@ -389,7 +394,7 @@ class StartChoice(tk.Toplevel):
 
 
 class NoGuiDialog(tk.Toplevel):
-    """ PRIO 160: before the start without GUI - the remote GUI addresses with TLS / home network and a copy
+    """ PRIO 160: before the start without GUI - the remote GUI addresses with TLS / in clear text and a copy
         button, or why it would not run, with "switch on for this start" (stored address / 127.0.0.1) and
         "without GUI anyway"; how PoPT ends """
 

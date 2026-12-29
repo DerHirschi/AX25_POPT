@@ -4,11 +4,12 @@ import tkinter as tk
 from collections.abc import Mapping
 from types import SimpleNamespace
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
-from gui.guiMain.service_states import RGUI_POLL_S, rgui_change_msg, rgui_of, rgui_tip
+from gui.guiMain.service_states import RGUI_POLL_S, rgui_change_msg, rgui_level, rgui_of, rgui_tip
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
     web_active, web_problems
 from gui.guiMain.incoming_mode import icon_unknown, tip_key
@@ -23,6 +24,7 @@ DX_FG = '#ffd24d'
 DX_FONT = ('Helvetica', 9, 'bold')
 ACT_FG = '#c8c8c8'                  # N131 M4 c: the sign ⧉ is neutral (no alarm colour): it says, it does not warn
 ACT_FONT = ('Helvetica', 9)
+REMOTE_FG = '#e6e6e6'               # GUI-286: the remote login entry, neutral (red only while disconnected)
 ACT_PLAN_S = 10.0                   # sched.plan asked this often at most, and only while 'auto' is hidden
 
 STATUS_FRM_CFG = {
@@ -244,16 +246,23 @@ STATUS_FRM_CFG = {
                                                   'init_state': False},
                     }
                 },
-                # PRIO 173 (user): a remote GUI is logged in - red; grey without (U+2328, BMP)
+                # PRIO 173 / GUI-287 (user): grey = access off, green = listener on, orange = a remote GUI is
+                # logged in (U+2328, BMP); the same colours as the security icon
                 'rgui': {
                     'icon_size': 13,
                     'state_cfg': {
                         STAT_FRAME_DEF_STAT_KEY: {'symbol': '⌨',
-                                                  'color': '#fa2020',
+                                                  'color': '#18e002',
                                                   'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
                                                   'alarm_reset_behavior': 'restore',
                                                   'invert_blink': False,
                                                   'init_state': False},
+                        'busy': {'symbol': '⌨',
+                                 'color': 'orange',
+                                 'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
+                                 'alarm_reset_behavior': 'restore',
+                                 'invert_blink': False,
+                                 'init_state': False},
                     }
                 },
             }
@@ -288,6 +297,7 @@ class AlarmIconFrame(tk.Frame):
         self._status_frame = StatusFrame(new_frame, status_frame_cfg=STATUS_FRM_CFG)
         self._build_dx(new_frame)
         self._build_activity(new_frame)
+        self._build_remote(new_frame)
         # =============================
         # Bindings
         icon_tab = self._status_frame.icon_tab
@@ -340,6 +350,82 @@ class AlarmIconFrame(tk.Frame):
         self._alar_reset_tasks = ListBuffer()
         # tasker 0,5 Sek
         self._flip05 = False
+
+    # ============================= GUI-286: the remote GUI's login at the right of the bar
+    def _build_remote(self, row):
+        """ GUI-286 (user 29.12.): '⇄ MD2ABC admin' of the remote GUI (gui/remote_connect/remote_link.py) at the
+        right of the bar - it stood in the QSO status bar before. Packed only in a remote GUI (show_remote): the
+        local window keeps its bar as it is. Content, tooltip and click as there, red while disconnected. Too
+        narrow for one row: it takes a second row of the bar instead of being cut """
+        self._remote_row = row
+        self._remote_row2 = tk.Frame(self, bg=DX_BG)
+        self._remote_full, self._remote_click = '', None
+        self.remote_label = tk.Label(self, text='', bg=DX_BG, fg=REMOTE_FG, font=ACT_FONT, cursor='hand2',
+                                     padx=4, pady=0, bd=0)
+        self.remote_label.bind('<Button-1>', self._on_remote_click)
+        Tooltip(self.remote_label, lambda: self._remote_full)
+        self.bind('<Configure>', lambda _e: self._fit_remote(), add='+')
+
+    @property
+    def remote_wrapped(self) -> bool:
+        return self.remote_label.winfo_manager() == 'pack' and \
+            str(self.remote_label.pack_info().get('in')) == str(self._remote_row2)
+
+    def show_remote(self, short: str, full: str = '', alarm: bool = False, on_click=None):
+        """ R71 / GUI-286: the short entry of the remote connection; alarm = disconnected (read only): red, so the
+            window is marked clearly. short '' takes it away (local GUI: never shown) """
+        self._remote_full, self._remote_click = full, on_click
+        label = self.remote_label
+        if not short:
+            if label.winfo_manager():
+                label.pack_forget()
+            self._remote_row2.pack_forget()
+            return
+        fg, bg = ('white', 'firebrick') if alarm else (REMOTE_FG, DX_BG)
+        label.configure(text=short, fg=fg, bg=bg)
+        if not label.winfo_manager():
+            self._pack_remote_in(self._remote_row)
+        self.after_idle(self._fit_remote)           # with the sizes of the new text
+
+    def _pack_remote_in(self, row):
+        """ at the very right of the row (first in its packing order) """
+        label = self.remote_label
+        others = [w for w in row.pack_slaves() if w is not label]
+        opts = dict(before=others[0]) if others else {}
+        label.pack(in_=row, side='right', padx=(6, 2), **opts)
+
+    def _row_need(self, row, extra=None) -> int:
+        need = 0
+        for widget in list(row.pack_slaves()) + ([extra] if extra is not None else []):
+            pad = widget.pack_info().get('padx', 0) if widget.winfo_manager() == 'pack' else (6, 2)
+            pad = sum(int(p) for p in pad) if isinstance(pad, (tuple, list)) else 2 * int(pad or 0)
+            need += widget.winfo_reqwidth() + pad
+        return need
+
+    def _fit_remote(self):
+        """ one row while the entry fits beside the icons, else the second row (and back when it fits again) """
+        label = self.remote_label
+        try:
+            if not label.winfo_manager():
+                return
+            width = self._remote_row.winfo_width()
+            if width <= 1:
+                return                  # not mapped yet: the next <Configure> decides
+            if not self.remote_wrapped:
+                if self._row_need(self._remote_row) > width:
+                    label.pack_forget()
+                    self._remote_row2.pack(fill='x', after=self._remote_row)
+                    self._pack_remote_in(self._remote_row2)
+            elif self._row_need(self._remote_row, extra=label) <= width:
+                label.pack_forget()
+                self._remote_row2.pack_forget()
+                self._pack_remote_in(self._remote_row)
+        except tk.TclError as ex:
+            logger.debug(f'Alarm bar: remote entry: {type(ex).__name__}')
+
+    def _on_remote_click(self, _event=None):
+        if callable(self._remote_click):
+            self._remote_click()
 
     # ============================= N131 M4 c: hidden but active (sign ⧉ with its list)
     def _build_activity(self, parent):
@@ -547,16 +633,18 @@ class AlarmIconFrame(tk.Frame):
         self.show_remote_lock(lock)
         self.rgui_tasker()
 
-    # ============================= PRIO 173: remote GUI logged in (red), over web.status, never waiting
+    # ============================= PRIO 173 / GUI-287: the remote GUI icon, over rgui.status, never waiting
     def _init_rgui(self, icon):
         self._rgui = None               # rgui_of() last shown
         self._rgui_n = None             # the number of the last status line (None: no answer yet)
         self._rgui_ticket = 0
         self._rgui_next = 0.0
-        self._rgui_on = self._rgui_local()
-        if not self._rgui_on:
-            icon.pack_forget()          # the remote GUI: it is itself one of the clients - no icon there
-            return
+        self._rgui_answers = {}         # query -> its last answer (None: refused / not there)
+        self._rgui_wait = set()         # queries of this round still on their way
+        # GUI-287: the remote GUI shows it too (the station counts itself there); only the local window asks
+        # web.status (local only: port and TLS) and says changes in the monitor
+        self._rgui_local_win = self._rgui_local()
+        self._rgui_on = True
         icon.configure(cursor='hand2')
         icon.bind('<Button-1>', lambda _e: self._toplevel_manager.open_window('system_schema'))
         self._tips['rgui'] = Tooltip(icon, self._tr('svc_icon_rgui'))
@@ -568,8 +656,11 @@ class AlarmIconFrame(tk.Frame):
         except Exception:       # the icon must never break the bar
             return True
 
+    def _rgui_queries(self) -> tuple:
+        return ('rgui.status', 'web.status') if self._rgui_local_win else ('rgui.status',)
+
     def rgui_tasker(self, now=None):
-        """ asks web.status when no answer is on its way, at most every RGUI_POLL_S """
+        """ asks rgui.status (and locally web.status) when no answer is on its way, at most every RGUI_POLL_S """
         if not getattr(self, '_rgui_on', False) or self._rgui_ticket:
             return
         now = time.monotonic() if now is None else now
@@ -577,29 +668,45 @@ class AlarmIconFrame(tk.Frame):
             return
         self._rgui_next = now + RGUI_POLL_S
         from gui.guiMain.ui_access import core_query_async
-        self._rgui_ticket = core_query_async(getattr(self, '_main_gui', None), 'web.status', self._rgui_came)
+        gui = getattr(self, '_main_gui', None)
+        self._rgui_wait = set()
+        tickets = []
+        for name in self._rgui_queries():
+            ticket = core_query_async(gui, name, lambda ok, err, val, q=name: self._rgui_came(ok, err, val, q))
+            if ticket:                  # 0: no client / no collector - no answer comes for it
+                self._rgui_wait.add(name)
+                tickets.append(ticket)
+        self._rgui_ticket = tickets[0] if tickets else 0
 
-    def _rgui_came(self, ok, _error, value):
+    def _rgui_came(self, ok, _error, value, query='web.status'):
+        self._rgui_answers[query] = value if ok else None
+        self._rgui_wait.discard(query)
+        if self._rgui_wait:
+            return                      # the other answer of this round still comes: one change, not two
         self._rgui_ticket = 0
-        if not ok:
-            return
+        answers = self._rgui_answers
+        if all(answers.get(q) is None for q in self._rgui_queries()):
+            return                      # nothing readable this round: the icon stays as it is
         try:
             if self.winfo_exists():
-                self.show_rgui(rgui_of(value))
+                self.show_rgui(rgui_of(answers.get('web.status'), answers.get('rgui.status')))
         except tk.TclError:
             pass                        # the bar is gone (shutdown): a late answer finds no icon
 
     def show_rgui(self, rg: dict):
-        """ red while a remote GUI is logged in; tooltip count, port, TLS; a status line when the count changes.
-        Tk calls only when it changed """
+        """ GUI-287: grey off, green listener on, orange someone logged in; tooltip count, who, port, TLS; a
+        status line in the local window when the count changes. Tk calls only when it changed """
         if self._rgui == rg:
             return
         self._rgui = rg
-        n = rg.get('n', 0)
-        self._status_frame.set_icon_state('rgui', bool(n))
+        level = rgui_level(rg)
+        frame = self._status_frame
+        frame.set_icon_state_cfg('rgui', 'busy' if level == 'busy' else STAT_FRAME_DEF_STAT_KEY)
+        frame.set_icon_state('rgui', level != 'off')
         if 'rgui' in self._tips:
             self._tips['rgui'].set_text(rgui_tip(rg, self._tr))
-        msg = rgui_change_msg(self._rgui_n, n, self._tr)
+        n = rg.get('n', 0)
+        msg = rgui_change_msg(self._rgui_n, n, self._tr) if self._rgui_local_win else ''
         self._rgui_n = n
         if msg:
             say = getattr(getattr(self, '_main_gui', None), 'sysMsg_to_monitor', None)

@@ -1166,9 +1166,7 @@ class UserDB(tk.Toplevel):
                          parent_win=self)
             # self.settings_win.lift()
             if msg:
-                self._user_db.call('entry_delete', lambda _ok, _err: self._update_tree(),
-                                   calls=[str(self.current_ent.call_str)])
-                self._clean_ent()
+                self._send_delete([str(self.current_ent.call_str)])
 
     def _del_selected(self):
         if not self._selected:
@@ -1180,9 +1178,46 @@ class UserDB(tk.Toplevel):
         if not msg:
             return
 
-        self._user_db.call('entry_delete', lambda _ok, _err: self._update_tree(),
-                           calls=[str(sel_ent) for sel_ent in self._selected])
-        self._clean_ent()
+        self._send_delete([str(sel_ent) for sel_ent in self._selected])
+
+    def _tree_rows(self) -> list:
+        """ the calls of the list as shown, top to bottom """
+        return [str(self._tree.item(i)['values'][0]) for i in self._tree.get_children()]
+
+    def _send_delete(self, calls: list):
+        """ R81 user find: the list and the form follow the answer - deleted: the rows go, the neighbour (the
+            row after, else the one before) is chosen and shown on both sides; refused (rights, step-up cancelled,
+            remote): a message, nothing taken away. A step-up: core_call_then opens the dialog and sends again """
+        rows = self._tree_rows()
+        gone = set(calls)
+        idx = [i for i, c in enumerate(rows) if c in gone]
+        after = [c for c in rows[idx[-1] + 1:] if c not in gone] if idx else []
+        before = [c for c in rows[:idx[0]] if c not in gone] if idx else []
+        neighbour = after[0] if after else (before[-1] if before else '')
+
+        def done(ok, error=''):
+            if self._quit:
+                return
+            if not ok:
+                logger.warning(f'User DB: delete refused: {error}')
+                WarningMsg(self._getTabStr('user_db'), self._getTabStr('userdb_del_failed').format(error or '?'))
+                self._update_tree()
+                return
+            self._clean_ent()               # the deleted entry is never saved back by the next selection
+            self._update_tree()
+            self._show_in_tree(neighbour)
+        if not self._user_db.call('entry_delete', done, calls=list(calls)):
+            done(False, 'not sent')
+
+    def _show_in_tree(self, call: str):
+        """ chooses call in the list and shows it on the right (nothing when it is not in the list) """
+        iid = next((i for i in self._tree.get_children() if str(self._tree.item(i)['values'][0]) == call), None)
+        self._tree.selection_set(() if iid is None else (iid,))
+        if iid is None:
+            return
+        self._tree.see(iid)
+        self._selected = [call]
+        self._select_entry_fm_key(call)
 
     def _new_btn_cmd(self):
         if not self.NewUser_ent_win:

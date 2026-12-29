@@ -1,19 +1,21 @@
 # PoPT CLI-Hilfe (fern_gui, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Fern-GUI: die PoPT-Oberfläche von einem anderen Rechner aus
 @see WEB, SYSWEB
-Die Fern-GUI bedient die Station von einem anderen Rechner aus. Der Zugang
-ist ab Werk aus (Einstellungen › Dienste › Fern-GUI, ohne GUI: PoPT.py --web
-gui on). Ab Werk hört er nur auf diesem Rechner (127.0.0.1, Port 10083);
-eine andere Adresse mit TLS-Zertifikat und -Schlüssel, oder ohne TLS im
-Heimnetz: Dann kommen nur private Adressen herein (127/8, 10/8, 172.16/12,
-192.168/16, fe80::/10, fc00::/7), Passwort und alle Inhalte gehen im Klartext
-durchs Netz, und Geheimnisse (Passwörter, Token) zeigt die Fern-GUI dann
-nicht. Nur in einem Netz nutzen, dem man vertraut; ein eigenes Passwort nur
-für die Fern-GUI vergeben. Die Einstellungsseite warnt dann rot.
-Keine Portweiterleitung und keinen Proxy oder Tunnel auf diesen Port: sonst
-sieht eine Verbindung aus dem Internet privat aus. Für Zugriff von außen TLS
-einschalten. Ein Heimnetz nur mit globalem IPv6 (2001:…) kommt ohne TLS nicht
-herein: über IPv4 oder fd…-Adressen verbinden.
+Die Fern-GUI bedient die Station von einem anderen Rechner aus. Der Zugang ist
+ab Werk aus (Einstellungen › Dienste › Fern-GUI, ohne GUI: PoPT.py --web gui
+on). Ab Werk hört er nur auf diesem Rechner (127.0.0.1, Port 10083); eine
+andere Adresse am besten mit TLS-Zertifikat und -Schlüssel. Ohne TLS startet
+der Zugang auch auf einer anderen Adresse, mit Warnung: Passwort und alle
+Inhalte gehen im Klartext durchs Netz, auch von und zu öffentlichen Adressen;
+wer mithört, kann sie lesen und ändern. Geheimnisse (Passwörter, Token) zeigt
+die Fern-GUI dann nicht, jede Anmeldung von einer öffentlichen Adresse steht im
+Audit, und die Fern-GUI fragt nach, bevor sie ohne TLS zu einer öffentlichen
+Adresse verbindet („Für dieses Ziel merken“ nur bewusst setzen; „Vergessen“ im
+Verbinden-Dialog nimmt es zurück). Nur auf einem geschützten Weg (VPN,
+SSH-Tunnel) oder in einem Netz nutzen, dem man vertraut; ein eigenes Passwort
+nur für die Fern-GUI vergeben. Die Einstellungsseite warnt dann rot. Empfohlen
+bleiben TLS, VPN oder ein SSH-Tunnel: den Zugang auf 127.0.0.1 lassen,
+ssh -L 10083:127.0.0.1:10083 <Station>, dann mit 127.0.0.1 verbinden.
 Der Schalter „Geheimnisse ohne TLS“ (ab Werk aus, nur an diesem Rechner
 umschaltbar) zeigt die Geheimnisse trotzdem, im Klartext durchs Netz; jede
 Anzeige steht im Audit.
@@ -93,13 +95,14 @@ DIESER Station, so wie man sie im Client als Rechner eingibt, z. B. popt.home -
 nicht die Adresse des Clients. Wer sich anmelden darf, regeln Rufzeichen und
 Passwort. Ein Eintrag ohne Port gilt für den Port des Zugangs. Einen
 abgelehnten Namen schreibt die Station ins Log (Adressen nur verdeckt). Der
-Client nennt den Grund einer Ablehnung: Name nicht erlaubt, ohne TLS nur
-Heimnetz, Anmeldung abgelehnt (Passwort, Konto oder Bremse) oder schon zu viele
-Fern-GUIs.
+Client nennt den Grund einer Ablehnung: Name nicht erlaubt, ohne TLS zu einer
+öffentlichen Adresse nur nach der Warnung, Anmeldung abgelehnt (Passwort, Konto
+oder Bremse) oder schon zu viele Fern-GUIs.
 @sub START
-Start: lokal oder Fernsitzung. Gibt es eine gespeicherte Fernverbindung,
-fragt PoPT beim Start mit GUI: „Verbinden …“ (gespeichert), „Neue
-Verbindung …“ oder „Lokal starten“. Ohne Wahl startet die Station nach
+Start: lokal oder Fernsitzung. Die Startauswahl ist ab Werk aus. Ist sie
+an, fragt PoPT bei jedem Start mit GUI, auch ohne gespeicherte
+Fernverbindung: „Verbinden …“ (gespeichert), „Neue Verbindung …“, „Lokal
+starten“ oder „Ohne GUI starten“. Ohne Wahl startet die Station nach
 20 s lokal (einstellbar, 0 = wartet ohne Zeitlimit; eine Station mit
 Autostart startet dann erst nach einem Klick). Jede Taste oder jeder Klick
 hält den Countdown an. Schließen beendet PoPT, nichts wird gestartet.
@@ -116,8 +119,11 @@ Mit --start-blocked gestartet, startet auch ein Neustart die Station
 lokal und gesperrt; der Wechsel zur Fernsitzung sagt das und beendet die
 Station nicht. Optionen bitte ausschreiben: --start allein ist mehrdeutig
 (--start-blocked, --start-local), PoPT bricht dann mit einem Fehler ab.
-Im Hauptfenster der Station zeigt das Symbol ⌨ oben in der Symbolleiste,
-ob eine Fern-GUI angemeldet ist: rot = mindestens eine, grau = keine. Der
-Tooltip nennt die Anzahl, den Port und ob TLS an ist; ein Klick öffnet das
-System-Schema. Kommt eine Fern-GUI dazu oder geht eine, steht eine Zeile im
-Monitor. In der Fern-GUI selbst gibt es das Symbol nicht.
+Im Hauptfenster zeigt das Symbol ⌨ oben in der Symbolleiste den
+Fern-GUI-Zugang: grau = aus, grün = an, orange = mindestens eine Fern-GUI
+angemeldet. Der Tooltip nennt die Anzahl, für einen Admin auch Rufzeichen,
+Rolle und seit wann, an der Station selbst Port und TLS; ein Klick öffnet das
+System-Schema. Kommt an der Station eine Fern-GUI dazu oder geht eine, steht
+eine Zeile im Monitor. Die Fern-GUI zeigt das Symbol auch (sie zählt sich mit),
+rechts daneben ihre Anmeldung „⇄ Rufzeichen Rolle“: rot = getrennt; ein Klick
+verbindet mit einer anderen Station oder nach der Trennung neu.

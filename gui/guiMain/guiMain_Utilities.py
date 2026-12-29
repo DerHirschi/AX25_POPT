@@ -26,6 +26,11 @@ def module_menu_entries(utils) -> list:
                ('priv', 'Priv', lambda: utils._root_cl.do_priv()))
     return [('action', label, fnc) for action, label, fnc in entries if utils.module_shown('menu', action)]
 
+
+# R81: the reason a greyed 'close GUI only' names (PoPT_GUI_Main(gui_only=...)) -> its text
+GUI_ONLY_REASONS = {'no_console': 'gui_only_off_no_console', 'no_prompt': 'gui_only_off_no_prompt'}
+
+
 class GuiUtilities:
     def __init__(self, gui_root_cl):
         self._root_cl       = gui_root_cl
@@ -196,6 +201,9 @@ class GuiUtilities:
                     key, action = item[0], item[1]
                     if not mb.available(action):
                         continue
+                    if action == mb.GUI_ONLY:
+                        self._add_gui_only_entry(menu, actions[action])
+                        continue
                     if action in mb.CHECK_ACTIONS:
                         menu.add_checkbutton(label=mb.label(key, self._getTabStr), command=actions[action],
                                              variable=self._check_var(action))
@@ -221,6 +229,18 @@ class GuiUtilities:
         view_mode = getattr(self._root_cl, 'view_mode', None)
         if old is not None and view_mode is not None and not view_mode.menubar_var.get():
             self._main_win.config(menu='')      # the menu bar was off: the new one stays off
+
+    # ------------------------------------------------------------------ R81: close the GUI only
+    def _add_gui_only_entry(self, menu, command):
+        """ PLAN-HEADLESS>GUI-18: 'ok' active; else greyed, the reason in the label (a disabled menu entry shows
+        no tooltip on every system) - also without a value (a start without the console loop: nothing to come back
+        to). Missing in a remote GUI: menubar_model.LOCAL_WINDOW_ONLY """
+        value = getattr(self._root_cl, 'gui_only', None)
+        if value == 'ok':
+            menu.add_command(label=self._getTabStr('gui_only_quit'), command=command)
+            return
+        key = GUI_ONLY_REASONS.get(value if isinstance(value, str) else '', 'gui_only_off_no_console')
+        menu.add_command(label=self._getTabStr(key), command=command, state='disabled')
 
     # ------------------------------------------------------------------ R43 (CORE>GUI-19): restart PoPT
     def _core_can_restart(self) -> bool:
@@ -376,6 +396,7 @@ class GuiUtilities:
             'port_block_reject_all': lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_block_reject_all']),
             'quit':                  self._root_cl.quit_popt,
             mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
+            mb.GUI_ONLY:             self._root_cl.close_gui_only,              # R81 PLAN-HEADLESS>GUI-18
             'uds_partners':          self._open_uds_partners,                   # R65 DEV-UserDB, admin only
             'remote_connect':        self._open_remote_gui,                     # R71 GUI-437: PoPT --remote
             mb.REMOTE_SWITCH:        self._remote_switch,                       # N200

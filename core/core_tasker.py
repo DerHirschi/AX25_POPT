@@ -27,6 +27,8 @@ class PoPTCoreTasker:
     _overloaded = False
     _rounds = 0             # rounds run since the start (the first one does the first-time init of its tasks)
     _slowest = (0.0, '')    # (seconds, name) of the slowest task of the current round
+    _own_halt = None        # R81 (start_own / stop_own), made in __init__
+    _own_gone = False
 
     def __init__(self, popt_handler, gui_app=True):
         logger.info("Core-Tasker: Init")
@@ -43,6 +45,12 @@ class PoPTCoreTasker:
         self._is_running       = lambda : popt_handler.is_running
         """"""
         self._tasker_th: threading.Thread or None = None  # Non GUI Main Thread
+        # R81 'close the GUI only' (PLAN-HEADLESS>CORE-42): the beat goes to an own thread and back (start_own,
+        # stop_own). The halt ends only that thread; is_running stays. _own_lock decides it against the thread's
+        # own end: a stop_own that times out never leaves the core without a beat
+        self._own_halt = threading.Event()
+        self._own_lock = threading.Lock()
+        self._own_fast = None             # ui_jobs.on_fast before start_own (restored by stop_own)
         """"""
         self._task_timer_05sec  = time.monotonic() + 0.5
         self._task_timer_1sec   = time.monotonic() + 1
@@ -90,15 +98,99 @@ class PoPTCoreTasker:
 
     def _tasker(self):
         while self._is_running():
+            if self._own_halted():
+                return
             try:
                 self.popt_core_task()
             except Exception as ex:
                 # without GUI this thread is the core's main loop: never let it die on one task
                 log_throttled(logger, logging.ERROR, 'core_tasker_round_exc',
                               f"Core-Tasker: round failed: {ex!r}", exc_info=True)
-            if not self._is_running():
+            if not self._is_running() or self._own_halted():
                 return
             self._pause(ROUND_PAUSE_S)
+
+    def _own_halted_soon(self) -> bool:
+        halt = self._own_halt
+        return halt is not None and halt.is_set()
+
+    def _own_halted(self) -> bool:
+        """ the own thread asks whether it ends now (stop_own); decided under _own_lock - once it said True, it
+        ends and stop_own knows it """
+        halt = self._own_halt
+        if halt is None or not halt.is_set():
+            return False
+        with self._own_lock:
+            if not halt.is_set():
+                return False
+            self._own_gone = True
+            return True
+
+    # ===================================
+    # R81: the beat without the GUI and back (PLAN-HEADLESS>CORE-42, 'close the GUI only')
+    def own_running(self) -> bool:
+        th = self._tasker_th
+        return th is not None and th.is_alive()
+
+    def start_own(self) -> bool:
+        """ the GUI loop ended (the window is gone, the core runs on): the rounds go on in an own thread, as
+        without GUI (fast UI jobs wake it). Idempotent: a running own thread stays. True: it runs """
+        if not self._is_running():
+            return False
+        with self._own_lock:
+            if self.own_running():
+                return True
+            self._own_halt.clear()
+            self._own_gone = False
+            jobs = getattr(self._popt_handler, 'ui_jobs', None)
+            if jobs is not None and hasattr(jobs, 'on_fast'):
+                self._own_fast = jobs.on_fast
+                jobs.on_fast = self.wake_ui
+            th = threading.Thread(target=self._tasker, name='core_tasker')
+            self._tasker_th = th
+            self._popt_handler.ui_tasker_thread = th     # job queries know their thread before the first round
+            th.start()
+        logger.info('Core-Tasker: the core beats in its own thread (GUI closed)')
+        return True
+
+    def stop_own(self, timeout=5.0) -> bool:
+        """ the GUI comes back: the own thread ends after its round, the rounds are the calling (Tk) thread's
+        again. True: no own thread runs (also when none ran). False: its round did not end within timeout - it
+        goes on beating, the caller does not build the GUI (never two beats at once) """
+        th = self._tasker_th
+        if th is None or not th.is_alive():
+            self._took_back(None)
+            return True
+        if th is threading.current_thread():
+            return False
+        self._own_halt.set()
+        self._ui_wake.set()                 # out of its pause now
+        th.join(timeout=timeout)
+        if th.is_alive():
+            with self._own_lock:
+                if not getattr(self, '_own_gone', False):
+                    self._own_halt.clear()  # not decided yet: it beats on
+                    logger.warning(f'Core-Tasker: own thread still in its round after {timeout} s - '
+                                   f'the GUI is not started now')
+                    return False
+            th.join(timeout=timeout)        # it decided to end: only the last lines are left
+            if th.is_alive():
+                return False
+        self._took_back(th)
+        return True
+
+    def _took_back(self, th):
+        with self._own_lock:
+            if th is not None and self._tasker_th is th:
+                self._tasker_th = None
+            self._own_halt.clear()
+            jobs = getattr(self._popt_handler, 'ui_jobs', None)
+            if th is not None and jobs is not None and hasattr(jobs, 'on_fast'):
+                jobs.on_fast = self._own_fast
+            self._own_fast = None
+        if th is not None:
+            self._popt_handler.ui_tasker_thread = threading.current_thread()
+            logger.info('Core-Tasker: the GUI beats the core again')
 
     def _pause(self, pause_s):
         """ TB-FG-3: the pause between two rounds. A wake-up (wake_ui) runs only ui_task at once (events,
@@ -114,7 +206,7 @@ class PoPTCoreTasker:
             if not self._ui_wake.wait(left):
                 return
             self._ui_wake.clear()       # before the run: a job queued while it runs wakes it again
-            if not self._is_running():
+            if not self._is_running() or self._own_halted_soon():
                 return
             if wakes >= UI_WAKES_PER_PAUSE:
                 time.sleep(max(0.0, end - time.monotonic()))

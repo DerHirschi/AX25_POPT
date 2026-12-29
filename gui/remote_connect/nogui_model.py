@@ -138,13 +138,17 @@ def addresses(host: str, port: int, interfaces=None) -> list:
 
 
 def reach(info) -> str:
-    """ who can connect: 'loopback' (this computer only), 'tls', 'plain' (N199: home network only, no TLS) """
+    """ who can connect: 'loopback' (this computer only), 'tls', 'plain' (N199: no TLS, clear text; WEB-68: public
+    addresses too, with a warning) """
     if is_loopback(info.get('host')):
         return 'loopback'
     return 'tls' if info.get('tls') else 'plain'
 
 
-REACH_LOG = {'loopback': 'this computer only', 'tls': 'TLS', 'plain': 'without TLS, home network only'}
+# KOORDINATION>GUI-2-137 / WEB-68 (user 29.12.): without TLS public addresses get in too (asked, warned, audited) -
+# not 'home network only' any more (as the console warning, README and help)
+REACH_LOG = {'loopback': 'this computer only', 'tls': 'TLS',
+             'plain': 'without TLS: clear text, public addresses with a warning'}
 
 
 def log_line(info, interfaces=None) -> str:

@@ -236,13 +236,17 @@ _DE_EN = {
     'svc_icon_web': ('Webserver (grün = läuft) – Klick: Web-Einstellungen',
                      'Web server (green = running) – click: web settings'),
     # PRIO 173: the remote GUI icon of the main window
-    'svc_icon_rgui': ('Fern-GUI (rot = verbunden) – Klick: Systemschema',
-                      'Remote GUI (red = connected) – click: system schema'),
+    'svc_icon_rgui': (
+        'Fern-GUI (grau = Zugang aus, grün = an, orange = verbunden) – Klick: Systemschema',
+        'Remote GUI (grey = access off, green = on, orange = connected) – click: system schema'),
     'svc_icon_rgui_clients': ('Verbunden: {}', 'Connected: {}'),
     'svc_icon_rgui_port': ('Port {} · TLS {}', 'Port {} · TLS {}'),
     'svc_icon_rgui_yes': ('ja', 'yes'),
     'svc_icon_rgui_no': ('nein', 'no'),
     'svc_icon_rgui_off': ('Zugang aus', 'Access off'),
+    'svc_icon_rgui_since': (
+        'seit {}',
+        'since {}'),
     'svc_rgui_msg_more': ('*** Fern-GUI verbunden – jetzt {}', '*** Remote GUI connected – now {}'),
     'svc_rgui_msg_less': ('*** Fern-GUI getrennt – jetzt {}', '*** Remote GUI disconnected – now {}'),
     'svc_icon_notices': ('Offene Meldungen: {} (orange = Hinweis, rot = Alarm)',
@@ -666,6 +670,24 @@ _DE_EN = {
     'rgui_f_err_addr': (
         'Fehleradressen',
         'Addresses in error texts'),
+    # R81 'close GUI only' (PLAN-HEADLESS>GUI-18): menu entry, greyed with its reason, the question
+    'gui_only_quit': (
+        'Nur GUI beenden',
+        'Close GUI only'),
+    'gui_only_off_no_console': (
+        'Nur GUI beenden (keine Konsole)',
+        'Close GUI only (no console)'),
+    'gui_only_off_no_prompt': (
+        'Nur GUI beenden (--no-prompt)',
+        'Close GUI only (--no-prompt)'),
+    'gui_only_ask_title': (
+        'Nur GUI beenden',
+        'Close GUI only'),
+    'gui_only_ask_text': (
+        'Das Fenster schließt, PoPT läuft weiter: Ports, Verbindungen, BBS und Baken bleiben aktiv.\n\nIn der '
+        'Konsole lässt sich die GUI wieder starten oder PoPT beenden.',
+        'The window closes, PoPT keeps running: ports, connections, BBS and beacons stay active.\n\nIn the console '
+        'you can start the GUI again or end PoPT.'),
     'rgui_tip_err_addr': (
         'An (ab Werk): IP-Adressen und Hostnamen in Fehlermeldungen der Fern-GUI im Klartext, auch ohne TLS. '
         'Aus: dort ***. Passwörter und Schlüssel bleiben immer verdeckt. Fern änderbar nur mit '
@@ -2866,15 +2888,18 @@ _TR_MON = {
                          'Открытые сообщения: {} (оранжевый = замечание, красный = тревога)',
                          'Відкриті повідомлення: {} (помаранчевий = зауваження, червоний = тривога)',
                          'Avisos abiertos: {} (naranja = aviso, rojo = alarma)'),
-    'svc_icon_rgui': ('GUI op afstand (rood = verbonden) – klik: systeemschema',
-                      'GUI distante (rouge = connectée) – clic : schéma du système',
-                      'Vzdálené GUI (červená = připojeno) – klik: schéma systému',
-                      'Zdalne GUI (czerwony = połączono) – klik: schemat systemu',
-                      'GUI remota (vermelho = ligada) – clique: esquema do sistema',
-                      'GUI remota (rosso = connessa) – clic: schema del sistema',
-                      'Удалённый GUI (красный = подключён) – клик: схема системы',
-                      'Віддалений GUI (червоний = підключено) – клік: схема системи',
-                      'GUI remota (rojo = conectada) – clic: esquema del sistema'),
+    'svc_icon_rgui': (
+        'GUI op afstand (grijs = toegang uit, groen = aan, oranje = verbonden) – klik: systeemschema',
+        'GUI distante (gris = accès coupé, vert = actif, orange = connectée) – clic : schéma du système',
+        'Vzdálené GUI (šedá = přístup vypnut, zelená = zapnuto, oranžová = připojeno) – klik: schéma systému',
+        'Zdalne GUI (szary = dostęp wyłączony, zielony = włączony, pomarańczowy = połączono) – klik: schemat '
+        'systemu',
+        'GUI remota (cinzento = acesso desligado, verde = ligado, laranja = ligada) – clique: esquema do sistema',
+        'GUI remota (grigio = accesso spento, verde = attivo, arancione = connessa) – clic: schema del sistema',
+        'Удалённый GUI (серый = доступ выключен, зелёный = включён, оранжевый = подключён) – клик: схема системы',
+        'Віддалений GUI (сірий = доступ вимкнено, зелений = увімкнено, помаранчевий = підключено) – клік: схема '
+        'системи',
+        'GUI remota (gris = acceso apagado, verde = activo, naranja = conectada) – clic: esquema del sistema'),
     'svc_icon_rgui_clients': ('Verbonden: {}', 'Connectés : {}', 'Připojeno: {}', 'Połączono: {}', 'Ligados: {}',
                               'Connessi: {}', 'Подключено: {}', 'Підключено: {}', 'Conectados: {}'),
     'svc_icon_rgui_port': ('Poort {} · TLS {}', 'Port {} · TLS {}', 'Port {} · TLS {}', 'Port {} · TLS {}',
@@ -2884,6 +2909,16 @@ _TR_MON = {
     'svc_icon_rgui_no': ('nee', 'non', 'ne', 'nie', 'não', 'no', 'нет', 'ні', 'no'),
     'svc_icon_rgui_off': ('Toegang uit', 'Accès coupé', 'Přístup vypnut', 'Dostęp wyłączony', 'Acesso desligado',
                           'Accesso spento', 'Доступ выключен', 'Доступ вимкнено', 'Acceso apagado'),
+    'svc_icon_rgui_since': (
+        'sinds {}',
+        'depuis {}',
+        'od {}',
+        'od {}',
+        'desde {}',
+        'da {}',
+        'с {}',
+        'з {}',
+        'desde {}'),
     'svc_rgui_msg_more': ('*** GUI op afstand verbonden – nu {}', '*** GUI distante connectée – maintenant {}',
                           '*** Vzdálené GUI připojeno – nyní {}', '*** Zdalne GUI połączone – teraz {}',
                           '*** GUI remota ligada – agora {}', '*** GUI remota connessa – ora {}',
@@ -3366,6 +3401,66 @@ _TR_MON = {
         'Адреса в ошибках',
         'Адреси в помилках',
         'Direcciones en errores'),
+    # R81 'close GUI only' (PLAN-HEADLESS>GUI-18)
+    'gui_only_quit': (
+        'Alleen GUI sluiten',
+        "Fermer l'interface seule",
+        'Zavřít jen GUI',
+        'Zamknij tylko GUI',
+        'Fechar só a GUI',
+        'Chiudi solo la GUI',
+        'Закрыть только GUI',
+        'Закрити лише GUI',
+        'Cerrar solo la GUI'),
+    'gui_only_off_no_console': (
+        'Alleen GUI sluiten (geen console)',
+        "Fermer l'interface seule (pas de console)",
+        'Zavřít jen GUI (bez konzole)',
+        'Zamknij tylko GUI (brak konsoli)',
+        'Fechar só a GUI (sem consola)',
+        'Chiudi solo la GUI (nessuna console)',
+        'Закрыть только GUI (нет консоли)',
+        'Закрити лише GUI (немає консолі)',
+        'Cerrar solo la GUI (sin consola)'),
+    'gui_only_off_no_prompt': (
+        'Alleen GUI sluiten (--no-prompt)',
+        "Fermer l'interface seule (--no-prompt)",
+        'Zavřít jen GUI (--no-prompt)',
+        'Zamknij tylko GUI (--no-prompt)',
+        'Fechar só a GUI (--no-prompt)',
+        'Chiudi solo la GUI (--no-prompt)',
+        'Закрыть только GUI (--no-prompt)',
+        'Закрити лише GUI (--no-prompt)',
+        'Cerrar solo la GUI (--no-prompt)'),
+    'gui_only_ask_title': (
+        'Alleen GUI sluiten',
+        "Fermer l'interface seule",
+        'Zavřít jen GUI',
+        'Zamknij tylko GUI',
+        'Fechar só a GUI',
+        'Chiudi solo la GUI',
+        'Закрыть только GUI',
+        'Закрити лише GUI',
+        'Cerrar solo la GUI'),
+    'gui_only_ask_text': (
+        'Het venster sluit, PoPT blijft draaien: poorten, verbindingen, BBS en bakens blijven actief.\n\nIn de '
+        'console kunt u de GUI opnieuw starten of PoPT beëindigen.',
+        'La fenêtre se ferme, PoPT continue : ports, connexions, BBS et balises restent actifs.\n\nDans la console, '
+        "vous pouvez relancer l'interface ou arrêter PoPT.",
+        'Okno se zavře, PoPT běží dál: porty, spojení, BBS a majáky zůstávají aktivní.\n\nV konzoli můžete GUI '
+        'znovu spustit nebo PoPT ukončit.',
+        'Okno się zamknie, PoPT działa dalej: porty, połączenia, BBS i beacony pozostają aktywne.\n\nW konsoli '
+        'można ponownie uruchomić GUI lub zakończyć PoPT.',
+        'A janela fecha, o PoPT continua: portas, ligações, BBS e beacons ficam ativos.\n\nNa consola pode iniciar '
+        'a GUI de novo ou terminar o PoPT.',
+        'La finestra si chiude, PoPT continua: porte, connessioni, BBS e beacon restano attivi.\n\nNella console '
+        'puoi riavviare la GUI o chiudere PoPT.',
+        'Окно закроется, PoPT продолжит работу: порты, соединения, BBS и маяки остаются активными.\n\nВ консоли '
+        'можно снова запустить GUI или завершить PoPT.',
+        'Вікно закриється, PoPT працює далі: порти, з’єднання, BBS і маяки залишаються активними.\n\nУ консолі '
+        'можна знову запустити GUI або завершити PoPT.',
+        'La ventana se cierra, PoPT sigue funcionando: puertos, conexiones, BBS y balizas siguen activos.\n\nEn la '
+        'consola puede iniciar la GUI de nuevo o terminar PoPT.'),
     'rgui_tip_err_addr': (
         'Aan (standaard): IP-adressen en hostnamen in foutmeldingen van de remote GUI leesbaar, ook zonder TLS. '
         'Uit: daar ***. Wachtwoorden en sleutels blijven altijd verborgen. Op afstand alleen te wijzigen met '

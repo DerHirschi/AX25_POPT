@@ -60,10 +60,25 @@ class StoreCase(unittest.TestCase):
 
 
 class TestWanted(StoreCase):
-    def test_shown_with_a_profile_only(self):
-        self.assertEqual(sc.wanted(args(), True, False, self.store), 'no stored connection')
+    def test_off_from_the_factory_on_always(self):
+        """ KOORDINATION>GUI-2-138 (user 29.12.): off from the factory (before N200 F3: on); switched on it comes
+        always, also without a stored connection (before: 'no stored connection') """
+        self.assertEqual(sc.wanted(args(), True, False, self.store), 'switched off')
         self.with_profile()
-        self.assertEqual(sc.wanted(args(), True, False, self.store), '')
+        self.assertEqual(sc.wanted(args(), True, False, self.store), 'switched off')    # a profile alone: still off
+        self.store.remove(next(iter(self.store.profiles)))
+        self.store.set_setting('start_choice', True)
+        self.assertEqual(dict(self.store.profiles), {})
+        self.assertEqual(sc.wanted(args(), True, False, self.store), '')                # no profile: shown
+
+    def test_counter_check_switches_still_first(self):
+        """ the command line and the service stay first, also when it is switched on """
+        self.store.set_setting('start_choice', True)
+        for a, service, why in ((args(remote=True), False, '--remote'), (args(start_local=True), False,
+                                '--start-local'), (args(start_blocked=True), False, '--start-blocked'),
+                                (args(), True, 'service')):
+            with self.subTest(why=why):
+                self.assertEqual(sc.wanted(a, True, False, self.store, service=service), why)
 
     def test_every_condition_keeps_it_away(self):
         self.with_profile()
@@ -91,12 +106,23 @@ class TestWanted(StoreCase):
 
 class TestSettings(StoreCase):
     def test_defaults_and_broken_values(self):
-        self.assertTrue(self.store.setting('start_choice'))
+        self.assertFalse(self.store.setting('start_choice'))       # GUI-2-138: off from the factory
         self.assertEqual(self.store.setting('start_countdown_s'), 20)
         with open(self.path, 'w', encoding='utf-8') as f:
             json.dump({'profiles': {}, 'settings': {'start_choice': 'no', 'start_countdown_s': 'x'}}, f)
         self.assertTrue(self.store.load())
+        self.assertFalse(self.store.setting('start_choice'))       # GUI-2-138: a broken value is off (was on)
+        for raw in ('yes', 1, 'true', None, [], {}):
+            self.assertFalse(cm._start_choice_on(raw), raw)
+        self.assertTrue(cm._start_choice_on(True))
+
+    def test_stored_on_stays_on(self):
+        """ GUI-2-138 point 3: a value the user stored stays as set """
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump({'profiles': {}, 'settings': {'start_choice': True}}, f)
+        self.assertTrue(self.store.load())
         self.assertTrue(self.store.setting('start_choice'))
+        self.assertEqual(sc.wanted(args(), True, False, self.store), '')
         self.assertEqual(self.store.setting('start_countdown_s'), 20)
         for raw, want in ((0, 0), (-5, 0), (5, 5), (10 ** 6, cm.START_COUNTDOWN_MAX_S), (True, 20)):
             self.assertEqual(cm._countdown_s(raw), want, raw)
@@ -223,6 +249,13 @@ class TestRestartArguments(unittest.TestCase):
 class TestMain(StoreCase):
     """ the choice comes before the instance lock and the core; headless and tools never see it """
 
+    def with_profile(self):
+        """ GUI-2-138: these tests run the start with the choice switched on (off from the factory) """
+        store = super().with_profile()
+        store.set_setting('start_choice', True)
+        store.save()
+        return store
+
     def main(self, argv, picked, gui=True):
         lock = MagicMock()
         lock.return_value.acquire.return_value = True
@@ -270,6 +303,12 @@ class TestMain(StoreCase):
                 choice.assert_not_called()
                 locked.assert_called_once()
         self.store.remove(cm.key_of(PROF['host'], PROF['port']))
+        self.store.save()
+        # GUI-2-138: switched on it asks without a profile too (before: 'no stored connection', never asked)
+        _rc, _lock, locked, choice, _remote = self.main([], (sc.LOCAL, None))
+        choice.assert_called_once()
+        locked.assert_called_once()
+        self.store.set_setting('start_choice', False)       # counter-check: switched off, never asked
         self.store.save()
         _rc, _lock, locked, choice, _remote = self.main([], None)
         choice.assert_not_called()
@@ -572,12 +611,13 @@ class TestMenu(TkCase):
     def test_check_entry_writes_remote_gui_json(self):
         u = self.utils()
         var = u._check_var(mb.START_SHOW)
-        self.assertTrue(var.get())
-        var.set(False)
+        self.assertFalse(var.get())             # GUI-2-138: off from the factory
         real = cm.ProfileStore
-        with patch.object(cm, 'ProfileStore', lambda path='': real(path or self.path)):
-            u._start_show_toggled()
-        self.assertFalse(json.load(open(self.path, encoding='utf-8'))['settings']['start_choice'])
+        for want in (True, False):              # switched on in the menu, then off again
+            var.set(want)
+            with patch.object(cm, 'ProfileStore', lambda path='': real(path or self.path)):
+                u._start_show_toggled()
+            self.assertIs(json.load(open(self.path, encoding='utf-8'))['settings']['start_choice'], want)
 
 
 class TestHelp(unittest.TestCase):

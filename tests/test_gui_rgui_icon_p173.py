@@ -1,8 +1,9 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
-"""PRIO 173 (user 29.12.): the main window shows in its icon bar when a remote GUI is logged in - its own icon,
-grey without, red with at least one; tooltip with the number, port and TLS; a monitor line when the number
-changes. Data as the box REMOTE GUI of the system schema (web.status -> area 'gui', sessions), over query_async,
-at most every RGUI_POLL_S, never waiting in the tasker. No icon in the remote GUI itself."""
+"""PRIO 173 (user 29.12.): the main window shows in its icon bar when a remote GUI is logged in - its own icon;
+tooltip with the number, port and TLS; a monitor line when the number changes. Data as the box REMOTE GUI of the
+system schema (web.status -> area 'gui', sessions), over query_async, at most every RGUI_POLL_S, never waiting in
+the tasker. GUI-287 changed the colours (grey off, green on, orange logged in), added rgui.status and the icon in
+the remote GUI: tests/test_gui_rgui_iconbar_gui286.py. Here what PRIO 173 keeps (a core without rgui.status)."""
 import sys
 import unittest
 from types import ModuleType, SimpleNamespace as NS
@@ -24,7 +25,8 @@ def status(n, running=True, tls=True, port=10093):
 
 class TestRguiModel(unittest.TestCase):
     def test_rgui_of(self):
-        self.assertEqual(ss.rgui_of(status(2)), {'known': True, 'running': True, 'n': 2, 'port': 10093, 'tls': True})
+        self.assertEqual(ss.rgui_of(status(2)), {'known': True, 'running': True, 'n': 2, 'port': 10093, 'tls': True,
+                                                 'logins': None})
         self.assertEqual(ss.rgui_of(status(2, running=False))['n'], 0)          # off: no clients counted
         self.assertEqual(ss.rgui_of({'bbs': {}})['running'], False)              # no gui area configured
         self.assertFalse(ss.rgui_of(None)['known'])                              # web service not running
@@ -49,7 +51,8 @@ class TestRguiModel(unittest.TestCase):
     def test_strings_in_all_languages(self):
         from cfg.string_tab_mon import STR_TABLE_MON
         for key in ('svc_icon_rgui', 'svc_icon_rgui_clients', 'svc_icon_rgui_port', 'svc_icon_rgui_yes',
-                    'svc_icon_rgui_no', 'svc_icon_rgui_off', 'svc_rgui_msg_more', 'svc_rgui_msg_less'):
+                    'svc_icon_rgui_no', 'svc_icon_rgui_off', 'svc_rgui_msg_more', 'svc_rgui_msg_less',
+                    'svc_icon_rgui_since'):
             texts = STR_TABLE_MON[key]
             self.assertEqual(len(texts), 11, key)
             self.assertEqual(len(set(texts[2:])) > 1 or key == 'svc_icon_rgui_port', True, key)
@@ -61,9 +64,11 @@ class TestRguiModel(unittest.TestCase):
             with open(os.path.join(root, 'data', 'help', lang, 'topics', 'fern_gui.txt'), encoding='utf-8') as f:
                 text = f.read()
             self.assertIn('⌨', text, lang)
-            par = text.splitlines()[-7:]                                         # the new paragraph at the end
-            self.assertTrue(any('⌨' in line for line in par), lang)
+            lines = text.splitlines()
+            par = lines[next(i for i, line in enumerate(lines) if '⌨' in line):]    # the paragraph at the end
+            self.assertLessEqual(len(par), 10, lang)
             self.assertTrue(all(len(line) <= 79 for line in par), lang)
+            self.assertIn('⇄', ' '.join(par), lang)                              # GUI-286: the login entry
 
 
 class TestRguiIcon(unittest.TestCase):
@@ -73,7 +78,7 @@ class TestRguiIcon(unittest.TestCase):
     def icon(self):
         return self.frame._status_frame.icon_tab['rgui']
 
-    def test_grey_red_grey_tip_and_lines(self):
+    def test_grey_orange_grey_tip_and_lines(self):
         said = []
         self.frame._main_gui.sysMsg_to_monitor = said.append
         icon = self.icon()
@@ -82,8 +87,9 @@ class TestRguiIcon(unittest.TestCase):
         for n in (0, 1, 2, 2, 0):
             self.frame.show_rgui(ss.rgui_of(status(n)))
             shown.append((icon.icon_state, icon.icon.cget('foreground')))
-        self.assertEqual(shown, [(False, '#fa2020'), (True, '#fa2020'), (True, '#fa2020'), (True, '#fa2020'),
-                                 (False, '#fa2020')])
+        # web.status alone (a core without rgui.status): running with nobody green, someone orange
+        self.assertEqual(shown, [(True, '#18e002'), (True, 'orange'), (True, 'orange'), (True, 'orange'),
+                                 (True, '#18e002')])
         self.assertEqual(len(said), 3)                                           # 0->1, 1->2, 2->0
         self.assertIn('2', said[1])
         self.frame.show_rgui(ss.rgui_of(status(1, tls=False)))
@@ -101,9 +107,10 @@ class TestRguiIcon(unittest.TestCase):
 
     def test_over_web_status_async_every_two_seconds(self):
         import core.ui_port.settings_port  # noqa: F401  (registers web.status)
-        svc = NS(status=lambda: status(1))
+        login = NS(call='MD2ABC', role='admin', created=0.0, ended='')       # rgui.status (GUI-287) reads these
+        svc = NS(status=lambda: status(1), listeners={'gui': NS(_api=NS(store=NS(logins=lambda: [login])))})
         mod = ModuleType('web.service')
-        mod.get_web_service = lambda: svc
+        mod.get_web_service, mod.GUI_AREA = (lambda: svc), 'gui'
         asked = []
         real = self.frame._main_gui.ui_client.query_async
 
@@ -120,10 +127,15 @@ class TestRguiIcon(unittest.TestCase):
                 self.frame._main_gui.ui_client.poll()
                 if self.icon().icon_state:
                     break
-            self.assertTrue(self.icon().icon_state)                              # red
+            self.assertTrue(self.icon().icon_state)
             self.frame.rgui_tasker(now=101.0)                                    # within RGUI_POLL_S: not asked
+            for _ in range(20):
+                self.pump()
+                self.frame._main_gui.ui_client.poll()
+                if not self.frame._rgui_ticket:
+                    break
             self.frame.rgui_tasker(now=102.1)
-        self.assertEqual(asked, ['web.status', 'web.status'])
+        self.assertEqual(asked.count('web.status'), 2)
 
     def test_late_answer_after_the_bar_is_gone(self):
         self.frame.destroy()
@@ -132,20 +144,7 @@ class TestRguiIcon(unittest.TestCase):
             self.frame._rgui_came(True, '', status(1))                       # no TclError, nothing shown
         self.assertIsNone(self.frame._rgui)
 
-    def test_no_icon_in_the_remote_gui(self):
-        from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
-        self.frame._main_gui.ui_client.origin = 'net'
-        try:
-            frame = AlarmIconFrame(self.root, self.frame._main_gui)
-        finally:
-            self.frame._main_gui.ui_client.origin = 'local'
-        self.assertEqual(frame._status_frame.icon_tab['rgui'].icon.winfo_manager(), '')
-        frame.show_module_icons([])                                              # N131: module views again
-        self.assertEqual(frame._status_frame.icon_tab['rgui'].icon.winfo_manager(), '')
-        self.frame.show_module_icons(['web'])                                    # local: a mandatory module
-        self.assertEqual(self.icon().icon.winfo_manager(), 'pack')
-        frame.rgui_tasker(now=1000.0)
-        self.assertEqual(frame._rgui_ticket, 0)                                  # never asks there
+    # the remote GUI shows the icon since GUI-287: test_gui_rgui_iconbar_gui286.TestIcon
 
 
 if __name__ == '__main__':

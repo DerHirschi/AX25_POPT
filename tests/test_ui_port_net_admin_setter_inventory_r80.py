@@ -24,7 +24,7 @@ from core.ui_port.commands import COMMANDS
 
 # the ratchet: the number of KNOWN_GAPS may only go down - 23 on 42c1130ba (CORE>TESTWACHE-15), 1 on 21be96b67
 # (CORE>TESTWACHE-17); lower it with Core
-KNOWN_GAPS_MAX = 1
+KNOWN_GAPS_MAX = 0
 DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'doc', 'fern_gui_setter_inventar.md')
 CANDIDATE = bool(os.environ.get('POPT_FUNK_R80_CANDIDATE'))
 

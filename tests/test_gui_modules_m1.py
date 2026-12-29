@@ -34,7 +34,16 @@ def dump(menubar):
     return out
 
 
-def expected_all(tr):
+def gui_only_label(tr, gui_only):
+    """ R81 'close GUI only': its text depends on the start (a console or not, PoPT_GUI_Main(gui_only=...)) - greyed
+    with the reason in the label; the comparison takes the state the menu was built with """
+    from gui.guiMain.guiMain_Utilities import GUI_ONLY_REASONS
+    if gui_only == 'ok':
+        return tr('gui_only_quit')
+    return tr(GUI_ONLY_REASONS.get(gui_only if isinstance(gui_only, str) else '', 'gui_only_off_no_console'))
+
+
+def expected_all(tr, gui_only='ok'):
     """ the tree built straight from MENUBAR, as before N131 (no view mode: no check entries) """
     out = []
     for head, items in mb.MENUBAR:
@@ -46,6 +55,8 @@ def expected_all(tr):
                 continue
             elif not mb.for_window(it[1], False):
                 continue                    # N200: an entry of the remote window only
+            elif it[1] == mb.GUI_ONLY:
+                out.append(('command', gui_only_label(tr, gui_only), it[2] if len(it) > 2 else ''))
             elif it[1] in mb.CHECK_ACTIONS:
                 out.append(('checkbutton', mb.label(it[0], tr), ''))
             elif mb.available(it[1]):
@@ -93,13 +104,13 @@ class _TkBase(unittest.TestCase):
 
 
 class TestMenubarTk(_TkBase):
-    def utils(self):
+    def utils(self, gui_only='ok'):
         from gui.guiMain.guiMain_Utilities import GuiUtilities
         u = object.__new__(GuiUtilities)
         u._main_win = self.root
         u._getTabStr = self.tr
         u._toplevelMng = mock.MagicMock()
-        u._root_cl = mock.MagicMock(view_mode=None)
+        u._root_cl = mock.MagicMock(view_mode=None, gui_only=gui_only)     # R81: not from the TTY of the host
         u._guiChannels = mock.MagicMock()
         return u
 
@@ -107,6 +118,15 @@ class TestMenubarTk(_TkBase):
         u = self.utils()
         u.init_menubar()
         self.assertEqual(dump(u.menubar), expected_all(self.tr))
+
+    def test_all_byte_for_byte_gui_only_greyed(self):
+        """ R81: without a console 'close GUI only' is greyed with its reason - the rest byte for byte """
+        for state in ('no_console', 'no_prompt', None):
+            with self.subTest(gui_only=state):
+                u = self.utils(gui_only=state)
+                u.init_menubar()
+                self.assertEqual(dump(u.menubar), expected_all(self.tr, state))
+                self.assertNotEqual(dump(u.menubar), expected_all(self.tr))             # counter-check
 
     def test_term_and_rebuild_without_restart(self):
         u = self.utils()

@@ -1,6 +1,6 @@
-# Fern-GUI: Setter-Inventar (R80)
+# Fern-GUI: Setter-Inventar (R81)
 
-Stand: R80, SECURITY>CORE-172 MUSS 2 und KOORDINATION>CORE-225. Quelle sind die Listen in `core/ui_port/net_admin.py`; der Wächtertest der Testwache hält beides gleich.
+Stand: R81, SECURITY>CORE-172 MUSS 2 und KOORDINATION>CORE-225. Quelle sind die Listen in `core/ui_port/net_admin.py`; der Wächtertest der Testwache hält beides gleich.
 
 Jeder Command mit Rolle admin und local_only ist für einen Fern-Admin offen (N172). Er steht entweder in einer Regel von net_admin oder in genau einer der drei Listen unten, mit Grund. Ein neuer Command ohne Eintrag macht den Test rot.
 
@@ -143,10 +143,6 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `security.own_call_known_remove` | an exemption of the own call guard removed (stricter) |
 | `stat.texts_save` | station text files (names whitelisted, sizes limited) |
 
-## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 1)
+## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 0)
 
-Kann weiter öffnen ohne Step-up. Die 22 übrigen von 23 sind seit SECURITY>CORE-173 geregelt (Tabelle oben). routing.axip_unlock wartet auf die Nutzerentscheidung.
-
-| Command | Grund |
-|---|---|
-| `routing.axip_unlock` | an AXIP address lock released by hand (Security 29.12.: STEP_UP switch) |
+Keine. Die 22 Lücken sind seit SECURITY>CORE-173 geregelt (Tabelle oben). Seit R81 steht auch `routing.axip_unlock` in STEP_UP und verlangt bei jedem Aufruf Step-up (Nutzerentscheid 29.12., KOORDINATION>CORE-232): Eine von Hand freigegebene AXIP-Adresssperre lässt einen anderen Nachbarn die Adresse übernehmen.

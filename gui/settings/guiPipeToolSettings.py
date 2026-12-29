@@ -425,6 +425,9 @@ class PipeTab:
             self.reinit.frame.grid()
         else:
             self.reinit.frame.grid_remove()
+        fit = getattr(self._root_win, 'fit_size', None)
+        if callable(fit):
+            fit()                                   # GUI-2-136: serial shows two frames, the window grows
 
     def _is_unProt(self):
         if self.pipe_cfg.get('pipe_parm_Proto', True):
@@ -500,61 +503,65 @@ class PipeToolSettings(tk.Toplevel):
         ##########################
         main_f = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
+        main_f.columnconfigure(0, weight=1)
+        main_f.rowconfigure(1, weight=1)
+        # KOORDINATION>GUI-2-136 (R81): a grid instead of place() at fixed points of 860x600 - "Cancel" and
+        # "Pipe on connection" were cut (wider fonts, themes, languages); the window grows to its content
         ##########################
-        # OK, Save, Cancel
-        ok_bt = ttk.Button(main_f,
-                          text=self._getTabStr('OK'),
-                          #height=1,
-                          width=6,
-                          command=self._ok_btn_cmd)
-        """
-        save_bt = tk.Button(self,
-                            text=STR_TABLE['save'][self.lang],
-                            height=1,
-                            width=7,
-                            command=self.save_btn_cmd)
-        """
-
-        cancel_bt = ttk.Button(main_f,
-                              text=self._getTabStr('cancel'),
-                              #height=1,
-                              width=8,
-                              command=self._destroy_win)
-        ok_bt.place(x=20, y=self.win_height - 50)
-        # save_bt.place(x=110, y=self.win_height - 50)
-        cancel_bt.place(x=self.win_width - 120, y=self.win_height - 50)
-        ####################################
         # New Station, Del Station Buttons
-        ttk.Button(main_f,
+        top_f = ttk.Frame(main_f)
+        top_f.grid(row=0, column=0, sticky='we', padx=20, pady=(10, 6))
+        top_f.columnconfigure(2, weight=1)
+        ttk.Button(top_f,
                   text=self._getTabStr('new_pipe'),
-                  #height=1,
-                  width=10,
-                  command=self._new_pipe_btn_cmd). \
-            place(x=20, y=self.win_height - 590)
-        ttk.Button(main_f,
+                  command=self._new_pipe_btn_cmd).grid(row=0, column=0, sticky='w')
+        ttk.Button(top_f,
                   text=self._getTabStr('new_pipe_fm_connection'),
-                  #height=1,
-                  width=17,
-                  command=self._new_pipe_on_conn). \
-            place(x=220, y=self.win_height - 590)
-        tk.Button(main_f,
+                  command=self._new_pipe_on_conn).grid(row=0, column=1, sticky='w', padx=(20, 0))
+        tk.Button(top_f,
                   text=self._getTabStr('delete'),
                   bg="red3",
                   height=1,
                   width=10,
                   relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                   highlightthickness=0,
+                  command=self._del_btn_cmd).grid(row=0, column=3, sticky='e', padx=(20, 0))
 
-                  command=self._del_btn_cmd). \
-            place(x=self.win_width - 141, y=self.win_height - 590)
-
-        self.tabControl = ttk.Notebook(main_f, height=self.win_height - 140, width=self.win_width - 40)
-        self.tabControl.place(x=20, y=self.win_height - 550)
+        self.tabControl = ttk.Notebook(main_f)
+        self.tabControl.grid(row=1, column=0, sticky='nsew', padx=20)
+        self.tabControl.bind('<<NotebookTabChanged>>', lambda _e: self.fit_size(), add='+')
+        ##########################
+        # OK, Save, Cancel
+        bottom_f = ttk.Frame(main_f)
+        bottom_f.grid(row=2, column=0, sticky='we', padx=20, pady=(6, 10))
+        bottom_f.columnconfigure(1, weight=1)
+        ttk.Button(bottom_f,
+                  text=self._getTabStr('OK'),
+                  command=self._ok_btn_cmd).grid(row=0, column=0, sticky='w')
+        ttk.Button(bottom_f,
+                  text=self._getTabStr('cancel'),
+                  command=self._destroy_win).grid(row=0, column=2, sticky='e')
         self.tab_list = []
         self._tab_no = 0                # R47 P1: running tab number; len(tab_list) repeated after a delete
         # every stored pipe of the PipeManager (SECURITY>GUI-15 MUSS-3: no old AX25Pipe objects any more)
         for pipe_cfg in (self._query('pipe.cfgs', {}) or {}).values():
             self._add_tab(PipeTab(self, pipe_cfg=_tuples(pipe_cfg)))
+        self.fit_size()
+
+    def fit_size(self):
+        """ KOORDINATION>GUI-2-136: the old 860x600 at least, larger when the content asks for it (wider fonts, a
+        long language, the serial backend) - never smaller than its content, so nothing is cut; never over the
+        screen """
+        try:
+            self.update_idletasks()
+            want_w = max(self.win_width, self.winfo_reqwidth())
+            want_h = max(self.win_height, self.winfo_reqheight())
+            want_w = min(want_w, self.winfo_screenwidth())
+            want_h = min(want_h, self.winfo_screenheight())
+            if (self.winfo_width(), self.winfo_height()) != (want_w, want_h):
+                self.geometry(f'{want_w}x{want_h}')
+        except tk.TclError:
+            pass
 
     def _add_tab(self, tab, select=True):
         self.tabControl.add(tab.own_tab, text=str(self._tab_no))

@@ -1,19 +1,20 @@
 # PoPT CLI help (fern_gui, en) - lines <= 79 chars, see data/help/README.txt
 @short Remote GUI: the PoPT interface from another computer
 @see WEB, SYSWEB
-The remote GUI controls the station from another computer. The access is off
-by default (Settings › Services › Remote GUI, without GUI: PoPT.py --web gui
-on). By default it listens on this computer only (127.0.0.1, port 10083);
-another address with a TLS certificate and key, or without TLS in the home
-network: then only private addresses get in (127/8, 10/8, 172.16/12,
-192.168/16, fe80::/10, fc00::/7), password and all contents go through the
-network in clear text, and the remote GUI shows no secrets (passwords,
-tokens). Use it only in a network you trust; give the remote GUI a password
-of its own. The settings page then warns in red.
-No port forwarding and no proxy or tunnel to this port: a connection from the
-internet then looks private. For access from outside switch TLS on. A home
-network with global IPv6 only (2001:…) does not get in without TLS: connect
-over IPv4 or fd… addresses.
+The remote GUI operates the station from another computer. Access is off by
+default (Settings › Services › Remote GUI, without GUI: PoPT.py --web gui on).
+By default it listens on this computer only (127.0.0.1, port 10083); another
+address best with a TLS certificate and key. Without TLS the access starts on
+another address too, with a warning: password and all contents go through the
+network in clear text, also from and to public addresses; whoever listens can
+read and change them. The remote GUI then does not show secrets (passwords,
+tokens), every login from a public address is in the audit, and the remote GUI
+asks before it connects without TLS to a public address (tick "Remember for
+this target" only on purpose; "Forget" in the connect dialog takes it back).
+Use it only on a protected path (VPN, SSH tunnel) or in a network you trust;
+give the remote GUI a password of its own. The settings page then warns in red.
+Recommended are still TLS, a VPN or an SSH tunnel: leave the access on
+127.0.0.1, ssh -L 10083:127.0.0.1:10083 <station>, then connect to 127.0.0.1.
 The switch "Secrets without TLS" (off by default, switched only at this
 computer) shows the secrets anyway, in clear text through the network; every
 display is in the audit.
@@ -90,15 +91,16 @@ THIS station as typed in the client as host, e.g. popt.home - not the address
 of the client. Who may log in is decided by call and password. An entry without
 a port is for the port of the listener. The station logs a refused name
 (addresses only masked). The client names the reason of a refusal: name not
-allowed, without TLS only home network, login refused (password, account or
-brake) or too many remote GUIs already.
+allowed, without TLS to a public address only after the warning, login refused
+(password, account or brake) or too many remote GUIs already.
 @sub START
-Start: local or remote session. With a stored remote connection PoPT asks
-at a start with GUI: "Connect …" (stored), "New connection …" or "Start
-locally". Without a choice the station starts locally after 20 s (can be
-set, 0 = waits without a time limit; a station with autostart then only
-starts after a click). Any key or click stops the countdown. Closing ends
-PoPT, nothing is started.
+Start: local or remote session. The start choice is off from the factory.
+When it is on, PoPT asks at every start with GUI, also without a stored
+remote connection: "Connect …" (stored), "New connection …", "Start
+locally" or "Start without GUI". Without a choice the station starts
+locally after 20 s (can be set, 0 = waits without a time limit; a station
+with autostart then only starts after a click). Any key or click stops
+the countdown. Closing ends PoPT, nothing is started.
 Never asked: without GUI, as a service, at a restart, with --start-blocked
 or with PoPT.py --start-local (recommended for autostart and shortcuts).
 The box "Show this choice at start" and menu Connections › "Start choice
@@ -112,8 +114,11 @@ Started with --start-blocked, a restart starts the station locally and
 blocked as well; the switch to a remote session says so and does not end
 the station. Please write options out in full: --start alone is
 ambiguous (--start-blocked, --start-local), PoPT then stops with an error.
-In the station's main window the symbol ⌨ in the icon bar shows whether a
-remote GUI is logged in: red = at least one, grey = none. The tooltip gives
-the number, the port and whether TLS is on; a click opens the system schema.
-When a remote GUI logs in or out, a line appears in the monitor. The remote
-GUI itself has no such symbol.
+In the main window the symbol ⌨ at the top of the icon bar shows the remote GUI
+access: grey = off, green = on, orange = at least one remote GUI logged in. The
+tooltip gives the number, for an admin also call, role and since when, at the
+station itself port and TLS; a click opens the system schema. When a remote GUI
+logs in or out at the station, a line appears in the monitor. The remote GUI
+shows the symbol too (it counts itself), and at its right its login "⇄ call
+role": red = disconnected; a click connects to another station or again after
+the disconnect.

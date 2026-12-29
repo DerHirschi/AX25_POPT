@@ -2,6 +2,7 @@
 1280x720 / 1536x810 in 11 languages, built-in themes, +10 % fonts. A fake read facade stands for DEV-BBS'
 BbsCenterRead. Calls MD<n>xxx only. Needs a display (xvfb)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import gc
 import time
 import tkinter as tk
 import unittest
@@ -90,6 +91,9 @@ def old_bbs_path():
 
 class _Base(unittest.TestCase):
     def setUp(self):
+        # TW-158: last cleanup - the closed windows' cycles go here, in the main thread; without the run's GC guard
+        # the automatic GC frees them in a helper thread of a later test ('main thread is not in main loop')
+        self.addCleanup(gc.collect)
         self.root = _bs3._tk_root()
         self.addCleanup(self.root.destroy)
         FakeFacade.calls = []

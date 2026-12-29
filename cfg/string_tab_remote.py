@@ -370,28 +370,37 @@ _REMOTE = {
                               'впишіть саме це імʼя в «{}» (віддалений GUI).',
                               'La estación no admite el nombre o la dirección con que conecta. En el equipo de la '
                               'estación escriba exactamente este nombre en «{}» (GUI remota).'),
-    'rcon_err_refused_plain': ('Ohne TLS nur Heimnetz-Adressen: die Station ist unter diesem Namen keine '
-                               'Heimnetz-Adresse. TLS einschalten oder ihre Adresse im Heimnetz eingeben.',
-                               'Without TLS only home network addresses: under this name the station is no home '
-                               'network address. Switch TLS on or enter its address in the home network.',
-                               'Zonder TLS alleen thuisnetadressen: onder deze naam is het station geen '
-                               'thuisnetadres. Zet TLS aan of voer zijn adres in het thuisnet in.',
-                               'Sans TLS seulement des adresses du réseau domestique : sous ce nom la station n\'en '
-                               'a pas. Activez TLS ou saisissez son adresse dans le réseau domestique.',
-                               'Bez TLS jen adresy domácí sítě: pod tímto názvem stanice není adresou domácí sítě. '
-                               'Zapněte TLS nebo zadejte její adresu v domácí síti.',
-                               'Bez TLS tylko adresy sieci domowej: pod tą nazwą stacja nie jest adresem sieci '
-                               'domowej. Włącz TLS lub wpisz jej adres w sieci domowej.',
-                               'Sem TLS só endereços da rede doméstica: com este nome a estação não o é. Ligue o '
-                               'TLS ou introduza o endereço dela na rede doméstica.',
-                               'Senza TLS solo indirizzi della rete di casa: con questo nome la stazione non lo è. '
-                               'Attiva TLS o inserisci il suo indirizzo nella rete di casa.',
-                               'Без TLS только адреса домашней сети: под этим именем станция не в домашней сети. '
-                               'Включите TLS или введите её адрес в домашней сети.',
-                               'Без TLS лише адреси домашньої мережі: під цим імʼям станція не в домашній мережі. '
-                               'Увімкніть TLS або введіть її адресу в домашній мережі.',
-                               'Sin TLS solo direcciones de la red de casa: con este nombre la estación no lo es. '
-                               'Active TLS o escriba su dirección en la red de casa.'),
+    # GUI-2-139 / WEB-68 (user 29.12.): without TLS a public address after the warning (was 'home network only')
+    'rcon_err_refused_plain': ('Ohne TLS zu einer öffentlichen Adresse nur nach der Warnung: die Station ist '
+                               'unter diesem Namen eine öffentliche Adresse. Erneut verbinden und die Warnung '
+                               'bestätigen oder TLS einschalten.',
+                               'Without TLS to a public address only after the warning: under this name the '
+                               'station is a public address. Connect again and confirm the warning, or switch TLS '
+                               'on.',
+                               'Zonder TLS naar een openbaar adres alleen na de waarschuwing: onder deze naam is '
+                               'het station een openbaar adres. Opnieuw verbinden en de waarschuwing bevestigen, '
+                               'of TLS aanzetten.',
+                               'Sans TLS vers une adresse publique seulement après l’avertissement : sous ce nom '
+                               'la station est une adresse publique. Reconnectez-vous et confirmez '
+                               'l’avertissement, ou activez TLS.',
+                               'Bez TLS k veřejné adrese jen po varování: pod tímto názvem je stanice veřejnou '
+                               'adresou. Připojte se znovu a potvrďte varování, nebo zapněte TLS.',
+                               'Bez TLS do adresu publicznego tylko po ostrzeżeniu: pod tą nazwą stacja ma adres '
+                               'publiczny. Połącz ponownie i potwierdź ostrzeżenie albo włącz TLS.',
+                               'Sem TLS para um endereço público só depois do aviso: com este nome a estação é um '
+                               'endereço público. Volte a ligar e confirme o aviso, ou ligue o TLS.',
+                               'Senza TLS verso un indirizzo pubblico solo dopo l’avviso: con questo nome la '
+                               'stazione è un indirizzo pubblico. Ricollegati e conferma l’avviso, oppure attiva '
+                               'TLS.',
+                               'Без TLS к публичному адресу только после предупреждения: под этим именем станция '
+                               '— публичный адрес. Подключитесь снова и подтвердите предупреждение или включите '
+                               'TLS.',
+                               'Без TLS до публічної адреси лише після попередження: під цим імʼям станція — '
+                               'публічна адреса. Підʼєднайтеся знову й підтвердьте попередження або увімкніть '
+                               'TLS.',
+                               'Sin TLS a una dirección pública solo después del aviso: con este nombre la '
+                               'estación es una dirección pública. Vuelva a conectar y confirme el aviso, o '
+                               'active TLS.'),
     'rcon_err_refused_full': ('Bei der Station sind schon so viele Fern-GUIs angemeldet, wie sie zulässt.',
                               'As many remote GUIs as the station allows are logged in already.',
                               'Er zijn al zoveel GUI\'s op afstand aangemeld als het station toelaat.',

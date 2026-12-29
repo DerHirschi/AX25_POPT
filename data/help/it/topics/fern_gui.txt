@@ -1,19 +1,21 @@
 # PoPT CLI help (fern_gui, it) - lines <= 79 chars, see data/help/README.txt
 @short GUI remota: l’interfaccia PoPT da un altro computer
 @see WEB, SYSWEB
-La GUI remota comanda la stazione da un altro computer. L’accesso è spento
-di fabbrica (Impostazioni › Servizi › GUI remota, senza GUI: PoPT.py --web
-gui on). Di fabbrica ascolta solo su questo computer (127.0.0.1, porta
-10083); un altro indirizzo con certificato e chiave TLS, o senza TLS nella rete
-di casa: allora entrano solo indirizzi privati (127/8, 10/8, 172.16/12,
-192.168/16, fe80::/10, fc00::/7), password e contenuti passano in chiaro
-nella rete e la GUI remota non mostra segreti (password, token). Usarlo solo
-in una rete di fiducia; dare alla GUI remota una password propria. La pagina
-delle impostazioni avvisa allora in rosso.
-Nessun port forwarding, proxy o tunnel su questa porta: una connessione da
-internet sembra allora privata. Per l’accesso dall’esterno attivare TLS. Una
-rete di casa solo con IPv6 globale (2001:…) non entra senza TLS: connettersi
-via IPv4 o indirizzi fd….
+La GUI remota comanda la stazione da un altro computer. L’accesso è spento di
+fabbrica (Impostazioni › Servizi › GUI remota, senza GUI: PoPT.py --web gui
+on). Di fabbrica ascolta solo su questo computer (127.0.0.1, porta 10083); un
+altro indirizzo meglio con certificato e chiave TLS. Senza TLS l’accesso parte
+anche su un altro indirizzo, con un avviso: password e contenuti passano in
+chiaro nella rete, anche da e verso indirizzi pubblici; chi ascolta può
+leggerli e cambiarli. La GUI remota non mostra allora segreti (password,
+token), ogni accesso da un indirizzo pubblico è nell’audit, e la GUI remota
+chiede prima di connettersi senza TLS a un indirizzo pubblico (spuntare
+«Ricorda per questa destinazione» solo di proposito; «Dimentica» nel dialogo di
+connessione lo annulla). Usarlo solo su un percorso protetto (VPN, tunnel SSH)
+o in una rete di fiducia; dare alla GUI remota una password propria. La pagina
+delle impostazioni avvisa allora in rosso. Consigliati restano TLS, VPN o un
+tunnel SSH: lasciare l’accesso su 127.0.0.1,
+ssh -L 10083:127.0.0.1:10083 <stazione>, poi connettersi a 127.0.0.1.
 L’interruttore "Segreti senza TLS" (spento di fabbrica, si cambia solo su
 questo computer) mostra comunque i segreti, in chiaro nella rete; ogni
 visualizzazione è nell’audit.
@@ -90,15 +92,17 @@ di QUESTA stazione come inserito nel client come host, p. es. popt.home - non
 l'indirizzo del client. Chi può accedere lo decidono nominativo e password. Una
 voce senza porta vale per la porta dell'accesso. La stazione scrive un nome
 rifiutato nel log (indirizzi solo mascherati). Il client indica il motivo di un
-rifiuto: nome non permesso, senza TLS solo rete di casa, accesso rifiutato
-(password, account o freno) o già troppe GUI remote.
+rifiuto: nome non permesso, senza TLS verso un indirizzo pubblico solo dopo
+l’avviso, accesso rifiutato (password, account o freno) o già troppe GUI
+remote.
 @sub START
-Avvio: locale o sessione remota. Con una connessione remota salvata PoPT
-chiede all'avvio con GUI: "Connetti …" (salvata), "Nuova connessione …" o
-"Avvia in locale". Senza scelta la stazione parte in locale dopo 20 s
-(regolabile, 0 = attende senza limite; una stazione con avvio automatico
-parte allora solo dopo un clic). Ogni tasto o clic ferma il conto alla
-rovescia. Chiudere termina PoPT, non parte nulla.
+Avvio: locale o sessione remota. La scelta all'avvio è disattivata di
+fabbrica. Quando è attiva, PoPT chiede a ogni avvio con GUI, anche senza una
+connessione remota salvata: "Connetti …" (salvata), "Nuova connessione …",
+"Avvia in locale" o "Avvia senza GUI". Senza scelta la stazione parte in
+locale dopo 20 s (regolabile, 0 = attende senza limite; una stazione con
+avvio automatico parte allora solo dopo un clic). Ogni tasto o clic ferma il
+conto alla rovescia. Chiudere termina PoPT, non parte nulla.
 Mai chiesto: senza GUI, come servizio, a un riavvio, con --start-blocked o
 con PoPT.py --start-local (consigliato per avvio automatico e
 collegamenti). La casella "Mostra questa scelta all'avvio" e il menu
@@ -113,8 +117,12 @@ locale e bloccata; il passaggio a una sessione remota lo segnala e non
 termina la stazione. Scrivete le opzioni per intero: --start da solo è
 ambiguo (--start-blocked, --start-local), PoPT si ferma allora con un
 errore.
-Nella finestra principale della stazione il simbolo ⌨ nella barra delle
-icone mostra se è connessa una GUI remota: rosso = almeno una, grigio =
-nessuna. Il suggerimento indica il numero, la porta e se TLS è attivo; un
-clic apre lo schema del sistema. Quando una GUI remota entra o esce,
-compare una riga nel monitor. La GUI remota stessa non ha questo simbolo.
+Nella finestra principale il simbolo ⌨ in alto nella barra delle icone mostra
+l'accesso della GUI remota: grigio = spento, verde = attivo, arancione = almeno
+una GUI remota connessa. Il suggerimento indica il numero, per un admin anche
+nominativo, ruolo e da quando, sulla stazione stessa porta e TLS; un clic apre
+lo schema del sistema. Quando sulla stazione una GUI remota si connette o si
+disconnette, compare una riga nel monitor. Anche la GUI remota mostra il
+simbolo (conta anche se stessa) e alla sua destra il proprio accesso «⇄
+nominativo ruolo»: rosso = disconnessa; un clic connette a un'altra stazione o
+di nuovo dopo la disconnessione.

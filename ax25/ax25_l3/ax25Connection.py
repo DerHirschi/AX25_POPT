@@ -164,6 +164,9 @@ POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its f
 # link (with COMP TOP up to 8/3 bytes per received byte).
 RX_RAW_MAX = 32768
 
+# sources of a measured end of transmission (on_frame_transmitted): Dire Wolf's PTT lines (R41) and the radio's PTT
+# line on a GPIO input, with edges or polled (R79 S2, poptGPIO/ptt_confirm.py SOURCE_GPIO / SOURCE_GPIO_POLL)
+TX_END_SOURCES = frozenset(('ptt', 'gpio', 'gpio_poll'))
 TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
 TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
 TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b;
@@ -3092,7 +3095,8 @@ class AX25Conn:
             From parm_T1_hold_total (port, factory TX_HOLD_TOTAL_S; 0 = no total cap) on nothing is held until the
             next progress: T1 runs, N2 counts. Without it a
             permanent carrier with a silent peer held N2 x TX_HOLD_MAX_S (about 1 h) before the link gave up.
-            The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
+            The 'ptt' / 'gpio' confirmation ends the hold through on_frame_transmitted (T1 from the end of
+            transmission). """
         anchor = self._t1_anchor
         if anchor is None or not self.t1 or self.l3_state_id < 5:
             return False
@@ -3199,15 +3203,22 @@ class AX25Conn:
 
     def on_frame_transmitted(self, frame_id, t_end, source):
         """ The port: frame frame_id (frame.tx_frame_id, one per write) left the transmitter at t_end (time.time()
-            base) - source 'ptt' - or no confirmation comes ('none'). Rules of section 5:
-            1. 'none': nothing changes, T1 as set from the queueing stays the safety net.
-            2. 'ptt': T1 = t_end + answer time from the end of transmission (start value: the T1 duration of now).
+            base) - source 'ptt' (Dire Wolf's PTT lines), 'gpio' / 'gpio_poll' (the radio's PTT line on a GPIO
+            input, R79 S2; R81: before, those were dropped here) - or no confirmation comes ('none'). Rules of
+            section 5, the same for every source of TX_END_SOURCES. 'gpio_poll' (an input without edges, read every
+            poptGPIO.gpio_edges.POLL_S = 10 ms) gives its end at most that late: T1 then counts a little later (the
+            safe side) and the answer time sample (rule 4, _tx_end_at, the peer meter) is at most that much shorter
+            - far below the T1 floor, so it gives the sample like 'gpio' (DEV-Core R81). The port hands t_end on
+            the time.time() base for every source (tx_confirm_port._txc_deliver converts the monotonic one once):
+            1. 'none' (or any other source): nothing changes, T1 as set from the queueing stays the safety net.
+            2. 'ptt' / 'gpio': T1 = t_end + answer time from the end of transmission (start value: the T1 duration
+               of now).
             3. only for the frame that started T1 last (I or command with P) and only while T1 runs; a confirmed
                response (RR without P) or an older frame moves nothing. Once per start.
             4. Karn: an I frame sent more than once gives no sample.
             5. never below the port's floor (parm_T1_min, EAX block).
             T1 only moves, it never stops: without a confirmation it runs out as before. """
-        if source != 'ptt' or t_end is None:
+        if source not in TX_END_SOURCES or t_end is None:
             return
         try:
             t_end = float(t_end)

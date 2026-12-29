@@ -20,6 +20,7 @@ from cfg.pipe_cfg import LIMITS
 from cfg.popt_config import POPT_CFG
 from cfg.string_tab_pipe import STR_TABLE_PIPE
 from gui.settings import pipe_fields as pf
+from fit_themes import each_theme
 
 LANGS = range(11)
 
@@ -215,9 +216,13 @@ class TestPipeToolWindow(_PipeWinCase):
         self.assertEqual(tab.tx_filename_var.get(), 'out.txt')
 
 
+@each_theme
 class TestPipeToolFits(_PipeWinCase):
     maxDiff = 200
-    """ the window is 860x600 and fixed: every sub tab of every backend fits in 11 languages, also +10 % """
+    """ every sub tab of every backend fits in 11 languages, also +10 %, in every theme (KOORDINATION>GUI-2-136,
+    R81: "Cancel" and "Pipe on connection" were cut in the handbook pictures - the buttons were placed at fixed
+    points of 860x600 and this test ran in the default theme only). The window is 860x600 at least, larger when
+    its content asks for it """
 
     def _misfits(self):
         from gui.gui_classes import guiCL_fit
@@ -245,6 +250,38 @@ class TestPipeToolFits(_PipeWinCase):
     def test_fits(self):
         self.assertNoMisfits()
 
+    def _cut_labels(self):
+        """ [(lang, text, need, has)] buttons of the window whose text is wider than the button shows - a ttk
+        width in characters clips the text inside, overflow() does not see that (the button asks for no more) """
+        import tkinter.font as tkfont
+        cut = []
+        for lang in LANGS:
+            self.lang = lang
+            win = self._win({'1-MD1DEF': self._cfg(call='MD1DEF', proto=True)})
+            win.deiconify()
+            win.update()
+            todo = list(win.winfo_children())
+            while todo:
+                w = todo.pop()
+                todo += w.winfo_children()
+                if w.winfo_class() not in ('TButton', 'Button') or not w.winfo_ismapped():
+                    continue
+                text = str(w.cget('text'))
+                if len(text) < 2:
+                    continue
+                font = w.cget('font') if w.winfo_class() == 'Button' else (
+                    ttk.Style(w).lookup('TButton', 'font') or 'TkDefaultFont')
+                need = tkfont.Font(root=w, font=font).measure(text)
+                if need + 4 > w.winfo_width():
+                    cut.append((lang, text, need, w.winfo_width()))
+            win.destroy()
+        return cut
+
+    def test_fit_button_texts_whole(self):
+        """ GUI-2-136: every button shows its whole text (before: DE 'Abbrechen' in width 8, 'Pipe auf
+        Verbindung' in width 17 - red on the old layout) """
+        self.assertEqual(self._cut_labels(), [])
+
     def test_fits_with_ten_percent_wider_fonts(self):
         from gui.gui_classes import guiCL_fit
         import tkinter.font as tkfont
@@ -252,6 +289,7 @@ class TestPipeToolFits(_PipeWinCase):
         guiCL_fit.scale_fonts(self.root, 1.1)
         try:
             self.assertNoMisfits()
+            self.assertEqual(self._cut_labels(), [])
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)

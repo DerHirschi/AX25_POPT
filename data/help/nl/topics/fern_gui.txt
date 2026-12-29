@@ -4,17 +4,18 @@
 De Fern-GUI bedient het station vanaf een andere computer. De toegang staat
 standaard uit (Instellingen › Diensten › Fern-GUI, zonder GUI: PoPT.py --web
 gui on). Standaard luistert hij alleen op deze computer (127.0.0.1, poort
-10083); een ander adres met TLS-certificaat
-en -sleutel, of zonder TLS in het thuisnet: dan komen alleen privé-adressen
-binnen (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), wachtwoord
-en alle inhoud gaan onversleuteld door het netwerk, en geheimen (wachtwoorden,
-tokens) toont de Fern-GUI dan niet. Alleen gebruiken in een netwerk dat u
-vertrouwt; geef de Fern-GUI een eigen wachtwoord. De instellingenpagina
-waarschuwt dan in rood.
-Geen port forwarding en geen proxy of tunnel naar deze poort: dan lijkt een
-verbinding uit het internet privé. Voor toegang van buiten TLS inschakelen. Een
-thuisnet met alleen globaal IPv6 (2001:…) komt zonder TLS niet binnen: via IPv4
-of fd…-adressen verbinden.
+10083); een ander adres het best met TLS-certificaat en -sleutel. Zonder TLS
+start de toegang ook op een ander adres, met een waarschuwing: wachtwoord en
+alle inhoud gaan onversleuteld door het netwerk, ook van en naar openbare
+adressen; wie meeluistert, kan ze lezen en wijzigen. Geheimen (wachtwoorden,
+tokens) toont de Fern-GUI dan niet, elke aanmelding vanaf een openbaar adres
+staat in de audit, en de Fern-GUI vraagt het eerst voordat hij zonder TLS met
+een openbaar adres verbindt ("Voor dit doel onthouden" alleen bewust aanvinken;
+"Vergeten" in de verbindingsdialoog maakt het ongedaan). Alleen gebruiken over
+een beschermde weg (VPN, SSH-tunnel) of in een netwerk dat u vertrouwt; geef de
+Fern-GUI een eigen wachtwoord. De instellingenpagina waarschuwt dan in rood.
+Aanbevolen blijven TLS, VPN of een SSH-tunnel: de toegang op 127.0.0.1 laten,
+ssh -L 10083:127.0.0.1:10083 <station>, dan met 127.0.0.1 verbinden.
 De schakelaar "Geheimen zonder TLS" (standaard uit, alleen op deze computer te
 schakelen) toont de geheimen toch, onversleuteld door het netwerk; elke
 weergave staat in de audit.
@@ -93,15 +94,17 @@ DIT station zoals in de client als host ingevoerd, bv. popt.home - niet het
 adres van de client. Wie mag aanmelden bepalen roepnaam en wachtwoord. Een
 regel zonder poort geldt voor de poort van de toegang. Een geweigerde naam
 schrijft het station in het log (adressen alleen gemaskeerd). De client noemt
-de reden van een weigering: naam niet toegestaan, zonder TLS alleen thuisnet,
-aanmelding geweigerd (wachtwoord, account of rem) of al te veel GUI's.
+de reden van een weigering: naam niet toegestaan, zonder TLS naar een openbaar
+adres alleen na de waarschuwing, aanmelding geweigerd (wachtwoord, account of
+rem) of al te veel GUI's.
 @sub START
-Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
-afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),
-"Nieuwe verbinding …" of "Lokaal starten". Zonder keuze start het station
-na 20 s lokaal (instelbaar, 0 = wacht zonder tijdslimiet; een station met
-autostart start dan pas na een klik). Elke toets of klik stopt het
-aftellen. Sluiten beëindigt PoPT, er wordt niets gestart.
+Start: lokaal of sessie op afstand. De startkeuze staat standaard uit. Als
+die aan staat, vraagt PoPT bij elke start met GUI, ook zonder opgeslagen
+verbinding op afstand: "Verbinden …" (opgeslagen), "Nieuwe verbinding …",
+"Lokaal starten" of "Starten zonder GUI". Zonder keuze start het station na
+20 s lokaal (instelbaar, 0 = wacht zonder tijdslimiet; een station met
+autostart start dan pas na een klik). Elke toets of klik stopt het aftellen.
+Sluiten beëindigt PoPT, er wordt niets gestart.
 Nooit gevraagd: zonder GUI, als dienst, bij een herstart, met
 --start-blocked of met PoPT.py --start-local (aanbevolen voor autostart en
 snelkoppelingen). Het vakje "Deze keuze bij het starten tonen" en menu
@@ -115,9 +118,11 @@ Gestart met --start-blocked start ook een herstart het station lokaal
 en geblokkeerd; de wissel naar een sessie op afstand meldt dat en beëindigt
 het station niet. Schrijf opties volledig uit: --start alleen is
 dubbelzinnig (--start-blocked, --start-local), PoPT stopt dan met een fout.
-In het hoofdvenster van het station toont het symbool ⌨ in de
-symboolbalk of er een GUI op afstand is aangemeld: rood = minstens één,
-grijs = geen. De tooltip noemt het aantal, de poort en of TLS aan staat;
-een klik opent het systeemschema. Meldt een GUI op afstand zich aan of af,
-dan staat er een regel in de monitor. De GUI op afstand zelf heeft dit
-symbool niet.
+In het hoofdvenster toont het symbool ⌨ bovenaan in de symboolbalk de toegang
+voor de GUI op afstand: grijs = uit, groen = aan, oranje = minstens één GUI op
+afstand aangemeld. De tooltip noemt het aantal, voor een admin ook roepnaam,
+rol en sinds wanneer, op het station zelf poort en TLS; een klik opent het
+systeemschema. Meldt zich op het station een GUI op afstand aan of af, dan
+staat er een regel in de monitor. De GUI op afstand toont het symbool ook (hij
+telt zichzelf mee), rechts ervan zijn aanmelding "⇄ roepnaam rol": rood =
+verbroken; een klik verbindt met een ander station of opnieuw na de verbreking.

@@ -17,7 +17,6 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
 import tkinter as tk
 import unittest
-from tkinter import ttk
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -464,36 +463,8 @@ class TestWindowTitles(TkCase):
         self.assertEqual(win.title(), 'MyHeard')
 
 
-class TestStatusEntryNotCut(TkCase):
-    """ TB-FG-5 a: the longer red entry takes the second line instead of being cut """
-
-    def test_lost_entry_wraps(self):
-        from gui.guiMain.frames import guiMain_ConnStatusFrame as M
-        from tests.test_gui_main_status_bars import _Gui
-        self.root.deiconify()
-        holder = ttk.Frame(self.root, width=1400, height=60)
-        holder.pack_propagate(False)
-        holder.pack(anchor='w')
-        bar = M.ConnStatusBar(_Gui(self.root), holder)
-        bar.pack(fill='x')
-        with mock.patch.object(M, 'core_query', return_value=None):
-            bar.update_station_info()
-        bar._stat_info_timer_var.set('00:00:00')
-        bar.show_remote('⇄ MD2ABC op', 'tip')
-        self.root.update()
-        one_line = bar._head.winfo_reqwidth() + bar._tail.winfo_reqwidth()
-        holder.configure(width=one_line + 4)            # just one line with the short entry
-        self.root.update()
-        bar.apply_size()
-        self.root.update()
-        self.assertFalse(bar.wrapped)
-        long_text = '⚠ ' + tr('rcon_st_lost') + ' (MD2ABC)'
-        bar.show_remote(long_text, 'tip', alarm=True)   # no resize of the bar: only the entry grew
-        self.root.update()
-        self.assertTrue(bar.wrapped)
-        label = bar.remote_label
-        self.assertLessEqual(label.winfo_rootx() + label.winfo_width(), bar.winfo_rootx() + bar.winfo_width() + 1)
-        self.assertGreaterEqual(label.winfo_width(), label.winfo_reqwidth())
+# TB-FG-5 a (the longer red entry not cut) moved with the entry into the icon bar (GUI-286):
+# tests/test_gui_rgui_iconbar_gui286.py TestRemoteEntry.test_narrow_takes_the_second_row_not_cut
 
 if __name__ == '__main__':
     unittest.main()
