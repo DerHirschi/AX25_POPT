@@ -9,17 +9,18 @@ import unittest
 from unittest import mock
 
 from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
-from sql_db.db_bbs_hk import HK_PORTION_MAX, HK_QUEUE_OPEN
+from sql_db.db_bbs_hk import HK_ARCHIVE_MAX, HK_HEADER_MAX, HK_PORTION_MAX, HK_QUEUE_OPEN
 from sql_db.db_main import SQL_Database
 from test_db_bbs_fwd_move import add_row
 
 T0 = 1798500000.0
 
 
-def add_mail(db, bid, flag='IN', typ='P', rx='2026-01-02 03:04:05'):
-    db._commit_query_bin("INSERT INTO pms_in_msg (BID, from_call, to_call, subject, msg, time, rx_time, flag, typ) "
-                         "VALUES (%s, 'MD1ABC', 'MD3XYZ', 'test', %s, %s, %s, %s, %s);",
-                         (bid, b'text', rx, rx, flag, typ))
+def add_mail(db, bid, flag='IN', typ='P', rx='2026-01-02 03:04:05', header=b'R:261229/0101Z @:MD2BBS.#TST.DEU.EU'):
+    db._commit_query_bin("INSERT INTO pms_in_msg (BID, from_call, from_bbs, to_call, to_bbs, subject, header, msg, "
+                         "time, rx_time, flag, typ) VALUES (%s, 'MD1ABC', 'MD1BBS.#TST.DEU.EU', 'MD3XYZ', "
+                         "'MD3BBS.#TST.DEU.EU', 'test', %s, %s, %s, %s, %s, %s);",
+                         (bid, header, b'text', rx, rx, flag, typ))
     return db._run("SELECT MAX(MSGID) FROM pms_in_msg;")[0][0]
 
 
@@ -153,6 +154,53 @@ class HkCases:
         self.assertEqual(sorted(out), [[], [a]])
         self.assertEqual(count(self.db, 'pms_in_hk'), 1)
 
+    def test_candidates_new_fields(self):
+        a = add_mail(self.db, 'MD1R0001', header=b'R:' + b'x' * (HK_HEADER_MAX + 500))
+        b = add_mail(self.db, 'MD1R0002')
+        add_row(self.db, 'MD2BBS', flag='S+', bid='MD1R0001')
+        add_row(self.db, 'MD4BBS', flag='F', bid='MD1R0001')
+        add_row(self.db, 'MD2BBS', flag='F', bid='MD1R00010')                    # other BID
+        by = {c['msgid']: c for c in self.db.bbs_hk_candidates()}
+        self.assertEqual((by[a]['q_rows'], by[b]['q_rows']), (2, 0))
+        self.assertEqual((by[b]['to_bbs'], by[b]['from_bbs']), ('MD3BBS.#TST.DEU.EU', 'MD1BBS.#TST.DEU.EU'))
+        self.assertEqual(by[b]['header'], 'R:261229/0101Z @:MD2BBS.#TST.DEU.EU')
+        self.assertEqual(len(by[a]['header']), HK_HEADER_MAX)
+
+    def test_seen_starts_the_clock_once(self):
+        a = add_mail(self.db, 'MD1S0001', flag='DL')
+        b = add_mail(self.db, 'MD1S0002')                                         # not in the trash
+        self.assertEqual(self.db.bbs_hk_seen([a, b], now=T0), [a])
+        self.assertEqual(self.db.bbs_hk_seen([a], now=T0 + 99), [])               # the first time stays
+        self.assertEqual(flag(self.db, a), 'DL')
+        by = {c['msgid']: c for c in self.db.bbs_hk_candidates()}
+        self.assertEqual((by[a]['hk_ts'], by[b]['hk_ts']), (T0, None))
+        self.assertEqual(len(self.db.bbs_hk_purge([a])), 1)
+        self.assertEqual(count(self.db, 'pms_in_hk'), 0)
+
+    def test_seen_clock_of_a_mail_taken_back_goes(self):
+        a = add_mail(self.db, 'MD1S0003', flag='DL')
+        self.db.bbs_hk_seen([a], now=T0)
+        self.db._run("UPDATE pms_in_msg SET flag = 'IN' WHERE MSGID = %s;", (a,), commit=True)   # older path
+        self.assertIsNone(self.db.bbs_hk_candidates()[0]['hk_ts'])
+        self.db._run("UPDATE pms_in_msg SET flag = 'DL' WHERE MSGID = %s;", (a,), commit=True)
+        other = add_mail(self.db, 'MD1S0004', flag='DL')
+        self.db.bbs_hk_seen([other], now=T0 + 50)
+        self.assertEqual(self.db.bbs_hk_candidates()[0]['hk_ts'], T0)              # a is DL again: kept (documented)
+        self.db._run("UPDATE pms_in_msg SET flag = 'IN' WHERE MSGID = %s;", (a,), commit=True)
+        self.db.bbs_hk_seen([other], now=T0 + 60)
+        self.assertEqual(count(self.db, 'pms_in_hk', 'MSGID = %s', (a,)), 0)
+
+    def test_archive_rows(self):
+        a = add_mail(self.db, 'MD1A0001', flag='X')
+        rows = self.db.bbs_hk_archive_rows([a])
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual((r['msgid'], r['bid'], r['to_bbs'], r['msg'], r['header'][:2]),
+                         (a, 'MD1A0001', 'MD3BBS.#TST.DEU.EU', b'text', b'R:'))
+        with self.assertRaises(ValueError):
+            self.db.bbs_hk_archive_rows(range(1, HK_ARCHIVE_MAX + 2))
+        self.assertEqual(self.db.bbs_hk_archive_rows([]), [])
+
     def test_bad_arguments(self):
         with self.assertRaises(ValueError):
             self.db.bbs_hk_candidates(0, HK_PORTION_MAX + 1)
@@ -177,6 +225,8 @@ class TestHkSQLite(HkCases, unittest.TestCase):
         self.assertEqual(self.db.bbs_hk_restore([1]), [])
         self.assertEqual(self.db.bbs_hk_purge([1]), [])
         self.assertEqual(self.db.bbs_hk_counts(), {})
+        self.assertEqual(self.db.bbs_hk_seen([1]), [])
+        self.assertEqual(self.db.bbs_hk_archive_rows([1]), [])
 
     def test_queue_flags_match_gui(self):
         self.assertEqual(tuple(HK_QUEUE_OPEN), tuple(SQL_Database.FWD_Q_GUI_ACTIVE_FLAGS))

@@ -32,6 +32,8 @@ from sql_db.db_bbs_mark import CENTER_PREFIX
 HK_FLAG = 'X'
 HK_PORTION = 200                    # default portion (bbs_hk_cfg hk_portion)
 HK_PORTION_MAX = 1000
+HK_HEADER_MAX = 2048               # bytes of the header (R: lines) in the candidates
+HK_ARCHIVE_MAX = 50                # mails with text per bbs_hk_archive_rows call (memory)
 HK_QUEUE_OPEN = ('F', 'S=', 'SW', '$')     # = SQL_Database.FWD_Q_GUI_ACTIVE_FLAGS (test keeps them equal)
 HK_NEVER_EXPIRE = (HK_FLAG, 'DL', 'H', 'E')
 HK_PURGE_FLAGS = (HK_FLAG, 'DL')
@@ -78,6 +80,13 @@ class BbsHousekeepingDBMixin:
         return (f"EXISTS (SELECT 1 FROM pms_fwd_q q WHERE q.FWDID >= {lo} AND q.FWDID < {hi} "
                 f"AND q.BID = {alias}.BID AND q.flag IN {marks})"), tuple(data)
 
+    def _hk_qrows_sql(self, alias: str) -> str:
+        """ COUNT of all queue rows of the mail `alias` (any flag), same key range, no placeholder. """
+        lo = f"CONCAT({alias}.BID, '-')" if self.MYSQL else f"({alias}.BID || '-')"
+        hi = f"CONCAT({alias}.BID, '.')" if self.MYSQL else f"({alias}.BID || '.')"
+        return (f"(SELECT COUNT(*) FROM pms_fwd_q r WHERE r.FWDID >= {lo} AND r.FWDID < {hi} "
+                f"AND r.BID = {alias}.BID)")
+
     @staticmethod
     def _hk_mark_sql(alias: str) -> tuple:
         """ (sql, data): EXISTS of a center mark (MC:) of the mail `alias` (key prefix MSGID). """
@@ -88,7 +97,9 @@ class BbsHousekeepingDBMixin:
         """
         One portion for the rules, by MSGID: the mails with MSGID > after_msgid, at most `limit` (<= HK_PORTION_MAX),
         without the text. Each a dict: msgid, bid, typ, flag, new, rx_time, time, to_call, from_call, subject,
-        open_q (an open queue row), marked (a center mark), hk_ts (expired since, epoch, or None),
+        to_bbs, from_bbs, header (the R: lines, at most HK_HEADER_MAX bytes, text), q_rows (queue rows of the BID,
+        any flag), open_q (an open queue row), marked (a center mark), hk_ts (expired since or, for 'DL', the clock
+        start of bbs_hk_seen; epoch or None),
         trash_ts (last 'trash'/'discard' of the hold log, epoch, or None). Read only. [] when the DB is off.
         The next portion starts after the last msgid; [] or fewer than limit: the end of the table.
         """
@@ -103,22 +114,28 @@ class BbsHousekeepingDBMixin:
         log, log_data = self._in_list(_TRASH_LOG_ACTIONS)
         rows = self._run(
             "SELECT m.MSGID, m.BID, m.typ, m.flag, m.new, m.rx_time, m.time, m.to_call, m.from_call, m.subject, "
+            f"m.to_bbs, m.from_bbs, SUBSTR(m.header, 1, {HK_HEADER_MAX}), {self._hk_qrows_sql('m')}, "
             f"CASE WHEN {open_sql} THEN 1 ELSE 0 END, CASE WHEN {mark_sql} THEN 1 ELSE 0 END, h.ts, "
             "(SELECT MAX(l.ts) FROM pms_hold_log l WHERE l.bid = m.BID AND l.msgid = m.MSGID "
-            f"AND l.action IN {log}) "
+            f"AND l.action IN {log}), h.prev_flag "
             "FROM pms_in_msg m LEFT JOIN pms_in_hk h ON h.MSGID = m.MSGID "
             f"WHERE m.MSGID > %s AND m.flag NOT IN {skip} ORDER BY m.MSGID LIMIT %s;",
             open_data + mark_data + tuple(log_data) + (int(after_msgid or 0),) + tuple(skip_data) + (limit,))
-        keys = ('msgid', 'bid', 'typ', 'flag', 'new', 'rx_time', 'time', 'to_call', 'from_call', 'subject')
+        keys = ('msgid', 'bid', 'typ', 'flag', 'new', 'rx_time', 'time', 'to_call', 'from_call', 'subject',
+                'to_bbs', 'from_bbs', 'header')
         out = []
         for row in rows or ():
-            item = {k: _text(v) for k, v in zip(keys[1:], row[1:10])}
+            item = {k: _text(v) for k, v in zip(keys[1:], row[1:13])}
             item['msgid'] = int(row[0])
             item['new'] = bool(int(row[4] or 0))
-            item['open_q'] = bool(row[10])
-            item['marked'] = bool(row[11])
-            item['hk_ts'] = None if row[12] is None else float(row[12])
-            item['trash_ts'] = None if row[13] is None else float(row[13])
+            item['q_rows'] = int(row[13] or 0)
+            item['open_q'] = bool(row[14])
+            item['marked'] = bool(row[15])
+            # only a row that fits the flag: X (expired since) or DL (clock of bbs_hk_seen)
+            fits = row[16] is not None and ((item['flag'] == HK_FLAG and _text(row[18]) != 'DL')
+                                            or (item['flag'] == 'DL' and _text(row[18]) == 'DL'))
+            item['hk_ts'] = float(row[16]) if fits else None
+            item['trash_ts'] = None if row[17] is None else float(row[17])
             out.append(item)
         return out
 
@@ -146,6 +163,53 @@ class BbsHousekeepingDBMixin:
                           (HK_FLAG, msgid, flag), commit=True)
                 changed.append(int(msgid))
         return changed if self.db is not None else []
+
+    def bbs_hk_seen(self, msgids, now=None) -> list:
+        """ Clock start for mails in 'DL' without a trash entry in the hold log: a pms_in_hk row (prev_flag 'DL',
+            ts = now) only where none is yet; no flag changes. hk_ts of the candidates gives it back; purge and
+            restore of the trash remove it with the mail. Returns the MSGIDs written; [] when the DB is off. """
+        ids = _portion(msgids)
+        if not ids or not self._hk_tables():
+            return []
+        now = time.time() if now is None else float(now)
+        marks, data = self._in_list(ids)
+        written = []
+        with self.transaction():
+            # clocks of mails no longer in the trash (taken back by an older path): gone, a later trash starts anew
+            self._run("DELETE FROM pms_in_hk WHERE prev_flag = 'DL' AND NOT EXISTS (SELECT 1 FROM pms_in_msg m "
+                      "WHERE m.MSGID = pms_in_hk.MSGID AND m.flag = 'DL');", commit=True)
+            rows = self._run("SELECT m.MSGID, m.BID FROM pms_in_msg m WHERE m.MSGID IN " + marks + " AND m.flag = 'DL' "
+                             "AND NOT EXISTS (SELECT 1 FROM pms_in_hk h WHERE h.MSGID = m.MSGID) ORDER BY m.MSGID;",
+                             tuple(data))
+            for msgid, bid in rows or ():
+                self._run("INSERT INTO pms_in_hk (MSGID, BID, prev_flag, ts) VALUES (%s, %s, 'DL', %s);",
+                          (msgid, _text(bid), now), commit=True)
+                written.append(int(msgid))
+        return written if self.db is not None else []
+
+    def bbs_hk_archive_rows(self, msgids) -> list:
+        """ Full data of at most HK_ARCHIVE_MAX mails for the archive, read before bbs_hk_purge of the same
+            portion: [dict(msgid, bid, typ, flag, to_call, to_bbs, from_call, from_bbs, subject, time, rx_time,
+            path, header, msg)]; header and msg as bytes, the others text. Read only. [] when the DB is off. """
+        ids = _portion(msgids)
+        if len(ids) > HK_ARCHIVE_MAX:
+            raise ValueError(f"bbs_hk_archive_rows: more than {HK_ARCHIVE_MAX} mails in one call")
+        if not ids or not self._hk_tables():
+            return []
+        marks, data = self._in_list(ids)
+        keys = ('msgid', 'bid', 'typ', 'flag', 'to_call', 'to_bbs', 'from_call', 'from_bbs', 'subject', 'time',
+                'rx_time', 'path', 'header', 'msg')
+        rows = self._run(f"SELECT MSGID, BID, typ, flag, to_call, to_bbs, from_call, from_bbs, subject, time, rx_time, "
+                         f"path, header, msg FROM pms_in_msg WHERE MSGID IN {marks} ORDER BY MSGID;", tuple(data))
+        out = []
+        for row in rows or ():
+            item = {k: _text(v) for k, v in zip(keys[1:12], row[1:12])}
+            item['msgid'] = int(row[0])
+            for k, v in (('header', row[12]), ('msg', row[13])):
+                item[k] = b'' if v is None else (bytes(v) if isinstance(v, (bytes, bytearray, memoryview))
+                                                 else str(v).encode('utf-8'))
+            out.append(item)
+        return out
 
     def bbs_hk_restore(self, msgids) -> list:
         """ 'X' back to the flag before (pms_in_hk; 'IN' if the row is missing), the row is removed. ONE
