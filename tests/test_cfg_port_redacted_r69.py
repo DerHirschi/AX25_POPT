@@ -88,6 +88,10 @@ class TestCfgSet(TmpDataDirMixin, unittest.TestCase):
         version, value = self.cfg.get_area('db_cfg')
         self.cfg.set_area('db_cfg', dict(value, password='Geheim1'), version)
         self.epoch = self.cfg.versions.epoch    # PRIO 172: from the net cfg.set needs the core's epoch (cfg.get)
+        # SECURITY-769: from the net only areas the client read; these tests call the handlers (client '')
+        p = mock.patch.dict(cfg_port._read_by, {'': {'db_cfg', 'aprs_srv'}}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def area(self, name='db_cfg'):
         return self.cfg.get_area(name)

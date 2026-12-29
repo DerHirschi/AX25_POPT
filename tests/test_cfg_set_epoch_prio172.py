@@ -34,6 +34,8 @@ class TestEpoch(Base):
         from cfg import log_helpers
         self.addCleanup(log_helpers._THROTTLE.reset)
         super().setUp()
+        cfg_port._read_by.clear()
+        self.addCleanup(cfg_port._read_by.clear)
         self.cfg = _VCfg({'digi_cfg': DIGI, 'beacon_tasks': {'b': 1}})
         p = mock.patch('core.ui_port.cfg_port._cfg', lambda: self.cfg)
         p.start()
@@ -85,6 +87,8 @@ class TestEpoch(Base):
         self.adm.call('cfg.set_many', items=items)
         self.run_jobs()
         self.assertEqual((self.area('digi_cfg'), self.area('beacon_tasks')), ([0, DIGI], [0, {'b': 1}]))
+        for area in ('digi_cfg', 'beacon_tasks'):
+            self.adm.query('cfg.get', area=area)       # SECURITY-769: read before write
         self.adm.call('cfg.set_many', items=items, epoch='c0ffee00aa11')
         self.run_jobs()
         self.assertEqual(self.area('beacon_tasks'), [1, {'b': 2}])
@@ -106,6 +110,7 @@ class TestEpoch(Base):
         self.adm.call('cfg.patch', area='beacon_tasks', changes={'b': 4}, base_version=0)     # missing: the same
         self.run_jobs()
         self.assertEqual(self.area('beacon_tasks'), [0, {'b': 1}])
+        self.adm.query('cfg.get', area='beacon_tasks')     # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='beacon_tasks', changes={'b': 4}, base_version=0, epoch='c0ffee00aa11')
         self.run_jobs()
         self.assertEqual(self.area('beacon_tasks'), [1, {'b': 4}])

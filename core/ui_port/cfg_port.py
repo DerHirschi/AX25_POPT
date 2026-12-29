@@ -43,6 +43,9 @@ replaced the core's area with the GUI computer's values. cfg.get gives the epoch
 one is StaleVersion (EPOCH_TEXT: read the station's config again). A local client may leave it out (one process,
 one epoch); given, it is checked too. cfg.patch the same (System-Web sends the epoch of its read). No new lock
 for a remote admin: an area read from the core is always taken.
+Read before write (SECURITY-769): the epoch is one for all areas, and a version alone proves nothing (0 = 0
+after a start). From the net cfg.set, cfg.patch and cfg.set_many take only areas this client read with cfg.get
+in this core process (READ_TEXT, StaleVersion otherwise); the core keeps the areas per client id.
 
 cfg.get and cfg.set need the role admin for now: an area may hold passwords (web listeners, links). A finer split
 per area is for S3 (DEV-Security).
@@ -52,6 +55,7 @@ Tk-free, standard library only (Python >= 3.8).
 import contextlib
 import copy
 import logging
+import threading
 
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
@@ -158,6 +162,44 @@ def _epoch_now(cfg):
     return epoch if isinstance(epoch, str) and epoch else None
 
 
+READ_TEXT = 'not read by this client - read the station\'s config again'
+_READ_MAX = 256         # client ids kept; above it the ids the registry no longer knows go
+_read_lock = threading.Lock()
+_read_by = {}           # net client id -> the areas it read with cfg.get in this core process
+
+
+def _note_read(core, client, area):
+    """ SECURITY-769 (KOORDINATION): a network client that read area may write it """
+    try:
+        from core.ui_port.clients import registry
+        reg = registry(core)
+        rec = reg.get(client)
+        if rec is None or rec.origin == 'local':
+            return
+        with _read_lock:
+            if client not in _read_by and len(_read_by) >= _READ_MAX:
+                for old in [c for c in _read_by if reg.get(c) is None]:
+                    del _read_by[old]
+            _read_by.setdefault(client, set()).add(area)
+    except Exception as ex:     # noqa: BLE001  not noted: the client's write is refused (fail-closed), logged
+        log_throttled(logger, logging.WARNING, ('cfg_read_note', type(ex).__name__),
+                      f'UI cfg: read of {area!r} not noted ({ex!r})')
+
+
+def _check_read(client, areas):
+    """ SECURITY-769: from the net only an area this client read (cfg.get) in this core process - else
+    StaleVersion. A version alone (0 = 0 after a start, with the epoch of another area) proves no read """
+    from cfg.cfg_mirror import StaleVersion
+    from core.ui_port.commands import current_origin
+    if current_origin() != 'net':
+        return
+    with _read_lock:
+        known = set(_read_by.get(client, ()))
+    missing = sorted(set(areas) - known)
+    if missing:
+        raise StaleVersion(f"{', '.join(missing)}: {READ_TEXT}")
+
+
 def _check_epoch(cfg, epoch, required=None):
     """ PRIO 172: StaleVersion unless epoch is the core's; required (default: from the net) - missing is stale """
     from cfg.cfg_mirror import StaleVersion
@@ -214,9 +256,9 @@ def attach(events, cfg=None):
     return detach
 
 
-@query('cfg.get', role='admin', args={'area': str},
+@query('cfg.get', role='admin', args={'area': str}, with_client=True,
        secret_result='redact')   # WEB>CORE-20: from the net '***' for secrets (and addresses), a reveal shows them
-def _cfg_get(core, area):
+def _cfg_get(core, area, client=''):
     """ one area of the main config: {'area', 'version', 'value'} (deep copy). The GUI's own areas (Art H,
     cfg_mirror.GUI_AREAS) never cross the facade: they live on the GUI's computer """
     from cfg.cfg_mirror import GUI_AREAS
@@ -228,19 +270,22 @@ def _cfg_get(core, area):
     except ValueError as ex:
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     answer = {'area': area, 'version': int(version), 'value': value}
+    _note_read(core, client, area)      # SECURITY-769: the area this client may write
     epoch = _epoch_now(cfg)
     if epoch is not None:
         answer['epoch'] = epoch         # PRIO 172: cfg.set from the net sends it back
     return answer
 
 
-@command('cfg.set', role='admin', args={'area': str, 'value': object, 'base_version': int, 'epoch': (str, None)})
-def _cfg_set(core, area, value, base_version, epoch=None):
+@command('cfg.set', role='admin', args={'area': str, 'value': object, 'base_version': int, 'epoch': (str, None)},
+         with_client=True)
+def _cfg_set(core, area, value, base_version, epoch=None, client=''):
     """ replaces one area of the main config if base_version is still the current one (and, from the net, epoch
     the core's - PRIO 172); saved soon """
     cfg = _cfg()
     try:
         _check_epoch(cfg, epoch)
+        _check_read(client, [area])
         with _lock(cfg):
             before = _area_now(cfg, area)
             cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
@@ -401,8 +446,9 @@ def apply_patch(current, changes):
     return out
 
 
-@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int, 'epoch': (str, None)})
-def _cfg_patch(core, area, changes, base_version, epoch=None):
+@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int, 'epoch': (str, None)},
+         with_client=True)
+def _cfg_patch(core, area, changes, base_version, epoch=None, client=''):
     """ WEB>CORE-21: only the paths of changes are set into the stored area (base_version still the current one),
     then written as cfg.set writes it; saved soon """
     from cfg.cfg_mirror import GUI_AREAS
@@ -411,6 +457,7 @@ def _cfg_patch(core, area, changes, base_version, epoch=None):
     cfg = _cfg()
     try:
         _check_epoch(cfg, epoch)        # PRIO 172: the same rule on every way (KOORDINATION, SECURITY-745)
+        _check_read(client, [area])
         with _lock(cfg):
             current = cfg.get_area(area)[1]     # an old base_version: set_area refuses it (StaleVersion)
             value = apply_patch(current, changes)
@@ -426,8 +473,8 @@ def _cfg_patch(core, area, changes, base_version, epoch=None):
 
 
 
-@command('cfg.set_many', role='admin', args={'items': list, 'epoch': (str, None)}, key='')
-def _cfg_set_many(core, items, epoch=None):
+@command('cfg.set_many', role='admin', args={'items': list, 'epoch': (str, None)}, key='', with_client=True)
+def _cfg_set_many(core, items, epoch=None, client=''):
     """ several areas in one job, all or nothing: one stale area -> nothing is written, the error names every
     stale area ('StaleVersion: area1, area2'); a refused value -> the areas set before it get their old values
     back (their versions go up once more: the mirrors read them again) """
@@ -447,6 +494,7 @@ def _cfg_set_many(core, items, epoch=None):
     cfg = _cfg()
     try:
         _check_epoch(cfg, epoch)        # PRIO 172: one epoch for all areas of the job
+        _check_read(client, seen)       # SECURITY-769: every area read by this client
     except ValueError as ex:
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     set_areas = getattr(cfg, 'set_areas', None)

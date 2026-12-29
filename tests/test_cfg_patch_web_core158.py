@@ -117,6 +117,7 @@ class Facade(Base):
 
     # ------------------------------------------------------------------ cfg.patch (WEB>CORE-21)
     def test_patch_writes_only_the_paths(self):
+        self.adm.query('cfg.get', area='web')          # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='web', changes={'bbs.send': True, 'gui.max_gui': 2}, base_version=1)
         self.run_jobs()
         self.assertEqual(self.area('web')['bbs']['send'], True)
