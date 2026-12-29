@@ -63,6 +63,7 @@ class QueryCache:
         self._entries = {}          # (name, args_key) -> _Entry
         self.asked = 0              # synchronous asks (waiting), for tests and the measurement
         self.refreshed = 0          # asynchronous refreshes sent
+        self.answers = 0            # GUI-2-112: answers of query_async taken (a reader can see that one came)
 
     # ------------------------------------------------------------ reading
     def get(self, name: str, default=None, **args):
@@ -192,6 +193,7 @@ class QueryCache:
         if ok:
             entry.value, entry.good = value, True
             entry.again.answered()
+            self.answers += 1
             return
         if not entry.good:
             entry.again.failed()    # no real answer yet: the next read asks again after the wait (not MAX_AGE_S)

@@ -294,7 +294,9 @@ class TestUiAccessAsync(unittest.TestCase):
 
 
 class TestFacadeHubKept(unittest.TestCase):
-    """ point 3: the statistics model reads providers/describe often - asked once, renewed by stats_ready """
+    """ point 3: the statistics model reads providers/describe often - asked once, renewed by stats_ready.
+    GUI-2-112: with an owner the FIRST read does not wait either - it goes over query_async (prime) and gives the
+    default ([] / None) until the answer came in a collector round """
     def setUp(self):
         from gui.plots.statistic.facade_hub import FacadeHub
         self.client = AsyncClient({'stats.providers': [{'id': 'p1', 'available': True}],
@@ -310,32 +312,47 @@ class TestFacadeHubKept(unittest.TestCase):
         self.clock = Clock()
         self.hub = FacadeHub(self.client, clock=self.clock, owner=self.root)
 
+    def answered(self):
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        TkUiCollector._poll_async(self.col)
+
+    def warm(self, hub=None, providers=True, describe=('p1',)):
+        """ the first reads (sent, not waited for) and their answers """
+        hub = hub or self.hub
+        if providers:
+            self.assertEqual(hub.providers(), [])
+        for pid in describe:
+            self.assertIsNone(hub.describe(pid))
+        self.answered()
+
     def test_providers_asked_once(self):
+        self.warm()
         for _ in range(32):
             self.assertEqual(self.hub.providers(), [{'id': 'p1', 'available': True}])
             self.hub.describe('p1')
-        self.assertEqual(self.client.queries, [('stats.providers', {}), ('stats.describe', {'provider': 'p1'})])
+        self.assertEqual(self.client.queries, [])                  # GUI-2-112: no waiting query, also not the first
+        self.assertEqual(self.client.tickets, 2)
+        self.assertEqual(self.hub.answers(), 2)
 
     def test_stats_ready_renews_without_waiting(self):
         from gui.guiMain.ui_events_tk import TkUiCollector
-        self.hub.providers()
+        self.warm(describe=())
         self.client.values['stats.providers'] = [{'id': 'p2', 'available': True}]
         self.hub.on_ready('series', 'p1')
-        self.assertEqual(self.client.tickets, 0)        # marked only: the event comes after every refresh
+        self.assertEqual(self.client.tickets, 1)        # marked only: the event comes after every refresh
         self.assertEqual(self.hub.providers(), [{'id': 'p1', 'available': True}])     # read: sent, not waited for
-        self.assertEqual(self.client.tickets, 1)
+        self.assertEqual(self.client.tickets, 2)
         TkUiCollector._poll_async(self.col)
         self.assertEqual(self.hub.providers(), [{'id': 'p2', 'available': True}])
-        self.assertEqual(len(self.client.queries), 1)   # no waiting query for the event
+        self.assertEqual(len(self.client.queries), 0)   # no waiting query for the event
 
     def test_stats_ready_touches_only_its_providers_description(self):
-        self.hub.describe('p1')
-        self.hub.describe('p2')
+        self.warm(providers=False, describe=('p1', 'p2'))
         self.hub.on_ready('series', 'p1')
         self.hub.describe('p2')
-        self.assertEqual(self.client.tickets, 0)        # p2 still valid
+        self.assertEqual(self.client.tickets, 2)        # p2 still valid
         self.hub.describe('p1')
-        self.assertEqual(self.client.tickets, 1)
+        self.assertEqual(self.client.tickets, 3)
         self.assertEqual(self.client.due[0][2], self.client.values['stats.describe'])
 
     def test_without_owner_kept_but_asked_again_on_the_event(self):
@@ -359,22 +376,23 @@ class TestFacadeHubKept(unittest.TestCase):
     def test_next_window_reads_the_shared_answers(self):
         """ R68: a statistics window opened again (same main window, same client) does not wait again """
         from gui.plots.statistic.facade_hub import FacadeHub
-        self.hub.providers()
-        self.hub.describe('p1')
+        self.warm()
         self.hub.close()
         hub = FacadeHub(self.client, clock=self.clock, owner=self.root)
         self.assertEqual(hub.providers(), [{'id': 'p1', 'available': True}])
-        hub.describe('p1')
-        self.assertEqual(self.client.queries, [('stats.providers', {}), ('stats.describe', {'provider': 'p1'})])
+        self.assertEqual(hub.describe('p1'), {'views': []})
+        self.assertEqual((self.client.queries, self.client.tickets), ([], 2))
 
     def test_new_client_starts_empty(self):
         from gui.plots.statistic.facade_hub import FacadeHub
-        self.hub.providers()
+        self.warm(describe=())
         other = AsyncClient({'stats.providers': [{'id': 'p9', 'available': True}]})
         self.root.ui_client = other
         hub = FacadeHub(other, clock=self.clock, owner=self.root)
+        self.assertEqual(hub.providers(), [])                       # nothing of the old client
+        self.answered()
         self.assertEqual(hub.providers(), [{'id': 'p9', 'available': True}])
-        self.assertEqual(len(other.queries), 1)
+        self.assertEqual((len(other.queries), other.tickets), (0, 1))
 
 
 class TestBbsLinkKept(unittest.TestCase):

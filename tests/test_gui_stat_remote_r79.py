@@ -1,0 +1,219 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""GUI-2-112 (user 29.12.: the statistics window over the remote GUI was slow): measured with a link of 100 ms per
+round trip, 15 providers - opening the window waited for 16 synchronous queries in the Tk thread (stats.providers
+and one stats.describe per provider, the first read of QueryCache), 1.7 s. Now the first reads go over query_async
+(prime): the window opens at once, the navigation shows 'loading ...' per provider and its views follow, the
+selection kept. Counter-check: a client without query_async reads as before. Audit 122 B6: without query_async
+poll() asks at most one waiting stats.cached per round. LoadDiag: the load and drawing times in the log.
+Calls MD<n>xxx."""
+import time
+import tkinter as tk
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
+from test_statistics_link_views import FakeLinkProvider
+
+RTT = 0.1
+N_PROVIDERS = 15
+TK_STEP_MAX_S = 0.3
+
+
+class Net:
+    """ a remote client behind a slow link: query() waits RTT, query_async answers RTT later in poll() """
+    origin = 'net'
+
+    def __init__(self, inner, with_async=True):
+        self.inner, self.sync, self.asyncs, self.pending = inner, [], [], []
+        if not with_async:
+            self.query_async = None
+
+    def query(self, name, /, **args):
+        time.sleep(RTT)
+        self.sync.append(name)
+        return self.inner.query(name, **args)
+
+    def query_async(self, name, args=None, done=None, owner=None, **_kw):
+        self.asyncs.append(name)
+        self.pending.append((time.monotonic() + RTT, name, dict(args or {}), done))
+        return len(self.asyncs)
+
+    def poll(self):
+        now = time.monotonic()
+        due = [p for p in self.pending if p[0] <= now]
+        self.pending = [p for p in self.pending if p[0] > now]
+        for _t, name, args, done in due:
+            try:
+                done(True, '', self.inner.query(name, **args))
+            except Exception as ex:     # noqa: BLE001
+                done(False, str(ex), None)
+
+    def cancel(self, _ticket):
+        pass
+
+    def call(self, name, /, **args):
+        return self.inner.call(name, **args)
+
+
+def providers(n):
+    return [type(f'P{i}', (FakeLinkProvider,), {'id': f'prov{i:02d}', 'title_key': 'stat_area_routing',
+                                               'order': 40 + i})() for i in range(n)]
+
+
+class _Base(unittest.TestCase):
+    with_async = True
+
+    def setUp(self):
+        from gui.guiMain import ui_access as ua
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        self.hub = StatisticsHub(None, factories=())
+        for prov in providers(N_PROVIDERS):
+            self.hub.register(prov)
+        self.addCleanup(self.hub.stop, 2.0)
+        core = SimpleNamespace(get_statistics=lambda: self.hub)
+        self.net = Net(stats_facade(core), self.with_async)
+        self.rw = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
+                                  get_PH_mainGUI=lambda: core, get_ui_client=lambda: self.net, ui_client=self.net)
+        for patch in (mock.patch.object(ua, 'main_of', lambda owner: self.rw),
+                      mock.patch.object(ua, '_collector_of', lambda owner: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def open(self):
+        from gui.plots.statistic.window import StatWindow
+        t0 = time.monotonic()
+        win = StatWindow(self.rw)
+        took = time.monotonic() - t0
+        self.addCleanup(win.destroy_win)
+        return win, took
+
+    def pump(self, until, timeout=10.0) -> float:
+        """ runs the Tk loop until until(); the longest single step """
+        worst = 0.0
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.net.poll()
+            t0 = time.monotonic()
+            self.root.update()
+            worst = max(worst, time.monotonic() - t0)
+            if until():
+                return worst
+            time.sleep(0.01)
+        self.fail('timeout')
+
+    @staticmethod
+    def views_in_nav(win) -> int:
+        return sum(len(win._nav.get_children(a)) for a in win._nav.get_children('')
+                   if not any(c.endswith(':__loading__') for c in win._nav.get_children(a)))
+
+
+class TestOpenOverSlowLink(_Base):
+    def test_open_never_waits_and_the_views_follow(self):
+        win, took = self.open()
+        self.assertLess(took, TK_STEP_MAX_S)
+        self.assertEqual(self.net.sync, [])                         # before: 16 (1.7 s)
+        worst = self.pump(lambda: self.views_in_nav(win) >= N_PROVIDERS * 4 and not win._nav_loading)
+        self.assertLess(worst, TK_STEP_MAX_S)
+        self.assertEqual(self.net.sync, [])
+        self.assertIn('stats.describe', self.net.asyncs)
+
+    def test_loading_row_then_views_selection_kept(self):
+        win, _took = self.open()
+        self.pump(lambda: len(win._nav.get_children('')) > 2)    # providers there, descriptions on the way
+        loading = [a for a in win._nav.get_children('') if win._nav.get_children(a)
+                   and win._nav.get_children(a)[0].endswith(':__loading__')]
+        self.assertTrue(loading)
+        win._nav.selection_set('audit')
+        self.root.update()
+        self.pump(lambda: not win._nav_loading)
+        self.assertEqual(win._nav.selection(), ('audit',))
+        self.assertEqual(win.model.area, 'audit')
+        self.assertIn('prov03:rtt', win._nav.get_children('prov03'))
+
+    def test_view_change_never_waits(self):
+        win, _took = self.open()
+        self.pump(lambda: not win._nav_loading)
+        for view in ('rtt', 'profile', 'dist'):
+            t0 = time.monotonic()
+            self.assertTrue(win.model.select('prov05', view))
+            self.assertLess(time.monotonic() - t0, TK_STEP_MAX_S)
+            self.assertLess(self.pump(lambda: win._pending == 0), TK_STEP_MAX_S)
+        self.assertEqual(self.net.sync, [])
+
+
+class TestWithoutQueryAsync(_Base):
+    """ counter-check: a client without query_async reads as before (waits, the navigation full at once) """
+    with_async = False
+
+    def test_old_way(self):
+        win, took = self.open()
+        self.assertEqual(self.net.sync.count('stats.describe'), N_PROVIDERS)
+        self.assertGreater(took, RTT * N_PROVIDERS * 0.9)
+        self.assertFalse(win._nav_loading)
+        self.assertIn('prov03:rtt', win._nav.get_children('prov03'))
+
+
+class TestPollWithoutAsync(unittest.TestCase):
+    """ audit 122 B6: the fall-back way asks one waiting stats.cached per poll, not one per open request """
+
+    def test_one_wait_per_poll(self):
+        from gui.plots.statistic import facade_hub as fh
+        asked = []
+
+        class Ui:
+            def query(self, name, **args):
+                asked.append(name)
+                return {'value': None, 'pending': True}
+        clock = SimpleNamespace(t=1000.0)
+        hub = fh.FacadeHub(Ui(), clock=lambda: clock.t)
+        for n in range(3):
+            hub.cached('route_detail', f'p{n}', callback=lambda v: None, n=n)
+        asked.clear()
+        clock.t += 1.0
+        hub.poll()
+        self.assertEqual(asked, ['stats.cached'])
+        clock.t += 1.0
+        hub.poll()
+        self.assertEqual(len(asked), 2)
+
+
+class TestLoadDiag(unittest.TestCase):
+    def test_lines(self):
+        from gui.plots.statistic import load_diag as ld
+        clock = SimpleNamespace(t=10.0)
+        log = mock.Mock()
+        diag = ld.LoadDiag(clock=lambda: clock.t, log=log)
+        diag.nav(3)
+        log.info.assert_not_called()
+        clock.t += 0.4
+        diag.nav(0)
+        self.assertIn('navigation complete 0.4 s', log.info.call_args[0][0])
+        diag.started('prov00/rtt', 2)
+        diag.result('prov00/rtt', 0.01)
+        clock.t += 0.5
+        diag.result('prov00/rtt', 0.02)
+        line = log.info.call_args[0][0]
+        self.assertIn('prov00/rtt: 2 results in 0.5 s, drawn in 30 ms (longest 20 ms)', line)
+        log.log.assert_not_called()
+        diag.started('prov00/rtt', 1)
+        clock.t += ld.SLOW_LOAD_S
+        diag.result('prov00/rtt', 0.0)
+        self.assertIn('slow', log.log.call_args[0][1])
+        self.assertEqual(log.info.call_count, 2)                 # INFO once per view
+
+    def test_never_raises(self):
+        from gui.plots.statistic import load_diag as ld
+        diag = ld.LoadDiag(log=mock.Mock())
+        diag.started(None, 'x')
+        diag.result('nothing', 'x')
+
+
+if __name__ == '__main__':
+    unittest.main()
