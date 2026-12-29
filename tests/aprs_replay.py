@@ -321,8 +321,15 @@ class Replay:
 
 
 def corpus_dir():
-    """ the anonymised corpus: POPT_FUNK_REPLAY names a folder in the test copy (suite.sh passes only
-    POPT_FUNK_* values without '/'), default '_replay_corpus' in the copy; never in the repository """
-    name = os.environ.get('POPT_FUNK_REPLAY', '_replay_corpus')
+    """ the anonymised corpus (never in the repository), the first folder that exists of:
+    POPT_FUNK_REPLAY_DIR (~ allowed), POPT_FUNK_REPLAY (a folder name in the test copy), _replay_corpus in the
+    test copy, ~/popt-ci/replay (ws/ws2: suite.sh passes only POPT_FUNK_* values without '/' or '~') """
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(here, name)
+    candidates = [os.environ.get('POPT_FUNK_REPLAY_DIR', ''),
+                  os.path.join(here, os.environ.get('POPT_FUNK_REPLAY', '') or '_replay_corpus'),
+                  '~/popt-ci/replay']
+    for path in candidates:
+        path = os.path.expanduser(path) if path else ''
+        if path and os.path.isdir(path):
+            return path
+    return os.path.join(here, '_replay_corpus')
