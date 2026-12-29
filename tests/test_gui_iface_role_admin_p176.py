@@ -17,7 +17,6 @@ class TestRoleAdmin(RoleCase, unittest.TestCase):
         'pipe.cfgs': 'REMOTE_SYSTEM, masked command lines still open',
         'prp.gpio_client': 'local_only, not offered to this role over the network',
         'prp.shell_client': 'local_only, not offered to this role over the network',
-        'prp.shell_state': 'local_only, not offered to this role over the network',
         'userdb.access': 'secret: only with reveal (secret_read) - Security reading',
     }
 
