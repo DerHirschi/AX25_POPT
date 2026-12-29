@@ -203,6 +203,8 @@ def parse_edge(row):
 
 
 REP_TEXT_MAX = 12          # a call of the net in a tooltip: short (fremder Text, GUI-2>CORE-8)
+REP_ROWS_MAX = 5000        # SECURITY>CORE-178 KANN: reported rows read at most (data of the net), ...
+REP_PER_PAIR_MAX = 3       # ... and per pair (the tooltip shows at most 3)
 REP_STATES = ('ok', 'bad', 'unknown')
 
 
@@ -272,10 +274,12 @@ def parse_graph(answer) -> Graph:
         graph.edges.append(edge)
         for call in (edge.a, edge.b):
             graph.stations.setdefault(call, Station(call))
-    for row in _rows(answer, 'reported'):
+    for row in list(_rows(answer, 'reported'))[:REP_ROWS_MAX]:
         got = parse_reported(row)
         if got is not None:
-            graph.reported.setdefault(got[0], []).append(got[1])
+            pair = graph.reported.setdefault(got[0], [])
+            if len(pair) < REP_PER_PAIR_MAX:
+                pair.append(got[1])
     return graph
 
 

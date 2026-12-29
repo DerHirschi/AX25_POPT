@@ -86,6 +86,16 @@ class TestModel(unittest.TestCase):
         self.assertEqual((r.asof, r.signed, r.state, r.medium, r.ok_pct, r.hops), (None, False, 'unknown', '', None,
                                                                                    None))
 
+    def test_reported_capped_when_read(self):
+        # SECURITY>CORE-178 KANN: at most REP_PER_PAIR_MAX per pair and REP_ROWS_MAX rows of the net are kept
+        row = ['MD2BBB', 'MD4CCC', 'fwd', 'MD3BOX', 0, True, 'ok', 'R', 90, 1, 'k', True]
+        g = model.parse_graph({'stations': [], 'edges': [], 'reported': [list(row) for _ in range(50)]})
+        self.assertEqual(len(g.reported[('MD2BBB', 'MD4CCC')]), model.REP_PER_PAIR_MAX)
+        many = [[f'MD{i % 9}A{i:04d}'[:9], 'MD4CCC', 'fwd', 'MD3BOX', 0, True, 'ok', 'R', 90, 1, 'k', True]
+                for i in range(model.REP_ROWS_MAX + 200)]
+        g = model.parse_graph({'stations': [], 'edges': [], 'reported': many})
+        self.assertLessEqual(sum(len(v) for v in g.reported.values()), model.REP_ROWS_MAX)
+
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
 class TestFrame(unittest.TestCase):
