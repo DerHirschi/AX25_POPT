@@ -115,3 +115,9 @@ Gestart met --start-blocked start ook een herstart het station lokaal
 en geblokkeerd; de wissel naar een sessie op afstand meldt dat en beëindigt
 het station niet. Schrijf opties volledig uit: --start alleen is
 dubbelzinnig (--start-blocked, --start-local), PoPT stopt dan met een fout.
+In het hoofdvenster van het station toont het symbool ⌨ in de
+symboolbalk of er een GUI op afstand is aangemeld: rood = minstens één,
+grijs = geen. De tooltip noemt het aantal, de poort en of TLS aan staat;
+een klik opent het systeemschema. Meldt een GUI op afstand zich aan of af,
+dan staat er een regel in de monitor. De GUI op afstand zelf heeft dit
+symbool niet.

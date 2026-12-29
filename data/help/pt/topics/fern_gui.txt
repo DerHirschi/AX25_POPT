@@ -113,3 +113,8 @@ Iniciado com --start-blocked, também um reinício inicia a estação
 localmente e bloqueada; a passagem para uma sessão remota avisa disso e
 não termina a estação. Escreva as opções por extenso: --start sozinho é
 ambíguo (--start-blocked, --start-local), o PoPT para então com um erro.
+Na janela principal da estação, o símbolo ⌨ na barra de ícones mostra se
+uma GUI remota está ligada: vermelho = pelo menos uma, cinzento = nenhuma.
+A dica indica o número, a porta e se o TLS está ativo; um clique abre o
+esquema do sistema. Quando uma GUI remota entra ou sai, aparece uma linha
+no monitor. A própria GUI remota não tem este símbolo.
