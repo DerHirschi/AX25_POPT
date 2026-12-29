@@ -8,6 +8,7 @@ import unittest
 
 from ax25.ax25_l3.eax_config import EAX_LIMITS
 from ax25.ax25_ports import dama_master, dama_slave, port_group as pg
+from ax25.ax25_ports.dama_const import DAMA_SLAVE_MAX_KM_RANGE
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.default_config import getNew_port_cfg
 from cfg.schema import ax25 as area
@@ -16,6 +17,8 @@ from cfg.schema import ax25 as area
 # R35: EAX.25 / DAMA limits live in their driver modules (one source)
 DRIVER_LIMITS = {key: (low, high) for key, (_d, low, high) in EAX_LIMITS.items()}
 DRIVER_LIMITS.update({'parm_' + key: rng for mod in (dama_slave, dama_master) for key, rng in mod.RANGES.items()})
+# P181: the distance limit of DAMA slave criterion 3 (dama_const, not in its RANGES yet - KOORDINATION decides)
+DRIVER_LIMITS['parm_dama_max_km'] = DAMA_SLAVE_MAX_KM_RANGE
 
 
 def default_of(path):
