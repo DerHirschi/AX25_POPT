@@ -254,10 +254,28 @@ def remove_port_from_groups(groups: dict, port_id: int) -> dict:
     return new
 
 
-def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float = 0.0) -> float:
-    """ Seconds on air for one KISS frame: TXD + bytes (+ ~flags/stuffing 10 %) + tail """
+def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float = 0.0, fec=None) -> float:
+    """ Seconds on air for one KISS frame: TXD + bytes (+ ~flags/stuffing 10 %) + tail; fec (R82, the port's
+        tx_fec()): the bytes Dire Wolf's FX.25 adds (core/ext_process/fec_airtime.extra_s). None, 'off' and
+        'unknown' add nothing: the value as before """
     baud = max(_int(baud, 1200), 1)
-    return (float(txd_ms) + float(tail_ms)) / 1000 + (max(int(nbytes), 0) + 4) * 8 * 1.1 / baud
+    air = (float(txd_ms) + float(tail_ms)) / 1000 + (max(int(nbytes), 0) + 4) * 8 * 1.1 / baud
+    if fec:
+        from core.ext_process.fec_airtime import extra_s     # late: ax25_ports needs no core module without FEC
+        air += extra_s(nbytes, baud, fec)
+    return air
+
+
+def port_tx_fec(port):
+    """ R82: the FEC transmit of a port for estimate_airtime (its tx_fec(): KISS ports with a managed Dire Wolf);
+        None for every other port and on any fault - the air time as before """
+    fnc = getattr(port, 'tx_fec', None)
+    if not callable(fnc):
+        return None
+    try:
+        return fnc()
+    except Exception:       # noqa: BLE001  never into the TX path
+        return None
 
 
 class PortGroup:

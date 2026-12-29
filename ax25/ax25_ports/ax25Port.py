@@ -26,7 +26,7 @@ from core.security import get_security
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
 from ax25.ax25_ports import port_reconfig
-from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
+from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, port_tx_fec, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
                                         HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
@@ -2040,7 +2040,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _group_airtime(self, frame) -> float:
         cfg = self._port_cfg
         return estimate_airtime(len(getattr(frame, 'data_bytes', b'') or b''), cfg.get('parm_baud', 1200),
-                                txd_ms=cfg.get('parm_kiss_TXD', 30) * 10, tail_ms=cfg.get('parm_kiss_Tail', 15) * 10)
+                                txd_ms=cfg.get('parm_kiss_TXD', 30) * 10, tail_ms=cfg.get('parm_kiss_Tail', 15) * 10,
+                                fec=port_tx_fec(self))
 
     def _group_tx_now(self, frame) -> bool:
         """ Member: ask the group for the channel and send. False: the lock holds it back """

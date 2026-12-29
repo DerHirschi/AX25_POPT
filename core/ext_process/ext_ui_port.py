@@ -55,6 +55,7 @@ import sys
 import threading
 import time
 
+from core.ext_process.fec_airtime import fec_args  # noqa: F401  (moved there, R82; the name stays here)
 from core.ui_port import leaks
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -185,39 +186,11 @@ def _rx_cells(core, port, since):
 @query('ext.rx_own_fec', role='admin', args={'port': int}, slow=True, local_only=True)
 def _rx_own_fec(core, port):
     """ own FEC transmit of a Dire Wolf port for the FX.25 / IL2P hint: {fx25tx, il2ptx, source}. fx25tx 0 = off,
-        il2ptx -1 = off, None = not known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None """
-    from core.ext_process import direwolf as dw
+        il2ptx -1 = off, None = not known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None
+        (R82: the reading moved to fec_airtime.own_fec, the port's air time uses it too) """
+    from core.ext_process import fec_airtime
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
-    name = pcfg.get('parm_ext_instance') or ''
-    inst = next((c for c in (_cfg().get_ext_process_cfg() or []) if isinstance(c, dict) and c.get('name') == name),
-                None)
-    if not name or inst is None:
-        return {'fx25tx': None, 'il2ptx': None, 'source': None}
-    if inst.get('conf_mode') == 'popt' and isinstance(inst.get('gen'), dict):
-        g = inst['gen']
-        res = {'fx25tx': g.get('fx25tx'), 'il2ptx': g.get('il2ptx'), 'source': 'gen'}
-    else:
-        path = inst.get('conf') or ''
-        text, _reason = _read_conf_plain(path) if path else (None, '')
-        if text is None:
-            return {'fx25tx': None, 'il2ptx': None, 'source': None}
-        info = dw.parse_conf(text)
-        ch = int(pcfg.get('parm_kiss_channel', 0) or 0)
-        res = {'fx25tx': info.fx25tx.get(ch, 0), 'il2ptx': info.il2ptx.get(ch, -1), 'source': 'conf'}
-    res.update(fec_args(inst.get('extra_args')))
-    return res
-
-
-def fec_args(argv) -> dict:
-    """ FEC transmit switched on in the extra arguments (man direwolf: -X n FX.25, -I n / -i n IL2P); they win
-        over the conf. {} when none is given """
-    args = [str(a) for a in (argv or ())] if isinstance(argv, (list, tuple)) else []
-    out = {}
-    for i, a in enumerate(args):
-        opt, val = a[:2], a[2:] or (args[i + 1] if i + 1 < len(args) else '')
-        if opt in ('-X', '-I', '-i') and val.isdigit():
-            out['fx25tx' if opt == '-X' else 'il2ptx'] = int(val)
-    return out
+    return fec_airtime.own_fec(pcfg, _cfg().get_ext_process_cfg() or [], lambda path: _read_conf_plain(path)[0])
 
 
 @query('ext.rx_hints', role='admin', args={'name': str}, local_only=True)

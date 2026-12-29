@@ -407,10 +407,10 @@ class DamaMasterPortMixin:
         return getattr(self, '_dama_m', None) is not None and not self._dama_m_blocked()
 
     def _dama_m_airtime(self, nbytes: int) -> float:
-        from ax25.ax25_ports.port_group import estimate_airtime
+        from ax25.ax25_ports.port_group import estimate_airtime, port_tx_fec
         cfg = getattr(self, '_port_cfg', None) or {}
         return estimate_airtime(nbytes, cfg.get('parm_baud', 1200), txd_ms=cfg.get('parm_kiss_TXD', 30) * 10,
-                                tail_ms=cfg.get('parm_kiss_Tail', 15) * 10)
+                                tail_ms=cfg.get('parm_kiss_Tail', 15) * 10, fec=port_tx_fec(self))
 
     def _dama_m_sync(self):
         """ links of the cycle = established connections (S5+); T1 rests on them """

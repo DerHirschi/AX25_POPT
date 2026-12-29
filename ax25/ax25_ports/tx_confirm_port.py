@@ -37,6 +37,7 @@ TX_CONFIRM_OFF = 'off'
 TX_CONFIRM_PTT = 'ptt'
 TX_CONFIRM_GPIO = 'gpio'        # R79 S2
 TX_CONFIRM_MAX_MAP = 512        # frame_id -> link entries kept at most (the tracker holds 256 at most)
+TX_FEC_TTL_S = 30.0             # R82: the FEC transmit of the port's Dire Wolf is read again after this
 
 
 class TxConfirmPortMixin:
@@ -46,6 +47,31 @@ class TxConfirmPortMixin:
     _txc_detach = None
     _txc_ids = None
     _txc_map = None
+    _txc_fec = None         # R82: (FEC transmit, monotonic time it was read) of tx_fec()
+
+    # ------------------------------------------------------------------ FEC air time (R82)
+    def tx_fec(self):
+        """ Dire Wolf's FEC transmit for the port's air time (core/ext_process/fec_airtime.port_fec: FX25_16/32/64,
+            OFF, UNKNOWN, None). Read at most every TX_FEC_TTL_S (the own conf from the file, gen and the extra
+            arguments from the config); in between the kept value, so the link's air time costs no I/O. A read that
+            fails gives None (no correction, as before R82) for the same TTL; never an exception to the caller """
+        now = time.monotonic()
+        got = self._txc_fec
+        if got is not None and now - got[1] < TX_FEC_TTL_S:
+            return got[0]
+        value = None
+        try:
+            from cfg.popt_config import POPT_CFG
+            from core.ext_process import fec_airtime
+            from core.ext_process.ext_ui_port import _read_conf_plain
+            value = fec_airtime.port_fec(getattr(self, '_port_cfg', None) or {},
+                                         POPT_CFG.get_ext_process_cfg() or [],
+                                         lambda path: _read_conf_plain(path)[0])
+        except Exception as ex:     # noqa: BLE001  config being saved, a broken entry: no correction this TTL
+            logger.debug(f"Port {getattr(self, 'port_id', '?')}: FEC transmit not read: {ex!r}")
+            value = None
+        self._txc_fec = (value, now)
+        return value
 
     # ------------------------------------------------------------------ set up
     def _txc_wanted(self) -> str:

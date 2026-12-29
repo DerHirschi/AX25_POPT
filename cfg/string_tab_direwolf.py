@@ -262,6 +262,18 @@ _DE_EN = {
     'dw_adv_why_mf_repeats': ('Über 20 % der I-Frames wurden wiederholt.', 'Over 20 % of the I frames were repeated.'),
     'dw_adv_why_mf_burst': ('Ein volles Bündel dauert länger als die Hälfte von T1.',
                             'A full burst takes longer than half of T1.'),
+    # R82: Dire Wolf's FEC transmit in the air time
+    'dw_adv_k_fec': ('FEC-Luftzeit', 'FEC air time'),
+    'dw_adv_why_fec_ok': ('Die gemessene Sendedauer passt zur FX.25-Luftzeit.',
+                          'The measured sending time fits the FX.25 air time.'),
+    'dw_adv_why_fec_none': ('Kein FEC-Senden: Luftzeit aus Baudrate und Bytes.',
+                            'No FEC transmit: air time from baud rate and bytes.'),
+    'dw_adv_why_fec_unknown': ('FX.25 automatisch, IL2P oder unbekannt: Luftzeit ohne FEC-Zuschlag gerechnet.',
+                               'FX.25 automatic, IL2P or unknown: air time computed without the FEC addition.'),
+    'dw_adv_why_fec_missing': ('Dire Wolf sendet offenbar kein FX.25 (Dire Wolf 1.6 kennt FX25TX in der conf '
+                               'nicht, nur -X).',
+                               'Dire Wolf seems to send no FX.25 (Dire Wolf 1.6 knows no FX25TX in the conf, '
+                               'only -X).'),
     # P99 (2) step 2: dialog "Automatic..." (gui/settings/port_settings/timing_auto_dialog.py)
     'dw_auto_btn': ('Automatik…', 'Automatic…'),
     'dw_auto_title': ('Timing-Automatik', 'Timing automatic'),
@@ -463,6 +475,53 @@ _TR_DIREWOLF = {
                             'metà di T1.', 'Полная пачка длится дольше половины T1.',
                             'Повна пачка триває довше за половину T1.', 'Una ráfaga completa dura más de la mitad '
                             'de T1.'),
+    'dw_adv_k_fec': ('FEC-zendtijd', 'Temps d’émission FEC', 'Vysílací doba FEC', 'Czas nadawania FEC',
+                     'Tempo de emissão FEC', 'Tempo di trasmissione FEC', 'Эфирное время FEC',
+                     'Ефірний час FEC', 'Tiempo de emisión FEC'),
+    'dw_adv_why_fec_ok': ('De gemeten zendduur past bij de FX.25-zendtijd.',
+                          'La durée d’émission mesurée correspond au temps FX.25.',
+                          'Naměřená doba vysílání odpovídá době FX.25.',
+                          'Zmierzony czas nadawania pasuje do czasu FX.25.',
+                          'A duração de emissão medida corresponde ao tempo FX.25.',
+                          'La durata di trasmissione misurata corrisponde al tempo FX.25.',
+                          'Измеренная длительность передачи соответствует времени FX.25.',
+                          'Виміряна тривалість передачі відповідає часу FX.25.',
+                          'La duración de emisión medida coincide con el tiempo FX.25.'),
+    'dw_adv_why_fec_none': ('Geen FEC-zenden: zendtijd uit baudrate en bytes.',
+                            'Pas d’émission FEC : temps à partir du débit et des octets.',
+                            'Žádné vysílání FEC: doba z rychlosti a bajtů.',
+                            'Brak nadawania FEC: czas z szybkości i bajtów.',
+                            'Sem emissão FEC: tempo a partir da taxa e dos bytes.',
+                            'Nessuna trasmissione FEC: tempo da baud rate e byte.',
+                            'Без передачи FEC: время по скорости и байтам.',
+                            'Без передачі FEC: час за швидкістю і байтами.',
+                            'Sin emisión FEC: tiempo a partir de la velocidad y los bytes.'),
+    'dw_adv_why_fec_unknown': ('FX.25 automatisch, IL2P of onbekend: zendtijd zonder FEC-toeslag berekend.',
+                               'FX.25 automatique, IL2P ou inconnu : temps calculé sans supplément FEC.',
+                               'FX.25 automaticky, IL2P nebo neznámé: doba bez přirážky FEC.',
+                               'FX.25 automatycznie, IL2P lub nieznane: czas bez dodatku FEC.',
+                               'FX.25 automático, IL2P ou desconhecido: tempo sem acréscimo FEC.',
+                               'FX.25 automatico, IL2P o sconosciuto: tempo senza aggiunta FEC.',
+                               'FX.25 автоматически, IL2P или неизвестно: время без надбавки FEC.',
+                               'FX.25 автоматично, IL2P або невідомо: час без надбавки FEC.',
+                               'FX.25 automático, IL2P o desconocido: tiempo sin el añadido FEC.'),
+    'dw_adv_why_fec_missing': ('Dire Wolf zendt blijkbaar geen FX.25 (Dire Wolf 1.6 kent FX25TX in de conf niet, '
+                               'alleen -X).',
+                               'Dire Wolf n’émet apparemment pas de FX.25 (Dire Wolf 1.6 ne connaît pas FX25TX '
+                               'dans la conf, seulement -X).',
+                               'Dire Wolf zřejmě nevysílá FX.25 (Dire Wolf 1.6 nezná FX25TX v conf, jen -X).',
+                               'Dire Wolf najwyraźniej nie nadaje FX.25 (Dire Wolf 1.6 nie zna FX25TX w conf, '
+                               'tylko -X).',
+                               'O Dire Wolf parece não emitir FX.25 (o Dire Wolf 1.6 não conhece FX25TX na conf, '
+                               'só -X).',
+                               'Dire Wolf sembra non trasmettere FX.25 (Dire Wolf 1.6 non conosce FX25TX nella '
+                               'conf, solo -X).',
+                               'Dire Wolf, похоже, не передаёт FX.25 (Dire Wolf 1.6 не знает FX25TX в conf, '
+                               'только -X).',
+                               'Dire Wolf, схоже, не передає FX.25 (Dire Wolf 1.6 не знає FX25TX у conf, '
+                               'лише -X).',
+                               'Dire Wolf parece no emitir FX.25 (Dire Wolf 1.6 no conoce FX25TX en la conf, '
+                               'solo -X).'),
     # P99 receive quality (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
     'dw_rxq_level': ('Ontvangstniveau', 'Niveau de réception', 'Úroveň příjmu', 'Poziom odbioru',
                      'Nível de receção', 'Livello di ricezione', 'Уровень приёма', 'Рівень прийому',

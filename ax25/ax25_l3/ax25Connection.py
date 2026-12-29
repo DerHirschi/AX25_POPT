@@ -1150,6 +1150,15 @@ class AX25Conn:
         else:
             self.tx_buf_ctl.append(new_axFrame)
 
+    def _fec_extra_s(self, nbytes: int) -> float:
+        """ R82: s Dire Wolf's FX.25 adds to one frame of nbytes on this link's port (0.0 without, on any fault) """
+        from ax25.ax25_ports.port_group import port_tx_fec     # lazy: the ax25_ports package imports us
+        fec = port_tx_fec(getattr(self, 'own_port', None))
+        if not fec:
+            return 0.0
+        from core.ext_process.fec_airtime import extra_s
+        return extra_s(nbytes, self._parm_baud, fec)
+
     def _eax_on_air(self) -> bool:
         """ modulo-128 link on a radio port (AXIP: air time means nothing, k_cfg rules) """
         return self.modulo == 128 and not self._is_axip_link()
@@ -1159,10 +1168,14 @@ class AX25Conn:
         return 17 + 7 * len(self.via_calls) + int(self.parm_PacLen)
 
     def _airtime(self, nbytes: int, txd: bool = False) -> float:
-        from ax25.ax25_ports.port_group import estimate_airtime     # lazy: the ax25_ports package imports us
+        """ s on air of one frame of nbytes, with Dire Wolf's FX.25 of the port (R82, own_port.tx_fec(): None,
+            'off' and 'unknown' add nothing) """
+        from ax25.ax25_ports.port_group import estimate_airtime, port_tx_fec     # lazy: ax25_ports imports us
+        fec = port_tx_fec(getattr(self, 'own_port', None))
         if not txd:
-            return estimate_airtime(nbytes, self._parm_baud)
-        return estimate_airtime(nbytes, self._parm_baud, self._parm_Kiss_TXD * 10, self._parm_Kiss_Tail * 10)
+            return estimate_airtime(nbytes, self._parm_baud, fec=fec)
+        return estimate_airtime(nbytes, self._parm_baud, self._parm_Kiss_TXD * 10, self._parm_Kiss_Tail * 10,
+                                fec=fec)
 
     def _k_air(self) -> int:
         """ k_eff = floor(burst_max_s / air time of one full I frame), at least 1 (1200 Bd PacLen 160: 7) """
@@ -3513,6 +3526,9 @@ class AX25Conn:
     def calc_irtt(self):
         header_len      = 16 + len(self.via_calls) * 7
         init_t2: float  = (((self.parm_PacLen + header_len) * 8) / self._parm_baud) * 1000
+        # R82: Dire Wolf's FX.25 of the full frame (DEV-Core: only this; RTT samples, peer_params and the TX
+        # confirmation measure and stay untouched)
+        init_t2 += self._fec_extra_s(int(self.parm_PacLen) + header_len) * 1000
         #pac_len         = 256
         #init_t2: float  = (((pac_len + header_len) * 8) / self._parm_baud) * 1000
         irit = (init_t2 +
