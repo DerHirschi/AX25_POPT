@@ -14,6 +14,7 @@ goes back over the partner of the session that brought the request (record['part
 mail names. Audit 'bbs_wp_server' without contents.
 """
 import logging
+import re
 import time
 
 from bbs.bbs_cfg_compat import new_key
@@ -229,6 +230,71 @@ def _auto(bbs, ask, partner: str, pcfg: dict, now: float):
     need = need_take(bbs)
     if need and not ask.start(partner, calls=need, gap_h=gap):
         need_add(bbs, need)         # not started: kept for the next partner / week
+
+
+# ---------------------------------------------------------------------------------------------------- buttons
+CALLS_MAX = 100                 # SECURITY>BBS-121: calls / patterns of one button run
+_PATTERN_RE = re.compile(r'^[A-Z0-9]{1,3}\*\Z')
+
+
+class AskRefused(ValueError):
+    """ a button refused: the text key """
+
+
+def _partner_arg(bbs, partner) -> str:
+    partner = _base(partner)
+    if not partner or partner not in {_base(p) for p in (bbs._fwd_cfg or {})}:
+        raise AskRefused('unknown partner')
+    return partner
+
+
+def calls_arg(calls) -> list:
+    """ the button's calls: each a call or a pattern of 1-3 characters and '*', at most CALLS_MAX; [] = 'all' """
+    from bbs.bbs_submit import is_call
+    if not isinstance(calls, (list, tuple)) or len(calls) > CALLS_MAX:
+        raise AskRefused(f'calls: a list of at most {CALLS_MAX}')
+    out = []
+    for call in calls:
+        call = str(call or '').strip().upper() if isinstance(call, str) else ''
+        if not (is_call(call) or _PATTERN_RE.match(call)):
+            raise AskRefused('calls: a call or a pattern like AB*')
+        if call not in out:
+            out.append(call)
+    return out
+
+
+def button_start(bbs, partner, calls) -> bool:
+    partner, calls = _partner_arg(bbs, partner), calls_arg(calls)
+    pcfg = (bbs._fwd_cfg or {}).get(partner) or {}
+    return get_ask(bbs).start(partner, popt=_is_popt(bbs, partner), calls=calls or None,
+                              gap_h=new_key(pcfg, 'wp_ask_gap_h'))
+
+
+def button_cancel(bbs, partner) -> bool:
+    return get_ask(bbs).cancel(_partner_arg(bbs, partner))
+
+
+def button_restart(bbs, partner) -> bool:
+    return get_ask(bbs).restart(_partner_arg(bbs, partner))
+
+
+def ask_summary(bbs) -> dict:
+    """ SECURITY>BBS-121: per configured partner counters only, never the lists of calls. Reads only a loaded state
+        (the cron loads it within a minute of the start); a query never creates the file. """
+    ask, out, cfg = bbs.__dict__.get('_wp_ask'), {}, getattr(bbs, '_fwd_cfg', None)
+    if ask is None or not isinstance(cfg, dict):
+        return out
+    for partner in sorted({_base(p) for p in cfg}):
+        run = ask.state(partner)
+        if not run:
+            continue
+        done = dict(run.get('done') or {})
+        out[partner] = dict(kind=run.get('kind', ''), requests=int(run.get('requests', 0)),
+                            open=bool(run.get('open')), done=len(done),
+                            no_answer=sum(1 for v in done.values() if v == -1), cut=len(run.get('cut') or []),
+                            todo=len(run.get('todo') or []), start=float(run.get('start') or 0),
+                            ended=float(run.get('ended') or 0), next=float(run.get('next') or 0))
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------- need list

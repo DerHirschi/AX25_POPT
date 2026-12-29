@@ -587,3 +587,43 @@ def _statistic_reset(core):
         raise JobFailed(OFF)
     bbs.reset_bbs_statistic()
     _changed(core)
+
+
+# PRIO 153 T4 (bbs_netx.md 3.11.2, SECURITY>BBS-121): the WP ask buttons; admin, local only, a configured partner only
+def _wp_ask(core, fnc_name, *args):
+    from bbs import bbs_wp_link
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    try:
+        done = getattr(bbs_wp_link, fnc_name)(bbs, *args)
+    except bbs_wp_link.AskRefused as ex:
+        raise JobFailed(str(ex)) from None
+    _changed(core, 'wp_ask')
+    return bool(done)
+
+
+@query('bbs.wp_ask_state', role='admin', local_only=True)
+def _wp_ask_state(core):
+    """ {partner: {kind, requests, open, done, no_answer, cut, todo, start, ended, next}} - counters, no calls """
+    from bbs import bbs_wp_link
+    bbs = _bbs(core)
+    return {} if bbs is None else bbs_wp_link.ask_summary(bbs)
+
+
+@command('bbs.wp_ask_start', role='admin', local_only=True, result=True, args={'partner': str, 'calls': list})
+def _wp_ask_start(core, partner, calls):
+    """ a run at a configured partner: calls/patterns (at most 100), [] = all; False: one runs already """
+    return _wp_ask(core, 'button_start', partner, calls)
+
+
+@command('bbs.wp_ask_cancel', role='admin', local_only=True, result=True, args={'partner': str})
+def _wp_ask_cancel(core, partner):
+    """ the open patterns dropped; a late answer reads as an ordinary update """
+    return _wp_ask(core, 'button_cancel', partner)
+
+
+@command('bbs.wp_ask_restart', role='admin', local_only=True, result=True, args={'partner': str})
+def _wp_ask_restart(core, partner):
+    """ the run again from its start """
+    return _wp_ask(core, 'button_restart', partner)

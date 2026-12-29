@@ -195,6 +195,63 @@ class TestAskSide(Base):
         self.assertTrue(self.bbs._wp_ask.state(P2)['ended'])
 
 
+class TestFacade(Base):
+    """ SECURITY>BBS-121: bbs.wp_ask_* admin, local only, a configured partner only, calls checked """
+    def setUp(self):
+        super().setUp()
+        import bbs.bbs_ui_port  # noqa: F401  (registers the names)
+        from core.ui_port.commands import COMMANDS
+        from core.ui_port.queries import QUERIES
+        self.cmds, self.queries = COMMANDS, QUERIES
+        self.dir = tempfile.mkdtemp(prefix='popt_wpfac_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.bbs = FakeBBS(data_dir=self.dir)
+        self.core = mock.Mock()
+        self.core.get_bbs.return_value = self.bbs
+
+    def run_cmd(self, name, **args):
+        cmd = self.cmds[name]
+        return cmd.fnc(self.core, **cmd.check_args(args))
+
+    def test_names_admin_local_only(self):
+        for name in ('bbs.wp_ask_start', 'bbs.wp_ask_cancel', 'bbs.wp_ask_restart'):
+            self.assertEqual((self.cmds[name].role, self.cmds[name].local_only), ('admin', True), name)
+        self.assertEqual((self.queries['bbs.wp_ask_state'].role, self.queries['bbs.wp_ask_state'].local_only),
+                         ('admin', True))
+
+    def test_start_state_cancel_restart(self):
+        from core.ui_port.jobs import JobFailed
+        self.assertTrue(self.run_cmd('bbs.wp_ask_start', partner=P1.lower(), calls=['md5usr', 'MD*']))
+        self.assertFalse(self.run_cmd('bbs.wp_ask_start', partner=P1, calls=[]))       # one runs already
+        state = self.queries['bbs.wp_ask_state'].fnc(self.core)
+        self.assertEqual(list(state), [P1])
+        self.assertEqual((state[P1]['kind'], state[P1]['todo']), ('calls', 2))
+        self.assertNotIn('MD5USR', repr(state))                                      # counters, never the calls
+        self.assertTrue(self.run_cmd('bbs.wp_ask_cancel', partner=P1))
+        self.assertTrue(self.run_cmd('bbs.wp_ask_restart', partner=P1))
+        self.assertEqual(self.bbs._wp_ask.state(P1)['todo'], ['MD5USR', 'MD*'])
+        with self.assertRaises(JobFailed):
+            self.run_cmd('bbs.wp_ask_start', partner='MD4NEW', calls=[])                # not configured
+        with self.assertRaises(JobFailed):
+            self.run_cmd('bbs.wp_ask_cancel', partner='MD4NEW')
+
+    def test_calls_checked(self):
+        from core.ui_port.jobs import JobFailed
+        for calls in (['MD5USR ?'], ['ABCD*'], ['*'], [3], ['MD5USR'] * 101):
+            with self.assertRaises(JobFailed, msg=repr(calls)):
+                self.run_cmd('bbs.wp_ask_start', partner=P2, calls=calls)
+        self.assertIsNone(self.bbs._wp_ask.state(P2))
+        self.assertTrue(self.run_cmd('bbs.wp_ask_start', partner=P2, calls=['MD5USR', 'md5usr']))
+        self.assertEqual(self.bbs._wp_ask.state(P2)['todo'], ['MD5USR'])                # once each
+
+    def test_bbs_off(self):
+        from core.ui_port.jobs import JobFailed
+        self.core.get_bbs.return_value = None
+        with self.assertRaises(JobFailed):
+            self.run_cmd('bbs.wp_ask_start', partner=P1, calls=[])
+        self.assertEqual(self.queries['bbs.wp_ask_state'].fnc(self.core), {})
+
+
 class TestNote(Base):
     def test_once_for_a_kept_config(self):
         bbs = FakeBBS(server=None)

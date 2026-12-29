@@ -102,6 +102,8 @@ SAFE_REMOTE = {
     'bbs.msg_delete': 'folder is a mail folder of the box (in, out ...)',
     'bbs.fwd_start': 'starts a forward to a partner station',
     'bbs.fwdneg_start': 'starts a forward negotiation test with a partner station',
+    # SECURITY>BBS-121: checks itself, opens nothing - only WP requests to a configured partner in the fixed limits
+    'bbs.wp_ask_start': 'starts a WP ask run at a configured forward partner (requests by PN, fixed limits)',
     'security.run_checks': 'runs the setup check (reads the configuration)',
     'stats.audit_export_restart': 'restarts the configured audit export; its place is set locally only',
     'tncterm.tap_start': 'a read-only copy of a TNC port in memory',
