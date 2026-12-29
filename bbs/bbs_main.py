@@ -624,7 +624,6 @@ class BBS:
                 ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
-                ('back_route', self._back_route_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
 
@@ -1169,6 +1168,7 @@ class BBS:
                 probed += 1
                 self.set_bbs_timeout(call)
         reach.save()
+        self._back_route_task()
         return probed
 
     # PRIO 154 T2 (bbs_forward.md 3.26): PN back route ---------------------------------------------------
@@ -1224,8 +1224,10 @@ class BBS:
         return None
 
     def _back_route_task(self):
+        """ with the reach step (every 10 min, no cron step of its own): partners no longer configured go, save """
         store = self.__dict__.get('_back_route')
         if store is not None:
+            store.keep_only(list(self._fwd_cfg or {}))
             store.save()
 
     def _netx_udb_on(self, _call: str) -> bool:

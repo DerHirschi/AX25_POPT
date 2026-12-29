@@ -197,6 +197,18 @@ class TestLearning(unittest.TestCase):
         b.get_back_route().note('MD7FAR', 'MD2BBB')          # learned before the switch went off
         self.assertEqual(lookup(b), '')
 
+    def test_reach_step_keeps_and_saves(self):
+        """ no cron step of its own: the reach step (10 min) drops removed partners and saves """
+        b = box(NET)
+        store = b.get_back_route()
+        store.note('MD7FAR', 'MD2BBB')
+        store.note('MD7FAR', 'MD3CCC')
+        del b._fwd_cfg['MD3CCC']
+        with mock.patch.object(store, 'save') as save:
+            b._fwd_reach_task(now=0)
+        save.assert_called_once_with()
+        self.assertEqual([p for p, _l, _n in store.partners('MD7FAR')], ['MD2BBB'])
+
     def test_forward_session_hands_it_over(self):
         from types import SimpleNamespace
         from bbs.bbs_fwd_connection import BBSConnection

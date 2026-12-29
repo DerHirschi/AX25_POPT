@@ -149,13 +149,24 @@ class BBSRoutingSettings(SettingsTab):
         frame.grid(row=2, column=col, sticky='nsew', padx=(0, 6) if col == 0 else 0)
         frame.columnconfigure((1, 2), weight=1, uniform=f'bbs_route_{col}')
         r = 0
-        for key in (switch,) + tuple(more):
+        # the main switch on a row of its own, the more switches two a row (PRIO 154 T2: a fourth one under the
+        # others made the tab 16-25 px too high at 1280x720, NL..UA; they wrap at WRAP, two fit the group width)
+        more_box = ttk.Frame(frame)
+        more_box.columnconfigure((0, 1), weight=1, uniform=f'bbs_route_more_{col}')
+        for n, key in enumerate((switch,) + tuple(more)):
+            parent = frame if n == 0 else more_box
             var = tk.BooleanVar(self)
-            check = ttk.Checkbutton(frame, text=self._get(f'bbs_lbl_{key}'), variable=var, style=WRAP_STYLE,
+            check = ttk.Checkbutton(parent, text=self._get(f'bbs_lbl_{key}'), variable=var, style=WRAP_STYLE,
                                     command=self._changed)
-            check.grid(row=r, column=0, columnspan=3, sticky='w', pady=1)
+            if n == 0:
+                check.grid(row=r, column=0, columnspan=3, sticky='w', pady=1)
+                r += 1
+            else:
+                check.grid(row=(n - 1) // 2, column=(n - 1) % 2, sticky='nw', pady=1, padx=(0, 6))
             self._vars[key], self._widgets[key] = var, check
             self._tip(check, f'bbs_tip_{key}')
+        if more:
+            more_box.grid(row=r, column=0, columnspan=3, sticky='we')
             r += 1
         for n, col_key in enumerate(ROUTE_COLS):
             ttk.Label(frame, text=self._get(col_key), font=('TkDefaultFont', 9, 'bold')) \
