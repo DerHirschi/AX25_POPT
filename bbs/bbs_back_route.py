@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import BBS_LOG
 
 FILE_NAME = 'back_route.json'
@@ -67,6 +67,7 @@ class BackRoute:
         self._data = {}
         self._dirty = False
         self._saved_at = 0.0
+        self._change_log = Throttle(60.0)      # one change line per origin and minute (SECURITY>BBS-104)
         if persist:
             self._load()
         with self._lock:
@@ -91,8 +92,10 @@ class BackRoute:
             after = self._winner(origin, now)
             self._dirty = True
         if before and after != before:
-            # not throttled: every change needs a PN of its own, and the log is the history (SECURITY>BBS-103 SOLL 1)
-            BBS_LOG.info(f'BBS back route: PN to {origin} now over {after} (before {before})')
+            # SECURITY>BBS-103 SOLL 1: the log is the history; per origin at most one line a minute, the next one
+            # says how many changes were left out (BBS-104), an own throttle so no other key hides it
+            log_throttled(BBS_LOG, logging.INFO, origin, f'BBS back route: PN to {origin} now over {after} '
+                                                         f'(before {before})', throttle=self._change_log)
         return True
 
     def _limit_partner(self, partner: str, keep: str):

@@ -1315,7 +1315,8 @@ held or failed mail, never from the passive forward, a local way, SMTP, NNTP or 
 The store keeps per origin up to 3 partners with `last` (UTC epoch of the last such PN) and `n` (count); one
 partner is in at most 1000 origins (SOLL 2: when it is full, its own oldest entry goes, never one of another
 partner). When the winning partner of an origin changes, one INFO line `BBS back route: PN to <origin> now over
-<new> (before <old>)` is logged (SOLL 1, no sysop PN). One file
+<new> (before <old>)` is logged (SOLL 1, no sysop PN; at most one line a minute per origin, the next one
+with the count left out, SECURITY>BBS-104). One file
 `data/bbs/back_route.json`, 0600, written atomically, at most once a minute and at the stop (SD cards: no write per
 mail), a broken file goes to `.bad` and the store starts empty. At most 2000 origins; when full, the origin with the
 oldest `last` goes. The store is state of this station: never exported, imported, sent or written remotely.

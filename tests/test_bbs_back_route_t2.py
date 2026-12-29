@@ -116,6 +116,17 @@ class TestStore(unittest.TestCase):
         lines = [r.getMessage() for r in cm.records if 'back route' in r.getMessage()]
         self.assertEqual(lines, ['BBS back route: PN to MD7FAR now over MD3CCC (before MD2BBB)'])
 
+    def test_change_lines_per_origin_throttled(self):
+        """ BBS-104: a flapping origin gives one line a minute; another origin is not hidden by it """
+        with self.assertLogs('BBS', logging.INFO) as cm:
+            for n in range(6):
+                self.store.note('MD7FAR', ('MD2BBB', 'MD3CCC')[n % 2], NOW + n)
+            self.store.note('MD7OTH', 'MD2BBB', NOW)
+            self.store.note('MD7OTH', 'MD3CCC', NOW + 1)
+        lines = [r.getMessage() for r in cm.records if 'back route' in r.getMessage()]
+        self.assertEqual(len([x for x in lines if 'MD7FAR' in x]), 1)
+        self.assertEqual(len([x for x in lines if 'MD7OTH' in x]), 1)
+
     def test_file_atomic_0600_once_a_minute(self):
         self.store.note('MD7FAR', 'MD2BBB', NOW)
         self.assertTrue(self.store.save())
