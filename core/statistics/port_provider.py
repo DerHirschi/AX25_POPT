@@ -231,7 +231,10 @@ class PortStatProvider(StatProvider):
 
     # ---------------------------------------------------------------- events (B28, PRIO 71 A3)
     EVENT_SEVERITY = {'port_down': 'warn', 'port_up': 'info', 'port_failed': 'alarm', 'dama_violation': 'warn',
-                      'dama_drop': 'warn', 'dama_master': 'info'}
+                      'dama_drop': 'warn', 'dama_master': 'info',
+                      # A4 (KOORDINATION>CORE-437): mesh link, MCast server; '<area>_more' = lines held back
+                      'mesh_lost': 'warn', 'mesh_back': 'info', 'mesh_more': 'warn',
+                      'mcast_new': 'info', 'mcast_gone': 'info', 'mcast_loop': 'warn', 'mcast_more': 'warn'}
 
     def events(self, start, end, kinds=None):
         """ port failures and returns, DAMA violations, drops and master changes since the start (ring

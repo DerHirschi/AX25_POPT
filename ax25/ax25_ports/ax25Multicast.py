@@ -22,6 +22,7 @@ import time
 from types import SimpleNamespace
 
 from ax25.ax25Error import AX25DeviceERROR, MCastInitError
+from ax25.ax25_ports import port_events
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.logger_config import logger
 from cfg.log_helpers import mask_host, log_throttled
@@ -134,6 +135,7 @@ class ax25Multicast:
         self._mcast_port_handler = port_handler
         self._mcast_port = None
         self._lock = threading.RLock()
+        self._audit_active = set()      # members active at the last prune: who left within the timeout (B28 A4)
         # growth/flood limits (user decisions 1, 2, 7)
         # notice UI to non-members: once per call/IP and cooldown (N17), total cap with security event
         self._welcome = WelcomeLimiter()
@@ -460,7 +462,26 @@ class ax25Multicast:
         if member_call in self._mcast_member_add_list:
             del self._mcast_member_add_list[member_call]
         self._fixed_add.discard(member_call)
+        if channels:
+            self._audit(port_events.MCAST_GONE, member_call)
+        self._audit_active.discard(member_call)
         return True
+
+    def _audit(self, kind: str, call: str = ''):
+        """ B28 A4: a line in the audit window's ring (throttled, the call only - never an address) """
+        try:
+            port_id = self.get_mcast_port_id()
+            port_events.record_limited(-1 if port_id is None else port_id, kind, key=str(call), text=str(call))
+        except Exception:       # noqa: BLE001 - an audit note must never stop the server
+            logger.debug('MCast: audit note failed', exc_info=True)
+
+    def _audit_timeouts(self, now: float, members: set):
+        """ members active at the last prune and not heard within the member timeout now: 'gone' """
+        active = {call for call in members
+                  if self._mcast_member_add_list.get(call) and self._heard_within_timeout(call, now)}
+        for call in sorted(self._audit_active - active):
+            self._audit(port_events.MCAST_GONE, call)
+        self._audit_active = active
 
     #################################################################
     # RX/TX/Tasker Stuff
@@ -576,6 +597,7 @@ class ax25Multicast:
         now = time.time()
         self._next_prune = now + 60
         members = self._member_set()
+        self._audit_timeouts(now, members)
         learned = {call: self._mcast_member_timeout.get(call, 0) for call in self._mcast_member_add_list
                    if call not in members}
         drop = learned_to_drop(learned, now)
@@ -638,6 +660,7 @@ class ax25Multicast:
             return False
         if member_call == self._mcast_conf.get('mcast_server_call', ''):
             logger.warning(f'MCast: loop detected while updating address of {member_call} ({_fmt_add(axip_add)})')
+            self._audit(port_events.MCAST_LOOP, member_call)
             return False
         if not member_call in self._mcast_member_add_list:
             self._mcast_member_add_list[member_call] = tuple(axip_add)
@@ -681,6 +704,7 @@ class ax25Multicast:
             # throttled: every such frame (loop, forged sender) was a WARNING line, a flood could fill the log
             log_throttled(logger, logging.WARNING, ('mcast_loop',),
                           f'MCast: Loop detected - frame with the server call {call} dropped')
+            self._audit(port_events.MCAST_LOOP, call)      # throttled per call, like the line above
             return
 
         if uid in self._mcast_port.connections.keys():
@@ -853,6 +877,7 @@ class ax25Multicast:
             logger.error(f"MCast: Channel move !")
             return f"MCast: Error, Channel move !"
         logger.info(f"MCast: New Member {member_call} registered!")
+        self._audit(port_events.MCAST_NEW, str(member_call))
 
         ch_name = self._get_channel_name(default_ch_id)
         # Send UI to New Member

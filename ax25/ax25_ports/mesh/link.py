@@ -190,6 +190,16 @@ class LibDriver:
             iface.sendData(payload, **kwargs)
 
 
+def _audit(port_id, what: str, label: str, down_s: float = None):
+    """ B28 A4: the audit window's ring (port_events, throttled); never raises in the link thread """
+    try:
+        from ax25.ax25_ports import port_events      # lazy: the module stays importable alone
+        kind = port_events.MESH_LOST if what == 'lost' else port_events.MESH_BACK
+        port_events.record_limited(port_id, kind, text=label, down_s=down_s)
+    except Exception:       # noqa: BLE001 - an audit note must never stop the link
+        logger.debug(f'Port {port_id}: mesh audit note failed', exc_info=True)
+
+
 class MeshLink:
     """ Connection to one mesh device (Meshtastic library or MeshCore driver), owned by one port. """
 
@@ -221,6 +231,7 @@ class MeshLink:
         self._last_tx = 0.0
         self._next_try = 0.0
         self._last_backoff = 0.0
+        self._lost_at = None                # clock() of the last loss, for the audit line 'back after' (B28 A4)
         self._stats = dict(rx=0, tx=0, rx_drop=0, tx_drop=0, rx_foreign=0, tx_error=0, connects=0, connect_fail=0,
                            tx_budget=0)
 
@@ -346,6 +357,8 @@ class MeshLink:
             hint = '' if stable else f' (connection lasted {lasted:.0f} s - another client on the device?)'
             log_throttled(logger, logging.WARNING, ('mesh_lost', self.port_id),
                           f'Port {self.port_id}: {self._label}: connection lost, reconnect in {backoff:.0f} s{hint}')
+            self._lost_at = self._clock()
+            _audit(self.port_id, 'lost', self._label)
             self._set_state(BACKOFF)
             self._drain_tx()
             self._next_try = self._clock() + backoff
@@ -389,6 +402,9 @@ class MeshLink:
             self._stats['connects'] += 1
             self._last_error = ''
         self._set_state(CONNECTED)
+        if self._lost_at is not None:
+            _audit(self.port_id, 'back', self._label, down_s=max(0.0, self._clock() - self._lost_at))
+            self._lost_at = None
         log_throttled(logger, logging.INFO, ('mesh_connected', self.port_id),
                       f'Port {self.port_id}: {self._label}: connected to {self._target_text()}, node {my_id or "?"}')
         return iface
