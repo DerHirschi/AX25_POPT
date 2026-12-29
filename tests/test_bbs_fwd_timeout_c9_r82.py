@@ -98,3 +98,50 @@ class TestSession(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPartnerModel(unittest.TestCase):
+    """ C9 GUI fields (KOORDINATION>BBS-247): four small fields t_o_state.<group>, '' = t_o_dead_conn """
+
+    def _cfg(self, **kw):
+        entry = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0)
+        entry.update(kw)
+        return {'fwd_bbs_cfg': {'MD2BBS': entry}}
+
+    def test_form_shows_set_groups_only(self):
+        from gui.bbs_gui.bbs_settings import partner_model as pm
+        form = pm.form_from_cfg(self._cfg(t_o_state={'login': 3, 'rx': 0}), 'MD2BBS')
+        self.assertEqual([form[f] for f in pm.STATE_FIELDS], ['3', '', '', ''])
+
+    def test_round_trip_and_clear(self):
+        from gui.bbs_gui.bbs_settings import partner_model as pm
+        cfg = self._cfg()
+        form = pm.form_from_cfg(cfg, 'MD2BBS')
+        form.update({'t_o_state.login': '3', 't_o_state.rx': ' 90 ', 't_o_state.tx': '0'})
+        entry, errors = pm._entry_from_form(cfg['fwd_bbs_cfg']['MD2BBS'], form)
+        self.assertEqual(errors, [])
+        self.assertEqual(entry['t_o_state'], {'login': 3, 'rx': 90})
+        form.update({'t_o_state.login': '', 't_o_state.rx': ''})
+        entry, _err = pm._entry_from_form(entry, form)
+        self.assertEqual(entry['t_o_state'], {})
+
+    def test_bad_number_and_range(self):
+        from gui.bbs_gui.bbs_settings import partner_model as pm
+        cfg = self._cfg()
+        form = dict(pm.form_from_cfg(cfg, 'MD2BBS'), **{'t_o_state.wait': 'x'})
+        _entry, errors = pm._entry_from_form(cfg['fwd_bbs_cfg']['MD2BBS'], form)
+        self.assertEqual(errors, [('t_o_state.wait', 'bbs_err_number', 'x')])
+        form['t_o_state.wait'] = '2000'
+        entry, errors = pm._entry_from_form(cfg['fwd_bbs_cfg']['MD2BBS'], form)
+        self.assertEqual(chk.check_state_timeouts(entry['t_o_state']), [('t_o_state.wait', 'bbs_err_range', 2000)])
+
+    def test_old_entry_without_the_key_keeps_its_form(self):
+        from gui.bbs_gui.bbs_settings import partner_model as pm
+        old = {k: v for k, v in getNew_BBS_FWD_cfg().items() if k != 't_o_state'}
+        entry, _err = pm._entry_from_form(old, {f: '' for f in pm.STATE_FIELDS})
+        self.assertNotIn('t_o_state', entry)
+
+    def test_texts_in_every_language(self):
+        from test_bbs_settings_bs3 import untranslated
+        keys = ['bbs_lbl_t_o_state', 'bbs_lbl_t_o_state_wait', 'bbs_tip_t_o_state']
+        self.assertEqual(untranslated(keys), [])

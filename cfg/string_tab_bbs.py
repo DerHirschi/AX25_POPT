@@ -415,6 +415,16 @@ _DE_EN = {
                            'minutes a connect script step waits for the node, 1–60 (default 5)'),
     'bbs_tip_t_o_dead_conn': ('Minuten ohne Daten, nach denen die Verbindung getrennt wird, 1–1440',
                               'Minutes without data after which the link is dropped, 1–1440'),
+    # C9 (KOORDINATION>BBS-247): the dead-connection timeout per state group
+    'bbs_lbl_t_o_state': ('Je Zustand (min)', 'Per state (min)'),
+    'bbs_lbl_t_o_state_login': ('Login', 'Login'),
+    'bbs_lbl_t_o_state_wait': ('Warten', 'Wait'),
+    'bbs_lbl_t_o_state_rx': ('RX', 'RX'),
+    'bbs_lbl_t_o_state_tx': ('TX', 'TX'),
+    'bbs_tip_t_o_state': ('Minuten ohne Daten je Zustand, 1–1440; leer oder 0 = Timeout darüber. Login: bis zur SID; '
+                          'Warten: Prompt, Vorschläge, FS, FQ; RX: eine Mail kommt; TX: wir senden',
+                          'Minutes without data per state, 1–1440; empty or 0 = the timeout above. Login: until the '
+                          'SID; Wait: prompt, proposals, FS, FQ; RX: a mail comes in; TX: we send'),
     'bbs_tip_t_o_increment': ('Nach jedem Fehlschlag wird der Abstand bis zum nächsten Versuch länger',
                               'After each failure the interval to the next attempt grows'),
     'bbs_tip_fwd_in_l4': ('Forward dieser Box auch über eine NET/ROM-L4-Verbindung annehmen',
@@ -4109,6 +4119,31 @@ _TR_BBS = {
                            'минуты, которые шаг скрипта соединения ждёт узел, 1–60 (по умолчанию 5)',
                            'хвилини, які крок скрипту з\'єднання чекає на вузол, 1–60 (типово 5)',
                            'minutos que un paso del script de conexión espera al nodo, 1–60 (por defecto 5)'),
+    # C9 (KOORDINATION>BBS-247, AI translated): nl, fr, cs, pl, pt, it, ru, uk, es
+    'bbs_lbl_t_o_state': ('Per toestand (min)', 'Par état (min)', 'Podle stavu (min)', 'Wg stanu (min)',
+                          'Por estado (min)', 'Per stato (min)', 'По состоянию (мин)', 'За станом (хв)',
+                          'Por estado (min)'),
+    'bbs_lbl_t_o_state_wait': ('Wachten', 'Attente', 'Čekání', 'Czekanie', 'Espera', 'Attesa', 'Ожидание',
+                               'Очікування', 'Espera'),
+    'bbs_tip_t_o_state': ('Minuten zonder data per toestand, 1–1440; leeg of 0 = de time-out erboven. Login: tot de '
+                          'SID; Wachten: prompt, voorstellen, FS, FQ; RX: er komt een mail; TX: wij zenden',
+                          'Minutes sans données par état, 1–1440 ; vide ou 0 = le délai ci-dessus. Login : '
+                          'jusqu’au SID ; Attente : prompt, propositions, FS, FQ ; RX : un message arrive ; TX : '
+                          'nous envoyons',
+                          'Minuty bez dat podle stavu, 1–1440; prázdné nebo 0 = časový limit výše. Login: do SID; '
+                          'Čekání: prompt, návrhy, FS, FQ; RX: přichází zpráva; TX: vysíláme',
+                          'Minuty bez danych wg stanu, 1–1440; puste lub 0 = limit powyżej. Login: do SID; '
+                          'Czekanie: prompt, propozycje, FS, FQ; RX: przychodzi wiadomość; TX: wysyłamy',
+                          'Minutos sem dados por estado, 1–1440; vazio ou 0 = o tempo limite acima. Login: até ao '
+                          'SID; Espera: prompt, propostas, FS, FQ; RX: chega uma mensagem; TX: enviamos',
+                          'Minuti senza dati per stato, 1–1440; vuoto o 0 = il timeout sopra. Login: fino al SID; '
+                          'Attesa: prompt, proposte, FS, FQ; RX: arriva un messaggio; TX: inviamo',
+                          'Минуты без данных по состоянию, 1–1440; пусто или 0 = тайм-аут выше. Login: до SID; '
+                          'Ожидание: приглашение, предложения, FS, FQ; RX: приходит письмо; TX: мы передаём',
+                          'Хвилини без даних за станом, 1–1440; порожньо або 0 = тайм-аут вище. Login: до SID; '
+                          'Очікування: запрошення, пропозиції, FS, FQ; RX: надходить лист; TX: ми передаємо',
+                          'Minutos sin datos por estado, 1–1440; vacío o 0 = el tiempo límite de arriba. Login: '
+                          'hasta el SID; Espera: prompt, propuestas, FS, FQ; RX: llega un mensaje; TX: enviamos'),
     'bbs_tip_t_o_dead_conn': ('Minuten zonder data waarna de verbinding verbroken wordt, 1–1440',
                               'Minutes sans données après lesquelles la liaison est coupée, 1–1440',
                               'Minuty bez dat, po nichž se spojení přeruší, 1–1440',

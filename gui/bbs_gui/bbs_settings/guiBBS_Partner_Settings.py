@@ -271,6 +271,7 @@ class BBSPartnerSettings(SettingsTab):
         times.grid(row=2, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
         row = self._entry(times, 0, 't_o_next_conn', 'conn_intervall', width=5)
         row = self._entry(times, row, 't_o_dead_conn', 'conn_timeout', width=5)
+        row = self._state_entries(times, row)
         self._check(times, row, 't_o_increment', 'bbs_lbl_t_o_increment')
 
         login = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_login'), padding=(8, 4))
@@ -342,6 +343,26 @@ class BBSPartnerSettings(SettingsTab):
         if tip is not False:
             self._tip(entry, tip or key)
         return row + 1
+
+    def _state_entries(self, frame, row) -> int:
+        """ C9: the dead-connection timeout per state group - its label, then four small fields 2x2 with a short
+            label each (Login/Wait, RX/TX) across both columns; empty = the timeout above. Narrow so the tab keeps
+            its width (1280x720, +10 % fonts) and needs no scrolling. """
+        label = ttk.Label(frame, text=self._label('bbs_lbl_t_o_state'), wraplength=200, justify='left')
+        label.grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        box = ttk.Frame(frame)
+        box.grid(row=row + 1, column=0, columnspan=2, sticky='w', padx=(8, 0), pady=(0, 2))
+        for n, field in enumerate(pm.STATE_FIELDS):
+            r, c = divmod(n, 2)
+            short = 'bbs_lbl_' + field.replace('.', '_')
+            ttk.Label(box, text=self._get(short)).grid(row=r, column=2 * c, sticky='w', padx=(0 if not c else 8, 2))
+            var = tk.StringVar(self)
+            entry = ttk.Entry(box, textvariable=var, width=4)
+            entry.grid(row=r, column=2 * c + 1, sticky='w', pady=1)
+            self._vars[field], self._widgets[field] = var, entry
+            self._labels[field] = (label, self._label('bbs_lbl_t_o_state'))
+            self._tip(entry, 't_o_state')
+        return row + 2
 
     def _spin(self, frame, row, key, label_key, low: int, high: int) -> int:
         """ a number in [low, high] (R50: t_o_script, minutes a connect script step waits); the text goes through

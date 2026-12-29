@@ -39,7 +39,9 @@ BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l
                'axip_no_addr_strict', 'fwd_node_port')
 # keys newer than the stored entries: an entry without one keeps its form when the value is the default
 NEW_DEFAULTS = {'t_o_script': chk.SCRIPT_STEP_DEFAULT, 'fwd_node_port': False}
-FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS
+# C9 (KOORDINATION>BBS-244/247): the dead-connection timeout per state group, one small field each ('' = t_o_dead_conn)
+STATE_FIELDS = tuple(f't_o_state.{k}' for k in chk.STATE_TIMEOUT_KEYS)
+FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS + STATE_FIELDS
 # not copied to a new partner: set by the running BBS for one partner only
 NOT_COPIED = chk.RUNTIME_PARTNER_FIELDS
 
@@ -85,6 +87,10 @@ def form_from_cfg(pms_cfg: dict, call: str) -> dict:
         sf_pw_type=str(entry.get('sf_pw_type', 'OFF')).upper(),
     )
     form.update({k: bool(entry.get(k, False)) for k in BOOL_FIELDS})
+    per_state = entry.get('t_o_state') if isinstance(entry.get('t_o_state'), dict) else {}
+    for key in chk.STATE_TIMEOUT_KEYS:
+        value = per_state.get(key)
+        form[f't_o_state.{key}'] = str(value) if value not in (None, '', 0, '0') else ''
     return form
 
 
@@ -128,6 +134,22 @@ def _entry_from_form(old: dict, form: dict) -> tuple:
                 pass                # an old entry without the key keeps its form (the default is read with it)
             else:
                 entry[key] = value
+    if any(f in form for f in STATE_FIELDS):
+        per_state = dict(entry.get('t_o_state') or {}) if isinstance(entry.get('t_o_state'), dict) else {}
+        for key in chk.STATE_TIMEOUT_KEYS:
+            field = f't_o_state.{key}'
+            if field not in form:
+                continue
+            text = str(form[field] or '').strip()
+            value = _int(text) if text else 0
+            if value is None:
+                errors.append((field, 'bbs_err_number', form[field]))
+            elif value:
+                per_state[key] = value
+            else:
+                per_state.pop(key, None)        # empty or 0: the timeout above
+        if per_state or 't_o_state' in entry:
+            entry['t_o_state'] = per_state
     if 'port_id' in form:
         value = _int(form['port_id'])
         if value is None:
