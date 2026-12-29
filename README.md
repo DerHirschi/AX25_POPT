@@ -130,7 +130,7 @@ call `MD1ABC` and the password; compare the fingerprint at the first connect. Po
 be set up in the remote GUI. TLS in detail: `doc/remote_gui_tls_en.md`. Without TLS, best keep the default `127.0.0.1` (leave out
 `--web-host` and `--web-tls`) and reach it through an SSH tunnel (`ssh -L 10083:127.0.0.1:10083 <station>`, then
 connect to `127.0.0.1`). Another address without TLS is accepted with a clear text warning: password and contents
-then go through the network unencrypted, secrets stay masked, a login from a public address is audited, and the
+then go through the network unencrypted, secrets stay masked (unless the switch `--web-secrets-plain` is on), a login from a public address is audited, and the
 remote GUI asks before it connects without TLS to a public address.
 Service A: run these steps as user `popt` in `/opt/popt/run`
 (`sudo -u popt /opt/popt/app/venv/bin/python /opt/popt/app/PoPT.py ...`).
