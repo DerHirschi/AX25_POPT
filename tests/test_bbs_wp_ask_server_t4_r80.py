@@ -322,7 +322,10 @@ class TestAsk(unittest.TestCase):
 # ============================================================ 3.11.4 FWDNEG LOC / NETX
 class TestFwdnegKeys(unittest.TestCase):
     def offer(self, *lines):
+        """ an offer with HADDR first (without it an offer is NEG NO proto, bbs_fwdneg.md 2.4) """
         block = bbs_fwdneg.OfferBlock()
+        if not any(key == 'HADDR' for key, _v in lines):
+            block.add('HADDR', 'MD2BBS.#TST.DEU.EU')
         for key, value in lines:
             block.add(key, value)
         return block.offer()
