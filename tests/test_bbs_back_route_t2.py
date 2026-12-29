@@ -326,5 +326,20 @@ class TestSwitch(unittest.TestCase):
         self.assertLessEqual(max(len(t) for t in T['bbs_lbl_pn_back_route']), 40)
 
 
+class TestRoutingTabPair(unittest.TestCase):
+    """ the switch shares one row with pn_prio (PRIO 154 T2 fit); the others stay in the PN group frame """
+    setUp = __import__('test_bbs_settings_58d').TestRoutingSwitch.setUp
+
+    def test_pair_in_one_row_of_the_pn_group(self):
+        w = self.tab._widgets
+        self.assertIs(w['pn_back_route'].master, w['pn_prio'].master)
+        self.assertIsNot(w['pn_back_route'].master, w['pn_fwd'].master)
+        self.assertIs(w['pn_back_route'].master.master, w['pn_fwd'].master)            # inside the PN group
+        self.assertEqual(int(w['pn_prio'].grid_info()['row']), int(w['pn_back_route'].grid_info()['row']))
+        for key in ('pn_fwd_auto_path', 'fwd_balance_pn'):
+            self.assertIs(w[key].master, w['pn_fwd'].master, key)
+        self.assertFalse(self.tab._vars['pn_back_route'].get() is None)
+
+
 if __name__ == '__main__':
     unittest.main()

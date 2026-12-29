@@ -41,6 +41,9 @@ from gui.settings.settings_base import SettingsTab
 from fnc.str_fnc import get_strTab
 
 REFRESH_MS = 2000                   # window state, like the partner tab
+PAIRED = (('pn_prio', 'pn_back_route'),)     # PRIO 154 T2: switches sharing one row (see _build_group)
+PAIR_WRAP = 180                     # px, each of a pair: 170..190 fit (11 languages, +10 %), 210 is 13-27 px too wide
+PAIR_STYLE = 'BBSRoutePair.TCheckbutton'
 STATE_WRAP = 280                    # px, state line of the window box (U10 sentence wraps)
 WINDOW_FIELDS = tuple(getattr(rm, 'WINDOW_FIELDS', ()))
 
@@ -99,6 +102,7 @@ class BBSRoutingSettings(SettingsTab):
     # ------------------------------------------------------------------ build
     def _build(self):
         ttk.Style(self).configure(WRAP_STYLE, wraplength=WRAP)
+        ttk.Style(self).configure(PAIR_STYLE, wraplength=PAIR_WRAP)
         page = ttk.Frame(self, padding=(8, 6))
         page.pack(fill=tk.BOTH, expand=True)
         page.columnconfigure(1, weight=1)
@@ -149,25 +153,29 @@ class BBSRoutingSettings(SettingsTab):
         frame.grid(row=2, column=col, sticky='nsew', padx=(0, 6) if col == 0 else 0)
         frame.columnconfigure((1, 2), weight=1, uniform=f'bbs_route_{col}')
         r = 0
-        # the main switch on a row of its own, the more switches two a row (PRIO 154 T2: a fourth one under the
-        # others made the tab 16-25 px too high at 1280x720, NL..UA; they wrap at WRAP, two fit the group width)
-        more_box = ttk.Frame(frame)
-        more_box.columnconfigure((0, 1), weight=1, uniform=f'bbs_route_more_{col}')
-        for n, key in enumerate((switch,) + tuple(more)):
-            parent = frame if n == 0 else more_box
+        # PRIO 154 T2: a fourth switch one under the others made the tab 16-25 px too high at 1280x720 (NL..UA),
+        # all of them two a row 78-136 px too wide. The pairs in PAIRED share one row in a box, each wrapping at
+        # PAIR_WRAP; every other switch stays on a row of its own in the group frame
+        paired = {k: pair for pair in PAIRED for k in pair}
+        boxes = {}
+        for key in (switch,) + tuple(more):
             var = tk.BooleanVar(self)
-            check = ttk.Checkbutton(parent, text=self._get(f'bbs_lbl_{key}'), variable=var, style=WRAP_STYLE,
-                                    command=self._changed)
-            if n == 0:
+            pair = paired.get(key)
+            if pair and all(k in (switch,) + tuple(more) for k in pair):
+                if pair not in boxes:
+                    boxes[pair] = ttk.Frame(frame)
+                    boxes[pair].grid(row=r, column=0, columnspan=3, sticky='w')
+                    r += 1
+                check = ttk.Checkbutton(boxes[pair], text=self._get(f'bbs_lbl_{key}'), variable=var,
+                                        style=PAIR_STYLE, command=self._changed)
+                check.grid(row=0, column=pair.index(key), sticky='nw', pady=1, padx=(0, 8))
+            else:
+                check = ttk.Checkbutton(frame, text=self._get(f'bbs_lbl_{key}'), variable=var, style=WRAP_STYLE,
+                                        command=self._changed)
                 check.grid(row=r, column=0, columnspan=3, sticky='w', pady=1)
                 r += 1
-            else:
-                check.grid(row=(n - 1) // 2, column=(n - 1) % 2, sticky='nw', pady=1, padx=(0, 6))
             self._vars[key], self._widgets[key] = var, check
             self._tip(check, f'bbs_tip_{key}')
-        if more:
-            more_box.grid(row=r, column=0, columnspan=3, sticky='we')
-            r += 1
         for n, col_key in enumerate(ROUTE_COLS):
             ttk.Label(frame, text=self._get(col_key), font=('TkDefaultFont', 9, 'bold')) \
                 .grid(row=r, column=n + 1, sticky='w', pady=(4, 0))
