@@ -348,6 +348,13 @@ class TestWindow(TkCase):
 
 
 class TestPoPT(StoreCase):
+    def with_profile(self):
+        """ GUI-2-138: these tests run the start with the choice switched on (off from the factory) """
+        store = super().with_profile()
+        store.set_setting('start_choice', True)
+        store.save()
+        return store
+
     def test_main_goes_on_without_gui(self):
         lock = mock.MagicMock()
         lock.return_value.acquire.return_value = True

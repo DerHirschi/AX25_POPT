@@ -249,6 +249,13 @@ class TestRestartArguments(unittest.TestCase):
 class TestMain(StoreCase):
     """ the choice comes before the instance lock and the core; headless and tools never see it """
 
+    def with_profile(self):
+        """ GUI-2-138: these tests run the start with the choice switched on (off from the factory) """
+        store = super().with_profile()
+        store.set_setting('start_choice', True)
+        store.save()
+        return store
+
     def main(self, argv, picked, gui=True):
         lock = MagicMock()
         lock.return_value.acquire.return_value = True
@@ -296,6 +303,12 @@ class TestMain(StoreCase):
                 choice.assert_not_called()
                 locked.assert_called_once()
         self.store.remove(cm.key_of(PROF['host'], PROF['port']))
+        self.store.save()
+        # GUI-2-138: switched on it asks without a profile too (before: 'no stored connection', never asked)
+        _rc, _lock, locked, choice, _remote = self.main([], (sc.LOCAL, None))
+        choice.assert_called_once()
+        locked.assert_called_once()
+        self.store.set_setting('start_choice', False)       # counter-check: switched off, never asked
         self.store.save()
         _rc, _lock, locked, choice, _remote = self.main([], None)
         choice.assert_not_called()
