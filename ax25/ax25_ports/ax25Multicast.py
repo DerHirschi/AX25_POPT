@@ -494,6 +494,10 @@ class ax25Multicast:
         if state not in (1, 2):
             return False
         if report:
+            # one line per call and level within the throttle window: a blocked flood never fills the log
+            log_throttled(logger, logging.INFO, ('mcast_blocked', str(ax25frame.from_call.call), state),
+                          f"MCast: frame of {ax25frame.from_call.call} not forwarded (block list: "
+                          f"{'ignore' if state == 1 else 'reject'})")
             try:
                 AX25Port._report_block_hit(port, ax25frame, state, entry)
             except Exception as ex:     # noqa: BLE001 - blocked all the same, only the report is missing

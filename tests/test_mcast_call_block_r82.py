@@ -2,7 +2,8 @@
 KOORDINATION>SECURITY-229 (idea.txt 'Suspended filter: MCast'): the MCast server checks the call block list of its
 port, as the port's own RX path does (AX25Port._block_match, levels 1 ignore / 2 reject, exact entries and
 patterns). A blocked call is neither learned as a member (mcast_update_member_ip) nor sent on to the members
-(mcast_rx); one block hit goes to the security. Counter-check: without the check the blocked member's frame
+(mcast_rx); each hit goes to the security, one log line per call and level (throttled); an unblocked call goes
+through unchanged. Counter-check: without the check the blocked member's frame
 reaches both other members. Example values: RFC 5737, UDP ports 10093+n, calls MD<n>xxx.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -50,6 +51,16 @@ class TestMcastCallBlock(McastEnv):
         self.block = {'MD1AAA': 2}
         self.rx(make_frame('MD1AAA', IP_D, 10096))                      # a new address of the blocked call
         self.assertEqual(tuple(self.srv._mcast_member_add_list.get('MD1AAA')), (IP_A, 10093))
+
+    def test_the_block_hit_is_logged_throttled(self):
+        self.block = {'MD1AAA': 2}
+        with self.assertLogs('PoPT', level='INFO') as cap:
+            for _ in range(20):
+                self.rx(make_frame('MD1AAA', IP_A, 10093))
+        lines = [m for m in cap.output if 'not forwarded (block list' in m]
+        self.assertEqual(len(lines), 1, cap.output)
+        self.assertEqual(self.port.tx, [])
+        self.assertEqual(len(self.hits), 20)        # the security counts every hit (its own aggregation)
 
     def test_pattern_from_the_security(self):
         sec = mock.Mock(call_match=mock.Mock(return_value=(1, 'MD1*')))
