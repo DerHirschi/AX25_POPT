@@ -1141,6 +1141,7 @@ class RoutingEngine:
             self.db.minute_tick(self.params['l3_max_lt'])
             self._guarded('stability', self.stability.minute)      # PRIO 96 7.2 releases, 6.2 hold ends
             self._guarded('stab_mark', self.stability.mark, self.db.peers)     # B15: the export filter of quarantine
+            self._guarded('stab_pn', self._stab_pn)          # B15 7.6: PN to the own sysop (switch, off)
             self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
             self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()
@@ -2128,6 +2129,13 @@ class RoutingEngine:
         logger.warning(f'Routing: node station {self.node_call} no longer exists as NODE station, '
                        f'routing config reloaded')
         self.load_config()
+
+    def _stab_pn(self):
+        """ worker, once a minute: the sysop PN events of the stability module to the BBS (7.6) """
+        events = self.stability.take_pn()
+        if events:
+            from core.routing import stab_pn
+            stab_pn.send(self.popt, events)
 
     def _guarded(self, name: str, fnc, *args):
         """Worker: an optional step of the second tick; its error must not stop the steps after

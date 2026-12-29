@@ -119,6 +119,7 @@ def getNew_stability_cfg() -> dict:
     cfg['trusted'] = []
     cfg['quarantine'] = False
     cfg['quarantine_calls'] = []
+    cfg['sysop_pn'] = False             # audit B15 (7.6, sketch F5): a PN to the own sysop, off by default
     return cfg
 
 
@@ -144,6 +145,7 @@ def normalize_stability_cfg(stab) -> dict:
         result[key] = value if low <= value <= high else default
     result['trusted'] = _stab_calls(stab.get('trusted', []))
     result['quarantine'] = stab.get('quarantine') is True             # anything but True: off (default)
+    result['sysop_pn'] = stab.get('sysop_pn') is True
     result['quarantine_calls'] = _stab_calls(stab.get('quarantine_calls', []))
     return result
 

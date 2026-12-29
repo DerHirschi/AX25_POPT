@@ -9884,6 +9884,15 @@ STR_TABLE_ROUTING = {
                     'Стабильность сети', 'Стабільність мережі', 'Estabilidad de la red'),
     'rt_cfg_stab_mode': ('Betriebsart', 'Mode', 'Modus', 'Mode', 'Režim', 'Tryb', 'Modo', 'Modalità', 'Режим',
                          'Режим', 'Modo'),
+    # audit B15: the switches quarantine / sysop_pn and the quarantine by hand (DEV-PRP; translated by an AI)
+    'rt_cfg_stab_quarantine': ('Quarantäne', 'Quarantine', 'Quarantaine', 'Quarantaine', 'Karanténa', 'Kwarantanna',
+                               'Quarentena', 'Quarantena', 'Карантин', 'Карантин', 'Cuarentena'),
+    'rt_cfg_stab_sysop_pn': ('PN an Sysop', 'PN to sysop', 'PN aan sysop', 'PN au sysop', 'PN sysopovi',
+                             'PN do sysopa', 'PN ao sysop', 'PN al sysop', 'PN сисопу', 'PN сисопу', 'PN al sysop'),
+    'rt_cfg_stab_quarantine_calls': ('Quarantäne von Hand', 'Quarantine by hand', 'Quarantaine met de hand',
+                                     'Quarantaine manuelle', 'Karanténa ručně', 'Kwarantanna ręczna',
+                                     'Quarentena manual', 'Quarantena manuale', 'Карантин вручную',
+                                     'Карантин вручну', 'Cuarentena manual'),
     'rt_cfg_stab_trusted': ('Vertraute Nachbarn', 'Trusted neighbours', 'Vertrouwde buren', 'Voisins de confiance',
                             'Důvěryhodní sousedé', 'Zaufani sąsiedzi', 'Vizinhos de confiança',
                             'Vicini fidati', 'Доверенные соседи', 'Довірені сусіди', 'Vecinos de confianza'),
@@ -9933,4 +9942,126 @@ STR_TABLE_ROUTING = {
         'Это изменение защищает меньше: {keys}.\nВсё равно сохранить?',
         'Ця зміна захищає менше: {keys}.\nВсе одно зберегти?',
         'Este cambio protege menos: {keys}.\n¿Guardar de todos modos?'),
+    # audit B15 7.6: the PN to the own sysop (DEV-PRP; translated by an AI, please report errors)
+    'rt_stab_pn_head_dem': (
+        'Routing-Stabilität: Der Nachbar {call} (Port {port}) wurde automatisch abgewertet.',
+        'Routing stability: the neighbour {call} (port {port}) was demoted automatically.',
+        'Routingstabiliteit: de buur {call} (poort {port}) is automatisch afgewaardeerd.',
+        'Stabilité du routage : le voisin {call} (port {port}) a été rétrogradé automatiquement.',
+        'Stabilita směrování: soused {call} (port {port}) byl automaticky snížen.',
+        'Stabilność routingu: sąsiad {call} (port {port}) został automatycznie obniżony.',
+        'Estabilidade do routing: o vizinho {call} (porta {port}) foi rebaixado automaticamente.',
+        'Stabilità del routing: il vicino {call} (porta {port}) è stato declassato automaticamente.',
+        'Стабильность маршрутизации: сосед {call} (порт {port}) автоматически понижен.',
+        'Стабільність маршрутизації: сусіда {call} (порт {port}) автоматично знижено.',
+        'Estabilidad del enrutamiento: el vecino {call} (puerto {port}) ha sido degradado automáticamente.',
+    ),
+    'rt_stab_pn_head_quar': (
+        'Routing-Stabilität: Der Nachbar {call} (Port {port}) ist automatisch in Quarantäne.',
+        'Routing stability: the neighbour {call} (port {port}) went into quarantine automatically.',
+        'Routingstabiliteit: de buur {call} (poort {port}) is automatisch in quarantaine.',
+        'Stabilité du routage : le voisin {call} (port {port}) est mis en quarantaine automatiquement.',
+        'Stabilita směrování: soused {call} (port {port}) je automaticky v karanténě.',
+        'Stabilność routingu: sąsiad {call} (port {port}) jest automatycznie w kwarantannie.',
+        'Estabilidade do routing: o vizinho {call} (porta {port}) entrou em quarentena automaticamente.',
+        'Stabilità del routing: il vicino {call} (porta {port}) è andato in quarantena automaticamente.',
+        'Стабильность маршрутизации: сосед {call} (порт {port}) автоматически в карантине.',
+        'Стабільність маршрутизації: сусід {call} (порт {port}) автоматично в карантині.',
+        'Estabilidad del enrutamiento: el vecino {call} (puerto {port}) está en cuarentena automáticamente.',
+    ),
+    'rt_stab_pn_hits': (
+        '{hits} Verdachtsmeldungen in dieser Stunde (Schwelle {threshold}).',
+        '{hits} suspect reports this hour (threshold {threshold}).',
+        '{hits} verdachte meldingen dit uur (drempel {threshold}).',
+        '{hits} rapports suspects cette heure (seuil {threshold}).',
+        '{hits} podezřelých hlášení tuto hodinu (práh {threshold}).',
+        '{hits} podejrzanych zgłoszeń w tej godzinie (próg {threshold}).',
+        '{hits} relatórios suspeitos nesta hora (limiar {threshold}).',
+        "{hits} rapporti sospetti in quest'ora (soglia {threshold}).",
+        '{hits} подозрительных сообщений за этот час (порог {threshold}).',
+        '{hits} підозрілих повідомлень за цю годину (поріг {threshold}).',
+        '{hits} informes sospechosos esta hora (umbral {threshold}).',
+    ),
+    'rt_stab_pn_what_dem': (
+        'Seine Wege zählen schlechter, wo es einen anderen Weg gibt. Frei nach {quiet} ruhigen Minuten.',
+        'Its ways count worse where another way exists. Released after {quiet} quiet minutes.',
+        'Zijn wegen tellen slechter waar een andere weg bestaat. Vrij na {quiet} rustige minuten.',
+        'Ses chemins comptent moins bien là où un autre chemin existe. Libéré après {quiet} minutes calmes.',
+        'Jeho cesty platí hůř, kde existuje jiná cesta. Uvolněn po {quiet} klidných minutách.',
+        'Jego drogi liczą się gorzej, gdzie istnieje inna droga. Zwolniony po {quiet} spokojnych minutach.',
+        'Os seus caminhos contam pior onde existe outro caminho. Libertado após {quiet} minutos calmos.',
+        "Le sue vie contano peggio dove esiste un'altra via. Rilasciato dopo {quiet} minuti tranquilli.",
+        'Его пути учитываются хуже, где есть другой путь. Освобождение через {quiet} спокойных минут.',
+        'Його шляхи враховуються гірше, де є інший шлях. Звільнення через {quiet} спокійних хвилин.',
+        'Sus caminos cuentan peor donde existe otro camino. Liberado tras {quiet} minutos tranquilos.',
+    ),
+    'rt_stab_pn_what_quar': (
+        'Seine Wege zählen nur ohne anderen Weg und werden nicht weitergemeldet. Frei nach {quiet} ruhigen Minuten.',
+        'Its ways count only without another way and are not reported on. Released after {quiet} quiet minutes.',
+        'Zijn wegen tellen alleen zonder andere weg en worden niet doorgemeld. Vrij na {quiet} rustige minuten.',
+        'Ses chemins ne comptent que sans autre chemin et ne sont pas retransmis. Libéré après {quiet} minutes '
+        'calmes.',
+        'Jeho cesty platí jen bez jiné cesty a nehlásí se dál. Uvolněn po {quiet} klidných minutách.',
+        'Jego drogi liczą się tylko bez innej drogi i nie są przekazywane dalej. Zwolniony po {quiet} spokojnych '
+        'minutach.',
+        'Os seus caminhos só contam sem outro caminho e não são reencaminhados. Libertado após {quiet} minutos '
+        'calmos.',
+        "Le sue vie contano solo senza un'altra via e non vengono inoltrate. Rilasciato dopo {quiet} minuti "
+        'tranquilli.',
+        'Его пути учитываются только без другого пути и не передаются дальше. Освобождение через {quiet} спокойных '
+        'минут.',
+        'Його шляхи враховуються лише без іншого шляху й не передаються далі. Звільнення через {quiet} спокійних '
+        'хвилин.',
+        'Sus caminos solo cuentan sin otro camino y no se retransmiten. Liberado tras {quiet} minutos tranquilos.',
+    ),
+    'rt_stab_pn_dem_once': (
+        'Geht er heute noch in Quarantäne, kommt keine weitere PN; siehe STAB {call}.',
+        'If it goes into quarantine today, no further PN comes; see STAB {call}.',
+        'Gaat hij vandaag nog in quarantaine, dan komt er geen PN meer; zie STAB {call}.',
+        "S'il passe en quarantaine aujourd'hui, aucun autre PN ne suit ; voir STAB {call}.",
+        'Půjde-li dnes ještě do karantény, další PN nepřijde; viz STAB {call}.',
+        'Jeśli dziś jeszcze trafi do kwarantanny, kolejna PN nie przyjdzie; zobacz STAB {call}.',
+        'Se ainda hoje entrar em quarentena, não vem outra PN; veja STAB {call}.',
+        "Se oggi va ancora in quarantena, non arriva un'altra PN; vedi STAB {call}.",
+        'Если сегодня он ещё попадёт в карантин, новой PN не будет; см. STAB {call}.',
+        'Якщо сьогодні він ще потрапить у карантин, нової PN не буде; див. STAB {call}.',
+        'Si hoy entra aún en cuarentena, no llega otra PN; vea STAB {call}.',
+    ),
+    'rt_stab_pn_look': (
+        'Einzelheiten: CLI-Befehl STAB {call} oder das Routing-Fenster.',
+        'Details: the CLI command STAB {call} or the routing window.',
+        'Details: het CLI-commando STAB {call} of het routingvenster.',
+        'Détails : la commande CLI STAB {call} ou la fenêtre de routage.',
+        'Podrobnosti: příkaz CLI STAB {call} nebo okno směrování.',
+        'Szczegóły: polecenie CLI STAB {call} lub okno routingu.',
+        'Detalhes: o comando CLI STAB {call} ou a janela de routing.',
+        'Dettagli: il comando CLI STAB {call} o la finestra del routing.',
+        'Подробности: команда CLI STAB {call} или окно маршрутизации.',
+        'Подробиці: команда CLI STAB {call} або вікно маршрутизації.',
+        'Detalles: el comando CLI STAB {call} o la ventana de enrutamiento.',
+    ),
+    'rt_stab_pn_stop': (
+        'Höchstens eine PN je Nachbar und Tag. Vertraute Nachbarn (trusted) werden nie abgewertet; diese PN schaltet '
+        'routing.stability.sysop_pn.',
+        'At most one PN per neighbour and day. Trusted neighbours are never demoted; routing.stability.sysop_pn '
+        'switches this PN.',
+        'Hoogstens één PN per buur en dag. Vertrouwde buren (trusted) worden nooit afgewaardeerd; '
+        'routing.stability.sysop_pn schakelt deze PN.',
+        'Au plus un PN par voisin et par jour. Les voisins de confiance (trusted) ne sont jamais rétrogradés ; '
+        'routing.stability.sysop_pn commande ce PN.',
+        'Nejvýše jedna PN na souseda a den. Důvěryhodní sousedé (trusted) se nikdy nesnižují; tuto PN přepíná '
+        'routing.stability.sysop_pn.',
+        'Najwyżej jedna PN na sąsiada i dzień. Zaufani sąsiedzi (trusted) nigdy nie są obniżani; tę PN przełącza '
+        'routing.stability.sysop_pn.',
+        'No máximo uma PN por vizinho e dia. Vizinhos de confiança (trusted) nunca são rebaixados; '
+        'routing.stability.sysop_pn liga esta PN.',
+        'Al massimo una PN per vicino e giorno. I vicini fidati (trusted) non vengono mai declassati; '
+        'routing.stability.sysop_pn attiva questa PN.',
+        'Не более одной PN на соседа в день. Доверенные соседи (trusted) никогда не понижаются; эту PN включает '
+        'routing.stability.sysop_pn.',
+        'Не більше однієї PN на сусіда на день. Довірені сусіди (trusted) ніколи не знижуються; цю PN вмикає '
+        'routing.stability.sysop_pn.',
+        'Como mucho una PN por vecino y día. Los vecinos de confianza (trusted) nunca se degradan; '
+        'routing.stability.sysop_pn activa esta PN.',
+    ),
 }

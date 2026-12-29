@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. Stages A–E are built. A and B in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. C (§6) and D (§7) in R68. E (§9): display in the routing window (`gui/routing/stab_model.py`, filter "suspects only" in `gui/routing/tab_network.py`), the audit columns of §3.5 (`core/routing/route_stat_provider.py`), remote setting (`net_admin._stability_wider`, R80) and the read-only CLI command `STAB` (N107 b, R71). Quarantine (sketch M5 stage 3, off by default, §7.5) built in R82 (audit B15). Open before the release: the PN to the own sysop (sketch F5, off by default). An automatic FlexNet route test does not exist in PoPT (§7.4). |
+| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. Stages A–E are built. A and B in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. C (§6) and D (§7) in R68. E (§9): display in the routing window (`gui/routing/stab_model.py`, filter "suspects only" in `gui/routing/tab_network.py`), the audit columns of §3.5 (`core/routing/route_stat_provider.py`), remote setting (`net_admin._stability_wider`, R80) and the read-only CLI command `STAB` (N107 b, R71). Quarantine (sketch M5 stage 3, off by default, §7.5) built in R82 (audit B15). The PN to the own sysop (sketch F5, off by default, §7.6) built in R82 (`core/routing/stab_pn.py`). An automatic FlexNet route test does not exist in PoPT (§7.4). |
 | Version | No version on the wire: PoPT changes only its own choice of the best way and what it reports. Every frame stays a standard NET/ROM NODES, INP3 RIF, L3RTT or FlexNet frame. Code base `integration/2026-12-26-r66`. |
 | Owner | DEV-Core (specification and core; DEV-NetRom is inactive), DEV-Config part (schema `routing.stability`), DEV-Security (review of §4), DEV-GUI and DEV-Rechte (stage E) |
 | Code | `core/routing/stability.py` (counters, `out_check`, `Stability.out_ok` / `allow_new`, `rx_report`, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
@@ -20,7 +20,7 @@ PoPT bekommt eine Netz-Stabilisierung in Stufen:
   - Ein einzelner Nachbar kann die Zieltabelle nicht fluten: höchstens 200 neue Ziele je Stunde.
 - **Stufe C bis E** sind gebaut: Hysterese, Echo-Sperre, Glättung, Abwertung eines auffälligen Nachbarn (nur im Modus `active`), Anzeige im Routing-Fenster und der CLI-Befehl `STAB`. Ab Werk steht der Modus auf `observe`.
 - **Quarantäne (Skizze M5 Stufe 3, Audit B15, §7.5):** gebaut, ab Werk aus. Ein Nachbar in Quarantäne zählt nur ohne anderen Weg, was er meldet, wird nie weitergemeldet; automatisch nur mit Schalter und `active`, von Hand in jeder Betriebsart außer `off`.
-- **Noch vor dem Release (Audit B15):** eine PN an den eigenen Sysop, ab Werk aus. Einen automatischen FlexNet-Routentest gibt es in PoPT nicht, also auch keinen Schalter dafür.
+- **PN an den eigenen Sysop (Skizze F5, Audit B15, §7.6):** ab Werk aus. Höchstens eine PN je Nachbar und Tag, wenn er automatisch abgewertet wird oder in Quarantäne geht; lokal über die BBS, nie geforwardet. Einen automatischen FlexNet-Routentest gibt es in PoPT nicht, also auch keinen Schalter dafür.
 - **Unverändert:**
   - Die Flap-Dämpfung bleibt wie gebaut und ab Werk aus.
   - Ein Verlust wirkt immer sofort.
@@ -252,7 +252,7 @@ A demoted neighbour is released when for `release_quiet` minutes no clock hour r
 
 ### 7.3 Not in this stage
 
-The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor is not planned. The quarantine (sketch M5 stage 3, user decision F2) is §7.5 (audit B15). The PN to the own sysop (F5: at most one per neighbour and day, off by default) comes before the release with its own section.
+The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor is not planned. The quarantine (sketch M5 stage 3, user decision F2) is §7.5 (audit B15). The PN to the own sysop (F5) is §7.6 (audit B15).
 
 ### 7.4 FlexNet route test
 
@@ -280,6 +280,19 @@ User decision F2: offered, off by default, automatic only with its switch, also 
 - **Why off by default:** a part of the net behind the neighbour can lose its ways over us. Only a sysop who knows the neighbour switches it on.
 - **Tests:** `tests/test_routing_stab_quarantine_b15.py` (config, unit, choice in the replay engine, INP3 export (withdrawn with 0), NODES broadcast (left out) and FlexNet export in the three-node sim, net_admin, STAB; counter-check: without the export hooks the export tests are red).
 
+### 7.6 PN to the own sysop (sketch F5, audit B15, R82)
+
+User decision F5: at most one PN per neighbour and day, off by default.
+
+- **Key** (`routing.stability`): `sysop_pn` (switch, `false` by default).
+- **When:** a neighbour is demoted automatically (7.1) or goes into an automatic quarantine (7.5). So only in mode `active`, never for `trusted`, L, L+ or internal links. Nothing for the quarantine by hand (the sysop set it), nothing at a release.
+- **At most one PN per neighbour call and 24 h**, whatever the cause and the port. The day is counted in memory: after a restart of PoPT a neighbour can get one more PN (at most one per start). A demotion and a quarantine before the PN went out give one PN, the stronger state named. After a PN about a demotion the sysop hears nothing more that day (F5: one a day); that PN says so (CORE>PRP-22 KANN).
+- **Way** (DEV-BBS, BBS>PRP-3): the stability module only notes the event (call, port, cause, hits; at most 50 waiting, more are dropped with one throttled WARNING). The minute task of the routing worker hands them to `popt.get_bbs().queue_system_pn(bbs.sysop_call(), topic, text)`: thread safe, local only, never forwarded. No BBS, no sysop call, a full queue or an error: nothing is sent, one throttled INFO; the event is not kept.
+- **Text:** in the station's language (the 11 GUI languages, `cfg/string_tab_routing.py`). Topic in Latin-1 upper case, English for all: `ROUTING: <CALL> DEMOTED` or `ROUTING: <CALL> QUARANTINE`. Text: the neighbour, the port number, the suspect count of the hour and the threshold, what it changes (7.1 or 7.5), where to look (CLI `STAB <call>`, routing window), how to stop it (`trusted`, the switch). Only node calls and numbers: no user call, no address. The neighbour call comes from the net: it is normalized first (upper case, only `A-Z 0-9 -`, at most 9 characters, CORE>PRP-22). A call that is not valid gives no PN, one throttled INFO.
+- **Lag:** at most 60 s after the event.
+- **Rights (9.4):** `sysop_pn` from on to off is weaker (the sysop is no longer told), the other way stronger.
+- **Tests:** once per call and day across both causes and ports; nothing when off, in `observe`, for trusted / L / internal, for the quarantine by hand; no BBS / no sysop / full queue: nothing, no exception; the text in all 11 languages within 79 characters a line; a broken call (control characters, 20 characters) gives no PN.
+
 ## 8. Tests for stages C and D (for DEV-Testwache)
 
 - **6.1:** cur 300, challenger 240 (20 % and 60): switch; 241: no switch; cur 40, challenger 31 (more than 20 % but 9 < `hyst_min`): no switch; current way lost: switch at once to any usable way.
@@ -305,7 +318,7 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 - **One status line** above the neighbour table, no new tab: `Stability: <mode> · demoted <n> · held <n> · refused this hour <n>`. Clicking it opens nothing; the values are a summary of 9.1. To keep the height at 720 px the links table shows 11 rows instead of 12 (DEV-GUI, GUI>KOORDINATION-388).
 - **Neighbour table:** one more column `Stab` with a short text per neighbour: empty when all counts are 0; else the sum of the suspect counts (`tnn64+p3+p4+p5`), with the suffix `↓` while demoted. The tooltip lists the single counters, `out_refused`, `flood`, `hold_unreach` and `hold_s` of the hour.
 - **Graph filter** "suspect only": a checkbox with a short text (long text in its tooltip) in the existing switch row; shows only ways over neighbours with a suspect count or a demotion. Off by default. If the all-languages fit test fails, it moves to the second row (view/filter).
-- **Settings** (Lücken-Audit, KOORDINATION): the routing settings of the window get fields for `routing.stability.mode` (choice) and `trusted` (list of calls), shown to all, editable only by a local admin; saved through the routing settings like `flap_damp`, so every change gets its audit entry (9.4). The other keys stay in the parameter list (`param_doc`).
+- **Settings** (Lücken-Audit, KOORDINATION): the routing settings of the window get fields for `routing.stability.mode` (choice) and `trusted` (list of calls), shown to all, editable only by a local admin; saved through the routing settings like `flap_damp`, so every change gets its audit entry (9.4). The other keys stay in the parameter list (`param_doc`). Audit B15 (R82): the switches `quarantine` (7.5) and `sysop_pn` (7.6) beside the mode, `quarantine_calls` beside `trusted`, in the same two rows (no third row: no height for it below the filter); `quarantine_hits` is a number field of the route audit page like the other values.
 - Texts in all languages of the GUI (DEV-GUI, translated like the rest).
 
 ### 9.3 Route audit (§3.5)

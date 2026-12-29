@@ -978,6 +978,13 @@ DOC = {
          'L+ und interne Links nie.',
          'Only with quarantine automatically. Released after the quiet minutes as for the demotion. Never '
          'trusted, L, L+ or internal links.'), gui=_CHECK),
+    'stability.sysop_pn': Doc(
+        'stability', ('PN an den eigenen Sysop', 'PN to the own sysop'),
+        ('Eine PN an den Sysop der eigenen BBS, wenn ein Nachbar automatisch abgewertet wird oder in Quarantäne geht.',
+         'A PN to the sysop of the own BBS when a neighbour is demoted or goes into quarantine automatically.'),
+        ('Höchstens eine je Nachbar und Tag, nur lokal, nie geforwardet. Ohne BBS oder Sysop-Call geht nichts.',
+         'At most one per neighbour and day, local only, never forwarded. Without a BBS or sysop call nothing goes.'),
+        gui=_CHECK),
     'stability.quarantine_calls': Doc(
         'stability', ('Quarantäne von Hand', 'Quarantine by hand'),
         ('Diese Nachbarn sind in Quarantäne, solange die Betriebsart nicht aus ist.',

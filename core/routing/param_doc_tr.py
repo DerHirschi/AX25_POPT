@@ -7370,6 +7370,45 @@ TR = {
         'Радио, AXIP и TCP одинаково.', 'Радіо, AXIP і TCP однаково.', 'Radio, AXIP y TCP por igual.',
     ),
     # audit B15 quarantine (DEV-PRP; translated by an AI, please report errors)
+    'PN to the own sysop': (
+        'PN aan de eigen sysop',
+        'PN au propre sysop',
+        'PN vlastnímu sysopovi',
+        'PN do własnego sysopa',
+        'PN ao próprio sysop',
+        'PN al proprio sysop',
+        'PN своему сисопу',
+        'PN своєму сисопу',
+        'PN al propio sysop',
+    ),
+    'A PN to the sysop of the own BBS when a neighbour is demoted or goes into quarantine automatically.': (
+        'Een PN aan de sysop van de eigen BBS als een buur automatisch wordt afgewaardeerd of in quarantaine gaat.',
+        'Un PN au sysop de la propre BBS quand un voisin est rétrogradé ou mis en quarantaine automatiquement.',
+        'PN sysopovi vlastní BBS, když je soused automaticky snížen nebo jde do karantény.',
+        'PN do sysopa własnej BBS, gdy sąsiad zostaje automatycznie obniżony lub trafia do kwarantanny.',
+        'Uma PN ao sysop da própria BBS quando um vizinho é rebaixado ou entra em quarentena automaticamente.',
+        'Una PN al sysop della propria BBS quando un vicino viene declassato o va in quarantena automaticamente.',
+        'PN сисопу своей BBS, когда сосед автоматически понижен или попадает в карантин.',
+        'PN сисопу своєї BBS, коли сусіда автоматично знижено або він потрапляє в карантин.',
+        'Una PN al sysop de la propia BBS cuando un vecino se degrada o entra en cuarentena automáticamente.',
+    ),
+    'At most one per neighbour and day, local only, never forwarded. Without a BBS or sysop call nothing goes.': (
+        'Hoogstens één per buur en dag, alleen lokaal, nooit doorgestuurd. Zonder BBS of sysop-roepnaam gaat er '
+        'niets.',
+        'Au plus un par voisin et par jour, local seulement, jamais retransmis. Sans BBS ni indicatif sysop, rien ne '
+        'part.',
+        'Nejvýše jedna na souseda a den, jen lokálně, nikdy se nepřeposílá. Bez BBS nebo značky sysopa nejde nic.',
+        'Najwyżej jedna na sąsiada i dzień, tylko lokalnie, nigdy nie przekazywana. Bez BBS lub znaku sysopa nic nie '
+        'idzie.',
+        'No máximo uma por vizinho e dia, só local, nunca reencaminhada. Sem BBS ou indicativo do sysop nada sai.',
+        'Al massimo una per vicino e giorno, solo locale, mai inoltrata. Senza BBS o nominativo del sysop non parte '
+        'nulla.',
+        'Не более одной на соседа в день, только локально, никогда не пересылается. Без BBS или позывного сисопа '
+        'ничего.',
+        'Не більше однієї на сусіда на день, лише локально, ніколи не пересилається. Без BBS або позивного сисопа '
+        'нічого.',
+        'Como mucho una por vecino y día, solo local, nunca reenviada. Sin BBS o indicativo del sysop no sale nada.',
+    ),
     'Quarantine automatically': (
         'Quarantaine automatisch',
         'Quarantaine automatique',

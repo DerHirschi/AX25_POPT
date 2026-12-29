@@ -124,6 +124,8 @@ def weaker(old, new) -> list:
         out.append('quarantine')
     if set(a['quarantine_calls']) - set(b['quarantine_calls']):
         out.append('quarantine_calls')
+    if a['sysop_pn'] and not b['sysop_pn']:
+        out.append('sysop_pn')
     for key in VALUES:
         if (key in LOWER_WEAKER and b[key] < a[key]) or (key in HIGHER_WEAKER and b[key] > a[key]):
             out.append(key)

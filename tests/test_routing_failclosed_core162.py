@@ -43,7 +43,8 @@ class Guard(unittest.TestCase):
             | set(rcfg.AUTO_LIMITS),
             'check': set(rcfg.CHECK_LIMITS) | set(rcfg.CHECK_SWITCHES) | set(na.CHECK_HARMLESS) | {'blocked'},
             'axip_share': set(rcfg.AXIP_SHARE_LIMITS) | set(rcfg.AXIP_SHARE_SWITCHES) | {'allow'},
-            'stability': set(rcfg.STABILITY_LIMITS) | {'trusted', 'mode', 'quarantine', 'quarantine_calls'},     # B15
+            'stability': set(rcfg.STABILITY_LIMITS) | {'trusted', 'mode', 'quarantine', 'quarantine_calls',
+                                                       'sysop_pn'},     # B15
             'debug': set(na.DEBUG_ON + na.DEBUG_OFF + na.DEBUG_LISTS + na.DEBUG_HARMLESS),
             'reach': set(rcfg.REACH_LIMITS) | {'mode', 'auto_mode', 'ports', 'exempt', 'probe'},
         }
