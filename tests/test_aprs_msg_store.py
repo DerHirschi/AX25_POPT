@@ -404,7 +404,7 @@ class TestReceive(unittest.TestCase):
                               _cliMain=SimpleNamespace(call_unproven=lambda: False))   # proven call (U3)
         cli._own_aprs_call = lambda: CliCmdAprsChat._own_aprs_call(cli)
         self.assertIn('aprs_clear_done', CliCmdAprsChat.cmd_aprs_clear(cli))
-        self.assertEqual(calls, ['MD1AAA'])
+        self.assertEqual(calls, ['MD1AAA-5'])     # B2 (audit N8/14): the full call, as ACHAT sends from it
 
     # review M1 N2
     def test_bulletin_text_keeps_brace_end(self):

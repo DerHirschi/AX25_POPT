@@ -129,10 +129,18 @@ class TestAchat(_Aprs):
         self.run_spooler()
         self.assertEqual(len(self.port.sent), 1)
         frame = self.port.sent[0]
-        self.assertEqual(frame['own_call'], 'MD2USR')                  # the user's base call
+        self.assertEqual(frame['own_call'], 'MD2USR-3')                # B2 (audit N8/14): full call with SSID
         self.assertEqual(frame['add_str'], 'APZPOP MD1XYZ-1* WIDE7-7')  # 12.2: station call marked
         self.assertTrue(frame['digi'])
         self.assertRegex(frame['text'].decode(), r'^:MD2ABC   :hallo\{\d+$')
+
+    def test_b2_replies_to_the_full_call_are_seen(self):
+        """ B2: the user sends as MD2USR-3, so a reply to MD2USR-3 is his, one to the base call or another SSID not """
+        for frm, addr, text in (('MD2ABC', 'MD2USR-3', 'mine'), ('MD2ABC', 'MD2USR', 'base'),
+                                ('MD2ABC', 'MD2USR-7', 'other')):
+            self.sms.aprs_msg_pool['message'].append({'from': frm, 'addresse': addr, 'message_text': text})
+        got = [m.get('message_text') for m in self.sms.get_pn_msg_for_call(self.cmd._own_aprs_call())]
+        self.assertEqual(got, ['mine'])
 
     def test_cq_without_number(self):
         self.achat('ALL')

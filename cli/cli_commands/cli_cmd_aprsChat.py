@@ -43,7 +43,8 @@ class CliCmdAprsChat(CliModulBase):
             messages; messages to everyone (CQ addresses) stay visible. """
         if self._cliMain.call_unproven():
             return self.NO_APRS_CALL
-        return self._to_call_str.split('-')[0]
+        # B2 (audit N8/14, decided: full call with SSID): the call ACHAT sends from - replies come to it
+        return self._to_call_str.strip().upper()
 
     # ===========================================
     @property
@@ -229,8 +230,7 @@ class CliCmdAprsChat(CliModulBase):
         if not _user_may_send(self._connection, self._aprs_chat_port):
             return f"\r # Error: Port {self._aprs_chat_port} not allowed\r\r"
 
-        from_call = self._to_call_str.split('-')[0]
-        #my_call   = self._my_call_str.split('-')[0]
+        from_call = self._to_call_str.strip().upper()      # B2: full call with SSID (was the base call)
         dt_now    = datetime.now()
         # aprs_bulletins.md 3.3 / 12.2: the station call stays marked (H-bit) - send_pn_msg adds it after cleaning
         path = list(self._aprs_chat_path)
