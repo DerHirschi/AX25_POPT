@@ -576,8 +576,10 @@ taken as WP updates (3.9); every other line is skipped without an error.
   naming that partner are not enough, SECURITY>BBS-117 SOLL 2), to `WP@<own box>`, to the sysop or to the user who
   asked, at most 7 days after the request, while a request to that partner is open: it belongs to the open
   request. Both line forms count: `On <date> <CALL>/<U|G|I> @ ...` (update) and `On <date> <CALL> @ ...` (FBB
-  answer); the trailer `[ From WP @ <box> ]` and `***  ... not found.` lines are skipped. Its lines go through the WP intake (3.9)
-  with rank **W/C**: never over the fields of source `U`/`M`, never over an own observation. Any other WP mail is an
+  answer); the trailer `[ From WP @ <box> ]` and `***  ... not found.` lines are skipped. Its lines go through the WP
+  intake (3.9) with rank **W**: an answer is WP data like a WP PN, so it gets the same rank (coordination 29.12.,
+  BBS>KOORDINATION-523; `C` stays free for later); never over the fields of source `U`/`M`, never over an own
+  observation. Any other WP mail is an
   ordinary update with the lowest rank. WP bulletins: lowest rank, never asked, never answered.
 
 **3.11.3 PoPT answers (WP server).**
