@@ -24,8 +24,10 @@ KEYS = ('bbs_netx_btn', 'bbs_netx_tip', 'bbs_netx_title', 'bbs_netx_hint', 'bbs_
 
 class Model(unittest.TestCase):
     def test_missing_shows_the_old_value(self):
-        self.assertEqual(nm.form_from_entry({}), {'wp_out': 'off', 'wp_out_interval': 'daily'})
-        self.assertEqual(nm.form_from_entry({'wp_out': 'auto', 'wp_out_interval': 'weekly'}),
+        def wp(form):           # KOORDINATION>BBS-262 a: the form has more keys now (tests/test_bbs_netx_dialog_r82)
+            return {k: form[k] for k in ('wp_out', 'wp_out_interval')}
+        self.assertEqual(wp(nm.form_from_entry({})), {'wp_out': 'off', 'wp_out_interval': 'daily'})
+        self.assertEqual(wp(nm.form_from_entry({'wp_out': 'auto', 'wp_out_interval': 'weekly'})),
                          {'wp_out': 'auto', 'wp_out_interval': 'weekly'})
 
     def test_only_changed_values_written(self):
