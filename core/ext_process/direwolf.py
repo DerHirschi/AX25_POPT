@@ -114,7 +114,9 @@ class _CoreFiles:
 def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], List[str], Optional[DirewolfConfInfo]]:
     """ (errors, warnings, conf info). Errors block the start. check_files=False: only the values
         (direwolf_gen.check_instance_cfg) """
-    return dwg.check_instance_cfg(cfg, files=_CoreFiles if check_files else None)
+    from core.ext_process import dw_version
+    return dwg.check_instance_cfg(cfg, files=_CoreFiles if check_files else None,
+                                  version=dw_version.of(cfg.get('name', '')) if isinstance(cfg, dict) else None)
 
 
 def prepare_instance(cfg: dict, data_path: Optional[str] = None, port_cfg=None) -> Tuple[dict, List[str]]:

@@ -3,9 +3,9 @@ R82 (KOORDINATION>DIREWOLF-57): the FX.25 air time of core/ext_process/fec_airti
 (integration test, ws2 via suite.sh; skipped without Dire Wolf / ALSA). The simulated radio channel of
 tests/direwolf_live.py (real sending time, audio held back like a sound card), loopback only, nothing on the air.
 
-Per FX.25 0 / 16 / 32 / 64 (command line -X n) one instance sends UI frames of several lengths over KISS; its '-d o' lines give
-'PTT 0 = 1' / 'PTT 0 = 0'. The median duration with FX.25 minus the one without is the measured extra air time; it
-must match extra_s() within TOL_S. The table goes to stderr (the record of the measurement).
+Per FX.25 0 / 16 / 32 / 64 (command line -X n) one instance sends UI frames of several lengths over KISS; its
+'-d o' lines give 'PTT 0 = 1' / 'PTT 0 = 0'. The median duration with FX.25 minus the one without is the measured
+extra air time; it must match extra_s() within TOL_S. The table goes to stderr (the record of the measurement).
 Calls MD<n>xxx.
 """
 import statistics
@@ -13,6 +13,8 @@ import sys
 import time
 import unittest
 
+from core.ext_process import direwolf_gen as dwg
+from core.ext_process import dw_version
 from core.ext_process import fec_airtime as fa
 from core.ext_process.direwolf_gen import DW_TX_CONFIRM_ARGS
 from tests.direwolf_live import DireWolfNet, HAS_AIR, NO_AIR
@@ -25,11 +27,11 @@ TOL_S = 0.08                           # PTT lines read by a thread, the audio p
 BAUD = 1200
 
 
-def _durations(check: int) -> dict:
+def _durations(check: int, info_lens=INFO_LENS, args=None) -> dict:
     """ info length -> PTT durations (s) of REPEATS UI frames, sent one at a time """
     # '-X n' (channel 0): Dire Wolf 1.6 knows no FX25TX line in the conf (1.7 changelog: per channel since 1.7) and
     # ignores it without a word - measured on ws2 (1.6): the same PTT time with and without the line
-    fx = ('-X', str(check)) if check else ()
+    fx = tuple(args) if args is not None else (('-X', str(check)) if check else ())
     net = DireWolfNet(calls=('MD1FEC', 'MD2FEC'), extra_args=tuple(DW_TX_CONFIRM_ARGS) + fx)
     try:
         dw = net.dw[0]
@@ -37,7 +39,7 @@ def _durations(check: int) -> dict:
         try:
             kiss.sock.sendall(FAST_ACCESS)
             out = {'version': next((ln for ln in dw.snapshot() if ln.startswith('Dire Wolf version')), '?')}
-            for n in INFO_LENS:
+            for n in info_lens:
                 for i in range(REPEATS):
                     mark = dw.mark()
                     kiss.send(ui_frame('MD9TST', 'MD1FEC', bytes([65 + i]) * n))
@@ -77,6 +79,17 @@ class TestFx25AirTime(unittest.TestCase):
         for r in rows:
             print('[fec]', *r, file=sys.stderr)
         self.assertEqual(bad, [], 'measured extra air time off the table by more than TOL_S')
+
+
+    def test_generated_instance_sends_fx25(self):
+        """ R82: what the generator gives for gen.fx25tx 16 (fec_argv) makes this Dire Wolf send FX.25, whatever its
+            version; its version line is read """
+        inst = dict(dwg.new_instance_cfg(name='dw1', exe='/usr/bin/direwolf', conf='/x/dw.conf'), conf_mode='popt',
+                    gen=dict(dwg.new_gen(mycall='MD1FEC'), fx25tx=16), kiss_port=10093)
+        got = _durations(16, (64,), dwg.fec_argv(inst))
+        self.assertIsNotNone(dw_version.parse(self.dur[0]['version']), self.dur[0]['version'])
+        measured = statistics.median(got[64]) - statistics.median(self.dur[0][64])
+        self.assertAlmostEqual(measured, fa.extra_s(80, BAUD, fa.FX25_16), delta=TOL_S)
 
 
 if __name__ == '__main__':

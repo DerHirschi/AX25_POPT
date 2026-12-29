@@ -22,6 +22,11 @@ def create_ext_process(cfg_list) -> Optional[ExtProcessManager]:
         logger.error(f"PH: External programs: no process manager: {ex!r}", exc_info=True)
         return None
     try:
+        from core.ext_process import dw_version
+        manager.add_log_listener(dw_version.note)     # R82: Dire Wolf's version from its first log line
+    except Exception as ex:
+        logger.warning(f"PH: External programs: no Dire Wolf version listener: {ex!r}")
+    try:
         report = load_instances(manager, cfg_list)
         if report:
             logger.info(f"PH: External programs: {len(manager.get_names())} of {len(report)} loaded")

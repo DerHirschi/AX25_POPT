@@ -30,6 +30,7 @@ LINUX_ONLY_PTT = ('gpio',)                           # GPIO pins (/sys/class/gpi
 SERIAL_LINES = ('RTS', 'DTR')
 FX25_VALUES = (0, 16, 32, 64)                        # 0 = off
 IL2P_VALUES = (-1, 0, 1)                             # -1 = off
+CONF_FEC_MIN = (1, 7)        # R82: FX25TX / IL2PTX in the conf and IL2P at all from Dire Wolf 1.7 on (= dw_version)
 # Dire Wolf (1.6, measured) takes a KISSPORT only in 1024..49151; any other port is 'invalid' and it opens its
 # default 8001 instead - on all interfaces, while PoPT waits for its own port in vain
 DW_TCP_PORT_MIN = 1024
@@ -228,7 +229,9 @@ def build_conf(gen: dict, kiss_port: int) -> str:
     if g['fulldup']:
         lines.append('FULLDUP ON')
     if g['fx25tx']:
-        lines.append(f"FX25TX {g['fx25tx']}")
+        # R82: Dire Wolf 1.6 ignores an FX25TX line without a word (measured on ws2); '-X n' on the command line
+        # works in 1.6 and 1.7 for channel 0 (build_argv)
+        lines.append(f"# FX.25: -X {g['fx25tx']} on the command line (Dire Wolf 1.6 knows no FX25TX line)")
     if g['il2ptx'] >= 0:
         lines.append(f"IL2PTX {g['il2ptx']}")
     lines += [
@@ -479,11 +482,13 @@ def parse_conf(text: str) -> DirewolfConfInfo:
     return info
 
 
-def check_instance_cfg(cfg: dict, files=None, platform: str = None) -> Tuple[List[str], List[str],
-                                                                           Optional[DirewolfConfInfo]]:
+def check_instance_cfg(cfg: dict, files=None, platform: str = None, version=None) -> Tuple[List[str], List[str],
+                                                                                         Optional[DirewolfConfInfo]]:
     """ (errors, warnings, conf info). Errors block the start. files: None = only the values (no file is looked
         at, the GUI), else the file checks of the core (core/ext_process/direwolf.py: real_name, exe, conf).
-        platform: sys.platform of the computer Dire Wolf runs on (None: this one; GPIO only on Linux) """
+        platform: sys.platform of the computer Dire Wolf runs on (None: this one; GPIO only on Linux).
+        version: (major, minor) of this instance's Dire Wolf from its log (core/ext_process/dw_version), None =
+        not known: IL2P refused and FX25TX / IL2PTX of an own conf warned about under 1.6 (R82) """
     errors, warnings = [], []
     name = cfg.get('name', '')
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
@@ -547,6 +552,14 @@ def check_instance_cfg(cfg: dict, files=None, platform: str = None) -> Tuple[Lis
         elif info.kiss_port is not None and not DW_TCP_PORT_MIN <= info.kiss_port <= DW_TCP_PORT_MAX:
             errors.append(f"direwolf.conf: KISSPORT {info.kiss_port} - Dire Wolf takes only "
                           f"{DW_TCP_PORT_MIN}-{DW_TCP_PORT_MAX} and opens 8001 instead")
+    old_dw = version is not None and tuple(version) < CONF_FEC_MIN
+    if old_dw and generated and isinstance(cfg.get('gen'), dict) and normalize_gen(cfg['gen'])['il2ptx'] >= 0:
+        errors.append(f"gen.il2ptx: IL2P needs Dire Wolf {CONF_FEC_MIN[0]}.{CONF_FEC_MIN[1]} or newer "
+                      f"(this one: {version[0]}.{version[1]})")
+    if old_dw and not generated and info is not None and (info.fx25tx or info.il2ptx):
+        warnings.append(f"direwolf.conf: Dire Wolf {version[0]}.{version[1]} ignores FX25TX / IL2PTX lines "
+                        f"(from {CONF_FEC_MIN[0]}.{CONF_FEC_MIN[1]} on); FX.25 on channel 0: '-X n' in the extra "
+                        f"arguments")
     if info is not None:
         warnings.extend(info.warnings())
         if isinstance(kiss_port, int) and kiss_port and info.kiss_port and kiss_port != info.kiss_port:
@@ -563,4 +576,13 @@ def build_argv(cfg: dict) -> List[str]:
         tx = list(DW_TX_CONFIRM_ARGS)
     else:
         tx = list(DW_QUIET_DECODE_ARGS) if has_tx_lines(extra) else []
-    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + extra
+    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + fec_argv(cfg) + extra
+
+
+def fec_argv(cfg: dict) -> List[str]:
+    """ R82: FX.25 of a generated conf as '-X n' (channel 0; Dire Wolf 1.6 has no FX25TX line, 1.7 takes both).
+        Before the extra arguments, so a '-X' of the sysop there wins. [] for an own conf or FX.25 off """
+    if cfg.get('conf_mode') != CONF_MODE_POPT or not isinstance(cfg.get('gen'), dict):
+        return []
+    fx = normalize_gen(cfg['gen']).get('fx25tx')
+    return ['-X', str(fx)] if fx in FX25_VALUES and fx else []

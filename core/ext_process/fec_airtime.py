@@ -114,11 +114,13 @@ def fec_args(argv) -> dict:
     return out
 
 
-def own_fec(port_cfg: dict, ext_cfgs, read_conf: Callable[[str], Optional[str]]) -> dict:
+def own_fec(port_cfg: dict, ext_cfgs, read_conf: Callable[[str], Optional[str]], version_of=None) -> dict:
     """ own FEC transmit of a Dire Wolf port: {fx25tx, il2ptx, source}. fx25tx 0 = off, il2ptx -1 = off, None = not
-        known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None (no instance, conf unreadable).
-        read_conf(path) -> text or None """
-    from core.ext_process.direwolf_gen import parse_conf      # late: the gen module is larger than this one
+        known; source 'gen' (conf written by PoPT, its FX.25 goes as -X), 'conf' (own conf) or None (no instance,
+        conf unreadable). read_conf(path) -> text or None. version_of(name) -> (major, minor) or None
+        (dw_version.of): under Dire Wolf 1.6 the FX25TX / IL2PTX lines of an own conf do nothing, only -X / -I
+        of the extra arguments count (R82, measured on ws2) """
+    from core.ext_process.direwolf_gen import CONF_FEC_MIN, parse_conf     # late: the gen module is larger
     pcfg = port_cfg if isinstance(port_cfg, dict) else {}
     name = pcfg.get('parm_ext_instance') or ''
     inst = next((c for c in (ext_cfgs or []) if isinstance(c, dict) and c.get('name') == name), None)
@@ -138,10 +140,13 @@ def own_fec(port_cfg: dict, ext_cfgs, read_conf: Callable[[str], Optional[str]])
         except (TypeError, ValueError):
             ch = 0
         res = {'fx25tx': info.fx25tx.get(ch, 0), 'il2ptx': info.il2ptx.get(ch, -1), 'source': 'conf'}
+        version = version_of(name) if callable(version_of) else None
+        if version is not None and tuple(version) < CONF_FEC_MIN:
+            res['fx25tx'], res['il2ptx'] = 0, -1        # Dire Wolf 1.6: the lines are ignored
     res.update(fec_args(inst.get('extra_args')))
     return res
 
 
-def port_fec(port_cfg: dict, ext_cfgs, read_conf: Callable[[str], Optional[str]]) -> Fec:
+def port_fec(port_cfg: dict, ext_cfgs, read_conf: Callable[[str], Optional[str]], version_of=None) -> Fec:
     """ the FEC transmit of a port for the air time: FX25_16/32/64, OFF, UNKNOWN or None (no Dire Wolf of PoPT) """
-    return mode(own_fec(port_cfg, ext_cfgs, read_conf))
+    return mode(own_fec(port_cfg, ext_cfgs, read_conf, version_of))

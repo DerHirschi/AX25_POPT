@@ -62,11 +62,11 @@ class TxConfirmPortMixin:
         value = None
         try:
             from cfg.popt_config import POPT_CFG
-            from core.ext_process import fec_airtime
+            from core.ext_process import dw_version, fec_airtime
             from core.ext_process.ext_ui_port import _read_conf_plain
             value = fec_airtime.port_fec(getattr(self, '_port_cfg', None) or {},
                                          POPT_CFG.get_ext_process_cfg() or [],
-                                         lambda path: _read_conf_plain(path)[0])
+                                         lambda path: _read_conf_plain(path)[0], dw_version.of)
         except Exception as ex:     # noqa: BLE001  config being saved, a broken entry: no correction this TTL
             logger.debug(f"Port {getattr(self, 'port_id', '?')}: FEC transmit not read: {ex!r}")
             value = None

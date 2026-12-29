@@ -188,9 +188,10 @@ def _rx_own_fec(core, port):
     """ own FEC transmit of a Dire Wolf port for the FX.25 / IL2P hint: {fx25tx, il2ptx, source}. fx25tx 0 = off,
         il2ptx -1 = off, None = not known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None
         (R82: the reading moved to fec_airtime.own_fec, the port's air time uses it too) """
-    from core.ext_process import fec_airtime
+    from core.ext_process import dw_version, fec_airtime
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
-    return fec_airtime.own_fec(pcfg, _cfg().get_ext_process_cfg() or [], lambda path: _read_conf_plain(path)[0])
+    return fec_airtime.own_fec(pcfg, _cfg().get_ext_process_cfg() or [], lambda path: _read_conf_plain(path)[0],
+                               dw_version.of)
 
 
 @query('ext.rx_hints', role='admin', args={'name': str}, local_only=True)
