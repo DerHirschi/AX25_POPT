@@ -373,12 +373,136 @@ limits before the parser, per origin box for `B`. WP out: off/on/auto, interval,
 private never, PoPT partner with `udb` none. K1 fixture (old config
 without the keys: no WP out, no change of the forward).
 
+### 3.10 NETX block module (S3, R79)
+
+Status: **spec for the Security read before the code** (KOORDINATION>BBS-199 plan step 6). The block itself is
+2.2, reading 2.3, signature 6.2, replay and rate 6.3; this section fixes how one pure module builds and checks it,
+so S4 (routes/links), S5 (job) and S7 (udb) only fill and use rows.
+
+#### 3.10.1 Module `bbs/bbs_netx.py`
+
+Pure: no Tk, no network, no database, no core; clock injectable; standard library only (`hmac`, `hashlib`,
+`base64`, `zlib`). The only file is the seq store (3.10.4). Nothing of a block is executed or used as a path,
+pattern or format string.
+
+- `build(head, rows, key=None)` → the text of one part: `fmt` first, then the head keys in the order of 2.2
+  (`call`, `bbs`, `sw`, `kind`, `seq`, `gen`, [`part`], [`trunc`]), then the rows, then `lines`, [`sig`], `crc`.
+  Every value goes through the field check of 3.10.2 before it is written; a value that fails is an error of the
+  caller (exception, nothing sent), never cut silently. A part over the limits of 5.1 (6 KiB, 200 lines) is an
+  error as well: the splitting into parts with `trunc` is the job of the caller (S4/S5), which gets the limits as
+  constants.
+- `parse(text)` → `(result, block)`: `none` (no NETX block), `damaged` (+ reason), `unsupported` (`POPT-NETX/2`
+  or later) or `ok` with the head values and the rows in order. Order of the checks (2.3, SECURITY MUSS 2): mail
+  ≤ 64 KiB, exactly one BEGIN/END pair, block ≤ 6 KiB and ≤ 200 lines after normalizing (2.3: as POPT-STATUS 3);
+  every line `key=value` with the key pattern, ≤ 64 characters, no key twice; `fmt` first; the end order `lines`,
+  [`sig`], `crc`; every head field by its type (3.10.2) and every row key belonging to the kind; then `lines`, then
+  `crc`. The text after END (UDS1 of kind `udb`) is handed on unread as `tail` (≤ 6 KiB for the part in all, 2.3).
+- `check(block, sender_bbs, lowest_r, own_call, key, key_expected)` → `ok`, `foreign` or `signature`: the origin
+  rule of 2.3 (`call` = first label of the From H address = BBS of the lowest R: line, not the own box), then the
+  signature (3.10.3). Only after `ok` the seq store judges the run (3.10.4).
+- `seq36(n)` / `seq_value(text)`: base 36, lower case `0-9a-z`, 1–4 characters, no leading `0` except `0` itself
+  (one value, one text: a forged `01k2` is not `1k2` again); upper case is `damaged`.
+- `bid(seq, part, call)` → `N<SEQ:4><part><call:6>` as 2.1 (upper case, `0` padded, at most 12 characters).
+
+#### 3.10.2 Field types
+
+The general value pattern of 2.2 holds for every line. On top, each head field has its own type, so a host name
+or an address never gets into a call or number field (2.3):
+
+| Key | Type |
+|---|---|
+| `fmt` | exactly `POPT-NETX/1` (`POPT-NETX/1.<n>` read as 1, later minor versions; `/2`: `unsupported`) |
+| `call` | base call: 3–6 characters `A-Z 0-9`, at least one digit and one letter, no SSID |
+| `bbs` | H address: labels `A-Z 0-9 #` separated by `.`, up to 40 characters, first label = `call` |
+| `sw` | `PoPT/` and a version of digits and dots, up to 16 characters |
+| `kind` | `routes`, `links`, `udb`, `ask`; another kind: the block is `ok` but ignored by the reader (2.3) |
+| `seq` | as 3.10.1 |
+| `gen` | `YYYY-MM-DDTHH:MMZ`, a real date and time |
+| `part` | `<i>/<n>`, 1 ≤ i ≤ n ≤ 8; missing = `1/1` |
+| `trunc` | `1` |
+| `lines` | decimal, no leading `0`, equal to the count of 2.2 |
+| `sig` | base64url, exactly 11 characters `A-Z a-z 0-9 - _` (**question F1 below**) |
+| `crc` | 8 characters `0-9 A-F` |
+| `want` (`ask`) | list of known kinds, each once |
+| `since` (`ask`) | as `seq` |
+
+Rows (`r.<i>`, `l.<i>`): `<i>` decimal 1 to the row limit of the kind (5.1), each index once; in S3 only the key
+is checked against the kind (an `r.` row in a `links` block: `damaged`), the fields of a row are typed by S4. An
+unknown key that is not a row of the kind is ignored (later minor versions, 2.3).
+
+#### 3.10.3 Signature
+
+As 6.2: `sig` = HMAC-SHA256 with the partner key over `POPT-NETX/1` + LF + the normalized lines from `fmt` to
+`lines` joined with LF, the first 8 bytes, base64url without padding (11 characters); compared with
+`hmac.compare_digest`. The key is the UDS1 key of the sender (`UserDB/sync/keys.py` `SyncPartners.key_bytes`);
+`bbs_netx` gets it as bytes and never reads the key file itself.
+
+| Receiver has | Block has `sig` | Result |
+|---|---|---|
+| a key for the sender | right | `ok`, run marked **signed** |
+| a key for the sender | wrong or missing | `signature`, dropped |
+| no key, but one expected (`key_expected`, e.g. after a broken key file, userdb_sync 6) | any | `signature` ("an error never means allowed") |
+| no key | missing | `ok`, unsigned ("stated by the station", 6.2) |
+| no key | present | `ok`, unsigned (cannot be checked; shown as "signed, no key here") |
+
+A wrong `sig` is never logged with its value; the log line names sender, kind and `seq` only.
+
+#### 3.10.4 Seq store and rate
+
+One file `data/bbs/netx_seq.json`, mode 0600, written atomically (temp file + replace), at most once a minute and
+at the stop; a file that does not load is set aside as `.bad` and the store starts empty (log WARNING). Per
+sender and kind: `seq` of the newest run, its parts seen, its part count `n`, the `crc` of each part seen, whether
+the run was signed, the UTC day and the accepted runs of that day. At most 500 senders (the one heard of longest
+ago goes); per sender at most the 4 kinds. Plus the own send counter (one for all kinds, 2.2).
+
+Judging a part that passed `check` (6.3), first hit wins:
+
+1. `gen` older than 14 days or more than 2 days ahead → `stale`;
+2. **signed run:** `seq` lower than the stored one, or equal with that `part` already seen → `replay`;
+3. **unsigned run:** equal `seq` and `part` already seen with the same `crc` → `duplicate`, dropped; otherwise
+   a lower `seq` or a part seen with another `crc` is `ok` with the mark `replay` (shown, not dropped: SECURITY
+   MUSS 2); a `seq` more than 1000 above the stored one is `ok` with the mark `suspicious`;
+4. a new run (higher `seq`) when 3 runs of this kind were accepted on this UTC day → `rate`, dropped;
+5. otherwise `ok`: the part is noted, a new run counts once towards the rate, the store is marked dirty.
+
+Only `ok` changes the store (`damaged`, `foreign`, `signature`, `stale`, `replay` (signed), `duplicate`, `rate`
+never do: forgeries do not use up the rate). A run with a lower `seq` that is taken (unsigned, mark `replay`) does
+not lower the stored `seq`. A broken or lost file only forgets the past: `gen` (14 days) still bounds a replay.
+
+Sending: `next_seq()` gives the next own `seq` and stores it before the mail is built (a crash never sends one
+`seq` twice); at `zzzz` it gives nothing and the caller tells the sysop once (2.2).
+
+#### 3.10.5 Results
+
+`none`, `damaged`, `unsupported`, `foreign`, `signature`, `stale`, `replay`, `duplicate`, `rate`, `ok` (marks
+`signed`, `replay`, `suspicious`). Counted per result in the reader state (as S2); log lines throttled per sender
+and result, never with text of the mail.
+
+#### 3.10.6 Tests (S3)
+
+Round trip build → parse for every kind and 1/8 parts; each check of 2.3 once red in its order (a block with two
+faults gives the earlier one); every field type with good and bad values (host name in `call`, `seq` upper case
+and with leading `0`, `part` 9/8 and 3/2, `gen` 2026-02-30); normalizing (CRLF, trailing blanks, blank lines:
+same `crc` and `sig`); signature table 3.10.3 row by row, the prefix (a UDS1 signature over the same lines does
+not fit); seq store rules 1–5 for signed and unsigned senders, rate only from accepted runs, over a restart, 500
+senders, broken file `.bad`, 0600; `next_seq` stored before use and the end at `zzzz`; BID of 2.1. Mutants of the
+check order go to DEV-Testwache (10) after the code.
+
+#### 3.10.7 Questions to Security (S3 read)
+
+- F1 `sig` alphabet: base64url uses `_`, which the general value pattern of 2.2 does not allow (the example of 2.2
+  happens to have none). Proposal: `_` is allowed in the value of `sig` only, by its own type (3.10.2); the other
+  way would be base64url with `_` mapped to `.`, which differs from UDS1 `s=`.
+- F2 key expected but missing → `signature` (row 3 of the table): agreed?
+- F3 unsigned block with `sig` and no key here: shown as "signed, no key here" and treated as unsigned - or
+  rather `signature`?
+
 ## 4. States
 
 | Object | States |
 |---|---|
 | NETX partner (sender side) | `off`, `due`, `queued` (mail in the forward queue), `sent` (left with the forward), `stale` (not sent for 2 intervals: shown) |
-| NETX run (receiver side) | `ok`, `damaged`, `foreign`, `signature`, `stale`, `replay`, `rate`, `shortened` |
+| NETX run (receiver side) | `ok`, `damaged`, `unsupported`, `foreign`, `signature`, `stale`, `replay`, `duplicate`, `rate`, `shortened` (3.10.5) |
 | Automatic change | `suggested`, `applied`, `checked`, `undone (sysop)`, `undone (self check)` |
 | FWDNEG | as `bbs_fwdneg.md` 4, plus the result kept (3.1 F2) |
 
