@@ -6288,6 +6288,19 @@ STR_TABLE = {
     ),
 
     'prp_handshake_hint': (
+        'Aus = kein ausgehender Handshake. Eingehende Handshakes werden weiterhin beantwortet.',
+        'Off = no outgoing handshake. Incoming handshakes are still answered.',
+        'Uit = geen uitgaande handshake. Inkomende handshakes worden nog steeds beantwoord.',
+        'Désactivé = aucun handshake sortant. Les handshakes entrants restent traités.',
+        'Vypnuto = žádný odchozí handshake. Příchozí handshaky jsou stále zpracovány.',
+        'Wyłączone = brak wychodzącego handshake. Przychodzące handshaki są nadal obsługiwane.',
+        'Desligado = nenhum handshake de saída. Handshakes recebidos continuam a ser respondidos.',
+        'Disattivato = nessun handshake in uscita. Gli handshake in entrata vengono comunque gestiti.',
+        'Выкл. = нет исходящего handshake. Входящие handshake по-прежнему обрабатываются.',
+        'Вимк. = немає вихідного handshake. Вхідні handshake, як і раніше, обробляються.',
+    ),
+
+    'prp_handshake_tip': (
         'An = PoPT startet den Handshake selbst, sobald es die Gegenstation erkennt – aber nur auf einem Sysop-Call. '
         'Node, BBS, Converse und Stationen ohne CLI senden nie von sich aus. Aus = kein ausgehender Handshake. '
         'Eingehende Handshakes werden weiterhin beantwortet, „Handshake starten“ im PRP-Admin geht immer.',
