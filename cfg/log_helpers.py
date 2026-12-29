@@ -175,13 +175,15 @@ def _get_host_key() -> bytes:
     return key
 
 
-PLAIN_HOSTS = ('localhost',)       # KOORDINATION>CORE-244: names of this computer only, never masked
+PLAIN_HOSTS = ('localhost',)       # KOORDINATION>CORE-244: names of this computer only (host_is_local)
 
 
 def host_is_local(host) -> bool:
     """ KOORDINATION>CORE-244: a loopback (127.0.0.0/8, ::1, also IPv4-mapped) or wildcard (0.0.0.0, ::) address or
-        'localhost' - it names no other computer, so a log line keeps it (which bind address is taken matters
-        with two instances on one computer). Anything else, also a name or a broken text: False """
+        'localhost' - it names no other computer, so the log line of an own bind address keeps it (which bind
+        address is taken matters with two instances on one computer; ax25Error.fmt_bind). A peer's address is
+        always masked (mask_host): from loopback it may stand for a tunnel or proxy. Anything else, also a name
+        or a broken text: False """
     import ipaddress
     text = str(host or '').strip().lower()
     if text in PLAIN_HOSTS:
@@ -200,13 +202,11 @@ def mask_host(host) -> str:
     """ 'host-' + 6 hex of HMAC-SHA256(installation key, host). Without the key a mask cannot be traced back
         (an unkeyed hash of an IPv4 address can: 2^32 tries). Same name in logs, statistics and the routing
         debug bundle of this installation; masks of two installations do not match on purpose. 6 hex as
-        before: the key gives the protection, the log format stays the same. Loopback, wildcard and
-        localhost stay plain (host_is_local, KOORDINATION>CORE-244). """
+        before: the key gives the protection, the log format stays the same. Every host, also loopback (a peer
+        from 127.0.0.1 may stand for a tunnel); an own bind address: ax25Error.fmt_bind. """
     host = str(host or '').strip()
     if not host:
         return ''
-    if host_is_local(host):
-        return host
     return 'host-' + hmac.new(_get_host_key(), host.encode('utf-8', 'replace'), hashlib.sha256).hexdigest()[:6]
 
 

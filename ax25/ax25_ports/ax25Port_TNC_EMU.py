@@ -5,6 +5,7 @@ from collections import deque
 import logging
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
+from ax25.ax25Error import fmt_bind   # KOORDINATION>CORE-244: own bind address, loopback plain
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
@@ -104,7 +105,7 @@ class TNC_EMU_TCP_SRV(_EmuKissRx, AX25Port):
         if self._loop_is_running:
             logger.info(f'Port {self.port_id}: TNC-EMU server init')
             if not bind_is_local(self._port_param) and not whitelist_active(get_security()):
-                logger.error(f'Port {self.port_id}: TNC-EMU server not opened: bind {fmt_addr(self._port_param)} is '
+                logger.error(f'Port {self.port_id}: TNC-EMU server not opened: bind {fmt_bind(self._port_param)} is '
                              f'not 127.0.0.1/::1 and the security whitelist "{SEC_SERVICE}" is not active '
                              f'(KISS from the network would go on air)')
                 self._loop_is_running = False
