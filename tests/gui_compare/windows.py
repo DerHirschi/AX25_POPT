@@ -29,6 +29,26 @@ def _fwd_q_dialog(method: str):
     return open_it
 
 
+def _dw_all_hints(gui):
+    """ KOORDINATION>DIREWOLF-65/68: Settings > Port, a new port of type DIREWOLF (nearly every check red), its line
+        "... show all" - the dialog with every hint of the Dire Wolf page (the settings window stays, the driver
+        closes only the dialog; the next open lifts it) """
+    win = _tm(gui).open_settings_window('all_sett')
+    win.show_tab('port')            # the pages are built when first shown
+    page = win.page('port')
+    tab = next((t for t in page._tab_list.values() if getattr(t, '_dw_view', None) is not None
+                and getattr(t, '_is_new', False)), None)
+    if tab is None:
+        page._new_port_btn_cmd()
+        tab = page._tab_list[max(page._tab_list)]
+        tab._type_var.set('DIREWOLF')
+        tab._on_type_change()
+    view = tab._dw_view
+    view._render_hints()
+    view._show_all_hints()
+    return view._hints_win
+
+
 def _dw_monitor(gui):
     """ P180 (KOORDINATION>DIREWOLF-49): the Direwolf monitor is a pane of the main window, no window of its own - the
         driver closes what it takes, so a second view in a Toplevel with the pane's own sources (local: the
@@ -88,6 +108,7 @@ WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
 DIALOGS = {
     'bbs:wp_ask': _fwd_q_dialog('open_wp_ask'),
     'bbs:noroute_hints': _fwd_q_dialog('open_noroute_hints'),
+    'window:dw_all_hints': _dw_all_hints,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)
