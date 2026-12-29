@@ -7,7 +7,7 @@ Audit B15 (R82, sketch F5, doc/protokolle/ROUTING_STABILITAET.md 7.6): the PN to
 - the neighbour call from the net is normalized; a broken one gives no PN (CORE>PRP-22);
 - send(): queue_system_pn(sysop_call(), topic, text); no BBS / no sysop / refused / an error: nothing, no exception;
 - the text in all 11 languages, lines of at most 79 characters; the engine minute task hands the events on;
-- net_admin and the GUI dialog: sysop_pn off is wider.
+- net_admin and the GUI: sysop_pn off is no step-up (SECURITY>PRP-107), the net audit names it.
 Calls made up: MD6NBC / MD2NBA neighbours, MD9SYS the sysop.
 """
 import cli  # noqa: F401  (import order)
@@ -188,14 +188,38 @@ class TestSend(unittest.TestCase):
 
 
 class TestRights(unittest.TestCase):
-    def test_off_is_wider(self):
+    """ SECURITY>PRP-107 (user 29.12.: no new step-up rules): sysop_pn off is no step-up and no question of the
+    page, it stays a known key (else fail-closed wider as unknown); the net audit of the command names it """
+    def test_off_is_no_step_up(self):
         from core.ui_port.net_admin import _stability_wider
         from gui.routing import stab_model as sm
         a, b = normalize_stability_cfg({'sysop_pn': True}), normalize_stability_cfg({})
-        self.assertIn('stability.sysop_pn', _stability_wider(a, b))
-        self.assertEqual(_stability_wider(b, a), [])
-        self.assertEqual(sm.weaker(a, b), ['sysop_pn'])
-        self.assertEqual(sm.weaker(b, a), [])
+        self.assertEqual((_stability_wider(a, b), _stability_wider(b, a)), ([], []))
+        self.assertEqual((sm.weaker(a, b), sm.weaker(b, a)), ([], []))
+
+    def test_config_apply_off_without_step_up(self):
+        import copy
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        import core.ui_port  # noqa: F401  (registers everything)
+        from core.ui_port import areas, net_admin
+        from core.ui_port.commands import COMMANDS
+        from test_routing_failclosed_core162 import base
+        areas.load()
+        stored = base()
+        stored['stability'] = dict(normalize_stability_cfg({}), sysop_pn=True)
+        draft = copy.deepcopy(stored)
+        draft['stability']['sysop_pn'] = False
+        args, entry, rec = {'draft': draft, 'base': None}, COMMANDS['routing.config_apply'], NS(account='MD5ADM')
+        with patch.object(net_admin, '_stored', new=lambda area: copy.deepcopy(stored) if area == 'routing'
+                          else {}), patch.object(net_admin, 'remote_system_on', return_value=False):
+            self.assertEqual((net_admin.refusal(entry, 'net', 'admin', args, rec),
+                              net_admin.step_up_need(entry, args, rec)), ('', ''))
+
+    def test_the_net_audit_names_the_key(self):
+        from core.ui_port.commands import _audit_args
+        line = repr(_audit_args('routing.config_apply', {'draft': {'stability': {'sysop_pn': False}}, 'base': None}))
+        self.assertIn('sysop_pn', line)
 
 
 if __name__ == '__main__':

@@ -1176,8 +1176,8 @@ def _stability_wider(a, b) -> list:
         out.append('stability.quarantine')
     if _added(b.get('quarantine_calls'), a.get('quarantine_calls')):
         out.append('stability.quarantine_calls')
-    if a.get('sysop_pn') is True and b.get('sysop_pn') is not True:
-        out.append('stability.sysop_pn')            # B15 7.6: the sysop is no longer told
+    # B15 7.6: sysop_pn is no step-up (user 29.12., SECURITY>PRP-107: no new step-up rules, warning and audit
+    # protect); it stays in 'known' below, else the key were fail-closed wider as unknown
     out += _protect('stability', a, b)
     known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode', 'quarantine',
                                                                          'quarantine_calls', 'sysop_pn'}  # B15
@@ -1242,7 +1242,7 @@ def routing_widened(old, new) -> list:
       stability           a trusted call added, the mode lower, new_dest_max / jump_factor / demote_hits up,
                           hyst_pct / hyst_min / echo_hold_s / report_min_s / demote_factor / release_quiet /
                           min_hop_tt down (SECURITY>CORE-172); quarantine off, a quarantine call removed,
-                          quarantine_hits up, sysop_pn off (audit B15)
+                          quarantine_hits up (audit B15)
       route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
       reach               mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on (P181)
       debug               frames on, anonymize off, a category or frame call added
