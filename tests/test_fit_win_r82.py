@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -59,8 +60,10 @@ class T(unittest.TestCase):
         seen.append('plain')
 suite = unittest.TestLoader().loadTestsFromTestCase(T)
 unittest.TextTestRunner(stream=open('/dev/null', 'w')).run(suite)
-print(json.dumps({'seen': seen, 'after': fit_win._state['scale'], 'sizes150': (fit_win.set_scale(150),
-                  fit_win._sizes(((1280, 720), (1536, 810))))[1]}))
+from gui.gui_classes import guiCL_fit
+sizes, own = guiCL_fit.SIZES, fit_win._sizes(((800, 600),))
+print(json.dumps({'seen': seen, 'after': fit_win._state['scale'], 'sizes': sizes, 'own': own,
+                  'sizes150': (fit_win.set_scale(150), fit_win._sizes(((1280, 720), (1536, 810))))[1]}))
 '''
 
 
@@ -90,21 +93,22 @@ class Config(unittest.TestCase):
         self.assertIn('<dir>/x/selawik</dir>', text)
 
     def test_bad_scale_is_an_error(self):
-        old = os.environ.get(fit_win.ENV_SCALE)
-        os.environ[fit_win.ENV_SCALE] = '110'
-        try:
+        with mock.patch.dict(os.environ, {fit_win.ENV_SCALE: '110', fit_win.ENV_AWARE: '1'}):
             with self.assertRaises(ValueError):
                 fit_win.scales()
-        finally:
-            os.environ.pop(fit_win.ENV_SCALE) if old is None else os.environ.__setitem__(fit_win.ENV_SCALE, old)
+        with mock.patch.dict(os.environ, {fit_win.ENV_SCALE: '150'}):
+            os.environ.pop(fit_win.ENV_AWARE, None)
+            self.assertEqual(fit_win.scales(), [100])      # the steps only in the DPI-aware information run
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'fontconfig: Linux only')
 class On(unittest.TestCase):
     @unittest.skipUnless(FONTS, 'no Selawik in ~/popt-ci/fonts/selawik (the Windows fit needs it on the host)')
     def test_tk_uses_selawik_at_96_dpi(self):
-        got = _run(ROOT_FONTS, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_SCALE='125')
+        got = _run(ROOT_FONTS, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_SCALE='125')    # not DPI-aware: 96 DPI
         self.assertNotIn('error', got, got)
+        self.assertAlmostEqual(got['scaling'], 96 / 72, delta=0.01)
+        got = _run(ROOT_FONTS, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_SCALE='125', POPT_FUNK_FIT_WIN_DPI_AWARE='1')
         for name, font in got['fonts'].items():
             self.assertEqual((font['family'], font['size']), ('Selawik', 9), name)
         self.assertEqual(got['fonts']['TkHeadingFont']['weight'], 'bold')
@@ -128,15 +132,23 @@ class On(unittest.TestCase):
         self.assertEqual(_run(THEMES, POPT_FUNK_FIT_WIN='1')['themes'], ['default'])
         self.assertGreaterEqual(len(_run(THEMES, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_THEMES='all')['themes']), 4)
 
-    def test_fit_methods_once_per_scaling(self):
+    def test_measuring_model_96_dpi_logical_screens(self):
+        """ TESTWACHE-180: not DPI-aware - one run at 96 DPI, the default sizes are the logical Windows screens """
         got = _run(SCALES, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_FONTS='no-such-folder')
+        self.assertEqual(sorted(got['seen'], key=str), sorted([100, 'plain'], key=str))
+        self.assertEqual(got['sizes'], [[1280, 720], [1366, 768], [1536, 864]])
+        self.assertEqual(got['own'], [[800, 600]])           # a module with its own sizes keeps them
+
+    def test_fit_methods_once_per_scaling(self):
+        got = _run(SCALES, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_FONTS='no-such-folder',
+                   POPT_FUNK_FIT_WIN_DPI_AWARE='1')
         self.assertEqual(sorted(got['seen'], key=str), sorted([100, 125, 150, 'plain'], key=str))
         self.assertEqual(got['after'], 100)               # back to the first scaling
-        self.assertEqual(got['sizes150'], [[1280, 720], [1536, 810], [1920, 1080]])
+        self.assertEqual(got['sizes150'], [[1280, 720], [1366, 768], [1536, 864], [1920, 1080]])
 
     def test_part_slices_the_scalings(self):
         seen = [_run(SCALES, POPT_FUNK_FIT_WIN='1', POPT_FUNK_FIT_WIN_FONTS='no-such-folder',
-                     POPT_FUNK_FIT_PART=f'{i}.3')['seen'] for i in (1, 2, 3)]
+                     POPT_FUNK_FIT_WIN_DPI_AWARE='1', POPT_FUNK_FIT_PART=f'{i}.3')['seen'] for i in (1, 2, 3)]
         self.assertEqual([[s for s in got if s != 'plain'] for got in seen], [[100], [125], [150]])
 
 

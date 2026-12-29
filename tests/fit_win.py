@@ -13,9 +13,15 @@ stay exactly as they are (test_fit_win_r82: nothing patched).
   TkIconFont and TkTooltipFont as Selawik 9, as Windows sets them; tk scaling 96/72 times the Windows scaling.
   font.actual() must then give Selawik - otherwise an error, no silent run in another font. A missing font folder
   skips the Tk tests with the reason. TkFixedFont stays as gui/fonts.init sets it (Windows: Consolas, not here).
-* Windows scaling: POPT_FUNK_FIT_WIN_SCALE=100|125|150 (also a list '100.150'); default all three - every fit test
-  method (its name has 'fit') runs once per scaling (subTest win_scale=...); POPT_FUNK_FIT_PART slices them like the
-  themes (fit_parts.env_slice 'scales'). At 150 % the fit reports also measure 1920x1080 (typical for 150 %).
+* Measuring model (KOORDINATION>TESTWACHE-180): PoPT is not DPI-aware on Windows (no SetProcessDpiAwareness;
+  python.exe and the PyInstaller exe are not by default) - Windows scales its window as a bitmap, Tk keeps 96 DPI on
+  a smaller logical screen (1920x1080 at 125 % = 1536x864, at 150 % = 1280x720). So the fits measure at 96 DPI in
+  the logical sizes WIN_SIZES 1280x720, 1366x768 (most common laptop) and 1536x864: guiCL_fit.SIZES and the default
+  sizes of fit_report / tree_report / scroll_report (a module with its own sizes keeps them).
+* POPT_FUNK_FIT_WIN_DPI_AWARE=1 (information only, what a DPI-aware PoPT would see): tk scaling 125/150 % on top -
+  POPT_FUNK_FIT_WIN_SCALE=100|125|150 (also a list '100.150'), default all three; every fit test method (its name
+  has 'fit') runs once per scaling (subTest win_scale=...), POPT_FUNK_FIT_PART slices them like the themes
+  (fit_parts.env_slice 'scales'); at 150 % the reports also measure 1920x1080.
 * Theme: PoPT has no own theme on Windows - it takes gui_parm_style_name from the config, from the factory
   'default' (cfg/default_config.py, gui/guiMain/guiMain.py), which Linux has too; vista/winnative are only
   offered, never set. So the fits run in 'default' only (fit_themes.ready gives just that);
@@ -34,6 +40,7 @@ import unittest
 ENV = 'POPT_FUNK_FIT_WIN'
 ENV_FONTS = 'POPT_FUNK_FIT_WIN_FONTS'
 ENV_SCALE = 'POPT_FUNK_FIT_WIN_SCALE'
+ENV_AWARE = 'POPT_FUNK_FIT_WIN_DPI_AWARE'
 ENV_THEMES = 'POPT_FUNK_FIT_WIN_THEMES'
 WIN_THEMES = ('default',)          # what PoPT sets on Windows from the factory
 FAMILY = 'Selawik'
@@ -42,7 +49,8 @@ FONTS = ('TkDefaultFont', 'TkTextFont', 'TkMenuFont', 'TkHeadingFont', 'TkCaptio
          'TkIconFont', 'TkTooltipFont')
 BOLD = ('TkHeadingFont',)
 SCALES = (100, 125, 150)
-BIG = (1920, 1080)                  # measured too at 150 %
+BIG = (1920, 1080)                  # measured too at 150 % (DPI-aware information run)
+WIN_SIZES = ((1280, 720), (1366, 768), (1536, 864))     # logical screens of a not DPI-aware app (TESTWACHE-180)
 
 _state = {'on': False, 'scale': 100, 'missing': '', 'conf': '', 'roots': []}
 
@@ -61,7 +69,14 @@ def fonts_dir() -> str:
     return ''
 
 
+def dpi_aware() -> bool:
+    return os.environ.get(ENV_AWARE, '').strip() == '1'
+
+
 def scales() -> list:
+    """ the tk scalings to run: [100] in the measuring model, the DPI-aware steps only with POPT_FUNK_FIT_WIN_DPI_AWARE=1 """
+    if not dpi_aware():
+        return [100]
     value = os.environ.get(ENV_SCALE, '').strip()
     if not value:
         return list(SCALES)
@@ -117,11 +132,17 @@ def set_scale(scale: int):
 
 
 def _sizes(sizes):
+    from gui.gui_classes import guiCL_fit
+    if tuple(sizes) in (tuple(_state.get('sizes0', ())), tuple(guiCL_fit.SIZES)):
+        sizes = WIN_SIZES                  # the default sizes: the logical Windows screens
     return tuple(sizes) + ((BIG,) if _state['scale'] == 150 and BIG not in sizes else ())
 
 
 def _wrap_reports():
     from gui.gui_classes import guiCL_fit
+    if 'sizes0' not in _state:
+        _state['sizes0'] = guiCL_fit.SIZES
+        guiCL_fit.SIZES = WIN_SIZES        # modules that import SIZES later get the Windows screens
     for name in ('fit_report', 'tree_report', 'scroll_report'):
         func = getattr(guiCL_fit, name, None)
         if func is None or getattr(func, '_fit_win', False):
@@ -225,14 +246,17 @@ def install():
         _state['conf'] = fontconfig_file(folder, where)
         os.environ['FONTCONFIG_FILE'] = _state['conf']
     _wrap_tk()
-    _wrap_methods()
+    if dpi_aware():
+        _wrap_methods()                     # the DPI-aware information run only (TESTWACHE-180)
     _wrap_themes()
     try:
         _wrap_reports()
     except ImportError:
         pass                                # not a PoPT tree
     themes = 'alle' if os.environ.get(ENV_THEMES, '').strip() == 'all' else ', '.join(WIN_THEMES)
-    sys.stderr.write(f'[fit_win] Windows-Fit: {FAMILY} {SIZE}, 96 DPI, Skalierung {scales()}, Themes {themes} '
+    model = (f'DPI-aware (nur Information), Skalierung {scales()}' if dpi_aware()
+             else 'nicht DPI-aware, ' + ' '.join(f'{w}x{h}' for w, h in WIN_SIZES))
+    sys.stderr.write(f'[fit_win] Windows-Fit: {FAMILY} {SIZE}, 96 DPI, {model}, Themes {themes} '
                      f'{"- " + _state["missing"] if _state["missing"] else ""}\n')
 
 
