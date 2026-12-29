@@ -226,14 +226,13 @@ class _Replay(unittest.TestCase):
             return len(self.got)
 
     def replay(self, records, speed=None, reconnect_s=15.0):
-        """ send the records with their gaps (speed: corpus s per real s; None = real time); returns
-            (expected frames, send times) """
-        rx = rp.rx_records(records)
-        want, sent = [], []
-        last_t = rx[0]['t'] if rx else 0.0
+        """ send the records (a stream) with their gaps (speed: corpus s per real s; None = real time); returns
+            (expected frames, send times, broken frames sent) """
+        want, sent, bad = [], [], 0
+        last_t = None
         connects = self.srv.connects()
-        for rec in rx:
-            gap = max(0.0, rec['t'] - last_t)
+        for rec in rp.rx_records(records):
+            gap = max(0.0, rec['t'] - last_t) if last_t is not None else 0.0
             last_t = rec['t']
             time.sleep(min(gap / speed, GAP_MAX_S) if speed else gap)
             if rec['frame'].get('ev') == 'fin':
@@ -247,21 +246,22 @@ class _Replay(unittest.TestCase):
             ax = rec['frame']['ax25']
             data = rp.frame_bytes(ax)
             self.srv.send(rp.kiss(data, port=int(rec['frame'].get('kiss_port') or 0)))
-            if not rp.is_bad(ax):
+            if rp.is_bad(ax):
+                bad += 1
+            else:
                 want.append(rp.expect(ax) + (data,))
                 sent.append(time.monotonic())
         self.assertTrue(self._wait(lambda: self._count() >= len(want), 20), (self._count(), len(want)))
         time.sleep(0.1)
-        return want, sent
+        return want, sent, bad
 
-    def check(self, records, want):
+    def check(self, want, bad):
         with self._got_lock:
             got = [g[1:] for g in self.got]
         self.assertEqual(len(got), len(want))
         for i, (g, w) in enumerate(zip(got, want)):
             self.assertEqual(g[:4], w[:4], i)           # from, to, digis, frame type
             self.assertEqual(g[4], w[4], i)             # and every byte as Dire Wolf gave it
-        bad = sum(1 for r in rp.rx_records(records) if 'ax25' in r['frame'] and rp.is_bad(r['frame']['ax25']))
         warnings = self.logs.at(logging.WARNING)
         decode = [m for m in warnings if 'decoding error' in m]
         self.assertEqual(len(decode), min(bad, 1), warnings)       # throttled: one per port and minute
@@ -290,17 +290,38 @@ class TestExcerpt(_Replay):
     """ the excerpt in the repo: all frame types, the broken frame, Dire Wolf ends the connection once """
 
     def test_excerpt_fast(self):
-        records = rp.load(rp.EXCERPT)
-        self.assertEqual(rp.param_frames(records), FACTORY_PARAMS)      # the corpus: PoPT after the reconnect
+        self.assertEqual(rp.param_frames(rp.load(rp.EXCERPT)), FACTORY_PARAMS)   # PoPT after the reconnect
         start = time.monotonic()
-        want, _sent = self.replay(records, speed=2000.0)
-        self.check(records, want)
+        want, _sent, bad = self.replay(rp.load(rp.EXCERPT), speed=2000.0)
+        self.assertEqual(bad, 1)
+        self.check(want, bad)
         self.assertEqual(self.srv.connects(), 2)
         self.assertLess(time.monotonic() - start, 30)
         self.check_nothing_left()
 
+    def test_excerpt_kiss_special_bytes(self):
+        """ DIREWOLF-52: frames with FEND, FESC, TFEND and TFESC in the info field - alone, in the pairs a wrong
+            unescape mixes up, first and last - go through the stream escaped and come out byte for byte """
+        frames = [rp.frame_bytes(r['frame']['ax25']) for r in rp.rx_records(rp.load(rp.EXCERPT))
+                  if 'ax25' in r['frame'] and not rp.is_bad(r['frame']['ax25'])]
+        body = b''.join(f[15:] for f in frames)         # after address, control and PID (no digis there)
+        for byte in rp.SPECIAL:
+            self.assertIn(bytes([byte]), body, hex(byte))
+        for raw in (b'\xdb\xdc', b'\xdb\xdd', b'\xc0\xc0', b'\xdb\xdb'):
+            self.assertIn(raw, body, raw)
+        self.assertTrue(any(f.endswith(b'\xc0') for f in frames) and any(f.endswith(b'\xdb') for f in frames))
+        stream = b''.join(rp.kiss(f) for f in frames)
+        self.assertIn(b'\xdb\xdc', stream)
+        self.assertIn(b'\xdb\xdd', stream)
+        want, _sent, _bad = self.replay(rp.load(rp.EXCERPT), speed=2000.0)
+        with self._got_lock:
+            got = [g[5] for g in self.got]
+        special = [w[4] for w in want if any(b in w[4][15:] for b in rp.SPECIAL)]
+        self.assertGreaterEqual(len(special), 6)
+        self.assertEqual([g for g in got if g in special], special)     # each one, byte for byte, in order
+
     def test_excerpt_types(self):
-        records = rp.load(rp.EXCERPT)
+        records = list(rp.load(rp.EXCERPT))
         kinds = {r['frame']['ax25'].get('type') for r in rp.rx_records(records) if 'ax25' in r['frame']}
         self.assertTrue({'UI', 'I', 'RR', 'REJ', 'SABM', 'UA', 'DM', 'DISC', None} <= kinds, kinds)
         # own calls only (MD7xxx); destinations and digis may be generic (ID, BEACON, APZnnn, WIDEn)
@@ -314,18 +335,20 @@ class TestCorpus(_Replay):
     """ the whole corpus: 22 h compressed, and its densest 30 s in real time """
 
     def test_corpus_fast(self):
-        records = rp.load(rp.corpus_path())
-        self.assertEqual(rp.param_frames(records), FACTORY_PARAMS)
+        path = rp.corpus_path()
+        self.assertEqual(rp.param_frames(rp.load(path)), FACTORY_PARAMS)
+        first, last = rp.time_span(rp.load(path))
         tracemalloc.start()
         self.addCleanup(tracemalloc.stop)
         gc.collect()
         before = tracemalloc.get_traced_memory()[0]
         start = time.monotonic()
-        speed = (records[-1]['t'] - records[0]['t']) / FAST_S
-        want, _sent = self.replay(records, speed=speed)
+        want, _sent, bad = self.replay(rp.load(path), speed=(last - first) / FAST_S)
         took = time.monotonic() - start
-        self.check(records, want)
+        self.check(want, bad)
         self.assertGreater(len(want), 2900)
+        # the escape path ran on the corpus too: its frames with bytes >= 0x80 carry the KISS special bytes
+        self.assertGreater(sum(1 for w in want if b'\xdb' in w[4] and b'\xc0' in w[4]), 50)
         self.assertEqual(self.srv.connects(), 2)
         self.assertLess(took, FAST_S + 60, took)
         # the port keeps nothing per frame: what is left after 3.7 k frames is the test's own lists (~1 MB).
@@ -336,11 +359,10 @@ class TestCorpus(_Replay):
         self.check_nothing_left()
 
     def test_corpus_real_time_span(self):
-        records = rp.load(rp.corpus_path())
-        _i, span = rp.densest(records, REAL_SPAN_S)
+        span = rp.densest(rp.load(rp.corpus_path()), REAL_SPAN_S)
         self.assertGreater(len(span), 10)
-        want, sent = self.replay(span, speed=None)
-        self.check(span, want)
+        want, sent, bad = self.replay(span, speed=None)
+        self.check(want, bad)
         with self._got_lock:
             got = [g[0] for g in self.got]
         late = max(g - s for g, s in zip(got, sent))

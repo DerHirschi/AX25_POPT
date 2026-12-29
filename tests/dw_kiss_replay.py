@@ -12,6 +12,7 @@ Line format (LIESMICH of the corpus): {"t": s from start, "dir": "in"|"out", "fr
 """
 import json
 import os
+from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXCERPT = os.path.join(HERE, 'data', 'dw_kiss_replay', 'excerpt.jsonl')
@@ -27,8 +28,12 @@ LOCAL_DIR = '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/replay'
 _U = {'UI': 0x03, 'SABM': 0x2F, 'SABME': 0x6F, 'UA': 0x63, 'DM': 0x0F, 'DISC': 0x43, 'FRMR': 0x87,
       'XID': 0xAF, 'TEST': 0xE3}
 _S = {'RR': 0x01, 'RNR': 0x05, 'REJ': 0x09, 'SREJ': 0x0D}
-_CLS = {'upper': b'A', 'lower': b'a', 'digit': b'0', 'punct': b'.', 'space': b' ', 'cr': b'\r', 'ctl': b'\x01',
-        'hi': b'\xe4'}
+_CLS = {'upper': b'A', 'lower': b'a', 'digit': b'0', 'punct': b'.', 'space': b' ', 'cr': b'\r', 'ctl': b'\x01'}
+# KOORDINATION>DIREWOLF-52 (Testwache's counter-check: a broken KISS unescape stayed green): the bytes >= 0x80 of
+# the corpus ('hi', 59 frames, ~7 k bytes) are filled with the KISS special bytes FEND C0, FESC DB, TFEND DC and
+# TFESC DD - alone and in the pairs a wrong unescape mixes up (raw DB DC / DB DD) - so the escape path runs
+HI = b'\xc0\xdb\xdc\xdd\xdb\xdc\xdb\xdd\xc0\xc0\xe4'
+SPECIAL = (0xC0, 0xDB, 0xDC, 0xDD)
 
 
 def corpus_dir():
@@ -46,8 +51,20 @@ def corpus_path():
 
 
 def load(path):
+    """ the records of a file line by line (KOORDINATION>DIREWOLF-50: a corpus is never read whole) """
     with open(path, encoding='utf-8') as f:
-        return [json.loads(line) for line in f if line.strip()]
+        for line in f:
+            if line.strip():
+                yield json.loads(line)
+
+
+def time_span(records):
+    """ (first t, last t) of a stream of records """
+    first = last = None
+    for rec in records:
+        first = rec['t'] if first is None else first
+        last = rec['t']
+    return (first or 0.0), (last or 0.0)
 
 
 def _addr(call, ssid, bit7, last):
@@ -58,7 +75,8 @@ def _addr(call, ssid, bit7, last):
 
 def _text(cls, length):
     """ an info field of length bytes with the character mix of the corpus """
-    out = b''.join(_CLS.get(name, b'x') * int(n) for name, n in sorted((cls or {}).items()))
+    out = b''.join((HI * (int(n) // len(HI) + 1))[:int(n)] if name == 'hi' else _CLS.get(name, b'x') * int(n)
+                   for name, n in sorted((cls or {}).items()))
     return (out + b'x' * length)[:length]
 
 
@@ -72,6 +90,8 @@ def _info(ax):
     info = ax.get('info')
     if info is None:
         return b''
+    if 'hex' in info:           # the made-up frames of the excerpt: these exact bytes
+        return bytes.fromhex(info['hex'])
     return _text(info.get('cls'), int(info.get('len') or 0))
 
 
@@ -126,8 +146,8 @@ def expect(ax):
 
 
 def rx_records(records):
-    """ the records Dire Wolf gave PoPT (frames and the end of the connection), in time order """
-    return [r for r in records if r.get('dir') == 'in' and ('ax25' in r['frame'] or r['frame'].get('ev') == 'fin')]
+    """ the records Dire Wolf gave PoPT (frames and the end of the connection), in time order (a generator) """
+    return (r for r in records if r.get('dir') == 'in' and ('ax25' in r['frame'] or r['frame'].get('ev') == 'fin'))
 
 
 def param_frames(records):
@@ -137,12 +157,14 @@ def param_frames(records):
 
 
 def densest(records, span):
-    """ the start index and the records of the span seconds with the most frames from Dire Wolf """
-    frames = [r for r in rx_records(records) if 'ax25' in r['frame']]
-    best, best_i, j = [], 0, 0
-    for i, rec in enumerate(frames):
-        while frames[j]['t'] < rec['t'] - span:
-            j += 1
-        if i - j + 1 > len(best):
-            best, best_i = frames[j:i + 1], j
-    return best_i, best
+    """ the records of the span seconds with the most frames from Dire Wolf (streamed: only the window is kept) """
+    window, best = deque(), []
+    for rec in rx_records(records):
+        if 'ax25' not in rec['frame']:
+            continue
+        window.append(rec)
+        while window[0]['t'] < rec['t'] - span:
+            window.popleft()
+        if len(window) > len(best):
+            best = list(window)
+    return best
