@@ -242,6 +242,41 @@ class TestWindow(TkCase):
         self.window(offer()).local()
         self.assertEqual(self.store.setting('start_pick'), nm.LOCAL)
 
+    def test_without_gui_stores_the_start_choice_on(self):
+        """ GUI-2-140 (user 29.12.): "without GUI" writes start_choice=True too - the choice comes at the next start
+        (off from the factory, GUI-2-138); by the button and by the countdown on a remembered pick """
+        path = self.store.path
+        self.store.put(PROF)
+        self.store.save()                                   # start_choice not stored: off
+        self.assertFalse(self.store.setting('start_choice'))
+        self.window(offer()).nogui().go()
+        self.assertEqual(self.got, [(sc.HEADLESS, None)])
+        self.assertIs(self.store.setting('start_choice'), True)
+        self.store.save()
+        again = cm.ProfileStore(path)
+        again.load()
+        self.assertIs(again.setting('start_choice'), True)
+        self.assertEqual(sc.wanted(args(), True, False, again), '')         # the next start asks again
+        self.store.settings.pop('start_choice')
+        win = self.window(offer())                          # the countdown on the remembered pick
+        self.clock.now += 20
+        win._tick()
+        self.assertIs(self.store.setting('start_choice'), True)
+
+    def test_counter_check_box_switched_off_and_local_stay(self):
+        """ a box the user switched off in the dialog stays off; starting locally writes nothing """
+        self.with_profile()
+        self.store.set_setting('start_choice', True)
+        win = self.window(offer())
+        win._show.set(False)
+        win._show_changed()
+        win.nogui().go()
+        self.assertIs(self.store.setting('start_choice'), False)
+        self.store.settings.pop('start_choice')
+        self.window(offer()).local()
+        self.assertFalse(self.store.setting('start_choice'))
+        self.assertNotIn('start_choice', self.store.settings)
+
     def test_dialog_with_addresses_copy_and_back(self):
         self.with_profile()
         win = self.window(offer(info(tls=False)))

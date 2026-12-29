@@ -295,6 +295,7 @@ class StartChoice(tk.Toplevel):
         self.touched()
 
     def _show_changed(self):
+        self._show_touched = True
         self._store.set_setting('start_choice', bool(self._show.get()))
 
     # -------------------------------------------------------------- choices
@@ -366,6 +367,10 @@ class StartChoice(tk.Toplevel):
             return
         if self._store.setting('start_pick') != HEADLESS:
             self._store.set_setting('start_pick', HEADLESS)
+        # KOORDINATION>GUI-2-140 (user 29.12.): "without GUI" stores start_choice=True too - the choice comes again
+        # at the next start (off from the factory, GUI-2-138); a box the user switched off here stays off
+        if not getattr(self, '_show_touched', False) and self._store.setting('start_choice') is not True:
+            self._store.set_setting('start_choice', True)
         self._end((HEADLESS, None))
 
     def close(self):
