@@ -91,7 +91,8 @@ class IfaceDrive:
         self.root = gui.main_win
         part, parts = (int(x) for x in (os.environ.get('GC_IFACE_PART') or '1-1').split('-'))
         cat = {n: e for i, (n, e) in enumerate(sorted(cat.items())) if i % parts == part - 1}   # blocks <= 5 min
-        self.todo = [(n, w) for n in sorted(cat) for w in WAYS if args_of(cat[n], n) is not None]
+        ways = [w for w in (os.environ.get('GC_IFACE_WAYS') or ','.join(WAYS)).split(',') if w in WAYS]
+        self.todo = [(n, w) for n in sorted(cat) for w in ways if args_of(cat[n], n) is not None]
         self.cat = cat
         self.got = {'skipped': sorted(n for n in cat if args_of(cat[n], n) is None)}
 

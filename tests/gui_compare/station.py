@@ -34,10 +34,11 @@ from web.gui_listener import GuiListener  # noqa: E402
 from test_gui_listener_loopback_r66 import Sec  # noqa: E402
 from test_gui_net_api_r66 import Accounts, Lock  # noqa: E402
 from test_web_server import make_hook  # noqa: E402
-from gui_compare.accounts import ADMIN, PW  # noqa: E402
+from gui_compare.accounts import PW, ROLE_CALLS  # noqa: E402
 
 sec, acc = Sec(), Accounts()
-acc.users[ADMIN] = ['admin', PW, 'h9', False]
+for _role, _call in ROLE_CALLS.items():
+    acc.users[_call] = [_role, PW, 'h9' + _role[0], False]
 api = GuiApi(core, get_security=lambda: sec, login_fn=acc.login, account_fn=acc.state, lock=Lock())
 from gui_compare.line import SlowLine  # noqa: E402
 # the slow line runs here, in front of the listener: its port is the Host the remote GUI names (allowed_hosts)

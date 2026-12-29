@@ -114,12 +114,13 @@ def load(out: str, side: str, key: str) -> dict:
         return json.load(fh)
 
 
-def run_pair(keys, mode: str = 'windows', part: str = ''):
+def run_pair(keys, mode: str = 'windows', part: str = '', role: str = '', ways: str = ''):
     base = tempfile.mkdtemp(prefix='gc176_')
     keep = os.environ.get('GC_OUT')
     out = keep or os.path.join(base, 'out')
     os.makedirs(out, exist_ok=True)
-    env = dict(os.environ, GC_ROOT=ROOT, GC_OUT=out, GC_WINDOWS=','.join(keys), GC_MODE=mode, GC_IFACE_PART=part,
+    env = dict(os.environ, GC_ROOT=ROOT, GC_OUT=out, GC_WINDOWS=','.join(keys), GC_MODE=mode,
+               GC_IFACE_PART=part, GC_ROLE=role, GC_IFACE_WAYS=ways,
                PYTHONDONTWRITEBYTECODE='1')
     procs = []
     try:

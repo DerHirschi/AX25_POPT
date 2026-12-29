@@ -17,7 +17,9 @@ setup_logging('remote')
 from cfg.cfg_fnc import init_dir_struct  # noqa: E402
 init_dir_struct()
 from gui.remote_connect import remote_start as rs  # noqa: E402
-from gui_compare.accounts import ADMIN, PW  # noqa: E402
+from gui_compare.accounts import PW, login_call  # noqa: E402
+
+ADMIN = login_call()     # GC_ROLE: admin (default), operator, viewer
 
 with open(os.path.join(OUT, 'port')) as fh:
     port = int(fh.read())
