@@ -12,4 +12,7 @@ espeak-ng/espeak met varianten (bijv. m3, f2) of spd-say, macOS say, Windows
 SAPI. Ook het tempo (50-200 %, 100 = normaal); "Test" spreekt een voorbeeldzin
 zonder op te slaan, "Standaard" gaat terug naar de systeemstem: de taal volgt
 dan de interface.
+Remote GUI: stemmen, tempo en "Test" horen bij de computer van de kern. Een
+remote admin leest en zet ze zoals aan de computer zelf (auditregel); de test
+klinkt op de computer van de kern.
 Geen stem gevonden: onder Linux espeak-ng installeren.

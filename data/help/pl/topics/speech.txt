@@ -10,4 +10,7 @@ opuszcza komputera), Głos Google (online) (wysyła teksty do Google) i "Głos �
 wariantami (np. m3, f2) lub spd-say, macOS say, Windows SAPI. Także tempo
 (50-200 %, 100 = normalne); "Próba" wypowiada zdanie przykładowe bez zapisu,
 "Domyślne" przywraca głos systemu: język jak interfejs.
+Zdalne GUI: głosy, tempo i "Próba" należą do komputera rdzenia. Zdalny admin
+czyta je i ustawia jak przy samym komputerze (wpis w audycie); próba brzmi na
+komputerze rdzenia.
 Nie znaleziono głosu: w Linuksie zainstaluj espeak-ng.

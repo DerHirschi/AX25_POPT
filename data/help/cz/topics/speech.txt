@@ -10,4 +10,7 @@ počítač), Hlas Google (online) (posílá texty Googlu) a "Hlas …".
 variantami (např. m3, f2) nebo spd-say, macOS say, Windows SAPI. Také tempo
 (50-200 %, 100 = normální); "Zkouška" řekne ukázkovou větu bez uložení,
 "Výchozí" vrátí hlas systému: jazyk pak podle rozhraní.
+Vzdálené GUI: hlasy, tempo a "Zkouška" patří počítači jádra. Vzdálený admin je
+čte a nastavuje jako přímo u počítače (záznam v auditu); zkouška zní na
+počítači jádra.
 Nenalezen žádný hlas: v Linuxu nainstalujte espeak-ng.

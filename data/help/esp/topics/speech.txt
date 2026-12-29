@@ -11,4 +11,7 @@ y "Voz …".
 ej. m3, f2) o spd-say, macOS say, Windows SAPI. También la velocidad (50-200 %,
 100 = normal); "Prueba" dice una frase de ejemplo sin guardar, "Predeterminado"
 vuelve a la voz del sistema: el idioma sigue entonces la interfaz.
+GUI remota: voces, velocidad y "Prueba" pertenecen al ordenador del núcleo. Un
+admin remoto las lee y las ajusta como en el propio ordenador (entrada de
+auditoría); la prueba suena en el ordenador del núcleo.
 No se encontró voz: en Linux instalar espeak-ng.

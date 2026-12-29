@@ -10,4 +10,7 @@ computador), Voz Google (online) (envia os textos ao Google) e "Voz …".
 variantes (p. ex. m3, f2) ou spd-say, macOS say, Windows SAPI. Também a
 velocidade (50-200 %, 100 = normal); "Teste" diz uma frase de exemplo sem
 guardar, "Padrão" volta à voz do sistema: o idioma segue então a interface.
+GUI remota: vozes, velocidade e "Teste" pertencem ao computador do núcleo. Um
+admin remoto lê-os e define-os como no próprio computador (registo de
+auditoria); o teste soa no computador do núcleo.
 Nenhuma voz encontrada: no Linux instalar espeak-ng.

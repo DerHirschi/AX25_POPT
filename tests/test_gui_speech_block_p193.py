@@ -153,6 +153,30 @@ class TestBlock(_Tk):
         self.assertEqual(self.flags, [])                                        # on/off and engine unchanged
         self.assertFalse(b.has_changes())
 
+    def test_remote_gui_says_where_the_test_plays(self):
+        """ PRIO 193 follow-up: a remote admin's test sounds at the core's computer - the status line says so;
+            counter-check: at the core's own GUI the line stays empty """
+        from unittest import mock
+        b = self.block()
+        self.asked[0][2](True, '', INFO)
+        with mock.patch.object(vd, 'remote_gui', return_value=True):
+            b._test()
+        self.assertEqual(b._status.cget('text'), en('vc_test_core'))
+        self.assertEqual(self.sent[-1][0], 'sound.voice_test')
+        with mock.patch.object(vd, 'remote_gui', return_value=False):
+            b._test()
+        self.assertEqual(b._status.cget('text'), '')
+
+    def test_remote_gui_from_the_mirror(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        for mirror, want in ((SimpleNamespace(remote=True), True), (SimpleNamespace(remote=False), False),
+                             (SimpleNamespace(), False), (None, False)):
+            with mock.patch('gui.guiMain.ui_access.mirror_of', return_value=mirror):
+                self.assertIs(vd.remote_gui(object()), want)
+        with mock.patch('gui.guiMain.ui_access.mirror_of', side_effect=RuntimeError('x')):
+            self.assertFalse(vd.remote_gui(object()))
+
     def test_switches_and_google_asks(self):
         b = self.block()
         self.asked[0][2](True, '', INFO)

@@ -11,4 +11,7 @@ défaut, rien ne quitte l'ordinateur), Voix Google (en ligne) (envoie les textes
 ex. m3, f2) ou spd-say, macOS say, Windows SAPI. Aussi la vitesse (50-200 %,
 100 = normal) ; "Essai" dit une phrase exemple sans enregistrer, "Par défaut"
 revient à la voix du système : la langue suit alors l'interface.
+GUI distante : voix, tempo et "Essai" appartiennent à l'ordinateur du noyau. Un
+admin distant les lit et les règle comme sur place (entrée d'audit) ; l'essai
+sonne sur l'ordinateur du noyau.
 Aucune voix trouvée : sous Linux installer espeak-ng.

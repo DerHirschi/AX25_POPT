@@ -11,6 +11,10 @@ every name against its own list (no free input reaches a program). The quick swi
     args_of(voice_id, variant_id, rate_text)                -> (args for sound.voice_*, error key or None)
     SpeechBlock(parent, owner, get)                         the block; changes() / save() / has_changes()
     open_speech_settings(main)                              settings window > General > this block
+
+Remote GUI (PRIO 193 follow-up, KOORDINATION): the settings are the core's. A remote admin reads and sets them like a
+local one - net_admin.refusal opens local_only names to an admin; every network command has its security audit line
+(core/ui_port/commands.py net_command). "Test" plays at the core's computer: the status line says so (vc_test_core).
 """
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -25,6 +29,15 @@ WRAP = 420
 COMBO_W = 34
 ENGINE_LOCAL, ENGINE_GTTS = 'local', 'gtts'     # as sound.sound_const (the GUI imports no sound module)
 PAGE_KEY = 'gen_tab_speech'     # the inner tab of Settings > General (its title: this string key)
+
+
+def remote_gui(owner) -> bool:
+    """ the GUI is a network client of the core (its config mirror is remote, PRIO 172) """
+    try:
+        from gui.guiMain.ui_access import mirror_of
+        return getattr(mirror_of(owner), 'remote', False) is True
+    except Exception:           # noqa: BLE001  no main window / mirror (tests): this computer
+        return False
 
 
 def voice_choices(info, get) -> list:
@@ -214,7 +227,8 @@ class SpeechBlock(ttk.LabelFrame):
     def _test(self):
         args = self._args()
         if args is not None:
-            self._status.configure(text='')
+            # a remote GUI: the sample sounds at the core's computer, not here (sound.voice_test is the core's)
+            self._status.configure(text=self._get('vc_test_core') if remote_gui(self._owner) else '')
             self._send('sound.voice_test', args)
 
     def _factory(self):

@@ -35,6 +35,14 @@ _ROWS = {
         'Keine Antwort vom Kern.', 'No answer from the core.', 'Geen antwoord van de kern.',
         'Pas de réponse du noyau.', 'Jádro neodpovídá.', 'Brak odpowiedzi rdzenia.', 'Sem resposta do núcleo.',
         'Nessuna risposta dal core.', 'Ядро не отвечает.', 'Ядро не відповідає.', 'Sin respuesta del núcleo.'),
+    # PRIO 193 follow-up (KOORDINATION, user line "remote admin may do all"): the test plays where the core runs
+    'vc_test_core': (
+        'Die Probe läuft am Kern-Rechner.', "The test plays at the core's computer.",
+        'De proef speelt op de computer van de kern.', "L'essai joue sur l'ordinateur du noyau.",
+        'Zkouška hraje na počítači jádra.', 'Próba gra na komputerze rdzenia.',
+        'O teste toca no computador do núcleo.', 'La prova suona sul computer del core.',
+        'Проба звучит на компьютере ядра.', 'Проба звучить на комп’ютері ядра.',
+        'La prueba suena en el ordenador del núcleo.'),
     'vc_voice': (
         'Stimme', 'Voice', 'Stem', 'Voix', 'Hlas', 'Głos', 'Voz', 'Voce', 'Голос', 'Голос', 'Voz'),
     'vc_default': (

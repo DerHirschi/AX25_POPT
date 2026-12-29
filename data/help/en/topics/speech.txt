@@ -11,4 +11,7 @@ leaves the computer), Google voice (online) (sends the texts to Google) and
 with variants (e.g. m3, f2) or spd-say, macOS say, Windows SAPI. Also the tempo
 (50-200 %, 100 = normal); "Test" speaks a sample sentence without saving,
 "Default" goes back to the system default: the language then follows the GUI.
+Remote GUI: voices, tempo and "Test" belong to the core's computer. A remote
+admin reads and sets them as at the computer itself (audit entry); the test
+sounds at the core's computer.
 No voice found: on Linux install espeak-ng.

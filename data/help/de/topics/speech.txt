@@ -12,4 +12,7 @@ mit Varianten (z. B. m3, f2) oder spd-say, macOS say, Windows SAPI. Dazu das
 Tempo (50-200 %, 100 = normal), "Probe" spricht einen Beispielsatz ohne zu
 speichern, "Werk" setzt den Systemstandard zurück: die Sprache folgt dann der
 Oberfläche.
+Fern-GUI: Stimmen, Tempo und "Probe" gehören zum Kern-Rechner. Ein Fern-admin
+liest und setzt sie wie am Rechner selbst (Audit-Eintrag); die Probe klingt am
+Kern-Rechner.
 Keine Stimme gefunden: unter Linux espeak-ng installieren.
