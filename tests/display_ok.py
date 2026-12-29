@@ -7,11 +7,20 @@ Linux and the other X11 systems: DISPLAY or WAYLAND_DISPLAY must be set (xvfb-ru
 Windows have no such variable - there Tk always has the real screen. Then one Tk try: a TclError (no X server
 behind DISPLAY, no window server) means no display. The answer is kept for the process; the try window is
 withdrawn and destroyed at once and leaves no default root behind.
+
+DISPLAY set but no window (KOORDINATION, R81: a crashed xvfb must not look like a green run): one WARNING line on
+stderr per process, and with POPT_FUNK_REQUIRE_DISPLAY=1 (pi_suite sets it on the test hosts) an error instead of
+a skip - DisplayMissing at import or in setUp makes the module red.
 """
 import os
 import sys
 
 _CACHE = {}
+REQUIRE = 'POPT_FUNK_REQUIRE_DISPLAY'
+
+
+class DisplayMissing(RuntimeError):
+    """ the environment names a display, Tk cannot open a window there, and POPT_FUNK_REQUIRE_DISPLAY=1 """
 
 
 def has_display_env(environ=None, platform=None) -> bool:
@@ -39,8 +48,21 @@ def _tk_try() -> bool:
     return True
 
 
-def display_ok() -> bool:
-    """ True when a Tk window can be opened here (cached per process) """
+def _named_display(environ) -> str:
+    return ' '.join(f'{k}={environ[k]!r}' for k in ('DISPLAY', 'WAYLAND_DISPLAY') if environ.get(k)) or sys.platform
+
+
+def display_ok(environ=None) -> bool:
+    """ True when a Tk window can be opened here (cached per process); see the module text for a display the
+    environment names but Tk cannot open """
+    environ = os.environ if environ is None else environ
     if 'ok' not in _CACHE:
-        _CACHE['ok'] = has_display_env() and _tk_try()
+        env = has_display_env(environ)
+        _CACHE['ok'] = env and _tk_try()
+        _CACHE['broken'] = env and not _CACHE['ok']
+        if _CACHE['broken']:
+            sys.stderr.write(f'WARNING [display_ok] {_named_display(environ)} set, but Tk cannot open a window '
+                             f'- the Tk tests are skipped\n')
+    if _CACHE.get('broken') and environ.get(REQUIRE, '').strip() == '1':
+        raise DisplayMissing(f'{_named_display(environ)} set, but Tk cannot open a window ({REQUIRE}=1)')
     return _CACHE['ok']
