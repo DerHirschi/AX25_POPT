@@ -210,6 +210,8 @@ class Main_CFG:
         self._dump_gen = 0                      # number of the last snapshot taken
         self._saved_gen = 0                     # number of the snapshot in the file
         self._saved_digest = None               # sha256 of the bytes this run last wrote (PRIO 164 S4, M5)
+        self._saves_unchanged = 0               # saves left out: the same bytes in the file (KOORDINATION>CORE-249)
+        self._unchanged_lock = threading.Lock()  # its own lock: counted under _save_lock and under _bg_lock
         # Background saving (K2): request_save() hands snapshots to self._writer
         self._bg_lock = threading.Lock()        # snapshot number + submit in the same order
         self._bg_gen = 0                        # number of the newest snapshot given to the writer
@@ -831,11 +833,22 @@ class Main_CFG:
             if digest == self._saved_digest and os.path.isfile(path):
                 # PRIO 164 S4 (M5): the same bytes are in the file already - no rewrite, no fsync
                 self._saved_gen = gen
+                self._count_unchanged()
                 return True
             write_file_atomic(path, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
             self._saved_gen = gen
             self._saved_digest = digest
             return True
+
+    def saves_unchanged(self) -> int:
+        """ KOORDINATION>CORE-249: how many saves of the main config were left out because the file holds these
+        bytes already (S4). A console tool's FileWatch counts such a save as done, not as 'not written' """
+        with self._unchanged_lock:
+            return self._saves_unchanged
+
+    def _count_unchanged(self):
+        with self._unchanged_lock:      # innermost lock, never held while taking another
+            self._saves_unchanged += 1
 
     def save_MAIN_CFG_to_file(self):
         # Routing changes are saved from a helper thread (core/routing/config_saver.py).
@@ -930,6 +943,7 @@ class Main_CFG:
                   and os.path.isfile(CFG_data_path + CFG_MAIN_data_file)):
                 # PRIO 164 S4 (M5): these bytes are in the file and nothing else waits - no rewrite, no fsync
                 writer = self._writer
+                self._count_unchanged()
             else:
                 self._bg_gen = gen
                 self._bg_digest = digest

@@ -25,7 +25,6 @@ All admin and local only (rights are security relevant; a network release is DEV
 """
 import copy
 import logging
-import os
 import re
 from types import SimpleNamespace
 
@@ -188,26 +187,18 @@ def _popt_cfg():
     return POPT_CFG
 
 
-def _stat(path):
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return st.st_ino, st.st_mtime_ns, st.st_size
-
-
 def _store_glb(cfg, glb: dict) -> str:
     """ the main config (glb_rights already set in memory, under the config lock: apply_block_list) on disk before
         the answer (like the local console's --rights-block); '' = written, else the reason. Not under the config
         lock: flush_saves waits for the writer thread, which takes it. glb: what was set (for test doubles) """
     from cfg.constant import CFG_data_path, CFG_MAIN_data_file
+    from core.console_files import FileWatch
     main_file = CFG_data_path + CFG_MAIN_data_file
-    before = _stat(main_file)
+    watch = FileWatch([main_file], cfg)       # the same bytes already: done (S4, KOORDINATION>CORE-249)
     cfg.save_MAIN_CFG_to_file()
     if not cfg.flush_saves(SAVE_WAIT_S):
         return 'main config not written in time (see log)'
-    after = _stat(main_file)
-    if after is None or after == before:
+    if watch.not_written():
         return 'main config not written (see log)'
     return ''
 
