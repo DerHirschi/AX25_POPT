@@ -1281,6 +1281,11 @@ same function).
 - At most 79 characters (`SUBJECT_MAX`, as `bbs_submit`): the end of the text is cut, never the prefixes. A count
   over 9999 stays 9999.
 
+| Constant | Value |
+|---|---|
+| `bbs_subject.SUBJECT_MAX` | 79 |
+| `bbs_subject.COUNT_MAX` | 9999 |
+
 Tests: `tests/test_bbs_reply_subject_p174.py`.
 
 ## 4. States
