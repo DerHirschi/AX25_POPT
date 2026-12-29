@@ -77,6 +77,15 @@ LEVEL_ALARM = 'alarm'
 _WARN_REASONS = ('not_found', 'no_space', 'not_needed', 'in_use', 'stopped')
 
 
+def fwd_paths_days() -> int:
+    """ PRIO 164 S4 (M8): days a learnt BBS forward path is kept after it was last seen (cfg/sd_mode, 3650) """
+    try:
+        from cfg import sd_mode
+        return int(sd_mode.effective('fwd_paths_days'))
+    except Exception:       # noqa: BLE001 - the factory value, never a shorter one
+        return 3650
+
+
 def parse_hhmm(text, default=(3, 30)):
     """ 'HH:MM' -> (h, m); invalid -> default """
     try:
@@ -298,6 +307,7 @@ class DbNightJob:
         self._inv_cutoffs = inv_cutoffs     # callable, False = not available
         self._inv_day    = None     # day of the last network inventory retention run
         self._peer_day   = None     # day of the last peer params retention run (R43)
+        self._fwd_day    = None     # day of the last BBS forward paths retention run (PRIO 164 S4, M8)
         self._stat_compact = stat_compact   # callable, False = not available (S2b)
         self._stat_day   = None     # day of the last port statistics roll-up (R43, S2b)
         self._wal_day    = None     # day of the last WAL truncation (SQLite)
@@ -363,6 +373,7 @@ class DbNightJob:
         do_hold = (self._hold_day != today and cfg['bbs_hold_log_keep_days'] > 0 and self._get_db is not None)
         do_inv = (self._inv_day != today and cfg['net_inventory_purge_on'] and self._load_inv())
         do_peer = self._peer_day != today and self._peer_purge_possible()
+        do_fwd = self._fwd_day != today and self._fwd_purge_possible()
         do_stat = self._stat_day != today and self._get_db is not None and self._load_stat()
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
@@ -371,7 +382,7 @@ class DbNightJob:
                         and self._check_week != week)
         do_wal = self._wal_day != today and self._wal_possible()
         if not (do_purge or do_conn or do_hold or do_inv or do_peer or do_stat or do_backup or do_check
-                or do_wal):
+                or do_wal or do_fwd):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
@@ -384,6 +395,8 @@ class DbNightJob:
             self._inv_day = today
         if do_peer:
             self._peer_day = today
+        if do_fwd:
+            self._fwd_day = today
         if do_stat:
             self._stat_day = today
         if do_backup:
@@ -392,7 +405,7 @@ class DbNightJob:
             self._check_week = week
         if do_wal:
             self._wal_day = today
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer, do_stat)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer, do_stat, do_fwd)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -495,7 +508,7 @@ class DbNightJob:
         return self._backup_day != today
 
     def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False,
-             do_wal=False, do_peer=False, do_stat=False):
+             do_wal=False, do_peer=False, do_stat=False, do_fwd=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -512,6 +525,9 @@ class DbNightJob:
             if do_peer and not self._stop.is_set():
                 self._current = 'PeerParams'
                 self._call('peer_params_purge', self._run_peer_purge)
+            if do_fwd and not self._stop.is_set():
+                self._current = 'BBS-FwdPaths'
+                self._call('bbs_fwd_paths_purge', lambda: self._run_fwd_purge(now))
             if do_stat and not self._stop.is_set():
                 # after peer_params, before backup/check: the copy gets smaller (S2b)
                 self._current = 'PortStat'
@@ -575,6 +591,26 @@ class DbNightJob:
         if count is None:
             return None
         return _CountResult(count, self._clock() - t0, label='Peer params retention')
+
+    def _fwd_purge_possible(self) -> bool:
+        """ PRIO 164 S4 (M8): only with a DB layer that has bbs_fwd_paths_delete_older (DEV-BBS, S6) """
+        try:
+            return callable(getattr(self._peer_possible_db(), 'bbs_fwd_paths_delete_older', None))
+        except Exception:   # noqa: a broken DB layer only skips this step, the other night jobs still run
+            return False
+
+    def _run_fwd_purge(self, now=None):
+        """ -> _CountResult, or None when the DB is off or has no bbs_fwd_paths_delete_older. Learnt forward paths
+            not seen for fwd_paths_days (cfg/sd_mode, 3650 from the factory, always - not only in the SD mode) go """
+        t0 = self._clock()
+        delete = getattr(self._peer_possible_db(), 'bbs_fwd_paths_delete_older', None)
+        if delete is None:
+            return None
+        before = (now or self._now()) - timedelta(days=fwd_paths_days())
+        count = delete(before, should_stop=self._stop.is_set)
+        if count is None:
+            return None
+        return _CountResult(count, self._clock() - t0, label='BBS forward paths retention')
 
     def _load_stat(self) -> bool:
         """ S2b: DEV-Statistik's compaction; missing module (before R43) = never, without a line """
