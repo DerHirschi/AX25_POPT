@@ -1,0 +1,53 @@
+"""
+Fixed test data of the test core (PRIO 176), before PoPTCore starts: one node station, an AXIP port on loopback,
+two converse partners; after the start some MH entries. Calls MD<n>xxx, addresses loopback / RFC 5737.
+"""
+import socket
+from datetime import datetime
+
+STATION = 'MD5ABC'
+MH_CALLS = ('MD2AAA', 'MD2BBB', 'MD3CCC', 'MD4DDD')
+CONVERSE_LINKS = [
+    {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2', 'port_id': 0, 'via': [], 'enabled': True},
+    {'name': 'md3tcp', 'call': '', 'mode': 'tcp', 'addr': '192.0.2.7', 'tcp_port': 10095, 'fallback': '',
+     'to_radio': False, 'enabled': False},
+]
+
+
+def free_udp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def seed_cfg():
+    from cfg.popt_config import POPT_CFG
+    from cfg.default_config import getNew_port_cfg, getNew_station_cfg
+    from cfg.constant import CLI_TYP_NODE
+    from cfg.converse_cfg import getNew_converse_cfg
+    st = getNew_station_cfg()
+    st.update(stat_parm_Call=STATION, stat_parm_cli=CLI_TYP_NODE)
+    assert POPT_CFG.set_stat_CFG_fm_conf(st)
+    pc = getNew_port_cfg()
+    pc.update(parm_PortNr=0, parm_PortName='GCLOOP', parm_PortTyp='AXIP',
+              parm_PortParm=('127.0.0.1', free_udp_port()), parm_StationCalls=[STATION], parm_TXD=50)
+    assert POPT_CFG.set_port_CFG_fm_id(0, pc)
+    conv = getNew_converse_cfg()
+    conv.update(hostname='gctest', host_links=CONVERSE_LINKS, admins=['MD2AAA'])
+    POPT_CFG.set_converse_cfg(conv)
+    POPT_CFG.save_PORT_CFG_to_file()
+    POPT_CFG.save_MAIN_CFG_to_file()
+
+
+def _ui(dest: str, src: str, text: str) -> bytes:
+    from test_ax25_eax_passive import addr
+    return addr(dest, c=True) + addr(src, last=True) + b'\x03\xf0' + text.encode()
+
+
+def seed_mh(core):
+    from test_ax25_eax_passive import decode
+    mh = core.get_mh()
+    for i, call in enumerate(MH_CALLS):
+        conf = decode(_ui('CQ', call, f'test {i}'))
+        conf['rx_time'] = datetime.now()
+        mh.mh_input(conf, 0, tx=False)

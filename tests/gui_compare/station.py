@@ -1,0 +1,90 @@
+"""
+Process A of PRIO 176 (run by tests/test_gui_compare_p176.py, cwd = a fresh work folder): the test core with its
+local main window and the real gui listener on 127.0.0.1 behind line.SlowLine (100 ms each way); the line's port goes to <out>/port.
+Environment: GC_ROOT (code), GC_OUT (results), GC_WINDOWS (keys, comma), GC_WAIT_S (how long to wait for the
+remote side after the local windows).
+"""
+import os
+import sys
+import time
+
+ROOT = os.environ['GC_ROOT']
+OUT = os.environ['GC_OUT']
+sys.path[:0] = [ROOT, os.path.join(ROOT, 'tests')]
+
+import cli  # noqa: F401,E402  (import order)
+from cfg.cfg_fnc import init_dir_struct  # noqa: E402
+init_dir_struct()
+from cfg.popt_config import POPT_CFG  # noqa: E402
+POPT_CFG.set_first_setup(True)
+from gui_compare import seed  # noqa: E402
+seed.seed_cfg()
+from core.popt_core import PoPTCore  # noqa: E402
+core = PoPTCore(gui_app=True)
+seed.seed_mh(core)
+
+from core.ui_port.net.api import GuiApi  # noqa: E402
+from web.gui_listener import GuiListener  # noqa: E402
+from test_gui_listener_loopback_r66 import Sec  # noqa: E402
+from test_gui_net_api_r66 import Accounts, Lock  # noqa: E402
+from test_web_server import make_hook  # noqa: E402
+from gui_compare.accounts import ADMIN, PW  # noqa: E402
+
+sec, acc = Sec(), Accounts()
+acc.users[ADMIN] = ['admin', PW, 'h9', False]
+api = GuiApi(core, get_security=lambda: sec, login_fn=acc.login, account_fn=acc.state, lock=Lock())
+from gui_compare.line import SlowLine  # noqa: E402
+# the slow line runs here, in front of the listener: its port is the Host the remote GUI names (allowed_hosts)
+line = SlowLine(None, delay=float(os.environ.get('GC_LINE_S', '0.1')))
+listener = GuiListener(dict(enabled=True, host='127.0.0.1', port=0, head_timeout=5.0, body_timeout=5.0,
+                            login_deadline_s=5.0, max_unauth=8, allowed_hosts=[f'127.0.0.1:{line.port}']),
+                       core=core, api=api, security=make_hook('gui', sec))
+listener.cfg['port'] = 0
+problem = listener.start()
+assert problem == '', problem
+line.target = ('127.0.0.1', listener.address[1])
+with open(os.path.join(OUT, 'port.tmp'), 'w') as fh:
+    fh.write(str(line.port))
+os.replace(os.path.join(OUT, 'port.tmp'), os.path.join(OUT, 'port'))
+
+import tkinter as tk  # noqa: E402
+from gui.guiMain.guiMain import PoPT_GUI_Main  # noqa: E402
+from gui_compare.drive import Drive  # noqa: E402
+
+GUI = []
+WAIT_S = float(os.environ.get('GC_WAIT_S', '300'))
+
+
+def _end():
+    """ local windows done: keep the core running for the remote side, then go """
+    t0 = time.monotonic()
+
+    def wait():
+        if os.path.exists(os.path.join(OUT, 'remote.done')) or time.monotonic() - t0 > WAIT_S:
+            open(os.path.join(OUT, 'local.done'), 'w').close()
+            sys.stdout.flush()
+            os._exit(0)
+        GUI[0].main_win.after(500, wait)
+    wait()
+
+
+_orig_mainloop = tk.Tk.mainloop
+
+
+def _mainloop(self, n=0):
+    if GUI and not getattr(self, '_gc_started', False):
+        self._gc_started = True
+        Drive(GUI[0], 'local', OUT, os.environ['GC_WINDOWS'].split(','), _end).start()
+    _orig_mainloop(self, n)
+
+
+tk.Tk.mainloop = _mainloop
+
+
+class Probe(PoPT_GUI_Main):
+    def __init__(self, c):
+        GUI.append(self)
+        super().__init__(c)
+
+
+Probe(core)
