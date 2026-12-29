@@ -82,6 +82,7 @@ _orig_mainloop = tk.Tk.mainloop
 def _mainloop(self, n=0):
     if GUI and not getattr(self, '_gc_started', False):
         self._gc_started = True
+        seed.seed_security(core, GUI[0].main_win.after)
         if MODE == 'iface':
             with open(os.path.join(OUT, 'catalog.json'), encoding='utf-8') as fh:
                 iface.IfaceDrive(GUI[0], 'local', OUT, json.load(fh), _end).start()
