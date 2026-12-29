@@ -238,6 +238,29 @@ class TestTransfers(unittest.TestCase):
         TestProgress.ask_async(self, core)
         self.assertEqual(core.asked.count('query'), 2)
 
+    def test_gone_reveal_never_asked_again(self):
+        """ SECURITY>WEB-94: query_async with reveal - a 410 is the error, one query only (no second step-up) """
+        core = Core(part_kib=16)
+        core.gone_once = 1
+        c = client(core)
+        c.query_names = frozenset({'big'})
+        got = []
+        c.query_async('big', {}, lambda ok, error, value: got.append((ok, error)), reveal=True)
+        end = time.monotonic() + 20
+        while not got and time.monotonic() < end:
+            c.poll()
+            time.sleep(0.005)
+        self.assertEqual(len(got), 1)
+        self.assertFalse(got[0][0])
+        self.assertIn('transfer gone', got[0][1])
+        self.assertEqual(core.asked.count('query'), 1)
+
+    def test_once_more(self):
+        self.assertEqual(nc._once_more({'name': 'q'}, False), {'name': 'q'})
+        self.assertIsNone(nc._once_more({'name': 'q'}, True))
+        self.assertIsNone(nc._once_more({'name': 'q', 'reveal': True}, False))
+        self.assertIsNone(nc._once_more(None, False))
+
     def test_gone_async_twice_is_the_error(self):
         core = Core(part_kib=16)
         core.gone_once = 2

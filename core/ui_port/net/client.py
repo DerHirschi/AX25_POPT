@@ -938,7 +938,7 @@ class NetClient(UiClient):
             self._tickets.answer(ticket, False, text, None)
             return
         if 'transfer' in answer:      # the parts in their own thread: the sender goes on with other requests
-            threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer, None if again else body),
+            threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer, _once_more(body, again)),
                              daemon=True, name='NetClient-parts').start()
             return
         if 'value' in answer:
@@ -960,7 +960,7 @@ class NetClient(UiClient):
             elif not self._tickets.rebind_job(ticket, old_job, job_id):
                 self._tickets.answer(ticket, False, _error_text('JobFailed', f'{name}: {TRANSFER_GONE}'), None)
                 return
-            self._job_ticket[job_id] = (ticket, name, None if again else body)   # job_done transfer: display, 410
+            self._job_ticket[job_id] = (ticket, name, _once_more(body, again))   # job_done transfer: display, 410
             while len(self._job_ticket) > RECENT_DONE_MAX:
                 self._job_ticket.pop(next(iter(self._job_ticket)))
             early = self._early(job_id)
@@ -1557,6 +1557,14 @@ class NetClient(UiClient):
                 job()
             except Exception:       # noqa: BLE001 - one request never stops the sender
                 log_throttled(logger, logging.ERROR, 'netclient_send', 'NetClient: a request failed', exc_info=True)
+
+
+def _once_more(body, again: bool):
+    """ the query to send once again after a 410 (WEB-151), or None: never a second time, never a reveal (it would
+    pass the gate and step-up again and send the secrets over the line once more, SECURITY>WEB-94) """
+    if again or not isinstance(body, dict) or body.get('reveal'):
+        return None
+    return body
 
 
 def _gone_again(name, ex) -> bool:
