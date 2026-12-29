@@ -141,8 +141,11 @@ def refused(bbs, bid: str, fwd_id: str, partner: str, now=None) -> dict:
     _pn(bbs, bid, fwd_id, partner, line, now)
     if out['result'] == REROUTED:
         rebuild = getattr(bbs, '_build_new_fwd_Q', None)
-        if callable(rebuild):
-            rebuild()
+        try:
+            if callable(rebuild):
+                rebuild()           # the new row is in the DB: the next queue build takes it anyway
+        except Exception as ex:     # noqa: BLE001 - never into the forward session
+            BBS_LOG.error(f"BBS: queue build after reroute {bid}: {ex!r}")
     return out
 
 

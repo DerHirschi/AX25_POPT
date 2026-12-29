@@ -223,6 +223,10 @@ class TestReroute(unittest.TestCase):
         db.pms_get_fwd_q_for_GUI.return_value = rows
         self.assertEqual(rr._q_partners(db, '1_MD5FFF'), [(A, 'R'), (B, 'S+')])
 
+    def test_queue_build_error_stays_out_of_the_session(self):
+        self.bbs._build_new_fwd_Q = mock.Mock(side_effect=AttributeError('no tasker'))
+        self.assertEqual(self.refuse()['result'], rr.REROUTED)
+
     def test_never_raises(self):
         self.bbs._db.bbs_get_out_msg_for_GUI = mock.Mock(side_effect=RuntimeError('db gone'))
         self.assertEqual(self.refuse()['result'], rr.ERROR)
