@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C (§6) and D (§7) are built in R68; stage E (display and rights) is specified in §9, not built yet. Stages A and B built in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. Not yet: the audit columns of §3.5 (they need GUI texts, with stage E). |
+| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. Stages A–E are built. A and B in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. C (§6) and D (§7) in R68. E (§9): display in the routing window (`gui/routing/stab_model.py`, filter "suspects only" in `gui/routing/tab_network.py`), the audit columns of §3.5 (`core/routing/route_stat_provider.py`), remote setting (`net_admin._stability_wider`, R80) and the read-only CLI command `STAB` (N107 b, R71). Open before the release (audit B15): the quarantine (sketch M5 stage 3, off by default, §7.3) and the PN to the own sysop (sketch F5, off by default). An automatic FlexNet route test does not exist in PoPT (§7.4). |
 | Version | No version on the wire: PoPT changes only its own choice of the best way and what it reports. Every frame stays a standard NET/ROM NODES, INP3 RIF, L3RTT or FlexNet frame. Code base `integration/2026-12-26-r66`. |
 | Owner | DEV-Core (specification and core; DEV-NetRom is inactive), DEV-Config part (schema `routing.stability`), DEV-Security (review of §4), DEV-GUI and DEV-Rechte (stage E) |
 | Code | `core/routing/stability.py` (counters, `out_check`, `Stability.out_ok` / `allow_new`, `rx_report`, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
@@ -18,7 +18,8 @@ PoPT bekommt eine Netz-Stabilisierung in Stufen:
 - **Stufe B, hart, ab Werk an:** Zwei Regeln greifen.
   - Kein Eintrag mit unmöglichen Werten verlässt PoPT (Ausgangsprüfung).
   - Ein einzelner Nachbar kann die Zieltabelle nicht fluten: höchstens 200 neue Ziele je Stunde.
-- **Stufe C bis E** folgen später: Hysterese, Echo-Sperre, Glättung, Abwertung eines auffälligen Nachbarn, Anzeige und der CLI-Befehl `STAB`. Ob C ab Werk an ist, entscheidet der Nutzer nach den Zahlen aus A.
+- **Stufe C bis E** sind gebaut: Hysterese, Echo-Sperre, Glättung, Abwertung eines auffälligen Nachbarn (nur im Modus `active`), Anzeige im Routing-Fenster und der CLI-Befehl `STAB`. Ab Werk steht der Modus auf `observe`.
+- **Noch vor dem Release (Audit B15):** Quarantäne (Skizze M5 Stufe 3) und eine PN an den eigenen Sysop, beide ab Werk aus. Einen automatischen FlexNet-Routentest gibt es in PoPT nicht, also auch keinen Schalter dafür.
 - **Unverändert:**
   - Die Flap-Dämpfung bleibt wie gebaut und ab Werk aus.
   - Ein Verlust wirkt immer sofort.
@@ -250,7 +251,11 @@ A demoted neighbour is released when for `release_quiet` minutes no clock hour r
 
 ### 7.3 Not in this stage
 
-The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor and the quarantine by hand (stage 3) come later with their own text.
+The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor is not planned. The quarantine (sketch M5 stage 3, user decision F2: offered, off by default, automatic only with its switch, also by hand) comes before the release with its own section (audit B15), as does the PN to the own sysop (F5: at most one per neighbour and day, off by default).
+
+### 7.4 FlexNet route test
+
+Parameter N107 asked for "an automatic FlexNet route test, off by default". PoPT has no automatic FlexNet route test: it never sends one by itself, it only shows the last route test it saw, if any (sketch §3.2). So there is nothing to switch off and no setting for it (KOORDINATION, audit B15). Should one be built later, it comes off by default.
 
 ## 8. Tests for stages C and D (for DEV-Testwache)
 
@@ -263,7 +268,7 @@ The route check (`route_check.py`) keeps its own states (suspect, dead, probatio
 - **mode:** with `observe`, choice and table are exactly as without stage C/D (compare as in §5).
 - **Principle 2** for all of them: a loss of the best way switches over at once whenever another usable way is allowed.
 
-## 9. Stage E: display and rights (text for DEV-GUI and DEV-Rechte, not built yet)
+## 9. Stage E: display and rights (text for DEV-GUI and DEV-Rechte; built, see the status row)
 
 Only display and rights; nothing of stages A-D changes. Layout rule of the project: no sub-tabs, no scrolling of the window at 1280×720 (long lists scroll inside their table only).
 
@@ -316,7 +321,7 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
   **TODO (S4 / N172, KOORDINATION 26.12.):** with the remote ways a logged-in user gets the origin as a prefix:
   `net:CALL (role)` or `prp:CALL (role)`, in one step with this section and the `cfg` `area_set` audit
   (core/ui_port/actor.who_of). `local` stays without `(admin)`; `console` and `system` stay. Nothing changes before.
-- A read-only CLI command `STAB` (sysops of neighbour nodes) is **not** part of this stage; it needs its own text with DEV-Rechte.
+- A read-only CLI command `STAB` (sysops of neighbour nodes) was not part of this stage; it came with its own text with DEV-Rechte (N107 b, R71: `cli/cli_commands/cli_cmd_routing.py`, `core/routing/stab_report.py`).
 
 ### 9.5 Tests (for DEV-Testwache)
 
