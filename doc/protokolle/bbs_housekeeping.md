@@ -19,6 +19,9 @@
 
 ## 1. Run
 
+- **DB interface** (DEV-DB, `sql_db/db_bbs_hk.py`, DB>BBS-31): `bbs_hk_candidates(after_msgid, limit, skip_flags)`
+  in MSGID order, `bbs_hk_expire`, `bbs_hk_restore`, `bbs_hk_purge` (the archive is written before it),
+  `bbs_hk_counts`. With the DB off, each gives `[]` or `{}`.
 - **Where:** one step `bbs_housekeeping` of the night job (`core/db_nightjob.py`), after the held-mail log retention
   and before the backup. SQLite and MySQL. Worker thread of the night job, never the tasker loop.
 - **Portions:** at most `hk_portion` (200) mails per transaction, stop check and WAL pace between portions, at most
@@ -47,15 +50,21 @@
     `pms_in_hold`), so `pms_in_msg` gets no ALTER.
   - An older PoPT after a step back does not know `X` and shows such mails as normal mails again; nothing is lost.
   - The final stage deletes the `pms_in_hk` row with the mail.
-- **Final:** after `hk_trash_days` in `X` or `DL`:
+- **Final:** after `hk_trash_days` in `X` or `DL`. The clock starts when the flag was set:
+  - for `X`, `pms_in_hk.ts`;
+  - for `DL`, the last `trash`/`discard` entry of the held-mail log;
+  - for a `DL` without such an entry (older versions), the first night the run sees it (noted in `pms_in_hk` with
+    `prev_flag` `DL`).
+
+  Then:
   1. the archive (4), when on;
   2. DELETE of the mail in `pms_in_msg`, its `pms_out_msg` copies and its `pms_fwd_q` rows;
   3. `bbs_bid.status = 'D'`: the BID stays known, so the mail is never taken again.
 - **Never by age:**
   - held mails `H` (only HOLDTIME, 3);
   - drafts `E`;
-  - mails with open queue rows (`F`, `$`, `SW`);
-  - mails marked by the user (`bbs_mark`).
+  - mails with open queue rows (`F`, `$`, `SW`, `S=` a running session; `FWD_Q_GUI_ACTIVE_FLAGS`, DB>BBS-31);
+  - mails marked by the user (`MC:` marks, `bbs_mark_set`).
 - **Age:** `rx_time` (local arrival). Never `time`, which comes from the R: line and has outliers.
 
 ## 3. Lifetimes (`bbs_hk_cfg` in `getNew_BBS_cfg`, days, 0 = never) [Nutzer 29.12.]
