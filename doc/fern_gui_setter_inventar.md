@@ -121,7 +121,7 @@ Laufzustand, Neuladen der gespeicherten Konfig, eigene Daten (Mails, Dateien). F
 | `udbsync.partner_remove` | removes a sync partner (closes) |
 | `web.apply` | restarts the web areas with the stored config - it came through cfg.set and the web rules |
 
-## Schreibt, öffnet aber nichts (`SELF_CHECKED`, 15)
+## Schreibt, öffnet aber nichts (`SELF_CHECKED`, 17)
 
 Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja; Step-up: nein.
 
@@ -132,6 +132,8 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `addressbook.save` | User-DB address book fields (lengths checked, audited with old / new route) |
 | `automation.rules_delete` | removes a rule (fingerprint, built-in rules refused, audited) - closes |
 | `automation.rules_switch_off` | a rule off (built-in refused, audited) - closes |
+| `bbs.man_route_del` | the call / BBS rule of one forward partner (routing only, no right, no address; bbs_cfg_check) |
+| `bbs.man_route_set` | the call / BBS rule of one forward partner (routing only, no right, no address; bbs_cfg_check) |
 | `bbs.reach_apply` | the call window of a forward partner from the current suggestion (timing only) |
 | `dx.set_cfg` | dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right |
 | `mh.set_alarm_cfg` | MH alarm settings (range checked) - no endpoint, no right |

@@ -634,6 +634,11 @@ NOT_A_SETTER = {    # writes no config area: running state, a reload of the stor
     'web.apply': 'restarts the web areas with the stored config - it came through cfg.set and the web rules',
 }
 SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station wider (its own checks named)
+    # B39 (SECURITY>BBS-131): the fixed route of the message center
+    'bbs.man_route_set': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
+                         'bbs_cfg_check)',
+    'bbs.man_route_del': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
+                         'bbs_cfg_check)',
     'addressbook.add_sender': 'User-DB address book flag (call checked, audited) - no right, no address',
     'addressbook.remove': 'User-DB address book flag off',
     'addressbook.save': 'User-DB address book fields (lengths checked, audited with old / new route)',

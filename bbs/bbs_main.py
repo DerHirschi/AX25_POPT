@@ -6288,11 +6288,15 @@ class BBS:
     def man_route_set(self, kind: str, value: str, partner: str) -> tuple:
         """ -> (ok, errors, moved_from): the value only at this partner, saved over apply_cfg (all its checks) """
         from bbs import bbs_man_route
-        new, moved = bbs_man_route.set_route(POPT_CFG.get_BBS_cfg(), kind, value, partner)
+        old = POPT_CFG.get_BBS_cfg()
+        new, moved = bbs_man_route.set_route(old, kind, value, partner)
+        if new == old:
+            return True, [], []                 # SECURITY>BBS-131 KANN 1: already so - nothing written (P164)
         ok, errors, _pending = self.apply_cfg(new)
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route: {kind} {value} over {partner}"
                          + (f" (was {', '.join(moved)})" if moved else ''))
+            self._man_route_audit('bbs_man_route_set', kind, value, partner=partner, moved_from=moved)
         return bool(ok), errors, moved if ok else []
 
     def man_route_del(self, kind: str, value: str) -> tuple:
@@ -6304,7 +6308,19 @@ class BBS:
         ok, errors, _pending = self.apply_cfg(new)
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route removed: {kind} {value} (was {', '.join(removed)})")
+            self._man_route_audit('bbs_man_route_del', kind, value, removed_from=removed)
         return bool(ok), errors, removed if ok else []
+
+    @staticmethod
+    def _man_route_audit(action: str, kind: str, value: str, **detail):
+        """ RECHTE>BBS-10 SOLL: one audit entry per change of a fixed route (it steers mail of others) """
+        try:
+            from core.security import get_security
+            get_security().audit('bbs', action, kind=str(kind), value=str(value).upper(),
+                                 **{k: (list(v) if isinstance(v, (list, tuple)) else str(v).upper())
+                                    for k, v in detail.items()})
+        except Exception as ex:      # noqa: BLE001 - the change is saved; the audit never breaks it
+            BBS_LOG.warning(f"Fixed route: audit not written ({ex!r})")
 
     def apply_cfg(self, cfg: dict) -> tuple:
         """ One save path for GUI, CLI, Web, wizard (BS1b). -> (ok, errors, pending).

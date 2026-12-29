@@ -1590,6 +1590,8 @@ before, a new partner gets `on` written; store bounds (3 per origin, 2000 origin
   same kind at that partner is an error; nothing is saved then). The BBS reinits as after a settings save.
 - Limits as for the rules: a partner with `pn_fwd_alter_path` ignores its call/BBS rules (the list shows
   `alt_path`); a partner with PN forward off, the mail's path or a block rule still win (3.16 order).
+- Every change is audited (`bbs_man_route_set` / `_del` with kind, value, partner, moved_from / removed_from,
+  RECHTE>BBS-10); a set that changes nothing writes nothing (SECURITY>BBS-131 KANN 1).
 - Facades (admin, local only; a network admin reaches them, N172): `bbs.man_routes` -> `[{kind, value, partner,
   alt_path}]`; `bbs.man_route_set(kind, value, partner)` -> `{ok, errors, moved_from}`;
   `bbs.man_route_del(kind, value)` -> `{ok, errors, removed_from}`. Code: `bbs/bbs_man_route.py`.

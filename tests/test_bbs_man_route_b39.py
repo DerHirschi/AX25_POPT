@@ -67,6 +67,23 @@ class TestBBS(unittest.TestCase):
         saved = self.b.apply_cfg.call_args[0][0]
         self.assertEqual(saved['fwd_bbs_cfg']['MD2BBS']['pn_fwd_bbs_out'], ['MD9BOX'])
 
+    def test_unchanged_writes_nothing_and_changes_are_audited(self):
+        """ SECURITY>BBS-131 KANN 1 (no write when already so); RECHTE>BBS-10 SOLL (audit per change) """
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            self.assertEqual(self.b.man_route_set('call', 'MD5XYZ', 'MD2BBS'), (True, [], []))
+            self.b.apply_cfg.assert_not_called()
+            sec.audit.assert_not_called()
+            self.b.man_route_set('call', 'MD5XYZ', 'MD3BBS')
+            sec.audit.assert_called_once_with('bbs', 'bbs_man_route_set', kind='call', value='MD5XYZ',
+                                              partner='MD3BBS', moved_from=['MD2BBS'])
+            self.b.man_route_del('bbs', 'MD9BOX')
+            sec.audit.assert_called_with('bbs', 'bbs_man_route_del', kind='bbs', value='MD9BOX',
+                                         removed_from=['MD3BBS'])
+        with mock.patch('core.security.get_security', side_effect=RuntimeError('off')), \
+                self.assertLogs('BBS', 'WARNING'):
+            self.assertTrue(self.b.man_route_del('bbs', 'MD9BOX')[0])       # the audit never breaks the change
+
     def test_errors_pass_through(self):
         self.b.apply_cfg.return_value = (False, [('fwd_bbs_cfg.MD2BBS.pn_fwd_bbs_out', 'bbs_err_pair', 'MD9BOX')], False)
         ok, errors, moved = self.b.man_route_set('bbs', 'MD9BOX', 'MD2BBS')
