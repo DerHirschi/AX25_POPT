@@ -38,10 +38,12 @@ from gui.routing import stab_model
 from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
-WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_PARAM = 285           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test);
+                           # GUI-2-139: 15 px less, the PoPT box beside it needs them (WRAP_POPT, vps EN/CZ)
 WRAP_AUTO = 460            # px: hints below the autorouting filter; 380 cost RU a line too many (PRIO 124 fit)
-WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
-                           # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
+WRAP_POPT = 250            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
+                           # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check);
+                           # GUI-2-139: 240 wrapped 'SABM ...' (RU 244 px) - the column 16 px too high in awthemes
 WRAP_AUDIT = 270           # px: route audit threshold names wrap (two group columns beside each other); R79: wider,
                            # fewer wrapped rows (vps DejaVu, awthemes, 10 % fonts: 13 px too high; values of DEV-GUI-2)
 WRAP_STAB = 340            # px: stability numbers under the audit groups; wider: fewer wrapped rows (ES/UK, vps)
@@ -255,7 +257,7 @@ class ConfigTab(ttk.Frame):
         box.grid(row=0, column=0, rowspan=2, sticky='nw', padx=4, pady=4)
         self._param_rows(box, [p for p in PARAMS if p not in PARAMS_POPT])
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_popt'), padding=(6, 2))
-        box.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
+        box.grid(row=1, column=1, sticky='nw', padx=4, pady=(2, 0))     # GUI-2-139: under the beacon, tight
         self._param_rows(box, PARAMS_POPT, WRAP_POPT)
         self._build_beacon(frame)
 
@@ -306,11 +308,18 @@ class ConfigTab(ttk.Frame):
         """Route audit thresholds (NETROM-92): connect paths left, NET/ROM and APRS beacons right."""
         s = self._getTabStr
         self._audit = {}                # threshold key -> StringVar
-        info_icon(frame, s('rt_audit_hint')).grid(row=0, column=1, sticky='ne', padx=4)
+        # GUI-2-139 (R81 fit, awdark/awlight, FR +10 %: 17 px too high): the ⓘ in the title of the first right box -
+        # a grid row of its own above the boxes cost a line
         places = ((1, 0, 2), (1, 1, 1), (2, 1, 1))     # (row, column, rowspan) per group
         for index, ((group, keys), (row, col, span)) in enumerate(zip(am.GROUPS, places)):
             # less height padding, rows without spacing (R79, see _build_params; FR/ES/PT/UK were 22-29 px too high)
-            box = ttk.LabelFrame(frame, text=s(group), padding=(6, 2))
+            if index == 1:
+                title = ttk.Frame(frame)
+                ttk.Label(title, text=s(group)).pack(side=tk.LEFT)
+                info_icon(title, s('rt_audit_hint')).pack(side=tk.LEFT, padx=(4, 0))
+                box = ttk.LabelFrame(frame, labelwidget=title, padding=(6, 2))
+            else:
+                box = ttk.LabelFrame(frame, text=s(group), padding=(6, 2))
             # R79 vps (DejaVu, awthemes, 10 % fonts, NL/PT 9-13 px too high): 2 px above, the last group none
             box.grid(row=row, column=col, rowspan=span, sticky='nw', padx=4,
                      pady=0 if index == len(am.GROUPS) - 1 else (2, 0))
@@ -447,8 +456,8 @@ class ConfigTab(ttk.Frame):
     def _build_beacon(self, frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
         s = self._getTabStr
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=6)
-        box.grid(row=0, column=1, sticky='nw', padx=4, pady=4)
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=(6, 2))     # GUI-2-139: the right column
+        box.grid(row=0, column=1, sticky='nw', padx=4, pady=(4, 0))                # was 16 px too high (RU)
         # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
         label = ttk.Label(box, text=s('rt_beacon_interval'))
