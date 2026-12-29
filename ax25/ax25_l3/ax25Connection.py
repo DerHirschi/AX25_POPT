@@ -623,7 +623,63 @@ class AX25Conn:
                 self.parm_PacLen = int(self.user_db_ent.pac_len)
             if int(self.user_db_ent.max_pac):
                 self.parm_MaxFrame = int(self.user_db_ent.max_pac)
+        self._paclen_auto_apply()
         self._dx_apply()
+
+    # C4 (user 29.12., KOORDINATION>CORE-237, AX25>CORE-34): the learnt PacLen of the peer
+    PACLEN_AUTO_REPEATS = 2         # repeats of a frame above the own PacLen, then back to it for this link
+
+    def _paclen_auto_apply(self):
+        """ A new direct link raises PacLen to the peer's learnt paclen_min (store cache, no DB here: R52) -
+            only raising, at most the port's paclen_auto_max; never with a fixed station or user DB PacLen, a DX mode
+            on the port, or the switch off. Before _dx_apply (the DX cap and XID, later, still win) and before
+            calc_irtt (T1 follows the frame size). Never raises into the link start. """
+        self.__dict__['_paclen_own'] = None
+        try:
+            if self.via_calls or not peer_params.paclen_auto_on():
+                return
+            if int(self._stat_cfg.get('stat_parm_PacLen', 0) or 0):
+                return
+            if self.user_db_ent and int(getattr(self.user_db_ent, 'pac_len', 0) or 0):
+                return
+            if self._dx_overlay() is not None:
+                return
+            get_store = getattr(self._popt_handler, 'get_peer_params', None)
+            store = get_store() if callable(get_store) else None
+            learnt = store.paclen_learned(self.to_call_str, self.port_id) if store is not None else None
+            if not learnt:
+                return
+            from ax25.ax25_ports.port_limits import paclen_auto_max
+            own = int(self.parm_PacLen)
+            new = min(int(learnt), paclen_auto_max(self._port_cfg))
+            if new <= own:
+                return
+            self.parm_PacLen = new
+            self.__dict__['_paclen_own'] = own
+            self.__dict__['_paclen_repeats'] = 0
+            self.calc_irtt()                    # T1 for the larger frames (AX25>CORE-34 point 3)
+            log_throttled(logger, logging.INFO, ('paclen_auto', self.to_call_str, self.port_id),
+                          f"Conn {getattr(self, 'uid', '?')}: PacLen {own} -> {new} (learnt from "
+                          f"{self.to_call_str})")
+        except Exception as ex:     # noqa: BLE001 - the link starts with its own PacLen
+            logger.debug(f"Conn {getattr(self, 'uid', '?')}: learnt PacLen not used: {ex!r}")
+
+    def _paclen_auto_repeat(self, frames):
+        """ C4 (AX25>CORE-34 point 1): after PACLEN_AUTO_REPEATS repeats of frames larger than the own PacLen this
+            link goes back to it - a raised link must not hang on a bad HF/1200 Bd path """
+        own = self.__dict__.get('_paclen_own')
+        if not own:
+            return
+        big = sum(1 for pac in frames if len(getattr(pac, 'payload', b'') or b'') > own)
+        if not big:
+            return
+        self.__dict__['_paclen_repeats'] = self.__dict__.get('_paclen_repeats', 0) + big
+        if self.__dict__['_paclen_repeats'] < self.PACLEN_AUTO_REPEATS:
+            return
+        logger.info(f"Conn {getattr(self, 'uid', '?')}: PacLen {self.parm_PacLen} -> {own} (repeats)")
+        self.parm_PacLen = own
+        self.__dict__['_paclen_own'] = None
+        self.calc_irtt()
 
     ###################################################################
     # DX mode (PRIO 53 E8, planung/AUTOMATION/SKIZZE_DXMODUS.md §10): PacLen/MaxFrame overlay of the port
@@ -1818,6 +1874,7 @@ class AX25Conn:
             self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
         link_timing.of(self).repeats += 1       # P99 (2)
         self._karn_discard(self._nr)            # Karn: no RTT sample from a repeated frame
+        self._paclen_auto_repeat((pac,))
         self.set_T1()
         self._is_resented = True
 
@@ -1841,6 +1898,7 @@ class AX25Conn:
                 self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         link_timing.of(self).repeats += min(max_pac, len(index_list))      # P99 (2)
+        self._paclen_auto_repeat([self.tx_buf_unACK[k] for k in index_list[:max_pac]])
         if self.diag is not None:
             count = min(max_pac, len(index_list))
             self.diag.event('resend', count=count, ns_from=int(index_list[0]), ns_to=int(index_list[count - 1]),

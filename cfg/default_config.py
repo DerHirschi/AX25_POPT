@@ -99,6 +99,7 @@ def getNew_port_cfg():
 
         # Connection Parameter
         parm_PacLen = 160,  # Max Pac len
+        parm_PacLen_auto_max = 0,   # C4: learnt PacLen of a peer up to this, 0 = by port kind (radio 236, IP 256)
         parm_MaxFrame = 3,  # Max (I) Frames
         parm_MaxFrameAuto = True,
         parm_StationCalls = [],  # def in __init__    Keys for Station Parameter  # TODO ? Bullshit ?

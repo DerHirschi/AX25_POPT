@@ -108,6 +108,11 @@ ENTRIES = [
     # == link (L2)
     _port_int('parm_PacLen', 'ax25.l2', ('Paketlänge (N1)', 'Packet length (N1)'),
               ('Höchstzahl Datenbytes je I-Frame.', 'Maximum data bytes per I frame.'), 'B'),
+    _port_int('parm_PacLen_auto_max', 'ax25.l2', ('Auto-PacLen bis', 'Auto PacLen up to'),
+              ('Höchstwert, auf den eine neue Verbindung ihre PacLen nach der gelernten Gegenstation hebt (Schalter '
+               '"PacLen der Gegenstation übernehmen"). 0 = nach Portart: Funk 236, IP 256.',
+               'Highest value a new link raises its PacLen to from the learnt peer (switch "Take over the peer\'s '
+               'PacLen"). 0 = by port kind: radio 236, IP 256.'), 'B'),
     _port_int('parm_MaxFrame', 'ax25.l2', ('MaxFrame (k)', 'MaxFrame (k)'),
               ('Unbestätigte I-Frames je Verbindung. Über 7 nur mit EAX.25 (Modulo 128) wirksam.',
                'Unacknowledged I frames per link. Above 7 only with EAX.25 (modulo 128).'), ''),

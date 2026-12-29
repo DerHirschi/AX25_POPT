@@ -15,8 +15,29 @@ RX_WAIT_BYPASS_MODES = ('off', 'poll', 'ack')
 KISS_DEFAULTS = dict(parm_kiss_TXD=30, parm_kiss_Pers=80, parm_kiss_Slot=40, parm_kiss_Tail=15,
                      parm_kiss_F_Duplex=0)
 
+# C4 (KOORDINATION>CORE-237, AX25>CORE-34): factory upper limit of the learnt PacLen by port kind
+# (cfg/port_kind): radio as TNN/BPQ usually do, IP ports the AX.25 N1 limit. Below PACLEN_AUTO_LOW: no raising
+PACLEN_AUTO_BY_KIND = {'radio': 236, 'ip': 256}
+PACLEN_AUTO_LOW = 32
+
+
+def paclen_auto_max(port_cfg) -> int:
+    """ C4: the port's upper limit of the learnt PacLen - parm_PacLen_auto_max, 0 (factory) by port kind; a
+        value under PACLEN_AUTO_LOW counts as that (the range check of the schema keeps them out) """
+    from cfg.port_kind import port_kind
+    port_cfg = port_cfg if isinstance(port_cfg, dict) else {}
+    try:
+        value = int(port_cfg.get('parm_PacLen_auto_max', 0) or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if value <= 0:
+        return PACLEN_AUTO_BY_KIND.get(port_kind(port_cfg), PACLEN_AUTO_BY_KIND['radio'])
+    return max(PACLEN_AUTO_LOW, min(value, PORT_LIMITS['parm_PacLen'][1]))
+
+
 PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
+    parm_PacLen_auto_max=(0, 256),    # C4: learnt PacLen up to this, 0 = by port kind (PACLEN_AUTO_BY_KIND)
     parm_MaxFrame=(1, 63),
     parm_TXD=(0, 5000),               # ms, own TX delay for the RTT/T1 estimate
     parm_digi_max_links=(0, 100),     # managed digi links per port, 0 = no limit (R46 S5)

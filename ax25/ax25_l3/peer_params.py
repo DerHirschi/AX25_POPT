@@ -77,6 +77,18 @@ def enabled() -> bool:
         return True
 
 
+def paclen_auto_on() -> bool:
+    """ C4 (KOORDINATION>CORE-237): switch db_maint_cfg.peer_paclen_auto (default on), only with peer_params on.
+        Read at link start, never per frame. Unreadable -> on (like enabled()) """
+    try:
+        from cfg.popt_config import POPT_CFG
+        cfg = POPT_CFG.get_db_maint_cfg() or {}
+        return bool(cfg.get('peer_params', True)) and bool(cfg.get('peer_paclen_auto', True))
+    except Exception as ex:     # noqa: a broken setting must not stop a link
+        logger.debug(f'peer_paclen_auto switch: {ex!r}')
+        return True
+
+
 def in_range(param, value) -> bool:
     lo, hi = RANGES[param]
     return value is not None and lo <= value <= hi
