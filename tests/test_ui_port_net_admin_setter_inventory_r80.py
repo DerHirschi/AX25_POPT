@@ -4,8 +4,8 @@ admin without a rule of core/ui_port/net_admin.py.
 
 A command with role admin and local_only is open to a remote admin (N172 "alles steuern"). Each one of them (all
 area modules loaded, core/ui_port/areas.load) is in exactly one of three cases:
-  (a) ruled: CORE_ONLY, REMOTE_SYSTEM, ARG_RULES (FACADE_ITEMS and CFG_WRITERS are in it), STEP_UP or
-      STEP_UP_ALWAYS - NOTICE_ALWAYS alone is no rule, SAFE_REMOTE neither (it only says "no file, no program",
+  (a) ruled: CORE_ONLY, REMOTE_SYSTEM, ARG_RULES (FACADE_ITEMS and CFG_WRITERS are in it), STEP_UP,
+      STEP_UP_ALWAYS or STEP_UP_IF (step-up when the call opens) - NOTICE_ALWAYS alone is no rule, SAFE_REMOTE neither (it only says "no file, no program",
       the guard r69 SOLL A - CORE>TESTWACHE-15);
   (b) net_admin.NOT_A_SETTER {name: reason}: writes no configuration area;
   (c) net_admin.SELF_CHECKED {name: reason}: writes, but checks itself (audit, warning, step-up as locally);
@@ -22,8 +22,9 @@ import cli  # noqa: F401  import order of PoPT
 from core.ui_port import areas, net_admin as na
 from core.ui_port.commands import COMMANDS
 
-# the ratchet: the number of KNOWN_GAPS may only go down - 23 on 42c1130ba (CORE>TESTWACHE-15); lower it with Core
-KNOWN_GAPS_MAX = 23
+# the ratchet: the number of KNOWN_GAPS may only go down - 23 on 42c1130ba (CORE>TESTWACHE-15), 1 on 21be96b67
+# (CORE>TESTWACHE-17); lower it with Core
+KNOWN_GAPS_MAX = 1
 DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'doc', 'fern_gui_setter_inventar.md')
 CANDIDATE = bool(os.environ.get('POPT_FUNK_R80_CANDIDATE'))
 
@@ -32,7 +33,8 @@ def _ruled() -> dict:
     """ rule table -> names (a) """
     tables = {'CORE_ONLY': na.CORE_ONLY, 'REMOTE_SYSTEM': na.REMOTE_SYSTEM, 'ARG_RULES': na.ARG_RULES,
               'FACADE_ITEMS': getattr(na, 'FACADE_ITEMS', {}), 'CFG_WRITERS': getattr(na, 'CFG_WRITERS', ()),
-              'STEP_UP': na.STEP_UP, 'STEP_UP_ALWAYS': getattr(na, 'STEP_UP_ALWAYS', ())}
+              'STEP_UP': na.STEP_UP, 'STEP_UP_ALWAYS': getattr(na, 'STEP_UP_ALWAYS', ()),
+              'STEP_UP_IF': getattr(na, 'STEP_UP_IF', {})}
     return {key: frozenset(value) for key, value in tables.items()}
 
 
