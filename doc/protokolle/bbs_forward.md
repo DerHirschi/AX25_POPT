@@ -1288,6 +1288,66 @@ same function).
 
 Tests: `tests/test_bbs_reply_subject_p174.py`.
 
+### 3.26 PN back route: the partner that delivered a PN from a box (PRIO 154 T2, R79, sketch 3.3, N-154-3)
+
+Status: **spec, not built; for the Security read before the code** (KOORDINATION>BBS-197/199). Sketch
+`DEV-Plan-Protokoll/berichte/SKIZZE_P153_P154_FWD_ROUTING.md` 3.3, decision N-154-3 (user 28.12.).
+
+**Why.** A PN to a box that is no partner and has no rule goes by the H rules, AutoPath or nowhere. The partner
+that brought us PN mail from that box is a good way back: the box reached us over it. AutoPath mode 1 (`fromBBS`
+of the newest learned way) comes close, but only with `pn_auto_path` = 1, only for partners with
+`pn_fwd_auto_path`, after the H rules, and the way table never ages.
+
+**Learning (receive side).** After a PN (type `P`) of a forward session is stored (not on a refused, duplicate,
+held or failed mail, never from the passive forward, a local way, SMTP, NNTP or a guest):
+
+- partner = the call of the **session** (the configured forward partner we are in session with), never a call of
+  the mail: R: lines and From: can be written by anyone before the partner;
+- origin = the base call of the sender's BBS of that mail (From: / the lowest R: line, as stored); skipped when it
+  is the own box, the partner itself (that is the direct route anyway) or not a valid call;
+- learned only when the partner is configured, its `pn_back_route` is on (see below) and the partner is not paused
+  or blocked; a partner removed from the config loses its entries at the next load.
+
+The store keeps per origin up to 3 partners with `last` (UTC epoch of the last such PN) and `n` (count). One file
+`data/bbs/back_route.json`, 0600, written atomically, at most once a minute and at the stop (SD cards: no write per
+mail), a broken file goes to `.bad` and the store starts empty. At most 2000 origins; when full, the origin with the
+oldest `last` goes. The store is state of this station: never exported, imported, sent or written remotely.
+
+**Decay.** An entry counts for 30 days after its `last`; older entries are dropped at load and before a save.
+Only the back route decays; the way table `fwdPaths` and AutoPath stay as they are (retention: PRIO 164).
+
+**Lookup (send side, order of 3.16 extended).** Global blocks; pass 1 named (direct, call rule, BBS rule) as in
+3.16; **new pass 1b back route**; pass 2 H rules; AutoPath; NO ROUTE.
+
+- Pass 1b looks up the recipient BBS call (`recipient_bbs_call`). Of its partners (not older than 30 days) the one
+  with the newest `last` wins, if it passes the same per-partner checks as pass 1: `pn_fwd` on, not on the mail's
+  path, not skipped, no call / BBS / H block for this mail, `pn_back_route` on, not an `alt_route` partner (as
+  call and BBS rules). Otherwise the next one, else pass 2.
+- An explicit rule of the sysop always wins: pass 1 comes first; a sysop who wants another way sets a BBS rule.
+- route_why (3.8): reason `back_route` with the origin and the age in days (text key `bbs_rw_back_route`); a partner
+  whose H rule matched but lost to the back route gets `h_after_named` as in 3.16.
+- Not silently rerouted: when pass 1b picks X and an earlier partner P had a matching H rule, the note of 3.16
+  ("not silently rerouted", WARNING once per pair, sysop PN, daily cap 5) is given with the kind `back route`.
+- Later (S4/S5, NETX routes): a way a PoPT partner reports for a PoPT box comes before the back route.
+
+**Switch (K1, 3.23).** `pn_back_route` per partner in `fwd_bbs_cfg.<call>`: old `off` (a kept config without the
+key keeps its route choice exactly), factory `on` for new installations and new partners. Settings › Forward ›
+partner: one check box "PN back route" with a tooltip, no new tab, no scroll (fit 1280x720, 11 languages). Over
+the remote GUI like every other partner setting (audit of fwd_bbs_cfg as today).
+
+**Security points.** A partner can name any origin in the mails it delivers and so draw our PNs to that box through
+itself - it could do the same with an H rule claim or AutoPath today, and the sysop chose the partner; the back
+route is after the sysop's call and BBS rules, per partner switchable, decays, and is bounded (3 partners per
+origin, 2000 origins, one write a minute). Nothing of a mail is executed; only calls are stored (no IP, no text).
+
+**Tests (DEV-Testwache, from this text):** learn only from a stored PN of a configured partner in a forward
+session (not BL, refused, duplicate, held, passive, local, SMTP); origin own box / partner itself / invalid
+skipped; the newest partner wins; 30 days: at 29 d used, at 31 d not; pass order: direct, call and BBS rule before
+the back route, back route before the H rule (with the 3.16 note), AutoPath after it; per-partner checks (pn_fwd
+off, on path, blocks, alt_route, switch off); K1: an old config without `pn_back_route` gives the same choices as
+before, a new partner gets `on` written; store bounds (3 per origin, 2000 origins, oldest goes), atomic file,
+`.bad`, at most one write a minute; route_why reason.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
