@@ -26,6 +26,7 @@ from gui.guiMain.ui_access import client_of
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import theme_background
 from gui.security.core_link import SecurityLink
+from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import sec_palette
 from gui.security.tab_overview import OverviewTab
@@ -102,6 +103,11 @@ class SecurityWindow:
         self._status_var = tk.StringVar(self._window, value='')
         self._status = ttk.Label(self._window, textvariable=self._status_var, anchor='w')
         self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 4))
+        # R80 (GUI-2-130, SECURITY>KOORDINATION-777): a remote admin without TLS reads addresses as tokens ***#...;
+        # this line says why and how plain text goes - shown only while an answer holds '***' (no row locally)
+        self._masked = False
+        self._mask_hint = ttk.Label(self._window, text=tr('sec_masked_hint'), anchor='w', justify=tk.LEFT,
+                                    wraplength=max(400, width - 24))
         self._book = ttk.Notebook(self._window)
         self._book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.tabs = {}
@@ -251,6 +257,7 @@ class SecurityWindow:
         snap.update({key: result[key] for key in parts if key in result})
         snap['t'], snap['seq'] = result.get('t'), result.get('seq')
         self.snap = snap
+        self.note_masked(result)
         if result.get('truncated'):
             self.set_status(tr('sec_list_cut').format(', '.join(result['truncated'])), 'login')
         if tab is not self.visible_tab():
@@ -268,9 +275,27 @@ class SecurityWindow:
             if not ok:
                 logger.warning(f'Security window: {name}: {error}')
                 self.set_status(tr('sec_read_failed').format(error), 'login')
+            elif result is not None:
+                self.note_masked(result)
             if on_done is not None:
                 on_done(result if ok else None, None if ok else (error or name))
         self.link.query_then(name, done, once=once, **args)
+
+    def note_masked(self, result):
+        """ R80: an answer with '***' (address tokens, masked values) shows the hint line; once shown it stays
+            (the same login reads masked until the window closes) """
+        if self._masked or not model.has_masked(result):
+            return
+        self._masked = True
+        try:
+            self._mask_hint.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 2), before=self._status)
+            self._mask_hint.configure(foreground=sec_palette(self._mask_hint).get('knock', ''))
+        except tk.TclError:
+            pass
+
+    @property
+    def masked(self) -> bool:
+        return self._masked
 
     def ask_archive(self, kind: str, since: float, limit: int, on_done):
         """ archive rows of kind since since, oldest first, at most limit of the newest: page by page

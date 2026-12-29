@@ -15,6 +15,7 @@ from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import merge_cfg, parse_net  # noqa: F401 (merge_cfg: the tabs, tests; R63 C in the core)
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
+from core.security.net_mask import TOKEN_RE
 from core.security.lines import BUSY_EVENTS_HOUR, WHITELIST_SERVICES  # one source: the core (SECURITY-117)
 from core.security.rules import RULE_DEFS
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
@@ -798,6 +799,37 @@ def protect_rows(snap: dict, cfg: dict, s=tr) -> list:
                      ('ok' if is_manual else 'knock',)))
     rows.sort(key=lambda r: r[2] != ('ok',))
     return rows
+
+
+def is_token(text) -> bool:
+    """ R80 (SECURITY>KOORDINATION-777, GUI-2-130): a masked address as the core hands it to a remote admin without
+        TLS ('***#' + 10 hex digits) - the window sends it back unchanged, the core resolves it """
+    return bool(TOKEN_RE.fullmatch(str(text or '').strip()))
+
+
+def has_masked(value, depth: int = 0) -> bool:
+    """ R80: a value (also nested) holding '***' - an address token or a value masked by its key """
+    if isinstance(value, str):
+        return '***' in value
+    if depth > 8:
+        return False
+    if isinstance(value, dict) or hasattr(value, 'items'):
+        return any(has_masked(k, depth + 1) or has_masked(v, depth + 1) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(has_masked(v, depth + 1) for v in value)
+    return False
+
+
+def net_or_token(text):
+    """ an entry of a net list as typed: the normalized net, a token unchanged (R80), None when neither -
+        an edited token or a bare '***' as well (the core refuses it: 'a masked value cannot be saved') """
+    text = str(text or '').strip()
+    if is_token(text):
+        return text
+    if '***' in text:
+        return None
+    net = parse_net(text)
+    return str(net) if net is not None else None
 
 
 def norm_net(text) -> str:

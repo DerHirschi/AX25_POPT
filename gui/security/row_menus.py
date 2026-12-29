@@ -33,6 +33,8 @@ def host_of(text) -> str:
     """ the single address of a shown value ('192.0.2.7', '192.0.2.7/32'), '' for a wider net or no address:
         the events search compares addresses, a net would find nothing """
     text = str(text or '').strip()
+    if model.is_token(text):
+        return text     # R80: a masked address (remote admin without TLS) - the core resolves it in the command
     try:
         net = ipaddress.ip_network(text, strict=False)
     except ValueError:

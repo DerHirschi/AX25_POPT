@@ -429,9 +429,9 @@ class RulesTab(ttk.Frame):
 
     # ---- protection list / whitelist (edit copy)
     def _protect_add(self):
-        net = parse_net(self._p_net.get())
+        net = model.net_or_token(self._p_net.get())
         if net is None:
-            self._win.set_status(tr('sec_err_net').format(self._p_net.get()), 'login')
+            self._net_error(self._p_net.get())
             return
         lst = [e for e in self._edit['protect'] if e['net'] != str(net)]
         lst.append({'net': str(net), 'note': self._p_note.get().strip()})
@@ -472,10 +472,11 @@ class RulesTab(ttk.Frame):
             parts = line.strip().split(None, 1)
             if not parts:
                 continue
-            if parse_net(parts[0]) is None:
-                self._win.set_status(tr('sec_err_net').format(parts[0]), 'login')
+            net = model.net_or_token(parts[0])
+            if net is None:
+                self._net_error(parts[0])
                 return False
-            nets.append({'net': str(parse_net(parts[0])), 'note': parts[1] if len(parts) > 1 else ''})
+            nets.append({'net': net, 'note': parts[1] if len(parts) > 1 else ''})
         svc = self._wl_service.get()
         old = self._edit['whitelist'].get(svc)
         new = {'enabled': bool(self._wl_enabled.get()), 'nets': nets}
@@ -505,6 +506,12 @@ class RulesTab(ttk.Frame):
             parts = line.strip().split(None, 1)
             if not parts:
                 continue
+            if model.is_token(parts[0]):        # R80: a masked proxy net as read - unchanged, the core resolves it
+                nets.append({'net': parts[0], 'note': parts[1] if len(parts) > 1 else ''})
+                continue
+            if '***' in parts[0]:
+                self._net_error(parts[0])
+                return False
             problem = proxy_net_problem(parts[0])
             if problem:
                 self._win.set_status(tr('sec_err_proxy_net').format(parts[0]), 'login')
@@ -522,6 +529,11 @@ class RulesTab(ttk.Frame):
             self._win.set_status(tr('sec_proxy_wide').format(', '.join(wide)) if wide else tr('sec_rule_changed'),
                                  'knock' if wide else 'garbage')
         return True
+
+    def _net_error(self, text):
+        """ a bad entry of a net list: an edited token or a bare '***' gets its own text (R80) """
+        key = 'sec_err_masked' if '***' in str(text) else 'sec_err_net'
+        self._win.set_status(tr(key).format(text), 'login')
 
     # ---- save
     def _collect(self) -> bool:
