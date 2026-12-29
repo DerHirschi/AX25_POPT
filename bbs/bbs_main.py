@@ -620,6 +620,7 @@ class BBS:
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
                 ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
                 ('themes', self._themes_task), ('net_data', self._net_task),
+                ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
 
@@ -1225,6 +1226,36 @@ class BBS:
         if str(partner or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
             return False
         return self.get_wp_in().read_bulletin(msg, partner)
+
+    def get_status_reader(self):
+        """ NETX S2 (bbs_netx.md 3.3): the reader of the POPT-STATUS reports of other stations """
+        reader = self.__dict__.get('_status_reader')
+        if reader is None:
+            from bbs.bbs_status_reader import StatusReader
+            from core.netrep.store import get_store
+            reader = self._status_reader = StatusReader(store_getter=get_store, own_call_getter=self._own_box_call,
+                                                        topic_getter=self._report_topic)
+        return reader
+
+    def _own_box_call(self) -> str:
+        return str((self._pms_cfg or {}).get('user', '') or '')
+
+    @staticmethod
+    def _report_topic() -> str:
+        from cfg.notify_cfg import normalize_report_cfg
+        from cfg.popt_config import POPT_CFG
+        return normalize_report_cfg((POPT_CFG.get_notify_cfg() or {}).get('status_report'))['topic']
+
+    def note_status_bulletin(self, msg: dict, partner: str) -> bool:
+        """ a bulletin stored from the forward session of a configured partner (3.3) """
+        if str(partner or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
+            return False
+        return self.get_status_reader().take(msg, partner)
+
+    def _status_reader_task(self):
+        reader = self.__dict__.get('_status_reader')
+        if reader is not None:
+            reader.run()
 
     def get_partner_sid(self):
         store = self.__dict__.get('_partner_sid')

@@ -1820,6 +1820,7 @@ class BBSConnection:
             self._replace_passive(bid, copy_id, logTag)
             self._after_rx_stored(bid, path_data, logTag)
             self._note_wp_bulletin(bid)
+            self._note_status_bulletin(bid)
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
@@ -1861,6 +1862,17 @@ class BBSConnection:
             note(msg, self._dest_bbs_call)
         except Exception:
             logger.exception(self._logTag + f'WP bulletin {bid}: not read, the bulletin is stored')
+
+    def _note_status_bulletin(self, bid):
+        """ NETX S2 (bbs_netx.md 3.3): a stored POPT-STATUS bulletin of this partner goes to the report reader
+            (a copy into its queue; read in the BBS cron step, not here) """
+        note = getattr(getattr(self, '_bbs', None), 'note_status_bulletin', None)
+        if not callable(note):
+            return
+        try:
+            note(self._rx_msg_header[bid], self._dest_bbs_call)
+        except Exception:
+            logger.exception(self._logTag + f'status report {bid}: not read, the bulletin is stored')
 
     def _take_service_mail(self, bid, logTag: str) -> bool:
         """ True: a service mail (NETX / WP to the own box), handed to the intake and not to be stored """

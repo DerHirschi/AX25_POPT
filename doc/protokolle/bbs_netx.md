@@ -211,6 +211,15 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - `parse_block` as today (its limits stay); `call` must match the sender (2.3), else `foreign`.
 - Stored in the report store (3.4) under `(call, period)`; a second report of the same period replaces the first only when its `gen` is younger.
 - The own report is not read back.
+- **Built (S2, R79):** `bbs/bbs_status_reader.py`. The forward session hands a stored, not held bulletin of a
+  configured partner over (`BBS.note_status_bulletin`); topic and BEGIN line are checked there, the text (at most
+  16 KiB, as `parse_block`) goes into a queue of at most 50 (more: counted `queue_full`, one throttled WARNING).
+  The BBS cron step `status_reader` reads 3 per step (core tasker, not the forward or Tk thread). Origin: the box
+  of the block (first label of `bbs`) must equal the base call of the sender's BBS **and** the BBS of the lowest
+  R: line, and must not be the own box (`own`); else `foreign` (one throttled INFO). Stored under that box, kind
+  `status_m` (period `YYYY-MM`) or `status_w` (`YYYY-Www`). Results are counted (`stored`, `replaced`,
+  `older`, `none`, `damaged`, `unsupported`, `foreign`, `own`, `refused`, `queue_full`) and shown in
+  `netrep.list` (`reader`). Reports are always unsigned (`signed` 0) until S3.
 
 ### 3.4 Report store (`core/netrep/`)
 
@@ -218,6 +227,15 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - Limits: 500 stations; per station 13 monthly and 26 weekly reports, the last 4 runs per NETX kind; rows per run as in 5.1. Oldest first out. A limit reached is shown (`truncated`), never hidden.
 - Every row keeps: reporter, kind, period or seq, received, signed yes/no.
 - Facade `netrep.list` (stations with last report), `netrep.get(call, kind)` (one run), both queries for admin, also over the remote GUI (released by SECURITY>PLAN-PROTOKOLL-1 under the conditions of 6.4). Answers ≤ 256 KiB (`fern_gui.md` limit), paged.
+- **Built (S2, R79):** `core/netrep/store.py`, own file `data/netrep.db` (0600, SQLite, one short connection per
+  call under one lock). Row: `(call, kind, period)` with `gen` (a second report of the period replaces the first
+  only with a younger `gen`, else `older`), `received`, `via` (the partner it came over), `signed`, the values as
+  JSON (at most 16 KiB). Kept: `status_m` 13, `status_w` 26 per station (oldest period out), 500 stations (the
+  station heard of longest ago out); every dropped row or station is counted in `truncated` (`rows`,
+  `stations`), shown by `netrep.list`. Bad call, kind, period or gen: `refused`. Facade `core/netrep/ui_port.py`:
+  `netrep.list(offset, limit)` (at most 100 stations a page, newest first, `next`), `netrep.get(call, kind,
+  period)` (the newest period without `period`), role admin, not local_only, worker thread. NETX kinds come
+  with S3/S4.
 
 ### 3.5 Network picture and suggestions (PRIO 129 c)
 
