@@ -26,6 +26,7 @@ from collections import OrderedDict, deque
 
 from ax25.ax25_l3.eax_config import dama_master_wanted
 from ax25.ax25_ports.dama_slave import dama_conn_key, dama_frame_key
+from ax25.ax25_ports import port_events
 from cfg.log_helpers import log_throttled
 from ax25.ax25_ports.dama_const import DAMA_MASTER_DEFAULTS, DAMA_MASTER_RANGES  # noqa: F401 (R60)
 
@@ -113,8 +114,17 @@ class DamaMaster:
     def set_cfg(self, cfg):
         self.cfg = normalize_dama_master_cfg(cfg)
 
+    AUDIT_KINDS = ('violation', 'drop')   # B28: also into the audit window (audit set by the port)
+    audit = None                    # callable(kind, text) or None
+
     def _event(self, now, kind, call='', detail=''):
         self.events.append((now, kind, call, detail))
+        # violation: only the first of a station (one sending without poll per frame would fill the ring)
+        if kind in self.AUDIT_KINDS and self.audit is not None and (kind != 'violation' or detail == '1'):
+            try:
+                self.audit('dama_' + kind, f'{call} {detail}'.strip())
+            except Exception:       # noqa: BLE001  the poll cycle never dies on its audit note
+                pass
 
     # ---- links
     def add_link(self, uid, call, now=None):
@@ -395,6 +405,7 @@ class DamaMasterPortMixin:
             return
         self._dama_m = DamaMaster(dama_master_cfg_from_port(cfg))
         self._dama_m.tx_feedback = bool(getattr(self, 'DAMA_TX_FEEDBACK', False))   # port reports the real TX end
+        self._dama_m.audit = port_events.recorder(getattr(self, 'port_id', -1))     # B28: audit window
         logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA MASTER ON - PoPT controls the stations "
                        f"on this channel (only with the consent of its users); EAX.25 (modulo 128) off")
 

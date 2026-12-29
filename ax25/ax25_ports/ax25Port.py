@@ -10,6 +10,7 @@ from collections import deque
 from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECONNECTING, DEVICE_FAILED,
                                              DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
+from ax25.ax25_ports import port_events
 
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule, digi_ssids
 from ax25.ax25_l3.ax25Connection import AX25Conn
@@ -3071,6 +3072,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             # always: the port is closed and reports its end, never a silent death (D1)
             lost = getattr(self, '_device_lost', False) and not self._close_requested()
             self._device_state = DEVICE_FAILED if lost else ''
+            if lost:
+                port_events.record(self.port_id, port_events.PORT_FAILED, getattr(self, 'device_error', ''))
             logger.info(f"Port {self.port_id}: Loop End")
             try:
                 self.close()
@@ -3238,6 +3241,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         logger.log(logging.DEBUG if by_loop else logging.WARNING,
                    f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
                    f"{cap:g} s; links stay")
+        port_events.record(self.port_id, port_events.PORT_DOWN, self.device_error)     # B28: audit window
         try:
             while True:
                 wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries + start, len(RECONNECT_BACKOFF_S) - 1)])
@@ -3262,6 +3266,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 logger.log(logging.DEBUG if by_loop else logging.INFO,
                            f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
                            f"{self.device_retries} attempt(s)")
+                port_events.record(self.port_id, port_events.PORT_UP, '',
+                                   down_s=time.monotonic() - self._device_down_t)
                 self._device_lost = False
                 self.device_error = ''
                 self.device_next_try = 0.0

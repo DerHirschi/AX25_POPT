@@ -902,6 +902,91 @@ for _key, _texts in _EVENTS_A3.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# B28 (R82 gap audit, PRIO 71 A3): port failure and return - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_EVENTS_PORT = {
+    'stat_e_port_down': (
+        'Port {entity}: Gerät weg ({text}), Neustart läuft',
+        'Port {entity}: device lost ({text}), restarting',
+        'Poort {entity}: apparaat weg ({text}), herstart loopt',
+        'Port {entity} : appareil perdu ({text}), redémarrage',
+        'Port {entity}: zařízení ztraceno ({text}), restart běží',
+        'Port {entity}: utracono urządzenie ({text}), restart',
+        'Porta {entity}: dispositivo perdido ({text}), a reiniciar',
+        'Porta {entity}: dispositivo perso ({text}), riavvio',
+        'Порт {entity}: устройство потеряно ({text}), перезапуск',
+        'Порт {entity}: пристрій втрачено ({text}), перезапуск',
+        'Puerto {entity}: dispositivo perdido ({text}), reiniciando',
+    ),
+    'stat_e_port_up': (
+        'Port {entity}: Gerät wieder da nach {down_s} s',
+        'Port {entity}: device back after {down_s} s',
+        'Poort {entity}: apparaat terug na {down_s} s',
+        'Port {entity} : appareil revenu après {down_s} s',
+        'Port {entity}: zařízení zpět po {down_s} s',
+        'Port {entity}: urządzenie wróciło po {down_s} s',
+        'Porta {entity}: dispositivo de volta após {down_s} s',
+        'Porta {entity}: dispositivo tornato dopo {down_s} s',
+        'Порт {entity}: устройство вернулось через {down_s} с',
+        'Порт {entity}: пристрій повернувся через {down_s} с',
+        'Puerto {entity}: dispositivo de vuelta tras {down_s} s',
+    ),
+    'stat_e_port_failed': (
+        'Port {entity}: Gerät weg ({text}), kein Neustart',
+        'Port {entity}: device lost ({text}), no restart',
+        'Poort {entity}: apparaat weg ({text}), geen herstart',
+        'Port {entity} : appareil perdu ({text}), pas de redémarrage',
+        'Port {entity}: zařízení ztraceno ({text}), bez restartu',
+        'Port {entity}: utracono urządzenie ({text}), bez restartu',
+        'Porta {entity}: dispositivo perdido ({text}), sem reinício',
+        'Porta {entity}: dispositivo perso ({text}), nessun riavvio',
+        'Порт {entity}: устройство потеряно ({text}), без перезапуска',
+        'Порт {entity}: пристрій втрачено ({text}), без перезапуску',
+        'Puerto {entity}: dispositivo perdido ({text}), sin reinicio',
+    ),
+    'stat_e_dama_violation': (
+        'Port {entity}: DAMA, sendet ohne Poll: {text}',
+        'Port {entity}: DAMA, sends without poll: {text}',
+        'Poort {entity}: DAMA, zendt zonder poll: {text}',
+        'Port {entity} : DAMA, émet sans poll : {text}',
+        'Port {entity}: DAMA, vysílá bez pollu: {text}',
+        'Port {entity}: DAMA, nadaje bez pollingu: {text}',
+        'Porta {entity}: DAMA, envia sem poll: {text}',
+        'Porta {entity}: DAMA, trasmette senza poll: {text}',
+        'Порт {entity}: DAMA, передаёт без опроса: {text}',
+        'Порт {entity}: DAMA, передає без опитування: {text}',
+        'Puerto {entity}: DAMA, transmite sin poll: {text}',
+    ),
+    'stat_e_dama_drop': (
+        'Port {entity}: DAMA, Station getrennt: {text}',
+        'Port {entity}: DAMA, station dropped: {text}',
+        'Poort {entity}: DAMA, station verbroken: {text}',
+        'Port {entity} : DAMA, station déconnectée : {text}',
+        'Port {entity}: DAMA, stanice odpojena: {text}',
+        'Port {entity}: DAMA, stacja rozłączona: {text}',
+        'Porta {entity}: DAMA, estação desligada: {text}',
+        'Porta {entity}: DAMA, stazione disconnessa: {text}',
+        'Порт {entity}: DAMA, станция отключена: {text}',
+        'Порт {entity}: DAMA, станцію відключено: {text}',
+        'Puerto {entity}: DAMA, estación desconectada: {text}',
+    ),
+    'stat_e_dama_master': (
+        'Port {entity}: DAMA-Master gewechselt: {text}',
+        'Port {entity}: DAMA master changed: {text}',
+        'Poort {entity}: DAMA-master gewisseld: {text}',
+        'Port {entity} : maître DAMA changé : {text}',
+        'Port {entity}: DAMA master změněn: {text}',
+        'Port {entity}: zmiana mastera DAMA: {text}',
+        'Porta {entity}: mestre DAMA mudou: {text}',
+        'Porta {entity}: master DAMA cambiato: {text}',
+        'Порт {entity}: смена мастера DAMA: {text}',
+        'Порт {entity}: зміна майстра DAMA: {text}',
+        'Puerto {entity}: maestro DAMA cambiado: {text}',
+    ),
+}
+for _key, _texts in _EVENTS_PORT.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 
 # PRIO 71 A5: events area - kind filter, export, open: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _AUDIT_A5 = {

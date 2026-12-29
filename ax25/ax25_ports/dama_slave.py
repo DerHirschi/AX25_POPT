@@ -31,6 +31,7 @@ from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES, DAMA_SLAVE_DEFAULTS, DA
 from ax25.ax25_ports.dama_const import DAMA_SLAVE_MAX_KM_RANGE
 from ax25.reach_proof import (PROOF_FLAGS, default_locate, distance_km, distance_reason,  # noqa: F401 (P181)
                               is_proof_frame)
+from ax25.ax25_ports import port_events
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,8 @@ class _Candidate:
 
 
 class DamaSlave:
+    audit = None                    # B28: callable(kind, text) or None, set by the port
+
     def __init__(self, cfg=None, own_calls=(), clock=time.monotonic, locate=default_locate):
         self._lock = threading.Lock()
         self._clock = clock
@@ -210,6 +213,11 @@ class DamaSlave:
         self._master = call
         self._since = now
         self.events.append((now, 'master', call or '', f'{old or "-"} -> {call or "-"}: {why}'))
+        if self.audit is not None:          # B28: the audit window
+            try:
+                self.audit('dama_master', f'{old or "-"} -> {call or "-"}: {why}')
+            except Exception:       # noqa: BLE001  never on the slave's path
+                pass
 
     def active(self, now=None) -> bool:
         return self.master(now) is not None
@@ -289,6 +297,7 @@ class DamaSlavePortMixin:
         self._dama = None
         if cfg['dama_slave_mode'] != 'off':
             self._dama = DamaSlave(cfg, own_calls=own_calls() if callable(own_calls) else own_calls)
+            self._dama.audit = port_events.recorder(getattr(self, 'port_id', -1))
         self._dama_polled = {}          # connections key -> time of the master's poll
         self._dama_any_poll = 0.0
         self._dama_held = 0

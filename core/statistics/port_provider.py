@@ -14,7 +14,7 @@ from cfg.constant import SQL_TIME_FORMAT
 from cfg.popt_config import POPT_CFG
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
 from core.statistics.provider import StatProvider, log_source_error
-from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
+from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
                                    Table, TableDef, ViewDef)
 
 # a range ending this close to now counts as 'now' (stations heard: last heard time; past ranges: day masks)
@@ -227,6 +227,30 @@ class PortStatProvider(StatProvider):
         for port_id, port in sorted((self._get_ports() or {}).items()):
             name = getattr(port, 'portname', '') or ''
             out.append(Entity(str(port_id), f'{port_id} {name}'.strip()))
+        return out
+
+    # ---------------------------------------------------------------- events (B28, PRIO 71 A3)
+    EVENT_SEVERITY = {'port_down': 'warn', 'port_up': 'info', 'port_failed': 'alarm', 'dama_violation': 'warn',
+                      'dama_drop': 'warn', 'dama_master': 'info'}
+
+    def events(self, start, end, kinds=None):
+        """ port failures and returns, DAMA violations, drops and master changes since the start (ring
+            ax25/ax25_ports/port_events, memory only) """
+        from ax25.ax25_ports import port_events
+        wanted = set(kinds or port_events.KINDS)
+        names = {}
+        try:
+            names = {pid: getattr(port, 'portname', '') or '' for pid, port in (self._get_ports() or {}).items()}
+        except Exception as ex:     # noqa: BLE001  no names: the port numbers alone
+            log_source_error('ports', 'port names for events')
+        out = []
+        for ts, port_id, kind, text, down_s in port_events.entries(start, end):
+            if kind not in wanted:
+                continue
+            entity = f'{port_id} {names.get(port_id, "")}'.strip()
+            args = {'entity': entity, 'text': text or '–', 'down_s': '' if down_s is None else f'{down_s:g}'}
+            out.append(Event(ts, kind, 'stat_e_' + kind, args, entity_id=str(port_id),
+                             severity=self.EVENT_SEVERITY.get(kind, 'info')))
         return out
 
     # ---------------------------------------------------------------- data
