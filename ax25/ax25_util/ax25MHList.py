@@ -258,6 +258,7 @@ class MHList:
     _mh_lim = (MH_MAX_ENTRIES, MH_MAX_ROUTES_PER_CALL, MH_MAX_TO_CALLS_PER_CALL)
     _mh_backup_due = 0.0        # 0.0: no backup needed (made, or no old file), else monotonic() of the next try
     _mh_saved_digest = None     # PRIO 164 S4: sha256 of the bytes this run last wrote to the MH file
+    _alarm_saved_digest = None  # PRIO 164 S8: ... to the station alarm days file (mh.popt.alarm)
 
     def __init__(self, popt_handler):
         self._port_handler                  = popt_handler
@@ -527,7 +528,13 @@ class MHList:
         state = self._station_alarm().to_state()
         if getattr(self, 'heard_days_since', None):
             state['heard_days_since'] = int(self.heard_days_since)     # statistics H2, ignored by StationAlarm
-        write_file_atomic(self._alarm_state_file(), lambda outp: pickle.dump(state, outp, pickle.HIGHEST_PROTOCOL))
+        raw = pickle.dumps(state, pickle.HIGHEST_PROTOCOL)
+        digest = hashlib.sha256(raw).digest()
+        path = self._alarm_state_file()
+        if digest == self._alarm_saved_digest and os.path.isfile(path):
+            return                  # PRIO 164 S8: unchanged since the last save - no rewrite at every autosave
+        write_file_atomic(path, lambda outp: outp.write(raw))
+        self._alarm_saved_digest = digest
 
     # Alarm settings for GUI/CLI (checked, effective at once, saved at once)
     def get_alarm_cfg(self) -> dict:

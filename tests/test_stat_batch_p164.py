@@ -160,13 +160,15 @@ class Holding(_SdState):
         from ax25.ax25_l3 import peer_params
         from core.core_tasker import PoPTCoreTasker as CoreTasker
         self.addCleanup(peer_params.drain, None, 10 ** 6, 10.0)
+        peer_params.drain(None, 10 ** 6, 10.0)  # records other tests left in the module outbox
         peer_params.submit({'call': 'MD1ABC', 'port': 0})
+        before = peer_params.pending()
         tasker = CoreTasker.__new__(CoreTasker)
         tasker._popt_handler = mock.Mock()
         self._start()
         tasker._peer_params_task()
         tasker._popt_handler.get_peer_params.assert_not_called()
-        self.assertEqual(peer_params.pending(), 1)
+        self.assertEqual(peer_params.pending(), before)
 
 
 class RealSqlite(_SdState):

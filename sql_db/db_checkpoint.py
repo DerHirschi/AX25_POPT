@@ -214,6 +214,17 @@ def idle_s() -> float:
         return IDLE_S
 
 
+def round_due(left: int, since: float, pages: int = CHECKPOINT_PAGES, min_gap: float = MIN_GAP_S,
+              idle: float = IDLE_S) -> bool:
+    """ The rule of WalCheckpointer's thread for a poll without a kick (PRIO 164 S8, the budget test replays it):
+        `left` frames in the WAL no round copied yet, `since` seconds since the last round (or the WAL was
+        empty). A round when there are new frames, at least min_gap after the last, and either `pages` of them or
+        nothing more for `idle` seconds. """
+    if left <= 0 or since < min_gap:
+        return False
+    return left >= pages or since >= idle
+
+
 class WalCheckpointer:
     """
     Thread that checkpoints `path` (PASSIVE, throttled) on its own connection. set_autocheckpoint(pages) is called
@@ -346,10 +357,7 @@ class WalCheckpointer:
                     if left == 0:
                         self.quiet += 1                 # S1: nothing in the WAL the last round did not copy
                         continue
-                    since = time.monotonic() - last
-                    if since < self._min_gap:
-                        continue
-                    if left < self._pages and since < self._idle:
+                    if not round_due(left, time.monotonic() - last, self._pages, self._min_gap, self._idle):
                         continue
                 with self._round:
                     self._one_round()

@@ -8,6 +8,7 @@ Counter-check: without the digest check in save_mh_data test_unchanged_mh_not_re
 import copy
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -65,9 +66,13 @@ class MhFile(_SdState):
         self.writes = []
         real = ax25MHList.write_file_atomic
 
+        self.alarm_writes = []
+
         def spy(path, fn, *args, **kwargs):
             if path == self.path:
                 self.writes.append(path)
+            elif path == self.mh._alarm_state_file():
+                self.alarm_writes.append(path)
             return real(path, fn, *args, **kwargs)
         p = mock.patch.object(ax25MHList, 'write_file_atomic', spy)
         p.start()
@@ -85,6 +90,16 @@ class MhFile(_SdState):
             self.mh._MH_db.setdefault(0, {})['MD1ABC'] = MyHeard()
         self.mh.save_mh_data()
         self.assertEqual(len(self.writes), 2)
+
+    def test_unchanged_alarm_days_not_rewritten(self):
+        """ S8 (the budget test found it): the station alarm days file was rewritten at every autosave """
+        self.mh.save_mh_data()
+        self.mh.save_mh_data()
+        self.assertEqual(len(self.alarm_writes), 1)
+        with self.mh._lock:
+            self.mh._station_alarm().seed([('MD1NEW', time.time())])
+        self.mh.save_mh_data()
+        self.assertEqual(len(self.alarm_writes), 2)
 
     def test_a_lost_file_is_written_again(self):
         import os
