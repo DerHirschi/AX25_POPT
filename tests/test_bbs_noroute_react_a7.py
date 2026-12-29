@@ -199,7 +199,7 @@ class TestSysopPn(_Base):
             self.run_one(subject='UNKNOWN:' + subject)
         self.assertEqual(len(self.bbs.pns), 1)                      # the first report at once
         self.assertIn('0_MD0AAA', self.bbs.pns[0][1])
-        nr.task(self.bbs, NOW + 3600)
+        nr.task(self.bbs, min(NOW + 3600, NOW - NOW % 86400 + 86399))   # NOW is the clock: stay in its UTC day
         self.assertEqual(len(self.bbs.pns), 1)                      # the same UTC day: nothing more
         nr.task(self.bbs, NOW + 86400)
         self.assertEqual(len(self.bbs.pns), 2)                      # the next day: the two that waited
