@@ -100,6 +100,54 @@ class TestRoutingStatus(unittest.TestCase):
         from core.ui_port import areas
         self.assertIn('core.routing.routing_ui_port', areas.AREA_MODULES)
 
+    def _cold(self):
+        """ P176: an engine whose worker did not publish the parts yet, but can build them """
+        import threading
+        engine = FakeEngine(None)
+        engine.built = []
+        engine.db = SimpleNamespace(lock=threading.RLock())
+        engine.build_snapshot = lambda parts: engine.built.append(tuple(parts)) or dict(SNAP)
+        return engine
+
+    def test_first_ask_answers_before_the_worker_published(self):
+        engine = self._cold()
+        got = self._ask(engine)
+        self.assertEqual(engine.built, [('status', 'peers', 'circuits', 'ip', 'traffic')])
+        self.assertEqual(got['peers'][0]['quality'], [150, 140], 'the same answer as from the published snapshot')
+        warm = FakeEngine(SNAP)
+        self.assertEqual(got, self._ask(warm))
+
+    def test_first_ask_never_waits_for_a_busy_worker(self):
+        import threading
+        import time
+        from core.routing import routing_ui_port
+        engine = self._cold()
+        held, release = threading.Event(), threading.Event()
+
+        def worker():
+            with engine.db.lock:
+                held.set()
+                release.wait(5)
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        held.wait(5)
+        try:
+            start = time.monotonic()
+            self.assertIsNone(self._ask(engine), 'counter-check: the lock busy - None as before')
+            self.assertLess(time.monotonic() - start, routing_ui_port.STATUS_LOCK_WAIT_S + 0.5)
+            self.assertEqual(engine.built, [])
+        finally:
+            release.set()
+            thread.join(5)
+
+    def test_first_ask_build_error_is_none(self):
+        engine = self._cold()
+        engine.build_snapshot = lambda parts: 1 / 0
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertIsNone(self._ask(engine))
+        self.assertTrue(engine.db.lock.acquire(blocking=False), 'the lock is free again')
+        engine.db.lock.release()
+
 
 class TestRoutingHealth(unittest.TestCase):
 

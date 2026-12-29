@@ -25,8 +25,6 @@ ALLOWED_DIFF = {
 }
 # findings that come and go with the timing (seen both ways): allowed, not under the shrink rule
 FLAKY_DIFF = {
-    'routing.status then': 'finding 29.12.: local None, remote the status dict (owner proposal DEV-Routing)',
-    'routing.status async': 'finding 29.12.: local None, remote the status dict (owner proposal DEV-Routing)',
     'schema.circuits query': 'finding 29.12.: local the dict, remote None now and then (owner proposal DEV-GUI-2)',
 }
 

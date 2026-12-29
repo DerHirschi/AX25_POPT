@@ -10,6 +10,7 @@ worker published them (at most 1 s, like the local GUI).
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query, snapshot
@@ -46,8 +47,29 @@ def _routing_status(core):
     engine.want_snapshot(*PARTS)
     snap = engine.latest_snapshot()
     if not snap or not {'status', 'peers'} <= set(snap.get('parts', ())):
+        snap = _status_now(engine)          # P176: the first ask answers too (before, None until the worker's round)
+    if not snap:
         return None
     return _operator_view(_plain({key: snap[key] for key in PARTS + ('parts',) if key in snap}))
+
+
+STATUS_LOCK_WAIT_S = 0.2    # P176: the first routing.status builds its small parts itself, waiting this long at most
+
+
+def _status_now(engine):
+    """ PARTS built now when the worker did not publish them yet (P176 comparison: locally the first then/async
+    ask was None, over the net - a round later - the dict). Only if db.lock is free within STATUS_LOCK_WAIT_S
+    (any thread may ask: never wait a worker round); else None as before """
+    build, lock = getattr(engine, 'build_snapshot', None), getattr(getattr(engine, 'db', None), 'lock', None)
+    if not callable(build) or lock is None or not lock.acquire(timeout=STATUS_LOCK_WAIT_S):
+        return None
+    try:
+        return build(PARTS)         # db.lock is an RLock: build_snapshot takes it again inside
+    except Exception as ex:         # noqa: BLE001 - a broken copy: no status this time, as without the parts
+        logger.warning(f'Routing: status built for the first ask failed: {ex!r}')
+        return None
+    finally:
+        lock.release()
 
 
 # ---- addresses stay below admin (SECURITY>KOORDINATION-269 M1) ------------------------------------------------
