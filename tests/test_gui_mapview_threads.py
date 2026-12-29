@@ -75,12 +75,12 @@ class TestTileThreads(unittest.TestCase):
         self.assertEqual(len(FakePhoto.made_in), 2)
         self.assertTrue(all(t is threading.main_thread() for t in FakePhoto.made_in))
         self.assertTrue(all(isinstance(t.images[0], FakePhoto) for t in tiles))
-        self.assertEqual(set(m.tile_image_cache), {'512', '534'})
+        self.assertEqual(set(m.tile_image_cache), {'5/1/2', '5/3/4'})             # R82: tile_key, unique
 
     def test_cached_tile_is_not_touched_in_the_worker(self):
         m = bare_map()
         cached = object()
-        m.tile_image_cache['512'] = cached
+        m.tile_image_cache['5/1/2'] = cached                     # R82: tile_key
         tile = FakeTile()
         m.image_load_queue_tasks = [((5, 1, 2), tile)]
         m._fetch_tile = mock.Mock(side_effect=AssertionError('no download for a cached tile'))
