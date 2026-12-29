@@ -180,6 +180,11 @@ class TestTclLetsGo(unittest.TestCase):
 
 
 class TestCoreBoot(unittest.TestCase):
+    def test_remote_boot_has_nothing_to_hand_over(self):
+        """ the remote window: same methods as CoreBoot (test_gui_remote_connect_r71), no core in its process """
+        from gui.remote_connect.remote_boot import RemoteBoot
+        self.assertFalse(RemoteBoot.hand_core_over(RemoteBoot.__new__(RemoteBoot)))
+
     def test_gui_detached_passes_on(self):
         handler = mock.Mock(spec=['gui_detached'])
         self.assertTrue(cb.CoreBoot(handler).hand_core_over())

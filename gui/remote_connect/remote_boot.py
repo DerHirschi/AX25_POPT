@@ -57,6 +57,11 @@ class RemoteBoot:
             logger.debug(f'Remote GUI: poll: {type(ex).__name__}')
         return True
 
+    def hand_core_over(self) -> bool:
+        """ R81 'close GUI only' (CoreBoot.hand_core_over): no core in this process to hand over - the remote
+            window has no such menu entry (LOCAL_WINDOW_ONLY); its end only logs out. Same method as CoreBoot """
+        return False
+
     def ended(self) -> bool:
         return self._ended
 
