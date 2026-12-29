@@ -31,7 +31,6 @@ from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES, DAMA_SLAVE_DEFAULTS, DA
 from ax25.ax25_ports.dama_const import DAMA_SLAVE_MAX_KM_RANGE
 from ax25.reach_proof import (PROOF_FLAGS, default_locate, distance_km, distance_reason,  # noqa: F401 (P181)
                               is_proof_frame)
-from ax25.ax25_ports import port_events
 
 logger = logging.getLogger(__name__)
 
@@ -297,6 +296,7 @@ class DamaSlavePortMixin:
         self._dama = None
         if cfg['dama_slave_mode'] != 'off':
             self._dama = DamaSlave(cfg, own_calls=own_calls() if callable(own_calls) else own_calls)
+            from ax25.ax25_ports import port_events  # lazy: this module stays pure (ring holds a lock)
             self._dama.audit = port_events.recorder(getattr(self, 'port_id', -1))
         self._dama_polled = {}          # connections key -> time of the master's poll
         self._dama_any_poll = 0.0
