@@ -1790,3 +1790,130 @@ class PRPRightsManager:
             self._denied_recursion_guard = False
 
 
+
+
+# ---------------------------------------------------------------------- PRIO 175: own telnet password
+# SKIZZE_P175_TELPW.md, SECURITY>USERDB-50. (a) TELPW at the box, Telnet with TLS only, old password known;
+# (b) "password forgotten" on the BBS web page, confirmed by WEBCODE on the air after the BBS login (web/register.py
+# target 'telnet'). Never a value in log, audit or PN.
+TELPW_NOT_PRIVILEGED = 'telnet_reset_sysop'     # MUSS 2: no web reset for sysop / admin calls - the sysop does it
+
+
+def telnet_password_error(call_str: str, password: str) -> str:
+    """ '' if password may become the telnet password of call_str, else the error key (rules of the telnet
+        dialog: telnet_auth.check_password_rules) """
+    from ax25.ax25_ports.telnet.telnet_auth import check_password_rules
+    return check_password_rules(password, _base_call_of(call_str))
+
+
+def hash_telnet_password(password: str) -> str:
+    """ the stored form of a telnet password (the format the telnet login checks) """
+    from ax25.ax25_ports.telnet.telnet_auth import hash_password
+    return hash_password(password)
+
+
+def _privileged_entry(entry) -> bool:
+    """ MUSS 2: a call with sysop or admin means - GUI role, SYS / PRP login secret, a CLI level that opens 'all'
+        after the login (extended, admin, a custom level with 'all') """
+    if entry is None:
+        return False
+    if str(getattr(entry, 'gui_role', '') or '') or getattr(entry, 'gui_pw_hash', None):
+        return True
+    for name in ('sys_pw', 'auth_password', 'prp_pw_sha256'):
+        if getattr(entry, name, None):
+            return True
+    rights = getattr(entry, 'rights', None)
+    if isinstance(rights, str) and rights in ('extended', 'admin'):
+        return True
+    if isinstance(rights, dict) and any('all' in (rights.get(k) or ()) for k in ('no_login', 'with_login')):
+        return True
+    return False
+
+
+def telnet_reset_allowed(call_str: str, user_db=None) -> str:
+    """ (b) '' if a web reset may set the telnet password of call_str, else the error key: no entry, blocked,
+        telnet access off, a sysop / admin call (MUSS 2). The BBS login of the confirming session (MUSS 1) is checked
+        by register.py / the box, not here. """
+    from ax25.ax25_ports.telnet.telnet_auth import access_state
+    if user_db is None:
+        user_db = _default_db()
+    base = _base_call_of(call_str)
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    if not entry:
+        return 'tn_err_call'
+    if is_blocked(base, user_db=user_db):
+        return 'tn_err_call'                    # the same text as no entry (SOLL 1)
+    if access_state(entry).get('mode') == 'off' and str(getattr(entry, 'telnet_access', '') or ''):
+        return 'telnet_reset_off'
+    if _privileged_entry(entry):
+        return TELPW_NOT_PRIVILEGED
+    return ''
+
+
+def _telnet_pw_done(user_db, base: str, action: str, way: str, ip: str, event: str, notify):
+    from fnc.str_fnc import conv_time_DE_str
+    _save_change(user_db, revoke=True)
+    logger.info(f"PoPT Rights: Telnet password of {base} {action} ({way}); open telnet sessions of this call keep "
+                f"running")             # KOORDINATION>USERDB-112 F3: a hint, no ending (no session list yet)
+    try:
+        from core.security import get_security
+        get_security().audit('telnet', action, call=base, ip=str(ip or ''), via=str(way or ''))
+    except Exception as ex:     # an audit error never stops the change
+        log_throttled(logger, logging.WARNING, ('telpw_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the telnet password failed ({type(ex).__name__})")
+    if callable(notify):
+        try:
+            notify(base, event, dict(time=conv_time_DE_str(), ip=str(ip or ''), via=str(way or '')))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('telpw_notify', type(ex).__name__),
+                          f"PoPT Rights: PN on the telnet password failed ({type(ex).__name__})")
+
+
+def set_own_telnet_password(call_str: str, old: str, new: str, way: str, ip: str = '', user_db=None,
+                            notify=None) -> str:
+    """ (a) TELPW: the station sets its own telnet password, the old one known. way must be 'telnet_tls' (the box
+        checks it too). '' = set, else the error key; a wrong old password and an unknown / blocked call give the
+        same key (SOLL 1). notify(call, event, info): the PN hook (bbs.web_notify). """
+    from ax25.ax25_ports.telnet.telnet_auth import verify_password
+    from fnc.str_fnc import conv_time_DE_str
+    if way != 'telnet_tls':
+        return 'box_telpw_not_here'
+    if user_db is None:
+        user_db = _default_db()
+    base = _base_call_of(call_str)
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    stored = getattr(entry, 'telnet_pw_hash', None) if entry else None
+    ok = verify_password(str(old or ''), stored)            # constant time, also without a hash (same work)
+    if not entry or not stored:
+        return 'box_telpw_none' if entry and not is_blocked(base, user_db=user_db) else 'box_telpw_wrong'
+    if not ok or is_blocked(base, user_db=user_db):
+        return 'box_telpw_wrong'
+    error = telnet_password_error(base, new)
+    if error:
+        return error
+    entry.telnet_pw_hash = hash_telnet_password(new)
+    entry.telnet_pw_set = conv_time_DE_str()
+    _telnet_pw_done(user_db, base, 'telnet_pw_self', way, ip, 'telnet_pw_changed', notify)
+    return ''
+
+
+def set_telnet_hash_confirmed(call_str: str, pw_hash: str, ip: str = '', via: str = '', user_db=None,
+                              notify=None) -> str:
+    """ (b) a web reset confirmed by WEBCODE after the BBS login: the hash register.py made from the password (never
+        the clear text). Checks telnet_reset_allowed again. '' = set, else the error key. The mode stays (a 'call'
+        access keeps 'call', KOORDINATION>USERDB-112 F1). """
+    from ax25.ax25_ports.telnet.telnet_auth import parse_hash
+    from fnc.str_fnc import conv_time_DE_str
+    if user_db is None:
+        user_db = _default_db()
+    error = telnet_reset_allowed(call_str, user_db=user_db)
+    if error:
+        return error
+    if parse_hash(pw_hash) is None:
+        return 'telnet_reset_invalid'
+    base = _base_call_of(call_str)
+    entry = user_db.get_entry(base, add_new=False)
+    entry.telnet_pw_hash = str(pw_hash)
+    entry.telnet_pw_set = conv_time_DE_str()
+    _telnet_pw_done(user_db, base, 'telnet_pw_reset', via or 'webcode', ip, 'telnet_pw_reset', notify)
+    return ''
