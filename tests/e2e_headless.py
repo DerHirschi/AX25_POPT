@@ -97,9 +97,12 @@ class TestHeadlessEndToEnd(unittest.TestCase):
         res = subprocess.run([sys.executable, '-c', MAIN, '--web', 'gui', 'on', '--web-host', '0.0.0.0'],
                              cwd=self.tmp, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                              timeout=120)
-        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)                # outside loopback, no TLS
+        # N199 / KOORDINATION>WEB-68 (user 29.12.): outside loopback without TLS is allowed with the clear text
+        # warning (was rc 2); the station audits a login from a public source (gui_plain_public)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('warning: without TLS', res.stdout)
         self.assertIn(f'Remote GUI on: 127.0.0.1:{self.gui}',
-                      self.tool('--web', 'gui', 'on', '--web-port', str(self.gui)))
+                      self.tool('--web', 'gui', 'on', '--web-host', '127.0.0.1', '--web-port', str(self.gui)))
         self.assertIn('web password for MD1ABC set',
                       self.tool('--set-password', 'MD1ABC', '--for', 'web', '--role', 'admin', '--password-stdin',
                                 stdin='E2e-Test-Passwort-1\n'))

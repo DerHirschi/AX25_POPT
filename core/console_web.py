@@ -63,10 +63,11 @@ PORT_MIN, PORT_MAX = 1, 65535   # = cfg.web_cfg.RANGES['port'] (test)
 
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NO_SYS_LOGIN = "note: no System-Web login yet - set one with --set-password CALL --for web --role admin"
-# N199 (SECURITY>KOORDINATION-594 SOLL A): outside loopback without TLS the remote GUI starts in the home network
-GUI_PLAIN = ("warning: without TLS the password and all contents go through your network in clear text - only in a "
-             "network you trust, give the remote GUI a password of its own; only home network addresses get in "
-             "(--web-tls CERT,KEY for TLS)")
+# N199 (SECURITY>KOORDINATION-594 SOLL A): outside loopback without TLS the remote GUI starts with a warning;
+# KOORDINATION>WEB-68 (user 29.12.): public sources get in too (audit gui_plain_public) - no "home network only" here
+GUI_PLAIN = ("warning: without TLS the password and all contents go through the network in clear text, also from "
+             "and to public addresses - only on a protected path (VPN, SSH tunnel) or in a network you trust; give "
+             "the remote GUI a password of its own (--web-tls CERT,KEY for TLS)")
 NO_GUI_LOGIN = ("note: no remote GUI login yet - a login takes the role of its call: --set-password CALL --for web "
                 "--role admin")
 STEP_UP_ON = "step-up on: a remote admin enters the password again before secrets are shown (10 minutes per login)"
