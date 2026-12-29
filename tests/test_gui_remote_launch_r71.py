@@ -169,10 +169,33 @@ class TestLogName(unittest.TestCase):
         app, names = self.logs(['--remote', '--help'])
         self.assertEqual(app, 'remote')
         self.assertEqual(len(names), 1, names)
-        self.assertRegex(names[0], r'^popt-remote\d{6}-\d{4}\.log$')
+        self.assertRegex(names[0], r'^popt-remote\d{6}-\d{6}-\d+\.log$')    # KOORDINATION>CORE-247
+
+    def test_two_remote_guis_at_once_two_files(self):
+        # KOORDINATION>CORE-247: two remote GUIs started in the same minute (here at once) write two files.
+        # Counter-check: with the old name (minute only) both write and rotate one file - red
+        import threading
+        from tests.test_logger_setup import run_probe
+        code = ('import runpy, sys\nsys.argv = [ROOT + "/PoPT.py", "--remote", "--help"]\n'
+                'runpy.run_path(sys.argv[0], run_name="__main__")')
+        outs = []
+        runs = [threading.Thread(target=lambda: outs.append(run_probe(code, self.tmp, again=False)))
+                for _ in range(2)]
+        for run in runs:
+            run.start()
+        for run in runs:
+            run.join(300)
+        self.assertEqual([o['setup_app'] for o in outs], ['remote', 'remote'])
+        folder = os.path.join(self.tmp, 'data', 'logs')
+        names = sorted(n for n in os.listdir(folder) if n.startswith('popt'))
+        self.assertEqual(len(names), 2, names)
+        for name in names:
+            self.assertRegex(name, r'^popt-remote\d{6}-\d{6}-\d+\.log$')
+            self.assertTrue(lc._is_popt_log_base(name[:-4]))        # old ones are pruned as before
 
     def test_old_remote_logs_are_pruned_too(self):
         self.assertTrue(lc._is_popt_log_base('popt-remote261227-0300'))
+        self.assertTrue(lc._is_popt_log_base('popt-remote261227-030012-4711'))
         self.assertTrue(lc._is_popt_log_base('popt261227-0300'))
         self.assertFalse(lc._is_popt_log_base('popt-other261227'))
 
