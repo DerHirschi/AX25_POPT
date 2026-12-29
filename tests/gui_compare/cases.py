@@ -28,6 +28,14 @@ SHOWN = int(os.environ.get('POPT_FUNK_GC_SHOW', '6'))     # differences shown pe
 FLAKY = {
 }
 RATCHET = ('diff', 'error', 'empty', 'leak')     # 'masked' (gui_compare/masks.py) never fails, never in ALLOWED
+# B32 (lücken-audit, user 29.12.): the remote GUI as operator / viewer gets redacted and refused answers - its windows
+# differ from the local ones on purpose; red there is only what breaks or leaks: no take, an exception in the
+# remote GUI (error) and a plain value at a mask place (leak). ALLOWED is the admin list and does not apply
+ROLE_RATCHET = ('error', 'leak', 'crash')
+# B32: a GUI reader that breaks on a redacted value mostly logs and goes on - a remote log line with a Python error
+# (not a refusal by role or by 'local only', which a role run expects) is red as 'crash'
+CRASH = re.compile(r'Traceback|\b(TypeError|KeyError|AttributeError|ValueError|IndexError|UnboundLocalError|'
+                   r'ZeroDivisionError|RecursionError|TclError)\b')
 ALLOWED = {
     # PRIO 172 (until the rebuild): the remote GUI shows the config of its own computer, not the station's
     ('settings:mqtt_settings', 'diff'): 'PRIO 172 family: MQTT prefix without the station call (own config)',
@@ -107,6 +115,7 @@ def only(keys) -> list:
 class CompareCase(unittest.TestCase):
     KEYS = ()
     LINE_S = 0.0
+    ROLE = ''           # '' / 'admin': the full comparison; 'operator' / 'viewer': B32, see ROLE_RATCHET
 
     @classmethod
     def setUpClass(cls):
@@ -114,7 +123,7 @@ class CompareCase(unittest.TestCase):
         cls.pair = None
         if not only(cls.KEYS):
             raise unittest.SkipTest('no window of POPT_FUNK_GC_ONLY here')
-        cls.pair = Pair(cls.LINE_S)
+        cls.pair = Pair(cls.LINE_S, role=cls.ROLE)
         cls.pair.start()
 
     @classmethod
@@ -135,13 +144,25 @@ class CompareCase(unittest.TestCase):
         for what, items in found.items():
             for item in items[:SHOWN]:
                 print(f'GC176 {key} {what}: {str(item)[:600]}', file=sys.stderr)
-        new = {what: items[:SHOWN] for what, items in found.items() if what in RATCHET and (key, what) not in ALLOWED
-               and (key, what) not in FLAKY}
+        role = self.ROLE not in ('', 'admin')
+        if role:
+            crash = [e for e in found.get('log', []) if e.startswith('remote:') and CRASH.search(e)]
+            if crash:
+                found['crash'] = crash
+                for item in crash[:SHOWN]:
+                    print(f'GC176 {key} crash: {str(item)[:600]}', file=sys.stderr)
+            new = {what: items[:SHOWN] for what, items in found.items() if what in ROLE_RATCHET}
+        else:
+            new = {what: items[:SHOWN] for what, items in found.items() if what in RATCHET
+                   and (key, what) not in ALLOWED and (key, what) not in FLAKY}
         logs = ''
         for side, take in (('station', local), ('remote', remote)):
             if take.get('missing'):
                 logs += f'\n--- {side}.log (tail) ---\n' + self.pair.log(side)[-2500:]
-        self.assertEqual({}, new, f'{key}: local and remote window differ (PRIO 176){logs}')
+        self.assertEqual({}, new, f'{key}: local and remote window differ (PRIO 176{", " + self.ROLE if role else ""})'
+                                  f'{logs}')
+        if role:
+            return
         gone = sorted(what for (k, what) in ALLOWED if k == key and what not in found)
         self.assertEqual([], gone, f'{key}: fixed - take ({key!r}, what) out of ALLOWED (the list only shrinks)')
 
