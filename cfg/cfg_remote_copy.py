@@ -364,8 +364,11 @@ class RemoteCopy:
                 time.sleep(min(quiet, GUI_QUIET_S))
                 continue
             if not self._closed and self._loaded_at.get(area, -1.0) < asked:     # not read since it was asked
-                # KOORDINATION>CORE-229: the loader's requests yield to the GUI thread in the net client itself
-                with getattr(self._client, 'yielding', contextlib.nullcontext)():
+                # KOORDINATION>CORE-229: the login's reads (rank 1) yield to the GUI thread in the net client itself;
+                # rank 0 (a change, an area a window waits for, GUI>CORE-32: the ports and stations first) never
+                # waits for its quiet
+                yielding = getattr(self._client, 'yielding', None) if rank else None
+                with (yielding or contextlib.nullcontext)():
                     self.load_now(area)
                 time.sleep(PAUSE_S)     # the GUI thread's queries get the connection in between
 

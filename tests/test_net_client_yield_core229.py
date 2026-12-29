@@ -190,6 +190,22 @@ class RemoteCopyYields(unittest.TestCase):
         self.assertTrue(loader)
         self.assertTrue(all(y for _a, y, _m in loader))
 
+    def test_rank_0_never_yields(self):
+        """ GUI>CORE-32: a change (and the ports and stations first) is read at once, never behind the GUI's quiet """
+        local = Main_CFG()
+        client = YieldingClient()
+        for p in (mock.patch.object(R, 'PAUSE_S', 0.0), mock.patch('cfg.cfg_mirror._main_cfg', lambda: local)):
+            p.start()
+            self.addCleanup(p.stop)
+        with mock.patch.object(R.RemoteCopy, 'prefetch', lambda self, areas=None: None):
+            mirror = M.CfgMirror(client=client)
+        self.addCleanup(mirror.close)
+        mirror._remote.on_changed('digi_cfg', 99)               # rank 0
+        end = time.monotonic() + 3
+        while time.monotonic() < end and not client.asked:
+            time.sleep(0.01)
+        self.assertEqual(client.asked, [('digi_cfg', False, False)])
+
 
 if __name__ == '__main__':
     unittest.main()
