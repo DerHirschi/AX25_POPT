@@ -41,8 +41,6 @@ CORE_ONLY = frozenset({
     'prp.shell_key_remove', 'prp.shell_brake_lift',
     'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
     'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
-    # PRIO 145 F3 (RECHTE>FILETRANSFER-2): the FTP code secrets - the secret never goes over the net
-    'userdb.ftp_code_make', 'userdb.ftp_code_delete', 'userdb.ftp_code_state',
     # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
     'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
 })
@@ -50,11 +48,10 @@ CORE_ONLY = frozenset({
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
 REMOTE_SYSTEM = frozenset({
     'pipe.attach', 'pipe.detach', 'pipe.remove', 'pipe.save',      # the pipe tool starts programs
-    'pipe.cfgs', 'pipe.of',
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
     'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
-    'ft.send', 'ft.paths',              # files of the core's computer
+    'ft.send',                          # files of the core's computer (ft.paths: SAFE_REMOTE, SECURITY-783)
     'prp.file_save',                    # writes a downloaded file on the core's computer
     'cfg.import', 'cfg.export',         # a path on the core's computer (the file as content: not built yet)
     'routing.debug_bundle',             # writes a ZIP into the log folder, gives its path
@@ -73,6 +70,12 @@ REMOTE_SYSTEM = frozenset({
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # R80 (SECURITY>KOORDINATION-783, FILETRANSFER>CORE-10): for a remote admin without switch and step-up
+    'ft.paths': 'reads four folder names, no file, no content',
+    # R80 (KOORDINATION>CORE-208, P176 LOCAL_ONLY per role): the pipe window reads them; starting a pipe
+    # (pipe.attach/save ...) stays in REMOTE_SYSTEM
+    'pipe.cfgs': 'reads the stored pipe settings (redacted for the net), starts nothing',
+    'pipe.of': 'reads own call and port of a channel, starts nothing',
     # PRIO 158 (SECURITY>BBS-98): the core checks the key against its own current suggestion, writes only the call
     # window keys of that one configured partner; no file, no program
     'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
@@ -116,6 +119,10 @@ STEP_UP = frozenset({
     'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set', 'userdb.mail_pw_clear',
     'userdb.telnet_access_set', 'userdb.telnet_password_clear', 'userdb.sysweb_access_set',
     'userdb.sysweb_password_clear', 'userdb.mail_access_set',
+    # R80 (SECURITY>KOORDINATION-781, KOORDINATION>CORE-209): the FTP code from afar - make only through the
+    # reveal gate (secret_result), delete with its audit; ftp_code_state is free (no secret). make as the
+    # passwords ('switch'), not 'always' (that is for F5: another account becomes admin)
+    'userdb.ftp_code_make', 'userdb.ftp_code_delete',
     # rights.block_list_set / entry_set / telnet_access_set / cfg glb_rights: only an opening (rights_opening)
     'security.cfg_set', 'security.unban', 'security.port_allow_add', 'security.port_allow_remove',
     'security.port_allow_set', 'security.reset_history', 'security.call_unblock', 'security.login_unlock',
