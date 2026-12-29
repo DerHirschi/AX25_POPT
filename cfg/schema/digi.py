@@ -116,6 +116,16 @@ _ALL = [
        'The alias matches with every SSID (like TNN). Off (default): only exactly as entered.'),
       'bool', owner=_OWNER),
     # B26 (R82 gap audit group B): the older keys
+    P(_DIGI + 'digi_enabled', 'digi', ('Digipeater an', 'Digipeater on'),
+      ('Diese Station wiederholt Frames, die über sie laufen. Ab Werk aus.',
+       'This station repeats frames routed through it. Off by default.'),
+      'bool', owner=_OWNER),
+    P(_DIGI + 'managed_digi', 'digi', ('Verwalteter Digi', 'Managed digi'),
+      ('An (ab Werk): eigene Verbindung zu jeder Seite (L2-Digi, eigene Quittungen). Aus: einfacher Digi, '
+       'Frames werden nur wiederholt.',
+       'On (default): a link of its own to each side (L2 digi, own acknowledgements). Off: simple digi, frames '
+       'are only repeated.'),
+      'bool', owner=_OWNER),
     P(_DIGI + 'max_buff', 'digi', ('Puffer bis RNR (Byte)', 'Buffer until RNR (bytes)'),
       ('Verwalteter Digi, nur mit „RNR ab Frames“ 0: RNR, wenn mehr Byte als hier warten. 0 = keine Grenze.',
        'Managed digi, only with "RNR from frames" 0: RNR when more bytes than this wait. 0 = no limit.'),

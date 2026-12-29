@@ -8,7 +8,8 @@ import unittest
 from cfg.default_config import getNew_digi_cfg
 from cfg.schema import digi
 
-OLD_KEYS = ('max_buff', 'max_n2', 'last_rx_fail_sec', 'digi_ssid_port', 'digi_auto_port')
+OLD_KEYS = ('max_buff', 'max_n2', 'last_rx_fail_sec', 'digi_ssid_port', 'digi_auto_port', 'digi_enabled',
+            'managed_digi')
 
 
 def entries() -> dict:
@@ -36,6 +37,11 @@ class TestOldDigiKeys(unittest.TestCase):
             self.assertTrue(S.validate('digi_cfg.MD1ABC.' + key, defaults[key])[0], key)
         self.assertFalse(S.validate('digi_cfg.MD1ABC.max_n2', 16)[0])
         self.assertFalse(S.validate('digi_cfg.MD1ABC.last_rx_fail_sec', 5)[0])
+
+
+    def test_every_default_key_has_entry(self):
+        """ B26 follow-up: every key of getNew_digi_cfg is in the schema """
+        self.assertEqual(set(getNew_digi_cfg()) - set(entries()), set())
 
 
 if __name__ == '__main__':
