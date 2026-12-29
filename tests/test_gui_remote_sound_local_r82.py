@@ -142,40 +142,57 @@ class TestRemoteFlag(unittest.TestCase):
 
 PROOF = r"""
 import sys, threading, socket
-opened = []
-_orig = socket.socket.__init__
-def spy(self, *a, **k):
-    opened.append(a)
-    return _orig(self, *a, **k)
-socket.socket.__init__ = spy
+# R82 (KOORDINATION): counted is network use - connect, connect_ex, bind, sendto - not the creation of a socket:
+# urllib3 (gTTS -> requests, installed on some hosts) creates one at import, binds it to ('::1', 0) and closes it
+# to probe IPv6 (util.connection._has_ipv6), which never reaches the network: a loopback bind to port 0 is left out
+used = []
+def _spy(name):
+    orig = getattr(socket.socket, name)
+    def spy(self, *a, **k):
+        addr = a[0] if a else None
+        probe_bind = name == 'bind' and isinstance(addr, tuple) and addr[:2] in (('::1', 0), ('127.0.0.1', 0))
+        if not probe_bind:              # urllib3's _has_ipv6: bind to loopback, port 0, closed - no traffic
+            used.append((name, a))
+        return orig(self, *a, **k)
+    setattr(socket.socket, name, spy)
+for _name in ('connect', 'connect_ex', 'bind', 'sendto'):
+    _spy(_name)
 import cli
 from gui.guiMain import sound_access
 import cfg.popt_config, fnc.os_fnc, cfg.logger_config   # a running GUI has them
 core = {'cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', 'prp', 'schedule', 'automation', 'cli', 'fnc',
         'converse', 'sound', 'mesh', 'netrom'}
-before, threads = set(sys.modules), threading.active_count()
+before, threads, n_used = set(sys.modules), threading.active_count(), len(used)
 player = sound_access.local_player()
 new = sorted(m for m in set(sys.modules) - before if m.split('.')[0] in core and m.split('.')[0] != 'sound')
 print('PLAYER', player is not None)
 print('NEW', new)
 print('THREADS', threading.active_count() - threads)
-print('SOCKETS', len(opened))
+print('SOCKETS', len(used) - n_used)
+print('USED', used[n_used:])
+probe, n_probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM), len(used)
+try:
+    probe.connect_ex(('127.0.0.1', 9))          # counter-check: the spy sees a real network use
+finally:
+    probe.close()
+print('PROBE', len(used) - n_probe)
 """
 
 
 class TestImportProof(unittest.TestCase):
     def test_player_pulls_only_sound(self):
         """ condition 2: in a fresh process (the GUI's modules loaded) the player brings no core module but sound.*,
-            no thread, no socket """
+            no thread, no network use (a socket created and closed at import, as urllib3's IPv6 probe, is none) """
         env = dict(os.environ, PYTHONPATH=ROOT + os.pathsep + os.path.join(ROOT, 'tests'))
         out = subprocess.run([sys.executable, '-c', PROOF], cwd=ROOT, env=env, capture_output=True, text=True,
                              timeout=120)
         lines = dict(line.split(' ', 1) for line in out.stdout.splitlines() if ' ' in line and line.split(' ', 1)[0]
-                     in ('PLAYER', 'NEW', 'THREADS', 'SOCKETS'))
+                     in ('PLAYER', 'NEW', 'THREADS', 'SOCKETS', 'PROBE'))
         self.assertEqual(lines.get('PLAYER'), 'True', out.stderr[-2000:])
         self.assertEqual(lines.get('NEW'), '[]', out.stdout)
         self.assertEqual(lines.get('THREADS'), '0')
-        self.assertEqual(lines.get('SOCKETS'), '0')
+        self.assertEqual(lines.get('PROBE'), '1', out.stdout)            # the spy is not blind
+        self.assertEqual(lines.get('SOCKETS'), '0', out.stdout)          # no connect/bind/sendto (R82: not creation)
 
 
 if __name__ == '__main__':
