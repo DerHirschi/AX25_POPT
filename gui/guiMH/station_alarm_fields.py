@@ -75,6 +75,11 @@ class StationAlarmFields:
         mh = self._get_mh()
         if not self.supported:
             return
+        if getattr(mh, 'alarm_loaded', True) is False:
+            # TW-176/2 (R82): the core's values are not here yet - empty, not the stand-ins (the window locks us)
+            for key, var in self.vars.items():
+                var.set(False if isinstance(var, tk.BooleanVar) else '')
+            return
         for key, *_r in CHECKS:
             self.vars[key].set(bool(getattr(mh, key)))
         for key, *_r in SPINS:

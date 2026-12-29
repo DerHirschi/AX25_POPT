@@ -121,6 +121,17 @@ def dama_diag_shown() -> bool:
     """ N131 M2: the row menu entry 'DAMA diagnosis …' only with the GUI module 'node' shown """
     return gui_modules.is_on('window', 'dama_diag', module_hint.modules_cfg())
 
+def _set_inputs_state(frame, on: bool):
+    """ TW-176/2: every input under frame on / off (entries, spinboxes, check buttons, combos) """
+    for widget in frame.winfo_children():
+        if isinstance(widget, (ttk.Entry, ttk.Checkbutton, ttk.Combobox, ttk.Button)):    # Spinbox is an Entry
+            try:
+                widget.state(['!disabled'] if on else ['disabled'])
+            except tk.TclError:
+                pass
+        _set_inputs_state(widget, on)
+
+
 class MHWin(PoPTToplevel):
     def __init__(self, root_win):
         # no manager_attr: registers itself once built (mh_window); closing only hides it
@@ -293,6 +304,12 @@ class MHWin(PoPTToplevel):
         ###########################
         # alarm_f1
         ttk.Label(alarm_f1, text=self._getTabStr('dxa_settings')).pack()
+        # TW-176/2 (R82): until the core's alarm values are here, a hint instead of the stand-in values, the fields
+        # locked (a save would overwrite the stored values); the tasker asks again (MH facade, ask_again)
+        self._alarm_cfg_hint = ttk.Label(alarm_f1, text='', foreground='#c05000')
+        self._alarm_cfg_hint.pack()
+        self._alarm_lock = [alarm_f2, alarm_f3]
+        self._alarm_shown_loaded = None
         # alarm_f2
         a_f1 = ttk.Frame(alarm_f2)
         a_f1.pack(side='left')
@@ -396,8 +413,12 @@ class MHWin(PoPTToplevel):
         spin.pack(side='left')
         self._bind_typed(spin, self._set_alarm_auto_reset)
         # U5 (gap audit R42): station alarm R41 S3 - 'rarely heard' (on by default) was not switchable here
+        before = set(alarm_f4.winfo_children())
         self._station_alarm = StationAlarmFields(alarm_f4, self._getTabStr, self.get_mh, self._apply_alarm_cfg,
                                                  self._bind_typed)
+        if self._station_alarm.supported:      # not supported: its fields stay disabled anyway
+            self._alarm_lock += [w for w in alarm_f4.winfo_children() if w not in before]     # its rows
+        self._show_alarm_loaded()
         # ###################### Connection History ######################
         # co_frame
         co_lable_f = ttk.Frame(co_frame)
@@ -755,8 +776,29 @@ class MHWin(PoPTToplevel):
 
         menubar.add_cascade(label='MyHeard', menu=MenuMH, underline=0)
 
+    def _alarm_loaded(self) -> bool:
+        ready = getattr(self.get_mh(), 'alarm_cfg_ready', None)
+        return bool(ready()) if callable(ready) else True       # MHList (no facade): its own values
+
+    def _show_alarm_loaded(self):
+        """ TW-176/2: the alarm fields locked with a hint until the real values are loaded; then filled once """
+        loaded = self._alarm_loaded()
+        if loaded == getattr(self, '_alarm_shown_loaded', None):
+            return
+        self._alarm_shown_loaded = loaded
+        hint = getattr(self, '_alarm_cfg_hint', None)
+        if hint is not None:
+            hint.configure(text='' if loaded else self._getTabStr('dxa_cfg_unknown'))
+        for frame in getattr(self, '_alarm_lock', ()):
+            _set_inputs_state(frame, loaded)
+        if loaded:
+            self._get_vars()
+
     def _get_vars(self):
         mh = self.get_mh()
+        if not self._alarm_loaded():
+            self._clear_alarm_vars()
+            return
         self._alarm_newCall_var.set(bool(mh.parm_new_call_alarm))
         self._alarm_seenSince_var.set(str(mh.parm_lastseen_alarm))
         self._alarm_distance_var.set(str(round(to_display_distance(mh.parm_distance_alarm))))
@@ -770,6 +812,16 @@ class MHWin(PoPTToplevel):
             self._alarm_directOnly_var.set(bool(mh.parm_distance_direct_only))
         if getattr(self, '_station_alarm', None) is not None:
             self._station_alarm.load()
+
+    def _clear_alarm_vars(self):
+        """ TW-176/2: no stand-in shown as a real value - the fields empty / unchecked until the answer """
+        for var in (self._alarm_seenSince_var, self._alarm_distance_var, self._alarm_autoReset_var):
+            var.set('')
+        self._alarm_newCall_var.set(False)
+        for var in self._alarm_ports.values():
+            var.set(False)
+        ais_cfg = _cfg(self).get_CFG_aprs_ais()
+        self._tracer_duration_var.set(str(ais_cfg.get('be_auto_tracer_duration', 60)))
 
     def _has_alarm_keys(self) -> bool:
         """STATISTIK-9: the core knows auto acknowledge / direct only (feature/statistik 42393f22)"""
@@ -788,6 +840,7 @@ class MHWin(PoPTToplevel):
                 tk.Toplevel.destroy(self)
             return True
         self._mh.drain()                    # job_done of mh.set_alarm_cfg (refused: fields back); also hidden (R69)
+        self._show_alarm_loaded()           # TW-176/2: asked again until the alarm values are here
         if self._withdrawn:
             return False
         ret = False
@@ -839,6 +892,8 @@ class MHWin(PoPTToplevel):
         """GUI-27: through MHList.set_alarm_cfg (DEV-Statistik: checks, applies and stores at once);
         cores without it: set the attributes. Rejected -> fields show the stored values again."""
         mh = self.get_mh()
+        if not self._alarm_loaded():
+            return False                    # TW-176/2: never over the stored values with stand-ins
         setter = getattr(mh, 'set_alarm_cfg', None)
         if callable(setter):
             if setter(cfg):
@@ -856,7 +911,7 @@ class MHWin(PoPTToplevel):
 
     def _show_port_hint(self):
         mh = self.get_mh()
-        none = not getattr(mh, 'parm_alarm_ports', None)
+        none = not getattr(mh, 'parm_alarm_ports', None) and getattr(mh, 'alarm_loaded', True) is not False
         self._no_port_hint.configure(text=self._getTabStr('dxa_no_port') if none else '')
 
     def _set_alarm_distance(self, event=None):

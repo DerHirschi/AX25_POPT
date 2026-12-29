@@ -35,6 +35,7 @@ from collections.abc import Mapping
 
 from cfg.logger_config import logger
 from gui.gui_classes.ui_subscribe import subscribe_or_none
+from gui.guiMain.ask_again import AskAgain
 from gui.guiMH import rxq_column
 
 LIST_MAX = 250              # rows per page of mh.list (core: at most 1000). F6 (GUI-246): a 1000 row page took
@@ -323,6 +324,10 @@ class FacadeMH:
         self._failed = set()
         self._rounds = self._round_cache(owner, clock) if ui is not None and owner is not None else None
         self._cfg = dict(ALARM_DEFAULTS)
+        # TW-176/2 (R82): the defaults are only a stand-in - until mh.alarm_cfg answered they are never shown as the
+        # real values nor saved (a save would overwrite the stored ones); asked again with a growing wait (R73)
+        self.alarm_loaded = False
+        self._alarm_again = AskAgain(clock=clock)
         self._cfg_jobs = {}         # job id -> the settings before the set
         self._hist_store = {}
         self._hist = self._hist_mirror(owner) if ui is not None and owner is not None else None   # R69 (V2)
@@ -540,11 +545,26 @@ class FacadeMH:
         return dict(self._hist_store)
 
     # ------------------------------------------------------------ alarm settings
-    def reload_alarm_cfg(self):
+    def reload_alarm_cfg(self) -> bool:
+        """ mh.alarm_cfg: True when the real values are here. Without an answer (busy, refused, no core) the
+            stand-in values stay, alarm_loaded stays False and the next alarm_cfg_ready() after the wait asks again """
         from core.ui_port.streams import unpack
         cfg = self._ask('mh.alarm_cfg', None)
-        if isinstance(cfg, dict):
+        if isinstance(cfg, Mapping):
             self._cfg = dict(ALARM_DEFAULTS, **unpack(cfg))
+            self.alarm_loaded = True
+            self._alarm_again.answered()
+            return True
+        self._alarm_again.failed()
+        return False
+
+    def alarm_cfg_ready(self) -> bool:
+        """ the real alarm values are loaded; if not, asks again once the wait is over (the window's tasker) """
+        if self.alarm_loaded:
+            return True
+        if not self._alarm_again.due():
+            return False
+        return self.reload_alarm_cfg()
 
     def __getattr__(self, name):
         if name.startswith(('parm_', 'alarm_')):
@@ -559,6 +579,10 @@ class FacadeMH:
     def set_alarm_cfg(self, cfg: dict) -> bool:
         """ mh.set_alarm_cfg (admin): shown at once, undone if the core refuses it (on_refused) """
         if self._ui is None:
+            return False
+        if not self.alarm_loaded:
+            # TW-176/2: the values shown are not the stored ones - a save would overwrite them
+            logger.warning("MH window: alarm settings not loaded yet, not saved")
             return False
         before = dict(self._cfg)
         try:

@@ -77,7 +77,8 @@ INVENTORY = {
     'gui/guiMH/guiMH.py': (USER, 'PRIO 162 row tooltip Signal: mh.rxq + ext.rx_quality per hover, without answer '
                                  'asked again at the next hover after RXQ_TIP_S (test_gui_mh_signal_p162)'),
     'gui/guiMH/gui_ConnPath_plot.py': (AGAIN, 'mh.by_port pages of the first graph draw (R76): after_again'),
-    'gui/guiMH/mh_facade.py': (AGAIN, 'mh.conn_hist_page (ConnHistPager)'),
+    'gui/guiMH/mh_facade.py': (AGAIN, 'mh.conn_hist_page (ConnHistPager); mh.alarm_cfg (TW-176/2 R82: AskAgain, '
+                               'alarm_cfg_ready from the MH tasker, saving locked until loaded)'),
     'gui/guiMH/rx_cells.py': (AGAIN, 'ext.rx_cells'),
     'gui/msgcenter/attach_model.py': (USER, 'files folder/get: button, error shown'),
     'gui/msgcenter/center_win.py': (USER, 'bbs.template_save: row menu one-shot, failure in the status line'),
