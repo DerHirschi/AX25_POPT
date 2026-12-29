@@ -15,9 +15,14 @@ same dialog again after a lost login (only the password; the window behind it st
   (connect_model.ProfileStore.remove). The next connect there asks for the certificate again like the first one.
   Not in the dialog after a lost login (that one changes nothing stored).
 - One dialog at a time (open_dialog lifts the one that is open). No scroll, its own size.
+- N199 (KOORDINATION>GUI-2-129, user 29.12. 03:45): without TLS to a public address (core/ui_port/net/client
+  plain_is_public, in a thread - a name is resolved) a warning first: Cancel (default) or Connect, with "remember
+  for this target" (PlainConsent, a file next to the profiles); a remembered target asks no more. Only then the
+  client with plain_public_ok=True. The password stays in its field until the connect really starts.
 Logic in gui/remote_connect/connect_model.py (Tk-free).
 """
 import logging
+import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -46,6 +51,7 @@ class ConnectDialog(tk.Toplevel):
         self._waiting = False
         self._done_ok = False
         self._poll_job = None
+        self._plain = None              # N199: (key, public) of the last check in this dialog; checking: 'busy'
         self.title(tr('rcon_title_again' if self._again else 'rcon_title'))
         set_window_icon(self)               # PRIO 136: the PoPT logo in the title bar
         self.resizable(False, False)
@@ -149,7 +155,8 @@ class ConnectDialog(tk.Toplevel):
         return True
 
     def say(self, key: str, *args):
-        self._state.configure(text=self._tr(key).format(*args) if args else self._tr(key))
+        text = '' if not key else self._tr(key).format(*args) if args else self._tr(key)
+        self._state.configure(text=text)
 
     def send(self):
         if self._waiting:
@@ -159,17 +166,27 @@ class ConnectDialog(tk.Toplevel):
         if errors:
             self.say(errors[0][1])
             return
-        password = self._pw.get()
-        self._pw.delete(0, tk.END)          # out of the widget before it leaves
-        if not password:
+        if not self._pw.get():
             return
         key = cm.key_of(prof['host'], prof['port'])
+        public = False
+        if not self._again and cm.plain_may_warn(prof):
+            if self._plain == 'busy':
+                return
+            if not (isinstance(self._plain, tuple) and self._plain[0] == key):
+                self._check_plain(prof, key)        # N199: first the check, the password stays in its field
+                return
+            public = self._plain[1]
+        self._plain = None
+        password = self._pw.get()
+        self._pw.delete(0, tk.END)          # out of the widget before it leaves
         try:
             if self._again:
                 self._client.relogin_async(password, self._came)
             else:
+                extra = {'plain_public_ok': True} if public else {}     # N199: only after the warning
                 self._client = self._factory(prof['host'], int(prof['port']), bool(prof['tls']),
-                                             self._store.pin_of(key) or None)
+                                             self._store.pin_of(key) or None, **extra)
                 self._client.login_async(prof['call'], password, self._came)
         except Exception as ex:     # noqa: BLE001 - a client that cannot even start: said, nothing kept
             log_throttled(logger, logging.WARNING, 'rcon_start',
@@ -182,6 +199,57 @@ class ConnectDialog(tk.Toplevel):
         self._send_btn.state(['disabled'])
         self.say('rcon_connecting')
         self._poll_job = self.after(POLL_MS, self._poll)    # done never inside send()
+
+    # ------------------------------------------------------------------ N199: without TLS to a public address
+    def _check_plain(self, prof: dict, key: str):
+        """ plain_is_public in a thread (a name blocks while it resolves), the answer in the Tk thread """
+        self._plain = 'busy'
+        self._send_btn.state(['disabled'])
+        self.say('rcon_plain_checking')
+        got = []
+        host, port = prof['host'], int(prof['port'])
+        threading.Thread(target=lambda: got.append(cm.plain_is_public(host, port)), name='rcon-plain-check',
+                         daemon=True).start()
+        self._plain_wait(got, prof, key)
+
+    def _plain_wait(self, got: list, prof: dict, key: str):
+        try:
+            if not self.winfo_exists():
+                return
+            if not got:
+                self.after(POLL_MS, lambda: self._plain_wait(got, prof, key))
+                return
+        except tk.TclError:
+            return                      # the dialog went
+        self._send_btn.state(['!disabled'])
+        self.say('')
+        public = bool(got[0])
+        if public and not self._plain_confirmed(prof, key):
+            self._plain = None
+            self.say('rcon_plain_cancelled')
+            return
+        self._plain = (key, public)
+        self.send()
+
+    def _plain_confirmed(self, prof: dict, key: str) -> bool:
+        """ remembered for this target, or the warning answered with Connect (remember: kept for next time) """
+        consent = cm.plain_consent(self._store)
+        host, port = prof['host'], int(prof['port'])
+        try:
+            if consent is not None and consent.known(host, port):
+                return True
+        except Exception:       # noqa: BLE001 - not readable: the warning comes
+            pass
+        go, remember = plain_warning(self, self._tr, key)
+        if go and remember and consent is not None:
+            try:
+                consent.remember(host, port)
+            except Exception as ex:     # noqa: BLE001 - not kept: the warning comes again next time
+                logger.warning(f'Remote GUI: target not remembered ({type(ex).__name__})')
+        log_throttled(logger, logging.WARNING if go else logging.INFO, ('rcon_plain', go),
+                      'Remote GUI: without TLS to a public address - ' + ('connect after the warning' if go
+                                                                         else 'cancelled at the warning'))
+        return bool(go)
 
     def _poll(self):
         self._poll_job = None
@@ -287,6 +355,43 @@ class ConnectDialog(tk.Toplevel):
             self._close_client()        # a new connect that did not get through
         if callable(self._on_cancel):
             self._on_cancel()
+
+
+def plain_warning(parent, tr, target: str) -> tuple:
+    """ N199: the warning before a connect without TLS to a public address -> (connect, remember for this target);
+        Cancel (default, Escape, closing) -> (False, False). Modal over the connect dialog, no scroll """
+    win = tk.Toplevel(parent)
+    win.title(tr('rcon_plain_title'))
+    win.resizable(False, False)
+    try:
+        win.transient(parent)
+    except tk.TclError:
+        pass
+    answer = [False]
+    remember = tk.BooleanVar(win, value=False)
+    page = ttk.Frame(win, padding=12)
+    page.pack(fill=tk.BOTH, expand=True)
+    ttk.Label(page, text=tr('rcon_plain_warn').format(target), wraplength=WRAP, justify=tk.LEFT,
+              foreground='firebrick').grid(row=0, column=0, columnspan=2, sticky='w')
+    ttk.Checkbutton(page, text=tr('rcon_plain_remember'), variable=remember).grid(row=1, column=0, columnspan=2,
+                                                                                  sticky='w', pady=(8, 0))
+    buttons = ttk.Frame(page)
+    buttons.grid(row=2, column=0, columnspan=2, sticky='e', pady=(10, 0))
+
+    def go():
+        answer[:] = [True, bool(remember.get())]
+        win.destroy()
+    ttk.Button(buttons, text=tr('rcon_plain_go'), command=go).pack(side=tk.RIGHT)
+    cancel = ttk.Button(buttons, text=tr('rcon_cancel'), command=win.destroy)
+    cancel.pack(side=tk.RIGHT, padx=(0, 6))
+    win.bind('<Escape>', lambda _e: win.destroy())
+    cancel.focus_set()                  # Cancel is the default (the focus): Space on it cancels
+    try:
+        win.grab_set()
+    except tk.TclError:
+        pass
+    parent.wait_window(win)
+    return (True, answer[1]) if answer[0] else (False, False)
 
 
 def open_dialog(parent, tr, store, **kw):
