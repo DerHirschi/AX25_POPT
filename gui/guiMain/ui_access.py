@@ -382,6 +382,13 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
                       f"GUI: query {name!r} not sent, no connection to the core (UiClient)")
         return 0, 'no connection to the core'
     from core.ui_port.queries import QUERIES
+    if QUERIES.get(name) is None and can_query_async(owner):
+        # GUI-2-118 (user, remote GUI): the remote GUI does not load the area modules (S2) - a slow query of an
+        # area (converse.win_state) was asked the plain way, the core answered with its job id and done got that
+        # number as the result (converse window empty). A query this process does not know goes over query_async:
+        # its answer comes as value or after the job, done gets the value in both cases
+        job = core_query_async(owner, name, done, **args)
+        return (job, '') if job else (0, f'{name}: not sent ({NO_CONNECTION} or too many open queries)')
     slow = bool(getattr(QUERIES.get(name), 'slow', False))
     if slow and not col.results_of(client):
         return 0, 'no result subscription'
@@ -417,6 +424,12 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
 def owner_key(owner) -> str:
     """ the key of an owner for query_async (S3.4c: a str or int, never the window itself) """
     return f'{type(owner).__name__}:{id(owner)}'
+
+
+def can_query_async(owner) -> bool:
+    """ the main window's client can query_async (the remote GUI and the local one) - a window choosing its way
+    asks here, never the client itself (test_ui_async_no_sync_fallback) """
+    return callable(getattr(client_of(owner), 'query_async', None))
 
 
 def core_query_async(owner, name: str, done, /, **args) -> int:

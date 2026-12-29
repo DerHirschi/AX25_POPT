@@ -10,6 +10,7 @@ The trace hides user texts (decision F4): in the window and in a saved file alik
 emptied on close.
 """
 import logging
+from collections.abc import Mapping
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -805,7 +806,9 @@ class ConverseWin(PoPTToplevel):
 
     def _show(self):
         tr, data = self._tr, self._data
-        self._state.configure(text='' if data else tr(model.empty_reason(self._poller.error)))
+        loading = not data and getattr(self._poller, 'loading', False)     # GUI-2-118: 'loading', not 'not running'
+        self._state.configure(text='' if data else tr('cw_loading' if loading else
+                                                      model.empty_reason(self._poller.error)))
         names = [r['name'] for r in (data or {}).get('rows', [])]
         if self._selected not in names:
             self._selected = names[0] if names else ''
@@ -1324,6 +1327,7 @@ class StatePoller:
         self._busy = False
         self._value = None
         self.error = ''             # R73 (gap audit R1): why the last answer did not come ('' = it came)
+        self.loading = True         # GUI-2-118: no picture came yet (first answer on its way, or no picture in it)
 
     def get(self):
         if not self._busy:
@@ -1337,8 +1341,15 @@ class StatePoller:
         if not ok:
             log_throttled(logger, logging.WARNING, ('converse_win_state', str(error)[:40]),
                           f"Converse window: reading the converse failed: {error}")
+        if ok and result is not None and not isinstance(result, Mapping):
+            # GUI-2-118: never a picture from an answer that is none (the job id of a slow query asked the plain way)
+            log_throttled(logger, logging.WARNING, ('converse_win_state', 'type'),
+                          f"Converse window: converse.win_state answered with {type(result).__name__}, not a picture")
+            self._value, self.error, self.loading = None, '', True
+            return
         self._value = result if ok else None
         self.error = '' if ok else str(error or '')
+        self.loading = False
 
 
 def converse_name(call) -> str:

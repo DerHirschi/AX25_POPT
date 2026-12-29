@@ -1164,6 +1164,8 @@ _WINDOW = {
         'Вікно converse працює лише на комп\'ютері станції.',
         'La ventana converse solo funciona en el ordenador de la estación.',
     ),
+    'cw_loading': ('Lädt …', 'Loading …', 'Laden …', 'Chargement …', 'Načítá se …', 'Wczytywanie …',
+                   'A carregar …', 'Caricamento …', 'Загрузка …', 'Завантаження …', 'Cargando …'),
     'cw_no_converse': (
         'Converse läuft nicht.',
         'Converse is not running.',

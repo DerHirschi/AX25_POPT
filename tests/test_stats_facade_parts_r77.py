@@ -87,6 +87,20 @@ class PartsTest(unittest.TestCase):
         self.assertEqual([e.id for e in got[0]], [e['id'] for e in ENTS[:PART]])
         self.assertFalse(hub.has_open())
 
+    def test_poll_after_a_part(self):
+        """ GUI-2-118 (user, remote GUI): after the first part the open entry has 6 fields - poll() stopped with
+        'too many values to unpack (expected 5)' in every round of the statistics and route audit window """
+        hub = AsyncHub()
+        got = []
+        hub.cached('entities', 'mh', callback=got.append, **ARGS)
+        hub.deliver()                               # first part: the entry counts its parts now
+        self.assertEqual(len(hub._open[next(iter(hub._open))]), 6)
+        hub.poll(force=True)                        # before: ValueError
+        while hub.waiting:
+            hub.deliver()
+        self.assertEqual([e.id for e in got[0]], [e['id'] for e in ENTS])
+        self.assertFalse(hub.has_open())
+
     def test_close_drops_parts(self):
         hub = AsyncHub()
         hub.cached('entities', 'mh', callback=lambda v: None, **ARGS)

@@ -280,7 +280,10 @@ class FacadeHub:
         done = 0
         waited = 0
         self._next = now + (EVENT_FALLBACK_S if self._events else POLL_S)
-        for key, (kind, provider, args, callbacks, since) in list(self._open.items()):
+        for key, entry in list(self._open.items()):
+            # GUI-2-118 (user, remote GUI): an entry has a 6th field once its parts are fetched (_next_part, count
+            # of parts) - 'too many values to unpack' stopped every poll of the statistics and route audit window
+            kind, provider, args, callbacks, since = entry[:5]
             if key in self._flight:
                 continue                    # its answer is on the way
             if self._owner is not None and len(self._flight) >= ASYNC_MAX:
@@ -432,8 +435,7 @@ class FacadeHub:
     def _async_way(self) -> bool:
         """ the main window's client can query_async (the remote GUI and the local one) """
         from gui.guiMain import ui_access
-        client = ui_access.client_of(self._owner) if self._owner is not None else None
-        return callable(getattr(client, 'query_async', None))
+        return self._owner is not None and ui_access.can_query_async(self._owner)
 
     def _ask(self, name, default, **args):
         try:
