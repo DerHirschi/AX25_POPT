@@ -87,10 +87,23 @@ def _is_head_line(line: bytes) -> bool:
     return low.startswith(b'x-') and b':' in low[:40] and b' ' not in low[:low.find(b':')]
 
 
+def title_extra_at(lines) -> bool:
+    """ PRIO 177 F1 (bbs_forward.md 3.4): line 1 is one title extra line before the R: lines - not blank, no R:
+        line, and line 2 is a readable R: line (an @ with a call: never a text line that only starts with R:).
+        lines: the lines of a mail (bytes or str), line 0 the title """
+    if len(lines) < 3:
+        return False
+    stamp = STAMP if isinstance(lines[1], (bytes, bytearray)) else STAMP.decode()
+    return bool(lines[1].strip()) and not lines[1].startswith(stamp) and lines[2].startswith(stamp) \
+        and parse_r_line(lines[2]) is not None
+
+
 def split_fwd_message(msg: bytes, eol: bytes) -> dict:
     """
     F1: split a received mail line by line like fbb does (FBB-Referenz F.3), nothing is lost:
       line 0           title
+      line 1           one title extra line (a title of some box programs on two lines, PRIO 177 F1): only when it
+                       is not blank, no R: line and line 2 is an R: line; it stays in the header (title_extra)
       R: lines         blank lines between R: lines are skipped (LZH path of fbb)
       head block       optional From:/To:/X-... lines after 0..1 blank lines (OpenBCM: direct, fbb: one blank)
       text             after the blank line that ends the head block; without head block after the
@@ -102,6 +115,10 @@ def split_fwd_message(msg: bytes, eol: bytes) -> dict:
     lines = msg.split(eol)
     n     = len(lines)
     i     = 1
+    title_extra = b''
+    if title_extra_at(lines):
+        title_extra = lines[1]
+        i = 2
     stamps = []
     while i < n:
         line = lines[i]
@@ -140,6 +157,7 @@ def split_fwd_message(msg: bytes, eol: bytes) -> dict:
     body_offset = len(msg) - len(body)
     return dict(
         subject     = lines[0] if lines else b'',
+        title_extra = title_extra,
         stamps      = stamps,
         head_lines  = head_lines,
         header      = header,
@@ -377,9 +395,12 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         header_lines = old_header.split(eol)
         logger.debug(f"header_lines : {header_lines}")
         logger.debug(f"eol : {eol}")
-        new_header = header_lines[0] + eol
+        # PRIO 177 F1: a title extra line stays right under the title, the own R: line comes after it - the next
+        # box reads the R: block as before (title, extra line, R: lines)
+        top = 2 if title_extra_at(header_lines) else 1
+        new_header = b''.join([line + eol for line in header_lines[:top]])
         new_header += stamp.encode('ASCII', 'ignore') + eol
-        new_header += b''.join([line + eol for line in header_lines[1:]])
+        new_header += b''.join([line + eol for line in header_lines[top:]])
         #new_header += CR + LF
         logger.debug(f"New Header : {new_header}")
 

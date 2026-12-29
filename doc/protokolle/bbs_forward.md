@@ -339,6 +339,21 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
     J/N (120 s), then sets it. Different areas need separate calls. The numbers are those of the last preview of
     the session; a changed list is shown again and nothing is set. After a run the numbers are used up.
 
+**Title extra line (PRIO 177 F1, R80, KOORDINATION>BBS-231):**
+
+- Some box programs send the title on two lines: line 0 the title, line 1 a second title line, then the `R:`
+  lines. Before, the `R:` block had to start at line 1: such a mail had no way (no way learnt, no loop check over
+  the own box, no sender box for the user DB/WP). The replay of a real box found 3 mails each in old and new.
+- Now **at most one** extra line is accepted: line 1 is not blank, is no `R:` line, and line 2 is a readable `R:`
+  line (`@` with a call; a text line that only starts with `R:` is no stamp). With two or more extra lines there
+  is no `R:` block, as before.
+- The subject is line 0 only. The extra line stays in the stored header (`title_extra` of
+  `split_fwd_message`); nothing is lost.
+- Forward: the own `R:` line comes **after** the extra line (title, extra line, own `R:`, the old `R:` lines), so
+  the next box reads the whole way. A header without extra line: the own `R:` line under the title, as before.
+- Code: `bbs/bbs_fnc.py` (`title_extra_at`, `split_fwd_message`, `build_msg_header`); tests
+  `tests/test_bbs_title_extra_p177.py`, replay `tests/test_bbs_replay_md2bbs_r80.py` (counter 0).
+
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.
 
