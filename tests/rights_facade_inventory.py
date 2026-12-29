@@ -351,6 +351,7 @@ INVENTORY = {
     'pipe.of': 'Q:admin:admin',
     'pipe.remove': 'C:admin:remote_system+step_up',
     'pipe.save': 'C:admin:remote_system+step_up',
+    'pipe.status': 'Q:admin:admin',               # SECURITY>CORE-177 (class post, B27)
     'port.apply_cfg': 'C:admin:admin',
     'port.block_all': 'C:operator:local',
     'port.courtesy': 'Q:operator:local',

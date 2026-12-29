@@ -76,6 +76,7 @@ STATUS_FIELDS = ('key', 'port', 'own_call', 'dest', 'kind', 'backend', 'target',
                  'tx_frames', 'dropped_frames', 'rnr', 'rx_pending')
 STATUS_TEXTS = ('target', 'last_error')
 STATUS_ROWS_MAX = 200
+STATUS_KEY_MAX = 40          # SECURITY>CORE-177 KANN 1: a pipe key '<port>-<call>', no probing by long names
 TEXT_MAX = 200
 
 
@@ -103,8 +104,8 @@ def status_row(row: dict, remote: bool, plain: bool) -> dict:
 def _status(core, client, key=''):
     """ every pipe's state (pipe.md 4), or the row of key ([] when unknown); local client: as status() gives it,
         network client: target and last_error masked (fail closed: an unknown client is remote) """
-    if len(key) > MAX_KEY:
-        raise ValueError(f'key: at most {MAX_KEY} characters')
+    if len(key) > STATUS_KEY_MAX:
+        raise ValueError(f'key: at most {STATUS_KEY_MAX} characters')
     from core.ext_process.ext_ui_port import _remote_view
     remote, plain = _remote_view(core, client)
     return status_rows(core, remote, plain, key=key)

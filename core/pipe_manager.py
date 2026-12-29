@@ -17,6 +17,7 @@ Tk-free. Python >= 3.8.
 """
 import collections
 import logging
+import re
 import threading
 from functools import partial
 
@@ -57,6 +58,22 @@ def _masked_target(cfg: dict) -> str:
         return fmt_addr(tuple(addr))
     except Exception:       # broken address in an old config: show nothing rather than fail the status
         return '-'
+
+
+# SECURITY>CORE-177 SOLL 1: an OSError text carries the full path ('[Errno 2] No such file or directory:
+# '/home/../x.fifo'', a serial device) - status() keeps only its last part, for every client
+_QUOTED_PATH = re.compile(r"""(['"])([^'"]*[\\/][^'"]*)\1""")
+_BARE_PATH = re.compile(r"""(?<![\w.:-])(?:[A-Za-z]:)?(?:~|\.{1,2})?[\\/][^\s'",;()\[\]]*""")
+
+
+def _base(path: str) -> str:
+    return re.split(r'[\\/]', path.rstrip('\\/'))[-1] or '-'
+
+
+def short_paths(text) -> str:
+    """ text with every path (quoted, or bare from / \\ ~/ ./ or a drive) cut to its last part """
+    text = _QUOTED_PATH.sub(lambda m: m.group(1) + _base(m.group(2)) + m.group(1), str(text or ''))
+    return _BARE_PATH.sub(lambda m: _base(m.group(0)), text)
 
 
 class PipeManager:
@@ -404,7 +421,8 @@ class PipeManager:
         return {'key': key, 'port': int(port), 'own_call': str(cfg.get('pipe_parm_own_call', '') or ''),
                 'dest': address[0] if address else '', 'kind': kind,
                 'backend': str(cfg.get('pipe_parm_backend', 'file')), 'target': _masked_target(cfg),
-                'state': state, 'rx_bytes': 0, 'tx_bytes': 0, 'last_error': self._last_error.get(key, ''),
+                'state': state, 'rx_bytes': 0, 'tx_bytes': 0,
+                'last_error': short_paths(self._last_error.get(key, '')),
                 'since': 0.0, 'conn_uid': conn_uid}
 
     @staticmethod
@@ -413,7 +431,7 @@ class PipeManager:
         row.update(state=st['state'], rx_bytes=st['rx_bytes'], tx_bytes=st['tx_bytes'], since=st['since'],
                    waiting=len(channel.to_ax25), dropped=st['dropped'], client=st['client'], **extra)
         if st['last_error'] and st['state'] in ('error', 'waiting'):
-            row['last_error'] = st['last_error']
+            row['last_error'] = short_paths(st['last_error'])
         return row
 
     def task(self):

@@ -64,7 +64,7 @@ class TestPipeStatus(unittest.TestCase):
         self.assertEqual([r['key'] for r in _ask('local', key='1-MD1ABC')], ['1-MD1ABC'])
         self.assertEqual(_ask('local', key='9-MD9NOP'), [])
         with self.assertRaises(ValueError):
-            _ask('local', key='x' * (pu.MAX_KEY + 1))
+            _ask('local', key='x' * (pu.STATUS_KEY_MAX + 1))
         self.assertEqual(pu._status(SimpleNamespace(), 'c1', ''), [])          # no pipe manager
 
     def test_status_rows_for_prp(self):
@@ -74,6 +74,21 @@ class TestPipeStatus(unittest.TestCase):
         self.assertNotIn('192.0.2.7', rows[0]['target'] + rows[0]['last_error'])       # default: remote, masked
         self.assertNotIn('geheim', rows[0]['last_error'])
         self.assertEqual(pu.status_rows(SimpleNamespace()), [])
+
+    def test_paths_cut_to_the_last_part_for_every_client(self):
+        # SECURITY>CORE-177 SOLL 1: an OSError text carries the full path - status() itself keeps only the name
+        from core import pipe_manager as pm
+        err = FileNotFoundError(2, 'No such file or directory', '/home/md1abc/pipes/rx.fifo')
+        mgr = pm.PipeManager.__new__(pm.PipeManager)
+        mgr._last_error = {'1-MD1ABC': f'not built: {err}', '2-MD1ABC': r'open C:\pipes\tx.txt failed'}
+        for key in ('1-MD1ABC', '2-MD1ABC'):
+            text = mgr._row(key, {'pipe_parm_backend': 'file'}, 1, 'ui', 'off', '')['last_error']
+            self.assertNotIn('/', text)
+            self.assertNotIn('\\', text)
+        self.assertIn("'rx.fifo'", mgr._row('1-MD1ABC', {}, 1, 'ui', 'off', '')['last_error'])
+        self.assertEqual(pm.short_paths('bind 127.0.0.1:10093, net 10.0.0.0/24'),
+                         'bind 127.0.0.1:10093, net 10.0.0.0/24')          # addresses are not paths
+        self.assertEqual(pm.short_paths('open /dev/ttyUSB0: busy'), 'open ttyUSB0: busy')
 
     def test_wire_form(self):
         from core.ui_port.wire import dumps, loads

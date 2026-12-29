@@ -215,15 +215,16 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
 Fields of a row: `key`, `port`, `own_call`, `dest`, `kind`, `backend`, `target`, `state`, `rx_bytes`
 (air → back end), `tx_bytes` (back end → air), `waiting` (bytes queued for air), `dropped`, `client`,
 `last_error`, `since`, `conn_uid`. UI pipes add `ports`, `rx_frames`, `tx_frames`, `dropped_frames`. Connected
-pipes add `rnr` and `rx_pending`.
+pipes add `rnr` and `rx_pending`. In `last_error` every path is cut to its last part, for every client (an OSError
+text names the full path; SECURITY>CORE-177): `[Errno 2] No such file or directory: 'rx.fifo'`.
 
-**Facade `pipe.status(key='')`** (audit B27, R82): these rows for the GUI and the remote GUI - role admin; like
-`ext.instance` open to a network admin (N172), shut for viewer and operator over the net. Only the fields above go
-out (allow list `STATUS_FIELDS`, plain types, texts at most 200 characters, at most 200 rows). For a network
-client `target` and `last_error` go through the mask of the Direwolf log lines (`ext_ui_port.mask_line`: secrets
-always `***`, addresses `***` unless `gui.error_addresses_plain` or the standing gate of an admin on a safe
-transport); a client the registry does not know counts as remote. The local GUI gets the rows as `status()` gives
-them. Read only: nothing is started or changed.
+**Facade `pipe.status(key='')`** (audit B27, R82; `key` at most 40 characters): these rows for the GUI and the
+remote GUI - role admin; like `ext.instance` open to a network admin (N172), shut for viewer and operator over the
+net. Only the fields above go out (allow list `STATUS_FIELDS`, plain types, texts at most 200 characters, at most
+200 rows). For a network client `target` and `last_error` go through the mask of the Direwolf log lines
+(`ext_ui_port.mask_line`: secrets always `***`, addresses `***` unless `gui.error_addresses_plain` or the standing
+gate of an admin on a safe transport); a client the registry does not know counts as remote. The local GUI gets the
+rows as `status()` gives them. Read only: nothing is started or changed.
 
 ## 5. Errors, edge cases, limits
 
