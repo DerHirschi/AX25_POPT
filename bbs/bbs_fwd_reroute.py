@@ -177,3 +177,50 @@ def _decide(bbs, bid: str, partner: str) -> dict:
     if res != 'ok':
         return dict(result=ERROR, to='')
     return dict(result=REROUTED if to else NO_WAY, to=to)
+
+
+# facade (read, DEV-GUI): route_why.auto_reroute and the notes of the queue table (bbs_ui_port.fwd_queue_page)
+def auto_reroute(db, bid: str):
+    """ {from, to, time} of the reroute of `bid` or None (no mark, no DB, DB without the interface) """
+    try:
+        mark = db.bbs_reroute_get(str(bid or '').strip()) if db is not None else None
+    except Exception as ex:     # noqa: BLE001 - an explanation, never an error of the window
+        BBS_LOG.debug(f"BBS: auto_reroute {bid}: {ex!r}")
+        return None
+    if not mark:
+        return None
+    return {'from': mark.get('from_partner', ''), 'to': mark.get('to_partner', ''), 'time': mark.get('ts', 0)}
+
+
+MARKS_CHUNK = 500               # bbs_reroute_for takes at most 500 BIDs (DB>BBS-29)
+
+
+def marks_for(db, bids) -> dict:
+    """ {bid: {from, to, time}} of the BIDs that had their reroute; {} on any error """
+    out, bids = {}, sorted({str(b) for b in bids if b})
+    get = getattr(db, 'bbs_reroute_for', None)
+    if not callable(get):
+        return {}
+    try:
+        for i in range(0, len(bids), MARKS_CHUNK):
+            for bid, mark in (get(bids[i:i + MARKS_CHUNK]) or {}).items():
+                out[bid] = {'from': mark.get('from_partner', ''), 'to': mark.get('to_partner', ''),
+                            'time': mark.get('ts', 0)}
+    except Exception as ex:     # noqa: BLE001 - the table shows without the notes
+        BBS_LOG.debug(f"BBS: reroute marks: {ex!r}")
+        return {}
+    return out
+
+
+def row_note(marks: dict, bid: str, partner: str, flag: str) -> dict:
+    """ the note of one queue row: {'refused_by': X} on the refused 'R' row, {'rerouted_from': X} on the new row,
+        {} else """
+    mark = marks.get(bid)
+    if not mark:
+        return {}
+    partner = str(partner or '').upper()
+    if mark['to'] and partner == mark['to']:
+        return {'rerouted_from': mark['from']}
+    if partner == mark['from'] and str(flag or '').upper() == 'R':
+        return {'refused_by': mark['from']}
+    return {}

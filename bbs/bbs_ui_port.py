@@ -450,7 +450,9 @@ Q_FWDID, Q_BID, Q_FROM, Q_FROM_BBS, Q_TO, Q_TO_BBS, Q_FWD_BBS, Q_TYP, Q_SUBJECT,
              'flag': (str, ''), 'text': (str, ''), 'newest_first': (bool, True)})
 def _fwd_queue_page(core, offset=0, limit=PAGE_DEFAULT, partner='', typ='', flag='', text='', newest_first=True):
     """ TW-P147-3: a page of the table of the last bbs.fwd_queue_load (memory, no DB): {active_only, ts (0 = never
-        loaded), all (rows of the table), total (rows of the filter), offset, rows, more}. Filters: partner (the
+        loaded), all (rows of the table), total (rows of the filter), offset, rows, more, notes}. notes (T3, 3.8.1):
+        one dict per row of the page - {'refused_by': X} on a refused row with a reroute, {'rerouted_from': X} on
+        its new row, {} else. Filters: partner (the
         forward BBS), typ (P/B), flag (e.g. F, S=, $), text (in BID, from, to, subject; any case) """
     _page_args(offset, limit)
     for name, value, size in (('partner', partner, 9), ('typ', typ, 1), ('flag', flag, 3), ('text', text, FILTER_MAX)):
@@ -478,8 +480,12 @@ def _fwd_queue_page(core, offset=0, limit=PAGE_DEFAULT, partner='', typ='', flag
         if page and size > PAGE_BYTES:
             break
         page.append(row)
+    from bbs.bbs_fwd_reroute import row_note
+    marks = hit.get('marks') or {}
+    notes = [row_note(marks, row[Q_BID], row[Q_FWD_BBS], row[Q_FLAG]) for row in page]
     return {'active_only': bool(hit.get('active_only', True)), 'ts': hit.get('ts', 0), 'all': len(rows),
-            'total': len(sel), 'offset': offset, 'rows': page, 'more': offset + len(page) < len(sel)}
+            'total': len(sel), 'offset': offset, 'rows': page, 'more': offset + len(page) < len(sel),
+            'notes': notes}
 
 
 @command('bbs.fwd_queue_load', role='admin', slow=True, local_only=True, key='', args={'active_only': (bool, True)})
@@ -492,7 +498,11 @@ def _fwd_queue_load(core, active_only):
     import time
     rows = [['' if v is None else str(v) for v in row]
             for row in list(bbs.get_active_fwd_q_tab(active_only=active_only) or [])[-QUEUE_ROWS_MAX:]]
-    setattr(core, QUEUE_NEXT_ATTR, {'active_only': active_only, 'rows': rows, 'ts': time.time()})
+    from bbs import bbs_fwd_reroute
+    get_db = getattr(bbs, 'get_db', None)
+    marks = bbs_fwd_reroute.marks_for(get_db() if callable(get_db) else None,
+                                      [row[Q_BID] for row in rows if len(row) > Q_BID])
+    setattr(core, QUEUE_NEXT_ATTR, {'active_only': active_only, 'rows': rows, 'ts': time.time(), 'marks': marks})
     _in_core_round(core, 'bbs.fwd_queue_load:store', lambda: _store_queue(core),
                    'core busy: the loaded table was not taken over, please load again')
 

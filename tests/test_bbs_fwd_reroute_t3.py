@@ -304,6 +304,66 @@ class TestRealTable(unittest.TestCase):
         self.assertEqual(sorted(got), sorted(self.rows(self.db)))           # no third row
 
 
+class TestFacade(unittest.TestCase):
+    """ T3 facade fields for DEV-GUI, without a GUI: route_why.auto_reroute and the notes of bbs.fwd_queue_page """
+    MARK = {'bid': '1_MD5FFF', 'from_partner': A, 'to_partner': B, 'reason': 'fs_r', 'ts': 5.0}
+
+    def db(self, marks=None):
+        db = mock.Mock(spec=['bbs_reroute_get', 'bbs_reroute_for'])
+        marks = {self.MARK['bid']: self.MARK} if marks is None else marks
+        db.bbs_reroute_get.side_effect = marks.get
+        db.bbs_reroute_for.side_effect = lambda bids: {b: marks[b] for b in bids if b in marks}
+        return db
+
+    def test_auto_reroute(self):
+        self.assertEqual(rr.auto_reroute(self.db(), '1_MD5FFF'), {'from': A, 'to': B, 'time': 5.0})
+        self.assertIsNone(rr.auto_reroute(self.db(), '2_MD5FFF'))
+        self.assertIsNone(rr.auto_reroute(None, '1_MD5FFF'))
+        self.assertIsNone(rr.auto_reroute(mock.Mock(spec=[]), '1_MD5FFF'))          # DB without the interface
+
+    def test_route_why_has_auto_reroute(self):
+        from bbs.bbs_main import BBS
+        box = BBS.__new__(BBS)
+        box._db = self.db()
+        self.assertEqual(box._auto_reroute_of('1_MD5FFF'), {'from': A, 'to': B, 'time': 5.0})
+        import inspect
+        self.assertIn('auto_reroute=self._auto_reroute_of(bid)', inspect.getsource(BBS.route_why))
+
+    def test_row_notes(self):
+        marks = rr.marks_for(self.db(), ['1_MD5FFF', '2_MD5FFF'])
+        self.assertEqual(rr.row_note(marks, '1_MD5FFF', A, 'R'), {'refused_by': A})
+        self.assertEqual(rr.row_note(marks, '1_MD5FFF', B, 'F'), {'rerouted_from': A})
+        self.assertEqual(rr.row_note(marks, '1_MD5FFF', C, 'R'), {})                # another refusal: no note
+        self.assertEqual(rr.row_note(marks, '2_MD5FFF', A, 'R'), {})
+
+    def test_no_way_note_on_the_refused_row(self):
+        marks = rr.marks_for(self.db({'1_MD5FFF': dict(self.MARK, to_partner='')}), ['1_MD5FFF'])
+        self.assertEqual(rr.row_note(marks, '1_MD5FFF', A, 'R'), {'refused_by': A})
+        self.assertEqual(rr.row_note(marks, '1_MD5FFF', '', 'F'), {})
+
+    def test_marks_in_chunks_of_500(self):
+        db = self.db({})
+        rr.marks_for(db, [f'{i}_X' for i in range(1201)])
+        self.assertEqual([len(c.args[0]) for c in db.bbs_reroute_for.call_args_list], [500, 500, 201])
+        self.assertEqual(rr.marks_for(mock.Mock(spec=[]), ['1_X']), {})
+
+    def test_queue_page_notes(self):
+        import bbs.bbs_ui_port as bp
+        from types import SimpleNamespace
+        rows = [['1', '1_MD5FFF', 'x', 'y', 'z', 'w', A, 'P', 's', '1', 'R', ''],
+                ['2', '1_MD5FFF', 'x', 'y', 'z', 'w', B, 'P', 's', '1', 'F', ''],
+                ['3', '3_MD5FFF', 'x', 'y', 'z', 'w', C, 'P', 's', '1', 'F', '']]
+        box = SimpleNamespace(get_active_fwd_q_tab=lambda active_only: rows, get_db=self.db)
+        core = SimpleNamespace(get_bbs=lambda: box)
+        with mock.patch.object(bp, '_in_core_round', lambda c, n, fnc, t: fnc()), \
+                mock.patch.object(bp, '_store_queue', lambda c: setattr(c, bp.QUEUE_ATTR,
+                                                                        getattr(c, bp.QUEUE_NEXT_ATTR))):
+            bp._fwd_queue_load(core, True)
+        page = bp._fwd_queue_page(core, newest_first=False)
+        self.assertEqual(page['notes'], [{'refused_by': A}, {'rerouted_from': A}, {}])
+        self.assertEqual(len(page['notes']), len(page['rows']))
+
+
 class TestK1(unittest.TestCase):
     def test_new_install_on_kept_off(self):
         from bbs.bbs_cfg_compat import factory_new_install, new_key

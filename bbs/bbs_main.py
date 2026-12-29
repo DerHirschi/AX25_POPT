@@ -4623,7 +4623,13 @@ class BBS:
                     via=(hit or {}).get('via', ''), hops=(hit or {}).get('hops'), learned_at=None,
                     hold_rule=hold_rule, queued=queued, picks=picks,
                     candidates=[dict(partner=e['partner'], reason=e['reason'], arg=e.get('arg', ''))
-                                for e in trace if e.get('partner') and e.get('partner') != partner])
+                                for e in trace if e.get('partner') and e.get('partner') != partner],
+                    auto_reroute=self._auto_reroute_of(bid))
+
+    def _auto_reroute_of(self, bid: str):
+        """ T3 (3.8.1): {from, to, time} of the one automatic reroute of this BID, None when it had none """
+        from bbs import bbs_fwd_reroute
+        return bbs_fwd_reroute.auto_reroute(self._db, bid)
 
     def sysop_call(self) -> str:
         """ KOORDINATION>BBS-113: the call a mail of the station's sysop goes out with (a reply reaches him):
