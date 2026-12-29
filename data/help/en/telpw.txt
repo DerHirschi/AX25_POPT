@@ -1,0 +1,15 @@
+# PoPT CLI help (telpw, en) - lines <= 79 chars, see data/help/README.txt
+@short Change the own telnet password
+@syntax TELPW
+@see MAILPW, WEBCODE
+Changes the telnet password of the own call. The box first asks for the old
+password, then twice for the new one: 6 to 128 characters, the own call must
+not be in it.
+Only over Telnet with TLS after the telnet login with a password. Over
+radio, AXIP, NET/ROM and Telnet without TLS the box refuses. After three
+wrong old passwords TELPW no longer works in this session.
+Afterwards a PN "telnet password changed" comes. Other open telnet sessions
+keep running.
+Password forgotten: set it again on the BBS web page and confirm it on the
+air after the BBS login with WEBCODE. For sysop and admin calls only by the
+sysop.

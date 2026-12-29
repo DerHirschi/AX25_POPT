@@ -8,7 +8,7 @@ Pure module: no Tk, no core, no database.
 """
 import ipaddress
 
-EVENTS = ('web_activated', 'web_pw_reset', 'web_pw_changed')
+EVENTS = ('web_activated', 'web_pw_reset', 'web_pw_changed', 'telnet_pw_reset', 'telnet_pw_changed')    # telnet: PRIO 175
 
 _TEXT = {
     'de': {
@@ -16,6 +16,8 @@ _TEXT = {
         'web_activated': 'Web-Zugang für {call} aktiviert',
         'web_pw_reset': 'Web-Passwort für {call} neu gesetzt',
         'web_pw_changed': 'Web-Passwort für {call} geändert',
+        'telnet_pw_reset': 'Telnet-Passwort für {call} neu gesetzt',
+        'telnet_pw_changed': 'Telnet-Passwort für {call} geändert',
         'when': 'Zeit:  {}',
         'ip': 'IP:    {}',
         'via': 'Weg:   {}',
@@ -26,6 +28,8 @@ _TEXT = {
         'web_activated': 'web access for {call} activated',
         'web_pw_reset': 'web password for {call} set again',
         'web_pw_changed': 'web password for {call} changed',
+        'telnet_pw_reset': 'telnet password for {call} set again',
+        'telnet_pw_changed': 'telnet password for {call} changed',
         'when': 'Time:  {}',
         'ip': 'IP:    {}',
         'via': 'Way:   {}',
@@ -36,6 +40,8 @@ _TEXT = {
         'web_activated': 'webtoegang voor {call} geactiveerd',
         'web_pw_reset': 'webwachtwoord voor {call} opnieuw ingesteld',
         'web_pw_changed': 'webwachtwoord voor {call} gewijzigd',
+        'telnet_pw_reset': 'telnetwachtwoord voor {call} opnieuw ingesteld',
+        'telnet_pw_changed': 'telnetwachtwoord voor {call} gewijzigd',
         'when': 'Tijd:  {}',
         'ip': 'IP:    {}',
         'via': 'Weg:   {}',
