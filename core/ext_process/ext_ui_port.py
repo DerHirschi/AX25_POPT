@@ -85,7 +85,8 @@ def _manager(core):
 
 # SECURITY>DIREWOLF-35: what the program writes may hold its APRS-IS login - Dire Wolf's "user <call> pass <code>"
 # and the IGLOGIN line of its conf - and a password the way 'pw=' or 'password: x' write it (leaks._SECRET_PAIR)
-_PASSCODE = re.compile(r'(?i)(?<![\w-])(pass(?:code)?\s+)(-?\d+)')
+# SECURITY>DIREWOLF-37: also 'passcode: n', 'passcode=n', "'passcode': 'n'"
+_PASSCODE = re.compile(r'(?i)(?<![\w-])(pass(?:code)?[\'"]?\s*[=:]?\s*[\'"]?)(-?\d+)')
 _IGLOGIN = re.compile(r'(?i)(?<![\w-])(IGLOGIN\s+\S+\s+)(\S+)')
 _PASSWORD_WORD = re.compile(r'(?i)(?<![\w-])(passw(?:or)?d\s+)(?![=:])(\S+)')
 STATE_TEXTS = ('last_error', 'note')         # the free texts of a snapshot

@@ -38,9 +38,10 @@ class TestRemote(unittest.TestCase):
             with self.subTest(spec=spec), mock.patch.object(host_mod, 'has_view', return_value=True), \
                     mock.patch.object(ui_access, 'mirror_of', return_value=mirror), \
                     mock.patch.object(POPT_CFG, 'get_port_CFGs', side_effect=AssertionError('local config read')), \
+                    mock.patch.object(ui_access, 'client_of', return_value=mock.Mock(role='admin')), \
                     mock.patch.object(host_mod, 'DwMonitorHost') as host:
                 self.assertIs(host_mod.build(gui, None, None, {}, str), host.return_value)
-                self.assertEqual(host.call_args[0][3], mirror.get_port_CFGs)
+                self.assertEqual(host.call_args[0][3](), PORTS_STATION)     # the mirror's (admin)
                 self.assertIsInstance(host.call_args[0][4](), RemoteDwSource)
 
 

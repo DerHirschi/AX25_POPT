@@ -65,6 +65,17 @@ class TestMaskLine(unittest.TestCase):
                     for secret in SECRETS:
                         self.assertNotIn(secret, got)
 
+    def test_passcode_every_form(self):
+        """ SECURITY>DIREWOLF-37: also 'passcode: n' and 'passcode=n' """
+        for line in (f'passcode: {CODE}', f'passcode={CODE}', f'Passcode {CODE}', f'PASSCODE:{CODE}', f'pass={CODE}',
+                     f'pass {CODE}', f'pass: {CODE}', f'passcode = -{CODE}', f"login 'passcode': '{CODE}'",
+                     f'"passcode":"{CODE}"', f'IGLOGIN MD1IGT {CODE}', f'user MD1IGT pass {CODE} vers x'):
+            for plain in (False, True):
+                with self.subTest(line=line, plain=plain):
+                    got = ext_ui_port.mask_line(line, plain)
+                    self.assertNotIn(CODE, got)
+                    self.assertIn(leaks.REDACTED, got)
+
     def test_addresses_without_gate(self):
         got = [ext_ui_port.mask_line(line) for line in LOG]
         for addr in ADDRESSES:

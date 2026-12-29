@@ -148,12 +148,27 @@ def build(gui, pw, text_widget, gui_cfg: dict, tr):
         if handler is not None:
             get_manager = handler.get_ext_process
         else:
+            get_port_cfgs = _admin_only(gui, get_port_cfgs)
             source = _remote_source(gui, get_port_cfgs)
             get_manager = lambda: source        # noqa: E731
         return DwMonitorHost(gui, pw, text_widget, get_port_cfgs, get_manager, tr, gui_cfg)
     except Exception:
         logger.exception('GUI: Direwolf monitor not built')
         return None
+
+
+def _is_admin(gui) -> bool:
+    """ ext.instance and cfg.get are admin: below it the remote monitor asks nothing """
+    from gui.guiMain.ui_access import client_of
+    return getattr(client_of(gui), 'role', '') == 'admin'
+
+
+def _admin_only(gui, get_port_cfgs):
+    """ the remote GUI's ports for the monitor: below admin none - the mirror would ask the station for the port area
+        (cfg.get, admin) at every read, blocking and refused (an operator or viewer login lost its connection) """
+    def read():
+        return get_port_cfgs() if _is_admin(gui) else {}
+    return read
 
 
 def _remote_source(gui, get_port_cfgs):
@@ -163,4 +178,4 @@ def _remote_source(gui, get_port_cfgs):
 
     def ask(query, done, /, **args):        # args hold name= (the instance)
         return core_query_async(gui, query, done, **args)
-    return RemoteDwSource(ask, get_port_cfgs)
+    return RemoteDwSource(ask, get_port_cfgs, allowed=lambda: _is_admin(gui))

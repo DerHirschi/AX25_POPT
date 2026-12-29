@@ -6,6 +6,8 @@ the query ext.instance (admin; the core masks secrets always and addresses witho
 call starts at most one query_async per instance and gives back what the last answer brought; the first poll of an
 instance gives no line, the next ones what came meanwhile. The instances are the ones the station's ports name
 (parm_ext_instance in the main window's CfgMirror).
+Only for the role admin (ext.instance is admin): below it nothing is asked - an operator or viewer login would only
+spend its query rate on refusals. After a refused or lost answer an instance is not asked again for STATE_S.
 Tk-free (the done calls come in the Tk thread from the collector), Python >= 3.8.
 """
 import time
@@ -43,10 +45,14 @@ def instance_names(port_cfgs) -> list:
 class RemoteDwSource:
     """ snapshot() and get_log_since() of an ExtProcessManager, from the station over ext.instance """
 
-    def __init__(self, ask: Callable, get_port_cfgs: Callable[[], dict], clock: Callable[[], float] = time.monotonic):
+    def __init__(self, ask: Callable, get_port_cfgs: Callable[[], dict], clock: Callable[[], float] = time.monotonic,
+                 allowed: Callable[[], bool] = lambda: True):
         """ ask(query, done, /, **args) -> ticket: core_query_async of the main window (done(ok, error, value));
-            query positional-only - args hold name= (the instance) """
+            query positional-only - args hold name= (the instance). allowed(): the login may ask (role admin),
+            read at each call """
         self._ask = ask
+        self._allowed = allowed
+        self._quiet = {}            # name -> clock until which it is not asked (after a refusal)
         self._get_port_cfgs = get_port_cfgs
         self._clock = clock
         self._states = {}           # name -> the last state (dict) of the station
@@ -57,6 +63,8 @@ class RemoteDwSource:
 
     # ------------------------------------------------------------------ what the view asks
     def snapshot(self) -> list:
+        if not self._may():
+            return []
         now = self._clock()
         if self._state_at is None or now - self._state_at >= STATE_S:
             self._state_at = now
@@ -65,6 +73,8 @@ class RemoteDwSource:
         return [dict(state) for _name, state in sorted(self._states.items()) if state]
 
     def get_log_since(self, name: str, seq: int = 0, limit: Optional[int] = None) -> Optional[Slice]:
+        if not self._may():
+            return Slice(int(seq), (), 0, False)
         got = self._slices.get(name)
         if got is not None and got[0] == seq:
             del self._slices[name]
@@ -76,6 +86,18 @@ class RemoteDwSource:
         return Slice(int(seq), (), 0, False)
 
     # ------------------------------------------------------------------ queries
+    def _may(self) -> bool:
+        try:
+            return bool(self._allowed())
+        except Exception:       # no login yet: nothing asked
+            return False
+
+    def _quiet_now(self, name: str) -> bool:
+        return self._clock() < self._quiet.get(name, 0.0)
+
+    def _refused(self, name: str):
+        self._quiet[name] = self._clock() + STATE_S
+
     def _names(self) -> list:
         try:
             return instance_names(self._get_port_cfgs())
@@ -83,18 +105,20 @@ class RemoteDwSource:
             return []
 
     def _ask_state(self, name: str):
-        if name in self._state_open:
+        if name in self._state_open or self._quiet_now(name):
             return
         self._state_open.add(name)
 
         def done(ok, _error, value):
             self._state_open.discard(name)
+            if not ok:
+                self._refused(name)
             self._take_state(name, value if ok else None)
         if not self._send(done, name=name, lines=0):
             self._state_open.discard(name)
 
     def _ask_log(self, name: str, seq: int, limit: Optional[int]):
-        if name in self._open:
+        if name in self._open or self._quiet_now(name):
             return
         self._open.add(name)
         lines = max(0, min(LINES_MAX, int(limit if limit is not None else LINES_MAX)))
@@ -102,7 +126,8 @@ class RemoteDwSource:
         def done(ok, _error, value):
             self._open.discard(name)
             if not ok:
-                return              # refused, lost or a timeout: the next poll asks again
+                self._refused(name)     # refused, lost or a timeout: asked again after STATE_S
+                return
             self._take_state(name, value)
             self._slices[name] = (seq, self._slice(value))
         if not self._send(done, name=name, lines=lines, since=max(0, int(seq))):

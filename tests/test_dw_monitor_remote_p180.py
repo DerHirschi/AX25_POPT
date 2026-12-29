@@ -101,7 +101,32 @@ class TestSource(unittest.TestCase):
         self.assertEqual(self.src.get_log_since('dw9', 0).entries, ())
         self.ask.answer(1, ok=False, error='too many queries')
         self.assertEqual(self.src.get_log_since('dw9', 0).entries, ())
-        self.assertEqual(len(self.ask.asks), 3)                 # refused: asked again
+        self.assertEqual(len(self.ask.asks), 2)                 # refused: quiet for STATE_S
+        self.now[0] += rm.STATE_S
+        self.src.get_log_since('dw9', 0)
+        self.assertEqual(len(self.ask.asks), 3)                 # then asked again
+
+    def test_refused_state_quiet(self):
+        self.src.snapshot()
+        self.ask.answer(0, ok=False, error="ext.instance: needs role 'admin'")
+        self.now[0] += rm.STATE_S - 0.1
+        self.src.get_log_since('dw0', 0)
+        self.assertEqual([a['name'] for _n, a, _d in self.ask.asks], ['dw0', 'dw1'])
+
+    def test_below_admin_nothing_asked(self):
+        role = {'admin': False}
+        src = rm.RemoteDwSource(self.ask, lambda: dict(PORTS), clock=lambda: self.now[0],
+                                allowed=lambda: role['admin'])
+        for _ in range(3):
+            self.assertEqual(src.snapshot(), [])
+            self.assertEqual(src.get_log_since('dw1', 4).next_seq, 4)
+            self.now[0] += rm.STATE_S
+        self.assertEqual(self.ask.asks, [])
+        src = rm.RemoteDwSource(self.ask, lambda: dict(PORTS), allowed=mock.Mock(side_effect=RuntimeError('x')))
+        self.assertEqual((src.snapshot(), self.ask.asks), ([], []))
+        role['admin'] = True
+        rm.RemoteDwSource(self.ask, lambda: dict(PORTS), allowed=lambda: role['admin']).snapshot()
+        self.assertEqual(len(self.ask.asks), 2)
 
     def test_no_connection(self):
         src = rm.RemoteDwSource(_Ask(ticket=0), lambda: dict(PORTS))
@@ -143,12 +168,23 @@ class TestBuild(unittest.TestCase):
         with mock.patch.object(host_mod, 'has_view', return_value=True), \
                 mock.patch.object(ui_access, 'mirror_of', return_value=mirror), \
                 mock.patch.object(ui_access, 'core_query_async', return_value=7) as qa, \
+                mock.patch.object(ui_access, 'client_of') as client_of, \
                 mock.patch.object(host_mod, 'DwMonitorHost') as host:
             self.assertIs(host_mod.build(gui, 'pw', 'text', {}, str), host.return_value)
             get_manager = host.call_args[0][4]
             src = get_manager()
             self.assertIsInstance(src, rm.RemoteDwSource)
             self.assertIs(get_manager(), src)
+            get_ports = host.call_args[0][3]
+            for role in ('viewer', 'operator'):
+                client_of.return_value = mock.Mock(role=role)
+                src.get_log_since('dw1', 0)
+                src.snapshot()
+                self.assertEqual(get_ports(), {})               # no cfg.get of the port area (admin) either
+            qa.assert_not_called()                              # below admin: nothing asked
+            mirror.get_port_CFGs.assert_not_called()
+            client_of.return_value = mock.Mock(role='admin')
+            self.assertEqual(get_ports(), PORTS)
             src.get_log_since('dw1', 0)
             self.assertEqual(qa.call_args[0][0], gui)
             self.assertEqual(qa.call_args[0][1], 'ext.instance')
