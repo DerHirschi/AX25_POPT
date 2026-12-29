@@ -529,6 +529,76 @@ check order go to DEV-Testwache (10) after the code.
 - SOLL 2: `tail` only for kind `udb` (3.10.1).
 - KANN (open, later with S5): a hint "seq jump of the sender, maybe forged" when a sysop sees `replay` marks often.
 
+### 3.11 WP query and WP server (PRIO 153 T4, R80, sketch P153/P154 2.1-2.3, SPEC FIRST)
+
+Status: spec for the Security reading (WP server: sketch 4.1 item 2) and the tests of DEV-Testwache; no code yet.
+User decisions N-153-1 to N-153-5 (sketch 5). **Open before the build:** the exact form of an FBB WP answer
+(sender, subject, line form) from a capture of the FBB test box (DEV-TestBBS); until then the reader takes any PN
+from the asked partner to `WP@<own box>` or the sysop, lines as 3.9.
+
+**3.11.1 Request form (FBB, docwp "WP server requests").** A PN to `WP@<box>`, any title. One request a line:
+`<CALL> ?`, `<PATTERN> ?` (a prefix of 1 to 3 characters, then `*`: `E* ?`, `EA* ?`, `EA3* ?`) or `?` alone (all).
+`* ?`, `*A ?`, `E*A ?` are no request. Update lines (`On <yymmdd> <CALL>/<U|G|I> @ <H> ...`) in the same mail are
+taken as WP updates (3.9); every other line is skipped without an error.
+
+**3.11.2 PoPT asks (button and automatic).**
+
+- Only a **configured** partner; never a new partner (E10).
+- FBB partner (SID not PoPT): a PN to `WP@<partner>`: `?`, the sysop's calls/patterns, or the need list (PN
+  recipients without a known home BBS, queue `no_way`). At most 100 request lines a mail.
+- PoPT partner (PoPT SID): NETX `ask want=udb` (2.2), and `routes,links` by choice; the WP form works as well.
+- Automatic after the first contact (`wp_ask_auto` per partner, default **off**, N-153-2; a "for all partners"
+  button): once a `?` when a configured partner first connects with an FBB SID; later only the need list, at most
+  once a week. PoPT SID: once `ask want=routes,links` (+ `udb` when the partner exchanges UDB), one exception to
+  "ask only on the sysop's click", locked once per partner (stored).
+- **One open request per partner** at a time; at most **2 partners** with an open request at once (radio load).
+  Outside a run in parts: at most 1 request mail a day per partner.
+- **Run in parts** (2.2a of the sketch): an answer of exactly 100 lines is cut. Then the patterns `A* ?` ... `Z* ?`,
+  `0* ?` ... `9* ?` go into the list; a full answer to a pattern refines it by one character (at most 3 before `*`;
+  a full 3-character answer stays "cut" and is shown). Gap after an answer `wp_ask_gap_h` per partner (1-168 h,
+  default 6); no answer in 7 days: "no answer", the next pattern. At most 200 requests a run; a new run at the same
+  partner 30 days after the last one ends at the earliest (the button may start one before). Buttons "Cancel"
+  (open patterns dropped, a late answer reads as an update) and "Restart" (again from `?`); a deleted or switched
+  off partner ends the run. The need list waits for the open request.
+- **State** `data/bbs_wp_ask.json` (mode 0600, written atomically, read at most 512 KiB, survives a restart): per
+  partner run id, start, open patterns, done patterns with their line count, cut patterns, the open request (pattern,
+  sent) and the next time.
+- **Answers:** a PN from the asked partner to `WP@<own box>` or to the sysop, at most 7 days after the request,
+  while a request to that partner is open: it belongs to the open request. Its lines go through the WP intake (3.9)
+  with rank **W/C**: never over the fields of source `U`/`M`, never over an own observation. Any other WP mail is an
+  ordinary update with the lowest rank. WP bulletins: lowest rank, never asked, never answered.
+
+**3.11.3 PoPT answers (WP server).**
+
+- Switch `wp_server` (global): **on** for a new installation, **off** for a taken-over config (3.23 of
+  bbs_forward.md, KOORDINATION>PLAN-PROTOKOLL-69). After the update one sysop note (a PN to SYSOP and one log line):
+  "WP server available, settings BBS -> WP -> WP server".
+- Answered: a PN to `WP@<own box>` from **any sender** (N-153-3), from the forward or delivered locally. Never a
+  bulletin, never a mail of the passive forward, never a mail of PoPT itself.
+- **Answer:** one PN to the sender, at most **100 lines**, also for `?`. Way: over the partner of the session that
+  brought the request (the back route of bbs_forward.md 3.26; if the first R: line names another box, the session
+  counts and a log line is written); a locally delivered request is delivered to the sender. Never to an address
+  the mail names (Reply-To, text): no amplifier.
+- Lines in FBB form `On <yymmdd> <CALL>/U @ <H> zip <zip> <name> <qth>`, the rules of WP out (3.8): only source
+  `U`/`M`, only public fields, never private entries, never field `A`, never the locator.
+- Which 100 lines (N-153-4): the most recently changed first; a second request of the same sender within 30 days
+  gets only what changed since its last one; a pattern: its hits, most recently changed first.
+- **Limits:** per sender BBS at most **6 answers a day** with at least **1 hour** between; in all at most **20
+  answers a day**; at most 20 request lines a mail (the rest skipped); a request mail over 4 KiB is not answered.
+  A request over a limit stays without answer (one log line a day per reason).
+- **Audit** `bbs_wp_server`: sender BBS, kind (`all` / `pattern` / `call`), number of lines, answered yes/no and the
+  reason - never the contents.
+
+**3.11.4 FWDNEG keys (PoPT to PoPT, bbs_fwdneg.md 2.4):** `NEG LOC <locator>` (the box's 6-character locator,
+public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box reads). An old station skips them
+(unknown keyword, no new version). The locator goes into the partner config, new field `loc` (the sysop may change
+it; source "FWDNEG"). A user's locator never goes over FWDNEG.
+
+Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
+and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
+survives, cancel, 200 requests, 30-day pause), only the asked partner's PN counts, the way back over the session,
+defaults new/taken over, FWDNEG `LOC`/`NETX` old<->new.
+
 ## 4. States
 
 | Object | States |

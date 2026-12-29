@@ -96,6 +96,8 @@ Every offer line is `NEG <key> <value>`.
 | `DIST` | list of distributors, empty = all | bulletins from A to B |
 | `TOPIC` | list of topics, empty = all | bulletins from A to B |
 | `WINDOW` | `HH:MM-HH:MM` UTC, empty = always | time window for connection setup |
+| `LOC` | 6-character locator of the box, e.g. `AA00AA` | PRIO 153 T4 (R80): public as in the status report; goes into the partner config field `loc`; never a user's locator; an older station skips it |
+| `NETX` | list of NETX kinds the box reads, e.g. `status,routes,udb` | PRIO 153 T4 (R80): an older station skips it |
 
 - The counter offer of B has the same keys, seen from B.
 - Version 1 has **no** ports key, on purpose (no network information about ports).
