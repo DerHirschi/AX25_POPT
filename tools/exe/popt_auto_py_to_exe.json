@@ -559,6 +559,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.sd_mode_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.settings_page"
     },
     {
