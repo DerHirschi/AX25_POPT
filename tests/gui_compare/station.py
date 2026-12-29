@@ -50,6 +50,11 @@ listener = GuiListener(dict(enabled=True, host='127.0.0.1', port=0, head_timeout
 listener.cfg['port'] = 0
 problem = listener.start()
 assert problem == '', problem
+if os.environ.get('GC_CLEAR_NET'):
+    # KOORDINATION>TESTWACHE-145: the home network case (N199 clear_net: outside loopback, no TLS) - the listener stays
+    # on 127.0.0.1 here, the api is told the case as gui_listener does for a non-loopback host without TLS
+    listener.plain = True
+    api.clear_net = True
 line.target = ('127.0.0.1', listener.address[1])
 with open(os.path.join(OUT, 'port.tmp'), 'w') as fh:
     fh.write(str(line.port))

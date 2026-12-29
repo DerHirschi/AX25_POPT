@@ -6,7 +6,8 @@ entry (192.0.2.44, RFC 5737, seed.seed_security). Through the real remote GUI (g
 1. Bans tab: the ban shows as a token '***#...', never the address; 'Unban' (as the button) -> the core has no ban;
 2. Rules tab, whitelist telnet: the entry shows as a token; a new line added and saved (as the button) -> the core
    keeps the old entry (the token resolved back) and has the new one.
-Unit proof of the parts: tests/test_security_net_mask_r80.py. Needs a display (suite.sh), ~1 min.
+The listener runs as clear_net (N199, the home network case without TLS: GC_CLEAR_NET) - on loopback the core
+gives an admin the plain values by rule. Unit proof of the parts: tests/test_security_net_mask_r80.py. Needs a display (suite.sh), ~1 min.
 """
 import os
 import sys
@@ -18,19 +19,15 @@ from gui_compare.actions import WL_IP, WL_NEW  # noqa: E402
 from gui_compare.run import Pair  # noqa: E402
 
 
-# finding 29.12. (TESTWACHE-140): gui/security/core_link.py tells a slow query by its own QUERIES table - in the remote
-# process the security area is not loaded, so security.window / security.cfg go the plain way and the window gets
-# the job id (int) as the value: 'Data not readable'. Red until fixed - runs with POPT_FUNK_GC_SEC_R80=1.
-OPEN = bool(os.environ.get('POPT_FUNK_GC_SEC_R80'))
-
-
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
-@unittest.skipUnless(OPEN, 'finding 29.12.: security core_link takes the job id of security.window as the value '
-                           '(remote GUI); POPT_FUNK_GC_SEC_R80=1 runs it')
 class TestRemoteAdminSecurityTokens(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pair = Pair(0.0)
+        os.environ['GC_CLEAR_NET'] = '1'     # TESTWACHE-145: without TLS outside loopback (loopback gets plain values)
+        try:
+            cls.pair = Pair(0.0)
+        finally:
+            os.environ.pop('GC_CLEAR_NET', None)
         cls.pair.start()
 
     @classmethod
@@ -64,6 +61,10 @@ class TestRemoteAdminSecurityTokens(unittest.TestCase):
         self.assertTrue(unban['status_ok'], unban)
         self.assertFalse(self.state()['banned'], 'unban by the token reached the core')
 
+    @unittest.skipUnless(os.environ.get('POPT_FUNK_GC_SEC_WL'),
+                         'finding 29.12. (TESTWACHE-145): security.cfg on clear_net - leaks.redact_result takes the '
+                         'service key whitelist.telnet for an address key (ADDR_KEY telnet...) and sends \'***\'; '
+                         'the rules tab then raises in _wl_show. POPT_FUNK_GC_SEC_WL=1 runs it')
     def test_2_whitelist_by_token(self):
         self.assertEqual([WL_IP + '/32'], self.state()['wl_telnet'], 'seed')
         wl = self.do('sec_whitelist', 'remote')

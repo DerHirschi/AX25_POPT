@@ -4,6 +4,7 @@ window, beyond looking - key 'do:<name>@<side>' (side local | remote; the other 
 window and finish(data); it must call finish once (the driver gives up after ACTION_S). data goes to the side's
 JSON as 'data'. Seed: seed.seed_security (one IP ban 203.0.113.7, telnet whitelist 192.0.2.44; RFC 5737).
 """
+import time
 import tkinter as tk
 
 ACTION_S = 30.0
@@ -21,19 +22,24 @@ def _security_win(gui):
     return getattr(_tm(gui), 'security_win', None)
 
 
-def _wait(gui, cond, then, give_up, t=0.0):
-    """ poll cond() every 0.3 s in the Tk thread: then(value) once true, give_up() after ACTION_S - 2 """
+def _wait(gui, cond, then, give_up, t0=None):
+    """ poll cond() every 0.3 s in the Tk thread: then(value) once true, give_up() after ACTION_S - 8 s (real time:
+    a busy Tk loop runs the after() calls late) - an exception in cond() or then() is reported, not hidden """
+    t0 = time.monotonic() if t0 is None else t0
     try:
         value = cond()
     except Exception as ex:                        # noqa: BLE001 - reported, not hidden
-        give_up(f'{ex!r}')
+        give_up(f'cond raised {ex!r}')
         return
     if value:
-        then(value)
-    elif t > ACTION_S - 8:
+        try:
+            then(value)
+        except Exception as ex:                    # noqa: BLE001
+            give_up(f'then raised {ex!r}')
+    elif time.monotonic() - t0 > ACTION_S - 8:
         give_up('timeout')
     else:
-        gui.main_win.after(300, lambda: _wait(gui, cond, then, give_up, t + 0.3))
+        gui.main_win.after(300, lambda: _wait(gui, cond, then, give_up, t0))
 
 
 def _status(win) -> str:
@@ -120,11 +126,27 @@ def sec_whitelist(gui, finish):
 
         def report(n=0):
             if got or n > 25:
-                finish({'error': f'rules not loaded: {why}', 'status': _status(win)[:200], 'direct': got})
+                finish({'error': f'rules not loaded: {why}', 'status': _status(win)[:200], 'direct': got,
+                        'loaded': getattr(tab, '_loaded', None), 'wl_shape': _shape((tab._edit or {}).get('whitelist')),
+                        'state': str(tab._state.cget('text'))[:120]
+                        if hasattr(tab, '_state') else None})
             else:
                 gui.main_win.after(200, lambda: report(n + 1))
         report()
     _wait(gui, loaded, act, give_up)
+
+
+def _shape(value, depth=0):
+    """ the form of a value without its contents: types, keys, kind of strings (token / masked / plain) """
+    if depth > 3:
+        return '...'
+    if isinstance(value, dict):
+        return {str(k): _shape(v, depth + 1) for k, v in list(value.items())[:12]}
+    if isinstance(value, (list, tuple)):
+        return [_shape(v, depth + 1) for v in list(value)[:4]]
+    if isinstance(value, str):
+        return 'str:' + _kind(value)
+    return type(value).__name__
 
 
 def _kind(text: str) -> str:
