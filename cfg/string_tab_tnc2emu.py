@@ -2274,6 +2274,592 @@ for _key, _texts in _TCP_CONNECT.items():
     _TR_TNC2EMU[_key] = _texts[2:]
 
 
+# KOORDINATION>GUI-2-136 (R81): the T8 base texts of the port tab were never translated - NL, FR, CZ, PL, PT, IT,
+# RU, UA and ES showed English (e.g. the radio port "INTERN: new, no radio" and its hint)
+_BASE_TR = {
+    't2e_grp_client': (
+        "Aansluiting van het terminalprogramma",
+        "Connexion du programme terminal",
+        "Připojení terminálového programu",
+        "Podłączenie programu terminalowego",
+        "Ligação do programa de terminal",
+        "Collegamento del programma terminale",
+        "Подключение терминальной программы",
+        "Під’єднання термінальної програми",
+        "Conexión del programa de terminal"),
+    't2e_transport': ("Aansluiting:", "Connexion :", "Připojení:", "Podłączenie:", "Ligação:", "Collegamento:",
+                      "Подключение:", "Під’єднання:", "Conexión:"),
+    't2e_tr_serial': ("Seriële poort", "Port série", "Sériový port", "Port szeregowy", "Porta série",
+                      "Porta seriale", "Последовательный порт", "Послідовний порт", "Puerto serie"),
+    't2e_tcp_bind': ("Bind-adres:", "Adresse d'écoute :", "Adresa pro bind:", "Adres bind:", "Endereço de bind:",
+                     "Indirizzo di bind:", "Адрес привязки:", "Адреса прив’язки:", "Dirección de bind:"),
+    't2e_tcp_port': ("TCP-poort:", "Port TCP :", "TCP port:", "Port TCP:", "Porta TCP:", "Porta TCP:",
+                     "TCP-порт:", "TCP-порт:", "Puerto TCP:"),
+    't2e_ser_dev': ("Apparaat:", "Périphérique :", "Zařízení:", "Urządzenie:", "Dispositivo:", "Dispositivo:",
+                    "Устройство:", "Пристрій:", "Dispositivo:"),
+    't2e_radio_port': ("Radiopoort:", "Port radio :", "Rádiový port:", "Port radiowy:", "Porta de rádio:",
+                       "Porta radio:", "Радиопорт:", "Радіопорт:", "Puerto de radio:"),
+    't2e_channels': ("Kanalen:", "Canaux :", "Kanály:", "Kanały:", "Canais:", "Canali:", "Каналы:", "Канали:",
+                     "Canales:"),
+    't2e_mycalls': ("Roepnamen van de client:", "Indicatifs du client :", "Značky klienta:", "Znaki klienta:",
+                    "Indicativos do cliente:", "Nominativi del client:", "Позывные клиента:", "Позивні клієнта:",
+                    "Indicativos del cliente:"),
+    't2e_mycalls_hint': (
+        "Worden bij het opslaan als PoPT-stations (CLI TNC) op de radiopoort aangemaakt.",
+        "Créés comme stations PoPT (CLI TNC) sur le port radio lors de l'enregistrement.",
+        "Při uložení se vytvoří jako stanice PoPT (CLI TNC) na rádiovém portu.",
+        "Przy zapisie zostaną utworzone jako stacje PoPT (CLI TNC) na porcie radiowym.",
+        "Ao guardar, são criados como estações PoPT (CLI TNC) na porta de rádio.",
+        "Al salvataggio vengono creati come stazioni PoPT (CLI TNC) sulla porta radio.",
+        "При сохранении создаются как станции PoPT (CLI TNC) на радиопорту.",
+        "Під час збереження створюються як станції PoPT (CLI TNC) на радіопорту.",
+        "Al guardar se crean como estaciones PoPT (CLI TNC) en el puerto de radio."),
+    't2e_start_mode': ("Startmodus:", "Mode de démarrage :", "Režim při startu:", "Tryb startowy:",
+                       "Modo de arranque:", "Modalità di avvio:", "Режим запуска:", "Режим запуску:",
+                       "Modo de inicio:"),
+    't2e_mode_host': ("Hostmode (WA8DED)", "Mode hôte (WA8DED)", "Hostmode (WA8DED)", "Hostmode (WA8DED)",
+                      "Modo host (WA8DED)", "Modo host (WA8DED)", "Режим хоста (WA8DED)", "Режим хоста (WA8DED)",
+                      "Modo host (WA8DED)"),
+    't2e_radio_params': (
+        "Radioparameters (T, P, W, @D):",
+        "Paramètres radio (T, P, W, @D) :",
+        "Rádiové parametry (T, P, W, @D):",
+        "Parametry radiowe (T, P, W, @D):",
+        "Parâmetros de rádio (T, P, W, @D):",
+        "Parametri radio (T, P, W, @D):",
+        "Радиопараметры (T, P, W, @D):",
+        "Радіопараметри (T, P, W, @D):",
+        "Parámetros de radio (T, P, W, @D):"),
+    't2e_rp_virtual': ("alleen tonen", "afficher seulement", "jen zobrazit", "tylko pokaż", "só mostrar",
+                       "solo mostrare", "только показывать", "лише показувати", "solo mostrar"),
+    't2e_rp_port': ("op de radiopoort toepassen", "appliquer au port radio", "použít na rádiový port",
+                    "zastosuj do portu radiowego", "aplicar à porta de rádio", "applicare alla porta radio",
+                    "применить к радиопорту", "застосувати до радіопорту", "aplicar al puerto de radio"),
+    't2e_kiss_mode': ("KISS-modus:", "Mode KISS :", "Režim KISS:", "Tryb KISS:", "Modo KISS:", "Modalità KISS:",
+                      "Режим KISS:", "Режим KISS:", "Modo KISS:"),
+    't2e_km_bridge': ("Brug naar de radiopoort", "Pont vers le port radio", "Most k rádiovému portu",
+                      "Most do portu radiowego", "Ponte para a porta de rádio", "Ponte verso la porta radio",
+                      "Мост к радиопорту", "Міст до радіопорту", "Puente al puerto de radio"),
+    't2e_km_virtual': ("virtueel station op deze poort", "station virtuelle sur ce port",
+                       "virtuální stanice na tomto portu", "wirtualna stacja na tym porcie",
+                       "estação virtual nesta porta", "stazione virtuale su questa porta",
+                       "виртуальная станция на этом порту", "віртуальна станція на цьому порту",
+                       "estación virtual en este puerto"),
+    't2e_resync': ("Resync-tijd (s, 0 = uit):", "Délai de resync (s, 0 = arrêt) :", "Čas resync (s, 0 = vyp):",
+                   "Czas resync (s, 0 = wył.):", "Tempo de resync (s, 0 = desligado):",
+                   "Tempo di resync (s, 0 = spento):", "Время resync (с, 0 = выкл):",
+                   "Час resync (с, 0 = вимк):", "Tiempo de resync (s, 0 = apagado):"),
+    't2e_hint_tcp_local': (
+        "Alleen deze computer bereikt de poort – maar elke gebruiker erop, zonder login. "
+        "Op computers met meerdere gebruikers PTY gebruiken.",
+        "Seul cet ordinateur atteint le port – mais chaque utilisateur de celui-ci, sans login. "
+        "Sur un ordinateur à plusieurs utilisateurs, utilisez PTY.",
+        "Port je dosažitelný jen z tohoto počítače – ale pro každého jeho uživatele, bez přihlášení. "
+        "Na počítačích s více uživateli použijte PTY.",
+        "Port jest osiągalny tylko z tego komputera – ale dla każdego jego użytkownika, bez logowania. "
+        "Na komputerach z wieloma użytkownikami użyj PTY.",
+        "Só este computador alcança a porta – mas qualquer utilizador nele, sem login. "
+        "Em computadores com vários utilizadores use PTY.",
+        "Solo questo computer raggiunge la porta – ma ogni suo utente, senza login. "
+        "Su computer con più utenti usare PTY.",
+        "Порт доступен только с этого компьютера – но любому его пользователю, без входа. "
+        "На компьютерах с несколькими пользователями используйте PTY.",
+        "Порт доступний лише з цього комп’ютера – але будь-якому його користувачу, без входу. "
+        "На комп’ютерах із кількома користувачами використовуйте PTY.",
+        "Solo este ordenador alcanza el puerto – pero cualquier usuario en él, sin login. "
+        "En ordenadores con varios usuarios use PTY."),
+    't2e_hint_tcp_net': (
+        "Andere computers bereiken de poort. Dat kan alleen met de actieve security-whitelist “tnc_emu”. "
+        "Er is geen login.",
+        "D'autres ordinateurs atteignent le port. Cela exige la whitelist de sécurité « tnc_emu » active. "
+        "Il n'y a pas de login.",
+        "Port je dosažitelný z jiných počítačů. Funguje to jen s aktivním security whitelistem „tnc_emu“. "
+        "Přihlášení není.",
+        "Inne komputery osiągają port. Działa to tylko z aktywną białą listą security „tnc_emu”. "
+        "Nie ma logowania.",
+        "Outros computadores alcançam a porta. Isso só funciona com a whitelist de segurança “tnc_emu” ativa. "
+        "Não há login.",
+        "Altri computer raggiungono la porta. Serve la whitelist di sicurezza “tnc_emu” attiva. "
+        "Non c'è login.",
+        "Порт доступен с других компьютеров. Это возможно только с активным security-whitelist «tnc_emu». "
+        "Входа нет.",
+        "Порт доступний з інших комп’ютерів. Це можливо лише з активним security-whitelist «tnc_emu». "
+        "Входу немає.",
+        "Otros ordenadores alcanzan el puerto. Solo funciona con la whitelist de seguridad “tnc_emu” activa. "
+        "No hay login."),
+    't2e_hint_pty': (
+        "Alleen de PoPT-gebruiker kan de PTY openen (0600). Na de start staat de apparaatnaam in de monitor en hier.",
+        "Seul l'utilisateur PoPT peut ouvrir le PTY (0600). Après le démarrage, le nom du périphérique s'affiche "
+        "dans le moniteur et ici.",
+        "PTY může otevřít jen uživatel PoPT (0600). Po startu je název zařízení v monitoru a zde.",
+        "PTY może otworzyć tylko użytkownik PoPT (0600). Po starcie nazwa urządzenia jest w monitorze i tutaj.",
+        "Só o utilizador do PoPT pode abrir o PTY (0600). Após o arranque o nome do dispositivo aparece "
+        "no monitor e aqui.",
+        "Solo l'utente PoPT può aprire il PTY (0600). Dopo l'avvio il nome del dispositivo appare nel monitor e qui.",
+        "Открыть PTY может только пользователь PoPT (0600). После запуска имя устройства видно в мониторе и здесь.",
+        "Відкрити PTY може лише користувач PoPT (0600). Після запуску ім’я пристрою видно в моніторі й тут.",
+        "Solo el usuario de PoPT puede abrir el PTY (0600). Tras el inicio el nombre del dispositivo aparece "
+        "en el monitor y aquí."),
+    't2e_hint_serial': (
+        "Het terminalprogramma hangt aan een seriële lijn (nulmodem).",
+        "Le programme terminal est sur une ligne série (null modem).",
+        "Terminálový program je na sériové lince (nulový modem).",
+        "Program terminalowy jest na łączu szeregowym (null modem).",
+        "O programa de terminal está numa linha série (null modem).",
+        "Il programma terminale è su una linea seriale (null modem).",
+        "Терминальная программа подключена к последовательной линии (нуль-модем).",
+        "Термінальна програма під’єднана до послідовної лінії (нуль-модем).",
+        "El programa de terminal está en una línea serie (módem nulo)."),
+    't2e_hint_bridge': (
+        "KISS-brug: het programma zendt via de radiopoort. Frames met een PoPT-roepnaam als afzender worden "
+        "verworpen.",
+        "Pont KISS : le programme émet par le port radio. Les trames ayant un indicatif PoPT comme expéditeur "
+        "sont rejetées.",
+        "Most KISS: program vysílá přes rádiový port. Rámce se značkou PoPT jako odesílatelem se zahazují.",
+        "Most KISS: program nadaje przez port radiowy. Ramki ze znakiem PoPT jako nadawcą są odrzucane.",
+        "Ponte KISS: o programa emite pela porta de rádio. Tramas com um indicativo PoPT como remetente são "
+        "descartadas.",
+        "Ponte KISS: il programma trasmette tramite la porta radio. Le trame con un nominativo PoPT come mittente "
+        "vengono scartate.",
+        "KISS-мост: программа передаёт через радиопорт. Кадры с позывным PoPT в качестве отправителя "
+        "отбрасываются.",
+        "KISS-міст: програма передає через радіопорт. Кадри з позивним PoPT як відправником відкидаються.",
+        "Puente KISS: el programa emite por el puerto de radio. Las tramas con un indicativo PoPT como remitente "
+        "se descartan."),
+    't2e_hint_virtual': (
+        "KISS virtueel (alleen na ESC @K): het programma is een station op deze emulatorpoort en bereikt het net "
+        "via de node en digi van PoPT. Kies rechts de stations van deze poort. De radiopoort hierboven is voor "
+        "terminal en hostmode toch nodig.",
+        "KISS virtuel (seulement après ESC @K) : le programme est une station sur ce port d'émulateur et atteint "
+        "le réseau via le node et le digi de PoPT. Choisissez à droite les stations de ce port. Le port radio "
+        "ci-dessus reste nécessaire pour le terminal et le mode hôte.",
+        "KISS virtuální (jen po ESC @K): program je stanice na tomto portu emulátoru a do sítě se dostane přes "
+        "node a digi PoPT. Stanice tohoto portu vyberte vpravo. Rádiový port nahoře je pro terminál a hostmode "
+        "přesto potřeba.",
+        "KISS wirtualny (tylko po ESC @K): program jest stacją na tym porcie emulatora i osiąga sieć przez node "
+        "i digi PoPT. Stacje tego portu wybierz po prawej. Port radiowy powyżej i tak jest potrzebny dla "
+        "terminala i hostmode.",
+        "KISS virtual (só após ESC @K): o programa é uma estação nesta porta do emulador e alcança a rede pelo "
+        "node e digi do PoPT. Escolha à direita as estações desta porta. A porta de rádio acima continua "
+        "necessária para o terminal e o modo host.",
+        "KISS virtuale (solo dopo ESC @K): il programma è una stazione su questa porta dell'emulatore e raggiunge "
+        "la rete tramite il node e il digi di PoPT. Scegliere a destra le stazioni di questa porta. La porta "
+        "radio sopra serve comunque per terminale e modo host.",
+        "KISS виртуальный (только после ESC @K): программа — станция на этом порту эмулятора и выходит в сеть "
+        "через node и digi PoPT. Станции этого порта выберите справа. Радиопорт выше всё равно нужен для "
+        "терминала и режима хоста.",
+        "KISS віртуальний (лише після ESC @K): програма — станція на цьому порту емулятора й виходить у мережу "
+        "через node і digi PoPT. Станції цього порту виберіть праворуч. Радіопорт вище все одно потрібен для "
+        "термінала й режиму хоста.",
+        "KISS virtual (solo tras ESC @K): el programa es una estación en este puerto del emulador y alcanza la "
+        "red por el node y el digi de PoPT. Elija a la derecha las estaciones de este puerto. El puerto de radio "
+        "de arriba sigue siendo necesario para el terminal y el modo host."),
+    't2e_err_number': ("geen getal", "pas un nombre", "není číslo", "to nie liczba", "não é um número",
+                       "non è un numero", "не число", "не число", "no es un número"),
+    't2e_err_range': ("toegestaan {} tot {}", "autorisé de {} à {}", "povoleno {} až {}", "dozwolone od {} do {}",
+                      "permitido de {} a {}", "consentito da {} a {}", "допустимо от {} до {}",
+                      "допустимо від {} до {}", "permitido de {} a {}"),
+    't2e_err_bind': (
+        "ander adres dan 127.0.0.1 alleen met actieve security-whitelist “tnc_emu”",
+        "adresse autre que 127.0.0.1 seulement avec la whitelist de sécurité « tnc_emu » active",
+        "jiná adresa než 127.0.0.1 jen s aktivním security whitelistem „tnc_emu“",
+        "adres inny niż 127.0.0.1 tylko z aktywną białą listą security „tnc_emu”",
+        "endereço diferente de 127.0.0.1 só com a whitelist de segurança “tnc_emu” ativa",
+        "indirizzo diverso da 127.0.0.1 solo con la whitelist di sicurezza “tnc_emu” attiva",
+        "адрес, отличный от 127.0.0.1, только с активным security-whitelist «tnc_emu»",
+        "адреса, відмінна від 127.0.0.1, лише з активним security-whitelist «tnc_emu»",
+        "dirección distinta de 127.0.0.1 solo con la whitelist de seguridad “tnc_emu” activa"),
+    't2e_err_bind_nocore': (
+        "ander adres dan 127.0.0.1 niet te controleren: kern niet bereikbaar (security-whitelist “tnc_emu” "
+        "onbekend)",
+        "adresse autre que 127.0.0.1 non vérifiable : noyau injoignable (whitelist de sécurité « tnc_emu » "
+        "inconnue)",
+        "jinou adresu než 127.0.0.1 nelze ověřit: jádro nedostupné (security whitelist „tnc_emu“ neznámý)",
+        "adresu innego niż 127.0.0.1 nie można sprawdzić: rdzeń nieosiągalny (biała lista security „tnc_emu” "
+        "nieznana)",
+        "endereço diferente de 127.0.0.1 não verificável: núcleo inacessível (whitelist de segurança “tnc_emu” "
+        "desconhecida)",
+        "indirizzo diverso da 127.0.0.1 non verificabile: core non raggiungibile (whitelist di sicurezza "
+        "“tnc_emu” sconosciuta)",
+        "адрес, отличный от 127.0.0.1, проверить нельзя: ядро недоступно (security-whitelist «tnc_emu» "
+        "неизвестен)",
+        "адресу, відмінну від 127.0.0.1, перевірити не можна: ядро недоступне (security-whitelist «tnc_emu» "
+        "невідомий)",
+        "dirección distinta de 127.0.0.1 no comprobable: núcleo no accesible (whitelist de seguridad “tnc_emu” "
+        "desconocida)"),
+    't2e_err_pty_link': ("pad moet met / beginnen", "le chemin doit commencer par /", "cesta musí začínat /",
+                         "ścieżka musi zaczynać się od /", "o caminho tem de começar por /",
+                         "il percorso deve iniziare con /", "путь должен начинаться с /",
+                         "шлях має починатися з /", "la ruta debe empezar por /"),
+    't2e_err_ser_dev': ("geen apparaat opgegeven", "aucun périphérique indiqué", "není zadáno zařízení",
+                        "nie podano urządzenia", "nenhum dispositivo indicado", "nessun dispositivo indicato",
+                        "устройство не указано", "пристрій не вказано", "no se indicó ningún dispositivo"),
+    't2e_err_baud': ("baudrate niet ondersteund", "débit en bauds non pris en charge", "přenosová rychlost "
+                     "není podporována", "prędkość transmisji nieobsługiwana", "baud rate não suportado",
+                     "baud rate non supportato", "скорость не поддерживается", "швидкість не підтримується",
+                     "velocidad en baudios no admitida"),
+    't2e_err_ser_format': ("formaat zoals 8N1", "format comme 8N1", "formát jako 8N1", "format jak 8N1",
+                           "formato como 8N1", "formato come 8N1", "формат вида 8N1", "формат на кшталт 8N1",
+                           "formato como 8N1"),
+    't2e_err_radio': (
+        "geen radiopoort gekozen. De emulator heeft er in elke modus een nodig, ook bij KISS “virtueel station”.",
+        "aucun port radio choisi. L'émulateur en a besoin dans chaque mode, même avec KISS « station virtuelle ».",
+        "není zvolen rádiový port. Emulátor ho potřebuje v každém režimu, i u KISS „virtuální stanice“.",
+        "nie wybrano portu radiowego. Emulator potrzebuje go w każdym trybie, także przy KISS „wirtualna stacja”.",
+        "nenhuma porta de rádio escolhida. O emulador precisa de uma em todos os modos, também com KISS "
+        "“estação virtual”.",
+        "nessuna porta radio scelta. L'emulatore ne ha bisogno in ogni modalità, anche con KISS "
+        "“stazione virtuale”.",
+        "радиопорт не выбран. Эмулятору он нужен в любом режиме, также при KISS «виртуальная станция».",
+        "радіопорт не вибрано. Емулятору він потрібен у будь-якому режимі, також при KISS «віртуальна станція».",
+        "ningún puerto de radio elegido. El emulador necesita uno en todos los modos, también con KISS "
+        "“estación virtual”."),
+    't2e_err_no_radio': (
+        "er is nog geen poort waarop de emulator kan werken. Maak eerst een radiopoort aan (KISS, AXIP, AGWPE, "
+        "kernel …).",
+        "il n'y a encore aucun port sur lequel l'émulateur peut travailler. Créez d'abord un port radio (KISS, "
+        "AXIP, AGWPE, kernel …).",
+        "zatím neexistuje port, na kterém by emulátor mohl pracovat. Nejprve vytvořte rádiový port (KISS, AXIP, "
+        "AGWPE, kernel …).",
+        "nie ma jeszcze portu, na którym emulator mógłby pracować. Najpierw utwórz port radiowy (KISS, AXIP, "
+        "AGWPE, kernel …).",
+        "ainda não há nenhuma porta em que o emulador possa trabalhar. Crie primeiro uma porta de rádio (KISS, "
+        "AXIP, AGWPE, kernel …).",
+        "non c'è ancora una porta su cui l'emulatore possa lavorare. Creare prima una porta radio (KISS, AXIP, "
+        "AGWPE, kernel …).",
+        "пока нет порта, на котором может работать эмулятор. Сначала создайте радиопорт (KISS, AXIP, AGWPE, "
+        "kernel …).",
+        "ще немає порту, на якому може працювати емулятор. Спершу створіть радіопорт (KISS, AXIP, AGWPE, "
+        "kernel …).",
+        "aún no hay ningún puerto en el que pueda trabajar el emulador. Cree primero un puerto de radio (KISS, "
+        "AXIP, AGWPE, kernel …)."),
+    't2e_hint_radio': (
+        "Over deze poort lopen de verbindingen van de kanalen; daar worden de roepnamen van de client aangemaakt. "
+        "Dat geldt ook in KISS-modus “virtueel station”.",
+        "Les connexions des canaux passent par ce port ; les indicatifs du client y sont créés. Cela vaut aussi "
+        "en mode KISS « station virtuelle ».",
+        "Přes tento port běží spojení kanálů; vytvářejí se na něm značky klienta. Platí to i v režimu KISS "
+        "„virtuální stanice“.",
+        "Przez ten port idą połączenia kanałów; tam tworzone są znaki klienta. Dotyczy to także trybu KISS "
+        "„wirtualna stacja”.",
+        "As ligações dos canais passam por esta porta; nela são criados os indicativos do cliente. Isto vale "
+        "também no modo KISS “estação virtual”.",
+        "Le connessioni dei canali passano per questa porta; lì vengono creati i nominativi del client. Vale "
+        "anche in modalità KISS “stazione virtuale”.",
+        "Через этот порт идут соединения каналов; на нём создаются позывные клиента. Это действует и в режиме "
+        "KISS «виртуальная станция».",
+        "Через цей порт ідуть з’єднання каналів; на ньому створюються позивні клієнта. Це діє і в режимі KISS "
+        "«віртуальна станція».",
+        "Por este puerto pasan las conexiones de los canales; en él se crean los indicativos del cliente. Esto "
+        "vale también en el modo KISS “estación virtual”."),
+    't2e_hint_no_radio': (
+        "Geen poorten om te kiezen: de emulator heeft een radiopoort nodig (KISS, AXIP, AGWPE, kernel …). "
+        "Maak eerst zo'n poort aan.",
+        "Aucun port à choisir : l'émulateur a besoin d'un port radio (KISS, AXIP, AGWPE, kernel …). "
+        "Créez d'abord un tel port.",
+        "Žádné porty k výběru: emulátor potřebuje rádiový port (KISS, AXIP, AGWPE, kernel …). "
+        "Nejprve takový port vytvořte.",
+        "Brak portów do wyboru: emulator potrzebuje portu radiowego (KISS, AXIP, AGWPE, kernel …). "
+        "Najpierw utwórz taki port.",
+        "Nenhuma porta para escolher: o emulador precisa de uma porta de rádio (KISS, AXIP, AGWPE, kernel …). "
+        "Crie primeiro uma porta assim.",
+        "Nessuna porta da scegliere: l'emulatore ha bisogno di una porta radio (KISS, AXIP, AGWPE, kernel …). "
+        "Creare prima una porta di questo tipo.",
+        "Нет портов для выбора: эмулятору нужен радиопорт (KISS, AXIP, AGWPE, kernel …). "
+        "Сначала создайте такой порт.",
+        "Немає портів для вибору: емулятору потрібен радіопорт (KISS, AXIP, AGWPE, kernel …). "
+        "Спершу створіть такий порт.",
+        "No hay puertos para elegir: el emulador necesita un puerto de radio (KISS, AXIP, AGWPE, kernel …). "
+        "Cree primero un puerto así."),
+    't2e_err_no_call': ("minstens één roepnaam nodig", "au moins un indicatif requis", "nutná aspoň jedna značka",
+                        "wymagany co najmniej jeden znak", "é preciso pelo menos um indicativo",
+                        "serve almeno un nominativo", "нужен хотя бы один позывной",
+                        "потрібен щонайменше один позивний", "se necesita al menos un indicativo"),
+    't2e_err_call_used': ("{} is al een PoPT-station (CLI {})", "{} est déjà une station PoPT (CLI {})",
+                          "{} už je stanice PoPT (CLI {})", "{} jest już stacją PoPT (CLI {})",
+                          "{} já é uma estação PoPT (CLI {})", "{} è già una stazione PoPT (CLI {})",
+                          "{} уже является станцией PoPT (CLI {})", "{} уже є станцією PoPT (CLI {})",
+                          "{} ya es una estación PoPT (CLI {})"),
+    't2e_radio_intern': ("nieuw, zonder radio", "nouveau, sans radio", "nový, bez rádia", "nowy, bez radia",
+                         "nova, sem rádio", "nuova, senza radio", "новый, без радио", "новий, без радіо",
+                         "nuevo, sin radio"),
+    't2e_hint_intern': (
+        "Bij het opslaan maakt PoPT twee INTERN-poorten aan (intern, zonder radio): één voor de emulator, één "
+        "voor PoPT. Via de PoPT-poort connect je de roepnaam van de client (standaard TNC2).",
+        "À l'enregistrement, PoPT crée deux ports INTERN (internes, sans radio) : un pour l'émulateur, un pour "
+        "PoPT. Par le port PoPT, vous connectez l'indicatif du client (par défaut TNC2).",
+        "Při uložení PoPT vytvoří dva porty INTERN (interní, bez rádia): jeden pro emulátor, jeden pro PoPT. "
+        "Přes port PoPT se připojíte na značku klienta (výchozí TNC2).",
+        "Przy zapisie PoPT tworzy dwa porty INTERN (wewnętrzne, bez radia): jeden dla emulatora, jeden dla PoPT. "
+        "Przez port PoPT łączysz się ze znakiem klienta (domyślnie TNC2).",
+        "Ao guardar, o PoPT cria duas portas INTERN (internas, sem rádio): uma para o emulador, outra para o "
+        "PoPT. Pela porta do PoPT liga-se ao indicativo do cliente (predefinição TNC2).",
+        "Al salvataggio PoPT crea due porte INTERN (interne, senza radio): una per l'emulatore, una per PoPT. "
+        "Tramite la porta PoPT ti connetti al nominativo del client (predefinito TNC2).",
+        "При сохранении PoPT создаёт два порта INTERN (внутренние, без радио): один для эмулятора, один для "
+        "PoPT. Через порт PoPT вы подключаетесь к позывному клиента (по умолчанию TNC2).",
+        "Під час збереження PoPT створює два порти INTERN (внутрішні, без радіо): один для емулятора, один для "
+        "PoPT. Через порт PoPT ви під’єднуєтеся до позивного клієнта (типово TNC2).",
+        "Al guardar, PoPT crea dos puertos INTERN (internos, sin radio): uno para el emulador y otro para PoPT. "
+        "Por el puerto de PoPT conectas con el indicativo del cliente (por defecto TNC2)."),
+    't2e_err_no_free_port': (
+        "voor “intern” ontbreken twee vrije poortnummers",
+        "il manque deux numéros de port libres pour « interne »",
+        "pro „interní“ chybí dvě volná čísla portů",
+        "dla „wewnętrzny” brakuje dwóch wolnych numerów portów",
+        "para “interna” faltam dois números de porta livres",
+        "per “interna” mancano due numeri di porta liberi",
+        "для «внутренний» не хватает двух свободных номеров портов",
+        "для «внутрішній» бракує двох вільних номерів портів",
+        "para “interno” faltan dos números de puerto libres"),
+    't2e_intern_name_a': ("TNC {} intern (PoPT)", "TNC {} interne (PoPT)", "TNC {} interní (PoPT)",
+                          "TNC {} wewnętrzny (PoPT)", "TNC {} interna (PoPT)", "TNC {} interna (PoPT)",
+                          "TNC {} внутренний (PoPT)", "TNC {} внутрішній (PoPT)", "TNC {} interno (PoPT)"),
+    't2e_intern_name_b': ("TNC {} intern (TNC)", "TNC {} interne (TNC)", "TNC {} interní (TNC)",
+                          "TNC {} wewnętrzny (TNC)", "TNC {} interna (TNC)", "TNC {} interna (TNC)",
+                          "TNC {} внутренний (TNC)", "TNC {} внутрішній (TNC)", "TNC {} interno (TNC)"),
+    't2e_intern_done': (
+        "Poort {} (TNC {} intern): nieuwe poorten {} (PoPT-kant) en {} (TNC-kant) aangemaakt. "
+        "PoPT connect {} via poort {}.",
+        "Port {} (TNC {} interne) : nouveaux ports {} (côté PoPT) et {} (côté TNC) créés. "
+        "PoPT connecte {} par le port {}.",
+        "Port {} (TNC {} interní): vytvořeny nové porty {} (strana PoPT) a {} (strana TNC). "
+        "PoPT se připojuje na {} přes port {}.",
+        "Port {} (TNC {} wewnętrzny): utworzono nowe porty {} (strona PoPT) i {} (strona TNC). "
+        "PoPT łączy się z {} przez port {}.",
+        "Porta {} (TNC {} interna): criadas novas portas {} (lado PoPT) e {} (lado TNC). "
+        "O PoPT liga-se a {} pela porta {}.",
+        "Porta {} (TNC {} interna): create nuove porte {} (lato PoPT) e {} (lato TNC). "
+        "PoPT si connette a {} tramite la porta {}.",
+        "Порт {} (TNC {} внутренний): созданы новые порты {} (сторона PoPT) и {} (сторона TNC). "
+        "PoPT подключается к {} через порт {}.",
+        "Порт {} (TNC {} внутрішній): створено нові порти {} (бік PoPT) і {} (бік TNC). "
+        "PoPT під’єднується до {} через порт {}.",
+        "Puerto {} (TNC {} interno): creados los puertos nuevos {} (lado PoPT) y {} (lado TNC). "
+        "PoPT conecta con {} por el puerto {}."),
+    't2e_intern_peer': ("Tegenpoort (intern, zonder radio):", "Port opposé (interne, sans radio) :",
+                        "Protější port (interní, bez rádia):", "Port przeciwny (wewnętrzny, bez radia):",
+                        "Porta oposta (interna, sem rádio):", "Porta opposta (interna, senza radio):",
+                        "Ответный порт (внутренний, без радио):", "Зустрічний порт (внутрішній, без радіо):",
+                        "Puerto opuesto (interno, sin radio):"),
+    't2e_intern_err_peer': ("geef het nummer van de andere INTERN-poort op",
+                            "indiquez le numéro de l'autre port INTERN",
+                            "zadejte číslo druhého portu INTERN",
+                            "podaj numer drugiego portu INTERN",
+                            "indique o número da outra porta INTERN",
+                            "indicare il numero dell'altra porta INTERN",
+                            "укажите номер другого порта INTERN",
+                            "вкажіть номер іншого порту INTERN",
+                            "indique el número del otro puerto INTERN"),
+    't2e_term_session_gone': (
+        "De terminalsessie bestaat niet meer (verlopen of door de kern beëindigd).",
+        "La session de terminal n'existe plus (expirée ou terminée par le noyau).",
+        "Terminálová relace už neexistuje (vypršela nebo ji ukončilo jádro).",
+        "Sesja terminala już nie istnieje (wygasła lub zakończona przez rdzeń).",
+        "A sessão de terminal já não existe (expirou ou foi terminada pelo núcleo).",
+        "La sessione terminale non esiste più (scaduta o terminata dal core).",
+        "Терминальной сессии больше нет (истекла или завершена ядром).",
+        "Термінальної сесії більше немає (сплила або завершена ядром).",
+        "La sesión de terminal ya no existe (caducada o terminada por el núcleo)."),
+    't2e_term_session_twice': (
+        "Deze terminalsessie draait al.",
+        "Cette session de terminal est déjà active.",
+        "Tato terminálová relace už běží.",
+        "Ta sesja terminala już działa.",
+        "Esta sessão de terminal já está ativa.",
+        "Questa sessione terminale è già attiva.",
+        "Эта терминальная сессия уже работает.",
+        "Ця термінальна сесія вже працює.",
+        "Esta sesión de terminal ya está activa."),
+    't2e_agw_port': ("AGW-poort:", "Port AGW :", "AGW port:", "Port AGW:", "Porta AGW:", "Porta AGW:",
+                     "AGW-порт:", "AGW-порт:", "Puerto AGW:"),
+    't2e_agw_port_tip': (
+        "-1 (standaard): zenden op AGW-poort 0 en frames van alle AGW-poorten aannemen, zoals voorheen. Vanaf 0: "
+        "zenden op deze AGW-poort en alleen zijn frames aannemen. Voor een soundmodem met meerdere radiokanalen "
+        "per kanaal een PoPT-poort aanmaken.",
+        "-1 (par défaut) : émettre sur le port AGW 0 et accepter les trames de tous les ports AGW, comme avant. "
+        "À partir de 0 : émettre sur ce port AGW et n'accepter que ses trames. Pour un soundmodem à plusieurs "
+        "canaux radio, créez un port PoPT par canal.",
+        "-1 (výchozí): vysílat na AGW portu 0 a přijímat rámce všech AGW portů, jako dosud. Od 0: vysílat na "
+        "tomto AGW portu a přijímat jen jeho rámce. Pro soundmodem s více rádiovými kanály vytvořte pro každý "
+        "kanál jeden port PoPT.",
+        "-1 (domyślnie): nadawanie na porcie AGW 0 i przyjmowanie ramek ze wszystkich portów AGW, jak dotąd. "
+        "Od 0: nadawanie na tym porcie AGW i przyjmowanie tylko jego ramek. Dla soundmodemu z wieloma kanałami "
+        "radiowymi utwórz po jednym porcie PoPT na kanał.",
+        "-1 (predefinição): emitir na porta AGW 0 e aceitar as tramas de todas as portas AGW, como antes. "
+        "A partir de 0: emitir nesta porta AGW e aceitar só as suas tramas. Para um soundmodem com vários "
+        "canais de rádio crie uma porta PoPT por canal.",
+        "-1 (predefinito): trasmettere sulla porta AGW 0 e accettare le trame di tutte le porte AGW, come prima. "
+        "Da 0: trasmettere su questa porta AGW e accettare solo le sue trame. Per un soundmodem con più canali "
+        "radio creare una porta PoPT per canale.",
+        "-1 (по умолчанию): передавать на AGW-порт 0 и принимать кадры всех AGW-портов, как раньше. С 0: "
+        "передавать на этот AGW-порт и принимать только его кадры. Для soundmodem с несколькими радиоканалами "
+        "создайте по одному порту PoPT на канал.",
+        "-1 (типово): передавати на AGW-порт 0 і приймати кадри всіх AGW-портів, як раніше. Від 0: передавати "
+        "на цей AGW-порт і приймати лише його кадри. Для soundmodem із кількома радіоканалами створіть по "
+        "одному порту PoPT на канал.",
+        "-1 (por defecto): emitir en el puerto AGW 0 y aceptar las tramas de todos los puertos AGW, como antes. "
+        "Desde 0: emitir en este puerto AGW y aceptar solo sus tramas. Para un soundmodem con varios canales de "
+        "radio cree un puerto PoPT por canal."),
+    't2e_agw_flow': ("Flow control (y)", "Contrôle de flux (y)", "Řízení toku (y)", "Kontrola przepływu (y)",
+                     "Controlo de fluxo (y)", "Controllo di flusso (y)", "Управление потоком (y)",
+                     "Керування потоком (y)", "Control de flujo (y)"),
+    't2e_agw_flow_tip': (
+        "Geeft geen frames aan de server zolang daar zoveel als “Max. open” op de zender wachten ('y'-vraag). "
+        "T1 loopt daarbij door; een lange opstopping verbreekt een verbinding na N2 x T1. Met een DAMA-master op "
+        "deze poort pauzeert ook de master; vertraagde antwoorden van slaves kunnen dan als “geen antwoord” "
+        "tellen. Antwoordt de server 5 s niet op 'y', dan schakelt PoPT de flow control voor deze verbinding uit "
+        "(waarschuwing in het log). Standaard uit.",
+        "Ne transmet aucune trame au serveur tant qu'autant que « Max. en attente » y attendent l'émission "
+        "(requête 'y'). T1 continue de tourner ; un long bouchon coupe une liaison après N2 x T1. Avec un maître "
+        "DAMA sur ce port, le maître fait aussi une pause ; des réponses retardées des esclaves peuvent alors "
+        "compter comme « pas de réponse ». Si le serveur ne répond pas à 'y' pendant 5 s, PoPT désactive le "
+        "contrôle de flux pour cette connexion (avertissement dans le log). Désactivé par défaut.",
+        "Nepředává serveru žádné rámce, dokud tam na vysílání čeká tolik, kolik je „Max. otevřených“ (dotaz "
+        "'y'). T1 přitom běží dál; dlouhá zácpa ukončí spojení po N2 x T1. S DAMA masterem na tomto portu se "
+        "pozastaví i master; zpožděné odpovědi slave stanic pak mohou platit jako „žádná odpověď“. Neodpoví-li "
+        "server 5 s na 'y', PoPT pro toto spojení řízení toku vypne (varování v logu). Výchozí vypnuto.",
+        "Nie przekazuje ramek do serwera, dopóki czeka tam na nadanie tyle, ile „Maks. otwartych” (zapytanie "
+        "'y'). T1 przy tym biegnie dalej; długi zator zrywa połączenie po N2 x T1. Z DAMA masterem na tym "
+        "porcie pauzuje też master; opóźnione odpowiedzi slave'ów mogą wtedy liczyć się jako „brak odpowiedzi”. "
+        "Jeśli serwer przez 5 s nie odpowie na 'y', PoPT wyłącza kontrolę przepływu dla tego połączenia "
+        "(ostrzeżenie w logu). Domyślnie wył.",
+        "Não entrega tramas ao servidor enquanto lá esperarem pela emissão tantas quanto “Máx. pendentes” "
+        "(consulta 'y'). O T1 continua a correr; um congestionamento longo derruba uma ligação após N2 x T1. "
+        "Com um mestre DAMA nesta porta o mestre também pausa; respostas atrasadas dos escravos podem então "
+        "contar como “sem resposta”. Se o servidor não responder a 'y' durante 5 s, o PoPT desliga o controlo "
+        "de fluxo para esta ligação (aviso no log). Desligado por predefinição.",
+        "Non passa trame al server finché lì ne attendono la trasmissione tante quante “Max. in sospeso” "
+        "(richiesta 'y'). T1 continua a scorrere; un ingorgo lungo fa cadere un collegamento dopo N2 x T1. Con "
+        "un master DAMA su questa porta si ferma anche il master; risposte ritardate degli slave possono allora "
+        "contare come “nessuna risposta”. Se il server non risponde a 'y' per 5 s, PoPT disattiva il controllo "
+        "di flusso per questa connessione (avviso nel log). Spento per default.",
+        "Не передаёт кадры серверу, пока там ждут эфира столько, сколько «Макс. в очереди» (запрос 'y'). T1 при "
+        "этом идёт дальше; при долгом заторе соединение рвётся после N2 x T1. С DAMA-мастером на этом порту "
+        "мастер тоже делает паузу; задержанные ответы ведомых могут тогда считаться «нет ответа». Если сервер "
+        "5 с не отвечает на 'y', PoPT отключает управление потоком для этого соединения (предупреждение в "
+        "логе). По умолчанию выкл.",
+        "Не передає кадри серверу, поки там чекають ефіру стільки, скільки «Макс. у черзі» (запит 'y'). T1 при "
+        "цьому йде далі; при довгому заторі з’єднання рветься після N2 x T1. З DAMA-майстром на цьому порту "
+        "майстер теж робить паузу; затримані відповіді ведених можуть тоді вважатися «немає відповіді». Якщо "
+        "сервер 5 с не відповідає на 'y', PoPT вимикає керування потоком для цього з’єднання (попередження в "
+        "лозі). Типово вимк.",
+        "No entrega tramas al servidor mientras allí esperen al aire tantas como “Máx. pendientes” (consulta "
+        "'y'). T1 sigue corriendo; un atasco largo corta un enlace tras N2 x T1. Con un maestro DAMA en este "
+        "puerto también el maestro hace pausa; las respuestas retrasadas de los esclavos pueden contar entonces "
+        "como “sin respuesta”. Si el servidor no responde a 'y' durante 5 s, PoPT desactiva el control de flujo "
+        "para esta conexión (aviso en el log). Apagado por defecto."),
+    't2e_agw_outstanding': ("Max. open:", "Max. en attente :", "Max. otevřených:", "Maks. otwartych:",
+                            "Máx. pendentes:", "Max. in sospeso:", "Макс. в очереди:", "Макс. у черзі:",
+                            "Máx. pendientes:"),
+    't2e_serial_apply_lines': ("Lijnen instellen", "Appliquer les lignes", "Nastavit linky", "Ustaw linie",
+                               "Aplicar linhas", "Applica linee", "Задать линии", "Задати лінії",
+                               "Aplicar líneas"),
+    't2e_serial_apply_lines_tip': (
+        "Standaard uit: onder Linux en Windows zet PoPT DTR, RTS en XON/XOFF niet, de standaard van de driver "
+        "geldt, zoals voorheen. Aan: de vinkjes DTR, RTS en XON/XOFF worden bij het openen gezet. Onder macOS "
+        "worden ze altijd gezet.",
+        "Désactivé par défaut : sous Linux et Windows, PoPT ne règle pas DTR, RTS et XON/XOFF, la valeur du "
+        "pilote s'applique, comme avant. Activé : les cases DTR, RTS et XON/XOFF sont appliquées à l'ouverture "
+        "du port. Sous macOS, elles sont toujours appliquées.",
+        "Výchozí vypnuto: v Linuxu a Windows PoPT nenastavuje DTR, RTS a XON/XOFF, platí výchozí hodnota "
+        "ovladače, jako dosud. Zapnuto: zaškrtnutí DTR, RTS a XON/XOFF se nastaví při otevření portu. V macOS "
+        "se nastavují vždy.",
+        "Domyślnie wył.: pod Linuksem i Windows PoPT nie ustawia DTR, RTS i XON/XOFF, obowiązuje ustawienie "
+        "sterownika, jak dotąd. Wł.: pola DTR, RTS i XON/XOFF są ustawiane przy otwarciu portu. Pod macOS są "
+        "ustawiane zawsze.",
+        "Desligado por predefinição: em Linux e Windows o PoPT não define DTR, RTS e XON/XOFF, vale a "
+        "predefinição do driver, como antes. Ligado: as caixas DTR, RTS e XON/XOFF são aplicadas ao abrir a "
+        "porta. Em macOS são sempre aplicadas.",
+        "Spento per default: su Linux e Windows PoPT non imposta DTR, RTS e XON/XOFF, vale il default del "
+        "driver, come prima. Acceso: le caselle DTR, RTS e XON/XOFF vengono applicate all'apertura della porta. "
+        "Su macOS vengono sempre applicate.",
+        "По умолчанию выкл: в Linux и Windows PoPT не задаёт DTR, RTS и XON/XOFF, действует настройка драйвера, "
+        "как раньше. Вкл: флажки DTR, RTS и XON/XOFF применяются при открытии порта. В macOS они применяются "
+        "всегда.",
+        "Типово вимк: у Linux і Windows PoPT не задає DTR, RTS і XON/XOFF, діє налаштування драйвера, як "
+        "раніше. Увімк: прапорці DTR, RTS і XON/XOFF застосовуються під час відкриття порту. У macOS вони "
+        "застосовуються завжди.",
+        "Apagado por defecto: en Linux y Windows PoPT no fija DTR, RTS ni XON/XOFF, rige el valor del driver, "
+        "como antes. Encendido: las casillas DTR, RTS y XON/XOFF se aplican al abrir el puerto. En macOS se "
+        "aplican siempre."),
+    't2e_dev_reconnect': ("Apparaat opnieuw openen", "Rouvrir le périphérique", "Znovu otevřít zařízení",
+                          "Otwórz urządzenie ponownie", "Reabrir dispositivo", "Riapri dispositivo",
+                          "Переоткрыть устройство", "Перевідкрити пристрій", "Reabrir dispositivo"),
+    't2e_dev_reconnect_tip': (
+        "Standaard aan: breekt de verbinding met het apparaat af (TNC, soundmodem, kernel-interface), dan opent "
+        "PoPT het opnieuw, met groeiende pauze. Bestaande verbindingen blijven staan. Uit: de poort blijft na "
+        "een onderbreking dicht.",
+        "Activé par défaut : si la liaison avec le périphérique se rompt (TNC, soundmodem, interface kernel), "
+        "PoPT le rouvre, avec une pause croissante. Les liaisons existantes restent. Désactivé : le port reste "
+        "fermé après une coupure.",
+        "Výchozí zapnuto: přeruší-li se spojení se zařízením (TNC, soundmodem, rozhraní kernel), PoPT ho znovu "
+        "otevře, s rostoucí pauzou. Stávající spojení zůstanou. Vypnuto: port po přerušení zůstane zavřený.",
+        "Domyślnie wł.: gdy zerwie się połączenie z urządzeniem (TNC, soundmodem, interfejs kernel), PoPT "
+        "otwiera je ponownie, z rosnącą przerwą. Istniejące połączenia pozostają. Wył.: port po zerwaniu "
+        "pozostaje zamknięty.",
+        "Ligado por predefinição: se a ligação ao dispositivo cair (TNC, soundmodem, interface kernel), o PoPT "
+        "volta a abri-lo, com pausa crescente. As ligações existentes mantêm-se. Desligado: a porta fica fechada "
+        "após uma quebra.",
+        "Acceso per default: se il collegamento al dispositivo si interrompe (TNC, soundmodem, interfaccia "
+        "kernel), PoPT lo riapre, con pausa crescente. I collegamenti esistenti restano. Spento: la porta resta "
+        "chiusa dopo un'interruzione.",
+        "По умолчанию вкл: если связь с устройством обрывается (TNC, soundmodem, интерфейс kernel), PoPT снова "
+        "открывает его, с растущей паузой. Существующие соединения остаются. Выкл: порт после обрыва остаётся "
+        "закрытым.",
+        "Типово увімк: якщо зв’язок із пристроєм обривається (TNC, soundmodem, інтерфейс kernel), PoPT знову "
+        "відкриває його, зі зростаючою паузою. Наявні з’єднання залишаються. Вимк: порт після обриву лишається "
+        "закритим.",
+        "Encendido por defecto: si se corta el enlace con el dispositivo (TNC, soundmodem, interfaz kernel), "
+        "PoPT lo vuelve a abrir, con una pausa creciente. Los enlaces existentes se mantienen. Apagado: el "
+        "puerto queda cerrado tras un corte."),
+    't2e_dev_backoff': ("Langste pauze (s):", "Pause maximale (s) :", "Nejdelší pauza (s):",
+                        "Najdłuższa przerwa (s):", "Pausa máxima (s):", "Pausa massima (s):",
+                        "Наибольшая пауза (с):", "Найдовша пауза (с):", "Pausa máxima (s):"),
+    't2e_dev_backoff_tip': (
+        "De pauzes tussen de pogingen groeien 1, 2, 5, 10, 30 s. Een kleinere waarde kort ze in (5 = hoogstens "
+        "5 s). Standaard 30, toegestaan 1 tot 30.",
+        "Les pauses entre les essais croissent 1, 2, 5, 10, 30 s. Une valeur plus petite les raccourcit (5 = au "
+        "plus 5 s). Par défaut 30, autorisé de 1 à 30.",
+        "Pauzy mezi pokusy rostou 1, 2, 5, 10, 30 s. Menší hodnota je zkrátí (5 = nejvýše 5 s). Výchozí 30, "
+        "povoleno 1 až 30.",
+        "Przerwy między próbami rosną 1, 2, 5, 10, 30 s. Mniejsza wartość je skraca (5 = najwyżej 5 s). "
+        "Domyślnie 30, dozwolone od 1 do 30.",
+        "As pausas entre tentativas crescem 1, 2, 5, 10, 30 s. Um valor menor encurta-as (5 = no máximo 5 s). "
+        "Predefinição 30, permitido de 1 a 30.",
+        "Le pause tra i tentativi crescono 1, 2, 5, 10, 30 s. Un valore minore le accorcia (5 = al massimo 5 s). "
+        "Predefinito 30, consentito da 1 a 30.",
+        "Паузы между попытками растут 1, 2, 5, 10, 30 с. Меньшее значение их сокращает (5 = не более 5 с). "
+        "По умолчанию 30, допустимо от 1 до 30.",
+        "Паузи між спробами зростають 1, 2, 5, 10, 30 с. Менше значення їх скорочує (5 = не більше 5 с). "
+        "Типово 30, допустимо від 1 до 30.",
+        "Las pausas entre intentos crecen 1, 2, 5, 10, 30 s. Un valor menor las acorta (5 = como máximo 5 s). "
+        "Por defecto 30, permitido de 1 a 30."),
+    't2e_kiss_smack_tip': (
+        "SMACK = KISS met checksum (CRC). auto (standaard): PoPT zendt met CRC zodra de TNC dat doet. on: PoPT "
+        "begint meteen met CRC, alleen voor TNC's die SMACK kennen. off: nooit met CRC zenden.",
+        "SMACK = KISS avec somme de contrôle (CRC). auto (par défaut) : PoPT émet avec CRC dès que le TNC le "
+        "fait. on : PoPT commence aussitôt avec CRC, seulement pour les TNC qui connaissent SMACK. off : ne "
+        "jamais émettre avec CRC.",
+        "SMACK = KISS s kontrolním součtem (CRC). auto (výchozí): PoPT vysílá s CRC, jakmile tak vysílá TNC. "
+        "on: PoPT začne s CRC hned, jen pro TNC, které umí SMACK. off: nikdy nevysílat s CRC.",
+        "SMACK = KISS z sumą kontrolną (CRC). auto (domyślnie): PoPT nadaje z CRC, gdy tylko TNC tak nadaje. "
+        "on: PoPT od razu zaczyna z CRC, tylko dla TNC obsługujących SMACK. off: nigdy nie nadawać z CRC.",
+        "SMACK = KISS com soma de verificação (CRC). auto (predefinição): o PoPT emite com CRC logo que o TNC o "
+        "faça. on: o PoPT começa logo com CRC, só para TNCs que suportam SMACK. off: nunca emitir com CRC.",
+        "SMACK = KISS con checksum (CRC). auto (predefinito): PoPT trasmette con CRC non appena lo fa il TNC. "
+        "on: PoPT inizia subito con CRC, solo per TNC che supportano SMACK. off: non trasmettere mai con CRC.",
+        "SMACK = KISS с контрольной суммой (CRC). auto (по умолчанию): PoPT передаёт с CRC, как только так "
+        "передаёт TNC. on: PoPT сразу начинает с CRC, только для TNC, знающих SMACK. off: никогда не "
+        "передавать с CRC.",
+        "SMACK = KISS з контрольною сумою (CRC). auto (типово): PoPT передає з CRC, щойно так передає TNC. "
+        "on: PoPT одразу починає з CRC, лише для TNC, що знають SMACK. off: ніколи не передавати з CRC.",
+        "SMACK = KISS con suma de comprobación (CRC). auto (por defecto): PoPT emite con CRC en cuanto el TNC "
+        "lo hace. on: PoPT empieza enseguida con CRC, solo para TNC que conocen SMACK. off: nunca emitir con CRC."),
+}
+_TR_TNC2EMU.update(_BASE_TR)
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
