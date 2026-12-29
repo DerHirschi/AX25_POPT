@@ -133,3 +133,40 @@ class TestCheck(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestStepUpHelpers(unittest.TestCase):
+    """ SECURITY>BBS-127 SOLL 3, CORE>BBS-28 """
+
+    def test_nothing_changed_or_less(self):
+        self.assertEqual(hk.deletes_more({}, {}), [])
+        self.assertEqual(hk.deletes_more({}, {'hk_bl_days': 90, 'hk_trash_days': 0, 'hk_archive_keep': 1}), [])
+        self.assertEqual(hk.deletes_more({'hk_bl_days': 10}, {'hk_bl_days': 0}), [])        # never = less
+        self.assertEqual(hk.deletes_more({}, {'hk_hold_hours': 1, 'hk_noroute_return_days': 2}), [])
+
+    def test_each_widening(self):
+        cases = [({}, {'hk_bl_days': 30}, ['hk_bl_days']),
+                 ({'hk_pn_read_days': 0}, {'hk_pn_read_days': 900}, ['hk_pn_read_days']),
+                 ({}, {'hk_trash_days': 1}, ['hk_trash_days']),
+                 ({}, {'hk_archive': False}, ['hk_archive']),
+                 ({}, {'hk_dry_run': False}, ['hk_dry_run']),
+                 ({'hk_on': False, 'hk_dry_run': False}, {'hk_on': True, 'hk_dry_run': False}, ['hk_on']),
+                 ({'hk_lifetime': False}, {}, ['hk_lifetime']),
+                 ({}, {'hk_lifetime_max': 30}, ['hk_lifetime_max']),
+                 ({}, {'hk_lifetime_min_pn': 1}, ['hk_lifetime_min_pn'])]
+        for old, new, want in cases:
+            self.assertEqual(hk.deletes_more(old, new), want, (old, new))
+
+    def test_rules(self):
+        rule = {'match': 'from', 'value': 'MD5AUT', 'days': 7}
+        self.assertEqual(hk.deletes_more({}, {'hk_rules': [rule]}), ['hk_rules'])
+        self.assertEqual(hk.deletes_more({'hk_rules': [rule]}, {'hk_rules': [dict(rule, value=' md5aut')]}), [])
+        self.assertEqual(hk.deletes_more({'hk_rules': [rule]}, {'hk_rules': [dict(rule, days=3)]}), ['hk_rules'])
+        self.assertEqual(hk.deletes_more({'hk_rules': [rule]}, {'hk_rules': [dict(rule, days=30)]}), [])
+        self.assertEqual(hk.deletes_more({'hk_rules': [rule]}, {'hk_rules': []}), [])
+
+    def test_dry_run_over(self):
+        self.assertFalse(hk.dry_run_over({}))
+        self.assertTrue(hk.dry_run_over({'hk_dry_run': False}))
+        self.assertFalse(hk.dry_run_over({'hk_dry_run': False, 'hk_on': False}))
+        self.assertFalse(hk.dry_run_over('x'))

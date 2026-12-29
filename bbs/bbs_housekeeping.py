@@ -191,3 +191,46 @@ def final_due(flag: str, since, cfg: dict, now: datetime) -> bool:
     days = cfg['hk_trash_days']
     when = _when(since)
     return str(flag) in GONE_FLAGS and bool(days) and when is not None and when + timedelta(days=days) <= now
+
+
+DAY_KEYS = ('hk_pn_read_days', 'hk_pn_unread_days', 'hk_pn_fwd_days', 'hk_bl_days', 'hk_trash_days')
+
+
+def _shorter(old: int, new: int) -> bool:
+    """ a lifetime in days that deletes more: 0 (never) -> a number, or a smaller number """
+    return bool(new) and (not old or new < old)
+
+
+def deletes_more(old_cfg, new_cfg) -> list:
+    """ SECURITY>BBS-127 SOLL 3 (CORE>BBS-28, WIDEN_RULES['bbs_hk_cfg']): the keys whose change makes the
+        housekeeping delete more - a shorter lifetime, the archive off, the dry run ended, a new rule or a rule with
+        fewer days, the LT: caps lower. Both configs go through merged() first; [] = nothing deletes more. """
+    old, new = merged(old_cfg), merged(new_cfg)
+    keys = [k for k in DAY_KEYS if _shorter(old[k], new[k])]
+    if old['hk_archive'] and not new['hk_archive']:
+        keys.append('hk_archive')
+    if old['hk_dry_run'] and not new['hk_dry_run']:
+        keys.append('hk_dry_run')
+    if not old['hk_on'] and new['hk_on'] and not new['hk_dry_run']:
+        keys.append('hk_on')
+    if not old['hk_lifetime'] and new['hk_lifetime']:
+        keys.append('hk_lifetime')
+    if new['hk_lifetime_max'] < old['hk_lifetime_max']:
+        keys.append('hk_lifetime_max')
+    if new['hk_lifetime_min_pn'] < old['hk_lifetime_min_pn']:
+        keys.append('hk_lifetime_min_pn')
+    # hk_hold_hours / hk_noroute_return_days release or send a mail, they never delete one: not listed
+    old_rules = {(r['match'], r['value'].strip().upper()): r['days'] for r in old['hk_rules']}
+    for rule in new['hk_rules']:
+        key = (rule['match'], rule['value'].strip().upper())
+        if key not in old_rules or _shorter(old_rules[key], rule['days']):
+            keys.append('hk_rules')
+            break
+    return keys
+
+
+def dry_run_over(cfg) -> bool:
+    """ CORE>BBS-28: True when the housekeeping is on and its dry run has ended (then bbs.hk_run_now deletes
+        for real and needs the step-up from the network) """
+    cfg = merged(cfg)
+    return bool(cfg['hk_on']) and not cfg['hk_dry_run']
