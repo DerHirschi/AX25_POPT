@@ -39,10 +39,11 @@ REMOTE_PAGES = {
                            {'unit_cfg', 'guestbook', 'log_cfg', 'shutdown_cfg'}),
     'prp_settings': _p('core', ('guiPRPSettings.py',),
                        {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
-                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.ui_key_set', 'prp.ui_key_remove'},
+                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.ui_key_set', 'prp.ui_key_remove',
+                        'prp.shell_end'},                   # B17: ends the running console
                        {'prp_cfg'},
                        {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
-                        'prp.shell_key_set', 'prp.shell_key_remove'},
+                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.shell_end'},
                        note='PRP-Konsole (prp.shell_*, Schlüssel und Bremse) nur am Kernrechner; RUN_COMMAND '
                             'weiter nur mit remote_system; die Schlüssel von PRP über UI (prp.ui_key_*) auch fern'),
     'stat_settings': _p('core', ('guiStationSettings.py',), {'stat.delete', 'stat.texts_save'},

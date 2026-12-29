@@ -20,6 +20,7 @@ from prp.prp_shell_const import LIMITS, PASSWORD_MIN, parse_calls, parse_pasted 
 WRAP = 900           # hint and warnings (GUI rule: the page fits 1280x720 in every language)
 RED = '#b00020'
 KEY_MSG_WRAP = 420   # the key message beside the paste row
+OWNER_MAX = 16       # B17: the call of the running console in the line and the question (a call has at most 9)
 CORE_ONLY_TEXT = "only at the core's computer"          # core/ui_port/net_admin.CORE_ONLY_TEXT
 SHELL_KEYS = ('admin_shell', 'admin_shell_calls', 'admin_shell_root_ok', 'admin_shell_transcript')
 # KOORDINATION D5 (R72): the four limits of D.2 in one row - (LIMITS key, short label, tooltip, facade argument)
@@ -70,6 +71,43 @@ def brake_text(get_str, brake) -> str:
             minutes = 1
         items.append(f'{name} ({minutes} min)')
     return get_str('prp_sh_brake').format(', '.join(items)) if items else get_str('prp_sh_brake_none')
+
+
+def session_of(state):
+    """ B17: the running console of prp.shell_state ({owner, age_s, idle_s}) or None - odd answers count as none """
+    session = (state or {}).get('session')
+    if not isinstance(session, dict) or not str(session.get('owner') or '').strip():
+        return None
+    return session
+
+
+def session_text(get_str, session) -> str:
+    """ the line beside the end button: who has the console, for how long, how long without input (minutes) """
+    if session is None:
+        return get_str('prp_sh_session_none')
+
+    def minutes(key):
+        try:
+            return max(0, int(session.get(key) or 0)) // 60
+        except (TypeError, ValueError):
+            return 0
+    return get_str('prp_sh_session').format(owner_of(session), minutes('age_s'), minutes('idle_s'))
+
+
+def session_short(get_str, session) -> str:
+    """ the short line beside the button: who and how long (the idle time is in the tip, session_text) """
+    if session is None:
+        return get_str('prp_sh_session_none')
+    try:
+        age = max(0, int(session.get('age_s') or 0)) // 60
+    except (TypeError, ValueError):
+        age = 0
+    return get_str('prp_sh_session_short').format(owner_of(session), age)
+
+
+def owner_of(session) -> str:
+    """ the peer call as shown: one line, at most OWNER_MAX characters (it comes from the core) """
+    return ' '.join(str(session.get('owner') or '').split())[:OWNER_MAX]
 
 
 def keep_console_values(proxy, cfg: dict):
@@ -156,6 +194,15 @@ class PRPShellSection(ttk.LabelFrame):
         w.grid(row=0, column=1, sticky='w')
         Tooltip(w, get_str('prp_sh_brake_tip'))
         self._inputs.append(w)
+        # B17 (prp.md D.10 'local'): the running console beside the brake - who and how long, the full line (idle
+        # time) as its tip, and the end button. The full line there was up to 79 px too wide (de +10 %), in a row
+        # of its own the dialog 18 px too high (fr, clam +10 %)
+        self.session_label = ttk.Label(brake, text='')
+        self.session_label.grid(row=0, column=2, sticky='w', padx=(16, 6))
+        self._session_tip = Tooltip(self.session_label, '')
+        self.end_button = ttk.Button(brake, text=get_str('prp_sh_session_end'), command=self.end_session)
+        self.end_button.grid(row=0, column=3, sticky='w')
+        self._tip(self.end_button, 'prp_sh_session_tip')
         self._build_keys(row=9)
         self.refresh()
 
@@ -247,6 +294,7 @@ class PRPShellSection(ttk.LabelFrame):
         except Exception as ex:
             self.state = None
             self._enable(False)
+            self._show_session(None)
             self._error(self.msg, str(ex))
             return
         self._enable(True)
@@ -260,6 +308,7 @@ class PRPShellSection(ttk.LabelFrame):
             self.limit_vars[key].set(str(known.get(key, default)))
         self._show_warnings(state)
         self.brake_label.configure(text=brake_text(self._get, state.get('brake') or []))
+        self._show_session(session_of(state))
         for a, b in state.get('pairs') or []:
             self.tree.insert('', 'end', values=(a, b))
 
@@ -306,6 +355,34 @@ class PRPShellSection(ttk.LabelFrame):
             self._say(self.msg, self._get('prp_sh_saved'))
             self.refresh()
         self._proxy.send('prp.shell_brake_lift', done)
+
+    # ------------------------------------------------------------------ B17: end the running console
+    def _show_session(self, session):
+        self.session_label.configure(text=session_short(self._get, session))
+        self._session_tip.set_text(session_text(self._get, session))
+        self.end_button.state(['!disabled'] if session is not None else ['disabled'])
+
+    def end_session(self) -> bool:
+        """ asks first and names the call (SECURITY>PRP-105 KANN 2), then prp.shell_end; the line is read again """
+        session = session_of(self.state)
+        if session is None:
+            return False
+        owner = owner_of(session)
+        if not self._ask(self._get('prp_sh_session_end'), self._get('prp_sh_session_ask').format(owner)):
+            return False
+
+        def done(ok, error, result):
+            if not ok:
+                self._error(self.msg, error)
+                return
+            if result.get('ended') is True:
+                self._say(self.msg, self._get('prp_sh_session_ended').format(
+                    owner_of(result) or owner))
+            else:
+                self._say(self.msg, self._get('prp_sh_session_gone'))
+            self.refresh()
+        self._proxy.send('prp.shell_end', done)
+        return True
 
     def check_sudo(self):
         def done(ok, error, result):
