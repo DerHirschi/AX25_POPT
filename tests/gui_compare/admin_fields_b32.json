@@ -43,7 +43,7 @@
    ".!notebook.!overviewtab.!frame3.!frame.!label8": "empty",
    ".!notebook.!overviewtab.!frame3.!frame.!label9": "empty",
    ".!notebook.!overviewtab.!frame3.!frame2.!label": "empty",
-   ".!notebook.!overviewtab.!frame3.!frame2.!notebook.!frame2.!sortabletree.!treeview": "empty"
+   ".!notebook.!overviewtab.!frame3.!frame2.recent_lists.!frame2.!sortabletree.!treeview": "empty"
   },
   "menu:user_db": {
    ".!frame.!frame.!frame.!frame2.!treeview": "empty",
@@ -314,7 +314,7 @@
    ".!notebook.!overviewtab.!frame3.!frame.!label8": "empty",
    ".!notebook.!overviewtab.!frame3.!frame.!label9": "empty",
    ".!notebook.!overviewtab.!frame3.!frame2.!label": "empty",
-   ".!notebook.!overviewtab.!frame3.!frame2.!notebook.!frame2.!sortabletree.!treeview": "empty"
+   ".!notebook.!overviewtab.!frame3.!frame2.recent_lists.!frame2.!sortabletree.!treeview": "empty"
   },
   "menu:user_db": {
    ".!frame.!frame.!frame.!frame2.!treeview": "empty",
