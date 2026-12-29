@@ -103,8 +103,9 @@ class TestOverTheListener(Base):
 
     def test_listed_by_the_core(self):
         orig = api.GuiApi._caps_of
-        with mock.patch.object(api.GuiApi, '_caps_of', staticmethod(
-                lambda: dict(orig(), slow_queries=['zzslow.q', 7]))):
+        # PRIO 168 core (29ea5fe3b): _caps_of is a method of the listener with the login's owner
+        with mock.patch.object(api.GuiApi, '_caps_of',
+                               lambda self, owner=None: dict(orig(self, owner), slow_queries=['zzslow.q', 7])):
             c, _events, _ = self.logged_in()
         self.assertTrue(c._slow_listed)
         self.assertEqual(c.slow_names, frozenset({'zzslow.q'}))         # only names (7 dropped)
