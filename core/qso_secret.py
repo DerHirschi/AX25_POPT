@@ -37,6 +37,7 @@ MASK = b'***'
 ARM_S = 120.0           # as long as a CLI waits for the answer (MAILPW_WAIT_S, TELPW)
 _ATTR = '_qso_secret_until'
 _MID = '_qso_secret_mid_line'
+_LINES = '_qso_secret_lines'    # the armed lines still to mask (arm lines=)
 _TX = '_qso_secret_tx_until'
 _BLANK = (13, 10, 0)
 _SPACE = (32, 9)
@@ -105,9 +106,12 @@ def _segments(data: bytes):
         yield data[start:mid], data[mid:i]
 
 
-def arm(conn, seconds: float = ARM_S, clock=time.monotonic) -> bool:
-    """ the next RX line of conn is a password: masked in the QSO. False when conn cannot be armed """
+def arm(conn, seconds: float = ARM_S, clock=time.monotonic, lines: int = 1) -> bool:
+    """ the next RX line of conn is a password: masked in the QSO. lines: so many lines (a dialog that asks the
+    secret twice: both answers typed ahead in one frame); a line after them is shown (KOORDINATION>CORE-212: the
+    command after a login answer). False when conn cannot be armed """
     try:
+        setattr(conn, _LINES, max(1, int(lines)))
         setattr(conn, _ATTR, clock() + max(0.0, float(seconds)))
         return True
     except Exception as ex:     # noqa: BLE001  a connection without attributes: the line is not masked, logged
@@ -138,9 +142,9 @@ def _legs(conn):
         conn = getattr(getattr(conn, '_wire', None), 'LINK_Connection', None)
 
 
-def arm_line(conn, seconds: float = ARM_S) -> int:
+def arm_line(conn, seconds: float = ARM_S, lines: int = 1) -> int:
     """ arm() for conn and its legs back to the user (_legs). Returns the number armed """
-    return sum(bool(arm(leg, seconds)) for leg in _legs(conn))
+    return sum(bool(arm(leg, seconds, lines=lines)) for leg in _legs(conn))
 
 
 def disarm_line(conn):
@@ -201,8 +205,9 @@ def peek(conn, data, clock=time.monotonic):
 def mask(conn, data, clock=time.monotonic, keep: bool = False):
     """ data (RX bytes) as the QSO shows them, line ends kept.
     Armed conn: line ends and NUL before the first byte of the line pass and keep it armed (the rest of the
-    command's CRLF, a client sending CR and LF apart); from the first other byte on, every line of the frame is
-    MASK (type-ahead, SECURITY>CORE-152); the frame ends inside a line - armed for its rest, else no longer armed.
+    command's CRLF, a client sending CR and LF apart); from the first other byte on, the armed number of lines
+    (arm lines=, default 1) is MASK, also typed ahead in one frame (SECURITY>CORE-152); a line after them is
+    shown as not armed (KOORDINATION>CORE-212). The frame ends inside an armed line - armed for its rest.
     Not armed: a line that starts with a registered command shows the command words and MASK; ends the frame
     inside it, the rest of that line in the next frames is MASK too. Anything else, not bytes: unchanged.
     keep: change nothing at conn (peek) """
@@ -217,6 +222,8 @@ def mask(conn, data, clock=time.monotonic, keep: bool = False):
     line = getattr(conn, _MID, None)         # None: at a line start, 'plain' / 'secret': inside a line
     if not armed_now and not _COMMANDS and line is None:
         return data
+    was_armed = armed_now
+    left = _lines_left(conn) if armed_now else 0
     data = bytes(data)
     out = bytearray()
     masked = False
@@ -226,6 +233,9 @@ def mask(conn, data, clock=time.monotonic, keep: bool = False):
                 out += MASK
                 masked = True
                 state = 'secret'
+                if armed_now and ends:
+                    left -= 1
+                    armed_now = left > 0
             elif line is None and secret_from(content) is not None:
                 pos = secret_from(content)
                 out += content[:pos] + MASK
@@ -239,10 +249,24 @@ def mask(conn, data, clock=time.monotonic, keep: bool = False):
         if ends:
             line = None
     if not keep:
-        if armed_now and masked and line is None:
+        if was_armed and not armed_now:
             disarm(conn)
+        elif was_armed and left != _lines_left(conn):
+            _set_lines(conn, left)
         _set_line(conn, line if not armed_now else None)
     return bytes(out) if masked else data
+
+
+def _lines_left(conn) -> int:
+    left = getattr(conn, _LINES, 1)
+    return left if isinstance(left, int) and left > 0 else 1
+
+
+def _set_lines(conn, left):
+    try:
+        setattr(conn, _LINES, left)
+    except Exception:           # noqa: BLE001  armed without the count: one line
+        pass
 
 
 def _set_line(conn, line):

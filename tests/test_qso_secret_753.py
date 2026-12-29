@@ -56,13 +56,28 @@ class Mask(unittest.TestCase):
             self.assertEqual(self.mask(lead + PW + b'\r'), lead + b'***\r', lead)
 
     def test_type_ahead_in_one_frame(self):
-        """ SECURITY>CORE-152 KANN: two lines in one frame (old and new password) - both masked """
-        qso_secret.arm(self.conn, clock=self.clock)
+        """ SECURITY>CORE-152 KANN: a dialog asking twice arms two lines - both typed ahead in one frame masked """
+        qso_secret.arm(self.conn, clock=self.clock, lines=2)
         self.assertEqual(self.mask(b'alt-beispiel\rneu-beispiel\r'), b'***\r***\r')
         self.assertFalse(qso_secret.armed(self.conn, clock=self.clock))
-        qso_secret.arm(self.conn, clock=self.clock)
+        qso_secret.arm(self.conn, clock=self.clock, lines=2)
         self.assertEqual(self.mask(b'alt\r\nneu'), b'***\r\n***')
         self.assertTrue(qso_secret.armed(self.conn, clock=self.clock))      # the second line goes on
+        self.assertEqual(self.mask(b'-beispiel\rLB\r'), b'***\rLB\r')
+
+    def test_line_after_the_armed_ones_shown(self):
+        """ KOORDINATION>CORE-212: the command after a login answer is no password """
+        qso_secret.arm(self.conn, clock=self.clock)
+        self.assertEqual(self.mask(b'ab12cd\rLB\r'), b'***\rLB\r')
+        self.assertFalse(qso_secret.armed(self.conn, clock=self.clock))
+        qso_secret.arm(self.conn, clock=self.clock)
+        self.assertEqual(self.mask(b'\nab'), b'\n***')                    # across frames: one line
+        self.assertEqual(self.mask(b'12\rdir\r'), b'***\rdir\r')
+        qso_secret.arm(self.conn, clock=self.clock, lines=2)
+        self.assertEqual(self.mask(b'eins\r'), b'***\r')
+        self.assertTrue(qso_secret.armed(self.conn, clock=self.clock))
+        self.assertEqual(self.mask(b'zwei\rLB\r'), b'***\rLB\r')
+        self.assertFalse(qso_secret.armed(self.conn, clock=self.clock))
 
     def test_expires_and_disarm(self):
         qso_secret.arm(self.conn, seconds=5, clock=self.clock)

@@ -1808,11 +1808,12 @@ class BoxCLI(DefaultCLI):
         if self._mail_mgr() is None:
             return self._getTabStr_CLI('box_mailsrv_none')
         self._mailpw_pending = (call, None, time.time() + self.MAILPW_WAIT_S)
-        self._arm_secret_line()
+        self._arm_secret_line(lines=2)          # both answers may come typed ahead in one frame
         return self._getTabStr_CLI('box_mailpw_ask').format(call=call)
 
-    def _arm_secret_line(self):
-        """ SECURITY-753: the next RX line of this connection is a password - '***' in the QSO (core/qso_secret) """
+    def _arm_secret_line(self, lines: int = 1):
+        """ SECURITY-753: the next RX line(s) of this connection are a password - '***' in the QSO
+        (core/qso_secret); a line after them is shown (the command after a login answer, KOORDINATION>CORE-212) """
         conns = [self._connection]
         try:
             origin = self._origin_conn()          # via a node: the user's own leg shows the line too
@@ -1821,7 +1822,7 @@ class BoxCLI(DefaultCLI):
         if origin is not None and origin is not self._connection:
             conns.append(origin)
         for conn in conns:
-            qso_secret.arm(conn, self.MAILPW_WAIT_S)
+            qso_secret.arm(conn, self.MAILPW_WAIT_S, lines=lines)
 
     def _mailpw_answer(self, raw) -> str:
         call, first, deadline = self._mailpw_pending
@@ -2367,7 +2368,7 @@ class BoxCLI(DefaultCLI):
                                        f"(no proven call on this way)")
             return self._getTabStr_CLI('bbs_alter_pw_first_way')
         self._alterpw_pending = (None, time.time() + self.MAILPW_WAIT_S)
-        self._arm_secret_line()
+        self._arm_secret_line(lines=2)          # both answers may come typed ahead in one frame
         return self._getTabStr_CLI('bbs_alter_pw_ask').format(lp.USER_PW_MAX)
 
     def _alterpw_answer(self, raw) -> str:
