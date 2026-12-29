@@ -298,6 +298,57 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
 - Rule **B12 "dead way"**: a partner's report shows no stored path to a target in 30 days (no row, or `age_d` > 30) and `state=0` on its link to it, while we send that target via the partner → suggestion to check.
 - Suggestions go into `suggestions` of `fwd_route_data` as today (kind `reported`), with the reporter named.
 
+#### 3.5.1 Reported data in the whole network picture [Nutzer 29.12.] (KOORDINATION>BBS-246)
+
+Received NETX data (`routes`, `links`) and the data of POPTST status reports go into the **whole** network picture:
+the network graph (explicitly), the route audit, the NET/ROM window and the BBS window. They complete the picture of
+the network; they never replace an own observation.
+
+- **Marked:**
+  - Every reported node and edge carries "reported by `<box>`, as of `<date>`" (the `gen` of the run or the
+    `period` of the report).
+  - It has its own style/colour in the graph and is switchable (`netgraph` layer switch `rep`, default on for
+    the picture, off for routing).
+  - It shows "signed" or "unsigned (stated by the station)" (6.2).
+- **Never mixed:**
+  - A reported edge is a separate fact next to the own one (certainty `reported`, `NETZ_LAGEBILD.md` 3.4). It never
+    raises the certainty of an own edge, and it never goes into the own NET/ROM or forward tables (only into the
+    suggestions of 3.5 and the steps of 3.6).
+  - Where an own observation of the same edge exists, it wins in the display (the reported one only in the
+    tooltip).
+- **Expiry:**
+  - Reported nodes and edges drop out of the picture after `netrep_show_days` (1–365, default 45; the store limits
+    of 3.4 stay).
+  - A newer run of the same sender and kind replaces the older one; a delta (3.2.1) updates its base.
+- **Limits as in parse_block:**
+  - Calls, H addresses and regions only, in the value pattern of 2.2.
+  - Never an IP address or host name: the medium `I` is shown as "IP link" without an address.
+  - Rows over the limits of 5.1 never reach the picture.
+- **Jump:** from a route audit row (way, suggestion B11/B12) to the network graph with the edge selected (audit
+  96/F5). The graph owner builds it; the facade gives the edge key.
+- **Split:**
+  - DEV-BBS gives the data: the store of reported network data (`core/netrep/`, 3.4) and a read facade.
+  - DEV-Core, as owner of the network graph, builds the display in graph, route audit and NET/ROM window. DEV-GUI
+    builds the BBS window.
+  - The facade is agreed with DEV-Core before the build.
+- **Facade (draft, to agree with DEV-Core and DEV-Security):** query `netrep.graph` (admin, as `netrep.list`),
+  arguments `since` (epoch, optional) and `page`. It answers:
+  - `nodes`: each with `call`, `kind` (`B`/`N`/`D`/`R` region), `by`, `asof`, `signed`;
+  - `edges`: each with `a`, `b`, `layer` (`fwd`/`netrom`), `hops`, `state`, `medium` (`R`/`I`/''), `ok_pct`,
+    `by`, `asof`, `signed`, `key`;
+  - `next_page`.
+
+  Each answer is below 256 KiB. For a network client, address-like values of other stations are `***` (as
+  `netrep.*`). It only reads; nothing writes reported data except the NETX intake and the report reader.
+- **Tests:**
+  - a reported edge never changes an own edge or table;
+  - own beats reported in the display data;
+  - expiry;
+  - signed/unsigned flag;
+  - IP never in the answer;
+  - paging under 256 KiB;
+  - the jump key is stable for the same edge.
+
 ### 3.6 Automatic mode (PRIO 129 d)
 
 Stages, switch `route_auto` in the BBS window, default **0** **[N6]**. All three stages are part of the release (user, N6); switching to a higher stage asks first (stage 2 with the warning of the remote switches and step-up, 6.4):
