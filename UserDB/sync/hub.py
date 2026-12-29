@@ -2,6 +2,7 @@
 file and the cursor file. The transport (PRP OPT 29, DEV-PRP) and the facade (UserDB/userdb_sync_ui_port.py) both
 reach it through get_hub(core). Tk-free."""
 import threading
+from cfg.logger_config import logger
 
 _HOLD = {}
 _LOCK = threading.Lock()
@@ -55,8 +56,24 @@ def get_hub(core=None):
                 from UserDB.UserDBmain import get_user_db
                 db = get_user_db()
             hub = SyncHub(db, SyncPartners(), SyncState(), own_calls=_own_calls)
+            hub.g_source = _HOLD.get('g_source')
             _HOLD['hub'] = hub
     return hub
+
+
+def wire_g(core):
+    """ PRIO 122 S3a: the core start hands itself over - field G (UserDB/sync/infra) needs its MH, NET/ROM table
+        and connect history. Never raises; not wired = no G. """
+    try:
+        from UserDB.sync import infra
+        source = infra.g_source(core)
+        with _LOCK:
+            _HOLD['g_source'] = source
+            hub = _HOLD.get('hub')
+            if hub is not None:
+                hub.g_source = source
+    except Exception as ex:     # noqa: BLE001 - G stays off, the core goes on
+        logger.error(f"User-DB sync: G not wired ({type(ex).__name__})")
 
 
 def reset():

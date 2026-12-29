@@ -182,7 +182,7 @@ def _user_logins(core, not_users: Iterable[str]):
         forward and links) """
     skip = {_base(c) for c in not_users}
     out = set()
-    for ent in list(core.get_MH().get_conn_hist() or ()):
+    for ent in list(core.get_mh().get_conn_hist() or ()):
         if ent.get('conn_incoming') and _base(ent.get('from_call')) not in skip:
             out.add(_norm(ent.get('from_call')))
     return out
@@ -198,7 +198,7 @@ def _own_calls():
 
 def mh_days(core) -> dict:
     """ {call: 'YYMMDD'} last heard on radio ports (not AXIP / Telnet) """
-    mh = core.get_MH()
+    mh = core.get_mh()
     radio = set()
     for port_id, port in dict(core.get_all_ports() or {}).items():
         if str(getattr(port, 'port_kind', '') or '').upper() not in ('AXIP', 'TELNET'):

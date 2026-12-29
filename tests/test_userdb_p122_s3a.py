@@ -63,7 +63,7 @@ class RuleI(unittest.TestCase):
 def _core(conn_hist, peers=(), mh=None, ports=None, enabled=True):
     engine = SimpleNamespace(enabled=enabled, db=SimpleNamespace(peers=[SimpleNamespace(call=c) for c in peers]))
     mh_obj = SimpleNamespace(get_conn_hist=lambda: conn_hist, _MH_db=mh or {})
-    return SimpleNamespace(get_routing_engine=lambda: engine, get_MH=lambda: mh_obj,
+    return SimpleNamespace(get_routing_engine=lambda: engine, get_mh=lambda: mh_obj,
                            get_all_ports=lambda: ports or {})
 
 
@@ -98,7 +98,7 @@ class Collect(unittest.TestCase):
     def test_user_logins_lost_no_g_even_for_a_path_digi(self):
         """ MUSS 1 test of SECURITY>USERDB-56 """
         core = _core([])
-        core.get_MH = mock.Mock(side_effect=OSError('db'))
+        core.get_mh = mock.Mock(side_effect=OSError('db'))
         with self.assertLogs('', 'WARNING'):
             src = infra.collect_sources(core, self.db)
         self.assertFalse(src.excluded_ok)
@@ -207,6 +207,43 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         with open(s.path, 'w') as f:
             f.write('{"v":1,"partners":{"MD2BBS":{"cursor":1,"g_sent":{"MD3X":"bad","MD3Y":"261228","x y":"261228"}}}}')
         self.assertEqual(SyncState(s.path).g_sent('MD2BBS'), {'MD3Y': '261228'})
+
+
+
+class Wire(unittest.TestCase):
+    def setUp(self):
+        from UserDB.sync import hub
+        hub.reset()
+        self.addCleanup(hub.reset)
+
+    def test_wired_before_and_after_the_hub(self):
+        from UserDB.sync import hub
+        core = SimpleNamespace()
+        hub.wire_g(core)
+        h = hub.get_hub(SimpleNamespace(get_userDB=lambda: SimpleNamespace()))
+        self.assertTrue(callable(h.g_source), 'hub made after the start: wired')
+        h.g_source = None
+        hub.wire_g(core)
+        self.assertTrue(callable(h.g_source), 'hub made before: wired too')
+
+    def test_not_wired_no_g(self):
+        from UserDB.sync import hub
+        self.assertIsNone(hub.get_hub(SimpleNamespace(get_userDB=lambda: SimpleNamespace())).g_source)
+
+    def test_core_accessors_are_methods(self):
+        """ the fake core of Collect must match PoPTCore: get_MH is a property there (R41), get_mh() the method """
+        import ast
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'core', 'popt_core.py')
+        with open(path, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'PoPTCore')
+        plain = {n.name for n in cls.body if isinstance(n, ast.FunctionDef) and not n.decorator_list}
+        self.assertLessEqual({'get_mh', 'get_routing_engine', 'get_all_ports'}, plain)
+
+    def test_core_start_wires(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'core', 'popt_core.py')
+        with open(path, encoding='utf-8') as f:
+            self.assertIn('wire_g(self)', f.read())
 
 
 if __name__ == '__main__':
