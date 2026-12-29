@@ -8,7 +8,7 @@ counts and the first few calls of a mismatch.
 
 Checked with today's code, each block well under 5 min:
   heads     every stored mail goes through the receive parser (parse_rx_mail): no exception, no ERROR line;
-            the R: way read today is the stored one (the known differences of older versions are counted apart);
+            the R: way read today is the stored one, a title extra line before the R: lines too (F1);
             the sender's box (WP: what the user DB learns) is the stored one wherever one was stored
   ways      the way table learnt from all R: lines (with the own box filter of the forward session) is the
             table the box has, but for the double stamps older versions counted twice (fixed in R79, R7)
@@ -36,8 +36,8 @@ FILES = ('md2bbs_alt.json', 'md2bbs_neu.json')
 OWN_CALL = 'MD0AAA'             # the box itself: its pms_cfg 'user' (no way to it in its own table)
 TABLES = ('pms_in_msg', 'pms_out_msg', 'pms_fwd_q', 'fwdPaths', 'fwdNodes')
 KEYS = {'pms_in_msg': 'MSGID', 'pms_out_msg': 'MID', 'pms_fwd_q': 'FWDID'}
-# ways the box did not learn although its mails hold them - asked at the coordination (BBS>KOORDINATION, R80):
-# two mails straight from this box on 28.12. 00:15 / 00:16 (flags DL / S-)
+# ways the box did not learn although its mails hold them (KOORDINATION>BBS-231 F2): two mails of 28.12.
+# 00:15 / 00:16 came over the passive forward (heard, not received) - passive mails create no routes (3.6)
 KNOWN_NOT_LEARNT = {('MD6AAF', 'MD6AAF', 1)}
 _CACHE = {}
 
@@ -139,7 +139,7 @@ class Heads(unittest.TestCase):
                     have = calls(got.get('path') or [])
                     lines = blob(row['header']).split(b'\n')
                     second = len(lines) > 2 and not lines[1].startswith(b'R:') and lines[2].startswith(b'R:')
-                    if row['from_bbs'] and got.get('sender_bbs') != row['from_bbs'] and not second:
+                    if row['from_bbs'] and got.get('sender_bbs') != row['from_bbs']:
                         other.append((row['BID'], 'sender_bbs (WP)', bool(got.get('sender_bbs'))))
                     if have == want:
                         continue
@@ -147,12 +147,12 @@ class Heads(unittest.TestCase):
                         own += 1        # a copy / forward the box made itself: its stamp on top, the old R: lines
                         continue        # stay in the head, the stored way is the new mail's (KOORDINATION, R80)
                     if second:
-                        older += 1      # a second title line before the R: lines, stored by older versions
+                        older += 1      # PRIO 177 F1: a title extra line before the R: lines lost the way
                         continue
                     other.append((row['BID'], want[:3], have[:3]))
                 self.assertEqual(errors.lines, [], f'{name}: ERROR lines while parsing')
                 self.assertEqual(other, [], f'{name}: {len(other)} of {count} ways differ')
-                self.assertLess(older, 20, f'{name}: heads with a second title line')
+                self.assertEqual(older, 0, f'{name}: heads with a title extra line lost their way (F1)')
 
 
 @unittest.skipUnless(folder(), f'{ENV} names no folder with {" / ".join(FILES)}')
