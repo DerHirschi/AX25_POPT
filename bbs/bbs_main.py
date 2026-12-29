@@ -1566,7 +1566,8 @@ class BBS:
         from cfg.constant import CFG_data_path
         report = bbs_hk_step.night(self._db, self._pms_cfg.get('bbs_hk_cfg', {}), CFG_data_path,
                                    str(self._pms_cfg.get('user', '')), now, should_stop, pace,
-                                   fwd_busy=lambda: bool(self._fwd_connections), notify=self.send_sysop_msg)
+                                   fwd_busy=lambda: bool(self._fwd_connections), notify=self.send_sysop_msg,
+                                   hold=self.get_hold())
         if not report.get('off'):
             BBS_LOG.info(self._logTag + bbs_hk_step.result_line(report))
         return report

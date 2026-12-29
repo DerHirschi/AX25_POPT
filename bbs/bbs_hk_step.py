@@ -81,7 +81,8 @@ def result_line(report: dict) -> str:
     mode = 'dry run' if report.get('dry_run') else 'run'
     text = (f"BBS housekeeping {mode}: {report.get('expired', 0)} expired, {report.get('final', 0)} final, "
             f"{report.get('archived', 0)} archived, {report.get('purged', 0)} deleted, "
-            f"{report.get('seen', 0)} clocks started, {report.get('portions', 0)} portions")
+            f"{report.get('seen', 0)} clocks started, {report.get('released', 0)} released, "
+            f"{report.get('portions', 0)} portions")
     if report.get('kept_no_archive'):
         text += f", {report['kept_no_archive']} kept (no archive)"
     if report.get('error'):
@@ -89,6 +90,24 @@ def result_line(report: dict) -> str:
     elif not report.get('done'):
         text += ', rest next night'
     return text
+
+
+NEVER_RELEASE = ('no_crc',)          # bbs_hold: a mail without CRC never goes on by itself (R37)
+
+
+def holdtime(hold, cfg: dict, now: datetime, real: bool) -> int:
+    """ HOLDTIME (spec 3, hk_hold_hours, 0 = off): held mails older than n hours are released ('H' -> '$', the
+        next forward run routes them) by 'system' via HOLDTIME, in the hold log. -> how many (would be) released """
+    hours = cfg.get('hk_hold_hours') or 0
+    if not hours or hold is None:
+        return 0
+    from bbs.bbs_hold import ACT_RELEASE, VIA_HOLDTIME
+    limit = now.timestamp() - hours * 3600
+    due = [r['bid'] for r in hold.list(1000) if r.get('bid') and r.get('reason') not in NEVER_RELEASE
+           and r.get('rx_ts') and float(r['rx_ts']) <= limit]
+    if not real or not due:
+        return len(due)
+    return len(hold.apply(due, ACT_RELEASE, 'system', VIA_HOLDTIME) or ())
 
 
 def _wait_fwd(fwd_busy, should_stop, sleep) -> bool:
@@ -103,7 +122,7 @@ def _wait_fwd(fwd_busy, should_stop, sleep) -> bool:
 
 
 def night(db, cfg, data_path: str, own_call: str, now: datetime = None, should_stop=None, pace=None,
-          fwd_busy=lambda: False, notify=None, sleep=time.sleep) -> dict:
+          fwd_busy=lambda: False, notify=None, sleep=time.sleep, hold=None) -> dict:
     """ one night step -> report (bbs_hk_run.run's, plus skipped). notify(topic, text): the sysop PN. """
     cfg = hk.merged(cfg)
     now = now or datetime.now()
@@ -114,9 +133,14 @@ def night(db, cfg, data_path: str, own_call: str, now: datetime = None, should_s
     folder = bbs_dir(data_path)
     archive_dir = os.path.join(folder, 'archive') if folder else ''
     report = bbs_hk_run.run(db, cfg, now, is_local_of(own_call), archive_dir, should_stop, pace)
+    try:
+        report['released'] = holdtime(hold, cfg, now, not cfg['hk_dry_run'])
+    except Exception as ex:                     # the DB rolled back; the run itself counts
+        report['released'] = 0
+        report['error'] = report.get('error') or type(ex).__name__
     state = load_state(folder) if folder else {}
     state.update(last_run=now.strftime('%Y-%m-%d %H:%M:%S'), dry_run=report['dry_run'],
-                 last_result={k: report.get(k) for k in bbs_hk_run.STAGES + ('portions', 'done', 'error')})
+                 last_result={k: report.get(k) for k in bbs_hk_run.STAGES + ('released', 'portions', 'done', 'error')})
     if notify is not None:
         numbers = [report.get(k, 0) for k in ('expired', 'final', 'seen')]
         stamp = now.timestamp()

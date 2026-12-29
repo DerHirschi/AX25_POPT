@@ -98,3 +98,42 @@ class TestNight(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FakeHold:
+    def __init__(self, rows):
+        self.rows, self.applied = rows, []
+
+    def list(self, limit=200):
+        return list(self.rows)
+
+    def apply(self, bids, action, by_call, via):
+        self.applied.append((list(bids), action, by_call, via))
+        return list(bids)
+
+
+class TestHoldtime(unittest.TestCase):
+    T = NOW.timestamp()
+
+    def rows(self):
+        return [dict(bid='A1MD1BBS', reason='rule', rx_ts=self.T - 7 * 3600),
+                dict(bid='A2MD1BBS', reason='passive_pn', rx_ts=self.T - 3600),
+                dict(bid='A3MD1BBS', reason='no_crc', rx_ts=self.T - 99 * 3600)]
+
+    def test_off_dry_real(self):
+        hold = FakeHold(self.rows())
+        self.assertEqual(step.holdtime(hold, {'hk_hold_hours': 0}, NOW, True), 0)
+        self.assertEqual(step.holdtime(hold, {'hk_hold_hours': 6}, NOW, False), 1)
+        self.assertEqual(hold.applied, [])
+        self.assertEqual(step.holdtime(hold, {'hk_hold_hours': 6}, NOW, True), 1)
+        self.assertEqual(hold.applied, [(['A1MD1BBS'], 'release', 'system', 'HOLDTIME')])
+
+    def test_in_the_night(self):
+        base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, base, True)
+        os.mkdir(os.path.join(base, 'data'))
+        hold = FakeHold(self.rows())
+        rep = step.night(FakeDB([]), {'hk_dry_run': False, 'hk_hold_hours': 1}, os.path.join(base, 'data'), 'MD2BBS',
+                         NOW, sleep=lambda s: None, hold=hold)
+        self.assertEqual(rep['released'], 2)
+        self.assertIn('2 released', step.result_line(rep))
