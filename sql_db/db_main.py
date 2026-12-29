@@ -1,4 +1,6 @@
+import collections
 import logging
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -40,6 +42,17 @@ from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, S
 DEFAULT_MYSQL_PORT = 3306
 SQLITE_DB_FILE = sqlite_db_file()          # keeps its name; 'name' of the database settings is the MySQL one
 FWD_ID_MAX = 20                            # pms_fwd_q.FWDID VARCHAR(20)
+WX_PENDING_MAX = 20000                     # PRIO 164 S3b: WX rows kept for the StatBatch at most (oldest go)
+_WX_QUEUE_LOCK = threading.Lock()
+
+
+def _stat_batch_holding() -> bool:
+    """ PRIO 164 S3b: the StatBatch runs (core/stat_batch; late, sql_db needs no core module otherwise) """
+    try:
+        from core.stat_batch import holding
+        return holding()
+    except Exception:       # noqa: BLE001 - written at once as before
+        return False
 FWD_CALL_MAX = 10                          # pms_fwd_q.fwd_bbs_call VARCHAR(10)
 FWD_MOVE_FLAGS = ('F',)                    # bbs_fwd_q_move: waiting in the table
 FWD_MOVE_FLAGS_RESERVED = ('F', '$')       # ... with reserved=True: also loaded into the BBS queue (BBS>DB-18)
@@ -174,6 +187,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
                    IndexBuildMixin, MysqlMaintMixin, CheckpointMixin, PeerParamsDBMixin, BbsSearchDBMixin,
                    BbsMarkDBMixin, BbsPop3DBMixin, BbsNntpDBMixin, BbsRerouteDBMixin):
+    _wx_pending = None          # PRIO 164 S3b: deque of (query, data) while the StatBatch holds (_wx_queue)
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -1902,9 +1916,44 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             str(now)[:19],
             str(data_struc.get('comment', ''))[:200],
         )
+        if _stat_batch_holding():
+            # PRIO 164 S3b: kept until the StatBatch's block (aprsWX_flush_pending); rx_time is taken now
+            self._wx_queue().append((query, query_data))
+            return True
         return self._commit_query_bin(query, query_data)
 
+    def _wx_queue(self):
+        pend = self._wx_pending
+        if pend is None:
+            with _WX_QUEUE_LOCK:
+                if self._wx_pending is None:
+                    self._wx_pending = collections.deque(maxlen=WX_PENDING_MAX)
+                pend = self._wx_pending
+        return pend
+
+    def aprsWX_flush_pending(self) -> int:
+        """ PRIO 164 S3b: the WX rows kept while the StatBatch holds, in one transaction (inside the batch's own
+        block it joins it); every WX read and delete calls it first, so a reader (WX window, CLI, statistics) sees
+        them at once. Rows written; nothing to do: 0 without touching the database """
+        pend = self._wx_pending
+        if not pend:
+            return 0
+        written = 0
+        with self.transaction():
+            while True:
+                try:
+                    query, data = pend.popleft()
+                except IndexError:
+                    break
+                try:
+                    self._commit_query_bin(query, data)
+                    written += 1
+                except Exception as ex:     # noqa: BLE001 - one bad row (logged by the layer) never stops the rest
+                    log_throttled(logger, logging.ERROR, 'aprs_wx_pending', f'APRS-WX: row not written: {ex!r}')
+        return written
+
     def aprsWX_get_data_f_wxTree(self, last_rx_days=0):
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
         if not ids:
             return []
@@ -1935,6 +1984,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
 
     def aprsWX_get_data_f_call(self, call: str):
         """ WX Plot"""
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         if not call:
             return []
         query = ("SELECT "
@@ -1963,6 +2013,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         return ret
 
     def aprsWX_get_data_f_CLItree(self, last_rx_days=3):
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
         if not ids:
             return []
@@ -2012,6 +2063,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         return ids
 
     def aprsWX_delete_data(self):
+        self.aprsWX_flush_pending()           # PRIO 164 S3b: kept rows first
         if self.MYSQL:
             self._commit_query("TRUNCATE TABLE APRSwx;")
         else:

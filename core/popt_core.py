@@ -831,6 +831,12 @@ class PoPTCore(object):
             raise SQLConnectionError
 
     def _close_DB(self):
+        flush = getattr(self._db, 'aprsWX_flush_pending', None)
+        if callable(flush):
+            try:
+                flush()                 # PRIO 164 S3b: WX rows a slow last StatBatch block left behind
+            except Exception as ex:     # noqa: BLE001 - the database closes anyway
+                logger.error(f'PH: APRS-WX rows not written at the end: {ex!r}')
         self._db.close_db()
 
     #######################################################################
@@ -887,10 +893,16 @@ class PoPTCore(object):
             if port_stat is not None:
                 sources.append(('port_stat', port_stat.batch_flush, False))
             sources.append(('peer_params', lambda: batch_drain(self.get_peer_params), False))
+            sources.append(('aprs_wx', self._stat_batch_wx, False))        # S3b
             return start(self.get_database, sources)
         except Exception as ex:     # noqa: BLE001 - never stops the core start
             logger.error(f'PH: StatBatch not started, statistics minute by minute: {ex!r}')
             return None
+
+    def _stat_batch_wx(self) -> int:
+        """ PRIO 164 S3b: the StatBatch's source for the APRS-WX rows kept by the database """
+        flush = getattr(self.get_database(), 'aprsWX_flush_pending', None)
+        return flush() if callable(flush) else 0
 
     def _start_peer_params(self):
         """ UserDB/peer_params.start_peer_params; None on error, never stops the core start """

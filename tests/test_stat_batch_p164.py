@@ -252,7 +252,7 @@ class CoreWiring(unittest.TestCase):
             self.assertEqual(core._start_stat_batch(), 'b')
         sources = start.call_args[0][1]
         self.assertEqual([(n, own) for n, _f, own in sources],
-                         [('conn_hist', True), ('port_stat', False), ('peer_params', False)])
+                         [('conn_hist', True), ('port_stat', False), ('peer_params', False), ('aprs_wx', False)])
 
     def test_the_core_start_never_stops_on_it(self):
         from core.popt_core import PoPTCore

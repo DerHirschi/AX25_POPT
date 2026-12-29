@@ -61,11 +61,18 @@ class AprsWxDBMixin:
             return ''
         return f" FORCE INDEX ({WX_TIME_INDEX})" if self.MYSQL else f" INDEXED BY {WX_TIME_INDEX}"
 
+    def _wx_kept_first(self):
+        """ PRIO 164 S3b: the WX rows kept for the StatBatch go in before a read or delete (SQL_Database) """
+        flush = getattr(self, 'aprsWX_flush_pending', None)
+        if flush is not None:
+            flush()
+
     def aprsWX_get_series(self, call: str, since, until=None, limit=WX_SERIES_DEFAULT_LIMIT) -> list:
         """
         Measurements of one station with since <= rx_time [< until], oldest first, columns WX_SERIES_COLS.
         More rows than limit: the newest limit rows of the period. [] if the DB is off.
         """
+        self._wx_kept_first()
         if not call:
             return []
         try:
@@ -84,6 +91,7 @@ class AprsWxDBMixin:
 
     def aprsWX_get_stations(self, since) -> list:
         """ The newest row of every station heard since since, columns WX_STATION_COLS, by call. """
+        self._wx_kept_first()
         query = (f"SELECT {', '.join('w.' + c.strip() for c in WX_STATION_COLS.split(','))} FROM APRSwx w "
                  f"JOIN (SELECT MAX(ID) AS last_id FROM APRSwx{self._wx_time_index_hint()} WHERE rx_time >= %s "
                  f"GROUP BY from_call) last "
@@ -92,6 +100,7 @@ class AprsWxDBMixin:
 
     def aprsWX_delete_call(self, call: str) -> int:
         """ Deletes all rows of one station. Returns the number deleted (0 if the DB is off). """
+        self._wx_kept_first()
         if not call:
             return 0
         with self.transaction():
@@ -108,6 +117,7 @@ class AprsWxDBMixin:
         window without an old row (rx_time grows with the ID) or when should_stop() is true.
         Returns the number deleted; 0 if before is None or the DB is off.
         """
+        self._wx_kept_first()
         if before is None:
             return 0
         before, batch, last_id, total = wx_time(before), max(1, int(batch)), -1, 0
