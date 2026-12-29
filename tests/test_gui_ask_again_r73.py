@@ -62,6 +62,9 @@ INVENTORY = {
                                                        'the second tick (GUI-269), asked again after 10 s'),
     'gui/guiMain/frames/guiMain_ConnStatusFrame.py': (OWN, 'channel_detail (GUI-269): no answer - asked again '
                                                            'after 2 s (test_gui_mainwin_async_gui269)'),
+    'gui/guiMain/frames/guiMain_DwMonitor.py': (TICK, 'remote GUI ext.instance (R80, gui/guiMain/dw_monitor_remote): '
+                                                      'no answer - old state kept, asked again after STATE_S from the '
+                                                      'same seq (test_dw_monitor_remote_p180)'),
     'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
                                                            'asks again, the view stays'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),

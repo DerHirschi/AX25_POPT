@@ -106,6 +106,27 @@ class TestSource(unittest.TestCase):
         self.src.get_log_since('dw9', 0)
         self.assertEqual(len(self.ask.asks), 3)                 # then asked again
 
+    def test_timeout_asked_again_old_data_kept(self):
+        """ R80 ask_again inventory: a timeout of query_async is done(False) - the old state stays, the log asks
+        again from the same number after STATE_S, and the answer then shows """
+        self.src.snapshot()
+        self.ask.answer(1, value={'found': True, 'state': _state('dw1'), 'log': []})
+        self.now[0] += rm.STATE_S
+        self.src.snapshot()
+        self.ask.answer(len(self.ask.asks) - 1, ok=False, error='timeout')     # dw1's second ask
+        self.assertEqual([s['name'] for s in self.src.snapshot()], ['dw1'], 'the old state is kept')
+        self.now[0] += rm.STATE_S
+        self.src.get_log_since('dw1', 5, 200)
+        n = len(self.ask.asks)
+        self.ask.answer(n - 1, ok=False, error='timeout')
+        self.assertEqual(self.src.get_log_since('dw1', 5, 200).entries, ())
+        self.assertEqual(len(self.ask.asks), n, 'quiet for STATE_S after the timeout')
+        self.now[0] += rm.STATE_S
+        self.src.get_log_since('dw1', 5, 200)
+        self.assertEqual(self.ask.asks[-1][1], {'name': 'dw1', 'lines': 200, 'since': 5}, 'asked again')
+        self.ask.answer(len(self.ask.asks) - 1, value=_answer('dw1', [(6, 1, 'info', 'x')]))
+        self.assertEqual([e.text for e in self.src.get_log_since('dw1', 5, 200).entries], ['x'])
+
     def test_refused_state_quiet(self):
         self.src.snapshot()
         self.ask.answer(0, ok=False, error="ext.instance: needs role 'admin'")
