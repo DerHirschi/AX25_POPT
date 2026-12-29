@@ -72,3 +72,17 @@ def seed_netrep():
     store.put('MD2RPT', 'status_w', '2026-W52', '2027-01-01T03:00Z', {'call': 'MD2RPT'}, via='MD3VIA')
     mock.patch('core.netrep.store.get_store', return_value=store).start()
     return store
+
+
+def seed_security(core, after) -> None:
+    """ SECURITY>TESTWACHE-1 point 2 / KOORDINATION>TESTWACHE-140: one IP ban and one telnet whitelist entry
+    (RFC 5737) in the station's security, as soon as it runs (after: the Tk after of the main window) """
+    def go(n=0):
+        sec = core.get_security()
+        if sec is None or getattr(sec, 'admin', None) is None:
+            if n < 50:
+                after(200, lambda: go(n + 1))
+            return
+        sec.ban('203.0.113.7', 3600, reason='gc flood from 203.0.113.7', who='GUI')
+        sec.admin.set_whitelist('telnet', True, ['192.0.2.44'], save=False, who='gc-seed')
+    go()

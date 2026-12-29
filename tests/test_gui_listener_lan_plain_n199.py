@@ -2,9 +2,9 @@
 N199 (user decision, SECURITY>KOORDINATION-594): the remote GUI listener in the home network without TLS.
 - (a) it starts outside loopback without TLS (0.0.0.0); listener_open has its own text, severity warn;
   login and step-up audit say tls=False;
-- (b) SOLL B: without TLS only private sources, right after accept, before any byte - 203.0.113.5 and 100.64.0.1
-  (CGNAT) refused as 'not_whitelisted', 10.0.0.5 and ::ffff:10.0.0.5 admitted; with TLS 203.0.113.5 reaches the
-  login as before;
+- (b) was SOLL B (only private sources); since KOORDINATION>WEB-68 (the user's decision 29.12.) a public source
+  without TLS is admitted too - a warning in the log, ban and whitelist decide as for every source, and its login
+  writes the audit line gui_plain_public (a private one does not); with TLS 203.0.113.5 reaches the login as before;
 - (d) SOLL D: no reveal (secret_read) through a listener outside loopback without TLS; loopback without TLS keeps it.
 Port 0 (any free port), calls MD<n>xxx, addresses RFC 5737 / RFC 6598.
 """
@@ -47,25 +47,48 @@ class PlainLan(L.Env):
         self.assertEqual((opened[0][3]['tls'], opened[0][3]['plain'], opened[0][4]), (False, True, 'warn'))
 
     def test_sources(self):
-        for ip, ok in ((PUBLIC, False), (CGNAT, False), (LAN, True), (LAN_MAPPED, True), ('', False),
-                       ('not an address', False)):
+        """ WEB-68: public and CGNAT sources are admitted too, never reported as not_whitelisted """
+        for ip in (PUBLIC, CGNAT, LAN, LAN_MAPPED):
             with self.subTest(ip=ip):
-                before = len(self.sec.reports('not_whitelisted'))
-                self.assertIs(verify(self.listener, ip), ok)
-                self.assertEqual(len(self.sec.reports('not_whitelisted')) - before, 0 if ok else 1)
+                with mock.patch('web.gui_listener.log_throttled') as warned:     # once per run: not the order
+                    self.assertIs(verify(self.listener, ip), True)
+                if ip in (PUBLIC, CGNAT):
+                    text = warned.call_args[0][3]
+                    self.assertIn('clear text', text)
+                    self.assertNotIn(ip, text)                          # masked
+                else:
+                    warned.assert_not_called()
+        self.assertEqual(self.sec.reports('not_whitelisted'), [])
 
-    def test_refused_before_the_ban_and_whitelist_check(self):
-        with mock.patch.object(self.listener.security, 'admit', side_effect=AssertionError('read on')):
+    def test_public_source_still_passes_ban_and_whitelist(self):
+        with mock.patch.object(self.listener.security, 'admit', return_value=False):
             self.assertFalse(verify(self.listener, PUBLIC))
+
+    def test_login_from_a_public_source_audited(self):
+        c = self.conn()
+        with mock.patch('web.gui_listener._private', return_value=False):
+            self.ok_login(c)
+        plain = [x for x in self.sec.calls if x[0] == 'audit' and x[2] == 'gui_plain_public']
+        self.assertEqual(len(plain), 1, self.sec.calls)
+        self.assertEqual(plain[0][5].get('way'), 'login')
+        self.assertEqual(plain[0][3:5], (L.CALL, '127.0.0.1'))
+        self.assertNotIn(L.PW, repr(plain))
+
+    def test_login_from_the_home_network_not_audited_as_public(self):
+        self.ok_login(self.conn())
+        self.assertFalse([x for x in self.sec.calls if x[0] == 'audit' and x[2] == 'gui_plain_public'])
 
     def test_whitelist_is_the_intersection(self):
         """ KANN B2: a private source still has to pass the security system's gui whitelist (admit) """
         with mock.patch.object(self.listener.security, 'admit', return_value=False):
             self.assertFalse(verify(self.listener, LAN))
 
-    def test_helper_error_fails_closed(self):
+    def test_helper_error_counts_as_public(self):
+        """ a source the helper cannot read counts as public: admitted with the warning, audited at its login """
         with mock.patch('core.security.private_source.is_private_source', side_effect=RuntimeError('x')):
-            self.assertFalse(verify(self.listener, LAN))
+            with mock.patch('web.gui_listener.log_throttled') as warned:
+                self.assertTrue(verify(self.listener, LAN))
+            warned.assert_called_once()
 
     def test_login_audit_says_no_tls(self):
         c = self.conn()

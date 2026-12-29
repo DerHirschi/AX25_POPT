@@ -32,6 +32,8 @@ NOT_SECRET = {
     'prp.shell_key_remove': '{removed, reason}',
     'prp.cache_keys': 'the keys of the admin client\'s cache (tuples of names), no key material',
     'userdb.bbs_pw_set': '{call: bool}: whether a BBS password is stored',
+    'userdb.ftp_code_state': '{call, set, ready}: whether an FTP code secret is stored, never the secret '
+                             '(R80, SECURITY>KOORDINATION-781 1)',
 }
 
 

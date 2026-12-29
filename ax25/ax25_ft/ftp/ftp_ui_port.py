@@ -5,10 +5,16 @@ The FTP code secrets in the S2 facade (PRIO 145 F3, doc/protokolle/ftp_ipoax25.m
     command userdb.ftp_code_delete(call)  the secret of the base call goes
     query   userdb.ftp_code_state(call)   -> {call, set, ready}: never the secret
 
-RECHTE>FILETRANSFER-2: role admin, local only, and in net_admin.CORE_ONLY - the secret never goes over the net, not
-to a remote admin either. Names in DEV-UserDB's area, module of DEV-FileTransfer (KOORDINATION 2026-12-28: FT
-builds the facade). The field is DEV-UserDB's (ftp_code_make / ftp_code_delete / ftp_code_secret_of of the user
-DB); until it is there the commands answer 'ftp_code_not_ready' and the state says ready False (placeholder).
+Role admin, local_only. R80 (P176, SECURITY>KOORDINATION-781): a remote admin may use all three (net_admin:
+make and delete in STEP_UP, like the passwords - DEV-Core's tables):
+  * state: no secret in it (no secret_result; tests/test_ui_port_secret_guard_r69.py NOT_SECRET)
+  * delete: step-up; the audit names the remote actor (and the dispatcher's own net audit line)
+  * make: secret_result=True - from the net only with a granted reveal (secret_gate.open_gate: step-up, brake,
+    audit), refused BEFORE anything is made (commands.refuse_secret, text SECRET_REFUSED); no TLS check of its
+    own. The secret goes once to that admin (job_done secret=True), never into an audit line or a log.
+Names in DEV-UserDB's area, module of DEV-FileTransfer (KOORDINATION 2026-12-28: FT builds the facade). The field
+is DEV-UserDB's (ftp_code_make / ftp_code_delete / ftp_code_secret_of of the user DB); without it the commands
+answer 'ftp_code_not_ready' and the state says ready False.
 Tk-free; imports only core.ui_port at import time.
 """
 from core.ui_port.commands import command
@@ -17,8 +23,11 @@ from core.ui_port.queries import query
 
 
 def _audit(name: str, text: str):
+    """ one log line; who ran it from core.ui_port.actor (set by the dispatcher: 'MD1ADM (admin)' for a remote
+        admin), 'local sysop (admin)' outside a dispatched command - never an address, never a secret """
     from cfg.logger_config import logger
-    logger.info(f"UI audit: local sysop (admin) {name}: {text}")
+    from core.ui_port import actor
+    logger.info(f"UI audit: {actor.current() or 'local sysop (admin)'} {name}: {text}")
 
 
 def _check_call(call: str) -> str:
@@ -35,7 +44,7 @@ def _ftp_code_db(core, name: str):
 
 
 @command('userdb.ftp_code_make', role='admin', local_only=True, result=True, args={'call': str},
-         secret_result=True)     # the secret itself: shown once in the local window, never to the network
+         secret_result=True)     # the secret itself: from the net only with a granted reveal
 def _ftp_code_make(core, call):
     """ a new secret for the base call (an old one is gone): {call, secret} with secret in Base32, shown once;
         the window makes the otpauth line from it """
@@ -56,8 +65,7 @@ def _ftp_code_delete(core, call):
     _audit('userdb.ftp_code_delete', f'{base}: FTP code secret deleted')
 
 
-@query('userdb.ftp_code_state', role='admin', local_only=True, args={'call': str},
-       secret_result=True)     # no secret in it, but core only anyway: the guard needs no exception (NOT_SECRET)
+@query('userdb.ftp_code_state', role='admin', local_only=True, args={'call': str})     # no secret in it (NOT_SECRET)
 def _ftp_code_state(core, call):
     """ {call, set, ready}: whether the base call has a secret - never the secret """
     base = _check_call(call)

@@ -97,6 +97,8 @@ class TestFacadeRegistry(unittest.TestCase):
         import bbs.bbs_ui_port_mailsrv  # noqa: F401  bbs.mailsrv_apply (DEV-BBS, R71)
         import bbs.bbs_ui_port_settings  # noqa: F401  bbs.cfg_apply (DEV-BBS, R72)
         import ax25aprs.aprs_ui_port  # noqa: F401  aprs.settings_save (SECURITY>KOORDINATION-461 S1)
+        from core.ui_port import areas
+        areas.load()        # every area module as the station loads them (FACADE_ITEMS spans routing, wizard ...)
         from core.ui_port.commands import COMMANDS
         for name in net_admin.FACADE_ITEMS:
             with self.subTest(name=name):

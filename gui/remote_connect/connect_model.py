@@ -97,21 +97,47 @@ def check(profile) -> list:
         errors.append(('port', 'rcon_err_port'))
     if not _valid_call(profile.get('call', '')):
         errors.append(('call', 'rcon_err_call'))
-    if host and valid_host(host) and not is_loopback(host) and not profile.get('tls') and not _home_or_name(host):
-        errors.append(('tls', 'rcon_err_tls'))      # N199: without TLS only the home network (a name: at connect)
     return errors
 
 
-def _home_or_name(host: str) -> bool:
-    """ N199: without TLS a profile may name a private address or a host name; the client connects plain only if the
-    name resolves to private addresses (core/ui_port/net/client.plain_address). A public address: TLS needed """
-    import ipaddress
+PLAIN_FILE = 'remote_gui_plain.json'    # WEB-68 "remember for this target": next to the profiles (FILE_NAME)
+
+
+def plain_may_warn(profile) -> bool:
+    """ KOORDINATION>GUI-2-129 (N199, user 29.12. 03:45): a profile without TLS outside this computer - the dialog
+    asks plain_is_public before the connect (in the background: a name is resolved). Before: a public address
+    without TLS was refused in check() (rcon_err_tls); now it connects after a warning """
+    host = str(profile.get('host', '') or '').strip()
+    return bool(host) and valid_host(host) and not is_loopback(host) and not profile.get('tls')
+
+
+def plain_is_public(host: str, port: int) -> bool:
+    """ the facade's check (DEV-Web, core/ui_port/net/client.py): True = without TLS the password would leave the
+    home network (also a name that does not resolve, any error). Blocks while a name resolves: not in the Tk thread """
     try:
-        ipaddress.ip_address(host.strip('[]').split('%')[0])
-    except ValueError:
+        from core.ui_port.net.client import plain_is_public as check_public  # the facade (test_ui_port_arch_s2)
+    except ImportError:
+        return True         # a version without it: warn rather than not
+    try:
+        return bool(check_public(host, int(port)))
+    except Exception:       # noqa: BLE001 - any error: warn
         return True
-    from core.ui_port.net.client import is_private_address     # the facade (test_ui_port_arch_s2: no core import)
-    return is_private_address(host)
+
+
+def plain_consent(store):
+    """ the remembered targets (PlainConsent of the facade) in the folder of the profile file; None without it """
+    try:
+        from core.ui_port.net.client import PlainConsent
+    except ImportError:
+        return None
+    folder = os.path.dirname(getattr(store, 'path', '') or '')
+    if not folder:
+        from cfg.constant import CFG_data_path
+        folder = CFG_data_path
+    try:
+        return PlainConsent(os.path.join(folder, PLAIN_FILE))
+    except Exception:       # noqa: BLE001 - not readable: nothing remembered, the warning comes
+        return None
 
 
 def _valid_call(call) -> bool:

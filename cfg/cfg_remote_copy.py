@@ -16,9 +16,11 @@ computer it runs on. Its CfgMirror (cfg/cfg_mirror.py) therefore reads a RemoteC
   control line (the net client refuses after TK_LOCK_WAIT_S: CtlBusy - asked again until then); an area still not
   read gives its reader a COPY of the factory value (never the factory object, never 'loaded') and the loader
   reads it next. Writing it stays refused (NotRead) until the station's value came. SECURITY>GUI-42 MUSS: a window
-  may have opened on the factory copy and save after the station's value came - for such an area (tainted, for the
-  session) a write that would set a station value back to the factory value, or the whole area, is refused
-  (FactoryBased): close the window and open it again (then unchanged fields equal the station's).
+  may have opened on the factory copy and save after the station's value came - for such an area (tainted) a write
+  that would set a station value back to the factory value, delete a station key, or send the whole area, is refused
+  (FactoryBased): close the window and open it again (then unchanged fields equal the station's). GUI-281 (R80):
+  the mark goes with the windows - the GUI names the windows open when the value came that did not draw again
+  (gui/guiMain/cfg_factory_tk.py), the mark ends when the last of them closed; without the GUI it stays.
   At the login every config area is read in the loader in the background (FIRST first), so that the case stays
   rare.
 
@@ -33,6 +35,7 @@ takes '***' there as "unchanged" (core/ui_port/cfg_port._keep_redacted, SECURITY
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import contextlib
 import copy
 import itertools
 import logging
@@ -223,7 +226,13 @@ class RemoteCopy:
         self._asked = set()         # data areas the loader was asked for (once until it arrived)
         self._from_wire = from_wire
         self._to_wire = to_wire or (lambda value: value)
-        self.tainted = {}           # GUI-42: area -> wire form of the factory copy its readers got (this session)
+        self.tainted = {}           # GUI-42: area -> wire form of the factory copy its readers got
+        # GUI-281 (R80): the mark goes with the windows - when a tainted area came, the GUI names the windows open
+        # then that did not draw again (release_factory); it ends when the last of them closed (window_closed).
+        # Until the GUI named them (or without a GUI): the area stays marked (fail-closed, as R79)
+        self.factory_holders = {}   # area -> set of window tokens
+        self._factory_came = []     # tainted areas loaded since the GUI's last factory_reloaded()
+        self._factory_lock = threading.Lock()
         cfg = object.__new__(tx_class(type(local_cfg)))
         cfg.__dict__.update({k: v for k, v in vars(local_cfg).items() if k not in ('_config', '_runtime', 'versions')})
         cfg._config = {}
@@ -237,8 +246,8 @@ class RemoteCopy:
         self._loaded_at = {}        # area -> monotonic time of its last load (a queued request older: skipped)
         self._queue = queue.PriorityQueue()   # (rank, n, area, asked): a read a window waits for before the login's
         self._n = itertools.count()
-        self._gui_at = 0.0          # monotonic time of the GUI thread's last read or request (ensure, _watch_gui)
-        self._watch_gui(client)
+        self._gui_at = 0.0          # monotonic time of the GUI thread's last read of the copy (ensure; its
+        #                             requests on the line: the net client orders them, yielding, CORE-229)
         self._thread = None
         self._closed = False
         self.on_loaded = None       # fn(area) after a load (the mirror drops its copies), any thread
@@ -249,26 +258,6 @@ class RemoteCopy:
 
     def holds(self, area) -> bool:
         return area in self.loaded
-
-    def _watch_gui(self, client):
-        """ GUI-280: every request of the GUI thread on the client (query, call) marks it busy - the login's reads
-        wait for a quiet GUI thread, else one of them on the line made a query of the window refused (CtlBusy after
-        the net client's TK_LOCK_WAIT_S: the protocol hunt test refused channel, chan.mine). Wraps the instance's
-        methods only, the client itself is unchanged """
-        for name in ('query', 'call'):
-            fn = getattr(client, name, None)
-            if not callable(fn) or getattr(fn, 'gui279_watched', False):
-                continue
-
-            def watched(*args, _fn=fn, **kwargs):
-                if threading.current_thread() is threading.main_thread():
-                    self._gui_at = time.monotonic()
-                return _fn(*args, **kwargs)
-            watched.gui279_watched = True
-            try:
-                setattr(client, name, watched)
-            except (AttributeError, TypeError):     # a client with slots: the cfg reads still count
-                pass
 
     def ensure(self, area: str):
         """ a read of an area the copy does not hold yet: a config area now (one request), a data area in the
@@ -344,15 +333,51 @@ class RemoteCopy:
         if renew:
             logger.info('Remote config: the station started again, every area is read again')
             self.prefetch(tuple(a for a in self.loaded if a != area))
+        if area in self.tainted:
+            with self._factory_lock:
+                if area not in self._factory_came:
+                    self._factory_came.append(area)
         if callable(self.on_loaded):
             self.on_loaded(area)
         return True
 
+    # ---- GUI-281: the factory mark per window
+    def factory_reloaded(self) -> list:
+        """ the tainted areas whose station value came since the last call (the GUI thread asks in its round) """
+        with self._factory_lock:
+            came, self._factory_came = self._factory_came, []
+        return came
+
+    def release_factory(self, area: str, holders) -> None:
+        """ the GUI after the station value of a tainted area came: holders are the windows open then that did not
+        draw again (they may hold factory values); none: the mark ends, a window opened now saves as any other """
+        holders = set(holders)
+        with self._factory_lock:
+            if area not in self.tainted or area in self.stand_in:
+                return                  # shown with factory values again meanwhile: the mark stays as it is
+            if holders:
+                self.factory_holders[area] = holders | self.factory_holders.get(area, set())
+            else:
+                self.factory_holders.pop(area, None)
+                self.tainted.pop(area, None)
+
+    def window_closed(self, token) -> None:
+        """ a window of factory_holders closed (or drew again): an area none holds any more is no longer marked """
+        with self._factory_lock:
+            for area, holders in list(self.factory_holders.items()):
+                holders.discard(token)
+                if not holders:
+                    del self.factory_holders[area]
+                    if area not in self.stand_in:
+                        self.tainted.pop(area, None)
+
     def prefetch(self, areas=None):
         """ every area (or areas) again from the core, in the loader thread; the login's (areas None) after
         every other one (a cfg_changed, an area shown with factory values, a data area a window waits for) """
-        rank = 1 if areas is None else 0
         for area in (self._prefetch if areas is None else areas):
+            # GUI-281: the ports and stations of the login go at once too - behind the GUI's quiet they came too late
+            # for windows opened at the start (the routing window showed 'No ports configured' from the factory copy)
+            rank = 1 if areas is None and area not in FIRST else 0
             if area not in self._gui_areas:
                 self._queue.put((rank, next(self._n), area, time.monotonic()))
         self._ensure_thread()
@@ -383,7 +408,12 @@ class RemoteCopy:
                 time.sleep(min(quiet, GUI_QUIET_S))
                 continue
             if not self._closed and self._loaded_at.get(area, -1.0) < asked:     # not read since it was asked
-                self.load_now(area)
+                # KOORDINATION>CORE-229: the login's reads (rank 1) yield to the GUI thread in the net client itself;
+                # rank 0 (a change, an area a window waits for, GUI>CORE-32: the ports and stations first) never
+                # waits for its quiet
+                yielding = getattr(self._client, 'yielding', None) if rank else None
+                with (yielding or contextlib.nullcontext)():
+                    self.load_now(area)
                 time.sleep(PAUSE_S)     # the GUI thread's queries get the connection in between
 
     def close(self):

@@ -1,0 +1,16 @@
+# PoPT CLI-hulp (telpw, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/telpw.txt (README.md, Supported languages)
+@short Eigen telnetwachtwoord wijzigen
+@syntax TELPW
+@see MAILPW, WEBCODE
+Wijzigt het telnetwachtwoord van de eigen roepnaam. De box vraagt eerst het
+oude wachtwoord, dan twee keer het nieuwe: 6 tot 128 tekens, de eigen
+roepnaam mag er niet in staan.
+Alleen via Telnet met TLS na de telnetlogin met wachtwoord. Via radio,
+AXIP, NET/ROM en Telnet zonder TLS weigert de box. Na drie foute oude
+wachtwoorden werkt TELPW in deze sessie niet meer.
+Daarna komt een PN "telnetwachtwoord gewijzigd". Andere open telnetsessies
+lopen door.
+Wachtwoord vergeten: opnieuw instellen op de BBS-webpagina en via de radio
+na de BBS-login met WEBCODE bevestigen. Voor sysop- en adminroepnamen
+alleen bij de sysop.

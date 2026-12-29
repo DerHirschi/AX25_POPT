@@ -294,6 +294,8 @@ _APRS = {
                                   'niet herhaald: fill-in herhaalt geen WIDE2+'),
     'aprs_dec_digi_hops_used': ('nicht wiederholt: Hops aufgebraucht', 'not digipeated: hops used up',
                                 'niet herhaald: hops opgebruikt'),
+    'aprs_dec_digi_hops_cap': ('nicht wiederholt: mehr Hops als die Grenze', 'not digipeated: more hops than the limit',
+                               'niet herhaald: meer hops dan de grens'),
     'aprs_dec_digi_trace_nossid': ('nicht wiederholt: TRACE ohne Zahl', 'not digipeated: TRACE without number',
                                    'niet herhaald: TRACE zonder getal'),
     'aprs_dec_ig_is_ok': ('RF→IS: gegated', 'RF→IS: gated', 'RF→IS: gegated'),

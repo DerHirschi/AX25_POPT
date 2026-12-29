@@ -148,6 +148,9 @@ class Drive:
                 return
             key = self.keys.pop(0)
         self.current = key
+        if key.startswith('do:'):
+            self._action(key)
+            return
         open_fn, page = opener(key)
         before = set(map(str, _toplevels(self.root)))
         t0 = time.monotonic()
@@ -159,6 +162,36 @@ class Drive:
             self.root.after(200, self._next)
             return
         self.root.after(int(TAKE_S * 1000), lambda: self._settle(key, page, got, before, t0, None, 0))
+
+    def _action(self, key):
+        """ 'do:<name>@<side>' (gui_compare/actions.py): the named step on that side, the other side skips """
+        from gui_compare import actions
+        name, _, side = key[3:].partition('@')
+        if side and side != self.side:
+            self._write(key, {'rows': [], 'skipped': True})
+            self.root.after(50, self._next)
+            return
+        before = set(map(str, _toplevels(self.root)))
+        state = {'done': False}
+
+        def finish(data):
+            if state['done']:
+                return
+            state['done'] = True
+            self._write(key, {'rows': [], 'data': data})
+            new = [w for w in _toplevels(self.root) if str(w) not in before]
+            for w in new:
+                _close(w)
+            self.root.after(300, lambda: [w.destroy() for w in new if _alive(w)])
+            self.current = '_between'
+            self.root.after(300, self._next)
+        try:
+            actions.ACTIONS[name](self.gui, finish)
+        except Exception as ex:                        # noqa: BLE001 - goes into the result
+            self.note('errors', f'action {name}: {ex!r}\n{traceback.format_exc()[-1200:]}')
+            finish({'error': repr(ex)})
+            return
+        self.root.after(int(actions.ACTION_S * 1000), lambda: finish({'error': 'action timeout'}))
 
     def _wait_cmd(self):
         if os.path.exists(os.path.join(self.out, 'cmd', f'{self.n + 1}.key')):

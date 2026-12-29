@@ -196,6 +196,41 @@ Per (neighbour, destination): an **improvement** of an existing usable way is ta
 
 The existing flap damping (`routing.flap_damp`, own switch, default off) counts a way of a neighbour that comes back within its window after an unreachable report like a link flap. Nothing changes while `flap_damp.on` is off.
 
+### 6.5 Effect on what PoPT reports (INP3 RIF, NODES)
+
+Stage C changes no frame and no field (principle 1); it changes only which way is chosen, and our reports always
+carry the chosen way (KOORDINATION>PRP-111, R80):
+
+- **INP3 RIF:** the entry of a destination carries the transport time and hop count of the chosen way, as without
+  stage C. With the hysteresis (6.1) that is the held way, also while another way is up to `hyst_pct` percent (or
+  less than `hyst_min`) better; the neighbours then see our time of the held way, not the slightly better one.
+  - A neighbour sees a new hop count / a jump in the time only when our choice really changes, so a destination
+    that flips between two ways of almost the same time no longer flips in our reports either.
+  - The time of the held way still follows its own reports; the smoothing (6.3) limits how often an improvement
+    of it is taken (and so reported), a worsening is reported at once.
+  - A loss is reported at once as always (principle 2): the next usable way, or unreachable (HORIZON) for the
+    rest of an echo hold-down (6.2).
+- **NODES:** the same for the quality of the chosen way and its best neighbour field.
+- **mode `observe` (default) and `off`:** no difference to a PoPT without stage C; every sent frame is the same
+  (compare as in §5).
+- Measured on the replay corpus (PRIO 178, `tests/routing_replay_p178.py`, 72 h, real link times): see §6.6.
+
+### 6.6 Measured on the replay corpus (PRIO 178, R80)
+
+`tests/routing_replay_p178.py` over `cb_net_72h` (1.17 million frames, ~60 h, real link times from the station's
+own L3RTT probes), changes of the best neighbour per destination (checked once a minute), the table the same in
+every row (162 nodes, 2200 ways):
+
+| `routing.stability` | changes | most of one destination |
+|---|---|---|
+| `observe` (default) | 12451 | 778 |
+| `active` (all of stage C and D, defaults) | 5102 (-59 %) | 471 |
+| `active`, only 6.1 (`echo_hold_s` 0, `report_min_s` 0, `demote_factor` 1), `hyst_pct` 20 | 4850 (-61 %) | 402 |
+| the same with `hyst_pct` 10 | 5706 (-54 %) | 491 |
+
+The live station itself (its own INP3 reports in the capture) changes the hop count of the top destinations about
+as often as the replay with `observe` (KOORDINATION>PRP-111): the flapping is the live network's, not the replay's.
+
 ## 7. Stage D: neighbour factor (mode `active`)
 
 ### 7.1 Demotion (M5 stage 2)
@@ -257,8 +292,25 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 | status line, `Stab` column, audit columns, graph filter | see | see | see |
 | `routing.stability.*` (mode, echo_hold_s, all other keys, trusted) | see | see | see and change |
 
-- Changing stays where it is: the routing settings (`cfg.*`, local only, admin), like `flap_damp`.
-- **No remote way changes `routing.stability`:** not the PRP remote admin, not the remote GUI, not the system web. They only read (9.1), the same as for `flap_damp` (DEV-Rechte, R68).
+- Changing: the routing settings (`routing.config_apply` / `cfg.*` of the area `routing`), by an **admin, local or
+  remote** (remote GUI over the mirror, R80; KOORDINATION>PRP-114, user line N172 "a remote admin may do all a local
+  one may"; SECURITY>PRP-102). This replaces the R68 rule "no remote way changes `routing.stability`".
+  - operator and viewer, local or remote: read only (the fields are read only, `cfg.patch` is admin).
+  - **No REMOTE_SYSTEM:** it is no access to the computer, its files or programs.
+  - **Weaker** (protects less): the mode lower (`active` → `observe` → `off`), a call added to `trusted`, a smaller
+    `min_hop_tt`, `hyst_pct`, `hyst_min`, `echo_hold_s`, `report_min_s`, `demote_factor` or `release_quiet`, a larger
+    `new_dest_max`, `jump_factor` or `demote_hits`. From the net it goes the way of every routing widening
+    (`net_admin.routing_widened`): step-up after `gui.step_up` ('switch'), a notice at the core, the audit.
+    In the dialog, local and remote alike, saving asks first and names the weaker keys; cancel is the default.
+  - **Stronger** (the other direction, e.g. `observe` → `active`, a larger hysteresis): no step-up, no question.
+  - The area must be read before it is written (otherwise StaleVersion), as for every area.
+  - Default unchanged: mode `observe` (stage C and D off), as the user wants it.
+  - The PRP remote admin and the system web keep only reading (9.1) until they get their own text.
+  - **Precondition (SECURITY>PRP-103 MUSS):** `routing.config_apply` from the net is checked by `routing_widened`
+    against the STORED config (not the client's `base`), like `cfg.patch`, and `_stability_wider` knows the
+    directions above - DEV-Core 97553d956 (`fix/core-r80-routing-apply`). On R79 neither holds (no rule for
+    `routing.config_apply`; the stage C/D values counted as known keys, a smaller one passed unchecked). The
+    remote fields open only together with that core change.
 - **Audit:** every change of `routing.stability` writes one audit entry: who, key, old value, new value. The values are settings, no secrets; for `trusted` the entry names the calls added and removed. `trusted` is compared as a set of calls (upper case, no blanks): another order or case is no change and gives no entry.
 - **Who** (Security CORE-59, KOORDINATION): a UI command of a logged-in user (local GUI with role login, `gui_role`): `CALL (role)`; the local GUI without a login: `local`; a CLI command (routing CLI, console): `console`; anything else (internal, automatic, a way outside these): `system`.
   **TODO (S4 / N172, KOORDINATION 26.12.):** with the remote ways a logged-in user gets the origin as a prefix:

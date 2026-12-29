@@ -20,6 +20,34 @@ def _bbs_themes(gui):
     return win._tab_list['general_settings'].open_themes()
 
 
+def _fwd_q_dialog(method: str):
+    """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
+        the driver closes only the dialog; the next open lifts it) """
+    def open_it(gui):
+        _tm(gui).open_window('pms_fwq_q')
+        return getattr(_tm(gui).BBS_fwd_q_list, method)()
+    return open_it
+
+
+def _dw_monitor(gui):
+    """ P180 (KOORDINATION>DIREWOLF-49): the Direwolf monitor is a pane of the main window, no window of its own - the
+        driver closes what it takes, so a second view in a Toplevel with the pane's own sources (local: the
+        ExtProcessManager; remote GUI: RemoteDwSource over ext.instance) and the pane's ports (the mirror) """
+    import tkinter as tk
+    from gui.guiMain.dw_monitor_view import DwMonitorView
+    pane = getattr(getattr(gui, 'dw_monitor', None), 'view', None)
+    if pane is None:
+        raise RuntimeError('no Direwolf monitor in this main window')
+    top = tk.Toplevel(pane.winfo_toplevel())
+    top.title('Direwolf monitor')
+    view = DwMonitorView(top, get_manager=pane._get_manager, get_port_cfgs=pane._get_port_cfgs, text=pane._t,
+                         get_current_port=pane._get_current_port)
+    view.pack(fill='both', expand=True)
+    top.bind('<Destroy>', lambda e: view.stop() if e.widget is top else None, add='+')
+    view.start()
+    return top
+
+
 WINDOWS = {
     'converse': (lambda gui: _tm(gui).open_converse_win(), None),
     'settings:port': (lambda gui: _tm(gui).open_settings_window('all_sett'), 'port'),
@@ -42,6 +70,17 @@ MENU = {
     'menu:msg_center': lambda gui: _tm(gui).open_msg_center(),
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
+# dialogs over a button of a window (no menu id, no window key of their own) - GUI-281
+DIALOGS = {
+    'bbs:wp_ask': _fwd_q_dialog('open_wp_ask'),
+    'bbs:noroute_hints': _fwd_q_dialog('open_noroute_hints'),
+}
+WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
+# panes of the main window that the remote GUI shows from the station (no window of the register)
+PANES = {
+    'pane:dw_monitor': _dw_monitor,
+}
+WINDOWS.update({key: (fnc, None) for key, fnc in PANES.items()})
 
 
 def opener(key: str):
@@ -66,7 +105,7 @@ def all_keys(root: str) -> list:
     import test_gui_modules
     import test_gui_settings_pages_fit
     wins, setts = test_gui_modules.window_keys()
-    keys = list(FRAME) + sorted(MENU)
+    keys = list(FRAME) + sorted(MENU) + sorted(PANES) + sorted(DIALOGS)
     keys += [f'window:{k}' for k in sorted(wins) if f'window:{k}' not in keys]
     keys += [f'sett:{k}' for k in sorted(setts) if k != 'all_sett']       # all_sett: its pages one by one
     keys += [f'settings:{k}' for k in sorted(test_gui_settings_pages_fit.window_pages())

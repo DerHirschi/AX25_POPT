@@ -14,8 +14,9 @@ dispatch and no web page:
   * the token is bound to the TCP connection (ConnState.key); a closed control connection ends its token;
   * connections without a login: at most max_unauth at the same time, login_deadline_s to log in or attach;
   * off by default, 127.0.0.1; another address with TLS (the key file not readable by others) or, N199, without
-    TLS in the home network: then every connection from a source outside the private networks is closed right
-    after accept, before a byte is read (core.security.private_source, SOLL B), the login and step-up audit says
+    TLS: KOORDINATION>WEB-68 (the user's decision 29.12.) - also from a source outside the private networks (was
+    closed after accept, SOLL B): a warning in the log and an audit line gui_plain_public at its login; the login
+    and step-up audit says
     tls=False and no secret is revealed (SOLL D); "remote off" (remote_lock) answers 503 and ends every login;
     security switched off: no service.
 
@@ -44,7 +45,8 @@ from web.web_cfg import clean_area_cfg, gui_plain, is_loopback, start_problem, u
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
-POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up', 'part')
+POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up', 'part',
+             'parts')       # PRIO 168: the part size of the login (the core's api knows it, DEV-Core)
 GET_WAYS = ('events',)
 
 
@@ -123,13 +125,12 @@ class GuiHTTPServer(AreaHTTPServer):
         listener = self.listener
         ip = str(client_address[0])
         if listener.plain and not _private(ip):
-            # N199 SOLL B: without TLS only the home network - before the ban/whitelist check (a whitelist is
-            # the intersection then, KANN B2), before any byte is read; fail closed (a value it cannot read is no
-            # private source)
-            listener.security.not_private(ip, way='no_tls')
+            # KOORDINATION>WEB-68 (the user's decision 29.12., was N199 SOLL B, a refusal): without TLS also from a
+            # public address - the user sees to the encryption (TLS, VPN, SSH tunnel). A warning here, the audit
+            # line at the login (gui_plain_public); ban and whitelist decide as for every source
             log_throttled(logger, logging.WARNING, ('gui_not_private',),
-                          f'GUI listener without TLS: {mask_host(ip)} is no private address - refused')
-            return False
+                          f'GUI listener without TLS: connection from the public address {mask_host(ip)} - password '
+                          f'and contents in clear text')
         if not super()._verify(request, client_address):
             return False
         with self._conn_lock:
@@ -188,7 +189,7 @@ class GuiListener(WebListener):
         self.host_status = 403
         self.chunked_status = 411
         self.secure = uses_tls(self.cfg)
-        self.plain = gui_plain(self.cfg)        # N199: outside loopback without TLS - only private sources
+        self.plain = gui_plain(self.cfg)        # N199: outside loopback without TLS (WEB-68: public sources too, audited)
         if self._api is not None:               # a given api (tests, the core) learns the case as well
             self._api.tls, self._api.clear_net = self.secure, self.plain
             self._api.drop_conn = self.drop_conn
@@ -257,8 +258,8 @@ class GuiListener(WebListener):
         # SECURITY>CORE-50: outside loopback the remote control is reachable from the net - 'warn' (the same test
         # as the TLS duty above)
         # N199 (SECURITY>KOORDINATION-594 b): without TLS its own text - only home network addresses
-        text = (f'remote GUI listener open on {host}:{port}, without TLS, only home network addresses '
-                f'(password and contents in clear text)' if self.plain else
+        text = (f'remote GUI listener open on {host}:{port}, without TLS '
+                f'(password and contents in clear text, also to public addresses)' if self.plain else
                 f"remote GUI listener open on {host}:{port}, TLS {'yes' if self.ssl_ctx else 'no'}")
         self._open_args['plain'] = self.plain
         self._open_id = self.security.notice('listener_open', text, self._open_args,
@@ -338,6 +339,18 @@ class GuiListener(WebListener):
             while len(known) > self.KNOWN_MAX:
                 known.pop(min(known, key=known.get), None)
 
+    def _audit_plain_public(self, way: str, ip: str, body):
+        """ WEB-68: a login (or resume) without TLS from a public address - one audit line, the call as the login
+        named it (never the password) """
+        if not self.plain or _private(ip):
+            return
+        call = body.get('call') if isinstance(body, dict) and way == 'login' else ''
+        try:
+            self.security.audit('gui_plain_public', str(call or '')[:12], ip, way=way)
+        except Exception as ex:     # noqa: BLE001 - the audit never fails the login
+            log_throttled(logger, logging.WARNING, ('gui_plain_audit', type(ex).__name__),
+                          f'GUI listener: audit of a plain login failed ({type(ex).__name__})')
+
     def known_ip(self, ip: str) -> bool:
         with self._known_lock:
             t = self._known_ips.get(ip)
@@ -385,10 +398,12 @@ class GuiListener(WebListener):
             status, answer = api.login(body, key, peer)
             if status == 200:
                 self._note_login(peer)
+                self._audit_plain_public(way, peer, body)
         elif way == 'resume':           # TB-FG-2: the login of a stalled connection goes on here (no password)
             status, answer = api.resume(body, key, peer)
             if status == 200:
                 self._note_login(peer)
+                self._audit_plain_public(way, peer, body)
         else:
             token = self._bearer(req.headers)
 

@@ -630,6 +630,16 @@ def rights_opening(cmd: str, args: dict, user_db=None, global_rights=None, level
                     continue                    # removed without a fallback: no rights at all
                 if _opened(_grant_sets(name, levels), new_sets):
                     return 'level_more'
+            # R80: a level new in the table that stations already have (rights.level_rename to a new name came
+            # first): today they get the fallback of a missing level ('minimal', then 'guest')
+            have = {getattr(e, 'rights', None) for _c, e in _db_items(user_db)}
+            now = next((n for n in ('minimal', 'guest') if isinstance(levels.get(n), dict)), None)
+            for name, table in value.items():
+                if name in levels or name not in have or not isinstance(table, dict):
+                    continue
+                now_sets = _grant_sets(now, levels) if now is not None else (set(), set(), False)
+                if _opened(now_sets, _grant_sets(name, value)):
+                    return 'level_more'
             return ''
     return ''
 
@@ -845,6 +855,91 @@ def set_custom_rights(call_str: str, no_login, with_login, user_db=None, by: str
         log_throttled(logger, logging.WARNING, ('rights_custom_audit', type(ex).__name__),
                       f"PoPT Rights: audit of the custom rights failed ({type(ex).__name__})")
     return ''
+
+
+# == R80 (KOORDINATION>RECHTE-57, CORE>RECHTE-7, SECURITY>CORE-173): the target of rights.level_rename and the
+# fallback of rights.level_clear. Pure: they read the levels and the User-DB, never write. Fail closed: an unknown
+# level or an error counts as 'grants more' (the core then asks for the step-up, net_admin.STEP_UP_IF).
+
+def level_rename_target_error(old, new, levels=None) -> str:
+    """ '' if rights.level_rename(old, new) may run, else the reason. new is a level of the table a station can
+    be given (known_rights_levels: not the fixed telnet guest level), or - the level itself is renamed, as the
+    rights level editor does it - old is such a level and new is no level yet (the window puts old's table under
+    the new name right after). The same as old, an unknown old with an unknown new, or the telnet guest: refused. """
+    if levels is None:
+        levels = _cfg().right_level_tab
+    if not isinstance(levels, dict):
+        return 'no rights table'
+    names = {str(name) for name in levels if name != TELNET_GUEST_LEVEL and isinstance(levels[name], dict)}
+    if new == old:
+        return 'the same level'
+    if new in names:
+        return ''
+    if new not in levels and old in names:
+        return ''
+    return 'not a level of the rights table'
+
+
+def level_grants_more(old_level, new_level, levels=None) -> bool:
+    """ True if a station moved from old_level to new_level gets any right it did not have (rights_opened, the
+    PRP admin included). An unknown or not comparable level on either side, or an error: True (fail closed). """
+    try:
+        if levels is None:
+            levels = _cfg().right_level_tab
+        if not isinstance(levels, dict) or not isinstance(old_level, str) or not isinstance(new_level, str):
+            return True
+        if not isinstance(levels.get(old_level), dict) or not isinstance(levels.get(new_level), dict):
+            return True
+        return bool(rights_opened(old_level, new_level, levels))
+    except Exception as ex:     # noqa: BLE001 - fail closed
+        log_throttled(logger, logging.WARNING, ('rights_level_more', type(ex).__name__),
+                      f'PoPT Rights: level comparison failed ({type(ex).__name__})')
+        return True
+
+
+def level_clear_grants_more(level, user_db=None, levels=None, global_rights=None) -> bool:
+    """ True if rights.level_clear(level) gives any entry with this level more: its fallback (an SSID entry: the
+    base call's own rights unless they are this level too; else the default level) grants a right the level does
+    not. No entry with the level: False (nothing changes). An unknown level or fallback, or an error: True. """
+    try:
+        if user_db is None:
+            user_db = _default_db()
+        if levels is None:
+            levels = _cfg().right_level_tab
+        if global_rights is None:
+            global_rights = _cfg().global_rights
+        if not isinstance(level, str) or user_db is None or not isinstance(levels, dict):
+            return True
+        if not isinstance(getattr(user_db, 'db', None), dict):
+            return True
+        stored = dict(_db_items(user_db))
+        default = str((global_rights or {}).get('default_level', 'basic') or 'basic')
+        level_sets = None
+        for call, entry in stored.items():
+            if getattr(entry, 'rights', None) != level:
+                continue
+            if level_sets is None:
+                if not isinstance(levels.get(level), dict):
+                    return True
+                level_sets = _grant_sets(level, levels)
+            key = str(getattr(entry, 'call_str', '') or call).upper()
+            base = _base_call_of(key)
+            fallback = None
+            if base != key:
+                fallback = _explicit_rights(stored.get(base))
+                if fallback == level:
+                    fallback = None             # cleared too: the base gets the default level
+            if fallback is None:
+                fallback = default
+            if isinstance(fallback, str) and not isinstance(levels.get(fallback), dict):
+                return True                     # the fallback is no level of the table (or the one cleared)
+            if fallback == level or _opened(level_sets, _grant_sets(fallback, levels)):
+                return True
+        return False
+    except Exception as ex:     # noqa: BLE001 - fail closed
+        log_throttled(logger, logging.WARNING, ('rights_clear_more', type(ex).__name__),
+                      f'PoPT Rights: level clear comparison failed ({type(ex).__name__})')
+        return True
 
 
 def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
@@ -1695,3 +1790,148 @@ class PRPRightsManager:
             self._denied_recursion_guard = False
 
 
+
+
+# ---------------------------------------------------------------------- PRIO 175: own telnet password
+# SKIZZE_P175_TELPW.md, SECURITY>USERDB-50. (a) TELPW at the box, Telnet with TLS only, old password known;
+# (b) "password forgotten" on the BBS web page, confirmed by WEBCODE on the air after the BBS login (web/register.py
+# target 'telnet'). Never a value in log, audit or PN.
+TELPW_NOT_PRIVILEGED = 'telnet_reset_sysop'     # MUSS 2: no web reset for sysop / admin calls - the sysop does it
+
+
+def telnet_password_error(call_str: str, password: str) -> str:
+    """ '' if password may become the telnet password of call_str, else the error key (rules of the telnet
+        dialog: telnet_auth.check_password_rules) """
+    from ax25.ax25_ports.telnet.telnet_auth import check_password_rules
+    return check_password_rules(password, _base_call_of(call_str))
+
+
+def hash_telnet_password(password: str) -> str:
+    """ the stored form of a telnet password (the format the telnet login checks) """
+    from ax25.ax25_ports.telnet.telnet_auth import hash_password
+    return hash_password(password)
+
+
+def _privileged_entry(entry) -> bool:
+    """ MUSS 2: a call with sysop or admin means - GUI role, SYS / PRP login secret, a CLI level that opens 'all'
+        after the login (extended, admin, a custom level with 'all') """
+    if entry is None:
+        return False
+    if str(getattr(entry, 'gui_role', '') or '') or getattr(entry, 'gui_pw_hash', None):
+        return True
+    for name in ('sys_pw', 'auth_password', 'prp_pw_sha256'):
+        if getattr(entry, name, None):
+            return True
+    rights = getattr(entry, 'rights', None)
+    if isinstance(rights, str) and rights in ('extended', 'admin'):
+        return True
+    if isinstance(rights, dict) and any('all' in (rights.get(k) or ()) for k in ('no_login', 'with_login')):
+        return True
+    return False
+
+
+def _own_station_bases(own_calls=None) -> frozenset:
+    """ SOLL B (SECURITY>USERDB-52): the base calls of this station (UserDB.sync.hub._own_calls, rule 0); raises when
+        they cannot be read - the caller refuses then (fail closed) """
+    if own_calls is None:
+        from UserDB.sync.hub import _own_calls
+        own_calls = _own_calls()
+    return frozenset(_base_call_of(c) for c in own_calls if c)
+
+
+def telnet_reset_allowed(call_str: str, user_db=None, own_calls=None) -> str:
+    """ (b) '' if a web reset may set the telnet password of call_str, else the error key: no entry, blocked,
+        telnet access off, a sysop / admin call (MUSS 2). The BBS login of the confirming session (MUSS 1) is checked
+        by register.py / the box, not here. """
+    from ax25.ax25_ports.telnet.telnet_auth import access_state
+    if user_db is None:
+        user_db = _default_db()
+    base = _base_call_of(call_str)
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    if not entry:
+        return 'tn_err_call'
+    if is_blocked(base, user_db=user_db):
+        return 'tn_err_call'                    # the same text as no entry (SOLL 1)
+    if access_state(entry).get('mode') == 'off':          # '' (never set) is off as well: no access, no reset
+        return 'telnet_reset_off'
+    if _privileged_entry(entry):
+        return TELPW_NOT_PRIVILEGED
+    try:
+        own = _own_station_bases(own_calls)
+        if not own or base in own:          # SOLL B: an own call (any SSID); none known counts as unknown (KANN 53)
+            return TELPW_NOT_PRIVILEGED
+    except Exception:       # noqa: BLE001 - own calls unknown: fail closed
+        return TELPW_NOT_PRIVILEGED
+    return ''
+
+
+def _telnet_pw_done(user_db, base: str, action: str, way: str, ip: str, event: str, notify):
+    from fnc.str_fnc import conv_time_DE_str
+    _save_change(user_db, revoke=True)
+    logger.info(f"PoPT Rights: Telnet password of {base} {action} ({way}); open telnet sessions of this call keep "
+                f"running")             # KOORDINATION>USERDB-112 F3: a hint, no ending (no session list yet)
+    try:
+        from core.security import get_security
+        get_security().audit('telnet', action, call=base, ip=str(ip or ''), via=str(way or ''))
+    except Exception as ex:     # an audit error never stops the change
+        log_throttled(logger, logging.WARNING, ('telpw_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the telnet password failed ({type(ex).__name__})")
+    if callable(notify):
+        try:
+            notify(base, event, dict(time=conv_time_DE_str(), ip=str(ip or ''), via=str(way or '')))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('telpw_notify', type(ex).__name__),
+                          f"PoPT Rights: PN on the telnet password failed ({type(ex).__name__})")
+
+
+def set_own_telnet_password(call_str: str, old: str, new: str, way: str, ip: str = '', user_db=None,
+                            notify=None) -> str:
+    """ (a) TELPW: the station sets its own telnet password, the old one known. way must be 'telnet_tls' (the box
+        checks it too). '' = set, else the error key; a wrong old password and an unknown / blocked call give the
+        same key (SOLL 1). notify(call, event, info): the PN hook (bbs.web_notify). """
+    from ax25.ax25_ports.telnet.telnet_auth import verify_password
+    from fnc.str_fnc import conv_time_DE_str
+    if way != 'telnet_tls':
+        return 'box_telpw_not_here'
+    if user_db is None:
+        user_db = _default_db()
+    base = _base_call_of(call_str)
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    stored = getattr(entry, 'telnet_pw_hash', None) if entry else None
+    ok = verify_password(str(old or ''), stored)            # constant time, also without a hash (same work)
+    if not entry or not stored:
+        return 'box_telpw_none' if entry and not is_blocked(base, user_db=user_db) else 'box_telpw_wrong'
+    if not ok or is_blocked(base, user_db=user_db):
+        return 'box_telpw_wrong'
+    error = telnet_password_error(base, new)
+    if error:
+        return error
+    entry.telnet_pw_hash = hash_telnet_password(new)
+    entry.telnet_pw_set = conv_time_DE_str()
+    _telnet_pw_done(user_db, base, 'telnet_pw_self', way, ip, 'telnet_pw_changed', notify)
+    return ''
+
+
+def set_telnet_hash_confirmed(call_str: str, pw_hash: str, *, bbs_login_proven, ip: str = '', via: str = '',
+                              user_db=None, notify=None, own_calls=None) -> str:
+    """ (b) a web reset confirmed by WEBCODE after the BBS login: the hash register.py made from the password (never
+        the clear text). bbs_login_proven (keyword, no default): the confirming radio session is logged in with the
+        BBS password - else refused (MUSS 1, SOLL A). Checks telnet_reset_allowed again. '' = set, else the error key. The mode stays (a 'call'
+        access keeps 'call', KOORDINATION>USERDB-112 F1). """
+    from ax25.ax25_ports.telnet.telnet_auth import parse_hash
+    from fnc.str_fnc import conv_time_DE_str
+    if bbs_login_proven is not True:                       # SOLL A: MUSS 1 also here - no second caller forgets it
+        return 'telnet_reset_login'
+    if user_db is None:
+        user_db = _default_db()
+    error = telnet_reset_allowed(call_str, user_db=user_db, own_calls=own_calls)
+    if error:
+        return error
+    if parse_hash(pw_hash) is None:
+        return 'telnet_reset_invalid'
+    base = _base_call_of(call_str)
+    entry = user_db.get_entry(base, add_new=False)
+    entry.telnet_pw_hash = str(pw_hash)
+    entry.telnet_pw_set = conv_time_DE_str()
+    _telnet_pw_done(user_db, base, 'telnet_pw_reset', via or 'webcode', ip, 'telnet_pw_reset', notify)
+    return ''

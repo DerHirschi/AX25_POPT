@@ -33,6 +33,7 @@ from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
+from test_db_bbs_reroute import RerouteCases
 from test_db_bbs_hold import HoldCases
 from test_db_bbs_search import SearchCases
 from test_db_bbs_mark import MarkCases
@@ -183,6 +184,11 @@ class TestSizeLive(SizeCases, LiveCase):
 
 class TestFwdMoveLive(FwdMoveCases, LiveCase):
     """ 58d stage 2 bbs_fwd_q_move on a real server. """
+    groups = ('bbs',)
+
+
+class TestRerouteLive(RerouteCases, LiveCase):
+    """ R80 T3 pms_fwd_reroute on a real server. """
     groups = ('bbs',)
 
 

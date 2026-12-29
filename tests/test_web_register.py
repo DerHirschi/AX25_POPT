@@ -503,7 +503,7 @@ class TestSysopLists(unittest.TestCase):
             code = reg.start('MD1ABC', PW, True, '192.0.2.9')[2]
             clock.t += 60 * 10
             rows = reg.list_open()
-        self.assertEqual(rows, [{'call': 'MD1ABC', 'minutes': 20, 'ip': '192.0.2.9'}])
+        self.assertEqual(rows, [{'call': 'MD1ABC', 'minutes': 20, 'ip': '192.0.2.9', 'target': 'web'}])  # target: PRIO 175
         self.assertNotIn(code, json.dumps(rows))
 
 

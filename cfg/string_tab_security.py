@@ -137,6 +137,16 @@ _DE_EN = {
                         'Data not readable - the view is incomplete: {}'),
     'sec_list_cut': ('Liste gekürzt (zu groß für eine Antwort): {}',
                      'List shortened (too large for one answer): {}'),
+    'sec_masked_hint': ('Adressen verdeckt (***#…): ohne TLS zeigt der Kern Adressen fern nur als Token. Klartext mit TLS '
+                        'bzw. Loopback oder dem Schalter „Geheimnisse ohne TLS“ am Kern. Token unverändert lassen, neue '
+                        'Einträge als Adresse eingeben.',
+                        'Addresses hidden (***#…): without TLS the core shows addresses remotely only as tokens. Plain '
+                        'text with TLS or loopback, or with the switch “Secrets without TLS” at the core. Leave tokens '
+                        'unchanged, type new entries as an address.'),
+    'sec_masked_group': ('{}: vom Kern verdeckt (***) - hier nicht bearbeitbar, Speichern lässt die Liste unverändert',
+                         '{}: hidden by the core (***) - not editable here, Save leaves the list unchanged'),
+    'sec_err_masked': ('{}: verdeckter Wert - unverändert lassen oder durch eine ganze Adresse ersetzen',
+                       '{}: hidden value - leave it unchanged or replace it with a whole address'),
     'sec_incoming_failed': ('Eingangsmodus nicht gesetzt: {}', 'Incoming mode not set: {}'),
     'sec_allow_reject_short': ('DM', 'DM'),
     'sec_allow_ignore_short': ('ignorieren', 'ignore'),
@@ -1018,6 +1028,53 @@ _OTHER = {
         'Список сокращён (слишком велик для одного ответа): {}',
         'Список скорочено (завеликий для однієї відповіді): {}',
         'Lista acortada (demasiado grande para una respuesta): {}',
+    ),
+    'sec_masked_hint': (
+        'Adressen verborgen (***#…): zonder TLS toont de kern adressen op afstand alleen als token. Leesbaar met TLS '
+        'of loopback, of met de schakelaar “Geheimen zonder TLS” op de kern. Tokens ongewijzigd laten, nieuwe '
+        'items als adres invoeren.',
+        'Adresses masquées (***#…) : sans TLS, le noyau ne montre les adresses à distance que comme jetons. En clair '
+        'avec TLS ou loopback, ou avec l’interrupteur « Secrets sans TLS » sur le noyau. Laisser les jetons '
+        'inchangés, saisir les nouvelles entrées comme adresse.',
+        'Adresy skryty (***#…): bez TLS jádro ukazuje adresy na dálku jen jako tokeny. Čitelně s TLS nebo loopback, '
+        'nebo s přepínačem „Tajemství bez TLS“ na jádře. Tokeny neměnit, nové položky zadat jako adresu.',
+        'Adresy ukryte (***#…): bez TLS rdzeń pokazuje adresy zdalnie tylko jako tokeny. Jawnie z TLS lub loopback '
+        'albo z przełącznikiem „Sekrety bez TLS” na rdzeniu. Tokeny zostawić bez zmian, nowe wpisy podać jako adres.',
+        'Endereços ocultos (***#…): sem TLS o núcleo mostra endereços remotamente só como tokens. Em claro com TLS '
+        'ou loopback, ou com o interruptor “Segredos sem TLS” no núcleo. Deixe os tokens inalterados, digite novas '
+        'entradas como endereço.',
+        'Indirizzi nascosti (***#…): senza TLS il nucleo mostra gli indirizzi da remoto solo come token. In chiaro '
+        'con TLS o loopback, o con l’interruttore «Segreti senza TLS» sul nucleo. Lasciare i token invariati, '
+        'inserire le nuove voci come indirizzo.',
+        'Адреса скрыты (***#…): без TLS ядро показывает адреса удалённо только как токены. Открыто — с TLS или '
+        'loopback либо с переключателем «Секреты без TLS» на ядре. Токены не менять, новые записи вводить адресом.',
+        'Адреси приховано (***#…): без TLS ядро показує адреси віддалено лише як токени. Відкрито — з TLS або '
+        'loopback чи з перемикачем «Секрети без TLS» на ядрі. Токени не змінювати, нові записи вводити адресою.',
+        'Direcciones ocultas (***#…): sin TLS el núcleo muestra las direcciones en remoto solo como tokens. En claro '
+        'con TLS o loopback, o con el interruptor «Secretos sin TLS» en el núcleo. Deje los tokens sin cambios, '
+        'escriba las entradas nuevas como dirección.',
+    ),
+    'sec_masked_group': (
+        '{}: door de kern verborgen (***) - hier niet te bewerken, Opslaan laat de lijst ongewijzigd',
+        '{} : masqué par le noyau (***) - non modifiable ici, Enregistrer laisse la liste inchangée',
+        '{}: skryto jádrem (***) - zde nelze upravit, Uložit ponechá seznam beze změny',
+        '{}: ukryte przez rdzeń (***) - nie do edycji tutaj, Zapisz zostawia listę bez zmian',
+        '{}: oculto pelo núcleo (***) - não editável aqui, Salvar deixa a lista inalterada',
+        '{}: nascosto dal nucleo (***) - non modificabile qui, Salva lascia l’elenco invariato',
+        '{}: скрыто ядром (***) - здесь не редактируется, Сохранить оставляет список без изменений',
+        '{}: приховано ядром (***) - тут не редагується, Зберегти лишає список без змін',
+        '{}: oculto por el núcleo (***) - no editable aquí, Guardar deja la lista sin cambios',
+    ),
+    'sec_err_masked': (
+        '{}: verborgen waarde - ongewijzigd laten of door een volledig adres vervangen',
+        '{} : valeur masquée - la laisser inchangée ou la remplacer par une adresse complète',
+        '{}: skrytá hodnota - ponechat beze změny nebo nahradit celou adresou',
+        '{}: ukryta wartość - zostawić bez zmian lub zastąpić pełnym adresem',
+        '{}: valor oculto - deixe inalterado ou substitua por um endereço completo',
+        '{}: valore nascosto - lasciarlo invariato o sostituirlo con un indirizzo completo',
+        '{}: скрытое значение - оставить без изменений или заменить полным адресом',
+        '{}: приховане значення - залишити без змін або замінити повною адресою',
+        '{}: valor oculto - déjelo sin cambios o sustitúyalo por una dirección completa',
     ),
     'sec_incoming_state_unknown': (
         'Inkomende modus niet leesbaar - toestand onbekend.',

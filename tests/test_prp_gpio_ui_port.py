@@ -44,9 +44,11 @@ class FacadeTest(unittest.TestCase):
         args.update(kw)
         return up.gpio_client_send(self.core, **args)
 
-    def test_core_only(self):
-        self.assertIn('prp.gpio_client', net_admin.CORE_ONLY)
-        self.assertIn('prp.gpio_client_send', net_admin.CORE_ONLY)
+    def test_remote_system(self):
+        """ R80 (PRP_GPIO.md, prp.md D.11): remote GPIO from the net only with gui.remote_system on """
+        for name in ('prp.gpio_client', 'prp.gpio_client_send'):
+            self.assertNotIn(name, net_admin.CORE_ONLY)
+            self.assertIn(name, net_admin.REMOTE_SYSTEM)
 
     def test_neutral_until_open(self):
         self.assertEqual(up.gpio_client(self.core, PEER)['state'], 'none')

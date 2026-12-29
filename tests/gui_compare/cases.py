@@ -32,11 +32,7 @@ ALLOWED = {
     ('settings:mqtt_settings', 'diff'): 'PRIO 172 family: MQTT prefix without the station call (own config)',
     ('sett:aprs_sett', 'diff'): 'PRIO 172 family: APRS settings without the port rows (own config)',
     ('window:dx_mode', 'diff'): 'PRIO 172 family: port name missing ("0 (no radio)")',
-    ('menu:block_list', 'diff'): 'PRIO 176 finding 29.12.: block list - "data not readable", port allow list '
-                                 'empty, incoming mode shown wrong (allow off)',
     # local-only parts: the remote window shows a hint instead - Security to read (MASKED or a finding)
-    ('menu:security', 'diff'): 'security overview local only ("Data not readable"), Security reading pending',
-    ('menu:user_db', 'diff'): 'PRP FTP code local only (make/remove), Security reading pending',
     ('window:remote_gpio', 'diff'): 'remote GPIO only at the core computer, Security reading pending',
     ('window:dualPort_monitor', 'empty'): 'dual port monitor without a dual port in the seed',
     # pages that exist only with their hardware: the local page is empty too
@@ -45,8 +41,9 @@ ALLOWED = {
 }
 
 
-def classify(key: str, local: dict, remote: dict) -> dict:
-    """ {'diff': [...], 'error': [...], 'log': [...], 'slow': [...], 'empty': [...]} - empty lists are left out """
+def classify(key: str, local: dict, remote: dict, clear_net: bool = True) -> dict:
+    """ {'diff': [...], 'error': [...], 'log': [...], 'slow': [...], 'empty': [...]} - empty lists are left out.
+        clear_net: the station ran as clear_net (masks.window_verdict) """
     found = {}
     if local.get('missing') or remote.get('missing'):
         found['error'] = [f"no take of the {'local' if local.get('missing') else 'remote'} side"]
@@ -55,7 +52,7 @@ def classify(key: str, local: dict, remote: dict) -> dict:
                                                                                           volatile))
     plain_diffs = []
     for item in d:
-        verdict = masks.window_verdict(key, item[0], item[1], item[2])
+        verdict = masks.window_verdict(key, item[0], item[1], item[2], clear_net)
         if verdict:
             found.setdefault(verdict, []).append(snap.explain(item))
         else:
@@ -64,7 +61,7 @@ def classify(key: str, local: dict, remote: dict) -> dict:
     lrows = {r[0]: [r[1], r[2]] for r in local.get('rows', [])}
     rrows = {r[0]: [r[1], r[2]] for r in remote.get('rows', [])}
     for path, lv in lrows.items():
-        if path in rrows and rrows[path] == lv and masks.window_verdict(key, path, lv, rrows[path]) == 'leak':
+        if path in rrows and rrows[path] == lv and masks.window_verdict(key, path, lv, rrows[path], clear_net) == 'leak':
             found.setdefault('leak', []).append(f'{path}: remote shows the plain value {str(lv)[:80]}')
     if plain_diffs:
         found['diff'] = [snap.explain(item) for item in plain_diffs]
@@ -133,7 +130,7 @@ class CompareCase(unittest.TestCase):
         if key not in only([key]):
             self.skipTest('not in POPT_FUNK_GC_ONLY')
         local, remote, sec = self.pair.ask(key)
-        found = classify(key, local, remote)
+        found = classify(key, local, remote, getattr(self.pair, 'clear_net', True))
         type(self).results[key] = (found, sec)
         for what, items in found.items():
             for item in items[:SHOWN]:

@@ -186,7 +186,7 @@ class APRSMessageWindow(tk.Toplevel):
             state = msg_status(msg)
             key = STATUS_TIP.get(state)
             if key:
-                lines.append(_tr(key).format(int(msg.get('tries', 0) or 0), retry_params()[2]))
+                lines.append(_tr(key).format(int(msg.get('tries', 0) or 0), retry_params(self._station_ais())[2]))
         path = msg.get('path') or []
         if path:
             lines.append(f"{_tr('aprs_mw_path')} {','.join(str(p) for p in path)}")
@@ -389,6 +389,10 @@ class APRSMessageWindow(tk.Toplevel):
         pos = aprs_ui.query(self, 'aprs.node_position', call=str(call))
         return tuple(pos) if pos else None
 
+    def _station_ais(self) -> dict:
+        """ aprs_ais of the station (the mirror's; a remote GUI must not take its local paths/retries, P172 S5) """
+        return aprs_ui.cfg(self).get_CFG_aprs_ais()
+
     def _gone(self) -> bool:
         """ TESTWACHE-120 (R79): closing or closed - a kept answer (aprs.msg_pool, read marks) may still call
         back after the window is gone; the answers have no way to unregister, so the callbacks look here """
@@ -468,7 +472,7 @@ class APRSMessageWindow(tk.Toplevel):
             return
         own, peer = self._conv_key
         self._read_until.mark(self._conv_key)
-        max_tries = retry_params()[2]
+        max_tries = retry_params(self._station_ais())[2]
         self._bubbles = thread(messages, own, peer, self._own_calls, self._spooled(), max_tries)
         self._head_var.set(f'{own} ↔ {peer}')
         rendered = []
@@ -592,7 +596,7 @@ class APRSMessageWindow(tk.Toplevel):
 
     def _update_path_choice(self):
         port = self._conv_port()
-        default = ','.join(msg_default_path(port)) if port else ''
+        default = ','.join(msg_default_path(port, self._station_ais())) if port else ''
         self._path_box.configure(values=[v for v in dict.fromkeys((default, 'WIDE1-1,WIDE2-1', 'WIDE1-1', ''))])
         if not self._path_var.get():
             self._path_var.set(default)

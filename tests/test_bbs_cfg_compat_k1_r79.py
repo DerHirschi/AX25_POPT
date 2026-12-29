@@ -123,7 +123,9 @@ class Helpers(unittest.TestCase):
         for key, spec in k1.NEW_KEYS.items():
             with self.subTest(key=key):
                 self.assertIn(spec['scope'], ('partner', 'box'))
-                if spec['values'] not in (k1.WINDOW, k1.THEMES):
+                if spec['values'] == k1.HOURS:                 # T4 wp_ask_gap_h: hours 1..168
+                    self.assertTrue(1 <= spec['old'] <= 168 and 1 <= spec['factory'] <= 168)
+                elif spec['values'] not in (k1.WINDOW, k1.THEMES):
                     self.assertIn(spec['old'], spec['values'])
                     self.assertIn(spec['factory'], spec['values'])
                 self.assertTrue(spec['stage'])

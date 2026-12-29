@@ -217,7 +217,9 @@ class TestAgainstXRouter(FlowEnv):
         self.feed(fa, b'O\r')
         self.feed(fa, b'>\r')
         self.assertEqual(box.acks, {'41_MD1BBS': 'R', '42_MD1BBS': 'SW', '43_MD1BBS': 'S+'})
-        self.assertEqual(box.sysop, ['REJECTED MAIL'])
+        # T3 (bbs_forward.md 3.8.1): the 'rejected' PN comes from BBS.fwd_refused, called for our open line
+        box.bbs.fwd_refused.assert_called_once_with('41_MD1BBS', '41_MD1BBS-' + box.partner, box.partner)
+        self.assertEqual(box.sysop, [])
         self.assertIn('42_MD1BBS-MD2XR', fa._send_next_time)
 
     def test_error_line_ends_without_ack(self):

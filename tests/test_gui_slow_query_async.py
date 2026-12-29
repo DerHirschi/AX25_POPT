@@ -7,7 +7,7 @@
        (core.ui_port.queries.QUERIES after areas.load(): the area modules of AREA_MODULES); a slow name must go
        through an asynchronous helper (ASYNC_CALLEES) or a helper that only asks for the name (NAME_ONLY).
        A slow name as a bare string elsewhere (a table of names, a default argument ...) counts as well: the
-       test cannot see the way it takes.
+       test cannot see the way it takes - except a SLOW_TABLES table, which only marks names slow.
     2. runtime: ui_access.core_query() never hands a job id of a slow query to the window as if it were data -
        it answers None and logs an error (the guard of the synchronous way) """
 import ast
@@ -23,6 +23,9 @@ GUI = os.path.join(ROOT, 'gui')
 # in a later round, the Tk thread never waits - the V1 pager of mh.conn_hist_page, R69)
 ASYNC_CALLEES = {'core_query_then', 'query_then', 'core_query_async'}
 NAME_ONLY = {'has_query'}                           # asks only whether the name is registered
+# a table of names that only marks them slow - the way it takes is the asynchronous one (gui/security/core_link.py
+# SLOW_QUERIES, TESTWACHE-140: for a core whose login sends no list of the slow ones)
+SLOW_TABLES = {'SLOW_QUERIES'}
 
 
 def _registry():
@@ -59,6 +62,17 @@ def _docstrings(tree):
     return out
 
 
+def _slow_tables(tree):
+    """ the string constants in an assignment to a SLOW_TABLES name (module or class level) """
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id in SLOW_TABLES for t in targets) and node.value is not None:
+                out.update(id(c) for c in ast.walk(node.value) if isinstance(c, ast.Constant))
+    return out
+
+
 def slow_uses(slow_names, root=GUI):
     """ [(path, line, name, callee or '')] of every use of a slow query name in root that does not go through
         ASYNC_CALLEES / NAME_ONLY; callee '' = a bare string outside a call """
@@ -71,7 +85,7 @@ def slow_uses(slow_names, root=GUI):
             path = os.path.join(folder, fname)
             with open(path, encoding='utf-8', errors='replace') as fh:
                 tree = ast.parse(fh.read(), path)
-            docs = _docstrings(tree)
+            docs = _docstrings(tree) | _slow_tables(tree)
             in_call = {}
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call):
@@ -108,7 +122,8 @@ class TestScanner(unittest.TestCase):
                          "    ui_access.core_query_then(owner, 'x.slow', print)\n"
                          "    has_query('x.slow')\n"
                          "    core_query(owner, 'x.fast')\n"
-                         "    NAMES = {'list': 'x.slow'}\n")
+                         "    NAMES = {'list': 'x.slow'}\n"
+                         "SLOW_QUERIES = frozenset(('x.slow',))\n")
             hits = slow_uses({'x.slow'}, root=tmp)
         self.assertEqual([(h[1], h[3]) for h in hits], [(4, 'core_query'), (5, 'query'), (6, '_ask'), (11, '')])
 

@@ -1,7 +1,8 @@
 """R78 gap audit A8 (DEV-Koordination LUECKEN_AUDIT_R78.md): routing.stability numbers and routing.check.links were
 set in the config file only.
-* stability numbers: fields on the page 'route audit' of the routing configuration, a local admin only (spec
-  ROUTING_STABILITAET.md 9.4: no remote way), saved with the routing config; a bad value blocks saving;
+* stability numbers: fields on the page 'route audit' of the routing configuration, an admin (spec
+  ROUTING_STABILITAET.md 9.4; R80: remote too, operator / viewer read), saved with the routing config; a bad value
+  blocks saving;
 * check.links: CLI ROUTING CHECK LINKS ALL | + <call> ... | - <call> ... (sysop), shown in ROUTING CHECK."""
 import os
 import tkinter as tk
@@ -121,7 +122,8 @@ class StabFields(unittest.TestCase):
         return tab
 
     def test_read_only_keeps_the_stored_values(self):
-        tab = self.config(NS(origin='net', role='admin'))
+        # 9.4 (R80): an admin sets them from the net too; read only is operator / viewer
+        tab = self.config(NS(origin='net', role='operator'))
         self.assertEqual(set(tab._stab_values), set(STABILITY_LIMITS))
         stored = dict(tab._cfg.get('stability') or {})
         tab._stab_values['jump_factor'].set('50')

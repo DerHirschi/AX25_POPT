@@ -32,3 +32,7 @@ NODE_KEEP_DAYS_RANGE = (0, 3650)
 
 # WX packets in the DB (aprs_ais 'aprs_wx_keep_days')
 WX_KEEP_DAYS_DEFAULT = 365      # PRIO 23 F2; 0 = keep forever
+
+# digipeater: total WIDEn-N / TRACEn-N hops we help a packet to (R80, doc/protokolle/aprs_digi_hops.md)
+DIGI_MAX_HOPS_DEFAULT = 2
+DIGI_MAX_HOPS_RANGE = (1, 7)

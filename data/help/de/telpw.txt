@@ -1,0 +1,15 @@
+# PoPT CLI-Hilfe (telpw, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Eigenes Telnet-Passwort aendern
+@syntax TELPW
+@see MAILPW, WEBCODE
+Aendert das Telnet-Passwort des eigenen Rufzeichens. Die Box fragt zuerst
+das alte Passwort, dann zweimal das neue: 6 bis 128 Zeichen, das eigene
+Rufzeichen darf nicht darin stehen.
+Nur ueber Telnet mit TLS nach dem Telnet-Login mit Passwort. Ueber Funk,
+AXIP, NET/ROM und Telnet ohne TLS lehnt die Box ab. Nach drei falschen
+alten Passwoertern geht TELPW in dieser Sitzung nicht mehr.
+Danach kommt eine PN "Telnet-Passwort geaendert". Andere offene Telnet-
+Sitzungen laufen weiter.
+Passwort vergessen: auf der BBS-Webseite neu setzen und am Funk nach dem
+BBS-Login mit WEBCODE bestaetigen. Fuer Sysop- und Admin-Rufzeichen nur
+beim Sysop.

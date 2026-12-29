@@ -49,6 +49,7 @@ PUBLIC_METHODS = [
     'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_in_page', 'bbs_web_in_set_read', 'bbs_web_out_page',
     'bbs_web_rubrics',
     'bbs_search_in', 'bbs_search_out',
+    'bbs_reroute_cleanup', 'bbs_reroute_for', 'bbs_reroute_get', 'bbs_reroute_take',
     'bbs_pop3_get', 'bbs_pop3_list', 'bbs_pop3_set_read', 'bbs_pop3_update',       # BBS-126: the POP3 maildrop
     'bbs_nntp_by_bid', 'bbs_nntp_get', 'bbs_nntp_groups', 'bbs_nntp_numbers', 'bbs_nntp_over',     # BBS-141: NNTP
     'bbs_nntp_over_bid', 'bbs_nntp_stat', 'bbs_nntp_step',

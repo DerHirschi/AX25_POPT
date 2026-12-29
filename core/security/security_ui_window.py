@@ -1,6 +1,7 @@
 """
 S2 facade of the security window (R63, Fern-GUI S2 for gui/security, KOORDINATION>SECURITY): what the window reads.
-Every query is role admin (addresses, notes, the audit), local only (LOCAL_ONLY_PREFIXES 'security.') and slow
+Every query is role admin (addresses, notes, the audit), local_only (S4: a remote admin reads them; R80,
+SECURITY>KOORDINATION-770: the answer through net_mask.mask - no address, only tokens, but for P137) and slow
 (worker thread, the answer as job_done.result, at most queries.RESULT_MAX_BYTES in the wire form). Without a
 running security system the answers say so (active False, empty parts) - never 'allowed' or 'open'. Tk-free.
 
@@ -26,6 +27,7 @@ from collections.abc import Mapping
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.security.net_mask import net_answer
 from core.ui_port.queries import RESULT_MAX_BYTES, query
 
 WINDOW_PARTS = ('status', 'bans', 'calls', 'events', 'alerts', 'actions', 'audit', 'login_waits', 'notices',
@@ -84,7 +86,9 @@ def _fit(out: dict, parts) -> list:
     return cut
 
 
-@query('security.window', role='admin', local_only=True, slow=True, args={'parts': list, 'known': (list, None)})
+@query('security.window', role='admin', local_only=True, slow=True, with_client=True,
+       args={'parts': list, 'known': (list, None)})
+@net_answer
 def _window(core, parts, known):
     """ the window's snapshot parts (WINDOW_PARTS) -> {active, t, seq, parts} or {same: True} when known = [t, seq]
     is unchanged; fitted to the result budget, cut parts named in truncated. A failing getter: active False (B-0318) """
@@ -120,7 +124,8 @@ def _window(core, parts, known):
     return out
 
 
-@query('security.cfg', role='admin', local_only=True, slow=True)
+@query('security.cfg', role='admin', local_only=True, slow=True, with_client=True)
+@net_answer
 def _cfg(core):
     """ the security config for the rules tab -> {cfg} (None without a running system); no secret field in it """
     security = _security(core)
@@ -138,8 +143,9 @@ def _cfg(core):
     return {'cfg': {k: cfg[k] for k in CFG_FIELDS if k in cfg}}
 
 
-@query('security.archive', role='admin', local_only=True, slow=True,
+@query('security.archive', role='admin', local_only=True, slow=True, with_client=True,
        args={'kind': str, 'since': float, 'until': (float, None), 'skip': (int, 0)})
+@net_answer
 def _archive(core, kind, since, until, skip):
     """ one page of the events or audit archive (newest first read, answered oldest first) since .. until, skip rows
     of the second of until already shown; bounded by rows, budget, SKIP_MAX and ARCHIVE_SPAN_MAX """
@@ -179,7 +185,9 @@ def _archive(core, kind, since, until, skip):
     return {'rows': rows, 'more': more, 'until': nxt_until, 'skip': nxt_skip}
 
 
-@query('security.stats', role='admin', local_only=True, slow=True, args={'range_key': str})
+@query('security.stats', role='admin', local_only=True, slow=True, with_client=True,
+       args={'range_key': str})
+@net_answer
 def _stats(core, range_key):
     """ the statistics tab's data of one range (24h, 7d, 30d, 180d): hour buckets and top counts """
     from core.security.stats import RANGES, load_stats
@@ -209,7 +217,8 @@ def _ports() -> list:
     return sorted(out)
 
 
-@query('security.port_allow', role='admin', local_only=True, slow=True)
+@query('security.port_allow', role='admin', local_only=True, slow=True, with_client=True)
+@net_answer
 def _port_allow(core):
     """ the port allow page -> {active, ports: [{port_id, name, typ, entry, state}]}; state None while the system
     does not run (unknown, never open) """

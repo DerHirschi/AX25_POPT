@@ -345,13 +345,14 @@ class ImplNames(unittest.TestCase):
         for name in ('prp_shell_keys.json', 'PRP_SHELL_KEYS.JSON', 'prp_shell'):
             self.assertTrue(any(fnmatch.fnmatch(name.lower(), str(d).lower()) for d in denied), name)
 
-    def test_protected_prefix_and_core_only(self):
+    def test_protected_prefix_and_remote_system(self):
         from prp.prp_admin.prp_admin_modules import prpAdminMod_config as c   # noqa: F401  (module name per spec D.2)
         self.assertTrue(any('admin_shell' in str(p) for p in getattr(c, '_PROTECTED_PRP_PREFIX', ())))
         from core.ui_port import net_admin
         for name in ('prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
-                     'prp.shell_brake_lift'):           # spec D.2: switched and set up only at the core's computer
-            self.assertIn(name, net_admin.CORE_ONLY, name)
+                     'prp.shell_brake_lift'):           # spec D.2/D.11 (R80): at the core or with remote_system
+            self.assertNotIn(name, net_admin.CORE_ONLY, name)
+            self.assertIn(name, net_admin.REMOTE_SYSTEM, name)
 
 
 if __name__ == '__main__':

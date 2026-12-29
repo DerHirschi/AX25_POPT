@@ -186,6 +186,12 @@ def _note_read(core, client, area):
                       f'UI cfg: read of {area!r} not noted ({ex!r})')
 
 
+def forget_reads(client):
+    """ SECURITY-769 KANN 1: the client's reads go with its record (registry.drop) """
+    with _read_lock:
+        _read_by.pop(client, None)
+
+
 def _check_read(client, areas):
     """ SECURITY-769: from the net only an area this client read (cfg.get) in this core process - else
     StaleVersion. A version alone (0 = 0 after a start, with the epoch of another area) proves no read """

@@ -62,10 +62,15 @@ INVENTORY = {
                                                        'the second tick (GUI-269), asked again after 10 s'),
     'gui/guiMain/frames/guiMain_ConnStatusFrame.py': (OWN, 'channel_detail (GUI-269): no answer - asked again '
                                                            'after 2 s (test_gui_mainwin_async_gui269)'),
+    'gui/guiMain/frames/guiMain_DwMonitor.py': (TICK, 'remote GUI ext.instance (R80, gui/guiMain/dw_monitor_remote): '
+                                                      'no answer - old state kept, asked again after STATE_S from the '
+                                                      'same seq (test_dw_monitor_remote_p180)'),
     'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
                                                            'asks again, the view stays'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
+    'gui/guiMain/ui_streams_tk.py': (OWN, 'qso / monitor pages (A3): a failed page keeps the position, asked again '
+                                          'the next round (test_gui_streams_async_a3)'),
     'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
     'gui/guiMH/guiMH.py': (USER, 'PRIO 162 row tooltip Signal: mh.rxq + ext.rx_quality per hover, without answer '
                                  'asked again at the next hover after RXQ_TIP_S (test_gui_mh_signal_p162)'),

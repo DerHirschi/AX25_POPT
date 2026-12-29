@@ -18,99 +18,152 @@
     \__|yton   \______/ther\__|acket   \__|erminal
 
 ## Overview
-**PoPT** is a modern, multi-platform terminal program for AX.25 Packet Radio.
-It supports versatile connections such as KISS over TCP/Serial, AXIP over UDP and Linux AX.25 Devices.
-Currently under development, tested on Python 3.11, it runs on Windows, Linux, MacOS, and 
-Raspberry Pi.
+**PoPT** is a multi-platform terminal, node and mailbox program for AX.25 Packet Radio (KISS over TCP/serial,
+AXIP over UDP, AGWPE, Linux AX.25 devices, Dire Wolf, Meshtastic/MeshCore and more, see "Functions").
+It runs on Linux (also Raspberry Pi), Windows and macOS, with GUI, without GUI (server, service) or as a
+remote GUI for a PoPT on another computer.
 
 ### Requirements
-- **Python 3.10 or higher** (e.g. Debian 12, Ubuntu 22.04, Raspberry Pi OS Bookworm or newer).
-  Python 3.8/3.9: no longer supported (may run, not tested).
-- Supported platforms: Windows, Linux, Raspberry Pi, MacOS
+- **Python 3.8 or newer**, 3.10+ recommended (on 3.8/3.9 pip takes an older Pillow: 3.9 → 11.3.x, 3.8 → 10.4.0).
+- GUI: tkinter (Debian/Ubuntu/Raspberry Pi OS: `python3-tk`). Without GUI no tkinter is needed.
+- The install script needs Debian, Ubuntu or Raspberry Pi OS (apt); its dnf/pacman/zypper branches are untested.
 
-## Install on Linux (including Raspberry Pi)
-#### Option 1: Install script (Debian, Ubuntu, Raspberry Pi OS)
-Run it as a normal user (not with sudo; it asks for sudo only for the system packages):
+## Quick start (Linux, Raspberry Pi)
 ``` sh
-$ wget -O install_popt.sh https://raw.githubusercontent.com/DerHirschi/AX25_POPT/master/doc/Scripts/install_popt.sh
-$ chmod +x install_popt.sh
-$ ./install_popt.sh
-```
-German texts: `install_popt_de.sh` instead of `install_popt.sh`.
-
-The script installs `git python3-tk python3-venv wget unzip`, clones PoPT into `./AX25_PoPT`
-(or uses the PoPT folder it is started in), creates a venv with all Python packages,
-`start_popt.sh`, `update_popt.sh` and a menu entry, and optionally installs awthemes (checked against a
-fixed checksum). The branches for Fedora, Arch and SUSE are untested.
-
-- Start: `./start_popt.sh` (without GUI: `./start_popt.sh --nogui`)
-- Update: `./update_popt.sh` – asks for `master` (stable) or `ai-dev` (development), saves `data/` to
-  `backups/` first and only touches the venv after git has succeeded.
-- Server without GUI (24/7): see the example unit `doc/Scripts/popt.service` – its header shows the
-  installation to `/opt/popt` with an own system user and the update way
-  (`sudo systemctl stop popt`, `sudo -u popt /opt/popt/update_popt.sh master`, `sudo systemctl start popt`).
-  IP over NET/ROM (TUN) after a reboot: `doc/Scripts/popt-tun.service`.
-- Set up without a screen (PoPT stopped): `PoPT.py --nogui --setup --call MD1ABC --add-port AXIP,0.0.0.0,10093`,
-  `PoPT.py --nogui --set-password MD2XYZ --for prp` (asks without echo), or set up on a PC and take it over
-  with `--export-cfg FILE` / `--import-cfg FILE [--dry-run]`. Details: manual, chapter "Operation without GUI".
-
-#### Option 2: Manual installation
-``` sh
-$ sudo apt-get install git python3-tk python3-venv
-$ git clone https://github.com/DerHirschi/AX25_POPT.git
-$ cd AX25_POPT
-$ python3 -m venv venv
-$ ./venv/bin/python -m pip install -r requirements.txt
-```
-**Sound and speech:** PoPT plays sounds itself (Linux: `pw-play`, `paplay` or `aplay`; one of them is almost
-always there, otherwise install `alsa-utils`; MP3 also with `mpg123`, `ffplay` or `mpv`). Without a sound device
-PoPT stays silent and only notes it in the log; without GUI (`--nogui`) PoPT does not load sound at all. Speech output uses the local system voice, on Linux
-`espeak-ng` (`sudo apt-get install espeak-ng`). The Google voice (online, sends the text to Google) is optional:
-`./venv/bin/python -m pip install gTTS` and set it in the config (`gui_cfg_sprech_engine = 'gtts'`).
-Further optional packages (MySQL, Meshtastic, …) are listed at the end of `requirements.txt`.
-
-## Run
-``` sh
-$ ./venv/bin/python PoPT.py
-```
-or `./start_popt.sh` after the install script.
-
-
-## Install on MacOS (homebrew required):
-``` sh
-$ brew install python@3.12
-$ brew install python-tk@3.12
-$ brew install python-matplotlib
-$ cd AX25_POPT
-$ python3.12 -m venv venv
-$ source venv/bin/activate
-$ pip install -r requirements.txt
-$ python PoPT.py
+wget -O install_popt.sh https://raw.githubusercontent.com/DerHirschi/AX25_POPT/master/doc/Scripts/install_popt.sh
+chmod +x install_popt.sh
+./install_popt.sh            # asks: Full / Core only / GUI only, master / ai-dev
+./AX25_PoPT/start_popt.sh
 ```
 
-#### Leave Environment:
+## Install
+### Linux: install script (recommended)
+Run it as a normal user, not with sudo: it shows every sudo command and asks before it runs it.
+It clones PoPT into `./AX25_PoPT` (or uses the PoPT folder it is started in), creates `venv/`, writes
+`start_popt.sh` and `update_popt.sh` and, with a desktop, a menu entry. German texts: `install_popt_de.sh`.
+
+| Question | Choices |
+|---|---|
+| Variant | **Full** (station with GUI, `requirements.txt`) · **Core only** (station without GUI, server/Pi, `requirements-core.txt`, optional service) · **GUI only** (remote GUI for a PoPT elsewhere, `requirements-gui.txt`) |
+| Branch | **master** (stable, default) · **ai-dev** (development, newest functions) |
+| awthemes (GUI variants) | optional design, download from SourceForge, installed only if its fixed SHA-256 matches |
+| Service (Core only) | **A** system service (own user `popt`, code read-only in `/opt/popt/app`) · **B** user service · **N** none |
+
+- `./install_popt.sh --dry-run` shows every command and changes nothing.
+- Without questions: `POPT_VARIANT=full|core|gui POPT_BRANCH=master|ai-dev POPT_SERVICE=A|B|N` (and
+  `POPT_SUDO=yes` to allow sudo without a terminal).
+- The choice is stored in `.popt_install`; `update_popt.sh` uses it.
+- Meshtastic port type (optional, GPL-3.0, never bundled): Full and Core only ask "install Meshtastic support
+  too?" (default no; without a terminal `POPT_MESHTASTIC=0|1`). `update_popt.sh` keeps it installed.
+  By hand: `./venv/bin/python -m pip install -r requirements-meshtastic.txt`; remove: `pip uninstall meshtastic`
+  and delete the line `POPT_MESHTASTIC=1` in `.popt_install`. Guide: `doc/meshtastic_install.txt`.
+
+### Linux: by hand
 ``` sh
-$ deactivate
+sudo apt-get install git python3-tk python3-venv     # without GUI: git python3-venv
+git clone https://github.com/DerHirschi/AX25_POPT.git
+cd AX25_POPT
+python3 -m venv venv
+./venv/bin/python -m pip install -r requirements.txt   # or requirements-core.txt / requirements-gui.txt
+```
+Optional packages (MySQL, Raspberry Pi GPIO, Meshtastic, gTTS) are listed as comments at the end of the
+requirements files.
+
+### macOS (Homebrew)
+``` sh
+brew install python@3.12 python-tk@3.12
+cd AX25_POPT
+python3.12 -m venv venv
+./venv/bin/python -m pip install -r requirements.txt
+./venv/bin/python PoPT.py
 ```
 
-#### To Start PoPT in Environment:
-``` sh
-$ cd AX25_POPT
-$ source venv/bin/activate
-$ python PoPT.py
+### Windows
+Install Python 3.10+ from python.org (with tcl/tk), then in the PoPT folder:
+``` bat
+py -m venv venv
+venv\Scripts\python -m pip install -r requirements.txt
+venv\Scripts\python PoPT.py
 ```
+A stand-alone `PoPT.exe` (no Python needed) can be built with PyInstaller: `doc/exe_bau.md`.
 
-## Optional: Install awthemes
+### awthemes (optional look)
+The install script does it. By hand: unpack awthemes 10.4.0 (https://sourceforge.net/projects/tcl-awthemes/)
+so that the folder `data/awthemes-10.4.0/` exists.
 
-To enhance the visual appearance of PoPT, you can optionally install awthemes. Follow these steps:
+## Start
+| Mode | Command | Notes |
+|---|---|---|
+| Full (core + GUI) | `./start_popt.sh` or `./venv/bin/python PoPT.py` | first start opens the setup wizard |
+| Core only (no GUI) | `./venv/bin/python PoPT.py --nogui` or `PoPT_core.py` (also env `POPT_NOGUI=1`) | console prompt: [B] quit, [S] status; `--no-prompt` for scripts |
+| GUI only (remote GUI) | `./venv/bin/python PoPT.py --remote` | asks host, port, call, password; runs next to a local PoPT |
 
-1. Download the awthemes-10.4.0 package from:
-   https://sourceforge.net/projects/tcl-awthemes/
+`start_popt.sh` already adds `--nogui` (Core only) or `--remote` (GUI only) and passes further arguments on.
+Other useful options: `--start-local` (skip the start choice), `--start-blocked` (no incoming connections for this
+run), `--heartbeat MIN`. All options: `./venv/bin/python PoPT.py --help`.
 
-2. Extract the contents of awthemes-10.4.0.zip into the data/ folder of your PoPT installation.
+### Set up without a screen
+Console tools run instead of PoPT (stop PoPT first). `--setup` alone with `--nogui` (Core only:
+`start_popt.sh` adds it) sets up and then **starts** PoPT; together with a tool such as `--add-port` it only
+sets up and runs the tool.
+``` sh
+./start_popt.sh --setup --call MD1ABC --add-port AXIP,0.0.0.0,10093   # first setup + a port (without value: asks)
+./start_popt.sh --set-password MD1ABC --for prp       # passwords ask without echo
+./start_popt.sh --export-cfg FILE    /    --import-cfg FILE [--dry-run]
+./start_popt.sh --get-cfg PATH       /    --set-cfg PATH VALUE
+```
+Details: manual (`doc/AX25_PoPT_en.pdf`), chapter "Operation without GUI".
 
-Note: the result must be the folder `data/awthemes-10.4.0/`. The install script does this for you and
-checks the download against a fixed checksum.
+### Headless with the remote GUI
+A Core-only station can be run completely from a remote GUI. On the station (PoPT stopped):
+``` sh
+./start_popt.sh --setup --call MD1ABC --add-port AXIP,0.0.0.0,10093   # setup only, PoPT does not start
+./start_popt.sh --set-password MD1ABC --for web --role admin   # account of the remote GUI, at least 12 characters
+sh doc/Scripts/tls/tls_schluessel.sh                            # creates ~/popt_tls/cert.pem + key.pem, prints the fingerprint
+./start_popt.sh --web gui on --web-host 0.0.0.0 --web-port 10094 \
+    --web-tls "$HOME/popt_tls/cert.pem,$HOME/popt_tls/key.pem"
+./start_popt.sh                                                 # or start the service
+```
+The log then names the address of the remote GUI listener (default port 10083, off and `127.0.0.1` by default).
+On the other computer: `PoPT.py --remote` (or the menu "Connect to a remote PoPT …"), host, port, tick TLS,
+call `MD1ABC` and the password; compare the fingerprint at the first connect. Ports and everything else can then
+be set up in the remote GUI. TLS in detail: `doc/remote_gui_tls_en.md`. Without TLS the listener starts only on `127.0.0.1` (leave out
+`--web-host` and `--web-tls`); reach it through an SSH tunnel (`ssh -L 10083:127.0.0.1:10083 <station>`, then
+connect to `127.0.0.1`), secrets stay masked. Any other address is refused without certificate and key.
+Service A: run these steps as user `popt` in `/opt/popt/run`
+(`sudo -u popt /opt/popt/app/venv/bin/python /opt/popt/app/PoPT.py ...`).
+
+## PoPT as a service (Linux)
+The install script (Core only, service A or B) does all of this; the unit files have the manual steps in their
+header.
+
+| File | Use |
+|---|---|
+| `doc/Scripts/popt.service` | system service A: user `popt`, `/opt/popt/app` (code, read-only) and `/opt/popt/run` (data), hardened |
+| `doc/Scripts/popt-user.service` | user service B: runs as you from your PoPT folder (`systemctl --user`, `loginctl enable-linger` for a start without login) |
+| `doc/Scripts/popt-xvfb.service` + `popt-gui.conf` | PoPT **with** GUI on a computer without screen (virtual display :42) |
+| `doc/Scripts/popt-tun.service` | TUN device for IP over NET/ROM after a reboot |
+
+``` sh
+sudo systemctl status popt        # start | stop | restart; user service: systemctl --user status popt
+journalctl -u popt                # console output; PoPT log: /opt/popt/run/data/logs/ (B: data/logs/)
+```
+Exit code 0 ends the service, 4 (restart from menu/PRP) lets systemd start it again.
+`systemd-analyze security popt` shows the hardening.
+
+## Update
+``` sh
+./update_popt.sh [master|ai-dev]      # without argument it asks
+```
+It checks that PoPT is not running, saves `data/` to `backups/popt_data_<time>.tgz` (last 5 kept), runs git
+(fast-forward only) and touches the venv only after git succeeded. Service A:
+`sudo systemctl stop popt`, `cd /opt/popt/app && ./update_popt.sh master`, `sudo systemctl start popt`
+(as the owner of `/opt/popt/app`, never as `popt` or root).
+
+## Sound and speech
+PoPT plays sounds itself (Linux: `pw-play`, `paplay` or `aplay`; MP3 also with `mpg123`, `ffplay` or `mpv`).
+Without a sound device it stays silent; without GUI it does not load sound at all. Speech uses the system voice
+(Linux: `espeak-ng`); the Google voice (online) is optional: `pip install gTTS`.
 
 ## Functions
 
@@ -185,7 +238,7 @@ PoPT runs as a normal user; it never needs root. A few functions need one extra 
 - Remote Commands / CLI
   - Rights Level Management
   - SYSOP Rights-Level with SYS
-- GPIO Functions (capable switch GPIO's on PI and other GPIO-Devices) (root rights needed)
+- GPIO Functions (switch GPIOs on a Pi and other GPIO devices; group `gpio`, see "Rights on Linux")
 - 1-Wire temperature sensors and other sensors (sensor data can be embedded in C-Text/I-Text/Beacon)
 - Pipe-Tool 
   - Certain traffic or connections can be redirected to a file

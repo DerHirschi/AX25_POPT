@@ -66,10 +66,26 @@ def _not_relayed_ok(key: str, call: str, origin: str, own: Set[str]) -> bool:
     """ PRIO 122 S2: a NOT_RELAYED field (A) goes out only in the own record, recorded here (origin '') """
     if key not in udb_meta.NOT_RELAYED:
         return True
+    if key == G_KEY:
+        return False            # S3a: G only from the own observation (g_rows), never what a partner reported
     return not origin and _base(call) in own
 
 
-def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str = '', own_calls=()) \
+G_KEY = 'heard_reported'
+
+
+def g_takes(record_call: str, sender: str, origin: str, hops: int) -> bool:
+    """ receiver (binding, SECURITY>USERDB-56): G only as the sender's own observation - origin the sender,
+        first hop - and never in the sender's own record (an own call is no infrastructure) """
+    base = _base(sender)
+    if not base or _base(record_call) == base:
+        return False
+    if origin and _base(origin) != base:
+        return False
+    return int(hops or 0) == 0
+
+
+def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str = '', own_calls=(), g_rows=None) \
         -> Tuple[List[uds1.Record], bool, int]:
     """ Records of all entries changed after since (local origin '' stays '': the codec writes the sender).
         skip_origin: fields that came from this station (its base call) are left out - it has them already, no
@@ -87,7 +103,43 @@ def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str
                     and not (skip and origin and _base(origin) == skip) and _sendable(key, value) is not None)
         if out:
             records.append(uds1.Record(call, out))
+    if g_rows is not None:
+        add_g(records, g_rows, own, limit)
     return records, more, rev_to
+
+
+def add_g(records: list, g_rows: list, own: Set[str], limit: int = uds1.MAX_RECORDS) -> list:
+    """ S3a: append G (call, 'YYMMDD') of the own observation - src M, hops 0, origin '' (the codec writes the
+        sender); to the call's record if it is in the answer, else a record of its own, never past limit and
+        never for an own call. Returns the (call, day) that went in; the caller sends the rest next time. """
+    taken = []
+    index = {r.call: i for i, r in enumerate(records)}
+    for call, day in g_rows:
+        if not own or _base(call) in own or not uds1.valid_call(call):
+            continue
+        ts = _day_ts(day)
+        if ts is None:
+            continue
+        field = uds1.Field(G_KEY, day, ts, 'M', 0, '')
+        if call in index:
+            rec = records[index[call]]
+            records[index[call]] = uds1.Record(call, tuple(f for f in rec.fields if f.key != G_KEY) + (field,))
+        elif len(records) < limit:
+            index[call] = len(records)
+            records.append(uds1.Record(call, (field,)))
+        else:
+            continue
+        taken.append((call, day))
+    return taken
+
+
+def _day_ts(day: str):
+    import calendar
+    import datetime
+    try:
+        return calendar.timegm(datetime.datetime.strptime(str(day), '%y%m%d').timetuple())
+    except ValueError:
+        return None
 
 
 def effective_cap(cap: Optional[str]) -> str:
@@ -133,7 +185,10 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
             value = udb_meta.check_value(f.key, f.value)
             if f.key == 'typ' and value in LOCAL_TYPS:
                 value = None
-            if f.key in udb_meta.NOT_RELAYED and not axip_pub.takes(record.call, msg.sender, f.origin, f.hops):
+            if f.key == G_KEY:
+                if not g_takes(record.call, msg.sender, f.origin, f.hops):
+                    value = None        # PRIO 122 S3a: G only the sender's own observation, first hop
+            elif f.key in udb_meta.NOT_RELAYED and not axip_pub.takes(record.call, msg.sender, f.origin, f.hops):
                 value = None            # PRIO 122 S2: A only from the sender's own record, first hop
             old_value, cur, exists = db.peek_field(record.call, f.key)
             old_value = old_value if isinstance(old_value, str) else str(old_value)

@@ -450,7 +450,9 @@ Q_FWDID, Q_BID, Q_FROM, Q_FROM_BBS, Q_TO, Q_TO_BBS, Q_FWD_BBS, Q_TYP, Q_SUBJECT,
              'flag': (str, ''), 'text': (str, ''), 'newest_first': (bool, True)})
 def _fwd_queue_page(core, offset=0, limit=PAGE_DEFAULT, partner='', typ='', flag='', text='', newest_first=True):
     """ TW-P147-3: a page of the table of the last bbs.fwd_queue_load (memory, no DB): {active_only, ts (0 = never
-        loaded), all (rows of the table), total (rows of the filter), offset, rows, more}. Filters: partner (the
+        loaded), all (rows of the table), total (rows of the filter), offset, rows, more, notes}. notes (T3, 3.8.1):
+        one dict per row of the page - {'refused_by': X} on a refused row with a reroute, {'rerouted_from': X} on
+        its new row, {} else. Filters: partner (the
         forward BBS), typ (P/B), flag (e.g. F, S=, $), text (in BID, from, to, subject; any case) """
     _page_args(offset, limit)
     for name, value, size in (('partner', partner, 9), ('typ', typ, 1), ('flag', flag, 3), ('text', text, FILTER_MAX)):
@@ -478,8 +480,12 @@ def _fwd_queue_page(core, offset=0, limit=PAGE_DEFAULT, partner='', typ='', flag
         if page and size > PAGE_BYTES:
             break
         page.append(row)
+    from bbs.bbs_fwd_reroute import row_note
+    marks = hit.get('marks') or {}
+    notes = [row_note(marks, row[Q_BID], row[Q_FWD_BBS], row[Q_FLAG]) for row in page]
     return {'active_only': bool(hit.get('active_only', True)), 'ts': hit.get('ts', 0), 'all': len(rows),
-            'total': len(sel), 'offset': offset, 'rows': page, 'more': offset + len(page) < len(sel)}
+            'total': len(sel), 'offset': offset, 'rows': page, 'more': offset + len(page) < len(sel),
+            'notes': notes}
 
 
 @command('bbs.fwd_queue_load', role='admin', slow=True, local_only=True, key='', args={'active_only': (bool, True)})
@@ -492,7 +498,11 @@ def _fwd_queue_load(core, active_only):
     import time
     rows = [['' if v is None else str(v) for v in row]
             for row in list(bbs.get_active_fwd_q_tab(active_only=active_only) or [])[-QUEUE_ROWS_MAX:]]
-    setattr(core, QUEUE_NEXT_ATTR, {'active_only': active_only, 'rows': rows, 'ts': time.time()})
+    from bbs import bbs_fwd_reroute
+    get_db = getattr(bbs, 'get_db', None)
+    marks = bbs_fwd_reroute.marks_for(get_db() if callable(get_db) else None,
+                                      [row[Q_BID] for row in rows if len(row) > Q_BID])
+    setattr(core, QUEUE_NEXT_ATTR, {'active_only': active_only, 'rows': rows, 'ts': time.time(), 'marks': marks})
     _in_core_round(core, 'bbs.fwd_queue_load:store', lambda: _store_queue(core),
                    'core busy: the loaded table was not taken over, please load again')
 
@@ -577,3 +587,57 @@ def _statistic_reset(core):
         raise JobFailed(OFF)
     bbs.reset_bbs_statistic()
     _changed(core)
+
+
+# PRIO 153 T4 (bbs_netx.md 3.11.2, SECURITY>BBS-121): the WP ask buttons; admin, local only, a configured partner only
+def _wp_ask(core, fnc_name, *args):
+    from bbs import bbs_wp_link
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    try:
+        done = getattr(bbs_wp_link, fnc_name)(bbs, *args)
+    except bbs_wp_link.AskRefused as ex:
+        raise JobFailed(str(ex)) from None
+    _changed(core, 'wp_ask')
+    return bool(done)
+
+
+@query('bbs.wp_ask_state', role='admin', local_only=True)
+def _wp_ask_state(core):
+    """ {partner: {kind, requests, open, done, no_answer, cut, todo, start, ended, next}} - counters, no calls """
+    from bbs import bbs_wp_link
+    bbs = _bbs(core)
+    return {} if bbs is None else bbs_wp_link.ask_summary(bbs)
+
+
+@command('bbs.wp_ask_start', role='admin', local_only=True, result=True, args={'partner': str, 'calls': list})
+def _wp_ask_start(core, partner, calls):
+    """ a run at a configured partner: calls/patterns (at most 100), [] = all; False: one runs already """
+    return _wp_ask(core, 'button_start', partner, calls)
+
+
+@command('bbs.wp_ask_cancel', role='admin', local_only=True, result=True, args={'partner': str})
+def _wp_ask_cancel(core, partner):
+    """ the open patterns dropped; a late answer reads as an ordinary update """
+    return _wp_ask(core, 'button_cancel', partner)
+
+
+@command('bbs.wp_ask_restart', role='admin', local_only=True, result=True, args={'partner': str})
+def _wp_ask_restart(core, partner):
+    """ the run again from its start """
+    return _wp_ask(core, 'button_restart', partner)
+
+
+# PRIO 154 T6 (bbs_forward.md 3.8.2, Security released the name 29.12.): the hint list for the message center
+NOROUTE_KEYS = ('bid', 'answers', 'box', 'time', 'pattern', 'why')
+
+
+@query('bbs.noroute_hints', role='admin', local_only=True)
+def _noroute_hints(core):
+    """ [{bid, answers, box, time, pattern, why}] newest last - no subject, no text; [] while the BBS is off """
+    from bbs import bbs_noroute
+    bbs = _bbs(core)
+    if bbs is None:
+        return []
+    return [{k: row.get(k) for k in NOROUTE_KEYS} for row in bbs_noroute.get_hints(bbs).rows()]

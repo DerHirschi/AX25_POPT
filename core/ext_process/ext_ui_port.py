@@ -3,7 +3,11 @@ S2 facade of the external programs (Dire Wolf instances, core/ext_process; core/
 For the Dire Wolf tab of the port settings (gui/settings/port_settings/direwolf_views.py) and the port delete
 (gui/settings/guiPortSettings.py, U8), so they need no live ExtProcessManager (CONFIG>KOORDINATION-140 B 6/7).
 
-    ext.instance   query, admin: state of one instance (ExtProcessInstance.snapshot()) and its last log lines
+    ext.instance   query, admin: state of one instance (ExtProcessInstance.snapshot()) and its last log lines;
+                   with since >= 0 (the Direwolf monitor) the new lines after that sequence number. From the net
+                   (SECURITY>DIREWOLF-35, the remote monitor): every log line, last_error and note with secrets '***'
+                   always (also 'user <call> pass <code>', IGLOGIN), addresses as in error texts: plain with the
+                   switch gui.error_addresses_plain on (default) or a gate (standing), else '***' (SECURITY>DIREWOLF-36)
     ext.release    command, admin, slow: the instance goes when no port names it any more (release_port_instance)
     ext.start / ext.stop / ext.restart   command, admin, slow (name): the buttons of the Dire Wolf tab (R56,
                    DEV-Config); stop waits for the program (stop time of the instance)
@@ -51,6 +55,7 @@ import sys
 import threading
 import time
 
+from core.ui_port import leaks
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -78,17 +83,78 @@ def _manager(core):
     return get() if callable(get) else None
 
 
-@query('ext.instance', role='admin', args={'name': str, 'lines': (int, 200)}, local_only=True)
-def _instance(core, name, lines):
+# SECURITY>DIREWOLF-35: what the program writes may hold its APRS-IS login - Dire Wolf's "user <call> pass <code>"
+# and the IGLOGIN line of its conf - and a password the way 'pw=' or 'password: x' write it (leaks._SECRET_PAIR)
+# SECURITY>DIREWOLF-37: also 'passcode: n', 'passcode=n', "'passcode': 'n'"
+_PASSCODE = re.compile(r'(?i)(?<![\w-])(pass(?:code)?[\'"]?\s*[=:]?\s*[\'"]?)(-?\d+)')
+_IGLOGIN = re.compile(r'(?i)(?<![\w-])(IGLOGIN\s+\S+\s+)(\S+)')
+_PASSWORD_WORD = re.compile(r'(?i)(?<![\w-])(passw(?:or)?d\s+)(?![=:])(\S+)')
+STATE_TEXTS = ('last_error', 'note')         # the free texts of a snapshot
+
+
+def mask_line(text: str, plain_addresses: bool = False) -> str:
+    """ a line of the program for a network client: secrets '***' always, addresses (IPv4/IPv6 with port, host
+        names) '***' unless plain_addresses (a gate); paths and port numbers stay """
+    text = str(text)
+    text = leaks._SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + leaks.REDACTED, text)
+    for pattern in (_PASSCODE, _IGLOGIN, _PASSWORD_WORD):
+        text = pattern.sub(lambda m: m.group(1) + leaks.REDACTED, text)
+    return text if plain_addresses else leaks.mask_addresses(text)
+
+
+def _remote_view(core, client):
+    """ (remote, plain addresses) of the asking client: a client the registry does not know counts as remote
+        (fail closed). Addresses plain as in the error texts (KOORDINATION>SECURITY-214, SECURITY>DIREWOLF-36): the
+        switch gui.error_addresses_plain on (default; a read error counts as off), or else the standing gate of an
+        admin on a safe transport. A single granted reveal is not seen here: '***' then (fail closed) """
+    try:
+        from core.ui_port import net_admin, net_chan, secret_gate
+        rec = net_chan.client_rec(core, client)
+        origin = getattr(rec, 'origin', '') if rec is not None else ''
+        if rec is not None and origin == 'local':
+            return False, True
+        if net_admin.error_addresses_plain():
+            return True, True
+        return True, secret_gate.standing(rec, origin, getattr(rec, 'role', '')) is not None
+    except Exception:       # noqa: BLE001  fail closed: remote, masked
+        return True, False
+
+
+def _state_out(state, remote, plain):
+    state = dict(state)
+    if remote:
+        for key in STATE_TEXTS:
+            if isinstance(state.get(key), str):
+                state[key] = mask_line(state[key], plain)
+    return state
+
+
+@query('ext.instance', role='admin', args={'name': str, 'lines': (int, 200), 'since': (int, -1)}, local_only=True,
+       with_client=True)
+def _instance(core, client, name, lines, since=-1):
     """ one external program by its instance name: {found, state, log}; state is the manager's snapshot of it
-        (state, own, ready, pid, uptime, last_rc, last_error, restarts, ...) or None, log its last lines """
+        (state, own, ready, pid, uptime, last_rc, last_error, restarts, ...) or None, log its last lines.
+        since >= 0 (the Direwolf monitor, P172 S5): log holds the lines after that sequence number instead (at most
+        lines of them) and 'slice' {next_seq, skipped, reset, entries [[seq, gen, level, text]]} """
     if not 0 <= lines <= LOG_LINES_MAX:
         raise ValueError(f'lines: 0..{LOG_LINES_MAX}')
     mgr = _manager(core)
     inst = mgr.get_instance(name) if (mgr is not None and name) else None
     if inst is None:
         return {'found': False, 'state': None, 'log': []}
-    return {'found': True, 'state': dict(inst.snapshot()), 'log': [str(line) for line in inst.get_log(lines)]}
+    remote, plain = _remote_view(core, client)
+    out = {'found': True, 'state': _state_out(inst.snapshot(), remote, plain)}
+    if since < 0:
+        log = [str(line) for line in inst.get_log(lines)]
+        out['log'] = [mask_line(line, plain) for line in log] if remote else log
+        return out
+    sl = inst.get_log_since(since, lines)
+    entries = [[int(e.seq), int(e.gen), str(e.level), mask_line(e.text, plain) if remote else str(e.text)]
+               for e in sl.entries]
+    out['log'] = [e[3] for e in entries]
+    out['slice'] = {'next_seq': int(sl.next_seq), 'skipped': int(sl.skipped), 'reset': bool(sl.reset),
+                    'entries': entries}
+    return out
 
 
 def _rx_service():

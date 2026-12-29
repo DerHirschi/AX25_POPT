@@ -1,27 +1,27 @@
 # Example systemd unit: PoPT without GUI (server, 24/7), hardened.
 #
-# Layout: PoPT in /opt/popt (git clone + venv), owned by the system user "popt". Adjust if yours differs.
+# Layout (PRIO 166, install_popt.sh variant "Core only", service way A):
+#   /opt/popt/app        code + app/venv, owned by the installing user, group popt, read-only for popt (0750/0640)
+#   /opt/popt/run        working directory, popt:popt 0700; run/data is the station's data (config, UserDB, logs);
+#                        run/data/help, image, sound are links into the read-only app/data
+#   popt                 system user: no login shell, locked password, no sudo; groups only on request
+#                        (dialout for serial/KISS ports, gpio only with GPIO in use)
+#   popt writes only into /opt/popt/run (ReadWritePaths): an attacked PoPT cannot change its own code.
 #
-# Install (once; install_popt.sh is for desktop users and refuses root, so the server way is by hand):
-#   sudo useradd --system --home /opt/popt --shell /usr/sbin/nologin popt
-#   sudo install -d -o popt -g popt -m 750 /opt/popt
-#   sudo -u popt git clone https://github.com/DerHirschi/AX25_POPT.git /opt/popt
-#   sudo -u popt python3 -m venv /opt/popt/venv
-#   sudo -u popt /opt/popt/venv/bin/python -m pip install -r /opt/popt/requirements.txt
-#   sudo -u popt cp /opt/popt/doc/Scripts/update_popt.sh /opt/popt/update_popt.sh
-#   sudo -u popt sh -c 'cd /opt/popt && ./venv/bin/python PoPT.py --setup --add-port'   (asks on the console)
-#   (--setup with a console tool only sets up and runs the tool, then ends; --setup with --nogui would start
-#    PoPT afterwards in the foreground. Later ports: one --add-port call each, e.g. --add-port AXIP,0.0.0.0,10093)
-#   (/opt/popt is mode 750: an admin cannot cd into it, so every step inside runs as popt)
-#   sudo cp /opt/popt/doc/Scripts/popt.service /etc/systemd/system/popt.service
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now popt.service
-# Update (as popt, with the service stopped; the script backs up data/ first):
+# Install: install_popt.sh, variant 2 (Core only), service A - it shows every sudo command and asks first.
+#   By hand: see the steps of that script (useradd --system --shell /usr/sbin/nologin, the three folders,
+#   git clone + venv as yourself, then this file to /etc/systemd/system/popt.service).
+#   First setup (asks on the console):
+#     cd /opt/popt/run && sudo -u popt /opt/popt/app/venv/bin/python /opt/popt/app/PoPT.py --setup --add-port
+#   sudo systemctl daemon-reload && sudo systemctl enable --now popt.service
+# Update (as the owner of /opt/popt/app, never as popt or root; the script backs up data/ first):
 #   sudo systemctl stop popt
-#   sudo -u popt /opt/popt/update_popt.sh master          (or ai-dev)
+#   cd /opt/popt/app && ./update_popt.sh master          (or ai-dev)
 #   sudo systemctl start popt
+# Exit codes: "stop the station" from a remote GUI ends with 0 = a real end (Restart=on-failure, no new start);
+#   a restart of PoPT (menu, PRP) ends with 4 and systemd starts it again; core.restart (execv) stays in the unit.
 # Check the hardening:  systemd-analyze security popt
-# Log: journalctl -u popt (console output) and /opt/popt/data/logs/
+# Log: journalctl -u popt (console output) and /opt/popt/run/data/logs/
 # Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data (also the security store) and closes the ports.
 # Restart: sudo systemctl restart popt (the same stop, then a new start). PoPT itself restarts only from the
 #   GUI menu or by PRP admin; as a service it then ends with exit code 4 and systemd starts it again.
@@ -43,9 +43,8 @@
 #   PrivateDevices (same devices), DeviceAllow/DevicePolicy, ProtectKernelTunables (sysfs GPIO writes),
 #   PrivateNetwork, PrivateUsers (breaks dialout/gpio), MemoryDenyWriteExecute and SystemCallFilter (untested
 #   with numpy/matplotlib).
-# Stricter (optional, untested): code and venv owned by root and read-only for popt, only data/ writable:
-#   ReadWritePaths=/opt/popt/data  – updates then run as root (sudo /opt/popt/update_popt.sh needs a change of
-#   the root check) and every path PoPT writes outside data/ must be listed. Not the default yet.
+# Kernel AX.25 ports (AX25KERNEL): add AF_AX25 to RestrictAddressFamilies (install_popt.sh asks).
+# No CAP_NET_BIND_SERVICE and no TCP port below 1024 by default.
 # Test the hardening on the real hardware (KISS, GPIO, AX25-Kernel port, TUN) before relying on it.
 
 [Unit]
@@ -66,9 +65,11 @@ Group=popt
 SupplementaryGroups=dialout
 # Raspberry Pi GPIO (sysfs):
 # SupplementaryGroups=dialout gpio
-WorkingDirectory=/opt/popt
-ExecStart=/opt/popt/venv/bin/python /opt/popt/PoPT_core.py
+WorkingDirectory=/opt/popt/run
+ExecStart=/opt/popt/app/venv/bin/python /opt/popt/app/PoPT_core.py --no-prompt
 Environment=PYTHONUNBUFFERED=1
+# the code is read-only for popt: no __pycache__ written (install_popt.sh compiles once as the owner)
+Environment=PYTHONDONTWRITEBYTECODE=1
 # data/ holds passwords (sysop, telnet, PRP): new files only for popt
 UMask=0077
 # PoPT closes ports and saves data on SIGTERM; give it time before SIGKILL
@@ -83,7 +84,7 @@ RestartForceExitStatus=4
 # Hardening
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/popt
+ReadWritePaths=/opt/popt/run
 ProtectHome=yes
 PrivateTmp=yes
 ProtectControlGroups=yes

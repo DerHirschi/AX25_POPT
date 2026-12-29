@@ -15,7 +15,8 @@ from gui_compare.windows import FRAME, all_keys  # noqa: E402
 
 @add_methods
 class TestFullWin(CompareCase):
-    KEYS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith(('menu:', 'window:')) and k not in FRAME)
+    KEYS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith(('menu:', 'window:', 'pane:', 'bbs:'))
+                 and k not in FRAME)     # P180: the panes (PANES) too; GUI-281: the dialogs (DIALOGS)
     LINE_S = 0.0
 
 

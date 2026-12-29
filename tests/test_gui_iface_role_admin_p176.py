@@ -13,15 +13,11 @@ from gui_compare.roles import RoleCase  # noqa: E402
 class TestRoleAdmin(RoleCase, unittest.TestCase):
     ROLE = 'admin'
     KNOWN = {     # PRIO 176 findings 29.12. (KOORDINATION>TESTWACHE-134/135): each is open until fixed or MASKED
-        'bbs.import_state': 'local_only, not offered to this role over the network',
-        'ft.paths': 'local_only, not offered to this role over the network',
-        'pipe.cfgs': 'local_only, not offered to this role over the network',
-        'pipe.of': 'local_only, not offered to this role over the network',
+        # SECURITY>CORE-160, DEV-Core d74030998
+        'pipe.cfgs': 'REMOTE_SYSTEM, masked command lines still open',
         'prp.gpio_client': 'local_only, not offered to this role over the network',
         'prp.shell_client': 'local_only, not offered to this role over the network',
-        'prp.shell_state': 'local_only, not offered to this role over the network',
         'userdb.access': 'secret: only with reveal (secret_read) - Security reading',
-        'userdb.ftp_code_state': 'local_only, not offered to this role over the network',
     }
 
 

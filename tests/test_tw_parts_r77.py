@@ -299,7 +299,8 @@ class Memory(_Parts):
         c, c2 = self.conn(), self.conn()
         a, a2 = self.login_parts(c), self.login_parts(c2, OTHER)
         other = self.first(c2, a2, 400_000, 9)['transfer']
-        ts = [self.first(c, a, 400_000, s)['transfer'] for s in (1, 2, 3)]
+        from core.ui_port.net.transfers import TRANSFERS_PER_LOGIN     # PRIO 168: 8 (was 2)
+        ts = [self.first(c, a, 400_000, s)['transfer'] for s in range(1, TRANSFERS_PER_LOGIN + 2)]
         self.assertEqual(self.part(c, a, ts[0]['id'], 1)[0], 410, 'the oldest of this login is dropped')
         for t in ts[1:]:
             self.assertEqual(self.part(c, a, t['id'], 1)[0], 200)
@@ -416,8 +417,9 @@ class PoPTClient(_Parts):
                                              else dict(body, transfer='A' * 22))
         self.addCleanup(setattr, api, '_part', orig)
 
-    def test_query_after_410_not_asked_again(self):
-        """ coordination 28.12. (SOLL N1, overrides 5.3 on 4d80e1f28): after 410 the client does not ask again """
+    def test_query_after_410_asked_once_again_only(self):
+        """ coordination 28.12. N1, narrowed 29.12. (WEB-151): after 410 a reading query is asked ONCE again, then
+        the error - never a loop """
         asked = []
         orig = QUERIES['zztw.big'].fnc
         QUERIES['zztw.big'].fnc = lambda core, size=0, seed=0: asked.append(size) or orig(core, size, seed)
@@ -427,7 +429,8 @@ class PoPTClient(_Parts):
         with self.assertRaises(Exception) as cm:
             nc.query('zztw.big', size=600_000)
         time.sleep(1.0)
-        self.assertEqual(len(asked), 1, f'asked {len(asked)} times ({cm.exception!r})')
+        self.assertEqual(len(asked), 2, f'asked {len(asked)} times ({cm.exception!r})')
+        self.assertIn('transfer gone', str(cm.exception))
         self.assertEqual(nc.state, 'connected')
 
     def test_command_after_410_ran_once_result_not_received(self):

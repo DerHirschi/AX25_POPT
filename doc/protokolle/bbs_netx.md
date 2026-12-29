@@ -159,6 +159,10 @@ crc=0B1C7E2A
 
 Never: the type `T` from UDS1 or any reported value; a type taken over from a SID (`cliMain` sets `BBS` for any `[XYZ-1.0-$]`); a type PoPT guessed from a connection; **the APRS IGate status table** (`aprs_IGate_tab`, filled from the `<IGATE,…>` status frames the station sends about itself – self-report); APRS symbols, PHG or comments; the type `SYSOP`. Without an APRS-IS link no IGate counts (except one the sysop marked). The thresholds (3 sources, 2 days) keep a single forged path or q construct from making a call infrastructure; what remains is a station that really repeats or gates for others – which is public on the air anyway.
 
+**Implementation (S3a, `UserDB/sync/infra.py`):**
+- Configured forward partners and NET/ROM neighbours never count as user logins, compared by the base call. They connect for forward and links, not as users.
+- The `via_calls` of a forward partner entry count as the digis of the own paths (kind DIGI).
+
 **`G` of the observed APRS kinds** (SECURITY>PLAN-PROTOKOLL-3 SOLL 1): for an APRS IGate or APRS digi known only by own observation, `G` is the last UTC day the call was seen **in that role** (as the repeating H-bit digi, or as the gate in the q construct) – never the day of a packet it sent itself as source. A forger who writes a real user's call as digi or gate therefore reveals only the day of the forgery, which is public on the air anyway, never the user's own MH. The thresholds are a noise filter against chance hits, no barrier against a forger (a passcode for APRS-IS can be computed, invented source calls cost nothing on RF). For BBS, node and AX.25 digi from the own configuration or a sysop type, `G` stays the last day heard on radio.
 
 **Excluded users** (SECURITY KANN 1): a call that logged in at the own box or node as a user (own login or connect history with the user CLI) never counts as an observed APRS IGate or digi, unless the sysop set a type.
@@ -524,6 +528,99 @@ check order go to DEV-Testwache (10) after the code.
   signed one stays and a replay of its old run is `replay`.
 - SOLL 2: `tail` only for kind `udb` (3.10.1).
 - KANN (open, later with S5): a hint "seq jump of the sender, maybe forged" when a sysop sees `replay` marks often.
+
+### 3.11 WP query and WP server (PRIO 153 T4, R80, sketch P153/P154 2.1-2.3, SPEC FIRST)
+
+Status: spec for the Security reading (WP server: sketch 4.1 item 2) and the tests of DEV-Testwache; no code yet.
+User decisions N-153-1 to N-153-5 (sketch 5). Security read SECURITY>BBS-117 (OK, 3 SOLL taken in).
+
+**FBB answer form (capture of the FBB test box, LinFBB 7.0.15, KOORDINATION>BBS-235):** one PN per request PN,
+from the box (not from `WP`), to the sender of the request, subject `WP Reply`, BID `<nr>_<box>`. One line per hit
+`On <yymmdd> <CALL> @ <home BBS[.H route]> zip <zip> <name> <qth>` (no `/U`/`/G`/`/I` after the call, unknown
+fields `?`, single blanks), not sorted, at the end `[ From WP @ <box> ]`. No hit: `***  <call> not found.`. `?` alone
+was answered as a call: `***  not found.` (no full query in this FBB). No line limit was seen (26 of 26). Names
+and QTH come through unfiltered (a line had a prompt as name): the reader checks every field (3.9 rules, 7-bit,
+lengths) and drops a line that fails.
+
+**3.11.1 Request form (FBB, docwp "WP server requests").** A PN to `WP@<box>`, any title. One request a line:
+`<CALL> ?`, `<PATTERN> ?` (a prefix of 1 to 3 characters, then `*`: `E* ?`, `EA* ?`, `EA3* ?`) or `?` alone (all).
+`* ?`, `*A ?`, `E*A ?` are no request. Update lines (`On <yymmdd> <CALL>/<U|G|I> @ <H> ...`) in the same mail are
+taken as WP updates (3.9); every other line is skipped without an error.
+
+**3.11.2 PoPT asks (button and automatic).**
+
+- Only a **configured** partner; never a new partner (E10).
+- FBB partner (SID not PoPT): a PN to `WP@<partner>`: the sysop's calls/patterns, the need list (PN recipients
+  without a known home BBS, queue `no_way`), or "all". At most 100 request lines a mail. **"All" at an FBB
+  partner** (coordination decision 29.12., N-153-1 holds in its sense): FBB (7.0.15) does not know `?` alone - it
+  answers `***  not found.` - so the run in parts starts there with the patterns `A* ?` ... `9* ?` at once; `?`
+  alone goes only to a PoPT partner. PoPT as WP server answers `?` as before.
+- PoPT partner (PoPT SID): NETX `ask want=udb` (2.2), and `routes,links` by choice; the WP form works as well.
+- Automatic after the first contact (`wp_ask_auto` per partner, default **off**, N-153-2; a "for all partners"
+  button): once a `?` when a configured partner first connects with an FBB SID; later only the need list, at most
+  once a week. PoPT SID: once `ask want=routes,links` (+ `udb` when the partner exchanges UDB), one exception to
+  "ask only on the sysop's click", locked once per partner (stored).
+- **One open request per partner** at a time; at most **2 partners** with an open request at once (radio load).
+  Outside a run in parts: at most 1 request mail a day per partner.
+- **Run in parts** (2.2a of the sketch): an answer of exactly 100 lines is cut. Then the patterns `A* ?` ... `Z* ?`,
+  `0* ?` ... `9* ?` go into the list; a full answer to a pattern refines it by one character (at most 3 before `*`;
+  a full 3-character answer stays "cut" and is shown). Gap after an answer `wp_ask_gap_h` per partner (1-168 h,
+  default 6); no answer in 7 days: "no answer", the next pattern. At most 200 requests a run; a new run at the same
+  partner 30 days after the last one ends at the earliest (the button may start one before). Buttons "Cancel"
+  (open patterns dropped, a late answer reads as an update) and "Restart" (again from `?`); a deleted or switched
+  off partner ends the run. The need list waits for the open request.
+- **State** `data/bbs_wp_ask.json` (mode 0600, written atomically, read at most 512 KiB, survives a restart): per
+  partner run id, start, open patterns, done patterns with their line count, cut patterns, the open request (pattern,
+  sent) and the next time.
+- **Answers:** a PN that came **in a forward session of the asked partner** (the session's call; From or R: lines
+  naming that partner are not enough, SECURITY>BBS-117 SOLL 2), to `WP@<own box>`, to the sysop or to the user who
+  asked, at most 7 days after the request, while a request to that partner is open: it belongs to the open
+  request. Both line forms count: `On <date> <CALL>/<U|G|I> @ ...` (update) and `On <date> <CALL> @ ...` (FBB
+  answer); the trailer `[ From WP @ <box> ]` and `***  ... not found.` lines are skipped. Its lines go through the WP
+  intake (3.9) with rank **W**: an answer is WP data like a WP PN, so it gets the same rank (coordination 29.12.,
+  BBS>KOORDINATION-523; `C` stays free for later); never over the fields of source `U`/`M`, never over an own
+  observation. Any other WP mail is an
+  ordinary update with the lowest rank. WP bulletins: lowest rank, never asked, never answered.
+
+**3.11.3 PoPT answers (WP server).**
+
+- Switch `wp_server` (global): **on** for a new installation, **off** for a taken-over config (3.23 of
+  bbs_forward.md, KOORDINATION>PLAN-PROTOKOLL-69). After the update one sysop note (a PN to SYSOP and one log line):
+  "WP server available, settings BBS -> WP -> WP server".
+- Answered: a PN to `WP@<own box>` from **any sender** (N-153-3), from the forward or delivered locally. Never a
+  bulletin, never a mail of the passive forward, never a mail of PoPT itself.
+- **Answer:** one PN to the sender, at most **100 lines**, also for `?`. Way: over the partner of the session that
+  brought the request (the back route of bbs_forward.md 3.26; if the first R: line names another box, the session
+  counts and a log line is written); a locally delivered request is delivered to the sender. Never to an address
+  the mail names (Reply-To, text): no amplifier.
+- Lines in the FBB answer form `On <yymmdd> <CALL> @ <H> zip <zip> <name> <qth>`, subject `WP Reply`, the trailer
+  `[ From WP @ <own box> ]`; no hit: `***  <call> not found.`. The rules of WP out (3.8): only source
+  `U`/`M`, only public fields, never private entries, never field `A`, never the locator.
+- Which 100 lines (N-153-4): the most recently changed first; a second request of the same sender within 30 days
+  gets only what changed since its last one; a pattern: its hits, most recently changed first.
+- **Limits:** per **session partner** (the call of the forward session that brought the request; a locally
+  delivered request: the local login call; never the sender or a BBS from the head or the R: lines, those are
+  forgeable, SECURITY>BBS-117 SOLL 1) at most **6 answers a day** with at least **1 hour** between; in all at most
+  **20 answers a day**; at most 20 request lines a mail (the rest skipped); a request mail over 4 KiB is not answered.
+  A request over a limit stays without answer (one log line a day per reason).
+- **Audit** `bbs_wp_server`: sender BBS, kind (`all` / `pattern` / `call`), number of lines, answered yes/no and the
+  reason - never the contents.
+
+**3.11.4 FWDNEG keys (PoPT to PoPT, bbs_fwdneg.md 2.4):** `NEG LOC <locator>` (the box's 6-character locator,
+public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box reads). An old station skips them
+(unknown keyword, no new version). A user's locator never goes over FWDNEG.
+- `LOC` (SECURITY>BBS-117 SOLL 3): only Maidenhead, 6 characters `[A-R]{2}[0-9]{2}[A-X]{2}` (case ignored, stored
+  upper/lower as the config does), else dropped with one log line. Only from the configured partner of the session.
+  It goes into the partner config field `loc` with source "FWDNEG" and **never** over a value the sysop set (source
+  not FWDNEG). A config import takes the field over; a partner sets nothing else with it.
+- `NETX` is information only: it never switches a NETX kind on here; this box sends no more than configured.
+
+Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
+and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
+survives, cancel, 200 requests, 30-day pause), only a PN in the asked partner's session counts (a forged From
+does not), forged changing senders over one partner reach 6 answers at most, the way back over the session,
+defaults new/taken over, the FBB answer form (built from the capture, no raw file), FWDNEG `LOC` strict (bad form,
+sysop value kept, other partner) and `NETX` old<->new.
 
 ## 4. States
 

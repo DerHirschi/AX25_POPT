@@ -930,7 +930,7 @@ class ConfigTab(ttk.Frame):
         cfg['alias'] = self._alias.get().strip().upper()
         for key, var in self._params.items():
             cfg['params'][key] = var.get().strip()
-        if self._stab_edit:             # PRIO 96 9.4: a local admin only; else the stored values go back unchanged
+        if self._stab_edit:             # PRIO 96 9.4: an admin only (R80: remote too); else the stored values stay
             stab = cfg.setdefault('stability', {})
             stab['mode'] = self._stab_modes[max(0, self._stab_mode.current())]
             stab['trusted'] = stab_model.trusted_list(self._stab_trusted.get())
@@ -1267,6 +1267,8 @@ class ConfigTab(ttk.Frame):
         if audit_bad or self._collect_stab_values()[1] or self._collect_ip_servers()[2]:
             self._run_check()
             return
+        if not self._stab_weaker_ok(draft):
+            return
         audit_old = self._audit_base
         self._save_btn.state(['disabled'])
         self._state.configure(text=self._getTabStr('rt_cfg_saving'))
@@ -1296,6 +1298,16 @@ class ConfigTab(ttk.Frame):
             self._run_check(extra)
             self._state.configure(text=self._getTabStr('rt_cfg_saved'))
         self._win.command('routing.config_apply', on_done=done, draft=draft, base=self._base)
+
+    def _stab_weaker_ok(self, draft: dict) -> bool:
+        """ 9.4 (R80, SECURITY>PRP-102): protects routing.stability less than stored - ask, local and remote alike
+        (cancel is the default); nothing weaker: no question """
+        keys = stab_model.weaker((self._base or {}).get('stability'), draft.get('stability'))
+        if not keys:
+            return True
+        return bool(messagebox.askokcancel(self._getTabStr('rt_cfg_stab_weaker_title'),
+                                           self._getTabStr('rt_cfg_stab_weaker').format(keys=', '.join(keys)),
+                                           icon='warning', default='cancel', parent=self))
 
     def _save_audit(self, audit: dict):
         """ the route audit thresholds (command routing.audit_set: stored, written, given to the audit engine) """

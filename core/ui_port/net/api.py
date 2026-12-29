@@ -43,6 +43,7 @@ import hashlib
 import logging
 import re
 import threading
+import time
 
 from cfg.log_helpers import Throttle, log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
@@ -51,7 +52,7 @@ from core.ui_port.client import NetSession
 from core.ui_port.commands import CommandRefused
 from core.ui_port.jobs import JobFailed
 from core.ui_port.net import MAX_GUI, PROTO, PROTOS
-from core.ui_port.net.errors import (LOGIN_FAILED, AuthFailed, GuiError, ProtocolMismatch, Refused,
+from core.ui_port.net.errors import (LOGIN_FAILED, AuthFailed, Busy, GuiError, ProtocolMismatch, Refused,
                                      Unavailable, WireError)
 from core.ui_port.net import size_guard, transfers
 from core.ui_port.net.stream import Collector, EventStream
@@ -62,7 +63,10 @@ CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?\Z')
 MAX_PASSWORD = 256
 MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
-WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up', 'part')
+WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up', 'part', 'parts')
+PARTS_WANT_S = 10.0     # PRIO 168: a login changes its part size (POST parts, a resume with want) once in this time
+PART_RETRY_S = 0.5      # PRIO 168 SOLL 1: retry_s of a part over the client's rate
+BUSY_RETRY_S = 2.0      # PRIO 168 SOLL 3: retry_s of a large answer when the transfers of all logins are full
 SECRET_NO_TLS = 'secrets are shown only over TLS: this remote GUI listener runs without TLS (home network)'
 RESUME_FAILED = 'resume not possible, log in again'     # TB-FG-2: the one answer to every failed resume
 RESUME_WHY = ('unknown', 'ended', 'reused', 'tls', 'ip', 'bound', 'waiting', 'idle', 'max_age', 'account_changed',
@@ -200,6 +204,8 @@ def error_answer(ex) -> tuple:
     a step-up is its own class (O9): 403 StepUpRequired - the client asks for the password and calls step_up """
     if _step_up_needed(ex):
         return 403, {'error': STEP_UP_ERROR, 'msg': safe_text(str(ex), 200)}
+    if isinstance(ex, Busy):
+        return 429, {'error': ex.error, 'msg': safe_text(str(ex), 200), 'retry_s': round(ex.retry_s, 2)}
     if isinstance(ex, (GuiError, CommandRefused, QueryTimeout, JobFailed)):
         return _status_of(ex), {'error': type(ex).__name__, 'msg': safe_text(str(ex), 200)}
     return 500, {'error': 'RuntimeError', 'msg': 'internal error'}
@@ -249,6 +255,8 @@ class GuiApi:
         # client ids of the logins with caps 'parts' - the owner of their transfers: it stays over a resume
         # (TB-FG-2), the token does not
         self._parts = set()
+        self._part_of = {}          # PRIO 168: client id -> its part size (clamp_part_bytes of its want)
+        self._want_at = {}          # client id -> monotonic time of its last change of the part size (PARTS_WANT_S)
         self.store = TokenStore(max_gui=max_gui, validate=self._validate, on_end=self._on_end,
                                 on_misuse=self._on_misuse, on_drop=self._on_drop, **kw)
         self.drop_conn = None       # TB-FG-2: the listener's drop_conn(conn_key) closes a taken-over connection
@@ -334,6 +342,8 @@ class GuiApi:
     def _on_end(self, login, why):
         self.transfers.drop_login(login.client_id)         # §5.3: its large results go with it, at once
         self._parts.discard(login.client_id)
+        self._part_of.pop(login.client_id, None)
+        self._want_at.pop(login.client_id, None)
         stream, login.stream = login.stream, None
         if stream is not None:
             stream.close()
@@ -454,6 +464,7 @@ class GuiApi:
         caps = body.get('caps')
         if isinstance(caps, list) and transfers.CAP in caps:
             self._use_parts(login, stream)
+            self._set_want(login.client_id, body.get('parts'), brake=False)
         if replaces:
             self._notice_replaced(call, ip)
         self._report(ip, 'login_ok', call=call)
@@ -467,7 +478,7 @@ class GuiApi:
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
                 'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
                 **_names_of(role),
-                'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0, **self._caps_of()}
+                'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0, **self._caps_of(login.client_id)}
 
     # ------------------------------------------------------------------ resume (TB-FG-2)
     def resume(self, body, conn_key, ip: str) -> tuple:
@@ -527,6 +538,11 @@ class GuiApi:
             # query again); the new stream shapes job_done as the old one did
             self.transfers.drop_login(login.client_id)
             self._use_parts(login, login.stream)
+            if isinstance(body.get('parts'), dict) and 'want' in body['parts']:
+                try:
+                    self._set_want(login.client_id, body['parts'])     # counts against the brake (Security)
+                except Busy:
+                    pass        # within PARTS_WANT_S: the size stays, the resume goes on (the answer names it)
         try:
             from core.ui_port.clients import registry
             rec = registry(self.core).get(login.client_id)
@@ -547,7 +563,7 @@ class GuiApi:
                 'resume': secret, 'resume_s': int(self.store.resume_s), 'resync': True,
                 'idle_s': int(self.store.idle_s), 'max_s': int(self.store.max_s), 'remote_system': _remote_system(),
                 **_names_of(role),
-                **(self._caps_of() if login.client_id in self._parts else {})}
+                **(self._caps_of(login.client_id) if login.client_id in self._parts else {})}
 
     def _notice_resume_misuse(self, ip, why):
         """ CORE>WEB-12 SOLL 1, SECURITY>WEB-83 KANN 1: a used secret again, or the right one on the wrong way -
@@ -611,6 +627,10 @@ class GuiApi:
             return self._step_up(login, body, ip)
         if way == 'part':
             return self._part(login, body)
+        if way == 'parts':
+            if login.client_id not in self._parts:
+                raise Refused("no caps 'parts' at the login")
+            return {'ok': True, 'part_bytes': self._set_want(login.client_id, body)}
         name, args = body.get('name'), body.get('args', {})
         if not isinstance(name, str) or not name or len(name) > MAX_NAME:
             raise (QueryRefused if way == 'query' else CommandRefused)('a name is needed')
@@ -695,7 +715,7 @@ class GuiApi:
         except (TypeError, ValueError):
             return answer               # the listener answers 'no wire data' as before
         size = len(text)
-        if size <= transfers.PART_BYTES:
+        if size <= self._threshold(login.client_id):
             return answer
         if login.client_id not in self._parts:
             if size + 4096 <= size_guard.ANSWER_BYTES:
@@ -703,9 +723,12 @@ class GuiApi:
             size_guard.note('query', name, size)
             raise JobFailed(transfers.too_large_text(name, size, size_guard.ANSWER_BYTES, for_client=True))
         try:
-            meta, part0 = self.transfers.offer(login.client_id, name, text, secret=answer.get('secret') is True)
-        except JobFailed:
+            meta, part0 = self.transfers.offer(login.client_id, name, text, secret=answer.get('secret') is True,
+                                               part_bytes=self._part_size(login.client_id))
+        except JobFailed as ex:
             size_guard.note('query', name, size, transfers.result_max())
+            if 'busy' in str(ex):       # SOLL 3: room again soon - the client may send it once more (CORE>WEB-18)
+                raise Busy(str(ex), retry_s=BUSY_RETRY_S, error='JobFailed') from None   # the name as before
             raise
         out = {k: v for k, v in answer.items() if k != 'value'}
         out['transfer'], out['part'] = meta, {'n': 0, 'data': part0}
@@ -738,11 +761,35 @@ class GuiApi:
                 store.delivered(without, sending=False)
         return sent
 
-    @staticmethod
-    def _caps_of() -> dict:
-        """ the login answer's offer of §5.3 (also in a resume answer: the client keeps or drops its caps) """
-        return {'caps': [transfers.CAP], 'parts': {'part_bytes': transfers.PART_BYTES,
+    def _caps_of(self, owner=None) -> dict:
+        """ the login answer's offer of §5.3 (also in a resume answer: the client keeps or drops its caps);
+        part_bytes the login's (PRIO 168) """
+        return {'caps': [transfers.CAP], 'parts': {'part_bytes': self._part_size(owner),
                                                    'result_max': transfers.result_max()}}
+
+    def _part_size(self, owner) -> int:
+        """ PRIO 168: the part size of a login """
+        return self._part_of.get(owner, transfers.PART_BYTES)
+
+    def _threshold(self, owner) -> int:
+        """ PRIO 168: an answer over it becomes a transfer - the login's part size, at least THRESHOLD_MIN (a
+        small answer in parts only costs round trips, WEB>CORE-40) """
+        return max(transfers.THRESHOLD_MIN, self._part_size(owner))
+
+    def _set_want(self, owner, parts, brake: bool = True) -> int:
+        """ PRIO 168: {'want': bytes} of a login (at the login, a resume, POST parts) -> its part size, clamped
+        (transfers.clamp_part_bytes); no dict or no want: PART_BYTES. Busy (429) within PARTS_WANT_S of its last
+        change (brake: POST parts and a resume; the login is none). Open transfers keep their own size """
+        want = parts.get('want') if isinstance(parts, dict) else None
+        size = transfers.clamp_part_bytes(want)
+        now = (self._clock or time.monotonic)()
+        if brake:
+            last = self._want_at.get(owner)
+            if last is not None and now - last < PARTS_WANT_S:
+                raise Busy('parts: too many changes of the part size', retry_s=PARTS_WANT_S - (now - last))
+            self._want_at[owner] = now      # the login's own want is no change: the first POST parts is free
+        self._part_of[owner] = size
+        return size
 
     def _use_parts(self, login, stream):
         """ caps 'parts' at the login (and again on the new stream of a resume): answers and job_done over
@@ -761,20 +808,21 @@ class GuiApi:
 
     def _shape_event(self, owner, kind, fields):
         """ EventStream.shape of a login with caps 'parts': a job_done whose result is over PART_BYTES carries a
-            transfer instead (the client pulls all parts); over result_max or no room: ok False with the reason """
+            transfer instead (the client pulls all parts); over result_max or no room: ok False with the reason.
+            PRIO 168: the threshold is the part size of the owner's login """
         if kind != 'job_done' or not isinstance(fields, dict) or fields.get('result') is None:
             return kind, fields
         try:
             text = wire.dumps(fields['result']).encode('utf-8')
         except (TypeError, ValueError):
             return kind, fields
-        if len(text) <= transfers.PART_BYTES:
+        if len(text) <= self._threshold(owner):
             return kind, fields
         out = {k: v for k, v in fields.items() if k != 'result'}
         name = str(fields.get('name') or 'job_done')
         try:
             out['transfer'], _part0 = self.transfers.offer(owner, name, text, secret=fields.get('secret') is True,
-                                                        served=False)
+                                                        served=False, part_bytes=self._part_size(owner))
         except JobFailed as ex:
             size_guard.note('job_done', name, len(text), transfers.result_max())
             out.update(size_guard.result_lost(fields, str(ex)))
@@ -804,11 +852,26 @@ class GuiApi:
             self.transfers.cancel(login.client_id, tid)
             return {'ok': True}
         n = body.get('n')
+        self._take_part_rate(login)
         data, of, secret = self.transfers.part(login.client_id, tid, n, may=lambda nm: self._may_name(login, nm))
         out = {'ok': True, 'transfer': tid, 'n': n, 'of': of, 'data': data}
         if secret:
             out['secret'] = True
         return out
+
+    def _take_part_rate(self, login):
+        """ PRIO 168 SOLL 1: a part costs the client's rate like a query (clients.RATE_PER_S, no exception for
+        parts); over it Busy with retry_s. No record (login ending): the part then answers Gone itself """
+        try:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(login.client_id)
+            why = rec.take_rate() if rec is not None else ''
+        except Exception as ex:     # noqa: BLE001 - fail closed: no part without the brake
+            log_throttled(logger, logging.ERROR, ('gui_part_rate', ex.__class__.__name__),
+                          f'GUI listener: part rate not readable ({ex.__class__.__name__}) - refused')
+            raise Busy('part: too many requests', retry_s=PART_RETRY_S) from None
+        if why:
+            raise Busy('part: too many requests', retry_s=PART_RETRY_S)
 
     def _secrets_plain(self) -> bool:
         """ N201: the switch 'show secrets without TLS'; only exactly True counts, an error counts as off """

@@ -114,10 +114,19 @@ class WizardOnlyLocalTest(unittest.TestCase):
         comes. """
     ALLOWED = ('gui/', 'core/wizard/', 'PoPT.py')
 
+    # SECURITY>CORE-173 (4): net_admin decides wizard.apply from the net with the dry run of wizard_ui_port
+    # (never access_wizard: dry_run_areas refuses it) - that one import line and nothing else of core.wizard
+    NET_ADMIN = 'core/ui_port/net_admin.py'
+    NET_ADMIN_LINE = r'^\s*from\s+core\.wizard\.wizard_ui_port\s+import\s+dry_run_areas\s*$'
+
     @staticmethod
     def _only_checks(rel, text, pat):
         """ Console tools (started by PoPT.py only) may use the pure address check
             core.wizard.checks; access_wizard and everything else stays off limits. """
+        if rel == WizardOnlyLocalTest.NET_ADMIN:
+            lines = [m.group(0) for m in re.finditer(r'^.*(core\.wizard|core\s+import[^#\n]*\bwizard\b).*$', text,
+                                                     re.M) if not m.group(0).lstrip().startswith('#')]
+            return bool(lines) and all(re.match(WizardOnlyLocalTest.NET_ADMIN_LINE, line) for line in lines)
         if not (rel.startswith('core/console_') and rel.endswith('.py')):
             return False
         lines = [m.group(0) for m in re.finditer(r'^.*(core\.wizard|core\s+import[^#\n]*\bwizard\b).*$', text, re.M)]

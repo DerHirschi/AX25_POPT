@@ -40,6 +40,7 @@ class Pair:
         self.env = dict(os.environ, GC_ROOT=ROOT, GC_OUT=self.out, GC_WINDOWS='', GC_SERVE='1', GC_MODE='windows',
                         GC_LINE_S=str(line_s), GC_SETTLE_MIN_S='4' if line_s else '1',
                         PYTHONDONTWRITEBYTECODE='1')
+        self.clear_net = bool(os.environ.get('GC_CLEAR_NET'))   # station.py: the listener as clear_net (N199)
         self.n = 0
         self.broken = ''
         self.procs = []

@@ -74,8 +74,12 @@ class TestCore(unittest.TestCase):
     def test_query_admin_local_only(self):
         q = QUERIES['bbs.import_state']
         self.assertEqual((q.role, q.slow, q.local_only), ('admin', False, True))
-        self.assertEqual(q.fnc(SimpleNamespace(get_bbs=lambda: None))['folder'],
-                         os.path.abspath(CFG_bbs_import_path))           # BBS off: the folder still
+        # KOORDINATION>BBS-230: no client given counts as remote (fail closed): no folder of the PoPT computer
+        st = q.fnc(SimpleNamespace(get_bbs=lambda: None))
+        self.assertEqual((st['folder'], st['shown'], st['remote']), ('***', CFG_bbs_import_path, True))
+        with mock.patch('bbs.bbs_ui_port_settings._remote_client', return_value=False):
+            self.assertEqual(q.fnc(SimpleNamespace(get_bbs=lambda: None))['folder'],
+                             os.path.abspath(CFG_bbs_import_path))           # local, BBS off: the folder still
         box = self.box()
         box._import_last = dict(LAST_LONG)
         self.assertEqual(q.fnc(SimpleNamespace(get_bbs=lambda: box))['last'], LAST_LONG)
@@ -193,6 +197,20 @@ class TestLine(unittest.TestCase):
                 self.assertEqual(line._tips[0].text, de('bbs_import_local_only'))
                 self.assertEqual(line._mark.cget('text'), '')
                 self.assertFalse(line.open_folder())
+        opener.assert_not_called()
+
+    def test_remote_gui_shows_the_last_import(self):
+        """ KOORDINATION>BBS-230: the remote GUI gets the last import, no folder: mark and numbers as locally,
+            'Open folder' grey, the tooltip says where it opens """
+        opener = mock.Mock()
+        line = self.line((True, '', {'folder': '***', 'shown': CFG_bbs_import_path, 'remote': True,
+                                     'file': CFG_bbs_import_file, 'last': LAST_LONG}), opener=opener)
+        self.assertTrue(line._btn.instate(['disabled']))
+        self.assertEqual(line._mark.cget('text'), '!')
+        for tip in line._tips:
+            self.assertIn('123', tip.text)
+            self.assertTrue(tip.text.endswith(de('bbs_import_remote')), tip.text)
+        self.assertFalse(line.open_folder())
         opener.assert_not_called()
 
     def test_file_manager_error_is_no_traceback(self):

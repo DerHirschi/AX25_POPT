@@ -147,7 +147,7 @@ class TestRefusedKinds(unittest.TestCase):
     def test_client_plain_text_is_the_one_read(self):
         src = open(os.path.join(os.path.dirname(cm.__file__), '..', '..', 'core', 'ui_port', 'net', 'client.py'),
                    encoding='utf-8').read()
-        self.assertIn("'Refused: without TLS only this computer or home network addresses'", src)
+        self.assertIn("'Refused: without TLS only after the warning to a public address'", src)   # WEB-68
         api = open(os.path.join(os.path.dirname(cm.__file__), '..', '..', 'core', 'ui_port', 'net', 'api.py'),
                    encoding='utf-8').read()
         self.assertIn("Refused('too many remote GUIs logged in')", api)

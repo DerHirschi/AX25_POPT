@@ -2,8 +2,9 @@
 TW-P147-3 (R75): a table read in pages, without waiting in the Tk thread. PageReader(owner, name).start(args,
 on_page, done) asks the query page after page (offset/limit, the answer {rows, more, ...}) over ask_soon: one ticket
 at a time, the next page asked when one came. on_page(rows so far, page) after every page - False stops the round
-(nothing new); done(rows, last page) at the end. A new start or close() makes an open round stale (its answers are
-dropped, its ticket cancelled). A stand-in without query_async answers at once (bbs_async_snap.ask_soon).
+(nothing new); done(rows, last page) at the end. notes: the pages' notes, one per row (GUI-281). A new start or
+close() makes an open round stale (its answers are dropped, its ticket cancelled). A stand-in without query_async
+answers at once (bbs_async_snap.ask_soon).
 """
 from gui.bbs_gui.bbs_async_snap import ask_soon
 from gui.guiMain import ui_access
@@ -19,11 +20,13 @@ class PageReader:
         self._ticket = 0
         self._closed = False
         self.busy = False
+        self.notes = []         # GUI-281: the pages' notes (bbs.fwd_queue_page T3), one per row of the round, {} else
 
     def start(self, args: dict, on_page=None, done=None):
         self._drop()
         self._round += 1
         self.busy = True
+        self.notes = []
         self._ask(self._round, dict(args), 0, [], self._pages_max, on_page, done)
 
     def _ask(self, rnd, args, offset, rows, left, on_page, done):
@@ -37,6 +40,8 @@ class PageReader:
                 return
             got = list(page.get('rows') or ())
             rows.extend(got)
+            notes = page.get('notes')
+            self.notes.extend(notes if isinstance(notes, list) and len(notes) == len(got) else [{}] * len(got))
             if on_page is not None and on_page(rows, page) is False:
                 self.busy = False
                 return

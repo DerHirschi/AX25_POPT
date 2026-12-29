@@ -27,9 +27,10 @@ import re
 # network takes a value equal to REDACTED as unchanged - never write the mark back as a password
 REDACTED = '***'
 
-# a key that names a secret: pw, passwd, password, pass, secret, token, api_key, apikey, host_mask, priv(ate)_key
-SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key|host_?mask|priv\w*_?key'
-                        r'|cookie|session_?id)($|[_\-.])')
+# a key that names a secret: pw, passwd, password, pass, passcode (APRS-IS, KOORDINATION 29.12.), secret, token,
+# api_key, apikey, host_mask, priv(ate)_key
+SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|passcode|pin|secret\w*|token\w*|api_?key|host_?mask'
+                        r'|priv\w*_?key|cookie|session_?id)($|[_\-.])')
 # key material (SECURITY>CORE-68 KANN 1, CORE-69): always '***' for a network client, with and without secret_read,
 # also when no SECRET_KEY / ADDR_KEY names it (pair_key, sync_key). Narrow on purpose: blhash, msg_hash, cache_key,
 # a bare key stay (no secret). A part of NEVER_READ (a test holds it). bool / None stay: "set" is allowed
@@ -120,9 +121,24 @@ def _key_material(k, v) -> bool:
 ERROR_TEXT_MAX = 500
 # 'password=geheim', "pw: 'x'", 'token "abc"', "{'pw': 'x'}": a secret key (maybe quoted), then = or : (or a space
 # and a quote), then its value
-_SECRET_PAIR = re.compile(r'(?i)(?<![\w])((?:[\w.\-]*[_\-.])?(?:pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key'
-                          r'|host_?mask|priv\w*_?key|cookie|session_?id)[\'"]?)(\s*[=:]\s*|\s+(?=[\'"]))'
+_SECRET_PAIR = re.compile(r'(?i)(?<![\w])((?:[\w.\-]*[_\-.])?(?:pw|passw\w*|passcode|pass|pin|secret\w*|token\w*'
+                          r'|api_?key|host_?mask|priv\w*_?key|cookie|session_?id)[\'"]?)(\s*[=:]\s*|\s+(?=[\'"]))'
                           r'(\'[^\']*\'|"[^"]*"|[^\s,;)\]}\'"]+)')
+
+# an APRS-IS login line or a Dire Wolf log: 'user MD1ABC pass 12345 vers ...', 'Passcode 12345' - the word, a space,
+# a number (with '=' / ':' / quotes _SECRET_PAIR takes it)
+_PASS_NUMBER = re.compile(r'(?i)(?<![\w\-])(pass(?:code)?)(\s+)(-?\d+)(?!\w)')
+# Dire Wolf's config / log: 'IGLOGIN MD1ABC-10 12345' - the call, then the passcode
+_IGLOGIN = re.compile(r'(?i)(?<![\w\-])(IGLOGIN\s+\S+)(\s+)(-?\d+)(?!\w)')
+
+
+def secret_text(text: str) -> str:
+    """ text with the value of every 'secret key = value', every 'pass(code) <number>' and Dire Wolf's 'IGLOGIN
+    <call> <number>' '***' """
+    text = _SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + REDACTED, str(text))
+    for pattern in (_PASS_NUMBER, _IGLOGIN):
+        text = pattern.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
+    return text
 
 
 def error_text(ex, plain: bool = False) -> str:
@@ -135,7 +151,7 @@ def error_text(ex, plain: bool = False) -> str:
         text = f'{type(ex).__name__}: {ex}'
     except Exception:           # noqa: BLE001  a __str__ that raises: the type only
         text = type(ex).__name__
-    text = _SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
+    text = secret_text(text)
     if not plain:
         text = mask_addresses(text)
     return text if len(text) <= ERROR_TEXT_MAX else text[:ERROR_TEXT_MAX - 3] + '...'
@@ -187,13 +203,49 @@ def redact_result(value):
     Until secret_read (fern_gui.md 8, S4): then a remote admin sees what the local user interface sees, with
     switch, warning and audit (N172/N173) - this redact is the transition, not the lasting rule """
     if isinstance(value, dict) or hasattr(value, 'items'):
-        return {k: (v if v is None or isinstance(v, bool) else REDACTED)
+        return {k: _whitelist_result(v) if k == WHITELIST_KEY and _is_service_map(v)
+                else (v if v is None or isinstance(v, bool) else REDACTED)
                 if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k) or KEY_MATERIAL.search(k))
                 else redact_result(v)
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact_result(v) for v in value]
     return value
+
+
+# TW-145 (KOORDINATION>SECURITY-207): the security whitelist {service: {'enabled', 'nets': [{'net', 'note'}]}} is
+# keyed by service names - 'telnet', 'axip' are no address keys there (ADDR_KEY would mask the whole service, the
+# remote admin could not edit it). Its addresses are the 'net' values: a value still plain is '***' here; one the
+# security area already masked (core/security/net_mask: '***#<hex>', a token the commands resolve) stays as it is
+WHITELIST_KEY = 'whitelist'
+_WL_ADDR_KEYS = ('net',)
+
+
+def _is_service_map(value) -> bool:
+    return (isinstance(value, dict) or hasattr(value, 'items')) and all(
+        isinstance(k, str) and (isinstance(v, dict) or hasattr(v, 'items')) and isinstance(v.get('nets', []), list)
+        for k, v in value.items())
+
+
+def _whitelist_net(item):
+    if isinstance(item, str):
+        return item if item.startswith(REDACTED) else REDACTED
+    if isinstance(item, dict) or hasattr(item, 'items'):
+        return {k: (_whitelist_net(v) if k in _WL_ADDR_KEYS and isinstance(v, str) else v) for k, v in item.items()}
+    return item
+
+
+def _whitelist_result(value) -> dict:
+    out = {}
+    for service, ent in value.items():
+        if SECRET_KEY.search(service) or KEY_MATERIAL.search(service):
+            out[service] = REDACTED
+            continue
+        ent = redact_result(ent)
+        if isinstance(ent.get('nets'), list):
+            ent['nets'] = [_whitelist_net(n) for n in ent['nets']]
+        out[service] = ent
+    return out
 
 
 def redact_secrets(value):

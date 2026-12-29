@@ -1,0 +1,39 @@
+# Example systemd USER unit: PoPT without GUI as your own user (PRIO 166, install_popt.sh "Core only", way B).
+#
+# Weaker isolation than doc/Scripts/popt.service (way A, the recommended one): code and data belong to you and
+# a user unit allows less hardening (no ProtectSystem/ProtectHome, no own user). Use it when you cannot or
+# do not want to use sudo for a system user.
+#
+# install_popt.sh writes it to ~/.config/systemd/user/popt.service and puts in your PoPT folder for @POPT_DIR@.
+#   systemctl --user daemon-reload && systemctl --user enable --now popt
+#   Start without a login (from boot on): sudo loginctl enable-linger <you>   (asked by install_popt.sh)
+#   Serial/KISS ports: your user needs the group dialout. Kernel AX.25 ports: add AF_AX25 below.
+# Log: journalctl --user -u popt and @POPT_DIR@/data/logs/
+# Exit codes as in popt.service: 0 = a real end, 4 = restart of PoPT (systemd starts it again).
+
+[Unit]
+Description=PoPT AX.25 packet radio node (no GUI, user service)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@POPT_DIR@
+ExecStart=@POPT_DIR@/venv/bin/python @POPT_DIR@/PoPT_core.py --no-prompt
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+TimeoutStopSec=60
+KillMode=mixed
+Restart=on-failure
+RestartSec=10
+RestartForceExitStatus=4
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET AF_NETLINK
+
+[Install]
+WantedBy=default.target

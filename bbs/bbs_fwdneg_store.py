@@ -28,7 +28,8 @@ RESULTS_MAX = 50
 WRITER = 'BBS fwdneg store'
 
 DRAFT_KEYS = {'call': str, 'side': str, 'haddr': str, 'path': list, 'bin': list, 'pn': bool, 'bl': bool,
-              'dist_out': list, 'topic_out': list, 'window': str, 'source': str, 'time': float}
+              'dist_out': list, 'topic_out': list, 'window': str, 'source': str, 'time': float,
+              'loc': str}             # T4 (bbs_netx.md 3.11.4): the partner's NEG LOC, checked
 RESULT_KEYS = {'call': str, 'side': str, 'result': str, 'time': float}
 TEXT_MAX = 64                   # an H address is at most 64 characters; every text value is cut to this
 LIST_MAX = 20                   # items of a list value (a path, distributors, topics)

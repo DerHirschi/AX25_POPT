@@ -19,6 +19,7 @@ from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 
 LOCAL = '127.0.0.1'
+_NONE = object()
 
 
 def with_crc(data: bytes) -> bytes:
@@ -55,6 +56,13 @@ class SecurityEnv(unittest.TestCase):
         cfg['rules']['axip_garbage']['mode'] = 'ban'
         self.eng = SecurityEngine(cfg, self.dir)
         self.api = SecurityAPI(self.eng, SecurityAdmin(self.eng))
+        # KOORDINATION>SECURITY-228 (R80 run 2): a test before may leave core.security._instance set on the module
+        # (it wins over install) - e.g. a NullSecurity read through the lazy __getattr__ and set back. Off for this
+        # test, as it was afterwards
+        import core.security as security
+        stale = security.__dict__.pop('_instance', _NONE)
+        if stale is not _NONE:
+            self.addCleanup(setattr, security, '_instance', stale)
         install(self.api)
 
     def tearDown(self):

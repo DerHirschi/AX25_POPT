@@ -427,6 +427,7 @@ class PartnerListModel:
     def actions(self) -> dict:
         row, idle = self.row(), not self._jobs
         return {'open': bool(row), 'toggle': bool(row) and idle, 'cap': bool(row) and idle,
+                'mail_direct': bool(row) and idle,
                 'key_clear': bool(row) and idle and bool(row.get('key_set') or row.get('key_expected')),
                 'remove': bool(row) and idle, 'new': idle}
 
@@ -473,6 +474,16 @@ class PartnerListModel:
         if row and cap in CAPS:
             self._send('udbsync.partner_set', 'sync_win_saved', call=row['call'], cap=cap,
                        enabled=bool(row.get('enabled')))
+
+    def mail_direct(self) -> bool:
+        return self.row().get('apply_mail_direct') is True
+
+    def set_mail_direct(self, on: bool):
+        """ PRIO 122 S4: UDS1 by mail without a preview - the core takes it for validly signed parts only """
+        row = self.row()
+        if row:
+            self._send('udbsync.partner_set', 'sync_win_saved', call=row['call'], cap=str(row.get('cap') or 'W'),
+                       enabled=bool(row.get('enabled')), mail_direct=1 if on else 0)
 
     def key_clear(self):
         row = self.row()

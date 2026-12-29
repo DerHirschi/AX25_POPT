@@ -10,6 +10,8 @@ Why that partner (auto path, rule, balance) needs DEV-BBS' route_why (stage B); 
 """
 from typing import Callable, List
 
+from gui.bbs_gui.bbs_t346_model import reroute_part
+
 WAY_FOLDERS = ('fwd_q', 'hold', 'bbs_pn', 'bbs_bl')
 # pms_fwd_q flags of an open entry (db_main.FWD_Q_GUI_ACTIVE_FLAGS) -> text key; 'SW': the partner answered
 # 'later' in this session (FWD_LATER, BBS-11), '$': loaded into the BBS' forward queue in memory
@@ -80,12 +82,15 @@ def reason_label(reason: str, arg, tr: Callable[[str], str]) -> str:
 
 
 def why_parts(why: dict, tr: Callable[[str], str]) -> List[str]:
-    """ the 'why' parts of the way line: the reason of the partner, via / hops of the auto path, learned at (shown
-        only once DEV-BBS gives it, None today), the hold rule the mail would match """
+    """ the 'why' parts of the way line: an automatic reroute (refused by X, rerouted over Y / no other way), the
+        reason of the partner, via / hops of the auto path, learned at (shown only once DEV-BBS gives it, None today),
+        the hold rule the mail would match """
     why = why or {}
+    # KOORDINATION>GUI-281 (R80, BBS T3 3.8.1): the one automatic reroute after a refusal (also without a partner now)
+    rerouted = reroute_part(why.get('auto_reroute'), tr)
     if not why.get('partner'):
-        return []
-    parts = []
+        return [rerouted] if rerouted else []
+    parts = [rerouted] if rerouted else []
     reason = reason_label(why.get('rule') or why.get('reason'), why.get('arg'), tr)
     if reason:
         parts.append(reason)

@@ -129,6 +129,7 @@ INVENTORY = {
     'SYS': 'basic+guest BOX,MCAST,NODE,SYSOP',
     'TALK': 'basic+guest NODE',
     'TEL': 'basic BOX,MCAST,NODE,SYSOP',
+    'TELPW': 'none BOX',
     'TEXT': 'sysop:station_text NODE',
     'TIME': 'basic+guest+tguest+min NODE',
     'TNLOG': 'none NODE',

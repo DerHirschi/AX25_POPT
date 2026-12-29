@@ -116,7 +116,7 @@ class TablePages(unittest.TestCase):
     def test_never_loaded_and_short_rows(self):
         core = SimpleNamespace(get_bbs=lambda: None)
         self.assertEqual(page(core), {'active_only': True, 'ts': 0, 'all': 0, 'total': 0, 'offset': 0, 'rows': [],
-                                      'more': False})
+                                      'more': False, 'notes': []})           # notes: T3 (R80), one per row
         setattr(core, bp.QUEUE_ATTR, {'active_only': True, 'ts': 1.0, 'rows': [['1', 'x'], table_rows(1)[0]]})
         self.assertEqual(page(core, typ='P')['total'], 1)          # a short row matches no filter, never raises
 

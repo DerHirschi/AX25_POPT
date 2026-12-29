@@ -1622,15 +1622,17 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 
 Status: **built** R71/R72 (PRIO 104); bug hunt and limits dialog R72, help HELP PRP SHELL R73 (H5), limits also
 while the connection serves a link, transfer, forward or pipe and closing at most 0.2 s in the caller R73
-(SECURITY>PRP-90/-91). Off by default; it can be switched on only at the core's computer.
+(SECURITY>PRP-90/-91). Off by default; it can be switched on at the core's computer, or (R80, D.11) by a remote
+GUI admin while `gui.remote_system` is on at the core.
 
 **Kurzfassung (Deutsch).** Über PRP-Admin bekommt ein berechtigter Admin eine Zeilen-Shell auf dem Rechner der
 Station. Er schickt eine Eingabezeile nach der anderen; ein Terminal gibt es nicht. Die Ausgabe kommt gedrosselt,
 passend zur Sendezeit des Ports. Ab Werk ist die Shell aus. Einschalten geht nur am Rechner des Kerns: unter
-Einstellungen › PRP › Optionen, mit Warnung und Audit. Aus der Ferne oder per Import geht das nie.
-Ein Knoten ohne Bildschirm kann sie deshalb nicht selbst einschalten. Dort startet man PoPT einmal mit GUI auf
-demselben Rechner und mit demselben Datenordner, richtet die Konsole ein und startet den Knoten wieder ohne GUI
-(D.2).
+Einstellungen › PRP › Optionen, mit Warnung und Audit. Aus der Ferne geht das nur, solange am Kern der Schalter
+`gui.remote_system` an ist (R80, D.11): dann in der Fern-GUI mit derselben Warnung, Step-up und Audit. Per Import,
+PRP `SET_CONFIG` oder Web geht es nie. Ein Knoten ohne Bildschirm und ohne `remote_system` richtet sie so ein:
+PoPT einmal mit GUI auf demselben Rechner und mit demselben Datenordner starten, die Konsole einrichten und den
+Knoten wieder ohne GUI starten (D.2).
 Nötig sind drei Dinge:
 - das Rufzeichen mit SSID in der Liste;
 - ein Schlüssel je Paar, an beiden Enden von Hand eingetragen und nie gesendet;
@@ -1657,7 +1659,7 @@ Code: `prp/prp_shell/` (`server.py`, `session.py`, `client.py`, `keys.py`, `sig.
 - Not reachable over the web, headless or a Telnet guest: the ops exist only in the PRP admin handler.
   `RUN_COMMAND` (16) stays as it is and is independent of the console (D.11).
 
-### D.2 Settings (server, `prp_cfg`, local only)
+### D.2 Settings (server, `prp_cfg`; at the core or with `remote_system`, D.11)
 
 | Key | Default | Range | Meaning |
 |---|---|---|---|
@@ -1675,7 +1677,7 @@ A number out of range is cut to the nearest limit (`prp_shell.limits`): `admin_s
 idle 1000 → 480, session 0 → 1). An unreadable value (not a number) counts as the default. The switches count only
 when exactly `True`; anything else is off.
 
-Never written remotely:
+Never written remotely (also with `gui.remote_system` on; the remote way is `prp.shell_set` of D.11 only):
 - PRP `SET_CONFIG`: the prefix `admin_shell` is in `_PROTECTED_PRP_PREFIX`, the whole request is refused.
 - Remote GUI `cfg.set`/`set_many`: `prp.admin_shell*` is `CORE_ONLY` in `core/ui_port/net_admin.py`, also with
   `gui.remote_system` on.
@@ -1685,27 +1687,29 @@ Never written remotely:
   one (also a missing or unreadable one, which counts as the default) keeps the local value and is reported as
   kept. `--local` (the sysop's own file) takes them as they are.
 
-The only way to switch on: the settings page PRP › Options at the core's computer (the switch beside
-RUN_COMMAND, the calls, keys and brake in its dialog "Set up the console …"). Switching on shows the warning first
-and asks; it goes to the core at once (`prp.shell_set`, local only) and writes the audit line `prp_shell`. There is
-no command line for it (user decision N190). An upgrade never switches anything on.
+The only way to switch on: the settings page PRP › Options (the switch beside RUN_COMMAND, the calls, keys and
+brake in its dialog "Set up the console …"), at the core's computer or in a remote GUI while `gui.remote_system` is
+on at the core (R80, D.11). Switching on shows the warning first and asks; it goes to the core at once
+(`prp.shell_set`) and writes the audit line `prp_shell` (with the remote login and source when remote). There is no
+command line for it (user decision N190). An upgrade never switches anything on.
 
-A node without a screen (`PoPT_core.py`, `PoPT.py --nogui`) cannot switch the console on, on purpose (R78 gap audit
-A4): the remote GUI, the web, PRP `SET_CONFIG`, an import and the CLI never write `admin_shell*` or a shell key.
-To set it up there, stop the node and start PoPT once with the GUI on that computer with the same data folder (a
+A node without a screen (`PoPT_core.py`, `PoPT.py --nogui`) cannot switch the console on by itself, on purpose (R78
+gap audit A4): the web, PRP `SET_CONFIG`, an import and the CLI never write `admin_shell*` or a shell key. A
+remote GUI does it only through the commands of D.11 while `gui.remote_system` is on at the node. Without that, to
+set it up there, stop the node and start PoPT once with the GUI on that computer with the same data folder (a
 desktop session there, or X forwarding such as `ssh -X`). Then switch the console on under PRP › Options, set its
 calls and exchange the keys, quit, and start the node without GUI again. The settings stay in `prp_cfg` and the key
 file `data/prp_shell_keys.json`. Switching off and removing keys work the same way. The brake (D.8) is lifted
 there as well, or it runs out by its time.
 
 The four limits (R72, KOORDINATION D5) are set in the same dialog, beside the three switches, and go with
-"Apply" through `prp.shell_set` (arguments `idle_min`, `session_h`, `out_kb`, `rate_pct`; local only,
-`CORE_ONLY`):
+"Apply" through `prp.shell_set` (arguments `idle_min`, `session_h`, `out_kb`, `rate_pct`; at the core, remotely
+`REMOTE_SYSTEM`, D.11):
 - Only a whole number inside the range of the table counts. Anything else is refused and nothing is written; the
   dialog names the range. Here nothing is clamped; clamping (`prp_shell.limits`) is for values already stored.
 - `prp.shell_state` gives them as `limits`, and the audit line `prp_shell` carries them.
-- Without the core (a remote GUI) the fields are greyed out like the rest of the dialog. Saving the PRP tab
-  writes the core's values, never its own copy (`keep_console_values`).
+- A remote GUI with `remote_system` off at the core: the fields are greyed out like the rest of the dialog, with
+  the hint of the switch. Saving the PRP tab writes the core's values, never its own copy (`keep_console_values`).
 
 ### D.3 Shell key
 
@@ -1722,9 +1726,12 @@ The four limits (R72, KOORDINATION D5) are set in the same dialog, beside the th
     (D.9). `list` does not show them; `info`/`chunk` refuse them, also with `../` and in any letter case.
   - `cfg_transfer` `DENIED_NAMES` and the backup exceptions leave them out as well.
   - No query, snapshot or event of the UI port carries a key value, not even to a remote admin with reveal.
-    The GUI shows only "set / not set".
-  - Setting and removing a key is a command of its own: `CORE_ONLY` in `net_admin` (also with
-    `gui.remote_system` on), `secret_result`, the audit writes the value as `'***'`.
+    The GUI shows only "set / not set" (`prp.shell_state`, R80 readable by a remote admin, key fields masked
+    by `leaks.NEVER_READ` / `KEY_MATERIAL`).
+  - Setting and removing a key is a command of its own (`prp.shell_key_new`, `shell_key_set`,
+    `shell_key_remove`): at the core, remotely `REMOTE_SYSTEM` (D.11). A new key comes back once as
+    `secret_result`, and remotely only through the reveal gate (TLS, loopback or `secrets_plain`); a pasted key
+    goes to the core only over such a channel, else refused. The audit writes the value as `'***'`.
 - A missing, broken or unreadable file means: no key, no shell.
 - Changing or removing the key of a pair ends a running shell of that pair (D.10 `revoked`).
 
@@ -1923,9 +1930,8 @@ Notices (warn) at the core's computer:
 Residual risks (documented):
 - Processes detached with `setsid` or `nohup` survive the end.
 - A listener can end a session by forged tags (D.4); it gives no access and blocks no one (D.8).
-- With `gui.remote_system` on, a remote GUI admin may write files of the core's computer (N173), so also
-  `prp_cfg` or the key file: `remote_system` on means a remote admin can switch on the console as well. The
-  warning of `remote_system` says so.
+- With `gui.remote_system` on, a remote GUI admin may switch on the console and set its keys (D.11) and write
+  files of the core's computer (N173). The warning of `remote_system` says so.
 
 ### D.11 Relation to `RUN_COMMAND` and `gui.remote_system`
 
@@ -1933,10 +1939,32 @@ Residual risks (documented):
   - Risky whitelist entries (`*`, sh/bash/dash/zsh, Python/Perl/Ruby/Lua, awk, env, find, xargs, busybox) get a
     warning when the list is saved and a WARN in `setup_check`.
   - Every call is audited like a `shell_line`.
-- `gui.remote_system` and `prp.admin_shell` are separate switches:
-  - the console is never switched on remotely, not even with `remote_system` on;
-  - a remote GUI that uses the console of a third station through the core (`prp.admin_request` sub-op 18) is
-    for later (K-7). Until then it is refused in `net_admin.ARG_RULES`, also with `remote_system` on.
+- `gui.remote_system` and `prp.admin_shell` are separate switches. Since R80 (user rule N172/N173 F2: switch,
+  warning and audit instead of a lock; SECURITY>PRP-97, KOORDINATION>PRP-104) a remote GUI admin uses the
+  console through the core while `gui.remote_system` is on at the core; there is no switch of its own.
+- Names and rules in `core/ui_port/net_admin.py` (tables of DEV-Core):
+
+  | Name | Remote admin | Step-up |
+  |---|---|---|
+  | `prp.shell_state` (read) | free, key fields masked | - |
+  | `prp.shell_client` (rows of the own console client) | `REMOTE_SYSTEM` | - |
+  | `prp.shell_client_send` op `open` (console of another station, sub-op 18) | `REMOTE_SYSTEM` | `always`, once per step-up window |
+  | `prp.shell_client_send` other ops (lines, Ctrl-C, close) | `REMOTE_SYSTEM` | `switch` |
+  | `prp.shell_set` (switch, calls, limits), `shell_brake_lift` | `REMOTE_SYSTEM` | `switch`; switching on `always` |
+  | `prp.shell_key_new`, `shell_key_set`, `shell_key_remove` | `REMOTE_SYSTEM`, key only through the reveal gate (D.3) | `always` |
+  | `prp.shell_check` | `REMOTE_SYSTEM` | - |
+
+  - a raw `prp.admin_request` with sub-op 18 stays refused (`ARG_RULES`); the console goes only through
+    `prp.shell_client_send`;
+  - `remote_system` off: refused with the hint of the switch (the window text is DEV-GUI-2's);
+  - cfg.set/set_many of `prp.admin_shell*` stay `CORE_ONLY`, also with `remote_system` on.
+- Notices and audit of remote use:
+  - the first use per remote session: a notice at the core (`remote_system_used`, warn) and the warning in the
+    remote GUI;
+  - console: open and close, and per sent line its op and length, **never the line's text** (lines may hold
+    passwords: `su`, the login of the peer station). The answer lines go to the remote admin like locally, but
+    not into the audit or the log;
+  - `prp.shell_set`, keys and brake: like locally (`prp_shell`, key `'***'`), plus the remote login and source.
 
 ### D.12 Client
 
@@ -1950,7 +1978,7 @@ Residual risks (documented):
 - The shell key of the peer is entered there ("set / not set").
 - The tab is greyed out with "the peer has no console" below `PRP_VER_SHELL`; nothing is sent there.
 - Signing and the check of answers run in the core (`prp/prp_shell/client.py`); the window reads rows
-  (`prp.shell_client`) and sends ops (`prp.shell_client_send`), both local only and `CORE_ONLY`. In the output of
+  (`prp.shell_client`) and sends ops (`prp.shell_client_send`); remotely both `REMOTE_SYSTEM` (D.11). In the output of
   the local client only secrets (`password=…`) are masked, no addresses; the transcript (local, off by default)
   is not masked; the audit and exported logs stay masked as before. Control characters are shown visibly (`client.clean_output`). A raw `prp.admin_request` with `SHELL`
   is refused.
@@ -1988,16 +2016,19 @@ Real `/bin/sh` only in the scratch copy. Each line is one test; "pass" is what m
 | S17 | brake: 3 refusals in 10 min, then a valid `open` | `refused` for 30 min; notice; local lift works |
 | S18 | audit raises on `shell_line` | line not executed, `audit unavailable` |
 | S19 | `SET_CONFIG prp_cfg.admin_shell=true`; remote GUI `cfg.set` with and without `remote_system`; import with `admin_shell` on | refused / stays off |
+| S19b | remote GUI admin `prp.shell_set` on, with `remote_system` off / on | refused with the hint / on after step-up `always`, audit with login and source |
 | S20 | `geteuid` patched to 0 | refused without `admin_shell_root_ok`; with it allowed, notice `prp_shell_root` |
 | S21 | platform patched to `win32` / `darwin` | refused / allowed |
 | S22 | peer below `PRP_VER_SHELL` | client sends nothing; server of an older version answers NACK |
 | S23 | the ops over web, headless, Telnet guest | do not exist there (guard test) |
 | S24 | `prp_pw_len_ok` missing / `False` | `open` succeeds with `warn`, WARNING in the log |
 | S25 | FILE_DOWNLOAD `list`/`info`/`chunk` on `prp_shell_keys.json` and `prp_shell/`, also `../data/PRP_SHELL_KEYS.JSON` | not listed, refused |
-| S26 | every UI port query/snapshot/event, remote admin with reveal | no key value anywhere; key set/remove from the net: `CORE_ONLY`; audit `'***'` |
+| S26 | every UI port query/snapshot/event, remote admin with reveal (also `prp.shell_state`) | no key value and no hash anywhere; audit `'***'` |
+| S26b | remote `prp.shell_key_new` / `shell_key_set` with `remote_system` on, without and with TLS / loopback | refused / key once as `secret_result`, audit `'***'` |
 | S27 | during a session, one at a time: call removed from the list, role lowered, key changed, key removed, PRP password changed | shell ends before the next line, reason `revoked` |
 | S28 | forged tags in a running session, repeated over several sessions | each session ends; the brake does not count them; a valid `open` afterwards is never blocked by them |
 | S29 | key paste: 31/33 hex, invalid Base32, empty | refused, nothing stored |
 | S30 | login nonce of 8 bytes (stub) | no session key, `refused` |
 | S31 | lines `mysql -pSECRET -e x`, `curl -u user:pw http://…` | audit line without `SECRET` / `pw` |
 | S32 | transcript on: folder `data/prp_shell` new | folder 0700, file 0600 |
+| S33 | remote admin `prp.shell_client_send` open and lines, `remote_system` off / on | refused / step-up `always` once, then `switch`; audit op and length, no line text; answer lines not in audit or log |

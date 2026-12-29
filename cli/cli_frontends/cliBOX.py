@@ -133,6 +133,9 @@ class BoxCLI(DefaultCLI):
         # the password lines never reach the command log; refused on radio, AXIP, NET/ROM, Telnet without TLS
         CliCmd('MAILPW', 6, '_cmd_box_mailpw', short='Mail password (POP3) [<call>]', area='bbs', log_args='none',
                deny=(DENY_ALL,)),
+        # PRIO 175 (SKIZZE_P175_TELPW, SECURITY>USERDB-50): own telnet password, Telnet with TLS only, never logged
+        CliCmd('TELPW', 5, '_cmd_box_telpw', short='Own telnet password', area='bbs', log_args='none',
+               help_key='telpw', deny=(DENY_ALL,)),
     )
 
     HOLD_RIGHT_VIEW    = 'bbs_hold_view'
@@ -184,6 +187,8 @@ class BoxCLI(DefaultCLI):
         self._mailpw_pending    = None      # BBS-126: (call, first input or None, deadline) of MAILPW
         self._alterpw_pending   = None      # SECURITY-753 (BBS-496): (first input or None, deadline) of 'A PW ?'
         self._alterpw_tip_shown = False     # the tip 'A PW ? asks hidden' once a session
+        self._telpw_pending     = None      # PRIO 175: [call, old, new or None, deadline] of TELPW
+        self._telpw_wrong       = 0         # wrong old passwords in this session (TELPW_WRONG_MAX: no more TELPW)
         self._fwdneg            = None      # 58e: running FWDNEG negotiation (answerer side B)
         self._fwdneg_buf        = b''
 
@@ -812,6 +817,9 @@ class BoxCLI(DefaultCLI):
             return ''
         if self._alterpw_pending is not None:
             self.send_output(self._alterpw_answer(self._raw_input), self._env_var_cmd)      # as MAILPW
+            return ''
+        if self._telpw_pending is not None:
+            self.send_output(self._telpw_answer(self._raw_input), self._env_var_cmd)       # as MAILPW
             return ''
         self._input = self._raw_input
         self.send_output(self.exec_cmd(), self._env_var_cmd)
@@ -1824,6 +1832,19 @@ class BoxCLI(DefaultCLI):
         for conn in conns:
             qso_secret.arm(conn, self.MAILPW_WAIT_S, lines=lines)
 
+    def _disarm_secret_line(self):
+        """ SECURITY-753: a dialog cancelled - no password line is expected any more """
+        from core import qso_secret
+        conns = [self._connection]
+        try:
+            origin = self._origin_conn()
+        except Exception:     # noqa: BLE001  no origin known: the box connection only
+            origin = None
+        if origin is not None and origin is not self._connection:
+            conns.append(origin)
+        for conn in conns:
+            qso_secret.disarm(conn)
+
     def _mailpw_answer(self, raw) -> str:
         call, first, deadline = self._mailpw_pending
         text = bytes(raw or b'').decode('utf-8', 'ignore').replace('\r', '').replace('\n', '')
@@ -1844,6 +1865,59 @@ class BoxCLI(DefaultCLI):
         key = mgr.set_password(call, text, by=bbs_user_login.base_call(self._to_call), kind=self._mailpw_kind(),
                                ip=self._origin_ip())
         return self._getTabStr_CLI(key or 'box_mailpw_set').format(call=call)
+
+    # ---------------------------------------------------------------- PRIO 175: TELPW
+    TELPW_WAIT_S = 120
+    TELPW_WRONG_MAX = 3
+
+    def _telpw_way_ok(self) -> bool:
+        """ Telnet with TLS, logged in there with the telnet password of this very call (never radio, AXIP,
+            NET/ROM, Telnet without TLS) """
+        return self._mailpw_kind() == 'telnet_tls' and self._telnet_call_proven()
+
+    def _cmd_box_telpw(self):
+        self._telpw_pending = None
+        if not self._telpw_way_ok():
+            return self._getTabStr_CLI('box_telpw_not_here')
+        if self._telpw_wrong >= self.TELPW_WRONG_MAX:
+            return self._getTabStr_CLI('box_telpw_wrong')
+        call = bbs_user_login.base_call(self._to_call)          # the call of the session, never a typed one
+        self._telpw_pending = [call, None, None, time.time() + self.TELPW_WAIT_S]
+        self._arm_secret_line()                                 # SECURITY-753: the answer is '***' in the QSO
+        return self._getTabStr_CLI('box_telpw_old').format(call=call)
+
+    def _telpw_answer(self, raw) -> str:
+        call, old, new, deadline = self._telpw_pending
+        text = bytes(raw or b'').decode('utf-8', 'ignore').replace('\r', '').replace('\n', '')
+        if time.time() > deadline or not text:
+            self._telpw_pending = None
+            self._disarm_secret_line()
+            return self._getTabStr_CLI('bbs_hold_cancel')
+        self._telpw_pending[3] = time.time() + self.TELPW_WAIT_S
+        if old is None:
+            self._telpw_pending[1] = text
+            self._arm_secret_line()
+            return self._getTabStr_CLI('box_telpw_new')
+        if new is None:
+            self._telpw_pending[2] = text
+            self._arm_secret_line()
+            return self._getTabStr_CLI('box_mailpw_again')
+        self._telpw_pending = None
+        if text != new:
+            return self._getTabStr_CLI('box_mailpw_mismatch')
+        if not self._telpw_way_ok():                            # checked again before the write
+            return self._getTabStr_CLI('box_telpw_not_here')
+        from UserDB.rights_manager import set_own_telnet_password
+        key = set_own_telnet_password(call, old, new, 'telnet_tls', ip=self._origin_ip(), user_db=self._user_db,
+                                      notify=getattr(self._bbs, 'web_notify', None))
+        if key == 'box_telpw_wrong':
+            self._telpw_wrong += 1
+        if not key:
+            return self._getTabStr_CLI('box_telpw_set').format(call=call)
+        if key.startswith('tn_'):
+            from fnc.str_fnc import get_strTab
+            return '\r # ' + get_strTab(key, self.cli_lang) + '\r'
+        return self._getTabStr_CLI(key)
 
     def _atfix_answer(self, raw):
         """ the line after the J/N question, as with HOLD: J -> set, N / empty -> cancelled, too late -> cancelled,

@@ -10,6 +10,13 @@ LINES_MAX lines of a mail are read. Pure: no DB, no network, no clock but the on
 
     parse(text, now) -> WpResult(rows, queries, skipped, cut)
     rows: [dict(call, kind, date, haddr?, zip?, name?, qth?)] - date as datetime.date, kind 'U' / 'G' / 'I'
+
+T4 (bbs_netx.md 3.11.2): the answer of a WP server - the FBB answer form 'On <yymmdd> <CALL> @ ...' (no /X) and the
+update form both count; the trailer '[ From WP @ <box> ]' and '***  <call> not found.' are skipped silently (not
+counted); query lines are not taken; names and QTH come unfiltered from foreign boxes (a prompt was seen as a name):
+a line with a prompt or markup character in name or QTH is dropped.
+
+    parse_answer(text, now) -> WpResult (queries always [])
 """
 import datetime
 import re
@@ -103,3 +110,24 @@ def parse(text, now=None) -> WpResult:
         elif what == 'skip':
             skipped += 1
     return WpResult(rows, queries, skipped, cut)
+
+
+_TRAILER_RE = re.compile(r'^\[ From WP @ \S+ \]\Z')
+_NOT_FOUND_RE = re.compile(r'^\*\*\* +\S* ?not found\.\Z')
+_PROMPT_CHARS = set('<>()[]{}:$|\\#*')
+
+
+def _plain(value) -> bool:
+    return not value or not (set(value) & _PROMPT_CHARS)
+
+
+def parse_answer(text, now=None) -> WpResult:
+    """ an answer PN of a WP server (bytes or str) -> WpResult; see the module head """
+    res = parse(text, now)
+    rows = [r for r in res.rows if _plain(r.get('name')) and _plain(r.get('qth'))]
+    skipped = res.skipped + len(res.rows) - len(rows) + len(res.queries)
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text)[:MAIL_MAX].decode('latin-1')
+    lines = str(text or '')[:MAIL_MAX].replace('\r\n', '\r').replace('\n', '\r').split('\r')
+    quiet = sum(1 for ln in lines if _TRAILER_RE.match(ln.strip()) or _NOT_FOUND_RE.match(ln.strip()))
+    return WpResult(rows, [], max(0, skipped - quiet), res.cut)

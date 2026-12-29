@@ -15,10 +15,14 @@ The window builds its sentences from them (gui/security/model.line_sentence).
     command security.remote_lock_set(on)  admin: the remote lock (remote_lock.set_remote_locked, audited with the old
                                 and the new state) -> {ok, stored, error}
 
-Both commands are local only and never in NET_COMMANDS - not even to unlock: unlocking from afar would undo the
-lock, locking from afar could shut the sysop out (tests/test_security_ui_port_r62b.py).
+R80 (SECURITY>KOORDINATION-770, N172/N173: switch, warning, audit instead of a lock): both local_only - open to a
+remote admin (S4 net_admin; incoming_set in STEP_UP, remote_lock_set its ARG_RULES).
+Locking from afar is the emergency switch: it ends the remote sessions too (net/api._validate 'remote_off'), the
+caller's own included - unlocking is then only possible at the core computer (the window warns before). Unlocking
+from afar never meets a lock: a locked station has no remote session. Audit who: 'GUI' / 'NET <call>'.
 
-Role operator, local only (the whole area security.* stays local, LOCAL_ONLY_PREFIXES). No address, no call, no
+Role operator, local_only (a remote admin reads it, through net_mask.mask; a remote operator not). No address,
+no call, no
 rule detail beyond id and mode: the counts per line and the configured modes. Read only, from the published
 snapshot of the engine (it builds that itself, no lock taken here). Tk-free.
 """
@@ -26,7 +30,9 @@ import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.security import net_mask
 from core.security.lines import line_rows, system_facts
+from core.security.net_mask import net_answer
 from core.security_modes import MODES
 from core.ui_port.commands import command
 from core.ui_port.queries import query, snapshot
@@ -40,7 +46,8 @@ def _security_cfg(security) -> dict:
     return dict(cfg) if isinstance(cfg, dict) else {}
 
 
-@query('security.lines', role='operator', local_only=True)
+@query('security.lines', role='operator', local_only=True, with_client=True)
+@net_answer
 def _lines(core):
     """ the security lines of the system schema and its centre node: {'lines': [{service, port_id, proto, group,
         level, alarm, reason, num, events_1h, alerts_1h, bans, last_event, rules, whitelist}], 'system': {state,
@@ -91,6 +98,11 @@ def _icon(core):
 # == R62b (KOORDINATION>SECURITY-146): incoming mode and remote lock for the GUI without core.security ===========
 BY = 'gui'              # who switched, in the audit and the lock state (as the GUI did before)
 BY_TEXT_MAX = 40        # remote_lock.BY_MAX
+
+
+def _by(core, client) -> str:
+    """ 'gui' locally (as before), 'NET <call>' for a remote admin (R80) """
+    return net_mask.who(core, client) if net_mask.is_remote(core, client) else BY
 ERROR_TEXT_MAX = 80
 
 
@@ -134,9 +146,9 @@ def _remote_lock() -> dict:
         return {'locked': True, 'by': '', 'since': 0.0, 'error': type(ex).__name__}
 
 
-@command('security.incoming_set', role='admin', slow=True, local_only=True, key='', result=True,
-         args={'mode': str})
-def _incoming_set(core, mode):
+@command('security.incoming_set', role='admin', slow=True, local_only=True, with_client=True, key='',
+         result=True, args={'mode': str})
+def _incoming_set(core, mode, client=None):
     """ the global incoming mode for all ports: allow / ignore / reject. Closing is saved before the answer
         (sec.set_incoming_mode); audited with old and new. {ok, errors: [[path, reason]]} - never an exception """
     if mode not in MODES:
@@ -145,7 +157,7 @@ def _incoming_set(core, mode):
     if security is None:
         return {'ok': False, 'errors': [['incoming_mode', 'security system not running']]}
     try:
-        errors = security.set_incoming_mode(mode, who=BY)
+        errors = security.set_incoming_mode(mode, who=_by(core, client))
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('sec_ui_incoming_set', type(ex).__name__),
                       f'Security facade: incoming mode {mode} not set ({type(ex).__name__})')
@@ -154,16 +166,16 @@ def _incoming_set(core, mode):
     return {'ok': not rows, 'errors': rows}
 
 
-@command('security.remote_lock_set', role='admin', slow=True, local_only=True, key='', result=True,
-         args={'on': bool})
-def _remote_lock_set(core, on):
+@command('security.remote_lock_set', role='admin', slow=True, local_only=True, with_client=True, key='',
+         result=True, args={'on': bool})
+def _remote_lock_set(core, on, client=None):
     """ switches the remote lock of all connections (stored at once, audited with old and new).
         {ok, stored, error}: ok - it applies now; stored False - not on disk (it holds until the next start) """
     if not isinstance(on, bool):        # second floor: check_args already refuses a non-bool (1 is no bool there)
         return {'ok': False, 'stored': False, 'error': 'on: true or false'}
     try:
         from core.security.remote_lock import set_remote_locked
-        stored = bool(set_remote_locked(on, by=BY))
+        stored = bool(set_remote_locked(on, by=_by(core, client)))
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('sec_ui_remote_lock_set', type(ex).__name__),
                       f'Security facade: remote lock {"on" if on else "off"} failed ({type(ex).__name__})')

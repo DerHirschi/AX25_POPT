@@ -37,12 +37,16 @@ R_ERROR = 'error'               # an internal error (not a NEG NO reason, nothin
 R_FOREIGN = 'foreign'           # A only: B is no PoPT BBS or answered like to an unknown command; nothing is sent
 
 BIN_CAPS        = ('B', 'B1', 'B2')
-OFFER_KEYS      = ('HADDR', 'PATH', 'BIN', 'PN', 'BL', 'DIST', 'TOPIC', 'WINDOW')
+OFFER_KEYS      = ('HADDR', 'PATH', 'BIN', 'PN', 'BL', 'DIST', 'TOPIC', 'WINDOW', 'LOC', 'NETX')
 _KNOWN          = frozenset(OFFER_KEYS + ('HELLO', 'AUTH', 'CODE', 'ACCEPT', 'COUNTER', 'NO', 'SUMMARY', 'END'))
 
 _SID_RE         = re.compile(r'\[PoPTBOX-[^\[\]\s]*\$\]')
 _WINDOW_RE      = re.compile(r'^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d\Z')
 _HEX32_RE       = re.compile(r'^[0-9a-f]{32}\Z')
+# T4 (bbs_netx.md 3.11.4, SECURITY>BBS-117 SOLL 3): Maidenhead, 6 characters, else dropped; NETX: information only
+_LOC_RE         = re.compile(r'^[A-R]{2}[0-9]{2}[A-X]{2}\Z')
+_NETX_RE        = re.compile(r'^[a-z]{1,12}\Z')
+NETX_MAX        = 8
 _CODE_CHARS     = ''.join(ch for ch in string.ascii_uppercase + string.digits if ch not in 'O0I1L')
 
 # states (spec 4)
@@ -110,11 +114,27 @@ def baddr_of(value: str, call_b: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------- offer
-def new_offer(haddr='', path=(), bin_caps=(), pn=False, bl=False, dist=(), topic=(), window='') -> dict:
+def loc_of(value) -> str:
+    """ the locator of 'NEG LOC' upper case if it is a 6-character Maidenhead locator, else '' """
+    loc = str(value or '').strip().upper()
+    return loc if _LOC_RE.match(loc) else ''
+
+
+def netx_of(value) -> list:
+    """ the NETX kinds of 'NEG NETX' (lower case words, at most NETX_MAX, each once); others dropped """
+    out = []
+    for kind in _list(str(value or '').strip().lower()):
+        if _NETX_RE.match(kind) and kind not in out and len(out) < NETX_MAX:
+            out.append(kind)
+    return out
+
+
+def new_offer(haddr='', path=(), bin_caps=(), pn=False, bl=False, dist=(), topic=(), window='', loc='',
+              netx=()) -> dict:
     return dict(haddr=str(haddr or '').upper(), path=[str(c).upper() for c in path or ()],
                 bin=[b for b in BIN_CAPS if b in set(bin_caps or ())], pn=bool(pn), bl=bool(bl),
                 dist=[str(d).upper() for d in dist or ()], topic=[str(t).upper() for t in topic or ()],
-                window=str(window or ''))
+                window=str(window or ''), loc=loc_of(loc), netx=netx_of(','.join(netx or ())))
 
 
 def encode_offer(offer: dict, send_path: bool = True) -> list:
@@ -131,6 +151,10 @@ def encode_offer(offer: dict, send_path: bool = True) -> list:
         lines.append(f"NEG TOPIC {','.join(offer['topic'])}")
     if offer.get('window'):
         lines.append(f"NEG WINDOW {offer['window']}")
+    if loc_of(offer.get('loc')):
+        lines.append(f"NEG LOC {loc_of(offer['loc'])}")
+    if netx_of(','.join(offer.get('netx') or ())):
+        lines.append(f"NEG NETX {','.join(netx_of(','.join(offer['netx'])))}")
     lines.append('NEG END')
     for line in lines:
         if not line_ok(line):
@@ -180,7 +204,11 @@ class OfferBlock:
             raise NegError(R_PROTO)
         pn = _yes_no(v['PN']) if 'PN' in v else False
         bl = _yes_no(v['BL']) if 'BL' in v else False
-        return new_offer(haddr, path, bin_caps, pn, bl, dist, topic, window)
+        loc = loc_of(v.get('LOC', ''))
+        if 'LOC' in v and not loc:
+            from cfg.logger_config import BBS_LOG
+            BBS_LOG.info(f"BBS: FWDNEG: NEG LOC dropped, no 6-character locator: {v['LOC'][:12]!r}")
+        return new_offer(haddr, path, bin_caps, pn, bl, dist, topic, window, loc, netx_of(v.get('NETX', '')))
 
 
 def decide(offer: dict, caps: dict):
@@ -193,7 +221,7 @@ def decide(offer: dict, caps: dict):
         return 'ACCEPT', None
     return 'COUNTER', new_offer(caps['haddr'], caps.get('path', ()), can_bin, pn, bl,
                                 caps.get('dist', ()) if bl else (), caps.get('topic', ()) if bl else (),
-                                caps.get('window', ''))
+                                caps.get('window', ''), caps.get('loc', ''), caps.get('netx', ()))
 
 
 def agreement(offer: dict, counter) -> dict:
@@ -808,10 +836,12 @@ def make_draft(peer: str, side: str, offer: dict, counter, agreed: dict, baddr: 
     mine, theirs = ('a_from_b', 'b_from_a') if side == 'A' else ('b_from_a', 'a_from_b')
     if side == 'B':
         haddr, path = offer['haddr'], list(offer['path'])
+        loc = offer.get('loc', '')
     else:
         haddr = counter['haddr'] if counter is not None else baddr
         path = list(counter['path']) if counter is not None else []
+        loc = counter.get('loc', '') if counter is not None else ''     # B names its LOC only in a counter
     return dict(call=peer, side=side, haddr=haddr, path=path, bin=list(agreed['bin']),
                 pn=agreed[mine]['pn'], bl=agreed[mine]['bl'],
                 dist_out=list(agreed[theirs]['dist']), topic_out=list(agreed[theirs]['topic']),
-                window=agreed[mine]['window'], source='fwdneg')
+                window=agreed[mine]['window'], source='fwdneg', loc=loc_of(loc))

@@ -224,19 +224,79 @@ _REMOTE = {
                       'Indicativo em falta ou inválido.', 'Nominativo mancante o non valido.',
                       'Позывной отсутствует или неверен.', 'Позивний відсутній або неправильний.',
                       'Falta el indicativo o no es válido.'),
-    # N199: without TLS this computer and the home network (private addresses); a public address only with TLS
-    'rcon_err_tls': ('Ohne TLS nur dieser Rechner oder das Heimnetz: eine öffentliche Adresse nur mit TLS.',
-                     'Without TLS only this computer or the home network: a public address only with TLS.',
-                     'Zonder TLS alleen deze computer of het thuisnet: een openbaar adres alleen met TLS.',
-                     'Sans TLS seulement cet ordinateur ou le réseau domestique : une adresse publique seulement '
-                     'avec TLS.',
-                     'Bez TLS jen tento počítač nebo domácí síť: veřejná adresa jen s TLS.',
-                     'Bez TLS tylko ten komputer lub sieć domowa: adres publiczny tylko z TLS.',
-                     'Sem TLS só este computador ou a rede doméstica: um endereço público só com TLS.',
-                     'Senza TLS solo questo computer o la rete di casa: un indirizzo pubblico solo con TLS.',
-                     'Без TLS только этот компьютер или домашняя сеть: публичный адрес только с TLS.',
-                     'Без TLS лише цей компʼютер або домашня мережа: публічна адреса лише з TLS.',
-                     'Sin TLS solo este equipo o la red de casa: una dirección pública solo con TLS.'),
+    # N199 / KOORDINATION>GUI-2-129 (user 29.12. 03:45): without TLS to a public address only after this warning
+    'rcon_plain_title': ('Ohne TLS ins Internet', 'Without TLS into the internet', 'Zonder TLS het internet op',
+                         'Sans TLS vers Internet', 'Bez TLS do internetu', 'Bez TLS do internetu',
+                         'Sem TLS para a internet', 'Senza TLS verso Internet', 'Без TLS в интернет',
+                         'Без TLS в інтернет', 'Sin TLS hacia Internet'),
+    'rcon_plain_warn': (
+        '{} liegt nicht im Heimnetz. Ohne TLS gehen Passwort und alle Inhalte im Klartext durchs Internet; wer '
+        'mithört, kann sie lesen und ändern. Besser: TLS an der Station einschalten.\n\nTrotzdem verbinden?',
+        '{} is not in the home network. Without TLS the password and all contents go through the internet in clear '
+        'text; anyone listening can read and change them. Better: switch on TLS at the station.\n\nConnect anyway?',
+        '{} ligt niet in het thuisnet. Zonder TLS gaan wachtwoord en alle inhoud leesbaar over het internet; wie '
+        'meeluistert, kan ze lezen en wijzigen. Beter: TLS op het station inschakelen.\n\nToch verbinden?',
+        '{} n’est pas dans le réseau domestique. Sans TLS, le mot de passe et tout le contenu passent en clair par '
+        'Internet ; qui écoute peut les lire et les modifier. Mieux : activer TLS sur la station.\n\nSe connecter '
+        'quand même ?',
+        '{} není v domácí síti. Bez TLS jdou heslo i veškerý obsah internetem nešifrovaně; kdo odposlouchává, může '
+        'je číst i měnit. Lépe: zapnout TLS na stanici.\n\nPřesto připojit?',
+        '{} nie jest w sieci domowej. Bez TLS hasło i cała treść idą przez internet jawnym tekstem; kto podsłuchuje, '
+        'może je czytać i zmieniać. Lepiej: włączyć TLS na stacji.\n\nMimo to połączyć?',
+        '{} não está na rede doméstica. Sem TLS a senha e todo o conteúdo passam pela internet em texto claro; quem '
+        'escuta pode lê-los e alterá-los. Melhor: ativar TLS na estação.\n\nLigar mesmo assim?',
+        '{} non è nella rete di casa. Senza TLS la password e tutti i contenuti passano in chiaro su Internet; chi '
+        'ascolta può leggerli e modificarli. Meglio: attivare TLS sulla stazione.\n\nConnettere comunque?',
+        '{} не в домашней сети. Без TLS пароль и всё содержимое идут через интернет открытым текстом; кто '
+        'подслушивает, может их читать и менять. Лучше: включить TLS на станции.\n\nВсё равно подключиться?',
+        '{} не в домашній мережі. Без TLS пароль і весь вміст ідуть інтернетом відкритим текстом; хто підслуховує, '
+        'може їх читати й змінювати. Краще: увімкнути TLS на станції.\n\nВсе одно підключитися?',
+        '{} no está en la red de casa. Sin TLS la contraseña y todo el contenido van por Internet en texto claro; '
+        'quien escuche puede leerlos y cambiarlos. Mejor: activar TLS en la estación.\n\n¿Conectar de todos modos?'),
+    'rcon_plain_remember': ('Für dieses Ziel merken (nicht mehr fragen)', 'Remember for this target (do not ask again)',
+                            'Voor dit doel onthouden (niet meer vragen)', 'Mémoriser pour cette cible (ne plus demander)',
+                            'Zapamatovat pro tento cíl (už se neptat)', 'Zapamiętaj dla tego celu (nie pytaj więcej)',
+                            'Lembrar para este destino (não perguntar mais)',
+                            'Ricorda per questa destinazione (non chiedere più)',
+                            'Запомнить для этой цели (больше не спрашивать)',
+                            'Запамʼятати для цієї цілі (більше не питати)',
+                            'Recordar para este destino (no preguntar más)'),
+    'rcon_plain_go': ('Trotzdem verbinden', 'Connect anyway', 'Toch verbinden', 'Se connecter quand même',
+                      'Přesto připojit', 'Mimo to połącz', 'Ligar mesmo assim', 'Connetti comunque',
+                      'Всё равно подключить', 'Все одно підключити', 'Conectar de todos modos'),
+    'rcon_plain_known': ('Ohne TLS ins Internet bestätigt.', 'Confirmed without TLS into the internet.',
+                         'Zonder TLS het internet op bevestigd.', 'Confirmé sans TLS vers Internet.',
+                         'Potvrzeno bez TLS do internetu.', 'Potwierdzono bez TLS do internetu.',
+                         'Confirmado sem TLS para a internet.', 'Confermato senza TLS verso Internet.',
+                         'Подтверждено без TLS в интернет.', 'Підтверджено без TLS в інтернет.',
+                         'Confirmado sin TLS hacia Internet.'),
+    'rcon_plain_forget': ('Vergessen', 'Forget', 'Vergeten', 'Oublier', 'Zapomenout', 'Zapomnij', 'Esquecer',
+                          'Dimentica', 'Забыть', 'Забути', 'Olvidar'),
+    'rcon_plain_forgotten': ('Vergessen: Beim nächsten Verbinden ohne TLS kommt die Warnung wieder.',
+                             'Forgotten: the next connect without TLS warns again.',
+                             'Vergeten: bij de volgende verbinding zonder TLS komt de waarschuwing terug.',
+                             'Oublié : la prochaine connexion sans TLS avertit à nouveau.',
+                             'Zapomenuto: příští připojení bez TLS znovu varuje.',
+                             'Zapomniano: następne połączenie bez TLS znów ostrzeże.',
+                             'Esquecido: a próxima ligação sem TLS volta a avisar.',
+                             'Dimenticato: la prossima connessione senza TLS avvisa di nuovo.',
+                             'Забыто: следующее подключение без TLS снова предупредит.',
+                             'Забуто: наступне підключення без TLS знову попередить.',
+                             'Olvidado: la próxima conexión sin TLS volverá a avisar.'),
+    'rcon_plain_checking': ('Prüfe das Ziel …', 'Checking the target …', 'Doel controleren …', 'Vérification de la cible …',
+                            'Kontroluji cíl …', 'Sprawdzam cel …', 'A verificar o destino …', 'Verifico la destinazione …',
+                            'Проверка цели …', 'Перевірка цілі …', 'Comprobando el destino …'),
+    'rcon_plain_cancelled': ('Nicht verbunden: ohne TLS ins Internet abgebrochen.',
+                             'Not connected: without TLS into the internet cancelled.',
+                             'Niet verbonden: zonder TLS het internet op geannuleerd.',
+                             'Non connecté : sans TLS vers Internet annulé.',
+                             'Nepřipojeno: bez TLS do internetu zrušeno.',
+                             'Nie połączono: bez TLS do internetu anulowano.',
+                             'Não ligado: sem TLS para a internet cancelado.',
+                             'Non connesso: senza TLS verso Internet annullato.',
+                             'Не подключено: без TLS в интернет отменено.',
+                             'Не підключено: без TLS в інтернет скасовано.',
+                             'No conectado: sin TLS hacia Internet cancelado.'),
     # PRIO 135: wrong password and brake are one answer of the station on purpose (no hint which accounts exist)
     'rcon_err_auth': ('Anmeldung abgelehnt: Rufzeichen oder GUI-Passwort falsch, Konto gesperrt oder ohne '
                       'Fern-GUI-Recht - oder nach Fehlversuchen kurz gebremst (einige Minuten warten).',

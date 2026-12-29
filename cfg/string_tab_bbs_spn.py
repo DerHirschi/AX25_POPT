@@ -548,6 +548,70 @@ SPN = {
         'MSG: {0}\rFWD-ID: {1}\rRecusado por {2}', 'MSG: {0}\rFWD-ID: {1}\rRifiutato da {2}',
         'MSG: {0}\rFWD-ID: {1}\rОтклонено {2}', 'MSG: {0}\rFWD-ID: {1}\rВідхилено {2}',
         'MSG: {0}\rFWD-ID: {1}\rRechazado por {2}'),
+    # PRIO 153 T4 (bbs_netx.md 3.11.3): once after the update
+    'bbs_spn_t_wp_server': (
+        'WP-SERVER', 'WP SERVER', 'WP-SERVER', 'SERVEUR WP', 'WP SERVER', 'SERWER WP', 'SERVIDOR WP', 'SERVER WP',
+        'WP SERVER', 'WP SERVER', 'SERVIDOR WP'),        # a subject: Latin-1 (R67), as the other titles
+    'bbs_spn_wp_server_note': (
+        'Der WP-Server ist verfügbar und nach dem Update aus.\rEinstellungen: BBS -> WP -> WP-Server',
+        'The WP server is available and off after the update.\rSettings: BBS -> WP -> WP server',
+        'De WP-server is beschikbaar en na de update uit.\rInstellingen: BBS -> WP -> WP-server',
+        'Le serveur WP est disponible et désactivé après la mise à jour.\rRéglages : BBS -> WP -> Serveur WP',
+        'WP server je k dispozici a po aktualizaci vypnutý.\rNastavení: BBS -> WP -> WP server',
+        'Serwer WP jest dostępny i po aktualizacji wyłączony.\rUstawienia: BBS -> WP -> Serwer WP',
+        'O servidor WP está disponível e desligado após a atualização.\rDefinições: BBS -> WP -> Servidor WP',
+        'Il server WP è disponibile e spento dopo l\'aggiornamento.\rImpostazioni: BBS -> WP -> Server WP',
+        'WP-сервер доступен и после обновления выключен.\rНастройки: BBS -> WP -> WP-сервер',
+        'WP-сервер доступний і після оновлення вимкнений.\rНалаштування: BBS -> WP -> WP-сервер',
+        'El servidor WP está disponible y apagado tras la actualización.\rAjustes: BBS -> WP -> Servidor WP'),
+    # PRIO 154 T3 (bbs_forward.md 3.8.1): one more line of the 'rejected' PN
+    'bbs_spn_rerouted': (
+        'Umgeleitet über {0}', 'Rerouted over {0}', 'Omgeleid via {0}', 'Redirigé par {0}', 'Přesměrováno přes {0}',
+        'Przekierowano przez {0}', 'Reencaminhado por {0}', 'Reindirizzato via {0}', 'Перенаправлено через {0}',
+        'Перенаправлено через {0}', 'Redirigido por {0}'),
+    'bbs_spn_reroute_none': (
+        'Kein anderer Weg (unzustellbar)', 'No other way (undeliverable)', 'Geen andere weg (onbestelbaar)',
+        'Pas d\'autre chemin (non distribuable)', 'Žádná jiná cesta (nedoručitelné)', 'Brak innej drogi (niedoręczalne)',
+        'Nenhum outro caminho (não entregável)', 'Nessun\'altra via (non recapitabile)', 'Другого пути нет (не доставить)',
+        'Іншого шляху немає (не доставити)', 'Ningún otro camino (no entregable)'),
+    'bbs_spn_reroute_once': (
+        'Schon einmal umgeleitet (unzustellbar)', 'Already rerouted once (undeliverable)',
+        'Al eens omgeleid (onbestelbaar)', 'Déjà redirigé une fois (non distribuable)',
+        'Již jednou přesměrováno (nedoručitelné)', 'Już raz przekierowano (niedoręczalne)',
+        'Já reencaminhado uma vez (não entregável)', 'Già reindirizzato una volta (non recapitabile)',
+        'Уже перенаправлено один раз (не доставить)', 'Вже перенаправлено один раз (не доставити)',
+        'Ya redirigido una vez (no entregable)'),
+    # PRIO 154 T6 (bbs_forward.md 3.8.2): pattern 1 answer of a foreign box ({0} BID, {1} box, {2} sent to)
+    'bbs_spn_bcm_unknown': (
+        'MSG: {0}\rvon {1} als unbekannt gemeldet (gesendet über {2})',
+        'MSG: {0}\rreported as unknown by {1} (sent over {2})',
+        'MSG: {0}\rdoor {1} als onbekend gemeld (verzonden via {2})',
+        'MSG : {0}\rsignalé inconnu par {1} (envoyé via {2})',
+        'MSG: {0}\r{1} hlásí neznámý (odesláno přes {2})',
+        'MSG: {0}\r{1} zgłasza jako nieznany (wysłano przez {2})',
+        'MSG: {0}\rcomunicado como desconhecido por {1} (enviado por {2})',
+        'MSG: {0}\rsegnalato come sconosciuto da {1} (inviato tramite {2})',
+        'MSG: {0}\r{1} сообщает: неизвестен (отправлено через {2})',
+        'MSG: {0}\r{1} повідомляє: невідомий (надіслано через {2})',
+        'MSG: {0}\rcomunicado como desconocido por {1} (enviado por {2})'),
+    'bbs_spn_bcm_twice': (
+        'Die Mail ist jetzt zweimal unterwegs (der erste Weg war S+).',
+        'The mail is on its way twice now (the first way was S+).',
+        'De mail is nu twee keer onderweg (de eerste weg was S+).',
+        'Le mail est maintenant envoyé deux fois (le premier chemin était S+).',
+        'Zpráva je teď na cestě dvakrát (první cesta byla S+).',
+        'Wiadomość jest teraz w drodze dwa razy (pierwsza droga była S+).',
+        'O mail está agora a caminho duas vezes (o primeiro caminho foi S+).',
+        'La mail ora è in viaggio due volte (il primo percorso era S+).',
+        'Письмо теперь в пути дважды (первый путь был S+).',
+        'Лист тепер у дорозі двічі (перший шлях був S+).',
+        'El correo está ahora en camino dos veces (el primer camino fue S+).'),
+    'bbs_spn_reroute_more': (
+        'und {0} weitere Ablehnungen dieses Partners', 'and {0} more refusals of this partner',
+        'en nog {0} weigeringen van deze partner', 'et {0} autres refus de ce partenaire',
+        'a dalších {0} odmítnutí tohoto partnera', 'i {0} kolejnych odmów tego partnera',
+        'e mais {0} recusas deste parceiro', 'e altri {0} rifiuti di questo partner',
+        'и ещё {0} отказов этого партнёра', 'і ще {0} відмов цього партнера', 'y {0} rechazos más de este socio'),
     'bbs_spn_error_by': (
         'MSG: {0}\rFWD-ID: {1}\rFehler bei {2}', 'MSG: {0}\rFWD-ID: {1}\rError by {2}',
         'MSG: {0}\rFWD-ID: {1}\rFout bij {2}', 'MSG : {0}\rFWD-ID : {1}\rErreur chez {2}',

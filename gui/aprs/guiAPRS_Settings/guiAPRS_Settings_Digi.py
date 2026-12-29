@@ -5,7 +5,17 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from ax25aprs.aprs_limits_constant import DIGI_MAX_HOPS_DEFAULT, DIGI_MAX_HOPS_RANGE
 from gui.aprs import aprs_ui
+
+
+def _hops(value) -> int:
+    """ the hop limit in its range (as ax25aprs.aprs_digi.max_hops) """
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return DIGI_MAX_HOPS_DEFAULT
+    return min(DIGI_MAX_HOPS_RANGE[1], max(DIGI_MAX_HOPS_RANGE[0], value))
 
 
 class APRSdigiSettings(ttk.Frame):
@@ -28,6 +38,7 @@ class APRSdigiSettings(ttk.Frame):
         self._digi_trace_active_var = tk.BooleanVar(self, value=self._digi_cfg.get('digi_trace_active', True))
         self._digi_trace_all_var    = tk.BooleanVar(self, value=self._digi_cfg.get('digi_trace_all', False))
         self._digi_dup_time_var     = tk.IntVar(self,     value=self._digi_cfg.get('digi_dup_time', 30))
+        self._digi_max_hops_var     = tk.IntVar(self,     value=_hops(self._digi_cfg.get('digi_max_hops', DIGI_MAX_HOPS_DEFAULT)))
 
         # Mycall (nur Anzeige, da es aus AIS-CFG kommt)
         ais_cfg = cfg.get_CFG_aprs_ais()
@@ -48,7 +59,7 @@ class APRSdigiSettings(ttk.Frame):
 
     def _build_gui(self):
         pad_x = 15
-        pad_y = 12
+        pad_y = 8       # R80: one row more (hop limit) - 12 cut the buttons at 1200x660
 
         main_f = ttk.LabelFrame(self, text=self._getTabStr('digi_settings'))
         main_f.pack(fill='both', expand=True, padx=10, pady=10)
@@ -93,6 +104,14 @@ class APRSdigiSettings(ttk.Frame):
         ttk.Label(f_dup, text=self._getTabStr('seconds') or "Sekunden").pack(side='left')
         row += 1
 
+        # --- hop limit WIDEn-N / TRACEn-N (R80) ---
+        f_hops = ttk.Frame(main_f)
+        f_hops.grid(row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=(0, pad_y))
+        ttk.Label(f_hops, text=self._getTabStr('digi_max_hops')).pack(side='left')
+        ttk.Spinbox(f_hops, from_=DIGI_MAX_HOPS_RANGE[0], to=DIGI_MAX_HOPS_RANGE[1], width=3,
+                    textvariable=self._digi_max_hops_var).pack(side='left', padx=8)
+        row += 1
+
         # Hinweis zum Duplikat-Filter
         """
         ttk.Label(main_f,
@@ -103,8 +122,9 @@ class APRSdigiSettings(ttk.Frame):
         row += 1
         """
         # Ports, auf denen der Digipeater aktiv sein soll ===
-        ttk.Label(main_f, text=self._getTabStr('digi_ports') or "Digipeater aktiv auf folgenden Ports:").grid(
-            row=row, column=0, sticky='nw', padx=pad_x, pady=(pad_y, 5))
+        ttk.Label(main_f, text=self._getTabStr('digi_ports') or "Digipeater aktiv auf folgenden Ports:",
+                  wraplength=500, justify='left').grid(
+            row=row, column=0, columnspan=2, sticky='nw', padx=pad_x, pady=(pad_y, 5))
         row += 1
 
         port_frame = ttk.Frame(main_f)
@@ -129,7 +149,8 @@ class APRSdigiSettings(ttk.Frame):
 
         # Hinweis-Text unten
         hint = self._getTabStr('digi_hint')
-        ttk.Label(main_f, text=hint, foreground="gray", justify='left').grid(
+        # wraps: RU/UK were 10..22 px too wide at 800 px with +10 % fonts (R80 fit test)
+        ttk.Label(main_f, text=hint, foreground="gray", justify='left', wraplength=500).grid(
             row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=(15, 10))
 
 
@@ -145,6 +166,7 @@ class APRSdigiSettings(ttk.Frame):
                 'digi_trace_active':  bool(self._digi_trace_active_var.get()),
                 'digi_trace_all':     bool(self._digi_trace_all_var.get()),
                 'digi_dup_time':      int(self._digi_dup_time_var.get()),
+                'digi_max_hops':      _hops(int(self._digi_max_hops_var.get())),
                 'digi_ports':         [port_id for port_id, var in self._digi_port_vars.items() if var.get()]
             }
 

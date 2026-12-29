@@ -23,3 +23,11 @@ def mail_hint_text(hint, tr) -> str:
     parts = [safe_text(hint.get('sw'), SW_MAX)]
     parts += [tr(FEATURE_KEYS[ch]) for ch in str(hint.get('f') or '') if ch in FEATURE_KEYS]
     return tr('udb_mail_hint_line').format(date, ', '.join(parts))
+
+
+def heard_text(heard, tr) -> str:
+    """ PRIO 122 S4: field G (YYMMDD) as 'heard by a partner: DD.MM.YY', '' when none or not a date """
+    g = str(heard or '')
+    if len(g) != 6 or not g.isdigit() or not (1 <= int(g[2:4]) <= 12) or not (1 <= int(g[4:]) <= 31):
+        return ''
+    return tr('udb_heard_reported').format(f'{g[4:]}.{g[2:4]}.{g[:2]}')

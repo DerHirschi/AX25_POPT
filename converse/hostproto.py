@@ -15,7 +15,10 @@ LINK_ENCODING = 'ISO-8859-1'
 
 # TNN host command table (cvs_cmds.h), in table order: prefix match, the first entry wins
 COMMANDS = ('away', 'cmsg', 'dest', 'host', 'invi', 'link', 'mode', 'oper',
-            'ping', 'pong', 'rout', 'topi', 'uadd', 'udat', 'umsg', 'user')
+            'ping', 'pong', 'rout', 'topi', 'uadd', 'udat', 'umsg', 'user',
+            # R80 (live replay PRIO 178): NICK <user> <host> <newnick> of other hosts; last, so that the prefix
+            # match of the commands before stays as it was (no other name starts with 'n')
+            'nick')
 
 # An outgoing link that gets protocol lines but no answer to our HOST: the partner still holds the
 # link of before our restart (TNN takes our SABM as a reset of its old L2 session, the old host

@@ -36,11 +36,14 @@ class PlainAddress(unittest.TestCase):
             self.assertIsNone(nc.plain_address('10.0.0.5', PORT))
 
     def test_login_to_a_public_address_without_tls_sends_nothing(self):
+        """ WEB-68: without the confirmed warning (plain_public_ok) still nothing is sent """
         client = nc.NetClient('203.0.113.5', PORT, tls=False)
         with mock.patch('socket.create_connection', side_effect=AssertionError('no connection')):
             info, error = client._login_steps(0, 'MD1ABC', 'not sent')
         self.assertIsNone(info)
         self.assertTrue(error.startswith('Refused'))
+        with self.assertRaises(ConnectionRefusedError):
+            nc._Conn('203.0.113.5', PORT, False, None).open()
 
 
 class PrivateAddress(unittest.TestCase):
@@ -59,7 +62,7 @@ class PrivateAddress(unittest.TestCase):
         import inspect
         src = inspect.getsource(cm)
         self.assertNotIn('core.security', src)
-        self.assertIn('from core.ui_port.net.client import is_private_address', src)
+        self.assertIn('from core.ui_port.net.client import plain_is_public', src)     # GUI-2-129: the warning's check
 
 
 class Profile(unittest.TestCase):
@@ -71,11 +74,15 @@ class Profile(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertNotIn('rcon_err_tls', self.errors(host))
 
-    def test_public_needs_tls(self):
+    def test_public_without_tls_is_checked_then_warned(self):
+        # GUI-2-129 (user 29.12. 03:45): no refusal in the profile any more - the dialog asks plain_is_public and warns
         for host in ('203.0.113.5', '100.64.0.1'):
             with self.subTest(host=host):
-                self.assertIn('rcon_err_tls', self.errors(host))
-                self.assertNotIn('rcon_err_tls', self.errors(host, tls=True))
+                self.assertEqual(self.errors(host), [])
+                self.assertTrue(cm.plain_may_warn({'host': host, 'port': PORT, 'tls': False}))
+                self.assertTrue(cm.plain_is_public(host, PORT))
+                self.assertFalse(cm.plain_may_warn({'host': host, 'port': PORT, 'tls': True}))
+        self.assertFalse(cm.plain_is_public('10.0.0.5', PORT))
 
 
 if __name__ == '__main__':

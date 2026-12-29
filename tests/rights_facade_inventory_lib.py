@@ -22,7 +22,8 @@ def load_all():
 def classify(entry) -> str:
     """ 'role:way' - way: net (open to the net), local (viewer/operator: never from the net), core_only,
     remote_system (only with the switch), rule (ARG_RULES on the arguments), admin (a remote admin may, N172);
-    '+step_up' when net_admin asks for the password (STEP_UP) """
+    '+step_up' when net_admin asks for the password (STEP_UP), '+step_up_if' when it asks only for a call that opens
+    (STEP_UP_IF, SECURITY>CORE-173) """
     name = entry.name
     if not entry.local_only:
         way = 'net'
@@ -38,6 +39,8 @@ def classify(entry) -> str:
         way = 'admin'
     if way not in ('net', 'local', 'core_only') and name in na.STEP_UP:
         way += '+step_up'
+    elif way not in ('net', 'local', 'core_only') and name in getattr(na, 'STEP_UP_IF', {}):
+        way += '+step_up_if'
     return f'{entry.role}:{way}'
 
 

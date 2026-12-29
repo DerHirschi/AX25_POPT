@@ -6,7 +6,7 @@ PRIO 96 stage E 9.2 (doc/protokolle/ROUTING_STABILITAET.md): what the routing wi
      'held': n, 'demoted': n}                    {} when the mode is off
 
 Tk-free, read only: a frozen snapshot (Mapping, not a dict) is read the same way. The settings mode / trusted are
-part of the routing config (routing.stability); changing them is for a local admin only (9.4).
+part of the routing config (routing.stability); changing them is for an admin, local or remote (9.4, R80).
 """
 from collections.abc import Mapping
 
@@ -92,8 +92,33 @@ def suspects(stab) -> frozenset:
 
 
 def can_edit(client) -> bool:
-    """ mode / trusted: a local admin only (9.4); everybody else sees them read only """
-    return getattr(client, 'origin', '') == 'local' and getattr(client, 'role', '') == 'admin'
+    """ mode / trusted / values: an admin, local or remote (9.4, R80, SECURITY>PRP-102); operator and viewer read """
+    return getattr(client, 'role', '') == 'admin'
+
+
+# 9.4 (R80): the direction in which a value protects less - asked before saving, local and remote alike; the core
+# asks the step-up of a remote admin by its own rule (net_admin.routing_widened), this is only the dialog.
+# Why (spec): min_hop_tt lower - fewer INP3 times count as suspect (3.3); hyst_pct / hyst_min lower - a smaller lead
+# wins (6.1); echo_hold_s / report_min_s lower - shorter hold-down and smoothing (6.2/6.3); demote_factor lower - a
+# demoted neighbour's ways count less worse, 1 is off (7.1); release_quiet lower - released sooner (7.2);
+# new_dest_max / jump_factor / demote_hits higher - more new destinations, bigger jumps, more suspects before a demotion
+LOWER_WEAKER = ('min_hop_tt', 'hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor', 'release_quiet')
+HIGHER_WEAKER = ('new_dest_max', 'jump_factor', 'demote_hits')
+
+
+def weaker(old, new) -> list:
+    """ the keys of routing.stability that new protects less than old: the mode lower, a trusted call added, a
+    value in its weaker direction; both normalized first (a key left out is its default) """
+    a, b = normalize_stability_cfg(_map(old)), normalize_stability_cfg(_map(new))
+    out = []
+    if MODES.index(b['mode']) < MODES.index(a['mode']):
+        out.append('mode')
+    if set(b['trusted']) - set(a['trusted']):
+        out.append('trusted')
+    for key in VALUES:
+        if (key in LOWER_WEAKER and b[key] < a[key]) or (key in HIGHER_WEAKER and b[key] > a[key]):
+            out.append(key)
+    return out
 
 
 def trusted_text(cfg) -> str:

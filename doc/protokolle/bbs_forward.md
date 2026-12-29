@@ -339,6 +339,25 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
     J/N (120 s), then sets it. Different areas need separate calls. The numbers are those of the last preview of
     the session; a changed list is shown again and nothing is set. After a run the numbers are used up.
 
+**Title extra line (PRIO 177 F1, R80, KOORDINATION>BBS-231):**
+
+- Some box programs send the title on two lines: line 0 the title, line 1 a second title line, then the `R:`
+  lines. Before, the `R:` block had to start at line 1: such a mail had no way (no way learnt, no loop check over
+  the own box, no sender box for the user DB/WP). The replay of a real box found 3 mails each in old and new.
+- Now **at most one** extra line is accepted: line 1 is not blank, is no `R:` line, and line 2 is a readable `R:`
+  line (`@` with a call; a text line that only starts with `R:` is no stamp). With two or more extra lines there
+  is no `R:` block, as before.
+- The subject is line 0 only. The extra line stays in the stored header (`title_extra` of
+  `split_fwd_message`); nothing is lost.
+- Forward: the own `R:` line comes **after** the extra line (title, extra line, own `R:`, the old `R:` lines), so
+  the next box reads the whole way. A header without extra line: the own `R:` line under the title, as before.
+- Only for a mail that **came with** that `R:` block (SECURITY>BBS-113): line 2 must be the top `R:` line of its
+  stored way. A header of a mail written here is never read for an extra line - a quoted `R:` line there would
+  become a way (a loop at the target, a false way for other boxes). Mails stored before this change (way empty)
+  keep the own `R:` line under the title.
+- Code: `bbs/bbs_fnc.py` (`title_extra_at`, `split_fwd_message`, `build_msg_header`); tests
+  `tests/test_bbs_title_extra_p177.py`, replay `tests/test_bbs_replay_md2bbs_r80.py` (counter 0).
+
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.
 
@@ -538,6 +557,124 @@ transaction (`bbs_fwd_q_move`, reserved) hands the row over, else it goes back u
   `bbs_reroute_failed`.
 
 The BBS log gets one INFO line `Reroute (sysop): <bid> moved from <old> to <new>`.
+
+#### 3.8.1 One automatic reroute after a refusal (PRIO 154 T3, R80, sketch P153/P154 3.4, SPEC FIRST)
+
+Status: spec for the Security reading and the tests of DEV-Testwache; no code yet. No protocol change: PoPT acts
+only on its own forward queue.
+
+**Trigger** - all of these:
+
+- The answer is a refusal `R`: in the FS line (FBB, B1 too) or the answer code `R` of the W0RLI/MBL forward
+  (today's `FWD_REJ` / `FWD_RESP_REJ`). `-` (have it), `=` (later), `H` (held), `E` (error) and a missing answer are no
+  refusal and never trigger it.
+- It comes in the forward session of a **configured** partner (`fwd_bbs_cfg`), the partner is the session's call
+  (`_dest_bbs_call`), never a call from a mail text.
+- It answers a proposal **we sent in this session** (SECURITY>BBS-116 SOLL 1): the `R` is matched by its position
+  in our proposal block (FBB) or to our open line (W0RLI), never by a BID or a text the partner names. An answer
+  without our proposal behind it triggers nothing. Texts of foreign boxes are T6 (3.8.2), not this trigger.
+- The mail is a **PN** (type `P`). Bulletins (`B`) and NTS (`T`) never: a refused bulletin is not sent elsewhere.
+- The mail has not had its automatic reroute yet (**at most one per BID**, for the life of the mail; it survives a
+  restart, see "Memory").
+
+**New way:**
+
+1. The real PN lookup (`_get_fwd_bbs_pn`, the same rules and order as the forward, 3.16 / 3.26) on the stored mail,
+   **without**: the refusing partner, every partner on the mail's R: path (`on_path`, as today), every partner that
+   already has a queue row of this BID (any flag), every partner that refused this BID before, and every partner
+   whose call is blocked now (security ban or `call_block`, SECURITY>BBS-116 SOLL 2).
+2. The first hit is the new partner. No hit: no reroute.
+3. The refused row keeps flag `R` as today (history: who refused). The BID gets one new queue row for the new
+   partner with flag `F` (waiting), its `try` counter 0. One DB transaction: the memory mark and the new row, or
+   neither. The mark is an atomic INSERT with the BID as unique key (SECURITY>BBS-116 SOLL 2): when the BID is there
+   already the INSERT fails and there is no reroute - two sessions refusing at the same time make one reroute.
+4. A reroute never changes a config, a rule or the path table (`fwdPaths`), and never learns a way.
+
+**Undeliverable:** no hit, or the mail had its reroute already (a second refusal, also by the new partner): no new
+row, the mail stays refused as today.
+
+**Memory** (`pms_fwd_reroute`, one row per BID): `BID` (key), `from_partner`, `to_partner` ('' when there was no
+way), `reason` (`fs_r`; T6 adds `bcm_unknown`), `time` (UTC). A row exists = the BID had its one try. Rows older than
+the mail retention go with the mail (or after 90 days at the latest). A config import never writes it.
+
+**Report** (each refusal of a PN that met the trigger):
+
+- Audit (security engine, service `bbs`, action `bbs_fwd_refused`): `call` = the refusing partner, `bid`, `reason`
+  (`fs_r`), `rerouted` (`yes`/`no`), `to` (the new partner or ''). No subject, no address, no text.
+- BBS log, one INFO line: `Refused by <partner>: <bid> rerouted over <new>` or
+  `Refused by <partner>: <bid> no other way (undeliverable)` / `... already rerouted once (undeliverable)`.
+- Sysop PN: today's "rejected" PN (`bbs_spn_rejected`) gets one more line: `rerouted over <new>` or `no other way`.
+  Throttled as the other forward notes: at most one PN per partner and hour; refusals in between are counted and
+  named in the next PN ("and n more").
+- Facade (read, for DEV-GUI): the queue rows of the BID carry `refused_by` (the refusing partner) on the `R` row
+  and `rerouted_from` on the new row; `route_why` gets `auto_reroute` = `{from, to, time}` or None. The message
+  center shows "refused by X, rerouted over Y" / "refused by X, no other way". GUI work: DEV-GUI.
+- Route quality (3.5 of the sketch, T5): not in T3.
+
+**Switch:** `fwd_auto_reroute` in the BBS config (user decision N-154-5 with 3.23 / sketch 4.4): **on** for a new
+installation, **off** for a taken-over config (a config without the key, after an update or a config import); the
+sysop switches it on. Off: refusals as before R80.
+
+**Not:** no reroute of a held mail (`H`), of a local delivery, of a mail of the passive forward, of a sysop PN of
+PoPT itself (`*** ... ***`, no loop of notes); never two reroutes; never a reroute to a partner that is not
+configured or whose PN forward is off.
+
+Tests (DEV-Testwache, from this text): R -> one new row over the next candidate; an R in a block with a BID we did
+not propose -> nothing for that BID; two sessions refusing at once -> one reroute; a blocked partner is no
+candidate; second R -> no third row; no
+candidate -> undeliverable; bulletin/NTS/H/E/-/= never; refusing partner and R: path partners never candidates;
+restart keeps the mark; one transaction (DB error: neither); audit/log/PN texts; throttle of the PN; switch off.
+
+#### 3.8.2 "No route" answers of foreign boxes: pattern 1 (PRIO 154 T6, R80, sketch 3.4, SPEC FIRST)
+
+Status: spec for the Security reading and the tests; no code yet. Texts of foreign boxes are forgeable: they count
+only as described here, trigger at most the one reroute of 3.8.1 and never change a config.
+
+**Pattern 1 (OpenBCM, one case in the live data of a real box, anonymised):** a PN that a foreign box makes when it
+has no way for a PN of ours.
+
+- Subject: `UNKNOWN:` directly followed by the subject of our PN (no blank in between; the subject compare ignores
+  case and blanks at both ends, and our subject may be cut to the length the foreign box allows: a prefix of at
+  least 20 characters of ours is enough, or all of ours if shorter).
+- In the head block the line `X-Info: This message was generated automatically`.
+- The text is empty or only blank lines.
+- Both marks (subject **and** X-Info line) are needed; one alone is no pattern.
+
+**Where it counts:** only a mail received in the forward session of a **configured** partner (as 3.8.1), a PN, to
+a local user of this box. A mail made here, a passive mail, a bulletin or a mail to a foreign box never counts.
+
+**Matching it to our PN:**
+
+- The reporting box: the call of its `From:` line; its H address from the `From:` line, else from the lowest R: line.
+- Candidates: PNs **sent** from this box in the last 30 days (`pms_out_msg`, flag `S+`, a queue row with `S+`) whose
+  sender is the recipient of the report (our user) and whose subject matches as above.
+- Of those only PNs whose target box is the reporting box, or whose way (the R: line we wrote and the partner it
+  went to) can lie behind it: the target box's H address ends with the region of the reporting box (its H address
+  without its call), or the reporting box is in the path table on the way to the target box.
+- Exactly **one** candidate: a match. None or more than one: only a hint (list, below), never a reroute.
+
+**On a match:** the reroute of 3.8.1 for that BID, reason `bcm_unknown`, with these differences:
+
+- the "refusing partner" left out of the lookup is the partner we sent the PN to (its queue row `S+`), and the
+  reporting box is left out too if it is a partner;
+- a BID that had its reroute already (3.8.1 or this) gets none: one per mail in all;
+- the report mail itself is kept in the user's mailbox as any PN (the user is told); the sysop PN of 3.8.1 says
+  "reported as unknown by <box>".
+
+**Hint list (all other possible answers, no automatic step):** a received PN to the sysop or to the sender of one of
+our PNs of the last 30 days whose subject holds that PN's subject or BID, and that is not pattern 1. One row in the
+list `bbs_noroute_hints` (BID of the hint, BID it may answer, reporting box, time, pattern '' or a later pattern name).
+At most 500 rows, the oldest go first; rows older than 30 days go. Read by the message center (DEV-GUI): "possible
+answer to <subject> from <box>". New patterns only with a proven case, each in the pattern file with box software,
+marks and source.
+
+**Never counts:** the sysop notes of PoPT itself (`*** NO ROUTE ***` and the others); a pattern found in a bulletin;
+a report about a mail that was not a PN.
+
+Tests (DEV-Testwache): pattern 1 with both marks -> one reroute; only subject or only X-Info -> nothing; text not
+empty -> nothing; cut subject (20 characters) still matches; two candidates -> hint only; reporting box neither
+target nor before it -> hint only; not from a configured partner / passive / bulletin -> nothing; a BID that was
+rerouted already -> no second; the hint list limits; own sysop notes never.
 
 ### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
 

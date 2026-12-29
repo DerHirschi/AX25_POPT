@@ -625,7 +625,30 @@ class BBS:
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
-                ('partner_events', self._partner_events_task))
+                ('partner_events', self._partner_events_task), ('fwd_reroute_prune', self._reroute_prune_task),
+                ('wp_ask', self._wp_ask_task), ('noroute', self._noroute_task))
+
+    def note_noroute(self, msg: dict, partner: str) -> bool:
+        """ T6 (bbs_forward.md 3.8.2): the forward session stored a PN of `partner` - queued for the cron """
+        from bbs import bbs_noroute
+        return bbs_noroute.note(self, msg, partner)
+
+    def _noroute_task(self, now: float = None):
+        from bbs import bbs_noroute
+        return bbs_noroute.task(self, now)
+
+    def _wp_ask_task(self, now: float = None):
+        """ T4 (bbs_netx.md 3.11.2/3.11.3): the due WP requests; once the note that the WP server is off """
+        from bbs import bbs_wp_link
+        if not self.__dict__.get('_wp_server_noted'):
+            self._wp_server_noted = True
+            bbs_wp_link.server_note(self)
+        return bbs_wp_link.ask_task(self, now)
+
+    def _reroute_prune_task(self, now: float = None):
+        """ T3 (3.8.1 'Memory'): the reroute marks go after 90 days at the latest, checked once a UTC day """
+        from bbs import bbs_fwd_reroute
+        return bbs_fwd_reroute.prune(self, now)
 
     def main_cron(self):
         """ 2 Sec., called in the core tasker (the thread of the AX.25 timers - there is no BBS worker thread).
@@ -925,6 +948,9 @@ class BBS:
     def _read_wp_pn(self, record: dict):
         """ the WP reader of the service intake: the partner counts for WP out 'auto' (3.9.4), then rank W """
         from bbs.bbs_wp_in import is_wp_sender
+        from bbs import bbs_wp_link
+        if bbs_wp_link.on_wp_pn(self, record) == 'answer':     # T4 3.11.2: the answer to our open request, rank W
+            return True
         if is_wp_sender(record):                    # SECURITY>BBS-96: a user's PN to WP never counts for 'auto'
             self.get_wp_out().note_rx(record.get('partner', ''))
         return self.get_wp_in().read_pn(record)
@@ -1696,7 +1722,20 @@ class BBS:
     def fwdneg_caps(self) -> dict:
         """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
         bin_caps = ['B'] if self._pms_cfg.get('bin_mode', True) else []
-        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True)
+        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True,
+                                loc=self._own_locator(), netx=self.NETX_READS)
+
+    # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads
+    NETX_READS = ('status', 'routes', 'links', 'udb')
+
+    @staticmethod
+    def _own_locator() -> str:
+        """ NEG LOC: the 6-character locator of the station (as the status report), '' when unset or longer """
+        from bbs.bbs_fwdneg import loc_of
+        try:
+            return loc_of(str(POPT_CFG.get_guiCFG_locator() or '')[:6])
+        except Exception:       # noqa: BLE001 - no station config: no LOC line
+            return ''
 
     def fwdneg_sf_password(self, call: str) -> str:
         """ S&F password of a call the UserDB knows as BBS (spec 6.1 a); '' else. Never logged. """
@@ -3926,6 +3965,12 @@ class BBS:
         self._fwd_ports[port_id]['block_timer']     = time.time()
         self._fwd_ports[port_id]['block_byte_c']    = 0
     # FWD-Q
+    def fwd_refused(self, bid: str, fwd_id: str, partner: str) -> dict:
+        """ a partner refused our proposal (FS 'R' / W0RLI 'R'): the sysop PN, and for a PN one automatic reroute
+            (PRIO 154 T3, bbs_forward.md 3.8.1, bbs/bbs_fwd_reroute.py). The row is acked 'R' by the caller. """
+        from bbs import bbs_fwd_reroute
+        return bbs_fwd_reroute.refused(self, bid, fwd_id, partner)
+
     def ack_next_fwd_q(self, fwd_id: str , flag: str):
         log_tag = self._logTag + f'ACK BBS-FWD-Next-Q({fwd_id})> '
         res     = self._db.bbs_ack_fwdQ_by_FWD_ID(fwd_id, flag)
@@ -4617,7 +4662,13 @@ class BBS:
                     via=(hit or {}).get('via', ''), hops=(hit or {}).get('hops'), learned_at=None,
                     hold_rule=hold_rule, queued=queued, picks=picks,
                     candidates=[dict(partner=e['partner'], reason=e['reason'], arg=e.get('arg', ''))
-                                for e in trace if e.get('partner') and e.get('partner') != partner])
+                                for e in trace if e.get('partner') and e.get('partner') != partner],
+                    auto_reroute=self._auto_reroute_of(bid))
+
+    def _auto_reroute_of(self, bid: str):
+        """ T3 (3.8.1): {from, to, time} of the one automatic reroute of this BID, None when it had none """
+        from bbs import bbs_fwd_reroute
+        return bbs_fwd_reroute.auto_reroute(self._db, bid)
 
     def sysop_call(self) -> str:
         """ KOORDINATION>BBS-113: the call a mail of the station's sysop goes out with (a reply reaches him):
@@ -4903,6 +4954,9 @@ class BBS:
 
         def no_way(text: str):
             """ no partner left: an error only if partners were left out for being on the path """
+            if trace is None and recv_call:     # T4 3.11.2: the need list of the automatic WP ask
+                from bbs.bbs_wp_link import need_add
+                need_add(self, [recv_call])
             if on_path:
                 log.error(log_tag + text + f" Partners on the mail's path left out: {', '.join(on_path)}")
             else:

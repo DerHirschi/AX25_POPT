@@ -15,6 +15,7 @@ from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import merge_cfg, parse_net  # noqa: F401 (merge_cfg: the tabs, tests; R63 C in the core)
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
+from core.security.net_token_const import TOKEN_RE    # a constant module: no net_mask state in the GUI
 from core.security.lines import BUSY_EVENTS_HOUR, WHITELIST_SERVICES  # one source: the core (SECURITY-117)
 from core.security.rules import RULE_DEFS
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
@@ -784,9 +785,9 @@ def _rule_row(ent: dict, name: str, s):
 
 def protect_rows(snap: dict, cfg: dict, s=tr) -> list:
     """ Effective protection list: manual entries (removable) and automatic ones (info). """
-    manual = {norm_net(e['net']) for e in (cfg or {}).get('protect', [])}
+    manual = {norm_net(e['net']) for e in net_list((cfg or {}).get('protect', [])) or []}
     rows = []
-    for ent in (snap or {}).get('protect', []):
+    for ent in net_list((snap or {}).get('protect', [])) or []:      # TESTWACHE-145: a masked list shows nothing
         net = ent.get('net', '')
         is_manual = norm_net(net) in manual
         note = ent.get('note', '')
@@ -798,6 +799,61 @@ def protect_rows(snap: dict, cfg: dict, s=tr) -> list:
                      ('ok' if is_manual else 'knock',)))
     rows.sort(key=lambda r: r[2] != ('ok',))
     return rows
+
+
+def is_token(text) -> bool:
+    """ R80 (SECURITY>KOORDINATION-777, GUI-2-130): a masked address as the core hands it to a remote admin without
+        TLS ('***#' + 10 hex digits) - the window sends it back unchanged, the core resolves it """
+    return bool(TOKEN_RE.fullmatch(str(text or '').strip()))
+
+
+def has_masked(value, depth: int = 0) -> bool:
+    """ R80: a value (also nested) holding '***' - an address token or a value masked by its key """
+    if isinstance(value, str):
+        return '***' in value
+    if depth > 8:
+        return False
+    if isinstance(value, dict) or hasattr(value, 'items'):
+        return any(has_masked(k, depth + 1) or has_masked(v, depth + 1) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(has_masked(v, depth + 1) for v in value)
+    return False
+
+
+def net_list(value):
+    """ TESTWACHE-145 (R80): a net list of the config as the window can show it - [{'net', 'note'}, ...] - or None
+        for any other form (a whole list masked as '***' by the core, a broken entry): shown as hidden, never
+        raising, and never written back """
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = []
+    for ent in value:
+        if not isinstance(ent, dict) or not isinstance(ent.get('net'), str):
+            return None
+        out.append({'net': ent['net'], 'note': str(ent.get('note') or '')})
+    return out
+
+
+def net_group(value):
+    """ TESTWACHE-145: one whitelist group {'enabled', 'nets'} as (enabled, nets), None for another form """
+    if value is None:
+        return False, []
+    if not isinstance(value, dict):
+        return None
+    nets = net_list(value.get('nets', []))
+    return None if nets is None else (bool(value.get('enabled')), nets)
+
+
+def net_or_token(text):
+    """ an entry of a net list as typed: the normalized net, a token unchanged (R80), None when neither -
+        an edited token or a bare '***' as well (the core refuses it: 'a masked value cannot be saved') """
+    text = str(text or '').strip()
+    if is_token(text):
+        return text
+    if '***' in text:
+        return None
+    net = parse_net(text)
+    return str(net) if net is not None else None
 
 
 def norm_net(text) -> str:

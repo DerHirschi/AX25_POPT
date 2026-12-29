@@ -28,15 +28,19 @@
     <label>Passwort <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
     <button type="submit">Anmelden</button>
     <p class="mute"><button type="button" class="link" id="toreg">Zugang einrichten</button> ·
-      <button type="button" class="link" id="toforgot">Passwort vergessen</button></p>
+      <button type="button" class="link" id="toforgot">Passwort vergessen</button> ·
+      <button type="button" class="link" id="totelnet">Telnet-Passwort vergessen</button></p>
   </form>
 
   <form id="register" class="card" hidden>
     <h2 id="reg-title">Web-Zugang einrichten</h2>
     <p class="mute">Du wählst hier ein Passwort. Danach bestätigst du über Funk: verbinde dich mit der Mailbox
       und gib den angezeigten Befehl ein. Über Funk geht dabei kein Passwort.</p>
+    <p class="mute" id="reg-telnet-note" hidden>Das neue Telnet-Passwort gilt erst, wenn du den Befehl über Funk
+      eingibst, nachdem du dich dort mit deinem BBS-Passwort angemeldet hast. Ohne BBS-Passwort, und für
+      Sysop-Rufzeichen, setzt es der Sysop. Dein Web-Passwort bleibt, wie es ist.</p>
     <label>Rufzeichen (ohne SSID) <input id="reg-call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
-    <label>Neues Passwort (mindestens 10 Zeichen) <input id="reg-pw" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label><span id="reg-pw-label">Neues Passwort (mindestens 10 Zeichen)</span> <input id="reg-pw" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
     <label>Passwort wiederholen <input id="reg-pw2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
     <label class="check"><input id="reg-owner" type="checkbox" required> Ich bin Inhaber dieses Rufzeichens.</label>
     <button type="submit">Code anfordern</button>
@@ -47,8 +51,10 @@
     <h2>Jetzt über Funk bestätigen</h2>
     <p>Verbinde dich mit deinem Rufzeichen <b id="code-call"></b> mit der Mailbox und gib ein:</p>
     <p class="cmd" id="code-cmd"></p>
-    <p class="mute">Der Code gilt <span id="code-min"></span> Minuten und nur für dieses Rufzeichen. Danach kannst du dich hier
-      anmelden. Neue Zugänge können erst lesen, bis der Sysop sie freigibt.</p>
+    <p class="mute">Der Code gilt <span id="code-min"></span> Minuten und nur für dieses Rufzeichen.
+      <span id="code-web">Danach kannst du dich hier anmelden. Neue Zugänge können erst lesen, bis der Sysop sie
+      freigibt.</span><span id="code-telnet" hidden>Melde dich vorher über Funk mit deinem BBS-Passwort an.
+      Danach gilt das neue Telnet-Passwort.</span></p>
     <button type="button" id="code-done">Zur Anmeldung</button>
   </section>
 

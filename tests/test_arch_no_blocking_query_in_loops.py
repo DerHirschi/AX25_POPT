@@ -32,7 +32,8 @@ GENERIC = {'get', 'query', 'run', 'call', 'update', 'set', 'items', 'values', 'k
 # audit R79 (AUDIT_BLOCKIERENDE_ABFRAGEN_R79.md): (file, function with the loop, what it calls) -> audit item
 ALLOWED = {
     ('gui/guiMain/ui_streams_tk.py', '_read', 'core_query_why'): 'C paging',
-    ('gui/guiMain/ui_streams_tk.py', 'qso_entries', '_read'): 'A3 qso per channel and round',
+    ('gui/guiMain/ui_streams_tk.py', 'qso_entries', '_read'): 'A3: async since R80, _read only without '
+                                                              'query_async (stand-ins, old client)',
     ('gui/guiMain/frames/guiMain_MonTreeFrame.py', 'batch_lookups', 'core_query'): 'B5 userdb.distance per 200',
     ('gui/aprs/wx_stats_client.py', '_poll', '_ask_again'): 'B7',
     ('gui/aprs/wx_stats_client.py', 'stats_ready', '_ask_again'): 'B7',

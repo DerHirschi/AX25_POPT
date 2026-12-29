@@ -2354,6 +2354,19 @@ STR_TABLE = {
         'Часове вікно фільтра дублікатів',
     ),
 
+    'digi_max_hops': (
+        'Hops höchstens (WIDEn-N/TRACEn-N)',
+        'Hops at most (WIDEn-N/TRACEn-N)',
+        'Hops hoogstens (WIDEn-N/TRACEn-N)',
+        'Hops au maximum (WIDEn-N/TRACEn-N)',
+        'Hops nejvýše (WIDEn-N/TRACEn-N)',
+        'Hops najwyżej (WIDEn-N/TRACEn-N)',
+        'Hops no máximo (WIDEn-N/TRACEn-N)',
+        'Hops al massimo (WIDEn-N/TRACEn-N)',
+        'Hops не более (WIDEn-N/TRACEn-N)',
+        'Hops не більше (WIDEn-N/TRACEn-N)',
+    ),
+
     'digi_ports': (
         'Digipeater aktiv auf folgenden Ports',
         'Digipeater active on the following ports',

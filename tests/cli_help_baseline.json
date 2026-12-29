@@ -445,6 +445,9 @@
    "T": "\r # The system does not know this command !\r",
    "TE": "\r # The system does not know this command !\r",
    "TEL": "TEL",
+   "TELP": "\r # The system does not know this command !\r",
+   "TELPW": "\r # The system does not know this command !\r",
+   "TELPWX": "\r # The system does not know this command !\r",
    "TELX": "\r # The system does not know this command !\r",
    "U": "USER",
    "UD": "UDB",
@@ -854,6 +857,9 @@
    "T": "\r # The system does not know this command !\r",
    "TE": "\r # The system does not know this command !\r",
    "TEL": "TEL",
+   "TELP": "\r # The system does not know this command !\r",
+   "TELPW": "\r # The system does not know this command !\r",
+   "TELPWX": "\r # The system does not know this command !\r",
    "TELX": "\r # The system does not know this command !\r",
    "U": "USER",
    "UD": "UDB",
@@ -1518,6 +1524,12 @@
     6,
     false,
     "Mail password (POP3) [<call>]"
+   ],
+   [
+    "TELPW",
+    5,
+    false,
+    "Own telnet password"
    ]
   ]
  },

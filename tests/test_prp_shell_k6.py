@@ -256,11 +256,13 @@ class CleanOutputTest(unittest.TestCase):
 
 
 class FacadeTest(unittest.TestCase):
-    def test_registered_local_only_core_only(self):
+    def test_registered_local_only_remote_system(self):
+        """ R80 (prp.md D.11): the console client from the net only with gui.remote_system on """
         q, c = QUERIES['prp.shell_client'], COMMANDS['prp.shell_client_send']
         for entry in (q, c):
             self.assertTrue(entry.local_only)
-            self.assertIn(entry.name, na.CORE_ONLY)
+            self.assertNotIn(entry.name, na.CORE_ONLY)
+            self.assertIn(entry.name, na.REMOTE_SYSTEM)
 
     def test_raw_shell_request_refused(self):
         from prp import prp_ui_port_admin as pa

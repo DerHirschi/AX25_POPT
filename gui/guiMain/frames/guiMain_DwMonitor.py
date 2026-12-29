@@ -134,14 +134,48 @@ class DwMonitorHost:
 
 
 def build(gui, pw, text_widget, gui_cfg: dict, tr):
-    """ DwMonitorHost or None (view not there yet, or any error: the main window must start anyway) """
+    """ DwMonitorHost or None (view not there yet, or any error: the main window must start anyway)
+        P172 S5 (KOORDINATION>DIREWOLF-45): the ports come from the main window's CfgMirror - the station's, never
+        this computer's config. The remote GUI has no core of its own (SECURITY-449: no popt_handler): there the
+        state and the log of the programs come from the station over the query ext.instance (admin; the core masks
+        secrets and, without a gate, addresses - KOORDINATION>DIREWOLF-49, SECURITY>DIREWOLF-35) """
     if not has_view():
         return None
     try:
+        from gui.guiMain.ui_access import mirror_of
+        get_port_cfgs = mirror_of(gui).get_port_CFGs
         handler = getattr(gui, '_popt_handler', None)
-        from cfg.popt_config import POPT_CFG
-        return DwMonitorHost(gui, pw, text_widget, POPT_CFG.get_port_CFGs,
-                             lambda: handler.get_ext_process() if handler is not None else None, tr, gui_cfg)
+        if handler is not None:
+            get_manager = handler.get_ext_process
+        else:
+            get_port_cfgs = _admin_only(gui, get_port_cfgs)
+            source = _remote_source(gui, get_port_cfgs)
+            get_manager = lambda: source        # noqa: E731
+        return DwMonitorHost(gui, pw, text_widget, get_port_cfgs, get_manager, tr, gui_cfg)
     except Exception:
         logger.exception('GUI: Direwolf monitor not built')
         return None
+
+
+def _is_admin(gui) -> bool:
+    """ ext.instance and cfg.get are admin: below it the remote monitor asks nothing """
+    from gui.guiMain.ui_access import client_of
+    return getattr(client_of(gui), 'role', '') == 'admin'
+
+
+def _admin_only(gui, get_port_cfgs):
+    """ the remote GUI's ports for the monitor: below admin none - the mirror would ask the station for the port area
+        (cfg.get, admin) at every read, blocking and refused (an operator or viewer login lost its connection) """
+    def read():
+        return get_port_cfgs() if _is_admin(gui) else {}
+    return read
+
+
+def _remote_source(gui, get_port_cfgs):
+    """ the stand-in of the ExtProcessManager in the remote GUI: ext.instance without waiting (Tk thread) """
+    from gui.guiMain.dw_monitor_remote import RemoteDwSource
+    from gui.guiMain.ui_access import core_query_async
+
+    def ask(query, done, /, **args):        # args hold name= (the instance)
+        return core_query_async(gui, query, done, **args)
+    return RemoteDwSource(ask, get_port_cfgs, allowed=lambda: _is_admin(gui))

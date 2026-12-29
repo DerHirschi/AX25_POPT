@@ -65,9 +65,10 @@ def _decode(data, want: int) -> bytes:
     return raw
 
 
-def assemble(meta, part0, fetch, part_bytes, limit=CLIENT_LIMIT, secret: bool = False):
+def assemble(meta, part0, fetch, part_bytes, limit=CLIENT_LIMIT, secret: bool = False, progress=None):
     """ the value of a transfer. part0: {n: 0, data} of the first answer, or None (job_done: fetched too).
-    fetch(n) -> answer dict of POST part (status 200) or raises (Broken, Lost, ... - passed on) """
+    fetch(n) -> answer dict of POST part (status 200) or raises (Broken, Lost, ... - passed on);
+    progress(n, of) after each part (optional) """
     tid, parts, size, digest = check_meta(meta, part_bytes, limit)
     secret = meta.get('secret') is True or bool(secret)
     buf = bytearray()
@@ -86,6 +87,8 @@ def assemble(meta, part0, fetch, part_bytes, limit=CLIENT_LIMIT, secret: bool = 
                 raise Broken(f'{BROKEN}: secret mark changed')
             data = got.get('data')
         buf += _decode(data, want)
+        if progress is not None:
+            progress(n + 1, parts)          # PRIO 168: the load display (parts fetched, parts)
     if len(buf) != size or hashlib.sha256(bytes(buf)).hexdigest() != digest:
         raise Broken(f'{BROKEN}: checksum')
     try:

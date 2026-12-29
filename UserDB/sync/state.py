@@ -16,6 +16,8 @@ from cfg.logger_config import logger
 from UserDB.sync import uds1
 
 STATE_FILE = 'UserDB_sync.json'
+G_SENT_MAX = 2000                   # PRIO 122 S3a: G sent per partner
+MAIL_SEEN_MAX = 16                  # PRIO 122 S4: parts of the last signed mail run per partner
 
 
 class SyncState:
@@ -41,6 +43,15 @@ class SyncState:
                 continue
             out[call] = {k: v for k, v in item.items()
                          if k in ('cursor', 'last_full', 'offered', 'last_fetch', 'last_offer', 'served_full') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+            m = item.get('mail_seen')
+            if isinstance(m, list) and len(m) == 2 and isinstance(m[0], int) and isinstance(m[1], list):
+                out[call]['mail_seen'] = [m[0], [str(x)[:40] for x in m[1][:MAIL_SEEN_MAX]]]
+            g = item.get('g_sent')
+            if isinstance(g, dict):
+                g = {c: d for c, d in list(g.items())[:G_SENT_MAX]
+                     if uds1.valid_call(c) and isinstance(d, str) and len(d) == 6 and d.isdigit()}
+                if g:
+                    out[call]['g_sent'] = g
         return out
 
     def _broken(self, why: str) -> dict:
@@ -141,6 +152,48 @@ class SyncState:
                 self._save()
             except OSError as ex:
                 logger.error(f"User-DB sync: state not saved ({type(ex).__name__})")
+
+    def g_sent(self, partner: str) -> dict:
+        """ PRIO 122 S3a: {call: 'YYMMDD'} of field G last sent to this partner (G is not in the DB revision) """
+        with self._lock:
+            return dict(self._partners.get(str(partner).upper(), {}).get('g_sent', {}))
+
+    def set_g_sent(self, partner: str, rows) -> bool:
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner):
+            return False
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            g = dict(item.get('g_sent', {}))
+            for call, day in rows:
+                g.pop(call, None)
+                g[call] = day                       # newest last: the oldest go first past the limit
+            while len(g) > G_SENT_MAX:
+                g.pop(next(iter(g)))
+            item['g_sent'] = g
+            self._save()
+        return True
+
+    def mail_fresh(self, partner: str, base_ts: int, rng: str, part: str) -> bool:
+        """ PRIO 122 S4, SECURITY>USERDB-61 MUSS 1: a signed UDS1 part by mail is new - its base time later than
+            the last one of this partner, or the same run and a part not seen. Marks it (kept over a restart);
+            a part that cannot be marked is refused (fail closed) """
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner):
+            return False
+        tag = f'{rng}/{part}'[:40]
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            last, seen = item.get('mail_seen', [0, []])
+            if base_ts < last or (base_ts == last and tag in seen):
+                return False
+            item['mail_seen'] = [base_ts, (seen if base_ts == last else [])[-(MAIL_SEEN_MAX - 1):] + [tag]]
+            try:
+                self._save()
+            except OSError:
+                item['mail_seen'] = [last, seen]
+                return False
+        return True
 
     def times(self, partner: str) -> dict:
         """ {last_fetch, last_offer}: unix seconds, 0 = never (partner list, L1) """

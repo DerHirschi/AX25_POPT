@@ -9,6 +9,7 @@ from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
+from gui.guiMain import cfg_factory_tk
 from gui.guiMain import incoming_mode
 from gui.guiMain import sound_access
 from gui.guiMain import tasker_profile
@@ -323,6 +324,8 @@ class GuiTasker:
             # Notification popups (core/notify target 'popup' -> gui/guiNotifyPopup.py)
             # R62b: the main window object - its client asks notify.popup_take, the popup opens on main_win
             self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root)
+            # GUI-281: an area the remote GUI showed with factory values came - the windows draw again or hold it
+            self.add_tasker_q(cfg_factory_tk.tasker, self._gui_root)
 
             sound = sound_access.state(self._gui_root)      # R63 S2: snapshot sound.state of the core
             if sound['sound_on']:

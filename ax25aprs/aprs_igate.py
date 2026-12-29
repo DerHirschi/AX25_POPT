@@ -319,7 +319,7 @@ class APRSiGate:
         now = time.time()
         self._tx_counter = [t for t in self._tx_counter if now - t < 60]
 
-        if len(self._tx_counter) > APRS_IGATE_RATE_LIMIT:
+        if len(self._tx_counter) >= APRS_IGATE_RATE_LIMIT:     # at most the limit a minute (R80: was +1)
             return False
 
         self._tx_counter.append(now)

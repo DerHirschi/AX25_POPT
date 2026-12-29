@@ -22,13 +22,14 @@ VERSION = 'UDS1'
 KINDS = ('DATA', 'REQ', 'SUM', 'FILE', 'NAK')
 RECORD_KINDS = ('DATA', 'FILE')
 
-# field code -> user DB key (userdb_meta.FIELDS); fixed, extended only by appending. E/I/G are reserved:
-# E-mail and info only with a release per partner (later), G last seen (planned). Unknown codes are ignored.
+# field code -> user DB key (userdb_meta.FIELDS); fixed, extended only by appending. E/I are reserved:
+# E-mail and info only with a release per partner (later). Unknown codes are ignored.
 CODES = {'N': 'name', 'Q': 'qth', 'L': 'loc', 'Z': 'zip', 'D': 'land', 'H': 'home_bbs', 'W': 'http',
          'T': 'typ', 'S': 'software',
-         'A': 'axip_reported'}          # PRIO 122 S2 (bbs_netx.md 2.5): appended; only the sender's own record
+         'A': 'axip_reported',          # PRIO 122 S2 (bbs_netx.md 2.5): appended; only the sender's own record
+         'G': 'heard_reported'}         # PRIO 122 S3a: last heard YYMMDD, infrastructure only (rule I), first hop
 KEYS = {v: k for k, v in CODES.items()}
-RESERVED_CODES = frozenset('EIG')
+RESERVED_CODES = frozenset('EI')
 RANKS = 'MUWCFRBAKI'                # = userdb_meta.RANKS (kept here so the codec needs no UserDB import)
 
 MAX_RECORDS = 500                   # per DATA message (all its parts)

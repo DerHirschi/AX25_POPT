@@ -76,10 +76,15 @@ class TestCheck(unittest.TestCase):
     def test_good_profile(self):
         self.assertEqual(cm.check(self.prof()), [])
 
-    def test_tls_needed_except_on_loopback(self):
-        self.assertEqual(cm.check(self.prof(tls=False)), [('tls', 'rcon_err_tls')])
+    def test_without_tls_a_warning_not_a_refusal(self):
+        # N199 / GUI-2-129 (user 29.12.): a public address without TLS is no error of the profile any more - the
+        # dialog warns before the connect (tests/test_gui_remote_connect_plain_warn_n199.py)
+        self.assertEqual(cm.check(self.prof(tls=False)), [])
+        self.assertTrue(cm.plain_may_warn(self.prof(tls=False)))
+        self.assertFalse(cm.plain_may_warn(self.prof()))
         for host in ('127.0.0.1', 'localhost', '::1'):
             self.assertEqual(cm.check(self.prof(host=host, tls=False)), [], host)
+            self.assertFalse(cm.plain_may_warn(self.prof(host=host, tls=False)), host)
 
     def test_bad_fields(self):
         self.assertEqual([f for f, _ in cm.check(self.prof(host=''))], ['host'])
@@ -141,8 +146,10 @@ class TestTexts(unittest.TestCase):
 
     def test_texts_complete(self):
         keys = set(STR_TABLE_REMOTE)
-        for kind in set(cm.ERROR_KINDS.values()) | {'other', 'host', 'port', 'call', 'tls'}:
+        for kind in set(cm.ERROR_KINDS.values()) | {'other', 'host', 'port', 'call'}:
             self.assertIn(f'rcon_err_{kind}', keys)
+        for key in ('title', 'warn', 'remember', 'go', 'checking', 'cancelled'):      # N199 / GUI-2-129: the warning
+            self.assertIn(f'rcon_plain_{key}', keys)
         for state in cm.STATES:
             self.assertIn(f'rcon_st_{state}', keys)
         for row in STR_TABLE_REMOTE.values():
@@ -294,8 +301,9 @@ class TestDialog(unittest.TestCase):
         cd._OPEN = None
         self.root.destroy()
 
-    def factory(self, host, port, tls, pin):
+    def factory(self, host, port, tls, pin, **kw):
         client = FakeClient(host, port, tls, pin, self.answer)
+        client.kw = kw
         self.made.append(client)
         return client
 
@@ -337,9 +345,9 @@ class TestDialog(unittest.TestCase):
 
     def test_check_before_any_client(self):
         dlg = self.dialog()
-        self.fill(dlg, tls=False)
+        self.fill(dlg, call='')
         dlg.send()
-        self.assertEqual((self.made, dlg._state.cget('text')), ([], tr('rcon_err_tls')))
+        self.assertEqual((self.made, dlg._state.cget('text')), ([], tr('rcon_err_call')))
         self.assertEqual(dlg._pw.get(), PW)                      # nothing sent: the user may correct the field
         self.fill(dlg, pw='')
         dlg.send()

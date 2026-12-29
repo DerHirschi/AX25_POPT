@@ -114,6 +114,9 @@ class SyncHub:
         self._reject_seen: Dict[tuple, tuple] = {}      # (partner, why) -> (time of the last audit line, count since)
         self._seen: Dict[tuple, float] = {}             # (partner, message hash) -> when (replay guard)
         self._z3_unbrake: Dict[str, float] = {}         # partner -> when (monotonic) a NAK dictionary undid the brake
+        # PRIO 122 S3a: () -> {call: 'YYMMDD'} of the own infrastructure observation (UserDB.sync.infra.g_source);
+        # None (not wired) or a failure: no G goes out
+        self.g_source: Optional[Callable[[], dict]] = None
 
     # ------------------------------------------------------------------ helpers
     def _audit(self, action: str, partner: str, **detail):
@@ -231,6 +234,25 @@ class SyncHub:
             link.last_error = why
 
     # ------------------------------------------------------------------ transport side
+    def _add_g(self, partner: str, records: list) -> list:
+        """ S3a: G rows that changed since the last send to this partner go into records; returns them """
+        source = self.g_source
+        own = {str(c).upper().split('-', 1)[0] for c in self._own_or_none() if c}
+        if source is None or not own:
+            return []
+        try:
+            table = dict(source() or {})
+        except Exception as ex:     # noqa: BLE001 - a source failure: no G this time, the delta goes
+            logger.warning(f"User-DB sync: G not built ({type(ex).__name__})")
+            return []
+        sent = self.state.g_sent(partner)
+        rows = sorted((c, d) for c, d in table.items() if sent.get(c) != d)
+        return merge.add_g(records, rows, own)
+
+    def _g_done(self, partner: str, taken: list):
+        if taken:
+            self._keep_cursor(lambda: self.state.set_g_sent(partner, taken))
+
     def _own_or_none(self) -> list:
         """ own calls for field A (PRIO 122 S2); unknown: [] - then A is not sent, the rest of the delta is """
         try:
@@ -396,6 +418,7 @@ class SyncHub:
             self._keep_cursor(lambda: self.state.set_served_full(partner, int(now)))   # outlives a restart
         records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner,     # no echo (B3)
                                                    own_calls=self._own_or_none())
+        g_taken = self._add_g(partner, records)
         rev_to = max(int(rev_to), since)
         params = {'r': str(rev_to)}
         if more:
@@ -410,6 +433,7 @@ class SyncHub:
                     self._keep_cursor(lambda: self.state.set_served_full(partner, max(0, int(prev_served))))
                 self._nak(partner, link, 'size')    # PRP>USERDB-8: the fetcher ends at once, not after TIMEOUT_S
                 return
+        self._g_done(partner, g_taken)
         self._audit('served', partner, n=len(records), parts=len(parts), since=since)
 
     # ------------------------------------------------------------------ fetching
@@ -486,6 +510,7 @@ class SyncHub:
             since = 0 if full else self.state.offered(partner)
             records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner,
                                                        own_calls=self._own_or_none())
+            g_taken = self._add_g(partner, records)
             rev_to = max(int(rev_to), since)
             params = {'r': str(rev_to)}
             if more:
@@ -496,6 +521,7 @@ class SyncHub:
                 if not self._send(partner, link, part):
                     return E_SEND
             link.last_error = ''                     # sent: an old error is gone (B2)
+            self._g_done(partner, g_taken)
             self._audit('offer', partner, n=len(records), parts=len(parts))
             if not self._keep_cursor(lambda: self.state.set_offered(partner, rev_to, now=int(self._clock()))):
                 return E_OFFER_UNSAVED                  # sent: a warning, no failure (R65 hunt H2)
@@ -588,6 +614,29 @@ class SyncHub:
         if dropped:
             self._audit('own_dropped', partner or '-', kind='file', n=sum(dropped))
         self._audit('review', partner or '-', kind='file', n=len(items))
+        return rid
+
+    def mail_review(self, partner: str, msg: uds1.Message, cap: str, direct: bool = False):
+        """ PRIO 122 S4: a UDS1 part by mail (UserDB/sync/mail.take_part checked it) into a preview with cap;
+            direct (signed only, the partner's switch): applied at once. The review id, or an error key """
+        own = self._own_bases(partner)
+        if own is None:
+            return E_OWN_UNKNOWN
+        dropped: list = []
+        with self._lock:
+            items = merge.preview(self.db, msg, own_calls=own, cap=cap, dropped=dropped)
+            rid = next(self._ids)
+            self._reviews[rid] = Review(rid, partner, 'mail', items, None, False, msg.skipped, self._clock())
+            mine = sorted(r for r, v in self._reviews.items() if v.partner == partner)
+            for old in mine[:-REVIEWS_PER_PARTNER]:
+                self._reviews.pop(old, None)
+            for old in sorted(self._reviews)[:-REVIEWS_MAX]:
+                self._reviews.pop(old, None)
+        if dropped:
+            self._audit('own_dropped', partner, kind='mail', n=sum(dropped))
+        self._audit('review', partner, kind='mail', n=len(items), cap=cap)
+        if direct:
+            self.apply(rid)
         return rid
 
     def reviews(self) -> list:

@@ -619,6 +619,18 @@ class CfgMirror:
             return self._client.call(name, **args) if name else 0
         return self._client.call('cfg.set', area=area, value=to_wire(value), base_version=base)
 
+    # ---- GUI-281: the factory mark per window (remote GUI; [] / nothing locally)
+    def factory_reloaded(self) -> list:
+        return self._remote.factory_reloaded() if self._remote is not None else []
+
+    def release_factory(self, area: str, holders) -> None:
+        if self._remote is not None:
+            self._remote.release_factory(area, holders)
+
+    def window_closed(self, token) -> None:
+        if self._remote is not None:
+            self._remote.window_closed(token)
+
     def remote_job(self, area: str, value_wire, base_version: int) -> tuple:
         """ remote GUI (PRIO 172 S2): (command, args) for one changed core area - cfg.patch of the changed paths
         with version and epoch, cfg.set of the area where no paths can say it; (None, None) when nothing changed """

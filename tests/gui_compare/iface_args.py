@@ -72,6 +72,7 @@ QUERY_ARGS = {
     'bbs.msg_list': {'folder': 'IN'},
     'bbs.msg_read': {'folder': 'IN', 'key': 1},
     'bbs.msg_save': SKIP("required argument 'msg' without a test value"),
+    'bbs.noroute_hints': {},                # PRIO 154 T6: hint rows, no subject
     'bbs.partner_states': {},
     'bbs.passive_stats': {},
     'bbs.queue_partners': {},
@@ -84,6 +85,7 @@ QUERY_ARGS = {
     'bbs.template_save': SKIP("required argument 'row' without a test value"),
     'bbs.themes_parse': {'text': 'SAT AMSAT\nREST\n'},     # GUI-2>TESTWACHE-5
     'bbs.themes_preview': {'themes': {}},     # GUI-2>TESTWACHE-5
+    'bbs.wp_ask_state': {},                 # PRIO 153 T4: counters per partner, no calls
     'beacon.file_preview': {'name': 'md2nod'},
     'beacon.files': {},
     'boxmail.boxes': {},

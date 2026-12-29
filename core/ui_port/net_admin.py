@@ -20,8 +20,10 @@ Change these tables only with DEV-Security.
 Tk-free, standard library only (Python >= 3.8).
 """
 import collections
+import copy
 import logging
 import threading
+from types import SimpleNamespace
 
 from cfg.gpio_fields import GPIO_LINE_FIELDS, GPIO_RELEASE_SWITCHES, gpio_released as _gpio_released
 from cfg.log_helpers import log_throttled, safe_text
@@ -34,13 +36,6 @@ LOCAL_TEXT = 'only from the local user interface'
 # whole names that never run for a network client, whatever the role (SKIZZE §4)
 CORE_ONLY = frozenset({
     'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
-    # PRIO 104 (spec prp.md D.2/D.3, SECURITY>PRP-64 MUSS 2): the console switch and its keys, also with remote_system
-    'prp.shell_state', 'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set',
-    'prp.shell_key_remove', 'prp.shell_brake_lift',
-    'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
-    'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
-    # PRIO 145 F3 (RECHTE>FILETRANSFER-2): the FTP code secrets - the secret never goes over the net
-    'userdb.ftp_code_make', 'userdb.ftp_code_delete', 'userdb.ftp_code_state',
     # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
     'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
 })
@@ -48,25 +43,42 @@ CORE_ONLY = frozenset({
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
 REMOTE_SYSTEM = frozenset({
     'pipe.attach', 'pipe.detach', 'pipe.remove', 'pipe.save',      # the pipe tool starts programs
-    'pipe.cfgs', 'pipe.of',
+    'pipe.cfgs',            # holds the program command lines (SECURITY>CORE-160: free only with them '***')
+    # R80 (prp.md D.11, PRP_GPIO.md, SECURITY>PRP-97 / KOORDINATION-782/788): the PRP console and remote GPIO
+    # through the core while gui.remote_system is on; the step-up per op: _prp_step_up
+    'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
+    'prp.shell_brake_lift', 'prp.shell_client', 'prp.shell_client_send', 'prp.gpio_client', 'prp.gpio_client_send',
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
     'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
-    'ft.send', 'ft.paths',              # files of the core's computer
+    'ft.send',                          # files of the core's computer (ft.paths: SAFE_REMOTE, SECURITY-783)
     'prp.file_save',                    # writes a downloaded file on the core's computer
     'cfg.import', 'cfg.export',         # a path on the core's computer (the file as content: not built yet)
     'routing.debug_bundle',             # writes a ZIP into the log folder, gives its path
     'station.dump',                     # writes a file, its path in station_dump_done
     'prp.logs_fetch',                   # writes the fetched logs into a folder of the core's computer
-    'bbs.import_state',                 # the absolute mail import folder of the core's computer
     'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
     'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
     'gpio.init_pin',                    # a new pin: direction and start value drive hardware (SECURITY-540 SOLL 8)
+    # SECURITY>CORE-173 (3): raw access to a device of the core's computer (CORE-72) - a port lent as a raw
+    # terminal, its bytes to the TNC (may change the TNC's own settings); send asks nothing more while the
+    # step-up window runs; the audit keeps port and length, never the bytes (commands.AUDIT_REDACT)
+    'tncterm.attach', 'tncterm.send',
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
+    # R80 (prp.md D.11): the console settings and the pairs with a key - never a key (key fields masked)
+    'prp.shell_state': 'reads the console settings, never a key, starts nothing',
+    # R80 (SECURITY>KOORDINATION-783, FILETRANSFER>CORE-10): for a remote admin without switch and step-up
+    'ft.paths': 'reads four folder names, no file, no content',
+    # R80 (KOORDINATION>CORE-208, SECURITY>CORE-160): the pipe window reads it; starting a pipe stays in
+    # REMOTE_SYSTEM, and pipe.cfgs as well (command lines)
+    'pipe.of': 'reads own call and port of a channel, starts nothing',
+    # KOORDINATION>BBS-230 (P176): reads the last mail import; remote: no absolute folder ('folder' '', the fixed
+    # relative folder), opens no file, starts no program
+    'bbs.import_state': 'reads the state of the last mail import; remote without the folder of this computer',
     # PRIO 158 (SECURITY>BBS-98): the core checks the key against its own current suggestion, writes only the call
     # window keys of that one configured partner; no file, no program
     'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
@@ -90,6 +102,8 @@ SAFE_REMOTE = {
     'bbs.msg_delete': 'folder is a mail folder of the box (in, out ...)',
     'bbs.fwd_start': 'starts a forward to a partner station',
     'bbs.fwdneg_start': 'starts a forward negotiation test with a partner station',
+    # SECURITY>BBS-121: checks itself, opens nothing - only WP requests to a configured partner in the fixed limits
+    'bbs.wp_ask_start': 'starts a WP ask run at a configured forward partner (requests by PN, fixed limits)',
     'security.run_checks': 'runs the setup check (reads the configuration)',
     'stats.audit_export_restart': 'restarts the configured audit export; its place is set locally only',
     'tncterm.tap_start': 'a read-only copy of a TNC port in memory',
@@ -110,8 +124,11 @@ STEP_UP = frozenset({
     'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set', 'userdb.mail_pw_clear',
     'userdb.telnet_access_set', 'userdb.telnet_password_clear', 'userdb.sysweb_access_set',
     'userdb.sysweb_password_clear', 'userdb.mail_access_set',
-    # rights.block_list_set / entry_set / telnet_access_set / cfg glb_rights: only an opening (rights_opening);
-    # rights.level_rename / level_clear open nothing (RECHTE>CORE-9 C)
+    # R80 (SECURITY>KOORDINATION-781, KOORDINATION>CORE-209): the FTP code from afar - make only through the
+    # reveal gate (secret_result), delete with its audit; ftp_code_state is free (no secret). make as the
+    # passwords ('switch'), not 'always' (that is for F5: another account becomes admin)
+    'userdb.ftp_code_make', 'userdb.ftp_code_delete',
+    # rights.block_list_set / entry_set / telnet_access_set / cfg glb_rights: only an opening (rights_opening)
     'security.cfg_set', 'security.unban', 'security.port_allow_add', 'security.port_allow_remove',
     'security.port_allow_set', 'security.reset_history', 'security.call_unblock', 'security.login_unlock',
     'security.incoming_set',
@@ -119,7 +136,88 @@ STEP_UP = frozenset({
     # sends the own address to every sync partner, cannot be taken back (SECURITY>KOORDINATION-727)
     'udbsync.axip_publish_set',
     'core.quit',
+    # SECURITY>CORE-173 (setter inventory, CORE-172 MUSS 2): each call may open - no predicate decides it
+    'mcast.add_member',                 # a fixed member address: an AXIP endpoint
+    'mcast.fetch',                      # stores the running MCast state with the member addresses it holds
+    'security.own_call_known',          # the own call / a path exempt from the own call guard
+    'converse.console',                 # a free host command line can do all, unban too (audit: arguments '***')
+    'ft.private_release',               # a quarantined upload downloadable for the target
+    'udbsync.apply',                    # partner data into the User-DB: the sysop's decision
+    'udbsync.partner_set',              # a new or enabled trusted sync partner
 }) | REMOTE_SYSTEM
+
+
+# SECURITY>CORE-173 (2): a step-up 'switch' only when the call opens - name: predicate over the checked arguments
+# (check_args filled the defaults). A predicate that raises: 'always' (step_up_need is fail-closed). The notice and
+# the audit as for every network command.
+def _converse_stored(key):
+    from cfg.converse_cfg import normalize_converse_cfg
+    return normalize_converse_cfg(_stored('converse') or {})[key]
+
+
+def _guard_looser(args) -> bool:
+    """ converse.guard_set: a rate higher or 0 (off), the window shorter, a stored filter gone or changed """
+    from cfg.converse_cfg import GUARD_RANGES, normalize_guard
+    old = _converse_stored('guard')
+    rates, filters = args.get('rates'), args.get('filters')
+    if rates is not None:
+        new = normalize_guard(dict(old, **rates))
+        for key in GUARD_RANGES:
+            a, b = old[key], new[key]
+            if key == 'rate_window':
+                if b < a:
+                    return True
+            elif a != 0 and (b == 0 or b > a):
+                return True
+    if filters is not None:
+        new = normalize_guard(dict(old, filters=filters))['filters']
+        if any(f not in new for f in old['filters']):
+            return True
+    return False
+
+
+def _roles_added(args) -> bool:
+    """ converse.roles_set: an admin or a channel operator that is not stored yet """
+    from cfg.converse_cfg import normalize_admins, normalize_chanops
+    admins, chanops = args.get('admins'), args.get('chanops')
+    if admins is not None and set(normalize_admins(admins)) - set(_converse_stored('admins')):
+        return True
+    if chanops is not None:
+        old = [(c['call'], c['channel']) for c in _converse_stored('chanops')]
+        if any((c['call'], c['channel']) not in old for c in normalize_chanops(chanops)):
+            return True
+    return False
+
+
+def _rights_pred(name):
+    """ RECHTE>CORE-14 (UserDB.rights_manager, fail-closed there): a core without the function asks each time """
+    def pred(args) -> bool:
+        from UserDB import rights_manager
+        fnc = getattr(rights_manager, name, None)
+        if fnc is None:
+            return True
+        if name == 'level_grants_more':
+            return bool(fnc(args['old'], args['new']))
+        return bool(fnc(args['level']))
+    return pred
+
+
+STEP_UP_IF = {
+    'bbs.mailsrv_set_access': lambda a: a['on'] is True,           # a mail login
+    'bbs.mailsrv_set_pw': lambda a: bool(a['password']),           # a mail password set
+    'chan.priv_login': lambda a: bool(a['sys_pw']),                # the Priv (SYS) password of a station stored
+    'converse.admin_needs_sys': lambda a: a['on'] is not True,     # admins without the sysop right
+    'converse.ban_set': lambda a: a['on'] is not True,             # a ban lifted
+    'converse.guard_set': _guard_looser,
+    'converse.roles_set': _roles_added,
+    'ft.answer_remember': lambda a: a['choice'] != 'never',        # 'always': onto rx_allow_calls
+    'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
+    'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
+    'wizard.apply': lambda a: a['wizard'] in WIZARD_STEP_UP,       # access: passwords and telnet access
+    'rights.level_rename': _rights_pred('level_grants_more'),      # the new level grants a right the old not
+    'rights.level_clear': _rights_pred('level_clear_grants_more'),     # a fallback grants more
+}
+
 # F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
 # depends on the arguments, not on the name: _account_step_up asks rights_manager.f5_action and answers 'always'
 # (RECHTE R71 #4). No command is F5 by its name alone, so this set stays empty on purpose; a name put here asks
@@ -258,11 +356,282 @@ def _aprs_items(args):
     return items + [(area, _stored(area), value) for area, value in sorted(areas.items())]
 
 
+def _routing_apply_items(args):
+    """ routing.config_apply (SECURITY>CORE-172 MUSS 1, PRP>CORE-17): the routing area as
+    core/routing/admin.apply_config stores it - the draft normalized, with a base the three-way merge over the
+    STORED area (never the client's base as 'old'), cli_rights kept from the stored area. Then routing_widened,
+    the step-up, the notice and the audit of cfg.patch apply. A read error raises: refusal() is fail-closed """
+    from core.routing.config import normalize_routing_cfg
+    from core.routing.config_check import merge_configs
+    draft, base = args['draft'], args.get('base')
+    if not isinstance(draft, dict) or not (base is None or isinstance(base, dict)):
+        raise TypeError('draft, base: dicts')
+    stored = _stored('routing')
+    if not isinstance(stored, dict):
+        raise TypeError('routing: no stored area')
+    new = normalize_routing_cfg(draft)
+    new.pop('migrated_from', None)
+    if base is not None:
+        base_n, stored_n = normalize_routing_cfg(base), normalize_routing_cfg(stored)
+        base_n.pop('migrated_from', None)
+        stored_n.pop('migrated_from', None)
+        new = normalize_routing_cfg(merge_configs(base_n, new, stored_n))
+        new.pop('migrated_from', None)
+    new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
+    return [('routing', stored, new)]
+
+
+class _DryCfg:
+    """ the main config for a dry run of a routing setter: the routing area a copy of the stored one, its new value
+    kept instead of stored; reads go to POPT_CFG, any other setter or a save refuses (AttributeError) """
+    def __init__(self, stored):
+        self._stored = copy.deepcopy(stored)
+        self.new = None
+
+    def get_routing_cfg(self):
+        return copy.deepcopy(self.new if self.new is not None else self._stored)
+
+    def set_routing_cfg(self, value):
+        self.new = copy.deepcopy(value)
+
+    @staticmethod
+    def save_MAIN_CFG_to_file():
+        return None
+
+    def __getattr__(self, name):
+        if name.startswith(('set_', 'save', 'del', 'write')):
+            raise AttributeError(f'dry run: {name} not allowed')
+        from cfg.popt_config import POPT_CFG
+        return getattr(POPT_CFG, name)
+
+
+class _DryEngine:
+    """ the routing engine of a dry run: no ports (no port check), no worker, nothing posted or reloaded """
+    popt = None
+    stability = None
+    virtual_ports = ()
+    _thread = None
+
+    def __init__(self, admin):
+        self.admin = admin
+
+    def post(self, *args, **kwargs):
+        return None
+
+    def run_locked(self, fnc, what=''):
+        return None
+
+    def reload_config(self, wait=None):
+        return None
+
+
+def _dry_admin(stored):
+    from core.routing.admin import RoutingAdmin
+
+    class DryAdmin(RoutingAdmin):
+        def _cfg(self):
+            return cfg
+
+        def debug_set(self, **values):          # RoutingAdmin.debug_set without LOG.configure (the real log)
+            from core.routing.debug_log import normalize_debug_cfg
+            routing = cfg.get_routing_cfg()
+            debug = normalize_debug_cfg(routing.get('debug', {}))
+            debug.update({k: v for k, v in values.items() if k in debug})
+            routing['debug'] = normalize_debug_cfg(debug)
+            cfg.set_routing_cfg(routing)
+            return dict(routing['debug'])
+
+    cfg = _DryCfg(stored)
+    admin = DryAdmin.__new__(DryAdmin)
+    admin._lock = threading.Lock()
+    admin.e = _DryEngine(admin)
+    return admin, cfg
+
+
+def _routing_setter_items(name):
+    """ SECURITY>CORE-172 MUSS 2 (KOORDINATION>CORE-225): a routing setter of the facade (routing_ui_port) run dry -
+    its own argument checks and core/routing/admin.RoutingAdmin on a copy of the stored routing area - gives the
+    area it would store; routing_widened, the step-up, the notice and the audit of cfg.patch then apply. Arguments
+    the command refuses: the stored area (it refuses itself, with its reason); any other error raises (refusal()
+    is fail-closed) """
+    def items(args):
+        from core.routing.admin import AdminError
+        from core.ui_port.commands import COMMANDS
+        from core.ui_port.jobs import JobFailed
+        stored = _stored('routing')
+        if not isinstance(stored, dict):
+            raise TypeError('routing: no stored area')
+        admin, cfg = _dry_admin(stored)
+        core = SimpleNamespace(get_routing_engine=lambda: admin.e)
+        try:
+            COMMANDS[name].fnc(core, **dict(args))
+        except (ValueError, JobFailed, AdminError):
+            return [('routing', stored, stored)]
+        return [('routing', stored, cfg.new if cfg.new is not None else stored)]
+    return items
+
+
+# the routing setters that store the routing area (routing_ui_port); routing.audit_set writes route_audit_cfg,
+# routing.axip_unlock / disconnect / circuit_disc only the running state (tests/test_net_admin_setters_r80)
+ROUTING_SETTERS = ('routing.link_set', 'routing.link_put', 'routing.link_delete', 'routing.check_set',
+                   'routing.check_block', 'routing.debug_set', 'routing.flap_damp_set', 'routing.peer_l4para')
+
+
 FACADE_ITEMS = {
+    'routing.config_apply': _routing_apply_items,
     'sched.set_options': _planner_items,
     'bbs.mailsrv_apply': _mailsrv_items,
     'bbs.cfg_apply': _bbs_cfg_items,
     'aprs.settings_save': _aprs_items,
+}
+FACADE_ITEMS.update({name: _routing_setter_items(name) for name in ROUTING_SETTERS})
+
+
+# wizard.apply (SECURITY>CORE-173 (4), MUSS): a wizard run from the net goes through the area rules of cfg.set.
+# The wizard's own apply runs (core/wizard/wizard_ui_port.dry_run_areas) on a copy of the config without its live
+# parts, backup and text files: each wizard takes its offline path that only writes the config; the areas it
+# changed are the items. access writes the User-DB itself (passwords, telnet access): no dry run, a step-up each
+# time (STEP_UP_IF). Any other wizard: refused (fail-closed). The same list as wizard_ui_port.DRY_WIZARDS (a test).
+WIZARD_DRY = frozenset(('aprs', 'beacon', 'bbs', 'fwd', 'converse', 'port', 'netrom', 'node', 'tnn'))
+WIZARD_STEP_UP = frozenset(('access',))
+
+
+def _wizard_items(args):
+    wizard, state = args['wizard'], args['state']
+    if not isinstance(state, dict):
+        raise TypeError('state: a dict')
+    if wizard in WIZARD_STEP_UP:
+        return []
+    if wizard not in WIZARD_DRY:
+        raise TypeError(f'wizard {wizard!r}: no area rule from the net')
+    # SECURITY>USERDB-22: the one import of core.wizard outside the GUI - its dry run, never access_wizard
+    from core.wizard.wizard_ui_port import dry_run_areas
+    return [(area, _stored(area), value) for area, value in sorted(dry_run_areas(wizard, state).items())]
+
+
+FACADE_ITEMS['wizard.apply'] = _wizard_items
+
+
+# ------------------------------------------------ setter inventory (SECURITY>CORE-172 MUSS 2, KOORDINATION>CORE-225)
+# Every command with role admin and local_only - open to a network admin (N172) - that no rule above names
+# (CORE_ONLY, REMOTE_SYSTEM, STEP_UP, STEP_UP_IF, STEP_UP_ALWAYS, ARG_RULES with FACADE_ITEMS / CFG_WRITERS; not
+# SAFE_REMOTE: it only says 'no file, no program') stands in exactly one of these three, with its reason
+# (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
+# Every network command gets its audit line in commands._audit_net (name, arguments redacted). doc: see
+# doc/fern_gui_setter_inventar.md
+NOT_A_SETTER = {    # writes no config area: running state, a reload of the stored config, a file of its own data
+    'aprs.wx_delete_all': 'deletes the stored WX packets (APRS data, no setting)',
+    'aprs.wx_delete_call': 'deletes the stored WX packets of one call',
+    'bbs.action': 'forward block / unblock of a partner in memory (the stored partner unchanged)',
+    'bbs.fwd_q_delete': 'deletes forward queue entries (BBS data)',
+    'bbs.fwd_queue_load': 'reads the forward queue',
+    'bbs.fwd_start': 'starts an outgoing forward connect to a stored partner',
+    'bbs.fwdneg_code': 'a one-time code; it reaches the net only through the secret_read gate (421)',
+    'bbs.fwdneg_drop': 'drops a forward negotiation draft',
+    'bbs.fwdneg_start': 'connects a stored partner for a negotiation; the draft is no partner yet',
+    'bbs.mid_set': 'the message number counter of the BBS (range checked)',
+    'bbs.msg_delete': 'mails to the trash / DL flag (BBS data)',
+    'bbs.msg_dequeue': 'forward entries flagged DL (BBS data)',
+    'bbs.msg_flag': 'a mail mark I / A',
+    'bbs.msg_release': 'held mails into the forward (the hold log names who; BBS data)',
+    'bbs.msg_reroute': 'a forward entry to another partner that accepts it',
+    'bbs.msg_restore': 'mails back out of the trash',
+    'bbs.msg_set_new': 'a read mark',
+    'bbs.port_block_reset': 'the forward rate block of a port (running state)',
+    'bbs.reach_decline': 'a declined call window suggestion (91 days)',
+    'bbs.statistic_reset': 'forward statistics counters',
+    'bbs.suggestion_state': 'the state of a BBS net hint',
+    'bbs.timeout_reset': 'the forward timeout of a partner (running state)',
+    'bbs.wp_ask_cancel': 'ends the WP ask run of a stored partner (its own state file)',
+    'bbs.wp_ask_restart': 'starts the WP ask run of a stored partner again (its own state file, fixed limits)',
+    'bbs.wp_ask_start': 'a WP ask run at a stored partner: request PNs in fixed limits (its own state file)',
+    'beacon.reinit': 'beacon tasks built again from the stored config',
+    'boxmail.delete': 'the local copy of one box mail',
+    'cfg.save': 'writes the config in memory to the file - every change came through its own rule',
+    'converse.kick': 'logs a user out (running state)',
+    'converse.link_disconnect': 'holds a host link (running state, not stored)',
+    'converse.link_reconnect': 'releases a held host link of a stored partner',
+    'converse.links_restart': 'redials the stored host links',
+    'converse.reload': 'reloads the stored converse config',
+    'converse.trace_off': 'trace off',
+    'core.autosave_reinit': 'the autosave timer from the stored config',
+    'core.restart': 'a restart with the stored config; remote: the next start asks the remote login (stricter)',
+    'ft.ftp_abort': 'the own FTP client session',
+    'ft.ftp_close': 'the own FTP client session',
+    'ft.ftp_connect': 'an outgoing FTP session; a password only from a TLS / secure client',
+    'ft.ftp_cwd': 'the own FTP client session',
+    'ft.ftp_delete': 'deletes an own upload on the remote peer',
+    'ft.ftp_get': 'fetches a file into the receive folder',
+    'ft.ftp_peer_delete': 'removes a stored FTP peer and its secret (closes; log line)',
+    'ft.ftp_put': 'uploads a file of the send folder',
+    'ft.history_clear': 'the file transfer history',
+    'ft.private_discard': 'deletes a file of a private folder',
+    'ft.upload_discard': 'deletes a quarantined upload',
+    'gpio.reinit': 'applies the stored pin config',
+    'mcast.del_channel': 'running MCast state',
+    'mcast.del_member': 'running MCast state',
+    'mcast.move_member': 'running MCast state',
+    'mcast.release_fixed': 'running MCast state',
+    'mcast.reload': 'reloads the stored MCast config',
+    'mh.reset': 'clears MH lists',
+    'netinv.reload': 'reloads the stored net inventory config',
+    'notify.test': 'sends a test message (rate gap)',
+    'pacsat.forget': 'deletes the part file of a key',
+    'pacsat.out_remove': 'deletes a file of the PACSAT out folder',
+    'pacsat.request_now': 'a request frame (gap and hourly limit)',
+    'port.apply_cfg': 'puts the stored port config to work - it came through cfg.set and its rules',
+    'port.delete': 'removes a port (closes)',
+    'port.reinit': 'restarts a port with its stored config',
+    'portgroup.apply': 'puts the stored port groups to work',
+    'printer.test_page': 'prints a test page; the device must be below /dev, nothing stored',
+    'prp.admin_cancel': 'cancels a running PRP admin request',
+    'prp.cache_put': 'the PRP client cache (masked values dropped)',
+    'prp.login': 'sends the stored PRP password to the remote station',
+    'prp.logout': 'PRP session',
+    'prp.logs_answer': 'goes on with a waiting fetch of remote logs',
+    'prp.logs_stop': 'stops a fetch of remote logs',
+    'prp.rem_mon_wish': 'the remote monitor filter (keys whitelisted)',
+    'prp.state_update': 'own / remote PRP states (keys whitelisted)',
+    'routeaudit.report_send': 'a report PN to SYSOP@box (rate limited)',
+    'routing.circuit_disc': 'disconnects an L4 circuit (running state)',
+    'routing.disconnect': 'disconnects a neighbour link (running state)',
+    'security.ban': 'a ban added or extended (stricter)',
+    'security.ban_note': 'the note of a ban',
+    'security.notice_state': 'the state of security notices',
+    'security.run_checks': 'runs the setup check',
+    'settings.rx_echo_apply': 'puts the stored RX-Echo rules to work - they came through cfg.set and its rules',
+    'stat.delete': 'removes a station (closes)',
+    'station.debug': 'a debug file of one station for at most 30 minutes',
+    'stats.audit_export_restart': 'restarts the export with the stored config',
+    'stats.port_reset': 'clears port statistics',
+    'tncterm.detach': 'ends a TNC terminal session',
+    'tncterm.tap_start': 'a read-only copy of a port\'s data (audited)',
+    'tncterm.tap_stop': 'ends a tap',
+    'udbsync.discard': 'drops a sync preview',
+    'udbsync.fetch': 'fetches a partner\'s data into a preview (nothing applied)',
+    'udbsync.offer': 'sends our changes to a stored partner',
+    'udbsync.partner_remove': 'removes a sync partner (closes)',
+    'web.apply': 'restarts the web areas with the stored config - it came through cfg.set and the web rules',
+}
+SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station wider (its own checks named)
+    'addressbook.add_sender': 'User-DB address book flag (call checked, audited) - no right, no address',
+    'addressbook.remove': 'User-DB address book flag off',
+    'addressbook.save': 'User-DB address book fields (lengths checked, audited with old / new route)',
+    'automation.rules_delete': 'removes a rule (fingerprint, built-in rules refused, audited) - closes',
+    'automation.rules_switch_off': 'a rule off (built-in refused, audited) - closes',
+    'bbs.reach_apply': 'the call window of a forward partner from the current suggestion (timing only)',
+    'dx.set_cfg': 'dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right',
+    'mh.set_alarm_cfg': 'MH alarm settings (range checked) - no endpoint, no right',
+    'routeaudit.hide': 'hides a route audit suggestion for 1..n days (no route changed)',
+    'routeaudit.unhide': 'shows a hidden suggestion again',
+    'routing.audit_set': 'route_audit_cfg thresholds of suggestions - nothing is applied (Security 29.12.)',
+    'security.call_block': 'a call block added (stricter; bounds, audited)',
+    'security.fix_hint': 'security on / a key file 0600 (stricter, audited)',
+    'security.own_call_known_remove': 'an exemption of the own call guard removed (stricter)',
+    'stat.texts_save': 'station text files (names whitelisted, sizes limited)',
+}
+KNOWN_GAPS = {      # a setter that can open wider without a step-up - empty before the candidate (ratchet)
+    'routing.axip_unlock': 'an AXIP address lock released by hand (Security 29.12.: STEP_UP switch)',
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
@@ -600,9 +969,18 @@ ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check',
                  'debug', 'route_quality')
 ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
 # PRP>CORE-11 (DEV-PRP): limits that protect - only the weaker direction counts as wider; 0 of an *_ZERO key is off
-PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'), 'stability': ('new_dest_max', 'jump_factor'),
+# stability (SECURITY>CORE-172, PRP>CORE-18; core/routing/stability.py): demote_hits is the count of suspect
+# reports before a neighbour is demoted - higher demotes later. Lower is weaker for: hyst_pct / hyst_min (a smaller
+# hysteresis lets a jumping quality through), echo_hold_s / report_min_s (shorter holds, 0 off), demote_factor (a
+# demoted neighbour's ways count that many times worse - smaller punishes less, 1 none), release_quiet (minutes
+# quiet before a demotion ends - fewer release sooner), min_hop_tt (a way faster than hops x min_hop_tt is suspect -
+# smaller suspects less). A key of STABILITY_LIMITS without a direction here counts as wider on any change
+PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'),
+              'stability': ('new_dest_max', 'jump_factor', 'demote_hits'),
               'axip_share': ('anomalies',)}             # higher: weaker
 PROTECT_DOWN = {'params': ('min_quality',), 'check': ('max_block', 'backoff_max', 'probation_factor'),
+                'stability': ('hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor',
+                              'release_quiet', 'min_hop_tt'),
                 'axip_share': ('window',)}              # lower: weaker
 PROTECT_ZERO_OFF = ('params.l3_max_time',)              # 0 = no limit
 LINK_NARROW = ('enabled', 'info')       # a link changed only in these (off, its text) opens nothing
@@ -736,13 +1114,15 @@ def _axip_share_wider(a, b) -> list:
 
 
 def _stability_wider(a, b) -> list:
-    from core.routing.config import STABILITY_LIMITS
+    """ a trusted call added, the mode lower, a limit in its weaker direction (PROTECT_UP / PROTECT_DOWN); any
+    other key that changes (also one of STABILITY_LIMITS without a direction): wider, fail-closed """
     out = ['stability.trusted'] if _added(a.get('trusted'), b.get('trusted')) else []
     rank = STABILITY_MODE_RANK
     if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
         out.append('stability.mode')
     out += _protect('stability', a, b)
-    return out + _sub_rest('stability', a, b, set(STABILITY_LIMITS) | {'trusted', 'mode'})
+    known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode'}
+    return out + _sub_rest('stability', a, b, known)
 
 
 def _debug_wider(a, b) -> list:
@@ -773,7 +1153,9 @@ def routing_widened(old, new) -> list:
                           probation_factor down
       auto                enabled / unknown on, a lock off, max_links up, max_km wider (0 = none), a port's mode up
       axip_share          an allowed address added, any switch changed, anomalies up, window down
-      stability           a trusted call added, the mode lower, new_dest_max / jump_factor up
+      stability           a trusted call added, the mode lower, new_dest_max / jump_factor / demote_hits up,
+                          hyst_pct / hyst_min / echo_hold_s / report_min_s / demote_factor / release_quiet /
+                          min_hop_tt down (SECURITY>CORE-172)
       route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
       debug               frames on, anonymize off, a category or frame call added
       beacon, flap_damp, version   harmless
@@ -821,10 +1203,76 @@ def routing_widened(old, new) -> list:
     return out
 
 
+# ------------------------------------------------- aprs_digi: what the digipeater sends (APRS>CORE-16, DEV-APRS)
+# Every key steers what the digi sends, none is harmless. Wider = the digi may send more afterwards: step-up
+# ('switch'), notice and audit like an endpoint; narrower is free. Compared clamped as the core runs them
+# (ax25aprs.aprs_digi.dupe_window / max_hops). digi_fillin has a mixed effect together with digi_trace_all
+# (fill-in only mode, aprs_digi._process_path): any change of it counts as wider (fail-closed, DEV-APRS).
+APRS_DIGI_ON = ('digi_active', 'digi_trace_active', 'digi_trace_all')   # False -> True: wider
+APRS_DIGI_ANY = ('digi_fillin',)                                        # any change: wider
+APRS_DIGI_HOPS_RANGE = (1, 7)
+APRS_DIGI_HOPS_DEFAULT = 2
+
+
+def _digi_dupe(value) -> int:
+    from ax25aprs.aprs_digi import dupe_window
+    return dupe_window(value)
+
+
+def _digi_hops(value) -> int:
+    try:
+        from ax25aprs.aprs_digi import max_hops
+        return max_hops(value)
+    except ImportError:     # a core before DEV-APRS' digi_max_hops: the same clamp
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return APRS_DIGI_HOPS_DEFAULT
+        return max(APRS_DIGI_HOPS_RANGE[0], min(APRS_DIGI_HOPS_RANGE[1], value))
+
+
+def _digi_full(value) -> dict:
+    """ aprs_digi as the digi runs it: a key left out is its default (aprs_digi.AprsDigi reads .get(key, default),
+    the defaults of getNew_APRS_DIGI_cfg) - leaving a key out opens nothing unseen and closes nothing """
+    from cfg.default_config import getNew_APRS_DIGI_cfg
+    full = dict(getNew_APRS_DIGI_cfg(), digi_max_hops=APRS_DIGI_HOPS_DEFAULT)
+    full.update(value if isinstance(value, dict) else {})
+    return full
+
+
+def aprs_digi_widened(old, new) -> list:
+    """ the keys of aprs_digi with which new lets the digipeater send more than old (old: the core's value);
+    an unknown key that changes counts as wider (fail-closed) """
+    old, new = _digi_full(old), _digi_full(new)
+    out = []
+    for key in sorted(set(old) | set(new), key=str):
+        a, b = old.get(key), new.get(key)
+        if a == b:
+            continue
+        if key in APRS_DIGI_ON:
+            wider = bool(b) and not bool(a)             # the digi takes the value as it is (truthy)
+        elif key in APRS_DIGI_ANY:
+            wider = bool(a) != bool(b)
+        elif key == 'digi_ports':
+            wider = _list_wider(a, b) and bool(b)       # emptied: no port any more - narrower
+        elif key == 'digi_dup_time':
+            da, db = _digi_dupe(a), _digi_dupe(b)
+            wider = db < da                             # shorter, or 0 = the dupe check off
+        elif key == 'digi_max_hops':
+            wider = _digi_hops(b) > _digi_hops(a)
+        else:
+            wider = True
+        if wider:
+            out.append(key)
+    return out
+
+
 def cfg_hits(area, old, new) -> tuple:
     """ (file fields, endpoint fields) the client changes in area """
     if area == 'routing':
         return [], routing_widened(old, new)
+    if area == 'aprs_digi':
+        return [], aprs_digi_widened(old, new)
     if area == 'web':           # the TLS files of every listener (web.gui too since CORE-158: no longer core only)
         return new_leaves(old, new, lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)
@@ -1257,6 +1705,38 @@ def _cfg_endpoints(name, args) -> list:
     return [f'{area}.{k}' for area, old, value in _items3(name, args) for k in _endpoint_hits(area, old, value)]
 
 
+# R80 (SECURITY>CORE-164 MUSS): a command that carries a secret IN its arguments goes to the core only over a
+# transport that may carry it (rec.plain exactly True: TLS, loopback or the switch secrets_plain) - the listener
+# checks only the way out (reveal). Fail-closed: no record, no plain, an error - refused. Not standing: that is None
+# without a valid step-up too, and this rule runs before the step-up. Each new entry: a reading of DEV-Security
+SECRET_ARGS = {'prp.shell_key_set': ('secret',)}
+SECRET_ARG_TEXT = ('secrets go to the core only over TLS, loopback or with the switch secrets_plain: this remote GUI '
+                   'link runs without - the key went over the line in clear, make a new key')
+
+
+def _transport_plain(rec) -> bool:
+    try:
+        plain = getattr(rec, 'plain', None) if rec is not None else None
+        return (plain() if callable(plain) else plain) is True
+    except Exception as ex:     # noqa: BLE001  fail-closed: an error is no safe transport
+        log_throttled(logger, logging.WARNING, ('net_admin_plain',), f'net admin: transport check failed: {ex!r}')
+        return False
+
+
+def _secret_arg_rule(name):
+    def rule(args, rec):
+        if _transport_plain(rec):
+            return ''
+        try:
+            from core.security import get_security
+            get_security().audit('gui', 'secret_refused', by=safe_text(str(getattr(rec, 'account', '') or '?'), 12),
+                                 why='no_tls', name=name)       # the name only, never the argument
+        except Exception as ex:     # noqa: BLE001  the refusal stands without its audit line
+            log_throttled(logger, logging.WARNING, ('net_admin_secret_audit',), f'net admin: audit: {ex!r}')
+        return SECRET_ARG_TEXT
+    return rule
+
+
 ARG_RULES = {
     'security.remote_lock_set': _remote_lock_rule,
     'prp.admin_request': _prp_admin_rule,
@@ -1268,6 +1748,42 @@ ARG_RULES.update({name: _cfg_rule(name) for name in FACADE_ITEMS})
 ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
 ARG_RULES.update({name: _automation_rule(name) for name in ('automation.rules_add', 'automation.rules_update',
                                                               'automation.rules_switch_on')})
+ARG_RULES.update({name: _secret_arg_rule(name) for name in SECRET_ARGS})
+
+
+# R80 prp.md D.11 (table "Remote admin / Step-up"): the PRP console and remote GPIO ask the step-up per op, not
+# per name (REMOTE_SYSTEM alone would be 'switch' for each). None: no rule here
+PRP_KEY_COMMANDS = frozenset({'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove'})
+PRP_NO_STEP_UP = frozenset({'prp.shell_client', 'prp.shell_check', 'prp.gpio_client'})
+GPIO_SWITCHING = ('set', 'pulse')
+
+
+def _prp_step_up(name, args):
+    if name == 'prp.shell_client_send':
+        return 'always' if args.get('op') == 'open' else 'switch'      # open: the console of another station
+    if name == 'prp.shell_set':
+        # switching on (off -> on): the GUI sends on=True with every apply (PRP>CORE-13); a read error is off
+        return 'always' if args.get('on') is True and not _prp_shell_on() else 'switch'
+    if name in PRP_KEY_COMMANDS:
+        return 'always'
+    if name == 'prp.shell_brake_lift':
+        return 'switch'
+    if name == 'prp.gpio_client_send':
+        return 'switch' if args.get('op') in GPIO_SWITCHING else ''
+    if name in PRP_NO_STEP_UP:
+        return ''
+    return None
+
+
+def _prp_shell_on() -> bool:
+    """ the console switch of the core now; an error counts as off (the step-up 'always' then) """
+    try:
+        from prp.prp_shell import shell_enabled
+        from prp.prp_shell.ui_port import AREA, _cfg
+        return shell_enabled(_cfg().get_area(AREA)[1]) is True
+    except Exception as ex:     # noqa: BLE001  fail-closed: off
+        log_throttled(logger, logging.WARNING, ('net_admin_prp_shell_on',), f'net admin: console state: {ex!r}')
+        return False
 
 
 def _account_step_up(name, args, rec) -> str:
@@ -1491,7 +2007,13 @@ def step_up_need(entry, args=None, rec=None) -> str:
         need = _account_step_up(name, dict(args or {}), rec)
         if need:
             return need
-        return 'switch' if name in STEP_UP else ''
+        need = _prp_step_up(name, dict(args or {}))
+        if need is not None:
+            return need
+        if name in STEP_UP:
+            return 'switch'
+        pred = STEP_UP_IF.get(name)
+        return 'switch' if pred is not None and pred(dict(args or {})) else ''
     except Exception as ex:     # noqa: BLE001  fail-closed: ask for the password
         logger.warning(f'net admin: step-up need not decided: {ex!r}')
         return 'always'
