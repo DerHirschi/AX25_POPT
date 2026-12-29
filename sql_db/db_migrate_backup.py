@@ -112,7 +112,7 @@ class MigrationBackupMixin:
         try:
             res = migration_backup(path, self._migration_target())
         except Exception as e:          # bad backup_dir, a file in its place, ...: the start goes on
-            res = db_maint.MaintResult(False, 'backup', 'error', 0.0, '', {'error': repr(e)})
+            res = db_maint.MaintResult(False, 'backup', 'error', 0.0, '', {'error': f'{type(e).__name__}: {e}'})
         if not res.ok:
             self._migration_skipped(what, f"{res.reason}{', ' + str(res.details) if res.details else ''}",
                                     res.reason or 'error')
