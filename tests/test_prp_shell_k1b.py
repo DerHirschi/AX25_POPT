@@ -109,24 +109,29 @@ class HostTest(unittest.TestCase):
 
 
 class RegistrationTest(unittest.TestCase):
-    def test_admin_local_only_core_only(self):
-        """ S26: never from the net, whatever the role, also with gui.remote_system on """
+    def test_admin_local_only_remote_system(self):
+        """ S26 since R80 (prp.md D.11): from the net only with gui.remote_system on (REMOTE_SYSTEM), a key
+        into the core only over a safe transport (SECRET_ARGS); shell_state readable """
         for name in NAMES_CMD:
             self.assertEqual(COMMANDS[name].role, 'admin', name)
             self.assertTrue(COMMANDS[name].local_only, name)
-            self.assertIn(name, na.CORE_ONLY, name)
+            self.assertNotIn(name, na.CORE_ONLY, name)
+            self.assertIn(name, na.REMOTE_SYSTEM, name)
         self.assertTrue(QUERIES['prp.shell_state'].local_only)
-        self.assertIn('prp.shell_state', na.CORE_ONLY)
+        self.assertNotIn('prp.shell_state', na.CORE_ONLY)
         self.assertTrue(COMMANDS['prp.shell_key_new'].secret_result)
         for name in NAMES_CMD:
             args = {k: v for k, v in SAMPLE.items() if k in COMMANDS[name].args}
             with self.subTest(name=name):
-                with self.assertRaises(CommandRefused) as ctx:
+                with mock.patch.object(na, 'remote_system_on', return_value=False), \
+                        self.assertRaises(CommandRefused) as ctx:
                     check('net', 'admin', name, args)
                 for needle in _needles():
                     self.assertNotIn(needle, str(ctx.exception))
-                with mock.patch.object(na, 'remote_system_on', return_value=True):
-                    self.assertEqual(na.refusal(COMMANDS[name], 'net', 'admin', args), na.CORE_ONLY_TEXT)
+                with mock.patch.object(na, 'remote_system_on', return_value=True), \
+                        mock.patch('core.security.get_security'):
+                    want = na.SECRET_ARG_TEXT if name in na.SECRET_ARGS else ''
+                    self.assertEqual(na.refusal(COMMANDS[name], 'net', 'admin', args), want)
 
     def test_secret_redacted(self):
         from core.ui_port import leaks
