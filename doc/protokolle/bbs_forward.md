@@ -691,8 +691,19 @@ hint (3.8.2 list) plus one INFO line, never guessed.
   box by the normal forward, so mostly back over the partner the PN came from.
 - **FBB sends no message of its own to the forward partner** (read in its source and docs, 29.12.): it has only the
   sysop warning and the return to the sender. So there is no extra `*** No route to …` mail to the partner; the
-  return is the answer the partner (and the box before it) sees. Open question to the coordination, in case the
-  user meant the return.
+  return is the answer the partner (and the box before it) sees. User 29.12. (KOORDINATION>BBS-248): "the FBB way
+  is enough", no own message to the partner.
+
+**Recognised formats** (pattern file with box software, marks and source; new ones only with a proven case):
+
+- pattern 1 (OpenBCM, 3.8.2);
+- **pattern 2 (FBB return, read in its documentation and behaviour):**
+  - a PN to our user from the reporting box, subject `Undelivered mail in <call of that box>` (case ignored);
+  - the text holds, after one blank line, a head line `SP <to> @ <at> < <from>` of our PN and then its subject;
+  - the BID comes from that PN found by sender, recipient, target and subject as in 3.8.2 (exactly one
+    candidate);
+- the OpenBCM forms that the DEV-TestBBS captures show (added after the TEST02/03 run);
+- anything else that looks like an answer: hint only, one INFO line, never guessed.
 
 **b) Reaction to a recognised no-route report of another box:**
 
