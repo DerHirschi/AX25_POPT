@@ -25,7 +25,12 @@ class DebugTab(ttk.Frame):
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._win = window
         s = self._getTabStr
-        st = self._win.debug_status()
+        # R80 (PRP-100): built with the defaults but "not read" until the core's state came - Apply locked, so no
+        # default is ever sent as the state; filled once the answer is there (asked without waiting, again after a
+        # refusal / failure / timeout by the window cache's rules)
+        self._filled_from = None        # the answer object the fields show
+        self._stale = None              # after an own Apply: refill only from an answer newer than this one
+        st = dict(window.DEBUG_STATUS_EMPTY) if hasattr(window, 'DEBUG_STATUS_EMPTY') else self._win.debug_status()
         scroll = ScrollFrame(self)                  # small windows (780x460): scroll instead of cutting off
         scroll.pack(fill=tk.BOTH, expand=True)
         self._body = body = scroll.inner
@@ -63,7 +68,8 @@ class DebugTab(ttk.Frame):
         anon = ttk.Checkbutton(row2, text=s('rt_dbg_anonymize'), variable=self._anon)
         anon.pack(side=tk.LEFT)
         param_tip(debug_key('anonymize'), anon)
-        ttk.Button(row2, text=s('rt_dbg_apply'), command=self._apply).pack(side=tk.RIGHT)
+        self._apply_btn = ttk.Button(row2, text=s('rt_dbg_apply'), command=self._apply)
+        self._apply_btn.pack(side=tk.RIGHT)
 
         self._build_mark()
 
@@ -85,13 +91,49 @@ class DebugTab(ttk.Frame):
         env_hint.pack(anchor='w', fill=tk.X, padx=12, pady=4)
         for label in (hint, env_hint):          # wrap at the visible width
             label.bind('<Configure>', lambda e: e.widget.configure(wraplength=max(300, e.width - 8)))
-        self._show_status()
+        self._poll()
+
+    POLL_MS = 500
+
+    def _read(self):
+        """ the core's debug state or None while not read (a stand-in window without debug_status_read: the old way)
+        """
+        read = getattr(self._win, 'debug_status_read', None)
+        if not callable(read):
+            return self._win.debug_status()
+        return read()
+
+    def _poll(self):
+        """ fill the fields once the state came (and after an own Apply once a newer one came); until then
+        "not read" and Apply locked; looks again every POLL_MS while it waits """
+        st = self._read()
+        waiting = st is None or st is self._stale
+        if not waiting and st is not self._filled_from and (self._filled_from is None or self._stale is not None):
+            self._fill(dict(getattr(self._win, 'DEBUG_STATUS_EMPTY', {}), **st))
+            self._filled_from, self._stale = st, None
+        try:
+            self._apply_btn.state(['disabled'] if self._filled_from is None or self._stale is not None
+                                  else ['!disabled'])
+            self._show_status()
+            if self._filled_from is None or self._stale is not None:
+                self.after(self.POLL_MS, self._poll)
+        except tk.TclError:
+            return                  # the window is gone meanwhile
+
+    def _fill(self, st):
+        for cat, var in self._cat_vars.items():
+            var.set(cat in st['categories'])
+        self._frames.set(bool(st['frames']))
+        self._calls.set(' '.join(st['frame_calls']))
+        self._anon.set(bool(st['anonymize']))
+        for key, var in self._lim.items():
+            var.set(str(st.get(key, DEBUG_LIMITS[key][0])))
 
     def _build_limits(self, log_box):
         """File size and file count in one row, below: status block interval and the disk maximum
         (under the file count)."""
         s = self._getTabStr
-        st = self._win.debug_status()
+        st = dict(getattr(self._win, 'DEBUG_STATUS_EMPTY', {})) or self._win.debug_status()  # R80: filled later
         lim = ttk.Frame(log_box)
         lim.pack(fill=tk.X, padx=6, pady=(0, 4))
         self._lim = {}
@@ -145,13 +187,26 @@ class DebugTab(ttk.Frame):
                            if mb is not None and files is not None else '')
 
     def _load_limits(self):
-        st = self._win.debug_status(fresh=True)         # after routing.debug_set: its new state (PRIO 98, R68)
-        for key, var in self._lim.items():
-            var.set(str(st.get(key, DEBUG_LIMITS[key][0])))
+        """ after routing.debug_set: its new state (PRIO 98, R68), asked without waiting (R80) - the fields are
+        filled again from the next answer, Apply locked until then """
+        renew = getattr(self._win, 'debug_status_renew', None)
+        if not callable(renew):
+            st = self._win.debug_status(fresh=True)
+            for key, var in self._lim.items():
+                var.set(str(st.get(key, DEBUG_LIMITS[key][0])))
+            return
+        self._stale = self._filled_from
+        renew()
+        self._poll()
 
     def _show_status(self):
         s = self._getTabStr
-        st = self._win.debug_status()
+        raw = self._read()
+        if raw is None:
+            self._file_var.set(s('rt_dbg_not_read'))
+            self._mark_info.set(s('rt_dbg_mark_inactive'))
+            return
+        st = dict(getattr(self._win, 'DEBUG_STATUS_EMPTY', {}), **raw)
         env = f"  env {ENV_DEBUG}: {' '.join(st['env'])}" if st['env'] else ''
         block = s('rt_dbg_status_every').format(n=st['status_min']) if st['status_min'] else s('rt_dbg_status_off')
         self._file_var.set(f"{st['file'] or s('rt_dbg_inactive')}  "
@@ -160,8 +215,8 @@ class DebugTab(ttk.Frame):
         self._bundle_var.set(st['last_bundle'])
 
     def _apply(self):
-        if not self._win.has_routing():
-            return
+        if not self._win.has_routing() or self._filled_from is None:
+            return                      # R80: never the defaults as the state (not read yet)
         cats = sorted(c for c, var in self._cat_vars.items() if var.get())
         calls = [c for c in self._calls.get().upper().replace(',', ' ').split() if c]
         limits = {}
@@ -172,7 +227,6 @@ class DebugTab(ttk.Frame):
 
         def done(_result, _error):
             self._load_limits()
-            self._show_status()
         self._win.command('routing.debug_set', done_text=self._getTabStr('rt_dbg_applied'), on_done=done,
                           values=dict(limits, categories=cats, frames=bool(self._frames.get()), frame_calls=calls,
                                       anonymize=bool(self._anon.get())))

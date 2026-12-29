@@ -174,6 +174,19 @@ class RoutingWindow:
         st = self._ports().get('routing.debug_status', None)
         return dict(self.DEBUG_STATUS_EMPTY, **st) if isinstance(st, Mapping) else dict(self.DEBUG_STATUS_EMPTY)
 
+    def debug_status_read(self):
+        """ R80 (PRP-100): the debug state as the core answered it, None while not read (asked without waiting;
+        after a refusal, a failure or a timeout asked again by the cache's rules - never defaults shown as the
+        state). The same answer object until a new one came (the tab refills only on a new one) """
+        cache = self._ports()
+        cache.prime('routing.debug_status', None)
+        st = cache.get('routing.debug_status', None)
+        return st if isinstance(st, Mapping) else None      # the cache's object: the same until a new answer
+
+    def debug_status_renew(self):
+        """ R80: after an own routing.debug_set the state is asked again without waiting """
+        self._ports().invalidate('routing.debug_status')
+
     def history(self, days: int, done):
         """ statistics history of the last days (slow query routing.history, read part by part);
         done(result, error) in the Tk thread with {hours, events, bad_lines, since, until} """
