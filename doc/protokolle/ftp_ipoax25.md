@@ -374,7 +374,7 @@ Decided (KOORDINATION, 2026-12-28):
   `secret_result`), `delete` needs the step-up (`STEP_UP`), `make` runs from the net only with a granted reveal
   (`secret_gate.open_gate`: TLS / loopback / `secrets_plain`, step-up, brake, audit), is refused before anything is
   made (`SECRET_REFUSED`) and needs the step-up like the passwords (`STEP_UP`, while `gui.step_up` is on); the secret goes once to that admin (`job_done` `secret=True`),
-  never into an audit line or a log. The audit line names the actor (`local sysop` / `net:<account>`). Until the user DB has `ftp_code_make` / `ftp_code_delete` /
+  never into an audit line or a log. The audit line names the actor (`core.ui_port.actor`: `MD1ADM (admin)` for a remote admin). Until the user DB has `ftp_code_make` / `ftp_code_delete` /
   `ftp_code_secret_of` the commands answer `ftp_code_not_ready`.
 - F4: the PACSAT store comes in phase 2 as `/PACSAT/`, read only.
 - F6: `DELE` of own uploads in `/UPLOAD/` stays in phase 1, with an audit line; besides a switch

@@ -22,25 +22,12 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
 
-def _actor(core, client) -> str:
-    """ who ran it, for the audit line: 'local sysop' or 'net:<account>' (never an address, never a secret) """
-    if client is None:
-        return 'local sysop'
-    try:
-        from cfg.log_helpers import safe_text
-        from core.ui_port.clients import registry
-        rec = registry(core).get(client)
-        if rec is not None and getattr(rec, 'origin', '') != 'net':
-            return 'local sysop'
-        account = getattr(rec, 'account', '') if rec is not None else ''
-        return f"net:{safe_text(str(account or '?'), 12)}"
-    except Exception:       # noqa: BLE001  the client is not known: say so rather than 'local'
-        return 'net:?'
-
-
-def _audit(name: str, text: str, actor: str = 'local sysop'):
+def _audit(name: str, text: str):
+    """ one log line; who ran it from core.ui_port.actor (set by the dispatcher: 'MD1ADM (admin)' for a remote
+        admin), 'local sysop (admin)' outside a dispatched command - never an address, never a secret """
     from cfg.logger_config import logger
-    logger.info(f"UI audit: {actor} (admin) {name}: {text}")
+    from core.ui_port import actor
+    logger.info(f"UI audit: {actor.current() or 'local sysop (admin)'} {name}: {text}")
 
 
 def _check_call(call: str) -> str:
@@ -57,8 +44,8 @@ def _ftp_code_db(core, name: str):
 
 
 @command('userdb.ftp_code_make', role='admin', local_only=True, result=True, args={'call': str},
-         secret_result=True, with_client=True)     # the secret itself: from the net only with a granted reveal
-def _ftp_code_make(core, call, client=None):
+         secret_result=True)     # the secret itself: from the net only with a granted reveal
+def _ftp_code_make(core, call):
     """ a new secret for the base call (an old one is gone): {call, secret} with secret in Base32, shown once;
         the window makes the otpauth line from it """
     base = _check_call(call)
@@ -66,16 +53,16 @@ def _ftp_code_make(core, call, client=None):
     secret = _ftp_code_db(core, 'ftp_code_make')(base)
     if not secret:
         raise JobFailed('ftp_code_failed')
-    _audit('userdb.ftp_code_make', f'{base}: new FTP code secret', _actor(core, client))     # never the secret
+    _audit('userdb.ftp_code_make', f'{base}: new FTP code secret')     # never the secret
     return {'call': base, 'secret': ftp_auth.secret_text(bytes(secret))}
 
 
-@command('userdb.ftp_code_delete', role='admin', local_only=True, args={'call': str}, with_client=True)
-def _ftp_code_delete(core, call, client=None):
+@command('userdb.ftp_code_delete', role='admin', local_only=True, args={'call': str})
+def _ftp_code_delete(core, call):
     """ the secret of the base call goes: no code login for it any more """
     base = _check_call(call)
     _ftp_code_db(core, 'ftp_code_delete')(base)
-    _audit('userdb.ftp_code_delete', f'{base}: FTP code secret deleted', _actor(core, client))
+    _audit('userdb.ftp_code_delete', f'{base}: FTP code secret deleted')
 
 
 @query('userdb.ftp_code_state', role='admin', local_only=True, args={'call': str})     # no secret in it (NOT_SECRET)

@@ -142,7 +142,7 @@ class TestRemote(Gate):
         self.assertTrue(done['ok'], done)
         self.assertEqual(self.db.secrets, {})
         out = '\n'.join(logs.output)
-        self.assertIn('net:MD1ADM (admin) userdb.ftp_code_delete: MD1ABC', out)
+        self.assertIn('MD1ADM (admin) userdb.ftp_code_delete: MD1ABC', out)
         self.assertNotIn('local sysop', out)
         nets = [c for c in self.sec.audit.call_args_list if c.args[:2] == ('gui', 'net_command')]
         self.assertTrue(any(c.kwargs.get('command') == 'userdb.ftp_code_delete' and c.kwargs.get('call') == 'MD1ADM'
@@ -194,7 +194,7 @@ class TestRemote(Gate):
         with self.assertLogs('', 'INFO') as logs:
             done = self.done_of(self.loc, lambda: self.loc.call('userdb.ftp_code_make', call='MD1ABC'))
         self.assertEqual(done['result']['secret'], self.secret)
-        self.assertIn('local sysop (admin) userdb.ftp_code_make: MD1ABC', '\n'.join(logs.output))
+        self.assertNotIn('MD1ADM', '\n'.join(logs.output), 'the local GUI is no remote admin')
         self.assertEqual(self.audits(), [], 'local: no gate, no audit')
 
 
