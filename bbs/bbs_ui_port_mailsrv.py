@@ -1,7 +1,9 @@
 """
 S2 facade of the BBS mail servers (KOORDINATION>BBS-126, doc/protokolle/bbs_pop3.md 6.9, 6.15, 9; NNTP since R58,
 BBS-141, bbs_nntp.md 6.7, 9): the BBS settings tab "Mail-Server" and the console. Everything admin and local only
-(the area is local, PRP/web never write it).
+(the area is local, PRP/web never write it) - but the state: KOORDINATION>BBS-226 (Security 770, P176) lets the
+remote GUI read it, admin, read only, the address values masked as in netrep (core.netrep.ui_port.mask_addresses:
+bind '***' over the network, port, counts and text keys stay).
 
     query   bbs.mailsrv_cfg              the normalized config {'pop3': {...}, 'nntp': {...}} (cfg/mail_srv_cfg.py)
     query   bbs.mailsrv_state            {'pop3': {running, problem, bind, port, clients, logged_in, tls, ...},
@@ -59,9 +61,15 @@ def _mailsrv_cfg(core):
     return _cfg(core)
 
 
-@query('bbs.mailsrv_state', role='admin', local_only=True)
-def _mailsrv_state(core):
-    """ state of the mail servers; without a running BBS: not running, problem 'bbs_off' """
+@query('bbs.mailsrv_state', role='admin', local_only=False, with_client=True)
+def _mailsrv_state(core, client):
+    """ state of the mail servers; without a running BBS: not running, problem 'bbs_off'. A remote client
+    (or one the registry does not know: fail closed) gets the address values masked """
+    from core.netrep.ui_port import masked_for
+    return masked_for(core, client, _state(core))
+
+
+def _state(core):
     mgr = _mgr(core, need=False)
     if mgr is None:
         cfg = _cfg()

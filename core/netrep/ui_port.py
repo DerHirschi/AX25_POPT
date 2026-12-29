@@ -51,8 +51,13 @@ def _remote(core, client) -> bool:
     return rec is None or getattr(rec, 'origin', '') != 'local'
 
 
-def _out(core, client, value):
+def masked_for(core, client, value):
+    """ the answer for this client: address values masked unless it is a local client (also bbs.mailsrv_state,
+    KOORDINATION>BBS-226) """
     return mask_addresses(value) if _remote(core, client) else value
+
+
+_out = masked_for
 
 
 def _reader_state(core):

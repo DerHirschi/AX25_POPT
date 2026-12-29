@@ -105,7 +105,7 @@ INVENTORY = {
     'bbs.mailsrv_cfg': 'Q:admin:admin',
     'bbs.mailsrv_set_access': 'C:admin:admin+step_up_if',
     'bbs.mailsrv_set_pw': 'C:admin:admin+step_up_if',
-    'bbs.mailsrv_state': 'Q:admin:admin',
+    'bbs.mailsrv_state': 'Q:admin:net',
     'bbs.mailsrv_users': 'Q:admin:admin',
     'bbs.mid': 'Q:admin:admin',
     'bbs.mid_set': 'C:admin:admin',

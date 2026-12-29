@@ -44,7 +44,8 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
                'converse.user_store',                      # SECURITY>CORE-116: admin
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
-               'netrep.list', 'netrep.get'}                # SECURITY>BBS-105
+               'netrep.list', 'netrep.get',                # SECURITY>BBS-105
+               'bbs.mailsrv_state'}                        # KOORDINATION>BBS-226 (Security 770): admin, masked
 
 
 class Base(unittest.TestCase):
