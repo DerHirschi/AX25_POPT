@@ -450,6 +450,15 @@ if [ "$SERVICE" = A ]; then
         if [[ "$REPLY" =~ ^[JjYy]$ ]]; then
             sudo_run "$(t 'Copy the station data' 'Stationsdaten kopieren')" \
                 cp -R --no-preserve=mode,ownership,timestamps -T "$PROJECT_DIR/data" "$SYS_DIR/run/data"
+            # CORE>PLAN-HEADLESS-39: paths the user typed in are relative to the working directory, which is now run/
+            t "ℹ️ Paths you entered yourself without a leading / (own direwolf.conf, beacon text files such as data/bake.txt)" \
+              "ℹ️ Selbst eingetragene Pfade ohne führendes / (eigene direwolf.conf, Bakentexte wie data/bake.txt)"
+            t "   now count from $SYS_DIR/run, not from $PROJECT_DIR: copy those files there or enter absolute paths." \
+              "   gelten jetzt ab $SYS_DIR/run, nicht ab $PROJECT_DIR: diese Dateien dorthin kopieren oder absolute Pfade eintragen."
+            if [ -d "$PROJECT_DIR/ft_downloads" ]; then
+                t "   Received files (ft_downloads/) were not copied; the service keeps new ones in $SYS_DIR/run/ft_downloads." \
+                  "   Empfangene Dateien (ft_downloads/) wurden nicht kopiert; der Dienst legt neue unter $SYS_DIR/run/ft_downloads ab."
+            fi
         fi
     fi
     for d in help image sound; do

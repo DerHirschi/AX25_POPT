@@ -91,6 +91,12 @@ class TestDryRun(unittest.TestCase):
         self.assertIn('core, ai-dev', out)                      # only the two good values taken
         self.assertIn('requirements-core.txt', out)
 
+    def test_hint_relative_paths_on_copy(self):
+        script = _read(INSTALL)
+        copy = script.index('cp -R --no-preserve')
+        self.assertIn('direwolf.conf', script[copy:copy + 1200])
+        self.assertIn('ft_downloads', script[copy:copy + 1600])
+
     def test_no_sudo_without_terminal(self):
         script = _read(INSTALL)
         self.assertIn('POPT_SUDO', script)
