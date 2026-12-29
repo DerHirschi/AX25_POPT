@@ -177,27 +177,44 @@ class TestWithoutQueryAsync(_Base):
 
 
 class TestPollWithoutAsync(unittest.TestCase):
-    """ audit 122 B6: the fall-back way asks one waiting stats.cached per poll, not one per open request """
+    """ audit 122 B6: the fall-back way asks waiting stats.cached of one poll only within SYNC_BUDGET_S, not one per
+    open request. KOORDINATION R79 (Testwache P147 StatWindowTimes): one per poll made the first picture 270-540 ms
+    slower locally - fast answers all go in one poll again, a slow line stays at one per poll """
 
-    def test_one_wait_per_poll(self):
+    def hub(self, ask_s):
         from gui.plots.statistic import facade_hub as fh
         asked = []
+        wall = SimpleNamespace(t=50.0)
 
         class Ui:
             def query(self, name, **args):
                 asked.append(name)
+                wall.t += ask_s                 # the time one waiting ask takes
                 return {'value': None, 'pending': True}
         clock = SimpleNamespace(t=1000.0)
+        patcher = mock.patch.object(fh, '_wall', lambda: wall.t)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         hub = fh.FacadeHub(Ui(), clock=lambda: clock.t)
         for n in range(3):
             hub.cached('route_detail', f'p{n}', callback=lambda v: None, n=n)
         asked.clear()
+        return hub, asked, clock
+
+    def test_slow_line_one_wait_per_poll(self):
+        hub, asked, clock = self.hub(0.1)
         clock.t += 1.0
         hub.poll()
         self.assertEqual(asked, ['stats.cached'])
         clock.t += 1.0
         hub.poll()
         self.assertEqual(len(asked), 2)
+
+    def test_counter_check_fast_answers_in_one_poll(self):
+        hub, asked, clock = self.hub(0.001)
+        clock.t += 1.0
+        hub.poll()
+        self.assertEqual(asked, ['stats.cached'] * 3)       # before (one per poll): 1 - 200 ms more for a view
 
 
 class TestLoadDiag(unittest.TestCase):

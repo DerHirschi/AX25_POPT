@@ -36,7 +36,10 @@ POLL_S = 0.1            # open requests asked again at most this often (a cache 
 PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
 EVENT_FALLBACK_S = 1.0  # PRIO 98: once stats_ready came, open requests are asked again only this often without it
 PAGES_MAX = 64          # R77: a long list a net client gets in parts (stats.cached 'more'): at most this many parts
-SYNC_PER_POLL = 1       # GUI-2-112 / audit 122 B6: without query_async at most this many waiting stats.cached per poll
+SYNC_BUDGET_S = 0.05    # GUI-2-112 / audit 122 B6: without query_async waiting stats.cached in one poll only within
+                        # this time - the first always; a slow line (100 ms per ask) one per poll, a fast one
+                        # (local) all at once (KOORDINATION R79, Testwache P147: one per poll cost 270-540 ms)
+_wall = time.perf_counter   # the real time of the asks (not the hub's clock: a test clock stands still meanwhile)
 ASYNC_MAX = 16          # PRIO 98: stats.cached on their way at a time; the rest waits here, not in the Tk thread
                         # (the client allows MAX_OPEN_ASYNC['local'] = 32 for the whole window, a big view needs more)
 
@@ -279,6 +282,7 @@ class FacadeHub:
             return 0
         done = 0
         waited = 0
+        t_sync = _wall()
         self._next = now + (EVENT_FALLBACK_S if self._events else POLL_S)
         for key, entry in list(self._open.items()):
             # GUI-2-118 (user, remote GUI): an entry has a 6th field once its parts are fetched (_next_part, count
@@ -292,9 +296,9 @@ class FacadeHub:
                 continue
             if self._owner is not None and self._async_way():
                 continue                    # audit 122 B6: not sent now (gate full) - the next round, never waiting
-            if waited >= SYNC_PER_POLL:
-                break                       # audit 122 B6: without query_async one waiting ask per poll, not one per
-                                            # open request (the rest in the next rounds)
+            if waited and _wall() - t_sync >= SYNC_BUDGET_S:
+                break                       # audit 122 B6: without query_async the waiting asks of one poll within
+                                            # SYNC_BUDGET_S, not one per open request (the rest in the next rounds)
             waited += 1
             answer = self._ask('stats.cached', None, kind=kind, provider=provider, args=args)
             gave_up = now - since > PENDING_MAX_S
