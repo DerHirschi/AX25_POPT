@@ -389,7 +389,7 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
         # its answer comes as value or after the job, done gets the value in both cases
         job = core_query_async(owner, name, done, **args)
         return (job, '') if job else (0, f'{name}: not sent ({NO_CONNECTION} or too many open queries)')
-    slow = bool(getattr(QUERIES.get(name), 'slow', False))
+    slow = query_slow(client, name)
     if slow and not col.results_of(client):
         return 0, 'no result subscription'
     takt = getattr(col, 'slow_takt', None) if slow else None
@@ -710,6 +710,18 @@ def _query_keep(owner, client, name: str, args: dict, value):
             kept.pop(next(iter(kept)))
 
 
+def query_slow(client, name: str) -> bool:
+    """ KOORDINATION>GUI-2-124: name is a slow query (its plain answer would be the job id) - by the table of this
+    process, and for a name it does not know (the remote GUI loads no area module) by the login's list of the slow
+    ones (NetClient.slow_names) """
+    from core.ui_port.queries import QUERIES
+    q = QUERIES.get(name)
+    if q is not None:
+        return bool(getattr(q, 'slow', False))
+    names = getattr(client, 'slow_names', None)
+    return isinstance(names, frozenset) and name in names
+
+
 def core_query_why(owner, name: str, /, **args) -> tuple:
     """ core_query and why there is no answer: (value, '') or (None, reason) - NO_CONNECTION without a client,
     else the core's text (PRIO 108: a refused channel 'channel not readable' is not asked again each round) """
@@ -721,8 +733,7 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
     why = refused_before(client, name)
     if why:
         return None, why                # Audit 122 D: refused for the role / step-up before - not asked again
-    from core.ui_port.queries import QUERIES
-    if getattr(QUERIES.get(name), 'slow', False):
+    if query_slow(client, name):
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
                       f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
         return None, 'slow query'
@@ -734,8 +745,11 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
     from core.ui_port.queries import QueryTimeout
     try:
         if not _keeps(owner, client):
-            return transport(client.query, name, name, **args), ''
+            value = transport(client.query, name, name, **args)
+            return (None, 'slow query') if query_slow(client, name) else (value, '')
         value, plain = _plain(transport(client.query_marked, name, name, **args))
+        if query_slow(client, name):
+            return None, 'slow query'       # GUI-2-124: an older core answered with a job - learned, never the value
         if plain:               # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
             _query_keep(owner, client, name, args, value)
         return value, ''
@@ -757,9 +771,14 @@ def client_query_why(client, name: str, /, **args) -> tuple:
     why = refused_before(client, name)
     if why:
         return None, why
+    if query_slow(client, name):        # GUI-2-124: never the job id as the value
+        log_throttled(logger, logging.ERROR, ('ui_access_slow_client', name),
+                      f"GUI: query {name!r} is slow - asked with client_query_why, not sent (core_query_then)")
+        return None, 'slow query'
     from core.ui_port.commands import CommandRefused
     try:
-        return client.query(name, **args), ''
+        value = client.query(name, **args)
+        return (None, 'slow query') if query_slow(client, name) else (value, '')     # GUI-2-124: older core
     except CommandRefused as ex:
         remember_refusal(client, name, ex)
         return None, str(ex) or type(ex).__name__
