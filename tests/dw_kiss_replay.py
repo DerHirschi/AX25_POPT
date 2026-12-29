@@ -15,13 +15,13 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXCERPT = os.path.join(HERE, 'data', 'dw_kiss_replay', 'excerpt.jsonl')
-# the corpus itself never goes into the repo (KOORDINATION>DIREWOLF-47): POPT_FUNK_REPLAY_DIR (~ allowed), the
-# test hosts ws/ws2 (~/popt-ci/replay), a copy in the test copy (./_replay, in .gitignore) or the coordination's folder
+# the corpus itself never goes into the repo. Where it is (KOORDINATION>DIREWOLF-48, the same rule for every replay
+# test; to be replaced by DEV-Core's tests/replay/corpus.py once it is in the integration): POPT_FUNK_REPLAY_CI=1 -
+# ~/popt-ci/replay of the test hosts ws/ws2; without it the coordination's folder if there; else none (skip)
 CORPUS_NAME = os.path.join('cb_net_tcp24h', 'kiss_tcp.jsonl')
-CORPUS_DIRS = (os.environ.get('POPT_FUNK_REPLAY_DIR', ''),
-               '~/popt-ci/replay',
-               os.path.join(os.path.dirname(HERE), '_replay'),
-               '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/replay')
+CI_ENV = 'POPT_FUNK_REPLAY_CI'
+CI_DIR = '~/popt-ci/replay'
+LOCAL_DIR = '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/replay'
 
 # control bytes without P/F (AX.25 2.2, modulo 8); I and S frames get N(S)/N(R) below
 _U = {'UI': 0x03, 'SABM': 0x2F, 'SABME': 0x6F, 'UA': 0x63, 'DM': 0x0F, 'DISC': 0x43, 'FRMR': 0x87,
@@ -31,13 +31,18 @@ _CLS = {'upper': b'A', 'lower': b'a', 'digit': b'0', 'punct': b'.', 'space': b' 
         'hi': b'\xe4'}
 
 
+def corpus_dir():
+    """ the folder of the corpora by the rule above, or '' """
+    if os.environ.get(CI_ENV) == '1':
+        return os.path.expanduser(CI_DIR)
+    return LOCAL_DIR if os.path.isdir(LOCAL_DIR) else ''
+
+
 def corpus_path():
     """ the corpus file, or '' (the full test is skipped then) """
-    for folder in CORPUS_DIRS:
-        path = os.path.join(os.path.expanduser(folder), CORPUS_NAME) if folder else ''
-        if path and os.path.isfile(path):
-            return path
-    return ''
+    folder = corpus_dir()
+    path = os.path.join(folder, CORPUS_NAME) if folder else ''
+    return path if path and os.path.isfile(path) else ''
 
 
 def load(path):
