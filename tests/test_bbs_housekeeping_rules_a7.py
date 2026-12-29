@@ -211,3 +211,17 @@ class TestReturn(unittest.TestCase):
         for kw in (dict(typ='B'), dict(subject='Undelivered mail in MD9BBS'), dict(from_call='SYSOP'),
                    dict(header=b''), dict(from_call='')):
             self.assertIsNone(hk.return_mail(self.pn(**kw), 'MD2BBS', 'x', 'd'), kw)
+
+
+class TestCheckAll(unittest.TestCase):
+    """ the save path (bbs_cfg_check.check_all) refuses a bad bbs_hk_cfg """
+
+    def test_errors_in_check_all(self):
+        from bbs.bbs_cfg_check import check_all
+        from cfg.default_config import getNew_BBS_cfg
+        good = dict(getNew_BBS_cfg(), user='MD2BBS')
+        self.assertFalse([e for e in check_all(good, {})[0] if e[0].startswith('bbs_hk_cfg')])
+        bad = dict(good, bbs_hk_cfg={'hk_bl_days': -3})
+        self.assertIn(('bbs_hk_cfg.hk_bl_days', 'bbs_err_range', -3),
+                      [e for e in check_all(bad, {})[0]])
+        self.assertIn('bbs_hk_cfg', [e[0] for e in check_all(dict(good, bbs_hk_cfg=[]), {})[0]])

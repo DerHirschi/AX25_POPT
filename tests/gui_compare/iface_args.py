@@ -64,6 +64,7 @@ QUERY_ARGS = {
     'bbs.fwd_queue_page': {},
     'bbs.fwdneg_drafts': {},
     'bbs.fwdneg_status': {},
+    'bbs.hk_status': {},                    # A7 housekeeping: settings and last run numbers
     'bbs.import_state': {},
     'bbs.mailsrv_cfg': {},
     'bbs.mailsrv_state': {},

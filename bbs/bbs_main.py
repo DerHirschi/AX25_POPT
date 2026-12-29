@@ -1571,6 +1571,38 @@ class BBS:
             BBS_LOG.info(self._logTag + bbs_hk_step.result_line(report))
         return report
 
+    def housekeeping_status(self) -> dict:
+        """ A7 facade bbs.hk_status: the settings in force, the last run and its numbers (no DB access) """
+        from bbs import bbs_hk_step, bbs_housekeeping as hk
+        from cfg.constant import CFG_data_path
+        cfg = hk.merged(self._pms_cfg.get('bbs_hk_cfg', {}))
+        folder = bbs_hk_step.bbs_dir(CFG_data_path)
+        state = bbs_hk_step.load_state(folder) if folder else {}
+        keys = ('hk_on', 'hk_dry_run', 'hk_pn_read_days', 'hk_pn_unread_days', 'hk_pn_fwd_days', 'hk_bl_days',
+                'hk_trash_days', 'hk_archive', 'hk_archive_keep', 'hk_hold_hours', 'hk_noroute_return_days')
+        return dict(cfg={k: cfg[k] for k in keys}, rules=len(cfg['hk_rules']), last_run=state.get('last_run', ''),
+                    last_result=state.get('last_result') or {}, confirmed=state.get('confirmed_ts') or 0)
+
+    def housekeeping_confirm(self) -> bool:
+        """ A7 facade bbs.hk_confirm: ends the dry run once (the next runs delete for real). False: already over
+            or the save was refused """
+        from bbs import bbs_hk_step, bbs_housekeeping as hk
+        from cfg.constant import CFG_data_path
+        cfg = POPT_CFG.get_BBS_cfg()
+        hk_cfg = dict(cfg.get('bbs_hk_cfg') or {})
+        if not hk.merged(hk_cfg)['hk_dry_run']:
+            return False
+        hk_cfg['hk_dry_run'] = False
+        cfg['bbs_hk_cfg'] = hk_cfg
+        ok, _errors, _pending = self.apply_cfg(cfg)
+        if ok:
+            folder = bbs_hk_step.bbs_dir(CFG_data_path)
+            state = bbs_hk_step.load_state(folder) if folder else {}
+            state['confirmed_ts'] = time.time()
+            bbs_hk_step.save_state(folder, state)
+            BBS_LOG.info(self._logTag + 'BBS housekeeping: dry run ended by the sysop')
+        return bool(ok)
+
     def send_sysop_msg(self, topic: str , msg: str):
         log_tag = self._logTag + 'Send SYSOP MSG> '
         top     = f"*** {topic} ***"
