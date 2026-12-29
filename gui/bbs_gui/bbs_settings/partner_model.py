@@ -20,6 +20,7 @@ collect copies the config and changes only the fields of the editor: the routing
 schedule, the connect script and keys unknown to this version stay as they are. No password ever passes here:
 has_bbs_pw(call) only answers whether the user DB holds one.
 """
+import re
 import copy
 import ipaddress
 from datetime import datetime
@@ -449,13 +450,14 @@ def partner_from_draft(pms_cfg: dict, draft: dict) -> tuple:
 
 
 LOC_SRC_FWDNEG = 'FWDNEG'
+_LOC_RE = re.compile(r'^[A-R]{2}[0-9]{2}[A-X]{2}\Z')     # = bbs_fwdneg._LOC_RE (S2: gui/ imports no bbs module)
 
 
 def _loc_from_draft(entry: dict, draft: dict, known: bool):
     """ T4 (bbs_netx.md 3.11.4, SECURITY>BBS-117 SOLL 3): the partner's NEG LOC goes into 'loc' with source
         FWDNEG - only for a partner configured before, never over a locator the sysop set (source not FWDNEG) """
-    from bbs.bbs_fwdneg import loc_of
-    loc = loc_of(draft.get('loc'))
+    loc = str(draft.get('loc') or '').strip().upper()
+    loc = loc if _LOC_RE.match(loc) else ''
     if not loc or not known:
         return
     if entry.get('loc') and entry.get('loc_src', '') != LOC_SRC_FWDNEG:

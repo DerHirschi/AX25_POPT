@@ -324,6 +324,10 @@ class TestLocChain(unittest.TestCase):
         new, _err = pm.partner_from_draft(self.cfg(), self.draft(loc='10.0.0.1'))
         self.assertNotIn('loc', new['fwd_bbs_cfg'][P1])
 
+    def test_gui_copy_of_the_loc_rule_equals_fwdneg(self):
+        """ partner_model keeps its own copy (S2 guard: gui/ imports no bbs module at runtime) """
+        self.assertEqual(pm._LOC_RE.pattern, neg._LOC_RE.pattern)
+
     def test_own_offer_has_loc_and_netx(self):
         from bbs.bbs_main import BBS
         box = BBS.__new__(BBS)
