@@ -21,6 +21,12 @@ from gui_compare.windows import FRAME  # noqa: E402
 
 
 class TestClassify(unittest.TestCase):
+    def test_address_in_a_fixed_help_text_is_no_leak(self):
+        from gui_compare import masks
+        hint = next(t for t in masks.static_texts() if '192.0.2.0/24' in t)
+        self.assertEqual('', masks._address_verdict(['label', hint], ['label', hint]))
+        self.assertEqual('leak', masks._address_verdict(['label', 'ban 203.0.113.7'], ['label', 'ban 203.0.113.7']))
+
     """ counter-check of the comparer without Tk: an empty remote list is a difference, masked times are not """
 
     def test_empty_remote_side_differs(self):

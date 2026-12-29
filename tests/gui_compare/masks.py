@@ -55,6 +55,40 @@ def _addresses(value) -> list:
     return out
 
 
+_STATIC = []
+
+
+def static_texts() -> frozenset:
+    """ every text of the language tables (cfg/string_tab*.py): a fixed help text with an example address (RFC 5737,
+    'Example: 192.0.2.0/24 ...') is no data of the station - TESTWACHE 29.12. (R80 rules tab hint) """
+    if not _STATIC:
+        import glob
+        import importlib
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        got = set()
+
+        def walk(value):
+            if isinstance(value, str):
+                got.add(value)
+            elif isinstance(value, dict):
+                for v in value.values():
+                    walk(v)
+            elif isinstance(value, (list, tuple)):
+                for v in value:
+                    walk(v)
+        for path in sorted(glob.glob(os.path.join(root, 'cfg', 'string_tab*.py'))):
+            try:
+                mod = importlib.import_module('cfg.' + os.path.basename(path)[:-3])
+            except Exception:       # noqa: BLE001 - a table that does not import adds nothing
+                continue
+            for name, value in vars(mod).items():
+                if not name.startswith('__') and isinstance(value, (dict, list, tuple)):
+                    walk(value)
+        _STATIC.append(frozenset(got))
+    return _STATIC[0]
+
+
 def _address_verdict(local, remote) -> str:
     """ ADDRESS_WINDOWS: 'masked' / 'leak' / '' for one place (local and remote as [kind, value] or None) """
     lv = local[1] if local else None
@@ -62,6 +96,8 @@ def _address_verdict(local, remote) -> str:
     found = _addresses(lv)
     if not found:
         return ''
+    if lv == rv and isinstance(lv, str) and lv in static_texts():
+        return ''                       # the same fixed text of the language table on both sides
     if rv is None:
         return 'masked'
     if any(a in str(rv) for a in found):
