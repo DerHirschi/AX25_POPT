@@ -29,6 +29,10 @@ from ax25.reach_proof import ReachProof, is_proof_frame, path_ok
 from core.routing.config import normalize_reach_cfg
 from core.routing.constants import THENET
 
+R_OK = ''
+R_AXIP_C = 'axip: reachable only after its own transmission'
+PROBE_ANSWER_S = 120        # s: a UA this soon after our probe is its answer
+
 logger = logging.getLogger('PoPT')
 
 
@@ -39,6 +43,7 @@ class RoutingReach:
         self.proofs = ReachProof(lost_s=self.cfg['lost_min'] * 60, clock=clock)
         self.index = {}             # port thread: (call, port_id) -> peers checked (rx_l2)
         self._probed = {}           # (call, port_id) -> time of the last probe
+        self._probe_wait = {}       # (call, port_id) -> time of a probe whose UA is still open (kind 'probe')
 
     def configure(self, cfg):
         self.cfg = normalize_reach_cfg(cfg)
@@ -88,34 +93,61 @@ class RoutingReach:
         for port_id in port_ids:
             for peer in index.get((call, port_id), ()):
                 if path_ok(getattr(peer, 'digis', ()), conf.get('via_calls_str_c_bit')):
-                    kind = 'probe' if (call, port_id) in self._probed and str(conf.get('ctl_flag')) == 'UA' \
-                        else 'l2'
+                    kind = 'l2'
+                    if str(conf.get('ctl_flag')) == 'UA' and self._probe_wait.pop((call, port_id), None):
+                        kind = 'probe'      # the UA to our probe; a later UA (a link set up for traffic) is 'l2'
                     self.proofs.proof(call, port_id, kind)
                     hit = True
         return hit
 
     # ---- the state of the links ----------------------------------------------------------------------------------
-    def update(self, peers, log_change, connect=None) -> list:
-        """ worker (db.lock held), every 10 s: state of every checked link; returns the links whose effect changed """
+    def _state(self, peer, now, axip_lost=None) -> tuple:
+        """ (mode, ok, reason) of one link; PRIO 44 finding C of the AXIP port (answers only right after its own
+        transmission) takes a proof away: its answers come through only while its NAT window is open """
+        mode = self.mode_of(peer)
+        if mode == 'off':
+            return mode, True, R_OK
+        ok, reason = self.proofs.state(peer.call, peer.port_id, now)
+        if ok and axip_lost is not None and axip_lost(peer):
+            ok, reason = False, R_AXIP_C
+        return mode, ok, reason
+
+    @staticmethod
+    def _set(peer, mode, ok, reason) -> tuple:
+        old = (getattr(peer, 'reach_block', False), getattr(peer, 'reach_soft', False))
+        peer.reach_mode, peer.reach_ok, peer.reach_reason = mode, ok, reason
+        peer.reach_block = mode == 'strict' and not ok
+        peer.reach_soft = mode == 'soft' and not ok
+        return old
+
+    def prime(self, peers):
+        """ new links (load_config, a new auto link) get their state at once, without a log line: before, a
+        checked link counted as proven until the first 10 s round (Testnetz PRP-127, fail-closed B-0318) """
+        now = self._clock()
+        for peer in peers:
+            self._set(peer, *self._state(peer, now))
+
+    def update(self, peers, log_change, connect=None, axip_lost=None) -> list:
+        """ worker (db.lock held), every 10 s: state of every checked link; returns the links whose effect changed.
+        axip_lost(peer) -> bool: finding C of its AXIP address (engine._axip_lost) """
         now = self._clock()
         changed, index = [], {}
+        for key, since in list(self._probe_wait.items()):
+            if now - since > PROBE_ANSWER_S:
+                self._probe_wait.pop(key, None)
         for peer in peers:
-            mode = self.mode_of(peer)
+            mode, ok, reason = self._state(peer, now, axip_lost)
             key = (str(peer.call).upper(), int(peer.port_id))
-            if mode == 'off':
-                ok, reason = True, ''
-            else:
+            if mode != 'off':
                 index.setdefault(key, []).append(peer)
-                ok, reason = self.proofs.state(peer.call, peer.port_id, now)
-            old = (getattr(peer, 'reach_ok', True), getattr(peer, 'reach_block', False),
-                   getattr(peer, 'reach_soft', False))
-            peer.reach_mode, peer.reach_ok, peer.reach_reason = mode, ok, reason
-            peer.reach_block = mode == 'strict' and not ok
-            peer.reach_soft = mode == 'soft' and not ok
-            if old != (ok, peer.reach_block, peer.reach_soft):
-                if old[1:] != (peer.reach_block, peer.reach_soft):
-                    changed.append(peer)
-                self._log(peer, mode, ok, reason, log_change)
+            logged = getattr(peer, 'reach_logged', None)
+            old = self._set(peer, mode, ok, reason)
+            if old != (peer.reach_block, peer.reach_soft):
+                changed.append(peer)
+            if logged != (mode, ok, reason):
+                peer.reach_logged = (mode, ok, reason)
+                if logged is not None or not ok:
+                    self._log(peer, mode, ok, reason, log_change)
             if not ok and mode != 'off' and self.cfg['probe'] and connect is not None and not peer.auto:
                 self._probe(peer, key, now, connect)
         self.index = {key: tuple(value) for key, value in index.items()}
@@ -128,6 +160,7 @@ class RoutingReach:
         if getattr(peer, 'conn', None) is not None or not getattr(peer, 'enabled', True):
             return
         self._probed[key] = now
+        self._probe_wait[key] = now
         connect(peer)
 
     @staticmethod

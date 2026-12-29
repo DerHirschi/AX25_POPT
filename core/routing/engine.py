@@ -346,6 +346,7 @@ class RoutingEngine:
             for peer in self.db.peers:
                 if peer not in peers and peer.conn is not None:
                     self.links.disconnect(peer, 'link no longer in the config' if self.enabled else 'routing off')
+            self.reach.prime(peers)                 # P181: no checked link counts before its first 10 s round
             self.db.set_peers(peers)
             self._local_calls = frozenset(p.call for p in peers if p.internal)
             self._own_calls = frozenset(c for c in (norm_call(x) for x in (node_call, *self._local_calls)) if c)
@@ -665,6 +666,19 @@ class RoutingEngine:
             if getattr(in_peer, 'transit_self_only', False) and origin != in_peer.call:
                 return True     # from the network behind the neighbour
         return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
+
+    def _axip_lost(self, peer) -> bool:
+        """ P181 / PRIO 44: axip_watch finding C blocks the AXIP address of this link (port key
+        parm_axip_watch_block, off by default): it answers only right after its own transmission """
+        query = getattr(self.get_port(peer.port_id), 'axip_unreachable', None)
+        if not callable(query):
+            return False            # no AXIP port: there is no finding C
+        axip = getattr(peer, 'axip', ('', 0)) or ('', 0)
+        try:
+            return bool(query(ip=str(axip[0] or ''), call=str(peer.call)))
+        except Exception as e:
+            logger.warning(f'Routing: axip_watch query {peer.call} port {peer.port_id}: {e}')
+            return False            # one port's error must not stop the round; the proof itself still decides
 
     def get_port(self, port_id: int):
         try:
@@ -1111,7 +1125,8 @@ class RoutingEngine:
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
-            self._guarded('reach', self.reach.update, self.db.peers, self.db.log_change, self.links.connect_on_demand)
+            self._guarded('reach', self.reach.update, self.db.peers, self.db.log_change, self.links.connect_on_demand,
+                          self._axip_lost)
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
             self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)

@@ -162,6 +162,9 @@ class AutoRoute:
         peer.auto_since = time.time()
         peer.auto_down_since = time.time()
         self.apply_locks(peer)
+        reach = getattr(self.e, 'reach', None)
+        if reach is not None:
+            reach.prime((peer,))                # P181: a checked new link starts unproven (fail-closed)
         self.peers[key] = peer
         self.refused.pop(key, None)
         self.waiting.pop(key, None)

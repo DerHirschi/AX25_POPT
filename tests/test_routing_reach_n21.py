@@ -401,5 +401,112 @@ class TestRemoteChange(unittest.TestCase):
         self.assertEqual(self.widened(mode='strict', auto_mode='strict', lost_min=30), [])
 
 
+class TestTeil2(Base):
+    """ P181 Teil 2 (PRP-127 Testnetz): the start window, the probe kind, axip_watch finding C """
+    mode = 'strict'
+
+    def setUp(self):
+        super().setUp()
+        self.nbr.typ = self.other.typ = rsim.THENET     # N- links as configured (a NODES broadcast makes N into N-)
+
+    def test_prime_starts_unproven_without_a_log(self):
+        log = mock.Mock()
+        self.eng.db.log_change = log
+        self.eng.reach.prime(self.eng.db.peers)
+        self.assertFalse(self.nbr.reach_ok)
+        self.assertTrue(self.nbr.reach_block)
+        self.assertEqual(self.nbr.reach_reason, 'never heard')
+        log.assert_not_called()
+
+    def test_first_round_logs_once_and_returns_no_change(self):
+        log = mock.Mock()
+        self.eng.reach.prime(self.eng.db.peers)
+        changed = self.eng.reach.update(self.eng.db.peers, log)
+        self.assertEqual(changed, [])              # prime already took the effect
+        self.assertEqual(log.call_count, 2)        # one line per unproven link
+        self.eng.reach.update(self.eng.db.peers, log)
+        self.assertEqual(log.call_count, 2)
+
+    def test_proven_at_the_first_round_logs_nothing(self):
+        self.hear(self.nbr)
+        log = mock.Mock()
+        self.eng.reach.update(self.eng.db.peers, log)
+        self.assertTrue(self.nbr.reach_ok)
+        self.assertNotIn(NBR, ' '.join(str(c) for c in log.call_args_list))
+
+    def test_load_config_primes(self):
+        from core.routing import engine as E
+        cfg = C.getNew_routing_cfg() if hasattr(C, 'getNew_routing_cfg') else {}
+        cfg = dict(cfg, enabled=True, reach=dict(mode='strict'))
+        peers = list(self.eng.db.peers)
+        with mock.patch.object(E.local_link, 'node_routing_cfg', return_value=cfg), \
+                mock.patch.object(E, 'resolve_node_call', return_value=NODE), \
+                mock.patch.object(self.eng, '_find_virtual_ports', return_value={}), \
+                mock.patch.object(self.eng.links, 'build_peers', return_value=peers), \
+                mock.patch.object(self.eng.links, 'setup_static_routes'), \
+                mock.patch.object(self.eng, '_auto_recheck'):
+            self.eng.load_config()
+        self.assertTrue(self.nbr.reach_block)
+
+    def test_probe_kind_only_for_the_ua_to_the_probe(self):
+        self.eng.reach.configure(dict(mode='strict', probe=True))
+        self.eng.reach.update(self.eng.db.peers, self.eng.db.log_change, lambda peer: None)
+        ua = dict(from_call_str=NBR, to_call_str=NODE, ctl_flag='UA', via_calls_str_c_bit=[])
+        self.eng.heard_peer((0,), ua)
+        self.assertEqual({s['call']: s for s in self.eng.reach.proofs.snapshot()}[NBR]['kind'], 'probe')
+        self.clock.t += 300
+        self.eng.heard_peer((0,), ua)              # a later link set up for traffic
+        self.assertEqual({s['call']: s for s in self.eng.reach.proofs.snapshot()}[NBR]['kind'], 'l2')
+
+    def test_probe_ua_too_late_is_l2(self):
+        self.eng.reach.configure(dict(mode='strict', probe=True))
+        self.eng.reach.update(self.eng.db.peers, self.eng.db.log_change, lambda peer: None)
+        self.clock.t += 600
+        self.eng.reach.update(self.eng.db.peers, self.eng.db.log_change, lambda peer: None)
+        self.eng.heard_peer((0,), dict(from_call_str=NBR, to_call_str=NODE, ctl_flag='UA', via_calls_str_c_bit=[]))
+        self.assertEqual({s['call']: s for s in self.eng.reach.proofs.snapshot()}[NBR]['kind'], 'l2')
+
+    def test_axip_finding_c_takes_the_proof(self):
+        self.hear(self.nbr)
+        self.eng.reach.update(self.eng.db.peers, self.eng.db.log_change, None, lambda peer: peer is self.nbr)
+        self.assertFalse(self.nbr.reach_ok)
+        self.assertTrue(self.nbr.reach_block)
+        self.assertEqual(self.nbr.reach_reason, 'axip: reachable only after its own transmission')
+        self.eng.reach.update(self.eng.db.peers, self.eng.db.log_change, None, lambda peer: False)
+        self.assertTrue(self.nbr.reach_ok)        # finding over: the proof counts again
+
+    def test_axip_finding_c_ignored_when_off(self):
+        self.eng.reach.configure(dict(mode='off'))
+        self.eng.reach.update(self.eng.db.peers, self.eng.db.log_change, None, lambda peer: True)
+        self.assertTrue(self.nbr.reach_ok)
+
+    def test_engine_axip_query(self):
+        self.nbr.axip = ('192.0.2.7', 10093)
+        asked = []
+        port = SimpleNamespace(axip_unreachable=lambda ip='', call='': asked.append((ip, call)) or True)
+        with mock.patch.object(self.eng, 'get_port', return_value=port):
+            self.assertTrue(self.eng._axip_lost(self.nbr))
+        self.assertEqual(asked, [('192.0.2.7', NBR)])
+        with mock.patch.object(self.eng, 'get_port', return_value=SimpleNamespace()):
+            self.assertFalse(self.eng._axip_lost(self.nbr))       # no AXIP port
+
+        def broken(ip='', call=''):
+            raise RuntimeError('x')
+        with mock.patch.object(self.eng, 'get_port', return_value=SimpleNamespace(axip_unreachable=broken)):
+            self.assertFalse(self.eng._axip_lost(self.nbr))
+
+    def test_new_auto_link_primed(self):
+        eng = rsim.make_engine(NODE, 'NODA', [])
+        auto = C.getNew_auto_cfg()
+        auto.update(enabled=True, unknown=True, ports={0: 4})
+        eng.auto.configure(auto)
+        eng.reach.configure(dict(auto_mode='soft'))
+        nodes = dict(from_call_str='MD4NEW', payload=bake('NEW', [(FAR, 'FAR', 'MD4NEW', 150)]), via_calls_str=[])
+        peer = eng._auto_from_nodes(0, nodes)
+        self.assertIsNotNone(peer)
+        self.assertEqual(peer.reach_mode, 'soft')  # before any 10 s round
+        self.assertTrue(peer.reach_soft)
+
+
 if __name__ == '__main__':
     unittest.main()
