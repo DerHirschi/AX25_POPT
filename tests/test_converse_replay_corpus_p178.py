@@ -68,7 +68,9 @@ class Sink:
 class Replay:
     """ one engine, the circuits of one direction as its host links, interleaved by time """
 
-    def __init__(self, records: list, direction: str):
+    def __init__(self, records, direction: str):
+        """ records: a list, or a callable giving a fresh iterator (the corpus: read twice line by line, never
+        loaded whole - KOORDINATION>TESTWACHE-147) """
         self.clock = Clock()
         self.engine = ConverseEngine('md9rpl', clock=self.clock)
         self.log = LogCounter()
@@ -80,9 +82,11 @@ class Replay:
         self.closed_by_engine = 0
         self.circuits = self.mid = self.took_host = self.pings_all = 0
         self.seconds = 0.0
-        recs = [r for r in records if r.get('dir') == direction]
+        def recs():
+            source = records() if callable(records) else records
+            return (r for r in source if r.get('dir') == direction)
         last, first_host = {}, {}
-        for k, r in enumerate(recs):
+        for k, r in enumerate(recs()):
             last[circuit(r)] = k
             cmd = (r.get('frame') or {}).get('cmd', '')
             if cmd.startswith('host_'):
@@ -92,7 +96,7 @@ class Replay:
         logger.addHandler(self.log)
         t0 = time.monotonic()
         try:
-            self._run(recs, last)
+            self._run(recs(), last)
         finally:
             self.seconds = time.monotonic() - t0
             logger.removeHandler(self.log)
@@ -298,8 +302,8 @@ C72, C24 = _corpus('cb_net_72h'), _corpus('cb_net_tcp24h')
 class TestCorpus72h(Checks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        recs = list(corpus.iter_lines(C72, svc='converse_l4'))
-        cls.replays = {f'72h {d}': Replay(recs, d) for d in ('in', 'out')}
+        lines = lambda: iter(corpus.iter_lines(C72, svc='converse_l4'))    # noqa: E731
+        cls.replays = {f'72h {d}': Replay(lines, d) for d in ('in', 'out')}
 
     def test_corpus_is_converse(self):
         for rp in self.replays.values():
@@ -311,8 +315,8 @@ class TestCorpus72h(Checks, unittest.TestCase):
 class TestCorpus24h(Checks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        recs = list(corpus.iter_lines(C24, svc='converse_l4'))
-        cls.replays = {f'24h {d}': Replay(recs, d) for d in ('in', 'out')}
+        lines = lambda: iter(corpus.iter_lines(C24, svc='converse_l4'))    # noqa: E731
+        cls.replays = {f'24h {d}': Replay(lines, d) for d in ('in', 'out')}
 
 
 if __name__ == '__main__':
