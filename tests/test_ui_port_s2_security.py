@@ -220,7 +220,10 @@ class TestM4Origin(Base):
 
 
 class TestS1ErrorTexts(Base):
-    def test_net_command_failure_is_general(self):
+    """ S1 is off (user decision 29.12., KOORDINATION>CORE-205/206): a network client gets the error text as the
+    local user interface, only secret values in it '***' (leaks.error_text) """
+
+    def test_net_command_failure_as_local(self):
         # admin: below admin the net gets WRITE_DENIED for an empty channel before the lookup (R78 F5)
         net, loc = NetSession(self.core, 'admin'), LocalClient(self.core)
         got_net, got_loc = Rec(), Rec()
@@ -230,17 +233,44 @@ class TestS1ErrorTexts(Base):
             net.call('chan.set_rnr', ch_id=9, on=True)              # no connection on channel 9
             loc.call('chan.set_rnr', ch_id=9, on=True)
             tasker_round(self.core)
-        self.assertEqual(got_net.got[0][1]['error'], commands.NET_ERROR)
         self.assertIn('channel 9', got_loc.got[0][1]['error'])
+        self.assertEqual(got_net.got[0][1]['error'], got_loc.got[0][1]['error'])
         self.assertTrue(any('channel 9' in line for line in cm.output))     # the detail stays in the local log
 
-    def test_net_query_failure_is_general(self):
+    def test_error_text_masks_secret_values(self):
+        from core.ui_port import leaks
+        cases = (
+            (ValueError('password=Geheim1 is too short'), 'ValueError: password=*** is too short'),
+            (ValueError("bad pw: 'Geheim 2' for MD1ABC"), "ValueError: bad pw: *** for MD1ABC"),
+            (KeyError('api_key=abc123'), "KeyError: 'api_key=***'"),
+            (ValueError('db.password: "x y", host 192.0.2.7'), 'ValueError: db.password: ***, host 192.0.2.7'),
+            (ValueError('token "t0k3n" expired'), 'ValueError: token *** expired'),
+            (OSError('/home/sysop/x: no such file'), 'OSError: /home/sysop/x: no such file'),
+            (ValueError('max_buff=12 out of range'), 'ValueError: max_buff=12 out of range'),
+            (ValueError("{'pw': 'abc', 'call': 'MD1A'}"), "ValueError: {'pw': ***, 'call': 'MD1A'}"),
+            (ValueError('{"secret": "s3", "n": 1}'), 'ValueError: {"secret": ***, "n": 1}'),
+            (ValueError('passport 5 ok, spin=3'), 'ValueError: passport 5 ok, spin=3'),
+        )
+        for ex, want in cases:
+            with self.subTest(want):
+                self.assertEqual(leaks.error_text(ex), want)
+        self.assertEqual(len(leaks.error_text(ValueError('x' * 2000))), leaks.ERROR_TEXT_MAX)
+
+    def test_error_text_of_a_broken_str(self):
+        from core.ui_port import leaks
+
+        class Bad(Exception):
+            def __str__(self):
+                raise RuntimeError('no')
+        self.assertEqual(leaks.error_text(Bad()), 'Bad')
+
+    def test_net_query_failure_as_local(self):
         self.core.ui_tasker_thread = threading.current_thread()
         self.core.get_all_connections = mock.Mock(side_effect=OSError('/home/sysop/secret path'))
         net = NetSession(self.core, 'viewer')
         with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
             net.query('channel', ch_id=3)
-        self.assertEqual(str(cm.exception), queries.NET_ERROR)
+        self.assertEqual(str(cm.exception), 'OSError: /home/sysop/secret path')
         with self.assertRaises(OSError):
             LocalClient(self.core).query('channel', ch_id=3)        # the local sysop sees it
 

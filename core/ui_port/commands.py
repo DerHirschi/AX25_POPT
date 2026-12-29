@@ -68,7 +68,7 @@ NET_MAX_ITEMS = 1000
 NET_MAX_DEPTH = 8
 NET_MAX_BYTES = 65536
 
-NET_ERROR = 'the command failed (details in the log of the station)'
+NET_ERROR = 'the command failed (details in the log of the station)'   # S1, off since 29.12. (error_text)
 
 
 class CommandRefused(ValueError):
@@ -491,7 +491,9 @@ class _Unknown:
 
 
 def _net_guard(name, fnc):
-    """ S1: a network client learns that it failed, not why (paths, reprs, values stay in the local log) """
+    """ a network client learns why it failed, as the local user interface: 'Type: text' with secret values
+    '***' (leaks.error_text). S1 (only 'failed') is off by the user's decision 29.12. (KOORDINATION>CORE-205/206):
+    the remote admin manages the whole station; transport security is the user's (TLS, VPN, SSH tunnel) """
     def run():
         try:
             return fnc()        # a command with a result (command(result=True)) needs it (K1: was dropped)
@@ -500,7 +502,7 @@ def _net_guard(name, fnc):
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('ui_net_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
-            raise JobFailed(NET_ERROR) from None
+            raise JobFailed(leaks.error_text(ex)) from None
     return run
 
 

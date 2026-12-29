@@ -431,9 +431,9 @@ class TestCommands(Base):
         with broken, self.assertLogs('PoPT', 'ERROR'):
             tasker_round(self.core)
         direct = [f for k, f in self.got_bd.got if k == 'job_done'][-1]
-        self.assertEqual((done['ok'], done['error']), (False, commands.NET_ERROR))
+        # S1 off (user decision 29.12., KOORDINATION>CORE-205): the text as locally
+        self.assertEqual((done['ok'], done['error']), (False, 'OSError: channel 9: inner detail'))
         self.assertEqual((direct['ok'], direct['error']), (done['ok'], done['error']))
-        self.assertNotIn('9', done['error'])
 
 
 class TestCfgOverTheWire(Base):
@@ -632,7 +632,7 @@ class TestErrorsOverTheWire(Base):
             with self.assertLogs('PoPT', 'ERROR'):
                 r = outcome(lambda: rt_net.query('channel', ch_id=3))
             self.assertIs(type(r[1]), JobFailed)
-            self.assertEqual(str(r[1]), queries.NET_ERROR)
+            self.assertEqual(str(r[1]), "KeyError: '/secret/path'")     # S1 off: as locally (CORE-205)
             r = outcome(lambda: RoundTripClient(inner=LocalClient(self.core)).query('channel', ch_id=3))
         self.assertIs(type(r[1]), RuntimeError)                         # not a facade error: named, not the class
         self.assertIn('KeyError', str(r[1]))

@@ -11,6 +11,8 @@ S2 (Fern-GUI, security review S4/S5): no secret crosses the facade.
                                                     commands and queries, SECURITY>KOORDINATION-421), but a
                                                     bool or None under such a key stays: a state, no secret
                                                     (pw_set, with_secrets)
+    error_text(ex)                                  the error a network client gets: 'Type: text' as locally,
+                                                    the value of a secret key in it '***' (user decision 29.12.)
 
 The rule: no query and no snapshot below the role admin returns a password, token, host mask, AXIP/Telnet address,
 host name or a live link parameter. The test runs every registered query with sample data through find_secrets (window orders
@@ -112,6 +114,27 @@ def _scan_str(path, text, file_name=False):
 
 def _key_material(k, v) -> bool:
     return isinstance(k, str) and bool(KEY_MATERIAL.search(k)) and not (v is None or isinstance(v, bool))
+
+
+ERROR_TEXT_MAX = 500
+# 'password=geheim', "pw: 'x'", 'token "abc"', "{'pw': 'x'}": a secret key (maybe quoted), then = or : (or a space
+# and a quote), then its value
+_SECRET_PAIR = re.compile(r'(?i)(?<![\w])((?:[\w.\-]*[_\-.])?(?:pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key'
+                          r'|host_?mask|priv\w*_?key|cookie|session_?id)[\'"]?)(\s*[=:]\s*|\s+(?=[\'"]))'
+                          r'(\'[^\']*\'|"[^"]*"|[^\s,;)\]}\'"]+)')
+
+
+def error_text(ex) -> str:
+    """ KOORDINATION>CORE-205 (user decision 29.12., S1 off): the error of a query or command for a network client
+    as the local user interface shows it - 'Type: text' (the job runner's form) - with the value of every
+    'secret key = value' in it '***'; at most ERROR_TEXT_MAX characters. Addresses and paths stay: the remote
+    admin manages the station (transport security is the user's: TLS, VPN, SSH tunnel) """
+    try:
+        text = f'{type(ex).__name__}: {ex}'
+    except Exception:           # noqa: BLE001  a __str__ that raises: the type only
+        text = type(ex).__name__
+    text = _SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
+    return text if len(text) <= ERROR_TEXT_MAX else text[:ERROR_TEXT_MAX - 3] + '...'
 
 
 def redact(value):

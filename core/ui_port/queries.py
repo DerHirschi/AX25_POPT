@@ -71,7 +71,7 @@ class QueryTimeout(TimeoutError):
     """ the core tasker did not answer within JOB_WAIT_S (busy or stopped) """
 
 
-NET_ERROR = 'the query failed (details in the log of the station)'
+NET_ERROR = 'the query failed (details in the log of the station)'     # S1, off since 29.12. (error_text)
 
 
 class _Query(Command):
@@ -618,8 +618,8 @@ def _for(origin, value, gate=None):
 
 
 def _answer(origin, label, fnc, gate=None):
-    """ plain copy of the answer; for 'net' redacted (421; a granted reveal: gate.out) and a general error text
-    (S1) """
+    """ plain copy of the answer; for 'net' redacted (421; a granted reveal: gate.out); an error as locally
+    ('Type: text', secret values '***': leaks.error_text - S1 off by the user's decision, KOORDINATION>CORE-205) """
     if origin == 'local':
         return plain(fnc())
     try:
@@ -630,7 +630,7 @@ def _answer(origin, label, fnc, gate=None):
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
                       exc_info=True)
-        raise JobFailed(NET_ERROR) from None
+        raise JobFailed(leaks.error_text(ex)) from None
 
 
 # ---------------------------------------------------------------------------------------------- the queries
