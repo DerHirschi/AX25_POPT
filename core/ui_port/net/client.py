@@ -83,6 +83,7 @@ TUNE_EVERY_S = 10.0                             # PRIO 168: POST parts at most t
 TUNE_RATIO = 1.5                                # ... and only when the wish differs this much from the size now
 ASSEMBLE_AT_ONCE = 8                            # results put together at once (= the core's TRANSFERS_PER_LOGIN)
 PART_BUSY_WAITS_S = (0.5, 1.0, 2.0)             # SECURITY>WEB-91 SOLL 1: a part refused by the brake (429)
+GONE_AGAIN_NEVER = ('cfg.',)                    # WEB-151: names never asked again after a 410 (cfg.* reads)
 TRANSFER_GONE = 'transfer gone'                 # the core dropped a transfer before it was whole (410)
 RETRY_S_RANGE = (0.1, 5.0)                      # CORE>WEB-18: the core's retry_s of a 429, clamped
 PROGRESS_MIN_PARTS = 4                          # CORE>WEB-17: a load display from this many parts on
@@ -654,9 +655,17 @@ class NetClient(UiClient):
         if status != 200:
             raise self._refusal(answer, QueryRefused)
         if 'transfer' in answer:
-            # PLAN-PROTOKOLL>CORE-3 N1 (coordination 28.12.): a transfer gone (410) ends the query with that reason,
-            # never asked again by itself (no loop of large queries dropping each other)
-            answer = dict(answer, value=self._pull(gen, name, answer))
+            try:
+                value = self._pull(gen, name, answer)
+            except JobFailed as ex:
+                if not _gone_again(name, ex):
+                    raise
+                # WEB-151 (N1 narrowed): a reading query whose transfer is gone is asked ONCE again, then the error
+                status, answer = self._ctl_request(gen, 'query', {'name': name, 'args': args})
+                if status != 200:
+                    raise self._refusal(answer, QueryRefused)
+                value = self._pull(gen, name, answer) if 'transfer' in answer else answer.get('value')
+            answer = dict(answer, value=value)
         self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
             self._learn_slow(name)
@@ -783,10 +792,14 @@ class NetClient(UiClient):
         fetched (from PROGRESS_MIN_PARTS parts on), else None. Local only: nothing of it goes over the net """
         return self._progress.get(ticket)
 
-    def _pull_ticket(self, gen, ticket, name, answer):
+    def _pull_ticket(self, gen, ticket, name, answer, body=None):
+        """ body: the query to send once again after a 410 (WEB-151); None - it was sent again already """
         try:
             value = self._pull(gen, name, answer, key=ticket)
         except JobFailed as ex:
+            if body is not None and _gone_again(name, ex):
+                self._send_query(gen, ticket, name, body, again=True)
+                return
             self._tickets.answer(ticket, False, _error_text('JobFailed', str(ex)), None)
             return
         except Lost:
@@ -809,11 +822,16 @@ class NetClient(UiClient):
             delivered as if it had come with its result. A query that fails gets ok False; a command ran -
             ok stays, result_lost says why (PLAN-PROTOKOLL>CORE-2 M1) """
         out = {k: v for k, v in fields.items() if k != 'transfer'}
-        key = self._job_ticket.pop(fields.get('id'), None)
+        key, name, body = self._job_ticket.pop(fields.get('id'), None) or (None, '', None)
         try:
             out['result'] = self._assemble(gen, fields.get('transfer'), None, fields.get('secret') is True, key)
         except (assemble.Broken, Lost) as ex:
             why = str(ex) if isinstance(ex, assemble.Broken) else NO_CONNECTION
+            if key is not None and body is not None and is_query_job(fields.get('name')) and \
+                    _gone_again(name, ex):
+                # WEB-151: the slow query's result transfer is gone - the query once again, its ticket moves along
+                self._send_query(gen, key, name, body, again=True, old_job=fields.get('id'))
+                return
             log_throttled(logger, logging.WARNING, ('ui_net_transfer', 'job_done'), f'NetClient: job_done {why}')
             if is_query_job(fields.get('name')):
                 out.update(ok=False, error=why, result=None)
@@ -890,8 +908,11 @@ class NetClient(UiClient):
         self._sendq.put(lambda: self._send_query(gen, ticket, name, body, probe))
         return ticket
 
-    def _send_query(self, gen, ticket, name, body, probe: bool = False, attempt: int = 0):
-        """ probe: a name outside the login's list (P176) - a refusal of the core is kept as its answer """
+    def _send_query(self, gen, ticket, name, body, probe: bool = False, attempt: int = 0, again: bool = False,
+                    old_job=None):
+        """ probe: a name outside the login's list (P176) - a refusal of the core is kept as its answer;
+        old_job: the job id the ticket hangs on - a slow query asked again after its result transfer was gone
+        (WEB-151): the ticket moves to the new job (AsyncTickets.rebind_job), the old one hits no ticket any more """
         try:
             status, answer = self._ctl_request(gen, 'query', body)
         except Lost:
@@ -902,7 +923,7 @@ class NetClient(UiClient):
             # after its wait from a timer (the sender thread never sleeps), at most len(PART_BUSY_WAITS_S) times
             wait = _retry_s(answer, PART_BUSY_WAITS_S[attempt])
             threading.Timer(wait, lambda: self._sendq.put(
-                lambda: self._send_query(gen, ticket, name, body, probe, attempt + 1))).start()
+                lambda: self._send_query(gen, ticket, name, body, probe, attempt + 1, again, old_job))).start()
             return
         if status != 200:
             text = _error_text(answer.get('error') or 'QueryRefused', answer.get('msg'))
@@ -917,8 +938,8 @@ class NetClient(UiClient):
             self._tickets.answer(ticket, False, text, None)
             return
         if 'transfer' in answer:      # the parts in their own thread: the sender goes on with other requests
-            threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer), daemon=True,
-                             name='NetClient-parts').start()
+            threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer, None if again else body),
+                             daemon=True, name='NetClient-parts').start()
             return
         if 'value' in answer:
             if not answer.get('secret'):
@@ -934,8 +955,12 @@ class NetClient(UiClient):
             self._tickets.answer(ticket, False, 'QueryRefused: no job id', None)
             return
         with self._jd_lock:
-            self._tickets.bind_job(ticket, job_id)
-            self._job_ticket[job_id] = ticket       # its job_done may bring a transfer: the load display's key
+            if old_job is None:
+                self._tickets.bind_job(ticket, job_id)
+            elif not self._tickets.rebind_job(ticket, old_job, job_id):
+                self._tickets.answer(ticket, False, _error_text('JobFailed', f'{name}: {TRANSFER_GONE}'), None)
+                return
+            self._job_ticket[job_id] = (ticket, name, None if again else body)   # job_done transfer: display, 410
             while len(self._job_ticket) > RECENT_DONE_MAX:
                 self._job_ticket.pop(next(iter(self._job_ticket)))
             early = self._early(job_id)
@@ -1532,6 +1557,16 @@ class NetClient(UiClient):
                 job()
             except Exception:       # noqa: BLE001 - one request never stops the sender
                 log_throttled(logger, logging.ERROR, 'netclient_send', 'NetClient: a request failed', exc_info=True)
+
+
+def _gone_again(name, ex) -> bool:
+    """ WEB-151 (KOORDINATION, N1 narrowed): a reading query whose transfer is gone (410) may be asked once again -
+    never a command, never cfg.*; the caller asks only once per original request. Logged throttled """
+    if not str(ex).endswith(TRANSFER_GONE) or not isinstance(name, str) or name.startswith(GONE_AGAIN_NEVER):
+        return False
+    log_throttled(logger, logging.INFO, ('netclient_gone_again', name[:60]),
+                  f"NetClient: '{safe_text(name, 60)}' - its result was gone before it was whole, asked once again")
+    return True
 
 
 def _retry_s(answer, default: float) -> float:

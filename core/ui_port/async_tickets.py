@@ -106,6 +106,23 @@ class AsyncTickets:
                 t.job_id = job_id
                 self._by_job[job_id] = ticket
 
+    def rebind_job(self, ticket: int, old_id: int, new_id: int) -> bool:
+        """ WEB-151 (CORE>WEB-19): the ticket hanging on job old_id moves to job new_id (a slow query asked again
+        after its result transfer was gone); the old job hits no ticket any more. False and nothing changed when
+        the ticket does not hang on old_id or new_id is bound to another ticket (job ids start again after a core
+        restart, P151-6) """
+        with self._lock:
+            t = self._tickets.get(ticket)
+            if t is None or not old_id or not new_id or t.job_id != old_id or self._by_job.get(old_id) != ticket:
+                return False
+            other = self._by_job.get(new_id)
+            if other is not None and other != ticket:
+                return False
+            del self._by_job[old_id]
+            t.job_id = new_id
+            self._by_job[new_id] = ticket
+            return True
+
     def answer_job(self, job_id: int, ok: bool, error: str = '', value=None) -> bool:
         """ job_done of the stream: True if it belonged to an open ticket """
         with self._lock:

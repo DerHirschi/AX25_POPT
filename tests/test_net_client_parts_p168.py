@@ -8,7 +8,7 @@ part size per login.
   * A transfer is put together with ITS part size (meta.part_bytes), else the login's (older core).
   * A part refused by the brake (429): waited 0.5 / 1 / 2 s and asked again, never a tight loop; the GUI thread
     never sleeps for it (SOLL 1).
-  * A transfer gone before it was whole (410): the error with its reason, never asked again (N1 stays).
+  * A transfer gone before it was whole (410): a reading query is asked once again, then the error (WEB-151).
   * progress(ticket): (n, of) while a large result of a query_async is fetched, from 4 parts on; local only.
 The core is a stand-in with exactly the agreed behaviour (the core part is DEV-Core's step 1); its parts come from
 the real TransferStore. A counter check against the real listener: POST parts of an older core. Example address
@@ -208,15 +208,51 @@ class TestTransfers(unittest.TestCase):
             c.query('big')                              # the main thread: broken at once
         self.assertLess(time.monotonic() - t0, 0.4)
 
-    def test_gone_is_the_error_not_asked_again(self):
-        """ PLAN-PROTOKOLL>CORE-3 N1 stays: a 410 ends the query with its reason, one query only """
+    def test_gone_asked_once_again(self):
+        """ WEB-151 (N1 narrowed): a reading query whose transfer is gone is asked once again """
         core = Core()
         core.gone_once = 1
+        c = client(core)
+        self.assertEqual(len(c.query('big')['rows']), 3000)
+        self.assertEqual(core.asked.count('query'), 2)
+
+    def test_gone_twice_is_the_error(self):
+        core = Core()
+        core.gone_once = 2
         c = client(core)
         with self.assertRaises(JobFailed) as cm:
             c.query('big')
         self.assertIn('transfer gone', str(cm.exception))
-        self.assertEqual(core.asked.count('query'), 1)
+        self.assertEqual(core.asked.count('query'), 2)                 # once again, never a loop
+
+    def test_gone_again_only_for_reading_queries(self):
+        gone = nc.assemble.Broken(nc.TRANSFER_GONE)
+        self.assertTrue(nc._gone_again('qso.read', gone))
+        self.assertFalse(nc._gone_again('cfg.read', gone))             # cfg.* never (local only anyway, S6)
+        self.assertFalse(nc._gone_again('qso.read', nc.assemble.Broken('broken: too many requests')))
+        self.assertFalse(nc._gone_again(None, gone))
+
+    def test_gone_async_asked_once_again(self):
+        core = Core(part_kib=16)
+        core.gone_once = 1
+        TestProgress.ask_async(self, core)
+        self.assertEqual(core.asked.count('query'), 2)
+
+    def test_gone_async_twice_is_the_error(self):
+        core = Core(part_kib=16)
+        core.gone_once = 2
+        c = client(core)
+        c.query_names = frozenset({'big'})
+        got = []
+        c.query_async('big', {}, lambda ok, error, value: got.append((ok, error)))
+        end = time.monotonic() + 20
+        while not got and time.monotonic() < end:
+            c.poll()
+            time.sleep(0.005)
+        self.assertEqual(len(got), 1)
+        self.assertFalse(got[0][0])
+        self.assertIn('transfer gone', got[0][1])
+        self.assertEqual(core.asked.count('query'), 2)
 
     def test_eight_at_once(self):
         c = client(Core())

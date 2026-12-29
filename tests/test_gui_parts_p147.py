@@ -346,9 +346,9 @@ class TestOverTheLine(unittest.TestCase):
         self.assertEqual((status, answer.get('n')), (200, 1))
         self.assertTrue(settled())
 
-    def test_gone_is_never_asked_again(self):
-        """ PLAN-PROTOKOLL>CORE-3 N1: a 410 on a part ends the call with 'transfer gone' - one query, no new
-        request by itself (with S1 a loop of three large queries dropping each other) """
+    def test_gone_is_asked_once_again_only(self):
+        """ PLAN-PROTOKOLL>CORE-3 N1, narrowed by WEB-151: a 410 on a part - a reading query is asked once again,
+        a second 410 ends the call with 'transfer gone' (never a loop of large queries dropping each other) """
         c = self.client()
         calls = []
         queries.query('zzgui.counted', role='operator', local_only=False, args={'n': (int, 0)})(
@@ -358,8 +358,36 @@ class TestOverTheLine(unittest.TestCase):
             with self.assertRaises(JobFailed) as cm:
                 c.query('zzgui.counted', n=300 * KIB)
         self.assertIn('transfer gone', str(cm.exception))
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2)
         self.assertEqual(c.state, 'connected')
+
+    def test_slow_query_gone_asked_once_again(self):
+        """ WEB-151: the job_done result transfer of a slow query is gone - the query once again (its ticket moves
+        to the new job, AsyncTickets.rebind_job), the second result arrives; a second 410: the error """
+        for gone_times, whole in ((1, True), (2, False)):
+            with self.subTest(gone_times=gone_times):
+                c = self.client()
+                calls = []
+                orig = QUERIES['zzgui.slow'].fnc
+                QUERIES['zzgui.slow'].fnc = lambda core, n: calls.append(n) or orig(core, n)
+                self.addCleanup(setattr, QUERIES['zzgui.slow'], 'fnc', orig)
+                real, left = self.api.transfers.part, [gone_times]
+
+                def part(*a, **kw):
+                    if left[0]:
+                        left[0] -= 1
+                        raise Gone('transfer gone')
+                    return real(*a, **kw)
+                with mock.patch.object(self.api.transfers, 'part', side_effect=part):
+                    ok, error, result = self.wait_done(c, 'slow', lambda done: c.query_async(
+                        'zzgui.slow', {'n': 200000}, done))
+                self.assertEqual(ok, whole, error)
+                if whole:
+                    self.assertEqual(len(result['rows']), 200000)
+                else:
+                    self.assertIn('transfer gone', error)
+                self.assertEqual(len(calls), 2)                     # once again, never a loop
+                QUERIES['zzgui.slow'].fnc = orig
 
     def test_parts_of_an_ended_login_are_gone(self):
         c = self.client()
