@@ -30,6 +30,8 @@ HINT_DAYS = 30
 HINTS_PER_CALL = 4
 HINTS_MAX = 5000
 HINT_FILE = 'UserDB_wp_hints.json'
+HINT_FILE_MAX = 1024 * 1024         # KANN 2: a bigger file is not read (the hints start anew)
+B_NEW_MAX = 200                     # KANN 3: entries a run of rank B may make new (a bulletin of 1000 calls)
 WP_KEYS = ('home_bbs', 'name', 'qth', 'zip')
 _ZIP = re.compile(r'^[A-Za-z0-9-]{1,10}$')
 _HADDR = re.compile(r'^[A-Z0-9]{1,6}(\.[A-Z0-9#]{1,8}){0,6}$')
@@ -165,12 +167,14 @@ def _apply(db, rows, rank, partner, now, out):
         logger.warning("User-DB WP: own calls not known - nothing taken (rule 0)")
         return out
     hints = _Hints()
+    from UserDB.sync.uds1 import valid_call
+    made = 0
     for row in rows:
         if not isinstance(row, dict):
             out['skipped'] += 1
             continue
         call = _base(row.get('call'))
-        if not call or not udb_meta.FIELDS:
+        if not call or not valid_call(call):          # SOLL A: checked before update(create=True) makes it
             out['skipped'] += 1
             continue
         if call in own:
@@ -188,8 +192,16 @@ def _apply(db, rows, rank, partner, now, out):
         if zip_ and zip_ != '?' and _ZIP.match(zip_):
             changes['zip'] = zip_
         taken = 0
+        new = db.get_entry(call, add_new=False) is None
+        if new and rank == 'B' and made >= B_NEW_MAX:
+            out['skipped'] += 1
+            continue
+        # origin = the partner it came through: the echo mark of the sync (export_delta skip_origin) - so the
+        # value is never sent on as an own one. It is no origin of the home BBS rule: B never reaches _home
         if changes:
-            taken += len(db.update(call, changes, rank, ts=ts, origin=partner, create=True))
+            got = db.update(call, changes, rank, ts=ts, origin=partner, create=True)
+            taken += len(got)
+            made += bool(new and got)
         haddr = str(row.get('haddr') or '').strip().upper()
         if rank == 'W' and haddr and _HADDR.match(haddr):
             taken += _home(db, call, haddr, partner, ts, now, hints, out, udb_meta)
@@ -228,6 +240,9 @@ class _Hints:
 
     def _load(self) -> dict:
         try:
+            if os.path.getsize(self.path) > HINT_FILE_MAX:
+                logger.warning(f"User-DB WP: {HINT_FILE} too big, hints start anew")
+                return {}
             with open(self.path, encoding='utf-8') as f:
                 raw = json.load(f)
         except (OSError, ValueError):
@@ -240,7 +255,9 @@ class _Hints:
                     and isinstance(i[2], (int, float))]
             if good:
                 out[str(call)[:9]] = good[-HINTS_PER_CALL:]
-        return out
+        self.data = out
+        self._bound()
+        return self.data
 
     def confirmed(self, call, home, partner, now) -> bool:
         """ notes (home, partner); True when another partner (base call) said the same home within 30 days """

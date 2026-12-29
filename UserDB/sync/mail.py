@@ -29,6 +29,7 @@ def _base(call) -> str:
 RAW_MAX = 4096                  # raw part: Base64 + line ends stay under DEV-BBS's 5632 bytes (NETX PART_MAX 6 KiB)
 PARTS_MAX = 8                   # per run (DEV-BBS PARTS_MAX)
 LINE = 64
+FUTURE_MAX_S = 86400
 E_NOT_PARTNER = 'uds_not_partner'
 E_FORMAT = 'uds_mail_format'
 E_SIGNATURE = 'uds_signature'
@@ -109,6 +110,8 @@ def take_part(hub, partner: str, data, signed=None, seq=None, meta=None):
         return E_SIGNATURE if ex.reason == 'signature' else E_FORMAT
     if msg.kind != 'DATA' or _base(msg.sender) != _base(partner):
         return E_FORMAT
+    if int(msg.base_ts) > int(hub._clock()) + FUTURE_MAX_S:
+        return E_FORMAT             # KANN 1: a wrong clock would lock the partner out (mail_fresh) until then
     valid = bool(msg.signed and key is not None and signed is not False)
     marks = set((meta or {}).get('marks') or ()) if isinstance(meta, dict) else set()
     if 'suspicious' in marks:

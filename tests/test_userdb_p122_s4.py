@@ -183,6 +183,43 @@ class WpApply(_Db):
         self.assertEqual(len(e.QTH), 30)
         self.assertNotIn('\x1b', e.QTH)
 
+    def test_bad_call_makes_no_entry(self):
+        """ SECURITY>USERDB-62 SOLL A """
+        got = self.apply([self.row(call='MD$X!', name='X'), self.row(call='ABCDEFGHI', name='X')])
+        self.assertEqual((got['taken'], got['skipped']), (0, 2))
+        self.assertIsNone(self.ent('ABCDEF'))
+
+    def test_b_origin_is_the_echo_mark_never_a_home_origin(self):
+        """ SOLL B: B carries the partner as origin (never sent back to it, never as our own value) and never
+            counts for the two-partner rule """
+        self.apply([self.row(name='Bert', haddr='MD5BBS.#NRW.DEU.EU')], rank='B', partner='MD3PAR')
+        self.assertEqual(self.a.db.get_meta('MD4AAA')['name']['origin'], 'MD3PAR')
+        self.apply([self.row(haddr='MD5BBS.#NRW.DEU.EU')], partner='MD3TWO')
+        self.apply([self.row(haddr='MD6NEW.#BAY.DEU.EU')], partner='MD3TWO')
+        self.apply([self.row(haddr='MD6NEW.#BAY.DEU.EU')], rank='B', partner='MD3PAR')
+        self.assertEqual(self.ent('MD4AAA').PRmail, 'MD5BBS.#NRW.DEU.EU', 'B confirms nothing')
+        records, _m, _r = merge.export_delta(self.a.db, 0, skip_origin='MD3PAR', own_calls=[OWN])
+        self.assertFalse([f for r in records for f in r.fields if f.key == 'name'], 'no echo to MD3PAR')
+
+    def test_b_new_entries_bounded(self):
+        """ KANN 3 """
+        with mock.patch.object(wp, 'B_NEW_MAX', 3):
+            got = self.apply([self.row(call=f'MD4B{i:02d}', name='N') for i in range(5)], rank='B')
+            self.assertEqual((got['taken'], got['skipped']), (3, 2))
+            got = self.apply([self.row(call='MD4B00', qth='Q')], rank='B')
+        self.assertEqual(got['taken'], 1, 'a known entry still takes its fields')
+
+    def test_hints_file_bounded_on_load(self):
+        """ KANN 2 """
+        path = os.path.join(self.tmp, 'h3.json')
+        import json
+        with open(path, 'w') as f:
+            json.dump({f'MD7{i:03d}': [['MD6NEW', 'MD3PAR', NOW + i]] for i in range(30)}, f)
+        with mock.patch.object(wp, 'HINTS_MAX', 10):
+            self.assertLessEqual(sum(len(v) for v in self.Hints(path).data.values()), 10)
+        with mock.patch.object(wp, 'HINT_FILE_MAX', 10), self.assertLogs('', 'WARNING'):
+            self.assertEqual(self.Hints(path).data, {})
+
     def test_never_raises(self):
         with mock.patch.object(self.a.db, 'update', side_effect=RuntimeError('x')), self.assertLogs('', 'ERROR'):
             got = self.apply([self.row(name='X')])
@@ -272,6 +309,14 @@ class Mail(_Db):
         self.clock.t -= 3600
         old = self.part()
         self.assertEqual(self.take(old), mail.E_REPLAY, 'an older run')
+
+    def test_far_future_part_refused(self):
+        """ KANN 1 """
+        self.pair(key=KEY)
+        self.clock.t += 3 * 86400
+        data = self.part()
+        self.clock.t -= 3 * 86400
+        self.assertEqual(self.take(data), mail.E_FORMAT)
 
     def test_nothing_written_without_sysop(self):
         self.pair(key=KEY)
