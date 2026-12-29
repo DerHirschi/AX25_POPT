@@ -53,3 +53,19 @@ auth.log.
 Mot de passe : le mot de passe PRP de l'autre station devrait avoir au
 moins 10 caractères. Plus court ou de longueur inconnue, la console
 s'ouvre quand même, avec un avertissement dans la fenêtre et le journal.
+@sub HANDSHAKE
+Le handshake PRP indique à la station distante que PoPT tourne ici
+(identifiant et états). PoPT ne l'envoie de lui-même que sur un indicatif
+sysop, et seulement si « Envoyer le handshake PRP (stations sysop
+uniquement) » est activé (Paramètres > PRP, désactivé par défaut) ou si
+l'entrée de la station distante dans la base utilisateurs le demande
+(onglet « Options PRP », oui/non/global ; l'entrée prime sur global).
+Node, BBS, converse, MCAST et stations sans CLI n'en envoient jamais
+d'elles-mêmes, même avec « oui » dans la base utilisateurs. Jamais sur une
+connexion de forward ni sur une connexion traversante.
+À la main, cela marche toujours : admin PRP, « Start handshake ».
+Un handshake entrant reçoit une réponse si l'accès distant est autorisé et
+que la station n'est pas bloquée ; sinon il est refusé.
+La règle par type de station est fixe, il n'y a pas de réglage par type.
+Depuis PRIO 171, node et BBS n'envoient plus de handshake d'eux-mêmes ;
+les réglages enregistrés restent inchangés.

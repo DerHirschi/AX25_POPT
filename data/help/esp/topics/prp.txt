@@ -51,3 +51,19 @@ Se levanta solo aquí: "Levantar bloqueos" (o esperando el tiempo).
 Contraseña: la contraseña PRP de la otra estación debería tener al menos
 10 caracteres. Si es más corta o la longitud es desconocida, la consola se
 abre igual, con un aviso en la ventana y en el registro.
+@sub HANDSHAKE
+El handshake PRP le dice a la otra estación que aquí funciona PoPT
+(identificación y estados). Por sí mismo PoPT solo lo envía en un
+indicativo de sysop, y solo si "Enviar handshake PRP (solo estaciones de
+sysop)" está activado (Ajustes > PRP, desactivado de fábrica) o si la
+entrada de la otra estación en la base de usuarios lo pide (pestaña
+"Opciones PRP", sí/no/global; la entrada tiene prioridad).
+Node, BBS, converse, MCAST y estaciones sin CLI nunca lo envían por sí
+mismas, ni siquiera con "sí" en la base de usuarios. Nunca en una conexión
+de forward ni en una conexión encaminada.
+A mano funciona siempre: administración PRP, "Start handshake".
+Un handshake entrante se responde si el acceso remoto está permitido y la
+estación no está bloqueada; si no, se rechaza.
+La regla por tipo de estación es fija, no hay ajuste por tipo. Desde PRIO
+171, node y BBS ya no envían un handshake propio; los ajustes guardados
+quedan como están.

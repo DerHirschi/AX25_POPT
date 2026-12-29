@@ -48,3 +48,19 @@ tylko tutaj: "Znieś blokady" (albo odczekać).
 Hasło: hasło PRP stacji przeciwnej powinno mieć co najmniej 10 znaków.
 Jeśli jest krótsze lub długość nieznana, konsola i tak się otwiera,
 z ostrzeżeniem w oknie i w logu.
+@sub HANDSHAKE
+Handshake PRP mówi stacji po drugiej stronie, że działa tu PoPT
+(identyfikator i stany). Sam z siebie PoPT wysyła go tylko na znaku
+sysopa i tylko wtedy, gdy włączone jest „Wyślij handshake PRP (tylko
+stacje sysopa)” (Ustawienia > PRP, domyślnie wyłączone) albo wpis tej
+stacji w bazie użytkowników tego wymaga (karta „Opcje PRP”,
+tak/nie/globalnie; wpis ma pierwszeństwo).
+Node, BBS, converse, MCAST i stacje bez CLI nigdy nie wysyłają go same,
+nawet z „tak” w bazie użytkowników. Nigdy na połączeniu forward ani na
+połączeniu przełączonym dalej.
+Ręcznie działa zawsze: administracja PRP, „Start handshake”.
+Na przychodzący handshake jest odpowiedź, jeśli dostęp zdalny jest
+dozwolony i stacja nie jest zablokowana; w przeciwnym razie odmowa.
+Reguła według typu stacji jest stała, nie ma ustawienia dla typu. Od
+PRIO 171 node i BBS nie wysyłają własnego handshake; zapisane ustawienia
+pozostają bez zmian.

@@ -47,3 +47,18 @@ only here: "Lift blocks" (or wait for the time to run out).
 Password: the PRP password of the other station should have at least 10
 characters. If it is shorter or its length unknown, the console still
 opens, with a warning in the window and in the log.
+@sub HANDSHAKE
+The PRP handshake tells the other station that PoPT runs here (ident and
+states). PoPT sends it on its own only on a sysop call, and only if "Send
+PRP handshake (sysop stations only)" is on (Settings > PRP, off by
+default) or the other station's user DB entry asks for it (tab "PRP
+Options", yes/no/global; the entry wins over global).
+Node, BBS, converse, MCAST and stations without CLI never send one on
+their own, not even with "yes" in the user DB. Never on a forward
+connection or a linked-through connection.
+By hand it always works: PRP admin, "Start handshake".
+An incoming handshake is answered if remote access is allowed at all and
+the station is not blocked; otherwise it is refused.
+The rule by station type is fixed, there is no setting per type. Since
+PRIO 171 node and BBS no longer send a handshake of their own; the saved
+settings stay as they are.

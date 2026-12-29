@@ -52,3 +52,19 @@ Opheffen alleen hier: "Blokkades opheffen" (of de tijd afwachten).
 Wachtwoord: het PRP-wachtwoord van het tegenstation hoort minstens 10
 tekens te hebben. Is het korter of de lengte onbekend, dan opent de
 console toch, met een waarschuwing in het venster en in het log.
+@sub HANDSHAKE
+De PRP-handshake vertelt het tegenstation dat hier PoPT draait (kenmerk en
+toestanden). Uit zichzelf stuurt PoPT hem alleen op een sysop-call, en
+alleen als "PRP-handshake verzenden (alleen sysop-stations)" aan staat
+(Instellingen > PRP, standaard uit) of de gebruikers-DB van het
+tegenstation erom vraagt (tab "PRP-opties", ja/nee/globaal; de invoer gaat
+voor globaal).
+Node, BBS, converse, MCAST en stations zonder CLI sturen er nooit zelf
+een, ook niet met "ja" in de gebruikers-DB. Nooit op een
+forward-verbinding of een doorgeschakelde verbinding.
+Met de hand werkt het altijd: PRP-beheer, "Start handshake".
+Een inkomende handshake wordt beantwoord als toegang op afstand is
+toegestaan en het station niet geblokkeerd is; anders volgt een weigering.
+De regel per stationstype ligt vast, er is geen instelling per type. Sinds
+PRIO 171 sturen node en BBS geen eigen handshake meer; de opgeslagen
+instellingen blijven zoals ze zijn.

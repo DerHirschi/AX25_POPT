@@ -47,3 +47,17 @@ Zrušit jen zde: "Zrušit blokace" (nebo počkat, až čas uplyne).
 (pak přijde varování). Jen na požádání, může se zapsat do auth.log.
 Heslo: PRP heslo protistanice by mělo mít alespoň 10 znaků. Je-li kratší
 nebo délka neznámá, konzole se přesto otevře, s varováním v okně a v logu.
+@sub HANDSHAKE
+PRP handshake sdělí protistanici, že zde běží PoPT (identifikace a stavy).
+Sám od sebe ho PoPT posílá jen na značce sysopa, a jen když je zapnuto
+„Odeslat PRP handshake (jen stanice sysopa)“ (Nastavení > PRP, výchozí
+vypnuto) nebo když to žádá záznam protistanice v databázi uživatelů
+(záložka „Možnosti PRP“, ano/ne/globálně; záznam má přednost).
+Node, BBS, converse, MCAST a stanice bez CLI ho samy nikdy neposílají, ani
+s „ano“ v databázi uživatelů. Nikdy na forwardovém ani průchozím spojení.
+Ručně to jde vždy: správa PRP, „Start handshake“.
+Na příchozí handshake se odpoví, pokud je vzdálený přístup povolen a
+stanice není blokována; jinak je odmítnut.
+Pravidlo podle typu stanice je pevné, nastavení pro typ neexistuje. Od
+PRIO 171 node a BBS vlastní handshake neposílají; uložená nastavení se
+nemění.
