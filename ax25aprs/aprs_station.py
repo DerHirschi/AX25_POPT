@@ -47,6 +47,8 @@ AIS_CFG_NOTICE_SEC = 3600.0     # L20: the same APRS-IS settings problem at most
 
 OLD_THREAD_JOIN_S = 2.0       # R69: the watchdog waits this long for the old APRS-IS thread to end
 
+AIS_BACKOFF_MAX_S = 960     # longest wait between two APRS-IS reconnects (60, 120, 240, 480, 960 s)
+
 class APRSmain(object):
     def __init__(self, port_handler):
         logger.info("APRS-Main: Init")
@@ -116,6 +118,7 @@ class APRSmain(object):
         self._parm_non_prio_task_timer  = 1
         """ Watchdog """
         self._parm_watchdog = 60  # Sec.
+        self._ais_retries   = 0   # reconnects without a line from the server since (B1 backoff)
         self._watchdog_last = time.monotonic() + self._parm_watchdog
         """ AIS """
         self.ais_rx_buff = deque([] * APRS_MAX_BUFFER, maxlen=APRS_MAX_BUFFER)
@@ -302,7 +305,12 @@ class APRSmain(object):
         return True
 
     def _watchdog_reset(self):
-        self._watchdog_last = time.monotonic() + self._parm_watchdog
+        self._watchdog_last = time.monotonic() + self._watchdog_wait()
+
+    def _watchdog_wait(self) -> float:
+        """ s until the next watchdog check: 60 s, after every reconnect without a line from the server twice as
+        long, at most AIS_BACKOFF_MAX_S (B1, audit N8/13: no fixed 60 s hammering of an unreachable server) """
+        return min(AIS_BACKOFF_MAX_S, self._parm_watchdog * 2 ** min(self._ais_retries, 10))
 
     def _watchdog_task(self, run_now=False):
         if not self._ais_active or self._ais_stopped:
@@ -334,6 +342,7 @@ class APRSmain(object):
                 return
         # the login runs in the new thread (ais_rx_task), never here in the core tasker / GUI (reinit)
         logger.info("APRS-IS: Watchdog: Try reconnecting to APRS-Server !")
+        self._ais_retries += 1
         self._watchdog_reset()
         if not self._port_handler.init_aprs_ais(aprs_obj=self):
             log_throttled(logger, logging.ERROR, 'ais_reconnect_fail',
@@ -587,6 +596,7 @@ class APRSmain(object):
 
     def callback(self, packet):
         """ RX fm APRS-Server"""
+        self._ais_retries = 0           # the server answers: back to the normal watchdog time
         self._watchdog_reset()
         self._rx_count.add()
         packet['port_id'] = APRS_INET_PORT_ID

@@ -20,7 +20,7 @@ import select
 import socket
 
 import aprslib
-from aprslib.exceptions import ConnectionDrop
+from aprslib.exceptions import ConnectionDrop, LoginError
 from aprslib import ParseError, UnknownFormat  # noqa: F401  (re-exported for callers)
 from aprslib.parsing import _unicode_packet, parse_header  # noqa: F401  (_unicode_packet: used by aprs_dec)
 
@@ -108,6 +108,36 @@ class APRS_IS(aprslib.IS):
     def __init__(self, callsign, passwd, host, port, skip_login):
         super().__init__(callsign, passwd=passwd, host=host, port=port, skip_login=skip_login)
         self._parse = parse
+
+    def _send_login(self):
+        """ aprslib 0.7.2 _send_login with 'vers PoPT <VER>' instead of 'vers aprslib 0.7.2' (B1, audit N8/13:
+        APRS-IS servers show the software of a client); everything else as aprslib (one answer line, checks) """
+        from cfg.constant import VER
+        login_str = f"user {self.callsign} pass {self.passwd} vers PoPT {VER}" \
+                    f"{(' filter ' + self.filter) if self.filter != '' else ''}\r\n"
+        self.logger.info("Sending login information")
+        try:
+            self._sendall(login_str)
+            self.sock.settimeout(5)
+            test = self.sock.recv(len(login_str) + 100)
+            test = test.decode('latin-1').rstrip()
+            self.logger.debug("Server: %s", test)
+            _, _, callsign, status, _ = test.split(' ', 4)
+            if callsign == "":
+                raise LoginError("Server responded with empty callsign???")
+            if callsign != self.callsign:
+                raise LoginError("Server: %s" % test)
+            if status != "verified," and self.passwd != "-1":
+                raise LoginError("Password is incorrect")
+            self.logger.info("Login successful (receive only)" if self.passwd == "-1" else "Login successful")
+        except LoginError as e:
+            self.logger.error(str(e))
+            self.close()
+            raise
+        except Exception:
+            self.close()
+            self.logger.error("Failed to login")
+            raise LoginError("Failed to login")
 
     def _open_socket(self):
         self.sock = socket.create_connection(self.server, self.CONNECT_TIMEOUT)
