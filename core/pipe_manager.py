@@ -61,9 +61,10 @@ def _masked_target(cfg: dict) -> str:
 
 
 # SECURITY>CORE-177 SOLL 1: an OSError text carries the full path ('[Errno 2] No such file or directory:
-# '/home/../x.fifo'', a serial device) - status() keeps only its last part, for every client
+# '/home/../x.fifo'', a serial device) - status() keeps only its last part, for every client; an URL stays whole
+# (its host goes through the address mask for a network client)
 _QUOTED_PATH = re.compile(r"""(['"])([^'"]*[\\/][^'"]*)\1""")
-_BARE_PATH = re.compile(r"""(?<![\w.:-])(?:[A-Za-z]:)?(?:~|\.{1,2})?[\\/][^\s'",;()\[\]]*""")
+_BARE_PATH = re.compile(r"""(?<![\w.:/-])(?:[A-Za-z]:)?(?:~|\.{1,2})?[\\/][^\s'",;()\[\]]*""")
 
 
 def _base(path: str) -> str:

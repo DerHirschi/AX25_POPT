@@ -184,6 +184,7 @@ QUERY_ARGS = {
     'pacsat.state': {},
     'pipe.cfgs': {},
     'pipe.of': {'ch_id': 1},
+    'pipe.status': {},
     'port.courtesy': {},
     'port.tnc_env': {},
     'port_calls': {'port_id': 0},

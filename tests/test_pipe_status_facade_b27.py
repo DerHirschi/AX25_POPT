@@ -89,6 +89,7 @@ class TestPipeStatus(unittest.TestCase):
         self.assertEqual(pm.short_paths('bind 127.0.0.1:10093, net 10.0.0.0/24'),
                          'bind 127.0.0.1:10093, net 10.0.0.0/24')          # addresses are not paths
         self.assertEqual(pm.short_paths('open /dev/ttyUSB0: busy'), 'open ttyUSB0: busy')
+        self.assertEqual(pm.short_paths('GET http://10.0.0.5/x failed'), 'GET http://10.0.0.5/x failed')
 
     def test_wire_form(self):
         from core.ui_port.wire import dumps, loads
