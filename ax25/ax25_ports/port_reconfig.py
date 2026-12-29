@@ -47,6 +47,7 @@ LIVE_KEYS = DISPLAY_KEYS | frozenset((
 
 NEW_CONN_KEYS = frozenset((
     'parm_PacLen', 'parm_MaxFrameAuto',
+    'parm_PacLen_auto_max',         # C4: the cap of the learnt PacLen, read per connection (KOORDINATION>CORE-248)
     'parm_T1_min', 'parm_T1_max', 'parm_T1_jitter', 'parm_T1_hold_total', 'parm_T1_hold_dcd',
     'parm_T2', 'parm_T2_auto', 'parm_T2_learn', 'parm_T3', 'parm_N2', 'parm_frmr_resets_max',
     'parm_full_duplex',
