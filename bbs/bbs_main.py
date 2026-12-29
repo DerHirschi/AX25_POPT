@@ -1725,8 +1725,9 @@ class BBS:
         return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True,
                                 loc=self._own_locator(), netx=self.NETX_READS)
 
-    # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads
-    NETX_READS = ('status', 'routes', 'links', 'udb')
+    # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads. Only kinds with a reader
+    # here (KOORDINATION>BBS-244, audit A6): routes/links/udb by mail come with the NETX exchange (127b).
+    NETX_READS = ('status',)
 
     @staticmethod
     def _own_locator() -> str:

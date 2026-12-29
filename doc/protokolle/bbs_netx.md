@@ -614,6 +614,8 @@ public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box 
   It goes into the partner config field `loc` with source "FWDNEG" and **never** over a value the sysop set (source
   not FWDNEG). A config import takes the field over; a partner sets nothing else with it.
 - `NETX` is information only: it never switches a NETX kind on here; this box sends no more than configured.
+- PoPT names only kinds it has a reader for (audit A6, R82): today `status`; `routes`, `links` and `udb` by
+  mail follow with the NETX exchange (PRIO 127b).
 
 Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
 and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
