@@ -65,9 +65,10 @@ def _rgui_status(core, client=None):
     import time
     from cfg.log_helpers import safe_text
     from core.ui_port.clients import registry
-    from core.ui_port.roles import ROLES
+    from core.ui_port.roles import ROLES, rank
     rec = registry(core).get(client) if client else None
-    admin = rec is not None and getattr(rec, 'role', '') == 'admin'
+    role_of = getattr(rec, 'role', '') if rec is not None else ''
+    admin = role_of in ROLES and rank(role_of) >= rank('admin')    # SECURITY KANN 1: holds above admin too
     logins, running = _rgui_logins()
     out = {'listener': 'on' if running else 'off', 'count': len(logins)}
     if admin:
