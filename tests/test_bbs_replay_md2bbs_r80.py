@@ -2,12 +2,14 @@
 PRIO 177 (KOORDINATION>BBS-225, R80): replay of the anonymised data of a real box, old (before the switch of
 23.12.) and new (29.12.). The data never go into the repository: POPT_FUNK_MD2BBS_REF names the folder with
 md2bbs_alt.json / md2bbs_neu.json ({table: {cols, rows}}, blobs as {"b64": ...}); without it every test is
-skipped. Calls in the data are pseudonyms MD<n>xxx, addresses 10.0.x.y; nothing of the data is printed but
+skipped. suite.sh passes only plain names to the test hosts: a folder in the root of the test copy
+(POPT_FUNK_MD2BBS_REF=_md2bbs_ref), deleted with the copy. Calls in the data are pseudonyms MD<n>xxx, addresses 10.0.x.y; nothing of the data is printed but
 counts and the first few calls of a mismatch.
 
 Checked with today's code, each block well under 5 min:
   heads     every stored mail goes through the receive parser (parse_rx_mail): no exception, no ERROR line;
-            the R: way read today is the stored one (the known differences of older versions are counted apart)
+            the R: way read today is the stored one (the known differences of older versions are counted apart);
+            the sender's box (WP: what the user DB learns) is the stored one wherever one was stored
   ways      the way table learnt from all R: lines (with the own box filter of the forward session) is the
             table the box has, but for the double stamps older versions counted twice (fixed in R79, R7)
   subjects  reply_subject on every subject of in, out and the forward queue: no exception, one prefix, the count
@@ -135,13 +137,16 @@ class Heads(unittest.TestCase):
                     count += 1
                     want = calls(stored_path(row))
                     have = calls(got.get('path') or [])
+                    lines = blob(row['header']).split(b'\n')
+                    second = len(lines) > 2 and not lines[1].startswith(b'R:') and lines[2].startswith(b'R:')
+                    if row['from_bbs'] and got.get('sender_bbs') != row['from_bbs'] and not second:
+                        other.append((row['BID'], 'sender_bbs (WP)', bool(got.get('sender_bbs'))))
                     if have == want:
                         continue
                     if want == [OWN_CALL] and have[:1] == [OWN_CALL]:
                         own += 1        # a copy / forward the box made itself: its stamp on top, the old R: lines
                         continue        # stay in the head, the stored way is the new mail's (KOORDINATION, R80)
-                    lines = blob(row['header']).split(b'\n')
-                    if len(lines) > 2 and not lines[1].startswith(b'R:') and lines[2].startswith(b'R:'):
+                    if second:
                         older += 1      # a second title line before the R: lines, stored by older versions
                         continue
                     other.append((row['BID'], want[:3], have[:3]))
