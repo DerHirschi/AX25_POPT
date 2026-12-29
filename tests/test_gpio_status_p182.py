@@ -350,7 +350,11 @@ class TestViewerState(unittest.TestCase):
             dict(sig='ptt', pin=17, state='on', since_s=2.7, changes=3, level=True, source='dw', dir='dw_out',
                  hint='mismatch', extra='x'),
             dict(sig='nope', state='on'), 'x',
-            dict(sig='txinh', state='weird', since_s=True, hint='free text 17')]}
+            dict(sig='txinh', state='weird', since_s=True, hint='free text 17'),
+            dict(sig='dcd_led', state='off', since_s=float('nan'), hint=''),
+            dict(sig='popt_dcd', state='off', since_s=float('inf'), hint='')]}
         self.assertEqual(gs.viewer_view(status), {'port': 3, 'rows': [
             dict(sig='ptt', state='on', since_s=2, hint='mismatch'),
-            dict(sig='txinh', state='?', since_s=None, hint='')]})
+            dict(sig='txinh', state='?', since_s=None, hint=''),
+            dict(sig='dcd_led', state='off', since_s=None, hint=''),
+            dict(sig='popt_dcd', state='off', since_s=None, hint='')]})

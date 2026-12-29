@@ -16,6 +16,7 @@ READ ONLY: a pin of Dire Wolf is never requested (that would switch its directio
 level comes from 'pinctrl get' (one call for every pin asked, at most every LEVELS_TTL_S, no shell). The inputs of
 PoPT come from the edges it already has. Nothing here drives an output. Tk-free, Python >= 3.8.
 """
+import math
 import os
 import stat
 import threading
@@ -250,7 +251,8 @@ def viewer_view(status: dict) -> dict:
             continue
         state = r.get('state') if r.get('state') in ('on', 'off') else '?'
         since = r.get('since_s')
-        since = int(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else None
+        since = (int(since) if isinstance(since, (int, float)) and not isinstance(since, bool)
+                 and math.isfinite(since) else None)        # nan / inf: None, never an error (SECURITY-40)
         hint = r.get('hint') if r.get('hint') in VIEWER_HINTS else ''
         rows.append(dict(sig=r['sig'], state=state, since_s=since, hint=hint))
     port = status.get('port')
