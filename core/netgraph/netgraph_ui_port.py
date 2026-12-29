@@ -18,10 +18,12 @@ import time
 from core.netgraph import ax25_route, nr_route, sources
 from core.netgraph.limits import (AX25_HOPS_MAX, EDGES_MAX, GRAPH_CACHE_MAX, GRAPH_CACHE_S, GRAPH_EDGES_MAX, GRAPH_NODES_MAX,
                                   NR_CHAIN_MAX, SINCE_H_DEFAULT, SINCE_H_MAX, STATION_EDGES_MAX)
-from core.netgraph.model import DEFAULT_LAYERS, LAYERS, norm_name
+from core.netgraph.model import DEFAULT_LAYERS, LAYERS, OWN_LAYERS, norm_name
 from core.ui_port.queries import RESULT_MAX_BYTES, query, snapshot
 
-ROUTE_LAYERS = LAYERS              # net.route (PRIO 144, §5.4): mixed chains need onward, live and NET/ROM links
+ROUTE_LAYERS = OWN_LAYERS          # net.route (PRIO 144, §5.4): mixed chains need onward, live and NET/ROM links;
+#                                   never what others reported (NETX 3.5.1: no own table, no way from it)
+REP_ROLE = 'admin'                  # the layer 'rep' (NETX 3.5.1): as netrep.graph / netrep.list
 
 VERSION_REFRESH_S = 10.0
 FIT_BYTES = RESULT_MAX_BYTES - 4096        # room for version, built and the job frame
@@ -104,12 +106,25 @@ def _surroundings(graph, call: str, depth: int, layers):
     return keep
 
 
-@query('net.graph', role='operator', slow=True, local_only=True,
+def _rep_allowed(core, client) -> bool:
+    """ the layer 'rep' only for an admin client (fail closed: an unknown client or an error is no admin) """
+    try:
+        from core.ui_port import net_chan
+        rec = net_chan.client_rec(core, client)
+        return rec is not None and getattr(rec, 'role', '') == REP_ROLE
+    except Exception:       # noqa: BLE001  fail closed
+        return False
+
+
+@query('net.graph', role='operator', slow=True, local_only=True, with_client=True,
        args={'since_h': (int, SINCE_H_DEFAULT), 'layers': (list, []), 'port_id': (int, -1), 'call': (str, ''),
              'depth': (int, 1), 'limit_nodes': (int, GRAPH_NODES_MAX), 'limit_edges': (int, GRAPH_EDGES_MAX)})
-def _net_graph(core, since_h, layers, port_id, call, depth, limit_nodes, limit_edges):
-    """ the picture (§7): {version, built, truncated, stations, edges}; NET/ROM only with layers ['netrom', ...] """
+def _net_graph(core, since_h, layers, port_id, call, depth, limit_nodes, limit_edges, client=None):
+    """ the picture (§7): {version, built, truncated, stations, edges}; NET/ROM only with layers ['netrom', ...];
+        layer 'rep' (NETX 3.5.1, admin only): also 'reported' with the details of the reported edges """
     since_h, layers = _since_h(since_h), _layers(layers)
+    if 'rep' in layers and not _rep_allowed(core, client):
+        raise ValueError(f"layers: 'rep' (reported by other stations) needs the role {REP_ROLE}")
     if not -1 <= port_id <= 255:
         raise ValueError('port_id: -1 (all) or 0..255')
     if not 0 <= depth <= 3:
