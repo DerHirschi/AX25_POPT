@@ -199,6 +199,13 @@ class DxMode:
         except Exception:       # unknown port: treated as no radio port
             return {}
 
+    def _dx_alarm_on(self) -> bool:
+        """ PRIO 170: the station's DX alarm switch (MH parm_dx_alarm_on, core); off: no automatic start """
+        try:
+            return bool(getattr(self._core.get_MH, 'parm_dx_alarm_on', True))
+        except Exception:       # noqa: BLE001 - no MH (tests, start): as before the switch
+            return True
+
     def _alarm_port(self):
         """ port of the newest DX alarm (MH DX history), None if unknown """
         try:
@@ -346,7 +353,7 @@ class DxMode:
                 return
             if cfg is None:
                 cfg = self.cfg()
-            if reason not in self.auto_reasons(cfg):
+            if reason not in self.auto_reasons(cfg) or not self._dx_alarm_on():
                 continue
             if self._ports:
                 with self._lock:
@@ -363,7 +370,7 @@ class DxMode:
         """ E1, from core_api.set_dxAlarm(): on = new DX alarm, off = alarm reset (by hand or auto reset).
             With the station alarm listener (station_alarm_on) the start comes from on_station_alarm with its
             reason (X-H); here only the reset (tail) """
-        if on and self.station_alarm_on:
+        if on and (self.station_alarm_on or not self._dx_alarm_on()):
             return False
         if on:
             if self._ports:

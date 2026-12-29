@@ -411,6 +411,8 @@ def getNew_MH_cfg():
         'parm_rxq_days': 90,
         'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
         'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
+        # PRIO 170: the DX alarm on/off for the whole station (core; formerly only the GUI's gui_cfg_dx_alarm)
+        'parm_dx_alarm_on': True,
         # station alarm (R41 S3, doc/specs/station_alarm.txt; ranges = ax25MHList.ALARM_INT_RANGE = cfg/schema/mh.py)
         'parm_rare_alarm': True,            # a station heard on few of the last days
         'parm_rare_days': 2,                # ... on at most this many days (0..30)

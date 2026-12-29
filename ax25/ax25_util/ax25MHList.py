@@ -246,6 +246,7 @@ class MHList:
     # defaults (immutable) for the alarm state; __init__/_load_fm_cfg set the real values
     parm_alarm_auto_reset_min = 10
     parm_distance_direct_only = True
+    parm_dx_alarm_on = True         # PRIO 170: the DX alarm of the station (off: no trigger, no DX mode start)
     _session_start = 0.0
     _downtime_sec = 0.0
     station_alarm = None            # core.station_alarm.StationAlarm (created in _load_fm_cfg or on first use)
@@ -461,6 +462,7 @@ class MHList:
         self.parm_alarm_auto_reset_min = int(mh_cfg.get('parm_alarm_auto_reset_min', 10) or 0)
         self.parm_distance_direct_only = bool(mh_cfg.get('parm_distance_direct_only', True))
         self.alarm_notes = []               # one-time notes for the GUI/log (update of the alarm settings)
+        self.parm_dx_alarm_on = self._dx_alarm_on_fm_cfg(mh_cfg)
         if not mh_cfg.get('alarm_v2'):
             # R41 (user decision Q9): 'back again' (formerly 'last seen') goes to 30 days once
             if self.parm_lastseen_alarm and int(self.parm_lastseen_alarm) < LASTSEEN_V2:
@@ -545,6 +547,7 @@ class MHList:
             'parm_alarm_ports': sorted(int(p) for p in self.parm_alarm_ports),
             'parm_alarm_auto_reset_min': int(self.parm_alarm_auto_reset_min),
             'parm_distance_direct_only': bool(self.parm_distance_direct_only),
+            'parm_dx_alarm_on': bool(self.parm_dx_alarm_on),
         }
         for key, _att, default in ALARM_KEYS:
             if key not in cfg:
@@ -569,7 +572,7 @@ class MHList:
                     if not low <= val <= top:
                         return False
                     new[key] = val
-            for key in ALARM_BOOL:
+            for key in ALARM_BOOL + ('parm_dx_alarm_on',):
                 if key in cfg:
                     new[key] = bool(cfg[key])
             for key in ALARM_LISTS:
@@ -590,13 +593,31 @@ class MHList:
         self.parm_alarm_ports = list(new['parm_alarm_ports'])        # new list: readers keep a consistent one
         self.parm_alarm_auto_reset_min = new['parm_alarm_auto_reset_min']
         self.parm_distance_direct_only = new['parm_distance_direct_only']
+        switched_off = bool(self.parm_dx_alarm_on) and not new['parm_dx_alarm_on']
+        self.parm_dx_alarm_on = new['parm_dx_alarm_on']
         for key, _att, _default in ALARM_KEYS:
             setattr(self, key, list(new[key]) if key in ALARM_LISTS else new[key])
         self._station_alarm()                                          # new settings, clears the list cache
         mh_cfg = POPT_CFG.get_CFG_MH()
         mh_cfg.update(new)
         POPT_CFG.set_CFG_MH(mh_cfg)
+        if switched_off and self.dx_alarm_trigger:
+            self.acknowledge_dx_alarm()     # PRIO 170: off ends a running alarm (symbol, GPIO, DX mode tail)
         return True
+
+    @staticmethod
+    def _dx_alarm_on_fm_cfg(mh_cfg) -> bool:
+        """ PRIO 170: the switch of the core; a config from before it: the local GUI's DX alarm switch once
+            (gui_main_parm.gui_cfg_dx_alarm, on from the factory) - the next autosave stores it in mh_cfg """
+        if 'parm_dx_alarm_on' in mh_cfg:
+            return bool(mh_cfg['parm_dx_alarm_on'])
+        try:
+            gui = POPT_CFG.load_guiPARM_main() or {}
+            on = bool(gui.get('gui_cfg_dx_alarm', True))
+        except Exception:   # noqa: BLE001 - no GUI part in the config: the factory value
+            on = True
+        logger.info(f'MH: DX alarm switch taken over from the GUI settings: {"on" if on else "off"}')
+        return on
 
     def _save_to_cfg(self):
         mh_cfg = POPT_CFG.get_CFG_MH()
@@ -752,8 +773,19 @@ class MHList:
         off, APRS-RF) """
         port_id = ent.port_id
         if force or port_id in self.parm_alarm_ports:
-            was_on = bool(self.dx_alarm_trigger)
             now = time.time()
+            event = station_alarm_event(
+                call=ent.own_call, reason=REASON_EVENT.get(reason, reason), port=port_id,
+                source='ax25' if typ == 'MHEARD' else str(typ).lower(), km=ent.distance, locator=ent.locator,
+                path=list(ent.route or []), days=unseen_days, pattern=pattern, ts=now)
+            if not self.parm_dx_alarm_on:
+                # PRIO 170: switched off - kept in the history (the MH window lists it) and the station alarm
+                # event (notify has its own categories; the DX mode asks parm_dx_alarm_on), but no trigger:
+                # no symbol, GPIO, tracer, DX mode start
+                self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days, pattern=pattern, typ=typ)
+                self._emit_station_alarm(event)
+                return
+            was_on = bool(self.dx_alarm_trigger)
             self.dx_alarm_trigger   = True
             self.last_dx_alarm      = now
             # marked calls: no duplicates, newest last, bounded
@@ -762,10 +794,7 @@ class MHList:
             self._dx_alarm_hist.append(ent.own_call)
             del self._dx_alarm_hist[:-DX_HIST_MAX]
             self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days, pattern=pattern, typ=typ)
-            self._emit_station_alarm(station_alarm_event(
-                call=ent.own_call, reason=REASON_EVENT.get(reason, reason), port=port_id,
-                source='ax25' if typ == 'MHEARD' else str(typ).lower(), km=ent.distance, locator=ent.locator,
-                path=list(ent.route or []), days=unseen_days, pattern=pattern, ts=now))
+            self._emit_station_alarm(event)
             # flood brake: always when the alarm was off, else at most every DX_NOTIFY_MIN_SEC
             if not was_on or now - getattr(self, '_dx_notified', 0.0) >= DX_NOTIFY_MIN_SEC:
                 self._dx_notified = now
