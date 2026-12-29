@@ -290,5 +290,60 @@ class TestRemoteEntryFit(unittest.TestCase):
         self.assertEqual(frame._remote_row2.winfo_manager(), '')
 
 
+    def test_fit_all_languages_rooms_scales(self):
+        """ KOORDINATION>GUI-290: every language x theme (each_theme) x 100/+10 % x 1280 / 1536 px wide and just
+            wide enough for the icons - every short text status_text gives (all states, longest role) not cut;
+            the tightest rest in px goes to stderr for the report """
+        import tkinter.font as tkfont
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        from gui.gui_classes import guiCL_fit
+        from gui.remote_connect import connect_model as cm
+        frame = self.frame
+        self.root.deiconify()
+        fonts = {n: tkfont.Font(root=self.root, name=n, exists=True) for n in guiCL_fit.NAMED_FONTS}
+        sizes = {n: f.cget('size') for n, f in fonts.items()}
+        try:
+            rests = self._fit_rests(frame, fonts, sizes, cm, tr_of=lambda lang: lambda k: get_strTab(k, lang),
+                                    langs=sorted(set(LANG_IND.values())), lang_patch=lambda lang: mock.patch.object(
+                                        POPT_CFG, 'get_guiCFG_language', return_value=lang))
+        finally:
+            for name, size in sizes.items():
+                fonts[name].configure(size=size)
+        frame.show_remote('')
+        self.assertTrue(rests)
+        low = min(rests)
+        sys.stderr.write(f'\nFIT GUI-286 remote entry: {len(rests)} cases, tightest rest {low[0]} px ({low[1]})\n')
+
+    def _fit_rests(self, frame, fonts, sizes, cm, tr_of, langs, lang_patch) -> list:
+        from gui.gui_classes import guiCL_fit
+        rests = []
+        for scale in (1.0, 1.1):
+            for name, size in sizes.items():
+                fonts[name].configure(size=size)
+            guiCL_fit.scale_fonts(self.root, scale)
+            for lang in langs:
+                texts = {cm.status_text(tr_of(lang), state, 'MD2ABC-15', 'operator')[0] for state in cm.STATES}
+                with lang_patch(lang):
+                    for text in sorted(texts, key=len):
+                        alarm = text.startswith('⚠')
+                        self.root.geometry('1280x90')
+                        frame.show_remote(text, 'tip', alarm=alarm)
+                        self.root.update()
+                        icons_only = frame._row_need(frame._remote_row) + 4
+                        for width in (1280, 1536, icons_only):
+                            self.root.geometry(f'{width}x90')
+                            for _ in range(3):
+                                self.root.update()
+                                frame._fit_remote()
+                            why = f'x{scale} lang {lang} {width} {text!r}'
+                            self._not_cut(why)
+                            label = frame.remote_label
+                            rests.append((frame.winfo_rootx() + frame.winfo_width()
+                                          - label.winfo_rootx() - label.winfo_width(), why))
+        return rests
+
+
 if __name__ == '__main__':
     unittest.main()
