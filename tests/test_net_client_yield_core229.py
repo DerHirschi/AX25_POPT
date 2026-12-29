@@ -183,12 +183,16 @@ class RemoteCopyYields(unittest.TestCase):
             self.addCleanup(p.stop)
         mirror = M.CfgMirror(client=client)
         self.addCleanup(mirror.close)
+        first = set(getattr(R, 'FIRST', ()))
         end = time.monotonic() + 5
-        while time.monotonic() < end and len(client.asked) < 3:
+        while time.monotonic() < end and len([a for a in client.asked if a[0] not in first]) < 3:
             time.sleep(0.01)
         loader = [a for a in client.asked if not a[2]]
-        self.assertTrue(loader)
-        self.assertTrue(all(y for _a, y, _m in loader))
+        login = [y for a, y, _m in loader if a not in first]
+        self.assertTrue(login)
+        self.assertTrue(all(login))                             # the login's reads (rank 1) yield
+        # GUI 446f7e6b2 (GUI>CORE-32): the ports and stations go first with rank 0 - never behind the GUI's quiet
+        self.assertEqual([y for a, y, _m in loader if a in first], [False] * len(first & {a for a, *_ in loader}))
 
     def test_rank_0_never_yields(self):
         """ GUI>CORE-32: a change (and the ports and stations first) is read at once, never behind the GUI's quiet """
