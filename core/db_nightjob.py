@@ -44,6 +44,7 @@ No Tk, stdlib only (Python >= 3.8).
 import importlib
 import inspect
 import logging
+import os
 import threading
 import time
 from datetime import datetime, timedelta
@@ -124,9 +125,22 @@ def merged_cfg(cfg) -> dict:
     out['conn_hist_keep_days'] = DB_MAINT_DEFAULTS['conn_hist_keep_days'] if days < 0 else days
     days = _int_in(out['bbs_hold_log_keep_days'], -1, HOLD_LOG_DAYS_MAX, -1)
     out['bbs_hold_log_keep_days'] = DB_MAINT_DEFAULTS['bbs_hold_log_keep_days'] if days < 0 else days
-    if not isinstance(out['backup_dir'], str):
-        out['backup_dir'] = ''
+    out['backup_dir'] = backup_dir_of(out['backup_dir'])
     return out
+
+
+def backup_dir_of(value) -> str:
+    """ db_maint_cfg.backup_dir as the night job and the backup before a migration use it (SECURITY>KOORDINATION-838
+        KANN 2): an absolute path, stripped; '' (= data/backup/db/) for anything else - no str, empty, or relative (it
+        would be resolved against the working directory, the schema wants it absolute; cfg/db_cfg rejects it too) """
+    if not isinstance(value, str) or not value.strip():
+        return ''
+    value = value.strip()
+    if os.path.isabs(value):
+        return value
+    log_throttled(logger, logging.WARNING, ('db_backup_dir_rel',),
+                  'DB maintenance: backup_dir is no absolute path - data/backup/db/ is used')
+    return ''
 
 
 def window_start(now: datetime, hhmm: str):
