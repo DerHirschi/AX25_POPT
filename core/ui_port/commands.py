@@ -502,7 +502,8 @@ def _net_guard(name, fnc, plain: bool = False):
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('ui_net_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
-            raise JobFailed(leaks.error_text(ex, plain=plain)) from None
+            from core.ui_port.queries import _err_addresses_plain
+            raise JobFailed(leaks.error_text(ex, plain=plain or _err_addresses_plain())) from None
     return run
 
 
@@ -606,7 +607,8 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
             _audit_net(rec.id, role, name, None, refused=refused, rec=rec)
             raise CommandRefused(f'{name}: {refused}')
         _audit_net(rec.id, role, name, args, rec=rec)
-        # SECURITY>CORE-162: addresses in the error text plain only with a gate (standing or a granted reveal)
+        # addresses in the error text: plain with a gate (standing or a granted reveal) or with the switch
+        # gui.error_addresses_plain on (default; KOORDINATION>CORE-216, the user corrects SECURITY>CORE-162)
         fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args), plain=gate is not None)
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731

@@ -620,7 +620,7 @@ def _for(origin, value, gate=None):
 def _answer(origin, label, fnc, gate=None):
     """ plain copy of the answer; for 'net' redacted (421; a granted reveal: gate.out); an error as locally
     ('Type: text', secret values '***': leaks.error_text - S1 off by the user's decision, KOORDINATION>CORE-205;
-    addresses '***' too without a gate, SECURITY>CORE-162) """
+    addresses '***' too without a gate only with gui.error_addresses_plain off, KOORDINATION>CORE-216) """
     if origin == 'local':
         return plain(fnc())
     try:
@@ -631,7 +631,13 @@ def _answer(origin, label, fnc, gate=None):
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
                       exc_info=True)
-        raise JobFailed(leaks.error_text(ex, plain=gate is not None)) from None
+        raise JobFailed(leaks.error_text(ex, plain=gate is not None or _err_addresses_plain())) from None
+
+
+def _err_addresses_plain() -> bool:
+    """ KOORDINATION>CORE-216: the switch gui.error_addresses_plain (default on: addresses in error texts plain) """
+    from core.ui_port import net_admin
+    return net_admin.error_addresses_plain()
 
 
 # ---------------------------------------------------------------------------------------------- the queries

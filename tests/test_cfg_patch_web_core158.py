@@ -215,7 +215,7 @@ class Facade(Base):
         na = net_admin
         known = (set(na.WEB_OPEN_ON) | set(na.WEB_OPEN_OFF) | set(na.WEB_LIMITS_UP) | set(na.WEB_LISTS_WIDER)
                  | set(na.WEB_HARMLESS) | set(na.WEB_TLS_FILES) | {'host', 'port'}
-                 | set(na.GUI_META_ON + na.GUI_META_OFF + na.GUI_META_ANY))
+                 | set(na.GUI_META_ON + na.GUI_META_OFF + na.GUI_META_ANY + na.GUI_META_SYSTEM))
         for area in ALL_AREAS:
             with self.subTest(area):
                 self.assertEqual(sorted(set(getNew_web_area_cfg(area)) - known), [])

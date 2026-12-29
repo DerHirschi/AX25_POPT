@@ -70,6 +70,10 @@ Off by default, 127.0.0.1; another address only with TLS (allow_plain and behind
                     every reveal audited with tls=False. Only exactly True counts, a read error counts as off.
                     Switched only here at the core's computer: from the net neither on nor off
                     (core/ui_port/net_admin.gui_change), an import keeps the local value (cfg_transfer)
+    error_addresses_plain  KOORDINATION>CORE-216 (user decision 29.12.): IP addresses and host names in the error
+                    texts a remote GUI gets - on (default): plain, also without TLS; off: '***' (with a gate -
+                    TLS / loopback / secrets_plain - plain anyway). Only error texts; secrets in them stay '***'
+                    always. Only exactly False counts as off, a read error too. From the net: REMOTE_SYSTEM
 
     result_max      fern_gui.md §5.3 (R75): the largest result a remote GUI gets in parts, bytes; default 16 MiB,
                     at most 64 MiB (a higher value becomes 64 MiB), below 256 KiB the default. Above it 'result too
@@ -98,7 +102,8 @@ _AREA_DEFAULTS = {
     # remote GUI login ends after idle_s without a request (and after max_s in any case) - idle_s alone counts.
     'gui': dict(enabled=False, host=LOOPBACK_HOST, port=10083, idle_minutes=15, max_gui=3, max_unauth=2, login_deadline_s=10.0,
                 idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0,
-                step_up=False, remote_system=False, secrets_plain=False, result_max=16 * 1024 * 1024),
+                step_up=False, remote_system=False, secrets_plain=False, result_max=16 * 1024 * 1024,
+                error_addresses_plain=True),
 }
 GUI_FORCED = dict(allow_plain=False, behind_proxy=False)     # never for the gui listener (Security MUSS 2 to S3.0)
 GUI_RANGES = {

@@ -274,6 +274,11 @@ class TestS1ErrorTexts(Base):
                          "ValueError: b'pw=***' at 192.0.2.7")       # the secret stays masked with a gate
 
     def test_answer_plain_with_a_gate(self):
+        """ gui.error_addresses_plain off: addresses '***' without a gate, plain with one """
+        from core.ui_port import net_admin
+        off = mock.patch.object(net_admin, 'error_addresses_plain', return_value=False)
+        off.start()
+        self.addCleanup(off.stop)
         boom = mock.Mock(side_effect=OSError('203.0.113.7:10093 refused'))
         with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
             queries._answer('net', 's1-a', boom)
@@ -290,6 +295,41 @@ class TestS1ErrorTexts(Base):
         with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
             run()
         self.assertEqual(str(cm.exception), 'OSError: 203.0.113.7:10093 refused')
+
+    def test_addresses_plain_by_default(self):
+        """ KOORDINATION>CORE-216 (user decision): the switch gui.error_addresses_plain is on by default - the
+        addresses stay, also without a gate; secrets stay '***' """
+        from core.ui_port import net_admin
+        boom = mock.Mock(side_effect=OSError('pw=Geheim1 at 203.0.113.7:10093'))
+        with mock.patch.object(net_admin, 'error_addresses_plain', return_value=True):
+            with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+                queries._answer('net', 's1-e', boom)
+            self.assertEqual(str(cm.exception), 'OSError: pw=*** at 203.0.113.7:10093')
+            with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+                commands._net_guard('s1-f', boom)()
+            self.assertEqual(str(cm.exception), 'OSError: pw=*** at 203.0.113.7:10093')
+
+    def test_the_switch(self):
+        from cfg.web_cfg import getNew_web_area_cfg
+        from core.ui_port import net_admin
+        self.assertIs(getNew_web_area_cfg('gui')['error_addresses_plain'], True)
+        key = 'error_addresses_plain'
+        for gui, want in (({}, True), ({key: True}, True), ({key: False}, False), ({key: 0}, True)):
+            with self.subTest(gui=gui), mock.patch('cfg.popt_config.POPT_CFG') as cfg:
+                cfg.get_web_cfg.return_value = {'gui': gui}
+                self.assertIs(net_admin.error_addresses_plain(), want)
+        with mock.patch('cfg.popt_config.POPT_CFG') as cfg, self.assertLogs('PoPT', 'WARNING'):
+            cfg.get_web_cfg.side_effect = OSError('x')
+            self.assertIs(net_admin.error_addresses_plain(), False)           # a read error: masked
+
+    def test_the_switch_from_the_net_is_remote_system(self):
+        from core.ui_port import net_admin
+        self.assertEqual(net_admin.gui_change({'error_addresses_plain': True}, {'error_addresses_plain': False}),
+                         net_admin.REMOTE_SYSTEM_TEXT)
+        self.assertEqual(net_admin.gui_change({}, {'error_addresses_plain': False}), net_admin.REMOTE_SYSTEM_TEXT)
+        self.assertEqual(net_admin.gui_change({'error_addresses_plain': False}, {'error_addresses_plain': False}), '')
+        self.assertEqual(net_admin.web_widened({'gui': {'error_addresses_plain': True}},
+                                               {'gui': {'error_addresses_plain': False}}), [])
 
     def test_error_text_of_a_broken_str(self):
         from core.ui_port import leaks

@@ -1318,6 +1318,8 @@ GUI_META_OFF = ('step_up',)             # off from the net: never
 # N201: neither on nor off from the net; result_max (fern_gui.md §5.3, SECURITY>CORE-122 KANN 1): no change from the
 # net - it bounds the core's memory for the remote GUI
 GUI_META_ANY = ('secrets_plain', 'result_max')
+# KOORDINATION>CORE-216: from the net only with gui.remote_system on (like the other access switches)
+GUI_META_SYSTEM = ('error_addresses_plain',)
 GUI_LIMITS_DOWN = WEB_LIMITS_UP         # kept for the old name
 GUI_SWITCHES_OFF = WEB_OPEN_ON + GUI_META_ON
 GUI_SWITCHES_ON = GUI_META_OFF
@@ -1351,6 +1353,9 @@ def gui_change(old, new) -> str:
     for key in GUI_META_OFF:
         if old.get(key) is True and new.get(key) is not True:
             return CORE_ONLY_TEXT
+    for key in GUI_META_SYSTEM:
+        if old.get(key, True) is not new.get(key, True):
+            return REMOTE_SYSTEM_TEXT
     return ''
 
 
@@ -1385,7 +1390,7 @@ def _sub_widened(sub, old, new) -> list:
         elif key == 'port':
             wider = True                    # a listener on another port
         elif key in WEB_HARMLESS or key in WEB_TLS_FILES or (sub == 'gui' and key in GUI_META_ANY + GUI_META_ON
-                                                              + GUI_META_OFF):
+                                                              + GUI_META_OFF + GUI_META_SYSTEM):
             wider = False                   # a feature of the area; TLS files: cfg_hits; meta: gui_change
         else:
             wider = True                    # unknown: fail-closed (SECURITY>CORE-127 SOLL 1)
@@ -1420,6 +1425,19 @@ def area_rule(area: str, old, new) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- the decision
+def error_addresses_plain() -> bool:
+    """ KOORDINATION>CORE-216: gui.error_addresses_plain (default on); only exactly False is off, a read error
+    too (fail-closed: masked) """
+    try:
+        from cfg.popt_config import POPT_CFG
+        gui = (POPT_CFG.get_web_cfg() or {}).get('gui') or {}
+        return not (isinstance(gui, dict) and gui.get('error_addresses_plain', True) is False)
+    except Exception as ex:     # noqa: BLE001  fail-closed: masked
+        log_throttled(logger, logging.WARNING, ('net_admin_err_addr',),
+                      f'net admin: gui.error_addresses_plain not read: {ex!r}')
+        return False
+
+
 def remote_system_on() -> bool:
     """ the switch gui.remote_system (web config, area gui; DEV-Web). Off by default; a read error counts as off """
     try:
