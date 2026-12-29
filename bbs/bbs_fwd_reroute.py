@@ -205,8 +205,9 @@ def bcm_unknown(bbs, bid: str, partner: str, box: str, now=None) -> dict:
     return out
 
 
-def _decide(bbs, bid: str, partner: str, reason: str = REASON_FS_R, extra_skip=()) -> dict:
-    if not switch_on(getattr(bbs, '_pms_cfg', {})):
+def _decide(bbs, bid: str, partner: str, reason: str = REASON_FS_R, extra_skip=(), need_switch: bool = True) -> dict:
+    """ need_switch False: the caller checked its own switch (3.8.3 b: noroute_reroute) """
+    if need_switch and not switch_on(getattr(bbs, '_pms_cfg', {})):
         return dict(result=OFF, to='')
     if not bid or partner not in (getattr(bbs, '_fwd_cfg', {}) or {}):
         return dict(result=NOT_PN, to='')

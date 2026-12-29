@@ -10,6 +10,7 @@ from unittest import mock
 
 from bbs import bbs_fwd_reroute as rr
 from bbs import bbs_noroute as nr
+from bbs.bbs_noroute_block import Blocks
 from test_bbs_fwd_reroute_t3 import A, B, C, OWN, FakeBBS, FakeDB, _Sec
 
 NOW = time.time()
@@ -43,6 +44,8 @@ class Box(FakeBBS):
         super().__init__()
         self._db = OutDB()
         self._noroute_hints = nr.Hints('', lambda: NOW)
+        self._noroute_blocks = Blocks('', lambda: NOW, persist=False)
+        self._pms_cfg['noroute_reroute'] = True         # A7 3.8.3 b: the reroute needs its switch (factory off)
 
     def send(self, bid=BID, subject=SUBJECT, to_bbs=BOX + '.#TST.DEU.EU', days=2, flag='S+', over=A, mid=None):
         mid = mid or 100 + len(self._db.sent)
@@ -52,7 +55,7 @@ class Box(FakeBBS):
 
 
 def report(subject='UNKNOWN:' + SUBJECT, header=X_INFO, text=b'', box=BOX + '.#TST.DEU.EU',
-           path=(f'R:261229/0800z @:{B}.#TST.DEU.EU', f'R:261229/0759z @:{BOX}.#TST.DEU.EU'), partner=B,
+           path=(f'R:261229/0800z @:{A}.#TST.DEU.EU', f'R:261229/0759z @:{BOX}.#TST.DEU.EU'), partner=A,
            to=USER, at=OWN, typ='P'):
     return dict(bid='9_' + BOX, message_type=typ, subject=subject, header=header, msg=text, receiver=to,
                 recipient_bbs=at, sender='MAILER', sender_bbs=box, path=list(path)), partner
@@ -96,8 +99,8 @@ class TestMatch(Base):
         self.assertEqual(self.bbs._db.marks[BID]['reason'], rr.REASON_BCM_UNKNOWN)
         self.assertEqual(self.bbs._db.marks[BID]['from_partner'], A)
         self.assertEqual(self.bbs._db.rows[BID][-1], (B, 'F'))          # A sent it: the next candidate
-        self.assertEqual(self.sec.audits[-1], ('bbs', 'bbs_fwd_refused', dict(
-            call=A, bid=BID, reason='bcm_unknown', rerouted='yes', to=B)))
+        self.assertEqual(self.sec.audits[-1], ('bbs', 'bbs_noroute_react', dict(
+            call=A, bid=BID, box=BOX, step='rerouted', block='added')))         # A7 3.8.3 b
         self.assertIn(BOX, self.bbs.pns[-1][1])
         self.assertIn('S+', self.bbs.pns[-1][1])                       # KANN: on its way twice now
 

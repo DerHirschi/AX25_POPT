@@ -4687,7 +4687,13 @@ class BBS:
         """ Partner for a private mail. 58d stage 2 (off by default): is the first hit a partner with
             'fwd_balance_pn', the other hits with it are collected and the fastest one that is not down wins.
             A direct partner (the target BBS itself) always wins; partners without the switch keep first-hit.
-            trace: a list for route_why (BBS-86): every partner looked at with its reason, the log quiet """
+            trace: a list for route_why (BBS-86): every partner looked at with its reason, the log quiet.
+            A7 3.8.3 b: a partner with a no-route block for this recipient is skipped. """
+        if self.__dict__.get('_noroute_blocks') is not None or self.__dict__.get('_service_persist'):
+            from bbs.bbs_noroute_react import blocked_for
+            blocked = blocked_for(self, msg)
+            if blocked:
+                skip = tuple(sorted(set(skip) | blocked))
         first = self._pn_lookup(msg, skip, trace)
         if not first or first == msg.get('recipient_bbs_call', '') \
                 or not (self._fwd_cfg.get(first) or {}).get('fwd_balance_pn', False):

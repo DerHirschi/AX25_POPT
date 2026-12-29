@@ -678,7 +678,9 @@ rerouted already -> no second; the hint list limits; own sysop notes never.
 
 #### 3.8.3 No-route reports: reaction and own reports [Nutzer 29.12.] (KOORDINATION>BBS-247, SPEC FIRST)
 
-Status: spec, nothing built. It extends 3.8.2 (the recognition stays as there, pattern 1 plus the patterns proven by
+Status: b) built (R82, `bbs/bbs_noroute_react.py`, `bbs/bbs_noroute_block.py`, read by Security first): MUSS 1,
+SOLL 1, SOLL 2, block, reroute only with `noroute_reroute`, Hold through `bbs_hold_by_bid` once DEV-DB has it.
+Pattern 2 and the NETX ask are not built yet. It extends 3.8.2 (the recognition stays as there, pattern 1 plus the patterns proven by
 the DEV-TestBBS captures of FBB and OpenBCM on TEST02/03). The parser is tolerant: a format it does not know is only a
 hint (3.8.2 list) plus one INFO line, never guessed.
 

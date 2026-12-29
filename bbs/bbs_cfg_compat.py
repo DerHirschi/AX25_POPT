@@ -30,6 +30,9 @@ NEW_KEYS = {
     'wp_ask_gap_h':    dict(scope='partner', old=6, factory=6, values='hours', stage='T4'),
     # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
     'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),
+    # A7 3.8.3 b (bbs_forward.md): the no-route reaction - reroute off (kept and new), a block 30 days
+    'noroute_reroute': dict(scope='box', old=False, factory=False, values=(False, True), stage='A7'),
+    'noroute_block_days': dict(scope='box', old=30, factory=30, values=tuple(range(1, 366)), stage='A7'),
 }
 WINDOW = 'window'
 HOURS = 'hours'             # values: an int 1..168 (not a bool), else the old value

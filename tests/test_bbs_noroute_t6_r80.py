@@ -27,7 +27,7 @@ NET4 = {'MD2AAA': part(), 'MD3BBB': part(), 'MD4CCC': part(), 'MD6DDD': part()}
 
 
 def bcm_text(subject='UNKNOWN:' + SUBJECT, box=FAR, from_box=None, lowest=None, head=(XINFO,), body=(),
-             over='MD3BBB', eol=b'\r', region=REGIO):
+             over='MD2AAA', eol=b'\r', region=REGIO):
     """ an OpenBCM 'unknown' answer as it comes in: subject, R: lines (newest first), head lines, blank, text """
     from_box = from_box or box
     lowest = lowest or box
@@ -43,6 +43,7 @@ class _T6(_Box):
     def setUp(self):
         super().setUp()
         self.b = self.box({call: dict(cfg) for call, cfg in NET4.items()})     # own copies: tests switch partners
+        self.b._pms_cfg['noroute_reroute'] = True       # A7 3.8.3 b: the reroute needs its switch (factory off)
         self.n = 0
 
     def sent(self, bid='A1_MD1BBS', subject=SUBJECT, to_bbs=FAR, over='MD2AAA', flag='S+'):
@@ -52,7 +53,8 @@ class _T6(_Box):
         self.sql("UPDATE pms_fwd_q SET flag = ? WHERE BID = ?;", (flag, bid))
         return bid
 
-    def report(self, over='MD3BBB', typ='P', to_at=OWN, now=None, to=None, **kw):
+    def report(self, over='MD2AAA', typ='P', to_at=OWN, now=None, to=None, **kw):
+        # SECURITY>BBS-127 MUSS 1 (A7 3.8.3 b): a report counts only over the partner our PN went to (MD2AAA)
         """ the report through the real parser, queued by the session hook, read by the cron """
         self.n += 1
         frm = 'MAILER'
@@ -232,7 +234,7 @@ class TestSecurity(_T6):
 
     def test_soll1_ten_per_reporting_session_partner(self):
         for n in range(12):
-            self.sent(f'P{n}_MD1BBS', subject=self.subj(n))
+            self.sent(f'P{n}_MD1BBS', subject=self.subj(n), over='MD3BBB')         # MUSS 1: the same partner
             self.report(subject='UNKNOWN:' + self.subj(n), over='MD3BBB')
         done = [n for n in range(12) if self.marks(f'P{n}_MD1BBS')]
         self.assertEqual(done, list(range(nr.DAY_PER_PARTNER)))
@@ -243,13 +245,13 @@ class TestSecurity(_T6):
         n = 0
         for over in ('MD3BBB', 'MD4CCC', 'MD6DDD', 'MD2AAA'):
             for _k in range(10):
-                self.sent(f'Q{n}_MD1BBS', subject=self.subj(n))
+                self.sent(f'Q{n}_MD1BBS', subject=self.subj(n), over=over)
                 self.report(subject='UNKNOWN:' + self.subj(n), over=over)
                 n += 1
         done = sum(1 for k in range(n) if self.marks(f'Q{k}_MD1BBS'))
         self.assertEqual(nr.DAY_ALL, 30)
         self.assertEqual(done, 30)
-        self.sent('Z1_MD1BBS', subject=self.subj(99))
+        self.sent('Z1_MD1BBS', subject=self.subj(99), over='MD3BBB')
         self.report(subject='UNKNOWN:' + self.subj(99), over='MD3BBB', now=NOW + 86400)
         self.assertEqual(len(self.marks('Z1_MD1BBS')), 1)            # a new UTC day
 
