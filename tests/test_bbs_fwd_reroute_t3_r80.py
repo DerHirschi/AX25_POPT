@@ -125,9 +125,9 @@ class _Box(unittest.TestCase):
         self.addCleanup(self.cfg.stop)
         import core.security as security
         self.sec = FakeSec()
-        self._old_sec = getattr(security, '_instance', None)
-        security._instance = self.sec
-        self.addCleanup(setattr, security, '_instance', self._old_sec)
+        p = mock.patch.object(security, '_instance', self.sec)    # SECURITY-228: never leave a module attribute
+        p.start()
+        self.addCleanup(p.stop)
         self.clock = [NOW]
         for target in ('time.time', 'bbs.bbs_main.time.time'):
             try:
