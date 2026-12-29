@@ -35,6 +35,7 @@ from cfg.stat_compaction_cfg import getNew_stat_compaction_cfg
 from cfg.pms_compose_cfg import getNew_pms_quote_cfg, getNew_pms_signatures_cfg
 from cfg.pms_footer_cfg import default_config as getNew_pms_footer_cfg
 from cfg.route_audit_cfg import getNew_route_audit_cfg
+from cfg.sd_mode import getNew_sd_mode_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
@@ -239,6 +240,8 @@ class Main_CFG:
             'stat_audit_export': getNew_stat_audit_export_cfg,
             # statistics retention, local (cfg/stat_compaction_cfg.py, DEV-Statistik S2b)
             'stat_compaction': getNew_stat_compaction_cfg,
+            # SD card protection mode and its intervals, local (cfg/sd_mode.py, DEV-Core PRIO 164 S2)
+            'sd_mode_cfg': getNew_sd_mode_cfg,
             # writing mails in the message center: signatures, quote (cfg/pms_compose_cfg.py, PRIO 86)
             'pms_signatures': getNew_pms_signatures_cfg,
             'pms_quote': getNew_pms_quote_cfg,

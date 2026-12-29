@@ -103,6 +103,14 @@ def _rgui_logins() -> tuple:
         return [], False
 
 
+@query('sd.status', role='admin', local_only=True)
+def _sd_status(core):
+    """ PRIO 164 S2: the SD protection mode of this start - {'mode': 'auto'|'on'|'off', 'active': bool, 'reason'}
+    (reason e.g. 'auto: Raspberry Pi', 'auto: mmcblk0', 'on', 'off'), for the settings line and the status """
+    from cfg import sd_mode
+    return sd_mode.state()
+
+
 @command('dx.set_cfg', role='admin', local_only=True, args={'changes': dict})
 def _dx_set_cfg(core, changes):
     """ changes of the DX mode settings (keys of cfg/dx_mode_cfg; unknown ones are ignored, values normalized);

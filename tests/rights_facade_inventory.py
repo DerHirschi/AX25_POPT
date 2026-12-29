@@ -457,6 +457,7 @@ INVENTORY = {
     'schema.converse': 'Q:operator:local',
     'schema.mcast': 'Q:operator:local',
     'schema.state': 'Q:operator:local',
+    'sd.status': 'Q:admin:admin',
     'security.archive': 'Q:admin:admin',
     'security.ban': 'C:admin:admin',
     'security.ban_note': 'C:admin:admin',

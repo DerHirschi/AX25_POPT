@@ -64,6 +64,17 @@ from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path, VER
 
 
+def _sd_mode_start():
+    """ PRIO 164 S2: the SD protection mode of this start (cfg/sd_mode.py), once, before the parts that write;
+    never stops the start (any error: off) """
+    try:
+        from cfg import sd_mode
+        st = sd_mode.init(POPT_CFG.get_CFG_by_key(sd_mode.CFG_KEY), CFG_data_path)
+        logger.info(f"PH: SD protection mode {'on' if st['active'] else 'off'} ({st['reason']})")
+    except Exception as ex:     # noqa: BLE001 - the mode stays off (sd_mode's state before init)
+        logger.warning(f'PH: SD protection mode not set, off ({type(ex).__name__})')
+
+
 def _load_sound(gui_app: bool):
     """
     Sound module for the core (PRIO 26, S3): the real one only with GUI, loaded late.
@@ -176,6 +187,7 @@ class PoPTCore(object):
             setattr(self, name, None)
         self._closing       = False
         self._data_dir_id   = data_dir_id()
+        _sd_mode_start()
         self._stop_request  = None          # PoPT.py: core.headless.ShutdownRequest (signals, GUI, restart)
         self.restart_by     = ''            # request_restart(): who asked; PoPT.py starts PoPT again after the end
         try:
