@@ -256,6 +256,7 @@ class Client(object):
     ftp_code_secret: str or None        = None              # P145 F3: FTP one-time code secret, 40 hex (UserDB/ftp_code)
     ftp_code_set: str or None           = None              # P145 F3: when it was made, ISO UTC
     AXIP_reported                       = ''                # PRIO 122 S2: UDS1 A, 'host:port' the station published
+    heard_reported                      = ''                # PRIO 122 S3a: UDS1 G, YYMMDD a partner last heard it
     prp_pw_len_ok: bool or None         = None              # K-4: the PRP password had >= 10 characters; None unknown
     blocked                             = False             # Allow remote Access
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option

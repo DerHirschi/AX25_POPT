@@ -16,6 +16,7 @@ from cfg.logger_config import logger
 from UserDB.sync import uds1
 
 STATE_FILE = 'UserDB_sync.json'
+G_SENT_MAX = 2000                   # PRIO 122 S3a: G sent per partner
 
 
 class SyncState:
@@ -41,6 +42,12 @@ class SyncState:
                 continue
             out[call] = {k: v for k, v in item.items()
                          if k in ('cursor', 'last_full', 'offered', 'last_fetch', 'last_offer', 'served_full') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+            g = item.get('g_sent')
+            if isinstance(g, dict):
+                g = {c: d for c, d in list(g.items())[:G_SENT_MAX]
+                     if uds1.valid_call(c) and isinstance(d, str) and len(d) == 6 and d.isdigit()}
+                if g:
+                    out[call]['g_sent'] = g
         return out
 
     def _broken(self, why: str) -> dict:
@@ -141,6 +148,27 @@ class SyncState:
                 self._save()
             except OSError as ex:
                 logger.error(f"User-DB sync: state not saved ({type(ex).__name__})")
+
+    def g_sent(self, partner: str) -> dict:
+        """ PRIO 122 S3a: {call: 'YYMMDD'} of field G last sent to this partner (G is not in the DB revision) """
+        with self._lock:
+            return dict(self._partners.get(str(partner).upper(), {}).get('g_sent', {}))
+
+    def set_g_sent(self, partner: str, rows) -> bool:
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner):
+            return False
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            g = dict(item.get('g_sent', {}))
+            for call, day in rows:
+                g.pop(call, None)
+                g[call] = day                       # newest last: the oldest go first past the limit
+            while len(g) > G_SENT_MAX:
+                g.pop(next(iter(g)))
+            item['g_sent'] = g
+            self._save()
+        return True
 
     def times(self, partner: str) -> dict:
         """ {last_fetch, last_offer}: unix seconds, 0 = never (partner list, L1) """

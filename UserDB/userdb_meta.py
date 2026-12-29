@@ -34,11 +34,12 @@ FIELDS = {
     'home_bbs': ('PRmail', 64), 'http': ('HTTP', 80),
     'typ': ('TYP', 15), 'software': ('Software', 30),
     'axip_reported': ('AXIP_reported', 80),         # PRIO 122 S2: UDS1 field A (UserDB/sync/axip_pub), never relayed
+    'heard_reported': ('heard_reported', 6),        # PRIO 122 S3a: UDS1 field G, YYMMDD a partner last heard it
 }
-NOT_RELAYED = frozenset(('axip_reported',))         # sent only in the own record, never on, never in UDB GET
+NOT_RELAYED = frozenset(('axip_reported', 'heard_reported'))         # sent only in the own record, never on, never in UDB GET
 PERSONAL_KEYS = frozenset(('name', 'qth', 'loc', 'zip', 'land', 'home_bbs', 'http', 'axip_reported'))   # belong to the base call
 ORIGIN_MAX = 9
-NEVER_CUT = frozenset(('home_bbs', 'http', 'loc', 'axip_reported'))     # refused when too long (SECURITY>USERDB-1 MUSS-2)
+NEVER_CUT = frozenset(('home_bbs', 'http', 'loc', 'axip_reported', 'heard_reported'))     # refused when too long (SECURITY>USERDB-1 MUSS-2)
 
 
 def rank(src: str) -> int:
@@ -89,6 +90,17 @@ def clean_meta(raw) -> dict:
     return out
 
 
+def _yymmdd(text: str) -> bool:
+    if len(text) != 6 or not text.isdigit():
+        return False
+    try:
+        import datetime
+        datetime.datetime.strptime(text, '%y%m%d')
+    except ValueError:
+        return False
+    return True
+
+
 def check_value(key: str, value):
     """ Value of a public field as stored, or None if not acceptable. '' = delete. """
     from UserDB.UserDBmain import _clean_text, plausible_locator     # same cleaning as public_info
@@ -117,6 +129,8 @@ def check_value(key: str, value):
     if key == 'axip_reported':
         from UserDB.sync.axip_pub import check
         return check(text)
+    if key == 'heard_reported':
+        return text if _yymmdd(text) else None
     return text
 
 
