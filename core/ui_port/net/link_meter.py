@@ -9,7 +9,9 @@ control connection carries anyway - no own measuring load.
 
 The GUI thread waits TK_LOCK_WAIT_S (0.25 s) for the control connection (WEB-56); a part that holds the line longer
 makes the GUI's queries fail during the whole transfer. Unknown line: START_WANT (enough down to ~330 kbit/s).
-A round trip that alone is near the budget: the smallest part (no part size helps there, §4).
+A long round trip holds the line whatever the size: a part only adds its bytes, so it is never cut smaller for it -
+the bytes get at least RTT_FLOOR_S (CORE>WEB-24: 4 KiB parts at 100 ms each way made every 5 KB answer a transfer
+of two or three round trips, the statistics window never got its descriptions). A long round trip itself: §4.
 Tk-free, standard library only (Python >= 3.8).
 """
 import collections
@@ -23,10 +25,10 @@ START_WANT = 8 * 1024           # before anything is measured
 STEP = 4 * 1024                 # parts in steps of 4 KiB
 BASE64 = 4 / 3                  # a part travels as base64
 SMALL_MAX = 4 * 1024            # answers up to this give the round trip
-LARGE_MIN = 16 * 1024           # answers from this give the rate
+LARGE_MIN = 8 * 1024            # answers from this give the rate (a part of START_WANT is > 10 KiB on the line)
 RTT_KEEP = 8
 RATE_KEEP = 5
-RTT_FLOOR_S = 0.05              # less of the budget than this left: the smallest part
+RTT_FLOOR_S = 0.05              # the bytes of a part get at least this long, however long the round trip
 
 
 def clamp(value) -> int:
@@ -62,17 +64,18 @@ class LinkMeter:
 
     @property
     def rate(self):
-        """ bytes per second of the large answers less the round trip (median of the last RATE_KEEP) """
+        """ bytes per second of the large answers less the round trip (median of the last RATE_KEEP; the time less
+        the round trip counts at least 1 ms) """
         rtt = self.rtt or 0.0
         with self._lock:
-            rates = [b / (s - rtt) for b, s in self._large if s - rtt > 0.001][-RATE_KEEP:]
+            # a part within a millisecond more than the round trip: the line is at least that fast (a lower bound,
+            # not dropped - else a fast line behind a long round trip never gets its rate, CORE>WEB-24)
+            rates = [b / max(s - rtt, 0.001) for b, s in self._large][-RATE_KEEP:]
         return statistics.median(rates) if rates else None
 
     def want(self) -> int:
         rate, rtt = self.rate, self.rtt or 0.0
-        budget = LINE_BUDGET_S - rtt
-        if budget < RTT_FLOOR_S:
-            return PART_BYTES_RANGE[0]
         if rate is None:
             return START_WANT
+        budget = max(LINE_BUDGET_S - rtt, RTT_FLOOR_S)     # never smaller for a long round trip (CORE>WEB-24)
         return clamp(int(budget * rate / BASE64))

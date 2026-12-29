@@ -45,7 +45,21 @@ class TestLinkMeter(unittest.TestCase):
         self.assertEqual(self.fed(0.02, 250000).want(), 32 * KIB)              # 2 Mbit/s
         self.assertEqual(self.fed(0.02, 62500).want(), 8 * KIB)                # 500 kbit/s
         self.assertEqual(self.fed(0.002, 12500000).want(), 160 * KIB)          # 100 Mbit/s: the client's top
-        self.assertEqual(self.fed(0.18, 12500000).want(), 4 * KIB)             # the round trip eats the budget
+        self.assertEqual(self.fed(0.18, 12500000).want(), 160 * KIB)           # long round trip, fast line
+        self.assertEqual(self.fed(0.2, 62500).want(), 4 * KIB)                 # long round trip, slow line
+
+    def test_long_round_trip_never_cuts_the_parts(self):
+        """ CORE>WEB-24: a round trip of 200 ms gave 4 KiB parts even on a fast line - every 5 KB answer two or
+        three round trips. The round trip holds the line whatever the size: the bytes keep RTT_FLOOR_S """
+        m = lm.LinkMeter()
+        for _ in range(4):
+            m.note(500, 0.2)
+        self.assertEqual(m.want(), lm.START_WANT)                              # no rate yet: the start size
+        for _ in range(3):
+            m.note(11000, 0.2 + 11000 / 12500000)                              # parts of the start size give it
+        self.assertGreater(m.want(), 64 * KIB)
+        for rtt in (0.0, 0.1, 0.2, 0.5, 2.0):
+            self.assertGreaterEqual(self.fed(rtt, 250000).want(), self.fed(0.5, 250000).want(), rtt)
 
     def test_one_part_within_the_budget(self):
         for rate in (40000, 62500, 125000, 250000, 1250000):
