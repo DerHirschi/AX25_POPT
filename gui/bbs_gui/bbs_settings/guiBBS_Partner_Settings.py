@@ -18,6 +18,7 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
@@ -200,9 +201,13 @@ class BBSPartnerSettings(SettingsTab):
         left.rowconfigure(0, weight=1)
         cols = ('call', 'port', 'mode', 'state')
         tree = ttk.Treeview(left, columns=cols, show='headings', selectmode='browse', height=14)
-        for col, key, width in zip(cols, ('bbs_p_col_call', 'bbs_p_col_port', 'bbs_p_col_mode', 'bbs_p_col_state'),
-                                   (90, 70, 62, 110)):
+        # C9 full fit: each column as wide as its heading or its widest text in this font (+ room), no fixed px
+        head_font, body_font = tkfont.nametofont('TkHeadingFont'), tkfont.nametofont('TkDefaultFont')
+        samples = {'call': ('MD9BBS-15',), 'port': ('10 AXIP',), 'mode': ('W0RLI', 'AUTO'),
+                   'state': tuple(self._get(k) for k in ('bbs_p_st_connected', 'bbs_p_st_waiting', 'bbs_p_st_pms'))}
+        for col, key in zip(cols, ('bbs_p_col_call', 'bbs_p_col_port', 'bbs_p_col_mode', 'bbs_p_col_state')):
             tree.heading(col, text=self._get(key))
+            width = max([head_font.measure(self._get(key))] + [body_font.measure(t) for t in samples[col]]) + 14
             tree.column(col, width=width, minwidth=40, stretch=False)
         bar = ttk.Scrollbar(left, orient=tk.VERTICAL, command=tree.yview)
         tree.configure(yscrollcommand=bar.set)
@@ -214,22 +219,25 @@ class BBSPartnerSettings(SettingsTab):
         self._tree = tree
         btns = ttk.Frame(left)
         btns.grid(row=1, column=0, columnspan=2, sticky='we', pady=(6, 0))
-        self._btn_new = ttk.Button(btns, text=self._get('bbs_p_new'), command=self._new)
-        self._btn_copy = ttk.Button(btns, text=self._get('bbs_p_copy'), command=self._copy)
-        self._btn_rename = ttk.Button(btns, text=self._get('bbs_p_rename'), command=self._rename)
-        self._btn_delete = ttk.Button(btns, text=self._get('bbs_p_delete'), command=self._delete)
-        for i, btn in enumerate((self._btn_new, self._btn_copy, self._btn_rename, self._btn_delete)):
-            btn.grid(row=i // 2, column=i % 2, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_new = ttk.Button(btns, text=self._get('bbs_p_new'), command=self._new, style=SMALL_BUTTON_STYLE)
+        self._btn_copy = ttk.Button(btns, text=self._get('bbs_p_copy'), command=self._copy, style=SMALL_BUTTON_STYLE)
+        self._btn_rename = ttk.Button(btns, text=self._get('bbs_p_rename'), command=self._rename, style=SMALL_BUTTON_STYLE)
+        self._btn_delete = ttk.Button(btns, text=self._get('bbs_p_delete'), command=self._delete, style=SMALL_BUTTON_STYLE)
+        # C9 full fit (vps fonts, RU): the long two on rows of their own - the list column no wider than the list
+        self._btn_new.grid(row=0, column=0, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_delete.grid(row=0, column=1, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_copy.grid(row=1, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(0, 4))
+        self._btn_rename.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(0, 4))
         # 58c (DEV-BBS kernel): list of suggested partners; pre-fills the editor only, never saves or connects
         self._btn_suggest = ttk.Button(btns, text=self._get('bbs_btn_suggest'), command=self._suggest)
-        self._btn_suggest.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4))
+        self._btn_suggest.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4))
         # 58e FWDNEG (gap audit R42 B1, BBS>GUI-43): negotiate a partner, one-time code, drafts - in a window
         self._btn_fwdneg = ttk.Button(btns, text=self._get('bbs_fwdneg_btn'), command=self._fwdneg)
-        self._btn_fwdneg.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._btn_fwdneg.grid(row=4, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         self._tips.append(attach_texts(self._btn_fwdneg, self._get('bbs_fwdneg_tip')))
         # NETX T1 (bbs_netx.md 3.9.4): WP out of the chosen partner (NETX kinds with S2/S6) - in a window
         self._btn_netx = ttk.Button(btns, text=self._get('bbs_netx_btn'), command=self._netx)
-        self._btn_netx.grid(row=4, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._btn_netx.grid(row=5, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         self._tips.append(attach_texts(self._btn_netx, self._get('bbs_netx_tip')))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
@@ -240,7 +248,8 @@ class BBSPartnerSettings(SettingsTab):
         ), self._get)
 
     def _build_editor(self, ed):
-        ed.columnconfigure((0, 1), weight=1, uniform='bbs_partner')
+        # C9 full fit (vps fonts): no uniform - the two columns take their own width, the rest shared
+        ed.columnconfigure((0, 1), weight=1)
         head = ttk.Frame(ed)
         head.grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, 4))
         self._call_label = ttk.Label(head, font=('TkDefaultFont', 12, 'bold'))
@@ -369,7 +378,7 @@ class BBSPartnerSettings(SettingsTab):
         box.grid(row=row + 1, column=0, columnspan=2, sticky='w', padx=(2, 0))
         for n, field in enumerate(pm.STATE_FIELDS):
             short = 'bbs_lbl_' + field.replace('.', '_')
-            ttk.Label(box, text=self._get(short)).grid(row=0, column=2 * n, sticky='w', padx=(0 if not n else 5, 1))
+            ttk.Label(box, text=self._get(short)).grid(row=0, column=2 * n, sticky='w', padx=(0 if not n else 3, 1))
             var = tk.StringVar(self)
             entry = ttk.Entry(box, textvariable=var, width=3, style=SMALL_ENTRY_STYLE)
             entry.grid(row=0, column=2 * n + 1, sticky='w')

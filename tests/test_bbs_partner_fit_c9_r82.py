@@ -12,7 +12,7 @@ import sys
 import unittest
 from types import SimpleNamespace
 from unittest import mock
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 
 from fit_themes import each_theme
 from settings_fit_base import all_langs
@@ -52,6 +52,17 @@ class PartnerTabFit(TestWindow):
                         self.assertEqual(len([f for f in pm.STATE_FIELDS if f in tab._widgets]), 4)
                         win._tabControl.select(tab)
                         win.update()
+                        # the narrower list columns (C9 full fit): every heading and state text fits its column
+                        font = tkfont.nametofont('TkHeadingFont')
+                        for col, key in zip(('call', 'port', 'mode', 'state'), ('bbs_p_col_call', 'bbs_p_col_port',
+                                                                               'bbs_p_col_mode', 'bbs_p_col_state')):
+                            room = int(tab._tree.column(col, 'width'))
+                            self.assertLessEqual(font.measure(tab._get(key)) + 8, room, (lang, theme, key))
+                        body = tkfont.nametofont('TkDefaultFont')
+                        self.assertLessEqual(body.measure('MD9BBS-15') + 8, int(tab._tree.column('call', 'width')))
+                        for key in ('bbs_p_st_connected', 'bbs_p_st_waiting', 'bbs_p_st_pms'):
+                            self.assertLessEqual(body.measure(tab._get(key)) + 8, int(tab._tree.column('state', 'width')),
+                                                 (lang, theme, key))
                         mine = (win._tab_title('fwd_settings').strip(),)
                         rows += [(lang, r) for r in fit_report(win, SIZES) if r['tab'].startswith(mine)]
                         for w, h in SIZES:

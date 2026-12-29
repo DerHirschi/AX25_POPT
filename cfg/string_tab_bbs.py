@@ -4097,7 +4097,7 @@ _TR_BBS = {
                            "з'єднано", 'conectado'),
     'bbs_p_st_waiting': ('wacht', 'en attente', 'čeká', 'czeka', 'a aguardar', 'in attesa', 'ждёт', 'чекає',
                          'esperando'),
-    'bbs_p_st_pms': ('alleen PMS', 'PMS seulement', 'jen PMS', 'tylko PMS', 'só PMS', 'solo PMS', 'только PMS',
+    'bbs_p_st_pms': ('alleen PMS', 'PMS seul', 'jen PMS', 'tylko PMS', 'só PMS', 'solo PMS', 'только PMS',
                      'лише PMS', 'solo PMS'),
     'bbs_p_none': ('Nog geen partner. „Nieuw …” voegt er een toe.',
                    'Pas encore de partenaire. « Nouveau … » en ajoute un.',
