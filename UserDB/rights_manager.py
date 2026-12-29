@@ -1830,7 +1830,16 @@ def _privileged_entry(entry) -> bool:
     return False
 
 
-def telnet_reset_allowed(call_str: str, user_db=None) -> str:
+def _own_station_bases(own_calls=None) -> frozenset:
+    """ SOLL B (SECURITY>USERDB-52): the base calls of this station (UserDB.sync.hub._own_calls, rule 0); raises when
+        they cannot be read - the caller refuses then (fail closed) """
+    if own_calls is None:
+        from UserDB.sync.hub import _own_calls
+        own_calls = _own_calls()
+    return frozenset(_base_call_of(c) for c in own_calls if c)
+
+
+def telnet_reset_allowed(call_str: str, user_db=None, own_calls=None) -> str:
     """ (b) '' if a web reset may set the telnet password of call_str, else the error key: no entry, blocked,
         telnet access off, a sysop / admin call (MUSS 2). The BBS login of the confirming session (MUSS 1) is checked
         by register.py / the box, not here. """
@@ -1843,9 +1852,14 @@ def telnet_reset_allowed(call_str: str, user_db=None) -> str:
         return 'tn_err_call'
     if is_blocked(base, user_db=user_db):
         return 'tn_err_call'                    # the same text as no entry (SOLL 1)
-    if access_state(entry).get('mode') == 'off' and str(getattr(entry, 'telnet_access', '') or ''):
+    if access_state(entry).get('mode') == 'off':          # '' (never set) is off as well: no access, no reset
         return 'telnet_reset_off'
     if _privileged_entry(entry):
+        return TELPW_NOT_PRIVILEGED
+    try:
+        if base in _own_station_bases(own_calls):          # SOLL B: an own call of this station, with any SSID
+            return TELPW_NOT_PRIVILEGED
+    except Exception:       # noqa: BLE001 - own calls unknown: fail closed
         return TELPW_NOT_PRIVILEGED
     return ''
 
@@ -1897,16 +1911,19 @@ def set_own_telnet_password(call_str: str, old: str, new: str, way: str, ip: str
     return ''
 
 
-def set_telnet_hash_confirmed(call_str: str, pw_hash: str, ip: str = '', via: str = '', user_db=None,
-                              notify=None) -> str:
+def set_telnet_hash_confirmed(call_str: str, pw_hash: str, *, bbs_login_proven, ip: str = '', via: str = '',
+                              user_db=None, notify=None, own_calls=None) -> str:
     """ (b) a web reset confirmed by WEBCODE after the BBS login: the hash register.py made from the password (never
-        the clear text). Checks telnet_reset_allowed again. '' = set, else the error key. The mode stays (a 'call'
+        the clear text). bbs_login_proven (keyword, no default): the confirming radio session is logged in with the
+        BBS password - else refused (MUSS 1, SOLL A). Checks telnet_reset_allowed again. '' = set, else the error key. The mode stays (a 'call'
         access keeps 'call', KOORDINATION>USERDB-112 F1). """
     from ax25.ax25_ports.telnet.telnet_auth import parse_hash
     from fnc.str_fnc import conv_time_DE_str
+    if bbs_login_proven is not True:                       # SOLL A: MUSS 1 also here - no second caller forgets it
+        return 'telnet_reset_login'
     if user_db is None:
         user_db = _default_db()
-    error = telnet_reset_allowed(call_str, user_db=user_db)
+    error = telnet_reset_allowed(call_str, user_db=user_db, own_calls=own_calls)
     if error:
         return error
     if parse_hash(pw_hash) is None:

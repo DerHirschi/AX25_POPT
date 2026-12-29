@@ -14,6 +14,7 @@ from UserDB.UserDBmain import Client
 from ax25.ax25_ports.telnet import telnet_auth
 
 USER, OLD, NEW = 'MD3USR', 'alt-geheim-1', 'neu-geheim-2'
+OWN = ('MD1STA', 'MD1STA-2')                     # the own station calls (SOLL B)
 
 
 class FakeDB:
@@ -95,15 +96,17 @@ class Core(unittest.TestCase):
             with self.subTest(fields=fields):
                 self.db = FakeDB()
                 _user(self.db, **fields)
-                self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db), rm.TELPW_NOT_PRIVILEGED)
+                self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db, own_calls=OWN), rm.TELPW_NOT_PRIVILEGED)
                 self.assertEqual(rm.set_telnet_hash_confirmed(USER, telnet_auth.hash_password(NEW),
-                                                              user_db=self.db), rm.TELPW_NOT_PRIVILEGED)
+                                                              bbs_login_proven=True, user_db=self.db, own_calls=OWN),
+                                 rm.TELPW_NOT_PRIVILEGED)
 
     def test_reset_sets_hash_keeps_mode(self):
         ent = self.db.add(USER, telnet_access='call')
-        self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db), '')
-        got = rm.set_telnet_hash_confirmed(USER, rm.hash_telnet_password(NEW), ip='198.51.100.7', via='port 2',
-                                           user_db=self.db, notify=lambda *a: self.pn.append(a))
+        self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db, own_calls=OWN), '')
+        got = rm.set_telnet_hash_confirmed(USER, rm.hash_telnet_password(NEW), bbs_login_proven=True,
+                                           ip='198.51.100.7', via='port 2', user_db=self.db, own_calls=OWN,
+                                           notify=lambda *a: self.pn.append(a))
         self.assertEqual(got, '')
         self.assertTrue(telnet_auth.verify_password(NEW, ent.telnet_pw_hash))
         self.assertEqual(ent.telnet_access, 'call')                    # F1: the mode stays
@@ -111,11 +114,38 @@ class Core(unittest.TestCase):
 
     def test_reset_refuses_bad_hash_blocked_unknown(self):
         ent = self.db.add(USER, telnet_access='password')
-        self.assertEqual(rm.set_telnet_hash_confirmed(USER, 'klartext', user_db=self.db), 'telnet_reset_invalid')
+        self.assertEqual(rm.set_telnet_hash_confirmed(USER, 'klartext', bbs_login_proven=True, user_db=self.db,
+                                                      own_calls=OWN), 'telnet_reset_invalid')
         self.assertIsNone(ent.telnet_pw_hash)
         ent.blocked = True
-        self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db), 'tn_err_call')
-        self.assertEqual(rm.telnet_reset_allowed('MD3XXX', user_db=self.db), 'tn_err_call')
+        self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db, own_calls=OWN), 'tn_err_call')
+        self.assertEqual(rm.telnet_reset_allowed('MD3XXX', user_db=self.db, own_calls=OWN), 'tn_err_call')
+
+    def test_reset_needs_bbs_login(self):
+        """ SOLL A (SECURITY>USERDB-52): the setter itself refuses without bbs_login_proven=True """
+        ent = self.db.add(USER, telnet_access='password')
+        for proven in (False, None, 1, 'yes'):
+            self.assertEqual(rm.set_telnet_hash_confirmed(USER, rm.hash_telnet_password(NEW), bbs_login_proven=proven,
+                                                          user_db=self.db, own_calls=OWN), 'telnet_reset_login')
+        with self.assertRaises(TypeError):
+            rm.set_telnet_hash_confirmed(USER, rm.hash_telnet_password(NEW), user_db=self.db)    # no default
+        self.assertIsNone(ent.telnet_pw_hash)
+
+    def test_reset_never_for_own_station_calls(self):
+        """ SOLL B: an own call of this station (any SSID) is privileged; own calls unknown: refused """
+        self.db.add('MD1STA', telnet_access='password')
+        self.assertEqual(rm.telnet_reset_allowed('MD1STA', user_db=self.db, own_calls=OWN), rm.TELPW_NOT_PRIVILEGED)
+        self.db.add(USER, telnet_access='password')
+
+        def broken():
+            raise RuntimeError('no own calls')
+        with mock.patch('UserDB.sync.hub._own_calls', broken):
+            self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db), rm.TELPW_NOT_PRIVILEGED)
+
+    def test_empty_access_is_off(self):
+        """ question in SECURITY>USERDB-52: '' (never set) opens no access - no reset either """
+        self.db.add(USER, telnet_access='')
+        self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db, own_calls=OWN), 'telnet_reset_off')
 
     def test_web_helpers(self):
         self.assertEqual(rm.telnet_password_error(USER, 'kurz'), 'tn_pw_short')
