@@ -475,9 +475,37 @@ class ax25Multicast:
         except Exception as ex:
             log_throttled(logger, logging.DEBUG, ('mcast_prefetch',), f'MCast: host prefetch: {ex!r}')
 
+    def _call_blocked(self, ax25frame, report: bool) -> bool:
+        """ KOORDINATION>SECURITY-229 (idea.txt 'Suspended filter: MCast'): the call block list of the MCast's port,
+        as the port's own RX path checks it (AX25Port._block_match: exact entries and patterns; 1 ignore, 2 reject).
+        A blocked call is neither learned as a member nor sent on to the members. report: one block hit to the
+        security (AX25Port._report_block_hit, throttled there) - only from mcast_rx, the same frame comes to
+        mcast_update_member_ip first. Any error here: not blocked (logged), as the port's check """
+        port = self._mcast_port
+        if port is None or not hasattr(ax25frame, 'from_call'):
+            return False
+        from ax25.ax25_ports.ax25Port import AX25Port
+        try:
+            state, entry = AX25Port._block_match(port, ax25frame)
+        except Exception as ex:     # noqa: BLE001 - a broken check must not stop the MCast
+            log_throttled(logger, logging.ERROR, ('mcast_block',),
+                          f'MCast: call block list not checked: {ex!r}')
+            return False
+        if state not in (1, 2):
+            return False
+        if report:
+            try:
+                AX25Port._report_block_hit(port, ax25frame, state, entry)
+            except Exception as ex:     # noqa: BLE001 - blocked all the same, only the report is missing
+                log_throttled(logger, logging.WARNING, ('mcast_block_report',),
+                              f'MCast: block hit not reported: {ex!r}')
+        return True
+
     def mcast_update_member_ip(self, ax25frame):
         if not self._mcast_server_call:
             return
+        if self._call_blocked(ax25frame, report=False):
+            return                      # SECURITY-229: a blocked call is never learned as a member
         if hasattr(ax25frame, 'from_call'):
             self._prefetch_host(ax25frame)
         with self._lock:
@@ -653,6 +681,8 @@ class ax25Multicast:
 
         if uid in self._mcast_port.connections.keys():
             return
+        if self._call_blocked(ax25frame, report=True):
+            return                      # SECURITY-229: a blocked call is not sent on to the members
         self._prefetch_host(ax25frame)
         with self._lock:
             self._rx_pkts += 1
