@@ -128,6 +128,27 @@ class TestThemesFit(_fit.TestMessageCenterFit):
         super().setUp()
         self.read_cls = ThemeRubrics
 
+    def each(self, check):
+        """ as R49, but every theme of fit_themes.THEMES (R49's _themes looks for awthemes in a path the test hosts
+            do not have, so it saw only the 4 built-in ones there) """
+        import fit_themes
+        import test_bbs_settings_bs3 as _bs3
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        from tkinter import ttk
+        style = ttk.Style(self.root)
+        themes, theme0 = fit_themes.ready(style), style.theme_use()
+        self.assertEqual(len(themes), len(fit_themes.THEMES), f'themes here: {themes}')
+        try:
+            with _bs3.wider_fonts(self.root):
+                for theme in themes:
+                    style.theme_use(theme)
+                    for lang in sorted(LANG_IND.values()):
+                        with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                            check(theme, lang)
+        finally:
+            style.theme_use(theme0)
+
     def test_center_every_folder_and_the_way(self):
         from gui.gui_classes import guiCL_fit
         bad, rests = [], []
