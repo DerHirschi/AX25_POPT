@@ -61,10 +61,6 @@ class TestRemoteAdminSecurityTokens(unittest.TestCase):
         self.assertTrue(unban['status_ok'], unban)
         self.assertFalse(self.state()['banned'], 'unban by the token reached the core')
 
-    @unittest.skipUnless(os.environ.get('POPT_FUNK_GC_SEC_WL'),
-                         'finding 29.12. (TESTWACHE-145): security.cfg on clear_net - leaks.redact_result takes the '
-                         'service key whitelist.telnet for an address key (ADDR_KEY telnet...) and sends \'***\'; '
-                         'the rules tab then raises in _wl_show. POPT_FUNK_GC_SEC_WL=1 runs it')
     def test_2_whitelist_by_token(self):
         self.assertEqual([WL_IP + '/32'], self.state()['wl_telnet'], 'seed')
         wl = self.do('sec_whitelist', 'remote')
