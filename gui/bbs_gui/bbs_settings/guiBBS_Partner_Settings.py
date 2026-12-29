@@ -199,13 +199,13 @@ class BBSPartnerSettings(SettingsTab):
         left = ttk.Frame(page)
         left.grid(row=0, column=0, sticky='ns')
         left.rowconfigure(0, weight=1)
-        cols = ('call', 'port', 'mode', 'state')
+        cols = ('call', 'mode', 'state')            # C9 (coordination, BBS-545 a): the port is in the editor only
         tree = ttk.Treeview(left, columns=cols, show='headings', selectmode='browse', height=14)
         # C9 full fit: each column as wide as its heading or its widest text in this font (+ room), no fixed px
         head_font, body_font = tkfont.nametofont('TkHeadingFont'), tkfont.nametofont('TkDefaultFont')
-        samples = {'call': ('MD9BBS-15',), 'port': ('10 AXIP',), 'mode': ('W0RLI', 'AUTO'),
+        samples = {'call': ('MD9BBS-15',), 'mode': ('W0RLI', 'AUTO'),
                    'state': tuple(self._get(k) for k in ('bbs_p_st_connected', 'bbs_p_st_waiting', 'bbs_p_st_pms'))}
-        for col, key in zip(cols, ('bbs_p_col_call', 'bbs_p_col_port', 'bbs_p_col_mode', 'bbs_p_col_state')):
+        for col, key in zip(cols, ('bbs_p_col_call', 'bbs_p_col_mode', 'bbs_p_col_state')):
             tree.heading(col, text=self._get(key))
             width = max([head_font.measure(self._get(key))] + [body_font.measure(t) for t in samples[col]]) + 14
             tree.column(col, width=width, minwidth=40, stretch=False)
@@ -430,7 +430,7 @@ class BBSPartnerSettings(SettingsTab):
 
     # ------------------------------------------------------------------ list
     def _row_values(self, row: dict) -> tuple:
-        return (row['call'], self._port_text(row['port_id']), row['fwd_mode'], state_text(row['state'], self._get))
+        return row['call'], row['fwd_mode'], state_text(row['state'], self._get)
 
     def _states(self) -> dict:
         return self._link.partner_states()      # bbs.partner_states: {} without an answer

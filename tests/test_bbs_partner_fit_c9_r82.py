@@ -54,8 +54,9 @@ class PartnerTabFit(TestWindow):
                         win.update()
                         # the narrower list columns (C9 full fit): every heading and state text fits its column
                         font = tkfont.nametofont('TkHeadingFont')
-                        for col, key in zip(('call', 'port', 'mode', 'state'), ('bbs_p_col_call', 'bbs_p_col_port',
-                                                                               'bbs_p_col_mode', 'bbs_p_col_state')):
+                        self.assertEqual(tuple(tab._tree['columns']), ('call', 'mode', 'state'))   # BBS-545 a
+                        for col, key in zip(('call', 'mode', 'state'), ('bbs_p_col_call', 'bbs_p_col_mode',
+                                                                         'bbs_p_col_state')):
                             room = int(tab._tree.column(col, 'width'))
                             self.assertLessEqual(font.measure(tab._get(key)) + 8, room, (lang, theme, key))
                         body = tkfont.nametofont('TkDefaultFont')
