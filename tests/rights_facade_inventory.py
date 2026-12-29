@@ -216,6 +216,7 @@ INVENTORY = {
     'ext.dw_env': 'Q:admin:admin',
     'ext.dw_gpio_pins': 'Q:admin:admin',
     'ext.end_leftover': 'C:admin:remote_system+step_up',
+    'ext.gpio_status': 'Q:admin:admin',
     'ext.instance': 'Q:admin:admin',
     'ext.release': 'C:admin:remote_system+step_up',
     'ext.restart': 'C:admin:remote_system+step_up',

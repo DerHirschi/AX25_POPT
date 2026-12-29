@@ -48,6 +48,20 @@ def _dw_monitor(gui):
     return top
 
 
+def _gpio_status(gui):
+    """ P182 (KOORDINATION>DIREWOLF-60): the frame "GPIO status" (full view) in a Toplevel of its own, asking over
+        the main window's client (local and remote GUI alike: ext.gpio_status, admin) """
+    import tkinter as tk
+    from gui.guiMain.gpio_status_view import GpioStatusFrame, gui_ask, gui_is_admin
+    top = tk.Toplevel(gui.main_win)
+    top.title('GPIO status')
+    view = GpioStatusFrame(top, gui_ask(gui), text=getattr(gui, '_getTabStr', None), is_admin=gui_is_admin(gui))
+    view.pack(fill='both', expand=True)
+    top.bind('<Destroy>', lambda e: view.stop() if e.widget is top else None, add='+')
+    view.start()
+    return top
+
+
 WINDOWS = {
     'converse': (lambda gui: _tm(gui).open_converse_win(), None),
     'settings:port': (lambda gui: _tm(gui).open_settings_window('all_sett'), 'port'),
@@ -79,6 +93,7 @@ WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)
 PANES = {
     'pane:dw_monitor': _dw_monitor,
+    'pane:gpio_status': _gpio_status,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in PANES.items()})
 

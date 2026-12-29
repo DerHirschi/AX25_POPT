@@ -388,6 +388,8 @@ class DirewolfConfInfo:
         self.gpio_pins = []         # [(channel, pin, line number)] PTT GPIO / GPIOD (outputs of Dire Wolf)
         self.dcd_gpio_pins = []     # [(channel, pin, line number)] DCD GPIO / GPIOD (also outputs of Dire Wolf)
         self.gpiod_chips = {}       # line number -> chip of a 'PTT/DCD GPIOD chip n' line (P99: same line check)
+        self.txinh_pins = []        # [(channel, pin, line number)] TXINH GPIO / GPIOD (an input Dire Wolf holds, P182)
+        self.inverted = set()       # line numbers of a PTT/DCD/TXINH GPIO line with '-' (active low, P182 status)
         self.fx25tx = {}            # channel -> FX25TX value (P99: own FEC transmit, for the receive hint)
         self.il2ptx = {}            # channel -> IL2PTX value
         self.channels = []
@@ -459,27 +461,37 @@ def parse_conf(text: str) -> DirewolfConfInfo:
                 (info.fx25tx if kw == 'FX25TX' else info.il2ptx)[channel] = v
         elif kw == 'PTT' and args:
             # PTT GPIO [-]n   |   PTT GPIOD chip [-]n
-            mode = args[0].upper()
-            pin = None
-            if mode == 'GPIO' and len(args) > 1:
-                pin = _int(args[1].lstrip('-'))
-            elif mode == 'GPIOD' and len(args) > 2:
-                pin = _int(args[2].lstrip('-'))
-                info.gpiod_chips[lnr] = args[1]
+            pin = _gpio_line(info, args, lnr)
             if pin is not None:
                 info.gpio_pins.append((channel, pin, lnr))
         elif kw == 'DCD' and args:
             # DCD GPIO [-]n   |   DCD GPIOD chip [-]n: Dire Wolf drives this pin (P99: never an edge input)
-            mode = args[0].upper()
-            pin = None
-            if mode == 'GPIO' and len(args) > 1:
-                pin = _int(args[1].lstrip('-'))
-            elif mode == 'GPIOD' and len(args) > 2:
-                pin = _int(args[2].lstrip('-'))
-                info.gpiod_chips[lnr] = args[1]
+            pin = _gpio_line(info, args, lnr)
             if pin is not None:
                 info.dcd_gpio_pins.append((channel, pin, lnr))
+        elif kw == 'TXINH' and args:
+            # TXINH GPIO [-]n | TXINH GPIOD chip [-]n: Dire Wolf reads it and holds the line (P182 status, layer B)
+            pin = _gpio_line(info, args, lnr)
+            if pin is not None:
+                info.txinh_pins.append((channel, pin, lnr))
     return info
+
+
+def _gpio_line(info: 'DirewolfConfInfo', args, lnr: int) -> Optional[int]:
+    """ the pin of 'GPIO [-]n' / 'GPIOD chip [-]n' (PTT, DCD, TXINH); notes the chip and a leading '-' """
+    mode = args[0].upper()
+    raw = None
+    if mode == 'GPIO' and len(args) > 1:
+        raw = args[1]
+    elif mode == 'GPIOD' and len(args) > 2:
+        raw = args[2]
+        info.gpiod_chips[lnr] = args[1]
+    if raw is None:
+        return None
+    pin = _int(raw.lstrip('-'))
+    if pin is not None and raw.startswith('-'):
+        info.inverted.add(lnr)
+    return pin
 
 
 def check_instance_cfg(cfg: dict, files=None, platform: str = None, version=None) -> Tuple[List[str], List[str],

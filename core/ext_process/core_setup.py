@@ -198,7 +198,7 @@ _conf_pins_cache = {}       # conf path -> ((mtime_ns, size), [pin]) : a conf is
 
 
 def _conf_pins(path):
-    """ [pin] of the PTT/DCD GPIO lines of one direwolf.conf, cached by target, mtime and size; None: not
+    """ [pin] of the PTT/DCD/TXINH GPIO lines of one direwolf.conf, cached by target, mtime and size; None: not
         readable, or no regular file (a FIFO or device would block the reading thread, SECURITY>DIREWOLF-7) """
     import os
     import stat
@@ -219,7 +219,8 @@ def _conf_pins(path):
         return None
     chips = getattr(info, 'gpiod_chips', {})
     pins = [f'{chips[lnr]}/{p}' if lnr in chips else p           # GPIOD: 'chip/offset' (edge_service)
-            for _c, p, lnr in list(info.gpio_pins) + list(getattr(info, 'dcd_gpio_pins', ()))]
+            for _c, p, lnr in list(info.gpio_pins) + list(getattr(info, 'dcd_gpio_pins', ()))
+            + list(getattr(info, 'txinh_pins', ()))]           # P182: TXINH, a line Dire Wolf holds as input
     if len(_conf_pins_cache) > 64:
         _conf_pins_cache.clear()
     _conf_pins_cache[path] = (stamp, pins)

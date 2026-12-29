@@ -33,6 +33,11 @@ Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the 
     ext.rx_hints   query, admin (name): instance hints {kind: (count, last time, channel)} (level_high,
                    fx25_too_long, no_level, no_fx25, no_quiet_decode)
 
+GPIO status (P182, core/ext_process/gpio_status.py; frame "GPIO status" of the Dire Wolf port):
+    ext.gpio_status  query, admin, slow (port -1): the GPIO signals of a Dire Wolf port (PTT, DCD LED, TXINH of
+                   Dire Wolf; PoPT's own DCD / PTT inputs) - state, since, changes, pin level. Read only: a pin
+                   of Dire Wolf is never requested; levels by 'pinctrl get', fixed argv
+
 Timing advice (P99 (2), core/ext_process/timing_advice.py; frame "Timing proposal" on the AX.25 tab of the port):
     ext.timing_advice  query, admin (port): {'rows': timing_advice.advise() of the port, 'txc': the port measures
                    its transmissions (TX confirmation runs), 'links': per-link data came (port.link_timing_stats)}.
@@ -61,6 +66,7 @@ from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
+GPIO_STATUS_PORTS_MAX = 32  # ports of one ext.gpio_status answer at most
 RX_CELLS_MAX = 500          # MH cells of one answer at most (ext.rx_cells)
 LOG_LINES_MAX = 1000        # lines of one answer at most (the ring of an instance holds 500)
 PATH_MAX = 4096             # characters of a path argument
@@ -217,6 +223,31 @@ def _timing_advice(core, port):
     from core.ext_process import timing_advice as ta
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
     return ta.collect(pcfg, _live_port(core, port), time.monotonic())
+
+
+@query('ext.gpio_status', role='admin', args={'port': (int, -1)}, slow=True, local_only=True)
+def _gpio_status(core, port):
+    """ P182 status (core/ext_process/gpio_status): {'ports': [port_status()]} of one port, or with port -1 of every
+        port with a Dire Wolf of PoPT or a GPIO input of its own (at most GPIO_STATUS_PORTS_MAX). Read only: Dire
+        Wolf's lines, PoPT's edges, pin levels by 'pinctrl get' (slow: a program, at most every 0.5 s) """
+    from core.ext_process import gpio_status
+    from poptGPIO.edge_service import dcd_gpio_cfg, get_edge_inputs, ptt_gpio_cfg
+    pcfgs = _cfg().get_port_CFGs() or {}
+    ext_cfgs = _cfg().get_ext_process_cfg() or []
+    if port >= 0:
+        ids = [port] if port in pcfgs else []
+    else:
+        ids = [pid for pid, c in sorted(pcfgs.items(), key=lambda kv: str(kv[0])) if isinstance(c, dict) and
+               (c.get('parm_ext_instance') or dcd_gpio_cfg(c) or ptt_gpio_cfg(c))][:GPIO_STATUS_PORTS_MAX]
+    manager, edges, out = _manager(core), get_edge_inputs(), []
+    for pid in ids:
+        pcfg = pcfgs.get(pid) or {}
+        live = _live_port(core, pid)
+        inst = manager.get_instance(pcfg.get('parm_ext_instance')) if manager is not None and \
+            pcfg.get('parm_ext_instance') else None
+        running = None if inst is None else bool(inst.is_ready())
+        out.append(gpio_status.port_status(pid, pcfg, ext_cfgs, getattr(live, '_txc', None), edges, running))
+    return {'ports': out}
 
 
 @query('ext.timing_auto_log', role='admin', args={'port': int}, local_only=True)
