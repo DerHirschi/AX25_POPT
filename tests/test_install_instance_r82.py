@@ -111,6 +111,20 @@ class TestInstance(unittest.TestCase):
         rc, out = self._run(POPT_VARIANT='core', POPT_INSTANCE='tun2')
         self.assertEqual(rc, 0, out)
 
+    def test_blocklist_covers_every_helper_unit(self):
+        # every popt-<x>.service / .conf shipped in doc/Scripts must be refused as instance name x
+        text = open(INSTALL, encoding='utf-8').read()
+        m = re.search(r'case "\$1" in ([a-z|]+)\) return 1 ;; esac', text)
+        self.assertTrue(m)
+        blocked = set(m.group(1).split('|'))
+        helpers = {re.match(r'popt-([a-z0-9-]+)\.', n).group(1) for n in os.listdir(SCRIPTS)
+                   if re.match(r'popt-[a-z0-9-]+\.(service|conf)$', n)}
+        self.assertTrue(helpers)
+        self.assertLessEqual(helpers, blocked, helpers - blocked)
+        upd = re.search(r'case "\$inst" in ([a-z|]+)\) inst=""', open(UPDATE, encoding='utf-8').read())
+        self.assertTrue(upd)
+        self.assertEqual(set(upd.group(1).split('|')), blocked)
+
     def test_foreign_user_unit_stops(self):
         unit_dir = os.path.join(self.tmp, '.config', 'systemd', 'user')
         os.makedirs(unit_dir)
