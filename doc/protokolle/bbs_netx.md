@@ -340,6 +340,47 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
 - Tests: one ask per target and day; the answer filtered to the target; the suggestion only; an unknown target → an
   empty run.
 
+#### 3.2.3 WP lines in the NETX mail [Nutzer 29.12.] (KOORDINATION>BBS-266) - DRAFT, not built
+
+Goal: a partner that speaks NETX gets its WP `/U` lines and its NETX parts in **one** mail instead of two. Every
+other partner keeps the plain FBB WP mail of 3.8, and only when there is something to update (3.8 'Only what
+changed').
+
+- **Who:** a partner whose last SID passes `netx_capable` for the feature `wp` (2.1.1: `NETX_SOFTWARE` gets a
+  second minimum version per software, `{'POPTBOX': {'netx': (2, 127, 99), 'wp': <merge version>}}`), with
+  `netx` and at least one kind on, and WP out on (`wp_out` not `off`). A partner below that version, or NETX off,
+  gets WP as today (3.8) and NETX as today (2.1). **2.127.99 does not read the WP part** (its reader takes only the
+  block, 2.3; text outside it is ignored), so it never gets the joined mail: the `wp` version is the release that
+  ships the reader below (set by the coordination with the merge, like `NETX_MIN_VER`).
+- **Where the WP part sits:** part 1 of a NETX run carries the WP lines **before** `-----BEGIN POPT-NETX-----`,
+  as plain FBB lines exactly as 3.8 builds them (`On <yymmdd> <CALL>/U @ <H> zip ... `), at most `LINES_MAX` of
+  WP out, one per line, then one empty line. Parts 2-8 never carry WP lines. The block, its `lines=`, `sig=` and
+  `crc=` cover the block only (2.2): the WP part is unsigned, exactly as a WP mail is; the reader treats it as a WP
+  mail of the session partner (rank and rules of 3.9 WP in). The 6 KiB of a part count the block only; the whole
+  mail stays under `MAIL_MAX`.
+- **Reader (new):** the NETX intake hands part 1 to the NETX reader (unchanged) **and** its lines before `BEGIN`
+  to WP in (`bbs_wp_in.read` with the session partner) - both from the same check of 3.9.1 (configured partner,
+  forward session). A part with WP lines and a damaged block: the WP lines are still read (they never depended on
+  the block), the block counts `damaged`. Lines before `BEGIN` that are no WP line are skipped (3.9 WP in).
+- **Only one side has something:** only WP -> a plain WP mail of 3.8 (`WP@`), as to any partner; only NETX -> a
+  NETX mail as today, without a WP part. **Never an empty mail**, never a NETX mail made only to carry WP lines.
+- **When** (decision open, see below): the WP lines that are due for such a partner wait for its next NETX mail
+  of this cron tick (variant B) or up to its next NETX run (variant A).
+  - A: WP to a NETX partner goes only with its NETX mails (interval run or change update of 3.2.1); a WP mail
+    alone only when no NETX mail is due within `wp_out_interval` (the WP rate is never slower than set).
+  - B: joined only when WP is due in the same tick as a NETX mail; otherwise both go as today.
+- **Cursor and seq:** the WP cursor (3.8) and the NETX seq (`SeqStore`) move only once part 1 is in the queue
+  (`add_local_msg_to_fwd_by_id` true). Part 1 not queued: neither moves, the WP lines go again next time; the
+  NETX run is handled as today (the run is dropped, a new seq next time).
+- **`netx_udb`:** as today a partner with the kind `udb` on gets no WP lines at all (3.7: never both), so no WP
+  part either.
+- **Limits and safety:** `mask_ips` (6.1) checks the whole part 1, WP part included: an IP drops the run as
+  today. The WP part carries only what WP out may carry (3.8: source U/M, public fields, own users).
+- **Tests (DEV-Testwache):** a NETX partner of the `wp` version gets exactly one mail with both parts; a partner
+  of 2.127.99 gets two (WP mail, NETX mail); a non-PoPT partner never a NETX part; WP on + NETX off: a plain WP
+  mail; nothing changed: no mail; part 1 not queued: cursor and seq stay; WP part with a damaged block: WP read,
+  block `damaged`; an IP in a WP line drops the run; a WP line in parts 2-8 is ignored by the reader.
+
 ### 3.3 Reading the status reports (PRIO 129 a)
 
 - The intake looks at **every bulletin** whose topic is the report topic (`POPTST` by default, `cfg/notify_cfg.REPORT_TOPIC_DEFAULT`) and whose text holds `-----BEGIN POPT-STATUS-----`, in a worker, never in the forward or Tk thread.
