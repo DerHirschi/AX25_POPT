@@ -21,7 +21,7 @@ from core.routing.constants import INP, NETROM
 from core.routing.routing_db import Peer
 from l3_replay import Replay
 from replay.corpus import call_str, iter_lines  # noqa: F401  (iter_lines: re-exported for the tests)
-from replay.netrom import payload_of
+from replay.netrom import classify
 
 BASE_T = 1_800_000_000.0        # simulated epoch of the capture's t = 0
 
@@ -52,11 +52,28 @@ class SimClock:
 
 
 class RoutingReplay:
-    def __init__(self, node: str = 'MD5AAA', tick: bool = True):
+    def __init__(self, node: str = 'MD5AAA', tick: bool = True, rtt: bool = False, auto: dict = None):
         self.rp = Replay(node=node, alias='AL9999', peers=())
         self.e = self.rp.e
+        # the replay has no NODE station in the config: without this the engine would reload the routing config
+        # every 30 s (and drop the AutoRoute setting and its links) - the replay's own state, not the capture's
+        self.e._check_node_call = lambda: None
         self.node = node
         self.tick = tick
+        # rtt (KOORDINATION, PRIO 178): the link times of the capture - the station's own L3RTT probe out and its
+        # return in give the real round trip (the text is not in the corpus, the times are), measured like
+        # netrom_l3 (10 ms ticks + 2, update_peer_quality(measured // 2)); without it every link stays at 100
+        self.rtt = rtt
+        self._probe = {}
+        # auto (PRIO 178 part 3): AutoRoute on with this cfg (routing['auto'], port 0) - no neighbour is set up by
+        # the replay, the engine adds them (auto.decide / auto.add); a link counts as up while I frames come
+        # (L2_IDLE_S without one: down, so auto.tick may remove it after idle_min)
+        self.auto = auto
+        self.refused = collections.Counter()
+        self._last_i = {}
+        if auto is not None:
+            self.e.auto.configure(dict(auto, ports={0: 4}))
+            self.e.auto.locate = lambda _call: (None, None)     # no UserDB / locator in the replay
         self.clock = SimClock()
         self.errors = collections.Counter()
         self.counts = collections.Counter()
@@ -64,7 +81,33 @@ class RoutingReplay:
         self._best = {}
         self.best_changes = collections.Counter()
 
-    def _peer(self, call: str, inp: bool):
+    L2_IDLE_S = 300
+
+    def _auto_peer(self, call: str, inp: bool, ui: bool):
+        peer = self.e.db.find_peer(call)
+        if peer is None:
+            typ, reason, km = self.e.auto.decide(call, 0, 0xCF)
+            if typ is None:
+                self.refused[reason] += 1
+                return None
+            peer = self.e.auto.add(call, 0, typ, km, 'nodes' if ui else 'link')
+            peer.quality = peer.my_quality = peer.his_quality = 100
+        if not ui:
+            peer.link_state = 'up'
+            self._last_i[peer.call] = self.clock.t
+        if inp and peer.typ != INP:
+            peer._apply_type(INP)
+        return peer
+
+    def _links_idle(self):
+        for peer in self.e.db.peers:
+            last = self._last_i.get(peer.call)
+            if peer.link_state == 'up' and last is not None and self.clock.t - last > self.L2_IDLE_S:
+                peer.link_state = 'down'
+
+    def _peer(self, call: str, inp: bool, ui: bool = False):
+        if self.auto is not None:
+            return self._auto_peer(call, inp, ui)
         peer = self.e.db.find_peer(call)
         if peer is None:
             typ = INP if inp else NETROM
@@ -81,6 +124,8 @@ class RoutingReplay:
         self.clock.t = max(self.clock.t, t)
         while self.tick and self._second < int(self.clock.t):
             self._second += 1
+            if self.auto is not None:
+                self._links_idle()
             try:
                 with self.e.db.lock:
                     self.e._second_tick(self._second)
@@ -99,18 +144,23 @@ class RoutingReplay:
 
     def feed(self, line: dict):
         self.counts['frames'] += 1
+        ax25 = (line.get('frame') or {}).get('ax25') or {}
+        if self.rtt and self._own_probe(line, ax25):
+            return
         if line.get('dir') != 'in':
             return
-        ax25 = (line.get('frame') or {}).get('ax25') or {}
         dst = call_str(ax25.get('dst'))
         if dst not in (self.node, codec.NODES_CALL):
             return              # not for this station (a UI to another node on the same AXUDP link)
-        got = payload_of(ax25)
+        got = classify(ax25)
         if got is None:
             return
         kind, payload, ui = got
         self._advance(float(line.get('t', 0.0)))
-        peer = self._peer(call_str(ax25.get('src')), kind == 'inp3')
+        peer = self._peer(call_str(ax25.get('src')), kind == 'inp3', ui)
+        if peer is None:
+            self.counts['dropped'] += 1
+            return
         self.counts[kind] += 1
         try:
             with self.e.db.lock:
@@ -120,6 +170,29 @@ class RoutingReplay:
                     self.e.l3.rx_frame(peer, payload)
         except Exception as ex:         # noqa: BLE001  counted: the replay looks for exactly these
             self.errors[f'{kind}:{type(ex).__name__}'] += 1
+
+    def _own_probe(self, line: dict, ax25: dict) -> bool:
+        """ the station's own L3RTT: out notes the time per neighbour, the return sets the link time """
+        nr = ax25.get('netrom') or {}
+        if nr.get('kind') != 'l3' or call_str(nr.get('dest')) != codec.L3RTT_CALL \
+                or call_str(nr.get('origin')) != self.node:
+            return False
+        t = float(line.get('t', 0.0))
+        if line.get('dir') == 'out':
+            self._probe[call_str(ax25.get('dst'))] = t
+            return True
+        sent = self._probe.pop(call_str(ax25.get('src')), None)
+        if sent is None:
+            return True
+        self._advance(t)
+        peer = self._peer(call_str(ax25.get('src')), False)
+        if peer is None:
+            return True
+        measured = int((t - sent) * 100) + 2
+        with self.e.db.lock:
+            self.e.db.update_peer_quality(peer, measured // 2)
+        self.counts['rtt'] += 1
+        return True
 
     def run(self, lines, limit: int = None) -> dict:
         start = time.perf_counter()
@@ -148,7 +221,9 @@ class RoutingReplay:
             per_peer = max((len(p.routes) for p in db.peers), default=0)
             nodes = len(db.nodes)
         return dict(frames=self.counts['frames'], nodes_ui=self.counts['nodes'], inp3=self.counts['inp3'],
-                    l3rtt=self.counts['l3rtt'], errors=dict(self.errors), peers=len(db.peers), nodes=nodes,
+                    l3rtt=self.counts['l3rtt'], rtt=self.counts['rtt'], dropped=self.counts['dropped'],
+                    refused=dict(self.refused), auto_added=self.e.auto.added, errors=dict(self.errors),
+                    peers=len(db.peers), nodes=nodes,
                     aliases=len(aliases), routes=routes, routes_per_peer_max=per_peer,
                     best_changes=sum(self.best_changes.values()),
                     best_changes_max=max(self.best_changes.values(), default=0),

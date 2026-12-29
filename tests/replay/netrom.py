@@ -5,7 +5,8 @@ RIFs (hop count and time raw, the alias option), L3RTT frames (the corpus keeps 
 L3RTT of the TNN layout with the frame's origin and TTL).
 
     from replay import netrom
-    got = netrom.payload_of(line['frame']['ax25'])     # (kind, payload, ui) or None
+    data = netrom.payload_of(line['frame']['ax25'])    # the info field (PID 0xCF) or None (DEV-Core ax25.frame_bytes)
+    got = netrom.classify(line['frame']['ax25'])       # (kind, payload, ui) or None
 """
 from ax25.ax25_netrom import codec
 from l3_replay import nodes_ui, rif
@@ -25,7 +26,7 @@ def _rip(item) -> bytes:
     return bytes(data)
 
 
-def payload_of(ax25: dict):
+def classify(ax25: dict):
     """ (kind, payload, ui) of a frame the routing layer takes, or None """
     nr = ax25.get('netrom') or {}
     kind = nr.get('kind')
@@ -43,3 +44,10 @@ def payload_of(ax25: dict):
         frame = frame[:14] + bytes([int(nr.get('ttl', 2)) & 0xFF]) + frame[15:]
         return 'l3rtt', frame, False
     return None
+
+
+def payload_of(ax25: dict):
+    """ the info field of a NET/ROM frame the routing layer takes (PID 0xCF): bytes, or None for any other frame
+    (replay.ax25.frame_bytes(ax25, netrom=payload_of)) """
+    got = classify(ax25)
+    return got[1] if got is not None else None

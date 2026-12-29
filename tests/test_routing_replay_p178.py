@@ -98,6 +98,47 @@ class TestSynthetic(unittest.TestCase):
         self.assertGreaterEqual(self.st['seconds_sim'], 7000)
 
 
+def _probe(t, direction, nb):
+    """ the station's own L3RTT probe to nb (out) or its return from nb (in) """
+    src, dst = (NODE, nb) if direction == 'out' else (nb, NODE)
+    return {'dir': direction, 't': t, 'svc': 'axudp', 'peer': 'peer1', 'frame': {'ax25': {
+        'src': [src, 0], 'dst': [dst, 0], 'type': 'I', 'pid': 207,
+        'netrom': {'kind': 'l3', 'dest': ['L3RTT', 0], 'origin': [NODE, 0], 'ttl': 2, 'l3rtt': {'len': 120}}}}}
+
+
+class TestRttAndAuto(unittest.TestCase):
+    """ part 2 and 3 (KOORDINATION, PRIO 178): link times from the capture's own probes; AutoRoute on """
+    def test_rtt_from_own_probes(self):
+        lines = synthetic(0.5)
+        lines += [_probe(t, 'out', 'MD1INP') for t in range(30, 1800, 120)]
+        lines += [_probe(t + 0.5, 'in', 'MD1INP') for t in range(30, 1800, 120)]
+        rr = RoutingReplay(NODE, rtt=True)
+        st = rr.run(iter(sorted(lines, key=lambda d: d['t'])))
+        self.assertEqual(st['rtt'], 15)
+        self.assertLess(rr.e.db.find_peer('MD1INP').quality, 100, 'the measured link time, not the replay default')
+        self.assertEqual(st['errors'], {})
+
+    def _auto(self, **cfg):
+        from core.routing.config import getNew_auto_cfg
+        rr = RoutingReplay(NODE, auto=dict(getNew_auto_cfg(), **cfg))
+        return rr, rr.run(iter(synthetic()))
+
+    def test_auto_adds_the_neighbours(self):
+        rr, st = self._auto(unknown=True)
+        self.assertEqual(st['auto_added'], 2)
+        self.assertEqual(st['errors'], {})
+        self.assertTrue({'MD3AAA', 'MD3BBB', 'MD3CCC'} <= set(rr.e.db.nodes))
+        self.assertEqual(st['log'].get('ERROR', 0), 0, rr.log.first)
+
+    def test_auto_refuses_by_its_rules(self):
+        _rr, st = self._auto()                          # default: unknown distance refused (no locator here)
+        self.assertEqual((st['auto_added'], st['peers']), (0, 0))
+        self.assertIn('unknown_distance', st['refused'])
+        _rr, st = self._auto(unknown=True, max_links=1)
+        self.assertEqual(st['auto_added'], 1)
+        self.assertIn('max_links', st['refused'])
+
+
 @unittest.skipUnless(any(corpus.corpus_dir(f) for f in FOLDERS), 'replay corpus not found (replay.corpus.corpus_dir)')
 class TestCorpus(unittest.TestCase):
     """ the real capture (anonymised): numbers against head.json of each folder """
