@@ -76,7 +76,7 @@ class TestCore(unittest.TestCase):
         self.assertEqual((q.role, q.slow, q.local_only), ('admin', False, True))
         # KOORDINATION>BBS-230: no client given counts as remote (fail closed): no folder of the PoPT computer
         st = q.fnc(SimpleNamespace(get_bbs=lambda: None))
-        self.assertEqual((st['folder'], st['shown'], st['remote']), ('', CFG_bbs_import_path, True))
+        self.assertEqual((st['folder'], st['shown'], st['remote']), ('***', CFG_bbs_import_path, True))
         with mock.patch('bbs.bbs_ui_port_settings._remote_client', return_value=False):
             self.assertEqual(q.fnc(SimpleNamespace(get_bbs=lambda: None))['folder'],
                              os.path.abspath(CFG_bbs_import_path))           # local, BBS off: the folder still
@@ -203,7 +203,7 @@ class TestLine(unittest.TestCase):
         """ KOORDINATION>BBS-230: the remote GUI gets the last import, no folder: mark and numbers as locally,
             'Open folder' grey, the tooltip says where it opens """
         opener = mock.Mock()
-        line = self.line((True, '', {'folder': '', 'shown': CFG_bbs_import_path, 'remote': True,
+        line = self.line((True, '', {'folder': '***', 'shown': CFG_bbs_import_path, 'remote': True,
                                      'file': CFG_bbs_import_file, 'last': LAST_LONG}), opener=opener)
         self.assertTrue(line._btn.instate(['disabled']))
         self.assertEqual(line._mark.cget('text'), '!')

@@ -1,5 +1,5 @@
 """KOORDINATION>BBS-230 (P176 LOCAL_ONLY per role): bbs.import_state for a remote admin - the last import, never
-the absolute folder of the PoPT computer (folder '', the fixed relative folder in 'shown', remote True); the local
+the absolute folder of the PoPT computer (folder '***', the fixed relative folder in 'shown', remote True); the local
 GUI as before. No longer in net_admin.REMOTE_SYSTEM: it opens no file and starts no program. Invented values."""
 import os
 import threading
@@ -40,7 +40,7 @@ class TestImportStateRemote(unittest.TestCase):
 
     def test_remote_admin_last_import_no_folder(self):
         got = thaw(NetSession(self.core, 'admin').query('bbs.import_state'))
-        self.assertEqual((got['folder'], got['shown'], got['remote']), ('', CFG_bbs_import_path, True))
+        self.assertEqual((got['folder'], got['shown'], got['remote']), ('***', CFG_bbs_import_path, True))
         self.assertEqual(got['last'], LAST)
         self.assertEqual(got['file'], CFG_bbs_import_file)
         self.assertNotIn(os.path.abspath(CFG_bbs_import_path), str(got))
@@ -52,8 +52,8 @@ class TestImportStateRemote(unittest.TestCase):
 
     def test_unknown_client_no_folder(self):
         from bbs.bbs_ui_port_settings import _import_state
-        self.assertEqual(_import_state(self.core, 'no-such-client')['folder'], '')
-        self.assertEqual(_import_state(self.core)['folder'], '')
+        self.assertEqual(_import_state(self.core, 'no-such-client')['folder'], '***')
+        self.assertEqual(_import_state(self.core)['folder'], '***')
 
 
 if __name__ == '__main__':

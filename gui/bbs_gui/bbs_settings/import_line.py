@@ -124,7 +124,7 @@ class ImportLine(ttk.Frame):
             after_again(self, self._again, self.refresh)
         elif getattr(self, '_again', None) is not None:
             self._again.answered()
-        if kind == 'ok' and isinstance(value, Mapping) and value.get('remote') and not value.get('folder'):
+        if kind == 'ok' and isinstance(value, Mapping) and value.get('remote'):
             # remote GUI (BBS-230): the last import as locally, nothing to open on this computer
             self._folder = ''
             self._btn.state(['disabled'])

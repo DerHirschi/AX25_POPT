@@ -107,15 +107,15 @@ def _passive_stats(core):
 @query('bbs.import_state', role='admin', local_only=True, with_client=True)
 def _import_state(core, client=None):
     """ the mail import folder and the last import. KOORDINATION>BBS-230: a remote admin reads it too, but never
-    the absolute folder of the PoPT computer: 'folder' '' (nothing to open on the remote computer), 'remote' True,
-    the fixed folder relative to the PoPT directory in 'shown'. Unknown client or no client: remote (fail closed) """
+    the absolute folder of the PoPT computer: 'folder' '***' (masked: nothing to open on the remote computer),
+    'remote' True, the fixed folder relative to the PoPT directory in 'shown'. Unknown client or no client: remote (fail closed) """
     from bbs.bbs_mail_import import import_state
     from cfg.constant import CFG_bbs_import_path
     get_bbs = getattr(core, 'get_bbs', None)
     bbs = get_bbs() if callable(get_bbs) else None
     out = dict(bbs.import_state() if bbs is not None else import_state())
     if _remote_client(core, client):
-        out.update(folder='', shown=CFG_bbs_import_path, remote=True)
+        out.update(folder='***', shown=CFG_bbs_import_path, remote=True)
     return plain_out(out)
 
 
