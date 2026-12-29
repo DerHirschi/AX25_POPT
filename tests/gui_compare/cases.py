@@ -18,6 +18,7 @@ import unittest
 from gui_compare import masks, snap
 from gui_compare.run import Pair
 from gui_compare.windows import VOLATILE
+from tests.display_ok import display_ok
 
 SHOWN = int(os.environ.get('POPT_FUNK_GC_SHOW', '6'))     # differences shown per window
 
@@ -103,7 +104,7 @@ def only(keys) -> list:
     return [k for k in keys if not pick or any(p in _flat(k) for p in pick)]
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class CompareCase(unittest.TestCase):
     KEYS = ()
     LINE_S = 0.0

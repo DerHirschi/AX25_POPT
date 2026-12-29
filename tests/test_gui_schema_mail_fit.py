@@ -15,6 +15,7 @@ from fake_ui_client import FakeUiClient
 from gui.schema import sources as src
 from gui.schema.model import NBSP
 from test_gui_schema_no_box_crossing import cases
+from tests.display_ok import display_ok
 
 MAIL = {'pop3': {'running': True, 'problem': '', 'bind': '192.0.2.5', 'port': 10094, 'clients': 2, 'logged_in': 1,
                  'tls': True, 'tls_reason': '', 'on': True, 'allow_plain': False, 'security': True},
@@ -27,7 +28,7 @@ APRS_SRV = {'running': True, 'problem': '', 'clients': 3, 'exposure': 'public'} 
 THEMES = (('default', 'clam'), ('alt', 'classic'), ('awdark', 'awlight'))   # part 3: GUI-2-101, needs awthemes
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMailBoxFits(unittest.TestCase):
     PART = 0
 

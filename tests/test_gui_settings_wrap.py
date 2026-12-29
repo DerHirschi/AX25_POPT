@@ -13,6 +13,7 @@ import os
 import unittest
 
 from gui.gui_classes.guiCL_flow import arrange
+from tests.display_ok import display_ok
 
 # EAX, DAMA slave, DAMA master, Acknowledge, UI gateway as measured at 1536x810 (width, height)
 SIZES = [(270, 174), (278, 148), (302, 266), (360, 84), (198, 56)]
@@ -47,7 +48,7 @@ class TestArrange(unittest.TestCase):
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

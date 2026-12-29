@@ -12,6 +12,7 @@ import cli  # noqa: F401,E402  # Must be imported before UserDB/cfg to avoid cir
 from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_VER_ADM_SIG
 from tests.test_prp_netrom_l4 import _pair
+from tests.display_ok import display_ok
 
 try:
     import tkinter as tk
@@ -22,7 +23,7 @@ SYSOP = '{PoPT-' + PRP_VER_ADM_SIG + '-4}'
 NODE = '{PoPTNode-' + PRP_VER_ADM_SIG + '-4}'
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'kein Display (xvfb-run benutzen)')
+@unittest.skipUnless(display_ok(), 'kein Display (xvfb-run benutzen)')
 class StationListEmpty(unittest.TestCase):
 
     def setUp(self):

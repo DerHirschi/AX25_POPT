@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.gui_classes import zoom_pan as zp
+from tests.display_ok import display_ok
 
 
 def snap():
@@ -20,7 +21,7 @@ def snap():
     return dict(status=dict(node_call='MD5ABC', alias='TESTN'), peers=peers, nodes=nodes)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSchemaZoomPan(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

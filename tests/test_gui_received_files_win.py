@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg.constant import LANG_IND
+from tests.display_ok import display_ok
 
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 THEMES = ('default', 'clam', 'alt', 'classic')
@@ -58,7 +59,7 @@ class FakeModel:
         done('')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestReceivedFilesWin(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

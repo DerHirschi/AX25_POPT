@@ -12,6 +12,7 @@ from unittest import mock
 from cfg.string_tab_routing import STR_TABLE_ROUTING as T
 from gui.routing import tab_trace
 from gui.routing.common import palette
+from tests.display_ok import display_ok
 
 KEYS = ('rt_nrr_not_reached', 'rt_nrr_not_reached_at', 'rt_nrr_not_reached_line', 'rt_nrr_turn', 'rt_nrr_missing_tip')
 LANG = 'gui.routing.tab_trace.POPT_CFG.get_guiCFG_language'
@@ -48,7 +49,7 @@ class TestTexts(unittest.TestCase):
         self.assertEqual(tab_trace.turn_hop(['MD1XYZ', 'MD2ABC*']), '')          # old string hops
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTraceTab(unittest.TestCase):
     def setUp(self):
         try:

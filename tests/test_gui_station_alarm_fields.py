@@ -9,6 +9,7 @@ from tkinter import ttk
 from unittest import mock
 
 from cfg.constant import LANG_IND
+from tests.display_ok import display_ok
 
 
 def _mh():
@@ -26,7 +27,7 @@ def _mh():
     return mh
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestStationAlarmFields(unittest.TestCase):
 
     def setUp(self):

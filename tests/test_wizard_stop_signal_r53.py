@@ -13,6 +13,7 @@ import tkinter as tk
 
 from core.wizard import first_start
 from core.wizard.model import ApplyResult, WizardRun
+from tests.display_ok import display_ok
 
 
 class _Req:
@@ -24,7 +25,7 @@ class _Req:
         return self._set
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestWizardStop(unittest.TestCase):
     def _run(self, stop_request):
         try:

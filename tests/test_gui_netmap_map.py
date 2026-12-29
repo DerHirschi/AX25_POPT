@@ -15,6 +15,7 @@ from unittest import mock
 from log_assert import assert_no_logs
 from netmap_examples import GRAPH, NOW, frozen
 from gui.netmap import map_view, model
+from tests.display_ok import display_ok
 
 
 def view_of(answer, view='all', netrom=True):
@@ -88,7 +89,7 @@ class _Threads:
         self.threads.append(thread)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMapInTheFrame(unittest.TestCase):
     def setUp(self):
         import test_gui_userdb_mh_fit as fit

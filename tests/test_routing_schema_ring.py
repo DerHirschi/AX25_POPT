@@ -11,6 +11,7 @@ from unittest import mock
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from gui.routing.topology import build_network, layout_ring, layout_schematic, LabelPlacer, RING_DEST, \
     RING_ALTERNATE, RING_LINK, RING_ANCHOR, RING_PIECE, ring_path, mark_spots
+from tests.display_ok import display_ok
 
 
 def snap(dests=None, links=('MD2AAA', 'MD2BBB', 'MD2CCC')):
@@ -220,7 +221,7 @@ class TestBigGroup(unittest.TestCase):
         self.assertEqual((round(spots[-1][0], 6), spots[-1][1]), (55.0, 0.0))    # ... on it only as last resort
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSchemaDrawing(unittest.TestCase):
 
     def setUp(self):

@@ -19,6 +19,7 @@ from gui.bbs_gui.bbs_settings import attach_model as am
 from test_bbs_attach_bulletin_r69 import Base, fake_bbs
 from test_bbs_smtp_attach_r71 import mail, noise, world7
 from test_bbs_smtp_r70 import CALL, code, logged_in, send
+from tests.display_ok import display_ok
 
 KB = 1024
 ROW = dict(from_call='MD1ABC', to_call='MD2XYZ', to_bbs='MD2BBS', typ='P', zip=False)
@@ -166,7 +167,7 @@ class Tab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import tkinter as tk
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

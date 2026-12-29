@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from core.ui_port.events import UiEvents
 from gui.guiMain import ui_events_tk as ue
 from log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 
 class StatsWin(tk.Toplevel):
@@ -28,7 +29,7 @@ class ClosedWin(tk.Toplevel):
         raise tk.TclError('invalid command name ".!closedwin"')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestStatsReady(unittest.TestCase):
     def setUp(self):
         import test_bbs_settings_bs3 as _bs3

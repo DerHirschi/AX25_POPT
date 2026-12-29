@@ -16,6 +16,7 @@ import weakref
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner
 from gui.routing.admin_runner import AdminRunner
+from tests.display_ok import display_ok
 
 WAIT_S = 3.0
 
@@ -92,7 +93,7 @@ class TestAdminRunner(_RunnerCase, unittest.TestCase):
     make = AdminRunner
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestStopWithWidget(unittest.TestCase):
     """ a job still running when the message center closes: the Tk thread takes it back and drops it """
 
@@ -127,7 +128,7 @@ class TestStopWithWidget(unittest.TestCase):
         self.assertFalse(runner.is_alive())
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMessageCentersInARow(unittest.TestCase):
     """ the case of the find: several message centers one after the other over the helper thread path, no
         gc.collect between them; each one has to finish its reads (pump fails after its 3 s) """

@@ -9,6 +9,7 @@ import tkinter as tk
 import unittest
 
 from gui.gui_classes import secret_view as sv
+from tests.display_ok import display_ok
 
 SECRET = 'Zx9-test-only-q7'      # an invented value; it must appear nowhere but in the hold and the label
 
@@ -69,7 +70,7 @@ class _Logs(logging.Handler):
         self.lines.append(self.format(record))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMaskedValue(unittest.TestCase):
     def setUp(self):
         try:

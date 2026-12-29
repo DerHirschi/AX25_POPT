@@ -11,6 +11,7 @@ from unittest import mock
 
 from gui.settings import guiPortSettings as gps
 from gui.settings.guiPortSettings import port_full_text, port_tab_text
+from tests.display_ok import display_ok
 
 CFG = {'parm_PortName': 'Relais Nordost 2m', 'parm_PortTyp': 'KISSTCP'}
 
@@ -56,7 +57,7 @@ class TestRetitle(unittest.TestCase):
         self.assertEqual(win._full_text, {'t1': '1 · West · KISSSER'})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRowOrChoice(unittest.TestCase):
     """ the real window with n ports (KISSTCP, invented names), each theme, 1.0 / +10 % """
     THEMES = ('default', 'clam', 'alt', 'classic')

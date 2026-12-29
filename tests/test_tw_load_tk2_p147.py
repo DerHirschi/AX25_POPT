@@ -22,9 +22,10 @@ from test_mh_conn_hist import _MHCase
 from test_gui_userdb_mh_fit import _NoTiles, root_win
 from test_tw_load_mh_p147 import note
 from test_tw_load_tk_p147 import FIRST_PICTURE_S, TK_CALL_S, TK_FACTORS, real_mh
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class _Tk(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
@@ -129,7 +130,7 @@ class RouteAuditWindowTimes(_MHCase):
         stations, the last 85 days; first picture = start until the route table shows rows """
     def setUp(self):
         super().setUp()
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('needs a display (xvfb-run)')
         try:
             self.root = tk.Tk()
@@ -203,7 +204,7 @@ class RouteAuditWindowTimes(_MHCase):
 STAT_FIRST_PICTURE_X20_S = 3.0
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
     """ the statistics window, area ports, its first view (24 h) over the facade stats.* on a real StatisticsHub
         (thread) with PortStatProvider over the PortStatistic minute rows of 3 x factor ports (a day each);
@@ -294,7 +295,7 @@ class _AisWin(bl.AisStub):
         return {'igate': [], 'digi': []}
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class AprsMonitorWindowTimes(unittest.TestCase):
     """ the APRS monitor window (harness of test_aprs_mon_window: map and chat fakes, facade AprsUiClient) with
         the receive buffer full (5000, it fills within hours on a live station) and 360 x factor stations, 100 x
@@ -388,7 +389,7 @@ class AprsMonitorWindowTimes(unittest.TestCase):
         self.assertEqual([], bad)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class ConverseWindowTimes(unittest.TestCase):
     """ the converse window over the facade converse.* (tests/converse_win_facade: real handlers, answer at once,
         plain() as the wire - no size bound: x20 is refused over the real port, TW-P147-6, so this shows the time

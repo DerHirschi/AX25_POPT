@@ -7,6 +7,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 
 from gui.gui_classes import text_menu_model as tm
+from tests.display_ok import display_ok
 
 
 class TestModel(unittest.TestCase):
@@ -30,7 +31,7 @@ class TestModel(unittest.TestCase):
             self.assertIn(key, STR_TABLE)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestTk(unittest.TestCase):
     def setUp(self):
         from gui.gui_classes import guiCL_text_menu as m
@@ -113,7 +114,7 @@ class TestTk(unittest.TestCase):
         self.assertEqual(script.count('_popup'), 1)                     # bound once
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestOldContextMenu(unittest.TestCase):
     """The three faults of the old menu (round 1 of GUI-92)."""
 

@@ -15,6 +15,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+from tests.display_ok import display_ok
 
 
 def canvas_list(master, rows: int = 40):
@@ -43,7 +44,7 @@ def canvas_list(master, rows: int = 40):
 class TestWheel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

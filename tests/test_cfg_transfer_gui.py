@@ -20,6 +20,7 @@ from cfg.string_tab import STR_TABLE
 from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings.cfg_transfer import model
+from tests.display_ok import display_ok
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -213,7 +214,7 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(model.path_text(()), '–')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TabTest(TmpDataDirMixin, unittest.TestCase):
     """ the tab against the real commands cfg.export / cfg.import (core/ui_port/cfg_transfer_port.py) over a
     LocalClient and the main window's TkUiCollector: the answers come in the Tk thread """

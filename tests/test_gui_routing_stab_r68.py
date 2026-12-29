@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 from core.ui_port.plain import freeze
 from gui.routing import stab_model as sm
+from tests.display_ok import display_ok
 
 STAB = {'mode': 'observe', 'held': 3, 'demoted': 1,
         'nbr': {'MD1AAA|1': {'tnn64': 2, 'p3': 1, 'p4': 0, 'p5': 0, 'out_refused': 4, 'flood': 1,
@@ -89,7 +90,7 @@ class TestGraphFilter(unittest.TestCase):
         self.assertEqual(ways, {('MD1AAA', 'MD5DST')})            # the way over MD2BBB is left out
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTabs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

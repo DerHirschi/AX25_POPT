@@ -17,6 +17,7 @@ from types import SimpleNamespace as NS
 from core.statistics import port_provider as pp
 from core.statistics.types import Query
 from gui.UserDB import peer_rx_view as rxv
+from tests.display_ok import display_ok
 
 TODAY = date.today().toordinal()
 
@@ -130,7 +131,7 @@ def rx_record(levels, port=0):
     return rec
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFrameSwitch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -197,7 +198,7 @@ class TestFrameSwitch(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSwitchFits(unittest.TestCase):
     """ the switch Hours | Days takes no width: the frame with day values is not wider than without, the switch
         stays in its room (SPAN_W) - every ttk theme, every GUI language, normal and +10 % fonts """

@@ -12,6 +12,7 @@ import weakref
 from unittest import mock
 
 import tk_main_thread_gc as tmg
+from tests.display_ok import display_ok
 
 
 class TestInstalled(unittest.TestCase):
@@ -36,7 +37,7 @@ class TestInstalled(unittest.TestCase):
         self.assertFalse(tmg._state['tk_used'])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestCycleFreedInMainThread(unittest.TestCase):
     def test_tk_objects_in_a_cycle_go_at_the_collect(self):
         gc.collect()

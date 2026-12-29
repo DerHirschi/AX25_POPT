@@ -19,6 +19,7 @@ from core.tnc_term_targets import LocalTargets
 from gui.tnc_term.term_model import TermModel
 from tests.test_tnc_emu_port import PORT_ID, setup_port_cfg, make_handler
 from tests.test_tnc_emu_term import PortHandler
+from tests.display_ok import display_ok
 
 SECRET = b'geheimer Nutzertext'
 
@@ -181,7 +182,7 @@ class TestWindowTap(unittest.TestCase):
     def setUpClass(cls):
         import os
         import tkinter as tk
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

@@ -23,6 +23,7 @@ from unittest import mock
 from gui.remote_connect.remote_link import RemoteLink
 from gui.remote_connect.session import RemoteSession
 from tests.test_gui_remote_connect_r71 import FakeClient, tr
+from tests.display_ok import display_ok
 
 PROFILE = {'host': '192.0.2.5', 'port': 10094, 'tls': True, 'call': 'MD2ABC'}
 
@@ -400,7 +401,7 @@ class _Bar:
         self.shown.append((short, alarm))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TkCase(unittest.TestCase):
     def setUp(self):
         try:

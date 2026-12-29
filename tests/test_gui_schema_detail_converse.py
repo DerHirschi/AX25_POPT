@@ -11,6 +11,7 @@ from fnc.str_fnc import get_strTab
 from gui.schema import detail_converse as dv
 from gui.schema.detail_view import ACTIVE, ERROR, WARN
 from test_gui_schema_detail_mcast import facade
+from tests.display_ok import display_ok
 
 ROWS = [{'name': 'md2xyz', 'call': 'MD2XYZ-3', 'mode': 'l2', 'port_id': 1, 'via': [], 'state': 'up',
          'locked': False, 'reason': ''},
@@ -74,7 +75,7 @@ class TestModel(unittest.TestCase):
                          ['sy_d_open', 'sy_d_converse_win'])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
     """ over the facade (GUI-2-68): the slow query answers here at once """
     def test_read_in_background_and_draw(self):

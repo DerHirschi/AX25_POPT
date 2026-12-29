@@ -12,9 +12,10 @@ from tkinter import ttk
 
 from core.wizard import first_start
 from core.wizard.model import ApplyResult, WizardRun
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 
 def _destroy(root):
     """ addCleanup: the Tk root goes also when setUp or the test fails (a left root takes the images of
@@ -112,7 +113,7 @@ class TestWizardWindow(unittest.TestCase):
         self.assertEqual(self.run.current_step().id, 'welcome')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestIcons(unittest.TestCase):
 
     def test_logo_with_a_second_tk_root(self):
@@ -157,7 +158,7 @@ class TestIcons(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestPortWizardWindow(unittest.TestCase):
     """ W2: station list as check boxes, probes run on step entry, 'go on anyway',
     radio switch only in the preview, the done page asks the port status. """
@@ -349,7 +350,7 @@ class TestPortWizardWindow(unittest.TestCase):
         self.assertNotIn('selected', box.state())
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestBeaconWizardWindow(unittest.TestCase):
     """ W3: calls of the chosen port, text over several lines with a byte counter, the switch-on
     box only in the preview radio block. """
@@ -421,7 +422,7 @@ if __name__ == '__main__':
     unittest.main()
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestFileReportChecklist(unittest.TestCase):
     """ W17 additions: file field with 'choose file', report button in the preview, checklist on the done
     page that can be saved as text. """

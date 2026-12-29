@@ -9,6 +9,7 @@ from ax25.ax25_ports.mesh.config import FIXED_PORT_PARAMS, getNew_mesh_cfg
 from cfg.constant import CLI_TYP_SYSOP
 from cfg.default_config import getNew_port_cfg
 from gui.settings.port_settings import model, mesh_model
+from tests.display_ok import display_ok
 
 STATIONS = ['MD1MSH', 'MD2XYZ']
 
@@ -151,7 +152,7 @@ class TestMeshModel(unittest.TestCase):
 class TestMeshPortTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

@@ -17,6 +17,7 @@ import unittest
 from types import SimpleNamespace
 
 from core.headless import ShutdownRequest
+from tests.display_ok import display_ok
 
 
 def _repo():
@@ -147,7 +148,7 @@ def _log(tmp):
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'POSIX signals, Linux test hosts')
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRealGuiStops(unittest.TestCase):
 
     def _run(self, sig):

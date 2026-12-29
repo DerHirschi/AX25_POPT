@@ -11,6 +11,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 from gui.bbs_gui import bbs_async_snap as bas
+from tests.display_ok import display_ok
 
 UA = 'gui.bbs_gui.bbs_async_snap.ui_access'
 
@@ -93,7 +94,7 @@ class TestAsyncSnap(unittest.TestCase):
         slow.assert_called_once_with('owner', 'bbs.fwd_queue_load', active_only=False)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindowWithoutWaiting(unittest.TestCase):
     """ the real window over the real facade and a real collector: no synchronous read of the two snapshots,
         no synchronous fwd_queue_load - and the rows still arrive """

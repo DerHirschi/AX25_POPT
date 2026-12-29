@@ -15,6 +15,7 @@ from gui.bbs_gui.bbs_settings import attach_model as am
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
 from test_bbs_attach_bulletin_r69 import ROW, SMALL, Base, fake_bbs
 from bbs.bbs_center_write import BbsCenterWrite
+from tests.display_ok import display_ok
 
 
 class Default(Base):
@@ -87,7 +88,7 @@ class Model(unittest.TestCase):
 class Tab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

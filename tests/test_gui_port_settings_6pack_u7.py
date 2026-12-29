@@ -12,6 +12,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order: avoids circular imports)
 from cfg.default_config import getNew_port_cfg
 from gui.settings.port_settings import model
+from tests.display_ok import display_ok
 
 SIX = '6PACK'
 
@@ -79,7 +80,7 @@ class TestSixpackModel(unittest.TestCase):
             self.assertEqual([e[1] for e in errors if e[0] == 'param2'], [key], baud)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestSixpackKissWindow(unittest.TestCase):
     def setUp(self):
         try:

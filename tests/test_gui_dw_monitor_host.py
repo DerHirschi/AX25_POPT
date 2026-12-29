@@ -11,6 +11,7 @@ from unittest import mock
 
 from gui.guiMain.frames import guiMain_DwMonitor as host_mod
 from gui.guiMain.frames.guiMain_DwMonitor import uses_managed_program
+from tests.display_ok import display_ok
 
 MONITOR_ROOMS = ((780, 330), (1000, 380), (600, 330))
 PORTS_DW = {3: dict(parm_PortName='DW-2m', parm_ext_instance='dw1')}
@@ -49,7 +50,7 @@ def tr(key):
 class TestHost(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

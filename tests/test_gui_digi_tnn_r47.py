@@ -10,6 +10,7 @@ import unittest
 
 from cfg.default_config import getNew_digi_cfg
 from gui.settings import digi_model as model
+from tests.display_ok import display_ok
 
 BOOLS = ('collision_ssid', 'ssid_port_ui_only', 'ui_port_ssid', 'alias_any_ssid')
 TEXTS = ('cfg_digi_page_tnn', 'cfg_digi_tnn', 'cfg_digi_downlink', 'cfg_digi_downlink_tip', 'cfg_digi_downlink_full',
@@ -51,7 +52,7 @@ class TestTnnModel(unittest.TestCase):
             self.assertTrue(all(len(text) <= 200 for text in table[key]), key)     # short tooltips
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display')
+@unittest.skipUnless(display_ok(), 'no display')
 class TestTnnTab(unittest.TestCase):
     def setUp(self):
         try:

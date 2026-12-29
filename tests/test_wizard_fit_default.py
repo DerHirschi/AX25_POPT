@@ -6,6 +6,7 @@ Needs a display (xvfb), about 1-2 minutes.
 import unittest
 
 from tests.wizard_fit_base import FitMixin
+from tests.display_ok import display_ok
 
 
 class TestWizardFitDefault(FitMixin, unittest.TestCase):
@@ -19,7 +20,7 @@ class TestFitCounterChecks(unittest.TestCase):
     def setUp(self):
         import os
         import tkinter as tk
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('no display (use xvfb-run)')
         self.root = tk.Tk()
         self.root.withdraw()

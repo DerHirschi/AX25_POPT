@@ -14,6 +14,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order: avoids circular imports)
 from gui.guiMain import ui_access
 from gui.guiMain.frames import guiMain_DwMonitor as host_mod
+from tests.display_ok import display_ok
 
 PORTS_STATION = {3: dict(parm_PortName='DW-2m', parm_ext_instance='dw1')}
 PORTS_LOCAL = {1: dict(parm_PortName='AXIP', parm_ext_instance='')}
@@ -58,7 +59,7 @@ class _Mirror:
 class TestLocal(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

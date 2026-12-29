@@ -17,9 +17,10 @@ from cfg.popt_config import POPT_CFG
 
 SIZES = ((1280, 720), (1536, 810))
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFwdQueueFits(unittest.TestCase):
 
     @classmethod

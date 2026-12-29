@@ -15,6 +15,7 @@ from cfg.string_tab_routing import STR_TABLE_ROUTING
 from core.routing import param_doc
 from gui.routing import param_tips as pt
 from gui.routing.auto_model import collect_auto
+from tests.display_ok import display_ok
 
 
 class TestModel(unittest.TestCase):
@@ -37,7 +38,7 @@ class TestModel(unittest.TestCase):
         self.assertIs(collect_auto(base, {0: 1}, {})['enabled'], True)       # no value: stays as stored
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from tests.display_ok import display_ok
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -15,7 +16,7 @@ REPO = os.path.dirname(HERE)
 
 class TestSideQsoMeasure(unittest.TestCase):
     def test_measure(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('no display')
         rounds = os.environ.get('POPT_FUNK_ROUNDS', '300')
         lines = os.environ.get('POPT_FUNK_LINES', '4')         # lines per RX entry

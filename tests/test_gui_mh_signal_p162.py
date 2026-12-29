@@ -15,6 +15,7 @@ from gui.guiMH import mh_facade as fm
 from gui.guiMH import mh_limits_dlg as ld
 from gui.guiMH import rx_cells as rc
 from gui.guiMH import rxq_column as rxc
+from tests.display_ok import display_ok
 
 DW = {1: {'parm_ext_instance': 'dw1'}, 2: {'parm_ext_instance': ''}}
 NO_DW = {2: {'parm_ext_instance': ''}}
@@ -127,7 +128,7 @@ class TestLimitsRow(unittest.TestCase):
         self.assertEqual(get_strTab('mh_col_rxq', 0), 'Signal')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindowParts(unittest.TestCase):
     def setUp(self):
         try:

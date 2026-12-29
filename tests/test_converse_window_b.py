@@ -19,6 +19,7 @@ import converse.converse_ui_port as CP
 from converse_win_facade import use_facade
 from tests import test_converse_links as tl
 from tests.test_converse_window import _tk_root
+from tests.display_ok import display_ok
 
 
 LATE_IMPORTS = ('gui.converse_win.window', 'gui.schema.detail_frame', 'gui.schema.detail_converse',
@@ -401,7 +402,7 @@ class TestFitB(_Stations, unittest.TestCase):
     SIZES = ((1180, 680), (1280, 720))
 
     def setUp(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         super().setUp()
         self.tk_root = _tk_root()

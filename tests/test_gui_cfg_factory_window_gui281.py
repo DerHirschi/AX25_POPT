@@ -17,6 +17,7 @@ from unittest import mock
 
 from cfg import cfg_mirror as M
 from test_cfg_remote_copy_load_gui279 import BusyClient, _Base, wait
+from tests.display_ok import display_ok
 
 STATION = {'ais_run': True, 'ais_host': ['***', 10093], 'ais_lat': 52.5, 'ais_lon': 13.4}
 
@@ -81,7 +82,7 @@ class TestCopy(_Copy):
         self.assertIn('aprs_ais', mirror._remote.tainted)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb)')
 class TestTasker(_Copy):
     def setUp(self):
         self.root = tk.Tk()

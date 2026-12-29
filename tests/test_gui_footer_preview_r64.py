@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.msgcenter import footer_preview as fp
+from tests.display_ok import display_ok
 
 BLOCK = ('\r\r' + '-' * 40 + '\r** This message is generated with PoPT 2.127.80\r'
          'PoPT: v=1 sw=2.127.80 cs=4 f=7N\r')
@@ -148,7 +149,7 @@ class TestTheCoreQuery(unittest.TestCase):
             self.assertEqual(port._footer_preview(None, 'B', 'UTF-8'), {'text': '', 'on': False})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestComposeWindow(unittest.TestCase):
 
     def setUp(self):

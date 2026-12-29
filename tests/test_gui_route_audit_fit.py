@@ -16,6 +16,7 @@ from tests.stats_facade_fake import stats_facade
 
 SIZES = ((1280, 720), (1536, 810))
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 
 
@@ -45,7 +46,7 @@ class TestRoutesFromPlain(unittest.TestCase):
         self.assertIsNone(from_plain('suggestions', None))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRouteAuditFits(unittest.TestCase):
 
     @classmethod

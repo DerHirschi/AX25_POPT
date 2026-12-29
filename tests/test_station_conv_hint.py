@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from cfg.constant import CLI_TYP_CONVERSE
 from cfg.string_tab_converse import STR_TABLE_CONVERSE
+from tests.display_ok import display_ok
 
 CALL = 'MD2NOD-10'
 
@@ -22,7 +23,7 @@ class TestTexts(unittest.TestCase):
             self.assertTrue(all(row), key)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestStationTab(unittest.TestCase):
     def setUp(self):
         try:

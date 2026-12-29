@@ -39,11 +39,19 @@ class TestFit(unittest.TestCase):
         tall = ttk.Frame(nb)
         scroll = ScrollFrame(tall)
         scroll.pack(fill='both', expand=True)
-        for n in range(40):         # 40 rows of ~20 px: 800 px, more than 720 - tabs, less than 810? no: both
+        # R81 Mac: aqua keeps a window inside the screen (1440x900 gives at most 1440x762) - the big size is what
+        # the screen allows, the content lies between the two sizes; the row height is measured
+        max_w, max_h = self.top.maxsize()
+        big_w, big_h = min(1536, max_w), min(1200, max_h)
+        probe = ttk.Label(scroll.inner, text='row 0')
+        probe.pack()
+        self.top.update_idletasks()
+        row_h = max(1, probe.winfo_reqheight())
+        for n in range(1, max(2, (400 + big_h) // 2 // row_h)):    # 800 px at 1200: too tall for 400, fits big_h
             ttk.Label(scroll.inner, text=f'row {n}').pack()
         nb.add(small, text='Small')
         nb.add(tall, text='Tall')
-        rows = fit.fit_report(self.top, sizes=((1280, 400), (1536, 1200)))
+        rows = fit.fit_report(self.top, sizes=((1280, 400), (big_w, big_h)))
         self.assertTrue(rows)
         self.assertEqual({r['tab'] for r in rows}, {'Tall'})
         self.assertEqual({r['size'] for r in rows}, {'1280x400'})

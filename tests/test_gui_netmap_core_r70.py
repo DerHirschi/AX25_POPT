@@ -16,6 +16,7 @@ from unittest import mock
 
 from log_assert import assert_no_logs
 from gui.netmap import model
+from tests.display_ok import display_ok
 
 HAVE_CORE = importlib.util.find_spec('core.netgraph') is not None and \
     importlib.util.find_spec('core.netgraph.netgraph_ui_port') is not None
@@ -96,7 +97,7 @@ class TestModelOnTheCore(_CoreBase):
                                  [('MD2NBA', 'NBA', 'proven'), ('MD4DST', 'DST4', 'proven')])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFramesOnTheCore(_CoreBase):
     def setUp(self):
         super().setUp()

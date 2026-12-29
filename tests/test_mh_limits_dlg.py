@@ -14,6 +14,7 @@ from ax25.ax25_util import ax25MHList
 from cfg.constant import LANG_IND
 from gui.guiMH.mh_limits_dlg import MHLimitsDialog, RXQ_DAYS, ROWS, TEXT_KEYS, current
 from core_cfg_world import CoreCfgWorld
+from tests.display_ok import display_ok
 
 
 KEY = 'mh_cfg'
@@ -32,7 +33,7 @@ class TestKeys(unittest.TestCase):
                                                                'parm_mh_max_to_calls': 50, 'parm_rxq_days': 90})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     def setUp(self):
         try:

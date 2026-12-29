@@ -17,6 +17,7 @@ from core.routing.admin import RoutingAdmin
 from core.routing.cli_view import show_check
 from core.routing.config import STABILITY_LIMITS, getNew_check_cfg
 from gui.routing import stab_model as sm
+from tests.display_ok import display_ok
 
 
 class StabModel(unittest.TestCase):
@@ -91,7 +92,7 @@ class CheckLinks(unittest.TestCase):
         self.assertEqual(param_doc.DOC['check.links'].cli, 'ROUTING CHECK LINKS')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class StabFields(unittest.TestCase):
 
     @classmethod

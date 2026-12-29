@@ -10,6 +10,7 @@ from tkinter import ttk
 
 from cfg.constant import STYLES_AWTHEMES_PATH
 from gui.guiToplevelBase import apply_theme_background, theme_bg, theme_mismatches, theme_mpl_toolbar
+from tests.display_ok import display_ok
 
 
 def _themes(root) -> list:
@@ -26,7 +27,7 @@ def _themes(root) -> list:
     return names
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestThemeBackground(unittest.TestCase):
     def setUp(self):
         try:

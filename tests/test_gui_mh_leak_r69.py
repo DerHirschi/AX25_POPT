@@ -1,4 +1,5 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+from tests.display_ok import display_ok
 """R69 (KOORDINATION, user wish): the MH window piles nothing up - the real window over the real MH facade
 (mh.* queries on a core with a real MH list), 50 refreshes of the MH list, the DX history and the connect history
 with new history entries each time, and closing / opening in between: rows of the tables stay within their
@@ -125,7 +126,7 @@ class MhWindowWorld(TmpDataDirMixin):
                 'alarm_rows': len(win._alarm_tree.get_children())}
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMhWindowPilesNothingUp(MhWindowWorld, unittest.TestCase):
 
     def test_fifty_refreshes_and_reopenings(self):

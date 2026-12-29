@@ -14,9 +14,10 @@ from unittest import mock
 from cfg.popt_config import POPT_CFG
 from test_gui_schema_detail_mcast import facade
 from test_schema_ui_port import full_core
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDetailWindowsOverTheFacade(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

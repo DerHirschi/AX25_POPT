@@ -20,6 +20,7 @@ from core.ui_port.jobs import JobFailed
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import signature_model as sm
 from log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 SIGS = {'sigs': [{'name': 'Funk', 'text': '73 de MD1HST\nOP Hans'},
                  {'name': 'Kurz', 'text': '73'}],
@@ -167,7 +168,7 @@ class TestSave(unittest.TestCase):
         self.saves.assert_not_called()
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     def setUp(self):
         import test_bbs_settings_bs3 as _bs3

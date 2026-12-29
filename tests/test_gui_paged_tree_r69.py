@@ -11,13 +11,14 @@ from unittest import mock
 
 from gui.gui_classes.guiCL_tables import PAGE_ROWS, PagedTree
 import test_gui_mh_leak_r69 as world
+from tests.display_ok import display_ok
 
 
 def rows(n: int, start: int = 0) -> list:
     return [((f'MD{i}ABC', str(i)), None, ()) for i in range(start, start + n)]
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestPagedTree(unittest.TestCase):
     def setUp(self):
         try:
@@ -140,7 +141,7 @@ class TestStationIndex(unittest.TestCase):
         self.assertIsNone(MHWin._station(win, 'MD1ABC'))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMhWindowPages(world.MhWindowWorld, unittest.TestCase):
     STATIONS = PAGE_ROWS + 130
     HISTORY = PAGE_ROWS + 90

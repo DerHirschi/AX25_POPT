@@ -17,6 +17,7 @@ from cfg.default_config import getNew_port_cfg
 from cfg.schema import ax25 as schema
 from fnc.str_fnc import get_strTab
 from gui.settings.port_settings import model
+from tests.display_ok import display_ok
 
 KEYS = ('parm_agw_port', 'parm_agw_flow', 'parm_agw_outstanding')
 
@@ -115,7 +116,7 @@ class TestModel(unittest.TestCase):
 class TestTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

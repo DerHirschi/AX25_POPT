@@ -15,6 +15,7 @@ from cfg.popt_config import Main_CFG
 from cfg.units import getNew_unit_cfg
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import general_model as model
+from tests.display_ok import display_ok
 
 
 def start():
@@ -219,7 +220,7 @@ class SettingsWindowTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(win.closed)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TabTest(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

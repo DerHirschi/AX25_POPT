@@ -11,6 +11,7 @@ from unittest import mock
 
 from gui.guiMain.frames import side_global as sg
 from tests import test_gui_side_pages as base
+from tests.display_ok import display_ok
 
 
 class TestRemoteLockSwitch(unittest.TestCase):
@@ -26,7 +27,7 @@ class TestRemoteLockSwitch(unittest.TestCase):
         self.assertEqual(len(set(texts)), 11)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display')
+@unittest.skipUnless(display_ok(), 'no display')
 class TestRemoteLockAsk(base.TestGlobalTab):
     """ the setUp of the Global tab test (fake root, side frame) """
     def rl(self, locked):

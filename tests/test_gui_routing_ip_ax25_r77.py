@@ -10,6 +10,7 @@ import unittest
 from core.routing.ip.ip_config import normalize_ip_cfg
 from gui.routing import ip_servers_model as ism
 from test_gui_routing_ip_servers_r71 import PORTS, TestSection
+from tests.display_ok import display_ok
 
 NAMES = [n for n, _l in ism.rows(PORTS, {})]
 
@@ -56,7 +57,7 @@ class TestModel(unittest.TestCase):
         self.assertTrue(all('AX.25' in t and 'FTP' in t for t in row))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(TestSection):
 
     def test_switch_shows_the_config_and_goes_into_the_draft(self):

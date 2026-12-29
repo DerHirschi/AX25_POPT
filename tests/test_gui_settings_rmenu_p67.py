@@ -8,6 +8,7 @@ import tkinter as tk
 import unittest
 from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext)
 from unittest import mock
+from tests.display_ok import display_ok
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = ('gui/settings/guiStationSettings.py', 'gui/settings/guiBeaconSettings.py')
@@ -23,7 +24,7 @@ class TestSource(unittest.TestCase):
             self.assertNotIn('guiRightClick_Menu', text, name)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestTk(unittest.TestCase):
 
     def setUp(self):

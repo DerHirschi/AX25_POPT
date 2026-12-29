@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.routing.topology import layout_ring
+from tests.display_ok import display_ok
 
 
 def snap(measured=('MD2AAA',)):
@@ -23,7 +24,7 @@ def snap(measured=('MD2AAA',)):
     return dict(status=dict(node_call='MD1TES', alias='TESTN'), peers=peers, nodes=nodes)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestNoStub(unittest.TestCase):
 
     def setUp(self):

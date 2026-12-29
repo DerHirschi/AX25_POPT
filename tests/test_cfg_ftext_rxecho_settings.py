@@ -15,6 +15,7 @@ from cfg_tmpdir import TmpDataDirMixin
 from core.port_manager import RxEchoVars
 from gui.settings import ftext_model as ft
 from gui.settings import rx_echo_model as echo
+from tests.display_ok import display_ok
 
 
 class FTextModelTest(unittest.TestCase):
@@ -117,7 +118,7 @@ class RxEchoModelTest(unittest.TestCase):
         self.assertEqual(manager.rx_echo[2].tx_buff, [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TabsTest(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

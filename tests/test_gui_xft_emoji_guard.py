@@ -16,6 +16,7 @@ from unittest import mock
 
 from gui import xft_emoji_guard as guard
 from log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -141,7 +142,7 @@ class TestFontconfig(unittest.TestCase):
         env = self.conf(guard.COLOR_FAMILIES)
         self.assertEqual(self.families(env, ':color=true'), set())
 
-    @unittest.skipUnless(os.environ.get('DISPLAY'), 'display')
+    @unittest.skipUnless(display_ok(), 'display')
     def test_tk_does_not_see_a_rejected_family(self):
         before = self.families(os.environ)
         if not before:

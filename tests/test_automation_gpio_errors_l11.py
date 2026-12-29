@@ -15,6 +15,7 @@ from automation.manager import AutomationManager
 from automation.sensors import SensorStore
 from cfg.string_tab import STR_TABLE
 from gui.settings import gpio_model
+from tests.display_ok import display_ok
 
 
 class FakeGpio:
@@ -159,7 +160,7 @@ class NoDeviceModelTest(unittest.TestCase):
                       "mirror_of(self).get_gpio_cfg())", src)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TableTest(unittest.TestCase):
     def setUp(self):
         import tkinter as tk

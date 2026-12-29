@@ -17,6 +17,7 @@ from unittest.mock import patch
 from cfg.station_text_cfg import STAT_KEY
 from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT, _DE_EN
 from gui.settings import station_text_model as M
+from tests.display_ok import display_ok
 
 CALL = 'MD1NODE'
 NOON = datetime(2026, 12, 22, 12, 0)
@@ -139,7 +140,7 @@ class TestStrings(unittest.TestCase):
         self.assertEqual(sorted(used - set(STR_TABLE_STATIONTEXT)), [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestTab(unittest.TestCase):
     def setUp(self):
         try:
@@ -214,7 +215,7 @@ class TestTab(unittest.TestCase):
         self.assertEqual(self.tab.show_preview(), (None, None))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestStationWindow(unittest.TestCase):
     """ The real station settings tab: save writes/deletes, cancel (no save) leaves the files """
 

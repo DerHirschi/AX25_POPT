@@ -14,6 +14,7 @@ from unittest.mock import patch
 from cfg.cfg_mirror import CfgMirror
 from cfg.popt_config import POPT_CFG
 from log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 
 class LocalMirrorFreshTest(unittest.TestCase):
@@ -38,7 +39,7 @@ class LocalMirrorFreshTest(unittest.TestCase):
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

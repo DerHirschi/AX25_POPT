@@ -17,9 +17,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from gui_compare.actions import WL_IP, WL_NEW  # noqa: E402
 from gui_compare.run import Pair  # noqa: E402
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRemoteAdminSecurityTokens(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

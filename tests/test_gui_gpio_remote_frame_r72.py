@@ -16,6 +16,7 @@ from core.ui_port.plain import freeze, plain
 from log_assert import assert_no_logs
 
 import gui.settings.gpio_remote_model as model
+from tests.display_ok import display_ok
 
 PIN = 17
 
@@ -154,7 +155,7 @@ class TestModel(unittest.TestCase):
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

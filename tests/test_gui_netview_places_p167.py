@@ -13,6 +13,7 @@ from unittest import mock
 
 import core.routing.routing_ui_port as rup
 from routing_shape import make_engine, publish
+from tests.display_ok import display_ok
 
 LIST_MAX = 0.5          # s: one update_snapshot of the list (Tk thread) at x10
 DELAY = 0.1             # s: the answer of the facade (remote core)
@@ -35,7 +36,7 @@ class TestListDoesNotWait(unittest.TestCase):
     FACTOR = 10
 
     def setUp(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('needs a display (xvfb-run)')
         import tkinter as tk
         from gui.routing import tab_network

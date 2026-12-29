@@ -13,6 +13,7 @@ from unittest import mock
 
 from cfg.constant import LANG_IND
 from tests.test_gui_side_pages import _themes
+from tests.display_ok import display_ok
 
 LANG = 'gui.routing.tab_check.POPT_CFG.get_guiCFG_language'
 SIZES = ((1280, 720), (1536, 810))
@@ -42,7 +43,7 @@ class TestLockRangeInTooltip(unittest.TestCase):
                 self.assertIn(f'{low}–{high}', text, (key, lang))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestCheckTabFits(unittest.TestCase):
     maxDiff = 0
     def setUp(self):

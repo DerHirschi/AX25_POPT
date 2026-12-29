@@ -10,6 +10,7 @@ from cfg.popt_config import Main_CFG
 from cfg.web_cfg import AREAS, getNew_web_cfg
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import web_model as wm
+from tests.display_ok import display_ok
 
 DE, EN = 0, 1
 
@@ -160,7 +161,7 @@ class TestPlain(unittest.TestCase):
         self.assertFalse(wm.valid_host(''))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestRunState(unittest.TestCase):
     """ KOORDINATION>WEB-7: what the server really does, sys greyed out, plain warning on save. """
     def test_run_state(self):

@@ -9,11 +9,12 @@ from types import SimpleNamespace
 from unittest import mock
 
 import test_gui_bbs_newmsg_gui210_r70 as _g210
+from tests.display_ok import display_ok
 
 OPEN_QUERIES = ('bbs.compose_cfg', 'addressbook.list', 'userdb.prmail_all', 'bbs.footer_preview')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestOpenWithoutWaiting(_g210._Win):        # own stations MD1BBS, MD1HST, MD3ABC
 
     def setUp(self):

@@ -13,6 +13,7 @@ from converse import converse_ui_port as CP
 from gui.converse_win import model
 from log_assert import assert_no_logs
 from tests import test_converse_window_b as wb
+from tests.display_ok import display_ok
 
 LONG = ('Rundspruch heute 20:00 auf 438.775 MHz, danach QSO-Runde; Logbuch bitte an MD2BBB senden. ' * 8)
 
@@ -140,7 +141,7 @@ class TestTopicFit(wb.TestFitB):
     test_protection_fits_much_wider_fonts = None
 
     def setUp(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         super().setUp()
         with self.A.lc.engine._lock:

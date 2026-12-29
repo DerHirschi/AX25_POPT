@@ -16,6 +16,7 @@ from cfg.constant import LANG_IND
 from cfg.string_tab_wizard import STR_TABLE_WIZARD, _R66
 from core.wizard import bbs_wizard, setup_check
 from core.wizard.model import WizardRun
+from tests.display_ok import display_ok
 
 NODE = {'stat_parm_cli': 'NODE'}
 BOX = {'stat_parm_cli': 'BOX'}
@@ -193,7 +194,7 @@ class TestDonePageFit(unittest.TestCase):
 
     def setUp(self):
         import tkinter as tk
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             self.skipTest('no display (use xvfb-run)')
         self.root = tk.Tk()
         self.root.withdraw()

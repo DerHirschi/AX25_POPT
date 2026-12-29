@@ -17,6 +17,7 @@ PASSWORD = 'pw-test-only-4711'
 
 
 from core.ui_port.client import UiClient
+from tests.display_ok import display_ok
 
 
 class FakeClient(UiClient):
@@ -123,7 +124,7 @@ class TestReveal(_Base):
         self.assertEqual(client.step_ups, [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestStepUpDialog(_Base):
     def setUp(self):
         super().setUp()

@@ -20,6 +20,7 @@ import unittest
 
 from gui_compare import iface
 from gui_compare.run import run_pair
+from tests.display_ok import display_ok
 
 ROLES = ('viewer', 'operator', 'admin')
 
@@ -56,7 +57,7 @@ def _load(out, side):
         return json.load(fh)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class RoleCase:
     ROLE = 'admin'
     KNOWN = {}          # name -> reason: refused although the role may (findings open; only shrinks)

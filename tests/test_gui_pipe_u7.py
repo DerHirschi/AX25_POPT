@@ -21,6 +21,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.string_tab_pipe import STR_TABLE_PIPE
 from gui.settings import pipe_fields as pf
 from fit_themes import each_theme
+from tests.display_ok import display_ok
 
 LANGS = range(11)
 
@@ -295,7 +296,7 @@ class TestPipeToolFits(_PipeWinCase):
                 tkfont.nametofont(name).configure(size=size)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestStationPipePage(_TkCase):
     """ U7-3/4/5 on the pipe page of a pipe station; values without a field are kept """
     CALL = 'MD3QWE-7'

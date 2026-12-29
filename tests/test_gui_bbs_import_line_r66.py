@@ -25,6 +25,7 @@ from core.ui_port import QUERIES
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings import import_line as il
 from gui.bbs_gui.bbs_settings.bbs_link import BbsLink, Request
+from tests.display_ok import display_ok
 
 LAST_LONG = dict(time=1767000000, stored=123, failed=45, skipped=67, not_queued=89, bad=False)
 
@@ -132,7 +133,7 @@ class _Link:
         return req
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestLine(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -242,7 +243,7 @@ class TestLine(unittest.TestCase):
         self.assertTrue(line._btn.instate(['disabled']))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFits(unittest.TestCase):
     maxDiff = None
     @classmethod

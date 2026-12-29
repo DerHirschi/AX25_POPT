@@ -22,6 +22,7 @@ from cfg.default_config import getNew_port_cfg
 from cfg.schema import ax25 as schema
 from fnc.str_fnc import get_strTab
 from gui.settings.port_settings import model, protocol_model as pm
+from tests.display_ok import display_ok
 
 KEYS = tuple(key for key in getNew_port_cfg() if key.startswith(('parm_eax_', 'parm_dama_')))
 LANGS = range(11)
@@ -231,7 +232,7 @@ class TestTexts(unittest.TestCase):
 class TestTab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

@@ -18,6 +18,7 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD, LANG_IND
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui import bbs_fwd_jump as jump
+from tests.display_ok import display_ok
 
 SIZES = ((1280, 720), (1536, 810))
 THEMES = ('default', 'clam', 'alt', 'classic')
@@ -129,7 +130,7 @@ class TestJumps(unittest.TestCase):
             self.assertIs(jump.show_in_route_audit(root, 'MD2BBS'), audit)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
 
     @classmethod

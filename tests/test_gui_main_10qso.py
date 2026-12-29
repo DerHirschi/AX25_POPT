@@ -16,6 +16,7 @@ from unittest import mock
 from gui.guiMain.frames import guiMain_ChBtnFrame as cb
 from gui.guiMain.guiMain_Tasker import GuiTasker
 from log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 
 class _Gui:
@@ -45,7 +46,7 @@ def conn(call):
 class TkCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

@@ -25,6 +25,7 @@ import core.routing.routing_ui_port as rup
 from cfg.logger_config import logger
 from core.ui_port import queries, wire
 from routing_shape import counts, make_engine, publish
+from tests.display_ok import display_ok
 
 WIRE_MAX = 256 * 1024       # one message on the wire (core/ui_port/wire.MAX_TEXT_BYTES)
 TK_ROUND_MAX = 0.5          # s: one tasker round of the window after the first ask (vps: Python 3.8, slow)
@@ -224,7 +225,7 @@ class ScaleTk:
     FACTOR = 1
 
     def test_network_tab_draws(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('needs a display (xvfb-run)')
         import tkinter as tk
         from gui.routing.routing_window import RoutingWindow

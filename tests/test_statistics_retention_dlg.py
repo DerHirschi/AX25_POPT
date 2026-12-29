@@ -14,6 +14,7 @@ from core.statistics.hub import StatisticsHub
 from gui.plots.statistic.retention_dlg import load_cfg
 from core_cfg_world import CoreCfgWorld
 from stats_facade_fake import stats_facade
+from tests.display_ok import display_ok
 
 
 KEY = 'stat_compaction'
@@ -29,7 +30,7 @@ class TestLoad(unittest.TestCase):
         self.assertEqual(load_cfg({'minute_keep_days': 0, 'hour_keep_days': 90})['minute_keep_days'], 0)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     def setUp(self):
         try:

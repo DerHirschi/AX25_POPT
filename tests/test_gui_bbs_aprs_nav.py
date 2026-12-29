@@ -15,12 +15,13 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from gui.settings.settings_nav import NavNotebook
 from bbs_settings_link import open_settings_main
+from tests.display_ok import display_ok
 
 THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
 
 
 def _tk_root():
-    if not os.environ.get('DISPLAY'):
+    if not display_ok():
         raise unittest.SkipTest('needs a display (xvfb-run)')
     try:
         root = tk.Tk()

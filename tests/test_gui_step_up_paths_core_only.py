@@ -16,6 +16,7 @@ from core.ui_port.client import UiClient
 from core.ui_port.commands import CommandRefused
 from gui.guiMain import ui_access
 from gui.gui_classes import step_up_dialog
+from tests.display_ok import display_ok
 
 REFUSAL = 'StepUpRequired: userdb.sys_password_set: enter the password again'
 
@@ -195,7 +196,7 @@ class TestSettingsCallResult(unittest.TestCase):
         self.assertEqual(done, [(False, REFUSAL, None)])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestOneDialog(unittest.TestCase):
     def setUp(self):
         try:

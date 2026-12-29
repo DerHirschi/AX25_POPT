@@ -18,6 +18,7 @@ CALLS = ('MD1ABC', 'MD2XYZ', 'MD3QWE-7')
 # ttk themes the user can choose (KOORDINATION>GUI-2-2, the fit rule holds in every theme): the built-in ones, and
 # awdark/awlight where POPT_FUNK_AWTHEMES_DIR names an awthemes folder (GUI-2-101, user 28.12.) - fit_themes
 from fit_themes import THEMES, ready as themes_ready  # noqa: E402
+from tests.display_ok import display_ok
 
 
 def all_langs() -> tuple:
@@ -76,7 +77,7 @@ class PageFitTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

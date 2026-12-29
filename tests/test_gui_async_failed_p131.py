@@ -14,6 +14,7 @@ from cfg.log_helpers import Throttle
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from gui.guiMain import async_gate
 from log_assert import assert_no_logs
+from tests.display_ok import display_ok
 
 
 def entry(name, done):
@@ -99,7 +100,7 @@ class TestWindowSaysFailure(unittest.TestCase):
             self.assertEqual(t.format(reason='x').count('x'), 1)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestCountLine(unittest.TestCase):
     def test_count_line_short(self):
         import tkinter as tk

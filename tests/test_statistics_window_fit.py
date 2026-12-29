@@ -27,12 +27,13 @@ from stats_facade_fake import stats_facade
 
 SIZES = ((1280, 720), (1536, 810))
 from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
+from tests.display_ok import display_ok
 LONG_LANGS = ('CZ', 'PT', 'IT', 'RU', 'FR')        # longest texts in the GUI-2 fit audit R42
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 PARTS = 4
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestStatWindowFits(unittest.TestCase):
     maxDiff = None
     PART = (0, PARTS)       # the _p<n> modules run the other parts
@@ -122,7 +123,7 @@ class ManyKpisProvider(StatProvider):
         return [Kpi(f'k{i}', 'stat_k_busy_max', 1234.5 * i, unit='count') for i in range(40)]
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestOverviewFitsInThemes(unittest.TestCase):
     PART = (0, PARTS)       # the _p<n> modules run the other parts
     """ GUI-2 fit audit R42: the overview with the KPIs of all areas was 91 px too high at 1280x720 (default),

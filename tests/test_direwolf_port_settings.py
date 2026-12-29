@@ -18,6 +18,7 @@ from core.ext_process import ext_ui_port
 from core.ext_process.port_link import sync_instance
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model
+from tests.display_ok import display_ok
 
 CONF = "MYCALL MD1ABC\nKISSPORT 10095\nPTT GPIO 17\nPBEACON delay=1 every=30\n"
 
@@ -435,7 +436,7 @@ class FakePort:
 class TestTab(_Files):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

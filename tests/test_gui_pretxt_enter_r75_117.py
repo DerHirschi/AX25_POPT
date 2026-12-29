@@ -20,6 +20,7 @@ from core.ui_port.client import UiClient
 from core.ui_port.queries import QueryTimeout
 from gui.guiMain import chan_refusal as cr
 from gui.guiMain.frames import guiMain_PreTxtFrame as pt
+from tests.display_ok import display_ok
 
 
 class _LateCore(UiClient):
@@ -61,7 +62,7 @@ class _Root:
         self.lines.append((ch_id, text))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class _Tk(unittest.TestCase):
     def setUp(self):
         try:

@@ -20,6 +20,7 @@ from tests.test_route_audit import FakeMH, provider
 from tests.stats_facade_fake import stats_facade
 import core.routing.routing_ui_port  # noqa: F401,E402  (registers routing.audit_set)
 from core_cfg_world import CoreCfgWorld  # noqa: E402
+from tests.display_ok import display_ok
 
 
 KEY = 'route_audit_cfg'
@@ -35,7 +36,7 @@ class TestFields(unittest.TestCase):
         self.assertEqual({k: cfg[k] for k in KEYS}, DEFAULTS)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDialog(unittest.TestCase):
     def setUp(self):
         try:

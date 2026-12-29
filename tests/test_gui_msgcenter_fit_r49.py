@@ -15,6 +15,7 @@ from unittest import mock
 import test_bbs_settings_bs3 as _bs3
 import test_gui_msgcenter_addressbook as _ab
 from tests.test_gui_side_pages import _themes
+from tests.display_ok import display_ok
 
 FOLDERS = ('pms_in', 'drafts', 'templates', 'rubric:TECHNIK', 'fwd_q', 'partner:MD2BBS', 'hold')
 
@@ -24,7 +25,7 @@ def _minsize(win) -> tuple:
     return (int(w), int(h)) if w and h and int(w) > 1 else None
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMessageCenterFit(_ab._Base):
     def each(self, check):
         """ check(theme, lang) for every theme and language with fonts +10 % """

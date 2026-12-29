@@ -7,9 +7,10 @@ import os
 import unittest
 
 from tests import test_security_gui as base
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestDestroyedToplevel(unittest.TestCase):
     setUp = base.TestWindow.setUp
     wait = base.TestWindow.wait

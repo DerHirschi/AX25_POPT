@@ -19,6 +19,7 @@ from gui.dama import model as m
 from gui.dama import window as w
 from gui.gui_classes.row_menu_model import resolve
 from tests.test_gui_dama_model import Clock, master_snapshot, slave_snapshot
+from tests.display_ok import display_ok
 
 
 class TestModel(unittest.TestCase):
@@ -255,7 +256,7 @@ class TestWindow(_Base):
 SIZES = ((1280, 720), (1536, 810))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFit(_Base):
     """ no cut widget in any tab, 11 languages, 1280x720 and 1536x810, normal and 10 % wider fonts """
 
@@ -291,7 +292,7 @@ class TestFit(_Base):
                 tkfont.nametofont(name).configure(size=size)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestMinSize(_Base):
     """ R45 (GUI-2>AX25-9): nothing cut at the window's own minimum size, 11 languages, +10 % fonts """
 
@@ -326,7 +327,7 @@ class TestMinSize(_Base):
         self.assertEqual(rows, [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTreeColumnsReachable(_Base):
     """ R45 tree fit (DEV-GUI-2/berichte/TREE_FIT_R45.md): in PT/IT/RU/UA/ES the columns of the Master tab were
         up to 265 px wider than the table at 1280x720 - the right columns were cut off without a way to see them.

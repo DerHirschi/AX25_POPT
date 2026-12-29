@@ -7,6 +7,7 @@ import os
 import re
 import unittest
 from types import SimpleNamespace
+from tests.display_ok import display_ok
 
 try:      # Tk objects freed in the main thread (else a later test's thread frees them and hangs, RECHTE>TELNET-5)
     import tk_main_thread_gc  # noqa: F401
@@ -104,7 +105,7 @@ class TestTelnetAccessFrame(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         import tkinter as tk
         try:

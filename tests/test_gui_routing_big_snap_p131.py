@@ -31,6 +31,7 @@ from core_cfg_world import CoreCfgWorld
 from gui.routing.routing_window import RoutingWindow
 from gui.routing.snap_diag import EMPTY_WARN_S, SnapDiag
 from gui.routing.tab_network import NetworkTab
+from tests.display_ok import display_ok
 
 PARTS = sorted({'status'} | set(NetworkTab.parts))
 ODD_ALIASES = ('', '#TEST', 'ÄÖÜ', '<>&', 'X' * 10, 'A B', '{x}', '\\')
@@ -194,7 +195,7 @@ class TestOddRecords(_World):
         self.assertEqual({r['port_id'] for r in tab.got[-1]['peers']}, {-1, 0, 1})
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestNetworkTabBig(unittest.TestCase):
     """ the network tab itself with the big, odd table: list and schema filled, the link choice too """
 
@@ -237,7 +238,7 @@ class TestEmptyProtocolKeepsAll(unittest.TestCase):
         self.assertEqual(sum(1 for n in net.nodes.values() if n.kind == 'dest'), 150)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRealTabThroughWindow(_World):
     """ live screenshot: no count line, link combo empty - update_snapshot never ran. The real network tab as the
     visible tab of the window, the big table on the real way: count line and link choice filled """

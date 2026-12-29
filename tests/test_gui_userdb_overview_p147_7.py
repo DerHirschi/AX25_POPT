@@ -11,9 +11,10 @@ import cli  # noqa: F401  (import order)
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401,E401
 from test_gui_userdb_mh_fit import _NoTiles, root_win, make_mh
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class Overview(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()

@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from core.ui_port import queries, wire
 from gui.netmap import map_view, model
 from routing_shape import counts, make_engine
+from tests.display_ok import display_ok
 
 GRAPH_MAX = 30.0        # s: net.graph of the table (a slow query, in its own thread)
 MODEL_MAX = 5.0         # s: parse, view, node list and map items of one answer (Tk thread: the frame's answer)
@@ -85,7 +86,7 @@ class ScaleNetmap:
         self.assertGreater(len(set(view.stations) - on_port), min(len(on_port), 100))
 
     def test_netrom_frame_takes_the_answer(self):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('needs a display (xvfb-run)')
         import tkinter as tk
         from gui.netmap.frames import NetromFrame

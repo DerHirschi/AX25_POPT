@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from cfg.constant import CFG_gui_conn_hist_path, CFG_aprs_icon_path, CLI_TYP_NODE, CLI_TYP_SYSOP
 from gui.guiMain import conn_icons as ci
 from tests.test_gui_conn_icons import TestHistoryImageTyp
+from tests.display_ok import display_ok
 
 
 class TestRouterModel(unittest.TestCase):
@@ -63,7 +64,7 @@ class TestRouterImageTyp(TestHistoryImageTyp):
     test_link_and_converse = test_others_unchanged = None
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestRouterGuiIcons(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()

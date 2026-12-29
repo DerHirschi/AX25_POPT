@@ -18,6 +18,7 @@ from bbs_settings_link import DirectLink
 from settings_fit_base import THEMES, all_langs
 
 from bbs import bbs_themes as bt
+from tests.display_ok import display_ok
 
 TITLE_BAR = 40
 MAX_W, MAX_H = 1280, 720 - TITLE_BAR
@@ -56,7 +57,7 @@ class Link(DirectLink):
         DirectLink._ask(self, name, req, **args)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TkBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

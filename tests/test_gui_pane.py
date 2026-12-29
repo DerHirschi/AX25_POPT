@@ -9,6 +9,7 @@ from tkinter import ttk
 
 from gui.gui_classes import guiCL_pane
 from gui.gui_classes.guiCL_pane import FoldPane, plan
+from tests.display_ok import display_ok
 
 # monitor column of the main window (right part, below the QSO area): about 780x330 at 1280x720, 1000x380 at 1536x810
 MONITOR_ROOMS = ((780, 330), (1000, 380), (600, 330))
@@ -32,7 +33,7 @@ class TestPlan(unittest.TestCase):
 class _Tk(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get('DISPLAY'):
+        if not display_ok():
             raise unittest.SkipTest('no display (use xvfb-run)')
         try:
             cls.root = tk.Tk()

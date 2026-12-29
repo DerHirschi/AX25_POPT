@@ -5,6 +5,7 @@ import os
 import unittest
 
 from gui.settings.port_settings.common import STATE_SYMBOL, state_text
+from tests.display_ok import display_ok
 
 
 class TestStateText(unittest.TestCase):
@@ -16,7 +17,7 @@ class TestStateText(unittest.TestCase):
             for text in ('', '   ', None):
                 self.assertEqual(state_text(state, text), '', (state, text))
 
-    @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+    @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
     def test_label_cleared(self):
         import tkinter as tk
         from tkinter import ttk

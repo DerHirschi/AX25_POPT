@@ -26,6 +26,7 @@ from cfg.log_helpers import mask_host
 from cfg_tmpdir import TmpDataDirMixin
 from gui.remote_connect import connect_model as cm
 from web import server as ws
+from tests.display_ok import display_ok
 
 LANGS = 11
 PORT = 10093
@@ -195,7 +196,7 @@ class TestHostsFieldTexts(unittest.TestCase):
                 self.assertTrue(all(len(x) <= 79 for x in lines[1:]), lang)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TkCase(unittest.TestCase):
     def setUp(self):
         try:
@@ -329,7 +330,7 @@ class TestWindowIconHelper(TkCase):
             self.assertIsNone(lg.logo_label(self.root))
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestSettingsPage(TmpDataDirMixin, unittest.TestCase):
     """ (a) the '?' beside the field """
 

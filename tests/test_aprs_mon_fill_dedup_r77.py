@@ -11,9 +11,10 @@ from types import SimpleNamespace
 
 import tw_bloat_p147 as bl
 from test_tw_load_tk2_p147 import AprsMonitorWindowTimes, _AisWin
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class FillDedup(AprsMonitorWindowTimes):
     def test_aprs_monitor_window(self):
         pass                            # the load test runs in its own module

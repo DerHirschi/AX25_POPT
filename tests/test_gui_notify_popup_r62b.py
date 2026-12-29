@@ -14,9 +14,10 @@ from core.notify import popup
 from gui import guiNotifyPopup as gp
 from gui.guiMain.ui_events_tk import TkUiCollector
 from tests.test_gui_main_s2_side_alarm import World
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestPopupOverTheCore(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()

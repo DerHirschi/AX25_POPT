@@ -16,6 +16,7 @@ from unittest import mock
 from cfg.constant import CLI_TYP_BOX
 from cfg.popt_config import POPT_CFG
 from bbs_facade_world import FacadeWorld
+from tests.display_ok import display_ok
 
 
 class FakeMH:
@@ -32,7 +33,7 @@ class FakeMH:
         return 1, len(self.hist), self.hist[start:]
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestFwdQueueR46(unittest.TestCase):
 
     @classmethod

@@ -18,6 +18,7 @@ from gui.remote_connect import connect_model as cm
 from gui.remote_connect import remote_start as rs
 from gui.remote_connect.remote_boot import RemoteBoot
 from tests.test_gui_remote_connect_r71 import FakeClient
+from tests.display_ok import display_ok
 
 PW = 'Zx9-test-only-q7'
 PROF = {'host': '192.0.2.5', 'port': 10094, 'tls': True, 'call': 'MD2ABC'}
@@ -114,7 +115,7 @@ class TestRun(unittest.TestCase):
             self.assertEqual(rs.net_factory(), 'the class')
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestAskLogin(unittest.TestCase):
     def setUp(self):
         try:

@@ -7,9 +7,10 @@ import unittest
 from tkinter import ttk
 
 from gui.gui_classes import guiCL_fit as fit
+from tests.display_ok import display_ok
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+@unittest.skipUnless(display_ok(), 'no display (use xvfb-run)')
 class TestTreeCuts(unittest.TestCase):
     def setUp(self):
         try:

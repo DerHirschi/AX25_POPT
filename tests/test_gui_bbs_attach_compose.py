@@ -16,6 +16,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 from gui.bbs_gui import attach_compose as ac
+from tests.display_ok import display_ok
 
 TR = {'mc_att_files': '{} files', 'mc_att_parts': 'about {} parts', 'mc_att_parts_max': 'at most {} parts',
       'mc_att_tip': '{} minutes', 'mc_att_asking': 'asking'}
@@ -246,7 +247,7 @@ class TestSendFlow(unittest.TestCase):
         self.assertEqual(log, [])
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
     """ the real window over the real facade (bbs.compose_cfg, bbs.attach_plan, bbs.msg_save, bbs.attach_send) """
 

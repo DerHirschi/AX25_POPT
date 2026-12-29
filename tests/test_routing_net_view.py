@@ -10,6 +10,7 @@ from cfg import default_config
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from gui.routing.topology import build_network, view_prune, measured_routes, normalize_view_cfg, VIEW_CFG_KEY, \
     VIEW_CFG_DEFAULT
+from tests.display_ok import display_ok
 
 KEYS = ('rt_f_measured_only', 'rt_f_hide_no_route', 'rt_tip_measured_only', 'rt_tip_hide_no_route', 'rt_zoom_fit',
         'rt_tip_zoom')
@@ -83,7 +84,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(len(set(STR_TABLE_ROUTING['rt_f_measured_only'])), 11)
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestTab(unittest.TestCase):
 
     def setUp(self):
