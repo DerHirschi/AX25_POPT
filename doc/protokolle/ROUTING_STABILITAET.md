@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. Stages A–E are built. A and B in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. C (§6) and D (§7) in R68. E (§9): display in the routing window (`gui/routing/stab_model.py`, filter "suspects only" in `gui/routing/tab_network.py`), the audit columns of §3.5 (`core/routing/route_stat_provider.py`), remote setting (`net_admin._stability_wider`, R80) and the read-only CLI command `STAB` (N107 b, R71). Open before the release (audit B15): the quarantine (sketch M5 stage 3, off by default, §7.3) and the PN to the own sysop (sketch F5, off by default). An automatic FlexNet route test does not exist in PoPT (§7.4). |
+| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. Stages A–E are built. A and B in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. C (§6) and D (§7) in R68. E (§9): display in the routing window (`gui/routing/stab_model.py`, filter "suspects only" in `gui/routing/tab_network.py`), the audit columns of §3.5 (`core/routing/route_stat_provider.py`), remote setting (`net_admin._stability_wider`, R80) and the read-only CLI command `STAB` (N107 b, R71). Quarantine (sketch M5 stage 3, off by default, §7.5) built in R82 (audit B15). Open before the release: the PN to the own sysop (sketch F5, off by default). An automatic FlexNet route test does not exist in PoPT (§7.4). |
 | Version | No version on the wire: PoPT changes only its own choice of the best way and what it reports. Every frame stays a standard NET/ROM NODES, INP3 RIF, L3RTT or FlexNet frame. Code base `integration/2026-12-26-r66`. |
 | Owner | DEV-Core (specification and core; DEV-NetRom is inactive), DEV-Config part (schema `routing.stability`), DEV-Security (review of §4), DEV-GUI and DEV-Rechte (stage E) |
 | Code | `core/routing/stability.py` (counters, `out_check`, `Stability.out_ok` / `allow_new`, `rx_report`, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
@@ -19,7 +19,8 @@ PoPT bekommt eine Netz-Stabilisierung in Stufen:
   - Kein Eintrag mit unmöglichen Werten verlässt PoPT (Ausgangsprüfung).
   - Ein einzelner Nachbar kann die Zieltabelle nicht fluten: höchstens 200 neue Ziele je Stunde.
 - **Stufe C bis E** sind gebaut: Hysterese, Echo-Sperre, Glättung, Abwertung eines auffälligen Nachbarn (nur im Modus `active`), Anzeige im Routing-Fenster und der CLI-Befehl `STAB`. Ab Werk steht der Modus auf `observe`.
-- **Noch vor dem Release (Audit B15):** Quarantäne (Skizze M5 Stufe 3) und eine PN an den eigenen Sysop, beide ab Werk aus. Einen automatischen FlexNet-Routentest gibt es in PoPT nicht, also auch keinen Schalter dafür.
+- **Quarantäne (Skizze M5 Stufe 3, Audit B15, §7.5):** gebaut, ab Werk aus. Ein Nachbar in Quarantäne zählt nur ohne anderen Weg, was er meldet, wird nie weitergemeldet; automatisch nur mit Schalter und `active`, von Hand in jeder Betriebsart außer `off`.
+- **Noch vor dem Release (Audit B15):** eine PN an den eigenen Sysop, ab Werk aus. Einen automatischen FlexNet-Routentest gibt es in PoPT nicht, also auch keinen Schalter dafür.
 - **Unverändert:**
   - Die Flap-Dämpfung bleibt wie gebaut und ab Werk aus.
   - Ein Verlust wirkt immer sofort.
@@ -251,11 +252,29 @@ A demoted neighbour is released when for `release_quiet` minutes no clock hour r
 
 ### 7.3 Not in this stage
 
-The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor is not planned. The quarantine (sketch M5 stage 3, user decision F2: offered, off by default, automatic only with its switch, also by hand) comes before the release with its own section (audit B15), as does the PN to the own sysop (F5: at most one per neighbour and day, off by default).
+The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor is not planned. The quarantine (sketch M5 stage 3, user decision F2) is §7.5 (audit B15). The PN to the own sysop (F5: at most one per neighbour and day, off by default) comes before the release with its own section.
 
 ### 7.4 FlexNet route test
 
 Parameter N107 asked for "an automatic FlexNet route test, off by default". PoPT has no automatic FlexNet route test: it never sends one by itself, it only shows the last route test it saw, if any (sketch §3.2). So there is nothing to switch off and no setting for it (KOORDINATION, audit B15). Should one be built later, it comes off by default.
+
+### 7.5 Quarantine (sketch M5 stage 3, audit B15, R82)
+
+User decision F2: offered, off by default, automatic only with its switch, also by hand.
+
+- **Keys** (`routing.stability`): `quarantine` (switch, `false` by default), `quarantine_hits` (40, 1..10000), `quarantine_calls` (calls, at most 100, normalized like `trusted`).
+- **Automatic:** only with `quarantine` on and mode `active`. A neighbour whose suspect counts of one clock hour (`tnn64+p3+p4+p5`, as in 7.1) reach `quarantine_hits` goes into quarantine. Never `trusted`, L, L+ or internal links.
+- **By hand:** a neighbour in `quarantine_calls` is in quarantine in every mode but `off`, also without the switch; never an internal link.
+- **Effect:**
+  - Choice: its ways count `QUARANTINE_FACTOR` (= HORIZON) times worse, so only where no other way exists (`find_best`, as 7.1; capped at HORIZON-1). An only way stays usable.
+  - Export: what it reports is never reported on. NET/ROM: `Peer.export_blocked`, so a way already reported is withdrawn once (quality 0). FlexNet: reported 0 once, then nothing. Internal links still see all.
+  - The link itself, its measurement and the L2 stay; the counting goes on.
+- **Release** (automatic only): after `release_quiet` minutes below `quarantine_hits`, checked once a minute. The neighbour is then still demoted until its own release (7.2). The switch off ends every automatic quarantine at once. A change of `quarantine_calls` acts at once (the new config marks the neighbours).
+- **Lag:** the export filter reads `peer.stab_quarantine`, set at the start (`load_config`) and once a minute. A new automatic quarantine acts on the choice at once and on the export within 60 s.
+- **Logs:** one WARNING into, one INFO out of an automatic quarantine. Snapshot (9.1): `quarantined` per neighbour, `quarantined` (count, automatic) and `quarantine_calls`. CLI `STAB`: state `quarantine`.
+- **Rights (9.4):** weaker is the switch off, a call taken out of `quarantine_calls`, or a larger `quarantine_hits` (`net_admin._stability_wider`, step-up from the net). A call added is stronger.
+- **Why off by default:** a part of the net behind the neighbour can lose its ways over us. Only a sysop who knows the neighbour switches it on.
+- **Tests:** `tests/test_routing_stab_quarantine_b15.py` (config, unit, choice in the replay engine, NET/ROM and FlexNet export in the three-node sim, net_admin, STAB; counter-check: without the export hooks the export tests are red).
 
 ## 8. Tests for stages C and D (for DEV-Testwache)
 
