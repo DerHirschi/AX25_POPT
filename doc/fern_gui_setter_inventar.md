@@ -17,6 +17,9 @@ Für alle gilt: Jeder Fern-Command bekommt eine Audit-Zeile mit Name und geschw�
 | CORE_ONLY | — | — | nur am Kern | Ablehnung | — |
 | REMOTE_SYSTEM | Programme, Dateien, Geräte | — | nur mit gui.remote_system | ja | ja |
 | STEP_UP / STEP_UP_ALWAYS | Passwörter, Rollen, Konten, Sicherheitslisten | — | Step-up | ja | ja |
+| STEP_UP_IF (SECURITY>CORE-173) | Mail-Zugang/-Passwort, Priv-Passwort, Converse (admin_needs_sys, Bann aufheben, Grenzen lockerer, Rolle dazu), FT rx_allow_calls, UDB GET | Prüfung des Commands | Prädikat über die geprüften Argumente; wirft es: 'always' | ja | nur beim Öffnen |
+| STEP_UP (CORE-173) | mcast.add_member/fetch, security.own_call_known, converse.console, ft.private_release, rights.level_clear/rename, udbsync.apply/partner_set | Prüfung des Commands | jeder Aufruf | ja (console: Zeile '***') | ja |
+| REMOTE_SYSTEM (CORE-173) | tncterm.attach, tncterm.send (Roh-TNC) | Token, Sitzung | nur mit gui.remote_system | ja, ohne Bytes | ja |
 
 ## Schreibt keinen Einstellungsbereich (`NOT_A_SETTER`, 89)
 
@@ -136,32 +139,11 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `security.own_call_known_remove` | an exemption of the own call guard removed (stricter) |
 | `stat.texts_save` | station text files (names whitelisted, sizes limited) |
 
-## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 23)
+## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 2)
 
-Kann weiter öffnen ohne Step-up. Vorschlag in Klammern; Entscheidung bei Security, Bau in net_admin (Core).
+Kann weiter öffnen ohne Step-up. Die 21 übrigen von 23 sind seit SECURITY>CORE-173 geregelt (Tabelle oben).
 
 | Command | Grund |
 |---|---|
-| `bbs.mailsrv_set_access` | User-DB mail_access on: a mail login (DEV-BBS / Core: step-up when on) |
-| `bbs.mailsrv_set_pw` | User-DB mail password set (step-up when set, like the other passwords) |
-| `chan.priv_login` | stores the Priv (SYS) password of a station in its User-DB entry (step-up when set) |
-| `converse.admin_needs_sys` | off: converse admins need no sysop right (step-up when off) |
-| `converse.ban_set` | a converse ban lifted (on=False: step-up) |
-| `converse.console` | a free host command line - also unban (step-up, or the unban refused here) |
-| `converse.guard_set` | converse flood limits / filters looser (step-up when a limit goes up or a filter goes) |
-| `converse.roles_set` | converse admins / chanops added (step-up when one is added) |
-| `ft.answer_remember` | 'always': the call goes to ft_cfg.rx_allow_calls (step-up for always) |
-| `ft.private_release` | a quarantined upload downloadable for the target (decide: step-up or audit only) |
-| `ft.remember_call` | allow=True: the call to ft_cfg.rx_allow_calls (step-up when allow) |
-| `mcast.add_member` | a fixed member address - an AXIP endpoint (step-up) |
-| `mcast.fetch` | stores the running MCast state with its member addresses (step-up when a new one is in it) |
-| `rights.level_clear` | entries of a level fall back to the base / default level (decide: may be wider) |
-| `rights.level_rename` | entries of a level to ANY level name, unchecked (step-up when the new grants more) |
 | `routing.axip_unlock` | an AXIP address lock released by hand (Security 29.12.: STEP_UP switch) |
-| `security.own_call_known` | the own call / a path exempt from the own call guard (step-up) |
-| `tncterm.attach` | a port lent as a raw terminal to the window (decide: step-up) |
-| `tncterm.send` | raw bytes to the TNC, may change its own settings (with attach) |
-| `udbsync.apply` | partner data into the User-DB (rank rule checked; decide: step-up) |
-| `udbsync.get_enabled_set` | on: the UDB GET is served (step-up when on) |
-| `udbsync.partner_set` | a new trusted sync partner (step-up when new or enabled) |
 | `wizard.apply` | a whole wizard area (ports, partners, passwords, access): should go through FACADE_ITEMS |

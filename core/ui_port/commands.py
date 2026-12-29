@@ -352,6 +352,7 @@ AUDIT_REDACT = {
     'udbsync.key_set': ('key',),        # the partner's sync key
     'bbs.fwdneg_start': ('code',),      # the forward code (bbs.fwdneg_code is secret_result)
     'chan.send': ('text',),             # PRIO 108: never the QSO text, only its length (net_chan.audit_send)
+    'tncterm.send': ('data',),          # SECURITY>CORE-173: raw bytes to a TNC - the token and the port only
 }
 
 

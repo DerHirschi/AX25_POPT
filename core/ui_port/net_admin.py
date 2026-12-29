@@ -64,6 +64,10 @@ REMOTE_SYSTEM = frozenset({
     'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
     'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
     'gpio.init_pin',                    # a new pin: direction and start value drive hardware (SECURITY-540 SOLL 8)
+    # SECURITY>CORE-173 (3): raw access to a device of the core's computer (CORE-72) - a port lent as a raw
+    # terminal, its bytes to the TNC (may change the TNC's own settings); send asks nothing more while the
+    # step-up window runs; the audit keeps port and length, never the bytes (commands.AUDIT_REDACT)
+    'tncterm.attach', 'tncterm.send',
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
@@ -112,8 +116,7 @@ STEP_UP = frozenset({
     'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set', 'userdb.mail_pw_clear',
     'userdb.telnet_access_set', 'userdb.telnet_password_clear', 'userdb.sysweb_access_set',
     'userdb.sysweb_password_clear', 'userdb.mail_access_set',
-    # rights.block_list_set / entry_set / telnet_access_set / cfg glb_rights: only an opening (rights_opening);
-    # rights.level_rename / level_clear open nothing (RECHTE>CORE-9 C)
+    # rights.block_list_set / entry_set / telnet_access_set / cfg glb_rights: only an opening (rights_opening)
     'security.cfg_set', 'security.unban', 'security.port_allow_add', 'security.port_allow_remove',
     'security.port_allow_set', 'security.reset_history', 'security.call_unblock', 'security.login_unlock',
     'security.incoming_set',
@@ -121,7 +124,74 @@ STEP_UP = frozenset({
     # sends the own address to every sync partner, cannot be taken back (SECURITY>KOORDINATION-727)
     'udbsync.axip_publish_set',
     'core.quit',
+    # SECURITY>CORE-173 (setter inventory, CORE-172 MUSS 2): each call may open - no predicate decides it
+    'mcast.add_member',                 # a fixed member address: an AXIP endpoint
+    'mcast.fetch',                      # stores the running MCast state with the member addresses it holds
+    'security.own_call_known',          # the own call / a path exempt from the own call guard
+    'converse.console',                 # a free host command line can do all, unban too (audit: arguments '***')
+    'ft.private_release',               # a quarantined upload downloadable for the target
+    'rights.level_clear',               # entries fall back to the base / default level - may grant more
+    'rights.level_rename',              # entries to another level (the level check itself: DEV-Rechte)
+    'udbsync.apply',                    # partner data into the User-DB: the sysop's decision
+    'udbsync.partner_set',              # a new or enabled trusted sync partner
 }) | REMOTE_SYSTEM
+
+
+# SECURITY>CORE-173 (2): a step-up 'switch' only when the call opens - name: predicate over the checked arguments
+# (check_args filled the defaults). A predicate that raises: 'always' (step_up_need is fail-closed). The notice and
+# the audit as for every network command.
+def _converse_stored(key):
+    from cfg.converse_cfg import normalize_converse_cfg
+    return normalize_converse_cfg(_stored('converse') or {})[key]
+
+
+def _guard_looser(args) -> bool:
+    """ converse.guard_set: a rate higher or 0 (off), the window shorter, a stored filter gone or changed """
+    from cfg.converse_cfg import GUARD_RANGES, normalize_guard
+    old = _converse_stored('guard')
+    rates, filters = args.get('rates'), args.get('filters')
+    if rates is not None:
+        new = normalize_guard(dict(old, **rates))
+        for key in GUARD_RANGES:
+            a, b = old[key], new[key]
+            if key == 'rate_window':
+                if b < a:
+                    return True
+            elif a != 0 and (b == 0 or b > a):
+                return True
+    if filters is not None:
+        new = normalize_guard(dict(old, filters=filters))['filters']
+        if any(f not in new for f in old['filters']):
+            return True
+    return False
+
+
+def _roles_added(args) -> bool:
+    """ converse.roles_set: an admin or a channel operator that is not stored yet """
+    from cfg.converse_cfg import normalize_admins, normalize_chanops
+    admins, chanops = args.get('admins'), args.get('chanops')
+    if admins is not None and set(normalize_admins(admins)) - set(_converse_stored('admins')):
+        return True
+    if chanops is not None:
+        old = [(c['call'], c['channel']) for c in _converse_stored('chanops')]
+        if any((c['call'], c['channel']) not in old for c in normalize_chanops(chanops)):
+            return True
+    return False
+
+
+STEP_UP_IF = {
+    'bbs.mailsrv_set_access': lambda a: a['on'] is True,           # a mail login
+    'bbs.mailsrv_set_pw': lambda a: bool(a['password']),           # a mail password set
+    'chan.priv_login': lambda a: bool(a['sys_pw']),                # the Priv (SYS) password of a station stored
+    'converse.admin_needs_sys': lambda a: a['on'] is not True,     # admins without the sysop right
+    'converse.ban_set': lambda a: a['on'] is not True,             # a ban lifted
+    'converse.guard_set': _guard_looser,
+    'converse.roles_set': _roles_added,
+    'ft.answer_remember': lambda a: a['choice'] != 'never',        # 'always': onto rx_allow_calls
+    'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
+    'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
+}
+
 # F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
 # depends on the arguments, not on the name: _account_step_up asks rights_manager.f5_action and answers 'always'
 # (RECHTE R71 #4). No command is F5 by its name alone, so this set stays empty on purpose; a name put here asks
@@ -393,8 +463,8 @@ FACADE_ITEMS.update({name: _routing_setter_items(name) for name in ROUTING_SETTE
 
 # ------------------------------------------------ setter inventory (SECURITY>CORE-172 MUSS 2, KOORDINATION>CORE-225)
 # Every command with role admin and local_only - open to a network admin (N172) - that no rule above names
-# (CORE_ONLY, REMOTE_SYSTEM, STEP_UP, STEP_UP_ALWAYS, SAFE_REMOTE, ARG_RULES with FACADE_ITEMS / CFG_WRITERS) stands
-# in exactly one of these three, with its reason (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
+# (CORE_ONLY, REMOTE_SYSTEM, STEP_UP, STEP_UP_IF, STEP_UP_ALWAYS, ARG_RULES with FACADE_ITEMS / CFG_WRITERS; not
+# SAFE_REMOTE: it only says 'no file, no program') stands in exactly one of these three, with its reason (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
 # Every network command gets its audit line in commands._audit_net (name, arguments redacted). doc: see
 # doc/fern_gui_setter_inventar.md
 NOT_A_SETTER = {    # writes no config area: running state, a reload of the stored config, a file of its own data
@@ -506,28 +576,7 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'stat.texts_save': 'station text files (names whitelisted, sizes limited)',
 }
 KNOWN_GAPS = {      # a setter that can open wider without a step-up - empty before the candidate (ratchet)
-    'bbs.mailsrv_set_access': 'User-DB mail_access on: a mail login (DEV-BBS / Core: step-up when on)',
-    'bbs.mailsrv_set_pw': 'User-DB mail password set (step-up when set, like the other passwords)',
-    'chan.priv_login': 'stores the Priv (SYS) password of a station in its User-DB entry (step-up when set)',
-    'converse.admin_needs_sys': 'off: converse admins need no sysop right (step-up when off)',
-    'converse.ban_set': 'a converse ban lifted (on=False: step-up)',
-    'converse.console': 'a free host command line - also unban (step-up, or the unban refused here)',
-    'converse.guard_set': 'converse flood limits / filters looser (step-up when a limit goes up or a filter goes)',
-    'converse.roles_set': 'converse admins / chanops added (step-up when one is added)',
-    'ft.answer_remember': "'always': the call goes to ft_cfg.rx_allow_calls (step-up for always)",
-    'ft.private_release': 'a quarantined upload downloadable for the target (decide: step-up or audit only)',
-    'ft.remember_call': 'allow=True: the call to ft_cfg.rx_allow_calls (step-up when allow)',
-    'mcast.add_member': 'a fixed member address - an AXIP endpoint (step-up)',
-    'mcast.fetch': 'stores the running MCast state with its member addresses (step-up when a new one is in it)',
-    'rights.level_clear': 'entries of a level fall back to the base / default level (decide: may be wider)',
-    'rights.level_rename': 'entries of a level to ANY level name, unchecked (step-up when the new grants more)',
     'routing.axip_unlock': 'an AXIP address lock released by hand (Security 29.12.: STEP_UP switch)',
-    'security.own_call_known': 'the own call / a path exempt from the own call guard (step-up)',
-    'tncterm.attach': 'a port lent as a raw terminal to the window (decide: step-up)',
-    'tncterm.send': 'raw bytes to the TNC, may change its own settings (with attach)',
-    'udbsync.apply': 'partner data into the User-DB (rank rule checked; decide: step-up)',
-    'udbsync.get_enabled_set': 'on: the UDB GET is served (step-up when on)',
-    'udbsync.partner_set': 'a new trusted sync partner (step-up when new or enabled)',
     'wizard.apply': 'a whole wizard area (ports, partners, passwords, access): should go through FACADE_ITEMS',
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
@@ -1828,7 +1877,10 @@ def step_up_need(entry, args=None, rec=None) -> str:
         need = _account_step_up(name, dict(args or {}), rec)
         if need:
             return need
-        return 'switch' if name in STEP_UP else ''
+        if name in STEP_UP:
+            return 'switch'
+        pred = STEP_UP_IF.get(name)
+        return 'switch' if pred is not None and pred(dict(args or {})) else ''
     except Exception as ex:     # noqa: BLE001  fail-closed: ask for the password
         logger.warning(f'net admin: step-up need not decided: {ex!r}')
         return 'always'
