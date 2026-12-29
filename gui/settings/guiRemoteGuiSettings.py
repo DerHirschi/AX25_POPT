@@ -49,9 +49,10 @@ TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_rem
 # step_up German was 21 px too wide on the vps with +10 % fonts; no new row, fit 1200x660); when on, the short line
 # under the row is red and says so. Only at the core's computer: grey in a --remote window
 PAIRED = {'secrets_plain': 'remote_system',
-          # GUI-276: in the row of step_up - a row of its own made the page 10 px too high in Dutch (+10 % fonts),
-          # the whitelist button row 5 px too wide; changeable in a --remote window too (the core asks REMOTE_SYSTEM)
-          'error_addresses_plain': 'step_up'}
+          # GUI-276: in the row of enabled (the shortest label) - a row of its own made the page 10 px too high in
+          # Dutch (+10 % fonts), in the row of step_up (the longest) Dutch/German 9-12 px too wide on the vps (GUI-280);
+          # changeable in a --remote window too (the core asks REMOTE_SYSTEM)
+          'error_addresses_plain': 'enabled'}
 LOCAL_ONLY_SWITCHES = ('secrets_plain',)    # grey in a --remote window
 SECRETS_PLAIN_HINT_KEY = 'rgui_short_secrets_plain'
 

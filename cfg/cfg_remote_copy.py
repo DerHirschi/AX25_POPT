@@ -237,7 +237,8 @@ class RemoteCopy:
         self._loaded_at = {}        # area -> monotonic time of its last load (a queued request older: skipped)
         self._queue = queue.PriorityQueue()   # (rank, n, area, asked): a read a window waits for before the login's
         self._n = itertools.count()
-        self._gui_at = 0.0          # monotonic time of the GUI thread's last read (ensure)
+        self._gui_at = 0.0          # monotonic time of the GUI thread's last read or request (ensure, _watch_gui)
+        self._watch_gui(client)
         self._thread = None
         self._closed = False
         self.on_loaded = None       # fn(area) after a load (the mirror drops its copies), any thread
@@ -248,6 +249,26 @@ class RemoteCopy:
 
     def holds(self, area) -> bool:
         return area in self.loaded
+
+    def _watch_gui(self, client):
+        """ GUI-280: every request of the GUI thread on the client (query, call) marks it busy - the login's reads
+        wait for a quiet GUI thread, else one of them on the line made a query of the window refused (CtlBusy after
+        the net client's TK_LOCK_WAIT_S: the protocol hunt test refused channel, chan.mine). Wraps the instance's
+        methods only, the client itself is unchanged """
+        for name in ('query', 'call'):
+            fn = getattr(client, name, None)
+            if not callable(fn) or getattr(fn, 'gui279_watched', False):
+                continue
+
+            def watched(*args, _fn=fn, **kwargs):
+                if threading.current_thread() is threading.main_thread():
+                    self._gui_at = time.monotonic()
+                return _fn(*args, **kwargs)
+            watched.gui279_watched = True
+            try:
+                setattr(client, name, watched)
+            except (AttributeError, TypeError):     # a client with slots: the cfg reads still count
+                pass
 
     def ensure(self, area: str):
         """ a read of an area the copy does not hold yet: a config area now (one request), a data area in the
@@ -404,9 +425,12 @@ class RemoteCopy:
 
 def resets_to_factory(station, new, factory) -> bool:
     """ GUI-42: a value of new that differs from the station's and equals the factory value at the same place - a
-    window built on the factory copy would send it. Dicts by their common keys, anything else as a whole """
+    window built on the factory copy would send it, or a station key missing in new and in the factory copy (it
+    would be deleted). Dicts by their common keys, anything else as a whole """
     if isinstance(new, dict) and isinstance(station, dict):
         fac = factory if isinstance(factory, dict) else {}
+        if any(k not in new and k not in fac for k in station):
+            return True                 # SECURITY>GUI-43: a station key the factory copy lacks - it would go
         return any(resets_to_factory(station[k], new[k], fac.get(k, _NONE)) for k in new if k in station)
     if station == REDACTED and not new and new is not False:
         return False                    # a mark a writer normalized away: unchanged (as patch_changes reads it)

@@ -9,6 +9,7 @@ and the MH window (and others) did not open. Now:
 A busy stand-in client for every reader of the mirror's table (what windows read at their build). Counter-check:
 on the base the readers raised KeyError. Tk-free. """
 import inspect
+import copy
 import threading
 import time
 import unittest
@@ -171,6 +172,25 @@ class TestFactoryBasedSave(_Base):
         self.assertTrue(all(x and x != 'cfg_factory_based' for x in texts))
         self.assertEqual(len(set(texts)), 11)
 
+    def test_a_station_key_the_factory_lacks_is_never_deleted(self):
+        """ SECURITY>GUI-43: the station holds a key the factory copy has not (a further entry below a dict): the
+        window on the copy lacks it too, its save would delete it at the core - refused, nothing sent """
+        factory = {'ais_run': False, 'ais_ports': {'1': 'MD2AAA'}}
+        station = {'ais_run': True, 'ais_ports': {'1': 'MD2AAA', '2': 'MD2BBB'}}
+        client = BusyClient(busy=True, values={'aprs_ais': station})
+        mirror, _local = self.mirror(client)
+        with mock.patch.object(mirror._remote.cfg, 'get_default_CFG_by_key', lambda area: copy.deepcopy(factory)):
+            first = mirror.get_CFG_aprs_ais()                   # the factory copy: port 2 unknown
+        self.assertEqual(first['ais_ports'], {'1': 'MD2AAA'})
+        client.busy = False
+        self.assertTrue(wait(lambda: 'aprs_ais' in mirror._remote.loaded))
+        sent = []
+        client.call = lambda name, **args: sent.append((name, args)) or 1
+        first['ais_run'] = True                                 # as the station's: only port 2 lacks
+        with self.assertRaises(M.MirrorWriteError):
+            mirror.set('aprs_ais', first)
+        self.assertEqual(sent, [])
+
     def test_resets_to_factory(self):
         station, factory = {'a': 1, 'b': {'c': 2, 'd': 3}}, {'a': 0, 'b': {'c': 0, 'd': 3}}
         self.assertTrue(R.resets_to_factory(station, {'a': 0, 'b': {'c': 2, 'd': 3}}, factory))
@@ -179,6 +199,8 @@ class TestFactoryBasedSave(_Base):
         self.assertFalse(R.resets_to_factory(station, dict(station), factory))
         self.assertFalse(R.resets_to_factory(station, {'a': 1, 'b': {'c': 2, 'd': 3}, 'e': 0}, factory))
         self.assertFalse(R.resets_to_factory({'h': '***'}, {'h': ''}, {'h': ''}))      # a mark normalized away
+        self.assertTrue(R.resets_to_factory({'a': 1, 'x': 5}, {'a': 1}, {'a': 0}))          # x would be deleted
+        self.assertFalse(R.resets_to_factory({'a': 1, 'x': 5}, {'a': 1}, {'a': 0, 'x': 0}))  # x in the factory
 
 
 class TestPrefetch(_Base):
@@ -192,6 +214,21 @@ class TestPrefetch(_Base):
         self.assertEqual(asked[:2], ['port_cfgs', 'stat_cfgs'])
         self.assertEqual(sorted(set(asked)), sorted(config))
         self.assertFalse(any(main for _a, main in client.asked))       # all of it in the loader
+
+    def test_a_query_of_the_gui_thread_holds_the_login_reads(self):
+        """ GUI-280: any request of the GUI thread on the client (not only a config read) holds the login's reads,
+        else one on the line made a window's query refused (CtlBusy) """
+        client = BusyClient(busy=False)
+        with mock.patch.object(R.RemoteCopy, 'prefetch', lambda self, areas=None: None):
+            mirror, _local = self.mirror(client)
+        remote = mirror._remote
+        with mock.patch.object(R, 'GUI_QUIET_S', 0.4):
+            client.query('cfg.get', area='probe')               # the GUI thread on the line (not via the copy)
+            client.asked.clear()
+            R.RemoteCopy.prefetch(remote, None)
+            time.sleep(0.15)
+            self.assertEqual(client.asked, [])
+            self.assertTrue(wait(lambda: len(client.asked) > 5, 3.0))     # quiet now: the login's reads go on
 
     def test_the_login_reads_wait_while_a_window_reads_a_change_does_not(self):
         client = BusyClient(busy=False)

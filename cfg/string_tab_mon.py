@@ -664,7 +664,7 @@ _DE_EN = {
         'window and open it again. Nothing saved.'),
     # GUI-276 / CORE-216 (user decision 29.12.): addresses in the remote GUI's error texts, on by default
     'rgui_f_err_addr': (
-        'Adressen in Fehlern',
+        'Fehleradressen',
         'Addresses in error texts'),
     'rgui_tip_err_addr': (
         'An (ab Werk): IP-Adressen und Hostnamen in Fehlermeldungen der Fern-GUI im Klartext, auch ohne TLS. '

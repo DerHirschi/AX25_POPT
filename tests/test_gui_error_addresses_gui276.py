@@ -66,10 +66,10 @@ class Page(PageFitTest):
             _top, page = self.build(self.page(), 1064, 610)
         return page
 
-    def test_in_the_row_of_step_up_with_its_tooltip(self):
+    def test_in_the_row_of_enabled_with_its_tooltip(self):
         page = self.build_page()
         box = page._widgets[KEY]
-        self.assertIs(box.master, page._widgets['step_up'].master)          # no row of its own
+        self.assertIs(box.master, page._widgets['enabled'].master)          # no row of its own (GUI-280)
         self.assertIs(page._vars[KEY].get(), True)
         tips = [t.text for t in page._tooltips if getattr(t, '_widget', None) is box]
         self.assertEqual(tips, [page._get('rgui_tip_err_addr')])
