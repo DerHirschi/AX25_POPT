@@ -4234,12 +4234,32 @@ class BBS:
         if not self.is_fwd_enabled():
             BBS_LOG.info(self._logTag + "init_tx_fwd: forward paused (switch), no new session")
             return None
+        dest = str(getattr(ax25_conn, 'to_call_str', '') or '').upper().split('-')[0]
+        if dest and dest not in self._fwd_cfg and self._is_own_station(dest):
+            # KOORDINATION>BBS-243 b (live 2.127.97): the link ends at one of our own stations (the own node) - one
+            # line, no forward session and no error chain (No fwd_cfg / End-Conn / Set BBS-TO)
+            BBS_LOG.warning(self._logTag + f"init_tx_fwd: forward to the own station {dest} refused")
+            return None
         bbs_conn = BBSConnection(self, ax25_conn, tx=True)
         if bbs_conn.e:
             return None
         self._fwd_connections.append(bbs_conn)
         self._update_fwd_alarm()
         return bbs_conn
+
+    @staticmethod
+    def _is_own_station(base_call: str) -> bool:
+        """ base call of a station of this PoPT (station configs, port station calls, the node call) """
+        try:
+            from core.routing.config import get_own_calls, resolve_node_call
+            from core.routing.local_link import node_routing_cfg
+            calls = set(get_own_calls(POPT_CFG))
+            calls.add(resolve_node_call(POPT_CFG, node_routing_cfg(POPT_CFG)))
+        except Exception as ex:     # noqa: BLE001 - unknown: the forward session decides as before
+            log_throttled(logger, logging.WARNING, ('bbs_own_station', type(ex).__name__),
+                          f'BBS: own stations not readable ({type(ex).__name__})')
+            return False
+        return base_call in {str(c).upper().split('-')[0] for c in calls if c}
 
     ###################################
     # Man. FWD when already connected

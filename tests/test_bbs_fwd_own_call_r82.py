@@ -10,6 +10,7 @@ import cli  # noqa: F401  (import order)
 import unittest
 from unittest.mock import MagicMock, patch
 
+from bbs import bbs_main
 from schedule.tasks import AutoConnTask as act
 from tests import test_bbs_autoconn_script_fail_r49 as r49
 
@@ -50,6 +51,77 @@ class TestScriptEndsElsewhere(unittest.TestCase):
         conn.bbsFwd_init.assert_called_once_with()
         self.assertEqual(conn.disco, 0)
         bbs.count_opt_statistic.assert_not_called()
+
+
+class _Conn:
+    port_id = 0
+
+    def __init__(self, to_call):
+        self.to_call_str = to_call
+
+
+class TestInitTxFwdOwnStation(unittest.TestCase):
+    def make(self):
+        bbs = bbs_main.BBS.__new__(bbs_main.BBS)
+        bbs._fwd_cfg = {'MD2BBS': {}}
+        bbs._logTag = 'T: '
+        bbs.is_fwd_stopping = lambda _port: False
+        bbs.is_fwd_enabled = lambda: True
+        bbs._fwd_connections = []
+        bbs._update_fwd_alarm = lambda: None
+        return bbs
+
+    def own(self, calls=('MD1BBS', 'MD5NOD-7'), node='MD5NOD'):
+        return [patch('core.routing.config.get_own_calls', lambda _cfg: list(calls)),
+                patch('core.routing.config.resolve_node_call', lambda _cfg, _r: node),
+                patch('core.routing.local_link.node_routing_cfg', lambda _cfg: {})]
+
+    def run_init(self, bbs, call):
+        ps = self.own()
+        for p in ps:
+            p.start()
+            self.addCleanup(p.stop)
+        with patch.object(bbs_main, 'BBSConnection') as conn_cls, patch.object(bbs_main, 'BBS_LOG') as log:
+            conn_cls.return_value.e = False
+            out = bbs.init_tx_fwd(_Conn(call))
+        return out, conn_cls, log
+
+    def test_own_node_refused_with_one_line(self):
+        bbs = self.make()
+        for call in ('MD5NOD', 'MD5NOD-7', 'MD1BBS-2'):
+            with self.subTest(call=call):
+                out, conn_cls, log = self.run_init(bbs, call)
+                self.assertIsNone(out)
+                conn_cls.assert_not_called()
+                self.assertEqual(log.error.call_count, 0)
+                self.assertEqual(log.warning.call_count, 1)
+                self.assertIn('own station', log.warning.call_args[0][0])
+        self.assertEqual(bbs._fwd_connections, [])
+
+    def test_partner_as_before(self):
+        bbs = self.make()
+        out, conn_cls, log = self.run_init(bbs, 'MD2BBS')
+        conn_cls.assert_called_once()
+        self.assertIs(out, conn_cls.return_value)
+        log.warning.assert_not_called()
+
+    def test_configured_partner_wins_over_own(self):
+        """ a partner entry with an own call (odd, but configured) is not refused here """
+        bbs = self.make()
+        bbs._fwd_cfg['MD5NOD'] = {}
+        out, conn_cls, _log = self.run_init(bbs, 'MD5NOD')
+        conn_cls.assert_called_once()
+
+    def test_own_calls_not_readable_as_before(self):
+        bbs = self.make()
+
+        def boom(_cfg):
+            raise RuntimeError('x')
+        with patch('core.routing.config.get_own_calls', boom), \
+                patch.object(bbs_main, 'BBSConnection') as conn_cls, patch.object(bbs_main, 'BBS_LOG'):
+            conn_cls.return_value.e = False
+            bbs.init_tx_fwd(_Conn('MD5NOD'))
+        conn_cls.assert_called_once()
 
 
 if __name__ == '__main__':
