@@ -4,16 +4,18 @@ bbs/bbs_cfg_compat.NEW_KEYS that had no place in the GUI, in three groups - WP s
 no-route reroute and block days), NETX for all partners (change update, quiet time, IP links). Opened by a button of
 a tab (no new tab, the main frame never scrolls); the help of each field is its tooltip.
 
-OK writes into the config of the settings window (the window saves it over bbs.cfg_apply, where net_admin.OPEN_ON
-asks a step-up when wp_server or netx_tell_ip_links goes on from the net, SECURITY>BBS-134); K1: only a change is
-written. A number out of range keeps the window open with the error line. Cancel / Escape drops the change.
-Model: box_keys_model (pure).
+wp_server and netx_tell_ip_links share data of the station: a warning line under each (every change is audited,
+bbs_share_audit - no step-up, user 29.12.). OK writes into the config of the settings window (the window saves it
+over bbs.cfg_apply); K1: only a change is written. A number out of range keeps the window open with the error
+line. Cancel / Escape drops the change. Model: box_keys_model (pure).
 """
 import tkinter as tk
 from tkinter import ttk
 
+from bbs.bbs_share_audit import SHARING
 from gui.bbs_gui.bbs_settings import box_keys_model as bm
 from gui.bbs_gui.bbs_settings import k1_form
+from gui.gui_classes.text_colors import hint_fg
 from gui.gui_classes.guiCL_tooltip import attach_texts
 
 WRAP = 420
@@ -45,7 +47,11 @@ class BBSBoxKeysDialog(tk.Toplevel):
             group.grid(row=row, column=0, sticky='we', pady=(0 if row == 0 else 6, 0))
             group.columnconfigure(0, weight=1)
             for line, key in enumerate(keys):
-                self._field(group, key, form[key], line)
+                self._field(group, key, form[key], 2 * line)
+                if key in SHARING:              # the warning of the sharing switches (KOORDINATION>BBS-263)
+                    ttk.Label(group, text=self._tr('bbs_share_warn'), foreground=hint_fg(group),
+                              wraplength=WRAP - 20, justify=tk.LEFT) \
+                        .grid(row=2 * line + 1, column=0, columnspan=2, sticky='w', padx=(20, 0))
         ttk.Label(page, textvariable=self._note, wraplength=WRAP, justify=tk.LEFT) \
             .grid(row=len(bm.GROUPS), column=0, sticky='w', pady=(6, 0))
         btns = ttk.Frame(page)

@@ -38,6 +38,25 @@ def netx_sub_active(form: dict) -> bool:
     return (form or {}).get('netx') is True
 
 
+CAPABLE, NOT_CAPABLE, NO_SID = 'capable', 'not_capable', 'no_sid'
+CAP_HINT = {NOT_CAPABLE: 'bbs_netx_not_capable', NO_SID: 'bbs_netx_no_sid'}
+
+
+def capability(state, call: str):
+    """ KOORDINATION>BBS-265 4: from the answer of bbs.netx_state - CAPABLE, NOT_CAPABLE (a SID of software or a
+        version that does not speak NETX: the group is shut), NO_SID (no contact yet, or a partner not saved yet:
+        it may be set up, it works once the partner speaks NETX) or None (no answer: nothing shown) """
+    if not isinstance(state, dict) or not isinstance(state.get('partners'), list):
+        return None
+    call = str(call or '').strip().upper()
+    for entry in state['partners']:
+        if isinstance(entry, dict) and str(entry.get('call', '')).upper() == call:
+            if entry.get('capable') is True:
+                return CAPABLE
+            return NOT_CAPABLE if entry.get('sid_known') is True else NO_SID
+    return NO_SID
+
+
 def ask_all(pms_cfg: dict, on: bool) -> list:
     """ 'for all partners' (3.11.2): wp_ask_auto of every configured partner to on (True) / off (False), in the
         config of the settings window -> the partners written (the ones that had it already: not written) """

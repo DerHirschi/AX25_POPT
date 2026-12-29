@@ -6,15 +6,20 @@ partner, opened by the button in the partner tab (no new tab, the main frame nev
   (1-168 h) and 'For all partners' (the ticked state to every configured partner).
 - NETX: the switch and the kinds routes / links, interval weekly / monthly (the kinds only while the switch is on).
   netx_udb stays hidden while the kind udb is not built.
-OK writes into the config of the settings window (saved with the window over bbs.cfg_apply, where net_admin.OPEN_ON
-asks a step-up when a sharing switch goes on from the net, SECURITY>BBS-134); Cancel / Escape drops the change -
-also the one of 'For all partners'. Model: netx_model (pure).
+The NETX switches share data of the station (a warning line: every change is audited, bbs_share_audit - no step-up,
+user 29.12.); the WP group says that WP goes only when entries changed (FBB /U, KOORDINATION>BBS-264). A partner
+whose SID names no NETX software has the NETX group shut with a note, one without a SID yet a note that it works once
+the partner speaks NETX (bbs.netx_state, KOORDINATION>BBS-265 4).
+OK writes into the config of the settings window (saved with the window over bbs.cfg_apply); Cancel / Escape drops
+the change - also the one of 'For all partners'. Model: netx_model (pure).
 """
 import copy
 import tkinter as tk
 from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import netx_model as nm
+from gui.bbs_gui.bbs_settings.bbs_link import when_done
+from gui.gui_classes.text_colors import hint_fg
 
 WRAP = 400
 
@@ -40,10 +45,13 @@ class BBSNetxDialog(tk.Toplevel):
         self._links = tk.BooleanVar(self, value=form['netx_links'])
         self._netx_iv = tk.StringVar(self, value=tr('bbs_netx_' + form['netx_interval']))
         self._note = tk.StringVar(self, value='')
+        self._cap = None                # netx_model.capability: None until bbs.netx_state answered
+        self._cap_text = tk.StringVar(self, value='')
         self._build()
         self._mode_changed()
         self._netx_changed()
         self.bind('<Escape>', lambda _e: self.close())
+        self._ask_capability()
 
     def _cfg(self) -> dict:
         return getattr(self._tab, '_pms_cfg', None) or {}
@@ -86,15 +94,17 @@ class BBSNetxDialog(tk.Toplevel):
         self._combo = ttk.Combobox(wp, textvariable=self._interval, values=list(self._intervals),
                                    state='readonly', width=12)
         self._combo.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(6, 0))
+        ttk.Label(wp, text=self._tr('bbs_netx_wp_only_changed'), foreground=hint_fg(wp), wraplength=WRAP,
+                  justify=tk.LEFT).grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
         ttk.Label(wp, text=self._tr('bbs_netx_wp_help'), wraplength=WRAP, justify=tk.LEFT) \
-            .grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
+            .grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
         ask = ttk.Frame(wp)
-        ask.grid(row=3, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        ask.grid(row=4, column=0, columnspan=2, sticky='w', pady=(8, 0))
         ttk.Checkbutton(ask, text=self._tr('bbs_netx_ask_auto'), variable=self._ask).grid(row=0, column=0, sticky='w')
         self._btn_all = ttk.Button(ask, text=self._tr('bbs_netx_ask_all'), command=self.ask_all)
         self._btn_all.grid(row=0, column=1, sticky='w', padx=(8, 0))
         gap = ttk.Frame(wp)
-        gap.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        gap.grid(row=5, column=0, columnspan=2, sticky='w', pady=(6, 0))
         self._gap_label = ttk.Label(gap, text=self._tr('bbs_netx_ask_gap') + ':')
         self._gap_label.grid(row=0, column=0, sticky='w')
         self._gap_box = ttk.Spinbox(gap, from_=nm.GAP_LOW, to=nm.GAP_HIGH, increment=1, width=5,
@@ -104,8 +114,9 @@ class BBSNetxDialog(tk.Toplevel):
     def _build_netx(self, page):
         nx = ttk.LabelFrame(page, text=self._tr('bbs_netx_grp_netx'), padding=6)
         nx.grid(row=1, column=1, sticky='nswe', padx=(4, 0))
-        ttk.Checkbutton(nx, text=self._tr('bbs_netx_netx'), variable=self._netx, command=self._netx_changed) \
-            .grid(row=0, column=0, columnspan=2, sticky='w')
+        self._chk_netx = ttk.Checkbutton(nx, text=self._tr('bbs_netx_netx'), variable=self._netx,
+                                         command=self._netx_changed)
+        self._chk_netx.grid(row=0, column=0, columnspan=2, sticky='w')
         self._chk_routes = ttk.Checkbutton(nx, text=self._tr('bbs_netx_routes'), variable=self._routes)
         self._chk_routes.grid(row=1, column=0, columnspan=2, sticky='w', padx=(16, 0), pady=(4, 0))
         self._chk_links = ttk.Checkbutton(nx, text=self._tr('bbs_netx_links'), variable=self._links)
@@ -118,16 +129,41 @@ class BBSNetxDialog(tk.Toplevel):
         self._netx_combo.grid(row=3, column=1, sticky='w', padx=(6, 0), pady=(6, 0))
         ttk.Label(nx, text=self._tr('bbs_netx_netx_help'), wraplength=WRAP, justify=tk.LEFT) \
             .grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        ttk.Label(nx, text=self._tr('bbs_share_warn'), foreground=hint_fg(nx), wraplength=WRAP, justify=tk.LEFT) \
+            .grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        ttk.Label(nx, textvariable=self._cap_text, wraplength=WRAP, justify=tk.LEFT) \
+            .grid(row=6, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
     def _mode_changed(self):
         on = nm.interval_active(self.form_now())
         self._combo.configure(state='readonly' if on else 'disabled')
 
     def _netx_changed(self):
-        on = nm.netx_sub_active(self.form_now())
+        shut = self._cap == nm.NOT_CAPABLE
+        self._chk_netx.state(['disabled'] if shut else ['!disabled'])
+        on = nm.netx_sub_active(self.form_now()) and not shut
         for widget in (self._chk_routes, self._chk_links):
             widget.state(['!disabled'] if on else ['disabled'])
         self._netx_combo.configure(state='readonly' if on else 'disabled')
+
+    def _ask_capability(self):
+        """ BBS-265 4: the partner's SID (bbs.netx_state) - without a link (tests, no core) nothing is shown """
+        link = getattr(self._tab, '_link', None)
+        if link is None or not hasattr(link, 'query_then'):
+            return
+        when_done(self, link.query_then('bbs.netx_state'),
+                  lambda res: self.show_capability(res[1] if res and res[0] == 'ok' else None))
+
+    def show_capability(self, state):
+        """ the answer of bbs.netx_state: shut the group / show the note (the stored values stay as they are) """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._cap = nm.capability(state, self._call)
+        self._cap_text.set(self._tr(nm.CAP_HINT[self._cap]) if self._cap in nm.CAP_HINT else '')
+        self._netx_changed()
 
     # ------------------------------------------------------------------ form
     def _gap_value(self):

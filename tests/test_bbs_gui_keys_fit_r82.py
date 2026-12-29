@@ -91,7 +91,11 @@ class GuiKeysFit(TestWindow):
                         part._tree.selection_set('MD2BBS')
                         win.update()
                         part._netx()
-                        rows += self._dialog_rows('netx dialog', part._netx_win, theme, lang)
+                        dlg = part._netx_win              # the longer note of BBS-265 4 shown (worst case)
+                        longest = max(('not_capable', 'no_sid'), key=lambda k: len(dlg._tr('bbs_netx_' + k)))
+                        dlg.show_capability({'partners': [{'call': 'MD2BBS', 'capable': False,
+                                                           'sid_known': longest == 'not_capable'}]})
+                        rows += self._dialog_rows('netx dialog', dlg, theme, lang)
                         part._netx_win.close()
                     finally:
                         win.destroy_win()
