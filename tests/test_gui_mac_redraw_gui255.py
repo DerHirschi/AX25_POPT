@@ -3,7 +3,9 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 fonts of the settings is kept per Tk interpreter (built again when the installed families change) and filled only
 when the box opens - before, every settings window made a Font and metrics('fixed') for each installed family
 (Mac 2.2 s, Linux 0.5 s). V2 the overload line of the GUI tasker names the redraw share (its own update_idletasks,
-where windows opened between two rounds are drawn); the first picture after the start is INFO only. """
+where windows opened between two rounds are drawn); the first picture after the start is INFO only. V3 the
+connection path graph of the MH window starts without axes (as it is always drawn): the canvas draws the empty
+figure with the window's first picture, its ticks and labels cost most of it (ws2 0.2 s). """
 import logging
 import time
 import tkinter as tk
@@ -65,6 +67,31 @@ class TestFontChoicesKept(unittest.TestCase):
     def test_box_values(self):
         self.assertEqual(font_values('auto (A)', 'auto (A)', ['B', 'C']), ['auto (A)', 'B', 'C'])
         self.assertEqual(font_values('auto (A)', 'Gone', ['B']), ['auto (A)', 'B', 'Gone'])   # stays selectable
+
+
+class TestConnPathEmptyPicture(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+
+    def test_empty_figure_without_axes_cheap(self):
+        from types import SimpleNamespace
+        from tkinter import ttk
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
+        plot = ConnPathsPlot(ttk.Frame(self.root), SimpleNamespace(get_mh=lambda: None))
+        self.addCleanup(plot.destroy)
+        self.assertFalse(plot._plot1.axison, 'no axes before the first graph')
+        self.assertFalse(plot.first_drawn, 'nothing of the data drawn yet')
+        made = []
+        real = plot._plot1.xaxis.draw
+        with mock.patch.object(plot._plot1.xaxis, 'draw', lambda *a, **k: made.append(1) or real(*a, **k)):
+            FigureCanvasAgg.draw(plot._canvas)
+        self.assertEqual(made, [], 'the empty picture draws no axis')
 
 
 class TestOverloadRedraw(unittest.TestCase):
