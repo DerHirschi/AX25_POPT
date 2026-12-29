@@ -98,6 +98,10 @@ _DE_EN = {
     'stat_m_payload': ('Nutzdaten', 'Payload'),
     'stat_m_busy': ('Belegung %', 'Load %'),
     'stat_m_rej_ratio': ('REJ je I-Frame %', 'REJ per I frame %'),
+    # PRIO 162 S4: Dire Wolf receive quality of a port per day (view 'Quality'), days only
+    'stat_m_rx_level_med': ('Empfangspegel (Median)', 'Receive level (median)'),
+    'stat_m_fx_share': ('FX.25-Anteil %', 'FX.25 share %'),
+    'stat_win_day_only': ('Nur Tageswerte - Auflösung Tag wählen', 'Day values only - choose resolution day'),
     'stat_k_frames': ('Frames', 'Frames'),
     'stat_k_bytes': ('Bytes', 'Bytes'),
     'stat_k_active_ports': ('Aktive Ports', 'Active ports'),
@@ -114,6 +118,18 @@ for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', '
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
 _TR_STAT = {}
+# PRIO 162 S4
+_TR_STAT['stat_m_rx_level_med'] = ('Ontvangstniveau (mediaan)', 'Niveau de réception (médiane)', 'Úroveň příjmu (medián)',
+                                   'Poziom odbioru (mediana)', 'Nível de receção (mediana)',
+                                   'Livello di ricezione (mediana)', 'Уровень приёма (медиана)',
+                                   'Рівень прийому (медіана)', 'Nivel de recepción (mediana)')
+_TR_STAT['stat_m_fx_share'] = ('FX.25-aandeel %', 'Part FX.25 %', 'Podíl FX.25 %', 'Udział FX.25 %', 'Parte FX.25 %',
+                               'Quota FX.25 %', 'Доля FX.25 %', 'Частка FX.25 %', 'Proporción FX.25 %')
+_TR_STAT['stat_win_day_only'] = ('Alleen dagwaarden - kies resolutie dag', 'Valeurs journalières seulement - choisir jour',
+                                 'Jen denní hodnoty - zvolte rozlišení den', 'Tylko wartości dzienne - wybierz dzień',
+                                 'Só valores diários - escolha resolução dia', 'Solo valori giornalieri - scegli giorno',
+                                 'Только дневные значения - выберите день', 'Лише денні значення - оберіть день',
+                                 'Solo valores diarios - elija resolución día')
 _TR_STAT['stat_menu_data'] = ('Gegevens', 'Données', 'Data', 'Dane', 'Dados', 'Dati', 'Данные', 'Дані', 'Datos')
 _TR_STAT['stat_win_earlier'] = ('Eerder', 'Plus tôt', 'Dříve', 'Wcześniej', 'Antes', 'Prima', 'Раньше', 'Раніше',
                                  'Antes')

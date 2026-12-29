@@ -401,7 +401,8 @@ class UserDB(tk.Toplevel):
         self._peer_params_frame = GuiPeerParams(tab4, self._read_peer_params,
                                                 POPT_CFG.get_guiCFG_language(), self._peer_params_learning_on,
                                                 ask_live=self._read_rx_live, ask_own=self._read_rx_own_fec,
-                                                open_setting=self._open_port_setting)       # P99 c
+                                                open_setting=self._open_port_setting,       # P99 c
+                                                ask_days=self._read_rx_days)                # P162 S4
         self._peer_params_frame.grid(row=3, column=0, sticky='we', padx=12, pady=(10, 4))
         ################################
         #
@@ -804,6 +805,11 @@ class UserDB(tk.Toplevel):
         """ P99 c: live reception summary of call on port (DEV-Direwolf ext.rx_quality), without waiting """
         from gui.guiMain.ui_access import core_query_async
         return core_query_async(self._root_win, 'ext.rx_quality', done, call=call, port=int(port))
+
+    def _read_rx_days(self, call: str, port, done) -> int:
+        """ P162 S4: the day values of call on port kept with the MH entry (mh.rxq), without waiting """
+        from gui.guiMain.ui_access import core_query_async
+        return core_query_async(self._root_win, 'mh.rxq', done, call=call, port_id=int(port))
 
     def _read_rx_own_fec(self, port, done) -> int:
         """ P99 c: FX25TX / IL2PTX of the port's Dire Wolf (slow query ext.rx_own_fec) """

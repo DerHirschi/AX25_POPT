@@ -376,7 +376,7 @@ class ChartPanel(ttk.Frame, _Themed):
         self._buckets = list(result.buckets)
         n = len(self._buckets)
         if not n or not any(fmt.is_finite(v) for row in data.values() for v in row):
-            self._empty(ax, self._tr('stat_win_no_data'))
+            self._empty(ax, self._tr(self._no_data_key(result, refs)))
             return
         xs = list(range(n))
         if ptype == 'timeseries' and self._opt('by_entity'):
@@ -425,6 +425,15 @@ class ChartPanel(ttk.Frame, _Themed):
                 ax.plot(range(len(row)), [float('nan') if v is None else v for v in row], linestyle='--',
                         linewidth=1.0, color=self.colors[i % len(self.colors)], alpha=0.7)
         self._finish_time(ax, result, unit, xs, legend=len(refs) > 1)
+
+    def _no_data_key(self, result, refs) -> str:
+        """ PRIO 162 S4: 'only day values' when no metric of the panel has the resolution shown (MetricDef
+            resolutions, e.g. the receive quality of a port), else 'no data' """
+        res = getattr(result, 'resolution', '')
+        allowed = [self._metrics.get(r, {}).get('resolutions') for r in refs]
+        if res and allowed and all(isinstance(a, list) and a and res not in a for a in allowed):
+            return 'stat_win_day_only' if all(a == ['day'] for a in allowed) else 'stat_win_no_data'
+        return 'stat_win_no_data'
 
     def _draw_by_entity(self, ax, result, refs, unit, xs):
         """ options by_entity: one line per (metric, entity), band vmin..vmax, comparison dashed """

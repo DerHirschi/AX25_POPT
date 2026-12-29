@@ -10,9 +10,12 @@ when the record has reception samples (a Dire Wolf port).
 PRIO 99 c: below it the hint "MD2ABC sends FX.25 / IL2P, own transmit is off" with a button that opens the setting
 of the port (gui/settings/port_open.py) - PoPT never switches it. The live summary (ext.rx_quality, query_async)
 and the port's own FEC transmit (ext.rx_own_fec, slow, once per port) come without waiting; unknown: no hint.
+PRIO 162 S4: beside the line a switch "Hours | Days" - days shows up to 90 day values the MH keeps (mh.rxq,
+query_async, once per call and port) as the median line with the band min..max; the switch only when there are
+day values.
 """
 import tkinter as tk
-from datetime import datetime
+from datetime import date, datetime
 from tkinter import ttk
 
 from cfg.logger_config import logger
@@ -26,6 +29,7 @@ COLUMN_KEYS = ('pp_col_param', 'pp_col_value', 'pp_col_range', 'pp_col_level', '
 COLUMN_WIDTHS = (110, 170, 140, 100, 60, 140)
 WRAP = 760
 SPARK_W, SPARK_H = 240, 34      # the time course of the receive level (P99)
+SPAN_W = 100                    # P162 S4: room of the switch Hours | Days - the line's text gives it up (no wider)
 
 
 def fmt_time(epoch) -> str:
@@ -35,18 +39,29 @@ def fmt_time(epoch) -> str:
         return ''
 
 
+def _fmt_day(ordinal) -> str:
+    try:
+        return date.fromordinal(int(ordinal)).strftime('%d.%m.%y')
+    except (TypeError, ValueError, OverflowError):
+        return ''
+
+
 class GuiPeerParams(ttk.LabelFrame):
     def __init__(self, parent, read, lang: int, learning_on=lambda: True, ask_live=None, ask_own=None,
-                 open_setting=None):
+                 open_setting=None, ask_days=None):
         """ read(call, done) -> job id, 0 if not sent; done(ok, error, records or None) in the Tk thread
             (gui/guiMain/ui_access.core_query_then); learning_on() -> the switch db_maint_cfg.peer_params.
             P99 c (all three or the hint is not shown): ask_live(call, port, done) -> ticket (ext.rx_quality),
-            ask_own(port, done) -> job (ext.rx_own_fec), open_setting(port, field) """
+            ask_own(port, done) -> job (ext.rx_own_fec), open_setting(port, field).
+            P162 S4: ask_days(call, port, done) -> ticket (mh.rxq); without it no switch """
         ttk.LabelFrame.__init__(self, parent, text=get_strTab('pp_frame', lang), padding=(8, 4))
         self._read = read
         self._lang = lang
         self._learning_on = learning_on
         self._ask_live, self._ask_own, self._open_setting = ask_live, ask_own, open_setting
+        self._ask_days = ask_days
+        self._days = {}                 # (call, port) -> day rows of mh.rxq ([] none), asked once (P162 S4)
+        self._rec_rx = None             # the record the reception box shows
         self._call = ''
         self._rec = None
         self._live = None               # the live summary of the shown port (P99 c)
@@ -76,13 +91,20 @@ class GuiPeerParams(ttk.LabelFrame):
         self._rx_var = tk.StringVar(self, value='')
         self._rx_box = ttk.Frame(self)
         self._rx_box.columnconfigure(0, weight=1)
-        ttk.Label(self._rx_box, textvariable=self._rx_var, wraplength=WRAP - SPARK_W - 16, justify='left').grid(
-            row=0, column=0, sticky='w')
+        self._rx_label = ttk.Label(self._rx_box, textvariable=self._rx_var, wraplength=WRAP - SPARK_W - 16,
+                                   justify='left')
+        self._rx_label.grid(row=0, column=0, sticky='w')
         self._spark = tk.Canvas(self._rx_box, width=SPARK_W, height=SPARK_H, highlightthickness=1,
                                 highlightbackground='#a0a0a0', background='white')
         self._spark.grid(row=0, column=1, sticky='e', padx=(8, 0))
         self._spark_tip = ''            # the time range of the line (tooltip)
         Tooltip(self._spark, lambda: self._spark_tip)
+        # P162 S4: Hours (the minute values above) | Days (mh.rxq), stacked right of the line - only with day values
+        self._span_var = tk.StringVar(self, value='hours')
+        self._span_box = ttk.Frame(self._rx_box)
+        for row, (value, key) in enumerate((('hours', 'pp_rx_hours'), ('days', 'pp_rx_days'))):
+            ttk.Radiobutton(self._span_box, text=get_strTab(key, lang), value=value, variable=self._span_var,
+                            command=self._draw_rx).grid(row=row, column=0, sticky='w')
         # P99 c: the FX.25 / IL2P hint with the button to the setting, hidden without a hint
         self._hint_var = tk.StringVar(self, value='')
         self._hint_box = ttk.Frame(self)
@@ -157,24 +179,83 @@ class GuiPeerParams(ttk.LabelFrame):
         self._info_var.set(pv.info_line(rec, self._lang, fmt_time))
 
     def _fill_rx(self, rec):
-        """ P99: the reception line and the level over time of the chosen port; hidden without samples """
+        """ P99: the reception line and the level over time of the chosen port; hidden without samples.
+            P162 S4: the day values of the port asked once (the switch comes with them) """
+        self._rec_rx = rec
+        self._ask_day_values(rec)
+        self._draw_rx()
+
+    def _key_of(self, rec):
+        return (self._call, rec.get('port')) if isinstance(rec, dict) and self._call else None
+
+    def _ask_day_values(self, rec):
+        key = self._key_of(rec)
+        if key is None or self._ask_days is None or key in self._days:
+            return
+        self._days[key] = []            # asked: no second ask while it runs
+        token = self._token
+
+        def done(ok, _error='', value=None):
+            try:
+                if not self.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            self._days[key] = rxv.day_rows(value) if ok else []
+            if token == self._token and self._key_of(self._rec_rx) == key:
+                self._draw_rx()
+        try:
+            port = int(key[1])
+            if not self._ask_days(key[0], port, done):
+                self._days.pop(key, None)       # not sent (busy, no client): asked again with the next show
+        except Exception as ex:     # noqa: BLE001 - no core / no port: no day values, the view as before
+            logger.debug(f'peer_params view: day values not asked: {ex!r}')
+            self._days.pop(key, None)
+
+    def _draw_rx(self):
+        rec = self._rec_rx
+        days = self._days.get(self._key_of(rec)) or []
         text = rxv.line(rec, lambda key: get_strTab(key, self._lang))
-        points = rxv.series(rec)
         self._spark.delete('all')
-        if not text:
+        if not text and not days:
             self._rx_var.set('')
             self._rx_box.grid_remove()
             return
-        self._rx_var.set(text)
+        if days:
+            self._span_box.grid(row=0, column=2, sticky='ns', padx=(6, 0))
+            self._rx_label.configure(wraplength=WRAP - SPARK_W - 16 - SPAN_W)
+        else:
+            self._span_box.grid_remove()
+            self._rx_label.configure(wraplength=WRAP - SPARK_W - 16)
+        if days and (self._span_var.get() == 'days' or not text):
+            self._rx_var.set(text or rxv.day_tip(days, _fmt_day))
+            self._draw_days(days)
+        else:
+            self._rx_var.set(text)
+            self._draw_hours(rxv.series(rec))
+        self._rx_box.grid(row=3, column=0, columnspan=3, sticky='we', pady=(4, 0))
+
+    def _draw_days(self, rows):
+        line, band = rxv.band_points(rows, SPARK_W, SPARK_H)
+        if band:
+            self._spark.create_polygon(*band, fill='#c9dcef', outline='', tags=('rx_band',))
+        if line:
+            self._spark.create_line(*line, fill='#2e6da4', width=1.5, tags=('rx_days',))
+            self._scale(max(r[3] for r in rows), min(r[2] for r in rows))
+        self._spark_tip = rxv.day_tip(rows, _fmt_day)
+
+    def _scale(self, top, bottom):
+        self._spark.create_text(3, 2, anchor='nw', text=str(top), font='TkSmallCaptionFont', fill='#606060',
+                                tags=('rx_scale',))
+        self._spark.create_text(3, SPARK_H - 2, anchor='sw', text=str(bottom), font='TkSmallCaptionFont',
+                                fill='#606060', tags=('rx_scale',))
+
+    def _draw_hours(self, points):
         line = rxv.spark_points(points, SPARK_W, SPARK_H)
         if line:
             self._spark.create_line(*line, fill='#2e6da4', width=1.5, tags=('rx_level',))
-            self._spark.create_text(3, 2, anchor='nw', text=str(max(v for _t, v in points)), font='TkSmallCaptionFont',
-                                    fill='#606060', tags=('rx_scale',))
-            self._spark.create_text(3, SPARK_H - 2, anchor='sw', text=str(min(v for _t, v in points)),
-                                    font='TkSmallCaptionFont', fill='#606060', tags=('rx_scale',))
+            self._scale(max(v for _t, v in points), min(v for _t, v in points))
         self._spark_tip = f'{fmt_time(points[0][0])} – {fmt_time(points[-1][0])}' if points else ''
-        self._rx_box.grid(row=3, column=0, columnspan=3, sticky='we', pady=(4, 0))
 
     # ------------------------------------------------------------------ P99 c: FX.25 / IL2P hint
     def _hint_on(self) -> bool:

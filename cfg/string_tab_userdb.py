@@ -654,6 +654,10 @@ STR_TABLE_USERDB = {
         '{}: nur {} bis {}', '{}: only {} to {}', '{}: alleen {} tot {}', '{} : seulement de {} à {}',
         '{}: jen {} až {}', '{}: tylko od {} do {}', '{}: apenas de {} a {}', '{}: solo da {} a {}',
         '{}: только от {} до {}', '{}: лише від {} до {}', '{}: solo de {} a {}'),
+    # PRIO 162 S4: station view, the switch of the reception line - minute values / day values (mh.rxq)
+    'pp_rx_hours': ('Stunden', 'Hours', 'Uren', 'Heures', 'Hodiny', 'Godziny', 'Horas', 'Ore', 'Часы', 'Години',
+                    'Horas'),
+    'pp_rx_days': ('Tage', 'Days', 'Dagen', 'Jours', 'Dny', 'Dni', 'Dias', 'Giorni', 'Дни', 'Дні', 'Días'),
     # learned link parameters of the peer, user DB window tab "Stations" (U7-6, KOORDINATION>USERDB-52)
     'pp_frame': ('Gelernte Verbindungsparameter', 'Learned link parameters', 'Geleerde verbindingsparameters',
                  'Paramètres de liaison appris', 'Naučené parametry spojení', 'Wyuczone parametry połączenia',
