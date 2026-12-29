@@ -1790,7 +1790,21 @@ class BoxCLI(DefaultCLI):
         if self._mail_mgr() is None:
             return self._getTabStr_CLI('box_mailsrv_none')
         self._mailpw_pending = (call, None, time.time() + self.MAILPW_WAIT_S)
+        self._arm_secret_line()
         return self._getTabStr_CLI('box_mailpw_ask').format(call=call)
+
+    def _arm_secret_line(self):
+        """ SECURITY-753: the next RX line of this connection is a password - '***' in the QSO (core/qso_secret) """
+        from core import qso_secret
+        conns = [self._connection]
+        try:
+            origin = self._origin_conn()          # via a node: the user's own leg shows the line too
+        except Exception:     # noqa: BLE001  no origin known: the box connection is armed
+            origin = None
+        if origin is not None and origin is not self._connection:
+            conns.append(origin)
+        for conn in conns:
+            qso_secret.arm(conn, self.MAILPW_WAIT_S)
 
     def _mailpw_answer(self, raw) -> str:
         call, first, deadline = self._mailpw_pending
@@ -1800,6 +1814,7 @@ class BoxCLI(DefaultCLI):
             return self._getTabStr_CLI('bbs_hold_cancel')
         if first is None:
             self._mailpw_pending = (call, text, deadline)
+            self._arm_secret_line()
             return self._getTabStr_CLI('box_mailpw_again')
         self._mailpw_pending = None
         if text != first:

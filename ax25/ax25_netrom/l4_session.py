@@ -11,7 +11,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlog
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
-from core import auto_login_gate
+from core import auto_login_gate, qso_secret
 from core.boxmail.hub import boxmail_tap
 from cli.conv_detect import conv_tap
 
@@ -507,6 +507,7 @@ class NetRomL4Session:
     def _send_gui_QSO_rx(self, data: bytes):
         if self.ft_obj or self.pipe:
             return
+        data = qso_secret.mask(self, data)  # SECURITY-753: a password line the CLI asked for is '***' in the QSO
         boxmail_tap(self, 'RX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'RX', data)         # PRIO 113: converse mark of the channel button
         self.rx_tx_buf_guiData.buffer_write(('RX', data, _ch_of(self)))
