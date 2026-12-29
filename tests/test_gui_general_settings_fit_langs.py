@@ -37,7 +37,9 @@ class TestGeneralFitsAllLanguages(TabTest):
         notebook.add(tab, text='x')
         speech = tab._speech
         speech._got(True, '', INFO)
-        speech._status.configure(text=tab._get('vc_failed').format(err='unknown voice'))
+        # the longer status line: an error, or (remote GUI, PRIO 193 follow-up) 'the test plays at the core'
+        speech._status.configure(text=max(tab._get('vc_failed').format(err='unknown voice'), tab._get('vc_test_core'),
+                                          key=len))
         tab.errors = [('sprech_rate', 'cfg_err_number', (tab._get('vc_rate'), 50, 200))]
         tab.show_errors()
         for _ in range(3):
