@@ -34,7 +34,9 @@ import hmac
 import http.client
 import ipaddress
 import itertools
+import json
 import logging
+import os
 import queue
 import re
 import socket
@@ -152,20 +154,83 @@ def is_private_address(host) -> bool:
         return False
 
 
-def plain_address(host: str, port: int):
+def plain_address(host: str, port: int, public_ok: bool = False):
     """ N199 (home network without TLS): the address to connect to without TLS - the name resolved, and only if
     every address it resolves to is a private one (core.security.private_source: loopback, 10/8, 172.16/12,
-    192.168/16, link-local, fc00::/7; never CGNAT or a public one), so the password never goes in clear text
-    to the internet; None otherwise (fail closed) """
+    192.168/16, link-local, fc00::/7; never CGNAT or a public one); None otherwise (fail closed).
+    public_ok (KOORDINATION>WEB-68, the user's decision 29.12.): the user confirmed the warning for this target
+    (plain_is_public, PlainConsent) - then any address it resolves to """
     try:
-        from core.security.private_source import is_private_source
         infos = socket.getaddrinfo(str(host).strip().strip('[]'), port, type=socket.SOCK_STREAM)
         addrs = [info[4][0] for info in infos]
-        if not addrs or not all(is_private_source(a) is True for a in addrs):
+        if not addrs:
             return None
+        if public_ok is not True:
+            from core.security.private_source import is_private_source
+            if not all(is_private_source(a) is True for a in addrs):
+                return None
     except Exception:       # noqa: BLE001 - no name, no helper, any error: no plain connection
         return None
     return addrs[0]
+
+
+def plain_is_public(host: str, port: int) -> bool:
+    """ WEB-68: would a connection without TLS to host leave the home network (password and contents in clear text
+    through the internet)? The GUI warns before such a connect (dialog with cancel). A name that does not resolve,
+    or any error: True (warn rather than not) """
+    return plain_address(host, port) is None
+
+
+def plain_target(host: str, port: int) -> str:
+    """ the key of a target for PlainConsent: host as typed (lower case, without brackets) and port """
+    return f'{str(host or "").strip().strip("[]").lower()}:{int(port)}'
+
+
+class PlainConsent:
+    """ WEB-68 "remember for this target": the targets the user confirmed the warning for (no TLS to a public
+    address). One JSON list in path (0600, written whole by a rename); never a password or an address the name
+    resolved to - the key is what the user typed. Read errors: nothing remembered (the warning comes again). """
+    MAX = 64
+
+    def __init__(self, path: str):
+        self.path = str(path)
+        self._lock = threading.Lock()
+
+    def _read(self) -> list:
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return []
+        return [k for k in data if isinstance(k, str)][:self.MAX] if isinstance(data, list) else []
+
+    def _write(self, keys: list) -> bool:
+        tmp = self.path + '.tmp'
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(keys[-self.MAX:], f)
+            os.replace(tmp, self.path)
+            return True
+        except OSError as ex:
+            logger.warning(f'Remote GUI: confirmed targets not stored ({type(ex).__name__})')
+            return False
+
+    def known(self, host: str, port: int) -> bool:
+        with self._lock:
+            return plain_target(host, port) in self._read()
+
+    def remember(self, host: str, port: int) -> bool:
+        key = plain_target(host, port)
+        with self._lock:
+            keys = [k for k in self._read() if k != key]
+            return self._write(keys + [key])
+
+    def forget(self, host: str, port: int) -> bool:
+        key = plain_target(host, port)
+        with self._lock:
+            keys = self._read()
+            return key not in keys or self._write([k for k in keys if k != key])
 
 
 def _is_ip(host: str) -> bool:
@@ -185,16 +250,17 @@ def _error_text(cls: str, msg) -> str:
 class _Conn:
     """ one connection to the listener. open() pins the certificate before anything is sent on it """
 
-    def __init__(self, host: str, port: int, tls: bool, pin):
+    def __init__(self, host: str, port: int, tls: bool, pin, plain_public_ok: bool = False):
         self.host, self.port, self.tls, self.pin = host, port, tls, pin
+        self.plain_public_ok = plain_public_ok is True
         self.http = None
 
     def open(self, timeout: float = CONNECT_TIMEOUT_S):
         target = self.host.strip('[]')
         if not self.tls:
-            target = plain_address(self.host, self.port)
-            if target is None:          # N199: never plain to an address outside the home network
-                raise ConnectionRefusedError('plain HTTP only to this computer or the home network')
+            target = plain_address(self.host, self.port, public_ok=self.plain_public_ok)
+            if target is None:          # N199: plain outside the home network only after the warning (WEB-68)
+                raise ConnectionRefusedError('plain HTTP to a public address: not confirmed')
         sock = socket.create_connection((target, self.port), timeout=timeout)
         try:
             if self.tls:
@@ -325,12 +391,14 @@ class _NetSub:
 class NetClient(UiClient):
     origin = 'net'
 
-    def __init__(self, host: str, port: int, tls: bool = True, pin=None):
+    def __init__(self, host: str, port: int, tls: bool = True, pin=None, plain_public_ok: bool = False):
+        """ plain_public_ok (WEB-68): the user confirmed the warning - without TLS also to a public address """
         if not isinstance(host, str) or not host.strip():
             raise TypeError('host must be a non-empty str')
         if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
             raise TypeError('port must be an int 1-65535')
         self.host, self.port, self.tls, self.pin = host.strip(), port, bool(tls), norm_pin(pin)
+        self.plain_public_ok = plain_public_ok is True
         self.role = 'viewer'
         self.client_id = ''
         self.remote_system = False
@@ -430,8 +498,9 @@ class NetClient(UiClient):
 
     def _login_steps(self, gen, call, password) -> tuple:
         """ (info, '') or (info or None, 'Class: text'); nothing of the password in either """
-        if not self.tls and plain_address(self.host, self.port) is None:
-            return None, 'Refused: without TLS only this computer or home network addresses'
+        if not self.tls and plain_address(self.host, self.port, public_ok=self.plain_public_ok) is None:
+            # WEB-68: a public address without TLS only after the warning (plain_public_ok); no name: no connect
+            return None, 'Refused: without TLS only after the warning to a public address'
         try:
             ctl = self._open()
         except CertProblem as ex:
@@ -484,7 +553,7 @@ class NetClient(UiClient):
                 'popt_ver': str(answer.get('popt_ver') or ''), 'warn': warn, 'fingerprint': self.pin or ''}, ''
 
     def _open(self) -> _Conn:
-        return _Conn(self.host, self.port, self.tls, self.pin).open()
+        return _Conn(self.host, self.port, self.tls, self.pin, self.plain_public_ok).open()
 
     def _attach(self, gen, ticket):
         """ a new event connection, bound by the one-time ticket (§4.3) """

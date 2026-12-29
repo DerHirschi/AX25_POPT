@@ -36,11 +36,14 @@ class PlainAddress(unittest.TestCase):
             self.assertIsNone(nc.plain_address('10.0.0.5', PORT))
 
     def test_login_to_a_public_address_without_tls_sends_nothing(self):
+        """ WEB-68: without the confirmed warning (plain_public_ok) still nothing is sent """
         client = nc.NetClient('203.0.113.5', PORT, tls=False)
         with mock.patch('socket.create_connection', side_effect=AssertionError('no connection')):
             info, error = client._login_steps(0, 'MD1ABC', 'not sent')
         self.assertIsNone(info)
         self.assertTrue(error.startswith('Refused'))
+        with self.assertRaises(ConnectionRefusedError):
+            nc._Conn('203.0.113.5', PORT, False, None).open()
 
 
 class PrivateAddress(unittest.TestCase):
