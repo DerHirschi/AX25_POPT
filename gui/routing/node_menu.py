@@ -68,14 +68,18 @@ def l4_row_entries(window, s, routable=None) -> list:
 def _l4_row(window, s, routable) -> list:
     """the row entry 'Verbinden (NET/ROM L4)': a submenu of the own calls (read each time the menu opens), with
     one own call a plain entry, without any greyed out"""
-    calls, _info = l4_choice(window)
-    if not calls:
-        return [('action', 'rt_btn_l4_connect', lambda _call: None, lambda _v: False)]
+    calls, info = l4_choice(window)
 
     def subs():
-        order, info = l4_choice(window)
-        return [('action', l4_label(c, info, s), lambda call, c=c: window.l4_connect(c, call), routable)
+        order, now = l4_choice(window)
+        return [('action', l4_label(c, now, s), lambda call, c=c: window.l4_connect(c, call), routable)
                 for c in order]
+    if info.get('pending'):
+        # PRP-101: the own calls are on their way (asked without waiting) - a submenu read when it opens
+        # (greyed while still none)
+        return [('cascade', 'rt_btn_l4_connect', subs)]
+    if not calls:
+        return [('action', 'rt_btn_l4_connect', lambda _call: None, lambda _v: False)]
     if len(calls) == 1:
         return [('action', 'rt_btn_l4_connect', lambda call, c=calls[0]: window.l4_connect(c, call), routable)]
     return [('cascade', 'rt_btn_l4_connect', subs)]

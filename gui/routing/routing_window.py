@@ -618,15 +618,22 @@ class RoutingWindow:
 
     def own_station_calls(self) -> list:
         """ calls of the own stations (query routing.stations) """
-        calls = self._ports().get('routing.stations', None)  # PRIO 98 (R68): kept per window like routing.ports
+        cache = self._ports()           # PRIO 98 (R68): kept per window like routing.ports
+        cache.prime('routing.stations', None)       # PRP-101: sent at once without waiting; [] until it came
+        calls = cache.get('routing.stations', None)
         return sorted(str(c) for c in calls) if isinstance(calls, (list, tuple)) else []     # frozen too
 
     def l4_calls(self) -> dict:
         """ PRIO 165: {'calls', 'node', 'sysop'} - the own calls an L4 connect may start from (query
         routing.l4_calls, kept like routing.stations); a core without that query: the station calls """
-        got = self._ports().get('routing.l4_calls', None)
+        cache = self._ports()
+        # PRP-101 (GUI-269, remote GUI: up to 1.5 s Tk rounds): never a wait in the Tk thread - the query goes out
+        # without waiting; until its answer 'pending' (the menus then read the calls each time they open)
+        cache.prime('routing.l4_calls', None)
+        got = cache.get('routing.l4_calls', None)
         if not isinstance(got, Mapping) or not isinstance(got.get('calls'), (list, tuple)):
-            return {'calls': self.own_station_calls(), 'node': '', 'sysop': ''}
+            calls = self.own_station_calls()
+            return {'calls': calls, 'node': '', 'sysop': '', 'pending': not calls}
         return {'calls': sorted(str(c) for c in got['calls']), 'node': str(got.get('node') or ''),
                 'sysop': str(got.get('sysop') or '')}
 

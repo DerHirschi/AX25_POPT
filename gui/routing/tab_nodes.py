@@ -156,11 +156,17 @@ class NodesTab(ttk.Frame):
         self.routes.set_rows(rows)
 
     def _own_call_default(self):
-        """the list again (a sysop or station call may have come); the shown call stays"""
-        self._own_call['values'] = l4_stations(self._win)
+        """the list again (a sysop or station call may have come); the shown call stays - none shown yet (the own
+        calls came after the tab was built, PRP-101): the default"""
+        values = l4_stations(self._win)
+        self._own_call['values'] = values
+        if values and not self._own_call.get():
+            self._own_call.current(0)
 
     def _connect(self):
         call = self.nodes.selected()
+        if not self._own_call.get():
+            self._own_call_default()        # PRP-101: the own calls may have come since the tab was built
         own = self._own_call.get()
         if call and own:
             self._win.l4_connect(own, call)

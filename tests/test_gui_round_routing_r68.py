@@ -42,10 +42,13 @@ class TestRoutingWaits(unittest.TestCase):
         self.assertIn('categories', self.win.debug_status())                   # the defaults stay filled in
 
     def test_stations_kept(self):
+        """ PRP-101 (GUI-269): the first read no longer waits - one query_async, [] until it came, then kept """
         with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.assertEqual(self.win.own_station_calls(), [])
+            self.assertTrue(self.world.settle())
             for _ in range(5):
                 self.assertEqual(self.win.own_station_calls(), ['MD1XYZ', 'MD2XYZ'])
-        self.assertEqual(self.world.waited, ['routing.stations'])
+        self.assertEqual((self.world.waited, self.world.sent), ([], ['routing.stations']))
 
     def test_health_without_waiting(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
