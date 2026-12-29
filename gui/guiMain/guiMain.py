@@ -616,6 +616,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # user 22.12.: the tabs hidden per side frame (right click on the tab row)
         guiCfg['gui_cfg_rtab_hidden'] = [list(getattr(side, 'hidden_pages', lambda: [])())
                                          for side in (self.tabbed_sideFrame, self.tabbed_sideFrame2)]
+        bw_plot = getattr(self, 'BwPlot', None)     # B29: the ports switched off in the BW plot legend
+        if bw_plot is not None and hasattr(bw_plot, 'hidden_ports'):
+            guiCfg['gui_cfg_bw_plot_hidden'] = bw_plot.hidden_ports()
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
