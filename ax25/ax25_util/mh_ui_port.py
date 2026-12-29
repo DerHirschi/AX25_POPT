@@ -266,9 +266,17 @@ def rxq_column(ents, live: dict, port_id) -> bool:
     return column_shown(POPT_CFG.get_port_CFGs() or {}, any_value, None if port_id == ANY_PORT else port_id)
 
 
-def row(core, mh, ent, fresh: bool = False, live: dict = None) -> dict:
+def _groups(core) -> dict:
+    """ B24: port id -> {name, primary} of the running port groups; {} without port manager """
+    from ax25.ax25_ports.port_group import group_of_ports
+    pm = getattr(core, 'port_manager', None)
+    return group_of_ports(getattr(pm, 'ax25_ports', None) or {})
+
+
+def row(core, mh, ent, fresh: bool = False, live: dict = None, groups: dict = None) -> dict:
     """ one MH entry as the window shows it (without AXIP address); fresh: UserDB cells read now (else kept up
-        to USERDB_ROW_TTL_S, CORE-179); live: the live receive quality cells (_rx_live, read here if None) """
+        to USERDB_ROW_TTL_S, CORE-179); live: the live receive quality cells (_rx_live, read here if None); groups:
+        _groups (read here if None), group: None or {name, primary} of the receiving port (B24) """
     call = _text(getattr(ent, 'own_call', ''))
     proto = ''
     if callable(getattr(mh, 'proto_label', None)):
@@ -279,8 +287,11 @@ def row(core, mh, ent, fresh: bool = False, live: dict = None) -> dict:
     symbol = _call_of(core, 'get_aprs_ais', 'get_symbol_fm_node_tab', call, None)
     dx = mh.is_dx_alarm_f_call(call) if callable(getattr(mh, 'is_dx_alarm_f_call', None)) else False
     user = USER_ROWS.fields(core, call, fresh)  # CORE-179: kept per call USERDB_ROW_TTL_S
+    port_id = int(_num(getattr(ent, 'port_id', 0)))
+    group = (_groups(core) if groups is None else groups).get(port_id)
     return {'call': call,
-            'port_id': int(_num(getattr(ent, 'port_id', 0))),
+            'port_id': port_id,
+            'group': dict(group) if group else None,
             'port': _text(getattr(ent, 'port', '')),
             'locator': user['locator'],
             'distance': user['distance'],
@@ -356,10 +367,11 @@ def _list_entries(mh, sort, reverse, port_id, offset):
 def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
     """ extra(row, ent): more fields of a row, before its size counts """
     live = _rx_live(core)           # PRIO 162: once per page
+    groups = _groups(core)          # B24: once per page
 
     def build(ent):
         def one():
-            out = row(core, mh, ent, live=live)
+            out = row(core, mh, ent, live=live, groups=groups)
             if extra is not None:
                 extra(out, ent)
             return out
@@ -372,10 +384,11 @@ def _paged(core, mh, ents, offset, limit, extra=None) -> dict:
              'limit': (int, LIST_DEFAULT)})
 def _list(core, sort, reverse, port_id, offset, limit):
     """ one page of the MH list sorted like the window (reverse False: descending), port_id -1 = all ports:
-        {total, offset, next, rxq_column, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ,
+        {total, offset, next, rxq_column, rows: [{call, port_id, group, port, locator, distance, qth, lat, lon, typ,
         aprs_symbol, pac_n, rej_n, proto, route, first_seen, last_seen, dx_alarm, rxq_cell, rxq_sort, rxq_old}]};
         AXIP in mh.axip. PRIO 162: rxq_cell the cell 'Signal' ('' without a value), rxq_sort [stage, level] or None
-        (empty last), rxq_old grey; rxq_column: show the column """
+        (empty last), rxq_old grey; rxq_column: show the column. B24: group None or {name, primary}, the port
+        group the receiving port belongs to """
     if sort not in SORTS:
         raise ValueError(f'sort one of {", ".join(SORTS)}')
     _port_ok(port_id)
