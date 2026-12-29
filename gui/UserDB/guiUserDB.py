@@ -631,11 +631,13 @@ class UserDB(tk.Toplevel):
             self.current_ent = ent
             self._set_var_to_ent()
 
-    def _show_mail_hint(self, hint):
-        """ L8: the grey hint line under the heading, gone (no height) without a hint """
-        from gui.UserDB.mail_hint_text import mail_hint_text
+    def _show_mail_hint(self, hint, heard=''):
+        """ L8: the grey hint line under the heading, gone (no height) without a hint; PRIO 122 S4: with field G
+            (YYMMDD a sync partner last heard the station) as a second line """
+        from gui.UserDB.mail_hint_text import mail_hint_text, heard_text
         lang = POPT_CFG.get_guiCFG_language()
-        text = mail_hint_text(hint, lambda key: get_strTab(key, lang))
+        text = '\n'.join(t for t in (mail_hint_text(hint, lambda key: get_strTab(key, lang)),
+                                      heard_text(heard, lambda key: get_strTab(key, lang))) if t)
         self._mail_hint_label.configure(text=text)
         if text:
             self._mail_hint_label.pack(fill='x', pady=(0, 4), before=self._mail_hint_anchor)
@@ -657,7 +659,8 @@ class UserDB(tk.Toplevel):
             self._http_var.set(self.current_ent.HTTP)
             self._encoding_var.set(self.current_ent.Encoding)
             self._software_var.set(self.current_ent.Software)
-            self._show_mail_hint(getattr(self.current_ent, 'mail_hint', None))
+            self._show_mail_hint(getattr(self.current_ent, 'mail_hint', None),
+                                 getattr(self.current_ent, 'heard_reported', ''))
             self._zip_var.set(self.current_ent.ZIP)
             self._land_var.set(self.current_ent.Land)
             self._typ_var.set(self.current_ent.TYP)

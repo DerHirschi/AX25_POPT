@@ -149,6 +149,10 @@ class UserDBSyncWindow(PoPTToplevel):
                 self._cap_var = tk.StringVar(self, value=CAPS[0])
                 self._cap_box = ttk.Combobox(row, textvariable=self._cap_var, values=CAPS, state='readonly', width=3)
                 self._cap_box.pack(side='left', padx=(0, 10), before=btn)
+        self._direct_var = tk.BooleanVar(self, value=False)
+        self._direct_box = ttk.Checkbutton(row, text=tr('sync_win_mail_direct'), variable=self._direct_var,
+                                           command=self._ask_mail_direct)
+        self._direct_box.pack(side='left', padx=(6, 0))
         new = ttk.Frame(lv)
         new.pack(fill='x', padx=10, pady=(4, 2))
         ttk.Label(new, text=tr('sync_win_new_call')).pack(side='left')
@@ -216,6 +220,8 @@ class UserDBSyncWindow(PoPTToplevel):
         self._cap_box.configure(state='readonly' if acts['cap'] else 'disabled')
         if m.row():
             self._cap_var.set(str(m.row().get('cap') or CAPS[0]))
+        self._direct_var.set(m.mail_direct())
+        self._direct_box.configure(state='normal' if acts['mail_direct'] else 'disabled')
         self._lpage.configure(text=m.page_text())
         self._udb_get_var.set(bool(m.udb_get))
         if self.focus_get() is not self._axip_entry:
@@ -247,6 +253,16 @@ class UserDBSyncWindow(PoPTToplevel):
         if messagebox.askyesno(self._getTabStr('sync_win_key_clear'), self._unsigned_q(call), default='no',
                                parent=self):
             self._ldo(self._list.key_clear)
+
+    def _ask_mail_direct(self):
+        """ PRIO 122 S4: switching on is asked first; off at once """
+        on = bool(self._direct_var.get())
+        if on and not messagebox.askyesno(self._getTabStr('sync_win_mail_direct'),
+                                          self._getTabStr('sync_win_mail_direct_q').format(self._list.chosen),
+                                          default='no', parent=self):
+            self._direct_var.set(False)
+            return
+        self._ldo(lambda: self._list.set_mail_direct(on))
 
     def _ask_remove(self):
         call = self._list.chosen

@@ -98,6 +98,16 @@ class TestFacade(Base):
         from core.ui_port import areas
         self.assertIn('UserDB.userdb_sync_ui_port', areas.AREA_MODULES)
 
+    def test_partner_mail_direct(self):
+        """ PRIO 122 S4: mail_direct 1/0 sets the switch, -1 (default) keeps it; it is audited """
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.assertIs(self.admin.query('udbsync.partners')[0]['apply_mail_direct'], False)
+        self.assertTrue(self.run_cmd('udbsync.partner_set', call='MD2BBB', mail_direct=1)['ok'])
+        self.run_cmd('udbsync.partner_set', call='MD2BBB', cap='C')
+        self.assertIs(self.admin.query('udbsync.partners')[0]['apply_mail_direct'], True)
+        self.run_cmd('udbsync.partner_set', call='MD2BBB', mail_direct=0)
+        self.assertIs(self.admin.query('udbsync.partners')[0]['apply_mail_direct'], False)
+
     def test_partner_and_key_never_out(self):
         self.assertTrue(self.run_cmd('udbsync.partner_set', call='md2bbb', cap='C')['ok'])
         self.assertTrue(self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)['ok'])

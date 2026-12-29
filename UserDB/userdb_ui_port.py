@@ -226,6 +226,8 @@ def _entry(core, call):
     out['sys_pw_set'] = bool(getattr(ent, 'sys_pw', ''))
     out['bbs_pw_set'] = bool(getattr(ent, 'bbs_pw', ''))
     out['mail_hint'] = _mail_hint(ent)
+    g = str(getattr(ent, 'heard_reported', '') or '')
+    out['heard_reported'] = g if len(g) == 6 and g.isdigit() else ''    # PRIO 122 S3a field G, read only
     return out
 
 

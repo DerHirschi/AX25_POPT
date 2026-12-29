@@ -336,6 +336,23 @@ class TestPartnerList(unittest.TestCase):
         port.answer(ok=False, error='uds_err_own')
         self.assertEqual(m.message, tr('uds_err_own'))
 
+    def test_mail_direct_switch(self):
+        """ PRIO 122 S4: on/off sent with the kept cap and state; the row shows the flag """
+        port = FakePort(n_partners=3)
+        port.partners[0]['apply_mail_direct'] = True
+        m = PartnerListModel(port, tr)
+        m.refresh()
+        self.assertFalse(m.actions()['mail_direct'])
+        m.choose('MD1PA')
+        self.assertTrue(m.mail_direct())
+        m.set_mail_direct(False)
+        self.assertEqual(port.calls[-1], ('udbsync.partner_set', {'call': 'MD1PA', 'cap': 'W', 'enabled': True,
+                                                                  'mail_direct': 0}))
+        self.assertFalse(m.actions()['mail_direct'])            # waits for the answer
+        port.answer()
+        m.choose('MD2PB')
+        self.assertFalse(m.mail_direct())
+
     def test_key_clear_only_with_a_key_or_expected(self):
         port = FakePort(n_partners=3)
         m = PartnerListModel(port, tr)
@@ -534,6 +551,22 @@ class TestWindow(unittest.TestCase):
         self.root.update()
         self.assertTrue(win._lv.winfo_ismapped())
         self.assertIsNone(win._model)
+
+    def test_mail_direct_asked_before_on(self):
+        port = FakePort(n_partners=3)
+        win = self.open(port, call=None)
+        self.addCleanup(win.destroy_win)
+        win._ltree.selection_set('MD1PA')
+        self.root.update()
+        self.assertEqual(str(win._direct_box.cget('state')), 'normal')
+        with mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=False) as ask:
+            win._direct_box.invoke()
+        self.assertEqual(ask.call_args.kwargs['default'], 'no')
+        self.assertFalse(port.calls)
+        self.assertFalse(win._direct_var.get())
+        with mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=True):
+            win._direct_box.invoke()
+        self.assertEqual(port.calls[-1][1].get('mail_direct'), 1)
 
     def test_list_questions_say_unsigned_default_no(self):
         port = FakePort(n_partners=3)

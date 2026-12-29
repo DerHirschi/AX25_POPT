@@ -131,17 +131,20 @@ def _link(core, call):
 
 
 @command('udbsync.partner_set', role='admin', local_only=True,
-         args={'call': str, 'cap': (str, 'W'), 'enabled': (bool, True)})
-def _partner_set(core, call, cap, enabled):
-    """ registers or changes a partner (rank cap of its data, on/off); never an own call (fail closed) """
+         args={'call': str, 'cap': (str, 'W'), 'enabled': (bool, True), 'mail_direct': (int, -1)})
+def _partner_set(core, call, cap, enabled, mail_direct=-1):
+    """ registers or changes a partner (rank cap of its data, on/off); never an own call (fail closed).
+        mail_direct (PRIO 122 S4): 1 = UDS1 parts by mail applied without a preview - only validly signed ones
+        (SECURITY>USERDB-61 MUSS 2), 0 = off, -1 = kept """
     hub = _hub(core)
     call = _call(call)
     if not hub.partners.get(call):
         own = hub._own_bases(call)
         if own is None or call.split('-')[0] in own:
             raise JobFailed('uds_err_own')
-    call = _keys_op(hub.partners.set_partner, call, cap, enabled)
-    _audit('partner_set', call, cap=cap, enabled=bool(enabled))
+    direct = None if mail_direct not in (0, 1) else bool(mail_direct)
+    call = _keys_op(hub.partners.set_partner, call, cap, enabled, direct)
+    _audit('partner_set', call, cap=cap, enabled=bool(enabled), mail_direct=-1 if direct is None else int(direct))
 
 
 @command('udbsync.partner_remove', role='admin', local_only=True, args={'call': str})
