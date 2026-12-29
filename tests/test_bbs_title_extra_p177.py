@@ -73,6 +73,40 @@ class TestForwardHeader(unittest.TestCase):
         again = split_fwd_message(b'\r'.join(lines + [b'', b'Text.']), b'\r')
         self.assertEqual([c for c, _a, _t in r_hops(again['stamps'])], ['MD5BBS', 'MD3BBS', 'MD7BBS'])
 
+    def test_local_mail_quoted_r_line_not_a_way(self):
+        """ SECURITY>BBS-113 SOLL: a header of a mail written here never moves the own R: line - a text line and
+            a quoted R: line in it (stored way empty) keep the own R: line right under the title """
+        stored = b'\n'.join([b'Antwort', b'Du schriebst:', R1] + HEAD)
+        msg = dict(bid_mid='MD2ACB', mid=7, subject='Antwort', header=stored, path=[],
+                   sender='MD9OP', sender_bbs='MD5BBS.#GH.DEU.EU', receiver='MD7US', recipient_bbs='MD1BBS.#EF.DEU.EU')
+        lines = build_msg_header(msg, 'MD5BBS.#GH.DEU.EU')['header'].split(b'\r\n')
+        self.assertEqual(lines[0], b'Antwort')
+        self.assertTrue(lines[1].startswith(b'R:') and b'@:MD5BBS' in lines[1], lines[1])
+        self.assertEqual(lines[2], b'Du schriebst:')
+        # the next box reads only our R: line as the way, the quote is no hop
+        again = split_fwd_message(b'\r'.join(lines + [b'', b'Text.']), b'\r')
+        self.assertEqual([c for c, _a, _t in r_hops(again['stamps'])], ['MD5BBS'])
+
+    def test_stored_way_other_than_line_2_not_moved(self):
+        stored = b'\n'.join([b'Treffen', b'Fortsetzung', R1, R2] + HEAD)
+        msg = dict(bid_mid='MD2ACB', mid=7, subject='Treffen', header=stored, path=[R2.decode()],
+                   sender='MD9OP', sender_bbs='MD7BBS.#CD.DEU.EU', receiver='MD7US', recipient_bbs='MD1BBS.#EF.DEU.EU')
+        lines = build_msg_header(msg, 'MD5BBS.#GH.DEU.EU')['header'].split(b'\r\n')
+        self.assertTrue(lines[1].startswith(b'R:'), lines[1])
+
+    def test_local_mail_text_never_in_the_header(self):
+        """ a mail written here: the header is built from the title, the own R: line and From/To - the text (with
+            its quoted R: line) stays in the text; a later forward of that header keeps the form """
+        msg = dict(bid_mid='', mid=8, subject='Antwort', header=b'', path='', msg=b'Du schriebst:\r' + R1 + b'\r',
+                   sender='MD9OP', sender_bbs='MD5BBS.#GH.DEU.EU', receiver='MD7US', recipient_bbs='MD1BBS.#EF.DEU.EU')
+        built = build_msg_header(dict(msg), 'MD5BBS.#GH.DEU.EU', lambda _mid: '000008MD5BBS')
+        self.assertNotIn(b'Du schriebst', built['header'])
+        self.assertNotIn(R1, built['header'])
+        again = build_msg_header(dict(msg, header=built['header'], path=built['path'], bid_mid='000008MD5BBS'),
+                                 'MD6BBS.#IJ.DEU.EU')['header'].split(b'\r\n')
+        self.assertTrue(again[1].startswith(b'R:') and b'@:MD6BBS' in again[1], again[:3])
+        self.assertTrue(again[2].startswith(b'R:') and b'@:MD5BBS' in again[2], again[:3])
+
     def test_without_extra_line_own_r_line_under_the_title(self):
         stored = b'\n'.join([b'Treffen', R1, R2] + HEAD)
         msg = dict(bid_mid='MD2ACB', mid=7, subject='Treffen', header=stored, path=[R1.decode(), R2.decode()],

@@ -351,6 +351,10 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
   `split_fwd_message`); nothing is lost.
 - Forward: the own `R:` line comes **after** the extra line (title, extra line, own `R:`, the old `R:` lines), so
   the next box reads the whole way. A header without extra line: the own `R:` line under the title, as before.
+- Only for a mail that **came with** that `R:` block (SECURITY>BBS-113): line 2 must be the top `R:` line of its
+  stored way. A header of a mail written here is never read for an extra line - a quoted `R:` line there would
+  become a way (a loop at the target, a false way for other boxes). Mails stored before this change (way empty)
+  keep the own `R:` line under the title.
 - Code: `bbs/bbs_fnc.py` (`title_extra_at`, `split_fwd_message`, `build_msg_header`); tests
   `tests/test_bbs_title_extra_p177.py`, replay `tests/test_bbs_replay_md2bbs_r80.py` (counter 0).
 

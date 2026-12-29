@@ -363,6 +363,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
                f'#:{str(msg_struc["mid"]).rjust(6, "0")} '
                f'$:{msg_struc["bid_mid"]}')
     # msg_struc['header'] = old_header + header.encode('ASCII', 'ignore') + b'\r'
+    received_top = next((str(line).strip() for line in old_path if line), '')   # F1: the top R: line it came with
     old_path = [stamp] + old_path
     """
     new_header = (header_lines[0] +
@@ -396,8 +397,11 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         logger.debug(f"header_lines : {header_lines}")
         logger.debug(f"eol : {eol}")
         # PRIO 177 F1: a title extra line stays right under the title, the own R: line comes after it - the next
-        # box reads the R: block as before (title, extra line, R: lines)
-        top = 2 if title_extra_at(header_lines) else 1
+        # box reads the R: block as before (title, extra line, R: lines). SECURITY>BBS-113 SOLL: only for a mail
+        # that came with that R: block (line 2 is the top R: line of its stored way), never guessed from a header
+        # of a mail written here (a quoted R: line in line 2 would become a way)
+        top = 2 if title_extra_at(header_lines) and received_top \
+            and header_lines[2].decode('ASCII', 'ignore').strip() == received_top else 1
         new_header = b''.join([line + eol for line in header_lines[:top]])
         new_header += stamp.encode('ASCII', 'ignore') + eol
         new_header += b''.join([line + eol for line in header_lines[top:]])
