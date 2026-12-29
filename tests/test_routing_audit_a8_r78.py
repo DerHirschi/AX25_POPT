@@ -41,8 +41,15 @@ class StabModel(unittest.TestCase):
         self.assertEqual(sorted(bad), ['demote_hits', 'hyst_pct', 'release_quiet'])
         self.assertNotIn('hyst_pct', good)
 
+    def test_collect_values_leaves_a_key_without_a_field_out(self):
+        # B15 fit: quarantine_hits has no field on 'route audit' - neither bad (would block every save) nor set
+        values = {key: str(STABILITY_LIMITS[key][0]) for key in sm.AUDIT_VALUES}
+        good, bad = sm.collect_values(values)
+        self.assertEqual((bad, 'quarantine_hits' in good), ([], False))
+        self.assertEqual(set(good), set(sm.AUDIT_VALUES))
+
     def test_labels_and_help_path_in_every_language(self):
-        for key in sm.VALUES:
+        for key in sm.AUDIT_VALUES:     # B15 fit: BOX_VALUES are not on this page
             doc_key = sm.doc_key(key)
             self.assertEqual(param_doc.DOC[doc_key].gui[1], 'Configuration › Route audit')
             for lang in range(11):
@@ -125,7 +132,8 @@ class StabFields(unittest.TestCase):
     def test_read_only_keeps_the_stored_values(self):
         # 9.4 (R80): an admin sets them from the net too; read only is operator / viewer
         tab = self.config(NS(origin='net', role='operator'))
-        self.assertEqual(set(tab._stab_values), set(STABILITY_LIMITS))
+        # B15 fit: quarantine_hits is not on this page (stab_model.BOX_VALUES), its stored value stays
+        self.assertEqual(set(tab._stab_values), set(STABILITY_LIMITS) - {'quarantine_hits'})
         stored = dict(tab._cfg.get('stability') or {})
         tab._stab_values['jump_factor'].set('50')
         tab._stab_values['hyst_pct'].set('bad')
@@ -141,6 +149,15 @@ class StabFields(unittest.TestCase):
         self.assertEqual(tab._collect_stab_values()[1], ['hyst_pct'])
         tab._run_check()
         self.assertIn('disabled', tab._save_btn.state())
+
+    def test_an_admin_save_keeps_the_stored_quarantine_hits(self):
+        # B15 fit: no field on this page - the admin's save must not drop or reset the stored value
+        tab = self.config(NS(origin='local', role='admin'))
+        tab._cfg.setdefault('stability', {})['quarantine_hits'] = 77
+        tab._fill_all()
+        tab._stab_values['jump_factor'].set('50')
+        stab = tab._collect()['stability']
+        self.assertEqual((stab['jump_factor'], stab['quarantine_hits']), (50, 77))
 
 
 if __name__ == '__main__':

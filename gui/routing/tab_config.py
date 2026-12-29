@@ -348,8 +348,8 @@ class ConfigTab(ttk.Frame):
         # at 1280x720; UK with 10 % wider fonts was 9 px too high with the spacing of the groups above)
         box.grid(row=3, column=0, columnspan=2, sticky='nw', padx=4)
         self._stab_values = {}          # stability key -> StringVar
-        half = (len(stab_model.VALUES) + 1) // 2
-        for index, key in enumerate(stab_model.VALUES):
+        half = (len(stab_model.AUDIT_VALUES) + 1) // 2
+        for index, key in enumerate(stab_model.AUDIT_VALUES):
             line, col = index % half, 3 * (index // half)
             low, high = stab_model.limits(key)
             doc_key = stab_model.doc_key(key)
@@ -829,7 +829,8 @@ class ConfigTab(ttk.Frame):
         self._stab_mode.current(self._stab_modes.index(mode))
         self._stab_trusted.set(stab_model.trusted_text(cfg))
         for key, text in stab_model.value_texts(cfg).items():
-            self._stab_values[key].set(text)
+            if key in self._stab_values:            # BOX_VALUES: not on this page, the stored value stays
+                self._stab_values[key].set(text)
         for (src, dst), var in self._bridge.items():
             var.set(cfg['bridge'][src][dst])
         beacon = normalize_beacon_cfg(cfg.get('beacon'))

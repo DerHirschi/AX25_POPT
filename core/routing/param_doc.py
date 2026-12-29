@@ -977,7 +977,7 @@ DOC = {
         ('Nur mit Quarantäne automatisch. Freigabe nach den ruhigen Minuten wie bei der Abwertung. trusted, L, '
          'L+ und interne Links nie.',
          'Only with quarantine automatically. Released after the quiet minutes as for the demotion. Never '
-         'trusted, L, L+ or internal links.'), gui=_STAB_VAL),
+         'trusted, L, L+ or internal links.'), gui=_CHECK),
     'stability.quarantine_calls': Doc(
         'stability', ('Quarantäne von Hand', 'Quarantine by hand'),
         ('Diese Nachbarn sind in Quarantäne, solange die Betriebsart nicht aus ist.',
