@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui.gui_classes import guiCL_wheel
+from gui.gui_classes.guiCL_tooltip import AreaTip
 from gui.routing.common import is_dark, theme_background, theme_foreground, palette as rt_palette
 from gui.security.model import SEC_COLORS, GROUP_IDS, GROUP_SYMBOL, GROUP_STIPPLE, strip_tooltip, \
     bucket_label, tr
@@ -40,11 +41,10 @@ class StackedBars(tk.Canvas):
         self._bucket = bucket
         self._label_every = label_every
         self._tooltip = tooltip or strip_tooltip
-        self._tip = None
-        self._hover = -1
+        # B31 (audit): the shared tip with the PRIO 152 round instead of an own Toplevel
+        self._tip = AreaTip(self, self._bar_at, lambda idx: self._tooltip(self._buckets[idx])
+                            if 0 <= idx < len(self._buckets) else '', delay=0)
         self.bind('<Configure>', lambda _e: self.redraw())
-        self.bind('<Motion>', self._on_motion)
-        self.bind('<Leave>', lambda _e: self._hide_tip())
 
     def set_data(self, buckets: list, bucket: int = None, label_every: int = None):
         if bucket:
@@ -108,35 +108,11 @@ class StackedBars(tk.Canvas):
                              fill=fg)
 
     # ---- tooltip per bar
-    def _on_motion(self, event):
-        width, _h, slot = self._geometry()
-        idx = int((event.x - self.PAD_L) // slot) if slot else -1
-        if not 0 <= idx < len(self._buckets) or event.x < self.PAD_L:
-            self._hide_tip()
-            return
-        if idx == self._hover and self._tip is not None:
-            return
-        self._hide_tip()
-        self._hover = idx
-        try:
-            tip = tk.Toplevel(self)
-            tip.wm_overrideredirect(True)
-            tip.wm_geometry(f'+{event.x_root + 14}+{event.y_root + 10}')
-            frame = ttk.Frame(tip, padding=6, relief=tk.SOLID, borderwidth=1)
-            frame.pack()
-            ttk.Label(frame, text=self._tooltip(self._buckets[idx]), justify=tk.LEFT).pack()
-            self._tip = tip
-        except tk.TclError:
-            self._tip = None
-
-    def _hide_tip(self):
-        self._hover = -1
-        if self._tip is not None:
-            try:
-                self._tip.destroy()
-            except tk.TclError:
-                pass
-            self._tip = None
+    def _bar_at(self, x, _y):
+        """ the index of the bar under x, None between the bars' area and the edge """
+        _width, _h, slot = self._geometry()
+        idx = int((x - self.PAD_L) // slot) if slot else -1
+        return idx if 0 <= idx < len(self._buckets) and x >= self.PAD_L else None
 
 
 class LineGraph(tk.Canvas):

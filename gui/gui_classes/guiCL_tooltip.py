@@ -5,6 +5,8 @@ Shared tooltip and '?' help button (PRIO 40).
   widget has the keyboard focus; Escape, a click or leaving hides it. text may be a function (read when the
   tip opens). Theme colours (ttk field colour, 1 px edge), word wrap, never off screen (tooltip_model.tip_position).
 * HeadingTip(tree, text_of): the same for the column headings of a ttk.Treeview (text_of(column_id)).
+* AreaTip(widget, area_of, text_of): the same for areas of a widget, e.g. the bars of a Canvas chart
+  (area_of(x, y) -> key or None, text_of(key)); B31: the security graph had its own tip without the round.
 * HelpButton(master, text, title=''): small '?' button; a click (or Space/Return) opens a non-modal help
   window with the longer text; Escape or the button closes it. Only one window per button.
 * attach_help(widget, reference, key, lang, help_parent=None): tooltip from a parameter reference
@@ -15,8 +17,8 @@ PRIO 152 (user 28.12.: tips stayed and covered the form): a tip never outlives i
 gives no focus tip (the mouse is there: the hover tip); while a tip is shown, a round every WATCH_MS hides it when
 the widget is no longer viewable (tab switch, withdrawn window, no <Leave> came), a hover tip's pointer is off the
 widget or over another window (a lost <Leave>, Alt-Tab, composite ttk widgets), a focus tip's widget lost the focus
-or the mouse moved. Every tip of PoPT derives from Tooltip (HeadingTip, CellTip, TabTip, the schema / netmap /
-FT row / routing tips) and has the round.
+or the mouse moved. Every tip of PoPT derives from Tooltip (HeadingTip, CellTip, TabTip, AreaTip, the schema /
+netmap / FT row / routing tips, the PRP admin status lights) and has the round.
 """
 import time
 import tkinter as tk
@@ -274,6 +276,37 @@ class TabTip(Tooltip):
     def _anchor(self) -> tuple:
         x, y = self._pointer
         return self._widget.winfo_rootx() + x, self._widget.winfo_rooty(), y + 20
+
+
+class AreaTip(Tooltip):
+    """ Tooltip for areas of a widget (the bars of a Canvas chart): area_of(x, y) gives a key or None, text_of(key)
+    its text ('' = no tip); moving to another area shows its text (B31, audit: no tip without the round). """
+
+    def __init__(self, widget, area_of, text_of, **kw):
+        self._area_of, self._text_of = area_of, text_of
+        self._area = None
+        self._pointer = (0, 0)
+        super().__init__(widget, self._area_text, focus=False, **kw)
+        widget.bind('<Motion>', self._motion, add='+')
+
+    def _area_text(self) -> str:
+        return self._text_of(self._area) if self._area is not None else ''
+
+    def _motion(self, event):
+        try:
+            area = self._area_of(event.x, event.y)
+        except Exception:           # noqa: BLE001 - a chart redrawn meanwhile: no tip
+            area = None
+        self._pointer = (event.x, event.y)
+        if area != self._area:
+            self._area = area
+            self._hide()
+            if area is not None:
+                self._schedule()
+
+    def _anchor(self) -> tuple:
+        x, y = self._pointer
+        return self._widget.winfo_rootx() + x, self._widget.winfo_rooty() + y, 20
 
 
 class CellTip(Tooltip):

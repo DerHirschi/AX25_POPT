@@ -16,6 +16,8 @@ Ein Zustandswechsel wird mit kurzem Aufblitzen quittiert (wie FEEDBACK_BLINK im 
 import tkinter as tk
 from tkinter import ttk
 
+from gui.gui_classes.guiCL_tooltip import Tooltip
+
 from .theme import palette, theme_bg, theme_fg
 
 # Ticks à 250 ms pro Halbperiode
@@ -44,62 +46,25 @@ def _blend(widget, color, toward, amount):
     return f'#{mix(r1, r2):02x}{mix(g1, g2):02x}{mix(b1, b2):02x}'
 
 
-class _Tip:
-    """ Schlichter Tooltip, erscheint nach kurzer Verzögerung """
-    DELAY_MS = 450
+class _Tip(Tooltip):
+    """ Tooltip of a status light (B31, audit: was an own Toplevel without the PRIO 152 round - it could stay
+        over the form): the shared Tooltip, its text set by the lights' update (text = ..., refresh()) """
+    DELAY = 450
 
-    def __init__(self, widget, fonts):
-        self._w = widget
+    def __init__(self, widget, fonts=None):
         self._fonts = fonts
-        self.text = ''
-        self._after = None
-        self._top = None
-        widget.bind('<Enter>', self._schedule, add='+')
-        widget.bind('<Leave>', self._hide, add='+')
-        widget.bind('<ButtonPress>', self._hide, add='+')
+        super().__init__(widget, '', wraplength=320, focus=False)
 
-    def _schedule(self, _e=None):
-        self._cancel()
-        self._after = self._w.after(self.DELAY_MS, self._show)
+    @property
+    def text(self) -> str:
+        return str(self._text or '')
 
-    def _cancel(self):
-        if self._after is not None:
-            try:
-                self._w.after_cancel(self._after)
-            except tk.TclError:
-                pass
-            self._after = None
-
-    def _show(self):
-        self._after = None
-        if not self.text or self._top is not None:
-            return
-        x = self._w.winfo_rootx()
-        y = self._w.winfo_rooty() + self._w.winfo_height() + 4
-        self._top = top = tk.Toplevel(self._w)
-        top.wm_overrideredirect(True)
-        top.wm_geometry(f'+{x}+{y}')
-        bg = theme_bg(self._w)
-        fg = theme_fg(self._w)
-        frame = tk.Frame(top, background=palette(self._w)['quiet'], padx=1, pady=1)
-        frame.pack()
-        tk.Label(frame, text=self.text, background=bg, foreground=fg, font=self._fonts.small,
-                 justify='left', wraplength=320, padx=8, pady=4).pack()
+    @text.setter
+    def text(self, value):
+        self.set_text(value)
 
     def refresh(self):
-        """ Text geändert, während der Tooltip offen ist """
-        if self._top is not None:
-            self._hide()
-            self._show()
-
-    def _hide(self, _e=None):
-        self._cancel()
-        if self._top is not None:
-            try:
-                self._top.destroy()
-            except tk.TclError:
-                pass
-            self._top = None
+        """ the text changed while the tip is open: set_text showed it already """
 
 
 class _Light:
