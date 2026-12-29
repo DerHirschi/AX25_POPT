@@ -21,6 +21,12 @@ from gui_compare import seed  # noqa: E402
 seed.seed_cfg()
 from core.popt_core import PoPTCore  # noqa: E402
 core = PoPTCore(gui_app=True)
+if os.environ.get('GC_OPEN_QUERY'):
+    # B32 SOLL counter check (SECURITY>KOORDINATION-848): queries opened on purpose for every role and the network -
+    # the admin-field check of the role runs must then turn red (test station only, never in the product)
+    from core.ui_port.queries import QUERIES  # noqa: E402
+    for _name in os.environ['GC_OPEN_QUERY'].split(','):
+        QUERIES[_name].role, QUERIES[_name].local_only = 'viewer', False
 seed.seed_mh(core)
 seed.seed_netrep()
 MODE = os.environ.get('GC_MODE', 'windows')

@@ -9,6 +9,7 @@ PRIO 176 window comparison, the shared part of the test modules (KOORDINATION>TE
 Agents: a quick look at the windows of a change with POPT_FUNK_GC_ONLY=<part of the key> ('.' between several,
 ':' and '-' as '_', e.g. POPT_FUNK_GC_ONLY=menu_security.converse_settings).
 """
+import json
 import os
 import re
 import shutil
@@ -31,7 +32,7 @@ RATCHET = ('diff', 'error', 'empty', 'leak')     # 'masked' (gui_compare/masks.p
 # B32 (lücken-audit, user 29.12.): the remote GUI as operator / viewer gets redacted and refused answers - its windows
 # differ from the local ones on purpose; red there is only what breaks or leaks: no take, an exception in the
 # remote GUI (error) and a plain value at a mask place (leak). ALLOWED is the admin list and does not apply
-ROLE_RATCHET = ('error', 'leak', 'crash')
+ROLE_RATCHET = ('error', 'leak', 'crash', 'admin_leak', 'admin_stale')
 # B32: a GUI reader that breaks on a redacted value mostly logs and goes on - a remote log line with a Python error
 # (not a refusal by role or by 'local only', which a role run expects) is red as 'crash'
 CRASH = re.compile(r'Traceback|\b(TypeError|KeyError|AttributeError|ValueError|IndexError|UnboundLocalError|'
@@ -47,6 +48,51 @@ ALLOWED = {
     ('settings:1-Wire', 'empty'): '1-Wire page without 1-Wire hardware (test computers)',
     ('settings:GPIO', 'empty'): 'GPIO page without GPIO hardware (test computers)',
 }
+
+
+# B32 SOLL (SECURITY>KOORDINATION-848): the fields a role must not see in plain - per role, window and widget path the
+# form the remote GUI shows instead: empty, notice (a hint text) or redacted ('***'). Taken from a dump run
+# (POPT_FUNK_GC_DUMP=1: the fields admin sees remote as local, the role not); red when the remote GUI of the role
+# shows the local plain value (admin_leak) or a listed field is gone from the local window (admin_stale: renew the
+# table). Built by tests/gui_compare/admin_fields_b32.py from the dump.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'admin_fields_b32.json'), encoding='utf-8') as _fh:
+    ADMIN_FIELDS = json.load(_fh)
+
+
+def _filled(v) -> bool:
+    if v is None:
+        return False
+    kind, val = v
+    if kind == 'tree':
+        return bool(val.get('rows'))
+    return str(val).strip() not in ('', '–', '-', '0', 'None', '[]')
+
+
+def admin_fields(role: str, key: str, local: dict, remote: dict) -> dict:
+    """ {'admin_leak': [...], 'admin_stale': [...]} for the listed fields of role in window key """
+    out = {}
+    lrows = {r[0]: [r[1], r[2]] for r in local.get('rows', [])}
+    rrows = {r[0]: [r[1], r[2]] for r in remote.get('rows', [])}
+    for path, form in ADMIN_FIELDS.get(role, {}).get(key, {}).items():
+        lv, rv = lrows.get(path), rrows.get(path)
+        if lv is None:
+            out.setdefault('admin_stale', []).append(f'{path}: no longer in the local window ({form})')
+            continue
+        if not _filled(lv):
+            continue                    # nothing to hide this time
+        if rv == lv:
+            bad = 'the plain value'
+        elif form == 'empty' and _filled(rv):
+            bad = f'{str(rv)[:80]} instead of nothing'
+        elif form == 'redacted' and '***' not in str(rv):
+            bad = f'{str(rv)[:80]} instead of ***'
+        elif lv[0] in ('entry', 'text') and rv is not None and len(str(lv[1])) > 3 and str(lv[1]) in str(rv[1]):
+            # a value inside a longer text (a label's own heading inside a hint is no data: entries and texts only)
+            bad = 'the plain value inside its text'
+        else:
+            continue
+        out.setdefault('admin_leak', []).append(f'{path}: {role} sees {bad} (local {str(lv)[:80]}; expected {form})')
+    return out
 
 
 def classify(key: str, local: dict, remote: dict, clear_net: bool = True) -> dict:
@@ -116,6 +162,7 @@ class CompareCase(unittest.TestCase):
     KEYS = ()
     LINE_S = 0.0
     ROLE = ''           # '' / 'admin': the full comparison; 'operator' / 'viewer': B32, see ROLE_RATCHET
+    OPEN_QUERY = ''     # B32 SOLL counter check only: queries the test station opens for every role
 
     @classmethod
     def setUpClass(cls):
@@ -123,7 +170,7 @@ class CompareCase(unittest.TestCase):
         cls.pair = None
         if not only(cls.KEYS):
             raise unittest.SkipTest('no window of POPT_FUNK_GC_ONLY here')
-        cls.pair = Pair(cls.LINE_S, role=cls.ROLE)
+        cls.pair = Pair(cls.LINE_S, role=cls.ROLE, open_query=cls.OPEN_QUERY)
         cls.pair.start()
 
     @classmethod
@@ -141,11 +188,19 @@ class CompareCase(unittest.TestCase):
         local, remote, sec = self.pair.ask(key)
         found = classify(key, local, remote, getattr(self.pair, 'clear_net', True))
         type(self).results[key] = (found, sec)
+        if os.environ.get('POPT_FUNK_GC_DUMP') == '1':      # B32 SOLL: every field, for the admin-field table
+            print('GC176J ' + json.dumps({'key': key, 'role': self.ROLE or 'admin',
+                                          'rows': [local.get('rows', []), remote.get('rows', [])]},
+                                         default=str), file=sys.stderr)
         for what, items in found.items():
             for item in items[:SHOWN]:
                 print(f'GC176 {key} {what}: {str(item)[:600]}', file=sys.stderr)
         role = self.ROLE not in ('', 'admin')
         if role:
+            for what, items in admin_fields(self.ROLE, key, local, remote).items():
+                found[what] = items
+                for item in items[:SHOWN]:
+                    print(f'GC176 {key} {what}: {str(item)[:600]}', file=sys.stderr)
             crash = [e for e in found.get('log', []) if e.startswith('remote:') and CRASH.search(e)]
             if crash:
                 found['crash'] = crash
