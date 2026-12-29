@@ -204,10 +204,57 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 
 - Per partner: switch `netx` (default off), kinds (`routes`, `links`, `udb`), interval `weekly`/`monthly` **[N2]**. Default for all kinds: off; the BBS window offers "on for all PoPT partners" with one question.
 - Only to configured forward partners that are PoPT (2.1) **[N3]**. Other PoPT boxes in the network learn the routes from the status report (2.4), not by NETX.
-- Delta: `routes`/`links` are always whole (they are small, 5.1); `udb` only since the cursor `netx_udb` of this partner (in `data/UserDB_sync.json`, next to `offered`).
-- A run that is not due is never sent; "send now" in the BBS window sends one run (not more than one per kind and partner a day).
+- Delta: `routes`/`links` are whole in the interval run (they are small, 5.1), only the change update (3.2.1) sends a delta; `udb` only since the cursor `netx_udb` of this partner (in `data/UserDB_sync.json`, next to `offered`).
+- A run that is not due is never sent, except the change update of 3.2.1; "send now" in the BBS window sends one run (not more than one per kind and partner a day).
 - Spread: the start time of each partner gets a random 0–30 minutes, so not all boxes forward at the same minute.
 - Monitoring (BBS window): per partner last sent, last received, size, parts, state of the last read (`ok`, `damaged`, `foreign`, `signature`, `stale`, `replay`, `rate`).
+
+#### 3.2.1 Change update [Nutzer 29.12.] (KOORDINATION>BBS-245)
+
+Changed own routes reach the partner (1) in the set interval (above, a whole run) **and** (2) soon after a change
+of the own data, throttled, as a delta. FWDNEG itself stays one-time (3.1). At the partner the delta is a suggestion
+or is applied by the step of the automatic mode, within the limits of 3.6, exactly like a whole run.
+
+- **Kinds:** `routes` and `links` only. `udb` keeps its cursor delta in the interval (3.7); `ask` is never sent by
+  this rule.
+- **What counts as a change.** It is measured against the rows last sent to this partner, kept per partner and kind
+  as a snapshot next to the cursors:
+  - `routes`: a target row new or gone; `via` changed; `hops` changed (the median, an integer); `tkind` changed.
+  - `links`: a link new or gone; `state` changed (`1`/`0`/empty); `medium` changed; `ltype` changed.
+  - **Not a change:** `age_d`, `n30` and `ok_pct`, which drift every day. A row that crosses the limits of a row
+    (e.g. `n30` drops below 2, so the row goes) is a change, because the row goes.
+- **Throttle:**
+  - A change waits a quiet time of 30 min (`netx_change_quiet_min`, 10–240) without a further change, so one
+    reconfiguration gives one update.
+  - Then at most **one change update per partner and UTC day** (`netx_change_per_day`, fixed at 1). It holds one
+    run per changed kind, so at most 2 mails.
+  - A change after that waits for the next UTC day or the next interval run, whichever comes first.
+  - Before sending, the rows are compared again: a change that went back (a link down and up again) sends nothing.
+  - A whole interval run due within 24 h makes the change update wait for it; nothing is sent twice.
+- **Only the delta** (sparing 1200 Bd):
+  - The head gets `delta=<seq36>`: the `seq` of the last whole run of this kind sent to this partner.
+  - Rows are only the new and changed rows (`r.<i>` / `l.<i>`, form as above). Gone rows are `rx.<i>=<target>`
+    (routes) and `lx.<i>=<call>` (links).
+  - Limits, `trunc`, parts, signature and CRC as for a whole run.
+  - A delta bigger than half of a whole run is sent as a whole run instead, without `delta`.
+- **Reader:**
+  - A delta is applied only on top of the stored whole run with that `seq` from this sender and kind.
+  - Without that base the delta is not applied. It is shown as `delta_no_base`, and the next whole run repairs it;
+    no `ask` is sent by itself.
+  - A delta counts for the rate of 5.1 (3 runs a day per kind) like a whole run.
+  - `rx`/`lx` for a row the base does not have is ignored without an error.
+- **Switches:** It only runs with the partner's `netx` on and the kind on (3.2); there is no extra switch per partner.
+  The global switch `netx_change_update` defaults to on (user decision) and is off in the SD mode of P164 only if
+  the coordination says so (open).
+- **States (4):** the sender side gets `change_wait` (quiet time or daily cap running). Monitoring shows the last
+  change update per partner.
+- **Tests:**
+  - every change trigger red/green, each drift field never triggering;
+  - quiet time, daily cap, change went back, interval run in 24 h;
+  - a delta with and without its base;
+  - `rx`/`lx` unknown;
+  - delta over half → whole run;
+  - rate with deltas.
 
 ### 3.3 Reading the status reports (PRIO 129 a)
 
@@ -647,6 +694,7 @@ sysop value kept, other partner) and `NETX` old<->new.
 | runs read per sender | ≤ 3 a day per kind (more: `rate`, dropped) |
 | report store | 500 stations, 13 months + 26 weeks each |
 | WP out | ≤ 100 lines a mail, 1 mail a day per partner |
+| change update (3.2.1) | 1 a day per partner (one run per changed kind), quiet time 30 min |
 
 ### 5.2 Edge cases
 
