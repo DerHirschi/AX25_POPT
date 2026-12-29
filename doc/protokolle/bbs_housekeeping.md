@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **spec first, nothing built** (R82/R83). Sketch `DEV-BBS/berichte/SKIZZE_A7_BBS_HOUSEKEEPING.md`; user decisions 29.12. (KOORDINATION>BBS-247) marked **[Nutzer 29.12.]**, coordination decisions **[K 29.12.]**. Security reading and Testwache tests before the build. |
-| Owner | DEV-BBS (rules, run, archive, return, facades); DEV-DB (schema, portions, flag X; co-owner per audit); DEV-Core (night-job step, backup before migrations); DEV-GUI (window part, optional) |
+| Owner | DEV-BBS (rules, run, archive, return, facades); DEV-DB (table `pms_in_hk`, portions, flag X; co-owner per audit); DEV-Core (night-job step); DEV-GUI (window part, optional) |
 | Code (planned) | `bbs/bbs_housekeeping.py` (no Tk, no network), `sql_db/db_bbs_hk.py` (DEV-DB), the step in `core/db_nightjob.py`, checks in `bbs/bbs_cfg_check.py` |
 | Related | `bbs_forward.md` 3.8 (no-route answers, 3.8.3), `bbs_netx.md` 3.2.2 (route ask), P164 (`DEV-Core/planung/SKIZZE_P164_SD_SCHONUNG.md`) |
 
@@ -15,7 +15,7 @@
 - Abgelaufene Mails bekommen das neue Flag `X`, sie sind dann „abgelaufen“. `DL` bleibt „vom Nutzer gelöscht“.
 - Nach 14 Tagen im Papierkorb werden Mails archiviert (Monats-ZIP, 24 behalten) und gelöscht. Die BID bleibt bekannt.
 - HOLDTIME ist ab Werk aus. Die Rücksendung einer PN ohne Weg an den Absender ist ab Werk aus.
-- Die neue Spalte kommt nur mit einer Sicherung vor der Migration.
+- Der frühere Stand liegt in einer eigenen Tabelle `pms_in_hk`. Es gibt keine Migration einer bestehenden Tabelle.
 
 ## 1. Run
 
@@ -43,7 +43,10 @@
 
 - **X [K 29.12.]:** a flag of its own, so that "expired" and "deleted by the user" stay apart.
   - Lists filter `X` like `DL`. The trash shows `X` ("expired") apart from `DL`.
-  - Restore sets the flag back from the new column `hk_prev_flag`.
+  - Restore sets the flag back from the new table `pms_in_hk` (`MSGID` key, `prev_flag`, `ts`; DB>BBS-30, like
+    `pms_in_hold`), so `pms_in_msg` gets no ALTER.
+  - An older PoPT after a step back does not know `X` and shows such mails as normal mails again; nothing is lost.
+  - The final stage deletes the `pms_in_hk` row with the mail.
 - **Final:** after `hk_trash_days` in `X` or `DL`:
   1. the archive (4), when on;
   2. DELETE of the mail in `pms_in_msg`, its `pms_out_msg` copies and its `pms_fwd_q` rows;
@@ -103,15 +106,12 @@ count. A rule with a bad form is not saved (error), never guessed.
   never for a mail of a service address, never for a return itself (subject check).
 - The no-route answers of other boxes are read in `bbs_forward.md` 3.8.3.
 
-## 6. Migration and backup [K 29.12.]
+## 6. Schema and backup [K 29.12.]
 
-- The new column `hk_prev_flag` (and flag X, which needs no schema change) comes with the migration rules of DEV-DB.
-- **Before** it, a backup (audit A10): a shared building block with DEV-Core for **every** migration.
-  - On SQLite, the online backup of the night job into the backup dir, with the free space checked first and at
-    most 2 kept.
-  - On MySQL, its export.
-  - No backup possible: no migration, the BBS runs on with the old schema and the housekeeping off, ERROR line and
-    sysop PN.
+- Schema (DEV-DB, DB>BBS-30): only the new table `pms_in_hk`, created at the first use (migration rule 1). There is
+  no change of an existing table, so A7 needs **no migration**.
+- The backup before migrations (audit A10), a shared block of DEV-Core / DEV-DB for every other migration, is
+  therefore not a condition of A7. It stays its own task.
 
 ## 7. Facades, GUI, rights
 
@@ -133,6 +133,6 @@ count. A rule with a bad form is not saved (error), never guessed.
 - the archive reads back through the import;
 - low disk: no loss;
 - HOLDTIME; the return (once per BID, never for a bulletin or a return);
-- migration with and without a backup;
+- the `pms_in_hk` table created at the first use and the step back to an older version;
 - SQLite and MySQL;
 - budget run S8 with seed ×10 below 5 MB a night.
