@@ -154,7 +154,6 @@ class TestWindow(_Tab):
         dlg.close()
 
 
-FIT_THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
 
 
 class TestFit(unittest.TestCase):
@@ -170,7 +169,7 @@ class TestFit(unittest.TestCase):
         theme0 = style.theme_use()
         bad = []
         try:
-            for theme in [t for t in FIT_THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in sorted(LANG_IND.values()):
                     holder = ttk.Frame(self.root)

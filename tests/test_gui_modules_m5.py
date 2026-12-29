@@ -11,7 +11,6 @@ from unittest import mock
 from cfg.string_tab_modules import STR_TABLE_MODULES
 from gui import gui_modules as gm
 
-THEMES = ('default', 'clam', 'alt', 'classic')     # as tests/settings_fit_base.THEMES
 SCALES = (1.0, 1.1)
 
 # the same word in several languages on purpose (cognates and names)
@@ -73,7 +72,7 @@ class TestHintFits(unittest.TestCase):
         for factor in SCALES:
             if factor != 1.0:
                 scale_fonts(self.root, factor)
-            for theme, lang in [(t, lang) for t in THEMES if t in style.theme_names() for lang in range(11)]:
+            for theme, lang in [(t, lang) for t in __import__('fit_themes').ready(style) for lang in range(11)]:
                 style.theme_use(theme)
                 with mock.patch.object(module_hint.POPT_CFG, 'get_guiCFG_language', lambda lang=lang: lang):
                     for mid in hidden:
@@ -107,7 +106,7 @@ class TestWindowFits(unittest.TestCase):
         from gui.gui_classes.guiCL_fit import overflow, scale_fonts, scroll_report
         from gui.wizard.modules_app import WIN_H, WIN_W, ModulesWindow
         style = ttk.Style(self.root)
-        themes = [t for t in THEMES if t in style.theme_names()]
+        themes = list(__import__('fit_themes').ready(style))
         self.assertIn('classic', themes)
         for factor in SCALES:
             if factor != 1.0:

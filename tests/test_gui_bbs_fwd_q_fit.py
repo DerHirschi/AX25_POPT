@@ -65,7 +65,7 @@ class TestFwdQueueFits(unittest.TestCase):
         theme0 = style.theme_use()
         rows = []
         try:
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     self.lang = lang

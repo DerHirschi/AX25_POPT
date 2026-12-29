@@ -41,7 +41,7 @@ class TestLinkDialogFits(unittest.TestCase):
     def sizes(self):
         from gui.routing import link_dialog
         rows = []
-        themes = [t for t in ('default', 'clam', 'alt', 'classic') if t in self.style.theme_names()]
+        themes = list(__import__('fit_themes').ready(self.style))
         for theme in themes:
             self.style.theme_use(theme)
             for lang in range(len(LANG_IND)):

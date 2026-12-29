@@ -281,7 +281,7 @@ class TestFit(__import__('tests.test_gui_port_settings_scroll', fromlist=['_Tk']
         rows = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in ('default', 'classic') if t in style.theme_names()]:
+            for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

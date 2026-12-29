@@ -54,7 +54,7 @@ class TimingFrameFits(_Tk):
         log_error = _same_call(self, core_link, fake)
         cut = []
         try:
-            for theme in ('default', 'clam', 'alt', 'classic'):
+            for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                 for name, size in sizes.items():
                     tkfont.nametofont(name).configure(size=size)
                 guiCL_fit.scale_fonts(self.root, 1.1)
@@ -112,7 +112,7 @@ class AutoDialogFits(_Tk):
         log_error = _same_call(self, core_link, fake)
         too_big = []
         try:
-            for theme in ('default', 'clam', 'alt', 'classic'):
+            for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                 for name, size in sizes.items():
                     tkfont.nametofont(name).configure(size=size)
                 guiCL_fit.scale_fonts(self.root, 1.1)

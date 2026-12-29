@@ -17,7 +17,6 @@ from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root
 from tests.test_bbs_suggest_58c import _shown
 from bbs_settings_link import DirectLink
 
-FIT_THEMES = ('default', 'clam', 'alt', 'classic')
 KEYS = ('bbs_netx_btn', 'bbs_netx_tip', 'bbs_netx_title', 'bbs_netx_hint', 'bbs_netx_wp_group', 'bbs_netx_wp_off',
         'bbs_netx_wp_on', 'bbs_netx_wp_auto', 'bbs_netx_interval', 'bbs_netx_daily', 'bbs_netx_weekly',
         'bbs_netx_wp_help')
@@ -132,7 +131,7 @@ class Fit(unittest.TestCase):
         theme0 = style.theme_use()
         bad = []
         try:
-            for theme in [t for t in FIT_THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in sorted(LANG_IND.values()):
                     holder = ttk.Frame(self.root)

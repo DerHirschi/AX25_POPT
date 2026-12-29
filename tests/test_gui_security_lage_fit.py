@@ -69,7 +69,7 @@ class TestSecurityLageFits(unittest.TestCase):
         __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         try:
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
                     with patch(LANG, return_value=lang):

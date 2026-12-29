@@ -306,7 +306,7 @@ class TestMinSize(_Base):
         rows = []
         try:
             guiCL_fit.scale_fonts(self.tk_root, 1.1)
-            for theme in ('default', 'clam', 'alt', 'classic'):
+            for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                 style.theme_use(theme)
                 for data in ({}, ports):                    # empty state (hint text) and DAMA ports
                     for lang in range(len(LANG_IND)):

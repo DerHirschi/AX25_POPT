@@ -144,7 +144,7 @@ class TestComposeWindow(unittest.TestCase):
         bad = []
         try:
             with _bs3.wider_fonts(self.root):
-                for theme in [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]:
+                for theme in list(__import__('fit_themes').ready(style)):
                     style.theme_use(theme)
                     for lang in sorted(LANG_IND.values()):
                         with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

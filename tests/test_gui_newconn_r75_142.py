@@ -370,7 +370,7 @@ class TestFit(_Dialog):
         self.load()
         style = ttk.Style(self.tk_root)
         theme0 = style.theme_use()
-        themes = [t for t in ('clam', 'alt', 'default', 'classic') if t in style.theme_names()]
+        themes = list(__import__('fit_themes').ready(style))      # TESTWACHE-174: all 6
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         try:
             for scale in (1.0, 1.1):

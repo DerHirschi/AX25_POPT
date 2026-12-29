@@ -60,7 +60,6 @@ class TestRetitle(unittest.TestCase):
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
 class TestRowOrChoice(unittest.TestCase):
     """ the real window with n ports (KISSTCP, invented names), each theme, 1.0 / +10 % """
-    THEMES = ('default', 'clam', 'alt', 'classic')
     ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))       # settings window minus its column
 
     @classmethod
@@ -116,7 +115,7 @@ class TestRowOrChoice(unittest.TestCase):
                 for f, size in sizes.items():
                     tkfont.nametofont(f).configure(size=size)
                 guiCL_fit.scale_fonts(self.root, factor)
-                for theme in self.THEMES:
+                for theme in __import__('fit_themes').ready(style):      # TESTWACHE-174: all 6
                     style.theme_use(theme)
                     for width, height in self.ROOMS:
                         top, win = self.window(n, width, height)

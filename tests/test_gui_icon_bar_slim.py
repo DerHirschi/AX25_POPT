@@ -7,23 +7,13 @@ import tkinter as tk
 import unittest
 from tkinter import font, ttk
 
-from cfg.constant import STYLES_AWTHEMES_PATH
 from gui.gui_classes.guiCL_status_icons import StatusFrame
 from gui.guiMain.frames import guiMain_AlarmFrame as af
 
 
 def _themes(root) -> list:
-    names = [t for t in ('default', 'clam', 'alt', 'classic') if t in ttk.Style(root).theme_names()]
-    if os.path.isdir(STYLES_AWTHEMES_PATH):
-        try:
-            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
-            root.tk.call('package', 'require', 'awthemes')
-            for name in ('awdark', 'awlight'):
-                root.tk.call('package', 'require', name)
-                names.append(name)
-        except tk.TclError:
-            pass
-    return names
+    """ every theme of the fit rule this host has (fit_themes.ready, TESTWACHE-174) """
+    return list(__import__('fit_themes').ready(ttk.Style(root)))
 
 
 class TestSlimBar(unittest.TestCase):

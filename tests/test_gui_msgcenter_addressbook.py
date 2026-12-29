@@ -14,7 +14,6 @@ from log_assert import assert_no_logs
 import test_bbs_settings_bs3 as _bs3
 import test_gui_msgcenter_window as _cw
 
-THEMES = _cw.THEMES
 
 
 class FakeBook:
@@ -190,7 +189,7 @@ class TestFit(_Base):
         bad = []
         try:
             with _bs3.wider_fonts(self.root):
-                for theme in [t for t in THEMES if t in style.theme_names()]:
+                for theme in list(__import__('fit_themes').ready(style)):
                     style.theme_use(theme)
                     for lang in sorted(LANG_IND.values()):
                         with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

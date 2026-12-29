@@ -16,7 +16,6 @@ from gui.msgcenter import center_win as cw
 from gui.msgcenter import data_model as dm
 from gui.msgcenter import folder_model as fm
 
-THEMES = ('default', 'clam', 'alt', 'classic')
 BODY = 'Hallo Max,\nSamstag passt.\n\nMD1HST schrieb:\n> Passt Samstag?\n\n-- \n73 de MD2ABC'.encode()
 
 
@@ -387,7 +386,7 @@ class TestFit(_Base):
         bad = []
         try:
             with _bs3.wider_fonts(self.root):
-                for theme in [t for t in THEMES if t in style.theme_names()]:
+                for theme in list(__import__('fit_themes').ready(style)):
                     style.theme_use(theme)
                     for lang in sorted(LANG_IND.values()):
                         with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

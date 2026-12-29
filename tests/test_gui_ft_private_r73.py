@@ -214,7 +214,7 @@ class WindowTest(unittest.TestCase):
         self.tk.deiconify()
         fit.scale_fonts(self.tk, 1.1)
         style = ttk.Style(self.tk)
-        themes = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()] + aw_themes(style)
+        themes = list(__import__('fit_themes').ready(style)) + aw_themes(style)
         old = POPT_CFG.get_guiCFG_language()
         self.addCleanup(POPT_CFG.set_guiCFG_language, old)
         runs = [(t, old) for t in themes] + [('clam' if 'clam' in themes else themes[0], lang) for lang in range(11)]

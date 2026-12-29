@@ -17,7 +17,6 @@ from gui.settings.settings_nav import NavNotebook
 from bbs_settings_link import open_settings_main
 from tests.display_ok import display_ok
 
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
 
 
 def _tk_root():
@@ -129,7 +128,7 @@ class WindowMixin:
         bad = []
         try:
             guiCL_fit.scale_fonts(self.root, scale)
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in sorted(LANG_IND.values()):
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

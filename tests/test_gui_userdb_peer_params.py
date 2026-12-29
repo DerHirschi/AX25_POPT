@@ -219,7 +219,7 @@ class TestFit(_Base):
         bad = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in ('clam', 'alt', 'classic') if t in style.theme_names()]:
+            for theme in [t for t in __import__('fit_themes').ready(style) if t != 'default']:      # TESTWACHE-174: + aw
                 style.theme_use(theme)
                 win = self.open()
                 self.wait(win._peer_params_frame)

@@ -169,7 +169,7 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
         bad = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in ('clam', 'alt', 'classic') if t in style.theme_names()]:
+            for theme in [t for t in __import__('fit_themes').ready(style) if t != 'default']:      # TESTWACHE-174: + aw
                 style.theme_use(theme)
                 with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=0):
                     win = MHWin(self.rw)

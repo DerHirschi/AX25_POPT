@@ -16,7 +16,6 @@ from cfg.constant import LANG_IND
 from tests.display_ok import display_ok
 
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
-THEMES = ('default', 'clam', 'alt', 'classic')
 
 
 class FakeModel:
@@ -90,7 +89,7 @@ class TestReceivedFilesWin(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         from gui.msgcenter.files_win import MIN_SIZE
         rows = []
-        for theme in THEMES:
+        for theme in __import__('fit_themes').ready(self.style):      # TESTWACHE-174: all 6
             self.style.theme_use(theme)
             for lang in range(len(LANG_IND)):
                 with patch(LANG, return_value=lang):

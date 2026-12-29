@@ -21,7 +21,6 @@ from gui.bbs_gui import bbs_fwd_jump as jump
 from tests.display_ok import display_ok
 
 SIZES = ((1280, 720), (1536, 810))
-THEMES = ('default', 'clam', 'alt', 'classic')
 KEYS = ('bbs_fwdw_partner', 'bbs_fwdw_view', 'bbs_fwdw_per_partner', 'bbs_fwdw_conns', 'bbs_fwdw_audit',
         'bbs_fwdw_no_partner', 'bbs_fwdw_speed', 'bbs_fwdw_runs', 'bbs_fwdw_fail_since', 'bbs_fwdw_last_good',
         'bbs_fwdw_balance', 'bbs_fwdw_bl_group', 'bbs_fwdw_on', 'bbs_fwdw_off')
@@ -378,7 +377,7 @@ class TestWindow(unittest.TestCase):
         theme0 = style.theme_use()
         rows = []
         try:
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     self.lang = lang

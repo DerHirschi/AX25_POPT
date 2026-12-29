@@ -15,7 +15,6 @@ from cfg.constant import LANG_IND
 from gui import rights_block_list as rbl
 
 OWN = ['MD1OWN', 'MD1OWN-7']
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in; awdark/awlight need data/ (not on the test hosts)
 
 
 class TestModel(unittest.TestCase):
@@ -270,7 +269,7 @@ class TestEditorFitsInEveryTheme(_EditorCase):
         self.facade.cfg.put('glb_rights', dict(self.glb, block_list=['MD2ABC-1', 'MD3DEF', 'MD4GHI-15', 'MD5JKL',
                                                                     'MD6MNO-2', 'MD7PQR']))
         bad = []
-        for theme in [t for t in THEMES if t in style.theme_names()]:
+        for theme in list(__import__('fit_themes').ready(style)):
             style.theme_use(theme)
             for lang in range(len(LANG_IND)):
                 self.lang = lang

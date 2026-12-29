@@ -137,7 +137,7 @@ class TestAxipBlockFields(_Tk):
         rows = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 for lang in range(11):
                     with patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

@@ -151,7 +151,7 @@ class TestRouteAuditFits(unittest.TestCase):
         rows = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            for theme in [t for t in THEMES if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):
                 style.theme_use(theme)
                 rows += [(theme,) + r for r in self.misfits(sizes=SIZES[:1])]
         finally:

@@ -378,7 +378,7 @@ class TestGui(unittest.TestCase):
         old = style.theme_use()
         out = []
         try:
-            for theme in [t for t in THEMES + ('awdark', 'awlight') if t in style.theme_names()]:
+            for theme in list(__import__('fit_themes').ready(style)):      # TESTWACHE-174: all 6
                 style.theme_use(theme)
                 out += [(theme,) + row for row in self._misfits_theme()]
         finally:

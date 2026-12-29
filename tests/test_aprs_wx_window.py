@@ -195,17 +195,10 @@ class TestWXWindow(unittest.TestCase):
     def test_theme_dark_and_light(self):
         import os
         from tkinter import ttk
-        from cfg.constant import STYLES_AWTHEMES_PATH
         from gui.aprs.guiAPRS_wx_win import WXWin
         from gui.guiToplevelBase import apply_theme_background, theme_mismatches
-        names = ['clam']
-        if os.path.isdir(STYLES_AWTHEMES_PATH):
-            try:
-                self.root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
-                self.root.tk.call('package', 'require', 'awdark')
-                names.append('awdark')
-            except tk.TclError:
-                pass
+        # awdark where the host has the awthemes folder (fit_themes.ready, TESTWACHE-174)
+        names = [t for t in __import__('fit_themes').ready(ttk.Style(self.root)) if t in ('clam', 'awdark')]
         for name in names:
             with self.subTest(theme=name):
                 ttk.Style(self.root).theme_use(name)

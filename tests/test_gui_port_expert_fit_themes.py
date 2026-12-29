@@ -31,7 +31,7 @@ class TestExpertTabAllThemes(_Tk):
         theme0 = style.theme_use()
         rows = []
         try:
-            for theme in [t for t in themes if t in style.theme_names()]:
+            for theme in [t for t in themes if t in __import__('fit_themes').ready(style)]:      # TESTWACHE-174
                 style.theme_use(theme)
                 for lang in range(len(LANG_IND)):
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):

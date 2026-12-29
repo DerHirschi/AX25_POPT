@@ -52,20 +52,10 @@ class TestPages(unittest.TestCase):
 
 
 def _themes(root) -> list:
-    from cfg.constant import STYLES_AWTHEMES_PATH
+    """ every theme of the fit rule this host has: the built-in ones and awdark/awlight from the awthemes folder of
+    POPT_FUNK_AWTHEMES_DIR (fit_themes.ready; KOORDINATION>TESTWACHE-174: data/awthemes is not on the test hosts) """
     from tkinter import ttk
-    style = ttk.Style(root)
-    names = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
-    if os.path.isdir(STYLES_AWTHEMES_PATH):
-        try:
-            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
-            root.tk.call('package', 'require', 'awthemes')
-            for name in ('awdark', 'awlight'):
-                root.tk.call('package', 'require', name)
-                names.append(name)
-        except tk.TclError:
-            pass
-    return names
+    return list(__import__('fit_themes').ready(ttk.Style(root)))
 
 
 class TestTabRow(unittest.TestCase):
