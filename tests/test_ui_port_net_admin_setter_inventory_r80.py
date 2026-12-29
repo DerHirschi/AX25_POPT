@@ -4,14 +4,16 @@ admin without a rule of core/ui_port/net_admin.py.
 
 A command with role admin and local_only is open to a remote admin (N172 "alles steuern"). Each one of them (all
 area modules loaded, core/ui_port/areas.load) is in exactly one of three cases:
-  (a) ruled: CORE_ONLY, REMOTE_SYSTEM, ARG_RULES (FACADE_ITEMS and CFG_WRITERS are in it), STEP_UP, STEP_UP_ALWAYS
-      or SAFE_REMOTE (a decision "harmless from afar", its reason in the comment) - NOTICE_ALWAYS alone is no rule;
+  (a) ruled: CORE_ONLY, REMOTE_SYSTEM, ARG_RULES (FACADE_ITEMS and CFG_WRITERS are in it), STEP_UP or
+      STEP_UP_ALWAYS - NOTICE_ALWAYS alone is no rule, SAFE_REMOTE neither (it only says "no file, no program",
+      the guard r69 SOLL A - CORE>TESTWACHE-15);
   (b) net_admin.NOT_A_SETTER {name: reason}: writes no configuration area;
   (c) net_admin.SELF_CHECKED {name: reason}: writes, but checks itself (audit, warning, step-up as locally);
 or it is a known gap: net_admin.KNOWN_GAPS {name: owner / finding} - a ratchet: never longer than KNOWN_GAPS_MAX
 here, and empty for the R80 candidate (POPT_FUNK_R80_CANDIDATE=1).
 A new admin command in none of them is red - the place to decide is net_admin.py (DEV-Core), the lists are Core's,
-this test is the Testwache's. Tk-free, ~2 s (the area modules).
+this test is the Testwache's. doc/fern_gui_setter_inventar.md (made from the lists) names every listed
+command. Tk-free, ~2 s (the area modules).
 """
 import os
 import unittest
@@ -20,8 +22,9 @@ import cli  # noqa: F401  import order of PoPT
 from core.ui_port import areas, net_admin as na
 from core.ui_port.commands import COMMANDS
 
-# the ratchet: the number of KNOWN_GAPS may only go down (set when Core's lists came; None: not yet)
-KNOWN_GAPS_MAX = None
+# the ratchet: the number of KNOWN_GAPS may only go down - 23 on 42c1130ba (CORE>TESTWACHE-15); lower it with Core
+KNOWN_GAPS_MAX = 23
+DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'doc', 'fern_gui_setter_inventar.md')
 CANDIDATE = bool(os.environ.get('POPT_FUNK_R80_CANDIDATE'))
 
 
@@ -29,8 +32,7 @@ def _ruled() -> dict:
     """ rule table -> names (a) """
     tables = {'CORE_ONLY': na.CORE_ONLY, 'REMOTE_SYSTEM': na.REMOTE_SYSTEM, 'ARG_RULES': na.ARG_RULES,
               'FACADE_ITEMS': getattr(na, 'FACADE_ITEMS', {}), 'CFG_WRITERS': getattr(na, 'CFG_WRITERS', ()),
-              'STEP_UP': na.STEP_UP, 'STEP_UP_ALWAYS': getattr(na, 'STEP_UP_ALWAYS', ()),
-              'SAFE_REMOTE': getattr(na, 'SAFE_REMOTE', {})}
+              'STEP_UP': na.STEP_UP, 'STEP_UP_ALWAYS': getattr(na, 'STEP_UP_ALWAYS', ())}
     return {key: frozenset(value) for key, value in tables.items()}
 
 
@@ -97,9 +99,21 @@ class TestSetterInventory(unittest.TestCase):
         alone = sorted(n for n in getattr(na, 'NOTICE_ALWAYS', {}) if n in self.open_admin and n not in others)
         self.assertEqual([], alone)
 
+    def test_safe_remote_alone_is_no_rule(self):
+        """ SAFE_REMOTE is 'no file, no program' only (CORE>TESTWACHE-15): an open admin command in it needs a case """
+        others = self._ruled_names() | set().union(*(set(v) for v in self.lists.values()))
+        alone = sorted(n for n in getattr(na, 'SAFE_REMOTE', {}) if n in self.open_admin and n not in others)
+        self.assertEqual([], alone)
+
+    def test_doc_names_every_listed_command(self):
+        with open(DOC, encoding='utf-8') as f:
+            doc = f.read()
+        for key, entries in self.lists.items():
+            with self.subTest(list=key):
+                self.assertEqual([], sorted(n for n in entries if f'`{n}`' not in doc),
+                                 f'{key}: not in doc/fern_gui_setter_inventar.md (made from the lists)')
+
     def test_known_gaps_only_shrink(self):
-        if KNOWN_GAPS_MAX is None:
-            self.skipTest('KNOWN_GAPS_MAX not set yet (Core lists outstanding)')
         gaps = self.lists['KNOWN_GAPS']
         self.assertLessEqual(len(gaps), KNOWN_GAPS_MAX,
                              f'KNOWN_GAPS grew: {len(gaps)} > {KNOWN_GAPS_MAX} - a new setter needs a rule, not a gap')
