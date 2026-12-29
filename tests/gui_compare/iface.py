@@ -19,6 +19,10 @@ from gui_compare import snap
 WAIT_S = float(os.environ.get('GC_IFACE_WAIT_S', '20'))
 VALUE_MAX = 400
 WAYS = ('query', 'then', 'async')
+# snapshot names whose first answer of a fresh core can still be empty (GUI-2-284): asked once on both sides before
+# the hunt, not recorded, then WARM_S of rest - so 'local None / remote dict' is no matter of who asked first
+WARMUP = ('schema.circuits', 'routing.status', 'station.snapshot', 'routing.snapshot')
+WARM_S = 1.5
 ARGS = {'call': 'MD2AAA', 'port_id': 0, 'ch_id': 1, 'name': 'md2nod', 'calls': ['MD2AAA', 'MD2BBB'], 'text': 'MD',
         'port': 0, 'token': 'gc-none', 'pin': 4, 'limit': 10, 'rule_id': 'gc1', 'own': 'MD5ABC', 'box': 'MD5ABC',
         'dest': 'MD2AAA', 'kind': 'all', 'id': 1, 'nr': 0, 'days': 1, 'since': 0.0, 'index': 0, 'peer': 'MD2AAA',
@@ -93,6 +97,7 @@ class IfaceDrive:
         cat = {n: e for i, (n, e) in enumerate(sorted(cat.items())) if i % parts == part - 1}   # blocks <= 5 min
         ways = [w for w in (os.environ.get('GC_IFACE_WAYS') or ','.join(WAYS)).split(',') if w in WAYS]
         self.todo = [(n, w) for n in sorted(cat) for w in ways if args_of(cat[n], n) is not None]
+        self.todo[:0] = [(n, 'warm') for n in WARMUP if n in cat and args_of(cat[n], n) is not None]
         self.cat = cat
         self.got = {'skipped': sorted(n for n in cat if args_of(cat[n], n) is None)}
 
@@ -112,6 +117,14 @@ class IfaceDrive:
         name, way = self.todo.pop(0)
         args = args_of(self.cat[name], name)
         from gui.guiMain import ui_access
+        if way == 'warm':
+            try:
+                ui_access.core_query_try(self.gui, name, lambda *_a: None, **args)
+            except Exception:       # noqa: BLE001 - only a warm-up
+                pass
+            last = not self.todo or self.todo[0][1] != 'warm'
+            self.root.after(int(WARM_S * 1000) if last else 50, self._next)
+            return
         box = []
         t0 = time.monotonic()
 

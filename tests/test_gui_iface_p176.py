@@ -24,8 +24,7 @@ from gui_compare.run import run_pair  # noqa: E402
 ALLOWED_DIFF = {
 }
 # findings that come and go with the timing (seen both ways): allowed, not under the shrink rule
-FLAKY_DIFF = {
-    'schema.circuits query': 'finding 29.12.: local the dict, remote None now and then (owner proposal DEV-GUI-2)',
+FLAKY_DIFF = {         # GUI-2-284: schema.circuits / routing.status are warmed up first (gui_compare/iface.WARMUP)
 }
 
 
