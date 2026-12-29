@@ -94,12 +94,13 @@ a port is for the port of the listener. The station logs a refused name
 allowed, without TLS to a public address only after the warning, login refused
 (password, account or brake) or too many remote GUIs already.
 @sub START
-Start: local or remote session. With a stored remote connection PoPT asks
-at a start with GUI: "Connect …" (stored), "New connection …" or "Start
-locally". Without a choice the station starts locally after 20 s (can be
-set, 0 = waits without a time limit; a station with autostart then only
-starts after a click). Any key or click stops the countdown. Closing ends
-PoPT, nothing is started.
+Start: local or remote session. The start choice is off from the factory.
+When it is on, PoPT asks at every start with GUI, also without a stored
+remote connection: "Connect …" (stored), "New connection …", "Start
+locally" or "Start without GUI". Without a choice the station starts
+locally after 20 s (can be set, 0 = waits without a time limit; a station
+with autostart then only starts after a click). Any key or click stops
+the countdown. Closing ends PoPT, nothing is started.
 Never asked: without GUI, as a service, at a restart, with --start-blocked
 or with PoPT.py --start-local (recommended for autostart and shortcuts).
 The box "Show this choice at start" and menu Connections › "Start choice

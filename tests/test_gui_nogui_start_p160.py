@@ -137,8 +137,10 @@ class TestModel(unittest.TestCase):
 
 class TestWanted(StoreCase):
     def test_a_remembered_pick_shows_the_choice_without_profiles(self):
-        self.assertEqual(sc.wanted(args(), True, False, self.store), 'no stored connection')
+        """ GUI-2-138: the switch decides (off from the factory); on, it comes without profiles too """
         self.store.set_setting('start_pick', nm.HEADLESS)
+        self.assertEqual(sc.wanted(args(), True, False, self.store), 'switched off')
+        self.store.set_setting('start_choice', True)
         self.assertEqual(sc.wanted(args(), True, False, self.store), '')
         self.store.set_setting('start_choice', False)
         self.assertEqual(sc.wanted(args(), True, False, self.store), 'switched off')

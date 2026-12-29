@@ -90,11 +90,12 @@ zamaskowane). Klient podaje powód odmowy: nazwa niedozwolona, bez TLS do adresu
 publicznego tylko po ostrzeżeniu, logowanie odrzucone (hasło, konto lub
 hamulec) albo już za dużo zdalnych GUI.
 @sub START
-Start: lokalnie lub sesja zdalna. Gdy jest zapisane połączenie zdalne,
-PoPT pyta przy starcie z GUI: „Połącz …” (zapisane), „Nowe połączenie …”
-lub „Uruchom lokalnie”. Bez wyboru stacja uruchamia się lokalnie po 20 s
-(do ustawienia, 0 = czeka bez limitu; stacja z autostartem uruchomi się
-wtedy dopiero po kliknięciu). Każdy klawisz lub klik zatrzymuje
+Start: lokalnie lub sesja zdalna. Wybór przy starcie jest fabrycznie
+wyłączony. Gdy jest włączony, PoPT pyta przy każdym starcie z GUI, także bez
+zapisanego połączenia zdalnego: „Połącz …” (zapisane), „Nowe połączenie …”,
+„Uruchom lokalnie” lub „Uruchom bez GUI”. Bez wyboru stacja uruchamia się
+lokalnie po 20 s (do ustawienia, 0 = czeka bez limitu; stacja z autostartem
+uruchomi się wtedy dopiero po kliknięciu). Każdy klawisz lub klik zatrzymuje
 odliczanie. Zamknięcie kończy PoPT, nic nie jest uruchamiane.
 Nigdy nie pyta: bez GUI, jako usługa, przy restarcie, z --start-blocked
 lub z PoPT.py --start-local (zalecane dla autostartu i skrótów). Pole

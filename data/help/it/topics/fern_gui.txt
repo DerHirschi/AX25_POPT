@@ -96,12 +96,13 @@ rifiuto: nome non permesso, senza TLS verso un indirizzo pubblico solo dopo
 l’avviso, accesso rifiutato (password, account o freno) o già troppe GUI
 remote.
 @sub START
-Avvio: locale o sessione remota. Con una connessione remota salvata PoPT
-chiede all'avvio con GUI: "Connetti …" (salvata), "Nuova connessione …" o
-"Avvia in locale". Senza scelta la stazione parte in locale dopo 20 s
-(regolabile, 0 = attende senza limite; una stazione con avvio automatico
-parte allora solo dopo un clic). Ogni tasto o clic ferma il conto alla
-rovescia. Chiudere termina PoPT, non parte nulla.
+Avvio: locale o sessione remota. La scelta all'avvio è disattivata di
+fabbrica. Quando è attiva, PoPT chiede a ogni avvio con GUI, anche senza una
+connessione remota salvata: "Connetti …" (salvata), "Nuova connessione …",
+"Avvia in locale" o "Avvia senza GUI". Senza scelta la stazione parte in
+locale dopo 20 s (regolabile, 0 = attende senza limite; una stazione con
+avvio automatico parte allora solo dopo un clic). Ogni tasto o clic ferma il
+conto alla rovescia. Chiudere termina PoPT, non parte nulla.
 Mai chiesto: senza GUI, come servizio, a un riavvio, con --start-blocked o
 con PoPT.py --start-local (consigliato per avvio automatico e
 collegamenti). La casella "Mostra questa scelta all'avvio" e il menu

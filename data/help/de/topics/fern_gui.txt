@@ -99,9 +99,10 @@ Client nennt den Grund einer Ablehnung: Name nicht erlaubt, ohne TLS zu einer
 öffentlichen Adresse nur nach der Warnung, Anmeldung abgelehnt (Passwort, Konto
 oder Bremse) oder schon zu viele Fern-GUIs.
 @sub START
-Start: lokal oder Fernsitzung. Gibt es eine gespeicherte Fernverbindung,
-fragt PoPT beim Start mit GUI: „Verbinden …“ (gespeichert), „Neue
-Verbindung …“ oder „Lokal starten“. Ohne Wahl startet die Station nach
+Start: lokal oder Fernsitzung. Die Startauswahl ist ab Werk aus. Ist sie
+an, fragt PoPT bei jedem Start mit GUI, auch ohne gespeicherte
+Fernverbindung: „Verbinden …“ (gespeichert), „Neue Verbindung …“, „Lokal
+starten“ oder „Ohne GUI starten“. Ohne Wahl startet die Station nach
 20 s lokal (einstellbar, 0 = wartet ohne Zeitlimit; eine Station mit
 Autostart startet dann erst nach einem Klick). Jede Taste oder jeder Klick
 hält den Countdown an. Schließen beendet PoPT, nichts wird gestartet.

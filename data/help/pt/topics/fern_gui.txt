@@ -96,12 +96,13 @@ motivo de uma recusa: nome não permitido, sem TLS para um endereço público s�
 depois do aviso, sessão recusada (palavra-passe, conta ou travão) ou já
 demasiadas GUI remotas.
 @sub START
-Início: local ou sessão remota. Com uma ligação remota guardada, o PoPT
-pergunta ao iniciar com GUI: "Ligar …" (guardada), "Nova ligação …" ou
-"Iniciar localmente". Sem escolha, a estação inicia localmente após 20 s
-(ajustável, 0 = espera sem limite; uma estação com arranque automático só
-inicia então após um clique). Qualquer tecla ou clique para a contagem.
-Fechar termina o PoPT, nada é iniciado.
+Início: local ou sessão remota. A escolha ao iniciar vem desligada de
+fábrica. Quando está ligada, o PoPT pergunta em cada início com GUI, mesmo
+sem ligação remota guardada: "Ligar …" (guardada), "Nova ligação …",
+"Iniciar localmente" ou "Iniciar sem GUI". Sem escolha, a estação inicia
+localmente após 20 s (ajustável, 0 = espera sem limite; uma estação com
+arranque automático só inicia então após um clique). Qualquer tecla ou
+clique para a contagem. Fechar termina o PoPT, nada é iniciado.
 Nunca pergunta: sem GUI, como serviço, num reinício, com --start-blocked
 ou com PoPT.py --start-local (recomendado para arranque automático e
 atalhos). A caixa "Mostrar esta escolha ao iniciar" e o menu Ligações ›

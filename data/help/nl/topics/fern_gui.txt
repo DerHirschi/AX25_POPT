@@ -98,12 +98,13 @@ de reden van een weigering: naam niet toegestaan, zonder TLS naar een openbaar
 adres alleen na de waarschuwing, aanmelding geweigerd (wachtwoord, account of
 rem) of al te veel GUI's.
 @sub START
-Start: lokaal of sessie op afstand. Met een opgeslagen verbinding op
-afstand vraagt PoPT bij een start met GUI: "Verbinden …" (opgeslagen),
-"Nieuwe verbinding …" of "Lokaal starten". Zonder keuze start het station
-na 20 s lokaal (instelbaar, 0 = wacht zonder tijdslimiet; een station met
-autostart start dan pas na een klik). Elke toets of klik stopt het
-aftellen. Sluiten beëindigt PoPT, er wordt niets gestart.
+Start: lokaal of sessie op afstand. De startkeuze staat standaard uit. Als
+die aan staat, vraagt PoPT bij elke start met GUI, ook zonder opgeslagen
+verbinding op afstand: "Verbinden …" (opgeslagen), "Nieuwe verbinding …",
+"Lokaal starten" of "Starten zonder GUI". Zonder keuze start het station na
+20 s lokaal (instelbaar, 0 = wacht zonder tijdslimiet; een station met
+autostart start dan pas na een klik). Elke toets of klik stopt het aftellen.
+Sluiten beëindigt PoPT, er wordt niets gestart.
 Nooit gevraagd: zonder GUI, als dienst, bij een herstart, met
 --start-blocked of met PoPT.py --start-local (aanbevolen voor autostart en
 snelkoppelingen). Het vakje "Deze keuze bij het starten tonen" en menu

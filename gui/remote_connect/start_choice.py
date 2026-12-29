@@ -61,8 +61,8 @@ def wanted(args, gui: bool, tool: bool, store, service: bool = False) -> str:
         return 'service'
     if getattr(args, 'remote_start', False):
         return ''
-    if not store.profiles and store.setting('start_pick') != HEADLESS:
-        return 'no stored connection'
+    # KOORDINATION>GUI-2-138 (user 29.12.): switched on it comes always, also without a stored connection (local,
+    # without GUI, new connection); it is off from the factory (connect_model._start_choice_on)
     if not store.setting('start_choice'):
         return 'switched off'
     return ''

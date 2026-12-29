@@ -219,8 +219,9 @@ def read_only(state: str) -> bool:
 
 
 def _start_choice_on(value) -> bool:
-    """ N200 F3: on unless switched off (a broken value: on) """
-    return value is not False
+    """ KOORDINATION>GUI-2-138 (user 29.12., replaces N200 F3): off from the factory - only a stored True switches
+    the start choice on; a missing or broken value is off """
+    return value is True
 
 
 START_COUNTDOWN_S = 20          # N200 F2: the start choice starts the station locally after this

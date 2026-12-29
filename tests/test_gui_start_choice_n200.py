@@ -60,10 +60,25 @@ class StoreCase(unittest.TestCase):
 
 
 class TestWanted(StoreCase):
-    def test_shown_with_a_profile_only(self):
-        self.assertEqual(sc.wanted(args(), True, False, self.store), 'no stored connection')
+    def test_off_from_the_factory_on_always(self):
+        """ KOORDINATION>GUI-2-138 (user 29.12.): off from the factory (before N200 F3: on); switched on it comes
+        always, also without a stored connection (before: 'no stored connection') """
+        self.assertEqual(sc.wanted(args(), True, False, self.store), 'switched off')
         self.with_profile()
-        self.assertEqual(sc.wanted(args(), True, False, self.store), '')
+        self.assertEqual(sc.wanted(args(), True, False, self.store), 'switched off')    # a profile alone: still off
+        self.store.remove(next(iter(self.store.profiles)))
+        self.store.set_setting('start_choice', True)
+        self.assertEqual(dict(self.store.profiles), {})
+        self.assertEqual(sc.wanted(args(), True, False, self.store), '')                # no profile: shown
+
+    def test_counter_check_switches_still_first(self):
+        """ the command line and the service stay first, also when it is switched on """
+        self.store.set_setting('start_choice', True)
+        for a, service, why in ((args(remote=True), False, '--remote'), (args(start_local=True), False,
+                                '--start-local'), (args(start_blocked=True), False, '--start-blocked'),
+                                (args(), True, 'service')):
+            with self.subTest(why=why):
+                self.assertEqual(sc.wanted(a, True, False, self.store, service=service), why)
 
     def test_every_condition_keeps_it_away(self):
         self.with_profile()
@@ -91,12 +106,23 @@ class TestWanted(StoreCase):
 
 class TestSettings(StoreCase):
     def test_defaults_and_broken_values(self):
-        self.assertTrue(self.store.setting('start_choice'))
+        self.assertFalse(self.store.setting('start_choice'))       # GUI-2-138: off from the factory
         self.assertEqual(self.store.setting('start_countdown_s'), 20)
         with open(self.path, 'w', encoding='utf-8') as f:
             json.dump({'profiles': {}, 'settings': {'start_choice': 'no', 'start_countdown_s': 'x'}}, f)
         self.assertTrue(self.store.load())
+        self.assertFalse(self.store.setting('start_choice'))       # GUI-2-138: a broken value is off (was on)
+        for raw in ('yes', 1, 'true', None, [], {}):
+            self.assertFalse(cm._start_choice_on(raw), raw)
+        self.assertTrue(cm._start_choice_on(True))
+
+    def test_stored_on_stays_on(self):
+        """ GUI-2-138 point 3: a value the user stored stays as set """
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump({'profiles': {}, 'settings': {'start_choice': True}}, f)
+        self.assertTrue(self.store.load())
         self.assertTrue(self.store.setting('start_choice'))
+        self.assertEqual(sc.wanted(args(), True, False, self.store), '')
         self.assertEqual(self.store.setting('start_countdown_s'), 20)
         for raw, want in ((0, 0), (-5, 0), (5, 5), (10 ** 6, cm.START_COUNTDOWN_MAX_S), (True, 20)):
             self.assertEqual(cm._countdown_s(raw), want, raw)

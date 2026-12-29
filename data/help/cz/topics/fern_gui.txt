@@ -84,12 +84,13 @@ jen skrytě). Klient uvede důvod odmítnutí: název nepovolen, bez TLS k veře
 adrese jen po varování, přihlášení odmítnuto (heslo, účet nebo brzda) nebo už
 příliš mnoho GUI.
 @sub START
-Start: místně nebo vzdálená relace. S uloženým vzdáleným spojením se PoPT
-při startu s GUI zeptá: „Připojit …“ (uložené), „Nové spojení …“ nebo
-„Spustit místně“. Bez volby se stanice po 20 s spustí místně (nastavitelné,
-0 = čeká bez limitu; stanice s automatickým spuštěním se pak spustí až po
-kliknutí). Každá klávesa nebo klik odpočet zastaví. Zavření ukončí PoPT,
-nic se nespustí.
+Start: místně nebo vzdálená relace. Výběr při spuštění je z výroby vypnutý.
+Když je zapnutý, PoPT se při každém startu s GUI zeptá, i bez uloženého
+vzdáleného spojení: „Připojit …“ (uložené), „Nové spojení …“, „Spustit
+místně“ nebo „Spustit bez GUI“. Bez volby se stanice po 20 s spustí místně
+(nastavitelné, 0 = čeká bez limitu; stanice s automatickým spuštěním se pak
+spustí až po kliknutí). Každá klávesa nebo klik odpočet zastaví. Zavření
+ukončí PoPT, nic se nespustí.
 Nikdy se neptá: bez GUI, jako služba, při restartu, s --start-blocked nebo
 s PoPT.py --start-local (doporučeno pro automatické spuštění a zástupce).
 Políčko „Zobrazit tento výběr při spuštění“ a menu Spojení › „Výběr při

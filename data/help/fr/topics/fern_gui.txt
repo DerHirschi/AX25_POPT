@@ -103,12 +103,13 @@ refus : nom non permis, sans TLS vers une adresse publique seulement après
 l’avertissement, connexion refusée (mot de passe, compte ou frein) ou déjà trop
 de GUI à distance.
 @sub START
-Démarrage : local ou session distante. Avec une connexion distante
-enregistrée, PoPT demande au démarrage avec GUI : « Se connecter … »
-(enregistrée), « Nouvelle connexion … » ou « Démarrer en local ». Sans
-choix, la station démarre en local après 20 s (réglable, 0 = attend sans
-limite ; une station en démarrage automatique ne démarre alors qu'après un
-clic). Toute touche ou tout clic arrête le compte à rebours. Fermer
+Démarrage : local ou session distante. Le choix au démarrage est désactivé
+par défaut. Quand il est activé, PoPT demande à chaque démarrage avec GUI,
+même sans connexion distante enregistrée : « Se connecter … » (enregistrée),
+« Nouvelle connexion … », « Démarrer en local » ou « Démarrer sans GUI ».
+Sans choix, la station démarre en local après 20 s (réglable, 0 = attend
+sans limite ; une station en démarrage automatique ne démarre alors qu'après
+un clic). Toute touche ou tout clic arrête le compte à rebours. Fermer
 termine PoPT, rien n'est démarré.
 Jamais demandé : sans GUI, comme service, lors d'un redémarrage, avec
 --start-blocked ou avec PoPT.py --start-local (conseillé pour le démarrage
