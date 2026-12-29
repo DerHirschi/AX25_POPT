@@ -550,8 +550,8 @@ SPN = {
         'MSG: {0}\rFWD-ID: {1}\rRechazado por {2}'),
     # PRIO 153 T4 (bbs_netx.md 3.11.3): once after the update
     'bbs_spn_t_wp_server': (
-        'WP-Server', 'WP server', 'WP-server', 'Serveur WP', 'WP server', 'Serwer WP', 'Servidor WP', 'Server WP',
-        'WP-сервер', 'WP-сервер', 'Servidor WP'),
+        'WP-SERVER', 'WP SERVER', 'WP-SERVER', 'SERVEUR WP', 'WP SERVER', 'SERWER WP', 'SERVIDOR WP', 'SERVER WP',
+        'WP SERVER', 'WP SERVER', 'SERVIDOR WP'),        # a subject: Latin-1 (R67), as the other titles
     'bbs_spn_wp_server_note': (
         'Der WP-Server ist verfügbar und nach dem Update aus.\rEinstellungen: BBS -> WP -> WP-Server',
         'The WP server is available and off after the update.\rSettings: BBS -> WP -> WP server',
