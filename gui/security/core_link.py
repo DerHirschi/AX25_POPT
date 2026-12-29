@@ -25,6 +25,10 @@ NO_CORE = 'no connection to the core'
 NO_ANSWER = 'no answer from the core'
 ANSWER_WAIT_S = 120.0       # a job_done that has not come by then is lost (resync, core stopped): done(False ...)
 WAITING_MAX = 64
+# TESTWACHE-140 (R80): the slow security queries of the window - for a core whose login sends no list of the slow
+# ones (NetClient.slow_names); a remote GUI loads no core/security module, its QUERIES table does not know them
+SLOW_QUERIES = frozenset(('security.window', 'security.cfg', 'security.archive', 'security.stats',
+                          'security.port_allow'))
 
 
 class SecurityLink:
@@ -117,8 +121,9 @@ class SecurityLink:
             return False
         from core.ui_port.commands import CommandRefused
         from core.ui_port.jobs import JobFailed
-        from core.ui_port.queries import QUERIES, QueryTimeout
-        if (how == 'call' or getattr(QUERIES.get(name), 'slow', False)) and self._send_async(name, done, how, args):
+        from core.ui_port.queries import QueryTimeout
+        slow = how == 'query' and self._slow(name)
+        if (how == 'call' or slow) and self._send_async(name, done, how, args):
             return True
         try:
             answer = getattr(self._client, how)(name, **args)
@@ -129,7 +134,7 @@ class SecurityLink:
             log_throttled(logger, logging.WARNING, ('sec_link_refused', name), f'Security window: {name}: {ex}')
             self._ready.append((done, False, text, None))
             return False
-        if how == 'query' and not getattr(QUERIES.get(name), 'slow', False):
+        if how == 'query' and not slow:
             self._ready.append((done, True, '', _thaw(answer)))
             return True
         job = int(answer or 0)
@@ -142,6 +147,13 @@ class SecurityLink:
             self._ready.append((old_done, False, f'{old_name}: {NO_ANSWER}', None))
         self._waits[job] = (done, name, self._clock())
         return True
+
+    def _slow(self, name: str) -> bool:
+        """ TESTWACHE-140: slow by this process's table, the login's list (ui_access.query_slow, GUI-2-124) or
+            SLOW_QUERIES - before, only by the own QUERIES table: in a remote GUI security.window / security.cfg
+            came back as a job id taken for the answer, the window said 'Data not readable' """
+        from gui.guiMain import ui_access
+        return name in SLOW_QUERIES or ui_access.query_slow(self._client, name)
 
     def _step_up(self, error, name: str, done, how: str, args: dict, text: str) -> bool:
         """ core_only (KOORDINATION>GUI-215): refused with StepUpRequired - the step-up dialog; accepted: the same
