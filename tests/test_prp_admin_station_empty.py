@@ -56,8 +56,12 @@ class StationListEmpty(unittest.TestCase):
             pass        # already gone
 
     def _core_round(self):
+        """ one core round that builds every due snapshot: PRP-137 (Windows fit run, "1 is not false" once) - the
+        round's REFRESH_BUDGET_S (0.1 s) ran out on a slow host before prp.station_states (built last time, so
+        last in the order) and the window still read the empty list; the live GUI reads it a round later """
         from test_ui_port_s2_facade import tasker_round
-        tasker_round(self.core)
+        with mock.patch('core.ui_port.queries.REFRESH_BUDGET_S', 60.0):
+            tasker_round(self.core)
 
     def _win(self):
         from gui.prp.admin.admin_window import PRPAdminWindow
