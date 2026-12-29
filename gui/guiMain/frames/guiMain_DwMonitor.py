@@ -134,20 +134,33 @@ class DwMonitorHost:
 
 
 def build(gui, pw, text_widget, gui_cfg: dict, tr):
-    """ DwMonitorHost or None (view not there yet, the remote GUI, or any error: the main window must start anyway)
+    """ DwMonitorHost or None (view not there yet, or any error: the main window must start anyway)
         P172 S5 (KOORDINATION>DIREWOLF-45): the ports come from the main window's CfgMirror - the station's, never
-        this computer's config. The remote GUI has no core of its own (SECURITY-449: no popt_handler), and what the
-        monitor shows (state and log of the program) is local_only at the core (ext.instance): there the pane
-        would follow the station's ports and stay empty - so the remote GUI gets no Direwolf monitor. """
+        this computer's config. The remote GUI has no core of its own (SECURITY-449: no popt_handler): there the
+        state and the log of the programs come from the station over the query ext.instance (admin; the core masks
+        secrets and, without a gate, addresses - KOORDINATION>DIREWOLF-49, SECURITY>DIREWOLF-35) """
     if not has_view():
-        return None
-    handler = getattr(gui, '_popt_handler', None)
-    if handler is None:
         return None
     try:
         from gui.guiMain.ui_access import mirror_of
-        return DwMonitorHost(gui, pw, text_widget, mirror_of(gui).get_port_CFGs, handler.get_ext_process, tr,
-                             gui_cfg)
+        get_port_cfgs = mirror_of(gui).get_port_CFGs
+        handler = getattr(gui, '_popt_handler', None)
+        if handler is not None:
+            get_manager = handler.get_ext_process
+        else:
+            source = _remote_source(gui, get_port_cfgs)
+            get_manager = lambda: source        # noqa: E731
+        return DwMonitorHost(gui, pw, text_widget, get_port_cfgs, get_manager, tr, gui_cfg)
     except Exception:
         logger.exception('GUI: Direwolf monitor not built')
         return None
+
+
+def _remote_source(gui, get_port_cfgs):
+    """ the stand-in of the ExtProcessManager in the remote GUI: ext.instance without waiting (Tk thread) """
+    from gui.guiMain.dw_monitor_remote import RemoteDwSource
+    from gui.guiMain.ui_access import core_query_async
+
+    def ask(query, done, /, **args):        # args hold name= (the instance)
+        return core_query_async(gui, query, done, **args)
+    return RemoteDwSource(ask, get_port_cfgs)

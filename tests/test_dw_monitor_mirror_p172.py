@@ -1,8 +1,8 @@
 """
 P172 S5 point 4 (KOORDINATION>DIREWOLF-45, list of DEV-GUI-2): the Direwolf monitor of the main window took its
 ports from this computer's config (POPT_CFG.get_port_CFGs) - in the remote GUI the pane followed the local ports.
-Now: the ports come from the main window's CfgMirror (the station's), and the remote GUI (no popt_handler,
-SECURITY-449; ext.instance is local_only) gets no monitor at all. Needs a display for the built host.
+Now: the ports come from the main window's CfgMirror (the station's); the remote GUI (no popt_handler, SECURITY-449)
+reads the programs from the station (KOORDINATION>DIREWOLF-49). Needs a display for the built host.
 """
 import inspect
 import os
@@ -25,18 +25,23 @@ class TestSource(unittest.TestCase):
 
 
 class TestRemote(unittest.TestCase):
-    def test_remote_gui_gets_no_monitor(self):
-        """ RemoteBoot: the main window has no popt_handler - and no local port may decide anything """
-        gui = mock.MagicMock(spec=['channel_index'])
-        with mock.patch.object(host_mod, 'has_view', return_value=True), \
-                mock.patch.object(ui_access, 'mirror_of', side_effect=AssertionError('not asked')), \
-                mock.patch.object(host_mod, 'DwMonitorHost', side_effect=AssertionError('not built')):
-            self.assertIsNone(host_mod.build(gui, None, None, {}, str))
-        gui = mock.MagicMock(spec=['channel_index', '_popt_handler'])
-        gui._popt_handler = None
-        with mock.patch.object(host_mod, 'has_view', return_value=True), \
-                mock.patch.object(host_mod, 'DwMonitorHost', side_effect=AssertionError('not built')):
-            self.assertIsNone(host_mod.build(gui, None, None, {}, str))
+    def test_remote_gui_monitor_from_the_station(self):
+        """ RemoteBoot: the main window has no popt_handler - the ports come from the mirror, the programs from the
+        station (ext.instance, tests/test_dw_monitor_remote_p180.py); no local config is read """
+        from cfg.popt_config import POPT_CFG
+        from gui.guiMain.dw_monitor_remote import RemoteDwSource
+        for spec in (['channel_index'], ['channel_index', '_popt_handler']):
+            gui = mock.MagicMock(spec=spec)
+            if '_popt_handler' in spec:
+                gui._popt_handler = None
+            mirror = _Mirror()
+            with self.subTest(spec=spec), mock.patch.object(host_mod, 'has_view', return_value=True), \
+                    mock.patch.object(ui_access, 'mirror_of', return_value=mirror), \
+                    mock.patch.object(POPT_CFG, 'get_port_CFGs', side_effect=AssertionError('local config read')), \
+                    mock.patch.object(host_mod, 'DwMonitorHost') as host:
+                self.assertIs(host_mod.build(gui, None, None, {}, str), host.return_value)
+                self.assertEqual(host.call_args[0][3], mirror.get_port_CFGs)
+                self.assertIsInstance(host.call_args[0][4](), RemoteDwSource)
 
 
 class _Mirror:
