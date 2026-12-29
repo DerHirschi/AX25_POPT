@@ -395,6 +395,7 @@ INVENTORY = {
     'prp.shell_check': 'C:admin:remote_system+step_up',
     'prp.shell_client': 'Q:admin:remote_system+step_up',
     'prp.shell_client_send': 'C:admin:remote_system+step_up',
+    'prp.shell_end': 'C:admin:remote_system+step_up',
     'prp.shell_key_new': 'C:admin:remote_system+step_up',
     'prp.shell_key_remove': 'C:admin:remote_system+step_up',
     'prp.shell_key_set': 'C:admin:remote_system+step_up',

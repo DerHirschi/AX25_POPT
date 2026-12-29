@@ -3,8 +3,9 @@ PRIO 104 K1b/K6: S2 facade, area prp, for the settings (spec prp.md D.2, D.3) an
 local only and CORE_ONLY in core/ui_port/net_admin.py (also with gui.remote_system on, SECURITY>PRP-64 MUSS 2):
 
     prp.shell_state       (query)    {on, calls, root_ok, transcript, platform_ok, macos, root, warnings, usable,
-                                      pairs, more, brake: [[base call or 'all', seconds left]]}; warnings
-                                      without the sudo check (that one is in shell_check)
+                                      pairs, more, brake: [[base call or 'all', seconds left]], session: None
+                                      or {owner, age_s, idle_s}}; warnings without the sudo check (that one is
+                                      in shell_check)
     prp.shell_check       (command)  {warnings} with 'sudo -n true' (slow; may write auth.log, so only on demand)
     prp.shell_set         (command)  on, calls, root_ok, transcript (each optional) -> {on, warnings}
     prp.shell_key_new     (command)  own, peer -> {hex, b32}: a new random key, the ONE time it is handed out
@@ -12,6 +13,7 @@ local only and CORE_ONLY in core/ui_port/net_admin.py (also with gui.remote_syst
     prp.shell_key_set     (command)  own, peer, secret: the key pasted from the other end (32 hex / 26 Base32)
     prp.shell_key_remove  (command)  own, peer -> {removed, reason}
     prp.shell_brake_lift  (command)  -> {lifted}: every block of the brake and its global pause (D.8: local only)
+    prp.shell_end         (command)  -> {ended, owner}: ends the running shell, reason 'local' (D.10, audit B17)
     prp.shell_client      (query)    K6: the console of the PRP admin window (rows of prp/prp_shell/client.py)
     prp.shell_client_send (command)  K6: open / line / intr / close / poll to the remote, signed in the core
 
@@ -88,7 +90,26 @@ def shell_state(core):
         raise _store_failed('prp.shell_state', ex) from None
     out['pairs'], out['more'] = pairs[:PAIRS_MAX], len(pairs) > PAIRS_MAX
     out['brake'] = _brake_state()
+    out['session'] = _session_state()
     return out
+
+
+def _session_state():
+    """ the running shell: who has it and for how long (D.10 'local': the settings show it with an end button);
+    None without one. Never a line, never output """
+    try:
+        from prp.prp_shell.server import active_server
+        server = active_server()
+        session = getattr(server, 'session', None)
+        if session is None:
+            return None
+        now = session._clock()
+        return {'owner': str(session.owner), 'age_s': max(0, int(now - session.started)),
+                'idle_s': max(0, int(now - session.last_input))}
+    except Exception as ex:             # the page shows no session; the shell and its limits keep working
+        log_throttled(logger, logging.WARNING, ('prp_shell_ui_session', type(ex).__name__),
+                      f'PRP shell: session state not read ({type(ex).__name__})')
+        return None
 
 
 def _brake_state() -> list:
@@ -111,6 +132,21 @@ def shell_brake_lift(core):
     brake.lift()
     _audit('shell_brake_lift', n=lifted)
     return {'lifted': lifted}
+
+
+@command('prp.shell_end', role='admin', slow=True, local_only=True, key='', result=True)
+def shell_end(core):
+    """ D.10 'local': ends the running shell from the settings (SIGKILL to its group, audit shell_end, notice
+    done); nothing to end is no error """
+    from prp.prp_shell.server import active_server
+    from prp.prp_shell.session import END_LOCAL
+    server = active_server()
+    session = getattr(server, 'session', None)
+    if session is None:
+        return {'ended': False, 'owner': ''}
+    owner = str(session.owner)
+    server.close(END_LOCAL)
+    return {'ended': True, 'owner': owner}
 
 
 @command('prp.shell_check', role='admin', slow=True, local_only=True, key='', result=True)

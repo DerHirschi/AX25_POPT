@@ -48,6 +48,7 @@ REMOTE_SYSTEM = frozenset({
     # through the core while gui.remote_system is on; the step-up per op: _prp_step_up
     'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
     'prp.shell_brake_lift', 'prp.shell_client', 'prp.shell_client_send', 'prp.gpio_client', 'prp.gpio_client_send',
+    'prp.shell_end',                    # audit B17: ends the running console, reason 'local' (SECURITY>PRP-105)
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
     'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
@@ -1823,7 +1824,8 @@ ARG_RULES.update({name: _secret_arg_rule(name) for name in SECRET_ARGS})
 # R80 prp.md D.11 (table "Remote admin / Step-up"): the PRP console and remote GPIO ask the step-up per op, not
 # per name (REMOTE_SYSTEM alone would be 'switch' for each). None: no rule here
 PRP_KEY_COMMANDS = frozenset({'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove'})
-PRP_NO_STEP_UP = frozenset({'prp.shell_client', 'prp.shell_check', 'prp.gpio_client'})
+PRP_NO_STEP_UP = frozenset({'prp.shell_client', 'prp.shell_check', 'prp.gpio_client',
+                            'prp.shell_end'})     # SECURITY>PRP-105: ending only takes access away
 GPIO_SWITCHING = ('set', 'pulse')
 
 
