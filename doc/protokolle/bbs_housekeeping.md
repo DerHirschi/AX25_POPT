@@ -123,7 +123,8 @@ count. A rule with a bad form is not saved (error), never guessed.
 - At most one return per BID (the memory of `bbs_forward.md` 3.8.1, reason `hk_return`), and at most
   `hk_return_per_day` (20) returns a day in all (KANN 1: the lowest R: line can be forged). Never for a bulletin,
   never for a mail of a service address, never for a return itself (subject check).
-- Built (R82): the night run picks the PN (`bbs_housekeeping.noroute_due`: a PN not for a local user, never queued,
+- Built (R82; SECURITY>BBS-130: the BID is saved before the send, a memory that cannot be written stops the
+  returns of the night; loaded once a night): the night run picks the PN (`bbs_housekeeping.noroute_due`: a PN not for a local user, never queued,
   not held, draft, gone or marked, older than n days, no return itself); the dry run only counts (`returned`). The
   BBS sends it only while there is still no way (`_get_fwd_bbs_pn` asked again: a partner may have come meanwhile)
   as a PN of this box, flag `S+` (`BBS._hk_return`). The memory is `data/bbs/hk_returns.json` (0600, atomic; BIDs

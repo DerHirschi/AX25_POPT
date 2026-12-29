@@ -3,7 +3,8 @@ BBS housekeeping: the return of a PN without a way (doc/protokolle/bbs_housekeep
 
 Returns(folder) keeps the memory: at most one return per BID (365 days) and at most hk_return_per_day returns a
 UTC day in all (the lowest R: line can be forged). data/bbs/hk_returns.json, 0600, written atomically, at most
-MAX_BIDS rows. The text is bbs_housekeeping.return_mail; the BBS sends it as a PN of this box (send(), the caller).
+MAX_BIDS rows, loaded once per night (SECURITY>BBS-130 KANN 1) and saved before each send (reserve, SOLL 1). The
+text is bbs_housekeeping.return_mail; the BBS sends it as a PN of this box.
 No Tk, no DB.
 """
 import json
@@ -44,6 +45,15 @@ class Returns:
         if not bid or bid in self._state['bids'] or per_day <= 0:
             return False
         return self._state['n'] < per_day if self._state['day'] == self._today() else True
+
+    def reserve(self, bid: str) -> bool:
+        """ SECURITY>BBS-130 SOLL 1 (fail-closed): note the BID and save BEFORE the mail is sent. False when the
+            memory cannot be written - then nothing is sent (the BID stays used even when the send fails later) """
+        try:
+            self.note(bid)
+        except OSError:
+            return False
+        return bool(self._path)
 
     def note(self, bid: str):
         now = self._clock()

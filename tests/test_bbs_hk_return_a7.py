@@ -104,8 +104,38 @@ class TestBBSReturn(unittest.TestCase):
 
     def call(self):
         from bbs.bbs_main import BBS
+        self.bbs._hk_return = lambda r, m: BBS._hk_return(self.bbs, r, m)
         with mock.patch('cfg.constant.CFG_data_path', self.data):
-            return BBS._hk_return(self.bbs, dict(msgid=1, bid='B1MD1BBS'))
+            return BBS._hk_returner(self.bbs)(dict(msgid=1, bid='B1MD1BBS'))
+
+    def test_memory_not_writable_sends_nothing(self):
+        """ SECURITY>BBS-130 SOLL 1: _save fails -> 0 sent, the rest of the night stops; next night again 0 """
+        from bbs.bbs_main import BBS
+        self.bbs._hk_return = lambda r, m: BBS._hk_return(self.bbs, r, m)
+        with mock.patch('cfg.constant.CFG_data_path', self.data), \
+                mock.patch.object(ret.Returns, '_save', side_effect=OSError('full')), \
+                self.assertLogs('BBS', 'WARNING'):
+            noroute = BBS._hk_returner(self.bbs)
+            self.assertFalse(noroute(dict(msgid=1, bid='B1MD1BBS')))
+            self.assertFalse(noroute(dict(msgid=1, bid='B1MD1BBS')))
+            self.assertFalse(BBS._hk_returner(self.bbs)(dict(msgid=1, bid='B1MD1BBS')))
+        self.assertEqual(self.sent, [])
+
+    def test_send_fails_bid_stays_used(self):
+        self.bbs.new_own_msg = lambda m, kind, enc: None
+        self.assertFalse(self.call())
+        self.bbs.new_own_msg = lambda m, kind, enc: self.sent.append(m) or 77
+        self.assertFalse(self.call())
+        self.assertEqual(self.sent, [])
+
+    def test_reason_target_cut(self):
+        mail = self.bbs.get_trash_msg_fm_BID(1)
+        mail['to_bbs'] = 'MD9BBS.' + 'X' * 80 + '\x1b[2J'
+        self.bbs.get_trash_msg_fm_BID = lambda mid, tag='IN': dict(mail)
+        self.assertTrue(self.call())
+        reason = self.sent[0]['msg'].split(b'\r')[1]
+        self.assertNotIn(b'\x1b', reason)
+        self.assertNotIn(b'X' * 34, reason)
 
     def test_sends_once(self):
         self.assertTrue(self.call())
