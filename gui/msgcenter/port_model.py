@@ -319,6 +319,21 @@ class PortWriter:
     def __init__(self, owner, after):
         self._owner = owner
         self._after = after             # after(ms, fnc) -> id of the Tk thread (the window's after)
+        self._timers = set()            # TW-158: the time-outs of running steps, cancelled by close()
+        self._closed = False
+        self._cancel = getattr(getattr(after, '__self__', None), 'after_cancel', None)
+
+    def close(self):
+        """ TW-158: the window closes - the time-outs go (they would call a command of the gone window) and no
+        on_done follows """
+        self._closed = True
+        for after_id in list(self._timers):
+            if self._cancel is not None:
+                try:
+                    self._cancel(after_id)
+                except _widget_errors():
+                    pass
+        self._timers.clear()
 
     def _step(self, *_args):
         raise RuntimeError('PortWriter: run(plan, on_done) only')
@@ -334,14 +349,16 @@ class PortWriter:
         def finish():
             if not state['over']:
                 state['over'] = True
-                on_done((state['ok'], state['err']), None)
+                if not self._closed:
+                    on_done((state['ok'], state['err']), None)
 
         def failed(err):
             state['ok'] = False
             state['err'] = state['err'] or str(err or '')
 
         def next_step():
-            if state['over']:
+            if state['over'] or self._closed:
+                state['over'] = True
                 return
             if not steps:
                 finish()
@@ -364,6 +381,7 @@ class PortWriter:
                 next_step()
 
             def late():
+                self._timers.discard(state.get('timer'))
                 if state.get('token') is token:
                     state['token'] = None
                     failed('')
@@ -374,6 +392,7 @@ class PortWriter:
                 failed('')
                 next_step()
                 return
-            self._after(WRITE_WAIT_MS, late)
+            state['timer'] = self._after(WRITE_WAIT_MS, late)
+            self._timers.add(state['timer'])
 
         next_step()

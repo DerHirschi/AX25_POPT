@@ -19,6 +19,7 @@ from gui import fonts
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
 REAP_TRIES  = 600           # after stop(widget): take back late jobs for up to 60 s (a slow DB call)
+STOP_JOIN_S = 0.2           # TW-158: stop(widget) waits this long for the thread (a job that is just ending)
 COUNT_MS    = 5000          # Tk thread: 'Hold (n)' and the counter from held_summary()
 LOG_SIZE    = '820x420'
 VIEW_SIZE   = '820x560'
@@ -33,6 +34,7 @@ class HoldRunner:
         self._jobs = queue.Queue()
         self._done = queue.Queue()
         self._busy = 0
+        self._reap_root = self._reap_id = self._reap_bind = None     # TW-158: the reap chain, cancelled with Tk
         self._thread = threading.Thread(target=self._run, name=name, daemon=True)
         self._thread.start()
 
@@ -67,7 +69,9 @@ class HoldRunner:
 
     def stop(self, widget=None):
         """ Tk thread: end the helper thread. widget (a widget of the closing window): until the thread has ended,
-        jobs still on their way are taken back in the Tk thread and dropped there, without their callback """
+        jobs still on their way are taken back in the Tk thread and dropped there, without their callback.
+        TW-158: a thread that is just ending is waited for (STOP_JOIN_S) and nothing is left behind; only a slow
+        job keeps the reap chain, and that one ends with Tk (root destroyed: cancelled, the rest taken back) """
         self._jobs.put(None)
         if widget is None:
             return
@@ -75,19 +79,57 @@ class HoldRunner:
             root = widget._root()
         except (AttributeError, tk.TclError):
             return
+        self._thread.join(STOP_JOIN_S)
         self._reap(root, REAP_TRIES)
 
-    def _reap(self, root, tries: int):
+    def _drain(self):
         while True:
             try:
                 self._done.get_nowait()         # the job's last references go here, in the Tk thread
             except queue.Empty:
                 break
+
+    def _reap(self, root, tries: int):
+        self._reap_id = None
+        self._drain()
         if tries > 0 and self._thread.is_alive():
             try:
-                root.after(POLL_MS, self._reap, root, tries - 1)
+                self._reap_id = root.after(POLL_MS, self._reap, root, tries - 1)
+                if self._reap_bind is None:
+                    self._reap_root = root
+                    self._reap_bind = root.bind('<Destroy>', self._root_gone, add='+')
             except tk.TclError:
-                pass                            # PoPT is closing: Tk goes as a whole
+                self._reap_id = None            # PoPT is closing: Tk goes as a whole
+            return
+        self._unbind()
+
+    def _root_gone(self, event=None):
+        """ TW-158: Tk ends while the chain runs - its timer would call a deleted command ('invalid command name
+        ..._reap'); cancel it and take back what is there, in the Tk thread """
+        root = self._reap_root
+        if root is None or (event is not None and event.widget is not root):
+            return
+        if self._reap_id is not None:
+            try:
+                root.after_cancel(self._reap_id)
+            except tk.TclError:
+                pass
+            self._reap_id = None
+        self._drain()
+        self._unbind()
+
+    def _unbind(self):
+        root, funcid = self._reap_root, self._reap_bind
+        self._reap_root = self._reap_bind = None
+        if root is None or funcid is None:
+            return
+        try:
+            # only this binding: Python 3.8's unbind(sequence, funcid) drops every <Destroy> binding of the root
+            script = root.bind('<Destroy>') or ''
+            root.bind('<Destroy>', '\n'.join(line for line in script.split('\n') if funcid not in line))
+            root.deletecommand(funcid)
+        except tk.TclError:
+            pass
 
     def is_alive(self) -> bool:
         return self._thread.is_alive()
