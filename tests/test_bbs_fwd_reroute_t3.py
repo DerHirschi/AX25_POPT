@@ -2,6 +2,7 @@
 the DB interface of DEV-DB (a fake here: bbs_reroute_take is the atomic INSERT on the BID). Invented calls."""
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from bbs import bbs_fwd_reroute as rr
@@ -371,6 +372,31 @@ class TestFacade(unittest.TestCase):
         page = bp._fwd_queue_page(core, newest_first=False)
         self.assertEqual(page['notes'], [{'refused_by': A}, {'rerouted_from': A}, {}])
         self.assertEqual(len(page['notes']), len(page['rows']))
+
+
+class TestPrune(unittest.TestCase):
+    def test_once_a_day_90_days(self):
+        db = mock.Mock(spec=['bbs_reroute_cleanup'])
+        db.bbs_reroute_cleanup.return_value = 3
+        bbs = SimpleNamespace(get_db=lambda: db)
+        day = 20000 * 86400.0
+        self.assertEqual(rr.prune(bbs, day + 10), 3)
+        db.bbs_reroute_cleanup.assert_called_once_with(day + 10 - 90 * 86400)
+        self.assertEqual(rr.prune(bbs, day + 5000), 0)               # same day: nothing
+        self.assertEqual(db.bbs_reroute_cleanup.call_count, 1)
+        rr.prune(bbs, day + 86400)
+        self.assertEqual(db.bbs_reroute_cleanup.call_count, 2)
+
+    def test_no_db_or_no_interface_or_error(self):
+        self.assertEqual(rr.prune(SimpleNamespace(get_db=lambda: None), 1.0), 0)
+        self.assertEqual(rr.prune(SimpleNamespace(get_db=lambda: mock.Mock(spec=[])), 1.0), 0)
+        db = mock.Mock(spec=['bbs_reroute_cleanup'])
+        db.bbs_reroute_cleanup.side_effect = RuntimeError('x')
+        self.assertEqual(rr.prune(SimpleNamespace(get_db=lambda: db), 1.0), 0)
+
+    def test_a_cron_step(self):
+        from bbs.bbs_main import BBS
+        self.assertIn('fwd_reroute_prune', [n for n, _f in BBS._main_cron_steps(mock.MagicMock())])
 
 
 class TestK1(unittest.TestCase):

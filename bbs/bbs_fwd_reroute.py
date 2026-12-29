@@ -25,6 +25,7 @@ from bbs.bbs_sysop_text import spn
 from cfg.logger_config import BBS_LOG
 
 REASON_FS_R = 'fs_r'
+KEEP_DAYS = 90                  # a mark goes after 90 days at the latest (3.8.1 'Memory')
 PN_THROTTLE_S = 3600            # one sysop PN per partner and hour, the rest counted
 FWDID_MAX = 20                  # pms_fwd_q.FWDID = <bid>-<partner> (DB>BBS-29): a longer one cannot be written
 CANDIDATES_MAX = 8              # lookups per refusal at most (each one skips the refused candidates)
@@ -234,3 +235,20 @@ def row_note(marks: dict, bid: str, partner: str, flag: str) -> dict:
     if partner == mark['from'] and str(flag or '').upper() == 'R':
         return {'refused_by': mark['from']}
     return {}
+
+
+def prune(bbs, now=None) -> int:
+    """ once a UTC day: bbs_reroute_cleanup(now - KEEP_DAYS); the number of marks removed (0: not today / no DB) """
+    now = time.time() if now is None else now
+    day = int(now // 86400)
+    if bbs.__dict__.get('_reroute_prune_day') == day:
+        return 0
+    bbs._reroute_prune_day = day
+    try:
+        get_db = getattr(bbs, 'get_db', None)
+        db = get_db() if callable(get_db) else None
+        clean = getattr(db, 'bbs_reroute_cleanup', None)
+        return int(clean(now - KEEP_DAYS * 86400) or 0) if callable(clean) else 0
+    except Exception as ex:     # noqa: BLE001 - the next day tries again
+        BBS_LOG.error(f"BBS: reroute marks prune: {ex!r}")
+        return 0

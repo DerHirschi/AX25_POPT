@@ -625,7 +625,12 @@ class BBS:
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
-                ('partner_events', self._partner_events_task))
+                ('partner_events', self._partner_events_task), ('fwd_reroute_prune', self._reroute_prune_task))
+
+    def _reroute_prune_task(self, now: float = None):
+        """ T3 (3.8.1 'Memory'): the reroute marks go after 90 days at the latest, checked once a UTC day """
+        from bbs import bbs_fwd_reroute
+        return bbs_fwd_reroute.prune(self, now)
 
     def main_cron(self):
         """ 2 Sec., called in the core tasker (the thread of the AX.25 timers - there is no BBS worker thread).
