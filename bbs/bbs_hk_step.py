@@ -92,7 +92,10 @@ def result_line(report: dict) -> str:
     return text
 
 
-NEVER_RELEASE = ('no_crc',)          # bbs_hold: a mail without CRC never goes on by itself (R37)
+# never released by time: a mail without CRC (R37); a private mail heard in the passive forward - not meant for us,
+# a release after n hours would forward someone else's PN by itself (SECURITY>BBS-129 SOLL 1). The sysop's own
+# hold rule (rule:<n>) and NOROUTE may go after n hours, as in FBB (the NOROUTE block still holds when routing)
+NEVER_RELEASE = ('no_crc', 'passive_pn')
 
 
 def holdtime(hold, cfg: dict, now: datetime, real: bool) -> int:

@@ -117,8 +117,9 @@ class TestHoldtime(unittest.TestCase):
 
     def rows(self):
         return [dict(bid='A1MD1BBS', reason='rule', rx_ts=self.T - 7 * 3600),
-                dict(bid='A2MD1BBS', reason='passive_pn', rx_ts=self.T - 3600),
-                dict(bid='A3MD1BBS', reason='no_crc', rx_ts=self.T - 99 * 3600)]
+                dict(bid='A2MD1BBS', reason='noroute', rx_ts=self.T - 3600),
+                dict(bid='A3MD1BBS', reason='no_crc', rx_ts=self.T - 99 * 3600),
+                dict(bid='A4MD1BBS', reason='passive_pn', rx_ts=self.T - 99 * 3600)]   # SECURITY>BBS-129 SOLL 1
 
     def test_off_dry_real(self):
         hold = FakeHold(self.rows())
