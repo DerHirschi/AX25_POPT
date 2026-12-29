@@ -403,6 +403,7 @@ INVENTORY = {
     'prp.ui_keys': 'Q:admin:admin',
     'qso': 'Q:operator:net',
     'qso.note': 'C:operator:local',
+    'rgui.status': 'Q:viewer:net',
     'rights.block_list_set': 'C:admin:rule',
     'rights.function_right': 'Q:admin:admin',
     'rights.level_calls': 'Q:admin:admin',
