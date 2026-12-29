@@ -485,19 +485,20 @@ class StatSetTab:
 
         # ===========================================================================================
         #
-        self._textTab.add(tab_ctext,        text=self._getTabStr('c_text'))
-        self._textTab.add(tab_byetext,      text=self._getTabStr('q_text'))
-        self._textTab.add(tab_infotext,     text=self._getTabStr('i_text'))
-        self._textTab.add(tab_loinfotext,   text=self._getTabStr('li_text'))
-        self._textTab.add(tab_akttext,      text=self._getTabStr('news_text'))
-        self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
+        # GUI-295: short tab labels (the row was up to 476 px too wide in ES/FR/PT and classic)
+        self._textTab.add(tab_ctext,        text=self._getTabStr('st_tab_c'))
+        self._textTab.add(tab_byetext,      text=self._getTabStr('st_tab_q'))
+        self._textTab.add(tab_infotext,     text=self._getTabStr('st_tab_i'))
+        self._textTab.add(tab_loinfotext,   text=self._getTabStr('st_tab_li'))
+        self._textTab.add(tab_akttext,      text=self._getTabStr('st_tab_news'))
+        self._textTab.add(tab_unknown,      text=self._getTabStr('st_tab_unknown'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, mirror_of(self).get_station_text_cfg(self._stat_call),
             self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts)
-        self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
+        self._textTab.add(self.text_variant_tab, text=self._getTabStr('st_tab_variants'))
         self._textTab.add(tab_pipe,         text='Pipe')
-        self._textTab.add(tab_colors,       text=self._getTabStr('qso_win_color'))
+        self._textTab.add(tab_colors,       text=self._getTabStr('st_tab_colors'))
         self._textTab.add(self._winstop_tab(), text='WinSTOP')
         self._pipe_tab = tab_pipe   # selected by the widget: index 5 has not been 'Pipe' since more text tabs came
 

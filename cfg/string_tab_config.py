@@ -1984,6 +1984,26 @@ _FULL_P172 = {
         'de todos modos?'),
 }
 
+# GUI-295 (fit of the tab row of GUI-2: the inner text tabs of the station settings up to 476 px too wide - ES, FR,
+# PT, classic): short tab labels; the long keys (c_text, stx_tab, ...) stay for titles and messages. Full 11 rows:
+# DE, EN, NL, FR, CS, PL, PT, IT, RU, UK, ES
+_FULL_GUI295 = {
+    'st_tab_c': ('C-Text', 'C text', 'C-tekst', 'C-texte', 'C text', 'C tekst', 'C texto', 'C testo', 'C-текст',
+                 'C-текст', 'C texto'),
+    'st_tab_q': ('Quit',) * 11,
+    'st_tab_i': ('Info',) * 11,
+    'st_tab_li': ('L-Info',) * 11,
+    'st_tab_news': ('News', 'News', 'Nieuws', 'Actu', 'Novinky', 'News', 'Notícias', 'News', 'Новости', 'Новини',
+                    'Noticias'),
+    'st_tab_unknown': ('Unbekannt', 'Unknown', 'Onbekend', 'Inconnu', 'Neznámý', 'Nieznane', 'Desconhecido',
+                       'Sconosciuto', 'Неизвестно', 'Невідомо', 'Desconocido'),
+    'st_tab_variants': ('Varianten', 'Variants', 'Varianten', 'Variantes', 'Varianty', 'Warianty', 'Variantes',
+                        'Varianti', 'Варианты', 'Варіанти', 'Variantes'),
+    'st_tab_colors': ('Farben', 'Colours', 'Kleuren', 'Couleurs', 'Barvy', 'Kolory', 'Cores', 'Colori', 'Цвета',
+                      'Кольори', 'Colores'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1996,6 +2016,7 @@ def _build() -> dict:
     table.update(_FULL_R55_TRANSFER)
     table.update(_FULL_P159)
     table.update(_FULL_P172)
+    table.update(_FULL_GUI295)
     return table
 
 
