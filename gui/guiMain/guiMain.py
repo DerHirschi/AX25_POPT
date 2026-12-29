@@ -142,7 +142,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.geometry(f"{guiCfg.get('gui_parm_main_width', 1400)}x{guiCfg.get('gui_parm_main_height', 850)}")
         # self.main_win.attributes('-topmost', 0)
         # B30 (gap audit, PRIO 136 c): the logo as the DEFAULT icon of this root - every later Toplevel, dialog and
-        # message box gets it too (before: iconphoto(False), and ~38 of 81 windows showed none)
+        # message box gets it too (before: a window-only icon, and ~38 of 81 windows showed none)
         set_window_icon(self.main_win, default=True)
         self.main_win.protocol("WM_DELETE_WINDOW", self.quit_popt)    # R68: asks first (quit_ask)
         ######################################
