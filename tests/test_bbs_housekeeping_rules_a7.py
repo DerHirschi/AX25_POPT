@@ -186,3 +186,28 @@ class TestDeletesMoreFailClosed(unittest.TestCase):
         self.assertEqual(hk.deletes_more({}, {'hk_rules': [{'match': 'to'}]}), ['hk_rules'])
         self.assertEqual(hk.deletes_more({}, None), ['bbs_hk_cfg'])
         self.assertEqual(hk.deletes_more({}, {'hk_archive': 0}), ['hk_archive'])
+
+
+class TestReturn(unittest.TestCase):
+    """ spec 5: return of a PN without a way (off by default; the caller keeps the limits) """
+    HEAD = b'R:261228/0100Z @:MD2BBS.#TST.DEU.EU\r\nR:261227/2300Z @:MD1BBS.#TST.DEU.EU\r\n'
+
+    def pn(self, **kw):
+        m = dict(typ='P', bid='A1MD1BBS', to_call='MD3XYZ', to_bbs='MD9BBS.#TST.DEU.EU', from_call='md1abc-2',
+                 subject='hi', header=self.HEAD, msg=b'\r\n'.join(b'l%d' % n for n in range(15)))
+        m.update(kw)
+        return m
+
+    def test_format(self):
+        r = hk.return_mail(self.pn(), 'MD2BBS', 'no route', '29.12.26', 10)
+        self.assertEqual((r['to_call'], r['to_bbs'], r['subject']),
+                         ('MD1ABC', 'MD1BBS.#TST.DEU.EU', 'Undelivered mail in MD2BBS'))
+        lines = r['msg'].split('\r')
+        self.assertEqual(lines[:5], ['MD2BBS 29.12.26', 'no route', '', 'SP MD3XYZ @ MD9BBS.#TST.DEU.EU < MD1ABC',
+                                     'hi'])
+        self.assertEqual(lines[5:-1], [f'l{n}' for n in range(10)])
+
+    def test_never(self):
+        for kw in (dict(typ='B'), dict(subject='Undelivered mail in MD9BBS'), dict(from_call='SYSOP'),
+                   dict(header=b''), dict(from_call='')):
+            self.assertIsNone(hk.return_mail(self.pn(**kw), 'MD2BBS', 'x', 'd'), kw)

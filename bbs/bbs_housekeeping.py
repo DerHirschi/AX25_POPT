@@ -245,3 +245,38 @@ def dry_run_over(cfg) -> bool:
         for real and needs the step-up from the network) """
     cfg = merged(cfg)
     return bool(cfg['hk_on']) and not cfg['hk_dry_run']
+
+
+RETURN_SUBJECT = 'Undelivered mail in '
+SERVICE_CALLS = ('SYSOP', 'WP', 'E', 'M', 'T', 'ALL', 'FBB', 'BBS')     # never a return to these (spec 5)
+
+
+def is_return(subject) -> bool:
+    """ a return itself (FBB form or ours): never answered with a return (spec 5, bbs_forward.md 3.8.3) """
+    return str(subject or '').strip().upper().startswith(RETURN_SUBJECT.upper())
+
+
+def return_mail(mail: dict, own_call: str, reason: str, date: str, lines: int = 10):
+    """ spec 5: the return of a PN without a way, as FBB does it (format described, no text taken over).
+        mail: typ, bid, to_call, to_bbs, from_call, subject, header, msg. -> dict(to_call, to_bbs, subject, msg)
+        or None (a bulletin, a service address, a return itself, no origin box). The caller keeps the
+        once-per-BID memory and the daily limit (hk_return_per_day). """
+    from bbs.bbs_mail_import import origin_bbs
+    if str(mail.get('typ') or '').upper() != 'P' or is_return(mail.get('subject')):
+        return None
+    sender = str(mail.get('from_call') or '').strip().upper().split('-')[0]
+    if not sender or sender in SERVICE_CALLS:
+        return None
+    header = mail.get('header') or b''
+    if isinstance(header, str):
+        header = header.encode('UTF-8', 'ignore')
+    origin = origin_bbs(header)
+    if not origin:
+        return None
+    text = mail.get('msg') or b''
+    if isinstance(text, bytes):
+        text = text.decode('UTF-8', 'replace')
+    body = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')[:max(0, int(lines))]
+    head = f"SP {mail.get('to_call', '')} @ {mail.get('to_bbs', '')} < {sender}"
+    msg = '\r'.join([f'{own_call} {date}', str(reason or ''), '', head, str(mail.get('subject') or '')] + body) + '\r'
+    return dict(to_call=sender, to_bbs=origin, subject=RETURN_SUBJECT + str(own_call).upper(), msg=msg)
