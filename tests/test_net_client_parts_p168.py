@@ -17,6 +17,7 @@ RFC 5737, calls MD<n>xxx.
 import threading
 import time
 import unittest
+from unittest import mock
 
 from core.ui_port import wire
 from core.ui_port.net import client as nc
@@ -97,7 +98,7 @@ class Core:
             return 429, {'error': 'Refused', 'msg': 'busy, too many large results open', 'retry_s': 0.2}
         if way == 'query' and body.get('name') == 'big':
             meta, part0 = self.store.offer('L1', 'big', self.big)
-            if self.meta_size:
+            if self.meta_size and 'part_bytes' not in meta:     # a core with P168 sets it itself (PARTS_MAX)
                 meta['part_bytes'] = self.part
             return 200, {'transfer': meta, 'part': {'n': 0, 'data': part0}}
         if way == 'part':
@@ -393,8 +394,11 @@ class TestRealListener(unittest.TestCase):
                 self.assertFalse(c._parts_way)
                 self.assertEqual(c._part_bytes, size)
                 self.assertEqual(c.state, 'connected')
+        from core.ui_port.net import api
         result = unittest.TestResult()
-        T().run(result)
+        # an older core: the api of this tree without the way 'parts' (with DEV-Core's P168 part it knows it)
+        with mock.patch.object(api, 'WAYS', tuple(w for w in api.WAYS if w != 'parts')):
+            T().run(result)
         self.assertEqual(result.errors + result.failures, [], result.errors + result.failures)
         self.assertEqual(result.skipped, [])
 
