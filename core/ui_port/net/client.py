@@ -72,6 +72,7 @@ PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
 STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
 RESUME_WAITS_S = (0.5, 1.0, 2.0, 3.0, 5.0)      # TB-FG-2: the waits between resume attempts ...
 RESUME_MARGIN_S = 5.0
+REFUSED_KEEP = 256                              # P176: names outside the login's list whose refusal is kept
 TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
@@ -333,6 +334,7 @@ class NetClient(UiClient):
         self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
         self.slow_names = None                  # GUI-2-124: the slow ones of them (login answer); None: unknown
         self._slow_listed = False               # slow_names came from the core's list (not only learnt, _learn_slow)
+        self._refused = {}                      # P176: name outside the login's list -> the core's refusal text
         self.command_names = None               # PRIO 137: commands the core lets this login send (login answer)
         self.state = 'closed'
         self.why = ''
@@ -456,6 +458,7 @@ class NetClient(UiClient):
             self.remote_system = answer.get('remote_system') is True
             names = answer.get('queries')
             self.query_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else None
+            self._refused = {}                  # a new login: its own lists, the core asked again
             names = answer.get('slow_queries')
             self._slow_listed = isinstance(names, list)
             self.slow_names = frozenset(n for n in names if isinstance(n, str)) if self._slow_listed else None
@@ -681,10 +684,19 @@ class NetClient(UiClient):
             done = self._marked_done(done)
         q = queries.QUERIES.get(name)
         offered = self.query_names
+        probe, refused = False, None
         if q is None and not (isinstance(offered, frozenset) and name in offered):
-            log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
-                          "NetClient: query_async '(unregistered)' refused: unknown query")
-            return 0
+            # P176 (KOORDINATION>WEB-66): a name outside the login's list - the core is asked once per login, as the
+            # sync way asks it, and its reason ('unknown query', "needs the switch 'remote system' ...") is the
+            # answer; later asks get that reason here, not sent (PRIO 137: no refusal on the line each tick)
+            with self._lock:
+                refused = self._refused.get(name) if isinstance(name, str) else None
+                full = len(self._refused) >= REFUSED_KEEP
+            if not isinstance(name, str) or not name or (refused is None and full):
+                log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
+                              "NetClient: query_async '(unregistered)' refused: unknown query")
+                return 0
+            probe = refused is None
         # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
         # round must not let it run out), never shorter than one request. PRIO 137: an area query this process does
         # not know (only in the login's list) may be slow: the long deadline - unless the core's list of slow ones
@@ -699,6 +711,9 @@ class NetClient(UiClient):
             log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', name),
                           f"NetClient: '{name}' refused: too many open queries")
             return 0
+        if refused is not None:
+            self._tickets.answer(ticket, False, refused, None)     # the core's own reason, done from poll()
+            return ticket
         body = {'name': name, 'args': dict(args or {}), 'async': True}
         if reveal:
             body['reveal'] = True
@@ -708,18 +723,23 @@ class NetClient(UiClient):
                 self._open_marks[ticket] = True     # secret until the answer says False
         gen = self._gen
         self._ensure_sender()
-        self._sendq.put(lambda: self._send_query(gen, ticket, name, body))
+        self._sendq.put(lambda: self._send_query(gen, ticket, name, body, probe))
         return ticket
 
-    def _send_query(self, gen, ticket, name, body):
+    def _send_query(self, gen, ticket, name, body, probe: bool = False):
+        """ probe: a name outside the login's list (P176) - a refusal of the core is kept as its answer """
         try:
             status, answer = self._ctl_request(gen, 'query', body)
         except Lost:
             self._tickets.answer(ticket, False, NO_CONNECTION, None)
             return
         if status != 200:
-            self._tickets.answer(ticket, False, _error_text(answer.get('error') or 'QueryRefused',
-                                                           answer.get('msg')), None)
+            text = _error_text(answer.get('error') or 'QueryRefused', answer.get('msg'))
+            if probe and status in (403, 404):
+                with self._lock:
+                    if gen == self._gen and len(self._refused) < REFUSED_KEEP:
+                        self._refused[name] = text
+            self._tickets.answer(ticket, False, text, None)
             return
         if 'transfer' in answer:      # the parts in their own thread: the sender goes on with other requests
             threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer), daemon=True,
@@ -1191,6 +1211,7 @@ class NetClient(UiClient):
             names = answer.get('queries')
             if isinstance(names, list):
                 self.query_names = frozenset(n for n in names if isinstance(n, str))
+                self._refused = {}
             names = answer.get('slow_queries')
             if isinstance(names, list):         # an older core sends none: what was learnt stays
                 self.slow_names = frozenset(n for n in names if isinstance(n, str))

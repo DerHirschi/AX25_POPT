@@ -155,7 +155,11 @@ class TestNetClientOfferedNames(unittest.TestCase):
         c = self.client()
         name = 'zzp137.area_query'
         self.assertNotIn(name, queries.QUERIES)
-        self.assertEqual(c.query_async(name, {}, lambda *a: None), 0)
+        c._refused[name] = 'QueryRefused: unknown query'           # P176: the core refused it once already
+        got = []
+        self.assertGreater(c.query_async(name, {}, lambda *a: got.append(a)), 0)
+        c.poll()
+        self.assertEqual(got, [(False, 'QueryRefused: unknown query', None)])     # its reason, not sent
         c.query_names = frozenset({name})
         self.assertGreater(c.query_async(name, {}, lambda *a: None), 0)
 
