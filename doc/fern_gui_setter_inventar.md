@@ -50,6 +50,9 @@ Laufzustand, Neuladen der gespeicherten Konfig, eigene Daten (Mails, Dateien). F
 | `bbs.statistic_reset` | forward statistics counters |
 | `bbs.suggestion_state` | the state of a BBS net hint |
 | `bbs.timeout_reset` | the forward timeout of a partner (running state) |
+| `bbs.wp_ask_cancel` | ends the WP ask run of a stored partner (its own state file) |
+| `bbs.wp_ask_restart` | starts the WP ask run of a stored partner again (its own state file, fixed limits) |
+| `bbs.wp_ask_start` | a WP ask run at a stored partner: request PNs in fixed limits (its own state file) |
 | `beacon.reinit` | beacon tasks built again from the stored config |
 | `boxmail.delete` | the local copy of one box mail |
 | `cfg.save` | writes the config in memory to the file - every change came through its own rule |
