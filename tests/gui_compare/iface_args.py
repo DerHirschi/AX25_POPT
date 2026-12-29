@@ -84,6 +84,7 @@ QUERY_ARGS = {
     'bbs.template_save': SKIP("required argument 'row' without a test value"),
     'bbs.themes_parse': {'text': 'SAT AMSAT\nREST\n'},     # GUI-2>TESTWACHE-5
     'bbs.themes_preview': {'themes': {}},     # GUI-2>TESTWACHE-5
+    'bbs.wp_ask_state': {},                 # PRIO 153 T4: counters per partner, no calls
     'beacon.file_preview': {'name': 'md2nod'},
     'beacon.files': {},
     'boxmail.boxes': {},
