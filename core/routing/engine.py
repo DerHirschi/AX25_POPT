@@ -142,6 +142,31 @@ def _incoming_alive(cir, key) -> bool:
             and (cir.my_id, cir.created) == key and cir.session is None)
 
 
+def _event_name(kind: str, arg) -> str:
+    """ PRP-120 (live 2.127.97: the part 'events' up to 2.5 s): an L4 event for the slow round log """
+    if kind == 'call':
+        method = arg[0] if isinstance(arg, tuple) else arg
+        return f'call:{method}'
+    return kind
+
+
+def _event_session(session, kind: str, arg):
+    """ the session an L4 event went to (cir_data: the circuit's, None when it was gone) """
+    if kind == 'cir_data':
+        return getattr(arg[0], 'session', None)
+    return session
+
+
+def _cli_cmd(session) -> str:
+    """ name of the last CLI command of an L4 session ('' without a CLI or before the first command) """
+    name = getattr(getattr(session, 'cli', None), 'last_cmd', '')
+    return name if isinstance(name, str) else ''
+
+
+def _cmd_text(name: str) -> str:
+    return f' (command {name})' if name else ''
+
+
 class RoutingEngine:
     def __init__(self, popt_handler):
         self.popt = popt_handler
@@ -919,6 +944,7 @@ class RoutingEngine:
         start = clock()
         deadline = start + CORE_BUDGET_S
         parts = {}
+        self._slow_event = (0.0, '', '', '')     # PRP-120: the slowest L4 event of this round (dispatch_sessions)
         dispatch = getattr(self, 'dispatch_sessions', None)     # test doubles of the engine have none
         if dispatch is not None:
             dispatch(deadline=deadline)     # L4 events of the worker first (sessions and services)
@@ -939,15 +965,19 @@ class RoutingEngine:
             parts['sessions'] = total - sum(parts.values())
             text = ', '.join(f'{k} {v:.2f}' for k, v in parts.items())
             what = f'; slowest session {slowest[1]} {slowest[2]} {slowest[0]:.2f} s' if slowest[1] else ''
+            what += _cmd_text(slowest[3]) if slowest[1] else ''
+            event = self._slow_event
+            if event[1]:
+                what += f'; slowest event {event[1]} {event[2]} {event[0]:.2f} s{_cmd_text(event[3])}'
             log_throttled(logger, logging.WARNING, ('routing_core_slow',),
                           f'Routing: core task {total:.2f} s ({text}){what}')
 
     def _sessions_cron(self, deadline: float) -> tuple:
         """ cron (and CLI cron) of the L4 sessions, round robin from where the last round stopped, until
-        deadline. (seconds, uid, part) of the slowest one. """
+        deadline. (seconds, uid, part, last CLI command) of the slowest one. """
         cm = getattr(self.popt, 'connection_manager', None)
         sessions = list(getattr(cm, 'l4_sessions', {}).values())
-        slowest = (0.0, '', '')
+        slowest = (0.0, '', '', '')
         if not sessions:
             return slowest
         first = getattr(self, '_cron_next', 0) % len(sessions)
@@ -974,7 +1004,7 @@ class RoutingEngine:
                     logger.exception(f'Routing: L4 session CLI cron error: {ex}')
             took = time.monotonic() - mark
             if took > slowest[0]:
-                slowest = (took, str(getattr(session, 'uid', '?')), part)
+                slowest = (took, str(getattr(session, 'uid', '?')), part, _cli_cmd(session))
         self._cron_next = first + done
         return slowest
 
@@ -1654,6 +1684,7 @@ class RoutingEngine:
                         return count
                     session, kind, arg = self._sess_events.popleft()
                 count += 1
+                mark = time.monotonic()
                 try:
                     if kind == 'incoming':
                         self._new_incoming_session(*arg)
@@ -1681,6 +1712,11 @@ class RoutingEngine:
                 except Exception as ex:
                     what = 'disconnect' if kind == 'end' else kind
                     logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)
+                took = time.monotonic() - mark
+                if took > getattr(self, '_slow_event', (0.0,))[0]:
+                    target = _event_session(session, kind, arg)
+                    self._slow_event = (took, _event_name(kind, arg), str(getattr(target, 'uid', '') or '-'),
+                                        _cli_cmd(target))
 
     def _peer_port(self, call: str):
         """Port of the link the best route to `call` leaves on; None when the engine knows no such link.

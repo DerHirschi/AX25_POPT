@@ -392,6 +392,7 @@ class DefaultCLI(object):
         self._quiet_unknown     = False     # NODE: line that cancelled a connect setup - unknown word: no text
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
+        self.last_cmd           = ''        # name of the last command run (routing core task log, PRP-120)
         self._last_line         = b''
         self.new_last_line      = b''   # TODO ???????????????????????
         self._parameter         = []
@@ -1484,6 +1485,7 @@ class DefaultCLI(object):
 
             cmd = treffer[0]
             self._log_cmd(cmd, cmd_log.RES_OK)
+            self.last_cmd = cmd
 
             # == Ist ausführbar?
             if not callable(self._command_set[cmd][1]):
