@@ -82,6 +82,7 @@ def result_line(report: dict) -> str:
     text = (f"BBS housekeeping {mode}: {report.get('expired', 0)} expired, {report.get('final', 0)} final, "
             f"{report.get('archived', 0)} archived, {report.get('purged', 0)} deleted, "
             f"{report.get('seen', 0)} clocks started, {report.get('released', 0)} released, "
+            f"{report.get('returned', 0)} returned, "
             f"{report.get('portions', 0)} portions")
     if report.get('kept_no_archive'):
         text += f", {report['kept_no_archive']} kept (no archive)"
@@ -125,8 +126,9 @@ def _wait_fwd(fwd_busy, should_stop, sleep) -> bool:
 
 
 def night(db, cfg, data_path: str, own_call: str, now: datetime = None, should_stop=None, pace=None,
-          fwd_busy=lambda: False, notify=None, sleep=time.sleep, hold=None) -> dict:
-    """ one night step -> report (bbs_hk_run.run's, plus skipped). notify(topic, text): the sysop PN. """
+          fwd_busy=lambda: False, notify=None, sleep=time.sleep, hold=None, noroute=None) -> dict:
+    """ one night step -> report (bbs_hk_run.run's, plus skipped). notify(topic, text): the sysop PN.
+        noroute(row) -> bool: the return of a PN without a way (spec 5, only with hk_noroute_return_days) """
     cfg = hk.merged(cfg)
     now = now or datetime.now()
     if not cfg['hk_on']:
@@ -135,7 +137,8 @@ def night(db, cfg, data_path: str, own_call: str, now: datetime = None, should_s
         return dict(skipped=True, dry_run=bool(cfg['hk_dry_run']))
     folder = bbs_dir(data_path)
     archive_dir = os.path.join(folder, 'archive') if folder else ''
-    report = bbs_hk_run.run(db, cfg, now, is_local_of(own_call), archive_dir, should_stop, pace)
+    report = bbs_hk_run.run(db, cfg, now, is_local_of(own_call), archive_dir, should_stop, pace,
+                            noroute if cfg['hk_noroute_return_days'] else None)
     try:
         report['released'] = holdtime(hold, cfg, now, not cfg['hk_dry_run'])
     except Exception as ex:                     # the DB rolled back; the run itself counts

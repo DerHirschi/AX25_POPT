@@ -60,6 +60,7 @@ class BBSHousekeepingSettings(SettingsTab):
         hold = ttk.LabelFrame(page, text=self._get('bbs_grp_hk_hold'), padding=(10, 4))
         hold.grid(row=1, column=1, sticky='nsew', pady=(8, 0))
         self._number(hold, 'hk_hold_hours', form, 0)
+        self._number(hold, 'hk_noroute_return_days', form, 1)          # spec 5, off from the factory
         rules = ttk.LabelFrame(page, text=self._get('bbs_grp_hk_rules'), padding=(10, 4))
         rules.grid(row=2, column=1, sticky='nsew', pady=(8, 0))
         self._rules = tk.Text(rules, width=RULE_COLS, height=RULE_ROWS, wrap='none', undo=True)

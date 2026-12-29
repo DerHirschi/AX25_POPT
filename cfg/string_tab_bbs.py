@@ -1598,8 +1598,8 @@ _DE_EN = {
         'Months kept',
     ),
     'bbs_grp_hk_hold': (
-        'Gehaltene Mails',
-        'Held mails',
+        'Gehaltene und unzustellbare Mails',
+        'Held and undeliverable mails',
     ),
     'bbs_lbl_hk_hold_hours': (
         'Freigeben nach Stunden (0 = nie)',
@@ -1670,6 +1670,14 @@ _DE_EN = {
     'bbs_hk_time_hint': (
         'Läuft im Nachtjob; die Uhrzeit steht unter',
         'Runs in the nightly job; its time is under',
+    ),
+    'bbs_lbl_hk_noroute_return_days': (
+        'PN ohne Weg zurück nach Tagen (0 = nie)',
+        'Return PN without route after days (0 = never)',
+    ),
+    'bbs_tip_hk_noroute_return_days': (
+        'Eine PN, für die es so lange keinen Weg gibt, geht an ihren Absender zurück, wie bei FBB: einmal je BID, höchstens 20 am Tag. Ab Werk aus.',
+        'A PN with no route for this long goes back to its sender, as FBB does: once per BID, at most 20 a day. Off from the factory.',
     ),
 }
 
@@ -8049,15 +8057,15 @@ _TR_BBS = {
         'Meses guardados',
     ),
     'bbs_grp_hk_hold': (
-        'Vastgehouden mails',
-        'Mails retenus',
-        'Zadržené zprávy',
-        'Wstrzymane wiadomości',
-        'Mails retidos',
-        'Mail trattenute',
-        'Задержанные письма',
-        'Затримані листи',
-        'Correos retenidos',
+        'Vastgehouden en onbestelbare mails',
+        'Mails retenus et non distribuables',
+        'Zadržené a nedoručitelné zprávy',
+        'Wstrzymane i niedoręczalne wiadomości',
+        'Mails retidos e não entregáveis',
+        'Mail trattenute e non recapitabili',
+        'Задержанные и недоставляемые письма',
+        'Затримані й недоставні листи',
+        'Correos retenidos y no entregables',
     ),
     'bbs_lbl_hk_hold_hours': (
         'Vrijgeven na uren (0 = nooit)',
@@ -8246,6 +8254,28 @@ _TR_BBS = {
         'Работает в ночном задании; время задаётся в',
         'Працює в нічному завданні; час задається в',
         'Corre en la tarea nocturna; la hora está en',
+    ),
+    'bbs_lbl_hk_noroute_return_days': (
+        'PN zonder route terug na dagen (0 = nooit)',
+        'Retour PN sans route après jours (0 = jamais)',
+        'Vrátit PN bez cesty po dnech (0 = nikdy)',
+        'Zwróć PN bez trasy po dniach (0 = nigdy)',
+        'Devolver PN sem rota após dias (0 = nunca)',
+        'Restituisci PN senza percorso dopo giorni (0 = mai)',
+        'Вернуть PN без маршрута через дней (0 = никогда)',
+        'Повернути PN без маршруту через днів (0 = ніколи)',
+        'Devolver PN sin ruta tras días (0 = nunca)',
+    ),
+    'bbs_tip_hk_noroute_return_days': (
+        'Een PN zonder route voor zo lang gaat terug naar de afzender, zoals bij FBB: eenmaal per BID, hoogstens 20 per dag. Standaard uit.',
+        'Une PN sans route depuis ce délai retourne à son expéditeur, comme FBB : une fois par BID, 20 par jour au plus. Désactivé par défaut.',
+        'PN bez cesty po tuto dobu se vrátí odesílateli jako u FBB: jednou na BID, nejvýš 20 denně. Výchozí vypnuto.',
+        'PN bez trasy przez ten czas wraca do nadawcy, jak w FBB: raz na BID, najwyżej 20 dziennie. Domyślnie wyłączone.',
+        'Uma PN sem rota durante este tempo volta ao remetente, como no FBB: uma vez por BID, no máximo 20 por dia. Desligado de origem.',
+        'Una PN senza percorso per questo tempo torna al mittente, come in FBB: una volta per BID, al massimo 20 al giorno. Spento di fabbrica.',
+        'PN без маршрута столько времени возвращается отправителю, как в FBB: раз на BID, не более 20 в день. По умолчанию выкл.',
+        'PN без маршруту стільки часу повертається відправнику, як у FBB: раз на BID, не більше 20 на день. Типово вимк.',
+        'Una PN sin ruta durante este tiempo vuelve a su remitente, como en FBB: una vez por BID, como máximo 20 al día. Apagado de fábrica.',
     ),
 }
 

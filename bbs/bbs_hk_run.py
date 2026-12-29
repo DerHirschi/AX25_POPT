@@ -14,7 +14,7 @@ from datetime import datetime
 from bbs import bbs_hk_archive, bbs_housekeeping as hk
 
 ARCHIVE_READ = 50                   # bbs_hk_archive_rows reads at most 50 MSGIDs a call (DB>BBS-32)
-STAGES = ('seen', 'expired', 'final', 'archived', 'purged', 'kept_no_archive')
+STAGES = ('seen', 'expired', 'final', 'archived', 'purged', 'kept_no_archive', 'returned')
 
 
 DB_NEEDS = ('bbs_hk_candidates', 'bbs_hk_seen', 'bbs_hk_expire', 'bbs_hk_archive_rows', 'bbs_hk_purge')   # DB>BBS-31/32
@@ -43,9 +43,10 @@ def _clock(row: dict):
 
 
 def run(db, cfg, now: datetime = None, is_local=lambda row: False, archive_dir: str = '', should_stop=None,
-        pace=None) -> dict:
-    """ one night. db: the DB object with the bbs_hk_* methods; is_local(row) -> the PN went to a user of this box.
-        -> report dict(dry_run, portions, done, stopped, error, <stage>: n) """
+        pace=None, noroute=None) -> dict:
+    """ one night. db: the DB object with the bbs_hk_* methods; is_local(row) -> the PN went to a user of this box;
+        noroute(row) -> True when the return of a PN without a way went out (spec 5; it keeps the once-per-BID
+        memory and the day limit). -> report dict(dry_run, portions, done, stopped, error, <stage>: n) """
     cfg = hk.merged(cfg)
     now = now or datetime.now()
     report = dict(dry_run=bool(cfg['hk_dry_run']), portions=0, done=False, stopped=False, error='',
@@ -62,7 +63,7 @@ def run(db, cfg, now: datetime = None, is_local=lambda row: False, archive_dir: 
         rows = db.bbs_hk_candidates(after_msgid=after, limit=cfg['hk_portion']) or []
         report['portions'] += 1
         try:
-            _portion(db, cfg, now, rows, is_local, archive_dir, real, report)
+            _portion(db, cfg, now, rows, is_local, archive_dir, real, report, noroute)
         except Exception as ex:                      # the DB rolled back; the rest waits for the next night
             report['error'] = type(ex).__name__
             break
@@ -75,8 +76,8 @@ def run(db, cfg, now: datetime = None, is_local=lambda row: False, archive_dir: 
     return report
 
 
-def _portion(db, cfg, now, rows, is_local, archive_dir, real, report):
-    seen, expire, final = [], [], []
+def _portion(db, cfg, now, rows, is_local, archive_dir, real, report, noroute=None):
+    seen, expire, final, back = [], [], [], []
     for row in rows:
         flag = row.get('flag')
         if flag in ('X', 'DL'):
@@ -86,13 +87,21 @@ def _portion(db, cfg, now, rows, is_local, archive_dir, real, report):
                     seen.append(row['msgid'])
             elif hk.final_due(flag, since, cfg, now):
                 final.append(row['msgid'])
-        elif hk.expired(mail_of(row, is_local), cfg, now):
-            expire.append(row['msgid'])
+        else:
+            mail = mail_of(row, is_local)
+            if hk.expired(mail, cfg, now):
+                expire.append(row['msgid'])
+            elif noroute is not None and hk.noroute_due(mail, cfg, now):
+                back.append(row)
     report['seen'] += len(seen)
     report['expired'] += len(expire)
     report['final'] += len(final)
     if not real:
+        report['returned'] += len(back)            # the dry run: how many would go back (no memory checked)
         return
+    for row in back:
+        if noroute(row):
+            report['returned'] += 1
     if seen:
         db.bbs_hk_seen(seen, now)
     if expire:

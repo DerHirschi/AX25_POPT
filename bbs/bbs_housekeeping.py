@@ -193,6 +193,20 @@ def final_due(flag: str, since, cfg: dict, now: datetime) -> bool:
     return str(flag) in GONE_FLAGS and bool(days) and when is not None and when + timedelta(days=days) <= now
 
 
+def noroute_due(mail: dict, cfg: dict, now: datetime) -> bool:
+    """ spec 5: a PN that has stood with no forward way for hk_noroute_return_days (0 = off): a PN not for a local
+        user, never queued (no queue row), not held/draft/gone/marked, older than n days; never a return itself """
+    days = cfg.get('hk_noroute_return_days') or 0
+    if not days or str(mail.get('typ') or '').upper() != 'P' or mail.get('local'):
+        return False
+    if mail.get('fwd_done') or mail.get('open_q') or mail.get('marked') or is_return(mail.get('subject')):
+        return False
+    if str(mail.get('flag') or '') in NEVER_FLAGS + GONE_FLAGS:
+        return False
+    when = _when(mail.get('rx_time'))
+    return when is not None and when + timedelta(days=days) <= now
+
+
 DAY_KEYS = ('hk_pn_read_days', 'hk_pn_unread_days', 'hk_pn_fwd_days', 'hk_bl_days', 'hk_trash_days')
 
 

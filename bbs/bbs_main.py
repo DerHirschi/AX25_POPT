@@ -1564,6 +1564,46 @@ class BBS:
         from bbs import bbs_hk_run
         return bbs_hk_run.possible(self._db)
 
+    def _hk_return(self, row: dict) -> bool:
+        """ A7 spec 5: the return of a PN that has stood with no way for n days, as a PN of this box to its sender
+            at the box of the lowest R: line - once per BID, at most hk_return_per_day a UTC day; only when there
+            is still no way (a partner may have come meanwhile). -> True when it went out """
+        from bbs import bbs_hk_return, bbs_hk_step, bbs_housekeeping as hk
+        from cfg.constant import CFG_data_path
+        cfg = hk.merged(self._pms_cfg.get('bbs_hk_cfg', {}))
+        bid = str(row.get('bid') or '')
+        folder = bbs_hk_step.bbs_dir(CFG_data_path)
+        if not folder:
+            return False
+        returns = bbs_hk_return.Returns(folder)
+        if not returns.may(bid, cfg['hk_return_per_day']):
+            return False
+        mail = self.get_trash_msg_fm_BID(row.get('msgid'), tag='IN') or {}
+        if str(mail.get('bid') or '') != bid:
+            return False
+        probe = dict(mid=row.get('msgid'), receiver=mail.get('to_call', ''), recipient_bbs=mail.get('to_bbs', ''),
+                     recipient_bbs_call=str(mail.get('to_bbs', '')).split('.')[0], sender=mail.get('from_call', ''),
+                     sender_bbs=mail.get('from_bbs', ''), message_type='P', bid_mid=bid)
+        if self._get_fwd_bbs_pn(msg=probe, trace=[]):
+            return False                        # a way exists now: the next forward run takes it, no return
+        own = str(self._pms_cfg.get('user', ''))
+        reason = spn('bbs_hk_return_noroute', mail.get('to_bbs', ''), cfg['hk_noroute_return_days'])
+        back = hk.return_mail(dict(mail, typ=mail.get('typ'), bid=bid), own, reason,
+                              time.strftime('%d.%m.%y %H:%M', time.gmtime()), cfg['hk_return_lines'])
+        if back is None:
+            return False
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type='P', sender=own, sender_bbs=str(self._own_bbs_address),
+                            receiver=back['to_call'], recipient_bbs=back['to_bbs'], subject=back['subject'],
+                            msg=back['msg'].encode('UTF-8', 'ignore'), flag='S+'))
+        mid = self.new_own_msg(out_msg, 'auto', 'UTF-8')
+        if not mid:
+            return False
+        self.add_local_msg_to_fwd_by_id(mid=mid)
+        returns.note(bid)
+        BBS_LOG.info(self._logTag + f"BBS housekeeping: {bid} returned to {back['to_call']}@{back['to_bbs']} (no way)")
+        return True
+
     def housekeeping_restore(self, msgids, by_call: str = '') -> list:
         """ A7: expired mails ('X') back to their flag before (DB pms_in_hk) -> the MSGIDs restored """
         restore = getattr(self._db, 'bbs_hk_restore', None)
@@ -1583,7 +1623,7 @@ class BBS:
         report = bbs_hk_step.night(self._db, self._pms_cfg.get('bbs_hk_cfg', {}), CFG_data_path,
                                    str(self._pms_cfg.get('user', '')), now, should_stop, pace,
                                    fwd_busy=lambda: bool(self._fwd_connections), notify=self.send_sysop_msg,
-                                   hold=self.get_hold())
+                                   hold=self.get_hold(), noroute=self._hk_return)
         if not report.get('off'):
             BBS_LOG.info(self._logTag + bbs_hk_step.result_line(report))
         return report

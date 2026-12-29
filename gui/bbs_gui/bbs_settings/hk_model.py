@@ -3,7 +3,7 @@ BBS settings, part "Housekeeping" (audit A7, doc/protokolle/bbs_housekeeping.md 
 attach_model.
 
 The settings of bbs_hk_cfg the sysop sets: the main switch, the dry run, the lifetimes, LT: of the sender, the
-archive, HOLDTIME and the special lifetimes (rules, one per line "<to|from|at|subject> <value> <days>").
+archive, HOLDTIME, the return of a PN without a way and the special lifetimes (rules, one per line "<to|from|at|subject> <value> <days>").
 form_from_cfg(pms_cfg) -> form (str/bool); collect(pms_cfg, form) -> (new_cfg, errors). The rules are
 bbs_housekeeping.check_cfg - the same check as bbs.cfg_apply (bbs_cfg_check.check_all); a wrong value is reported,
 never dropped or cut to its range. Keys the part does not show (portions, return) keep their stored value.
@@ -16,7 +16,7 @@ AREA = 'bbs_hk_cfg'
 BOOL_FIELDS = ('hk_on', 'hk_dry_run', 'hk_lifetime', 'hk_archive')
 DAY_FIELDS = ('hk_pn_read_days', 'hk_pn_unread_days', 'hk_pn_fwd_days', 'hk_bl_days', 'hk_trash_days')
 LT_FIELDS = ('hk_lifetime_max', 'hk_lifetime_min_pn')
-NUM_FIELDS = DAY_FIELDS + LT_FIELDS + ('hk_archive_keep', 'hk_hold_hours')
+NUM_FIELDS = DAY_FIELDS + LT_FIELDS + ('hk_archive_keep', 'hk_hold_hours', 'hk_noroute_return_days')
 RULES = 'hk_rules'
 FIELDS = BOOL_FIELDS + NUM_FIELDS + (RULES,)
 

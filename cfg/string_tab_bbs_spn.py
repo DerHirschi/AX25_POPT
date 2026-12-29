@@ -414,6 +414,18 @@ SPN = {
         'Guardado, pero no puesto en cola (en los borradores): MID {0}\r'),
 
     # ------------------------------------------------------------------ no route / not queued
+    'bbs_hk_return_noroute': (       # A7 spec 5: the reason line of a return; {0} the target box, {1} days
+        'Für {0} gibt es seit {1} Tagen keinen Weg; die Mail konnte nicht zugestellt werden.',
+        'There has been no route to {0} for {1} days; the mail could not be delivered.',
+        'Er is al {1} dagen geen route naar {0}; de mail kon niet worden bezorgd.',
+        "Aucune route vers {0} depuis {1} jours ; le mail n'a pas pu être remis.",
+        'K {0} není cesta už {1} dní; zprávu nebylo možné doručit.',
+        'Od {1} dni brak trasy do {0}; wiadomości nie można było doręczyć.',
+        'Não há rota para {0} há {1} dias; o mail não pôde ser entregue.',
+        'Da {1} giorni non c’è un percorso per {0}; la mail non è stata consegnata.',
+        'Уже {1} дн. нет маршрута к {0}; письмо не удалось доставить.',
+        'Уже {1} дн. немає маршруту до {0}; лист не вдалося доставити.',
+        'No hay ruta a {0} desde hace {1} días; el correo no pudo entregarse.'),
     'bbs_spn_no_route_short': (
         'Mail {0}: keine BBS für den Forward - {1}', 'Msg: {0}: No BBS to FWD - {1}',
         'Bericht {0}: geen BBS voor de forward - {1}', 'Message {0} : aucune BBS pour le forward - {1}',
