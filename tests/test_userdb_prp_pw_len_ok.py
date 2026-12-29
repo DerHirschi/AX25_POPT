@@ -19,7 +19,7 @@ from UserDB.rights_manager import PRPRightsManager, PRP_PW_GOOD_LEN, PRP_PW_LEN_
 
 LONG = 'Lang-genug-PRP-71'          # 17
 TEN = 'Zehn-Zei10'                  # exactly 10
-SHORT = 'Kurz-PRP9'                 # 9 (the rules allow 8)
+SHORT = 'Kurz-PRP9'                 # 9 (allowed before C6; since R82 the minimum is 10)
 H = lambda pw: hashlib.sha256(pw.encode('utf-8')).hexdigest()     # noqa: E731
 
 
@@ -53,14 +53,26 @@ class PwLenOk(unittest.TestCase):
         self.assertEqual(PRP_PW_GOOD_LEN, 10)
         udb, rm = self.start()
         self.assertIsNone(rm.prp_pw_len_ok('MD1ABC'))                    # no PRP password: unknown
-        for pw, ok in ((LONG, True), (SHORT, False), (TEN, True)):
+        for pw in (LONG, TEN):
             self.assertEqual(rm.set_prp_password('MD1ABC', pw), '')
-            self.assertIs(rm.prp_pw_len_ok('MD1ABC'), ok, pw)
-            self.assertIs(rm.prp_pw_len_ok('MD1ABC-7'), ok, 'an SSID asks its base call')
+            self.assertIs(rm.prp_pw_len_ok('MD1ABC'), True, pw)
+            self.assertIs(rm.prp_pw_len_ok('MD1ABC-7'), True, 'an SSID asks its base call')
+        # C6 (R82): a short one is refused and leaves the mark as it was
+        self.assertIn('10', rm.set_prp_password('MD1ABC', SHORT))
+        self.assertIs(rm.prp_pw_len_ok('MD1ABC'), True)
+        with self._old_rules():
+            self.assertEqual(rm.set_prp_password('MD1ABC', SHORT), '')
+        self.assertIs(rm.prp_pw_len_ok('MD1ABC'), False)
+
+    @staticmethod
+    def _old_rules():
+        """ a password set under the rules before C6 (8 characters allowed) """
+        return mock.patch('prp.prp_password.check_prp_password', return_value='')
 
     def test_saved_as_bool_only_and_kept_over_restarts(self):
         udb, rm = self.start()
-        rm.set_prp_password('MD1ABC', SHORT)
+        with self._old_rules():
+            rm.set_prp_password('MD1ABC', SHORT)
         udb.save_data()
         raw = self.disk()['MD1ABC']
         self.assertIs(raw[PRP_PW_LEN_FIELD], False)
