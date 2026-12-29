@@ -2,11 +2,12 @@
 Password lines out of the QSO (SECURITY>KOORDINATION-753 MUSS, KOORDINATION>CORE-200).
 
 A CLI dialog that asks the other station for a password (MAILPW of the BBS, TELPW of the UserDB) arms its
-connection before it sends the question: the next RX line - the bytes up to and including the first CR or LF,
-also over several frames - is replaced by MASK before it reaches anything that shows or keeps the QSO: the
-channel buffer of the GUI (rx_tx_buf_guiData), and through it the QSO ring of the facade (core/ui_port/streams,
-remote GUI), the core's QSO store and the channel log; also the box mail and converse taps. The CLI itself gets
-the real bytes (it reads them on its own way). What follows the line in the same frame is shown as it is.
+connection before it sends the question: the next RX line - from its first byte other than CR, LF, NUL up to
+its line end, also over several frames, and further lines of the same frame - is replaced by MASK before it
+reaches anything that shows or keeps the QSO: the channel buffer of the GUI (rx_tx_buf_guiData), and through it
+the QSO ring of the facade (core/ui_port/streams, remote GUI), the core's QSO store and the channel log; also
+the box mail and converse taps, and the monitor of a Telnet port (peek). The CLI itself gets the real bytes
+(it reads them on its own way). Line ends stay as they are.
 
     from core import qso_secret
     qso_secret.arm(conn)                 # the next RX line is a password (at most ARM_S, then off by itself)
@@ -24,7 +25,7 @@ from cfg.logger_config import logger
 MASK = b'***'
 ARM_S = 120.0           # as long as a CLI waits for the answer (MAILPW_WAIT_S, TELPW)
 _ATTR = '_qso_secret_until'
-_EOL = (13, 10)
+_BLANK = (13, 10, 0)
 
 
 def arm(conn, seconds: float = ARM_S, clock=time.monotonic) -> bool:
@@ -52,21 +53,39 @@ def armed(conn, clock=time.monotonic) -> bool:
     return isinstance(until, float) and clock() <= until
 
 
-def mask(conn, data, clock=time.monotonic):
-    """ data (RX bytes) as the QSO shows them: while conn is armed, the bytes up to and including the first line
-    end become MASK (+ that line end) and the connection is no longer armed; no line end in data: all of it is
-    MASK and it stays armed for the rest of the line. Anything else: data unchanged """
+def peek(conn, data, clock=time.monotonic):
+    """ data as mask() would show it, without using up the mark (the monitor of a Telnet port, which sees the
+    frame before the connection does - SECURITY>CORE-152 question) """
+    return mask(conn, data, clock=clock, keep=True)
+
+
+def mask(conn, data, clock=time.monotonic, keep: bool = False):
+    """ data (RX bytes) as the QSO shows them. While conn is armed: line ends and NUL before the first byte of
+    the line pass and keep it armed (the rest of the command's CRLF, a client sending CR and LF apart); from the
+    first other byte on, every line of the frame is MASK with its line end kept (type-ahead of the repetition,
+    SECURITY>CORE-152 KANN); the frame ends inside a line - armed for its rest, else no longer armed.
+    Not armed, expired, not bytes: data unchanged """
     if not isinstance(data, (bytes, bytearray)) or not data:
         return data
     until = getattr(conn, _ATTR, None)
     if until is None:
         return data
     if not isinstance(until, float) or clock() > until:
-        disarm(conn)
+        if not keep:
+            disarm(conn)
         return data
-    end = next((i for i, b in enumerate(data) if b in _EOL), None)
-    if end is None:
-        return MASK
-    disarm(conn)
-    rest = bytes(data[end:])
-    return MASK + rest
+    start = next((i for i, b in enumerate(data) if b not in _BLANK), None)
+    if start is None:
+        return data                         # only line ends: the password is still to come
+    out = bytearray(data[:start])
+    line = False
+    for b in bytes(data[start:]):
+        if b in _BLANK:
+            out.append(b)
+            line = False
+        elif not line:
+            out += MASK
+            line = True
+    if not line and not keep:
+        disarm(conn)
+    return bytes(out)

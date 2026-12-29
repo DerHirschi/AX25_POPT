@@ -25,6 +25,7 @@ from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
 from ax25.ax25_ports.telnet.own_calls import own_call
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
+from core import qso_secret
 from cfg.constant import CLI_TYP_NODE
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, LOG_BOOK
@@ -550,8 +551,29 @@ class TelnetPort(AX25Port):
         return False
 
     def _update_monitor(self, ax25frame, tx: bool = True):
-        if self.telnet_cfg.get('show_monitor', False):
-            super()._update_monitor(ax25frame, tx)
+        if not self.telnet_cfg.get('show_monitor', False):
+            return
+        conf = self._monitor_conf(ax25frame, tx)
+        if not tx:
+            self._mask_secret_line(conf)
+        self._popt_handler.update_monitor(ax25frame_conf=conf)
+
+    def _mask_secret_line(self, conf: dict):
+        """ SECURITY>CORE-152: the monitor sees an RX frame before its connection; a password line the CLI asked
+        for (core/qso_secret) is '***' here too - payload and the raw frame, the mark stays for the QSO """
+        payload = conf.get('payload')
+        if not payload:
+            return
+        call = conf.get('from_call_str', '')
+        for conn in list(self.connections.values()):
+            if getattr(conn, 'to_call_str', '') != call or not qso_secret.armed(conn):
+                continue
+            shown = qso_secret.peek(conn, payload)
+            raw = conf.get('ax25_raw', b'')
+            if raw.endswith(payload):
+                conf['ax25_raw'] = raw[:len(raw) - len(payload)] + shown
+            conf['payload'], conf['payload_len'] = shown, len(shown)
+            return
 
     def _mh_input(self, ax25frame_conf, tx: bool):
         return      # decision 7: telnet users never appear in the MH list (see access log)

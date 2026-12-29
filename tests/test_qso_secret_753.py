@@ -40,11 +40,29 @@ class Mask(unittest.TestCase):
         self.assertEqual(self.mask(b'dir\r'), b'dir\r')       # the next line is no password
         self.assertFalse(qso_secret.armed(self.conn, clock=self.clock))
 
-    def test_over_several_frames_and_the_rest_stays(self):
+    def test_over_several_frames(self):
         qso_secret.arm(self.conn, clock=self.clock)
         self.assertEqual(self.mask(PW[:5]), b'***')
-        self.assertEqual(self.mask(PW[5:] + b'\rlist\r'), b'***\rlist\r')
+        self.assertEqual(self.mask(PW[5:] + b'\r'), b'***\r')
         self.assertEqual(self.mask(b'more'), b'more')
+
+    def test_leading_line_end_keeps_it_armed(self):
+        """ SECURITY>CORE-152 SOLL: the rest of the command's CRLF (or CR NUL) does not use up the mark """
+        for lead in (b'\n', b'\r\x00', b'\r\n', b'\n\n'):
+            qso_secret.arm(self.conn, clock=self.clock)
+            self.assertEqual(self.mask(lead), lead)
+            self.assertEqual(self.mask(PW + b'\r'), b'***\r', lead)
+            qso_secret.arm(self.conn, clock=self.clock)
+            self.assertEqual(self.mask(lead + PW + b'\r'), lead + b'***\r', lead)
+
+    def test_type_ahead_in_one_frame(self):
+        """ SECURITY>CORE-152 KANN: two lines in one frame (old and new password) - both masked """
+        qso_secret.arm(self.conn, clock=self.clock)
+        self.assertEqual(self.mask(b'alt-beispiel\rneu-beispiel\r'), b'***\r***\r')
+        self.assertFalse(qso_secret.armed(self.conn, clock=self.clock))
+        qso_secret.arm(self.conn, clock=self.clock)
+        self.assertEqual(self.mask(b'alt\r\nneu'), b'***\r\n***')
+        self.assertTrue(qso_secret.armed(self.conn, clock=self.clock))      # the second line goes on
 
     def test_expires_and_disarm(self):
         qso_secret.arm(self.conn, seconds=5, clock=self.clock)
@@ -53,6 +71,13 @@ class Mask(unittest.TestCase):
         qso_secret.arm(self.conn, clock=self.clock)
         qso_secret.disarm(self.conn)
         self.assertEqual(self.mask(b'hallo\r'), b'hallo\r')
+
+    def test_peek_keeps_the_mark(self):
+        qso_secret.arm(self.conn, clock=self.clock)
+        self.assertEqual(qso_secret.peek(self.conn, b'\n', clock=self.clock), b'\n')
+        self.assertEqual(qso_secret.peek(self.conn, PW + b'\r', clock=self.clock), b'***\r')
+        self.assertTrue(qso_secret.armed(self.conn, clock=self.clock))
+        self.assertEqual(self.mask(PW + b'\r'), b'***\r')                   # the QSO still masks it
 
     def test_not_bytes_and_unarmable(self):
         qso_secret.arm(self.conn, clock=self.clock)
@@ -101,6 +126,48 @@ class RxPaths(unittest.TestCase):
         texts = [decode_qso(e) for e in st.qso_ring(3).read(0)['entries']]
         self.assertTrue(texts and all(PW.decode() not in t for t in texts), texts)
         self.assertIn('***', ''.join(texts))
+
+
+class TelnetMonitor(unittest.TestCase):
+    """ SECURITY>CORE-152 question: a Telnet port with show_monitor shows I frames; the monitor sees the frame
+    before the connection - payload and raw frame masked, the mark stays for the QSO """
+
+    def port(self, conn, show=True):
+        from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
+        got = []
+        port = TelnetPort.__new__(TelnetPort)
+        port.telnet_cfg = {'show_monitor': show}
+        port.connections = {'k': conn}
+        port._monitor_conf = lambda frame, tx: dict(frame)
+        port._popt_handler = SimpleNamespace(update_monitor=lambda ax25frame_conf: got.append(ax25frame_conf))
+        return port, got
+
+    def frame(self, payload):
+        return {'from_call_str': 'MD1ABC', 'payload': payload, 'payload_len': len(payload),
+                'ax25_raw': b'HEADER' + payload}
+
+    def test_rx_frame_masked_mark_kept(self):
+        conn = SimpleNamespace(to_call_str='MD1ABC')
+        port, got = self.port(conn)
+        qso_secret.arm(conn)
+        port._update_monitor(self.frame(PW + b'\r'), tx=False)
+        self.assertEqual(got[-1]['payload'], b'***\r')
+        self.assertEqual(got[-1]['ax25_raw'], b'HEADER***\r')
+        self.assertEqual(got[-1]['payload_len'], 4)
+        self.assertTrue(qso_secret.armed(conn))
+
+    def test_other_call_tx_and_off(self):
+        conn = SimpleNamespace(to_call_str='MD1ABC')
+        port, got = self.port(conn)
+        qso_secret.arm(conn)
+        other = self.frame(PW)
+        other['from_call_str'] = 'MD2XYZ'
+        port._update_monitor(other, tx=False)
+        port._update_monitor(self.frame(PW), tx=True)
+        self.assertEqual([g['payload'] for g in got], [PW, PW])
+        port, got = self.port(conn, show=False)
+        port._update_monitor(self.frame(PW), tx=False)
+        self.assertEqual(got, [])
 
 
 class MailPw(unittest.TestCase):
