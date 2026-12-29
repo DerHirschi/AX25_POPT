@@ -1,7 +1,7 @@
 """
 S2 facade of the security window (R63, Fern-GUI S2 for gui/security, KOORDINATION>SECURITY): what the window reads.
 Every query is role admin (addresses, notes, the audit), local_only (S4: a remote admin reads them; R80,
-user decision 29.12.: a remote admin reads them plain, net_mask only below admin) and slow
+SECURITY>KOORDINATION-770: the answer through net_mask.mask - no address, only tokens, but for P137) and slow
 (worker thread, the answer as job_done.result, at most queries.RESULT_MAX_BYTES in the wire form). Without a
 running security system the answers say so (active False, empty parts) - never 'allowed' or 'open'. Tk-free.
 

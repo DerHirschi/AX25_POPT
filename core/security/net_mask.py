@@ -2,17 +2,22 @@
 The security area over the remote GUI (R80, SECURITY>KOORDINATION-770, KOORDINATION go): what a network client
 gets of the security data, and how its commands name an address it never saw.
 
-Rule (user decision 29.12. ~03:30, KOORDINATION>SECURITY-198: full remote administration over the GUI, the
-encryption - TLS, VPN, SSH tunnel - is the operator's business): a remote admin gets the security data plain like
-the local window, with and without TLS (the dispatcher's leaks.redact_result of secret keys stays as for every
-answer). Below admin (a role that reads a security answer at all, and an unknown client: fail closed) every string
-goes through mask_text: each IPv4 / IPv6 address (with a /prefix) and each host name where an address stands
-becomes a TOKEN '***#' + 10 hex digits - the same for the same address while the core runs (HMAC with a key of this
-process); resolve() turns a token back in the commands (an unknown one or a bare '***' is refused).
+Rule (leak rule of the remote GUI, N172/N173): a remote admin may do everything the local window does, but no
+address crosses the network. leaks.redact_result masks by key name only; the security data holds addresses under
+'key', 'target', in lists (whitelist, trusted_proxies, protect) and inside texts (events, audit, notices). So for a
+network client every string goes through mask_text: each IPv4 / IPv6 address (with a /prefix) and each host name
+becomes a TOKEN '***#' + 10 hex digits. The token:
+
+- shows '***' (the comparison test, the eye: an address is never read over the line);
+- is the same for the same address while the core runs (HMAC with a key of this process), so the admin can tell
+  rows apart and ban, unban, note, reset an address from the list he sees;
+- is resolved back by resolve() in the commands (only tokens this process handed out; an unknown one is refused:
+  read the window again). A token never leaves the core's memory as an address.
+A remote admin on a transport that may carry secrets (secret_gate.standing: secrets_plain, safe transport, step-up)
+gets the plain answer (P137) - the dispatcher's gate as for every other answer.
 
     is_remote(core, client)     a network client (also an unknown one: fail closed)
-    mask(value)                 the answer below admin: leaks.redact_result, then every string masked
-    plain_ok(core, client)      the client may read plain (role admin)
+    mask(value)                 the answer for a network client: leaks.redact_result, then every string masked
     mask_text(text)             one string: its addresses as tokens
     resolve(text)               a command argument: a token -> its address (JobFailed when unknown), else text
     has_token(value)            a value still holding a token or '***' (cfg_set from the net: refused)
@@ -156,23 +161,22 @@ def who(core, client) -> str:
 
 
 def plain_ok(core, client) -> bool:
-    """ user decision 29.12. ~03:30 (KOORDINATION>SECURITY-196/-198): full remote administration over the GUI, the
-    encryption (TLS, VPN, SSH tunnel) is the operator's business - a remote admin sees addresses plain like the
-    local window, with and without TLS. Below admin (a role that reads a security answer at all: security.lines):
-    masked. Fail closed: an unknown client is masked """
+    """ PRIO 137 / P137: a remote admin whose transport may carry secrets (secrets_plain, safe transport, step-up
+    while gui.step_up is on) sees the addresses plain like the local window - secret_gate.standing decides, as for
+    every other answer. Fail closed: any error is False """
     rec = _rec(core, client)
     if rec is None:
         return False
     try:
-        from core.ui_port.roles import rank
-        return rank(getattr(rec, 'role', '')) >= rank('admin')
+        from core.ui_port import secret_gate
+        return secret_gate.standing(rec, getattr(rec, 'origin', ''), getattr(rec, 'role', '')) is not None
     except Exception:       # noqa: BLE001 - masked
         return False
 
 
 def net_answer(fnc):
     """ decorator below @query (with_client=True): fnc(core, **args) as before; for a network client its answer
-    through mask(), unless plain_ok (role admin: plain, the dispatcher's own redact as for every answer) """
+    through mask(), unless plain_ok (then the dispatcher's own gate decides, as for every answer) """
     @functools.wraps(fnc)
     def run(core, client=None, **args):
         out = fnc(core, **args)

@@ -4,14 +4,18 @@ the remote side - secrets and addresses as '***' or empty, local_only refusals -
 entry of the shrinking exception lists (the ratchet must never push a mask out: a leak that looks green).
 
 MASKED only for the places listed here; a change of these lists needs a reading by DEV-Security. A mask outside the
-lists is a difference. User decision 29.12. (KOORDINATION>SECURITY-198): the comparison logs in as admin - an
-admin sees addresses plain like the local window (with and without TLS), so no address is a wanted mask here; only the
-places listed below are. Positive check: where a listed place shows the plain local value on the remote side, the
+lists is a difference. Positive check: where a listed place shows the plain local value on the remote side, the
 test is red (LEAK), even though both sides are equal then.
 
     WINDOW_MASKS  (window key, path fragment of snap.snapshot)   -> reason
+    ADDRESS_WINDOWS  window key -> reason: every place of the window whose local value holds an IP address
+                  (R80, SECURITY>KOORDINATION-770: the security area over the remote GUI, core/security/net_mask.py)
+                  must show it masked on the remote side ('***' or a token '***#...' in its place, the rest of the
+                  text equal); the plain address there is a LEAK - also when both sides are equal
     QUERY_MASKS   query name                                      -> reason (its answer masked as a whole or in part)
 """
+import re
+
 MASK_TEXTS = ('***', '')        # what a masked value looks like on the remote side
 
 WINDOW_MASKS = {
@@ -25,6 +29,45 @@ QUERY_MASKS = {
     # SECURITY>BBS-105 (read by Security for NETX): addresses and host names of a report as '***' over the network
     'netrep.get': 'via / bbs of the report masked over the network (SECURITY>BBS-105)',
 }
+# Security's reading of P176 R79 (SECURITY>KOORDINATION-770, KOORDINATION go R80): no plain text without P137
+# (secrets_plain on a safe transport, step-up) - the comparison logs in without it
+ADDRESS_WINDOWS = {
+    'menu:security': 'R80 SECURITY-770: bans, events, audit, notices, whitelist, trusted proxies, protect list - '
+                     'addresses as tokens over the net',
+    'menu:block_list': 'R80 SECURITY-770: the calls tab of the security window (same window, same masks)',
+}
+# an IPv4 address (with a /prefix) or an IPv6 address in a text - a candidate; net_mask checks the same with ipaddress
+_ADDR = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,3})?(?![\d.])'
+                   r'|(?<![0-9a-f:])(?=[0-9a-f:]*:[0-9a-f]*:)[0-9a-f:]{2,39}(?:/\d{1,3})?(?![0-9a-z:])', re.I)
+_TOKEN = re.compile(r'\*\*\*(?:#[0-9a-f]{10})?')
+
+
+def _addresses(value) -> list:
+    import ipaddress
+    out = []
+    for m in _ADDR.finditer(str(value if value is not None else '')):
+        text = m.group(0)
+        try:
+            (ipaddress.ip_network(text, strict=False) if '/' in text else ipaddress.ip_address(text))
+        except ValueError:
+            continue
+        out.append(text)
+    return out
+
+
+def _address_verdict(local, remote) -> str:
+    """ ADDRESS_WINDOWS: 'masked' / 'leak' / '' for one place (local and remote as [kind, value] or None) """
+    lv = local[1] if local else None
+    rv = remote[1] if remote else None
+    found = _addresses(lv)
+    if not found:
+        return ''
+    if rv is None:
+        return 'masked'
+    if any(a in str(rv) for a in found):
+        return 'leak'
+    shape = _ADDR.sub('\0', str(lv))
+    return 'masked' if _TOKEN.sub('\0', str(rv)) == shape else ''
 
 
 def _plain(value) -> bool:
@@ -34,6 +77,10 @@ def _plain(value) -> bool:
 def window_verdict(key: str, path: str, local, remote) -> str:
     """ 'masked' (a listed place, remote masked), 'leak' (a listed place, remote shows the plain local value),
     '' (not a listed place: the caller decides) """
+    if key in ADDRESS_WINDOWS:
+        verdict = _address_verdict(local, remote)
+        if verdict:
+            return verdict
     if not any(k == key and frag in path for (k, frag) in WINDOW_MASKS):
         return ''
     lv = local[1] if local else None
