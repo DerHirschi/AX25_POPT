@@ -213,19 +213,41 @@
     web_pw_chars: 'Das Passwort enthält ungültige Zeichen.',
     bad_call: 'Das ist kein gültiges Rufzeichen.',
     owner: 'Bitte bestätige, dass du Inhaber des Rufzeichens bist.',
-    pending: 'Für dieses Rufzeichen läuft schon ein Code (höchstens 30 Minuten). Bitte später erneut versuchen.'
+    pending: 'Für dieses Rufzeichen läuft schon ein Code (höchstens 30 Minuten). Bitte später erneut versuchen.',
+    // PRIO 175: telnet password forgotten (rules of the telnet login, UserDB.rights_manager)
+    tn_pw_empty: 'Bitte ein Passwort eingeben.',
+    tn_pw_short: 'Das Passwort ist zu kurz (mindestens 6 Zeichen).',
+    tn_pw_long: 'Das Passwort ist zu lang.',
+    tn_pw_ctrl: 'Das Passwort enthält Steuerzeichen.',
+    tn_pw_space: 'Das Passwort darf nicht mit Leerzeichen beginnen oder enden.',
+    tn_pw_call: 'Das Passwort darf das Rufzeichen nicht enthalten.',
+    tn_err_call: 'Für dieses Rufzeichen geht das hier nicht. Bitte an den Sysop wenden.',
+    telnet_reset_off: 'Der Telnet-Zugang dieses Rufzeichens ist abgeschaltet. Bitte an den Sysop wenden.',
+    telnet_reset_sysop: 'Für dieses Rufzeichen setzt der Sysop das Telnet-Passwort.',
+    telnet_reset_invalid: 'Das hat nicht geklappt. Bitte neu anfordern.',
+    telnet_reset_login: 'Bestätigen geht nur nach Anmeldung mit dem BBS-Passwort. Ohne BBS-Passwort setzt es der Sysop.',
+    bad_target: 'Das hat nicht geklappt.'
   };
   function pwError(key) { return PW_TEXT[key] || 'Das Passwort ist nicht erlaubt (' + key + ').'; }
 
-  function showRegister(forgot) {
+  let regTarget = 'web';         // PRIO 175: 'telnet' = telnet password forgotten
+  function showRegister(forgot, target) {
     only('register');
     status('');
-    $('reg-title').textContent = forgot ? 'Passwort vergessen: neues Passwort über Funk bestätigen' : 'Web-Zugang einrichten';
+    regTarget = target === 'telnet' ? 'telnet' : 'web';
+    const telnet = regTarget === 'telnet';
+    $('reg-title').textContent = telnet ? 'Telnet-Passwort vergessen: neues Telnet-Passwort über Funk bestätigen'
+      : (forgot ? 'Passwort vergessen: neues Passwort über Funk bestätigen' : 'Web-Zugang einrichten');
+    $('reg-pw-label').textContent = telnet ? 'Neues Telnet-Passwort (mindestens 6 Zeichen)' : 'Neues Passwort (mindestens 10 Zeichen)';
+    $('reg-pw').minLength = telnet ? 6 : 10;
+    $('reg-pw2').minLength = telnet ? 6 : 10;
+    $('reg-telnet-note').hidden = !telnet;
     $('reg-call').value = $('call').value.trim();
     $('reg-call').focus();
   }
   $('toreg').addEventListener('click', function () { showRegister(false); });
   $('toforgot').addEventListener('click', function () { showRegister(true); });
+  $('totelnet').addEventListener('click', function () { showRegister(true, 'telnet'); });
   $('reg-back').addEventListener('click', function () { status(''); showLogin(); });
   $('code-done').addEventListener('click', function () { status(''); showLogin(); });
 
@@ -234,10 +256,13 @@
     if ($('reg-pw').value !== $('reg-pw2').value) { status('Die beiden Passwörter sind verschieden.'); return; }
     status('Einen Moment …');
     const call = $('reg-call').value.trim().toUpperCase();
-    api('POST', '/api/register', { call: call, password: $('reg-pw').value, owner: $('reg-owner').checked }).then(function (r) {
+    const target = regTarget;
+    api('POST', '/api/register', { call: call, password: $('reg-pw').value, owner: $('reg-owner').checked, target: target }).then(function (r) {
       if (r.status === 200) {
         $('reg-pw').value = ''; $('reg-pw2').value = '';
         status('');
+        $('code-web').hidden = target === 'telnet';
+        $('code-telnet').hidden = target !== 'telnet';
         $('code-call').textContent = call;
         $('code-cmd').textContent = r.data.cmd;
         $('code-min').textContent = String(Math.round((r.data.valid || 1800) / 60));

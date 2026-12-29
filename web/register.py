@@ -29,6 +29,13 @@ Hardening (PLAN_WEB §3.4):
    call drops that one registration (the code leaked) and is audited.
  * Registration starts per IP are limited (LoginBackoff), the PBKDF2 shares the slots of the login.
  * Audit (DEV-Security A5): web_register, web_confirm, web_confirm_fail, web_pw_change, sysop actions.
+
+Target 'telnet' (PRIO 175, SKIZZE_P175_TELPW §3/§8/§9): "telnet password forgotten" uses the same codes, tries,
+waits and WEBCODE; the entry carries the telnet hash (UserDB.rights_manager.hash_telnet_password, the clear text
+never leaves this module) and confirm() hands it to rights_manager.set_telnet_hash_confirmed. Never for a sysop /
+admin call, a blocked one or telnet access 'off' (telnet_reset_allowed at start and again at confirm, MUSS 2);
+confirmed only by a radio session logged in with the BBS password (MUSS 1) - else the code is used up. The web
+account is never touched by it, and a web code never sets the telnet password.
 """
 import hmac
 import math
@@ -80,6 +87,12 @@ CONF_LOCKED = 'locked'      # call blocked or web account switched off
 CONF_LOGIN = 'need_login'   # BBS password set, BBS login missing
 CONF_ERROR = 'error'        # user DB not writable
 CONF_OFF = 'off'
+CONF_TELNET_OK = 'telnet_ok'    # target 'telnet': the telnet password is set (other keys: rights_manager's)
+
+TARGET_WEB = 'web'
+TARGET_TELNET = 'telnet'
+TARGETS = (TARGET_WEB, TARGET_TELNET)
+REG_BAD_TARGET = 'bad_target'
 
 
 def new_code() -> str:
@@ -97,15 +110,44 @@ def clean_code(raw) -> str:
 
 
 class _Open:
-    __slots__ = ('call', 'pw_hash', 'code', 'expires', 'ip', 'tries')
+    __slots__ = ('call', 'pw_hash', 'code', 'expires', 'ip', 'tries', 'target')
 
-    def __init__(self, call: str, pw_hash: str, code: str, expires: float, ip: str):
+    def __init__(self, call: str, pw_hash: str, code: str, expires: float, ip: str, target: str = TARGET_WEB):
+        self.target = target
         self.call = call
         self.pw_hash = pw_hash
         self.code = code
         self.expires = expires
         self.ip = ip
         self.tries = 0
+
+
+class TelnetRights:
+    """ target 'telnet': the user DB side (DEV-UserDB, UserDB.rights_manager), imported when first used.
+        user_db / own_calls: None = the running station's (tests give their own) """
+
+    def __init__(self, user_db=None, own_calls=None):
+        self.user_db = user_db
+        self.own_calls = own_calls
+
+    @staticmethod
+    def _rm():
+        from UserDB import rights_manager
+        return rights_manager
+
+    def password_error(self, call: str, password: str) -> str:
+        return self._rm().telnet_password_error(call, password)
+
+    def hash(self, password: str) -> str:
+        return self._rm().hash_telnet_password(password)
+
+    def reset_allowed(self, call: str) -> str:
+        return self._rm().telnet_reset_allowed(call, user_db=self.user_db, own_calls=self.own_calls)
+
+    def set_confirmed(self, call: str, pw_hash: str, *, bbs_login_proven, ip: str, via: str, notify) -> str:
+        return self._rm().set_telnet_hash_confirmed(call, pw_hash, bbs_login_proven=bbs_login_proven, ip=ip,
+                                                    via=via, user_db=self.user_db, notify=notify,
+                                                    own_calls=self.own_calls)
 
 
 class Registrations:
@@ -118,12 +160,14 @@ class Registrations:
         slots:      semaphore shared with WebAuth (PBKDF2 slots), None = own
         on_change:  callable(call) after a password/state change (ends the web sessions of the call)
         on_change_failed: callable(call) if on_change raised (listener.recheck_user, B10)
+        telnet:     TelnetRights (target 'telnet'); None = the user DB's
     """
 
     def __init__(self, accounts, security, notify=None, slots=None, on_change=None, on_change_failed=None,
                  clock=time.time,
-                 enabled: bool = True, approve: bool = True, wait_slot: float = 5.0):
+                 enabled: bool = True, approve: bool = True, wait_slot: float = 5.0, telnet=None):
         self.accounts = accounts
+        self.telnet = telnet if telnet is not None else TelnetRights()
         self.security = security
         self.notify = notify
         self.on_change = on_change
@@ -146,16 +190,21 @@ class Registrations:
         self.code_wait = LoginBackoff(free=MAX_CODE_TRIES, base=CODE_WAIT_BASE, maximum=CODE_WAIT_MAX, clock=clock)
 
     # ------------------------------------------------------------------ browser side
-    def start(self, call_raw, password, owner_ok, ip: str):
-        """ -> (result, error key or '', code or '', seconds valid) """
+    def start(self, call_raw, password, owner_ok, ip: str, target: str = TARGET_WEB):
+        """ -> (result, error key or '', code or '', seconds valid). target: 'web' (the BBS-Web account) or
+        'telnet' (telnet password forgotten, PRIO 175) """
         if not self.enabled:
             return REG_OFF, '', '', 0
+        if target not in TARGETS:
+            return REG_BAD_TARGET, REG_BAD_TARGET, '', 0
+        telnet = target == TARGET_TELNET
         call = base_call(call_raw)
         if not call:
             return REG_BAD_CALL, '', '', 0
         if owner_ok is not True:
             return REG_OWNER, '', '', 0
-        err = check_web_password(call, password if isinstance(password, str) else '')
+        password = password if isinstance(password, str) else ''
+        err = self._telnet_rule(call, password) if telnet else check_web_password(call, password)
         if err:
             return err, err, '', 0
         group = ip_group(ip)            # IPv6 per /64 (SECURITY>WEB-23 W2)
@@ -163,22 +212,34 @@ class Registrations:
         if started is None:
             self.security.login_fail(ip, call, 'register_wait')
             return REG_WAIT, '', '', 0
+        if telnet:
+            # MUSS 2 at the start: after the rate checks, so asking which calls may is as slow as starting
+            why = self._telnet_allowed(call)
+            if why:
+                self.ip_limit.fail(group)       # counts per IP (a probe), but used no hash slot of all clients
+                self._global_refund(started)
+                self.security.audit('web_register_fail', call, ip, target=target, why=why)
+                return why, why, '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
             self._global_refund(started)    # busy is no start (W-24 S2)
             return REG_BUSY, '', '', 0
         try:
-            pw_hash = hash_web_password(password)
+            pw_hash = self._telnet_hash(password) if telnet else hash_web_password(password)
         finally:
             self._slots.release()
+        if not pw_hash:
+            self._global_refund(started)
+            return REG_BUSY, '', '', 0
         self.ip_limit.fail(group)       # every start counts; the wait only begins after START_FREE
         code = new_code()
         now = self._clock()
         with self._lock:
             self._expire(now)
-            regs = [r for r in self._open.get(call, []) if ip_group(r.ip) != group]     # own one: replaced
+            # own one of this target: replaced (SOLL 2 of SECURITY>USERDB-50), the other target's stays
+            regs = [r for r in self._open.get(call, []) if ip_group(r.ip) != group or r.target != target]
             full = len(regs) >= PER_CALL    # never push a stranger's (or the owner's) registration out (W3)
             if not full:
-                regs.append(_Open(call, pw_hash, code, now + CODE_TTL, ip))
+                regs.append(_Open(call, pw_hash, code, now + CODE_TTL, ip, target))
                 self._open.pop(call, None)
                 # MAX_OPEN > PER_CALL: the global start rate keeps all open ones below it (test), last guard
                 while self._open and sum(len(x) for x in self._open.values()) + len(regs) > MAX_OPEN:
@@ -187,8 +248,29 @@ class Registrations:
         if full:
             self.security.login_fail(ip, call, 'register_full')
             return REG_WAIT, '', '', 0
-        self.security.audit('web_register', call, ip, open=len(regs))
+        self.security.audit('web_register', call, ip, open=len(regs), target=target)
         return REG_OK, '', code, int(CODE_TTL)
+
+    def _telnet_rule(self, call: str, password: str) -> str:
+        try:
+            return self.telnet.password_error(call, password)
+        except Exception as ex:     # noqa: BLE001 - the user DB side broken: no start (fail closed)
+            logger.error(f'Web: telnet password rules not readable ({ex.__class__.__name__})')
+            return REG_BUSY
+
+    def _telnet_allowed(self, call: str) -> str:
+        try:
+            return str(self.telnet.reset_allowed(call) or '')
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            logger.error(f'Web: telnet reset check failed ({ex.__class__.__name__})')
+            return 'telnet_reset_sysop'
+
+    def _telnet_hash(self, password: str) -> str:
+        try:
+            return str(self.telnet.hash(password) or '')
+        except Exception as ex:     # noqa: BLE001
+            logger.error(f'Web: telnet password not hashed ({ex.__class__.__name__})')
+            return ''
 
     def _global_start(self, net: str):
         """ One more start allowed - of all clients (START_GLOBAL) and of this network (START_NET)? Counts it if
@@ -244,7 +326,7 @@ class Registrations:
         now = self._clock()
         with self._lock:
             self._expire(now)
-            return [{'call': r.call, 'minutes': int(math.ceil((r.expires - now) / 60)), 'ip': r.ip}
+            return [{'call': r.call, 'minutes': int(math.ceil((r.expires - now) / 60)), 'ip': r.ip, 'target': r.target}
                     for call in sorted(self._open) for r in self._open[call]]
 
     def _expire(self, now: float) -> set:
@@ -288,7 +370,12 @@ class Registrations:
                     reg = r
             other = None
             if reg is not None:
-                del self._open[call]        # confirmed: the other open ones of this call end too
+                # confirmed: the other open ones of this call and target end too (a code confirms its own target)
+                rest = [r for r in regs if r.target != reg.target]
+                if rest:
+                    self._open[call] = rest
+                else:
+                    del self._open[call]
                 reg_failed = False
             elif regs:
                 reg, reg_failed = regs[-1], True
@@ -313,6 +400,8 @@ class Registrations:
             self.security.audit('web_confirm_fail', call, '', why='wrong_code', via=channel)
             return CONF_NO
         self._code_wait_end(call)           # the owner answered: no way waits any more
+        if reg.target == TARGET_TELNET:
+            return self._confirm_telnet(call, reg, login_required, logged_in, channel)
         state = self.accounts.state(call)
         old_state, blocked = state if state is not None else ('', False)
         if blocked or old_state == STATE_OFF:
@@ -330,6 +419,22 @@ class Registrations:
         self.security.audit('web_confirm', call, reg.ip, new=new, state=new_state, via=channel)
         self._notify(call, 'web_activated' if new else 'web_pw_reset', ip=reg.ip, time=_stamp(now), via=channel)
         return CONF_OK
+
+    def _confirm_telnet(self, call: str, reg, login_required, logged_in, channel: str) -> str:
+        """ target 'telnet': the code is used up here, set or not (§8). MUSS 1: only after the BBS login of this
+        radio session - without a BBS password there is none, the sysop sets it then. """
+        proven = login_required is True and logged_in is True
+        try:
+            why = self.telnet.set_confirmed(call, reg.pw_hash, bbs_login_proven=proven, ip=reg.ip, via=channel,
+                                            notify=self.notify)
+        except Exception as ex:     # noqa: BLE001 - not set: the owner starts again
+            logger.error(f'Web: telnet password of {call} not set ({ex.__class__.__name__})')
+            why = CONF_ERROR
+        if why:
+            self.security.audit('web_confirm_fail', call, reg.ip, why=str(why), target=TARGET_TELNET, via=channel)
+            return str(why)
+        self.security.audit('web_confirm', call, reg.ip, target=TARGET_TELNET, via=channel)
+        return CONF_TELNET_OK
 
     def _find_code(self, code: str):
         for regs in self._open.values():
@@ -487,6 +592,13 @@ BOX_TEXT = {
         CONF_LOGIN: 'Bitte zuerst mit dem BBS-Passwort anmelden.',
         CONF_ERROR: 'Fehler beim Speichern. Bitte spaeter noch einmal.',
         CONF_OFF: 'Web-Anmeldung per Funk ist abgeschaltet.',
+        CONF_TELNET_OK: 'Telnet-Passwort gesetzt.',
+        'tn_err_call': 'Fuer dieses Rufzeichen nicht moeglich. Bitte an den Sysop wenden.',
+        'telnet_reset_off': 'Telnet-Zugang ist abgeschaltet. Bitte an den Sysop wenden.',
+        'telnet_reset_sysop': 'Fuer dieses Rufzeichen setzt der Sysop das Telnet-Passwort.',
+        'telnet_reset_invalid': 'Code ungueltig. Bitte im Browser neu anfordern.',
+        'telnet_reset_login': 'Erst mit dem BBS-Passwort anmelden; ohne BBS-Passwort setzt es der Sysop. '
+                              'Code verbraucht.',
         'usage': 'Aufruf: WEBCODE <Code>  (Code von der Web-Anmeldung)',
     },
     'en': {
@@ -497,6 +609,12 @@ BOX_TEXT = {
         CONF_LOGIN: 'Please log in with your BBS password first.',
         CONF_ERROR: 'Could not save. Please try again later.',
         CONF_OFF: 'Web registration by radio is switched off.',
+        CONF_TELNET_OK: 'Telnet password set.',
+        'tn_err_call': 'Not possible for this call. Please contact the sysop.',
+        'telnet_reset_off': 'Telnet access is switched off. Please contact the sysop.',
+        'telnet_reset_sysop': 'For this call the sysop sets the telnet password.',
+        'telnet_reset_invalid': 'Invalid code. Please request a new one in the browser.',
+        'telnet_reset_login': 'Log in with your BBS password first; without one the sysop sets it. Code used up.',
         'usage': 'Usage: WEBCODE <code>  (code from the web registration)',
     },
     'nl': {
@@ -507,6 +625,12 @@ BOX_TEXT = {
         CONF_LOGIN: 'Log eerst in met je BBS-wachtwoord.',
         CONF_ERROR: 'Opslaan mislukt. Probeer het later opnieuw.',
         CONF_OFF: 'Webregistratie via de radio is uitgeschakeld.',
+        CONF_TELNET_OK: 'Telnetwachtwoord ingesteld.',
+        'tn_err_call': 'Niet mogelijk voor deze roepnaam. Neem contact op met de sysop.',
+        'telnet_reset_off': 'Telnettoegang is uitgeschakeld. Neem contact op met de sysop.',
+        'telnet_reset_sysop': 'Voor deze roepnaam stelt de sysop het telnetwachtwoord in.',
+        'telnet_reset_invalid': 'Ongeldige code. Vraag in de browser een nieuwe aan.',
+        'telnet_reset_login': 'Log eerst in met je BBS-wachtwoord; zonder stelt de sysop het in. Code verbruikt.',
         'usage': 'Gebruik: WEBCODE <code>  (code van de webregistratie)',
     },
 }
@@ -545,4 +669,4 @@ def confirm_code(call, code, login_required: bool = False, logged_in: bool = Fal
     (SSID is ignored), never a call the user typed. login_required/logged_in: BBS password (block I)
     set / BBS login done. channel: for the audit, e.g. 'port 1' or 'telnet'. """
     key = box_web(call, code, login_required=login_required, logged_in=logged_in, channel=channel)
-    return key == CONF_OK, box_text(key, lang)
+    return key in (CONF_OK, CONF_TELNET_OK), box_text(key, lang)

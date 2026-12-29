@@ -26,7 +26,8 @@ from urllib.parse import parse_qs
 from web.app import json_response, error_response
 from web.auth import RESULT_BUSY, RESULT_OK, STATE_FULL, STATE_LIMITED, UserDBAccounts, WebAuth, encodable
 from web.mail_body import display_body
-from web.register import BOX_COMMAND, REG_BUSY, REG_OK, REG_OFF, REG_WAIT, Registrations, set_active
+from web.register import (BOX_COMMAND, REG_BUSY, REG_OK, REG_OFF, REG_WAIT, TARGET_WEB, TARGETS, Registrations,
+                          set_active)
 from web.text import decode_addr, decode_line, decode_radio
 
 ROLE_BBS_USER = 'bbs_user'
@@ -160,8 +161,10 @@ class BbsApi:
     def register(self, req):
         data = req.json() or {}
         owner = data.get('owner') if isinstance(data, dict) else None
+        target = data.get('target', TARGET_WEB) if isinstance(data, dict) else TARGET_WEB    # PRIO 175: 'telnet'
         result, key, code, valid = self.registrations.start(_field(data, 'call'), _field(data, 'password'),
-                                                            owner is True, req.ip)
+                                                            owner is True, req.ip,
+                                                            target=target if target in TARGETS else '?')
         if result == REG_OK:
             return json_response({'code': code, 'valid': valid, 'cmd': BOX_COMMAND + ' ' + code})
         if result == REG_BUSY:
