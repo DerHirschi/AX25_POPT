@@ -33,8 +33,8 @@ class TestTabCuts(unittest.TestCase):
         return nb
 
     def themes(self):
-        style = ttk.Style(self.root)
-        return [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
+        import fit_themes
+        return fit_themes.ready(ttk.Style(self.root))       # TESTWACHE-174: awdark/awlight as well
 
     def test_too_wide_row_is_reported_in_every_theme(self):
         style = ttk.Style(self.root)
