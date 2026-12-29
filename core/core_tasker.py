@@ -356,7 +356,8 @@ class PoPTCoreTasker:
             R48: normally the writer thread does it (a put_link waiting for the DB lock held this task up to
             2.26 s); here only while the writer does not run """
         from ax25.ax25_l3.peer_params import drain, pending, writer_running
-        if writer_running() or not pending():
+        from core.stat_batch import holding
+        if writer_running() or holding() or not pending():     # PRIO 164 S3: the StatBatch writes them
             return
         get_store = getattr(self._popt_handler, 'get_peer_params', None)
         drain(get_store() if callable(get_store) else None)

@@ -204,6 +204,16 @@ def checkpoint_caught_up(path: str, mode: str = 'TRUNCATE', conn: Optional[sqlit
     return checkpoint(path, mode, conn=conn, busy_timeout_ms=busy_timeout_ms)
 
 
+def idle_s() -> float:
+    """ PRIO 164 M2: the quiet time before a round for a few new frames - the SD mode's checkpoint_idle_s
+        (600 s from the factory) while it is active, else IDLE_S (cfg/sd_mode.effective) """
+    try:
+        from cfg import sd_mode
+        return float(sd_mode.effective('checkpoint_idle_s'))
+    except Exception:       # noqa: BLE001 - today's value
+        return IDLE_S
+
+
 class WalCheckpointer:
     """
     Thread that checkpoints `path` (PASSIVE, throttled) on its own connection. set_autocheckpoint(pages) is called
@@ -487,7 +497,7 @@ class CheckpointMixin:
         def on_error(text):
             log_throttled(logger, logging.WARNING, 'db_checkpoint', self._logTag + text)
 
-        cp = WalCheckpointer(path, set_autocheckpoint=self._set_autocheckpoint, on_error=on_error)
+        cp = WalCheckpointer(path, set_autocheckpoint=self._set_autocheckpoint, on_error=on_error, idle=idle_s())
         if not cp.start():
             return False
         self._checkpointer = cp

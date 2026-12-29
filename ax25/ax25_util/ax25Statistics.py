@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.stat_batch import holding as stat_batch_holding
 from sql_db.db_conn_hist import conn_hist_to_row
 from classes.CLbuffers import LockedDict
 from ax25.ax25_util.ax25MHList import MHList, MyHeard, get_dx_tx_alarm_his_pack  # noqa: F401 (re-export)
@@ -238,7 +239,7 @@ class MH(MHList):
             port_stat.tick()                # run time heartbeat due? (one time compare, the writer does the rest)
         self.dx_alarm_timeout_task()
         t1 = clock()
-        if not self.conn_hist_in_worker:
+        if not self.conn_hist_in_worker and not stat_batch_holding():   # PRIO 164 S3: else the StatBatch writes
             self.conn_hist_task()
         t2 = clock()
         n, t3 = 0, None

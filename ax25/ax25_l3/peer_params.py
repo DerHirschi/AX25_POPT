@@ -38,6 +38,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.stat_batch import holding as stat_batch_holding
 
 RECORD_VER = 1
 PARAMS = ('t1', 'resp', 't3', 'n2')
@@ -382,6 +383,8 @@ class PeerParamsWriter:
     def round(self) -> int:
         """ one round: the whole outbox, in portions of DRAIN_MAX; stops early when asked to """
         n = 0
+        if stat_batch_holding():
+            return 0                # PRIO 164 S3: the StatBatch writes the outbox at its flush (batch_drain)
         while pending() and not self._stop.is_set():
             store = self._get_store() if callable(self._get_store) else None
             done = drain(store)
@@ -418,6 +421,19 @@ class PeerParamsWriter:
         left = pending()
         if left and self._flush_s:
             logger.warning(f'peer_params: {left} records not written at exit (database slow)')
+
+
+def batch_drain(get_store, budget_s: float = 1.0, clock=time.monotonic) -> int:
+    """ PRIO 164 S3: the StatBatch's source (inside its one transaction): the outbox in portions of DRAIN_MAX,
+        at most budget_s (the DB lock is held meanwhile; the rest waits for the next flush) """
+    n, end = 0, clock() + budget_s
+    while pending() and clock() < end:
+        store = get_store() if callable(get_store) else None
+        done = drain(store, clock=clock)
+        n += done
+        if not done:
+            break
+    return n
 
 
 _WRITER = [None]
