@@ -71,6 +71,7 @@ class RoutingReplay:
         self.auto = auto
         self.refused = collections.Counter()
         self._last_i = {}
+        self._nodes_senders = set()
         if auto is not None:
             self.e.auto.configure(dict(auto, ports={0: 4}))
             self.e.auto.locate = lambda _call: (None, None)     # no UserDB / locator in the replay
@@ -162,6 +163,8 @@ class RoutingReplay:
             self.counts['dropped'] += 1
             return
         self.counts[kind] += 1
+        if kind == 'nodes':
+            self._nodes_senders.add(peer.call)
         try:
             with self.e.db.lock:
                 if ui:
@@ -170,6 +173,23 @@ class RoutingReplay:
                     self.e.l3.rx_frame(peer, payload)
         except Exception as ex:         # noqa: BLE001  counted: the replay looks for exactly these
             self.errors[f'{kind}:{type(ex).__name__}'] += 1
+            return
+        if kind == 'nodes':
+            self._check_nodes(ax25, payload)
+
+    def _check_nodes(self, ax25: dict, payload: bytes):
+        """ Testwache P178 R1/R2: in this corpus the NODES ways are nearly all known from INP3 too, so a broken
+        NODES decoder hardly shows in the table - the broadcast is decoded again (codec) and compared with its JSON:
+        every entry, each with its quality """
+        want = [(call_str(d.get('call')), int(d.get('q', 0))) for d in (ax25.get('netrom') or {}).get('dest') or ()]
+        try:
+            got = [(str(e['dest_call']), int(e['qual'])) for e in codec.decode_nodes_entries(payload[7:])]
+        except Exception as ex:         # noqa: BLE001  counted: the replay looks for exactly these
+            self.errors[f'nodes_decode:{type(ex).__name__}'] += 1
+            return
+        self.counts['nodes_entries'] += len(want)
+        self.counts['nodes_decoded'] += len(got)
+        self.counts['nodes_same'] += int(got == want)
 
     def _own_probe(self, line: dict, ax25: dict) -> bool:
         """ the station's own L3RTT: out notes the time per neighbour, the return sets the link time """
@@ -220,11 +240,18 @@ class RoutingReplay:
             routes = sum(len(p.routes) for p in db.peers)
             per_peer = max((len(p.routes) for p in db.peers), default=0)
             nodes = len(db.nodes)
+            # Testwache P178 (R2): the ways over the neighbours that sent NODES - many different values, not one
+            senders = [p for p in db.peers if p.call in self._nodes_senders]
+            nr_quals = {e.quality for p in senders for e in p.routes.values()}
+            nr_routes = sum(len(p.routes) for p in senders)
         return dict(frames=self.counts['frames'], nodes_ui=self.counts['nodes'], inp3=self.counts['inp3'],
                     l3rtt=self.counts['l3rtt'], rtt=self.counts['rtt'], dropped=self.counts['dropped'],
                     refused=dict(self.refused), auto_added=self.e.auto.added, errors=dict(self.errors),
                     peers=len(db.peers), nodes=nodes,
                     aliases=len(aliases), routes=routes, routes_per_peer_max=per_peer,
+                    nodes_routes=nr_routes, nodes_quals=len(nr_quals),
+                    nodes_entries=self.counts['nodes_entries'], nodes_decoded=self.counts['nodes_decoded'],
+                    nodes_same=self.counts['nodes_same'],
                     best_changes=sum(self.best_changes.values()),
                     best_changes_max=max(self.best_changes.values(), default=0),
                     seconds_sim=round(self.clock.t), wall_s=round(wall_s, 2), peak_kb=peak // 1024,

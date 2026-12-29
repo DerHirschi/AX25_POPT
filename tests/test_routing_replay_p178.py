@@ -15,6 +15,11 @@ from routing_replay_p178 import RoutingReplay
 NODE = 'MD9NOD'
 LIMIT = int(os.environ.get('POPT_FUNK_REPLAY_LIMIT', '200000') or 0) or None
 FOLDERS = ('cb_net_72h', 'cb_net_tcp24h')
+# measured (R80, mx-popt-dev and ws2): (folder, frame limit) -> values; the corpus test asks for at least 90 %
+MEASURED = {('cb_net_72h', 100000): dict(nodes=158, aliases=137, routes=1782, nodes_routes=551),
+            ('cb_net_72h', None): dict(nodes=163, aliases=138, routes=2222),
+            ('cb_net_tcp24h', 100000): dict(nodes=150, aliases=125, routes=1473, nodes_routes=487),
+            ('cb_net_tcp24h', None): dict(nodes=160, aliases=136, routes=1888)}
 
 
 def _nodes(t, src, alias, dests):
@@ -80,6 +85,21 @@ class TestSynthetic(unittest.TestCase):
         self.assertNotIn('MD3ZZZ', nodes, 'a UI to another node is not taken')
         self.assertLessEqual(self.st['nodes'], 8)       # 3 reported, the 2 peers, at most the broken one and L3RTT
         self.assertLessEqual(self.st['routes_per_peer_max'], 6)
+
+    def test_nodes_every_entry_and_its_quality(self):
+        """ Testwache P178 R1 / R2: a NODES broadcast with several entries gives exactly that many ways over the
+        neighbour, each with its own quality in the order reported (not only the first entry, not a wrong byte) """
+        dests = [('D1', 'MD6AAA', 'MD2NRM', 250), ('D2', 'MD6BBB', 'MD2NRM', 200), ('D3', 'MD6CCC', 'MD2NRM', 150),
+                 ('D4', 'MD6DDD', 'MD2NRM', 100), ('D5', 'MD6EEE', 'MD2NRM', 60)]
+        rr = RoutingReplay(NODE, tick=False)
+        rr.run(iter([_nodes(1.0, 'MD2NRM', 'NRM', dests)]))
+        peer = rr.e.db.find_peer('MD2NRM')
+        got = {call: peer.routes[call].quality for _a, call, _v, _q in dests if call in peer.routes}
+        self.assertEqual(sorted(got), sorted(call for _a, call, _v, _q in dests), 'every entry of the broadcast')
+        order = [call for _a, call, _v, _q in dests]
+        # stored as a transport time: the best reported quality is the lowest time
+        self.assertEqual(sorted(got, key=lambda c: got[c]), order, f'times in the reported order: {got}')
+        self.assertEqual(len(set(got.values())), len(dests), got)
 
     def test_no_flapping_under_steady_reports(self):
         self.assertEqual(self.st['best_changes'], 0, self.rr.best_changes)
@@ -159,6 +179,17 @@ class TestCorpus(unittest.TestCase):
         per_100k = st['wall_s'] * 100_000 / max(1, st['frames'])
         self.assertLess(per_100k, 120, 'seconds per 100k frames')
         self.assertLess(st['peak_kb'], 200_000)
+        # Testwache P178 (R1/R2): lower bounds - 90 % of what the replay measured (local, R80), and NODES qualities
+        # of many values (a decoder that reads one entry or a wrong byte stays far below)
+        low = MEASURED.get((folder, LIMIT))
+        if low is not None:
+            for key, value in low.items():
+                self.assertGreaterEqual(st[key], int(0.9 * value), f'{key}: {st[key]} < 90 % of {value}')
+        self.assertGreaterEqual(st['nodes_quals'], 20, 'NODES qualities: too few different values')
+        # every NODES broadcast decodes to its JSON entries with their qualities (R1: one entry, R2: wrong byte)
+        self.assertEqual(st['nodes_decoded'], st['nodes_entries'], 'NODES entries decoded')
+        self.assertEqual(st['nodes_same'], st['nodes_ui'], 'NODES broadcasts decoded unchanged')
+        self.assertGreater(st['nodes_ui'], 0)
         return st
 
     def test_cb_net_72h(self):
