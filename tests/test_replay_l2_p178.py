@@ -16,6 +16,8 @@ FOLDERS = ('cb_net_72h', 'cb_net_tcp24h')
 LINES = int(os.environ.get('POPT_FUNK_REPLAY_LINES', '100000') or 0) or None
 DRAIN_S = 2 * 3600.0
 WALL_PER_100K_MAX_S = 600.0
+RSS_MAX_MB = 1500.0          # KOORDINATION>CORE-221: the run stops above it (ws ran full once, 29.12.)
+RSS_EVERY = 5000
 OWN, PEER, PEER2, PEER3 = 'MD1NOD', 'MD2PEE', 'MD3PEE', 'MD4PEE'
 
 
@@ -69,7 +71,7 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(stats.get('rx', 0), len([x for x in lines if x['dir'] == 'in']) - 1, stats)
 
 
-@unittest.skipUnless(any(corpus.corpus_dir(n) for n in FOLDERS), f'no replay corpus (${corpus.ENV})')
+@unittest.skipUnless(any(corpus.corpus_dir(n) for n in FOLDERS), f'no replay corpus (${corpus.ENV_CI}=1 or ${corpus.ENV})')
 class Corpus(unittest.TestCase):
     def run_folder(self, name):
         path = os.path.join(corpus.corpus_dir(name), 'axudp.jsonl')
@@ -77,15 +79,20 @@ class Corpus(unittest.TestCase):
         self.assertTrue(own, name)
         with ReplayNode(own) as node:
             lines = corpus.iter_lines(path, svc='axudp', limit=LINES)
-            for item in lines:
+            rss = rss0 = node.rss_mb()
+            for i, item in enumerate(lines):
                 node.feed(item)
+                if i % RSS_EVERY == 0:
+                    rss = node.rss_mb()
+                    if rss > RSS_MAX_MB:
+                        self.fail(f'{name}: {rss:.0f} MB resident after {i} lines (cap {RSS_MAX_MB:.0f} MB)')
             busy = node.conns_max
             node.drain(DRAIN_S)
             stats = node.stats()
             errors, exceptions, links = list(node.errors.lines), list(node.exceptions), node.open_links()
         frames = max(1, stats.get('rx', 0) + stats.get('out_skipped', 0))
         per_100k = stats['wall_s'] * 100000 / frames
-        print(f'\nreplay {name}: {stats} conns_max={busy} wall/100k={per_100k:.1f}s')
+        print(f'\nreplay {name}: {stats} conns_max={busy} wall/100k={per_100k:.1f}s rss={rss0:.0f}->{rss:.0f} MB')
         self.assertEqual(lines.bad, 0)
         self.assertEqual(errors[:10], [], f'{len(errors)} ERROR lines')
         self.assertEqual(exceptions[:10], [], f'{len(exceptions)} exceptions')

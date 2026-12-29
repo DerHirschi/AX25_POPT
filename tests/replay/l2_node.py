@@ -9,6 +9,7 @@ the station calls of the recorded node, real AX25Conn per link, the real Connect
                                     with its own frames (counted in .tx)
         .drain(seconds)             the clock on without frames (T1/T3/N2 end the links whose peer fell silent)
         .stats()                    {'rx', 'dropped', 'tx', 'errors', 'exceptions', 'conns_max', 'conns_now', ...}
+        .rss_mb()                   the process' resident memory (the test's cap: the corpus run stops above it)
         .close()                    the patches off (also as a context manager)
     own_calls_of(lines)             the calls the recorded node sent from (base call of most 'out' frames, all SSIDs)
 
@@ -23,6 +24,9 @@ Calls are the corpus' pseudonyms (MD5AAA..) or made up (MD<n>xxx).
 """
 import collections
 import copy
+import gc
+import os
+import sys
 import time as real_time
 from types import SimpleNamespace
 from unittest import mock
@@ -45,6 +49,7 @@ from UserDB.UserDBmain import USER_DB
 
 PORT_ID = 0
 GUI_DRAIN_S = 0.5
+GC_EVERY = 2000         # frames: a full cyclic collection (see ReplayNode.feed)
 
 
 def own_calls_of(lines) -> list:
@@ -146,6 +151,7 @@ class ReplayNode:
             self.exceptions.append(('task', round(self.clock.now - (self.t0 or self.clock.now), 3), repr(ex)[:200]))
         if self.clock.now - self._last_drain >= GUI_DRAIN_S:
             self._last_drain = self.clock.now
+            self.handler.reset_mock()   # a MagicMock keeps every call: its args held each AX25Conn ever made
             for conn in list(port.connections.values()):
                 conn.rx_tx_buf_guiData.buffer_read_all()
         self.conns_max = max(self.conns_max, len(port.connections))
@@ -181,6 +187,11 @@ class ReplayNode:
             self.counts['dropped_' + verdict.reason] += 1
             return
         self.counts['rx'] += 1
+        if self.counts['rx'] % GC_EVERY == 0:
+            # The test run switches the automatic GC off (tests/tk_main_thread_gc.py, TK-GC1) and collects only
+            # between tests; the GUI collects in its own thread (gui/guiMain/tk_gc.py). One replay is one test:
+            # without this the cycles of every link ever made stay - ~70 MB per 1000 lines, ws full (29.12.)
+            gc.collect()
         try:
             self.port._set_rx_TXD()
             self.port.rx_handler(verdict.frame)
@@ -190,6 +201,17 @@ class ReplayNode:
 
     def drain(self, seconds: float):
         self._advance(self.clock.now + seconds)
+
+    @staticmethod
+    def rss_mb() -> float:
+        """ the resident memory of this process now (Linux /proc), else its peak (ru_maxrss) """
+        try:
+            with open('/proc/self/statm') as f:
+                return int(f.read().split()[1]) * os.sysconf('SC_PAGE_SIZE') / 1048576
+        except (OSError, ValueError, IndexError):
+            import resource
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            return peak / (1048576 if sys.platform == 'darwin' else 1024)
 
     def open_links(self) -> list:
         return [(uid, getattr(c, 'l3_state_id', None)) for uid, c in self.port.connections.items()]
