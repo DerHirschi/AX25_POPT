@@ -65,6 +65,20 @@ class Widened(unittest.TestCase):
         self.assertEqual(na.aprs_digi_widened(dict(old, digi_dup_time=0), dict(old, digi_dup_time=5)), [])
         self.assertEqual(na.aprs_digi_widened(dict(old, digi_max_hops=2), dict(old, digi_max_hops='x')), [])
 
+    def test_left_out_keys_are_defaults(self):
+        """ the digi reads a missing key with its default (aprs.settings_save replaces the area as a whole) """
+        full = dict(getNew_APRS_DIGI_cfg(), digi_max_hops=2)
+        self.assertEqual(na.aprs_digi_widened(full, {'digi_active': True}), [])
+        self.assertEqual(na.aprs_digi_widened({}, full), [])
+        off = dict(full, digi_active=False, digi_fillin=False)
+        self.assertEqual(na.aprs_digi_widened(off, {}), ['digi_active', 'digi_fillin'])   # missing = default on
+
+    def test_truthy_values_as_the_digi_takes_them(self):
+        old = stored_digi()
+        self.assertEqual(na.aprs_digi_widened(old, dict(old, digi_active='yes')), ['digi_active'])
+        self.assertEqual(na.aprs_digi_widened(old, dict(old, digi_active=1)), ['digi_active'])
+        self.assertEqual(na.aprs_digi_widened(dict(old, digi_active=1), dict(old, digi_active=True)), [])
+
     def test_cfg_hits(self):
         self.assertEqual(na.cfg_hits('aprs_digi', stored_digi(), dict(stored_digi(), digi_active=True)),
                          ([], ['digi_active']))

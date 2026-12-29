@@ -14,6 +14,7 @@ import core.ui_port  # noqa: F401  (registers everything)
 from cfg.popt_config import POPT_CFG
 from core.ui_port import net_admin as na
 from core.ui_port.commands import COMMANDS
+from core.wizard import wizard_ui_port
 
 NAME = 'wizard.apply'
 REC = SimpleNamespace(account='MD5ADM')
@@ -54,6 +55,12 @@ class WizardApply(unittest.TestCase):
             cfg.save_MAIN_CFG_to_file()
             return []
         return mock.patch('core.wizard.aprs_wizard.apply', side_effect=apply)
+
+    def test_dry_wizards_one_list(self):
+        self.assertEqual(set(na.WIZARD_DRY), set(wizard_ui_port.DRY_WIZARDS))
+        self.assertNotIn('access', wizard_ui_port.DRY_WIZARDS)
+        with self.assertRaises(ValueError):
+            wizard_ui_port.dry_run_areas('access', {})
 
     def test_in_facade_items_no_gap(self):
         self.assertIn(NAME, na.FACADE_ITEMS)
@@ -118,7 +125,7 @@ class WizardApply(unittest.TestCase):
                     mock.patch.object(main, 'request_save') as req, \
                     mock.patch.object(main, 'save_PORT_CFG_to_file') as save_p:
                 try:
-                    na._wizard_dry_run(wizard, {})
+                    wizard_ui_port.dry_run_areas(wizard, {})
                 except (KeyError, TypeError, ValueError, AttributeError, IndexError):
                     pass                # an empty state may not be enough: the real run fails the same way
                 for m in (save, req, save_p):
@@ -133,7 +140,7 @@ class WizardApply(unittest.TestCase):
         state = _walk({'parts': ['beacon', 'igate'], 'be_comment': 'QTH Testhausen'}).state
         before = pickle.dumps(copy.deepcopy(POPT_CFG._config))
         with mock.patch.object(type(POPT_CFG), 'request_save') as req:
-            changed = na._wizard_dry_run('aprs', state)
+            changed = wizard_ui_port.dry_run_areas('aprs', state)
         req.assert_not_called()
         self.assertIn('aprs_ais', changed)
         self.assertEqual(pickle.dumps(copy.deepcopy(POPT_CFG._config)), before)

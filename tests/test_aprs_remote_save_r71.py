@@ -119,7 +119,9 @@ class TestRemoteAdmin(Base):
     def test_unchanged_and_marks_need_nothing(self):
         self.step_up(True)
         self.adm.call(self.save, ais={'ais_pass': R, 'ais_host': R, 'ais_call': 'MD9NEW'},
-                      areas={'aprs_srv': self.srv(secret=R, bind=R), 'aprs_digi': {'digi_active': True}})
+                      areas={'aprs_srv': self.srv(secret=R, bind=R), 'aprs_digi': {'digi_active': False}})
+        # digi_active stays as stored (False): switching the digi on asks the step-up since APRS>CORE-16 (R80,
+        # tests/test_net_admin_aprs_digi_r80)
         self.run_jobs()
         self.assertEqual(len(self.ran), 1)
         self.assertEqual(self.notices(), [])

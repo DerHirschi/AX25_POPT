@@ -476,36 +476,12 @@ FACADE_ITEMS.update({name: _routing_setter_items(name) for name in ROUTING_SETTE
 
 
 # wizard.apply (SECURITY>CORE-173 (4), MUSS): a wizard run from the net goes through the area rules of cfg.set.
-# The wizard's own apply runs on a copy of the config (cfg_mirror.CfgTransaction: the writers unchanged, their
-# saves no-ops) without its live parts (no BBS, port manager, routing engine, converse, APRS station: every
-# wizard then takes the offline path that only writes the config) and without backup and text files; the areas
-# it changed are the items. access writes the User-DB itself (passwords, telnet access): no dry run, a step-up
-# each time (STEP_UP_IF). Any other wizard: refused (fail-closed).
+# The wizard's own apply runs (core/wizard/wizard_ui_port.dry_run_areas) on a copy of the config without its live
+# parts, backup and text files: each wizard takes its offline path that only writes the config; the areas it
+# changed are the items. access writes the User-DB itself (passwords, telnet access): no dry run, a step-up each
+# time (STEP_UP_IF). Any other wizard: refused (fail-closed). The same list as wizard_ui_port.DRY_WIZARDS (a test).
 WIZARD_DRY = frozenset(('aprs', 'beacon', 'bbs', 'fwd', 'converse', 'port', 'netrom', 'node', 'tnn'))
 WIZARD_STEP_UP = frozenset(('access',))
-
-
-def _wizard_dry_run(wizard, state) -> dict:
-    """ {area: new value (wire form)} the wizard would write - nothing is stored """
-    import importlib
-    from cfg.cfg_mirror import CfgTransaction, to_wire
-    from cfg.popt_config import POPT_CFG
-    tx = CfgTransaction(SimpleNamespace(cfg=POPT_CFG, remote=False))
-    work = tx._work
-    ctx = {'cfg': work, 'backup': None, 'lang': 0, 'check_files': False,
-           'write_text': lambda *_a, **_k: True}
-    state = copy.deepcopy(state)
-    if wizard == 'tnn':
-        mod = importlib.import_module('core.wizard.tnn_wizard')
-        mod.build(work.get_routing_cfg(), work.get_port_CFGs(), work.get_stat_CFGs(),
-                  work.get_converse_cfg()).apply(state, ctx)
-    else:
-        if wizard == 'netrom':
-            from core.wizard import netrom_wizard
-            ctx['node'] = netrom_wizard.build(work.get_routing_cfg(), work.get_port_CFGs(),
-                                              work.get_stat_CFGs()).node
-        importlib.import_module(f'core.wizard.{wizard}_wizard').apply(state, ctx=ctx)
-    return {area: to_wire(value) for area, value in tx.changed().items()}
 
 
 def _wizard_items(args):
@@ -516,7 +492,9 @@ def _wizard_items(args):
         return []
     if wizard not in WIZARD_DRY:
         raise TypeError(f'wizard {wizard!r}: no area rule from the net')
-    return [(area, _stored(area), value) for area, value in sorted(_wizard_dry_run(wizard, state).items())]
+    # SECURITY>USERDB-22: the one import of core.wizard outside the GUI - its dry run, never access_wizard
+    from core.wizard.wizard_ui_port import dry_run_areas
+    return [(area, _stored(area), value) for area, value in sorted(dry_run_areas(wizard, state).items())]
 
 
 FACADE_ITEMS['wizard.apply'] = _wizard_items
@@ -1238,20 +1216,28 @@ def _digi_hops(value) -> int:
         return max(APRS_DIGI_HOPS_RANGE[0], min(APRS_DIGI_HOPS_RANGE[1], value))
 
 
+def _digi_full(value) -> dict:
+    """ aprs_digi as the digi runs it: a key left out is its default (aprs_digi.AprsDigi reads .get(key, default),
+    the defaults of getNew_APRS_DIGI_cfg) - leaving a key out opens nothing unseen and closes nothing """
+    from cfg.default_config import getNew_APRS_DIGI_cfg
+    full = dict(getNew_APRS_DIGI_cfg(), digi_max_hops=APRS_DIGI_HOPS_DEFAULT)
+    full.update(value if isinstance(value, dict) else {})
+    return full
+
+
 def aprs_digi_widened(old, new) -> list:
     """ the keys of aprs_digi with which new lets the digipeater send more than old (old: the core's value);
     an unknown key that changes counts as wider (fail-closed) """
-    old = old if isinstance(old, dict) else {}
-    new = new if isinstance(new, dict) else {}
+    old, new = _digi_full(old), _digi_full(new)
     out = []
     for key in sorted(set(old) | set(new), key=str):
         a, b = old.get(key), new.get(key)
         if a == b:
             continue
         if key in APRS_DIGI_ON:
-            wider = b is True and a is not True
+            wider = bool(b) and not bool(a)             # the digi takes the value as it is (truthy)
         elif key in APRS_DIGI_ANY:
-            wider = True
+            wider = bool(a) != bool(b)
         elif key == 'digi_ports':
             wider = _list_wider(a, b) and bool(b)       # emptied: no port any more - narrower
         elif key == 'digi_dup_time':

@@ -133,6 +133,40 @@ def _wizard_apply(core, wizard, state, lang, token):
     _keep(token, rows, {i: r.poll for i, r in enumerate(results) if getattr(r, 'poll', None) is not None})
 
 
+DRY_WIZARDS = ('aprs', 'beacon', 'bbs', 'fwd', 'converse', 'port', 'netrom', 'node', 'tnn')   # never 'access'
+
+
+def dry_run_areas(wizard: str, state: dict) -> dict:
+    """ SECURITY>CORE-173 (4), for net_admin (wizard.apply from the net): {area: new value (wire form)} the wizard
+    would write. Its apply runs on a copy of the config (cfg_mirror.CfgTransaction: the writers unchanged, their
+    saves no-ops) without its live parts (no BBS, port manager, routing engine, converse, APRS station: each
+    wizard then takes its offline path that only writes the config), without backup, with a no-op text writer.
+    Nothing is stored. access (it writes the User-DB itself) and any other name: ValueError """
+    import copy
+    import importlib
+    from types import SimpleNamespace
+    from cfg.cfg_mirror import CfgTransaction, to_wire
+    from cfg.popt_config import POPT_CFG
+    if wizard not in DRY_WIZARDS:
+        raise ValueError(f'wizard {wizard!r}: no dry run')
+    tx = CfgTransaction(SimpleNamespace(cfg=POPT_CFG, remote=False))
+    work = tx._work
+    ctx = {'cfg': work, 'backup': None, 'lang': 0, 'check_files': False,
+           'write_text': lambda *_a, **_k: True}
+    state = copy.deepcopy(state)
+    if wizard == 'tnn':
+        from core.wizard import tnn_wizard
+        tnn_wizard.build(work.get_routing_cfg(), work.get_port_CFGs(), work.get_stat_CFGs(),
+                         work.get_converse_cfg()).apply(state, ctx)
+    else:
+        if wizard == 'netrom':
+            from core.wizard import netrom_wizard
+            ctx['node'] = netrom_wizard.build(work.get_routing_cfg(), work.get_port_CFGs(),
+                                              work.get_stat_CFGs()).node
+        importlib.import_module(f'core.wizard.{wizard}_wizard').apply(state, ctx=ctx)
+    return {area: to_wire(value) for area, value in tx.changed().items()}
+
+
 def _plain_only(value):
     """ a copy without what is not plain data (bytes such as KISS init strings): the wizards never read those """
     if isinstance(value, dict):
