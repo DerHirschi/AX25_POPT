@@ -69,14 +69,20 @@ class TestStart(unittest.TestCase):
         self.assertNotEqual(reg.start(CALL, 'sechs6', True, IP)[0], REG_OK)                    # not for the web
 
     def test_refused_at_the_start(self):
+        """ SECURITY>WEB-98 SOLL 1: sysop, off, blocked / no entry - the same answer (key and text); only the audit
+        tells them apart """
+        answers = set()
         for why in ('telnet_reset_sysop', 'telnet_reset_off', 'tn_err_call'):
             with self.subTest(why=why):
                 tel = FakeTelnet(allowed=why)
                 reg, _ = regs(tel)
-                self.assertEqual(reg.start(CALL, TPW, True, IP, target=TARGET_TELNET)[:3], (why, why, ''))
+                answer = reg.start(CALL, TPW, True, IP, target=TARGET_TELNET)
+                answers.add(answer)
                 self.assertEqual(tel.hashed, [])                # no hash slot used
                 self.assertEqual(reg.list_open(), [])
-                self.assertIn('web_register_fail', reg.security.actions())
+                fail = [a for a in reg.security.audits if a[0] == 'web_register_fail']
+                self.assertEqual(fail[0][2]['why'], why)
+        self.assertEqual(answers, {(register.TELNET_REFUSED, register.TELNET_REFUSED, '', 0)})
 
     def test_refusals_count_per_ip(self):
         """ asking which calls may is as slow as starting (the IP wait), and uses no quota of all clients """
@@ -207,8 +213,10 @@ class TestWithTheUserDB(unittest.TestCase):
         self.db.add(CALL, telnet_access='password', gui_role='admin')
         self.assertEqual(self.reg.start(CALL, TPW, True, IP, target=TARGET_TELNET)[0], 'telnet_reset_sysop')
 
-    def test_no_entry(self):
-        self.assertEqual(self.reg.start(CALL, TPW, True, IP, target=TARGET_TELNET)[0], 'tn_err_call')
+    def test_no_entry_and_off_answer_as_sysop(self):
+        self.assertEqual(self.reg.start(CALL, TPW, True, IP, target=TARGET_TELNET)[0], 'telnet_reset_sysop')
+        self.db.add(CALL, telnet_access='off')
+        self.assertEqual(self.reg.start(CALL, TPW, True, IP2, target=TARGET_TELNET)[0], 'telnet_reset_sysop')
 
 
 class TestRouteAndPage(unittest.TestCase):

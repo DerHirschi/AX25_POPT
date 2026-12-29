@@ -93,6 +93,7 @@ TARGET_WEB = 'web'
 TARGET_TELNET = 'telnet'
 TARGETS = (TARGET_WEB, TARGET_TELNET)
 REG_BAD_TARGET = 'bad_target'
+TELNET_REFUSED = 'telnet_reset_sysop'   # the one answer of a refused telnet start (SECURITY>WEB-98)
 
 
 def new_code() -> str:
@@ -219,7 +220,9 @@ class Registrations:
                 self.ip_limit.fail(group)       # counts per IP (a probe), but used no hash slot of all clients
                 self._global_refund(started)
                 self.security.audit('web_register_fail', call, ip, target=target, why=why)
-                return why, why, '', 0
+                # SECURITY>WEB-98 SOLL 1: one text for sysop, off, blocked and no entry - an anonymous browser
+                # learns nothing about the call's state; the audit keeps the reason
+                return TELNET_REFUSED, TELNET_REFUSED, '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
             self._global_refund(started)    # busy is no start (W-24 S2)
             return REG_BUSY, '', '', 0
