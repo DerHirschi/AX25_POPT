@@ -99,13 +99,19 @@ class TestEpoch(Base):
         self.run_jobs()
         self.assertEqual(self.area('beacon_tasks'), [0, {'b': 1}])
 
-    def test_patch_checked_when_given(self):
+    def test_patch_needs_it_from_the_net(self):
         self.adm.call('cfg.patch', area='beacon_tasks', changes={'b': 4}, base_version=0, epoch='0123456789ab')
         self.run_jobs()
         self.assertEqual(self.area('beacon_tasks'), [0, {'b': 1}])
-        self.adm.call('cfg.patch', area='beacon_tasks', changes={'b': 4}, base_version=0)     # System-Web forms
+        self.adm.call('cfg.patch', area='beacon_tasks', changes={'b': 4}, base_version=0)     # missing: the same
+        self.run_jobs()
+        self.assertEqual(self.area('beacon_tasks'), [0, {'b': 1}])
+        self.adm.call('cfg.patch', area='beacon_tasks', changes={'b': 4}, base_version=0, epoch='c0ffee00aa11')
         self.run_jobs()
         self.assertEqual(self.area('beacon_tasks'), [1, {'b': 4}])
+        self.loc.call('cfg.patch', area='beacon_tasks', changes={'b': 5}, base_version=1)     # local: may lack it
+        self.run_jobs()
+        self.assertEqual(self.area('beacon_tasks'), [2, {'b': 5}])
 
     def test_patch_from_the_net_with_epoch_and_audit(self):
         """ KOORDINATION>CORE-195: the remote writer - cfg.patch(area, {path: value}, version, epoch); the audit

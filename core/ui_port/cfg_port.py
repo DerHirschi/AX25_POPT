@@ -41,8 +41,8 @@ remote GUI took from its own process (its local file) could equal the core's - b
 replaced the core's area with the GUI computer's values. cfg.get gives the epoch of the core's versions
 (AreaVersions.epoch, new each start); cfg.set and cfg.set_many from the net need it ('epoch'), missing or another
 one is StaleVersion (EPOCH_TEXT: read the station's config again). A local client may leave it out (one process,
-one epoch); given, it is checked too. cfg.patch: checked when given (it sets only the paths sent into the core's
-own area). No new lock for a remote admin: an area read from the core is always taken.
+one epoch); given, it is checked too. cfg.patch the same (System-Web sends the epoch of its read). No new lock
+for a remote admin: an area read from the core is always taken.
 
 cfg.get and cfg.set need the role admin for now: an area may hold passwords (web listeners, links). A finer split
 per area is for S3 (DEV-Security).
@@ -410,7 +410,7 @@ def _cfg_patch(core, area, changes, base_version, epoch=None):
         raise JobFailed(f"ValueError: config area {area!r} belongs to the user interface, not to the core")
     cfg = _cfg()
     try:
-        _check_epoch(cfg, epoch, required=False)    # only the paths sent go into the core's own area
+        _check_epoch(cfg, epoch)        # PRIO 172: the same rule on every way (KOORDINATION, SECURITY-745)
         with _lock(cfg):
             current = cfg.get_area(area)[1]     # an old base_version: set_area refuses it (StaleVersion)
             value = apply_patch(current, changes)

@@ -378,7 +378,10 @@ class SysBridge:
         except ValueError:          # fail closed: never a mark '***' or a foreign path to the core
             gate.audit(req, 'ui:' + FORM_COMMAND, 'area=' + area, 'refused', 'rule')
             return json_response({'error': 403, 'key': 'rule', 'path': ''}, 403)
-        return self._send(req, entry, FORM_COMMAND, {'area': area, 'changes': changes, 'base_version': got['version']})
+        args = {'area': area, 'changes': changes, 'base_version': got['version']}
+        if isinstance(got.get('epoch'), str):
+            args['epoch'] = got['epoch']    # PRIO 172: from the net cfg.patch needs the epoch of the area read
+        return self._send(req, entry, FORM_COMMAND, args)
 
     def step_up(self, req):
         """ W2: the password once more for the facade's step-up (sketch §5: step-up instead of sudo) """
