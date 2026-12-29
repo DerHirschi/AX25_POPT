@@ -2,6 +2,7 @@
 @short Own BBS login password (A PW, A LO)
 @syntax ALTER
 @syntax ALTER PW <password>
+@syntax ALTER PW ?
 @syntax ALTER PW OFF
 @syntax ALTER LO BAYCOM|MD5|OFF
 @see SYS, PRMAIL
@@ -9,6 +10,8 @@ Protects your access to this mail box with a password (off by default).
 A PW <password>   stores the password; a second A PW appends to it
                   (max. 39 characters). The first password only over
                   Telnet with your own telnet password or by the sysop.
+A PW ?            asks twice for a new password, shown as *** in the QSO
+                  window; it replaces the old one. Better than A PW <pw>.
 A PW OFF          deletes the password and sets A LO OFF (A PW alone too).
 A LO BAYCOM       after the connect the box asks for 5 characters of the
                   password, e.g. 'MD1BBS> 9 19 27 12 3'. Answer with these
