@@ -646,9 +646,10 @@ def _noroute_hints(core):
     return [{k: row.get(k) for k in NOROUTE_KEYS} for row in bbs_noroute.get_hints(bbs).rows()]
 
 
-# A7 housekeeping (doc/protokolle/bbs_housekeeping.md 7). Local only until DEV-Security releases them for the
-# network with DEV-Core's step-up (SECURITY>BBS-127 SOLL 3, CORE>BBS-28).
-@query('bbs.hk_status', role='admin', local_only=True)
+# A7 housekeeping (doc/protokolle/bbs_housekeeping.md 7; classes RECHTE>BBS-9, SECURITY>BBS-129): hk_status is open
+# to a network admin (numbers and settings only); hk_confirm / hk_run_now stay at the core's computer
+# (net_admin.CORE_ONLY) until DEV-Core's step-up (STEP_UP / STEP_UP_IF dry_run_over, CORE>BBS-28) is in.
+@query('bbs.hk_status', role='admin')
 def _hk_status(core):
     """ {cfg: {...}, rules: n, last_run, last_result: {stage: n}, confirmed: epoch} - numbers only, no mail """
     bbs = _bbs(core)

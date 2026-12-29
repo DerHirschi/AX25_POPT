@@ -38,6 +38,8 @@ CORE_ONLY = frozenset({
     'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
     # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
     'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
+    # A7 housekeeping (RECHTE>BBS-9, SECURITY>BBS-129): until DEV-Core's step-up for them is in, then STEP_UP(_IF)
+    'bbs.hk_confirm', 'bbs.hk_run_now',
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
