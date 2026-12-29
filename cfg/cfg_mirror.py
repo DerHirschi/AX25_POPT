@@ -611,7 +611,10 @@ class CfgMirror:
             raise MirrorWriteError("CfgMirror.set needs a client (DEV-Core UiClient) for the command cfg.set")
         base = self._seen.get(area, self.version(area))
         if self._remote is not None:
-            name, args = self.remote_job(area, to_wire(value), base)
+            try:
+                name, args = self.remote_job(area, to_wire(value), base)
+            except ValueError as ex:        # NotRead (SECURITY>GUI-40): nothing is sent
+                raise MirrorWriteError(str(ex)) from None
             return self._client.call(name, **args) if name else 0
         return self._client.call('cfg.set', area=area, value=to_wire(value), base_version=base)
 
@@ -841,7 +844,13 @@ class CfgTransaction:
         out = {}
         for item in items:
             area = item['area']
-            name, args = self._mirror.remote_job(area, item['value'], item['base_version'])
+            try:
+                name, args = self._mirror.remote_job(area, item['value'], item['base_version'])
+            except ValueError as ex:        # NotRead: never read from the core - nothing sent (SECURITY>GUI-40)
+                logger.warning(f"Config mirror: {ex}")
+                self.applied[area] = (False, str(ex))
+                out[area] = 0
+                continue
             if name is None:
                 out[area] = 0
                 continue

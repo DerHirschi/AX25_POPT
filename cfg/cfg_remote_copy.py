@@ -46,6 +46,14 @@ DATA_AREAS = frozenset(('conn_history', 'net_live_edges', 'guestbook', 'bbs_fwd_
 PAUSE_S = 0.25            # >= the GUI thread's wait for the line (net client TK_LOCK_WAIT_S)
 
 
+NOT_READ = 'not read from the station - read the config again'
+
+
+class NotRead(ValueError):
+    """ a write of an area the copy never read from the core (its load failed, a data area not there yet): what the
+    page shows is a factory value or empty - never sent (SECURITY>GUI-40) """
+
+
 class NoPatch(ValueError):
     """ the change of an area cannot go as cfg.patch paths (see patch_changes) """
 
@@ -302,21 +310,23 @@ class RemoteCopy:
 
     # -- writing (S2)
     def jobs_for(self, area: str, value_wire, base_version: int) -> tuple:
-        """ (command, args) for one changed area: cfg.patch of the changed paths, else cfg.set of the area """
+        """ (command, args) for one changed area: cfg.patch of the changed paths, else cfg.set of the area.
+        NotRead for an area the copy never read from the core: nothing is sent (SECURITY>GUI-40) """
         old = self.wire.get(area)
         epoch = self.epoch
-        if old is not None:
-            try:
-                changes = patch_changes(old, value_wire)
-            except NoPatch as ex:
-                logger.debug(f'Remote config: {area} goes whole ({ex})')
-            else:
-                if not changes:
-                    return None, None
-                return 'cfg.patch', {'area': area, 'changes': changes, 'base_version': int(base_version),
-                                     'epoch': epoch}
-        value = keep_marks(old, value_wire) if old is not None else value_wire
-        return 'cfg.set', {'area': area, 'value': value, 'base_version': int(base_version), 'epoch': epoch}
+        if old is None or area not in self.loaded or not isinstance(epoch, str):
+            raise NotRead(f'{area}: {NOT_READ}')
+        try:
+            changes = patch_changes(old, value_wire)
+        except NoPatch as ex:
+            logger.debug(f'Remote config: {area} goes whole ({ex})')
+        else:
+            if not changes:
+                return None, None
+            return 'cfg.patch', {'area': area, 'changes': changes, 'base_version': int(base_version),
+                                 'epoch': epoch}
+        return 'cfg.set', {'area': area, 'value': keep_marks(old, value_wire), 'base_version': int(base_version),
+                           'epoch': epoch}
 
 
 def is_remote_client(client) -> bool:

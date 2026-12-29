@@ -163,6 +163,37 @@ class TestRemoteMirror(unittest.TestCase):
         self.assertTrue(self.wait(lambda: self.core_mqtt()['prefix'] == 'whole'))
         self.assertEqual(self.core_mqtt()['mqtt_pass'], PASS)
 
+    def test_an_area_never_read_is_never_sent(self):
+        """ SECURITY>GUI-40: the load failed - the page shows the factory value; saving sends nothing (not a cfg.set
+        of factory values with version 0) and says why; once read the patch goes """
+        sent = []
+        real_call, real_query = self.client.call, self.client.query
+        self.client.call = lambda name, **args: sent.append((name, args)) or real_call(name, **args)
+
+        def refused(name, **args):
+            if args.get('area') == 'mqtt_cfg':
+                raise RuntimeError('no connection')
+            return real_query(name, **args)
+        self.client.query = refused
+        self.mirror.get_CFG_by_key('digi_cfg')          # another area read: the epoch is there
+        self.assertEqual(self.mirror.get_mqtt_cfg()['prefix'], '')     # the factory value, not the station's
+        with self.mirror.transaction() as tx:
+            tx.set_mqtt_cfg(dict(tx.get_mqtt_cfg(), prefix='factory'))
+        self.assertEqual(sent, [])
+        self.assertIn('not read from the station', tx.applied['mqtt_cfg'][1])
+        with self.assertRaises(M.MirrorWriteError):
+            self.mirror.set('mqtt_cfg', dict(LOCAL, prefix='x'))
+        self.assertEqual(sent, [])
+        self.client.query = real_query                  # counter-check: read now, the patch goes
+        self.assertTrue(self.mirror._remote.load_now('mqtt_cfg'))
+        if not self.mirror.epoch:
+            self.skipTest('the core gives no epoch yet (DEV-Core aacf17968)')
+        with self.mirror.transaction() as tx:
+            tx.set_mqtt_cfg(dict(tx.get_mqtt_cfg(), prefix='read'))
+        self.assertEqual([n for n, _a in sent], ['cfg.patch'])
+        self.assertTrue(self.wait(lambda: self.core_mqtt()['prefix'] == 'read'))
+        self.assertEqual(self.core_mqtt()['mqtt_pass'], PASS)
+
     def test_another_epoch_is_refused(self):
         self.mirror.get_mqtt_cfg()
         if not self.mirror.epoch:
