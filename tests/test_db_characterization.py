@@ -350,12 +350,13 @@ class TestKnownBugs(unittest.TestCase):
         self.assertEqual(db.db.conn.execute("SELECT luminosity FROM APRSwx").fetchone()[0], '')
 
 
-    def test_b16_injection_filter_drops_mail(self):
-        """ B16 (D6, BBS>DB-3): a harmless text that looks like SQL makes bbs_insert_msg_fm_fwd drop the mail. """
+    def test_b16_injection_filter_fixed(self):
+        """ B16 fixed (D6, BBS>DB-3; audit A8, KOORDINATION>BBS-244 R82): a harmless text that looks like SQL is
+            stored (the INSERT is parameterised), only a hint without the text goes to the log. """
         db = make_memory_db()
         msg = dict(FWD_MSG, msg=b"SQL quiz: what does ' or 1=1 do in a login form?")
-        self.assertFalse(db.bbs_insert_msg_fm_fwd(msg))
-        self.assertFalse(db.bbs_check_mid_exists('F1'))
+        self.assertTrue(db.bbs_insert_msg_fm_fwd(msg))
+        self.assertTrue(db.bbs_check_mid_exists('F1'))
 
 
 class TestLockAndErrors(unittest.TestCase):
