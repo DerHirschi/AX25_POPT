@@ -55,7 +55,7 @@ class TestGuard(unittest.TestCase):
             from gui.guiMain.guiMain import PoPT_GUI_Main
         except ImportError as ex:           # aprslib and friends: the test hosts have them
             self.skipTest(f'main window not importable here: {ex}')
-        src = inspect.getsource(PoPT_GUI_Main.__init__)
+        src = inspect.getsource(PoPT_GUI_Main)      # the icon is set in _init_and_run
         self.assertIn('set_window_icon(self.main_win, default=True)', src)
         self.assertNotIn('iconphoto(False', src)
 
