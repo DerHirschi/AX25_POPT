@@ -26,6 +26,8 @@ from gui.guiMain.ui_events_tk import open_toplevels
 logger = logging.getLogger('PoPT')
 
 RELOADED_METHOD = 'cfg_reloaded'        # a window with cfg_reloaded(areas: tuple) -> bool draws itself again
+# SECURITY>GUI (GUI-285 KANN): True only when the WHOLE window drew again - the main window is asked twice (its
+# object and its Tk window, two views of the same window): either True releases it
 TOKEN_ATTR = '_gui281_token'            # SECURITY>GUI-44 KANN 2: a token per window, never an id() used again
 _tokens = itertools.count(1)
 
