@@ -149,8 +149,12 @@ class WindowMixin:
         self.assertEqual([nb.nametowidget(t) for t in nb.tabs()], list(win._tab_list.values()))
         for name, page in win._tab_list.items():
             self.assertIs(page.master, nb.area, name)
-        self.assertTrue(win.show_tab(list(win._tab_list)[-1]))
-        self.assertIs(win.nametowidget(nb.select()), list(win._tab_list.values())[-1])
+        # R82: the APRS server page is locked (user 29.12.) - the last page that can be shown
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import LOCKED_TABS
+        last = [k for k in win._tab_list if k not in LOCKED_TABS][-1]
+        self.assertTrue(win.show_tab(last))
+        self.assertIs(win.nametowidget(nb.select()), win._tab_list[last])
+        self.assertFalse(win.show_tab(list(LOCKED_TABS)[0]))
         win.destroy_win()
 
     def test_fits(self):

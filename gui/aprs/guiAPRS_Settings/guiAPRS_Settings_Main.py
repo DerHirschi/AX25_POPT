@@ -20,6 +20,9 @@ from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Store import APRSstoreSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Tracer import APRStracerSettings
 
 
+# pages that are listed but locked, with the key of their tip (user 29.12.: the server follows with the uplink)
+LOCKED_TABS = {'aprs_srv_settings': 'aprs_srv_locked_tip'}
+
 class APRSSettingsMain(tk.Toplevel):
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
@@ -84,6 +87,7 @@ class APRSSettingsMain(tk.Toplevel):
             self._tab_list[strTab_name] = tab
             port_lable_text = self._getTabStr(strTab_name)
             self._tabControl.add(tab, text=port_lable_text)
+        self._lock_tabs()
 
         ###########################################
         # BTN
@@ -115,7 +119,7 @@ class APRSSettingsMain(tk.Toplevel):
         reinit = False
         self._areas_out = {}
         for strTab_name, tab in self._tab_list.items():
-            if not (hasattr(tab, 'save_config')):
+            if strTab_name in LOCKED_TABS or not (hasattr(tab, 'save_config')):
                 continue
             if tab.save_config():
                 reinit = True
@@ -156,7 +160,7 @@ class APRSSettingsMain(tk.Toplevel):
     def show_tab(self, key: str) -> bool:
         """ bring a tab to the front (PRIO 69 S4d: planner window 'Settings...'), like SettingsMain.show_tab """
         tab = self._tab_list.get(key)
-        if tab is None:
+        if tab is None or key in LOCKED_TABS:       # a locked page is not shown (R82)
             return False
         self._tabControl.select(tab)
         return True
@@ -191,6 +195,20 @@ class APRSSettingsMain(tk.Toplevel):
 
     def get_aprs_cfg(self):
         return self._ais_cfg
+
+    def _lock_tabs(self):
+        """ user 29.12. (PRIO 199): the APRS server alone makes no sense before the APRS-IS uplink - its page
+        stays listed but locked (grey, not selectable, not saved: the server config stays as it is), with a tip """
+        from gui.ft.ft_rowtip import RowTip
+        tips = {}
+        for name in LOCKED_TABS:
+            tab = self._tab_list.get(name)
+            if tab is None:
+                continue
+            self._tabControl.tab(tab, state='disabled')
+            tips[str(tab)] = self._getTabStr(LOCKED_TABS[name])
+        if tips:
+            RowTip(self._tabControl.nav, lambda row: tips.get(str(row), ''))
 
     def destroy_win(self):
         if hasattr(self.icon_win, 'destroy_win'):

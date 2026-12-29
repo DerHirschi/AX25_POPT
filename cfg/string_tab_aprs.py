@@ -372,6 +372,9 @@ _APRS = {
     'aprs_set_err_number': ('Ungültige Zahl im Reiter „{}“. Dieser Reiter wurde nicht gespeichert.',
                             'Invalid number in the tab "{}". This tab was not saved.',
                             'Ongeldig getal in tabblad "{}". Dit tabblad is niet opgeslagen.'),
+    # user 29.12. (PRIO 199): the APRS server page is locked until the APRS-IS uplink
+    'aprs_srv_locked_tip': ('Folgt mit dem APRS-IS-Uplink.', 'Follows with the APRS-IS uplink.',
+                            'Volgt met de APRS-IS-uplink.'),
     # R69 L1/L2 (live report): when the beacon of the settings tab goes out first
     'aprs_be_first_in': ('Erste Bake etwa {} min nach dem Speichern, dann alle {} min.',
                          'First beacon about {} min after saving, then every {} min.',
@@ -558,6 +561,10 @@ _APRS = {
 # FR, CZ, PL, PT, IT, RU, UA, ESP of the message window (DEV-GUI GUI>APRS-20, 22.12.); keys without
 # an entry here get EN
 _APRS_8 = {
+    'aprs_srv_locked_tip': ('Suivra avec la liaison montante APRS-IS.', 'Přijde s uplinkem APRS-IS.',
+                            'Pojawi się wraz z uplinkiem APRS-IS.', 'Virá com o uplink APRS-IS.',
+                            'Arriverà con l’uplink APRS-IS.', 'Появится вместе с аплинком APRS-IS.',
+                            'З’явиться разом з аплінком APRS-IS.', 'Llegará con el enlace ascendente APRS-IS.'),
     'aprs_be_first_in': (
         'Première balise environ {} min après l’enregistrement, puis toutes les {} min.',
         'První maják asi {} min po uložení, pak každých {} min.',
