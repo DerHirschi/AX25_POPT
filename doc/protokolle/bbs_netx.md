@@ -49,9 +49,29 @@ Not the purpose: a new routing protocol, remote control of another box, any auto
 ### 2.1 Transport: service mail
 
 - A NETX message is one **private mail (PN)**: from `NETX@<own H address>` to `NETX@<H address of the partner>`, subject `NETX <kind> <seq36>`, BID `N<seq:4><part:1><base call:6>` (12 characters at most, like the BID of the monthly report): `seq` upper case and left-padded with `0` to 4 characters, `part` the digit 1–8 (1 for a run of one part), so every part has its own BID and the forward dupe check never drops parts 2–8 (TESTWACHE B4). Example: run `1k2`, part 2 of MD2BBS → `N01K22MD2BBS`. It travels with the normal forward of both boxes, so every hop may compress it (B1/B2).
-- **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when the partner's PoPT version is at least `NETX_MIN_VER` (from the SID). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
+- **Only to PoPT boxes:** a NETX mail goes only to a partner whose last forward session (either direction) showed the PoPT SID `[PoPTBOX-…$]` (`bbs_forward.md` 2.1), and only when its software and version are in the list `NETX_SOFTWARE` (2.1.1). A FBB box would store `NETX@` as mail for an unknown user; therefore never to a box of unknown kind. **[N1]**
 - **Intake** (`bbs/bbs_service_mail.py`): a PN addressed to the own box with the user `NETX` is not put into a mailbox. It is handed to the reader (2.3) and then kept 7 days in a hidden service folder (for diagnosis in the BBS window), then deleted. **Only mails that came in by forward from a configured partner** count (SECURITY>PLAN-PROTOKOLL-1 MUSS 1 a); a mail to `NETX` or `WP` handed in locally (BOX `S`, SMTP, webmail, NNTP `POST`, PMS) never reaches the reader and is refused at hand-in with the answer of an unknown user. The origin box is never the own box. The service folder is invisible to users: not in `L`/`R`/`LM`, POP3, NNTP, webmail, search or the bulletin list (SOLL 5, test). The same intake handles `WP` (FBB WP updates in, PRIO 120 d/f, today `extract_wp_data` is never called) and stays open for later service users. A PN to `NETX` of a box that has NETX off is dropped with one log line a day per sender, no answer. The exact rules of the intake (where it hooks, what is kept, the PoPT mark per partner) are in 3.9.1 (S1, R79).
 - A mail through a foreign box (FBB between two PoPT boxes) is fine: the body is plain 7-bit ASCII, lines ≤ 64 characters.
+
+### 2.1.1 Other software (KOORDINATION>BBS-265)
+
+Which software speaks NETX is one fixed list in the code, `bbs/bbs_netx_software.py`:
+
+    NETX_SOFTWARE = {'POPTBOX': (2, 127, 99)}      # software name of the SID -> first version with the reader
+
+- The software name and the version come from the partner's SID of its last forward session (`bbs_forward.md`
+  2.1): `[<software>-<version>-<flags>$]`, for example `[POPTBOX-2.127.99-AB1FHMRX$]` gives `POPTBOX` and
+  2.127.99. The name is compared in upper case; the version part by part as numbers (a part that is no number
+  counts 0).
+- Every sender asks only `netx_capable(software, version)` (or `partner_capable(sid, call)`): the NETX sender
+  (`_netx_partners`) and the state view (`netx_state`: `capable`, `sid_known`). No other place keeps a version.
+- A partner not in the list, under its version, or without a SID yet gets no NETX part, whatever `netx` says;
+  WP out (FBB `/U` lines) does not depend on it (2.1, BBS-265 1). The GUI lets a sysop switch `netx` on before the
+  first contact, with the note that it works only once the partner speaks NETX.
+- **Adding a software:** one line in `NETX_SOFTWARE`, its SID name and the first version whose reader takes
+  `POPT-NETX/1` as in 2.2, 2.3 and 3.2.1 (block, seq, parts, signature). Add a test in
+  `tests/test_bbs_netx_software_r82.py`. The SID is the partner's own word: a hint for what to send, never a right
+  (SECURITY>BBS-94 SOLL 2).
 
 ### 2.2 The NETX block
 
@@ -211,7 +231,7 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - Monitoring (BBS window): per partner last sent, last received, size, parts, state of the last read (`ok`, `damaged`, `foreign`, `signature`, `stale`, `replay`, `rate`).
 - **Sender built (R82, KOORDINATION>BBS-255):** `bbs/bbs_netx_send.py`, BBS cron step `netx_send` (every 5 min).
   - Partners: configured, `netx` and the kind on (K1 keys, 3.2.1 reader), last SID PoPT of at least
-    `NETX_MIN_VER` = 2.127.99 (`BBS.NETX_MIN_VER`, the first version with the reader). Kinds `routes` and
+    a software of `NETX_SOFTWARE` (2.1.1; PoPT from 2.127.99, the first version with the reader). Kinds `routes` and
     `links`; `udb` is not sent yet (`netx_udb` stays without effect, WP out unchanged).
   - Slot: Monday (weekly) or the first Monday of the month (monthly) 03:30 local time plus 0–30 min per partner
     (random once, kept). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
@@ -497,7 +517,7 @@ means "as before".
   `WP` → the WP reader (3.9.2). A reader runs in the BBS worker, never in the forward session or Tk thread.
   A reader error never loses the mail (it stays in the folder, one ERROR line).
 - **NETX off** (the switch comes with S2): a NETX mail is kept and not read; one INFO line a day per sender.
-- **PoPT mark per partner** (for 2.1 and `NETX_MIN_VER`): each forward session stores the SID of the partner
+- **PoPT mark per partner** (for 2.1 and `NETX_SOFTWARE`, 2.1.1): each forward session stores the SID of the partner
   (`software`, `version`, time) in `data/bbs_partner_sid.json` (mode 0600, atomic, only configured partners,
   at most 500). Both values come from the partner: only printable characters are kept, `software` cut to 16 and
   `version` to 24; the version is read leniently (a part that is no number counts 0). `is_popt(partner)` is true
@@ -877,7 +897,7 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
 - POPT-STATUS stays `/1`: `fr.<i>` and `period=YYYY-Www` are minor additions; old readers ignore `fr` and show the period text.
 - FWDNEG stays version 1: `NEG BADDR` is an unknown keyword for R74 (ignored).
 - UDS1: `G` becomes final, `A` is appended; old receivers ignore unknown codes (`userdb_sync.md` 2.3).
-- `NETX_MIN_VER`: set by the coordination with the merge (like `PRP_VER_USERDB_SYNC`).
+- The minimum versions in `NETX_SOFTWARE` (2.1.1): set by the coordination with the merge (like `PRP_VER_USERDB_SYNC`).
 
 ## 8. Compatibility with FBB, TNN, BPQ
 

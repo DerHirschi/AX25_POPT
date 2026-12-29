@@ -82,7 +82,8 @@ class TestSet(unittest.TestCase):
 class TestState(unittest.TestCase):
     def test_state_without_reader_and_sender(self):
         b = box(fwd_cfg=copy.deepcopy(CFG['fwd_bbs_cfg']))
-        sid = mock.Mock(is_popt=lambda c: c == 'MD3BBS', popt_version=lambda c: (2, 128, 1))
+        sid = mock.Mock(is_popt=lambda c: c == 'MD3BBS', popt_version=lambda c: (2, 128, 1),
+                        get=lambda c: {'software': 'POPTBOX', 'version': '2.128.1'} if c == 'MD3BBS' else {})
         b.get_partner_sid = lambda: sid
         b._netx_box_key = lambda k: {'netx_tell_ip_links': False, 'netx_change_update': True,
                                      'netx_change_quiet_min': 30}[k]
@@ -93,6 +94,7 @@ class TestState(unittest.TestCase):
         p2, p3 = st['partners']
         self.assertEqual((p2['popt'], p2['version'], p2['sendable']), (False, '', False))
         self.assertEqual((p3['popt'], p3['version'], p3['sendable']), (True, '2.128.1', True))
+        self.assertEqual([(p['capable'], p['sid_known']) for p in (p2, p3)], [(False, False), (True, True)])
         self.assertIs(p3['keys']['netx_routes'], True)
         self.assertEqual((st['reader'], st['sender']), ({}, {}))
         self.assertNotIn('_netx_sender', b.__dict__)                 # the view builds nothing

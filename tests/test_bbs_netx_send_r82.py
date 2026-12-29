@@ -325,7 +325,7 @@ class TestBbsGlue(unittest.TestCase):
         b.add_local_msg_to_fwd_by_id = mock.Mock(return_value=True)
         sid = b._partner_sid = PartnerSid(self.dir, persist=False)
         sid.note('MD9BBS', 'PoPTBOX', '2.127.99')
-        sid.note('MD8BBS', 'PoPTBOX', '2.127.96')       # older than NETX_MIN_VER
+        sid.note('MD8BBS', 'PoPTBOX', '2.127.96')       # older than the reader (NETX_SOFTWARE)
         sid.note('MD7BBS', 'FBB', '7.0.10')
         sid.note('MD6BBS', 'PoPTBOX', '2.127.99')       # netx off
         self.box = b

@@ -957,8 +957,7 @@ class BBS:
             return None, True
 
     # NETX sender (bbs_netx.md 2.1, 3.2, 3.2.1; R82): routes / links to PoPT partners with netx on
-    NETX_SEND_EVERY_S = 300
-    NETX_MIN_VER = (2, 127, 99)     # the first version with the NETX reader (older PoPT keeps the mail unread)
+    NETX_SEND_EVERY_S = 300         # which software speaks NETX: bbs_netx_software.NETX_SOFTWARE (one list)
 
     def get_netx_sender(self):
         sender = self.__dict__.get('_netx_sender')
@@ -972,13 +971,15 @@ class BBS:
         return sender
 
     def _netx_partners(self) -> list:
-        """ [(call, pcfg)] of the configured partners with netx on that are PoPT boxes of NETX_MIN_VER (2.1) """
+        """ [(call, pcfg)] of the configured partners with netx on whose SID names a NETX software (2.1,
+            bbs_netx_software) """
         from bbs.bbs_cfg_compat import netx_on
+        from bbs.bbs_netx_software import partner_capable
         sid, out = self.get_partner_sid(), []
         for call, pcfg in dict(self._fwd_cfg or {}).items():
             if not any(netx_on(pcfg, k) for k in ('routes', 'links')):
                 continue
-            if sid.is_popt(call) and sid.popt_version(call) >= self.NETX_MIN_VER:
+            if partner_capable(sid, call):
                 out.append((call, pcfg))
         return out
 
@@ -1073,9 +1074,11 @@ class BBS:
     NETX_BOX_KEYS = ('netx_tell_ip_links', 'netx_change_update', 'netx_change_quiet_min')
 
     def netx_state(self) -> dict:
-        """ {box: {key: value}, partners: [{call, keys, popt, version, sendable, kinds: {kind: {seq, ts}}, throttle}],
+        """ {box: {key: value}, partners: [{call, keys, popt, version, capable, sid_known, sendable,
+            kinds: {kind: {seq, ts}}, throttle}],
             reader: counts, sender: counts} - numbers and calls only, no address """
         from bbs.bbs_cfg_compat import new_key
+        from bbs.bbs_netx_software import partner_capable
         sid = self.get_partner_sid()
         sendable = {c for c, _p in self._netx_partners()}
         sender = self.__dict__.get('_netx_sender')        # only what exists: the state view builds nothing
@@ -1087,6 +1090,7 @@ class BBS:
             ver = sid.popt_version(call) if sid.is_popt(call) else ()
             partners.append({'call': call, 'keys': {k: new_key(pcfg, k) for k in self.NETX_PARTNER_KEYS},
                              'popt': bool(sid.is_popt(call)), 'version': '.'.join(str(v) for v in ver or ()),
+                             'capable': partner_capable(sid, call), 'sid_known': bool(sid.get(call)),
                              'sendable': call in sendable, 'kinds': kinds,
                              'throttle': dict(ent.get('throttle') or {})})
         reader = self.__dict__.get('_netx_reader')
