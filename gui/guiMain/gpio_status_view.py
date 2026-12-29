@@ -22,8 +22,6 @@ from typing import Callable, Optional
 from gui.guiMain import gpio_status_model as gm
 from gui.settings.port_settings.common import STATE_COLORS, STATE_SYMBOL, is_dark
 
-QUERY = 'ext.gpio_status'          # admin: with pins, levels, changes
-QUERY_VIEWER = 'ext.gpio_state'    # viewer / operator (P182 F6, SECURITY>DIREWOLF-39): without pins
 COLS_FULL = ('signal', 'pin', 'state', 'since', 'changes')
 COLS_COMPACT = ('signal', 'pin', 'state')
 COLS_SIDE = ('signal', 'state', 'since')    # pin, changes and the hint in the row's tooltip
@@ -228,8 +226,15 @@ class GpioStatusFrame(ttk.Frame):
         port = self._get_port() if self._compact else -1
         if self._compact and port is None:
             return
+        # ext.gpio_status (admin: with pins, levels, changes) is slow, ext.gpio_state (viewer / operator, P182 F6) is
+        # not; both go the asynchronous way: ask is gui_ask (core_query_async). The names stand in the call itself,
+        # so test_gui_slow_query_async sees that way (a name constant counted as a bare string, R82 integration)
+        core_query_async = self._ask
         try:
-            ticket = int(self._ask(QUERY if admin else QUERY_VIEWER, self._done, port=int(port)) or 0)
+            if admin:
+                ticket = int(core_query_async('ext.gpio_status', self._done, port=int(port)) or 0)
+            else:
+                ticket = int(core_query_async('ext.gpio_state', self._done, port=int(port)) or 0)
         except Exception as ex:     # noqa: BLE001  no connection: stale, the next tick asks again
             ticket = 0
             self.model.failed(ex, self._clock())
