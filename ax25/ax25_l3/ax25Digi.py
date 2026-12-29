@@ -5,6 +5,7 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
+from cfg.default_config import getNew_digi_cfg
 from fnc.ax25_fnc import build_ax25uid, reverse_uid
 
 
@@ -56,17 +57,20 @@ def _int(value, default: int) -> int:
         return default
 
 
+# B26: an old digi config without a key runs with the factory value of getNew_digi_cfg (not an older literal)
+DIGI_FACTORY = getNew_digi_cfg()
+
 class AX25DigiConnection:
     def __init__(self, digi_conf: dict):
         self._conf_max_buff = digi_conf.get('max_buff', 10)     # BYTES, only with rnr_frames_factor 0
         self._conf_rnr_factor = _int(digi_conf.get('rnr_frames_factor', DIGI_RNR_FRAMES_FACTOR), DIGI_RNR_FRAMES_FACTOR)
         self._conf_dm_on_fail = bool(digi_conf.get('digi_dm_on_fail', True))
-        self._conf_max_n2 = digi_conf.get('max_n2', 5)
+        self._conf_max_n2 = digi_conf.get('max_n2', DIGI_FACTORY['max_n2'])     # B26: factory value, was 5
         # R46 S4: 'short_via_calls' is gone - it never shortened the onward link (built from the conf copied
         # before), which keeps the full path like TNN (BEFUND_DIGI_L2_R46 B4, T3)
         # R46 S3: UI keeps its path by default (AX.25 and TNN never shorten, B3); a stored True still shortens
         self._conf_UI_short_via = digi_conf.get('UI_short_via', False)
-        self._conf_last_rx_fail = digi_conf.get('last_rx_fail_sec', 20)
+        self._conf_last_rx_fail = digi_conf.get('last_rx_fail_sec', DIGI_FACTORY['last_rx_fail_sec'])   # B26: was 20
         self._conf_digi_ssid_port = digi_conf.get('digi_ssid_port', True)
         self._conf_digi_auto_port = digi_conf.get('digi_auto_port', True)
         self._conf_tx_rule = tx_port_rule(digi_conf)
