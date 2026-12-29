@@ -20,8 +20,10 @@ Change these tables only with DEV-Security.
 Tk-free, standard library only (Python >= 3.8).
 """
 import collections
+import copy
 import logging
 import threading
+from types import SimpleNamespace
 
 from cfg.gpio_fields import GPIO_LINE_FIELDS, GPIO_RELEASE_SWITCHES, gpio_released as _gpio_released
 from cfg.log_helpers import log_throttled, safe_text
@@ -258,12 +260,135 @@ def _aprs_items(args):
     return items + [(area, _stored(area), value) for area, value in sorted(areas.items())]
 
 
+def _routing_apply_items(args):
+    """ routing.config_apply (SECURITY>CORE-172 MUSS 1, PRP>CORE-17): the routing area as
+    core/routing/admin.apply_config stores it - the draft normalized, with a base the three-way merge over the
+    STORED area (never the client's base as 'old'), cli_rights kept from the stored area. Then routing_widened,
+    the step-up, the notice and the audit of cfg.patch apply. A read error raises: refusal() is fail-closed """
+    from core.routing.config import normalize_routing_cfg
+    from core.routing.config_check import merge_configs
+    draft, base = args['draft'], args.get('base')
+    if not isinstance(draft, dict) or not (base is None or isinstance(base, dict)):
+        raise TypeError('draft, base: dicts')
+    stored = _stored('routing')
+    if not isinstance(stored, dict):
+        raise TypeError('routing: no stored area')
+    new = normalize_routing_cfg(draft)
+    new.pop('migrated_from', None)
+    if base is not None:
+        base_n, stored_n = normalize_routing_cfg(base), normalize_routing_cfg(stored)
+        base_n.pop('migrated_from', None)
+        stored_n.pop('migrated_from', None)
+        new = normalize_routing_cfg(merge_configs(base_n, new, stored_n))
+        new.pop('migrated_from', None)
+    new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
+    return [('routing', stored, new)]
+
+
+class _DryCfg:
+    """ the main config for a dry run of a routing setter: the routing area a copy of the stored one, its new value
+    kept instead of stored; reads go to POPT_CFG, any other setter or a save refuses (AttributeError) """
+    def __init__(self, stored):
+        self._stored = copy.deepcopy(stored)
+        self.new = None
+
+    def get_routing_cfg(self):
+        return copy.deepcopy(self.new if self.new is not None else self._stored)
+
+    def set_routing_cfg(self, value):
+        self.new = copy.deepcopy(value)
+
+    @staticmethod
+    def save_MAIN_CFG_to_file():
+        return None
+
+    def __getattr__(self, name):
+        if name.startswith(('set_', 'save', 'del', 'write')):
+            raise AttributeError(f'dry run: {name} not allowed')
+        from cfg.popt_config import POPT_CFG
+        return getattr(POPT_CFG, name)
+
+
+class _DryEngine:
+    """ the routing engine of a dry run: no ports (no port check), no worker, nothing posted or reloaded """
+    popt = None
+    stability = None
+    virtual_ports = ()
+    _thread = None
+
+    def __init__(self, admin):
+        self.admin = admin
+
+    def post(self, *args, **kwargs):
+        return None
+
+    def run_locked(self, fnc, what=''):
+        return None
+
+    def reload_config(self, wait=None):
+        return None
+
+
+def _dry_admin(stored):
+    from core.routing.admin import RoutingAdmin
+
+    class DryAdmin(RoutingAdmin):
+        def _cfg(self):
+            return cfg
+
+        def debug_set(self, **values):          # RoutingAdmin.debug_set without LOG.configure (the real log)
+            from core.routing.debug_log import normalize_debug_cfg
+            routing = cfg.get_routing_cfg()
+            debug = normalize_debug_cfg(routing.get('debug', {}))
+            debug.update({k: v for k, v in values.items() if k in debug})
+            routing['debug'] = normalize_debug_cfg(debug)
+            cfg.set_routing_cfg(routing)
+            return dict(routing['debug'])
+
+    cfg = _DryCfg(stored)
+    admin = DryAdmin.__new__(DryAdmin)
+    admin._lock = threading.Lock()
+    admin.e = _DryEngine(admin)
+    return admin, cfg
+
+
+def _routing_setter_items(name):
+    """ SECURITY>CORE-172 MUSS 2 (KOORDINATION>CORE-225): a routing setter of the facade (routing_ui_port) run dry -
+    its own argument checks and core/routing/admin.RoutingAdmin on a copy of the stored routing area - gives the
+    area it would store; routing_widened, the step-up, the notice and the audit of cfg.patch then apply. Arguments
+    the command refuses: the stored area (it refuses itself, with its reason); any other error raises (refusal()
+    is fail-closed) """
+    def items(args):
+        from core.routing.admin import AdminError
+        from core.ui_port.commands import COMMANDS
+        from core.ui_port.jobs import JobFailed
+        stored = _stored('routing')
+        if not isinstance(stored, dict):
+            raise TypeError('routing: no stored area')
+        admin, cfg = _dry_admin(stored)
+        core = SimpleNamespace(get_routing_engine=lambda: admin.e)
+        try:
+            COMMANDS[name].fnc(core, **dict(args))
+        except (ValueError, JobFailed, AdminError):
+            return [('routing', stored, stored)]
+        return [('routing', stored, cfg.new if cfg.new is not None else stored)]
+    return items
+
+
+# the routing setters that store the routing area (routing_ui_port); routing.audit_set writes route_audit_cfg,
+# routing.axip_unlock / disconnect / circuit_disc only the running state (tests/test_net_admin_setters_r80)
+ROUTING_SETTERS = ('routing.link_set', 'routing.link_put', 'routing.link_delete', 'routing.check_set',
+                   'routing.check_block', 'routing.debug_set', 'routing.flap_damp_set', 'routing.peer_l4para')
+
+
 FACADE_ITEMS = {
+    'routing.config_apply': _routing_apply_items,
     'sched.set_options': _planner_items,
     'bbs.mailsrv_apply': _mailsrv_items,
     'bbs.cfg_apply': _bbs_cfg_items,
     'aprs.settings_save': _aprs_items,
 }
+FACADE_ITEMS.update({name: _routing_setter_items(name) for name in ROUTING_SETTERS})
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
                 'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
@@ -600,9 +725,18 @@ ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check',
                  'debug', 'route_quality')
 ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
 # PRP>CORE-11 (DEV-PRP): limits that protect - only the weaker direction counts as wider; 0 of an *_ZERO key is off
-PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'), 'stability': ('new_dest_max', 'jump_factor'),
+# stability (SECURITY>CORE-172, PRP>CORE-18; core/routing/stability.py): demote_hits is the count of suspect
+# reports before a neighbour is demoted - higher demotes later. Lower is weaker for: hyst_pct / hyst_min (a smaller
+# hysteresis lets a jumping quality through), echo_hold_s / report_min_s (shorter holds, 0 off), demote_factor (a
+# demoted neighbour's ways count that many times worse - smaller punishes less, 1 none), release_quiet (minutes
+# quiet before a demotion ends - fewer release sooner), min_hop_tt (a way faster than hops x min_hop_tt is suspect -
+# smaller suspects less). A key of STABILITY_LIMITS without a direction here counts as wider on any change
+PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'),
+              'stability': ('new_dest_max', 'jump_factor', 'demote_hits'),
               'axip_share': ('anomalies',)}             # higher: weaker
 PROTECT_DOWN = {'params': ('min_quality',), 'check': ('max_block', 'backoff_max', 'probation_factor'),
+                'stability': ('hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor',
+                              'release_quiet', 'min_hop_tt'),
                 'axip_share': ('window',)}              # lower: weaker
 PROTECT_ZERO_OFF = ('params.l3_max_time',)              # 0 = no limit
 LINK_NARROW = ('enabled', 'info')       # a link changed only in these (off, its text) opens nothing
@@ -736,13 +870,15 @@ def _axip_share_wider(a, b) -> list:
 
 
 def _stability_wider(a, b) -> list:
-    from core.routing.config import STABILITY_LIMITS
+    """ a trusted call added, the mode lower, a limit in its weaker direction (PROTECT_UP / PROTECT_DOWN); any
+    other key that changes (also one of STABILITY_LIMITS without a direction): wider, fail-closed """
     out = ['stability.trusted'] if _added(a.get('trusted'), b.get('trusted')) else []
     rank = STABILITY_MODE_RANK
     if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
         out.append('stability.mode')
     out += _protect('stability', a, b)
-    return out + _sub_rest('stability', a, b, set(STABILITY_LIMITS) | {'trusted', 'mode'})
+    known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode'}
+    return out + _sub_rest('stability', a, b, known)
 
 
 def _debug_wider(a, b) -> list:
@@ -773,7 +909,9 @@ def routing_widened(old, new) -> list:
                           probation_factor down
       auto                enabled / unknown on, a lock off, max_links up, max_km wider (0 = none), a port's mode up
       axip_share          an allowed address added, any switch changed, anomalies up, window down
-      stability           a trusted call added, the mode lower, new_dest_max / jump_factor up
+      stability           a trusted call added, the mode lower, new_dest_max / jump_factor / demote_hits up,
+                          hyst_pct / hyst_min / echo_hold_s / report_min_s / demote_factor / release_quiet /
+                          min_hop_tt down (SECURITY>CORE-172)
       route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
       debug               frames on, anonymize off, a category or frame call added
       beacon, flap_damp, version   harmless
