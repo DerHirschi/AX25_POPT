@@ -6314,7 +6314,7 @@ STR_TABLE_ROUTING = {
         'Intervalo mínimo (s)',
         'Intervallo minimo (s)',
         'Минимальный интервал (с)',
-        'Мінімальний інтервал (с)',
+        'Мін. інтервал (с)',
         'Intervalo mínimo (s)',
     ),
     'rt_check_lim_per_dest': (
@@ -6327,7 +6327,7 @@ STR_TABLE_ROUTING = {
         'Por destino no máximo a cada (h)',
         'Per destinazione al massimo ogni (h)',
         'На назначение не чаще чем раз в (ч)',
-        'На призначення щонайбільше раз на (год)',
+        'На ціль не частіше ніж раз на (год)',
         'Por destino como máximo cada (h)',
     ),
     'rt_check_lim_bytes_hour': (
@@ -6340,7 +6340,7 @@ STR_TABLE_ROUTING = {
         'Orçamento de bytes por hora',
         'Budget byte per ora',
         'Бюджет байт в час',
-        'Бюджет байтів за годину',
+        'Байтів за годину',
         'Presupuesto de bytes por hora',
     ),
     'rt_check_lim_timeout': (
@@ -6537,7 +6537,7 @@ STR_TABLE_ROUTING = {
         "Duração do bloqueio (min)",
         "Durata del blocco (min)",
         "Длительность блокировки (мин)",
-        "Тривалість блокування (хв)",
+        'Час блокування (хв)',
         "Duración del bloqueo (min)",
     ),
     'rt_check_lim_keep_days': (
@@ -6550,7 +6550,7 @@ STR_TABLE_ROUTING = {
         'Manter histórico (dias)',
         'Conserva cronologia (giorni)',
         'Хранить историю (дней)',
-        'Зберігати історію (днів)',
+        'Історія (днів)',
         'Conservar historial (días)',
     ),
     'rt_check_bad_value': (
