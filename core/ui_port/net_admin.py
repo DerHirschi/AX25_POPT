@@ -464,7 +464,8 @@ FACADE_ITEMS.update({name: _routing_setter_items(name) for name in ROUTING_SETTE
 # ------------------------------------------------ setter inventory (SECURITY>CORE-172 MUSS 2, KOORDINATION>CORE-225)
 # Every command with role admin and local_only - open to a network admin (N172) - that no rule above names
 # (CORE_ONLY, REMOTE_SYSTEM, STEP_UP, STEP_UP_IF, STEP_UP_ALWAYS, ARG_RULES with FACADE_ITEMS / CFG_WRITERS; not
-# SAFE_REMOTE: it only says 'no file, no program') stands in exactly one of these three, with its reason (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
+# SAFE_REMOTE: it only says 'no file, no program') stands in exactly one of these three, with its reason
+# (tests/test_ui_port_net_admin_setter_inventory_r80, Testwache).
 # Every network command gets its audit line in commands._audit_net (name, arguments redacted). doc: see
 # doc/fern_gui_setter_inventar.md
 NOT_A_SETTER = {    # writes no config area: running state, a reload of the stored config, a file of its own data
