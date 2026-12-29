@@ -40,9 +40,9 @@ class TestTwoInstalls(unittest.TestCase):
             p.wait(timeout=10)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _running(self, folder):
+    def _running(self, folder, env=None):
         script = _function() + '\npopt_running_here "$1"\n'
-        res = subprocess.run(['bash', '-c', script, 'x', folder], stdin=subprocess.DEVNULL,
+        res = subprocess.run([shutil.which('bash'), '-c', script, 'x', folder], stdin=subprocess.DEVNULL, env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
         return res.returncode == 0
 
@@ -74,6 +74,33 @@ class TestTwoInstalls(unittest.TestCase):
         self._hold_lock(self.b)
         self.assertFalse(self._running(self.a))
         self.assertTrue(self._running(self.b))
+
+    def _env_without_flock(self):
+        # PATH with only the tools the function needs, no flock (minimal systems, SECURITY>PLAN-HEADLESS-30)
+        bin_dir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bin_dir)
+        for tool in ('pgrep', 'readlink', 'tr'):
+            os.symlink(shutil.which(tool), os.path.join(bin_dir, tool))
+        os.symlink(sys.executable, os.path.join(bin_dir, 'python3'))
+        env = dict(os.environ, PATH=bin_dir)
+        check = subprocess.run([shutil.which('bash'), '-c', 'command -v flock'], env=env, stdout=subprocess.PIPE)
+        self.assertNotEqual(check.returncode, 0)
+        return env
+
+    def test_lock_without_flock_tool(self):
+        env = self._env_without_flock()
+        self._hold_lock(self.b)
+        self.assertTrue(self._running(self.b, env))
+        self.assertFalse(self._running(self.a, env))
+
+    def test_unreadable_lock_counts_as_running(self):
+        lock = os.path.join(self.a, 'data', 'popt.lock')
+        open(lock, 'w').close()
+        os.chmod(lock, 0)
+        if os.access(lock, os.R_OK):
+            self.skipTest('runs as root')
+        self.assertTrue(self._running(self.a))
+        self.assertTrue(self._running(self.a, self._env_without_flock()))
 
     def test_stale_lock_file_without_holder(self):
         open(os.path.join(self.a, 'data', 'popt.lock'), 'w').close()

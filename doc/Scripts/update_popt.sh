@@ -23,11 +23,17 @@ REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"      # fixed, as in insta
 # popt_running_here DIR: 0 if a PoPT of this folder runs (PRIO 194: a PoPT of a second install in another
 # folder must not block the update). Its own lock data/popt.lock (held while PoPT runs, core/instance_lock.py);
 # a PoPT process started from DIR (working folder DIR, or DIR/PoPT*.py on its command line);
-# popt.service whose ExecStart names DIR (the service runs in /opt/popt/run, its code is in /opt/popt/app).
+# popt.service whose ExecStart names DIR or whose WorkingDirectory is DIR (the service runs in /opt/popt/run, its code is in /opt/popt/app).
 popt_running_here() {
     local dir="$1" pid cmd exe
-    if [ -f "$dir/data/popt.lock" ] && command -v flock >/dev/null 2>&1; then
-        flock -n "$dir/data/popt.lock" true 2>/dev/null || return 0
+    # locked or not readable (other user, 0600) = running; without flock the same with Python (SECURITY-30)
+    if [ -f "$dir/data/popt.lock" ]; then
+        if command -v flock >/dev/null 2>&1; then
+            flock -n "$dir/data/popt.lock" true 2>/dev/null || return 0
+        else
+            python3 -I -c 'import fcntl,sys;f=open(sys.argv[1],"rb");fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)' \
+                "$dir/data/popt.lock" 2>/dev/null || return 0
+        fi
     fi
     for pid in $(pgrep -f 'PoPT(_core)?\.py( |$)' 2>/dev/null); do
         [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" = "$dir" ] && return 0
@@ -39,6 +45,8 @@ popt_running_here() {
         # unknown start line: careful, count it as running
         [ -z "$exe" ] && return 0
         case "$exe" in *"$dir/PoPT"*) return 0 ;; esac
+        [ "$(readlink -f "$(systemctl show -p WorkingDirectory --value popt.service 2>/dev/null)" 2>/dev/null)" = "$dir" ] \
+            && return 0
     fi
     return 1
 }
