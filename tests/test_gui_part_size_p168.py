@@ -219,13 +219,23 @@ class ApiParts(unittest.TestCase):
                 self.assertTrue(got['secret'])
 
     def test_job_done_threshold_of_the_owner(self):
-        fields = {'id': 7, 'name': 'A:?zz.q:1', 'ok': True, 'result': 'y' * 6000}
+        fields = {'id': 7, 'name': 'A:?zz.q:1', 'ok': True, 'result': 'y' * 20000}
         kind, out = self.api._shape_event('A', 'job_done', fields)
         self.assertNotIn('result', out)
         self.assertEqual(out['transfer']['part_bytes'], 4 * KIB)
         self.api._part_of['A'] = transfers.PART_BYTES
         kind, out = self.api._shape_event('A', 'job_done', fields)
-        self.assertEqual(out['result'], 'y' * 6000)
+        self.assertEqual(out['result'], 'y' * 20000)
+
+    def test_threshold_floor(self):
+        """ WEB>CORE-40: an answer up to THRESHOLD_MIN goes in one piece, also with 4 KiB parts """
+        small = {'ok': True, 'value': 'x' * (transfers.THRESHOLD_MIN - 100), 'secret': False}
+        self.assertIn('value', self.api._sized_answer(self.login, 'zz.q', dict(small)))
+        kind, out = self.api._shape_event('A', 'job_done', {'id': 8, 'name': 'A:?zz.q:2', 'ok': True,
+                                                            'result': 'y' * (transfers.THRESHOLD_MIN - 100)})
+        self.assertIn('result', out)
+        big = self.api._sized_answer(self.login, 'zz.q', {'ok': True, 'value': 'x' * 30000, 'secret': False})
+        self.assertEqual(big['transfer']['part_bytes'], 4 * KIB)          # over it: parts of the login's size
 
     def test_transfers_full_is_busy_with_retry_s(self):
         with mock.patch.object(self.api.transfers, 'offer', side_effect=JobFailed('zz.q: busy, too many large')):

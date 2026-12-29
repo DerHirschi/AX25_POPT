@@ -715,7 +715,7 @@ class GuiApi:
         except (TypeError, ValueError):
             return answer               # the listener answers 'no wire data' as before
         size = len(text)
-        if size <= self._part_size(login.client_id):
+        if size <= self._threshold(login.client_id):
             return answer
         if login.client_id not in self._parts:
             if size + 4096 <= size_guard.ANSWER_BYTES:
@@ -768,8 +768,13 @@ class GuiApi:
                                                    'result_max': transfers.result_max()}}
 
     def _part_size(self, owner) -> int:
-        """ PRIO 168: the part size of a login - its threshold too (an answer over it becomes a transfer) """
+        """ PRIO 168: the part size of a login """
         return self._part_of.get(owner, transfers.PART_BYTES)
+
+    def _threshold(self, owner) -> int:
+        """ PRIO 168: an answer over it becomes a transfer - the login's part size, at least THRESHOLD_MIN (a
+        small answer in parts only costs round trips, WEB>CORE-40) """
+        return max(transfers.THRESHOLD_MIN, self._part_size(owner))
 
     def _set_want(self, owner, parts, brake: bool = True) -> int:
         """ PRIO 168: {'want': bytes} of a login (at the login, a resume, POST parts) -> its part size, clamped
@@ -811,7 +816,7 @@ class GuiApi:
             text = wire.dumps(fields['result']).encode('utf-8')
         except (TypeError, ValueError):
             return kind, fields
-        if len(text) <= self._part_size(owner):
+        if len(text) <= self._threshold(owner):
             return kind, fields
         out = {k: v for k, v in fields.items() if k != 'result'}
         name = str(fields.get('name') or 'job_done')

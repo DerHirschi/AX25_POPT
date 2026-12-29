@@ -46,6 +46,7 @@ PART_MAX_S = 600.0
 SECRET_MAX_S = 60.0         # SECURITY>CORE-122 SOLL 2: a secret result is held this long at most
 TRANSFERS_PER_LOGIN = 8     # PRIO 168 (CORE>WEB-17): small parts make many answers transfers (was 2, S1)
 TRANSFERS_MAX = 64          # PRIO 168 SOLL 3: open transfers of all logins
+THRESHOLD_MIN = 16 * 1024    # PRIO 168 (WEB>CORE-40): an answer up to this goes in one piece, whatever the part size
 PARTS_MAX = 32              # PRIO 168 SOLL 1: offer raises the part size up to PART_BYTES to stay at this - under
                             # the client's burst (clients.RATE_BURST 40): a GUI thread that never waits gets them
 TRANSFER_BYTES_MAX = 64 * 1024 * 1024
