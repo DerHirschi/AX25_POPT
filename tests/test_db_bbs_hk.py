@@ -246,6 +246,20 @@ class TestHkSQLite(HkCases, unittest.TestCase):
         self.assertEqual(count(self.db, 'pms_in_hk'), 1)
 
 
+class TestHoldtimeVia(unittest.TestCase):
+    """ BBS>DB-35: the housekeeping HOLDTIME releases held mails with via 'HOLDTIME' (fits pms_hold_log.via). """
+
+    def test_release_via_holdtime_is_logged(self):
+        db = make_memory_db(with_data=False)
+        add_mail(db, 'MD1H0009', flag='H')
+        self.assertEqual(db.bbs_hold_apply(['MD1H0009'], 'release', by_call='system', via='HOLDTIME', now=T0),
+                         ['MD1H0009'])
+        self.assertEqual(db._run("SELECT action, via FROM pms_hold_log WHERE bid = %s;", ('MD1H0009',)),
+                         [('release', 'HOLDTIME')])
+        with self.assertRaises(ValueError):
+            db.bbs_hold_apply(['MD1H0009'], 'release', via='HOLDTIMEX')
+
+
 class TestHkMysqlQuery(unittest.TestCase):
 
     def test_placeholders_only(self):
