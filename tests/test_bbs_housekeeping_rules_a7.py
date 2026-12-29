@@ -1,0 +1,135 @@
+"""
+A7 housekeeping rules (doc/protokolle/bbs_housekeeping.md 2-3, KOORDINATION>BBS-247, SECURITY>BBS-127): lifetimes per
+kind, rules (fnmatch, never regex), LT: with its caps, never-flags, the final stage, config check. Invented calls.
+"""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import unittest
+from datetime import datetime, timedelta
+
+from bbs import bbs_housekeeping as hk
+
+NOW = datetime(2026, 12, 29, 3, 0, 0)
+
+
+def mail(days_ago, **kw):
+    m = dict(typ='P', flag='F', new=0, rx_time=(NOW - timedelta(days=days_ago)).strftime('%Y-%m-%d %H:%M:%S'),
+             to_call='MD3XYZ', from_call='MD1ABC', to_bbs='MD3BBS.#TST.DEU.EU', subject='hello', header=b'',
+             local=True, fwd_done=False, open_q=False, marked=False)
+    m.update(kw)
+    return m
+
+
+CFG = hk.merged({})
+
+
+class TestDefaults(unittest.TestCase):
+
+    def test_user_decisions(self):
+        self.assertEqual((CFG['hk_pn_read_days'], CFG['hk_pn_unread_days'], CFG['hk_pn_fwd_days'], CFG['hk_bl_days'],
+                          CFG['hk_trash_days'], CFG['hk_archive_keep'], CFG['hk_lifetime_max']),
+                         (90, 180, 30, 60, 14, 24, 365))
+        self.assertTrue(CFG['hk_on'] and CFG['hk_dry_run'] and CFG['hk_archive'])
+        self.assertEqual((CFG['hk_hold_hours'], CFG['hk_noroute_return_days']), (0, 0))
+
+    def test_merged_drops_bad_values(self):
+        cfg = hk.merged({'hk_bl_days': 'x', 'hk_trash_days': -1, 'hk_on': 1, 'nope': 3, 'hk_pn_read_days': 7,
+                         'hk_rules': [{'match': 'to', 'value': 'MD9*', 'days': 3}, {'match': 're', 'value': 'x'}]})
+        self.assertEqual((cfg['hk_bl_days'], cfg['hk_trash_days'], cfg['hk_on'], cfg['hk_pn_read_days']),
+                         (60, 14, True, 7))
+        self.assertEqual(cfg['hk_rules'], [{'match': 'to', 'value': 'MD9*', 'days': 3}])
+        self.assertNotIn('nope', cfg)
+
+
+class TestLifetimes(unittest.TestCase):
+
+    def test_local_pn_read_and_unread(self):
+        self.assertFalse(hk.expired(mail(89), CFG, NOW))
+        self.assertTrue(hk.expired(mail(90), CFG, NOW))
+        self.assertFalse(hk.expired(mail(179, new=1), CFG, NOW))
+        self.assertTrue(hk.expired(mail(180, new=1), CFG, NOW))
+
+    def test_forwarded_pn_and_bulletin(self):
+        self.assertTrue(hk.expired(mail(30, local=False, fwd_done=True), CFG, NOW))
+        self.assertFalse(hk.expired(mail(29, local=False, fwd_done=True), CFG, NOW))
+        self.assertIsNone(hk.lifetime_days(mail(400, local=False, fwd_done=False), CFG))   # still on its way
+        self.assertTrue(hk.expired(mail(60, typ='B', local=False), CFG, NOW))
+        self.assertIsNone(hk.lifetime_days(mail(999, typ='T'), CFG))
+
+    def test_never_by_age(self):
+        for kw in (dict(flag='H'), dict(flag='E'), dict(flag='DL'), dict(flag='X'), dict(open_q=True),
+                   dict(marked=True)):
+            self.assertFalse(hk.expired(mail(5000, **kw), CFG, NOW), kw)
+
+    def test_zero_means_never(self):
+        cfg = hk.merged({'hk_bl_days': 0})
+        self.assertIsNone(hk.lifetime_days(mail(1, typ='B'), cfg))
+
+    def test_bad_rx_time_never(self):
+        self.assertFalse(hk.expired(mail(0, rx_time='2097-xx'), CFG, NOW))
+        self.assertFalse(hk.expired(mail(0, rx_time=None), CFG, NOW))
+
+
+class TestRules(unittest.TestCase):
+
+    def test_first_rule_wins_and_wildcard(self):
+        cfg = hk.merged({'hk_rules': [{'match': 'from', 'value': 'md5aut*', 'days': 7},
+                                      {'match': 'subject', 'value': 'DAILY*', 'days': 3}]})
+        self.assertEqual(hk.lifetime_days(mail(0, from_call='MD5AUT', subject='daily stats'), cfg), 7)
+        self.assertEqual(hk.lifetime_days(mail(0, subject='Daily stats'), cfg), 3)
+        self.assertEqual(hk.lifetime_days(mail(0, subject='weekly'), cfg), 90)
+
+    def test_regex_is_plain_text(self):
+        cfg = hk.merged({'hk_rules': [{'match': 'subject', 'value': '(a+)+$', 'days': 1}]})
+        self.assertEqual(hk.lifetime_days(mail(0, subject='aaaaaaaaaaaaaaaaaaaaaaaa!'), cfg), 90)
+        self.assertEqual(hk.lifetime_days(mail(0, subject='(A+)+$'), cfg), 1)
+
+    def test_rule_limits(self):
+        self.assertTrue(hk.rule_errors({'match': 'to', 'value': 'x' * 41, 'days': 1}))
+        self.assertTrue(hk.rule_errors({'match': 'to', 'value': ' ', 'days': 1}))
+        self.assertTrue(hk.rule_errors({'match': 'body', 'value': 'x', 'days': 1}))
+        self.assertTrue(hk.rule_errors({'match': 'to', 'value': 'x', 'days': True}))
+        self.assertEqual(hk.rule_errors({'match': 'at', 'value': '*.DEU.EU', 'days': 0}), [])
+
+
+class TestLifetimeLine(unittest.TestCase):
+    HEAD = (b'R:261228/0100Z @:MD2BBS.#TST.DEU.EU [Box] LT:030\r\n'
+            b'R:261227/2300Z @:MD1BBS.#TST.DEU.EU [Box] obcm LT:001\r\n')
+
+    def test_origin_line_counts(self):
+        self.assertEqual(hk.lt_days(self.HEAD), 1)
+        self.assertIsNone(hk.lt_days(b'R:261227/2300Z @:MD1BBS\r\nLT:5 not an R line\r\n'))
+
+    def test_caps(self):
+        self.assertEqual(hk.lifetime_days(mail(0, header=self.HEAD), CFG), 7)              # local PN: at least 7
+        self.assertEqual(hk.lifetime_days(mail(0, typ='B', local=False, header=self.HEAD), CFG), 1)
+        head = b'R:261227/2300Z @:MD1BBS LT:9999\r\n'
+        self.assertEqual(hk.lifetime_days(mail(0, typ='B', header=head), CFG), 365)
+        self.assertEqual(hk.lifetime_days(mail(0, header=head), hk.merged({'hk_lifetime': False})), 90)
+
+
+class TestFinalStage(unittest.TestCase):
+
+    def test_trash_days(self):
+        since = (NOW - timedelta(days=14)).strftime('%Y-%m-%d %H:%M:%S')
+        self.assertTrue(hk.final_due('X', since, CFG, NOW))
+        self.assertTrue(hk.final_due('DL', since, CFG, NOW))
+        self.assertFalse(hk.final_due('F', since, CFG, NOW))
+        self.assertFalse(hk.final_due('X', NOW - timedelta(days=13), CFG, NOW))
+        self.assertFalse(hk.final_due('X', since, hk.merged({'hk_trash_days': 0}), NOW))
+
+
+class TestCheck(unittest.TestCase):
+
+    def test_good_and_bad(self):
+        self.assertEqual(hk.check_cfg({}), [])
+        self.assertEqual(hk.check_cfg(dict(hk.HK_DEFAULTS)), [])
+        errs = hk.check_cfg({'hk_bl_days': 3651, 'hk_on': 'yes', 'nope': 1, 'hk_rules': [{'match': 'x'}]})
+        keys = sorted(e[0] for e in errs)
+        self.assertEqual(keys, ['hk_bl_days', 'hk_on', 'hk_rules.days', 'hk_rules.match', 'hk_rules.value', 'nope'])
+        self.assertEqual(hk.check_cfg({'hk_rules': [{'match': 'to', 'value': 'x', 'days': 1}] * 51})[0][0],
+                         'hk_rules')
+        self.assertEqual(hk.check_cfg([]), [('bbs_hk_cfg', 'bbs_err_choice', [])])
+
+
+if __name__ == '__main__':
+    unittest.main()
