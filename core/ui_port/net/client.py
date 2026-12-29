@@ -54,7 +54,7 @@ from core.ui_port.client import CALL_TICKET_BASE, UiClient
 from core.ui_port.clients import MAX_OPEN_ASYNC, MAX_OPEN_CALLS
 from core.ui_port.commands import CommandRefused
 from core.ui_port.jobs import JobFailed, lost_text
-from core.ui_port.net import PROTOS, assemble
+from core.ui_port.net import PROTOS, assemble, link_meter
 from core.ui_port.net.size_guard import is_query_job
 from core.ui_port.queries import QueryRefused, QueryTimeout
 
@@ -79,6 +79,13 @@ REFUSED_KEEP = 256                              # P176: names outside the login'
 REFUSED_FOR_S = 60.0                            # SECURITY>WEB-96 SOLL 2: a refusal that may end is kept this long
 REFUSED_FOR_GOOD = ('unknown query', "only at the core's computer")   # ... these for the login (net_admin.CORE_ONLY)
 REFUSED_NEVER = ('StepUpRequired',)             # SOLL 1: ends by the admin's password - never kept
+TUNE_EVERY_S = 10.0                             # PRIO 168: POST parts at most this often (the core's brake: 10 s)
+TUNE_RATIO = 1.5                                # ... and only when the wish differs this much from the size now
+ASSEMBLE_AT_ONCE = 8                            # results put together at once (= the core's TRANSFERS_PER_LOGIN)
+PART_BUSY_WAITS_S = (0.5, 1.0, 2.0)             # SECURITY>WEB-91 SOLL 1: a part refused by the brake (429)
+TRANSFER_GONE = 'transfer gone'                 # the core dropped a transfer before it was whole (410)
+RETRY_S_RANGE = (0.1, 5.0)                      # CORE>WEB-18: the core's retry_s of a 429, clamped
+PROGRESS_MIN_PARTS = 4                          # CORE>WEB-17: a load display from this many parts on
 TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
@@ -266,6 +273,7 @@ class _Conn:
         self.host, self.port, self.tls, self.pin = host, port, tls, pin
         self.plain_public_ok = plain_public_ok is True
         self.http = None
+        self.last = (0, 0.0)            # (bytes, seconds) of the last request that got an answer (PRIO 168)
 
     def open(self, timeout: float = CONNECT_TIMEOUT_S):
         target = self.host.strip('[]')
@@ -309,6 +317,7 @@ class _Conn:
         if body is not None:
             data = wire.dumps(body).encode('utf-8')
             headers['Content-Type'] = 'application/json; charset=utf-8'
+        started = time.monotonic()
         if token:
             headers['Authorization'] = f'Bearer {token}'
         try:
@@ -320,6 +329,8 @@ class _Conn:
                 raise ValueError('answer too large')    # not read: the connection is built anew (§5.3, S4)
             raw = resp.read(ANSWER_MAX + 1)
             status = resp.status
+            # PRIO 168: bytes on the line and the whole time of this request, for the client's LinkMeter
+            self.last = (len(raw) + (len(data) if data else 0), time.monotonic() - started)
             if resp.will_close:
                 self.close()
         except (OSError, http.client.HTTPException, ValueError, AttributeError) as ex:
@@ -447,7 +458,12 @@ class NetClient(UiClient):
         self._resume_s = 0.0
         self.result_limit = assemble.CLIENT_LIMIT      # §5.3: the largest result taken in parts (<= 64 MiB)
         self._part_bytes = None                         # the login's part size; None: the core sends no parts
-        self._assembling = threading.BoundedSemaphore(2)    # results put together at once (§5.3)
+        self._assembling = threading.BoundedSemaphore(ASSEMBLE_AT_ONCE)  # results put together at once (§5.3)
+        self._meter = link_meter.LinkMeter()           # PRIO 168: the line, from the requests it carries
+        self._parts_way = True                         # the core knows POST parts (False after a refusal of it)
+        self._tuned_at = 0.0
+        self._progress = {}                            # ticket -> (n, of) of a transfer being fetched (load display)
+        self._job_ticket = {}                          # job id -> ticket of a query_async (its job_done transfer)
 
     # ------------------------------------------------------------------ properties
     @property
@@ -520,7 +536,7 @@ class NetClient(UiClient):
         except OSError as ex:
             return None, f'NoConnection: {type(ex).__name__}'
         body = {'call': call, 'password': password, 'proto': list(PROTOS), 'popt_ver': _own_version(),
-                'client': CLIENT_NAME, 'caps': [assemble.CAP]}
+                'client': CLIENT_NAME, 'caps': [assemble.CAP], 'parts': {'want': link_meter.START_WANT}}
         try:
             with self._ctl_lock:
                 status, answer = ctl.request('POST', 'login', body)
@@ -638,6 +654,8 @@ class NetClient(UiClient):
         if status != 200:
             raise self._refusal(answer, QueryRefused)
         if 'transfer' in answer:
+            # PLAN-PROTOKOLL>CORE-3 N1 (coordination 28.12.): a transfer gone (410) ends the query with that reason,
+            # never asked again by itself (no loop of large queries dropping each other)
             answer = dict(answer, value=self._pull(gen, name, answer))
         self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
@@ -678,39 +696,96 @@ class NetClient(UiClient):
         return answer.get('value')
 
     # ------------------------------------------------------------------ §5.3 large results in parts
-    def _pull(self, gen, name, answer):
+    def _pull(self, gen, name, answer, key=None):
         """ the value of a transfer answer (part 0 in it), pulled part by part on the control connection;
             JobFailed 'transfer broken: ...' / 'transfer gone' (never a half result), Lost passes """
         try:
-            return self._assemble(gen, answer.get('transfer'), answer.get('part'), answer.get('secret') is True)
+            return self._assemble(gen, answer.get('transfer'), answer.get('part'), answer.get('secret') is True, key)
         except assemble.Broken as ex:
             log_throttled(logger, logging.WARNING, ('ui_net_transfer', str(name)[:60]),
                           f"NetClient: '{safe_text(str(name), 60)}' {ex}")
             raise JobFailed(f'{name}: {ex}') from None
 
-    def _assemble(self, gen, meta, part0, secret):
+    def _assemble(self, gen, meta, part0, secret, key=None):
+        """ key: the ticket whose load display shows this transfer (progress()) """
         tid = meta.get('id') if isinstance(meta, dict) else None
         if not self._assembling.acquire(timeout=REQUEST_TIMEOUT_S):
             self._cancel_transfer(gen, tid)
-            raise assemble.Broken('busy: two large results are being fetched')
+            raise assemble.Broken(f'busy: {ASSEMBLE_AT_ONCE} large results are being fetched')
+        # PRIO 168: the part size of THIS transfer (SECURITY>WEB-91 SOLL 2); an older core names none: the login's
+        size = meta.get('part_bytes') if isinstance(meta, dict) else None
+        part_bytes = size if isinstance(size, int) and not isinstance(size, bool) else self._part_bytes
+        main = threading.current_thread() is threading.main_thread()
         try:
             def fetch(n):
-                status, got = self._ctl_request(gen, 'part', {'transfer': tid, 'n': n})
+                for wait in PART_BUSY_WAITS_S + (None,):
+                    status, got = self._ctl_request(gen, 'part', {'transfer': tid, 'n': n})
+                    if status != 429:
+                        break
+                    if wait is None or main:        # the GUI thread never sleeps here
+                        raise assemble.Broken(f'{assemble.BROKEN}: too many requests')
+                    time.sleep(_retry_s(got, wait))     # SOLL 1: the brake counts parts too - wait, never a loop
                 if status == 410:
-                    raise assemble.Broken('transfer gone')
+                    raise assemble.Broken(TRANSFER_GONE)
                 if status != 200:
                     why = _error_text(got.get('error') or 'JobFailed', got.get('msg'))
                     raise assemble.Broken(f'{assemble.BROKEN}: {why}')
                 return got
-            return assemble.assemble(meta, part0, fetch, self._part_bytes, min(self.result_limit,
-                                                                               assemble.CLIENT_LIMIT_MAX), secret)
+
+            def progress(n, of):
+                if key is not None and of >= PROGRESS_MIN_PARTS:
+                    self._progress[key] = (n, of)
+            return assemble.assemble(meta, part0, fetch, part_bytes, min(self.result_limit,
+                                                                         assemble.CLIENT_LIMIT_MAX), secret,
+                                     progress=progress)
         finally:
+            self._progress.pop(key, None)
             self._assembling.release()
             self._cancel_transfer(gen, tid)     # whole or broken: the core frees it now (idempotent)
 
+    # ------------------------------------------------------------------ PRIO 168 part size of this login
+    def _maybe_tune(self, gen):
+        """ after a request: ask the core for the part size the measured line wants - at most every TUNE_EVERY_S,
+        only when it differs by TUNE_RATIO, never from the GUI thread's request (the sender thread sends it) """
+        size = self._part_bytes
+        if not self._parts_way or size is None:
+            return
+        now = time.monotonic()
+        if now - self._tuned_at < TUNE_EVERY_S:
+            return
+        want = self._meter.want()
+        if size / TUNE_RATIO < want < size * TUNE_RATIO:
+            return
+        self._tuned_at = now
+        self._ensure_sender()
+        self._sendq.put(lambda: self._send_parts(gen, want))
+
+    def _send_parts(self, gen, want):
+        try:
+            status, answer = self._ctl_request(gen, 'parts', {'want': want})
+        except (Lost, CtlBusy):
+            return
+        got = answer.get('part_bytes')
+        if status == 200 and isinstance(got, int) and not isinstance(got, bool) and \
+                assemble.PART_BYTES_RANGE[0] <= got <= assemble.PART_BYTES_RANGE[1]:
+            with self._lock:
+                if gen == self._gen:
+                    self._part_bytes = got
+            return
+        if status == 429:
+            return              # the core's brake: next time
+        self._parts_way = False     # an older core: it keeps its size, never asked again in this client
+        log_throttled(logger, logging.INFO, ('netclient_parts_way', status),
+                      f'NetClient: the station sets no part size (POST parts: {status}) - its own size stays')
+
+    def progress(self, ticket):
+        """ PRIO 168 load display: (parts fetched, parts) of the large result of a query_async ticket while it is
+        fetched (from PROGRESS_MIN_PARTS parts on), else None. Local only: nothing of it goes over the net """
+        return self._progress.get(ticket)
+
     def _pull_ticket(self, gen, ticket, name, answer):
         try:
-            value = self._pull(gen, name, answer)
+            value = self._pull(gen, name, answer, key=ticket)
         except JobFailed as ex:
             self._tickets.answer(ticket, False, _error_text('JobFailed', str(ex)), None)
             return
@@ -734,8 +809,9 @@ class NetClient(UiClient):
             delivered as if it had come with its result. A query that fails gets ok False; a command ran -
             ok stays, result_lost says why (PLAN-PROTOKOLL>CORE-2 M1) """
         out = {k: v for k, v in fields.items() if k != 'transfer'}
+        key = self._job_ticket.pop(fields.get('id'), None)
         try:
-            out['result'] = self._assemble(gen, fields.get('transfer'), None, fields.get('secret') is True)
+            out['result'] = self._assemble(gen, fields.get('transfer'), None, fields.get('secret') is True, key)
         except (assemble.Broken, Lost) as ex:
             why = str(ex) if isinstance(ex, assemble.Broken) else NO_CONNECTION
             log_throttled(logger, logging.WARNING, ('ui_net_transfer', 'job_done'), f'NetClient: job_done {why}')
@@ -814,12 +890,19 @@ class NetClient(UiClient):
         self._sendq.put(lambda: self._send_query(gen, ticket, name, body, probe))
         return ticket
 
-    def _send_query(self, gen, ticket, name, body, probe: bool = False):
+    def _send_query(self, gen, ticket, name, body, probe: bool = False, attempt: int = 0):
         """ probe: a name outside the login's list (P176) - a refusal of the core is kept as its answer """
         try:
             status, answer = self._ctl_request(gen, 'query', body)
         except Lost:
             self._tickets.answer(ticket, False, NO_CONNECTION, None)
+            return
+        if status == 429 and 'retry_s' in answer and attempt < len(PART_BUSY_WAITS_S):
+            # CORE>WEB-18 (SOLL 3): the core holds too many transfers of all logins ('busy', retry_s) - sent again
+            # after its wait from a timer (the sender thread never sleeps), at most len(PART_BUSY_WAITS_S) times
+            wait = _retry_s(answer, PART_BUSY_WAITS_S[attempt])
+            threading.Timer(wait, lambda: self._sendq.put(
+                lambda: self._send_query(gen, ticket, name, body, probe, attempt + 1))).start()
             return
         if status != 200:
             text = _error_text(answer.get('error') or 'QueryRefused', answer.get('msg'))
@@ -852,6 +935,9 @@ class NetClient(UiClient):
             return
         with self._jd_lock:
             self._tickets.bind_job(ticket, job_id)
+            self._job_ticket[job_id] = ticket       # its job_done may bring a transfer: the load display's key
+            while len(self._job_ticket) > RECENT_DONE_MAX:
+                self._job_ticket.pop(next(iter(self._job_ticket)))
             early = self._early(job_id)
         if early is not None:
             self._tickets.answer_job(job_id, *self._job_end(early[1]))
@@ -1171,6 +1257,11 @@ class NetClient(UiClient):
             raise
         finally:
             self._ctl_lock.release()
+        last = getattr(ctl, 'last', None)
+        if isinstance(last, tuple) and len(last) == 2:
+            self._meter.note(*last)
+        if way != 'parts':
+            self._maybe_tune(gen)
         if status == 401 and answer.get('error') == 'AuthFailed':
             self._lost(gen, 'ended')
         elif status == 503:
@@ -1284,7 +1375,8 @@ class NetClient(UiClient):
             return None, 'retry'
         try:
             with self._ctl_lock:
-                status, answer = ctl.request('POST', 'resume', {'proto': list(PROTOS), 'resume': secret})
+                status, answer = ctl.request('POST', 'resume', {'proto': list(PROTOS), 'resume': secret,
+                                                                'parts': {'want': self._meter.want()}})
         except Lost:
             ctl.close()
             return None, 'retry'
@@ -1440,6 +1532,14 @@ class NetClient(UiClient):
                 job()
             except Exception:       # noqa: BLE001 - one request never stops the sender
                 log_throttled(logger, logging.ERROR, 'netclient_send', 'NetClient: a request failed', exc_info=True)
+
+
+def _retry_s(answer, default: float) -> float:
+    """ CORE>WEB-18: the wait a 429 names (retry_s), clamped to RETRY_S_RANGE; none or no number: default """
+    value = answer.get('retry_s') if isinstance(answer, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return default
+    return max(RETRY_S_RANGE[0], min(RETRY_S_RANGE[1], float(value)))
 
 
 class _NotSent(Lost):

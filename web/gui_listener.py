@@ -45,7 +45,8 @@ from web.web_cfg import clean_area_cfg, gui_plain, is_loopback, start_problem, u
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
-POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up', 'part')
+POST_WAYS = ('login', 'resume', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up', 'part',
+             'parts')       # PRIO 168: the part size of the login (the core's api knows it, DEV-Core)
 GET_WAYS = ('events',)
 
 
