@@ -20,6 +20,8 @@ WINDOW_MASKS = {
     ('settings:db_settings', '.!notebook.!frame.!frame6.!entry'): 'DB password: the core gives *** (set or empty)',
 }
 QUERY_MASKS = {
+    # SECURITY>BBS-105 (read by Security for NETX): addresses and host names of a report as '***' over the network
+    'netrep.get': 'via / bbs of the report masked over the network (SECURITY>BBS-105)',
 }
 
 

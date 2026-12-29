@@ -170,8 +170,8 @@ QUERY_ARGS = {
     'net.station': {'call': 'MD2AAA'},
     'net.version': {},
     'netinv.running': {},
-    'netrep.get': {'call': 'MD2AAA'},
-    'netrep.list': {},
+    'netrep.get': {'call': 'MD2RPT', 'kind': 'status_m', 'period': '2026-12'},     # BBS>TESTWACHE-28
+    'netrep.list': {'offset': 0, 'limit': 50},     # BBS>TESTWACHE-28
     'notify.report_preview': {},
     'notify.status': {},
     'onewire.available': {},

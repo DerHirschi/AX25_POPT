@@ -22,6 +22,7 @@ seed.seed_cfg()
 from core.popt_core import PoPTCore  # noqa: E402
 core = PoPTCore(gui_app=True)
 seed.seed_mh(core)
+seed.seed_netrep()
 MODE = os.environ.get('GC_MODE', 'windows')
 if MODE == 'iface':
     import json  # noqa: E402

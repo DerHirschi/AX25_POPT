@@ -2,6 +2,7 @@
 Fixed test data of the test core (PRIO 176), before PoPTCore starts: one node station, an AXIP port on loopback,
 two converse partners; after the start some MH entries. Calls MD<n>xxx, addresses loopback / RFC 5737.
 """
+import os
 import socket
 from datetime import datetime
 
@@ -55,3 +56,19 @@ def seed_mh(core):
         conf = decode(_ui('CQ', call, f'test {i}'))
         conf['rx_time'] = datetime.now()
         mh.mh_input(conf, 0, tx=False)
+
+
+def seed_netrep():
+    """ BBS>TESTWACHE-28: one POPT-STATUS report (monthly + weekly) with an address and a host name, so netrep.get
+    shows a real answer: over the network via / bbs come as '***' (SECURITY>BBS-105), call and ports stay. Fixed
+    clock 2027-01-01 (a gen more than 2 days ahead is refused). The patch stays for the whole run. """
+    from unittest import mock
+    from core.netrep.store import NetRepStore
+    folder = os.path.abspath(os.path.join('data', 'gc_netrep'))
+    os.makedirs(folder, exist_ok=True)
+    store = NetRepStore(folder, clock=lambda: 1798761600.0)
+    store.put('MD2RPT', 'status_m', '2026-12', '2027-01-01T03:00Z',
+              {'call': 'MD2RPT', 'ports': '2', 'via': '203.0.113.7', 'bbs': 'box.example.net'}, via='MD3VIA')
+    store.put('MD2RPT', 'status_w', '2026-W52', '2027-01-01T03:00Z', {'call': 'MD2RPT'}, via='MD3VIA')
+    mock.patch('core.netrep.store.get_store', return_value=store).start()
+    return store
