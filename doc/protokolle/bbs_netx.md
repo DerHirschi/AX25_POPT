@@ -375,7 +375,8 @@ without the keys: no WP out, no change of the forward).
 
 ### 3.10 NETX block module (S3, R79)
 
-Status: **spec for the Security read before the code** (KOORDINATION>BBS-199 plan step 6). The block itself is
+Status: **built for R79**; Security read SECURITY>BBS-104 (free; F1–F3 answered, 2 SOLL taken in)
+(KOORDINATION>BBS-199 plan step 6). The block itself is
 2.2, reading 2.3, signature 6.2, replay and rate 6.3; this section fixes how one pure module builds and checks it,
 so S4 (routes/links), S5 (job) and S7 (udb) only fill and use rows.
 
@@ -396,7 +397,9 @@ pattern or format string.
   ≤ 64 KiB, exactly one BEGIN/END pair, block ≤ 6 KiB and ≤ 200 lines after normalizing (2.3: as POPT-STATUS 3);
   every line `key=value` with the key pattern, ≤ 64 characters, no key twice; `fmt` first; the end order `lines`,
   [`sig`], `crc`; every head field by its type (3.10.2) and every row key belonging to the kind; then `lines`, then
-  `crc`. The text after END (UDS1 of kind `udb`) is handed on unread as `tail` (≤ 6 KiB for the part in all, 2.3).
+  `crc`. The text after END is handed on unread as `tail` **only for kind `udb`** (UDS1, ≤ 6 KiB for the part in all,
+  2.3); with any other kind text after END is `damaged` (SECURITY>BBS-104 SOLL 2). The tail is checked by the UDS1
+  reader with its own signature only: `signed` of the NETX block never covers it.
 - `check(block, sender_bbs, lowest_r, own_call, key, key_expected)` → `ok`, `foreign` or `signature`: the origin
   rule of 2.3 (`call` = first label of the From H address = BBS of the lowest R: line, not the own box), then the
   signature (3.10.3). Only after `ok` the seq store judges the run (3.10.4).
@@ -421,7 +424,7 @@ or an address never gets into a call or number field (2.3):
 | `part` | `<i>/<n>`, 1 ≤ i ≤ n ≤ 8; missing = `1/1` |
 | `trunc` | `1` |
 | `lines` | decimal, no leading `0`, equal to the count of 2.2 |
-| `sig` | base64url, exactly 11 characters `A-Z a-z 0-9 - _` (**question F1 below**) |
+| `sig` | base64url, exactly 11 characters `A-Z a-z 0-9 - _`: the only field where `_` is allowed (F1) |
 | `crc` | 8 characters `0-9 A-F` |
 | `want` (`ask`) | list of known kinds, each once |
 | `since` (`ask`) | as `seq` |
@@ -443,7 +446,7 @@ As 6.2: `sig` = HMAC-SHA256 with the partner key over `POPT-NETX/1` + LF + the n
 | a key for the sender | wrong or missing | `signature`, dropped |
 | no key, but one expected (`key_expected`, e.g. after a broken key file, userdb_sync 6) | any | `signature` ("an error never means allowed") |
 | no key | missing | `ok`, unsigned ("stated by the station", 6.2) |
-| no key | present | `ok`, unsigned (cannot be checked; shown as "signed, no key here") |
+| no key | present | `ok`, **unsigned** (F3): same rank and mark as without `sig`, shown as "unsigned (signature not checkable, no key)", never as signed or checked; counts as unsigned in the seq store |
 
 A wrong `sig` is never logged with its value; the log line names sender, kind and `seq` only.
 
@@ -453,7 +456,9 @@ One file `data/bbs/netx_seq.json`, mode 0600, written atomically (temp file + re
 at the stop; a file that does not load is set aside as `.bad` and the store starts empty (log WARNING). Per
 sender and kind: `seq` of the newest run, its parts seen, its part count `n`, the `crc` of each part seen, whether
 the run was signed, the UTC day and the accepted runs of that day. At most 500 senders (the one heard of longest
-ago goes); per sender at most the 4 kinds. Plus the own send counter (one for all kinds, 2.2).
+ago goes, **only among unsigned senders**: a sender whose last run was signed, or for whom the caller says a
+key is there, is never pushed out in favour of unsigned ones, SECURITY>BBS-104 SOLL 1); per sender at most the 4
+kinds. Plus the own send counter (one for all kinds, 2.2).
 
 Judging a part that passed `check` (6.3), first hit wins:
 
@@ -488,14 +493,15 @@ not fit); seq store rules 1–5 for signed and unsigned senders, rate only from 
 senders, broken file `.bad`, 0600; `next_seq` stored before use and the end at `zzzz`; BID of 2.1. Mutants of the
 check order go to DEV-Testwache (10) after the code.
 
-#### 3.10.7 Questions to Security (S3 read)
+#### 3.10.7 Security read (SECURITY>BBS-104)
 
-- F1 `sig` alphabet: base64url uses `_`, which the general value pattern of 2.2 does not allow (the example of 2.2
-  happens to have none). Proposal: `_` is allowed in the value of `sig` only, by its own type (3.10.2); the other
-  way would be base64url with `_` mapped to `.`, which differs from UDS1 `s=`.
-- F2 key expected but missing → `signature` (row 3 of the table): agreed?
-- F3 unsigned block with `sig` and no key here: shown as "signed, no key here" and treated as unsigned - or
-  rather `signature`?
+- F1: `sig` has its own type (3.10.2); no mapping of `_`, the same text as UDS1 `s=`.
+- F2: key expected but missing is `signature`, dropped.
+- F3: `sig` without a key here is unsigned, never shown as signed (MUSS for the display).
+- SOLL 1: eviction in the seq store only among unsigned senders (3.10.4); test: 500 unsigned senders fill it, the
+  signed one stays and a replay of its old run is `replay`.
+- SOLL 2: `tail` only for kind `udb` (3.10.1).
+- KANN (open, later with S5): a hint "seq jump of the sender, maybe forged" when a sysop sees `replay` marks often.
 
 ## 4. States
 
