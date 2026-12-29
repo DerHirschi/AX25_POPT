@@ -24,10 +24,11 @@ import os
 
 ENV = 'POPT_FUNK_REPLAY_DIR'        # suite.sh passes only POPT_FUNK_* to the test computers
 LOCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_korpus')
+CI = '~/popt-ci/replay'     # ws/ws2: suite.sh passes no '/' or '~' in POPT_FUNK_* values, so this is the default
 
 
 def corpus_dir(name: str):
-    for base in (os.path.expanduser(os.environ.get(ENV, '')), LOCAL):     # '~/popt-ci/replay' (DEV-PRP)
+    for base in (os.path.expanduser(os.environ.get(ENV, '')), LOCAL, os.path.expanduser(CI)):
         if base:
             path = os.path.join(base, name)
             if os.path.isdir(path):
