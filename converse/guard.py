@@ -58,6 +58,8 @@ def facts(cmd: str, rest: str) -> dict:
         f.update(user=name(0), text=tail(2))
     elif cmd == 'invi':
         f.update(user=name(0), channel=num(2))
+    elif cmd == 'nick':                 # R80: NICK <user> <host> <newnick>; a ban on the call or host holds it too
+        f.update(user=name(0), host=word(1).lower()[:15])
     elif cmd == 'away':
         f.update(user=name(0), host=word(1).lower()[:15], text=tail(3))
     elif cmd == 'topi':

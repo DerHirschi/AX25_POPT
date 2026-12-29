@@ -483,6 +483,22 @@ class ConverseHost:
         if not self._guard_ok('in', link, cmd, rest):
             return
         getattr(self, '_h_' + cmd)(link, hp.Args(rest))
+        if cmd == 'nick':
+            self._h_unknown(link, text)     # R80: passed on unchanged as before, only now also read here
+
+    def _h_nick(self, link, a):
+        """ NICK <user> <host> <newnick> (R80, live replay PRIO 178, 211 lines in 60 h): a user of another host
+        changed the nickname. The remote user table follows it (/who showed the old nick); the line itself goes on
+        unchanged (_host_input). An empty new nick or the name itself clears the nick, like UADD. Only a remote
+        user behind this link: never a local user, never one of another link. """
+        name = hp.cut_name(a.lc())
+        host = hp.cut_name(a.lc())
+        nick = hp.clean(a.cs(), 9)
+        ru = self._remote_find(name, host, link.link_id) if name and host else None
+        if ru is None:
+            return
+        ru.nick = '' if not nick or nick.lower() == name else nick
+        self.pers_store.learn(name, host, nick=ru.nick, pers=None, pers_max=hp.TEXT_LEN)    # '' clears it
 
     def _h_unknown(self, link, text: str):
         """ Spec: unknown host commands are passed on unchanged (TNN: to every other host) """

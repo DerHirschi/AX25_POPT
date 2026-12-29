@@ -42,8 +42,9 @@ host-line = "/" %xFF %x80 name *(SP argument) CR    ; the last argument (text) m
   whose REV does not start with `PoPT` the personal text in USER and UADD is cut to 118 characters at the last
   blank (`hostproto.pers_for`), so TNN does not cut it in the middle of a word.
 - Command names: lower case, prefix match, the first table entry wins (like TNN). Commands (`COMMANDS`):
-  `away cmsg dest host invi link mode oper ping pong rout topi uadd udat umsg user`. Unknown host commands are
-  passed on, throttled (`link_fwd_lines`, `link_fwd_len`).
+  `away cmsg dest host invi link mode oper ping pong rout topi uadd udat umsg user`, and `nick` last (R80, so
+  that the prefix match of the others stays: no other name starts with `n`). Unknown host commands are passed on,
+  throttled (`link_fwd_lines`, `link_fwd_len`); see 3.2 for `nick`, `ban` and `info`.
 - Identification in the handshake: `HOST <hostname> PoPT-cv2 Admpun`. REV at most 8 characters. FEATURES as in
   TNN: `A` new AWAY, `d` DEST, `m` MODE, `p` PING/PONG, `u` UDAT/USER, `n` nicknames (UADD only to hosts with
   `n`). Unknown feature letters are stored, not evaluated.
@@ -103,6 +104,26 @@ MD1NOD -> MD2NOD   own inventory
   the hand list says so and names the switch "may go to radio" for TCP partners.
 - **Web users in the host net** (`web_hostnet`, off by default): web users and their texts stay on this host;
   when on, they are normal local users (section 5).
+
+### 3.2 NICK, BAN and INFO of other hosts (R80)
+
+Seen in a live replay of two converse nodes (PRIO 178, 60 h): NICK 211 lines, BAN 6, INFO 4. Formats from the
+forms of these lines and public pp-convers documentation, not from TNN source. PoPT never sends any of them (its
+own nick goes out in `UADD`).
+
+```
+/\xff\x80NICK <user> <host> <newnick> CR      ; a user of another host changed the nickname
+/\xff\x80BAN  <arguments ...> CR               ; ban of another host (form not evaluated)
+/\xff\x80INFO <arguments ...> CR               ; information of another host (form not evaluated)
+```
+
+- `NICK` (`hostcmds._h_nick`): the remote user `<user>@<host>` behind **this** link gets `<newnick>` (at most 9
+  characters, cleaned as in `UADD`); an empty new nick or the name itself clears it. Never a local user, never a
+  user of another link. Stored like `UADD` in the pers store (net entry). Then passed on unchanged to the other
+  links, throttled like an unknown command (as before R80). Guard: user and host are its facts, so a ban of the
+  call or host drops the line.
+- `BAN` and `INFO`: not evaluated, passed on unchanged like any unknown command. A ban of another host has no
+  effect here; local bans are set by the sysop only (`guard`).
 
 ## 4. States
 

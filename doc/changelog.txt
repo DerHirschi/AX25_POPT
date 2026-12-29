@@ -608,6 +608,9 @@ Neu:
   gespeicherte Eingangsmodus der Sicherheit (nicht einfach „offen“). Öffnet das die Station (gespeichert „allow“),
   fragt es am Terminal nach oder braucht --yes. Nur lokal, nie über Funk, PRP oder Web; jede Freigabe steht im Audit.
   Ein Neustart von PoPT behält --start-blocked.
+- Behoben: Converse-Host-Links: Ändert ein Nutzer eines anderen Hosts seinen Nicknamen (Host-Befehl NICK), zeigen
+  /who und das Converse-Fenster jetzt den neuen Nick. Die Zeile geht wie bisher unverändert weiter. BAN und INFO
+  anderer Hosts sind dokumentiert und werden weiter unverändert durchgereicht.
 - Behoben: Spiele: Die Grenze von 50 Tischen gilt jetzt auch, wenn nach dem Aufräumen noch alle belegt sind (bisher
   entstand trotzdem ein neuer Tisch); man bekommt eine Meldung. Der Tisch-Chat filtert Steuerzeichen (BEL, ESC …)
   wie der Lobby-Chat.
