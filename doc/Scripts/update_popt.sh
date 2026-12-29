@@ -178,7 +178,7 @@ main() {
     [ -f "$req" ] || req=requirements.txt       # an older version without the split files
     # optional Meshtastic add-on: from .popt_install, or an older install whose venv already has it
     # (checked here, before a venv rebuild removes the old venv)
-    if [ "$mesh" != 1 ] && [ -x venv/bin/python ] && venv/bin/python -c 'import meshtastic' >/dev/null 2>&1; then
+    if [ "$mesh" != 1 ] && [ -x venv/bin/python ] && venv/bin/python -I -c 'import meshtastic' >/dev/null 2>&1; then
         mesh=1
     fi
     local mesh_txt=""

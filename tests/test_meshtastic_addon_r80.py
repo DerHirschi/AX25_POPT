@@ -43,7 +43,7 @@ class TestStatic(unittest.TestCase):
 
     def test_update_detects_old_venv_before_rebuild(self):
         src = _read(UPDATE)
-        probe = src.index("venv/bin/python -c 'import meshtastic'")
+        probe = src.index("venv/bin/python -I -c 'import meshtastic'")
         self.assertLess(probe, src.index('rm -rf venv\n'))
         self.assertIn('-r requirements-meshtastic.txt', src)
         self.assertIn('+ Meshtastic', src)
