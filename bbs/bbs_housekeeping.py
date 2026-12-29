@@ -204,9 +204,20 @@ def _shorter(old: int, new: int) -> bool:
 def deletes_more(old_cfg, new_cfg) -> list:
     """ SECURITY>BBS-127 SOLL 3 (CORE>BBS-28, WIDEN_RULES['bbs_hk_cfg']): the keys whose change makes the
         housekeeping delete more - a shorter lifetime, the archive off, the dry run ended, a new rule or a rule with
-        fewer days, the LT: caps lower. Both configs go through merged() first; [] = nothing deletes more. """
-    old, new = merged(old_cfg), merged(new_cfg)
-    keys = [k for k in DAY_KEYS if _shorter(old[k], new[k])]
+        fewer days, the LT: caps lower. old = the stored area, new = the area after the change; a key missing in new
+        keeps the stored value. Fail closed: a key of new that is unknown or has a bad form (check_cfg) counts as
+        deleting more; new not a dict -> ['bbs_hk_cfg']. [] = nothing deletes more. """
+    old_raw = old_cfg if isinstance(old_cfg, dict) else {}
+    if not isinstance(new_cfg, dict):
+        return ['bbs_hk_cfg']
+    bad = []
+    for field, _key, _value in check_cfg(new_cfg):
+        name = field.split('.', 1)[0]
+        if name not in bad:
+            bad.append(name)
+    old = merged(old_raw)
+    new = merged(dict(old_raw, **{k: v for k, v in new_cfg.items() if k not in bad}))
+    keys = list(bad) + [k for k in DAY_KEYS if _shorter(old[k], new[k]) and k not in bad]
     if old['hk_archive'] and not new['hk_archive']:
         keys.append('hk_archive')
     if old['hk_dry_run'] and not new['hk_dry_run']:

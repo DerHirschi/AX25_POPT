@@ -151,7 +151,7 @@ class TestStepUpHelpers(unittest.TestCase):
                  ({}, {'hk_archive': False}, ['hk_archive']),
                  ({}, {'hk_dry_run': False}, ['hk_dry_run']),
                  ({'hk_on': False, 'hk_dry_run': False}, {'hk_on': True, 'hk_dry_run': False}, ['hk_on']),
-                 ({'hk_lifetime': False}, {}, ['hk_lifetime']),
+                 ({'hk_lifetime': False}, {'hk_lifetime': True}, ['hk_lifetime']),
                  ({}, {'hk_lifetime_max': 30}, ['hk_lifetime_max']),
                  ({}, {'hk_lifetime_min_pn': 1}, ['hk_lifetime_min_pn'])]
         for old, new, want in cases:
@@ -170,3 +170,19 @@ class TestStepUpHelpers(unittest.TestCase):
         self.assertTrue(hk.dry_run_over({'hk_dry_run': False}))
         self.assertFalse(hk.dry_run_over({'hk_dry_run': False, 'hk_on': False}))
         self.assertFalse(hk.dry_run_over('x'))
+
+
+class TestDeletesMoreFailClosed(unittest.TestCase):
+    """ CORE>BBS-28: missing keys keep the stored value; unknown or bad form counts as deleting more """
+
+    def test_missing_key_keeps_stored(self):
+        self.assertEqual(hk.deletes_more({'hk_bl_days': 10}, {'hk_pn_read_days': 120}), [])
+        self.assertEqual(hk.deletes_more({'hk_dry_run': False}, {'hk_bl_days': 90}), [])
+
+    def test_unknown_or_bad_form(self):
+        self.assertEqual(hk.deletes_more({}, {'nope': 1}), ['nope'])
+        self.assertEqual(hk.deletes_more({}, {'hk_bl_days': '5'}), ['hk_bl_days'])
+        self.assertEqual(hk.deletes_more({}, {'hk_trash_days': 99999}), ['hk_trash_days'])
+        self.assertEqual(hk.deletes_more({}, {'hk_rules': [{'match': 'to'}]}), ['hk_rules'])
+        self.assertEqual(hk.deletes_more({}, None), ['bbs_hk_cfg'])
+        self.assertEqual(hk.deletes_more({}, {'hk_archive': 0}), ['hk_archive'])
