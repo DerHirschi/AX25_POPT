@@ -57,6 +57,19 @@ def shown_pages(pages: dict) -> dict:
         return dict(pages)
     return {key: page for key, page in pages.items() if key not in off}
 
+def shows_local_config(win) -> bool:
+    """ PRIO 172: a remote GUI whose config mirror still reads this computer's config (no copy of the core's) """
+    from gui.guiMain import ui_access
+    from gui.settings import core_link
+    try:
+        origin = getattr(ui_access.client_of(core_link.owner_of(win)), 'origin', 'local')
+    except Exception:       # noqa: BLE001 - a half built window: as before (local)
+        return False
+    if not isinstance(origin, str) or origin == 'local':
+        return False        # local, or a stand-in client of a test (its origin is no text)
+    return not getattr(mirror_of(win), 'remote', False)
+
+
 class SettingsMain(tk.Toplevel):
 
     def __init__(self, root_win):
@@ -139,6 +152,10 @@ class SettingsMain(tk.Toplevel):
 
         abort_btn = ttk.Button(btn_frame, text=get_strTab(str_key='cancel', lang_index=self._lang), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
+        # PRIO 172 (GUI-264): a remote GUI whose pages still read this computer's config says so (no lock)
+        if shows_local_config(self):
+            ttk.Label(btn_frame, text=get_strTab('cfg_remote_local_note', self._lang), foreground='red',
+                      wraplength=640).pack(side=tk.LEFT, padx=(16, 8))
 
         ###########################################
         # navigation column + page area; a page is built when it is first shown
@@ -383,6 +400,10 @@ class SettingsMain(tk.Toplevel):
             self.destroy_win()
 
     def _save_btn(self) -> bool:
+        if shows_local_config(self) and not messagebox.askyesno(
+                title=get_strTab('settings', self._lang), message=get_strTab('cfg_remote_local_ask', self._lang),
+                parent=self):
+            return False                        # PRIO 172: nothing written
         error_tab = self._save_cfg()    # cfg.set saves soon (core; port files too), the GUI does not wait
         if error_tab:
             self._show_error_tab(error_tab)

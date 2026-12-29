@@ -839,7 +839,9 @@ def cfg_areas_set(owner, values: dict, done, bases: dict = None) -> int:
     bases = dict(bases or {})
     items = [{'area': area, 'value': value, 'base_version': int(bases.get(area, cfg_area_version(owner, area)))}
              for area, value in values.items()]
-    job = core_call_then(owner, 'cfg.set_many', done, items=items)
+    epoch = getattr(mirror_of(owner), 'epoch', None)    # PRIO 172: a remote GUI's copy is of this core run
+    extra = {'epoch': epoch} if isinstance(epoch, str) else {}
+    job = core_call_then(owner, 'cfg.set_many', done, items=items, **extra)
     if not job:
         done(False, '')
     return job

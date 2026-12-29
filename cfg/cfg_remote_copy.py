@@ -1,0 +1,325 @@
+"""
+cfg/cfg_remote_copy.py: the core's config in a remote GUI (PRIO 172 S1/S2, KOORDINATION>GUI-263..267).
+
+A remote GUI (a network client, origin != 'local') runs no core: POPT_CFG of its process is the config of the
+computer it runs on. Its CfgMirror (cfg/cfg_mirror.py) therefore reads a RemoteCopy instead:
+
+- a Main_CFG of the same class without file and logging side effects (cfg_mirror._tx_class), its _config filled
+  per area from the core's cfg.get (wire form -> config value), its versions the core's (CoreVersions, with the
+  core's epoch). The GUI's own areas (GUI_AREAS) stay those of this computer: read and written locally.
+- loading: the ports and stations right after the login in a daemon thread (prefetch), every other config area
+  at its first read from the GUI thread (load_now, one request); a cfg_changed of the core reads the area again in
+  the loader (on_changed), a data area (DATA_AREAS) is read there only. A new epoch (the core started again):
+  every area read so far again.
+- cfg.get over the net gives secrets and addresses as '***' (secret_result='redact'): the copy shows them so.
+
+Writing (S2, F1 decided by the coordination): per changed area only the changed paths (patch_changes: a diff
+of the wire forms of the copy read and of the new value), sent as cfg.patch with the copy's version and epoch.
+A path never carries '***' (an unchanged secret is never sent). A value read as '***' that comes back empty
+('' / None / 0 / [] - a writer normalized the mark away, e.g. set_mqtt_cfg makes a host '***' '') is unchanged
+too: only a real new value replaces a secret or an address of the core. Where a diff has no paths (a key removed, a list
+of another length, more than PATCH_MAX paths ...) the smallest subtree around it is sent whole; a subtree that
+still holds '***' cannot go as a path: then the area goes whole as cfg.set with version and epoch - the core
+takes '***' there as "unchanged" (core/ui_port/cfg_port._keep_redacted, SECURITY>CORE-68).
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import copy
+import logging
+import queue
+import threading
+import time
+
+from cfg.cfg_versions import AreaVersions
+
+logger = logging.getLogger(__name__)
+
+REDACTED = '***'           # the mark of core/ui_port/leaks.REDACTED (a GUI module never imports core)
+PATCH_MAX = 64             # limits of cfg.patch (core/ui_port/cfg_port.py)
+PATH_PARTS = 8
+PATH_LEN = 200
+# the loader shares the one control connection with the GUI thread's queries (WEB-56): first what the settings show,
+# a pause between two requests, and never the data areas (large, read by their own windows): those only on demand,
+# in the loader too - a read meanwhile gets what the copy holds (empty at first)
+FIRST = ('port_cfgs', 'stat_cfgs')
+DATA_AREAS = frozenset(('conn_history', 'net_live_edges', 'guestbook', 'bbs_fwd_statistics'))
+PAUSE_S = 0.25            # >= the GUI thread's wait for the line (net client TK_LOCK_WAIT_S)
+
+
+class NoPatch(ValueError):
+    """ the change of an area cannot go as cfg.patch paths (see patch_changes) """
+
+
+# --------------------------------------------------------------------------------------------- diff
+def has_mark(value) -> bool:
+    if isinstance(value, str):
+        return value == REDACTED
+    if isinstance(value, dict):
+        return any(has_mark(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_mark(v) for v in value)
+    return False
+
+
+def _part(key, node: dict):
+    """ the path part of a dict key, None if a path cannot name it unambiguously (core: cfg_port._dict_key) """
+    if isinstance(key, bool):
+        return None
+    if isinstance(key, int):
+        # an int key is named by its digits only where the dict has int keys (else the core makes a str key)
+        return str(key) if key >= 0 and any(type(k) is int for k in node) else None
+    if not isinstance(key, str) or not key or '.' in key:
+        return None
+    if key.isascii() and key.isdigit() and any(type(k) is int for k in node):
+        return None             # '5' beside int keys: the core would take the int key 5
+    return key
+
+
+def _diff(old, new, path: tuple, out: dict):
+    """ the changes from old to new below path into out {path tuple: new value}; NoPatch where only the whole
+    value at path can go (the caller sends the subtree) """
+    if type(old) is type(new) and old == new:
+        return
+    if isinstance(old, dict) and isinstance(new, dict):
+        if any(k not in new for k in old):
+            raise NoPatch('key removed')
+        for key, value in new.items():
+            part = _part(key, old)      # the core names the key in its stored dict (old)
+            if part is None:
+                raise NoPatch('key a path cannot name')
+            if key not in old:
+                out[path + (part,)] = value
+            else:
+                _sub(old[key], value, path + (part,), out)
+        return
+    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        for i, (a, b) in enumerate(zip(old, new)):
+            _sub(a, b, path + (str(i),), out)
+        return
+    raise NoPatch('value changed')
+
+
+def _sub(old, new, path: tuple, out: dict):
+    """ a child: its own diff, or (NoPatch below) the child whole at its path """
+    if len(path) > PATH_PARTS:
+        raise NoPatch('path too deep')
+    if type(old) is type(new) and old == new:
+        return
+    if isinstance(old, str) and old == REDACTED and not new and new is not False:
+        return      # read as '***', emptied by a writer's normalizing (a host '***' -> ''): unchanged, never sent
+    if isinstance(old, (dict, list)) and isinstance(new, (dict, list)):
+        part = {}
+        try:
+            _diff(old, new, path, part)
+        except NoPatch:
+            part = {path: new}
+        out.update(part)
+        return
+    out[path] = new
+
+
+def keep_marks(old, new):
+    """ new for a whole cfg.set: where old was '***' and new is empty (normalized away) the mark again - the core
+    takes it as "unchanged" (dict by key, a list by position at the same length) """
+    if isinstance(old, str) and old == REDACTED and not new and new is not False:
+        return REDACTED
+    if isinstance(old, dict) and isinstance(new, dict):
+        return {k: keep_marks(old[k], v) if k in old else v for k, v in new.items()}
+    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        return [keep_marks(a, b) for a, b in zip(old, new)]
+    return new
+
+
+def patch_changes(old_wire, new_wire) -> dict:
+    """ {'a.b.0': value} - the paths that change old_wire into new_wire (both wire form); {} when equal.
+    NoPatch when the area cannot go as paths: the root itself changed, too many paths, a path too long, or a
+    value to send still holds '***' (an unchanged secret below a changed subtree) """
+    out = {}
+    try:
+        _diff(old_wire, new_wire, (), out)
+    except NoPatch:
+        raise NoPatch('the area itself changed') from None
+    changes = {}
+    for parts, value in out.items():
+        text = '.'.join(parts)
+        if not parts or len(parts) > PATH_PARTS or len(text) > PATH_LEN:
+            raise NoPatch('path out of the limits')
+        if has_mark(value):
+            raise NoPatch('a subtree with a redacted value')
+        changes[text] = value
+    if len(changes) > PATCH_MAX:
+        raise NoPatch(f'more than {PATCH_MAX} paths')
+    return changes
+
+
+# --------------------------------------------------------------------------------------------- the copy
+class CoreVersions(AreaVersions):
+    """ the core's versions of the areas this copy holds (set by the loader); the GUI areas count locally """
+
+    def __init__(self, local_versions, gui_areas):
+        super().__init__()
+        self.epoch = None           # the core's (cfg.get answer); None until the first answer
+        self._local_versions = local_versions
+        self._gui_areas = gui_areas
+
+    def get(self, area: str) -> int:
+        if area in self._gui_areas:
+            return self._local_versions.get(area)
+        return super().get(area)
+
+    def snapshot(self) -> dict:
+        out = super().snapshot()
+        out.update({a: self._local_versions.get(a) for a in self._gui_areas})
+        return out
+
+    def put(self, area: str, version: int):
+        with self._lock:
+            self._versions[area] = int(version)
+
+    def bump(self, *areas) -> dict:
+        return {}                   # the copy never counts itself: its versions are the core's
+
+
+class RemoteCopy:
+    """ The config a remote GUI's CfgMirror reads (see the module doc). cfg: the Main_CFG-like copy. """
+
+    def __init__(self, client, local_cfg, areas, gui_areas, tx_class, from_wire):
+        self._client = client
+        self._local = local_cfg
+        self._gui_areas = frozenset(gui_areas)
+        self._areas = tuple(a for a in areas if a not in self._gui_areas)
+        # only these at the login: every request of the loader may keep a query of the GUI thread off the line
+        # (it waits TK_LOCK_WAIT_S only), the other areas come at their first read, from the GUI thread itself.
+        # All at once needs one query for many areas in parts (the GUI thread goes first between parts): DEV-Core
+        self._prefetch = tuple(a for a in FIRST if a in self._areas)
+        self._asked = set()         # data areas the loader was asked for (once until it arrived)
+        self._from_wire = from_wire
+        cfg = object.__new__(tx_class(type(local_cfg)))
+        cfg.__dict__.update({k: v for k, v in vars(local_cfg).items() if k not in ('_config', '_runtime', 'versions')})
+        cfg._config = {}
+        cfg._runtime = {}
+        cfg._cfg_lock = threading.RLock()
+        cfg.versions = CoreVersions(local_cfg.versions, self._gui_areas)
+        self.cfg = cfg
+        self.loaded = set()         # areas the copy holds
+        self.wire = {}              # area -> the wire form read (the base of a patch)
+        self.failed = {}            # area -> error of its last load
+        self._loaded_at = {}        # area -> monotonic time of its last load (a queued request older: skipped)
+        self._queue = queue.Queue()
+        self._thread = None
+        self._closed = False
+        self.on_loaded = None       # fn(area) after a load (the mirror drops its copies), any thread
+
+    @property
+    def epoch(self):
+        return self.cfg.versions.epoch
+
+    def holds(self, area) -> bool:
+        return area in self.loaded
+
+    def ensure(self, area: str):
+        """ a read of an area the copy does not hold yet: a config area now (one request), a data area in the
+        loader (the read meanwhile gets what the copy holds) """
+        if area in self.loaded or area in self._gui_areas:
+            return
+        if area in DATA_AREAS:
+            if area not in self._asked:
+                self._asked.add(area)
+                self.prefetch((area,))
+            return
+        self.load_now(area)
+
+    # -- loading
+    def load_now(self, area: str) -> bool:
+        """ the area from the core, now (blocking one request); True when it arrived """
+        if area in self._gui_areas or self._closed:
+            return False
+        try:
+            answer = self._client.query('cfg.get', area=area)
+        except Exception as ex:         # noqa: BLE001 - QueryRefused / no connection: the area stays as it was
+            self.failed[area] = str(ex) or type(ex).__name__
+            logger.debug(f'Remote config: {area} not read ({self.failed[area]})')
+            return False
+        return self._take(area, answer)
+
+    def _take(self, area, answer) -> bool:
+        if not isinstance(answer, dict) or 'value' not in answer:
+            self.failed[area] = 'no answer'
+            return False
+        epoch = answer.get('epoch')
+        versions = self.cfg.versions
+        renew = isinstance(epoch, str) and versions.epoch is not None and epoch != versions.epoch
+        value = self._from_wire(copy.deepcopy(answer['value']))
+        with self.cfg._cfg_lock:
+            if isinstance(epoch, str):
+                versions.epoch = epoch
+            self.cfg._config[area] = value
+            self.wire[area] = answer['value']
+            versions.put(area, int(answer.get('version') or 0))
+            self.loaded.add(area)
+            self._loaded_at[area] = time.monotonic()
+        self.failed.pop(area, None)
+        if renew:
+            logger.info('Remote config: the station started again, every area is read again')
+            self.prefetch(tuple(a for a in self.loaded if a != area))
+        if callable(self.on_loaded):
+            self.on_loaded(area)
+        return True
+
+    def prefetch(self, areas=None):
+        """ every area (or areas) again from the core, in the loader thread """
+        for area in (self._prefetch if areas is None else areas):
+            if area not in self._gui_areas:
+                self._queue.put((area, time.monotonic()))
+        self._ensure_thread()
+
+    def on_changed(self, area: str, version=None):
+        """ cfg_changed of the core: the area again (in the loader thread); the copy read stays meanwhile """
+        if area in self._gui_areas or area not in self._areas:
+            return
+        if version is not None and area in self.loaded and self.cfg.versions.get(area) >= int(version):
+            return                      # this copy is that version already (an own write read back)
+        self.prefetch((area,))
+
+    def _ensure_thread(self):
+        if self._closed or (self._thread is not None and self._thread.is_alive()):
+            return
+        self._thread = threading.Thread(target=self._run, name='remote-cfg', daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while not self._closed:
+            try:
+                area, asked = self._queue.get(timeout=1.0)
+            except queue.Empty:
+                continue                # idle until close (a daemon thread)
+            if not self._closed and self._loaded_at.get(area, -1.0) < asked:     # not read since it was asked
+                self.load_now(area)
+                time.sleep(PAUSE_S)     # the GUI thread's queries get the connection in between
+
+    def close(self):
+        self._closed = True
+
+    # -- writing (S2)
+    def jobs_for(self, area: str, value_wire, base_version: int) -> tuple:
+        """ (command, args) for one changed area: cfg.patch of the changed paths, else cfg.set of the area """
+        old = self.wire.get(area)
+        epoch = self.epoch
+        if old is not None:
+            try:
+                changes = patch_changes(old, value_wire)
+            except NoPatch as ex:
+                logger.debug(f'Remote config: {area} goes whole ({ex})')
+            else:
+                if not changes:
+                    return None, None
+                return 'cfg.patch', {'area': area, 'changes': changes, 'base_version': int(base_version),
+                                     'epoch': epoch}
+        value = keep_marks(old, value_wire) if old is not None else value_wire
+        return 'cfg.set', {'area': area, 'value': value, 'base_version': int(base_version), 'epoch': epoch}
+
+
+def is_remote_client(client) -> bool:
+    """ a network client of a station far away (its origin is a text other than 'local') """
+    origin = getattr(client, 'origin', 'local') if client is not None else 'local'
+    return isinstance(origin, str) and origin != 'local'

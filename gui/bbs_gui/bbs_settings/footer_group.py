@@ -45,6 +45,7 @@ class FooterArea:
         self._link = link
         self.cfg = None                     # None: not read (yet) - nothing can be saved
         self.version = None
+        self.epoch = None
         self.error = NO_CORE                # why cfg is None (GUI-2 Fund 2: OK said '-'); '' once read
         self._again = AskAgain()            # NETMAP-LEER (R73): not readable - read again later
 
@@ -56,6 +57,8 @@ class FooterArea:
             kind, value = res
             if kind == 'ok' and isinstance(value, dict) and isinstance(value.get('version'), int):
                 self.cfg, self.version, self.error = dict(value.get('value') or {}), value['version'], ''
+                epoch = value.get('epoch')
+                self.epoch = epoch if isinstance(epoch, str) else None      # PRIO 172: sent back with cfg.set
             else:
                 self.error = str(value or NO_CORE) if kind != 'ok' else BAD_ANSWER
                 logger.warning(f"BBS settings: mail footer config not readable: {self.error}")
@@ -76,7 +79,9 @@ class FooterArea:
                 done(False, str(res[1] or NO_CORE))
                 return
             self.read(widget, lambda _ok: done(True, ''))
-        when_done(widget, self._link.request('cfg.set', area=fm.KEY, value=new, base_version=self.version), answer)
+        extra = {'epoch': self.epoch} if self.epoch is not None else {}     # PRIO 172
+        when_done(widget, self._link.request('cfg.set', area=fm.KEY, value=new, base_version=self.version, **extra),
+                  answer)
 
 
 class FooterGroup(ttk.Frame):

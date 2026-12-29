@@ -104,6 +104,19 @@ class LivePort:
         return {'state': self.device_state, 'retries': self._retries}
 
 
+class _OwnCopies:
+    """ the reading methods of a config mirror, every result a deep copy of its own (never the shared one) """
+
+    def __init__(self, mirror):
+        self._mirror = mirror
+
+    def __getattr__(self, name):
+        if name.startswith('_'):
+            raise AttributeError(name)
+        read = getattr(self._mirror, name)
+        return lambda *args, **kwargs: copy.deepcopy(read(*args, **kwargs))
+
+
 class LocalCfgSource:
     remote = False
 
@@ -111,9 +124,15 @@ class LocalCfgSource:
         self._win = win             # settings window or tab window: its main window's client asks the core
         self._live = None           # the last settings.port_live row (Multi-CH masters, dual primary, MCast port)
 
-    @staticmethod
-    def _cfg():
+    def _cfg(self):
+        """ PRIO 172: in a remote GUI the core's config (the main window's mirror holds its copy; each read a copy
+        of its own - a tab may change what it got), locally POPT_CFG as before """
         from cfg.popt_config import POPT_CFG
+        if self._win is not None:
+            from gui.settings.cfg_write import mirror_of
+            mirror = mirror_of(self._win)
+            if getattr(mirror, 'remote', False) is True:
+                return _OwnCopies(mirror)
         return POPT_CFG
 
     def language(self) -> int:

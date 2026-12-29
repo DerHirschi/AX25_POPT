@@ -11,7 +11,9 @@ Local (S2): a thin wrapper over the real POPT_CFG.
   tick loops (system scheme, side bar) stay cheap.
 - The copy is shared by all callers of the same reading call: never change it in place. tampered() finds copies
   that were changed anyway (watch of DEV-Testwache, DEV-Core SOLL S2).
-Remote (S4): the same object, filled from cfg.get(area); on_cfg_changed(area, version) drops the old copy.
+Remote (PRIO 172): a network client's mirror reads a copy of the core's config (cfg/cfg_remote_copy.py: cfg.get per
+area, the core's versions and epoch; on_cfg_changed reads the area again); writes go as cfg.patch of the changed
+paths with version and epoch. The GUI's own areas (GUI_AREAS) stay those of this computer.
 
 For DEV-Core (cfg.get / cfg.set / cfg_changed in core/ui_port, names agreed in CORE>CONFIG-31):
 - POPT_CFG.cfg_areas()                          -> tuple of area names
@@ -500,6 +502,18 @@ class CfgMirror:
         self._tx = None             # open CfgTransaction (transaction())
         self.hits = 0
         self.fills = 0
+        # PRIO 172 (S1): a network client of a station far away reads the core's config, never this computer's
+        self._remote = None
+        self.remote = False
+        if cfg is None and client is not None:
+            from cfg.cfg_remote_copy import RemoteCopy, is_remote_client
+            if is_remote_client(client):
+                local = _main_cfg()
+                self._remote = RemoteCopy(client, local, local.cfg_areas(), GUI_AREAS, _tx_class, from_wire)
+                self._remote.on_loaded = self.drop
+                self._cfg = self._remote.cfg
+                self.remote = True
+                self._remote.prefetch()
 
     # -- source
     @property
@@ -507,6 +521,30 @@ class CfgMirror:
         if self._cfg is None:
             self._cfg = _main_cfg()
         return self._cfg
+
+    def _local_cfg(self):
+        """ the config of this computer: the GUI's own areas live there (also in a remote GUI) """
+        return _main_cfg() if self._remote is not None else self.cfg
+
+    def _src(self, area):
+        """ the config an area is read from: in a remote GUI the core's copy (loaded once if not there yet), the
+        GUI's own areas from this computer """
+        remote = self._remote
+        if remote is None or not isinstance(area, str):
+            return self.cfg
+        if area in GUI_AREAS:
+            return _main_cfg()
+        remote.ensure(area)
+        return self.cfg
+
+    @property
+    def epoch(self):
+        """ the core's epoch of the copy (remote GUI; cfg.set / cfg.patch send it), None locally """
+        return self._remote.epoch if self._remote is not None else None
+
+    def close(self):
+        if self._remote is not None:
+            self._remote.close()
 
     def version(self, area: str) -> int:
         return self.cfg.versions.get(area)
@@ -516,6 +554,9 @@ class CfgMirror:
         kwargs = kwargs or {}
         if area == ARG0:
             area = args[0] if args else kwargs.get('cfg_key')
+        src = self._src(area)
+        if getter is None:
+            getter = getattr(src, name)
         try:
             key = (name, args, tuple(sorted(kwargs.items()))) if self._use_cache else None
             hash(key)
@@ -527,7 +568,7 @@ class CfgMirror:
             if entry is not None and (area is CONST or entry[1] == versions.get(area)):
                 self.hits += 1
                 return entry[2]
-        with self.cfg._cfg_lock:
+        with src._cfg_lock:
             version = versions.get(area) if area is not CONST else 0
             value = copy.deepcopy(getter(*args, **kwargs))
         self.fills += 1
@@ -542,9 +583,11 @@ class CfgMirror:
         if name.startswith('_'):
             raise AttributeError(name)
         if name in PROPERTY_AREAS:
-            return self._read(name, PROPERTY_AREAS[name], lambda: getattr(self.cfg, name))
+            area = PROPERTY_AREAS[name]
+            return self._read(name, area, lambda: getattr(self._src(area), name))
         if name in READER_AREAS:
-            getter = getattr(self.cfg, name)
+            getattr(self.cfg, name)     # AttributeError now for a reader the config does not have
+            getter = None               # resolved per read (_src: a remote GUI's copy or this computer)
             area = READER_AREAS[name]
 
             def read(*args, **kwargs):
@@ -567,13 +610,21 @@ class CfgMirror:
         if self._client is None:
             raise MirrorWriteError("CfgMirror.set needs a client (DEV-Core UiClient) for the command cfg.set")
         base = self._seen.get(area, self.version(area))
+        if self._remote is not None:
+            name, args = self.remote_job(area, to_wire(value), base)
+            return self._client.call(name, **args) if name else 0
         return self._client.call('cfg.set', area=area, value=to_wire(value), base_version=base)
+
+    def remote_job(self, area: str, value_wire, base_version: int) -> tuple:
+        """ remote GUI (PRIO 172 S2): (command, args) for one changed core area - cfg.patch of the changed paths
+        with version and epoch, cfg.set of the area where no paths can say it; (None, None) when nothing changed """
+        return self._remote.jobs_for(area, value_wire, base_version)
 
     def set_gui(self, area: str, value):
         """ GUI's own config (GUI_AREAS): written locally, never sent to the core. """
         if area not in GUI_AREAS:
             raise MirrorWriteError(f"CfgMirror.set_gui: {area!r} is no GUI area")
-        self.cfg.set_CFG_by_key(area, copy.deepcopy(value))
+        self._local_cfg().set_CFG_by_key(area, copy.deepcopy(value))
         return None
 
     def transaction(self):
@@ -582,7 +633,11 @@ class CfgMirror:
 
     # -- events / housekeeping
     def on_cfg_changed(self, area: str, version: int = None):
-        """ Event cfg_changed: drop the copies of the area (locally the version check does it already). """
+        """ Event cfg_changed: drop the copies of the area (locally the version check does it already); a remote
+        GUI reads the area again from the core (in its loader thread) """
+        if self._remote is not None:
+            self._remote.on_changed(area, version)
+            return
         self.drop(area)
 
     def drop(self, area: str = None):
@@ -665,6 +720,10 @@ class CfgTransaction:
         with cfg._cfg_lock:
             self._base = cfg.versions.snapshot()
             data = copy.deepcopy(cfg._config)
+        if mirror.remote:       # PRIO 172: the GUI's own areas are this computer's, never the copy's
+            local = mirror._local_cfg()
+            with local._cfg_lock:
+                data.update({a: copy.deepcopy(local._config[a]) for a in GUI_AREAS if a in local._config})
         self._before = {area: _digest(value) for area, value in data.items()}
         work = object.__new__(_tx_class(type(cfg)))
         work.__dict__.update({k: v for k, v in vars(cfg).items() if k not in ('_config', '_runtime')})
@@ -734,7 +793,7 @@ class CfgTransaction:
         elif items:
             out.update(self._send(items))
         if self.applied and any(ok for ok, _e in self.applied.values()):
-            mirror.cfg.request_save()
+            mirror._local_cfg().request_save()
         for name, args in self.calls:
             if mirror._client is None:
                 logger.warning(f"Config mirror: command {name!r} not sent, no connection to the core")
@@ -753,6 +812,8 @@ class CfgTransaction:
         """ the changed core areas: one cfg.set_many (all or nothing) if there is more than one and the core
         offers it, else one cfg.set per area -> {area: job id} """
         client = self._mirror._client
+        if self._mirror.remote:
+            return self._send_remote(client, items)
         if len(items) > 1:
             try:
                 job = client.call('cfg.set_many', items=items)
@@ -772,6 +833,27 @@ class CfgTransaction:
                 continue
             self.jobs[job] = item['area']
             out[item['area']] = job
+        return out
+
+    def _send_remote(self, client, items: list) -> dict:
+        """ PRIO 172 S2: per changed area cfg.patch of its changed paths (cfg.set where paths cannot say it), with
+        the version and epoch of the copy read - one job per area (cfg.patch has no set_many) """
+        out = {}
+        for item in items:
+            area = item['area']
+            name, args = self._mirror.remote_job(area, item['value'], item['base_version'])
+            if name is None:
+                out[area] = 0
+                continue
+            try:
+                job = client.call(name, **args)
+            except Exception as ex:
+                logger.warning(f"Config mirror: {name} {area} refused: {ex}")
+                self.applied[area] = (False, str(ex))
+                out[area] = 0
+                continue
+            self.jobs[job] = area
+            out[area] = job
         return out
 
     def failed(self) -> list:

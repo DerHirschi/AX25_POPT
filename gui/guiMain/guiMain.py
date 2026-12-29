@@ -491,6 +491,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ the client id and its subscriptions go away (quit) """
         client, self.ui_client = getattr(self, 'ui_client', None), None
         note_main_client(None)
+        close = getattr(getattr(self, 'cfg_mirror', None), 'close', None)
+        if callable(close):
+            close()                                     # PRIO 172: a remote GUI's config loader stops
         if client is not None:
             client.close()
 

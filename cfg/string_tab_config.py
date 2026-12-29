@@ -1945,6 +1945,43 @@ _FULL_P159 = {
 }
 
 
+# DEV-GUI, settings window (gui/settings/guiSettingsMain.py), all 11 languages
+_FULL_P172 = {
+    # PRIO 172 (GUI-264): until the settings read the core's config, a remote GUI says what they show
+    'cfg_remote_local_note': (
+        'Fern-GUI: zeigt die LOKALE Config dieses Rechners, nicht die der Station',
+        'Remote GUI: shows the LOCAL config of this computer, not the station\'s',
+        'Remote GUI: toont de LOKALE config van deze computer, niet die van het station',
+        'GUI distante : affiche la config LOCALE de cet ordinateur, pas celle de la station',
+        'Vzdálené GUI: ukazuje MÍSTNÍ konfiguraci tohoto počítače, ne stanice',
+        'Zdalne GUI: pokazuje LOKALNĄ konfigurację tego komputera, nie stacji',
+        'GUI remota: mostra a config LOCAL deste computador, não a da estação',
+        'GUI remota: mostra la config LOCALE di questo computer, non quella della stazione',
+        'Удалённый GUI: показывает ЛОКАЛЬНУЮ конфигурацию этого компьютера, а не станции',
+        'Віддалений GUI: показує ЛОКАЛЬНУ конфігурацію цього комп’ютера, а не станції',
+        'GUI remota: muestra la config LOCAL de este ordenador, no la de la estación'),
+    'cfg_remote_local_ask': (
+        'Diese Seiten zeigen die lokale Config dieses Rechners. Speichern schreibt sie zur Station. Trotzdem '
+        'speichern?',
+        'These pages show the local config of this computer. Saving writes it to the station. Save anyway?',
+        'Deze pagina\'s tonen de lokale config van deze computer. Opslaan schrijft die naar het station. Toch '
+        'opslaan?',
+        'Ces pages affichent la config locale de cet ordinateur. Enregistrer l\'écrit vers la station. '
+        'Enregistrer quand même ?',
+        'Tyto stránky ukazují místní konfiguraci tohoto počítače. Uložení ji zapíše do stanice. Přesto uložit?',
+        'Te strony pokazują lokalną konfigurację tego komputera. Zapis wyśle ją do stacji. Mimo to zapisać?',
+        'Estas páginas mostram a config local deste computador. Guardar escreve-a na estação. Guardar mesmo '
+        'assim?',
+        'Queste pagine mostrano la config locale di questo computer. Salvare la scrive nella stazione. Salvare '
+        'comunque?',
+        'Эти страницы показывают локальную конфигурацию этого компьютера. Сохранение запишет её на станцию. '
+        'Всё равно сохранить?',
+        'Ці сторінки показують локальну конфігурацію цього комп’ютера. Збереження запише її на станцію. Все '
+        'одно зберегти?',
+        'Estas páginas muestran la config local de este ordenador. Guardar la escribe en la estación. ¿Guardar '
+        'de todos modos?'),
+}
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1956,6 +1993,7 @@ def _build() -> dict:
     table.update(_FULL_R47_DIGI)
     table.update(_FULL_R55_TRANSFER)
     table.update(_FULL_P159)
+    table.update(_FULL_P172)
     return table
 
 
