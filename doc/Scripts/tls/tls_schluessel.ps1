@@ -1,4 +1,4 @@
-# PoPT: eigenes TLS-Zertifikat und Schlüssel für Fern-GUI, System-Web, BBS-Web und Mailserver erzeugen.
+# PoPT: eigenes TLS-Zertifikat und Schlüssel für Fern-GUI, BBS-Web und Mailserver erzeugen.
 # Windows. Nimmt openssl, wenn es da ist (z.B. aus "Git for Windows"), sonst PowerShell 7 (ohne Zusatz).
 # Windows PowerShell 5.1 allein reicht nicht: dann PowerShell 7 installieren (winget install Microsoft.PowerShell)
 # oder Git for Windows.

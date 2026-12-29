@@ -11,13 +11,14 @@ seinen **Fingerabdruck** (SHA-256): Beim ersten Verbinden zeigt sie ihn an, du v
 Skript unten ausgibt, und bestätigst. Danach merkt sich die Fern-GUI ihn je Station. Ändert er sich später
 unerwartet, warnt sie und verbindet nicht.
 
-Dasselbe Paar kannst du auch für System-Web, BBS-Web und den Mailserver (STARTTLS/STLS) nehmen.
+Dasselbe Paar kannst du auch für BBS-Web und den Mailserver (STARTTLS/STLS) nehmen. Das System-Web braucht es nicht:
+Es läuft in dieser Version nur auf diesem Rechner (127.0.0.1), PoPT ignoriert dort TLS-Felder.
 
 Ohne TLS geht es auch, am besten nur, wenn der Weg schon geschützt ist (SSH-Tunnel, VPN). Am sichersten bleibt der
 Zugang dafür auf `127.0.0.1`, erreicht über einen SSH-Tunnel (`ssh -L 10083:127.0.0.1:10083 <Station>`, dann mit
 `127.0.0.1` verbinden). Eine andere Adresse ohne TLS nimmt PoPT mit einer Klartext-Warnung an: Passwort und Inhalte
 gehen dann unverschlüsselt durchs Netz, auch von und zu öffentlichen Adressen. Passwörter und Adressen bleiben in der
-Fern-GUI als `***` maskiert, solange der Schalter „Geheimnisse im Klartext“ aus ist; jede Anmeldung von einer
+Fern-GUI als `***` maskiert, solange der Schalter „Geheimnisse ohne TLS“ (Einstellungen › Fern-GUI) aus ist; jede Anmeldung von einer
 öffentlichen Adresse steht im Audit, und die Fern-GUI fragt nach, bevor sie ohne TLS zu einer öffentlichen Adresse
 verbindet. Empfohlen bleiben TLS, VPN oder ein SSH-Tunnel.
 
