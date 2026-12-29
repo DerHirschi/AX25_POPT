@@ -228,6 +228,7 @@ QUERY_ARGS = {
     'schema.converse': {},
     'schema.mcast': {},
     'schema.state': {},
+    'sd.status': {},                                        # P164 S2: SD card mode (CORE, admin, local)
     'security.archive': {'kind': 'all', 'since': 0.0},
     'security.cfg': {},
     'security.icon': {},
