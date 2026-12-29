@@ -41,7 +41,7 @@ from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes, prop_bid_ok, display_addr, display_text
-from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
+from bbs.bbs_fnc import generate_sid, h_match, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
@@ -5382,11 +5382,11 @@ class BBS:
                 note.out(fwd_bbs, rw.BBS_BLOCK, recv_bbs_call)
                 continue
             # Regio Block H-Route (F4: a hit must skip this partner, not only the inner loop)
-            regio_blocked = [el for el in recv_bbs_regio if el in h_block or '#' + el in h_block]
-            if regio_blocked:
-                log.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {regio_blocked[0]} "
+            regio_blocked = h_match(recv_bbs_regio, h_block)       # BBS-267 2: a dotted entry as one run
+            if regio_blocked is not None:
+                log.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {regio_blocked} "
                                    f"({recv_bbs_regio}) for {fwd_bbs}.")
-                note.out(fwd_bbs, rw.H_BLOCK, regio_blocked[0])
+                note.out(fwd_bbs, rw.H_BLOCK, regio_blocked)
                 continue
             if fwd_bbs == recv_bbs_call:
                 log.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
@@ -5406,7 +5406,7 @@ class BBS:
                 self._route_changed(msg, fwd_bbs, 'BBS rule', h_first, trace)
                 return fwd_bbs
             # H rule: only in pass 2; up to R67 it was taken here (3.16 'not silently rerouted')
-            el = None if alt_route else next((e for e in recv_bbs_regio if e in h_route or '#' + e in h_route), None)
+            el = None if alt_route else h_match(recv_bbs_regio, h_route)
             if el is not None:
                 if h_first is None:
                     h_first = (fwd_bbs, el)

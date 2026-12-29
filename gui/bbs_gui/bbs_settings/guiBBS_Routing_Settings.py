@@ -183,8 +183,12 @@ class BBSRoutingSettings(SettingsTab):
         # the hint ('empty = all' / 'empty = nothing blocked') depends on the column only: once under its head,
         # not under every list (R40 fit: the PN group was up to 31 px too high at 1280x720, RU/UA)
         for n, field in enumerate(rows[0][1:]):
-            ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground=hint_fg(frame), wraplength=HINT_WRAP,
-                      justify='left').grid(row=r, column=n + 1, sticky='nw')
+            hint = rm.LIST_HINT[field]
+            label = ttk.Label(frame, text=self._get(hint), foreground=hint_fg(frame), wraplength=HINT_WRAP,
+                              justify='left')
+            label.grid(row=r, column=n + 1, sticky='nw')
+            if hint in rm.LIST_TIP:                 # BBS-267 1: the condition of 'empty = all *'
+                self._tips.append(attach_texts(label, self._get(rm.LIST_TIP[hint])))
         r += 1
         for row_key, *fields in rows:
             label = ttk.Label(frame, text=self._label(row_key), wraplength=ROW_WRAP, justify='left')

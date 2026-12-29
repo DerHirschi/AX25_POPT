@@ -518,7 +518,15 @@ _DE_EN = {
                                       '{0} mails on {1} days ({2} %), {3} hops via {4}, reachable via {5}'),
     'bbs_warn_route_both': ('{} steht in beiden Listen: gesperrt gewinnt',
                             '{} is in both lists: blocked wins'),
-    'bbs_hint_route_all': ('leer = alle', 'empty = all'),
+    # KOORDINATION>BBS-267 1: the hint under each routing list says what an empty list does in the code
+    # (one hint per column: for the PN forward column - BBS behind it, H, calls - 'no rule' is right for each list)
+    'bbs_hint_route_none': ('leer = keine Regel', 'empty = no rule'),
+    'bbs_hint_route_bl_all': ('leer = alle *', 'empty = all *'),
+    'bbs_tip_route_bl_all': ('Leer heißt alle, solange bei keinem Partner ein Verteiler oder eine Rubrik zum '
+                             'Weiterleiten steht. Steht bei einem Partner etwas, bekommt ein Partner mit leeren Listen '
+                             'keine Bulletins per Regel.',
+                             'Empty means all as long as no partner has a distributor or topic to forward. Once one '
+                             'partner has one, a partner with empty lists gets no bulletins by rule.'),
     'bbs_hint_route_block': ('leer = keine Sperre', 'empty = nothing blocked'),
     'bbs_grp_route_pn': ('Persönliche Nachrichten (PN)', 'Personal mail (P)'),
     'bbs_grp_route_bl': ('Bulletins', 'Bulletins'),
@@ -5304,8 +5312,37 @@ _TR_BBS = {
         'Часы без успешного сеанса forward, от 1 до 168, по умолчанию 6. Затем распределение берёт другого партнёра.',
         'Години без успішного сеансу forward, від 1 до 168, типово 6. Потім розподіл бере іншого партнера.',
         'Horas sin una sesión de forward correcta, de 1 a 168, de fábrica 6. Después el reparto toma otro socio.'),
-    'bbs_hint_route_all': ('leeg = alle', 'vide = tous', 'prázdné = vše', 'puste = wszystkie', 'vazio = todos',
-                           'vuoto = tutti', 'пусто = все', 'порожньо = усі', 'vacío = todos'),
+    # KOORDINATION>BBS-267 1 and 3 (AI translated)
+    'bbs_hint_route_none': ('leeg = geen regel', 'vide = aucune règle', 'prázdné = žádné pravidlo',
+                            'puste = brak reguły', 'vazio = nenhuma regra', 'vuoto = nessuna regola',
+                            'пусто = нет правила', 'порожньо = немає правила', 'vacío = ninguna regla'),
+    'bbs_hint_route_bl_all': ('leeg = alle *', 'vide = tous *', 'prázdné = vše *', 'puste = wszystkie *',
+                              'vazio = todos *', 'vuoto = tutti *', 'пусто = все *', 'порожньо = усі *',
+                              'vacío = todos *'),
+    'bbs_tip_route_bl_all': (
+        'Leeg betekent alle, zolang geen enkele partner een verdeler of rubriek om door te sturen heeft. Heeft één '
+        'partner er een, dan krijgt een partner met lege lijsten geen bulletins via een regel.',
+        "Vide signifie tous tant qu'aucun partenaire n'a de distributeur ou de rubrique à transférer. Dès qu'un "
+        "partenaire en a un, un partenaire aux listes vides ne reçoit aucun bulletin par règle.",
+        'Prázdné znamená vše, dokud žádný partner nemá distributora ani rubriku k přeposílání. Jakmile ji jeden '
+        'partner má, partner s prázdnými seznamy nedostane podle pravidla žádné bulletiny.',
+        'Puste oznacza wszystkie, dopóki żaden partner nie ma dystrybutora ani tematu do przekazania. Gdy jeden '
+        'partner go ma, partner z pustymi listami nie dostaje biuletynów według reguły.',
+        'Vazio significa todos enquanto nenhum parceiro tiver um distribuidor ou tópico para reencaminhar. Quando um '
+        'parceiro tiver, um parceiro com listas vazias não recebe boletins por regra.',
+        'Vuoto significa tutti finché nessun partner ha un distributore o un argomento da inoltrare. Appena un '
+        'partner ne ha uno, un partner con liste vuote non riceve bollettini per regola.',
+        'Пусто означает все, пока ни у одного партнёра нет дистрибьютора или темы для пересылки. Как только они есть '
+        'у одного партнёра, партнёр с пустыми списками не получает бюллетени по правилу.',
+        'Порожньо означає всі, поки жоден партнер не має дистриб\'ютора чи теми для пересилання. Щойно вони є в '
+        'одного партнера, партнер з порожніми списками не отримує бюлетенів за правилом.',
+        'Vacío significa todos mientras ningún socio tenga un distribuidor o tema para reenviar. En cuanto un socio '
+        'tenga uno, un socio con listas vacías no recibe boletines por regla.'),
+    'bbs_warn_route_both': ('{} staat in beide lijsten: geblokkeerd wint', "{} est dans les deux listes : le blocage "
+                            "l'emporte", '{} je v obou seznamech: blokování vítězí',
+                            '{} jest na obu listach: blokada wygrywa', '{} está nas duas listas: o bloqueio vence',
+                            '{} è in entrambe le liste: vince il blocco', '{} есть в обоих списках: блокировка важнее',
+                            '{} є в обох списках: блокування важливіше', '{} está en ambas listas: gana el bloqueo'),
     'bbs_hint_route_block': ('leeg = niets geblokkeerd', 'vide = rien de bloqué', 'prázdné = nic neblokováno',
                              'puste = nic nie jest blokowane', 'vazio = nada bloqueado', 'vuoto = niente bloccato',
                              'пусто = ничего не заблокировано', 'порожньо = нічого не заблоковано',

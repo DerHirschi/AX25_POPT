@@ -388,7 +388,7 @@ def check_h_list(text) -> tuple:
     return ret, bad
 
 
-# field -> checker; 'not' lists block, the others allow ('empty = all')
+# field -> checker; 'not' lists block, the others allow (empty: see routing_model.LIST_HINT, KOORDINATION>BBS-267)
 ROUTING_LISTS = {
     'pn_fwd_bbs_out': check_call_list, 'pn_fwd_not_bbs_out': check_call_list,
     'pn_fwd_h_out': check_h_list, 'pn_fwd_not_h_out': check_h_list,

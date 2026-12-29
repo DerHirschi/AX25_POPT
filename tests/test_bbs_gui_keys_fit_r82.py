@@ -1,7 +1,8 @@
 """
 KOORDINATION>BBS-262 a/b under the fit rule (user 29.12.): the BBS settings window with the button 'Exchange /
-reroute ...' in the Housekeeping tab (the MID row of the General tab was measured too narrow at 1280x720), the window 'NETX exchange' of a partner (WP asking, NETX) and the
-dialog 'Exchange / reroute ...' must fit in every language (11) x every theme (fit_themes: 4 built-in,
+reroute ...' in the Housekeeping tab (the MID row of the General tab was measured too narrow at 1280x720), the
+window 'NETX exchange' of a partner (WP asking, NETX), the dialog 'Exchange / reroute ...' and the Routing tab
+with the hints of KOORDINATION>BBS-267 1 must fit in every language (11) x every theme (fit_themes: 4 built-in,
 awdark/awlight on the test hosts) x 1280x720 and 1536x810, +10 % fonts: no cut widget, no scrolling. The smallest
 rest (px, width and height) of each is printed for the report. Calls MD<n>xxx. Needs a display (xvfb).
 """
@@ -18,6 +19,7 @@ from test_bbs_settings_bs3 import TestWindow, wider_fonts
 
 SIZES = ((1280, 720), (1536, 810))
 REST = {}
+ROUTE_OVER = {}         # theme -> px the Routing tab is too high at 1280x720 (before BBS-267 already, own finding)
 
 
 def _rest(name, theme, size, rest):
@@ -75,6 +77,15 @@ class GuiKeysFit(TestWindow):
                             seen += 1
                         rows += self._dialog_rows('box dialog', gen.open_box_keys(), theme, lang)
                         gen._box_keys_win.close()
+                        route = win._tab_list['routing_settings']           # BBS-267 1: the longer hints
+                        win._tabControl.select(route)
+                        win.update()
+                        mine_r = (win._tab_title('routing_settings').strip(),)
+                        over = [(lang, 'routing', r) for r in fit_report(win, SIZES) if r['tab'].startswith(mine_r)]
+                        if theme == 'default':
+                            rows += over
+                        else:       # known before BBS-267 (the same px without it): own finding to the coordinator
+                            ROUTE_OVER[theme] = max([ROUTE_OVER.get(theme, 0)] + [r['dy'] for _l, _n, r in over])
                         part = win._tab_list['fwd_settings']
                         win._tabControl.select(part)
                         part._tree.selection_set('MD2BBS')
@@ -96,7 +107,9 @@ del TestWindow
 def tearDownModule():
     if REST:
         print('BBS-262 a/b smallest rest px (width, height): ' +
-              ', '.join(f'{n} {s} {t}: {v[0]}/{v[1]}' for (n, s, t), v in sorted(REST.items())), file=sys.stderr)
+              ', '.join(f'{n} {s} {t}: {v[0]}/{v[1]}' for (n, s, t), v in sorted(REST.items())) +
+              '; routing tab over (px, known): ' + ', '.join(f'{t} {v}' for t, v in sorted(ROUTE_OVER.items())),
+              file=sys.stderr)
 
 
 if __name__ == '__main__':

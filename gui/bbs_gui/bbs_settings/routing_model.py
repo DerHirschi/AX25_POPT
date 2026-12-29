@@ -42,7 +42,15 @@ TEXT_FIELDS = ('fwd_bl_group',)
 WINDOW_FIELDS = fwd_window.KEYS
 FIELDS = LIST_FIELDS + BOOL_FIELDS + TEXT_FIELDS + WINDOW_FIELDS
 _BOOL_DEFAULT = {'pn_fwd': True, 'bl_fwd': True, 'pn_prio': True, 'pn_fwd_auto_path': False, 'fwd_balance_pn': False}
-LIST_HINT = {f: ('bbs_hint_route_block' if '_not_' in f else 'bbs_hint_route_all') for f in LIST_FIELDS}
+# KOORDINATION>BBS-267 1: what an empty list does in the lookup (bbs_main._pn_lookup / _bl_lookup): a block list
+# blocks nothing; a PN forward list is no rule (an empty H list: no mail by the hierarchy - direct, the back route
+# and AutoPath still go); a BL forward list means all only while no partner has a distributor or topic (the
+# condition in the tooltip LIST_TIP: the hint stays one line, fit). The window shows one hint per column.
+LIST_HINT = dict({f: 'bbs_hint_route_block' for f in LIST_FIELDS if '_not_' in f},
+                 pn_fwd_bbs_out='bbs_hint_route_none', pn_fwd_call_out='bbs_hint_route_none',
+                 pn_fwd_h_out='bbs_hint_route_none', bl_dist_out='bbs_hint_route_bl_all',
+                 bl_top_out='bbs_hint_route_bl_all')
+LIST_TIP = {'bbs_hint_route_bl_all': 'bbs_tip_route_bl_all'}
 
 
 PLACEHOLDER = 'NOCALL'           # as partner_model (no import: the models stay loadable without the gui package)

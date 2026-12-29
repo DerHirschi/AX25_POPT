@@ -13,7 +13,7 @@ Tk-free. Text keys in cfg/string_tab_bbs.py: 'bbs_rw_<reason>' and the REROUTE_*
 """
 import logging
 
-from bbs.bbs_fnc import spilt_regio
+from bbs.bbs_fnc import h_match, spilt_regio
 from cfg.logger_config import BBS_LOG
 
 # ---- why it goes to this partner (route_why 'reason', sketch 2.3a)
@@ -193,10 +193,9 @@ def refuses(partner: str, cfg: dict, msg: dict, path_calls, global_blocks=()) ->
             return CALL_BLOCK, to_call
         if to_bbs_call in cfg.get('pn_fwd_not_bbs_out', []):
             return BBS_BLOCK, to_bbs_call
-        h_block = cfg.get('pn_fwd_not_h_out', [])
-        for el in spilt_regio(to_bbs):
-            if el in h_block or '#' + el in h_block:
-                return H_BLOCK, el
+        el = h_match(spilt_regio(to_bbs), cfg.get('pn_fwd_not_h_out', []))     # as the lookup (BBS-267 2)
+        if el is not None:
+            return H_BLOCK, el
         return '', ''
     if typ == 'B':
         if not cfg.get('bl_fwd', True):

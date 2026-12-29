@@ -471,6 +471,25 @@ def spilt_regio(bbs_address: str):
             ret.append(el)
     return ret[1:]
 
+def h_match(regio_parts, entries):
+    """ KOORDINATION>BBS-267 2: the first H-routing entry that matches the hierarchy of an address -> the matched
+        text ('HH', or 'ABC.SAA' for a dotted entry), None if none. regio_parts as spilt_regio gives them (no call,
+        no '#'). An entry of one part matches that part anywhere (as before); a dotted entry ('#ABC.SAA') matches
+        only as one unbroken run of the parts in this order (MD2XXX.#ABC.SAA.DEU.EU yes, MD2XXX.#SAA.ABC.EU no).
+        '#' does not matter, on either side. Order as before: the lowest level of the address first. """
+    parts = [str(p) for p in (regio_parts or ())]
+    wanted = []
+    for entry in entries or ():
+        run = [e[1:] if e.startswith('#') else e for e in str(entry).split('.')]
+        if all(run):
+            wanted.append(run)
+    for i in range(len(parts)):
+        for run in wanted:
+            if parts[i:i + len(run)] == run:
+                return '.'.join(run)
+    return None
+
+
 def extract_wp_data(wp_data: str):
     """
     TODO: by myself
