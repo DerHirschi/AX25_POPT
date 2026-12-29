@@ -7,7 +7,7 @@ from ax25.ax25_l2.ax25dec_enc import PIDByte
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_time_delta, get_kb_str_fm_bytes, get_strTab
-from gui.guiMH.mh_facade import ConnHistSource
+from gui.guiMH.mh_facade import ConnHistSource, hist_mirror
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes import call_menu
@@ -90,7 +90,9 @@ class SideTabbedFrame:
         # Connect History (G3: display limit, reset detection – conn_hist_model)
         self._conn_hist_feed = ConnHistFeed(SIDE_MAX_ROWS)
         # GUI-177: the connect history over the query mh.conn_hist (sequence numbers, only new entries)
-        self._conn_hist_src = ConnHistSource(lambda name, **args: core_query(self._root_class, name, **args))
+        # Audit 122 B1: over a mirror (no blocking read per tasker round), the blocking read only without a client
+        self._conn_hist_src = ConnHistSource(lambda name, **args: core_query(self._root_class, name, **args),
+                                             mirror=hist_mirror(self._root_class, keep=SIDE_MAX_ROWS))
         ##########################################
         # GUI Vars
         self._max_frame_var  = tk.StringVar( frame, value='1')
