@@ -321,16 +321,15 @@ class Replay:
         )
 
 
+LOCAL_CORPUS = '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/replay'
+
+
 def corpus_dir():
-    """ the anonymised corpus (never in the repository), the first folder that exists of:
-    POPT_FUNK_REPLAY_DIR (~ allowed), POPT_FUNK_REPLAY (a folder name in the test copy), _replay_corpus in the
-    test copy, ~/popt-ci/replay (ws/ws2: suite.sh passes only POPT_FUNK_* values without '/' or '~') """
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    candidates = [os.environ.get('POPT_FUNK_REPLAY_DIR', ''),
-                  os.path.join(here, os.environ.get('POPT_FUNK_REPLAY', '') or '_replay_corpus'),
-                  '~/popt-ci/replay']
-    for path in candidates:
-        path = os.path.expanduser(path) if path else ''
-        if path and os.path.isdir(path):
-            return path
-    return os.path.join(here, '_replay_corpus')
+    """ the anonymised corpus (never in the repository; KOORDINATION>APRS-76): POPT_FUNK_REPLAY_CI=1 ->
+    ~/popt-ci/replay (ws/ws2); without it the coordination's folder if it exists (local), else _replay_corpus in
+    the test copy (absent: the corpus tests skip, the synthetic excerpt runs) """
+    if os.environ.get('POPT_FUNK_REPLAY_CI', '') == '1':
+        return os.path.expanduser('~/popt-ci/replay')
+    if os.path.isdir(LOCAL_CORPUS):
+        return LOCAL_CORPUS
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '_replay_corpus')

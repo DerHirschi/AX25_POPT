@@ -5,7 +5,7 @@ Source: an anonymised capture of a live station (KISS-TCP radio port, AXUDP link
 capture stays outside the repository. Here:
 - tests/data/aprs_replay_r80_excerpt.jsonl.gz: a small synthetic excerpt derived from its shapes (400 UI frames
   PID F0: positions '!'/'=', messages ':', non-APRS beacons; own calls MD7xxx, invented positions). Always runs.
-- the full corpus, if the test copy has it (aprs_replay.corpus_dir: POPT_FUNK_REPLAY_DIR, _replay_corpus in the copy, ~/popt-ci/replay on ws/ws2):
+- the full corpus, if the test copy has it (aprs_replay.corpus_dir: POPT_FUNK_REPLAY_CI=1 -> ~/popt-ci/replay on ws/ws2):
   see aprs_replay.corpus_dir; cb_net_tcp24h (kiss_tcp + axudp + aprs_is sizes) and cb_net_72h (axudp, 60 h). Skipped without it.
 
 The APRS modules run on a clock taken from t of the lines (fast mode), one case in real time. Checked: no
