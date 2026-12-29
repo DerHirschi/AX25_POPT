@@ -266,3 +266,52 @@ class TestCompareMasks(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestWhitelistService(Case):
+    """ TW-145 (KOORDINATION>SECURITY-207): whitelist.telnet / .axip are service names, no address keys - the remote
+    admin reads the service (on/off, entries as tokens) and edits it; a plain 'net' never passes the redact """
+
+    def _telnet(self, cfg):
+        ent = cfg['whitelist']['telnet']
+        self.assertIsInstance(ent, dict, cfg['whitelist'])
+        return ent
+
+    def test_remote_reads_the_service_with_tokens(self):
+        self.seed()
+        cfg = W._cfg(self.core, client=self.net)['cfg']
+        ent = self._telnet(cfg)
+        self.assertIs(ent['enabled'], True)
+        nets = [n['net'] if isinstance(n, dict) else n for n in ent['nets']]
+        self.assertTrue(nets and all(n.startswith(net_mask.TOKEN_HEAD) for n in nets), nets)
+        self.assertEqual([net_mask.resolve(n).split('/')[0] for n in nets], ['192.0.2.44'])
+        self.assertEqual(leaks.redact_result(cfg), cfg)          # the dispatcher's redact keeps the tokens
+        self.assertEqual(_plain_addresses(cfg), [])
+
+    def test_plain_net_is_redacted(self):
+        raw = {'whitelist': {'telnet': {'enabled': True, 'nets': [{'net': '192.0.2.44/32', 'note': 'x'}, '192.0.2.9']},
+                             'axip': {'enabled': False, 'nets': []}}}
+        out = leaks.redact_result(raw)
+        self.assertEqual(out['whitelist']['telnet'], {'enabled': True, 'nets': [{'net': '***', 'note': 'x'}, '***']})
+        self.assertEqual(out['whitelist']['axip'], {'enabled': False, 'nets': []})
+        self.assertNotIn('192.0.2', repr(out))
+
+    def test_other_shapes_as_before(self):
+        self.assertEqual(leaks.redact_result({'telnet': {'sessions': [{'ip': '192.0.2.1'}]}}), {'telnet': '***'})
+        self.assertEqual(leaks.redact_result({'whitelist': ['192.0.2.1']}), {'whitelist': ['192.0.2.1']})
+        self.assertEqual(leaks.redact_result({'whitelist': {'telnet': '192.0.2.1'}}), {'whitelist': {'telnet': '***'}})
+        self.assertEqual(leaks.redact_result({'whitelist': {'pw': {'nets': []}}}), {'whitelist': {'pw': '***'}})
+
+    def test_remote_adds_an_entry_by_token(self):
+        self.seed()
+        cfg = W._cfg(self.core, client=self.net)['cfg']
+        ent = self._telnet(cfg)
+        new = dict(ent, nets=list(ent['nets']) + [{'net': '192.0.2.55', 'note': ''}
+                                                  if isinstance(ent['nets'][0], dict) else '192.0.2.55'])
+        res = C._cfg_set(self.core, base={'whitelist': cfg['whitelist']},
+                         edit={'whitelist': dict(cfg['whitelist'], telnet=new)}, client=self.net)
+        self.assertEqual(res['errors'], [])
+        saved = repr(self.sec.admin.get_cfg()['whitelist'])
+        self.assertIn('192.0.2.44', saved)
+        self.assertIn('192.0.2.55', saved)
+        self.assertNotIn('***', saved)

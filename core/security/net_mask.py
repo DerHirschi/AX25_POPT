@@ -89,8 +89,9 @@ def mask_text(text: str, whole_host: bool = False) -> str:
 
 
 def mask(value):
-    """ the security answer for a network client (see the module doc) """
-    return _walk(leaks.redact_result(value))
+    """ the security answer for a network client (see the module doc): the addresses as tokens first, then the
+    dispatcher's redact (secret keys '***'; whitelist 'net' values keep their token, TW-145) """
+    return leaks.redact_result(_walk(value))
 
 
 def _walk(value, host=False):

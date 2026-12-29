@@ -203,13 +203,49 @@ def redact_result(value):
     Until secret_read (fern_gui.md 8, S4): then a remote admin sees what the local user interface sees, with
     switch, warning and audit (N172/N173) - this redact is the transition, not the lasting rule """
     if isinstance(value, dict) or hasattr(value, 'items'):
-        return {k: (v if v is None or isinstance(v, bool) else REDACTED)
+        return {k: _whitelist_result(v) if k == WHITELIST_KEY and _is_service_map(v)
+                else (v if v is None or isinstance(v, bool) else REDACTED)
                 if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k) or KEY_MATERIAL.search(k))
                 else redact_result(v)
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact_result(v) for v in value]
     return value
+
+
+# TW-145 (KOORDINATION>SECURITY-207): the security whitelist {service: {'enabled', 'nets': [{'net', 'note'}]}} is
+# keyed by service names - 'telnet', 'axip' are no address keys there (ADDR_KEY would mask the whole service, the
+# remote admin could not edit it). Its addresses are the 'net' values: a value still plain is '***' here; one the
+# security area already masked (core/security/net_mask: '***#<hex>', a token the commands resolve) stays as it is
+WHITELIST_KEY = 'whitelist'
+_WL_ADDR_KEYS = ('net',)
+
+
+def _is_service_map(value) -> bool:
+    return (isinstance(value, dict) or hasattr(value, 'items')) and all(
+        isinstance(k, str) and (isinstance(v, dict) or hasattr(v, 'items')) and isinstance(v.get('nets', []), list)
+        for k, v in value.items())
+
+
+def _whitelist_net(item):
+    if isinstance(item, str):
+        return item if item.startswith(REDACTED) else REDACTED
+    if isinstance(item, dict) or hasattr(item, 'items'):
+        return {k: (_whitelist_net(v) if k in _WL_ADDR_KEYS and isinstance(v, str) else v) for k, v in item.items()}
+    return item
+
+
+def _whitelist_result(value) -> dict:
+    out = {}
+    for service, ent in value.items():
+        if SECRET_KEY.search(service) or KEY_MATERIAL.search(service):
+            out[service] = REDACTED
+            continue
+        ent = redact_result(ent)
+        if isinstance(ent.get('nets'), list):
+            ent['nets'] = [_whitelist_net(n) for n in ent['nets']]
+        out[service] = ent
+    return out
 
 
 def redact_secrets(value):
