@@ -96,6 +96,11 @@ def _call_ok(call: str) -> bool:
     return prop_addr_ok(call) and not check_call(call, ssid=True)[1]
 
 
+def call_ok(call: str) -> bool:
+    """ a call (SSID allowed) as NEG PATH takes it: what B checks, A sends (KOORDINATION>BBS-249) """
+    return _call_ok(call)
+
+
 def _haddr_ok(haddr: str) -> bool:
     return prop_addr_ok(haddr) and _call_ok(haddr.split('.')[0])
 

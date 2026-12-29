@@ -1719,11 +1719,28 @@ class BBS:
         if shared is not None:
             shared['store'].flush()
 
-    def fwdneg_caps(self) -> dict:
-        """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
+    def fwdneg_caps(self, peer: str = '') -> dict:
+        """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only.
+            peer (side A): PATH = how the peer reaches us (spec bbs_fwdneg.md 2.4, 10.2) """
         bin_caps = ['B'] if self._pms_cfg.get('bin_mode', True) else []
-        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True,
+        return fwdneg.new_offer(str(self._own_bbs_address).upper(), self._fwdneg_path(peer), bin_caps, True, True,
                                 loc=self._own_locator(), netx=self.NETX_READS)
+
+    def _fwdneg_path(self, peer: str) -> list:
+        """ KOORDINATION>BBS-249: PATH of the offer - the digis of the partner config for `peer` (via_calls, how we
+            reach it), reversed: how the peer reaches us. Calls only (an entry that is no call, e.g. an address, is
+            left out), at most 8 (AX.25). No partner config or no digis: [] (no PATH line, spec 2.4). """
+        peer = str(peer or '').upper().split('-')[0]
+        if not peer:
+            return []
+        for key, val in (self._fwd_cfg or {}).items():
+            if str(key or '').upper().split('-')[0] == peer and isinstance(val, dict):
+                via = val.get('via_calls') or []
+                if not isinstance(via, (list, tuple)):
+                    return []
+                calls = [str(c).strip().upper() for c in via if isinstance(c, str)]
+                return [c for c in reversed(calls) if fwdneg.call_ok(c)][:8]
+        return []
 
     # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads. Only kinds with a reader
     # here (KOORDINATION>BBS-244, audit A6): routes/links/udb by mail come with the NETX exchange (127b).
@@ -1820,7 +1837,7 @@ class BBS:
             BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {msg}')
             self._fwdneg_result(call, 'A', fwdneg.RESULT_NO_CONN)
             return False, str(msg or 'no connection')
-        offer = self.fwdneg_caps()
+        offer = self.fwdneg_caps(call)
         neg = fwdneg.NegA(call, offer, (kind, secret), send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
         self.fwdneg_begin(neg, 'A')
         conn.bbs_connection = FwdNegLink(self, conn, neg, log=lambda text: BBS_LOG.info(self._logTag + text))
