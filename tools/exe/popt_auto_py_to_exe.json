@@ -275,6 +275,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.cfg_remote_copy"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.cfg_schema"
     },
     {
@@ -1128,6 +1132,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.netgraph.netgraph_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.netrep.ui_port"
     },
     {
       "optionDest": "hiddenimports",
