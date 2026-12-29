@@ -19,8 +19,6 @@ ROOTS = ('core.popt_core', 'core.headless')
 FORBIDDEN = ('gui', 'tkinter', '_tkinter', 'PIL', 'matplotlib', 'networkx', 'tkintermapview')
 # (file, imported module) still on the core chain - only shrinks (B1)
 KNOWN = {
-    ('bbs/mail_server/maildrop.py', 'gui.bbs_gui.bbs_MSGcenter_gui.msg_charset'):
-        'B1 (DEV-BBS): msg_charset to bbs/, gui re-exports',
 }
 
 
