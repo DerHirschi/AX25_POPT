@@ -118,9 +118,12 @@ Iniciado con --start-blocked, también un reinicio inicia la estación
 en local y bloqueada; el cambio a una sesión remota lo avisa y no termina
 la estación. Escriba las opciones completas: --start solo es ambiguo
 (--start-blocked, --start-local), PoPT se detiene entonces con un error.
-En la ventana principal de la estación, el símbolo ⌨ de la barra de
-iconos muestra si hay una GUI remota conectada: rojo = al menos una, gris =
-ninguna. La ayuda emergente da el número, el puerto y si TLS está activo;
-un clic abre el esquema del sistema. Cuando una GUI remota entra o sale,
-aparece una línea en el monitor. La GUI remota misma no tiene este
-símbolo.
+En la ventana principal, el símbolo ⌨ arriba en la barra de iconos muestra el
+acceso de la GUI remota: gris = apagado, verde = activo, naranja = al menos una
+GUI remota conectada. La ayuda emergente indica el número, para un admin
+también indicativo, rol y desde cuándo, en la propia estación puerto y TLS; un
+clic abre el esquema del sistema. Cuando en la estación una GUI remota se
+conecta o se desconecta, aparece una línea en el monitor. La GUI remota también
+muestra el símbolo (se cuenta a sí misma) y a su derecha su sesión «⇄
+indicativo rol»: rojo = desconectada; un clic conecta con otra estación o de
+nuevo tras la desconexión.

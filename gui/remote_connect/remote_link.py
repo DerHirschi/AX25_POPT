@@ -1,5 +1,6 @@
 """
-Remote GUI (R71): ties one RemoteSession to the main window - the status line entry (ConnStatusBar.show_remote),
+Remote GUI (R71): ties one RemoteSession to the main window - the entry in the icon bar (AlarmIconFrame.show_remote,
+GUI-286: before in the QSO status bar),
 the window title while disconnected, and the connect dialog behind a click on the entry.
 
 - connected / events_lost: the entry shows call and role; a click connects to another station: with on_new over
@@ -140,9 +141,9 @@ class RemoteLink:
 
 
 def link_window(gui):
-    """ the main window runs on a RemoteBoot: its session into the status line; None for the local core """
+    """ the main window runs on a RemoteBoot: its session into the icon bar (GUI-286); None for the local core """
     session = getattr(getattr(gui, 'core_boot', None), 'session', None)
-    bar = getattr(gui, 'ConnStatusBar', None)
+    bar = getattr(gui, 'Alarm_Frame', None)
     if session is None or bar is None:
         return None
     from cfg.popt_config import POPT_CFG

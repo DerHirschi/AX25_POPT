@@ -125,9 +125,12 @@ local et bloquée ; le passage à une session distante le signale et
 n'arrête pas la station. Écrivez les options en entier : --start seul est
 ambigu (--start-blocked, --start-local), PoPT s'arrête alors sur une
 erreur.
-Dans la fenêtre principale de la station, le symbole ⌨ de la barre
-d'icônes indique si une GUI distante est connectée : rouge = au moins une,
-gris = aucune. L'info-bulle donne le nombre, le port et si TLS est actif ;
-un clic ouvre le schéma du système. Quand une GUI distante se connecte ou
-se déconnecte, une ligne apparaît dans le moniteur. La GUI distante
-elle-même n'a pas ce symbole.
+Dans la fenêtre principale, le symbole ⌨ en haut de la barre d'icônes montre
+l'accès GUI distante : gris = coupé, vert = actif, orange = au moins une GUI
+distante connectée. L'infobulle donne le nombre, pour un admin aussi indicatif,
+rôle et depuis quand, sur la station même port et TLS ; un clic ouvre le schéma
+du système. Quand une GUI distante se connecte ou se déconnecte sur la station,
+une ligne apparaît dans le moniteur. La GUI distante montre aussi le symbole
+(elle se compte elle-même), et à sa droite sa connexion « ⇄ indicatif rôle » :
+rouge = déconnectée ; un clic connecte à une autre station ou à nouveau après
+la coupure.

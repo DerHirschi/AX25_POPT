@@ -103,8 +103,10 @@ Při spuštění s --start-blocked spustí i restart stanici místně a
 zablokovanou; přechod na vzdálenou relaci to oznámí a stanici neukončí.
 Volby pište celé: samotné --start je nejednoznačné (--start-blocked,
 --start-local), PoPT pak skončí s chybou.
-V hlavním okně stanice ukazuje symbol ⌨ v liště ikon, zda je přihlášeno
-vzdálené GUI: červená = alespoň jedno, šedá = žádné. Tooltip uvádí počet,
-port a zda je zapnuto TLS; klik otevře schéma systému. Když se vzdálené GUI
-přihlásí nebo odhlásí, objeví se řádek v monitoru. Samo vzdálené GUI tento
-symbol nemá.
+V hlavním okně ukazuje symbol ⌨ nahoře v liště symbolů přístup vzdáleného GUI:
+šedá = vypnuto, zelená = zapnuto, oranžová = přihlášeno alespoň jedno vzdálené
+GUI. Tooltip uvádí počet, pro admina také značku, roli a od kdy, na samotné
+stanici port a TLS; klik otevře schéma systému. Když se na stanici vzdálené GUI
+přihlásí nebo odhlásí, objeví se řádek v monitoru. Vzdálené GUI ukazuje symbol
+také (počítá i sebe) a vpravo od něj své přihlášení „⇄ značka role“: červená =
+odpojeno; klik připojí k jiné stanici nebo znovu po odpojení.

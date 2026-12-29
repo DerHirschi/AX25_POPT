@@ -158,39 +158,99 @@ def router_health_of(snap) -> dict:
     return out
 
 
-# PRIO 173 (user 29.12.): the remote GUI icon of the local main window - red while at least one remote GUI is
-# logged in. The same data as the box REMOTE GUI of the system schema (core/schema_model._rgui): web.status ->
-# the area 'gui' of web/service.status() (running, address, sessions, tls). Numbers only, no address, no call
-# (names and roles follow with gui.remote_clients of DEV-Web, R80). Asked over query_async, every RGUI_POLL_S.
+# PRIO 173 (user 29.12.): the remote GUI icon of the main window. GUI-287 (user 29.12.): grey = access off,
+# green = listener on, orange = at least one remote GUI logged in; the tooltip says who (call, role, since).
+# rgui.status (DEV-Core, network open, viewer): {'listener', 'count'} for everybody, 'logins' only for an admin
+# (the core filters by the asking client's role, SECURITY). The local window adds web.status (local only) for
+# port and TLS - the same data as the box REMOTE GUI of the system schema. Never an address. Asked over
+# query_async, every RGUI_POLL_S; a core without rgui.status: web.status alone, as before.
 RGUI_POLL_S = 2.0
+RGUI_TIP_LOGINS = 8             # login lines in the tooltip at most, then '+n'
+RGUI_ROLES = ('admin', 'operator', 'viewer')
 
 
-def rgui_of(status) -> dict:
-    """ web.status (or None) -> {'known', 'running', 'n', 'port', 'tls'}; known False: no answer to read """
-    if not isinstance(status, Mapping):
-        return {'known': False, 'running': False, 'n': 0, 'port': None, 'tls': False}
-    st = status.get('gui')
-    st = st if isinstance(st, Mapping) else {}
-    running = bool(st.get('running'))
-    addr = st.get('address')
-    port = addr[1] if running and isinstance(addr, (list, tuple)) and len(addr) >= 2 else None
+def _rgui_count(value) -> int:
     try:
-        n = max(0, int(st.get('sessions') or 0)) if running else 0
+        return max(0, int(value or 0))
     except (TypeError, ValueError):
-        n = 0
-    return {'known': True, 'running': running, 'n': n, 'port': port, 'tls': bool(st.get('tls'))}
+        return 0
+
+
+def _rgui_logins(rows) -> Optional[list]:
+    """ the 'logins' of rgui.status as plain (call, role, since) - None when the answer has none (not admin) """
+    if not isinstance(rows, (list, tuple)):
+        return None
+    out = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        since = row.get('since')
+        since = since if isinstance(since, (int, float)) and not isinstance(since, bool) else None
+        role = row.get('role')
+        out.append((str(row.get('call') or '')[:12], role if role in RGUI_ROLES else '', since))
+    return out
+
+
+def rgui_of(status, rstat=None) -> dict:
+    """ web.status (or None) and rgui.status (or None) -> {'known', 'running', 'n', 'port', 'tls', 'logins'};
+        known False: no answer to read. rgui.status decides listener and count when it came """
+    out = {'known': False, 'running': False, 'n': 0, 'port': None, 'tls': False, 'logins': None}
+    st = status.get('gui') if isinstance(status, Mapping) else None
+    if isinstance(status, Mapping):
+        st = st if isinstance(st, Mapping) else {}
+        out['known'] = True
+        out['running'] = bool(st.get('running'))
+        out['n'] = _rgui_count(st.get('sessions')) if out['running'] else 0
+        out['tls'] = bool(st.get('tls'))
+    if isinstance(rstat, Mapping):
+        out['known'] = True
+        out['running'] = rstat.get('listener') == 'on'
+        out['n'] = _rgui_count(rstat.get('count')) if out['running'] else 0
+        out['logins'] = _rgui_logins(rstat.get('logins')) if out['running'] else None
+    addr = st.get('address') if isinstance(st, Mapping) else None
+    if out['running'] and isinstance(addr, (list, tuple)) and len(addr) >= 2:
+        out['port'] = addr[1]
+    return out
+
+
+def rgui_level(rg: dict) -> str:
+    """ GUI-287: 'off' (grey), 'on' (green, listener on, nobody there) or 'busy' (orange, someone logged in) """
+    if not rg.get('known') or not rg.get('running'):
+        return 'off'
+    return 'busy' if rg.get('n') else 'on'
+
+
+def _rgui_since(since) -> str:
+    if since is None:
+        return ''
+    import time
+    try:
+        return time.strftime('%H:%M', time.localtime(since))
+    except (OverflowError, OSError, ValueError):
+        return ''
 
 
 def rgui_tip(rg: dict, tr) -> str:
-    """ the tooltip: what the icon means, then the count, port and TLS (or that the listener is off) """
+    """ the tooltip: what the icon means, then the count with who is logged in (admin), port and TLS (local) -
+        or that the listener is off """
     tip = tr('svc_icon_rgui')
     if not rg.get('known'):
         return tip
     if not rg.get('running'):
         return tip + '\n' + tr('svc_icon_rgui_off')
     tip += '\n' + tr('svc_icon_rgui_clients').format(rg.get('n', 0))
-    yes_no = tr('svc_icon_rgui_yes') if rg.get('tls') else tr('svc_icon_rgui_no')
+    logins = rg.get('logins') or ()
+    for call, role, since in logins[:RGUI_TIP_LOGINS]:
+        role_txt = tr(f'rcon_role_{role}') if role else '-'
+        line = f'  {call or "-"} {role_txt}'
+        when = _rgui_since(since)
+        if when:
+            line += ' · ' + tr('svc_icon_rgui_since').format(when)
+        tip += '\n' + line
+    if len(logins) > RGUI_TIP_LOGINS:
+        tip += f'\n  +{len(logins) - RGUI_TIP_LOGINS}'
     if rg.get('port'):
+        yes_no = tr('svc_icon_rgui_yes') if rg.get('tls') else tr('svc_icon_rgui_no')
         tip += '\n' + tr('svc_icon_rgui_port').format(rg['port'], yes_no)
     return tip
 

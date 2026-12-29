@@ -539,41 +539,7 @@ class TestLink(unittest.TestCase):
 
 
 
-@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
-class TestStatusBarEntry(unittest.TestCase):
-    """ ConnStatusBar.show_remote: a short entry at the front of the tail, packed only over the network """
-
-    def setUp(self):
-        from gui.guiMain.frames import guiMain_ConnStatusFrame as M
-        from tests.test_gui_main_status_bars import _Gui
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as ex:
-            self.skipTest(f'no Tk: {ex}')
-        self.addCleanup(self.root.destroy)
-        self.bar = M.ConnStatusBar(_Gui(self.root), self.root)
-        self.bar.pack(fill='x')
-        self.root.update()
-
-    def test_hidden_until_shown_then_first_and_clickable(self):
-        self.assertFalse(self.bar._remote_f.winfo_manager())
-        clicks = []
-        self.bar.show_remote('⇄ MD2ABC admin', 'tip', on_click=lambda: clicks.append(1))
-        self.root.update()
-        self.assertIs(self.bar._tail.pack_slaves()[0], self.bar._remote_f)
-        self.assertEqual(self.bar.remote_label.cget('text'), '⇄ MD2ABC admin')
-        normal_bg = self.bar.remote_label.cget('bg')
-        self.bar.remote_label.event_generate('<Button-1>')
-        self.assertEqual(clicks, [1])
-        self.bar.show_remote('⚠ disconnected - read only', 'tip', alarm=True)
-        self.assertEqual(self.bar.remote_label.cget('bg'), 'firebrick')
-        self.assertNotEqual(normal_bg, 'firebrick')
-        self.assertEqual(self.bar._tail.pack_slaves().count(self.bar._remote_f), 1)
-        self.bar.show_remote('')
-        self.assertFalse(self.bar._remote_f.winfo_manager())
-        self.bar.remote_label.event_generate('<Button-1>')     # no handler left: nothing happens
-        self.assertEqual(clicks, [1])
-
+# ConnStatusBar.show_remote moved into the icon bar (GUI-286): tests/test_gui_rgui_iconbar_gui286.py TestRemoteEntry
 
 
 class TestRemoteBoot(unittest.TestCase):
