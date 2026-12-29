@@ -364,7 +364,7 @@ class TestReport(_Box):
         self.refuse(self.mail())
         texts = self.pn_texts()
         self.assertEqual(len(texts), 1)
-        self.assertIn('rerouted over MD3BBB', texts[0])
+        self.assertIn('rerouted over md3bbb', texts[0].lower())             # the spec quotes the content, not the case
 
     def test_pn_throttled_per_partner_and_hour(self):
         for n in range(4):
