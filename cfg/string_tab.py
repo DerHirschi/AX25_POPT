@@ -7092,6 +7092,10 @@ STR_TABLE.update(STR_TABLE_VOICE)                  # PRIO 193 (DEV-GUI-2)
 STR_TABLE.update(STR_TABLE_PIPE)
 # DEV-GUI-2 (R64 PRIO 92: QSO menu compression / User-DB sync), see cfg/string_tab_qsomenu.py
 STR_TABLE.update(STR_TABLE_QSOMENU)
+# B35 (gap audit, before the text stop): FR..ES of the texts that showed English in eight languages, see
+# cfg/string_tab_tr_b35.py - fills only such fallbacks, never a translation a file has
+from cfg.string_tab_tr_b35 import fill_fallbacks
+fill_fallbacks(STR_TABLE)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
