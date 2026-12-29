@@ -27,13 +27,13 @@ NET4 = {'MD2AAA': part(), 'MD3BBB': part(), 'MD4CCC': part(), 'MD6DDD': part()}
 
 
 def bcm_text(subject='UNKNOWN:' + SUBJECT, box=FAR, from_box=None, lowest=None, head=(XINFO,), body=(),
-             over='MD3BBB', eol=b'\r'):
+             over='MD3BBB', eol=b'\r', region=REGIO):
     """ an OpenBCM 'unknown' answer as it comes in: subject, R: lines (newest first), head lines, blank, text """
     from_box = from_box or box
     lowest = lowest or box
     lines = [subject.encode(), f'R:270101/0002z @:{over}.{REGIO} [Test]'.encode(),
-             f'R:270101/0001z @:{lowest}.{REGIO} [Test] obcm1.08'.encode(),
-             f'From: MAILER @ {from_box}.{REGIO}'.encode(), f'To:   {USER} @ {OWN}.{REGIO}'.encode()]
+             f'R:270101/0001z @:{lowest}.{region} [Test] obcm1.08'.encode(),
+             f'From: MAILER @ {from_box}.{region}'.encode(), f'To:   {USER} @ {OWN}.{REGIO}'.encode()]
     lines += list(head) + [b''] + list(body)
     return eol.join(lines) + eol
 
@@ -42,7 +42,7 @@ def bcm_text(subject='UNKNOWN:' + SUBJECT, box=FAR, from_box=None, lowest=None, 
 class _T6(_Box):
     def setUp(self):
         super().setUp()
-        self.b = self.box(NET4)
+        self.b = self.box({call: dict(cfg) for call, cfg in NET4.items()})     # own copies: tests switch partners
         self.n = 0
 
     def sent(self, bid='A1_MD1BBS', subject=SUBJECT, to_bbs=FAR, over='MD2AAA', flag='S+'):
@@ -171,7 +171,7 @@ class TestChain(_T6):
         """ our PN went to a box in another region, MD7FAR is not on a stored way to it (the region rule of 3.8.2:
             a box of the same region counts as 'before it') """
         bid = self.sent(to_bbs='MD8OTH')
-        self.sql("UPDATE pms_out_msg SET to_bbs = 'MD8OTH.#XX.FRA.EU' WHERE BID = ?;", (bid,))
+        self.sql("UPDATE pms_out_msg SET to_bbs = 'MD8OTH.#XX.DEU.EU' WHERE BID = ?;", (bid,))
         self.report(box='MD7FAR')
         self.report(box='MD9NOT')                                    # an unknown box
         self.assertEqual(self.marks(bid), [])
@@ -179,11 +179,27 @@ class TestChain(_T6):
 
     def test_box_on_a_stored_way_is_before_it(self):
         bid = self.sent(to_bbs='MD8OTH')
-        self.sql("UPDATE pms_out_msg SET to_bbs = 'MD8OTH.#XX.FRA.EU' WHERE BID = ?;", (bid,))
+        self.sql("UPDATE pms_out_msg SET to_bbs = 'MD8OTH.#XX.DEU.EU' WHERE BID = ?;", (bid,))
         self.b._db.bbs_get_fwdPaths_lowHop = lambda dest: [('MD2AAA', 2, 'MD2AAA>MD7FAR>MD8OTH')] \
             if dest == 'MD8OTH' else []
         self.report(box='MD7FAR')
         self.assertEqual(len(self.marks(bid)), 1)
+
+    def test_forged_box_with_a_short_region_hint_only(self):
+        """ 1bf2dffcc (KOORDINATION decision): a region of one part ('EU') of an unknown box is no 'before it' """
+        bid = self.sent(to_bbs='MD8OTH')
+        self.sql("UPDATE pms_out_msg SET to_bbs = 'MD8OTH.#XX.DEU.EU' WHERE BID = ?;", (bid,))
+        self.report(box='MD9FAK', region='EU')
+        self.assertEqual(self.marks(bid), [])
+        self.assertEqual([h['why'] for h in self.hints()], [nr.WHY_NO_CAND])
+
+    def test_no_way_after_the_report_leaves_no_mark(self):
+        """ 1bf2dffcc: no other partner for the target - no mark, a later real FS R may still reroute """
+        bid = self.sent()
+        for call in ('MD3BBB', 'MD4CCC', 'MD6DDD'):
+            self.b._fwd_cfg[call]['pn_fwd'] = False
+        self.report(over='MD2AAA')
+        self.assertEqual(self.marks(bid), [])
 
     def test_rerouted_already_none_more(self):
         bid = self.sent()
