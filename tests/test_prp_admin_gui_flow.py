@@ -92,6 +92,7 @@ def setup():
             a.cron()
             b.cron()
             tasker_round(core)
+            client.poll()       # like TkUiCollector.drain: query_async answers (PRIO 167: the remote monitor)
             w = gui_root.toplevel_manager.prp_admin_win
             if w is not None:
                 w.tasker()

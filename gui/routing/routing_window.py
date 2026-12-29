@@ -55,6 +55,7 @@ ASIDE_NODES = 1000          # P131: a table known to hold more nodes is asked as
 DUTY = 4.0                  # P131: the next snapshot not before DUTY x its cost in the Tk thread
 DUTY_ASIDE = 2.0            # P131: ... and DUTY_ASIDE x the helper thread's copy (it holds the GIL meanwhile)
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
+KEPT_SNAPS = 16             # PRIO 167: part sets kept for a tab switch (the newest snapshot of each; ~one per tab)
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
 HEALTH_RETRY_S = (2.0, 30.0)  # s: routing.health unknown (NETMAP-LEER): asked again after 2 s, doubling to 30 s
 
@@ -95,6 +96,11 @@ class RoutingWindow:
         self._frames_ticket = 0
         self._pending_select = {}           # tab -> item to select once its rows exist
         self.snap = None
+        # PRIO 167 (user): the first ask holds the parts of ALL tabs (asked without waiting, one query); the last
+        # snapshots are kept, so a tab shown for the first time draws at once from them and the fresh ask follows
+        self._prefetched = False
+        self._kept_snaps = {}               # parts (frozenset) -> the newest snapshot of these parts
+        self._last_tab = None
         # status line (bottom): result of the last action
         self._status_var = tk.StringVar(self._window, value='')
         status = ttk.Label(self._window, textvariable=self._status_var, anchor='w')
@@ -293,12 +299,17 @@ class RoutingWindow:
                 return ret
             if now >= self._next_trace and not self._frames_ticket:
                 self._next_trace = now + TRACE_INTERVAL
-                if not self._ask_frames():
-                    self.monitor.collect(self.fetch_frames, decode=tab is self.monitor)
+                self._ask_frames()      # PRIO 167 / audit 122 C: never the old way (4 blocking pages) in the Tk thread
             ret = self._fetched() or ret
+            if tab is not getattr(self, '_last_tab', None):    # also a window built without __init__ (tests)
+                self._last_tab = tab
+                ret = self._show_kept(tab) or ret       # PRIO 167: a tab switch draws from a kept snapshot
             if now >= self._next_data and not self._snap_ticket and not self._fetch().busy:
                 self._next_data = now + DATA_INTERVAL
                 parts = {'status'} | set(getattr(tab, 'parts', ()))
+                if not getattr(self, '_prefetched', False):
+                    self._prefetched = True
+                    parts |= self.all_parts()
                 if hasattr(tab, 'update_snapshot'):
                     self._snap_diag().asked(tab)
                 if self._fetch_aside():
@@ -387,9 +398,42 @@ class RoutingWindow:
             diag = self._diag = SnapDiag()
         return diag
 
+    def all_parts(self) -> set:
+        """ PRIO 167: the snapshot parts of every tab of the window (the first ask) """
+        return {'status'} | {part for tab in getattr(self, '_tabs', {}).values() for part in getattr(tab, 'parts', ())}
+
+    def _keep(self, snap):
+        """ PRIO 167: keep a received snapshot for a later tab switch - the newest one per part set (the first ask
+        with every part stays until a newer one of all parts comes), at most KEPT_SNAPS sets """
+        kept = getattr(self, '_kept_snaps', None)
+        if kept is None or not isinstance(snap, Mapping) or not isinstance(snap.get('parts'), frozenset):
+            return
+        old = kept.pop(snap['parts'], None)
+        if old is not None and (old.get('time') or 0.0) > (snap.get('time') or 0.0):
+            snap = old                                  # a kept one shown again: the newer stays
+        kept[snap['parts']] = snap                      # dicts keep the order: the last kept last
+        while len(kept) > KEPT_SNAPS:
+            kept.pop(next(iter(kept)))
+
+    def _show_kept(self, tab) -> bool:
+        """ PRIO 167: the newest kept snapshot holding the tab's parts, shown on the tab just switched to (it may be
+        a few seconds old; the next ask brings the fresh one) """
+        if not hasattr(tab, 'update_snapshot'):
+            return False
+        parts = {'status'} | set(getattr(tab, 'parts', ()))
+        kept = getattr(self, '_kept_snaps', None) or {}
+        snap = max((kept[have] for have in kept if parts <= have), key=lambda one: one.get('time') or 0.0,
+                   default=None)
+        if snap is None or (snap.get('time') or 0.0) < (getattr(self, '_tab_snap_time', {}).get(tab) or 0.0):
+            return False                                # never an older one than the tab shows
+        self._next_data = 0.0                           # and the fresh snapshot at once
+        return self._show_snapshot(tab, snap)
+
     def _show_snapshot(self, tab, snap) -> bool:
         """ a snapshot to the visible tab if it holds the tab's parts and is new (or the tab is dirty) """
         parts = {'status'} | set(getattr(tab, 'parts', ()))
+        if snap is not None:
+            self._keep(snap)
         if not hasattr(tab, 'update_snapshot'):
             return False
         if snap is None:
@@ -430,6 +474,10 @@ class RoutingWindow:
             self._say_failed(_error)
             return
         try:
+            nodes = value.get('nodes') if isinstance(value, Mapping) else None
+            if isinstance(nodes, (list, tuple)) and len(nodes) > ASIDE_NODES and \
+                    self._fetch().start(lambda v=value: (self._as_snapshot(v), 0.0)):
+                return      # PRIO 167: a big table's copy (thaw, 0.2 s at x10) in the helper thread; _fetched shows it
             started = perf_counter()
             snap = self._as_snapshot(value)
             self._tk_cost = getattr(self, '_tk_cost', 0.0) + perf_counter() - started
@@ -440,7 +488,7 @@ class RoutingWindow:
             logger.exception(f'Routing window: {ex}')
 
     def _ask_frames(self) -> bool:
-        """ routing.frames since the monitor's last frame over query_async; False: the caller asks the old way """
+        """ routing.frames since the monitor's last frame over query_async; False: no client now (next tick) """
         self._frames_ticket = core_query_async(self, 'routing.frames', self._frames_done, since=self.monitor.seq)
         return bool(self._frames_ticket)
 
@@ -476,23 +524,12 @@ class RoutingWindow:
         """ routing.snapshot of these parts (plain copy); parts back as frozenset, None until published """
         return self._as_snapshot(core_query(self, 'routing.snapshot', parts=sorted(parts)))
 
-    def fetch_frames(self, since: int) -> list:
-        """ new frames of the routing monitor (stream routing.frames): [(seq, ts, dir, call, port, frame)] """
-        out = []
-        for _ in range(4):                  # at most 4 x FRAMES_MAX per round, the rest the next round
-            got = core_query(self, 'routing.frames', since=since)
-            if not isinstance(got, dict):
-                break
-            out.extend(self._as_frames(got))
-            since = got.get('seq', since)
-            if not got.get('more'):
-                break
-        return out
-
     def link_addresses(self) -> dict:
         """ AXIP addresses and full texts of the links (admin query routing.link_addresses), {} without """
-        got = core_query(self, 'routing.link_addresses')
-        return got if isinstance(got, dict) else {}
+        cache = self._ports()           # PRIO 167: read at every snapshot of the links tab - kept, renewed aside;
+        cache.prime('routing.link_addresses', {})       # until the first answer: {} ('…'), never a wait
+        got = cache.get('routing.link_addresses', {})
+        return got if isinstance(got, Mapping) else {}
 
     def port_choices(self) -> dict:
         """ {port_id: (name, type)} of the ports that can carry routing (query routing.ports) """

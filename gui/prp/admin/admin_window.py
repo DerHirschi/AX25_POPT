@@ -24,7 +24,7 @@ from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.constant import SERVICE_CH_START
 from core.ui_port.plain import thaw
-from gui.guiMain.ui_access import core_query, snapshot, snapshot_version
+from gui.guiMain.ui_access import core_queries_forget, core_query, snapshot, snapshot_version
 from prp.prp_const import PRP_VER_ADMIN, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from .common import first_field
 from .client_proxy import ClientProxy
@@ -43,7 +43,6 @@ from .tab_console import ConsoleTab
 from .tab_extproc import ExtProcTab
 
 MON_HISTORY       = 50         # frames shown when a station is chosen (prp.mon_text: at most MON_LINES_MAX)
-MON_PAGES         = 4          # answers of prp.mon_lines per tasker round (50 frames each)
 LOGIN_GRACE_S     = 1.0        # nach der Login-Antwort: so lange, bis login_ok in der Momentaufnahme stehen muss
 STATUS_HOLD_S     = 20.0
 LOGIN_WAIT_S      = 120.0
@@ -82,6 +81,7 @@ class PRPAdminWindow(tk.Toplevel):
         self._clients = {}           # uid -> ClientProxy (lives as long as its StationProxy)
         self._mon_uid, self._mon_seq = None, 0       # remote monitor: station and last frame shown
         self._mon_inst = None
+        self._mon_ticket = 0                         # PRIO 167: prp.mon_text on the way (core_query_async)
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
@@ -534,14 +534,26 @@ class PRPAdminWindow(tk.Toplevel):
             return
         if self._mon_inst != prp.inst:
             self._mon_seq, self._mon_inst = 0, prp.inst     # reconnected, same uid: a new ring, from its start
+        if getattr(self, '_mon_ticket', 0):
+            return                          # PRIO 167 / audit 122 C: one prp.mon_text at a time, without waiting
         tab = self._monitor_tab()
-        for _page in range(MON_PAGES):
-            seq, pairs, more = prp.mon_text_since(self._mon_seq, mon_cfg=tab.mon_cfg() if tab else None)
+        uid, inst = prp.uid, prp.inst
+
+        def done(seq, pairs, more):
+            self._mon_ticket = 0
+            now = self._prp
+            if now is None or now.uid != uid or self._mon_uid != uid or self._mon_inst != inst:
+                return                      # another station (or a new ring) meanwhile: not these frames
             self._mon_seq = seq
-            for frame, text in pairs:
-                tab.add_packet(frame, text)
-            if not more:
-                break
+            shown = self._monitor_tab()
+            try:
+                for frame, text in pairs:
+                    shown.add_packet(frame, text)
+            except tk.TclError:
+                return                      # the tab is gone meanwhile: nothing to show on
+            if more:
+                self._pull_monitor()        # the next page at once (it comes in a later round)
+        self._mon_ticket = prp.mon_text_async(self._mon_seq, done, mon_cfg=tab.mon_cfg() if tab else None)
 
     def _is_selected_prp(self, remote_uid) -> bool:
         """ PRP meldet mit der UID der PRP-Instanz (bei eingehenden Verbindungen umgekehrt zur
@@ -663,6 +675,7 @@ class PRPAdminWindow(tk.Toplevel):
                     except Exception as ex:     # noqa: BLE001 - one tab's close must not keep the window open
                         logger.error(f"PRP-Admin: closing tab {type(tab).__name__} failed: {ex!r}", exc_info=True)
         finally:
+            core_queries_forget(self)       # PRIO 167: no prp.mon_text answer after this
             self._unregister()
             tk.Toplevel.destroy(self)
 

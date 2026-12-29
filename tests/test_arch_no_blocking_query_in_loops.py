@@ -39,17 +39,10 @@ ALLOWED = {
     ('gui/aprs/wx_stats_client.py', 'stats_ready', '_ask_again'): 'B7',
     ('gui/aprs/guiAPRS_Monitor/guiAPRSmon.py', '_fill_round', '_rx_page'): 'C paging',
     ('gui/aprs/guiAPRS_Monitor/guiAPRSmon.py', '_fill_round', '_station_page'): 'C paging',
-    ('gui/routing/routing_window.py', 'fetch_frames', 'core_query'): 'C paging',
-    ('gui/routing/tab_network.py', '_drop_unlocated', '_location'): 'A1 P167',
-    ('gui/routing/tab_network.py', '_fetch_places', 'core_query'): 'A1 P167',
-    ('gui/routing/tab_network.py', '_fill_list', '_location'): 'A1 P167',
-    ('gui/routing/tab_network.py', '_fill_list', '_locator'): 'A1 P167',
-    ('gui/routing/tab_network.py', '_update_map', '_location'): 'A1 P167',
     ('gui/bbs_gui/guiBBS_fwd_q.py', '_read_conn_his', 'core_query'): 'C paging',
     ('gui/UserDB/userdb_access.py', '_pages', '_query'): 'C paging',
     ('gui/UserDB/userdb_access.py', 'symbols', 'core_query'): 'C',
     ('gui/guiMain/frames/guiMain_TabbedSideFrame.py', '_entry_selected', 'preset_ent'): 'once per double click',
-    ('gui/prp/admin/admin_window.py', '_pull_monitor', 'mon_text_since'): 'C paging',
 }
 
 

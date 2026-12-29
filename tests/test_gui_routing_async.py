@@ -135,17 +135,20 @@ class TestRoutingAsync(unittest.TestCase):
 
 
 class TestOldWay(unittest.TestCase):
-    """ a client without query_async (core_query_async gives 0): the old synchronous queries """
+    """ a client without query_async (core_query_async gives 0): the snapshot the old synchronous way; the frames
+    no more (PRIO 167 / audit 122 C: up to 4 blocking pages of routing.frames per round in the Tk thread) """
     def test_sync_without_query_async(self):
         answers = {'routing.snapshot': dict(SNAP), 'routing.frames': {'entries': [FRAME], 'seq': 8}}
+        asked = []
         tab = FakeTab()
         win = window(tab)
         with mock.patch.object(rw, 'core_query_async', return_value=0), \
-                mock.patch.object(rw, 'core_query', side_effect=lambda _o, name, **_a: answers[name]):
+                mock.patch.object(rw, 'core_query', side_effect=lambda _o, name, **_a: asked.append(name) or
+                                  answers[name]):
             win.tasker()
         self.assertEqual(len(tab.shown), 1)
-        self.assertEqual(win.monitor.collected, 1)
-        self.assertEqual(win.monitor.fed[0][0][0][0], 8)
+        self.assertEqual(win.monitor.collected, 0)
+        self.assertNotIn('routing.frames', asked)
 
 
 if __name__ == '__main__':
