@@ -30,7 +30,86 @@ WINDOWS = {
 }
 FRAME = ('converse', 'settings:port', 'window:PortStat', 'routing', 'mh', 'bbs:themes')
 
+# opened over the menu (ToplevelManager.open_* - GUI-2>TESTWACHE-4), not over open_window
+MENU = {
+    'menu:security': lambda gui: _tm(gui).open_security_win(),
+    'menu:user_db': lambda gui: _tm(gui).open_user_db_win(),
+    'menu:new_conn': lambda gui: _tm(gui).open_new_conn_win(),
+    'menu:block_list': lambda gui: _tm(gui).open_BlockList_win(),
+    'menu:linkprobe': lambda gui: _tm(gui).open_linkprobe_win(),
+    'menu:converse_store': lambda gui: _tm(gui).open_converse_store_win(),
+    'menu:station_monitor': lambda gui: _tm(gui).open_station_monitor('MD2AAA'),
+    'menu:msg_center': lambda gui: _tm(gui).open_msg_center(),
+}
+WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
+
+
+def opener(key: str):
+    """ (open, page) of a key: the table above, 'window:K' (open_window), 'settings:K' (SETTINGS_WINDOWS; for a
+    page of the settings window K is the page key), 'sett:K' (a settings window as a whole) """
+    if key in WINDOWS:
+        return WINDOWS[key]
+    kind, _, name = key.partition(':')
+    if kind == 'window':
+        return (lambda gui: _tm(gui).open_window(name)), None
+    if kind == 'sett':
+        return (lambda gui: _tm(gui).open_settings_window(name)), None
+    if kind == 'settings':
+        return (lambda gui: _tm(gui).open_settings_window('all_sett')), name
+    raise KeyError(key)
+
+
+def all_keys(root: str) -> list:
+    """ every window and settings page of the register, read from the source (no Tk): FRAME first """
+    import sys
+    sys.path[:0] = [root, root + '/tests']
+    import test_gui_modules
+    import test_gui_settings_pages_fit
+    wins, setts = test_gui_modules.window_keys()
+    keys = list(FRAME) + sorted(MENU)
+    keys += [f'window:{k}' for k in sorted(wins) if f'window:{k}' not in keys]
+    keys += [f'sett:{k}' for k in sorted(setts) if k != 'all_sett']       # all_sett: its pages one by one
+    keys += [f'settings:{k}' for k in sorted(test_gui_settings_pages_fit.window_pages())
+             if f'settings:{k}' not in keys]
+    return keys
+
 # live values that change between the two takes without a fault (path fragments of snap.snapshot)
 VOLATILE = {
     'window:PortStat': ('.!eventspanel.', '.!kpitiles.!labelframe'),     # event list, system tiles (CPU, log counts)
+}
+
+# KOORDINATION>TESTWACHE-129 (register): every menu id of gui/gui_modules.OWNER['menu'] is either a window of the
+# comparison (MENU_KEY) or an action without a window of its own (MENU_ACTION) or not yet compared (NOT_YET,
+# only shrinks). OWNER 'window', 'settings' and 'page' are covered by all_keys() (window:, sett:, settings:).
+MENU_KEY = {
+    'new_conn': 'window:new_conn', 'qso_export': 'window:qso_export', 'monitor_filter': 'window:mon_filter',
+    'mh': 'mh', 'user_db': 'menu:user_db', 'user_db_tree': 'window:userDB_tree', 'locator_calc': 'window:locator_calc',
+    'settings': 'settings:general_settings', 'keybinds': 'sett:keybinds', 'about': 'sett:about',
+    'routing': 'routing', 'system_schema': 'window:system_schema', 'route_audit': 'window:route_audit',
+    'port_group_monitor': 'window:port_group', 'port_group': 'window:port_group', 'dama_diag': 'window:dama_diag',
+    'converse_win': 'converse', 'statistic': 'window:PortStat', 'planner': 'window:planner',
+    'dx_mode': 'window:dx_mode', 'remote_gpio': 'window:remote_gpio', 'prp_admin': 'window:prp_admin',
+    'mesh_chat': 'window:mesh_chat', 'ft_manager': 'sett:ft_manager', 'send_file': 'window:ft_send',
+    'linkholder': 'sett:l_holder', 'pipe_tool': 'sett:pipe_sett', 'priv': 'sett:priv_win',
+    'tnc_terminal': 'window:tnc_term', 'aprs_monitor': 'window:aprs_mon', 'wx_stations': 'window:wx_win',
+    'aprs_private_msg': 'window:aprs_msg', 'aprs_settings': 'sett:aprs_sett', 'bbs_new_msg': 'window:pms_new_msg',
+    'bbs_msg_center': 'window:pms_msg_center', 'bbs_signatures': 'window:pms_signatures',
+    'bbs_files': 'window:pms_files', 'bbs_fwd_queue': 'window:pms_fwq_q', 'bbs_settings': 'sett:pms_all_sett',
+    'right_level_editor': 'window:right_level_editor', 'security': 'menu:security',
+}
+MENU_ACTION = frozenset((
+    'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all', 'restart',
+    'quit', 'remote_connect', 'remote_switch', 'remote_back_local', 'remote_start_show', 'copy', 'paste',
+    'paste_from_file', 'save_qso', 'save_monitor', 'clear_qso', 'clear_monitor', 'clear_all_qso', 'show_monitor',
+    'font_bigger', 'font_smaller', 'coffee'))
+NOT_YET = {         # menu id -> why it is not compared yet (only shrinks)
+    'setup_center': 'setup center (wizards) - kind wizard, next stage',
+    'wizard_port': 'wizard', 'wizard_beacon': 'wizard', 'wizard_aprs': 'wizard', 'wizard_node': 'wizard',
+    'wizard_netrom': 'wizard', 'wizard_tnn': 'wizard', 'wizard_converse': 'wizard', 'wizard_bbs': 'wizard',
+    'wizard_fwd': 'wizard', 'wizard_access': 'wizard',
+    'modules': 'module choice dialog - next stage',
+    'net_lagebild': 'net picture window - next stage',
+    'uds_partners': 'UDS partners window - next stage',
+    'bbs_fwd_routes': 'BBS forward routes window - next stage',
+    'bbs_auto_fwd': 'BBS auto forward window - next stage',
 }

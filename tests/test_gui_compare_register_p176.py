@@ -1,0 +1,45 @@
+"""
+PRIO 176 register (KOORDINATION>TESTWACHE-129/130, no Tk, < 1 s): the comparison local <-> remote GUI covers every
+window and settings page of the GUI register gui/gui_modules.OWNER - a new window, settings window, page or menu id
+without its place in tests/gui_compare/windows.py fails here (add it in the same commit). NOT_YET only shrinks.
+"""
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+from gui import gui_modules  # noqa: E402
+from gui_compare import windows as gw  # noqa: E402
+
+
+class TestRegister(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = set(gw.all_keys(ROOT))
+
+    def test_every_window_settings_window_and_page(self):
+        missing = [f'window:{k}' for k in gui_modules.OWNER['window'] if f'window:{k}' not in self.keys]
+        missing += [f'sett:{k}' for k in gui_modules.OWNER['settings'] if k != 'all_sett' and f'sett:{k}' not in
+                    self.keys]
+        missing += [f'settings:{k}' for k in gui_modules.OWNER['page'] if f'settings:{k}' not in self.keys]
+        self.assertEqual([], missing, 'not in the comparison (tests/gui_compare/windows.py)')
+
+    def test_every_menu_id_has_its_place(self):
+        menu = set(gui_modules.OWNER['menu'])
+        placed = set(gw.MENU_KEY) | gw.MENU_ACTION | set(gw.NOT_YET)
+        self.assertEqual([], sorted(menu - placed), 'menu id without place: MENU_KEY, MENU_ACTION or NOT_YET')
+        self.assertEqual([], sorted(placed - menu), 'no such menu id any more: take it out')
+        self.assertEqual([], sorted(set(gw.MENU_KEY) & (gw.MENU_ACTION | set(gw.NOT_YET))), 'placed twice')
+
+    def test_menu_keys_are_compared(self):
+        self.assertEqual([], sorted(v for v in gw.MENU_KEY.values() if v not in self.keys))
+
+    def test_every_key_opens(self):
+        for key in self.keys:
+            gw.opener(key)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -22,6 +22,12 @@ seed.seed_cfg()
 from core.popt_core import PoPTCore  # noqa: E402
 core = PoPTCore(gui_app=True)
 seed.seed_mh(core)
+MODE = os.environ.get('GC_MODE', 'windows')
+if MODE == 'iface':
+    import json  # noqa: E402
+    from gui_compare import iface  # noqa: E402
+    with open(os.path.join(OUT, 'catalog.json'), 'w', encoding='utf-8') as fh:
+        json.dump(iface.catalog(), fh)
 
 from core.ui_port.net.api import GuiApi  # noqa: E402
 from web.gui_listener import GuiListener  # noqa: E402
@@ -35,7 +41,7 @@ acc.users[ADMIN] = ['admin', PW, 'h9', False]
 api = GuiApi(core, get_security=lambda: sec, login_fn=acc.login, account_fn=acc.state, lock=Lock())
 from gui_compare.line import SlowLine  # noqa: E402
 # the slow line runs here, in front of the listener: its port is the Host the remote GUI names (allowed_hosts)
-line = SlowLine(None, delay=float(os.environ.get('GC_LINE_S', '0.1')))
+line = SlowLine(None, delay=float(os.environ.get('GC_LINE_S', '0.1')))     # 0: no delay (TESTWACHE-132)
 listener = GuiListener(dict(enabled=True, host='127.0.0.1', port=0, head_timeout=5.0, body_timeout=5.0,
                             login_deadline_s=5.0, max_unauth=8, allowed_hosts=[f'127.0.0.1:{line.port}']),
                        core=core, api=api, security=make_hook('gui', sec))
@@ -74,7 +80,12 @@ _orig_mainloop = tk.Tk.mainloop
 def _mainloop(self, n=0):
     if GUI and not getattr(self, '_gc_started', False):
         self._gc_started = True
-        Drive(GUI[0], 'local', OUT, os.environ['GC_WINDOWS'].split(','), _end).start()
+        if MODE == 'iface':
+            with open(os.path.join(OUT, 'catalog.json'), encoding='utf-8') as fh:
+                iface.IfaceDrive(GUI[0], 'local', OUT, json.load(fh), _end).start()
+        else:
+            keys = None if os.environ.get('GC_SERVE') else os.environ['GC_WINDOWS'].split(',')
+            Drive(GUI[0], 'local', OUT, keys, _end).start()
     _orig_mainloop(self, n)
 
 

@@ -35,6 +35,10 @@ def seed_cfg():
     conv = getNew_converse_cfg()
     conv.update(hostname='gctest', host_links=CONVERSE_LINKS, admins=['MD2AAA'])
     POPT_CFG.set_converse_cfg(conv)
+    from UserDB.UserDBmain import USER_DB
+    for i, call in enumerate(MH_CALLS[:3]):           # a few user DB entries (not a whole list)
+        assert USER_DB.set_AXIP(call, ('127.0.0.1', 10093 + i), new_user=True)
+    USER_DB.save_data()
     POPT_CFG.save_PORT_CFG_to_file()
     POPT_CFG.save_MAIN_CFG_to_file()
 

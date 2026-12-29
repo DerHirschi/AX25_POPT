@@ -37,7 +37,7 @@ class _Pipe(threading.Thread):
                 while not self.queue:
                     self.cv.wait()
                 due, _n, data = self.queue[0]
-                wait = due - time.monotonic()
+                wait = due - time.monotonic() if self.delay > 0 else 0
                 if wait > 0:
                     self.cv.wait(wait)
                     continue

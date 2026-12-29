@@ -16,7 +16,7 @@ _MASKS = (
     (re.compile(r'\d{4}-\d{2}-\d{2}'), '<DATE>'),
     (re.compile(r'(?<![\d.])\d{1,2}\.\d{1,2}\.(\d{2,4})?(?![\d.])'), '<DATE>'),
     (re.compile(r'-?\d+([.,]\d+)?\s?°[CF]'), '<TEMP>'),
-    (re.compile(r'\b\d{1,2}:\d{2}(:\d{2})?(\.\d+)?'), '<TIME>'),
+    (re.compile(r'(?<![\d.])\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(?![\d])'), '<TIME>'),
     (re.compile(r'\b\d+([.,]\d+)?\s?(ms|s|sec|min|m|h|d|Std\.?|Min\.?|Sek\.?|Tage?)\b'), '<DUR>'),
     (re.compile(r'\b(vor|ago|seit|since)\s+\S+'), r'\1 <DUR>'),
 )

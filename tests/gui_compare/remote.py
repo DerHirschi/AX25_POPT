@@ -51,7 +51,14 @@ _orig_mainloop = tk.Tk.mainloop
 def _mainloop(self, n=0):
     if GUI and not getattr(self, '_gc_started', False):
         self._gc_started = True
-        Drive(GUI[0], 'remote', OUT, os.environ['GC_WINDOWS'].split(','), _end).start()
+        if os.environ.get('GC_MODE') == 'iface':
+            import json
+            from gui_compare import iface
+            with open(os.path.join(OUT, 'catalog.json'), encoding='utf-8') as fh:
+                iface.IfaceDrive(GUI[0], 'remote', OUT, json.load(fh), _end).start()
+        else:
+            keys = None if os.environ.get('GC_SERVE') else os.environ['GC_WINDOWS'].split(',')
+            Drive(GUI[0], 'remote', OUT, keys, _end).start()
     _orig_mainloop(self, n)
 
 
