@@ -602,10 +602,10 @@ class TestRemoteBoot(unittest.TestCase):
         from gui.guiMain.core_boot import CoreBoot
         from gui.remote_connect.remote_link import link_window
         bar, win = FakeBar(), FakeWin()
-        self.assertIsNone(link_window(SimpleNamespace(core_boot=CoreBoot(None), ConnStatusBar=bar, main_win=win)))
+        self.assertIsNone(link_window(SimpleNamespace(core_boot=CoreBoot(None), Alarm_Frame=bar, main_win=win)))
         self.assertEqual(bar.shown, [])
         with patch('gui.remote_connect.connect_model.ProfileStore.load', return_value=False):
-            link = link_window(SimpleNamespace(core_boot=self.boot, ConnStatusBar=bar, main_win=win))
+            link = link_window(SimpleNamespace(core_boot=self.boot, Alarm_Frame=bar, main_win=win))
         self.assertIs(link.session, self.session)
         self.assertEqual(bar.shown[-1][1], False)
         self.client.emit(state='lost', why='connection_closed')
