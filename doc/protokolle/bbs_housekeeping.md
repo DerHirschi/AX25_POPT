@@ -1,0 +1,138 @@
+# BBS housekeeping (audit A7, N3/H1+H2) – spec
+
+| | |
+|---|---|
+| Status | **spec first, nothing built** (R82/R83). Sketch `DEV-BBS/berichte/SKIZZE_A7_BBS_HOUSEKEEPING.md`; user decisions 29.12. (KOORDINATION>BBS-247) marked **[Nutzer 29.12.]**, coordination decisions **[K 29.12.]**. Security reading and Testwache tests before the build. |
+| Owner | DEV-BBS (rules, run, archive, return, facades); DEV-DB (schema, portions, flag X; co-owner per audit); DEV-Core (night-job step, backup before migrations); DEV-GUI (window part, optional) |
+| Code (planned) | `bbs/bbs_housekeeping.py` (no Tk, no network), `sql_db/db_bbs_hk.py` (DEV-DB), the step in `core/db_nightjob.py`, checks in `bbs/bbs_cfg_check.py` |
+| Related | `bbs_forward.md` 3.8 (no-route answers, 3.8.3), `bbs_netx.md` 3.2.2 (route ask), P164 (`DEV-Core/planung/SKIZZE_P164_SD_SCHONUNG.md`) |
+
+## Kurzfassung (Deutsch)
+
+- Die BBS räumt einmal je Nacht im Nachtjob auf, gestückelt und gedeckelt (P164).
+- Ab Werk ist das Housekeeping an. Der erste Lauf ist ein Trockenlauf mit Bericht, bis der Sysop bestätigt.
+- Fristen: gelesene PN 90 Tage, ungelesene PN 180, weitergeleitete PN 30, Bulletins 60. `LT:` gilt, gekappt auf 365.
+- Abgelaufene Mails bekommen das neue Flag `X`, sie sind dann „abgelaufen“. `DL` bleibt „vom Nutzer gelöscht“.
+- Nach 14 Tagen im Papierkorb werden Mails archiviert (Monats-ZIP, 24 behalten) und gelöscht. Die BID bleibt bekannt.
+- HOLDTIME ist ab Werk aus. Die Rücksendung einer PN ohne Weg an den Absender ist ab Werk aus.
+- Die neue Spalte kommt nur mit einer Sicherung vor der Migration.
+
+## 1. Run
+
+- **Where:** one step `bbs_housekeeping` of the night job (`core/db_nightjob.py`), after the held-mail log retention
+  and before the backup. SQLite and MySQL. Worker thread of the night job, never the tasker loop.
+- **Portions:** at most `hk_portion` (200) mails per transaction, stop check and WAL pace between portions, at most
+  `hk_max_portions` (50) portions a night. The rest waits for the next night, so the first run on an old box spreads
+  over several nights.
+- **Not under a forward session:** while a forward session runs, the step waits up to 30 min; then the night is
+  "skipped" (one INFO line, no retry that night).
+- **Dry run [Nutzer 29.12.]:**
+  - `hk_on` defaults to True, `hk_dry_run` to True.
+  - A dry run counts what each stage would do and changes nothing. It writes the report (sysop PN plus the status
+    of the facade).
+  - The sysop ends the dry run once (`bbs.hk_confirm`, GUI, CLI); after that the runs are real.
+  - A config import never ends the dry run.
+- **Result:**
+  - one BBS_LOG INFO line with the numbers per stage;
+  - a sysop PN only for the dry run report and on errors (no daily mail);
+  - an event for the night-job listeners.
+
+## 2. Stages of a mail
+
+`active` → (lifetime) → **`X` expired** → (`hk_trash_days`) → archived + deleted.
+
+- **X [K 29.12.]:** a flag of its own, so that "expired" and "deleted by the user" stay apart.
+  - Lists filter `X` like `DL`. The trash shows `X` ("expired") apart from `DL`.
+  - Restore sets the flag back from the new column `hk_prev_flag`.
+- **Final:** after `hk_trash_days` in `X` or `DL`:
+  1. the archive (4), when on;
+  2. DELETE of the mail in `pms_in_msg`, its `pms_out_msg` copies and its `pms_fwd_q` rows;
+  3. `bbs_bid.status = 'D'`: the BID stays known, so the mail is never taken again.
+- **Never by age:**
+  - held mails `H` (only HOLDTIME, 3);
+  - drafts `E`;
+  - mails with open queue rows (`F`, `$`, `SW`);
+  - mails marked by the user (`bbs_mark`).
+- **Age:** `rx_time` (local arrival). Never `time`, which comes from the R: line and has outliers.
+
+## 3. Lifetimes (`bbs_hk_cfg` in `getNew_BBS_cfg`, days, 0 = never) [Nutzer 29.12.]
+
+| Key | Default | Effect |
+|---|---|---|
+| `hk_on` | True | main switch |
+| `hk_dry_run` | True | until the sysop confirms (1) |
+| `hk_pn_read_days` | 90 | read PN to a local user → X |
+| `hk_pn_unread_days` | 180 | unread PN to a local user → X |
+| `hk_pn_fwd_days` | 30 | forwarded PN (every queue row done: `S+`, `S-`, `S=`, `R`, `EE`) → X |
+| `hk_bl_days` | 60 | bulletins → X |
+| `hk_rules` | `[]` | special lifetimes `{match: to/from/at/subject, value, days}`, at most 50, first hit wins (e.g. daily PN of a machine 7 days, H2) |
+| `hk_lifetime` | True | `LT:nnn` of the R: line or field 8 of an FA/FB proposal as lifetime, cut to 1..`hk_lifetime_max` |
+| `hk_lifetime_max` | 365 | cap of `LT:` |
+| `hk_hold_hours` | 0 (off) | HOLDTIME: release a held mail after n hours (audit `release`, by `system`, via `holdtime`) |
+| `hk_noroute_return_days` | 0 (off) | PN without a way back to the sender after n days (5) |
+| `hk_trash_days` | 14 | X / DL → final |
+| `hk_archive` | True | archive at the final stage (H1 a) |
+| `hk_archive_keep` | 24 | monthly archives kept |
+| `hk_portion`, `hk_max_portions` | 200, 50 | 1 |
+
+The checks are in `bbs_cfg_check` (one source for GUI, CLI, Web and wizard): ranges 0..3650 days, rule form, rule
+count. A rule with a bad form is not saved (error), never guessed.
+
+## 4. Archive (H1 a)
+
+- One file per month: `data/bbs/archive/bbs_YYYY-MM.zip`, holding `bbs_YYYY-MM.txt` in the import format
+  (`bbs_mail_import.md`, `S<typ> … /EX`), so the import of PoPT reads it back.
+- The mails of one night go in as one append: one write a night (P164).
+- File mode 0600. The archive dir is never served.
+- Free space below twice the estimated size: no archive and no final stage that night; the mails stay X (nothing
+  lost), with a WARNING.
+- In the SD mode of P164 the archive and the final stage run once a week (Sunday night); the X stage stays nightly.
+
+## 5. PN without a way: return to the sender [Nutzer 29.12.]
+
+- Off by default (`hk_noroute_return_days` 0).
+- When on: a PN that has stood with no forward way (no partner from the PN lookup) for n days goes back to its
+  sender as a new PN of this box.
+- Format, as FBB does it (described from its documentation and behaviour, no text taken over):
+  - To the sender at the box of the **lowest** R: line (the origin), from this box.
+  - Subject `Undelivered mail in <own call>`.
+  - Text: one line naming this box and the date, then the reason (an own text, `bbs_hk_return_noroute`, 11
+    languages), a blank line, the head line of the original (`SP <to> @ <at> < <from>`), its subject and at most
+    `hk_return_lines` (10) lines of its text.
+- At most one return per BID (the memory of `bbs_forward.md` 3.8.1, reason `hk_return`). Never for a bulletin,
+  never for a mail of a service address, never for a return itself (subject check).
+- The no-route answers of other boxes are read in `bbs_forward.md` 3.8.3.
+
+## 6. Migration and backup [K 29.12.]
+
+- The new column `hk_prev_flag` (and flag X, which needs no schema change) comes with the migration rules of DEV-DB.
+- **Before** it, a backup (audit A10): a shared building block with DEV-Core for **every** migration.
+  - On SQLite, the online backup of the night job into the backup dir, with the free space checked first and at
+    most 2 kept.
+  - On MySQL, its export.
+  - No backup possible: no migration, the BBS runs on with the old schema and the housekeeping off, ERROR line and
+    sysop PN.
+
+## 7. Facades, GUI, rights
+
+- Queries and commands, admin, remote with audit (N172/N173):
+  - query `bbs.hk_status`: last run, numbers per stage, dry run report, next run;
+  - command `bbs.hk_confirm`: ends the dry run, audit;
+  - command `bbs.hk_run_now`: one run now, in portions, audit.
+- Settings: a part "Housekeeping" in the BBS settings window, without scrolling (a sub-tab only after asking the
+  user).
+- Trash: column "expired", restore for X.
+
+## 8. Tests (Testwache, before the build is picked)
+
+- every lifetime and rule, edge days, `LT:` and its cap;
+- the dry run changes nothing and reports the same numbers as the real run;
+- portions, the limit per night, stop, skip under a forward session;
+- X and restore;
+- the final stage keeps the BID (a mail offered again is refused);
+- the archive reads back through the import;
+- low disk: no loss;
+- HOLDTIME; the return (once per BID, never for a bulletin or a return);
+- migration with and without a backup;
+- SQLite and MySQL;
+- budget run S8 with seed ×10 below 5 MB a night.

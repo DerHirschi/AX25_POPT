@@ -256,6 +256,21 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
   - delta over half → whole run;
   - rate with deltas.
 
+#### 3.2.2 Route ask after a no-route report [Nutzer 29.12.] (KOORDINATION>BBS-247, `bbs_forward.md` 3.8.3)
+
+- When another box reports "no route" for a PN of ours, the box asks its PoPT partners with NETX on whether they
+  know a route to that target.
+- Form: kind `ask` with `want=routes` and the new head field `target=<BBS call or H region>` (the `target` value
+  pattern of `routes`).
+- At most one ask per target and UTC day in all, and at most 3 asks per partner and day.
+- The answer is a `routes` run with only the rows for that target and its regions, without `delta`. It is subject to
+  the rate of 5.1 like every run; without a row, the run has no rows.
+- An answer becomes a suggestion "T via P (reported)" in the route audit (rule B11, without the "2 reports in a row"
+  rule for this one case), never a reroute by itself.
+- An ask is sent automatically only by this rule. The sysop click of 2.2 stays as it is.
+- Tests: one ask per target and day; the answer filtered to the target; the suggestion only; an unknown target → an
+  empty run.
+
 ### 3.3 Reading the status reports (PRIO 129 a)
 
 - The intake looks at **every bulletin** whose topic is the report topic (`POPTST` by default, `cfg/notify_cfg.REPORT_TOPIC_DEFAULT`) and whose text holds `-----BEGIN POPT-STATUS-----`, in a worker, never in the forward or Tk thread.

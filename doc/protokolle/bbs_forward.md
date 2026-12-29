@@ -676,6 +676,56 @@ empty -> nothing; cut subject (20 characters) still matches; two candidates -> h
 target nor before it -> hint only; not from a configured partner / passive / bulletin -> nothing; a BID that was
 rerouted already -> no second; the hint list limits; own sysop notes never.
 
+#### 3.8.3 No-route reports: reaction and own reports [Nutzer 29.12.] (KOORDINATION>BBS-247, SPEC FIRST)
+
+Status: spec, nothing built. It extends 3.8.2 (the recognition stays as there, pattern 1 plus the patterns proven by
+the DEV-TestBBS captures of FBB and OpenBCM on TEST02/03). The parser is tolerant: a format it does not know is only a
+hint (3.8.2 list) plus one INFO line, never guessed.
+
+**a) Own reports (we have no way for a PN that came by forward):**
+
+- Sysop warning: a sysop PN `*** NO ROUTE ***` (existing note) naming the target box, the BID, the sender and the
+  partner it came from. Its switch is `noroute_warn` (default on, like the no-route bit of the FBB warning mask in its
+  sample config).
+- Return to the sender: `bbs_housekeeping.md` 5 (off by default), in the format FBB uses. It goes to the sender's
+  box by the normal forward, so mostly back over the partner the PN came from.
+- **FBB sends no message of its own to the forward partner** (read in its source and docs, 29.12.): it has only the
+  sysop warning and the return to the sender. So there is no extra `*** No route to …` mail to the partner; the
+  return is the answer the partner (and the box before it) sees. Open question to the coordination, in case the
+  user meant the return.
+
+**b) Reaction to a recognised no-route report of another box:**
+
+1. **Sysop:** a PoPT sysop PN `bbs_spn_noroute_report`: box, BID, target, what was done (one of the steps below).
+2. **Block:** the recipient (call@target box of that PN) is blocked **for the forward to that partner**.
+   - New per partner list `noroute_block` `{<call@box>: <until epoch>}`, at most 200 entries, 30 days each
+     (`noroute_block_days`, 1..365).
+   - The PN lookup (3.16 / 3.26) skips that partner for that recipient.
+   - The sysop can lift an entry in the BBS window or with the CLI. A config import never writes the list.
+3. **Alternative route:**
+   - Only with the switch `noroute_reroute` (default **off**): the one reroute of 3.8.1, without the reporting
+     partner and without every partner with a block entry for that recipient.
+   - Switch off, or no other way: the mail is set to **Hold** (`H`, reason `NOROUTE`, held-mail log as R41), so the
+     sysop decides.
+   - This also changes T6: before it the reroute of 3.8.2 ran without a switch. With the switch off, a pattern 1 match
+     now goes to Hold. Default off as the user decided.
+4. **Again no route over the alternative:** the same steps for that partner, with its own block entry, and Hold.
+   There is no third try (one reroute per BID stays the rule).
+5. **NETX:** with NETX on for at least one PoPT partner, PoPT asks the PoPT partners whether they know a route to
+   that target (`bbs_netx.md` 3.2.2), at most once per target and day. An answer only gives a suggestion (route
+   audit), never a reroute by itself.
+
+- **Limits:** at most 20 reports handled per partner and day (more: hint list only, counted), with the rate of 3.8.2
+  (T6 day limits) on top.
+- **Tests:**
+  - b) 1–5 each;
+  - the block skips only that partner and that recipient, expires and can be lifted;
+  - switch off → Hold with reason;
+  - a second report over the alternative → its block + Hold, no third try;
+  - NETX ask once a day;
+  - unknown format → hint only;
+  - Replay tests from the TestBBS captures (FBB, OpenBCM).
+
 ### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
 
 `bbs/bbs_attach.py`, message center facade `BbsCenterWrite.send_7plus`. No protocol change: every part is an
