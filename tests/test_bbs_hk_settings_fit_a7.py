@@ -47,6 +47,10 @@ class HousekeepingTabFit(TestWindow):
                     win = self._open()
                     try:
                         tab = win._tab_list[TAB]
+                        if lang == 0:           # the time of the nightly job is shown (KOORDINATION 29.12.)
+                            texts = [w.cget('text') for w in _walk(tab) if isinstance(w, ttk.Label)]
+                            self.assertTrue(any(t.endswith(': ' + tab._night_time()) and ':' in tab._night_time()
+                                                for t in texts), texts[:6])
                         tab._rules.insert('1.0', rules)
                         win._tabControl.select(tab)
                         show_state(win._msg_label, 'down', tab._get('bbs_err_range').format(99999)) \
@@ -67,6 +71,12 @@ class HousekeepingTabFit(TestWindow):
                         win.destroy_win()
         self.assertEqual(seen, len(all_langs()) * len(SIZES))
         self.assertEqual(rows, [], '\n'.join(str(r)[-200:] for r in rows))
+
+
+def _walk(w):
+    for c in w.winfo_children():
+        yield c
+        yield from _walk(c)
 
 
 # only the test above (each_theme would run the inherited ones once per theme on a window built before the theme)

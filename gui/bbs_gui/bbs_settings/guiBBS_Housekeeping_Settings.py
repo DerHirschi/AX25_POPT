@@ -43,7 +43,10 @@ class BBSHousekeepingSettings(SettingsTab):
         self._check(left, 'hk_dry_run', form, 1)
         self._hint(left, 'bbs_hk_dry_hint', 2)
         # CORE>BBS-31: no time of its own - the step runs in the nightly job (Database > Nightly job > time)
-        ttk.Label(left, text=f"{self._get('bbs_hk_time_hint')} {self._get('db_settings')} › {self._get('db_tab_maint')}",
+        # KOORDINATION 29.12.: the time is shown here, changed only there (no button: the settings windows are
+        # exclusive - the main settings cannot open while this window is open)
+        ttk.Label(left, text=f"{self._get('bbs_hk_time_hint')} {self._get('db_settings')} › "
+                             f"{self._get('db_tab_maint')}: {self._night_time()}",
                   wraplength=WRAP, justify='left').grid(row=3, column=0, columnspan=2, sticky='w', pady=(0, 4))
         row = 4
         for key in hm.DAY_FIELDS:
@@ -68,6 +71,13 @@ class BBSHousekeepingSettings(SettingsTab):
         self._rules.grid(row=0, column=0, sticky='we')
         self._tips.append(attach_texts(self._rules, self._get('bbs_hk_rules_hint')))
         self._states()
+
+    def _night_time(self) -> str:
+        """ HH:MM of the nightly job (db_maint_cfg.time); '?' when the config cannot be read (a remote window) """
+        try:
+            return str(self.cfg_view().get_db_maint_cfg().get('time') or '?')
+        except Exception:
+            return '?'
 
     def _number(self, frame, key, form, row):
         label = ttk.Label(frame, text=self._get(f'bbs_lbl_{key}'), wraplength=WRAP, justify='left')
