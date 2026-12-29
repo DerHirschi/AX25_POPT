@@ -7,11 +7,16 @@ computer it runs on. Its CfgMirror (cfg/cfg_mirror.py) therefore reads a RemoteC
 - a Main_CFG of the same class without file and logging side effects (cfg_mirror._tx_class), its _config filled
   per area from the core's cfg.get (wire form -> config value), its versions the core's (CoreVersions, with the
   core's epoch). The GUI's own areas (GUI_AREAS) stay those of this computer: read and written locally.
-- loading: the ports and stations right after the login in a daemon thread (prefetch), every other config area
-  at its first read from the GUI thread (load_now, one request); a cfg_changed of the core reads the area again in
-  the loader (on_changed), a data area (DATA_AREAS) is read there only. A new epoch (the core started again):
-  every area read so far again.
+- loading: every config area right after the login in a daemon thread (prefetch, the ports and stations first),
+  an area a window reads before the loader got to it from the GUI thread (load_now, one request); a cfg_changed
+  of the core reads the area again in the loader (on_changed) ahead of the login's reads, a data area
+  (DATA_AREAS) is read there only. A new epoch (the core started again): every area read so far again.
 - cfg.get over the net gives secrets and addresses as '***' (secret_result='redact'): the copy shows them so.
+- under load (GUI-2-289, KOORDINATION>GUI-279 decided): the GUI thread's cfg.get waits up to LOAD_WAIT_S for the
+  control line (the net client refuses after TK_LOCK_WAIT_S: CtlBusy - asked again until then); an area still not
+  read gives its reader a COPY of the factory value (never the factory object, never 'loaded') and the loader
+  reads it next. Writing it stays refused (NotRead) until the station's value came. At the login every config area
+  is read in the loader in the background (FIRST first), so that the case stays rare.
 
 Writing (S2, F1 decided by the coordination): per changed area only the changed paths (patch_changes: a diff
 of the wire forms of the copy read and of the new value), sent as cfg.patch with the copy's version and epoch.
@@ -25,6 +30,7 @@ takes '***' there as "unchanged" (core/ui_port/cfg_port._keep_redacted, SECURITY
 Tk-free, standard library only (Python >= 3.8).
 """
 import copy
+import itertools
 import logging
 import queue
 import threading
@@ -44,6 +50,8 @@ PATH_LEN = 200
 FIRST = ('port_cfgs', 'stat_cfgs')
 DATA_AREAS = frozenset(('conn_history', 'net_live_edges', 'guestbook', 'bbs_fwd_statistics'))
 PAUSE_S = 0.25            # >= the GUI thread's wait for the line (net client TK_LOCK_WAIT_S)
+LOAD_WAIT_S = 1.0          # GUI-279 (b): the GUI thread's cfg.get asks again while the line is busy, this long
+BUSY = 'CtlBusy'           # the net client's refusal 'control connection busy' (a cfg module imports no core)
 
 
 NOT_READ = 'not read from the station - read the config again'
@@ -196,10 +204,12 @@ class RemoteCopy:
         self._local = local_cfg
         self._gui_areas = frozenset(gui_areas)
         self._areas = tuple(a for a in areas if a not in self._gui_areas)
-        # only these at the login: every request of the loader may keep a query of the GUI thread off the line
-        # (it waits TK_LOCK_WAIT_S only), the other areas come at their first read, from the GUI thread itself.
-        # All at once needs one query for many areas in parts (the GUI thread goes first between parts): DEV-Core
-        self._prefetch = tuple(a for a in FIRST if a in self._areas)
+        # GUI-279: every config area at the login, the ports and stations first (PAUSE_S between: the GUI thread's
+        # queries get the line; a busy line makes it wait up to LOAD_WAIT_S). One query for many areas in parts
+        # would be quicker (cfg.get_many, DEV-Core)
+        self._prefetch = tuple(a for a in FIRST if a in self._areas) + tuple(
+            a for a in self._areas if a not in FIRST and a not in DATA_AREAS)
+        self.stand_in = set()       # GUI-279: areas the readers got a copy of the factory value of (not read yet)
         self._asked = set()         # data areas the loader was asked for (once until it arrived)
         self._from_wire = from_wire
         cfg = object.__new__(tx_class(type(local_cfg)))
@@ -213,7 +223,8 @@ class RemoteCopy:
         self.wire = {}              # area -> the wire form read (the base of a patch)
         self.failed = {}            # area -> error of its last load
         self._loaded_at = {}        # area -> monotonic time of its last load (a queued request older: skipped)
-        self._queue = queue.Queue()
+        self._queue = queue.PriorityQueue()   # (rank, n, area, asked): a read a window waits for before the login's
+        self._n = itertools.count()
         self._thread = None
         self._closed = False
         self.on_loaded = None       # fn(area) after a load (the mirror drops its copies), any thread
@@ -235,19 +246,44 @@ class RemoteCopy:
                 self._asked.add(area)
                 self.prefetch((area,))
             return
-        self.load_now(area)
+        if area in self.stand_in or self.load_now(area, wait=LOAD_WAIT_S):
+            return
+        self._stand_in(area)
+
+    def _stand_in(self, area: str):
+        """ GUI-279 (a): the area could not be read now - its readers get a copy of the factory value (a Main_CFG
+        getter never finds the key missing: KeyError, the window did not open), the loader reads it next; it is not
+        'loaded': writing it stays refused (jobs_for: NotRead) """
+        with self.cfg._cfg_lock:
+            if area in self.loaded or area in self.cfg._config:
+                return
+            default = self.cfg.get_default_CFG_by_key(area)
+            if default is None:
+                return
+            self.cfg._config[area] = copy.deepcopy(default)
+            self.stand_in.add(area)
+        logger.warning(f'Remote config: {area} not read from the station yet ({self.failed.get(area, "?")}) - '
+                       f'shown with the factory values until it came, not saved before')
+        self.prefetch((area,))
 
     # -- loading
-    def load_now(self, area: str) -> bool:
-        """ the area from the core, now (blocking one request); True when it arrived """
+    def load_now(self, area: str, wait: float = 0.0) -> bool:
+        """ the area from the core, now (blocking one request); True when it arrived. wait: a busy control line
+        (CtlBusy) is asked again until this long is over (GUI-279 b) """
         if area in self._gui_areas or self._closed:
             return False
-        try:
-            answer = self._client.query('cfg.get', area=area)
-        except Exception as ex:         # noqa: BLE001 - QueryRefused / no connection: the area stays as it was
-            self.failed[area] = str(ex) or type(ex).__name__
-            logger.debug(f'Remote config: {area} not read ({self.failed[area]})')
-            return False
+        end = time.monotonic() + wait
+        while True:
+            try:
+                answer = self._client.query('cfg.get', area=area)
+                break
+            except Exception as ex:     # noqa: BLE001 - QueryRefused / no connection: the area stays as it was
+                self.failed[area] = str(ex) or type(ex).__name__
+                if type(ex).__name__ == BUSY and time.monotonic() < end and not self._closed:
+                    time.sleep(0.02)    # the net client waited TK_LOCK_WAIT_S already
+                    continue
+                logger.debug(f'Remote config: {area} not read ({self.failed[area]})')
+                return False
         return self._take(area, answer)
 
     def _take(self, area, answer) -> bool:
@@ -265,6 +301,7 @@ class RemoteCopy:
             self.wire[area] = answer['value']
             versions.put(area, int(answer.get('version') or 0))
             self.loaded.add(area)
+            self.stand_in.discard(area)
             self._loaded_at[area] = time.monotonic()
         self.failed.pop(area, None)
         if renew:
@@ -275,10 +312,12 @@ class RemoteCopy:
         return True
 
     def prefetch(self, areas=None):
-        """ every area (or areas) again from the core, in the loader thread """
+        """ every area (or areas) again from the core, in the loader thread; the login's (areas None) after
+        every other one (a cfg_changed, an area shown with factory values, a data area a window waits for) """
+        rank = 1 if areas is None else 0
         for area in (self._prefetch if areas is None else areas):
             if area not in self._gui_areas:
-                self._queue.put((area, time.monotonic()))
+                self._queue.put((rank, next(self._n), area, time.monotonic()))
         self._ensure_thread()
 
     def on_changed(self, area: str, version=None):
@@ -298,7 +337,7 @@ class RemoteCopy:
     def _run(self):
         while not self._closed:
             try:
-                area, asked = self._queue.get(timeout=1.0)
+                _rank, _n, area, asked = self._queue.get(timeout=1.0)
             except queue.Empty:
                 continue                # idle until close (a daemon thread)
             if not self._closed and self._loaded_at.get(area, -1.0) < asked:     # not read since it was asked

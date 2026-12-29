@@ -210,6 +210,7 @@ class TestLoaderShare(unittest.TestCase):
     data area read in the GUI thread is fetched by the loader, a config area at its read """
 
     def test_order_and_data_areas(self):
+        """ GUI-279: every config area at the login (ports and stations first), a data area only when asked """
         from cfg import cfg_remote_copy as R
         from cfg.popt_config import Main_CFG
         asked, threads = [], []
@@ -227,15 +228,15 @@ class TestLoaderShare(unittest.TestCase):
             mirror = M.CfgMirror(client=Client())
             self.addCleanup(mirror.close)
             self.assertTrue(TestRemoteMirror.wait(lambda: len(asked) >= 2))
-            time.sleep(0.2)
-            self.assertEqual(asked, ['port_cfgs', 'stat_cfgs'])        # nothing else ahead (WEB-56)
-            before = len(asked)
-            mirror.get_CFG_by_key('guestbook')                  # a data area: not in the GUI thread
+            self.assertEqual(asked[:2], ['port_cfgs', 'stat_cfgs'])    # GUI-279: every config area, these first
+            self.assertTrue(TestRemoteMirror.wait(lambda: 'digi_cfg' in asked))
+            self.assertNotIn('guestbook', asked)                # a data area: never ahead
+            mirror.get_CFG_by_key('guestbook')                  # ... asked by a window: in the loader
             self.assertTrue(TestRemoteMirror.wait(lambda: 'guestbook' in asked))
-            self.assertFalse(any(threads))                      # all of it in the loader so far
-            mirror.get_digi_CFG()                               # a config area: at its read, one request
-            self.assertEqual((asked[-1], threads[-1]), ('digi_cfg', True))
-            self.assertEqual(len(asked), before + 2)
+            self.assertFalse(any(threads))                      # all of it in the loader
+            before = len(asked)
+            mirror.get_digi_CFG()                               # read already: no request
+            self.assertEqual(len(asked), before)
 
 
 class TestLocalUnchanged(unittest.TestCase):
