@@ -64,6 +64,12 @@ class TestT3Model(unittest.TestCase):
 
 
 class TestT4T6Model(unittest.TestCase):
+    def test_call_pattern_takes_no_line_end(self):
+        """ GUI-282: '$' matched before a closing newline - fullmatch takes the whole part only """
+        self.assertIsNone(t346.CALL_RE.fullmatch('MD5USR\n'))
+        self.assertIsNone(t346.CALL_RE.fullmatch('EA*\n'))
+        self.assertIsNotNone(t346.CALL_RE.fullmatch('MD5USR'))
+
     def test_parse_calls(self):
         self.assertEqual(t346.parse_calls(''), ([], []))
         self.assertEqual(t346.parse_calls('md5usr, EA* ea3*  md5usr'), (['MD5USR', 'EA*', 'EA3*'], []))

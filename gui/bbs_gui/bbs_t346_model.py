@@ -16,7 +16,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 MARK = '↻'                      # the flag column of a row with a reroute note
 CALLS_MAX = 100                 # bbs.wp_ask_start takes at most 100 calls / patterns
-CALL_RE = re.compile(r'^[A-Z0-9]{1,3}\*$|^[A-Z0-9/-]{3,12}$')     # a call or a prefix of 1-3 characters and '*'
+CALL_RE = re.compile(r'[A-Z0-9]{1,3}\*|[A-Z0-9/-]{3,12}')     # a call or a prefix of 1-3 characters and '*'
 WHY_KEYS = ('no_candidate', 'several_candidates', 'from_not_origin', 'day_limit', 'subject')
 
 
@@ -100,7 +100,7 @@ def parse_calls(text: str) -> tuple:
     for part in re.split(r'[\s,;]+', str(text or '').upper()):
         if not part:
             continue
-        if CALL_RE.match(part) and part not in calls:
+        if CALL_RE.fullmatch(part) and part not in calls:
             calls.append(part)
         elif part not in calls:
             bad.append(part)
