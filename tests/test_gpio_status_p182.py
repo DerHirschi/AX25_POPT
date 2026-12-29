@@ -254,3 +254,103 @@ class TestQuery(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestViewerState(unittest.TestCase):
+    """ P182 F6, SECURITY>DIREWOLF-39: ext.gpio_state for viewer and operator, also over the net """
+    PCFGS = {3: dict(parm_ext_instance='dw1', parm_kiss_channel=0, parm_dcd_source='gpio', parm_dcd_gpio_pin=5)}
+
+    def setUp(self):
+        gs.forget()
+        self.addCleanup(gs.forget)
+        from core.ext_process import ext_ui_port as eup
+        eup._gpio_state_cache.clear()
+        self.addCleanup(eup._gpio_state_cache.clear)
+        self.eup = eup
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        path = os.path.join(self.dir.name, 'dw.conf')
+        with open(path, 'w') as f:
+            f.write(CONF)
+        self.txc = TxConfirm(0, 'dw1')
+        self.txc.feed('PTT 0 = 1')
+        cfg = SimpleNamespace(get_port_CFGs=lambda: self.PCFGS, get_ext_process_cfg=lambda: [_inst(path)])
+        edges = _Edges(dcd={3: 5})
+        edges.inputs.st[5] = (True, 4.0, 'ioctl')
+        for p in (mock.patch.object(eup, '_cfg', lambda: cfg),
+                  mock.patch('poptGPIO.edge_service.get_edge_inputs', return_value=edges),
+                  mock.patch('poptGPIO.gpio_backend.PinctrlBackend.available', side_effect=AssertionError('program')),
+                  mock.patch('poptGPIO.gpio_backend.PinctrlBackend.read_many', side_effect=AssertionError('program'))):
+            p.start()
+            self.addCleanup(p.stop)
+        from core.ui_port import queries
+        from test_ui_port_s2_facade import fake_core
+        import threading
+        self.core = fake_core()
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.core.get_all_ports = lambda: {3: SimpleNamespace(_txc=self.txc)}
+        self.core.get_ext_process = lambda: None
+        self.queries = queries
+
+    def ask(self, origin, role, name='ext.gpio_state', **args):
+        from core.ui_port.clients import registry
+        rec = registry(self.core).register(origin, role)
+        return self.queries.run_query(self.core, origin, role, name, args, client=rec.id)
+
+    def test_remote_viewer_no_pin(self):
+        got = self.ask('net', 'viewer')
+        self.assertEqual(len(got['ports']), 1)
+        port = got['ports'][0]
+        self.assertEqual(set(port), {'port', 'rows'})
+        for row in port['rows']:
+            self.assertEqual(set(row), set(gs.VIEWER_ROW_KEYS))
+            self.assertTrue(row['since_s'] is None or isinstance(row['since_s'], int))
+        self.assertEqual({(r['sig'], r['state']) for r in port['rows']},
+                         {('ptt', 'on'), ('dcd_led', '?'), ('txinh', '?'), ('popt_dcd', 'on')})
+        text = repr(got)
+        for pin in ('17', '27', '22', "'5'", ' 5,', ' 5}', 'gpiochip', 'dw1', 'dw.conf', self.dir.name):
+            self.assertNotIn(pin, text)
+
+    def test_counter_check_a_pin_field_is_seen(self):
+        """ the check above finds a pin: the full status of the admin query has them """
+        full = self.eup._gpio_status(self.core, 3)
+        self.assertIn('17', repr(full))
+        leaked = dict(gs.viewer_view(full['ports'][0]))
+        leaked['rows'] = [dict(r, pin=17) for r in leaked['rows']]
+        self.assertIn('17', repr(leaked))
+
+    def test_operator_too_and_admin_query_unchanged(self):
+        self.assertTrue(self.ask('net', 'operator')['ports'])
+        from core.ui_port.queries import QUERIES, QueryRefused
+        q, adm = QUERIES['ext.gpio_state'], QUERIES['ext.gpio_status']
+        self.assertEqual((q.role, bool(q.local_only), q.slow), ('viewer', False, False))
+        self.assertEqual((adm.role, bool(adm.local_only), adm.slow), ('admin', True, True))
+        with self.assertRaises(QueryRefused):
+            self.ask('net', 'viewer', 'ext.gpio_status')
+
+    def test_never_a_program_and_cached(self):
+        a = self.ask('net', 'viewer')                    # PinctrlBackend raises if touched: it is not
+        self.txc.feed('PTT 0 = 0')
+        self.assertEqual(self.ask('net', 'viewer'), a, 'one answer for every client for a second')
+        self.eup._gpio_state_cache.clear()
+        b = self.ask('net', 'viewer')
+        self.assertEqual(next(r['state'] for r in b['ports'][0]['rows'] if r['sig'] == 'ptt'), 'off')
+
+    def test_levels_from_the_admin_cache_only(self):
+        gs.read_levels([22], 50.0, reader=lambda pins: {22: False})          # the admin query read it
+        st = gs.port_status(3, self.PCFGS[3], [_inst(os.path.join(self.dir.name, 'dw.conf'))], self.txc, None,
+                            True, 50.1, cached_only=True)
+        self.assertEqual(next(r['state'] for r in st['rows'] if r['sig'] == 'txinh'), 'on')     # '-22': low = on
+        st = gs.port_status(3, self.PCFGS[3], [_inst(os.path.join(self.dir.name, 'dw.conf'))], self.txc, None,
+                            True, 60.0, cached_only=True)
+        self.assertEqual(next(r['state'] for r in st['rows'] if r['sig'] == 'txinh'), '?', 'old cache: unknown')
+
+    def test_viewer_view_allow_list(self):
+        status = {'port': 3, 'instance': 'dw1', 'rows': [
+            dict(sig='ptt', pin=17, state='on', since_s=2.7, changes=3, level=True, source='dw', dir='dw_out',
+                 hint='mismatch', extra='x'),
+            dict(sig='nope', state='on'), 'x',
+            dict(sig='txinh', state='weird', since_s=True, hint='free text 17')]}
+        self.assertEqual(gs.viewer_view(status), {'port': 3, 'rows': [
+            dict(sig='ptt', state='on', since_s=2, hint='mismatch'),
+            dict(sig='txinh', state='?', since_s=None, hint='')]})

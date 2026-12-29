@@ -15,7 +15,6 @@ _DE_EN = {
     'dw_gs_none': (
         'Kein Port mit Dire Wolf oder eigenem GPIO-Eingang',
         'No port with Dire Wolf or a GPIO input of its own'),
-    'dw_gs_admin_only': ('Nur für den Sysop (Admin)', 'Only for the sysop (admin)'),
     'dw_gs_col_signal': ('Signal', 'Signal'),
     'dw_gs_col_pin': ('Pin', 'Pin'),
     'dw_gs_col_state': ('Zustand', 'State'),
@@ -374,17 +373,6 @@ _TR_DIREWOLF = {
         'Нет порта с Dire Wolf или собственным входом GPIO',
         'Немає порту з Dire Wolf або власним входом GPIO',
         'Ningún puerto con Dire Wolf o una entrada GPIO propia',
-    ),
-    'dw_gs_admin_only': (
-        'Alleen voor de sysop (admin)',
-        'Réservé au sysop (admin)',
-        'Jen pro sysopa (admin)',
-        'Tylko dla sysopa (admin)',
-        'Apenas para o sysop (admin)',
-        'Solo per il sysop (admin)',
-        'Только для сисопа (admin)',
-        'Лише для сисопа (admin)',
-        'Solo para el sysop (admin)',
     ),
     'dw_gs_col_signal': (
         'Signaal',

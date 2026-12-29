@@ -176,7 +176,12 @@ class TestView(unittest.TestCase):
         self.assertEqual(ask.calls, [])
         v2, ask2 = self.view(is_admin=lambda: False)
         v2.poll()
-        self.assertEqual((ask2.calls, v2.head.cget('text')), ([], 'Only for the sysop (admin)'))
+        self.assertEqual(ask2.calls, [('ext.gpio_state', {'port': -1})], 'viewer / operator: without pins')
+        self.assertEqual(tuple(v2.tree['columns']), ('signal', 'state', 'since'))
+        viewer = {'ports': [{'port': 0, 'rows': [dict(sig='ptt', state='on', since_s=3, hint='')]}]}
+        ask2.pending[0](True, '', viewer)
+        values = v2.tree.item(v2.tree.get_children()[0], 'values')
+        self.assertEqual(list(values), ['PTT (Dire Wolf)', '● on', '3 s'])
 
     def test_not_sent_is_stale(self):
         v, _ask = self.view(ask=lambda name, done, **a: 0)
@@ -241,6 +246,102 @@ class TestView(unittest.TestCase):
                 tkfont.nametofont(name).configure(size=size)
             style.theme_use(old)
         self.assertEqual(bad[:10], [])
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestSideFits(unittest.TestCase):
+    """ GUI>DIREWOLF-9: the side tab (a page of the side frame, MAX_W x MAX_H at 1280x720) - every language and
+        theme at +10 %, the widest answer (five signals with hints, two ports, admin and viewer); Gegenprobe: the
+        full view does not fit, so the measure catches it """
+    MAX_W, MAX_H = 425, 178                  # tests/test_gui_prp_side_fit (R48 measured)
+
+    @classmethod
+    def setUpClass(cls):
+        import tkinter as tk
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def measure(self, side: bool):
+        import tkinter as tk
+        import tkinter.font as tkfont
+        from tkinter import ttk
+        import fit_themes
+        from gui.gui_classes import guiCL_fit
+        from gui.guiMain.gpio_status_view import GpioStatusFrame
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        style = ttk.Style(self.root)
+        themes = fit_themes.ready(style)
+        old = style.theme_use()
+        over = []
+        try:
+            for theme in themes:
+                for name, size in sizes.items():
+                    tkfont.nametofont(name).configure(size=size)
+                guiCL_fit.scale_fonts(self.root, 1.1)
+                style.theme_use(theme)
+                for lang in range(11):
+                    text = lambda k, lang=lang: STR_TABLE_DIREWOLF.get(k, (k,) * 11)[lang]       # noqa: E731
+                    for admin in (True, False):
+                        holder = tk.Frame(self.root)
+                        ask = _Asker()
+                        v = GpioStatusFrame(holder, ask, text=text, side=side, is_admin=lambda a=admin: a,
+                                            poll_ms=10 ** 6)
+                        v.pack()
+                        v.poll()
+                        answer = _widest_answer()
+                        if not admin:
+                            for p in answer['ports']:
+                                p['rows'] = [dict(sig=r['sig'], state=r['state'], since_s=86000, hint=r['hint'])
+                                             for r in p['rows']]
+                        ask.pending[0](True, '', answer)
+                        v.model.failed('timeout', 0.0)        # stale too: the widest state line
+                        v.refresh()
+                        self.root.update_idletasks()
+                        w, h = v.winfo_reqwidth(), v.winfo_reqheight()
+                        if w > self.MAX_W or h > self.MAX_H:
+                            over.append(f'{theme} lang {lang} admin {admin}: {w}x{h}')
+                        if side and len(v.tree.get_children()) > int(v.tree.cget('height')):
+                            over.append(f'{theme} lang {lang}: rows hidden')
+                        holder.destroy()
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+            style.theme_use(old)
+        return over
+
+    def test_side_fit(self):
+        self.assertEqual(self.measure(side=True)[:10], [])
+
+    def test_full_view_would_not_fit(self):
+        self.assertTrue(self.measure(side=False), 'Gegenprobe: the measure must see the full view too wide')
+
+    def test_side_tooltips_and_choice(self):
+        from gui.guiMain.gpio_status_view import GpioStatusFrame
+        ask = _Asker()
+        v = GpioStatusFrame(self.root, ask, side=True, poll_ms=10 ** 6)
+        self.addCleanup(v.destroy)
+        v.poll()
+        ask.pending[0](True, '', _answer(2, hint='mismatch'))
+        self.assertEqual(list(v.choice.cget('values')), ['Port 0', 'Port 1'])
+        self.assertEqual(len(v.tree.get_children()), 3, 'one port, no prefix')
+        first = v.tree.get_children()[0]
+        self.assertFalse(v.tree.item(first, 'values')[0].startswith('Port'))
+        self.assertEqual(v._tips[first], 'GPIO 17 · Changes 4 · ' + gm.TEXTS['dw_gs_hint_mismatch'])
+        self.assertIn(gm.TEXTS['dw_gs_hint_mismatch'], v._status)
+        v.choice.current(1)
+        v._on_choice()
+        self.assertEqual({v.tree.item(i, 'values')[0] for i in v.tree.get_children()},
+                         {'PTT (Dire Wolf)', 'TXINH (Dire Wolf)', 'DCD input (PoPT)'})
+        v.model.failed('timeout', 0.0)
+        v.refresh()
+        self.assertTrue(v.head.cget('text').startswith(gm.TEXTS['dw_gs_stale'][:10]))
+        self.assertNotIn('stale', v.tree.item(v.tree.get_children()[0], 'values')[1])
 
 
 class TestComparePane(unittest.TestCase):

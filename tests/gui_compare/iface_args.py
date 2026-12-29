@@ -114,6 +114,7 @@ QUERY_ARGS = {
     'ext.dw_conf': {'path': ''},
     'ext.dw_env': {},
     'ext.dw_gpio_pins': {},
+    'ext.gpio_state': {},
     'ext.gpio_status': {},
     'ext.instance': {'name': 'md2nod'},
     'ext.rx_cells': {},

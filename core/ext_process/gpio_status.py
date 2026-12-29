@@ -59,8 +59,10 @@ def _pinctrl_reader() -> Optional[Callable[[Iterable[int]], dict]]:
     return fnc
 
 
-def read_levels(pins, now: Optional[float] = None, reader=None) -> dict:
-    """ {pin: True/False/None} of SoC pins (ints), cached LEVELS_TTL_S for the same or fewer pins """
+def read_levels(pins, now: Optional[float] = None, reader=None, cached_only: bool = False) -> dict:
+    """ {pin: True/False/None} of SoC pins (ints), cached LEVELS_TTL_S for the same or fewer pins.
+        cached_only (ext.gpio_state, SECURITY>DIREWOLF-39 SOLL 1): never a program - the cache the admin query
+        filled, if fresh, else None """
     pins = frozenset(p for p in pins if isinstance(p, int) and not isinstance(p, bool) and 0 <= p < 64)
     if not pins:
         return {}
@@ -69,6 +71,8 @@ def read_levels(pins, now: Optional[float] = None, reader=None) -> dict:
         t, have, got = _levels['t'], _levels['pins'], _levels['got']
         if t is not None and now - t < LEVELS_TTL_S and pins <= have:
             return {p: got.get(p) for p in pins}
+        if cached_only:
+            return {p: (got.get(p) if t is not None and now - t < LEVELS_TTL_S else None) for p in pins}
     fnc = reader if reader is not None else _pinctrl_reader()
     res = {p: None for p in pins}
     if fnc is not None:
@@ -180,7 +184,7 @@ def _edge_row(sig, pin, svc_pin, inputs, now) -> dict:
 
 
 def port_status(port_id: int, port_cfg: dict, ext_cfgs, txc=None, edges=None, running: Optional[bool] = None,
-                now: Optional[float] = None, level_reader=None) -> dict:
+                now: Optional[float] = None, level_reader=None, cached_only: bool = False) -> dict:
     """ {'port', 'instance', 'channel', 'running', 'rows', 'gpio' (pin levels readable here)}; rows [] for a port
         without a Dire Wolf of PoPT and without inputs of its own. txc: the port's TxConfirm (or None), edges:
         edge_service.EdgeService (or None), running: the instance runs (None: not known) """
@@ -200,7 +204,7 @@ def port_status(port_id: int, port_cfg: dict, ext_cfgs, txc=None, edges=None, ru
         ptt = _pins_of(info, 'gpio_pins', channel) if info is not None else []
         dcd = _pins_of(info, 'dcd_gpio_pins', channel) if info is not None else []
         txinh = _pins_of(info, 'txinh_pins', channel) if info is not None else []
-        levels = read_levels([p for p, _i in ptt + dcd + txinh], now, level_reader)
+        levels = read_levels([p for p, _i in ptt + dcd + txinh], now, level_reader, cached_only)
         gpio = any(v is not None for v in levels.values())
         try:
             sig = txc.signals(now) if txc is not None else {'ptt': None, 'dcd': None}
@@ -228,3 +232,26 @@ def port_status(port_id: int, port_cfg: dict, ext_cfgs, txc=None, edges=None, ru
             held = None
         rows.append(_edge_row(sig, cfg.get('pin'), held, inputs, now))
     return {'port': port_id, 'instance': name, 'channel': channel, 'running': running, 'rows': rows, 'gpio': gpio}
+
+
+# ---------------------------------------------------------------------------- viewer / operator (F6)
+VIEWER_HINTS = ('mismatch', 'fallback', 'no_lines', 'not_running')
+VIEWER_ROW_KEYS = ('sig', 'state', 'since_s', 'hint')
+
+
+def viewer_view(status: dict) -> dict:
+    """ P182 F6 (user decision; SECURITY>DIREWOLF-39 MUSS 1): what viewer and operator see of port_status() -
+        {'port', 'rows': [{sig, state, since_s (whole seconds), hint}]}. Never pin, level, instance, channel, dir,
+        source or changes; a hint only as one of the fixed keys. Built from scratch (an allow list), so a new
+        field of port_status never leaks """
+    rows = []
+    for r in status.get('rows') or ():
+        if not isinstance(r, dict) or r.get('sig') not in SIGS:
+            continue
+        state = r.get('state') if r.get('state') in ('on', 'off') else '?'
+        since = r.get('since_s')
+        since = int(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else None
+        hint = r.get('hint') if r.get('hint') in VIEWER_HINTS else ''
+        rows.append(dict(sig=r['sig'], state=state, since_s=since, hint=hint))
+    port = status.get('port')
+    return {'port': port if isinstance(port, int) and not isinstance(port, bool) else None, 'rows': rows}

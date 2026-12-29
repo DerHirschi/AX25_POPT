@@ -24,7 +24,6 @@ TEXTS = {   # English fallback (the string table has the 11 languages, cfg/strin
     'dw_gs_all': 'All Dire Wolf ports',
     'dw_gs_port': 'Port {}',
     'dw_gs_none': 'No port with Dire Wolf or a GPIO input of its own',
-    'dw_gs_admin_only': 'Only for the sysop (admin)',
     'dw_gs_col_signal': 'Signal',
     'dw_gs_col_pin': 'Pin',
     'dw_gs_col_state': 'State',
@@ -123,9 +122,10 @@ class GpioStatusModel:
         return False
 
     # ---------------------------------------------------------------- output
-    def rows(self, now: float, port=None, all_ports: bool = True) -> List[dict]:
+    def rows(self, now: float, port=None, all_ports: bool = True, stale_word: bool = True) -> List[dict]:
         """ display rows: {port, signal, pin, state, state_key, since, changes, hint, stale}; port None with
-            all_ports: every port (signal text with the port number), else only that port """
+            all_ports: every port (signal text with the port number), else only that port; stale_word False: the
+            "stale" word is not added to the state (the side tab shows it in its state line) """
         stale = self.stale(now)
         out = []
         for p in self._ports:
@@ -135,10 +135,11 @@ class GpioStatusModel:
             rows = sorted((r for r in p.get('rows') or () if isinstance(r, dict)),
                           key=lambda r: SIG_ORDER.index(r.get('sig')) if r.get('sig') in SIG_ORDER else 99)
             for r in rows:
-                out.append(self._row(pid, r, stale, with_port=all_ports and len(self._ports) > 1))
+                out.append(self._row(pid, r, stale, with_port=all_ports and len(self._ports) > 1,
+                                     stale_word=stale_word))
         return out
 
-    def _row(self, pid, r: dict, stale: bool, with_port: bool) -> dict:
+    def _row(self, pid, r: dict, stale: bool, with_port: bool, stale_word: bool = True) -> dict:
         state = r.get('state')
         hint_key = r.get('hint') or ''
         if state == 'on':
@@ -150,13 +151,14 @@ class GpioStatusModel:
         if hint_key in ('mismatch', 'fallback'):
             key = STATE_HINT
         hint = self.tr(f'dw_gs_hint_{hint_key}') if hint_key else ''
-        if stale:
+        if stale and stale_word:          # side tab: the word is in its state line (head) instead
             text = f"{text} ({self.tr('dw_gs_stale')})"
         signal = self.tr(f"dw_gs_sig_{r.get('sig')}")
         if with_port:
             signal = f"{self.tr('dw_gs_port').format(pid)}: {signal}"
         changes = r.get('changes')
-        return dict(port=pid, signal=signal, pin=pin_text(r.get('pin'), self.tr), state=text, state_key=key,
+        pin = pin_text(r.get('pin'), self.tr) if 'pin' in r else ''         # the viewer answer has no pins
+        return dict(port=pid, signal=signal, pin=pin, state=text, state_key=key,
                     since='' if stale else since_text(r.get('since_s')),
                     changes='' if changes is None else str(changes), hint=hint, stale=stale)
 

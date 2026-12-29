@@ -46,7 +46,8 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
                'netrep.list', 'netrep.get',                # SECURITY>BBS-105
                'bbs.mailsrv_state',                        # KOORDINATION>BBS-226 (Security 770): admin, masked
-               'rgui.status'}                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
+               'rgui.status',                              # GUI-287 (SECURITY via DEV-GUI): calls only for admins
+               'ext.gpio_state'}                           # SECURITY>DIREWOLF-39 (P182 F6): viewer, no pins
 
 
 class Base(unittest.TestCase):
