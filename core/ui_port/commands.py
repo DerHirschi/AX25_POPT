@@ -356,6 +356,7 @@ AUDIT_REDACT = {
     # R80 (prp.md D.11, SECURITY>CORE-163): a console line may hold a password (su, the login of the peer
     # station) - never its text; '<key>_len' (AUDIT_LENGTH) gives its length
     'prp.shell_client_send': ('line',),
+    'bbs.wp_ask_start': ('calls',),     # SECURITY (T4): never the calls, only their number (bbs_wp_ask audit)
 }
 AUDIT_LENGTH = {'prp.shell_client_send': ('line',)}     # '<key>_len': the length of a redacted text
 # R80 (PRP_GPIO.md, SECURITY>CORE-163): per switching the audit names the pin - 'pin' here is a GPIO number, no PIN

@@ -260,6 +260,12 @@ class TestFacade(Base):
         self.assertTrue(self.run_cmd('bbs.wp_ask_start', partner=P2, calls=['MD5USR', 'md5usr']))
         self.assertEqual(self.bbs._wp_ask.state(P2)['todo'], ['MD5USR'])                # once each
 
+    def test_audit_counts_the_calls_never_names_them(self):
+        from core.ui_port.commands import _audit_args
+        self.run_cmd('bbs.wp_ask_start', partner=P1, calls=['MD5USR', 'MD*'])
+        self.assertEqual(self.sec.audits[-1], ('bbs', 'bbs_wp_ask', dict(call=P1, calls=2, started='yes')))
+        self.assertNotIn('MD5USR', repr(_audit_args('bbs.wp_ask_start', {'partner': P1, 'calls': ['MD5USR']})))
+
     def test_bbs_off(self):
         from core.ui_port.jobs import JobFailed
         self.core.get_bbs.return_value = None

@@ -280,8 +280,15 @@ def calls_arg(calls) -> list:
 def button_start(bbs, partner, calls) -> bool:
     partner, calls = _partner_arg(bbs, partner), calls_arg(calls)
     pcfg = (bbs._fwd_cfg or {}).get(partner) or {}
-    return get_ask(bbs).start(partner, popt=_is_popt(bbs, partner), calls=calls or None,
-                              gap_h=new_key(pcfg, 'wp_ask_gap_h'))
+    started = get_ask(bbs).start(partner, popt=_is_popt(bbs, partner), calls=calls or None,
+                                 gap_h=new_key(pcfg, 'wp_ask_gap_h'))
+    try:        # SECURITY: the number of calls only, never the calls ('all' = 0)
+        from core.security import get_security
+        get_security().audit('bbs', 'bbs_wp_ask', call=partner, calls=len(calls),
+                             started='yes' if started else 'no')
+    except Exception as ex:     # noqa: BLE001 - the run stands; the audit line is lost, logged
+        BBS_LOG.error(LOG_TAG + f'audit bbs_wp_ask: {ex!r}')
+    return started
 
 
 def button_cancel(bbs, partner) -> bool:
