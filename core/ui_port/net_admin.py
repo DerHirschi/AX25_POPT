@@ -71,7 +71,8 @@ REMOTE_SYSTEM = frozenset({
 # touch no file or program of the core's computer - name: reason (SECURITY>CORE-70 SOLL A)
 SAFE_REMOTE = {
     # R80 (prp.md D.11): the console settings and the pairs with a key - never a key (key fields masked)
-    'prp.shell_state': 'reads the console settings, never a key, starts nothing',
+    'prp.shell_state': 'reads the console settings and the running session (peer call, age, idle), never a key '
+                       'or a line, starts nothing',
     # R80 (SECURITY>KOORDINATION-783, FILETRANSFER>CORE-10): for a remote admin without switch and step-up
     'ft.paths': 'reads four folder names, no file, no content',
     # R80 (KOORDINATION>CORE-208, SECURITY>CORE-160): the pipe window reads it; starting a pipe stays in
