@@ -114,6 +114,24 @@ def _forget_dead(manager, win):
             setattr(manager, attr, None)
     return None
 
+# GUI-297 (KOORDINATION, BBS>KOORDINATION-548; Testwache B32): a window that needs a query of the core this login does
+# not have (remote GUI as viewer/operator: bbs.* only for admin) opened with NoClient errors / 'no connection'. Now it
+# does not open and says why. Window key -> the query it needs; local (and for a remote admin) nothing changes
+WINDOW_NEEDS = {
+    'pms_msg_center': 'bbs.msg_list',       # message center and its hold view
+    'pms_fwq_q': 'bbs.fwd_q_state',         # forward queue with its no-route hints
+}
+
+
+def window_refused(win_key: str) -> bool:
+    """ True when win_key needs a query the remote login does not offer (ui_access.login_offers); never local """
+    need = WINDOW_NEEDS.get(win_key)
+    if not need:
+        return False
+    from gui.guiMain.ui_access import login_offers
+    return login_offers(need) is False
+
+
 def _build_window(manager, name: str, build) -> bool:
     """ build(): a window that registers itself here. If it fails, nothing of it stays: the attributes it set
         go back, the half-built window is destroyed, the error is logged (the click opens nothing, the
@@ -425,6 +443,9 @@ class ToplevelManager:
         }.get(win_key, None)
         if not win_list:
             return
+        if window_refused(win_key):
+            self._say_needs_admin()
+            return
         win = _forget_dead(self, win_list[0])
         if win:
             # R46: a minimised window came not back (the click looked dead); withdrawn ones stay as they are
@@ -438,6 +459,18 @@ class ToplevelManager:
             return
         if callable(win_list[1]):
             _build_window(self, win_key, lambda: win_list[1](self._gui_root))
+
+    def _say_needs_admin(self):
+        """ GUI-297: the window this login may not open - one message, no window """
+        from tkinter import messagebox
+        from fnc.str_fnc import get_strTab
+        from cfg.popt_config import POPT_CFG
+        lang = POPT_CFG.get_guiCFG_language()
+        try:
+            messagebox.showinfo(get_strTab('win_need_admin_title', lang), get_strTab('win_need_admin', lang),
+                                parent=getattr(self._gui_root, 'main_win', None))
+        except tk.TclError as ex:
+            logger.debug(f'Window refused: no message ({type(ex).__name__})')
 
     def open_remote_gpio(self, peer: str = ''):
         """ R72 PRIO 106: the window "Fern-GPIO" with this peer chosen (right click in MH / UserDB); nothing is sent

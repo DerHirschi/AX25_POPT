@@ -2004,6 +2004,25 @@ _FULL_GUI295 = {
 }
 
 
+# GUI-297: a window the remote login may not open (its query is for admin only) - guiMain_ToplevelManager.WINDOW_NEEDS
+_FULL_GUI297 = {
+    'win_need_admin_title': ('Fern-GUI', 'Remote GUI', 'Externe GUI', 'GUI distante', 'Vzdálené GUI', 'Zdalne GUI',
+                             'GUI remota', 'GUI remota', 'Удалённый GUI', 'Віддалений GUI', 'GUI remota'),
+    'win_need_admin': (
+        'Dieses Fenster geht in der Fern-GUI nur mit der Rolle admin.',
+        'In the remote GUI this window needs the role admin.',
+        'In de externe GUI vereist dit venster de rol admin.',
+        'Dans la GUI distante, cette fenêtre exige le rôle admin.',
+        'Ve vzdáleném GUI vyžaduje toto okno roli admin.',
+        'W zdalnym GUI to okno wymaga roli admin.',
+        'Na GUI remota, esta janela exige a função admin.',
+        'Nella GUI remota questa finestra richiede il ruolo admin.',
+        'В удалённом GUI это окно требует роль admin.',
+        'У віддаленому GUI це вікно потребує роль admin.',
+        'En la GUI remota, esta ventana requiere el rol admin.'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -2017,6 +2036,7 @@ def _build() -> dict:
     table.update(_FULL_P159)
     table.update(_FULL_P172)
     table.update(_FULL_GUI295)
+    table.update(_FULL_GUI297)
     return table
 
 
