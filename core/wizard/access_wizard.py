@@ -2,7 +2,7 @@
 Wizard W5 'access and passwords' (DEV-Wizard, plan §5 W5). Tk-free.
 
 Steps: call (the sysop's own call; passwords belong to the base call) -> PRP admin password (keep / new; rules of
-prp/prp_password.py, at least 8 characters) -> sysop level (A2, audit Testwache 22.12.: the password alone gave
+prp/prp_password.py, at least 10 characters) -> sysop level (A2, audit Testwache 22.12.: the password alone gave
 no SEC and no PRP admin after the login; the level 'admin' on the base call does, see UserDB/rights_manager N54)
 -> Telnet access (keep / off / with password / call only; the
 password stored as PBKDF2 hash, rules of telnet_auth) -> preview. Passwords are never shown in the preview and

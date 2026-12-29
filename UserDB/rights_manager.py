@@ -1455,8 +1455,8 @@ class PRPRightsManager:
     def set_sys_login_password(self, call_str: str, password: str, by: str = 'local') -> str:
         """ N169 / N50 (console_access.SYS_SETTER): the SYS password, '' = stored, else an error text. Same rules as
         the PRP password (prp/prp_password.py); an older one on an SSID entry goes (U7). The PRP secret stays. """
-        from prp.prp_password import check_prp_password
-        error = check_prp_password(password)
+        from prp.prp_password import SYS_PW_MIN_LEN, check_prp_password, sys_password_warning
+        error = check_prp_password(password, min_len=SYS_PW_MIN_LEN)
         if error:
             return error
         call_str = self._base_call(call_str)
@@ -1467,6 +1467,8 @@ class PRPRightsManager:
             _save_change(self._user_db, revoke=True)
         self._keep_sync(call_str)
         _audit_password('sys_pw_set', call_str, by)
+        if sys_password_warning(password):
+            logger.warning(f"PoPT Rights: SYS password of {call_str} set, but shorter than recommended (BayCom)")
         return ''
 
     def clear_sys_login_password(self, call_str: str, by: str = 'local'):
@@ -1481,7 +1483,7 @@ class PRPRightsManager:
 
     def set_prp_password(self, call_str: str, password: str, by: str = 'local') -> str:
         """ PRP login password for GUI and console tools: '' = stored, else an error text.
-        Checks the rules (prp/prp_password.py, min. 8 characters). N169: stored only as H = SHA256(password) in
+        Checks the rules (prp/prp_password.py, min. 10 characters, C6). N169: stored only as H = SHA256(password) in
         prp_pw_sha256 of the base call, never in clear text; the SYS password stays as it is.
         U7 (SECURITY>RECHTE-24): an older secret on an SSID entry of the call is removed - it would come back
         once the base call's is removed (get_prp_secret falls back to it). One audit line, never the password. """

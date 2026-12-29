@@ -1597,10 +1597,10 @@ _DE_EN_NL = {
     'wz_ac_prp_none': ('Keins setzen', 'Set none', 'Geen instellen'),
     'wz_ac_prp_none_help': ('Bisher ist keins gesetzt', 'None is set so far', 'Tot nu toe is er geen ingesteld'),
     'wz_ac_prp_new': ('Neues Passwort', 'New password', 'Nieuw wachtwoord'),
-    'wz_ac_prp_new_help': ('Mindestens 8 Zeichen', 'At least 8 characters', 'Minstens 8 tekens'),
+    'wz_ac_prp_new_help': ('Mindestens 10 Zeichen', 'At least 10 characters', 'Minstens 10 tekens'),
     'wz_ac_pw': ('Passwort', 'Password', 'Wachtwoord'),
     'wz_ac_pw2': ('Wiederholen', 'Repeat', 'Herhalen'),
-    'wz_ac_prp_rules': ('8 bis 128 Zeichen', '8 to 128 characters', '8 tot 128 tekens'),
+    'wz_ac_prp_rules': ('10 bis 128 Zeichen', '10 to 128 characters', '10 tot 128 tekens'),
     'wz_ac_tn_rules': ('6 bis 128 Zeichen', '6 to 128 characters', '6 tot 128 tekens'),
     'wz_ac_prp_plain': ('Hinweis: PoPT speichert das PRP-Passwort noch im Klartext in der User-DB. Das ändert '
                         'sich mit einem späteren Update; dann reicht es, das Passwort neu zu setzen.',

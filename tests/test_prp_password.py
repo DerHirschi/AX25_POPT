@@ -31,10 +31,11 @@ def _manager():
 
 
 class TestRules(unittest.TestCase):
-    def test_min_length_8(self):
-        self.assertEqual(PRP_PW_MIN_LEN, 8)
-        self.assertIn('8', check_prp_password('a' * 7))
-        self.assertEqual(check_prp_password('a' * 8), '')
+    def test_min_length_10(self):
+        """ C6 (user 29.12.): 10 characters, was 8 """
+        self.assertEqual(PRP_PW_MIN_LEN, 10)
+        self.assertIn('10', check_prp_password('a' * 9))
+        self.assertEqual(check_prp_password('a' * 10), '')
 
     def test_refused(self):
         for pw in ('', None, 'a' * 129, 'abcdefg\x01h', ' abcdefgh', 'abcdefgh '):
@@ -44,21 +45,21 @@ class TestRules(unittest.TestCase):
 class TestSetPrpPassword(unittest.TestCase):
     def test_stores_for_base_call(self):
         rights, db = _manager()
-        self.assertEqual(rights.set_prp_password('MD2ABC-7', 'geheim123'), '')
+        self.assertEqual(rights.set_prp_password('MD2ABC-7', 'geheim12345'), '')
         # N169: only the hash H in prp_pw_sha256; the SYS field is not touched
-        self.assertEqual(db.entries['MD2ABC'].prp_pw_sha256, __import__('hashlib').sha256(b'geheim123').hexdigest())
+        self.assertEqual(db.entries['MD2ABC'].prp_pw_sha256, __import__('hashlib').sha256(b'geheim12345').hexdigest())
         self.assertFalse(getattr(db.entries['MD2ABC'], 'auth_password', None))
         self.assertEqual(db.saved, 1)
 
     def test_rule_violation_stores_nothing(self):
         rights, db = _manager()
-        self.assertIn('8', rights.set_prp_password('MD2ABC', 'kurz'))
+        self.assertIn('10', rights.set_prp_password('MD2ABC', 'kurz'))
         self.assertEqual(db.entries, {})
         self.assertEqual(db.saved, 0)
 
     def test_clear(self):
         rights, db = _manager()
-        rights.set_prp_password('MD2ABC', 'geheim123')
+        rights.set_prp_password('MD2ABC', 'geheim12345')
         rights.clear_prp_password('MD2ABC-1')
         self.assertIsNone(db.entries['MD2ABC'].auth_password)
         rights.clear_prp_password('MD9XXX')             # unknown call: nothing happens

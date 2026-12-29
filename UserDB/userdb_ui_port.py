@@ -533,17 +533,21 @@ def _prp_password_set(core, call, password):
         raise JobFailed(error)
 
 
-@command('userdb.sys_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
+@command('userdb.sys_password_set', role='admin', local_only=True, args={'call': str, 'password': str},
+         result=True)
 def _sys_password_set(core, call, password):
-    """ N169: the SYS login password of call (base call, clear text for Baycom/MD5; same rules as PRP);
-        '' removes it. Never touches the PRP password. """
+    """ N169: the SYS login password of call (base call, clear text for Baycom/MD5; at least 8 characters);
+        '' removes it. Never touches the PRP password. C6: result {'warning': text or ''} - under 16 characters
+        set, with a warning for the GUI """
+    from prp.prp_password import sys_password_warning
     rights = _rights_manager(core)
     if not password:
         rights.clear_sys_login_password(_call(call), by='gui')
-        return
+        return {'warning': ''}
     error = rights.set_sys_login_password(_call(call), password, by='gui')
     if error:
         raise JobFailed(error)
+    return {'warning': sys_password_warning(password)}
 
 
 @command('userdb.telnet_access_set', role='admin', local_only=True,
