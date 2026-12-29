@@ -171,6 +171,42 @@ class TxEcho(unittest.TestCase):
         self.check(NetRomL4Session)
 
 
+class SysLogin(unittest.TestCase):
+    """ KOORDINATION>CORE-202: the answer to the SYS challenge tells characters of the sysop password """
+
+    def server(self, conn):
+        from cli.cli_main.BaycomLoginServer import BaycomLoginServer
+        srv = BaycomLoginServer.__new__(BaycomLoginServer)
+        srv._password, srv._own_state_id, srv._fails = 'ab cdefg', 50, 0
+        srv._my_call_str, srv._to_call_str, srv._connection = 'MD1NOD', 'MD2XYZ', conn
+        srv._cliMain = SimpleNamespace(state_index=0, skip_prompt=False, change_cli_state=lambda i: None,
+                                       rights_manager=SimpleNamespace(get_auth_password=lambda c: 'ab cdefg'))
+        return srv
+
+    def test_challenge_arms(self):
+        conn = SimpleNamespace()
+        with mock.patch('cli.cli_main.BaycomLoginServer.is_remote_locked', return_value=False):
+            out = self.server(conn).cmd_baycomSrv_login()
+        self.assertIn('Enter password chars>', out)
+        self.assertEqual(qso_secret.mask(conn, b'xx cdeab yy\r'), b'***\r')
+
+    def test_via_a_local_link_the_users_leg_too(self):
+        user = SimpleNamespace()
+        link = SimpleNamespace(is_local_link=lambda: True, _wire=SimpleNamespace(LINK_Connection=user))
+        self.assertEqual(qso_secret.arm_line(link), 2)
+        self.assertTrue(qso_secret.armed(user) and qso_secret.armed(link))
+        loop = SimpleNamespace(is_local_link=lambda: True)
+        loop._wire = SimpleNamespace(LINK_Connection=loop)
+        self.assertEqual(qso_secret.arm_line(loop), 1)
+
+    def test_refused_login_arms_nothing(self):
+        conn = SimpleNamespace()
+        srv = self.server(conn)
+        srv._fails = 99
+        self.assertIn('not allowed', srv.cmd_baycomSrv_login())
+        self.assertFalse(qso_secret.armed(conn))
+
+
 class CliBoxList(unittest.TestCase):
     def test_cli_box_registers_alter_pw(self):
         import cli.cli_frontends.cliBOX  # noqa: F401

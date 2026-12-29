@@ -116,6 +116,30 @@ def arm(conn, seconds: float = ARM_S, clock=time.monotonic) -> bool:
         return False
 
 
+def _is_local_link(conn) -> bool:
+    check = getattr(conn, 'is_local_link', None)
+    try:
+        return bool(callable(check) and check() is True)
+    except Exception:           # noqa: BLE001  unknown: no link to follow
+        return False
+
+
+def arm_line(conn, seconds: float = ARM_S) -> int:
+    """ arm() for conn and, when conn is a local link (NODE -> BBS / CLI), the legs back to the user's own
+    connection, which shows the line too (as cliBOX._origin_conn follows them). Returns the number armed """
+    armed_n = 0
+    seen = set()
+    for _ in range(8):
+        if conn is None or id(conn) in seen:
+            break
+        seen.add(id(conn))
+        armed_n += bool(arm(conn, seconds))
+        if not _is_local_link(conn):
+            break
+        conn = getattr(getattr(conn, '_wire', None), 'LINK_Connection', None)
+    return armed_n
+
+
 def disarm(conn):
     """ the dialog ended without a line (cancel, timeout): nothing more is masked """
     try:

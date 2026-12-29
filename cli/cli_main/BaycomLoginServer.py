@@ -8,6 +8,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cli_main.login_pw import baycom_challenge, baycom_check, format_baycom_challenge
 from cli.cli_modulBase import CliModulBase
+from core import qso_secret
 from core.security import get_security, report_conn
 from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from core.security.rules import SYS_FAIL_SERIES
@@ -157,6 +158,8 @@ class BaycomLoginServer(CliModulBase):
         self._old_cli_statt = int(self._cliMain.state_index)
         self._cliMain.skip_prompt = True
         self._cliMain.change_cli_state(self._own_state_id)
+        # KOORDINATION>CORE-202: the answer tells characters of the sysop password - '***' in the QSO
+        qso_secret.arm_line(getattr(self, '_connection', None))
         return f"Enter password chars> {challenge}\r"
 
     def _call_unproven(self) -> bool:
@@ -233,6 +236,7 @@ class BaycomLoginServer(CliModulBase):
     # CLI State
     def cli_state_baycom_auth_response(self):
         if not self._raw_input:
+            qso_secret.disarm(getattr(self, '_connection', None))
             self._cliMain.change_cli_state(self._old_cli_statt)
             return self._get_ts_prompt()
 
