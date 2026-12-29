@@ -611,12 +611,13 @@ class TestMenu(TkCase):
     def test_check_entry_writes_remote_gui_json(self):
         u = self.utils()
         var = u._check_var(mb.START_SHOW)
-        self.assertTrue(var.get())
-        var.set(False)
+        self.assertFalse(var.get())             # GUI-2-138: off from the factory
         real = cm.ProfileStore
-        with patch.object(cm, 'ProfileStore', lambda path='': real(path or self.path)):
-            u._start_show_toggled()
-        self.assertFalse(json.load(open(self.path, encoding='utf-8'))['settings']['start_choice'])
+        for want in (True, False):              # switched on in the menu, then off again
+            var.set(want)
+            with patch.object(cm, 'ProfileStore', lambda path='': real(path or self.path)):
+                u._start_show_toggled()
+            self.assertIs(json.load(open(self.path, encoding='utf-8'))['settings']['start_choice'], want)
 
 
 class TestHelp(unittest.TestCase):
