@@ -62,6 +62,7 @@ REQUEST_TIMEOUT_S = queries.JOB_WAIT_S + 10.0   # the core answers a query withi
 EVENTS_WAIT_S = 25                              # the long poll (§6.1)
 EVENTS_TIMEOUT_S = EVENTS_WAIT_S + 15.0
 LOGOUT_TIMEOUT_S = 2.0
+CTL_BUSY = 'control connection busy (a large result is on its way) - not sent, try again'   # WEB-56
 ANSWER_MAX = 16 * 1024 * 1024                   # an answer larger than this is no answer of the station
 SUB_QUEUE_MAX = 4000                            # events waiting in one subscription for poll(); beyond: resync
 HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the waits between attempts
@@ -335,7 +336,7 @@ class NetClient(UiClient):
         self.why = ''
         self._since = time.time()
         self._lock = threading.RLock()
-        self._ctl_lock = threading.Lock()       # one request at a time on the control connection
+        self._ctl_lock = _CtlLock()             # one request at a time on the control connection, GUI thread first
         self._jd_lock = threading.Lock()        # job_done of the stream against binding a job id to its ticket
         self._gen = 0                           # one per login: threads of an older one stop
         self._ctl = self._ev = None
@@ -622,8 +623,8 @@ class NetClient(UiClient):
             return
         try:
             self._ctl_request(gen, 'part', {'transfer': tid, 'cancel': True})
-        except Lost:
-            pass                # the login's end frees it in the core anyway
+        except (Lost, CtlBusy):
+            pass                # the login's end (or PART_IDLE_S) frees it in the core anyway
 
     def _pull_job(self, gen, fields):
         """ a job_done that announced a transfer: fetched in its own thread (never in the events thread), then
@@ -754,6 +755,9 @@ class NetClient(UiClient):
         except _NotSent:
             self._book.refused(local)
             raise Lost(NO_CONNECTION) from None
+        except CtlBusy:
+            self._book.refused(local)       # nothing went out: refused, not unknown
+            raise
         except Lost:
             self._deliver(self._book.no_answer(local))
             return local
@@ -1019,13 +1023,15 @@ class NetClient(UiClient):
             raise Lost(NO_CONNECTION)
         # TB-FG-4 (R75): one request at a time on the control connection; while the sender thread's request hangs
         # in a stall (up to REQUEST_TIMEOUT_S), a synchronous query of the Tk thread waited for the lock - the whole
-        # GUI stood. The main thread waits TK_LOCK_WAIT_S at most, then nothing is sent (the caller's 'no
-        # connection'; the login stays, nothing is resumed). Other threads wait as before
+        # GUI stood. The main thread waits TK_LOCK_WAIT_S at most, then nothing is sent; the login stays, nothing
+        # is resumed. Other threads wait as before.
+        # WEB-56: that is CtlBusy (a refusal, 'try again'), not 'no connection' - the connection is there. And the
+        # GUI thread goes first: while it waits, the next part of a large result waits for it (_CtlLock)
         main = threading.current_thread() is threading.main_thread()
-        if not self._ctl_lock.acquire(timeout=TK_LOCK_WAIT_S if main else -1):
+        if not self._ctl_lock.acquire(main, TK_LOCK_WAIT_S if main else None):
             log_throttled(logger, logging.WARNING, ('netclient_busy', way),
                           f"NetClient: control connection busy - '{way}' from the GUI thread not sent")
-            raise _NotSent(NO_CONNECTION)
+            raise CtlBusy(f'{way}: {CTL_BUSY}')
         try:
             status, answer = ctl.request('POST', way, body, token)
         except Lost:
@@ -1301,6 +1307,57 @@ class NetClient(UiClient):
 
 class _NotSent(Lost):
     """ nothing went out: no connection at all (a command is then refused, not unknown) """
+
+
+class CtlBusy(QueryRefused):
+    """ WEB-56: the GUI thread found the control connection in use longer than TK_LOCK_WAIT_S (a large result
+    on a slow link): nothing went out, the login stays. A refusal - the caller asks again later; never the text
+    'no connection' (ui_access.no_connection is False for it). A CommandRefused, as every caller handles """
+
+
+class _CtlLock:
+    """ the lock of the control connection: one request at a time, the GUI (main) thread first (WEB-56). While
+    the GUI thread waits, no other thread takes the line: between two parts of a large result the GUI's request
+    goes out next. Other threads wait without a bound, as with the plain lock before """
+
+    def __init__(self):
+        self._cond = threading.Condition(threading.Lock())
+        self._held = False
+        self._main_waiting = 0
+
+    def acquire(self, main: bool = False, timeout=None) -> bool:
+        with self._cond:
+            if not main:
+                self._cond.wait_for(lambda: not self._held and not self._main_waiting)
+                self._held = True
+                return True
+            self._main_waiting += 1
+            try:
+                got = self._cond.wait_for(lambda: not self._held, timeout)
+                if got:
+                    self._held = True
+                return bool(got)
+            finally:
+                self._main_waiting -= 1
+                self._cond.notify_all()
+
+    def release(self):
+        with self._cond:
+            if not self._held:
+                raise RuntimeError('release of a free control lock')
+            self._held = False
+            self._cond.notify_all()
+
+    def locked(self) -> bool:
+        return self._held
+
+    def __enter__(self):
+        self.acquire(threading.current_thread() is threading.main_thread())
+        return self
+
+    def __exit__(self, *_exc):
+        self.release()
+        return False
 
 
 def _no_done(ok, error, result):
