@@ -36,7 +36,7 @@ from cfg.stat_compaction_cfg import getNew_stat_compaction_cfg
 from cfg.pms_compose_cfg import getNew_pms_quote_cfg, getNew_pms_signatures_cfg
 from cfg.pms_footer_cfg import default_config as getNew_pms_footer_cfg
 from cfg.route_audit_cfg import getNew_route_audit_cfg
-from cfg.sd_mode import getNew_sd_mode_cfg
+from cfg.sd_mode_const import getNew_sd_mode_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg

@@ -4,7 +4,7 @@ Local only (LOCAL_ONLY_SECTIONS): it is about the disk of this computer. Read on
 intervals apply while the mode is active; fwd_paths_days always. Limits come from cfg/sd_mode (one source).
 """
 from cfg.schema import P
-from cfg.sd_mode import LIMITS, MODES
+from cfg.sd_mode_const import LIMITS, MODES
 
 GROUPS = {
     'system.sd_mode': ('System: SD-Karten schonen', 'System: protect SD cards'),

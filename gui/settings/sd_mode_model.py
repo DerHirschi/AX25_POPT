@@ -14,7 +14,7 @@ Texts: string keys sd_* (cfg/string_tab_db.py, 11 languages); values and limits 
 The mode and the intervals are read once at the start (restart). Errors: (field, string key, args) for
 SettingsTab.show_errors().
 """
-from cfg.sd_mode import LIMITS, MODES, normalize_sd_mode_cfg  # noqa: F401  (normalize: the page uses it)
+from cfg.sd_mode_const import LIMITS, MODES, normalize_sd_mode_cfg  # noqa: F401  (normalize: the page uses it)
 
 CFG_KEY = 'sd_mode_cfg'
 STATUS_QUERY = 'sd.status'
