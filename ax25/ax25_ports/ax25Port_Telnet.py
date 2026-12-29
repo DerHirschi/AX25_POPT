@@ -566,9 +566,11 @@ class TelnetPort(AX25Port):
             return
         call = conf.get('from_call_str', '')
         for conn in list(self.connections.values()):
-            if getattr(conn, 'to_call_str', '') != call or not qso_secret.armed(conn):
+            if getattr(conn, 'to_call_str', '') != call:
                 continue
             shown = qso_secret.peek(conn, payload)
+            if shown is payload or shown == payload:
+                return
             raw = conf.get('ax25_raw', b'')
             if raw.endswith(payload):
                 conf['ax25_raw'] = raw[:len(raw) - len(payload)] + shown

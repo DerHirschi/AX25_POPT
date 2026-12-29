@@ -27,10 +27,16 @@ from cli import cli_cmd_log as cmd_log
 from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
+from core import qso_secret
 from fnc.str_fnc import zeilenumbruch, find_eol
 
 # R44: the one answer to the BBS login challenge that goes to FWDNEG (bbs_fwdneg.md 2.2, PLAN-PROTOKOLL>BBS-2 SOLL 3)
 _FWDNEG_LINE_RE = re.compile(rb'FWDNEG [0-9]{1,5}')
+
+# KOORDINATION>CORE-201: 'ALTER PW <new>' carries the password in its own line - '***' in the QSO (core/qso_secret);
+# the words as _cmd_box_alter takes them (ALTER from 1 letter, PASSWORD from 2, PW)
+qso_secret.register_command('ALTER', 1, 'PASSWORD', 2, ('PW',))
+qso_secret.register_command('WEBCODE', 4)        # BBS>CORE-27: the web code in its own line
 
 
 def body_text(body: bytes, encoding: str, errors: str = 'ignore') -> str:
@@ -1795,7 +1801,6 @@ class BoxCLI(DefaultCLI):
 
     def _arm_secret_line(self):
         """ SECURITY-753: the next RX line of this connection is a password - '***' in the QSO (core/qso_secret) """
-        from core import qso_secret
         conns = [self._connection]
         try:
             origin = self._origin_conn()          # via a node: the user's own leg shows the line too

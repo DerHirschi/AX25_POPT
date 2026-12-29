@@ -85,6 +85,103 @@ class Mask(unittest.TestCase):
         self.assertFalse(qso_secret.arm(object()))
 
 
+class Commands(unittest.TestCase):
+    """ KOORDINATION>CORE-201: a command with the password in its own line (ALTER PW <new>) """
+
+    def setUp(self):
+        patch = mock.patch.object(qso_secret, '_COMMANDS', [])
+        patch.start()
+        self.addCleanup(patch.stop)
+        qso_secret.register_command('ALTER', 1, 'PASSWORD', 2, ('PW',))
+        self.conn = SimpleNamespace()
+
+    def mask(self, data):
+        return qso_secret.mask(self.conn, data)
+
+    def test_command_shown_secret_masked(self):
+        for line in (b'ALTER PW geheim-beispiel\r', b'alter pw geheim-beispiel\r', b'A PW geheim\r',
+                     b'al pass geheim\r', b'  ALTER  PASSWORD  geheim\r'):
+            with self.subTest(line=line):
+                out = self.mask(line)
+                self.assertNotIn(b'geheim', out)
+                self.assertTrue(out.endswith(b'***\r'), out)
+                self.assertEqual(out.split()[0].upper()[:1], b'A')
+
+    def test_other_lines_unchanged(self):
+        for line in (b'ALTER\r', b'ALTER PW\r', b'ALTER LO MD5\r', b'ALTERX PW x\r', b'dir\r', b'APW x\r',
+                     b'ALTER P x\r', b'list ALTER PW x\r'):
+            with self.subTest(line=line):
+                self.assertEqual(self.mask(line), line)
+
+    def test_split_over_frames(self):
+        self.assertEqual(self.mask(b'ALTER PW gehe'), b'ALTER PW ***')
+        self.assertEqual(self.mask(b'im-beispiel'), b'***')
+        self.assertEqual(self.mask(b'\r'), b'\r')
+        self.assertEqual(self.mask(b'dir\r'), b'dir\r')            # the CR in its own frame ended the line
+
+    def test_only_at_a_line_start(self):
+        self.assertEqual(self.mask(b'text vor '), b'text vor ')
+        self.assertEqual(self.mask(b'ALTER PW x\r'), b'ALTER PW x\r')      # inside the line of the last frame
+        self.assertEqual(self.mask(b'ok\rALTER PW geheim\rdir\r'), b'ok\rALTER PW ***\rdir\r')
+
+    def test_peek_keeps_the_line_state(self):
+        self.assertEqual(qso_secret.peek(self.conn, b'ALTER PW gehe'), b'ALTER PW ***')
+        self.assertEqual(self.mask(b'ALTER PW gehe'), b'ALTER PW ***')
+
+    def test_register_once(self):
+        qso_secret.register_command('alter', 1, 'password', 2, ('pw',))
+        self.assertEqual(len(qso_secret._COMMANDS), 1)
+
+
+
+class TxEcho(unittest.TestCase):
+    """ BBS>CORE-27: the station's own secret line (answer to the forward partner's password challenge) """
+
+    def test_next_echo_only(self):
+        conn = SimpleNamespace()
+        self.assertEqual(qso_secret.mask_tx(conn, b'SB MD1ABC\r'), b'SB MD1ABC\r')
+        self.assertTrue(qso_secret.hide_next_tx(conn))
+        self.assertEqual(qso_secret.mask_tx(conn, b'12 34 56 78 90\r'), b'***\r')
+        self.assertEqual(qso_secret.mask_tx(conn, b'F>\r'), b'F>\r')
+
+    def test_expired(self):
+        conn = SimpleNamespace()
+        clock = Clock()
+        qso_secret.hide_next_tx(conn, seconds=5, clock=clock)
+        clock.t += 6
+        self.assertEqual(qso_secret.mask_tx(conn, b'x\r', clock=clock), b'x\r')
+        self.assertEqual(qso_secret.mask_tx(conn, b'y\r', clock=clock), b'y\r')
+
+    def check(self, cls):
+        conn = fake_conn()
+        qso_secret.hide_next_tx(conn)
+        with mock.patch(cls.__module__ + '.boxmail_tap') as box, mock.patch(cls.__module__ + '.conv_tap'):
+            cls._send_gui_QSO_tx(conn, b'geheim-beispiel\r')
+            cls._send_gui_QSO_tx(conn, b'F>\r')
+        lines = [item[1] for item in conn.rx_tx_buf_guiData.buffer_read_all()]
+        self.assertEqual(lines, [b'***\r', b'F>\r'])
+        self.assertEqual(box.call_args_list[0].args[2], b'***\r')
+
+    def test_ax25_connection(self):
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+        self.check(AX25Conn)
+
+    def test_l4_session(self):
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        self.check(NetRomL4Session)
+
+
+class CliBoxList(unittest.TestCase):
+    def test_cli_box_registers_alter_pw(self):
+        import cli.cli_frontends.cliBOX  # noqa: F401
+        self.assertIn(('ALTER', 1, 'PASSWORD', 2, ('PW',)), qso_secret._COMMANDS)
+        conn = SimpleNamespace()
+        self.assertEqual(qso_secret.mask(conn, b'AL PW geheim-beispiel\r'), b'AL PW ***\r')
+        self.assertIn(('WEBCODE', 4, '', 1, ()), qso_secret._COMMANDS)
+        self.assertEqual(qso_secret.mask(conn, b'webc 123456\r'), b'webc ***\r')
+        self.assertEqual(qso_secret.mask(conn, b'web 123456\r'), b'web 123456\r')
+
+
 def fake_conn(ch=3):
     return SimpleNamespace(ft_obj=None, pipe=None, app_bind=None, rx_tx_buf_guiData=ListBuffer(), ch_index=ch,
                            uid='MD1ABC:MD2BOX', channel_gen=1)

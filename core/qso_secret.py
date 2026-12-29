@@ -13,8 +13,19 @@ the box mail and converse taps, and the monitor of a Telnet port (peek). The CLI
     qso_secret.arm(conn)                 # the next RX line is a password (at most ARM_S, then off by itself)
     data = qso_secret.mask(conn, data)   # the connection's RX to the QSO (ax25Connection, l4_session)
 
-One flag at the connection, nothing global. Never raises: a connection that takes no attribute is not masked
-(it logs once). Tk-free, standard library only (Python >= 3.8).
+A command that carries a password in its own line (ALTER PW <new>, KOORDINATION>CORE-201) has no question
+before it: register_command() lists it, and a line that starts with it shows the command and '***' for the
+rest (the user's abbreviations of the words count, as the CLI takes them). A line split over frames goes on
+masked through the same mark; a split inside the command words themselves is not caught. The list is filled
+by the owners of the commands (DEV-BBS, DEV-UserDB) at import of their CLI module.
+
+TX (BBS>CORE-27): a line the station itself sends that carries a secret (the answer to the forward partner's
+password challenge) is sent in clear - that is the protocol - but its echo in the QSO is MASK:
+hide_next_tx(conn) right before conn.send_data(line); mask_tx() on the TX echo path takes the mark with the next
+echo (one send_data call; line ends kept). It ends after ARM_S unused.
+
+One mark and one line flag at the connection, a list of commands. Never raises: a connection that takes no
+attribute is not masked (it logs once). Tk-free, standard library only (Python >= 3.8).
 """
 import logging
 import time
@@ -25,7 +36,73 @@ from cfg.logger_config import logger
 MASK = b'***'
 ARM_S = 120.0           # as long as a CLI waits for the answer (MAILPW_WAIT_S, TELPW)
 _ATTR = '_qso_secret_until'
+_MID = '_qso_secret_mid_line'
+_TX = '_qso_secret_tx_until'
 _BLANK = (13, 10, 0)
+_SPACE = (32, 9)
+_COMMANDS = []          # (verb, verb_min, sub, sub_min, sub_alias): register_command
+
+
+def register_command(verb: str, verb_min: int = 1, sub: str = '', sub_min: int = 1, sub_alias=()):
+    """ a line '<verb> [<sub>] <secret...>' shows '<verb> [<sub>] ***'. verb/sub match when the typed word
+    (any case) is a prefix of at least *_min letters, or one of sub_alias. Again with the same words: once """
+    entry = (verb.upper(), max(1, int(verb_min)), sub.upper(), max(1, int(sub_min)),
+             tuple(a.upper() for a in sub_alias))
+    if entry not in _COMMANDS:
+        _COMMANDS.append(entry)
+
+
+def _word_ok(word: bytes, full: str, least: int, alias=()) -> bool:
+    try:
+        typed = word.decode('ascii').upper()
+    except UnicodeDecodeError:
+        return False
+    return typed in alias or (len(typed) >= least and full.startswith(typed))
+
+
+def _words(line: bytes, count: int):
+    """ (word, end) of the first count words of line; None if fewer """
+    out, i, n = [], 0, len(line)
+    while len(out) < count:
+        while i < n and line[i] in _SPACE:
+            i += 1
+        start = i
+        while i < n and line[i] not in _SPACE:
+            i += 1
+        if start == i:
+            return None
+        out.append((line[start:i], i))
+    return out
+
+
+def secret_from(line: bytes):
+    """ where the secret of a command line starts (the first byte after the command words and their space),
+    None if the line is no listed command or carries nothing after it """
+    for verb, verb_min, sub, sub_min, alias in _COMMANDS:
+        words = _words(line, 2 if sub else 1)
+        if words is None or not _word_ok(words[0][0], verb, verb_min):
+            continue
+        if sub and not _word_ok(words[1][0], sub, sub_min, alias):
+            continue
+        end = words[-1][1]
+        while end < len(line) and line[end] in _SPACE:
+            end += 1
+        if end < len(line):
+            return end
+    return None
+
+
+def _segments(data: bytes):
+    """ (content, line ends) runs of data; content is empty only at the start """
+    i, n = 0, len(data)
+    while i < n:
+        start = i
+        while i < n and data[i] not in _BLANK:
+            i += 1
+        mid = i
+        while i < n and data[i] in _BLANK:
+            i += 1
+        yield data[start:mid], data[mid:i]
 
 
 def arm(conn, seconds: float = ARM_S, clock=time.monotonic) -> bool:
@@ -53,6 +130,35 @@ def armed(conn, clock=time.monotonic) -> bool:
     return isinstance(until, float) and clock() <= until
 
 
+def hide_next_tx(conn, seconds: float = ARM_S, clock=time.monotonic) -> bool:
+    """ the next TX echo of conn (one send_data call) is MASK in the QSO; False when conn cannot be marked """
+    try:
+        setattr(conn, _TX, clock() + max(0.0, float(seconds)))
+        return True
+    except Exception as ex:     # noqa: BLE001  a connection without attributes: the echo is not masked, logged
+        log_throttled(logger, logging.WARNING, ('qso_secret_tx', type(conn).__name__),
+                      f'QSO: secret TX line of {type(conn).__name__} cannot be masked ({ex!r})')
+        return False
+
+
+def mask_tx(conn, data, clock=time.monotonic):
+    """ the TX echo as the QSO shows it: marked by hide_next_tx - every line MASK, line ends kept, the mark
+    used up; else data unchanged """
+    until = getattr(conn, _TX, None)
+    if until is None or not isinstance(data, (bytes, bytearray)) or not data:
+        return data
+    try:
+        setattr(conn, _TX, None)
+    except Exception:           # noqa: BLE001  it could be set, so it can be cleared
+        pass
+    if not isinstance(until, float) or clock() > until:
+        return data
+    out = bytearray()
+    for content, ends in _segments(bytes(data)):
+        out += (MASK if content else b'') + ends
+    return bytes(out)
+
+
 def peek(conn, data, clock=time.monotonic):
     """ data as mask() would show it, without using up the mark (the monitor of a Telnet port, which sees the
     frame before the connection does - SECURITY>CORE-152 question) """
@@ -60,32 +166,55 @@ def peek(conn, data, clock=time.monotonic):
 
 
 def mask(conn, data, clock=time.monotonic, keep: bool = False):
-    """ data (RX bytes) as the QSO shows them. While conn is armed: line ends and NUL before the first byte of
-    the line pass and keep it armed (the rest of the command's CRLF, a client sending CR and LF apart); from the
-    first other byte on, every line of the frame is MASK with its line end kept (type-ahead of the repetition,
-    SECURITY>CORE-152 KANN); the frame ends inside a line - armed for its rest, else no longer armed.
-    Not armed, expired, not bytes: data unchanged """
+    """ data (RX bytes) as the QSO shows them, line ends kept.
+    Armed conn: line ends and NUL before the first byte of the line pass and keep it armed (the rest of the
+    command's CRLF, a client sending CR and LF apart); from the first other byte on, every line of the frame is
+    MASK (type-ahead, SECURITY>CORE-152); the frame ends inside a line - armed for its rest, else no longer armed.
+    Not armed: a line that starts with a registered command shows the command words and MASK; ends the frame
+    inside it, the rest of that line in the next frames is MASK too. Anything else, not bytes: unchanged.
+    keep: change nothing at conn (peek) """
     if not isinstance(data, (bytes, bytearray)) or not data:
         return data
     until = getattr(conn, _ATTR, None)
-    if until is None:
-        return data
-    if not isinstance(until, float) or clock() > until:
+    armed_now = until is not None
+    if armed_now and (not isinstance(until, float) or clock() > until):
         if not keep:
             disarm(conn)
+        armed_now = False
+    line = getattr(conn, _MID, None)         # None: at a line start, 'plain' / 'secret': inside a line
+    if not armed_now and not _COMMANDS and line is None:
         return data
-    start = next((i for i, b in enumerate(data) if b not in _BLANK), None)
-    if start is None:
-        return data                         # only line ends: the password is still to come
-    out = bytearray(data[:start])
-    line = False
-    for b in bytes(data[start:]):
-        if b in _BLANK:
-            out.append(b)
-            line = False
-        elif not line:
-            out += MASK
-            line = True
-    if not line and not keep:
-        disarm(conn)
-    return bytes(out)
+    data = bytes(data)
+    out = bytearray()
+    masked = False
+    for content, ends in _segments(data):
+        if content:
+            if armed_now or line == 'secret':
+                out += MASK
+                masked = True
+                state = 'secret'
+            elif line is None and secret_from(content) is not None:
+                pos = secret_from(content)
+                out += content[:pos] + MASK
+                masked = True
+                state = 'secret'
+            else:
+                out += content
+                state = 'plain'
+            line = None if ends else state
+        out += ends
+        if ends:
+            line = None
+    if not keep:
+        if armed_now and masked and line is None:
+            disarm(conn)
+        _set_line(conn, line if not armed_now else None)
+    return bytes(out) if masked else data
+
+
+def _set_line(conn, line):
+    try:
+        if line is not None or getattr(conn, _MID, None) is not None:
+            setattr(conn, _MID, line)
+    except Exception:           # noqa: BLE001  no attributes: arm() logged that already
+        pass

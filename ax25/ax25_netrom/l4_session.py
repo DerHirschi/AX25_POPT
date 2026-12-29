@@ -500,6 +500,7 @@ class NetRomL4Session:
     def _send_gui_QSO_tx(self, data: bytes):
         if self.ft_obj or self.pipe:
             return
+        data = qso_secret.mask_tx(self, data)   # BBS>CORE-27: a secret line the station sends is '***' in the QSO
         boxmail_tap(self, 'TX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'TX', data)         # PRIO 113: converse mark of the channel button
         self.rx_tx_buf_guiData.buffer_write(('TX', data, _ch_of(self)))
