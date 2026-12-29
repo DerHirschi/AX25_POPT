@@ -374,8 +374,10 @@ class RemoteCopy:
     def prefetch(self, areas=None):
         """ every area (or areas) again from the core, in the loader thread; the login's (areas None) after
         every other one (a cfg_changed, an area shown with factory values, a data area a window waits for) """
-        rank = 1 if areas is None else 0
         for area in (self._prefetch if areas is None else areas):
+            # GUI-281: the ports and stations of the login go at once too - behind the GUI's quiet they came too late
+            # for windows opened at the start (the routing window showed 'No ports configured' from the factory copy)
+            rank = 1 if areas is None and area not in FIRST else 0
             if area not in self._gui_areas:
                 self._queue.put((rank, next(self._n), area, time.monotonic()))
         self._ensure_thread()

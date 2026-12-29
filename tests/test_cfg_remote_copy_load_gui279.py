@@ -226,6 +226,19 @@ class TestPrefetch(_Base):
         self.assertNotIn('call', vars(client))
         self.assertFalse(hasattr(R.RemoteCopy, '_watch_gui'))
 
+    def test_ports_and_stations_never_wait_for_quiet(self):
+        """ GUI-281: the login's FIRST areas go while the GUI thread is busy (windows at the start need them) """
+        client = BusyClient(busy=False)
+        with mock.patch.object(R.RemoteCopy, 'prefetch', lambda self, areas=None: None):
+            mirror, _local = self.mirror(client)
+        remote = mirror._remote
+        with mock.patch.object(R, 'GUI_QUIET_S', 5.0):
+            mirror.get_digi_CFG()                               # the GUI thread busy: the rest waits
+            client.asked.clear()
+            R.RemoteCopy.prefetch(remote, None)
+            self.assertTrue(wait(lambda: {a for a, _m in client.asked} >= set(R.FIRST), 1.0))
+            self.assertEqual({a for a, _m in client.asked}, set(R.FIRST))
+
     def test_the_login_reads_wait_while_a_window_reads_a_change_does_not(self):
         client = BusyClient(busy=False)
         with mock.patch.object(R.RemoteCopy, 'prefetch', lambda self, areas=None: None):
@@ -236,7 +249,7 @@ class TestPrefetch(_Base):
         with mock.patch.object(R, 'GUI_QUIET_S', 0.4):
             R.RemoteCopy.prefetch(remote, None)                 # the login's reads (rank 1)
             time.sleep(0.15)
-            self.assertEqual(client.asked, [])
+            self.assertEqual([a for a in client.asked if a[0] not in R.FIRST], [])     # FIRST at once (GUI-281)
             remote.on_changed('digi_cfg', 99)                   # a change: at once
             self.assertTrue(wait(lambda: ('digi_cfg', False) in client.asked, 0.3))
             self.assertTrue(wait(lambda: len(client.asked) > 5, 3.0))     # quiet now: the login's reads go on

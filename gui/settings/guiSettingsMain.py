@@ -189,12 +189,13 @@ class SettingsMain(tk.Toplevel):
         if ind is not None:
             self._tabControl.select(ind)
 
-    def cfg_reloaded(self, area: str) -> bool:
-        """ GUI-281: the remote GUI showed an area with factory values (the station did not answer), now its value
-        came: the pages are built again from it -> True. With unsaved input: kept (built on factory values, its save
-        is refused with the hint to open the window again) -> False """
+    def cfg_reloaded(self, areas) -> bool:
+        """ GUI-281: the remote GUI showed areas with factory values (the station did not answer), now their values
+        came (all of a GUI round together): the pages are built again, once -> True. With unsaved input: kept
+        (built on factory values, its save is refused with the hint to open the window again) -> False """
         if self.has_changes():
-            logger.info(f"Settings: '{area}' came from the station - the input stays, the window holds factory values")
+            logger.info(f"Settings: {', '.join(areas)} came from the station - the input stays, the window holds "
+                        f"factory values")
             return False
         self._reinit_tabs()
         return True
