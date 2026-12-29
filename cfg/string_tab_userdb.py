@@ -503,7 +503,7 @@ STR_TABLE_USERDB = {
         'Domyślnie wyłączone. Zapis od razu uruchamia lub zatrzymuje zbieranie, bez restartu. Bez bazy danych nic nie jest zbierane.',
         'Desligado por omissão. Gravar inicia ou pára a recolha de imediato, sem reiniciar. Sem base de dados nada é recolhido.',
         'Spento di fabbrica. Il salvataggio avvia o ferma subito la raccolta, senza riavvio. Senza database non si raccoglie nulla.',
-        'По умолчанию выключено. Сохранение сразу запускает или останавливает сбор, без перезапуска. Без базы данных ничего не собирается.',
+        'Изначально выключено. Сохранение сразу запускает или останавливает сбор, без перезапуска. Без БД ничего не собирается.',
         'Типово вимкнено. Збереження одразу запускає або зупиняє збір, без перезапуску. Без бази даних нічого не збирається.',
         'Desactivado de fábrica. Guardar inicia o detiene la recogida al momento, sin reiniciar. Sin base de datos no se recoge nada.',
     ),

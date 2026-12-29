@@ -120,7 +120,9 @@ class TestFit(PageFitTest):
 
     def test_fits_wider_fonts_in_every_theme(self):
         """ KOORDINATION>USERDB-53: the retention tab (8 fields, hint) was 6 px short in the default theme and
-        42 px in clam with the error lines and wider fonts - the hint now sits under the first column only """
+        42 px in clam with the error lines and wider fonts - the hint now sits under the first column only;
+        KOORDINATION>USERDB-134: awdark/awlight were 32 px short (retention) and 20 px (load, DE) - tighter padding,
+        load in two columns, page hint and error lines over the full width """
         from gui.settings.guiNetInventorySettings import NetInventorySettings
         self.assertFitsWiderFonts(NetInventorySettings, prepare=self.prepare, langs=all_langs(), themes=THEMES)
 

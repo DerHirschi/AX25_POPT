@@ -27,7 +27,8 @@ SOURCES = tuple(key for key in SWITCHES if key != 'enabled')
 WATCH_MS = (300, 1500, 5000)    # state shown again after a reload (the core starts the inventory in a thread)
 WRAP = 520
 WRAP_2 = 440             # help text in a tab with two columns
-COLUMN_MAX = 4          # fields in one column; more: two columns (retention, 8 fields)
+COLUMN_MAX = 3          # fields in one column; more: two columns (retention 8, load 4: KOORDINATION>USERDB-134)
+WRAP_WIDE = 1030        # page hint and error lines: full width of the 1064 px room less the padding (14 + 14)
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
 
@@ -44,14 +45,14 @@ class NetInventorySettings(SettingsTab):
                         command=self._update_state).grid(row=0, column=0, sticky='w')
         self._state = ttk.Label(self, anchor='w')
         self._state.grid(row=1, column=0, sticky='w', pady=(2, 4))
-        ttk.Label(self, text=self._get('ni_hint'), wraplength=800, justify='left',
+        ttk.Label(self, text=self._get('ni_hint'), wraplength=WRAP_WIDE, justify='left',
                   foreground=state_color(self, 'off')).grid(row=2, column=0, sticky='w', pady=(0, 6))
         nb = ttk.Notebook(self)
         nb.grid(row=3, column=0, sticky='nsew')
         nb.add(self._build_sources(nb), text=f" {self._get('ni_sources')} ")
         for tab_key, keys in nm.TABS.items():
             nb.add(self._build_numbers(nb, tab_key, keys), text=f' {self._get(tab_key)} ')
-        error_label = ttk.Label(self, wraplength=WRAP, justify='left')
+        error_label = ttk.Label(self, wraplength=WRAP_WIDE, justify='left')
         error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._update_state()
@@ -67,8 +68,9 @@ class NetInventorySettings(SettingsTab):
         return page
 
     def _build_numbers(self, parent, tab_key, keys):
-        """ label, spin box with unit and range, help below; more than COLUMN_MAX fields: two columns """
-        page = ttk.Frame(parent, padding=(10, 8))
+        """ label, spin box with unit and range, help below; more than COLUMN_MAX fields: two columns;
+        tight padding: the awthemes draw taller spin boxes (KOORDINATION>USERDB-134) """
+        page = ttk.Frame(parent, padding=(10, 4))
         columns = 2 if len(keys) > COLUMN_MAX else 1
         per_column = -(-len(keys) // columns)
         wrap = WRAP if columns == 1 else WRAP_2
@@ -81,13 +83,13 @@ class NetInventorySettings(SettingsTab):
                 self._build_number(frame, key, 2 * row, wrap)
         if tab_key == 'ni_tab_keep':
             text = nm.keep_hint(self._lang) + ' ' + self._get('ni_hint_keep')
-            ttk.Label(page, text=text, wraplength=wrap, justify='left').grid(row=1, column=0, sticky='nw', pady=(8, 0))
+            ttk.Label(page, text=text, wraplength=wrap, justify='left').grid(row=1, column=0, sticky='nw', pady=(4, 0))
         return page
 
     def _build_number(self, frame, key, row, wrap):
-        ttk.Label(frame, text=nm.label(key, self._lang) + ':').grid(row=row, column=0, sticky='w', pady=(2, 0))
+        ttk.Label(frame, text=nm.label(key, self._lang) + ':').grid(row=row, column=0, sticky='w', pady=(1, 0))
         cell = ttk.Frame(frame)
-        cell.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(2, 0))
+        cell.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(1, 0))
         low, high = nm.limits(key)
         ttk.Spinbox(cell, textvariable=self._num_vars[key], from_=low, to=high, width=7).pack(side='left')
         unit = nm.unit(key)
