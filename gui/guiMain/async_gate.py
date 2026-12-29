@@ -12,7 +12,8 @@ once (smoke R69: dama.ports, mh.dama_masters, stats.cached in one millisecond) l
 
 Rules:
   * Staggered: at most width(origin) tickets of the gate are open at the client at once (MAX_OPEN_ASYNC less
-    KEEP_FREE for callers that talk to the client directly); the others wait, first in first out.
+    KEEP_FREE for callers that talk to the client directly; not local also at most RESULTS_WAITING_MAX); the others
+    wait, first in first out.
   * Refused at once (the client returned 0): sent again in a later round, at most TRIES_MAX sends with a doubling
     pause (BACKOFF_S .. BACKOFF_MAX_S); then done(False, reason, None) - the window shows a hint or nothing. An
     unregistered query is not sent again. Never synchronous: no done inside ask(), nothing asked the old way.
@@ -55,11 +56,19 @@ TICKET_BASE = 1 << 41       # the gate's own tickets: apart from the client's (a
 
 
 def width(origin: str = '') -> int:
-    """ tickets open at the client at once for this origin (read from the core's bound, not copied) """
+    """ tickets open at the client at once for this origin (read from the core's bound, not copied). Not local
+    (the remote GUI): at most RESULTS_WAITING_MAX as well - the core keeps no more unread results per subscription,
+    a further one is dropped ('result not delivered'). With 4 at once the link probe window lost two of its five
+    reads at the start; under load the sends again ran out and it showed 'No answer' (KOORDINATION>CORE-245, P176
+    menu:linkprobe on ws2). Locally the collector reads at once, the width stays. """
     from core.ui_port import clients
     by_origin = getattr(clients, 'MAX_OPEN_ASYNC', {})
     open_max = by_origin.get(origin, min(by_origin.values()) if by_origin else 8)
-    return max(1, int(open_max) - KEEP_FREE)
+    room = max(1, int(open_max) - KEEP_FREE)
+    if origin == 'local':
+        return room
+    from core.ui_port.events import RESULTS_WAITING_MAX
+    return max(1, min(room, int(RESULTS_WAITING_MAX)))
 
 
 class _Entry:
