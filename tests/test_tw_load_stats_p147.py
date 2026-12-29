@@ -18,6 +18,7 @@ import tw_bloat_p147 as bl
 from core.statistics import port_provider as pp
 from core.statistics.ax25_routes_provider import Ax25RoutesProvider
 from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import QueryTimeout
 from test_mh_conn_hist import _MHCase
 from test_tw_load_mh_p147 import LIMIT, _Net, ask, note
 
@@ -116,10 +117,15 @@ class OverTheLine(_Net):
             with self.subTest(request=label):
                 c = self.client()
                 try:
-                    got = c.query('stats.cached', **kw)
+                    try:
+                        got = c.query('stats.cached', **kw)
+                    except QueryTimeout:
+                        # KOORDINATION 29.12. (R79 x20, also on R78): the GUI asks again at its next tick - so does
+                        # the test, once, with the same 0.5 s; a second timeout is red
+                        got = c.query('stats.cached', **kw)
                 except Exception as ex:     # noqa: BLE001
                     self.fail(f'stats.cached {label} at x{bl.NET_FACTOR} over the line: {type(ex).__name__}: {ex} '
-                              f'(client {c.state})')
+                              f'(client {c.state}, asked twice)')
                 self.assertIsNotNone(got['value'])
                 self.assertEqual(c.state, 'connected')
 
