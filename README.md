@@ -103,10 +103,11 @@ Other useful options: `--start-local` (skip the start choice), `--start-blocked`
 run), `--heartbeat MIN`. All options: `./venv/bin/python PoPT.py --help`.
 
 ### Set up without a screen
-Console tools run instead of PoPT (stop PoPT first):
+Console tools run instead of PoPT (stop PoPT first). `--setup` alone with `--nogui` (Core only:
+`start_popt.sh` adds it) sets up and then **starts** PoPT; together with a tool such as `--add-port` it only
+sets up and runs the tool.
 ``` sh
-./start_popt.sh --setup --call MD1ABC                 # first setup (asks the rest in a terminal)
-./start_popt.sh --add-port AXIP,0.0.0.0,10093         # add a port (without value: asks)
+./start_popt.sh --setup --call MD1ABC --add-port AXIP,0.0.0.0,10093   # first setup + a port (without value: asks)
 ./start_popt.sh --set-password MD1ABC --for prp       # passwords ask without echo
 ./start_popt.sh --export-cfg FILE    /    --import-cfg FILE [--dry-run]
 ./start_popt.sh --get-cfg PATH       /    --set-cfg PATH VALUE
@@ -116,7 +117,7 @@ Details: manual (`doc/AX25_PoPT_en.pdf`), chapter "Operation without GUI".
 ### Headless with the remote GUI
 A Core-only station can be run completely from a remote GUI. On the station (PoPT stopped):
 ``` sh
-./start_popt.sh --setup --call MD1ABC
+./start_popt.sh --setup --call MD1ABC --add-port AXIP,0.0.0.0,10093   # setup only, PoPT does not start
 ./start_popt.sh --set-password MD1ABC --for web --role admin   # account of the remote GUI, at least 12 characters
 sh doc/Scripts/tls/tls_schluessel.sh                            # creates ~/popt_tls/cert.pem + key.pem, prints the fingerprint
 ./start_popt.sh --web gui on --web-host 0.0.0.0 --web-port 10094 \
@@ -126,8 +127,11 @@ sh doc/Scripts/tls/tls_schluessel.sh                            # creates ~/popt
 The log then names the address of the remote GUI listener (default port 10083, off and `127.0.0.1` by default).
 On the other computer: `PoPT.py --remote` (or the menu "Connect to a remote PoPT …"), host, port, tick TLS,
 call `MD1ABC` and the password; compare the fingerprint at the first connect. Ports and everything else can then
-be set up in the remote GUI. TLS in detail: `doc/remote_gui_tls_en.md`. Without TLS the listener also starts
-(warning in the log, secrets stay masked) – only on a path you trust (SSH tunnel, VPN).
+be set up in the remote GUI. TLS in detail: `doc/remote_gui_tls_en.md`. Without TLS the listener starts only on `127.0.0.1` (leave out
+`--web-host` and `--web-tls`); reach it through an SSH tunnel (`ssh -L 10083:127.0.0.1:10083 <station>`, then
+connect to `127.0.0.1`), secrets stay masked. Any other address is refused without certificate and key.
+Service A: run these steps as user `popt` in `/opt/popt/run`
+(`sudo -u popt /opt/popt/app/venv/bin/python /opt/popt/app/PoPT.py ...`).
 
 ## PoPT as a service (Linux)
 The install script (Core only, service A or B) does all of this; the unit files have the manual steps in their
