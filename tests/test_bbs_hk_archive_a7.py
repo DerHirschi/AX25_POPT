@@ -101,6 +101,15 @@ class TestArchive(unittest.TestCase):
             self.assertIsNone(arch.append_night(self.dir, [pn('A1MD1BBS')], DAY, 24))
         self.assertEqual(os.listdir(self.dir), [])
 
+    def test_broken_night_file_writes_nothing(self):       # SECURITY>BBS-129 KANN: no temp file, no open fd
+        os.makedirs(self.dir)
+        with open(arch.archive_path(self.dir, DAY), 'wb') as f:
+            f.write(b'not a zip')
+        with mock.patch.object(arch.tempfile, 'mkstemp') as mkstemp:
+            self.assertIsNone(arch.append_night(self.dir, [pn('A1MD1BBS')], DAY, 24))
+        mkstemp.assert_not_called()
+        self.assertEqual(os.listdir(self.dir), ['bbs_2026-12-29.zip'])
+
     def test_no_data_folder(self):                          # KANN 1: the caller keeps the mails in X
         self.assertIsNone(arch.append_night(os.path.join(self.base, 'gone', 'bbs', 'archive'), [pn('A1MD1BBS')],
                                             DAY, 24))

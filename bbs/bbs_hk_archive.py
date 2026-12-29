@@ -100,11 +100,14 @@ def append_night(folder: str, mails, day: datetime, keep: int):
     if shutil.disk_usage(folder).free < 2 * (old_size + len(data)):
         return None
     member = f'{ARCHIVE_PREFIX}{day:%Y-%m-%d}.txt'
-    fd, tmp = tempfile.mkstemp(prefix=TMP_PREFIX, suffix='.tmp', dir=folder)     # 0600 (mkstemp)
-    try:
-        if old_size:                # a second run this night: the night's text first (one night, small)
+    if old_size:                    # a second run this night: the night's text first (one night, small); read
+        try:                        # before mkstemp, so no open fd is left when it fails (SECURITY>BBS-129 KANN)
             with zipfile.ZipFile(path) as old:
                 data = old.read(member) + data
+        except Exception:           # noqa: BLE001 - a broken night file: nothing written, the mails stay X
+            return None
+    fd, tmp = tempfile.mkstemp(prefix=TMP_PREFIX, suffix='.tmp', dir=folder)     # 0600 (mkstemp)
+    try:
         with os.fdopen(fd, 'wb') as raw, zipfile.ZipFile(raw, 'w', zipfile.ZIP_DEFLATED) as out:
             out.writestr(member, data)
         os.replace(tmp, path)
