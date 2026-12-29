@@ -10,7 +10,7 @@ multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group 
 from ax25.ax25_l2.kiss_const import SMACK_MODES
 from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES     # no fcntl: Windows (AX25-49)
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
-from ax25.ax25_ports.dama_const import DAMA_MASTER_RANGES, DAMA_SLAVE_MODES, DAMA_SLAVE_RANGES
+from ax25.ax25_ports.dama_const import DAMA_MASTER_RANGES, DAMA_SLAVE_MAX_KM_RANGE, DAMA_SLAVE_MODES, DAMA_SLAVE_RANGES
 from ax25.ax25_ports.port_group_const import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
 from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
 from cfg.constant import MAX_PORTS
@@ -581,6 +581,17 @@ ENTRIES = [
               ('Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.',
                'After this time PoPT goes back to a master listed further up. Default 300 s.'),
               's', DAMA_SLAVE_RANGES['dama_back_s']),
+    _port_num('parm_dama_max_km', 'ax25.dama_slave', ('Master höchstens entfernt', 'Master at most away'),
+              ('Ein Master gilt nur bis zu dieser Entfernung (eigener Locator zum Locator des Masters aus der '
+               'Benutzerdatenbank). 0 = keine Grenze (ab Werk).',
+               'A master counts only up to this distance (own locator to the master\'s locator from the user '
+               'database). 0 = no limit (default).'),
+              'km', DAMA_SLAVE_MAX_KM_RANGE),
+    _port_bool('parm_dama_unknown_ok', 'ax25.dama_slave', ('Master ohne Locator', 'Master without locator'),
+               ('An (ab Werk): ein Master ohne bekannte Entfernung gilt. Aus: nur mit Locator und innerhalb der '
+                'Entfernung.',
+                'On (default): a master with an unknown distance counts. Off: only with a locator and within the '
+                'distance.')),
     # == DAMA master (ax25/ax25_ports/dama_master.py, PLAN_PROTOKOLL P11)
     _port_bool('parm_dama_master', 'ax25.dama_master', ('DAMA-Master', 'DAMA master'),
                ('Ab Werk aus. An: PoPT steuert als Master, wann die Stationen auf diesem Kanal senden dürfen. Nur '

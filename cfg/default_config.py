@@ -186,6 +186,8 @@ def getNew_port_cfg():
         parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
         parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
         parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
+        parm_dama_max_km        = 0,        # P181: a master at most this far away (0 = no limit) ...
+        parm_dama_unknown_ok    = True,     # ... and one without locator counts
         # DAMA master (PLAN_PROTOKOLL P11, ax25/ax25_ports/dama_master.py): off by default; when on, PoPT
         # controls the stations on the channel - only with the consent of its users (KOORDINATION-9)
         parm_dama_master        = False,
