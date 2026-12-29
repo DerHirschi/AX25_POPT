@@ -13,7 +13,7 @@ on save.
 """
 import tkinter as tk
 from collections.abc import Mapping
-from tkinter import ttk, messagebox
+from tkinter import font as tkfont, messagebox, ttk
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
@@ -209,6 +209,8 @@ class ConverseSettings(SettingsTab):
         grid = ttk.Frame(parent)
         grid.grid(row=1, column=0, sticky='w', pady=(6, 0))
         self._limit_vars = {}
+        self._lim_grid = grid
+        self._lim_names = {0: [], 4: []}        # column -> name labels (GUI-2-131: wrapped only when too narrow)
         # GUI-2-101 (fit in every theme): 12 limits in one column were up to 38 px too high at 1280x720 in
         # awdark/awlight (taller spin boxes) - two columns of 6, the built-in value under a column head
         # ('Default') instead of 'Default: n' in every row, so two columns stay narrow enough
@@ -222,14 +224,58 @@ class ConverseSettings(SettingsTab):
             row, col = 1 + nr % half, 4 * (nr // half)
             # GUI-2-101: narrow gaps (EN in the settings window was 10 px too wide, clam, +10 %, vps); the names do
             # not wrap - two lines made FR 12-24 px too tall
-            ttk.Label(grid, text=self._get('cv_lim_' + key)).grid(row=row, column=col, sticky='w',
-                                                                  padx=(6 if col else 0, 3), pady=1)
+            name = ttk.Label(grid, text=self._get('cv_lim_' + key), justify='left')
+            name.grid(row=row, column=col, sticky='w', padx=(6 if col else 0, 3), pady=1)
+            self._lim_names[col].append(name)
             var = tk.StringVar(self, str(form['host_limits'][key]))
             ttk.Spinbox(grid, from_=low, to=high, width=8, textvariable=var).grid(row=row, column=col + 1, sticky='w')
             ttk.Label(grid, text=str(model.limit_default(key))).grid(row=row, column=col + 2, sticky='w', padx=(2, 0))
             self._limit_vars[key] = var
         ttk.Button(grid, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
             row=half + 1, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        self._lim_fitting = False
+        parent.bind('<Configure>', lambda _e: self._fit_limits(), add='+')   # only the tab's size (no loop over the grid)
+
+    def _fit_limits(self):
+        """ GUI-2-131 (R79 fit at 1200x660, +10 % fonts): the two columns of GUI-2-101 were 13-58 px too wide at the
+        factory size (NL, DE, RU, ES, UK) - only then the longest names wrap, both columns by their share of the
+        excess; with room enough (1280, 1536) nothing wraps (the height of GUI-2-101 stays). The natural widths
+        come from the font (a wrapped label no longer says its own) """
+        if self._lim_fitting:
+            return
+        self._lim_fitting = True
+        try:
+            self._fit_limits_now()
+        finally:
+            self._lim_fitting = False
+
+    def _fit_limits_now(self):
+        grid = self._lim_grid
+        try:
+            grid.update_idletasks()
+            room = grid.master.winfo_width() - 8
+            if room < 200:
+                return                  # the inner tab not shown yet (width 1)
+            own, now = {}, {}
+            for lst in self._lim_names.values():
+                for name in lst:
+                    font = tkfont.Font(root=name, font=name.cget('font') or ttk.Style(name).lookup('TLabel', 'font')
+                                       or 'TkDefaultFont')
+                    own[name] = font.measure(name.cget('text')) + 2
+                    now[name] = name.winfo_reqwidth()
+            widest = {col: max([own[n] for n in lst] or [0]) for col, lst in self._lim_names.items()}
+            total = grid.winfo_reqwidth() + sum(widest[col] - max([now[n] for n in lst] or [0])
+                                                for col, lst in self._lim_names.items())
+            excess = total - room
+            share = sum(widest.values()) or 1
+            for col, lst in self._lim_names.items():
+                limit = max(120, widest[col] - (-(-excess * widest[col] // share)) - 4) if excess > 0 else 0
+                for name in lst:
+                    wrap = limit if limit and own[name] > limit else 0
+                    if int(float(str(name.cget('wraplength') or 0))) != wrap:
+                        name.configure(wraplength=wrap)
+        except (tk.TclError, ValueError):
+            pass
 
     def reset_limits(self):
         for key, var in self._limit_vars.items():
