@@ -716,19 +716,6 @@ def _bbs_main_widened(old, new, path) -> list:
     return out
 
 
-def _mh_widened(old, new, path) -> list:
-    """ mh_cfg (audit B33): parm_rxq_days lower than stored drops the receive quality of the days beyond it - a
-        widening (step-up and notice from the net, N172/N173). A key left out keeps the stored value; each value
-        as the MH list reads it (rx_quality.keep_days: out of range is the factory 90); a non-dict new: the path """
-    from core.ext_process.rx_quality import keep_days       # lazy: net_admin loads without ext_process
-    old = old if isinstance(old, dict) else {}
-    if not isinstance(new, dict):
-        return [path]
-    if 'parm_rxq_days' in new and keep_days(new['parm_rxq_days']) < keep_days(old.get('parm_rxq_days')):
-        return [f'{path}.parm_rxq_days']
-    return []
-
-
 def _station_info_widened(old, new, path) -> list:
     from cfg.station_info_cfg import widened        # lazy: net_admin loads without the cfg module
     return widened(old, new, path)
@@ -737,7 +724,39 @@ def _station_info_widened(old, new, path) -> list:
 # an area with its own rule what opens it wider (P159, SECURITY>KOORDINATION-716 MUSS 2, CORE>WEB-14): area ->
 # rule (old, new, path) -> the paths it widens. An area of both (bbs_main): its rule walks PROTECT_OFF itself;
 # with the same area for the sub-dicts, the rule runs once on the whole area.
-WIDEN_RULES = {'station_info': _station_info_widened, 'bbs_main': _bbs_main_widened, 'mh_cfg': _mh_widened}
+WIDEN_RULES = {'station_info': _station_info_widened, 'bbs_main': _bbs_main_widened}
+
+
+def _mh_drops(old, new, path) -> list:
+    """ mh_cfg (audit B33): parm_rxq_days lower than stored deletes the receive quality of the days beyond it.
+        Each value as the MH list reads it (rx_quality.keep_days: out of range is the factory 90); a key left out
+        keeps the stored value. -> ['<path>.parm_rxq_days:<old>→<new>'] or []; a non-dict new: [path] """
+    from core.ext_process.rx_quality import keep_days       # lazy: net_admin loads without ext_process
+    old = old if isinstance(old, dict) else {}
+    if not isinstance(new, dict):
+        return [path]
+    if 'parm_rxq_days' in new:
+        before, after = keep_days(old.get('parm_rxq_days')), keep_days(new['parm_rxq_days'])
+        if after < before:
+            return [f'{path}.parm_rxq_days:{before}→{after}']
+    return []
+
+
+# B33 (user decision 30.12.: the remote admin may do all a local one may, plus a warning and an audit line - no
+# new step-up rule): a change that deletes data. area -> rule (old, new, path) -> ['path:old→new']. Only the notice
+# (remote_protection_off) and the audit line with old→new (plain numbers, never a secret); never step_up_need
+DATA_DROP_RULES = {'mh_cfg': _mh_drops}
+
+
+def data_drops(area, old, new, path='') -> list:
+    """ DATA_DROP_RULES of area; fail closed for visibility: a rule that fails gives the path (the notice comes) """
+    rule = DATA_DROP_RULES.get(area)
+    if rule is None:
+        return []
+    try:
+        return [str(d) for d in rule(old, new, path or area)]
+    except Exception:       # noqa: BLE001 - in doubt the notice, never a step-up
+        return [path or area]
 
 
 def _widened(area, old, new, path) -> list:
@@ -2188,6 +2207,12 @@ def plan_notice(entry, args, rec):
             if offs:                                    # PROTECT_OFF: a protection switched off (R72), named too
                 kind = kind or 'remote_protection_off'
                 target = safe_text(','.join(ends + offs), 120)
+            drops = [d for area, old, value in _items3(name, dict(args or {})) for d in data_drops(area, old, value)]
+            if drops:                                   # B33: deletes data - notice and audit (old→new), no step-up
+                kind = kind or 'remote_protection_off'
+                target = safe_text(','.join(ends + offs + drops), 120)
+                return _Plan(kind, f'Remote GUI: {name} ({target}) by {account} from the network: deletes older '
+                                   f'data', drops)
         if not kind and name in CFG_WRITERS and any(
                 area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
                 for area, value in _cfg_items(name, dict(args or {}))):
