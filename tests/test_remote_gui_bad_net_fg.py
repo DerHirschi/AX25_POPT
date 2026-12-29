@@ -427,6 +427,7 @@ class TestWindowTitles(TkCase):
         self.session = RemoteSession(self.client, dict(PROFILE), {'role': 'operator'})
         self.link = RemoteLink(self.root, _Bar(), tr, store=None).attach(self.session)
         self.lost = f" – {tr('rcon_st_lost')}"
+        self.front = f"{PROFILE['call']} · "            # GUI-294: the station in front of every window
 
     def test_open_windows_marked_while_lost(self):
         mh = tk.Toplevel(self.root)
@@ -434,17 +435,18 @@ class TestWindowTitles(TkCase):
         inner = tk.Toplevel(mh)                     # a dialog of a window
         inner.title('Filter')
         self.client.emit(state='lost', why='connection_closed')
-        self.assertEqual((mh.title(), inner.title()), ('MyHeard' + self.lost, 'Filter' + self.lost))
+        self.assertEqual((mh.title(), inner.title()), (self.front + 'MyHeard' + self.lost,
+                                                       self.front + 'Filter' + self.lost))
         self.client.emit(state='connected')
         self.session.logged_in_again({'role': 'operator'})
-        self.assertEqual((mh.title(), inner.title()), ('MyHeard', 'Filter'))
+        self.assertEqual((mh.title(), inner.title()), (self.front + 'MyHeard', self.front + 'Filter'))
 
     def test_window_opened_while_lost_marked_within_a_round(self):
         self.client.emit(state='lost', why='connection_closed')
         late = tk.Toplevel(self.root)
         late.title('User-Datenbank')
         self.link._mark_round()
-        self.assertEqual(late.title(), 'User-Datenbank' + self.lost)
+        self.assertEqual(late.title(), self.front + 'User-Datenbank' + self.lost)
 
     def test_own_title_change_keeps_the_mark_once(self):
         self.client.emit(state='lost', why='connection_closed')
@@ -452,16 +454,24 @@ class TestWindowTitles(TkCase):
         win.title('Routing')
         self.link.mark_windows()
         self.link.mark_windows()
-        self.assertEqual(win.title(), 'Routing' + self.lost)    # not twice
+        self.assertEqual(win.title(), self.front + 'Routing' + self.lost)    # not twice
         win.title('Routing – Netz')                             # the window sets a title of its own
         self.link.mark_windows()
-        self.assertEqual(win.title(), 'Routing – Netz' + self.lost)
+        self.assertEqual(win.title(), self.front + 'Routing – Netz' + self.lost)
 
-    def test_nothing_while_connected(self):
+    def test_only_the_call_while_connected(self):
+        """ GUI-294: connected, a window carries only the call in front (once) """
         win = tk.Toplevel(self.root)
         win.title('MyHeard')
         self.link.mark_windows()
-        self.assertEqual(win.title(), 'MyHeard')
+        self.link.mark_windows()
+        self.assertEqual(win.title(), self.front + 'MyHeard')
+
+    def test_new_window_gets_the_call_within_a_round(self):
+        late = tk.Toplevel(self.root)
+        late.title('MyHeard')
+        self.link._mark_round()
+        self.assertEqual(late.title(), self.front + 'MyHeard')
 
 
 # TB-FG-5 a (the longer red entry not cut) moved with the entry into the icon bar (GUI-286):
