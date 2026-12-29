@@ -1,7 +1,8 @@
 import tkinter as tk
 from tkinter import ttk
-from tkinter.messagebox import askyesno
+from tkinter.messagebox import askyesno, showwarning
 
+from ax25aprs.aprs_beacon_limits import beacon_problems, enforce_new_beacon
 from ax25aprs.aprs_beacon_pos import beacon_position_info, locator_accuracy_km
 from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID, APRS_POS_BEACON_COMMENT_MAX
@@ -81,6 +82,8 @@ class APRSbeaconSettings(ttk.Frame):
         # CFG
         ais_cfg:          dict  = self._root_win.get_aprs_cfg()
         self._beacon_cfg: dict  = ais_cfg.get('aprs_beacons', {})
+        # B3: beacons stored when the window opened are never changed by the limits, new ones are
+        self._stored_keys       = set(self._beacon_cfg)
         self.schedule_config    = _default_schedule()
         self.selected_icon      = ''
         ###################################
@@ -312,6 +315,8 @@ class APRSbeaconSettings(ttk.Frame):
         self._tab_vars[from_call] = dict(tab_vars)
         if ind in self._tab_vars:
             del self._tab_vars[ind]
+        if ind in self._stored_keys:            # B3: a stored beacon under a new call stays a stored one
+            self._stored_keys.add(from_call)
 
         if ind not in self._beacon_cfg:
             self._beacon_cfg[from_call] = _new_beacon_cfg()
@@ -461,6 +466,7 @@ class APRSbeaconSettings(ttk.Frame):
 
     #############################################
     def _get_data_fm_vars(self):
+        notes = []
         for k, tab_vars in dict(self._tab_vars).items():
             if k == 'NOCALL':
                 continue
@@ -493,12 +499,28 @@ class APRSbeaconSettings(ttk.Frame):
             cfg['be_wide']      = wide
             cfg['be_ports']     = selected_ports
             cfg['be_enabled']   = bool(self._tab_vars[k]['be_enabled_var'].get())
+            notes += self._beacon_limits(k, from_call, cfg)
             if k != from_call:
                 self._tab_vars[from_call] = dict(self._tab_vars[k])
                 self._set_tab_name(from_call)
                 del self._tab_vars[k]
             self._set_beacon_cfg(from_call, cfg)
         self._cleanup_cfg()
+        if notes:
+            showwarning(self._getTabStr('aprs_be_lim_title'), '\n\n'.join(notes), parent=self)
+
+    def _beacon_limits(self, k: str, call: str, cfg: dict) -> list:
+        """ B3 (audit N8/10): a new beacon is brought into >= 10 min / <= WIDE2-2, a stored one only warned """
+        if k in self._stored_keys:
+            return [self._getTabStr('aprs_be_lim_old').format(call)] if beacon_problems(cfg) else []
+        done = enforce_new_beacon(cfg)
+        if not done:
+            return []
+        tab_vars = self._tab_vars[k]
+        tab_vars['be_wide_var'].set(str(cfg['be_wide']))
+        tab_vars['be_enabled_var'].set(bool(cfg['be_enabled']))
+        off = any(kind == 'off' for kind, _ in done)
+        return [self._getTabStr('aprs_be_lim_off' if off else 'aprs_be_lim_new').format(call)]
 
     def _set_beacon_cfg(self, cfg_k: str, cfg: dict):
         #if cfg_k == 'NOCALL':

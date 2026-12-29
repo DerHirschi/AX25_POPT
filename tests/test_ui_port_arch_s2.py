@@ -146,6 +146,7 @@ IMPORT_PURE = frozenset((
     'ax25aprs.aprs_checks', 'ax25aprs.aprs_srv_config',     # checks of the APRS dialogs (APRS-56 a)
     'ax25aprs.aprs_port_id',                                # one form of an APRS port id (R69 F1/F2)
     'ax25aprs.aprs_beacon_pos',                             # where the own beacon says it is (R69, Security 432)
+    'ax25aprs.aprs_beacon_limits',                          # beacon limits of the settings window (R82 B3)
     'ax25aprs.aprs_msg_side',                               # side tab model, READ_MARKS in the core (APRS-56 c)
     'core.statistics.types', 'core.statistics.periods',     # result dataclasses, period maths (STATISTIK-75)
     'cfg.constant', 'cfg.bundled',                          # from the legacy list, proven pure (CONFIG-85, R58)
@@ -232,6 +233,7 @@ IMPORT_PURE = frozenset((
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
 IMPORT_PURE_DEPS = frozenset((
     'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
+    'ax25aprs.aprs_route_provider',     # R82 B3: beacon_path/path_hops for aprs_beacon_limits (time, stat types)
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
     'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
