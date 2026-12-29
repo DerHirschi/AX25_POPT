@@ -69,6 +69,7 @@ class TestEditors(unittest.TestCase):
                  _p_net=NS(get=lambda: text.split()[0] if text.split() else '', set=lambda v: None),
                  _p_note=NS(get=lambda: '', set=lambda v: None), _show_protect_edit=lambda: None)
         tab._net_error = tab_rules.RulesTab._net_error.__get__(tab)
+        tab._protect_locked = tab_rules.RulesTab._protect_locked.__get__(tab)
         return tab, status
 
     def test_whitelist_keeps_tokens(self):

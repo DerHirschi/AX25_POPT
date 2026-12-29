@@ -428,7 +428,16 @@ class RulesTab(ttk.Frame):
         self._win.set_status(tr('sec_rule_changed'), 'garbage')
 
     # ---- protection list / whitelist (edit copy)
+    def _protect_locked(self) -> bool:
+        """ TESTWACHE-145: the manual protection list came in another form (masked '***'): hint, no change """
+        if model.net_list(self._edit.get('protect')) is not None:
+            return False
+        self._win.set_status(tr('sec_masked_group').format('protect'), 'login')
+        return True
+
     def _protect_add(self):
+        if self._protect_locked():
+            return
         net = model.net_or_token(self._p_net.get())
         if net is None:
             self._net_error(self._p_net.get())
@@ -442,6 +451,8 @@ class RulesTab(ttk.Frame):
         self._show_protect_edit()
 
     def _protect_remove(self):
+        if self._protect_locked():
+            return
         net = self._protect.selected()
         new = [e for e in self._edit['protect'] if model.norm_net(e['net']) != net]
         if len(new) == len(self._edit['protect']):
@@ -454,19 +465,40 @@ class RulesTab(ttk.Frame):
     def _show_protect_edit(self):
         """ Snapshot shows only applied entries: add the edited manual ones until saved. """
         snap = dict(self._snap)
-        base = {model.norm_net(p['net']) for p in self._base['protect']}
-        auto = [e for e in snap.get('protect', []) if model.norm_net(e['net']) not in base]
-        snap['protect'] = list(self._edit['protect']) + auto
+        base = {model.norm_net(p['net']) for p in model.net_list(self._base.get('protect')) or []}
+        auto = [e for e in model.net_list(snap.get('protect', [])) or [] if model.norm_net(e['net']) not in base]
+        snap['protect'] = list(model.net_list(self._edit.get('protect')) or []) + auto
         self._protect.set_rows(model.protect_rows(snap, self._edit))
 
     def _wl_show(self):
-        ent = self._edit['whitelist'].get(self._wl_service.get(), {'enabled': False, 'nets': []})
-        self._wl_enabled.set(bool(ent.get('enabled')))
-        self._wl_text.delete('1.0', tk.END)
-        self._wl_text.insert('1.0', '\n'.join(n['net'] + (f"  {n['note']}" if n.get('note') else '')
-                                              for n in ent.get('nets', [])))
+        svc = self._wl_service.get()
+        groups = self._edit.get('whitelist')
+        group = model.net_group(groups.get(svc) if isinstance(groups, dict) else '***')
+        self._show_nets(self._wl_text, svc, None if group is None else group[1])
+        self._wl_enabled.set(bool(group and group[0]))
+
+    def _show_nets(self, text, name, nets):
+        """ a net list into its text field; TESTWACHE-145: None (another form, '***' from the core) - empty, read
+            only, the hint in the status line (before: AttributeError in _wl_show) """
+        try:
+            text.configure(state='normal')
+        except (tk.TclError, AttributeError):
+            pass
+        text.delete('1.0', tk.END)
+        if nets is None:
+            self._win.set_status(tr('sec_masked_group').format(name), 'login')
+            try:
+                text.configure(state='disabled')
+            except (tk.TclError, AttributeError):
+                pass
+            return
+        text.insert('1.0', '\n'.join(n['net'] + (f"  {n['note']}" if n.get('note') else '') for n in nets))
 
     def _wl_store(self):
+        groups = self._edit.get('whitelist')
+        svc = self._wl_service.get()
+        if not isinstance(groups, dict) or model.net_group(groups.get(svc)) is None:
+            return True                 # TESTWACHE-145: shown as hidden - Save leaves it as it came
         nets = []
         for line in self._wl_text.get('1.0', tk.END).splitlines():
             parts = line.strip().split(None, 1)
@@ -488,9 +520,9 @@ class RulesTab(ttk.Frame):
 
     def _px_show(self):
         self._px_shown = self._px_service.get()
-        nets = self._edit.setdefault('trusted_proxies', {}).get(self._px_shown, [])
-        self._px_text.delete('1.0', tk.END)
-        self._px_text.insert('1.0', '\n'.join(n['net'] + (f"  {n['note']}" if n.get('note') else '') for n in nets))
+        proxies = self._edit.setdefault('trusted_proxies', {})
+        self._show_nets(self._px_text, self._px_shown,
+                        model.net_list(proxies.get(self._px_shown, [])) if isinstance(proxies, dict) else None)
 
     def _px_switch(self):
         new = self._px_service.get()
@@ -501,6 +533,9 @@ class RulesTab(ttk.Frame):
 
     def _px_store(self) -> bool:
         """ Text -> edit copy. Networks wider than a proxy can be are refused (review R18 S2). """
+        proxies = self._edit.get('trusted_proxies', {})
+        if not isinstance(proxies, dict) or model.net_list(proxies.get(self._px_shown, [])) is None:
+            return True                 # TESTWACHE-145: shown as hidden - Save leaves it as it came
         nets, wide = [], []
         for line in self._px_text.get('1.0', tk.END).splitlines():
             parts = line.strip().split(None, 1)

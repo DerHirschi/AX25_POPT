@@ -143,6 +143,8 @@ _DE_EN = {
                         'Addresses hidden (***#…): without TLS the core shows addresses remotely only as tokens. Plain '
                         'text with TLS or loopback, or with the switch “Secrets without TLS” at the core. Leave tokens '
                         'unchanged, type new entries as an address.'),
+    'sec_masked_group': ('{}: vom Kern verdeckt (***) - hier nicht bearbeitbar, Speichern lässt die Liste unverändert',
+                         '{}: hidden by the core (***) - not editable here, Save leaves the list unchanged'),
     'sec_err_masked': ('{}: verdeckter Wert - unverändert lassen oder durch eine ganze Adresse ersetzen',
                        '{}: hidden value - leave it unchanged or replace it with a whole address'),
     'sec_incoming_failed': ('Eingangsmodus nicht gesetzt: {}', 'Incoming mode not set: {}'),
@@ -1051,6 +1053,17 @@ _OTHER = {
         'Direcciones ocultas (***#…): sin TLS el núcleo muestra las direcciones en remoto solo como tokens. En claro '
         'con TLS o loopback, o con el interruptor «Secretos sin TLS» en el núcleo. Deje los tokens sin cambios, '
         'escriba las entradas nuevas como dirección.',
+    ),
+    'sec_masked_group': (
+        '{}: door de kern verborgen (***) - hier niet te bewerken, Opslaan laat de lijst ongewijzigd',
+        '{} : masqué par le noyau (***) - non modifiable ici, Enregistrer laisse la liste inchangée',
+        '{}: skryto jádrem (***) - zde nelze upravit, Uložit ponechá seznam beze změny',
+        '{}: ukryte przez rdzeń (***) - nie do edycji tutaj, Zapisz zostawia listę bez zmian',
+        '{}: oculto pelo núcleo (***) - não editável aqui, Salvar deixa a lista inalterada',
+        '{}: nascosto dal nucleo (***) - non modificabile qui, Salva lascia l’elenco invariato',
+        '{}: скрыто ядром (***) - здесь не редактируется, Сохранить оставляет список без изменений',
+        '{}: приховано ядром (***) - тут не редагується, Зберегти лишає список без змін',
+        '{}: oculto por el núcleo (***) - no editable aquí, Guardar deja la lista sin cambios',
     ),
     'sec_err_masked': (
         '{}: verborgen waarde - ongewijzigd laten of door een volledig adres vervangen',

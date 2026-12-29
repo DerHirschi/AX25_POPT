@@ -785,9 +785,9 @@ def _rule_row(ent: dict, name: str, s):
 
 def protect_rows(snap: dict, cfg: dict, s=tr) -> list:
     """ Effective protection list: manual entries (removable) and automatic ones (info). """
-    manual = {norm_net(e['net']) for e in (cfg or {}).get('protect', [])}
+    manual = {norm_net(e['net']) for e in net_list((cfg or {}).get('protect', [])) or []}
     rows = []
-    for ent in (snap or {}).get('protect', []):
+    for ent in net_list((snap or {}).get('protect', [])) or []:      # TESTWACHE-145: a masked list shows nothing
         net = ent.get('net', '')
         is_manual = norm_net(net) in manual
         note = ent.get('note', '')
@@ -818,6 +818,30 @@ def has_masked(value, depth: int = 0) -> bool:
     if isinstance(value, (list, tuple)):
         return any(has_masked(v, depth + 1) for v in value)
     return False
+
+
+def net_list(value):
+    """ TESTWACHE-145 (R80): a net list of the config as the window can show it - [{'net', 'note'}, ...] - or None
+        for any other form (a whole list masked as '***' by the core, a broken entry): shown as hidden, never
+        raising, and never written back """
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = []
+    for ent in value:
+        if not isinstance(ent, dict) or not isinstance(ent.get('net'), str):
+            return None
+        out.append({'net': ent['net'], 'note': str(ent.get('note') or '')})
+    return out
+
+
+def net_group(value):
+    """ TESTWACHE-145: one whitelist group {'enabled', 'nets'} as (enabled, nets), None for another form """
+    if value is None:
+        return False, []
+    if not isinstance(value, dict):
+        return None
+    nets = net_list(value.get('nets', []))
+    return None if nets is None else (bool(value.get('enabled')), nets)
 
 
 def net_or_token(text):
