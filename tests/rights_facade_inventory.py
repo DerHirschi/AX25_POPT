@@ -414,7 +414,7 @@ INVENTORY = {
     'routeaudit.report_send': 'C:admin:admin',
     'routeaudit.unhide': 'C:admin:admin',
     'routing.audit_set': 'C:admin:admin',
-    'routing.axip_unlock': 'C:admin:admin',
+    'routing.axip_unlock': 'C:admin:admin+step_up',
     'routing.check_block': 'C:admin:rule',
     'routing.check_set': 'C:admin:rule',
     'routing.circuit_disc': 'C:admin:admin',

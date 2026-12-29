@@ -144,6 +144,9 @@ STEP_UP = frozenset({
     'ft.private_release',               # a quarantined upload downloadable for the target
     'udbsync.apply',                    # partner data into the User-DB: the sysop's decision
     'udbsync.partner_set',              # a new or enabled trusted sync partner
+    # KOORDINATION>CORE-232 (the user's decision 29.12., Security's proposal): releasing an AXIP address lock by
+    # hand lets a peer that held it, or a new one, take the AXIP address - each call, as the other 22
+    'routing.axip_unlock',
 }) | REMOTE_SYSTEM
 
 
@@ -631,8 +634,7 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
     'stat.texts_save': 'station text files (names whitelisted, sizes limited)',
 }
 KNOWN_GAPS = {      # a setter that can open wider without a step-up - empty before the candidate (ratchet)
-    'routing.axip_unlock': 'an AXIP address lock released by hand (Security 29.12.: STEP_UP switch)',
-}
+}                   # R81: routing.axip_unlock -> STEP_UP (KOORDINATION>CORE-232), none left
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
                 'ft_cfg': frozenset({'share_enabled', 'share_upload_enabled', 'share_private_enabled',
