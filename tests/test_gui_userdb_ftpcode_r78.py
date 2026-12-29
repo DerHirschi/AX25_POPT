@@ -159,16 +159,51 @@ class FtpCodeRowTest(unittest.TestCase):
         row.delete()
         self.assertEqual(self.sent, [('userdb.ftp_code_delete', {'call': 'MD2XXX'})])
 
-    def test_remote_gui_only_says_so(self):
+    def test_remote_gui_same_row_make_with_reveal(self):
+        """ KOORDINATION>USERDB-121: the remote row has the buttons; make goes with reveal, delete as locally """
         self.is_remote = True
+        revealed = []
+
+        def reveal(_owner, name, done, **args):
+            revealed.append((name, args))
+            done(True, '', {'call': args['call'], 'secret': SECRET})
+            return 1
+        self.patch(self.ua, 'core_call_reveal', reveal)
+        row = self.row()
+        self.assertIsNotNone(row.make_btn)
+        row.load('MD2xxx')
+        self.assertEqual(self.asked[-1][0], 'userdb.ftp_code_state', 'the state is asked remotely too')
+        row.make()
+        self.assertEqual(revealed, [('userdb.ftp_code_make', {'call': 'MD2XXX'})])
+        self.assertEqual(self.sent, [], 'never without reveal from the net')
+        self.assertIsNotNone(row.dialog, 'shown once')
+        row._close_dialog()
+        row.delete()
+        self.assertEqual(self.sent, [('userdb.ftp_code_delete', {'call': 'MD2XXX'})])
+
+    def test_remote_make_refused_shows_the_gates_text_and_step_up_retries(self):
+        self.is_remote = True
+        calls = []
+        answers = ['CommandRefused: userdb.ftp_code_make: secrets are shown only over TLS', 'StepUpRequired: x']
+
+        def reveal(_owner, name, done, **args):
+            calls.append(name)
+            done(False, answers.pop(0) if answers else 'x', None)
+            return 1
+        self.patch(self.ua, 'core_call_reveal', reveal)
+        retried = []
+        self.patch(self.ua, 'ask_step_up', lambda owner, retry, cancel: retried.append(retry) or True)
         row = self.row()
         row.load('MD2xxx')
         row.make()
-        row.delete()
-        self.assertIsNone(row.make_btn)
-        self.assertEqual((self.asked, self.sent), ([], []))
-        self.assertEqual(row.state_var.get(), row._get('ftp_code_local_only_short'))
-        self.assertIn(row._get('ftp_code_local_only_short'), row.frame.cget('text'))
+        self.assertIn('TLS', repr(self.errors[-1]), "the gate's text is shown")
+        self.assertIsNone(row.dialog)
+        row.make()
+        self.assertEqual(len(retried), 1, 'step-up: the dialog')
+        self.assertTrue(row._busy, 'waits for the step-up: no second make meanwhile')
+        retried[0]()
+        self.assertEqual(len(calls), 3, 'after the step-up the same request again')
+        self.assertFalse(row._busy)
 
 
 class OtpauthLine(unittest.TestCase):

@@ -36,7 +36,6 @@ ALLOWED = {
                                  'empty, incoming mode shown wrong (allow off)',
     # local-only parts: the remote window shows a hint instead - Security to read (MASKED or a finding)
     ('menu:security', 'diff'): 'security overview local only ("Data not readable"), Security reading pending',
-    ('menu:user_db', 'diff'): 'PRP FTP code local only (make/remove), Security reading pending',
     ('window:remote_gpio', 'diff'): 'remote GPIO only at the core computer, Security reading pending',
     ('window:dualPort_monitor', 'empty'): 'dual port monitor without a dual port in the seed',
     # pages that exist only with their hardware: the local page is empty too

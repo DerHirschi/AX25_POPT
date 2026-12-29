@@ -7,9 +7,10 @@ doc/protokolle/ftp_ipoax25.md section 3.2 and 8: "User DB entry (local GUI only)
                                              an authenticator app); closing it forgets it
     delete  userdb.ftp_code_delete(call)
 
-The three are role admin and local only (RECHTE>FILETRANSFER-2: the secret never goes over the network): in the
-remote GUI the row only says so and has no buttons. The secret is never logged, never kept in this object and
-never put into a Tk variable of the tab. Tk thread only.
+The three are role admin. In the remote GUI (KOORDINATION>USERDB-121, SECURITY>USERDB-60) the row is the same: make
+asks with reveal (the core's gate: TLS / loopback / secrets_plain, step-up; refused before a code is made, the
+gate's text shown), delete and make ask for the step-up password when the core wants it. The secret is never
+logged, never kept in this object and never put into a Tk variable of the tab. Tk thread only.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -51,10 +52,6 @@ class FtpCodeRow:
         self.state_var = tk.StringVar(frame)
         # the state in the frame's title ('FTP-Code: eingerichtet'): a label row made the tab too high (ws2)
         self.state_var.trace_add('write', lambda *_a: self._title())
-        self.make_btn = self.delete_btn = None
-        if self.remote:
-            self.state_var.set(self._get('ftp_code_local_only_short'))
-            return
         self.make_btn = ttk.Button(frame, text=self._get('ftp_code_make'), command=self.make)
         self.make_btn.pack(fill='x', padx=4, pady=(2, 2))
         self.delete_btn = ttk.Button(frame, text=self._get('ftp_code_delete'), command=self.delete)
@@ -79,8 +76,6 @@ class FtpCodeRow:
         if call != self._call:
             self._close_dialog()        # the secret of another entry is never left open
         self._call = call
-        if self.remote:
-            return
         self._ask += 1
         gen = self._ask
         if not self._call:
@@ -105,11 +100,14 @@ class FtpCodeRow:
     # ------------------------------------------------------------------ make / delete
     def make(self):
         call = self._call
-        if not call or self._busy or self.remote:
+        if not call or self._busy:
             return
         if not messagebox.askyesno(self._get('ftp_code_label'), self._get('ftp_code_make_ask').format(call),
                                    parent=self._gui):
             return
+        self._send_make(call)
+
+    def _send_make(self, call):
         self._busy = True
 
         def done(ok, error='', result=None):
@@ -122,13 +120,21 @@ class FtpCodeRow:
                 return
             self._show_once(call, str(secret))
             self._reload(call)
-        if not ui_access.core_call_result(self._gui, 'userdb.ftp_code_make', done, call=call):
+        if self.remote:                 # the secret only through the reveal gate; step-up: the dialog, then again
+            def retry():
+                self._busy = False
+                self._send_make(call)
+            sent = ui_access.core_call_reveal(self._gui, 'userdb.ftp_code_make',
+                                              ui_access.guard_step_up(self._gui, done, retry), call=call)
+        else:
+            sent = ui_access.core_call_result(self._gui, 'userdb.ftp_code_make', done, call=call)
+        if not sent:
             self._busy = False
             self._say_error('not sent')
 
     def delete(self):
         call = self._call
-        if not call or self._busy or self.remote:
+        if not call or self._busy:
             return
         if not messagebox.askyesno(self._get('ftp_code_label'), self._get('ftp_code_delete_ask').format(call),
                                    parent=self._gui):
