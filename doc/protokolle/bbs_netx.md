@@ -87,6 +87,7 @@ crc=0B1C7E2A
 | `gen` | time of building, `YYYY-MM-DDTHH:MMZ` |
 | `part` | `<i>/<n>`, missing for one part; at most 8 parts per run |
 | `trunc` | `1` when rows were left out because of the limits (5.1) – a reader shows "shortened" |
+| `delta` | only `routes`/`links`: the `seq` of the whole run this change update builds on (3.2.1); then the block may carry gone rows `rx.<i>=<target>` / `lx.<i>=<call>` (never without `delta`, never in another kind: `damaged`) |
 | `lines` | number of lines from `fmt` up to the line before `lines` (as POPT-STATUS) |
 | `sig` | optional HMAC (6.2), right after `lines`; over `fmt` … `lines` |
 | `crc` | last line: CRC-32 over the normalized lines from `fmt` to the line before `crc` (so `sig`, when there, is inside the CRC). Order at the end of a block: `lines`, [`sig`], `crc` (TESTWACHE B1) |
@@ -248,6 +249,18 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
   the coordination says so (open).
 - **States (4):** the sender side gets `change_wait` (quiet time or daily cap running). Monitoring shows the last
   change update per partner.
+- **Building blocks (R82, KOORDINATION>BBS-252)**, pure and tested, without night job, sending or GUI:
+  - `bbs/bbs_netx.py` knows `delta=` and the gone rows (`build`/`parse`, `block['gone']`);
+  - `bbs/bbs_netx_change.py` has these parts:
+    - `routes_rows`: from the `fwdPaths` rows. The via must be a configured forward partner. One row per target
+      takes the way with the most `n30`. A BBS whose best way has `n30` < 2 goes under its region `destR1–6`.
+    - `links_rows`: from candidate links, filtered by rule I (the caller passes `infra.infra_kind`). There is one
+      row per call (F before N before D), `I` only with `netx_tell_ip_links`.
+    - `snapshot`/`diff`/`plan` decide between delta and whole.
+    - `ChangeThrottle` holds the quiet time 10–240 min, 1 a UTC day and the interval run within 24 h. A change
+      that went back counts for nothing, and the state is plain data.
+  - Sending (with clock, spread and the partner switches) and the reader with the store "reported by" follow in
+    R83 (DEV-BBS).
 - **Tests:**
   - every change trigger red/green, each drift field never triggering;
   - quiet time, daily cap, change went back, interval run in 24 h;
