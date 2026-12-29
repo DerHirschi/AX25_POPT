@@ -28,10 +28,14 @@ def manager():
     """ the manager without its window: open_window over a stand-in (only what the refusal path touches) """
     cls = next(v for v in vars(tm).values() if isinstance(v, type) and hasattr(v, 'open_window')
                and hasattr(v, '_say_needs_admin'))
-    obj = cls.__new__(cls)
+    class Bare(cls):
+        def __getattr__(self, name):        # the window attributes of the table: no window open
+            if name.startswith('__'):
+                raise AttributeError(name)
+            return None
+
+    obj = Bare.__new__(Bare)
     obj._gui_root = SimpleNamespace(main_win=None)
-    for attr in ('MSG_Center_win', 'BBS_fwd_q_list'):
-        setattr(obj, attr, None)
     obj.module_hidden = lambda _k: False
     return obj
 

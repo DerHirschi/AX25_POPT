@@ -25,7 +25,9 @@ def _fwd_q_dialog(method: str):
         the driver closes only the dialog; the next open lifts it) """
     def open_it(gui):
         _tm(gui).open_window('pms_fwq_q')
-        return getattr(_tm(gui).BBS_fwd_q_list, method)()
+        win = _tm(gui).BBS_fwd_q_list
+        # GUI-297: the window this login may not open (viewer/operator remote) is not there - no dialog either
+        return getattr(win, method)() if win is not None else None
     return open_it
 
 
