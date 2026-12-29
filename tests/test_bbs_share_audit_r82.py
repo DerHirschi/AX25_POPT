@@ -184,13 +184,72 @@ class Ways(unittest.TestCase):
         tp._audit_bbs_sharing(None, tp._bbs_now(cfg))                   # no config before: no line, no error
         self.assertEqual(len(lines(self.sec)), 1)
 
-    def test_cfg_import_calls_it(self):
-        """ the import itself compares bbs_main before and after (a file that turns netx on) """
-        import inspect
+
+class Offline(unittest.TestCase):
+    """ SECURITY>BBS-137 SOLL 1: without a running BBS (apply_offline) the same lines - per caller """
+    def setUp(self):
+        self.sec = mock.Mock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_apply_offline_writes_the_line(self):
+        from bbs import bbs_cfg_check
+        from test_bbs_apply_cfg import FakeCfg
+        fake = FakeCfg(base_cfg())
+        new = fake.get_BBS_cfg()
+        new['fwd_bbs_cfg']['MD2BBS']['netx'] = True
+        self.assertTrue(bbs_cfg_check.apply_offline(new, fake)[0])
+        self.assertEqual([(k['key'], k['new'], k['way']) for k in lines(self.sec)], [('netx', 'on', 'bbs.cfg_apply')])
+        bad = fake.get_BBS_cfg()
+        bad.update(wp_server=True, user='')
+        self.assertFalse(bbs_cfg_check.apply_offline(bad, fake)[0])          # refused: nothing written, no line
+        self.assertEqual(len(lines(self.sec)), 1)
+
+    def test_bbs_cfg_apply_without_bbs(self):
+        from bbs_settings_link import DirectLink
+        from test_bbs_apply_cfg import FakeCfg
+        import bbs.bbs_ui_port_settings  # noqa: F401  (registers bbs.cfg_apply)
+        fake = FakeCfg(base_cfg())
+        new = fake.get_BBS_cfg()
+        new['netx_tell_ip_links'] = True
+        with mock.patch('cfg.popt_config.POPT_CFG', fake):
+            answer = DirectLink(None).request('bbs.cfg_apply', cfg=new).poll()
+        self.assertEqual(answer[1]['note'], 'bbs_apply_offline', answer)
+        self.assertEqual([(k['key'], k['way']) for k in lines(self.sec)], [('netx_tell_ip_links', 'bbs.cfg_apply')])
+
+    def test_wizards_name_their_way(self):
+        import test_wizard_bbs as wb
+        import test_wizard_fwd as wf
+        for mod, state in ((wb, {'kind': 'fwd', 'regio': '#HH.DEU.EU'}), (wf, wf.PARTNER)):
+            with self.subTest(wizard=mod.__name__), mock.patch.object(sa, 'audit', wraps=sa.audit) as audit:
+                run = mod._walk(dict(state))
+                run.ctx = {'cfg': mod._FakeCfg(), 'bbs': None, 'backup': None}
+                run.finish()
+                self.assertEqual([c.args[2] for c in audit.call_args_list], ['wizard'])
+
+    def test_import_that_fails_after_bbs_main_still_audits(self):
+        """ SOLL 2: bbs_main written, a later section fails -> the line is there """
+        from collections import OrderedDict
+        from cfg import cfg_transfer as T
         from core.ui_port import cfg_transfer_port as tp
-        src = inspect.getsource(tp._cfg_import)
-        self.assertLess(src.index('bbs_before = _bbs_now(cfg)'), src.index('T.apply_import('))
-        self.assertIn('_audit_bbs_sharing(bbs_before, _bbs_now(cfg))', src)
+        from core.ui_port.jobs import JobFailed
+        cfg = SimpleNamespace(data=base_cfg())
+        cfg.get_BBS_cfg = lambda: copy.deepcopy(cfg.data)
+
+        def apply_import(*_a, **_k):
+            cfg.data['wp_server'] = True                                    # bbs written ...
+            raise T.TransferError('a later section')                        # ... then the import fails
+        doc = {'sections': OrderedDict(bbs={'bbs_main': {}})}
+        with mock.patch.object(tp, '_path', lambda _p, path: path), \
+                mock.patch.object(T, 'load_export', return_value=doc), \
+                mock.patch.object(tp, '_ui_sections', return_value=set()), \
+                mock.patch.object(tp, '_cfg', return_value=cfg), \
+                mock.patch.object(tp, '_fetch_running', lambda *_a: None), \
+                mock.patch.object(T, 'apply_import', apply_import):
+            with self.assertRaises(JobFailed):
+                tp._cfg_import(None, 'export.popt', None, None, False)
+        self.assertEqual([(k['key'], k['new'], k['way']) for k in lines(self.sec)], [('wp_server', 'on', 'cfg.import')])
 
 
 class NoStepUp(unittest.TestCase):
@@ -205,6 +264,8 @@ class NoStepUp(unittest.TestCase):
                 self.assertFalse(net_admin.step_up_need(COMMANDS['bbs.netx_set'], args, rec))
         self.assertNotIn('bbs.netx_set', net_admin.STEP_UP_IF)
         self.assertFalse(hasattr(net_admin, 'OPEN_ON'))
+        with open(net_admin.__file__, encoding='utf-8') as f:          # KANN 1: the head names the user decision
+            self.assertIn('or a\n    # user decision: warning and audit instead of a step-up', f.read())
 
 
 if __name__ == '__main__':

@@ -323,10 +323,10 @@ def apply(state: dict, ctx=None) -> list:
     new = new_bbs_cfg(cfg.get_BBS_cfg(), state)
     bbs = ctx.get('bbs')
     if bbs is not None:
-        ok, errors, pending = bbs.apply_cfg(new)
+        ok, errors, pending = bbs.apply_cfg(new, way='wizard')          # the audit of the sharing switches
     else:
         from bbs.bbs_cfg_check import apply_offline
-        ok, errors, pending = apply_offline(new, cfg)
+        ok, errors, pending = apply_offline(new, cfg, way='wizard')
     if not ok:
         return results + [ApplyResult(False, 'wz_res_bb_fail', (error_text(errors, ctx.get('lang', 0)),))]
     results.append(ApplyResult(True, 'wz_res_bb_saved', (address(state),)))

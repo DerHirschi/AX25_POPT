@@ -479,14 +479,18 @@ def prepare(cfg: dict, popt_cfg) -> tuple:
     return not errors, errors, warnings, new
 
 
-def apply_offline(cfg: dict, popt_cfg=None) -> tuple:
+def apply_offline(cfg: dict, popt_cfg=None, way: str = 'bbs.cfg_apply') -> tuple:
     """ No running BBS (DB init failed): check and save only, takes effect after a restart.
-        -> (ok, errors, pending=False) like BBS.apply_cfg """
+        -> (ok, errors, pending=False) like BBS.apply_cfg; the sharing switches audited as there (SECURITY>BBS-137
+        SOLL 1, bbs_share_audit) """
     if popt_cfg is None:
         from cfg.popt_config import POPT_CFG as popt_cfg
     ok, errors, _warnings, new = prepare(cfg, popt_cfg)
     if not ok:
         return False, errors, False
+    before = popt_cfg.get_BBS_cfg()
     popt_cfg.set_BBS_cfg(new)
     popt_cfg.request_save()
+    from bbs import bbs_share_audit         # lazy: bbs_cfg_check stays pure (IMPORT_PURE)
+    bbs_share_audit.audit(before, new, way)
     return True, [], False

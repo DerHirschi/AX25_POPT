@@ -290,11 +290,13 @@ def _cfg_import(core, path, sections, modes, dry_run, block_list_remove=False):
             return {'dry_run': True, 'file': _file_info(doc), 'preview': _rows(preview), 'ui_sections': ui}
         reloaded = []
         bbs_before = _bbs_now(cfg)          # the sharing switches: one audit line each (KOORDINATION>BBS-266)
-        # TODO(S3, SECURITY-264 S2): who from the client/account ('UI <account>') before the network release
-        result = T.apply_import(cfg, doc, modes=modes, sections=use, who='UI',
-                                on_written=lambda name: _reload_running(core, name, reloaded),
-                                block_list_remove=block_list_remove)
-        _audit_bbs_sharing(bbs_before, _bbs_now(cfg))
+        try:
+            # TODO(S3, SECURITY-264 S2): who from the client/account ('UI <account>') before the network release
+            result = T.apply_import(cfg, doc, modes=modes, sections=use, who='UI',
+                                    on_written=lambda name: _reload_running(core, name, reloaded),
+                                    block_list_remove=block_list_remove)
+        finally:                            # SECURITY>BBS-137 SOLL 2: also when a later section fails
+            _audit_bbs_sharing(bbs_before, _bbs_now(cfg))
     except T.TransferError as ex:
         raise JobFailed(f'cfg_import_invalid: {ex}') from None
     except OSError as ex:

@@ -635,7 +635,8 @@ NOT_A_SETTER = {    # writes no config area: running state, a reload of the stor
     'udbsync.partner_remove': 'removes a sync partner (closes)',
     'web.apply': 'restarts the web areas with the stored config - it came through cfg.set and the web rules',
 }
-SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station wider (its own checks named)
+SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station wider (its own checks named) - or a
+    # user decision: warning and audit instead of a step-up (named; SECURITY>BBS-137 KANN 1)
     # B39 (SECURITY>BBS-131): the fixed route of the message center
     'bbs.man_route_set': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
                          'bbs_cfg_check)',
