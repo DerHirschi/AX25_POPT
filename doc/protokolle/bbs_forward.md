@@ -558,6 +558,66 @@ transaction (`bbs_fwd_q_move`, reserved) hands the row over, else it goes back u
 
 The BBS log gets one INFO line `Reroute (sysop): <bid> moved from <old> to <new>`.
 
+#### 3.8.1 One automatic reroute after a refusal (PRIO 154 T3, R80, sketch P153/P154 3.4, SPEC FIRST)
+
+Status: spec for the Security reading and the tests of DEV-Testwache; no code yet. No protocol change: PoPT acts
+only on its own forward queue.
+
+**Trigger** - all of these:
+
+- The answer is a refusal `R`: in the FS line (FBB, B1 too) or the answer code `R` of the W0RLI/MBL forward
+  (today's `FWD_REJ` / `FWD_RESP_REJ`). `-` (have it), `=` (later), `H` (held), `E` (error) and a missing answer are no
+  refusal and never trigger it.
+- It comes in the forward session of a **configured** partner (`fwd_bbs_cfg`), the partner is the session's call
+  (`_dest_bbs_call`), never a call from a mail text. Texts of foreign boxes are T6 (3.8.2), not this trigger.
+- The mail is a **PN** (type `P`). Bulletins (`B`) and NTS (`T`) never: a refused bulletin is not sent elsewhere.
+- The mail has not had its automatic reroute yet (**at most one per BID**, for the life of the mail; it survives a
+  restart, see "Memory").
+
+**New way:**
+
+1. The real PN lookup (`_get_fwd_bbs_pn`, the same rules and order as the forward, 3.16 / 3.26) on the stored mail,
+   **without**: the refusing partner, every partner on the mail's R: path (`on_path`, as today), every partner that
+   already has a queue row of this BID (any flag), and every partner that refused this BID before.
+2. The first hit is the new partner. No hit: no reroute.
+3. The refused row keeps flag `R` as today (history: who refused). The BID gets one new queue row for the new
+   partner with flag `F` (waiting), its `try` counter 0. One DB transaction: the memory mark and the new row, or
+   neither.
+4. A reroute never changes a config, a rule or the path table (`fwdPaths`), and never learns a way.
+
+**Undeliverable:** no hit, or the mail had its reroute already (a second refusal, also by the new partner): no new
+row, the mail stays refused as today.
+
+**Memory** (`pms_fwd_reroute`, one row per BID): `BID` (key), `from_partner`, `to_partner` ('' when there was no
+way), `reason` (`fs_r`; T6 adds `bcm_unknown`), `time` (UTC). A row exists = the BID had its one try. Rows older than
+the mail retention go with the mail (or after 90 days at the latest). A config import never writes it.
+
+**Report** (each refusal of a PN that met the trigger):
+
+- Audit (security engine, service `bbs`, action `bbs_fwd_refused`): `call` = the refusing partner, `bid`, `reason`
+  (`fs_r`), `rerouted` (`yes`/`no`), `to` (the new partner or ''). No subject, no address, no text.
+- BBS log, one INFO line: `Refused by <partner>: <bid> rerouted over <new>` or
+  `Refused by <partner>: <bid> no other way (undeliverable)` / `... already rerouted once (undeliverable)`.
+- Sysop PN: today's "rejected" PN (`bbs_spn_rejected`) gets one more line: `rerouted over <new>` or `no other way`.
+  Throttled as the other forward notes: at most one PN per partner and hour; refusals in between are counted and
+  named in the next PN ("and n more").
+- Facade (read, for DEV-GUI): the queue rows of the BID carry `refused_by` (the refusing partner) on the `R` row
+  and `rerouted_from` on the new row; `route_why` gets `auto_reroute` = `{from, to, time}` or None. The message
+  center shows "refused by X, rerouted over Y" / "refused by X, no other way". GUI work: DEV-GUI.
+- Route quality (3.5 of the sketch, T5): not in T3.
+
+**Switch:** `fwd_auto_reroute` in the BBS config (user decision N-154-5 with 3.23 / sketch 4.4): **on** for a new
+installation, **off** for a taken-over config (a config without the key, after an update or a config import); the
+sysop switches it on. Off: refusals as before R80.
+
+**Not:** no reroute of a held mail (`H`), of a local delivery, of a mail of the passive forward, of a sysop PN of
+PoPT itself (`*** ... ***`, no loop of notes); never two reroutes; never a reroute to a partner that is not
+configured or whose PN forward is off.
+
+Tests (DEV-Testwache, from this text): R -> one new row over the next candidate; second R -> no third row; no
+candidate -> undeliverable; bulletin/NTS/H/E/-/= never; refusing partner and R: path partners never candidates;
+restart keeps the mark; one transaction (DB error: neither); audit/log/PN texts; throttle of the PN; switch off.
+
 ### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
 
 `bbs/bbs_attach.py`, message center facade `BbsCenterWrite.send_7plus`. No protocol change: every part is an
