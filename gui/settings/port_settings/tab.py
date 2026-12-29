@@ -80,6 +80,9 @@ def _platform() -> str:
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
 EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 elsewhere)
+DW_HINT_WRAP = 520          # px: the Dire Wolf pin hint (one line) has at least this; a wider group gives more
+DW_HINT_MARGIN = 40         # px of the AX.25 group's width the hint leaves free (padding, border)
+AX25_ROW_PADY = 1           # px above / below each row of the AX.25 group (GUI-2-152 A1: 2 made it 10 px too high)
 TN_WRAP = 360             # px: hints on the Telnet pages wrap here (two columns at 1280x720, themes +10 %, GUI-2>TELNET-1)
 TN_LABEL_WRAP = 300       # px: labels of the Telnet limits wrap here (RU; less: too high in clam)
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
@@ -654,6 +657,9 @@ class PortSetTab:
     # ------------------------------------------------------------------ AX.25 parameters
     def _build_ax25(self, parent, groups=()):
         frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
+        # GUI-2-152 A1: the rows 1 px apart (pady 1, was 2) - with a PTT pin the page was 10 px too high at 1200x660
+        # (clam, DE, +10 %; R81 list: classic 36, clam 10, awthemes 6)
+        pady = AX25_ROW_PADY
         # user 22.12.: the long help texts as ⓘ tooltips (same string keys)
         # both ⓘ of row 1 in one cell of column 4: the PTT GPIO block below them uses the same column (1200 px wide
         # window: a column of its own made the AX.25 page 9 px too wide, KOORDINATION>DIREWOLF-43)
@@ -666,7 +672,7 @@ class PortSetTab:
 
         def entry(name, row, col, width):
             widget = ttk.Entry(frame, textvariable=self._var(name, tk.StringVar, self._form[name]), width=width)
-            widget.grid(row=row, column=col, sticky='w', padx=(6, 16), pady=2)
+            widget.grid(row=row, column=col, sticky='w', padx=(6, 16), pady=pady)
             return widget
 
         label('pset_txd', 1, 0)
@@ -687,7 +693,7 @@ class PortSetTab:
             texts = model.t1_texts(field, lang)
             ttk.Label(frame, text=f"{texts['label']}:").grid(row=row, column=col, sticky='w')
             cell = ttk.Frame(frame)
-            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=pady)
             width = 4 if field == 't1_jitter' else 7
             ttk.Entry(cell, textvariable=self._var(field, tk.StringVar, self._form[field]), width=width
                       ).pack(side=tk.LEFT)
@@ -726,7 +732,7 @@ class PortSetTab:
         label('pset_maxframe', 7, 0)
         ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
                      values=[str(x) for x in range(1, 8)], state='readonly', width=4
-                     ).grid(row=7, column=1, sticky='w', padx=(6, 16), pady=2)
+                     ).grid(row=7, column=1, sticky='w', padx=(6, 16), pady=pady)
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=7, column=2, columnspan=2, sticky='w')
@@ -750,8 +756,14 @@ class PortSetTab:
         self._proto_widget(box2, 'dcd_debounce', 0, 2, right=8)
         self._proto_widget(box2, 'dcd_hold', 0, 4, right=0)
         # Dire Wolf's pins, also of an own direwolf.conf (ext.dw_gpio_pins, slow): unknown is a hint, never 'free'
-        self._dw_hint = ttk.Label(box2, wraplength=520, justify='left')
+        # GUI-2-152 A1: one line, cut with … to the group's width; the whole sentence (with the core's reason) is
+        # its tooltip - two lines at 520 px made the AX.25 page 24-36 px too high at 1200x660 (classic, +10 %)
+        self._dw_hint = ttk.Label(box2, justify='left')
         self._dw_hint.grid(row=1, column=0, columnspan=6, sticky='w')
+        self._dw_hint_full = ''
+        self._dw_hint_room = DW_HINT_WRAP
+        self._dw_hint_tip = Tooltip(self._dw_hint, '')
+        frame.bind('<Configure>', lambda e: self._fit_dw_hint(int(e.width) - DW_HINT_MARGIN), add='+')
         self._build_ptt(frame)
         self._dw_report = None
         self._ask_dw_report()
@@ -818,12 +830,31 @@ class PortSetTab:
             self._dw_report = core_link.NO_CORE     # not sent: no client / collector (a refusal comes in done)
         self._show_dw_hint()
 
+    def _fit_dw_hint(self, room=None):
+        """ the hint in one line: cut with … to room px (the group's width), the whole text in the tooltip """
+        label = getattr(self, '_dw_hint', None)
+        if label is None:
+            return
+        if room is not None:
+            self._dw_hint_room = max(DW_HINT_WRAP, room)
+        full = getattr(self, '_dw_hint_full', '')
+        try:
+            elide(label, full, self._dw_hint_room)
+            self._dw_hint_tip.set_text(full)
+        except tk.TclError:
+            pass
+
     def _show_dw_hint(self):
         label = getattr(self, '_dw_hint', None)
         if label is None:
             return
         tag, key, args = protocol_model.dw_report_hint(self._dw_report)
         show_state(label, tag, self._get(key).format(*args) if key else '')
+        try:
+            self._dw_hint_full = str(label.cget('text'))      # symbol + sentence, as show_state set it
+        except tk.TclError:
+            return
+        self._fit_dw_hint()
 
     def _dcd_state(self):
         box = getattr(self, '_dcd_box', None)

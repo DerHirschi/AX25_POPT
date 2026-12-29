@@ -3,13 +3,17 @@ the factory size 1200x660, +10 % fonts, every language - with the widest PTT / D
 values shown) and a PTT input pin set (active low and debounce shown). test_gui_settings_ftext_hint_r51 checks
 the page without a pin. Measured on vps: FR 29 px, then PT 15 px too wide with the debounce label beside its
 entry; the PTT block has four rows now, the label over the entry. Fake config (RFC 5737, ports
-from 10093), no hardware. Needs a display (xvfb)."""
+from 10093), no hardware. Needs a display (xvfb).
+GUI-2-152 A1 (fit list R81): every theme (built-in + awthemes on the test hosts, tests/fit_themes) - classic was
+36 px, clam 10, awdark/awlight 6 px too high, the module saw only the default theme."""
 import cli  # noqa: F401  (import order: avoids circular imports)
 import unittest
+from tkinter import ttk
 from unittest.mock import patch
 
 import gui.settings.port_settings.device_model  # noqa: F401  (patched in the nav window)
 import test_gui_settings_nav as nav
+import fit_themes
 from settings_fit_base import all_langs
 from test_bbs_settings_bs3 import wider_fonts
 
@@ -28,8 +32,13 @@ class TestPttPinAt1200(nav._Window):
         from cfg.popt_config import POPT_CFG
         from gui.gui_classes import guiCL_fit
         rows, seen = [], 0
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        themes = fit_themes.ready(style)
+        self.addCleanup(style.theme_use, theme0)
         with wider_fonts(self.root):
-            for lang in all_langs():
+            for theme, lang in ((t, lang) for t in themes for lang in all_langs()):
+                style.theme_use(theme)
                 with patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
                     win = self.window(lang, SIZE)
                     win._tabControl.select('port')
@@ -45,9 +54,9 @@ class TestPttPinAt1200(nav._Window):
                             seen += 1
                             self.assertEqual({w.winfo_ismapped() for w in tab._ptt_more}, {1},
                                              'the PTT values are shown')
-                        rows += [(lang, path, r) for r in guiCL_fit.overflow(win)]
+                        rows += [(theme, lang, path, r) for r in guiCL_fit.overflow(win)]
                     win.destroy()
-        self.assertEqual(seen, len(all_langs()), 'the AX.25 page of port 1 was checked in every language')
+        self.assertEqual(seen, len(all_langs()) * len(themes), 'the AX.25 page of port 1, every language and theme')
         self.assertEqual(rows, [])
 
 
