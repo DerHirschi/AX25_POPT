@@ -101,6 +101,32 @@ class TestReaction(_Base):
         self.assertEqual(self.bbs._db.marks[BID]['to_partner'], to)
 
 
+class TestMust1Step4(_Base):
+    def test_third_partner_after_the_reroute_blocks_nothing(self):
+        """ SECURITY>BBS-132: step 4 under MUSS 1 too - a report of Q for a BID that only went to P and its
+            alternative blocks nothing """
+        self.bbs._pms_cfg['noroute_reroute'] = True
+        self.bbs.send()
+        self.run_one()
+        to = self.bbs._db.marks[BID]['to_partner']
+        self.bbs._db.rows[BID] = [(A, 'S+'), (to, 'S+')]
+        other = next(c for c in self.bbs._fwd_cfg if c not in (A, to))
+        self.run_one(partner=other, path=(f'R:261229/0800z @:{other}.#TST.DEU.EU',
+                                          f'R:261229/0759z @:{BOX}.#TST.DEU.EU'))
+        self.assertEqual([e['partner'] for e in self.bbs._noroute_blocks.entries()], [A])
+        self.assertEqual(self.hint_whys()[-1], nr.WHY_PARTNER)
+
+
+class TestKeyNorm(unittest.TestCase):
+    def test_one_form(self):
+        """ SECURITY>BBS-132 KANN 1: upper case, no SSID, the box without its H part """
+        for call, box in (('md6ggg', 'md8far.#tst.deu.eu'), ('MD6GGG-3', 'MD8FAR-1'), (' MD6GGG ', 'MD8FAR.DEU.EU')):
+            with self.subTest(call=call, box=box):
+                self.assertEqual(nb.key(call, box), RKEY)
+        self.assertEqual(nb.key('', 'MD8FAR'), '')
+        self.assertEqual(react.recipient_key({'receiver': 'md6ggg-2', 'recipient_bbs': 'MD8FAR.#TST.DEU.EU'}), RKEY)
+
+
 class TestBlockList(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
