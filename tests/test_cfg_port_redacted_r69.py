@@ -87,18 +87,19 @@ class TestCfgSet(TmpDataDirMixin, unittest.TestCase):
         self.addCleanup(audit.stop)
         version, value = self.cfg.get_area('db_cfg')
         self.cfg.set_area('db_cfg', dict(value, password='Geheim1'), version)
+        self.epoch = self.cfg.versions.epoch    # PRIO 172: from the net cfg.set needs the core's epoch (cfg.get)
 
     def area(self, name='db_cfg'):
         return self.cfg.get_area(name)
 
     def test_net_mark_keeps_the_password(self):
         version, value = self.area()
-        net(lambda: cfg_port._cfg_set(None, 'db_cfg', dict(value, password=R), version))
+        net(lambda: cfg_port._cfg_set(None, 'db_cfg', dict(value, password=R), version, self.epoch))
         self.assertEqual(self.area()[1]['password'], 'Geheim1')
 
     def test_net_real_value_is_taken(self):
         version, value = self.area()
-        net(lambda: cfg_port._cfg_set(None, 'db_cfg', dict(value, password='Neu2'), version))
+        net(lambda: cfg_port._cfg_set(None, 'db_cfg', dict(value, password='Neu2'), version, self.epoch))
         self.assertEqual(self.area()[1]['password'], 'Neu2')
 
     def test_local_unchanged(self):
@@ -110,7 +111,7 @@ class TestCfgSet(TmpDataDirMixin, unittest.TestCase):
     def test_net_mark_without_value_refused(self):
         version, value = self.area()
         with self.assertRaises(JobFailed) as ctx:
-            net(lambda: cfg_port._cfg_set(None, 'db_cfg', dict(value, neu_pw=R), version))
+            net(lambda: cfg_port._cfg_set(None, 'db_cfg', dict(value, neu_pw=R), version, self.epoch))
         self.assertIn('RedactedLeft', str(ctx.exception))
         self.assertEqual(self.area()[0], version)                  # nothing written
 
@@ -121,7 +122,7 @@ class TestCfgSet(TmpDataDirMixin, unittest.TestCase):
         av, aprs = self.area('aprs_srv')
         net(lambda: cfg_port._cfg_set_many(None, [
             {'area': 'db_cfg', 'value': dict(db, password=R), 'base_version': dv},
-            {'area': 'aprs_srv', 'value': dict(aprs, secret=R), 'base_version': av}]))
+            {'area': 'aprs_srv', 'value': dict(aprs, secret=R), 'base_version': av}], self.epoch))
         self.assertEqual((self.area()[1]['password'], self.area('aprs_srv')[1]['secret']), ('Geheim1', 'S3cret'))
 
     def test_set_many_net_refused_writes_nothing(self):
@@ -133,7 +134,7 @@ class TestCfgSet(TmpDataDirMixin, unittest.TestCase):
                          {'area': 'db_cfg', 'value': dict(db, other_pw=R), 'base_version': dv}]
                 with mock.patch.object(self.cfg, 'set_areas', None) if not with_set_areas else mock.MagicMock():
                     with self.assertRaises(JobFailed):
-                        net(lambda: cfg_port._cfg_set_many(None, items))
+                        net(lambda: cfg_port._cfg_set_many(None, items, self.epoch))
                 self.assertEqual((self.area()[0], self.area('aprs_srv')[0]), (dv, av))
 
 

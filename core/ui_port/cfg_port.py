@@ -2,10 +2,10 @@
 S2 (Fern-GUI, order 1e): the configuration through the facade. The mirror on the GUI side (cfg/cfg_mirror.py,
 DEV-Config) reads and writes only through these:
 
-    client.query('cfg.get', area='port_cfgs')       -> {'area', 'version', 'value'}   (deep copy, plain data)
-    client.call('cfg.set', area=..., value=..., base_version=n)   -> job id; job_done ok=False on a stale or
+    client.query('cfg.get', area='port_cfgs')       -> {'area', 'version', 'value', 'epoch'}   (deep copy, plain data)
+    client.call('cfg.set', area=..., value=..., base_version=n, epoch=e)   -> job id; job_done ok=False on a stale or
                                                                      refused value ('StaleVersion: ...')
-    client.call('cfg.set_many', items=[{'area', 'value', 'base_version'}, ...])   several areas in one job, all or
+    client.call('cfg.set_many', items=[{'area', 'value', 'base_version'}, ...], epoch=e)   several areas, all or
                                                                      nothing (an OK of a settings window)
     client.call('cfg.save')                                       -> the config is written soon (writer thread)
     client.call('cfg.patch', area=..., changes={'gui.max_gui': 2}, base_version=n)   only the paths given change
@@ -36,6 +36,14 @@ the same place (dict by key; in a list a dict by its identity - ID_KEYS -, anyth
 length; SECURITY>CORE-68). A mark that has no place: refused
 (RedactedLeft), nothing written. Local clients are unchanged.
 
+Epoch (PRIO 172, SECURITY>KOORDINATION-738 MUSS 2): the versions count from 0 in every process, so a version a
+remote GUI took from its own process (its local file) could equal the core's - both 0 after a start - and cfg.set
+replaced the core's area with the GUI computer's values. cfg.get gives the epoch of the core's versions
+(AreaVersions.epoch, new each start); cfg.set and cfg.set_many from the net need it ('epoch'), missing or another
+one is StaleVersion (EPOCH_TEXT: read the station's config again). A local client may leave it out (one process,
+one epoch); given, it is checked too. cfg.patch: checked when given (it sets only the paths sent into the core's
+own area). No new lock for a remote admin: an area read from the core is always taken.
+
 cfg.get and cfg.set need the role admin for now: an area may hold passwords (web listeners, links). A finer split
 per area is for S3 (DEV-Security).
 
@@ -54,6 +62,8 @@ from core.ui_port import leaks as _leaks
 
 
 CORE_FIELDS = {'glb_rights': ('block_list',)}     # area -> keys that cfg.set never takes from the caller
+EPOCH_TEXT = ("the config was not read from this station (epoch missing or of another run of PoPT) - "
+              "read the station's config again")
 
 
 def _cfg():
@@ -142,6 +152,27 @@ def _from_net(cfg, area, value):
     return _keep_redacted(value, current)
 
 
+def _epoch_now(cfg):
+    """ the epoch of the core's area versions, None when the config keeps none (then nothing is checked) """
+    epoch = getattr(getattr(cfg, 'versions', None), 'epoch', None)
+    return epoch if isinstance(epoch, str) and epoch else None
+
+
+def _check_epoch(cfg, epoch, required=None):
+    """ PRIO 172: StaleVersion unless epoch is the core's; required (default: from the net) - missing is stale """
+    from cfg.cfg_mirror import StaleVersion
+    from core.ui_port.commands import current_origin
+    now = _epoch_now(cfg)
+    if now is None:
+        return
+    if required is None:
+        required = current_origin() == 'net'
+    if epoch is None and not required:
+        return
+    if epoch != now:
+        raise StaleVersion(EPOCH_TEXT)
+
+
 def _with_core_fields(cfg, area, value):
     """ value with the CORE_FIELDS of area as the core has them now (call it under _lock(cfg)); from the net
     the redact marks first (_from_net) """
@@ -192,17 +223,24 @@ def _cfg_get(core, area):
     if area in GUI_AREAS:
         raise JobFailed(f"ValueError: config area {area!r} belongs to the user interface, not to the core")
     try:
-        version, value = _cfg().get_area(area)
+        cfg = _cfg()
+        version, value = cfg.get_area(area)
     except ValueError as ex:
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
-    return {'area': area, 'version': int(version), 'value': value}
+    answer = {'area': area, 'version': int(version), 'value': value}
+    epoch = _epoch_now(cfg)
+    if epoch is not None:
+        answer['epoch'] = epoch         # PRIO 172: cfg.set from the net sends it back
+    return answer
 
 
-@command('cfg.set', role='admin', args={'area': str, 'value': object, 'base_version': int})
-def _cfg_set(core, area, value, base_version):
-    """ replaces one area of the main config if base_version is still the current one; saved soon """
+@command('cfg.set', role='admin', args={'area': str, 'value': object, 'base_version': int, 'epoch': (str, None)})
+def _cfg_set(core, area, value, base_version, epoch=None):
+    """ replaces one area of the main config if base_version is still the current one (and, from the net, epoch
+    the core's - PRIO 172); saved soon """
     cfg = _cfg()
     try:
+        _check_epoch(cfg, epoch)
         with _lock(cfg):
             before = _area_now(cfg, area)
             cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
@@ -248,10 +286,11 @@ def _changed_keys(before, after) -> list:
 _MISSING = object()
 
 
-def _audit_area(area: str, before, after):
+def _audit_area(area: str, before, after, paths=None):
     """ R68 L2 (KOORDINATION>CORE-131, AUDIT_EINSTELLUNGSSEITEN_RECHTE L2): one audit line per changed area -
     service cfg, action area_set, the area and its changed top-level keys, by = who ran the command
-    (core/ui_port/actor, 'system' outside a UI or CLI command). Never a value. Never raises. """
+    (core/ui_port/actor, 'system' outside a UI or CLI command); cfg.patch also names its paths (PRIO 172). Never a
+    value. Never raises. """
     try:
         keys = _changed_keys(before, after) if before is not None else ['?']
         if not keys:
@@ -261,7 +300,13 @@ def _audit_area(area: str, before, after):
         shown = [safe_text(k, 40) for k in keys[:AUDIT_KEYS_MAX]]     # free keys: no control characters
         if len(keys) > AUDIT_KEYS_MAX:
             shown.append(f'+{len(keys) - AUDIT_KEYS_MAX}')
-        get_security().audit('cfg', 'area_set', by=current() or 'system', area=safe_text(area, 40), keys=shown)
+        extra = {}
+        if paths:
+            extra['paths'] = [safe_text(p, 80) for p in list(paths)[:AUDIT_KEYS_MAX]]
+            if len(paths) > AUDIT_KEYS_MAX:
+                extra['paths'].append(f'+{len(paths) - AUDIT_KEYS_MAX}')
+        get_security().audit('cfg', 'area_set', by=current() or 'system', area=safe_text(area, 40), keys=shown,
+                             **extra)
     # a lost line is only logged today; once a remote admin may write over cfg.set (N172) it must refuse that way
     # or raise a notice (SECURITY>CORE-64 KANN 2)
     except Exception as ex:     # noqa: BLE001  the area is written; a lost audit line is logged, never raised
@@ -347,8 +392,8 @@ def apply_patch(current, changes):
     return out
 
 
-@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int})
-def _cfg_patch(core, area, changes, base_version):
+@command('cfg.patch', role='admin', args={'area': str, 'changes': dict, 'base_version': int, 'epoch': (str, None)})
+def _cfg_patch(core, area, changes, base_version, epoch=None):
     """ WEB>CORE-21: only the paths of changes are set into the stored area (base_version still the current one),
     then written as cfg.set writes it; saved soon """
     from cfg.cfg_mirror import GUI_AREAS
@@ -356,6 +401,7 @@ def _cfg_patch(core, area, changes, base_version):
         raise JobFailed(f"ValueError: config area {area!r} belongs to the user interface, not to the core")
     cfg = _cfg()
     try:
+        _check_epoch(cfg, epoch, required=False)    # only the paths sent go into the core's own area
         with _lock(cfg):
             current = cfg.get_area(area)[1]     # an old base_version: set_area refuses it (StaleVersion)
             value = apply_patch(current, changes)
@@ -366,13 +412,13 @@ def _cfg_patch(core, area, changes, base_version):
                 _note_routing_writer(core, value)
     except ValueError as ex:            # PatchError, StaleVersion, a value the schema refuses: nothing written
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
-    _audit_area(area, before, after)
+    _audit_area(area, before, after, paths=sorted(changes))    # the paths, never their values
     cfg.request_save()
 
 
 
-@command('cfg.set_many', role='admin', args={'items': list}, key='')
-def _cfg_set_many(core, items):
+@command('cfg.set_many', role='admin', args={'items': list, 'epoch': (str, None)}, key='')
+def _cfg_set_many(core, items, epoch=None):
     """ several areas in one job, all or nothing: one stale area -> nothing is written, the error names every
     stale area ('StaleVersion: area1, area2'); a refused value -> the areas set before it get their old values
     back (their versions go up once more: the mirrors read them again) """
@@ -390,6 +436,10 @@ def _cfg_set_many(core, items):
             raise JobFailed(f"ValueError: config area {item['area']!r} belongs to the user interface")
         seen.add(item['area'])
     cfg = _cfg()
+    try:
+        _check_epoch(cfg, epoch)        # PRIO 172: one epoch for all areas of the job
+    except ValueError as ex:
+        raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     set_areas = getattr(cfg, 'set_areas', None)
     if callable(set_areas):             # DEV-Config (CONFIG>CORE-32): checks every area first, then writes
         try:
