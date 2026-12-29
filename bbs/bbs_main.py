@@ -1559,6 +1559,18 @@ class BBS:
 
     ######################################
     # Add SYSOP-Msg (Noty) to the system
+    def housekeeping_night(self, now=None, should_stop=None, pace=None) -> dict:
+        """ A7 (doc/protokolle/bbs_housekeeping.md 1): the step of DEV-Core's night job - expire, archive and delete
+            in portions (bbs/bbs_hk_step.py); waits for a running forward session. -> the report """
+        from bbs import bbs_hk_step
+        from cfg.constant import CFG_data_path
+        report = bbs_hk_step.night(self._db, self._pms_cfg.get('bbs_hk_cfg', {}), CFG_data_path,
+                                   str(self._pms_cfg.get('user', '')), now, should_stop, pace,
+                                   fwd_busy=lambda: bool(self._fwd_connections), notify=self.send_sysop_msg)
+        if not report.get('off'):
+            BBS_LOG.info(self._logTag + bbs_hk_step.result_line(report))
+        return report
+
     def send_sysop_msg(self, topic: str , msg: str):
         log_tag = self._logTag + 'Send SYSOP MSG> '
         top     = f"*** {topic} ***"

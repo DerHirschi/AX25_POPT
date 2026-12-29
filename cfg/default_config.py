@@ -212,6 +212,7 @@ def getNew_BBS_cfg():
         regio           = '',           # Own Regio
         sysop           = '',           # Sysop Call
         sysop_msg_to    = '',           # PRIO 54: sysop notes also as PN to CALL@BBS (DEV-BBS); '' = off
+        bbs_hk_cfg      = {},           # A7 housekeeping (bbs/bbs_housekeeping.HK_DEFAULTS fill missing keys)
         fwd_bbs_cfg     = {},           # FWD CFGs
         fwd_port_cfg    = {},           # Port CFGs
         home_bbs        = [],           # Used by GUI (newMSG)
