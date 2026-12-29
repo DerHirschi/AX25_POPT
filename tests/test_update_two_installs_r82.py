@@ -121,7 +121,7 @@ class TestTwoInstalls(unittest.TestCase):
 
     def test_old_global_check_gone(self):
         text = open(UPDATE, encoding='utf-8').read()
-        self.assertIn('if popt_running_here "$(pwd -P)"; then', text)
+        self.assertIn('if popt_running_here "$(pwd -P)" "$unit"; then', text)
         main = text[text.index('main() {'):]
         self.assertNotIn("|| systemctl is-active --quiet popt.service", main)
 

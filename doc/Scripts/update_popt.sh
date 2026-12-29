@@ -24,8 +24,8 @@ REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"      # fixed, as in insta
 # folder must not block the update). Its own lock data/popt.lock (held while PoPT runs, core/instance_lock.py);
 # a PoPT process started from DIR (working folder DIR, or DIR/PoPT*.py on its command line);
 # popt.service whose ExecStart names DIR or whose WorkingDirectory is DIR (the service runs in /opt/popt/run, its code is in /opt/popt/app).
-popt_running_here() {
-    local dir="$1" pid cmd exe
+popt_running_here() {     # popt_running_here DIR [UNIT]  (UNIT: popt or popt-<instance>, default popt)
+    local dir="$1" unit="${2:-popt}" pid cmd exe
     # locked or not readable (other user, 0600) = running; without flock the same with Python (SECURITY-30)
     if [ -f "$dir/data/popt.lock" ]; then
         if command -v flock >/dev/null 2>&1; then
@@ -40,12 +40,12 @@ popt_running_here() {
         cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
         case "$cmd" in *"$dir/PoPT"*) return 0 ;; esac
     done
-    if systemctl is-active --quiet popt.service 2>/dev/null; then
-        exe="$(systemctl show -p ExecStart --value popt.service 2>/dev/null)"
+    if systemctl is-active --quiet "$unit.service" 2>/dev/null; then
+        exe="$(systemctl show -p ExecStart --value "$unit.service" 2>/dev/null)"
         # unknown start line: careful, count it as running
         [ -z "$exe" ] && return 0
         case "$exe" in *"$dir/PoPT"*) return 0 ;; esac
-        [ "$(readlink -f "$(systemctl show -p WorkingDirectory --value popt.service 2>/dev/null)" 2>/dev/null)" = "$dir" ] \
+        [ "$(readlink -f "$(systemctl show -p WorkingDirectory --value "$unit.service" 2>/dev/null)" 2>/dev/null)" = "$dir" ] \
             && return 0
     fi
     return 1
@@ -86,11 +86,19 @@ main() {
     current="$(git branch --show-current)"
     t "Current branch: ${current:-?}" "Aktueller Branch: ${current:-?}"
 
+    # PRIO 194: instance name of install_popt.sh (POPT_INSTANCE, a-z 0-9 -, max 16): unit popt-<name>, menu entry
+    # ax25-popt-<name>.desktop; none = the default names. Only a valid line counts (read, never sourced).
+    local inst="" unit=popt
+    if [ -f .popt_install ]; then
+        inst="$(sed -n 's/^POPT_INSTANCE=\([a-z0-9][a-z0-9-]\{0,15\}\)$/\1/p' .popt_install | tail -n 1)"
+    fi
+    [ -n "$inst" ] && unit="popt-$inst"
+
     # 1. checks ------------------------------------------------------------------------------------
     # a running PoPT would get an inconsistent backup (SQLite) and could lose its venv
-    if popt_running_here "$(pwd -P)"; then
-        t "❌ PoPT is running. Please close it first (service: sudo systemctl stop popt) – nothing was changed." \
-          "❌ PoPT läuft. Bitte erst beenden (Dienst: sudo systemctl stop popt) – es wurde nichts geändert."
+    if popt_running_here "$(pwd -P)" "$unit"; then
+        t "❌ PoPT is running. Please close it first (service: sudo systemctl stop $unit) – nothing was changed." \
+          "❌ PoPT läuft. Bitte erst beenden (Dienst: sudo systemctl stop $unit) – es wurde nichts geändert."
         exit 1
     fi
     if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -117,6 +125,7 @@ main() {
                 POPT_VARIANT=full|POPT_VARIANT=core|POPT_VARIANT=gui) variant="$val" ;;
                 POPT_BRANCH=master|POPT_BRANCH=ai-dev) saved_branch="$val" ;;
                 POPT_MESHTASTIC=1) mesh=1 ;;
+                POPT_INSTANCE=*) [ "$val" = "$inst" ] || t "⚠️ .popt_install: invalid POPT_INSTANCE ignored." "⚠️ .popt_install: ungültiger POPT_INSTANCE ignoriert." ;;
                 ''|'#'*) ;;
                 *) t "⚠️ .popt_install: line ignored (unknown key or value)." "⚠️ .popt_install: Zeile ignoriert (unbekannter Schlüssel oder Wert)." ;;
             esac
@@ -252,7 +261,7 @@ main() {
         t "🧹 Removed old $old" "🧹 Altes $old entfernt"
     done
 
-    local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications/ax25-popt.desktop"
+    local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications/ax25-popt${inst:+-$inst}.desktop"
     if [ -f "$apps" ]; then
         local sdir
         sdir="$(printf '%s' "$dir" | sed 's/[\\|&]/\\&/g')"     # escape \ | & for sed

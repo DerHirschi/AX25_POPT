@@ -16,6 +16,8 @@
 # Without questions (all optional; only these values are taken, anything else stops the script):
 #   POPT_VARIANT=full|core|gui   POPT_BRANCH=master|ai-dev   POPT_SERVICE=A|B|N   POPT_SUDO=yes
 #   POPT_MESHTASTIC=0|1 (full and core only: optional Meshtastic add-on from requirements-meshtastic.txt)
+#   POPT_INSTANCE=<name> (PRIO 194: a second PoPT on this computer, a-z 0-9 -, at most 16; empty = the default
+#   names popt, /opt/popt, popt.service, ax25-popt.desktop; with a name: popt-<name>, /opt/popt-<name> ...)
 #   (sudo never runs without a terminal unless POPT_SUDO=yes)
 
 INST_LANG=en
@@ -88,6 +90,9 @@ write_file() {  # write_file <path> <mode>  (content from stdin)
     printf '%s\n' "$body" > "$path"
     chmod "$mode" "$path"
 }
+valid_instance() {  # valid_instance <name>: a-z 0-9 -, starts with a letter or digit, at most 16 (empty = default)
+    [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,15}$ ]]
+}
 choose() {  # choose <value> <allowed...> -> 0 when value is one of them (positive list, nothing else)
     local v="$1"; shift
     local a
@@ -104,12 +109,13 @@ read_install_file() {   # .popt_install: read line by line, never sourced; only 
             POPT_VARIANT) if choose "$val" full core gui; then SAVED_VARIANT="$val"; else BAD_LINES=1; fi ;;
             POPT_BRANCH)  if choose "$val" master ai-dev; then SAVED_BRANCH="$val"; else BAD_LINES=1; fi ;;
             POPT_MESHTASTIC) if choose "$val" 1; then SAVED_MESH=1; else BAD_LINES=1; fi ;;
+            POPT_INSTANCE) if valid_instance "$val"; then SAVED_INSTANCE="$val"; else BAD_LINES=1; fi ;;
             *) BAD_LINES=1 ;;
         esac
     done < "$file"
     if [ "${BAD_LINES:-0}" = 1 ]; then
-        t "⚠️ $file: lines with unknown keys or values were ignored (only POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1)." \
-          "⚠️ $file: Zeilen mit unbekannten Schlüsseln oder Werten wurden ignoriert (nur POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1)."
+        t "⚠️ $file: lines with unknown keys or values were ignored (only POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1, POPT_INSTANCE=<name>)." \
+          "⚠️ $file: Zeilen mit unbekannten Schlüsseln oder Werten wurden ignoriert (nur POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1, POPT_INSTANCE=<Name>)."
     fi
 }
 
@@ -142,7 +148,7 @@ else
     PROJECT_DIR="$(pwd)/AX25_PoPT"
     EXISTING=0
 fi
-SAVED_VARIANT=""; SAVED_BRANCH=""; SAVED_MESH=0
+SAVED_VARIANT=""; SAVED_BRANCH=""; SAVED_MESH=0; SAVED_INSTANCE=""
 read_install_file "$PROJECT_DIR/.popt_install"
 
 # 2. variant and branch -----------------------------------------------------------------------------
@@ -193,8 +199,33 @@ if [ "$VARIANT" != gui ]; then
         MESH="$SAVED_MESH"
     fi
 fi
+# instance name (PRIO 194): only for a second PoPT on this computer; empty = the default names (no migration)
+if [ -n "${POPT_INSTANCE+x}" ]; then
+    INSTANCE="$POPT_INSTANCE"
+    [ -z "$INSTANCE" ] || valid_instance "$INSTANCE" || {
+        t "❌ POPT_INSTANCE: only a-z, 0-9 and -, at most 16, starting with a letter or digit." \
+          "❌ POPT_INSTANCE: nur a-z, 0-9 und -, höchstens 16, beginnt mit Buchstabe oder Ziffer."; exit 2; }
+elif have_tty; then
+    echo ""
+    t "Instance name - only for a second PoPT on this computer (e.g. cb); Enter = ${SAVED_INSTANCE:-none, default names}" \
+      "Instanzname - nur für ein zweites PoPT auf diesem Rechner (z. B. cb); Enter = ${SAVED_INSTANCE:-keiner, Standardnamen}"
+    ask "   [a-z 0-9 -]: "
+    INSTANCE="${REPLY:-$SAVED_INSTANCE}"
+    [ -z "$INSTANCE" ] || valid_instance "$INSTANCE" || {
+        t "❌ Only a-z, 0-9 and -, at most 16, starting with a letter or digit." \
+          "❌ Nur a-z, 0-9 und -, höchstens 16, beginnt mit Buchstabe oder Ziffer."; exit 2; }
+else
+    INSTANCE="$SAVED_INSTANCE"
+fi
+SFX="${INSTANCE:+-$INSTANCE}"
+SYS_DIR="/opt/popt$SFX"     # service way A of this instance
+SVC="popt$SFX"              # system user, system and user unit
+DESK_ID="ax25-popt$SFX"     # menu entry ax25-popt[-name].desktop, desktop icon AX25_PoPT[-name].desktop
+DESK_ICON="AX25_PoPT$SFX.desktop"
+
 MESH_TXT=""; [ "$MESH" = 1 ] && MESH_TXT=" + Meshtastic"
-t "➡️  $VARIANT, $BRANCH$MESH_TXT" "➡️  $VARIANT, $BRANCH$MESH_TXT"
+INST_TXT=""; [ -n "$INSTANCE" ] && INST_TXT=", $(t instance Instanz) $INSTANCE"
+t "➡️  $VARIANT, $BRANCH$MESH_TXT$INST_TXT" "➡️  $VARIANT, $BRANCH$MESH_TXT$INST_TXT"
 
 # 3. system packages (sudo, asked) ----------------------------------------------------------------------
 if [ "$VARIANT" = core ]; then
@@ -296,7 +327,7 @@ if [ "$MESH" = 1 ]; then
 fi
 
 # 7. the choice is kept for update_popt.sh (two plain lines, read back line by line, never sourced) ------------
-{ printf 'POPT_VARIANT=%s\nPOPT_BRANCH=%s\n' "$VARIANT" "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; true; } | write_file .popt_install 600
+{ printf 'POPT_VARIANT=%s\nPOPT_BRANCH=%s\n' "$VARIANT" "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; [ -n "$INSTANCE" ] && echo "POPT_INSTANCE=$INSTANCE"; true; } | write_file .popt_install 600
 
 # 8. start scripts -----------------------------------------------------------------------------------------
 case "$VARIANT" in
@@ -366,7 +397,8 @@ if [ "$VARIANT" != core ]; then
         ICON="utilities-terminal"
         [ -f popt.png ] && ICON="$PROJECT_DIR/popt.png"
         NAME="AX25 PoPT"; [ "$VARIANT" = gui ] && NAME="AX25 PoPT (remote GUI)"
-        write_file "$XDG_APPS_DIR/ax25-popt.desktop" 644 << EOF
+        [ -n "$INSTANCE" ] && NAME="$NAME [$INSTANCE]"
+        write_file "$XDG_APPS_DIR/$DESK_ID.desktop" 644 << EOF
 [Desktop Entry]
 Name=$NAME
 Comment=$(t 'Packet radio terminal for AX.25' 'Packet-Radio-Terminal für AX.25')
@@ -381,9 +413,9 @@ EOF
         DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
         [ -n "$DESKTOP_DIR" ] && [ "$DESKTOP_DIR" != "$HOME" ] || DESKTOP_DIR="$HOME/Desktop"
         if [ -d "$DESKTOP_DIR" ] && [ "${XDG_CURRENT_DESKTOP:-}" != "KDE" ]; then
-            run cp "$XDG_APPS_DIR/ax25-popt.desktop" "$DESKTOP_DIR/AX25_PoPT.desktop"
-            run chmod +x "$DESKTOP_DIR/AX25_PoPT.desktop"
-            [ "$DRY_RUN" = 1 ] || gio set "$DESKTOP_DIR/AX25_PoPT.desktop" metadata::trusted true 2>/dev/null || true
+            run cp "$XDG_APPS_DIR/$DESK_ID.desktop" "$DESKTOP_DIR/$DESK_ICON"
+            run chmod +x "$DESKTOP_DIR/$DESK_ICON"
+            [ "$DRY_RUN" = 1 ] || gio set "$DESKTOP_DIR/$DESK_ICON" metadata::trusted true 2>/dev/null || true
             t "✅ Desktop icon: $DESKTOP_DIR" "✅ Desktop-Symbol: $DESKTOP_DIR"
         fi
         t "✅ Menu entry created" "✅ Menüeintrag angelegt"
@@ -401,8 +433,8 @@ if [ "$VARIANT" = core ]; then
     elif have_tty; then
         echo ""
         t "Install as a service with autostart?" "Als Dienst mit Autostart installieren?"
-        t "  A) System service (recommended): own user 'popt', code read-only under $SYS_DIR/app," \
-          "  A) Systemdienst (empfohlen): eigener Benutzer 'popt', Code nur lesbar unter $SYS_DIR/app,"
+        t "  A) System service (recommended): own user '$SVC', code read-only under $SYS_DIR/app," \
+          "  A) Systemdienst (empfohlen): eigener Benutzer '$SVC', Code nur lesbar unter $SYS_DIR/app,"
         t "     the station's data only in $SYS_DIR/run/data; starts at boot, also without a login; needs sudo." \
           "     Daten der Station nur in $SYS_DIR/run/data; startet beim Hochfahren, auch ohne Anmeldung; braucht sudo."
         t "  B) User service (weaker isolation: code and data belong to you): runs as you from this folder" \
@@ -439,26 +471,26 @@ if [ "$SERVICE" = A ]; then
     # MUSS 1-2 (SECURITY>PLAN-HEADLESS-24): code + venv belong to you (group popt, read-only for popt);
     # popt writes only into run/data; popt is a system user without login, password or sudo.
     ME="$(id -un)"
-    if getent passwd popt >/dev/null 2>&1; then
-        t "⚠️ A user 'popt' exists already: $(id popt 2>/dev/null || true)" \
-          "⚠️ Ein Benutzer 'popt' existiert schon: $(id popt 2>/dev/null || true)"
+    if getent passwd "$SVC" >/dev/null 2>&1; then
+        t "⚠️ A user '$SVC' exists already: $(id "$SVC" 2>/dev/null || true)" \
+          "⚠️ Ein Benutzer '$SVC' existiert schon: $(id "$SVC" 2>/dev/null || true)"
         ask "   $(t 'Use this user for the service? [y/N]: ' 'Diesen Benutzer für den Dienst nehmen? [j/N]: ')"
         if ! [[ "$REPLY" =~ ^[JjYy]$ ]] && [ "$DRY_RUN" = 0 ]; then
             t "❌ Stopped: no service installed." "❌ Abgebrochen: kein Dienst installiert."; exit 1
         fi
     else
-        sudo_run "$(t 'Service user popt' 'Dienstbenutzer popt')" useradd --system --no-create-home \
-            --home-dir "$SYS_DIR/run" --shell /usr/sbin/nologin popt
-        sudo_run "$(t 'Service user popt' 'Dienstbenutzer popt')" passwd --lock popt
+        sudo_run "$(t "Service user $SVC" "Dienstbenutzer $SVC")" useradd --system --no-create-home \
+            --home-dir "$SYS_DIR/run" --shell /usr/sbin/nologin "$SVC"
+        sudo_run "$(t "Service user $SVC" "Dienstbenutzer $SVC")" passwd --lock "$SVC"
     fi
     ask_groups
     if [ -n "$GROUPS_ADD" ]; then
-        sudo_run "$(t 'Groups for popt' 'Gruppen für popt')" usermod -a -G "$GROUPS_ADD" popt
+        sudo_run "$(t "Groups for $SVC" "Gruppen für $SVC")" usermod -a -G "$GROUPS_ADD" "$SVC"
     fi
     ask_ax25
     sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o root -g root -m 0755 "$SYS_DIR"
-    sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o "$ME" -g popt -m 0750 "$SYS_DIR/app"
-    sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o popt -g popt -m 0700 "$SYS_DIR/run" "$SYS_DIR/run/data"
+    sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o "$ME" -g "$SVC" -m 0750 "$SYS_DIR/app"
+    sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o "$SVC" -g "$SVC" -m 0700 "$SYS_DIR/run" "$SYS_DIR/run/data"
     # SOLL 3: only the versioned files, never the data of this folder
     t "📥 Code to $SYS_DIR/app ($BRANCH, versioned files only) ..." "📥 Code nach $SYS_DIR/app ($BRANCH, nur versionierte Dateien) ..."
     run git clone --branch "$BRANCH" "$REPO_URL" "$SYS_DIR/app"
@@ -472,7 +504,7 @@ if [ "$SERVICE" = A ]; then
     if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] write $SYS_DIR/app/update_popt.sh (copy of doc/Scripts/update_popt.sh)"
     else sed "s/^DEFAULT_LANG=.*/DEFAULT_LANG=$INST_LANG/" "$SYS_DIR/app/doc/Scripts/update_popt.sh" > "$SYS_DIR/app/update_popt.sh"
          chmod 750 "$SYS_DIR/app/update_popt.sh"; fi
-    { printf 'POPT_VARIANT=core\nPOPT_BRANCH=%s\n' "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; true; } | write_file "$SYS_DIR/app/.popt_install" 600
+    { printf 'POPT_VARIANT=core\nPOPT_BRANCH=%s\n' "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; [ -n "$INSTANCE" ] && echo "POPT_INSTANCE=$INSTANCE"; true; } | write_file "$SYS_DIR/app/.popt_install" 600
     # station data first (only on request; rights of the source never taken), then the shipped parts as links
     if [ -d "$PROJECT_DIR/data" ] && [ "$PROJECT_DIR" != "$SYS_DIR/app" ]; then
         ask "   $(t "Copy the station data of $PROJECT_DIR/data to the service? (config, UserDB, keys) [y/N]: " "Stationsdaten aus $PROJECT_DIR/data für den Dienst kopieren? (Konfiguration, UserDB, Schlüssel) [j/N]: ")"
@@ -495,41 +527,43 @@ if [ "$SERVICE" = A ]; then
         sudo_run "$(t 'Links to the shipped data' 'Links auf die mitgelieferten Daten')" \
             ln -sfn "$SYS_DIR/app/data/$d" "$SYS_DIR/run/data/$d"
     done
-    sudo_run "$(t 'Data folder rights' 'Rechte des Datenordners')" chown -R -h popt:popt "$SYS_DIR/run"
+    sudo_run "$(t 'Data folder rights' 'Rechte des Datenordners')" chown -R -h "$SVC:$SVC" "$SYS_DIR/run"
     sudo_run "$(t 'Data folder rights' 'Rechte des Datenordners')" chmod -R u=rwX,go= "$SYS_DIR/run"
     # the unit: doc/Scripts/popt.service, AF_AX25 only when asked
     UNIT_SRC="$PROJECT_DIR/doc/Scripts/popt.service"
     TMP_UNIT="$(mktemp)"
     if [ -f "$UNIT_SRC" ]; then
-        sed "s|^RestrictAddressFamilies=.*|&$AX25_FAMILY|" "$UNIT_SRC" > "$TMP_UNIT"
+        # instance (PRIO 194): own folder, user and unit; the default names stay as they are
+        sed -e "s|^RestrictAddressFamilies=.*|&$AX25_FAMILY|" -e "s|/opt/popt/|$SYS_DIR/|g" \
+            -e "s|^User=popt\$|User=$SVC|" -e "s|^Group=popt\$|Group=$SVC|" "$UNIT_SRC" > "$TMP_UNIT"
     else
         echo "# $UNIT_SRC missing" > "$TMP_UNIT"
     fi
-    sudo_run "$(t 'Service unit' 'Dienst-Unit')" install -o root -g root -m 0644 "$TMP_UNIT" /etc/systemd/system/popt.service
+    sudo_run "$(t 'Service unit' 'Dienst-Unit')" install -o root -g root -m 0644 "$TMP_UNIT" "/etc/systemd/system/$SVC.service"
     rm -f "$TMP_UNIT"
     echo ""
     t "ℹ️ The first setup of the station runs on the console (call, ports):" \
       "ℹ️ Die erste Einrichtung der Station läuft auf der Konsole (Rufzeichen, Ports):"
-    echo "     cd $SYS_DIR/run && sudo -u popt $SYS_DIR/app/venv/bin/python $SYS_DIR/app/PoPT.py --setup --add-port"
+    echo "     cd $SYS_DIR/run && sudo -u "$SVC" $SYS_DIR/app/venv/bin/python $SYS_DIR/app/PoPT.py --setup --add-port"
     ask "   $(t 'Run it now? [y/N]: ' 'Jetzt ausführen? [j/N]: ')"
     if [[ "$REPLY" =~ ^[JjYy]$ ]]; then
-        if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] (cd $SYS_DIR/run && sudo -u popt ... --setup --add-port)"
-        else (cd "$SYS_DIR/run" && sudo -u popt "$SYS_DIR/app/venv/bin/python" "$SYS_DIR/app/PoPT.py" --setup --add-port) || true; fi
+        if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] (cd $SYS_DIR/run && sudo -u "$SVC" ... --setup --add-port)"
+        else (cd "$SYS_DIR/run" && sudo -u "$SVC" "$SYS_DIR/app/venv/bin/python" "$SYS_DIR/app/PoPT.py" --setup --add-port) || true; fi
     fi
     sudo_run "$(t 'Start the service' 'Dienst starten')" systemctl daemon-reload
-    sudo_run "$(t 'Start the service' 'Dienst starten')" systemctl enable --now popt
+    sudo_run "$(t 'Start the service' 'Dienst starten')" systemctl enable --now "$SVC"
     if [ "$DRY_RUN" = 0 ]; then
-        sudo systemctl --no-pager --lines=5 status popt || true
+        sudo systemctl --no-pager --lines=5 status "$SVC" || true
         loose="$(sudo find "$SYS_DIR/run/data" -perm /077 ! -type l 2>/dev/null | head -5 || true)"
         if [ -n "$loose" ]; then
             t "⚠️ Readable for group/others in the data folder (check!):" "⚠️ Für Gruppe/andere lesbar im Datenordner (prüfen!):"
             printf '     %s\n' "$loose"
         fi
     fi
-    t "✅ Service popt: sudo systemctl status|stop|start popt; log: $SYS_DIR/run/data/logs/" \
-      "✅ Dienst popt: sudo systemctl status|stop|start popt; Log: $SYS_DIR/run/data/logs/"
-    t "   Update: cd $SYS_DIR/app && ./update_popt.sh, then sudo systemctl restart popt" \
-      "   Update: cd $SYS_DIR/app && ./update_popt.sh, danach sudo systemctl restart popt"
+    t "✅ Service $SVC: sudo systemctl status|stop|start $SVC; log: $SYS_DIR/run/data/logs/" \
+      "✅ Dienst $SVC: sudo systemctl status|stop|start $SVC; Log: $SYS_DIR/run/data/logs/"
+    t "   Update: cd $SYS_DIR/app && ./update_popt.sh, then sudo systemctl restart $SVC" \
+      "   Update: cd $SYS_DIR/app && ./update_popt.sh, danach sudo systemctl restart $SVC"
 elif [ "$SERVICE" = B ]; then
     UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     ask_ax25
@@ -537,12 +571,12 @@ elif [ "$SERVICE" = B ]; then
     run mkdir -p data
     run chmod 700 data
     if [ -f doc/Scripts/popt-user.service ] || [ "$DRY_RUN" = 1 ]; then
-        if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] write $UNIT_DIR/popt.service from doc/Scripts/popt-user.service"
+        if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] write $UNIT_DIR/$SVC.service from doc/Scripts/popt-user.service"
         else
             sdir="$(printf '%s' "$PROJECT_DIR" | sed 's/[\\|&]/\\&/g')"
             sed -e "s|@POPT_DIR@|$sdir|g" -e "s|^RestrictAddressFamilies=.*|&$AX25_FAMILY|" \
-                doc/Scripts/popt-user.service > "$UNIT_DIR/popt.service"
-            chmod 644 "$UNIT_DIR/popt.service"
+                doc/Scripts/popt-user.service > "$UNIT_DIR/$SVC.service"
+            chmod 644 "$UNIT_DIR/$SVC.service"
         fi
     fi
     t "ℹ️ First setup on the console: ./start_popt.sh --setup --add-port (before the service starts)" \
@@ -554,9 +588,9 @@ elif [ "$SERVICE" = B ]; then
         sudo_run "$(t 'Start without login' 'Start ohne Anmeldung')" loginctl enable-linger "$(id -un)"
     fi
     run systemctl --user daemon-reload
-    run systemctl --user enable popt
-    t "✅ User service popt: systemctl --user start|stop|status popt; log: $PROJECT_DIR/data/logs/" \
-      "✅ Benutzerdienst popt: systemctl --user start|stop|status popt; Log: $PROJECT_DIR/data/logs/"
+    run systemctl --user enable "$SVC"
+    t "✅ User service $SVC: systemctl --user start|stop|status $SVC; log: $PROJECT_DIR/data/logs/" \
+      "✅ Benutzerdienst $SVC: systemctl --user start|stop|status $SVC; Log: $PROJECT_DIR/data/logs/"
     t "   (weaker isolation than a system service; serial ports: your user needs the group dialout)" \
       "   (schwächer abgeschottet als ein Systemdienst; serielle Ports: dein Benutzer braucht die Gruppe dialout)"
 fi
@@ -582,6 +616,23 @@ case "$VARIANT" in
     gui)  t "🚀 Start:  $PROJECT_DIR/start_popt.sh   (remote GUI: asks host, call and password)" \
             "🚀 Start:  $PROJECT_DIR/start_popt.sh   (Fern-GUI: fragt Rechner, Rufzeichen und Passwort)" ;;
 esac
+if [ -n "$INSTANCE" ] && [ "$VARIANT" != gui ]; then
+    # PRIO 194: both PoPT have the same ports from the factory; a port in use only stops that one service
+    t "⚠️ Instance $INSTANCE: the other PoPT on this computer uses the same ports from the factory." \
+      "⚠️ Instanz $INSTANCE: das andere PoPT auf diesem Rechner hat ab Werk dieselben Ports."
+    t "   Set other ports in this PoPT during the first setup, for example (+100):" \
+      "   Bei der ersten Einrichtung in diesem PoPT andere Ports einstellen, zum Beispiel (+100):"
+    t "     Telnet 4819, Web BBS/System/remote GUI 10181/10182/10183, TNC emulator 10193, AXIP 10193 (UDP)," \
+      "     Telnet 4819, Web BBS/System/Fern-GUI 10181/10182/10183, TNC-Emulator 10193, AXIP 10193 (UDP),"
+    t "     APRS server 14680, Direwolf KISS/AGW 8101/8100, FTP, Converse TCP and POP3 also on their own ports." \
+      "     APRS-Server 14680, Direwolf KISS/AGW 8101/8100, FTP, Converse-TCP und POP3 ebenfalls auf eigene Ports."
+    t "   A radio, TNC or serial port belongs to one PoPT only. Xvfb (popt-xvfb.service) and TUN (popt-tun.service):" \
+      "   Ein Funkgerät, TNC oder serieller Port gehört nur einem PoPT. Xvfb (popt-xvfb.service) und TUN (popt-tun.service):"
+    t "   copy them as popt-xvfb$SFX / popt-tun$SFX with a display and interface/network of your own choice." \
+      "   als popt-xvfb$SFX / popt-tun$SFX kopieren, mit selbst gewähltem Display und eigener Schnittstelle bzw. eigenem Netz."
+    t "   AFU and CB stay apart: no connect, forward or gateway between the two PoPT (also not via AXIP, Converse, APRS)." \
+      "   AFU und CB bleiben getrennt: kein Connect, Forward oder Gateway zwischen den beiden PoPT (auch nicht über AXIP, Converse, APRS)."
+fi
 [ -x update_popt.sh ] && t "🔄 Update: ./update_popt.sh   (backs up data/ first)" "🔄 Update: ./update_popt.sh   (sichert vorher data/)"
 echo ""
 t "Have fun with AX25_PoPT! 🎉" "Viel Spaß mit AX25_PoPT! 🎉"
