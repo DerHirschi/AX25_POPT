@@ -18,6 +18,7 @@ import copy
 import gzip
 import json
 import os
+import re
 import time
 import unittest
 
@@ -87,6 +88,12 @@ class _Checks(unittest.TestCase):
                 if not e.get('digi'):
                     continue
                 self.assertIn(rp.OWN, str(e['add_str']), e)
+                # hop limit (digi_max_hops, default 2): the element after our call asks for no more hops
+                hops = str(e['add_str']).split(' ')
+                after = hops[hops.index(rp.OWN + '*') + 1:][:1]
+                m = re.fullmatch(r'(?:WIDE|TRACE)(\d)-(\d)', after[0]) if after else None
+                if m:
+                    self.assertLessEqual(int(m.group(1)), r.hop_limit, e)
                 dest = str(e['add_str']).split(' ')[0].split(',')[0]
                 key = (e['own_call'], dest, e['text'])
                 if key in last:
@@ -96,7 +103,7 @@ class _Checks(unittest.TestCase):
         times = r.ais_times
         for i, t in enumerate(times):
             in_window = [x for x in times[max(0, i - APRS_IGATE_RATE_LIMIT - 2):i + 1] if t - x < 60]
-            self.assertLessEqual(len(in_window), APRS_IGATE_RATE_LIMIT + 1, f'IS rate at {t}')
+            self.assertLessEqual(len(in_window), APRS_IGATE_RATE_LIMIT, f'IS rate at {t}')
         lines = r.ais.lines
         seen = {}
         for t, line in zip(times, lines):
@@ -112,7 +119,7 @@ class _Checks(unittest.TestCase):
         tab = r.tables()
         self.assertLessEqual(tab['rx_buff'], APRS_MAX_BUFFER)
         self.assertLessEqual(tab['igate_mon'], 10000)
-        self.assertLessEqual(tab['igate_tx_window'], APRS_IGATE_RATE_LIMIT + 1)
+        self.assertLessEqual(tab['igate_tx_window'], APRS_IGATE_RATE_LIMIT)
         self.assertLessEqual(tab['mon_minutes'], 24 * 60 + 2)
         self.assertLessEqual(tab['parse_errors'], 1000)
         return tab, frames

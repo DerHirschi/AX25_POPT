@@ -173,6 +173,7 @@ STR_TABLE_SP = {
     'digi_trace_all': 'TRACE also for WIDE2-n and higher',
     'digi_dup_time': 'Duplicate filter time window',
     'digi_ports': 'Digipeater active on the following ports',
+    'digi_max_hops': 'Hops at most (WIDEn-N/TRACEn-N)',
     'digi_hint': 'Note:\n• Fill-In Digi only digipeats WIDE1-1 from direct stations.\n• TRACE is intended for experimental / tracer paths.\n• The duplicate filter prevents loops and unnecessary repetitions.',
     'igate_settings': 'I-Gate',
     'igate_active': 'Enable I-Gate',

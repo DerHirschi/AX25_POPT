@@ -54,10 +54,11 @@ class TestDigiSendLock(_Base):
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS)
         self.assertEqual(self.sent(), [('MD1AAA', 'APDR16 MD3CCC* MD9DIG*', POS.encode(), True)])
 
-    def test_wide7_7_no_hop_limit(self):
-        # R4: default fill-in + trace_all digipeats any WIDEn-N (A2)
+    def test_wide7_7_hop_limit(self):
+        # R4: default fill-in + trace_all digipeats any WIDEn-N (A2); R80 (user decision 29.12.): at most
+        # digi_max_hops (default 2) hops in total, WIDE7-7 goes on as WIDE2-1 (doc/protokolle/aprs_digi_hops.md)
         self.rx('MD1AAA', 'APDR16', ['WIDE7-7'], POS)
-        self.assertEqual(self.sent()[0][1], 'APDR16 MD9DIG* WIDE7-6')
+        self.assertEqual(self.sent()[0][1], 'APDR16 MD9DIG* WIDE2-1')
 
     def test_skips_unused_explicit_digi(self):
         # R3: unused explicit digi is jumped over (A2)
@@ -123,7 +124,7 @@ class TestIGateSendLock(_Base):
     def test_rf_to_is_rate_limit(self):
         for n in range(35):
             self.rx('MD1AAA', 'APDR16', ['MD3CCC*'], f'>status {n}')
-        self.assertEqual(len(self.ais.lines), 31)
+        self.assertEqual(len(self.ais.lines), 30)     # APRS_IGATE_RATE_LIMIT (R80: 31 got through before)
 
     def test_is_to_rf_locked(self):
         # IS -> RF is locked until A3 (user decision N8 / question 5): no send attempt at all,

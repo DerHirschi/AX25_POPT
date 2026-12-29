@@ -5,7 +5,17 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from ax25aprs.aprs_limits_constant import DIGI_MAX_HOPS_DEFAULT, DIGI_MAX_HOPS_RANGE
 from gui.aprs import aprs_ui
+
+
+def _hops(value) -> int:
+    """ the hop limit in its range (as ax25aprs.aprs_digi.max_hops) """
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return DIGI_MAX_HOPS_DEFAULT
+    return min(DIGI_MAX_HOPS_RANGE[1], max(DIGI_MAX_HOPS_RANGE[0], value))
 
 
 class APRSdigiSettings(ttk.Frame):
@@ -28,6 +38,7 @@ class APRSdigiSettings(ttk.Frame):
         self._digi_trace_active_var = tk.BooleanVar(self, value=self._digi_cfg.get('digi_trace_active', True))
         self._digi_trace_all_var    = tk.BooleanVar(self, value=self._digi_cfg.get('digi_trace_all', False))
         self._digi_dup_time_var     = tk.IntVar(self,     value=self._digi_cfg.get('digi_dup_time', 30))
+        self._digi_max_hops_var     = tk.IntVar(self,     value=_hops(self._digi_cfg.get('digi_max_hops', DIGI_MAX_HOPS_DEFAULT)))
 
         # Mycall (nur Anzeige, da es aus AIS-CFG kommt)
         ais_cfg = cfg.get_CFG_aprs_ais()
@@ -91,6 +102,10 @@ class APRSdigiSettings(ttk.Frame):
         ttk.Label(f_dup, text=self._getTabStr('digi_dup_time')).pack(side='left')
         ttk.Spinbox(f_dup, from_=0, to=600, width=6, textvariable=self._digi_dup_time_var).pack(side='left', padx=8)
         ttk.Label(f_dup, text=self._getTabStr('seconds') or "Sekunden").pack(side='left')
+        # hop limit in the same row (no extra height: the settings window has no scrollbar)
+        ttk.Label(f_dup, text=self._getTabStr('digi_max_hops')).pack(side='left', padx=(24, 0))
+        ttk.Spinbox(f_dup, from_=DIGI_MAX_HOPS_RANGE[0], to=DIGI_MAX_HOPS_RANGE[1], width=3,
+                    textvariable=self._digi_max_hops_var).pack(side='left', padx=8)
         row += 1
 
         # Hinweis zum Duplikat-Filter
@@ -145,6 +160,7 @@ class APRSdigiSettings(ttk.Frame):
                 'digi_trace_active':  bool(self._digi_trace_active_var.get()),
                 'digi_trace_all':     bool(self._digi_trace_all_var.get()),
                 'digi_dup_time':      int(self._digi_dup_time_var.get()),
+                'digi_max_hops':      _hops(int(self._digi_max_hops_var.get())),
                 'digi_ports':         [port_id for port_id, var in self._digi_port_vars.items() if var.get()]
             }
 

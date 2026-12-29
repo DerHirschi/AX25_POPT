@@ -225,6 +225,7 @@ class Replay:
     def __init__(self, digi_ports=(0,), igate_ports=(0,)):
         self.store = CfgStore(ais=ais_cfg(ais_call=OWN), digi=digi_cfg(digi_ports=list(digi_ports)),
                               igate=igate_cfg(igate_ports=list(igate_ports)), stations=[OWN])
+        self.hop_limit = int(self.store.digi.get('digi_max_hops', 2))
         self.clock = Clock()
         self.log = ErrorLog()
         self.counts = dict(rf=0, rf_aprs=0, is_in=0, is_out=0)

@@ -4,6 +4,7 @@ from collections import deque
 from datetime import datetime
 
 from ax25aprs.aprs_decisions import DecisionLog
+from ax25aprs.aprs_limits_constant import DIGI_MAX_HOPS_DEFAULT, DIGI_MAX_HOPS_RANGE
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
@@ -11,6 +12,36 @@ from cfg.popt_config import POPT_CFG
 DIGI_DUPE_DEFAULT = 30               # s, APRS standard / Direwolf
 DIGI_DUPE_RANGE = (0, 600)           # 0 = duplicate check off (N137, user 22.12.)
 RING_DIGI_DUPE_PORT = 'digi_dupe:'   # + port id, statistics hour ring
+
+
+def max_hops(value) -> int:
+    """ digi_max_hops from the settings: total hops (n of WIDEn-N / TRACEn-N) we help a packet to, 1..7;
+    unreadable -> default 2 (New-N paradigm) """
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return DIGI_MAX_HOPS_DEFAULT
+    return min(DIGI_MAX_HOPS_RANGE[1], max(DIGI_MAX_HOPS_RANGE[0], value))
+
+
+def capped_hop(base: str, n_left: int, limit: int):
+    """ the path element after our hop for <base>-<n_left> under the hop limit: (element or '', None) or
+    (None, 'digi_hops_cap') if we must not repeat. Requested total = the digit of WIDEn/TRACEn (else n_left),
+    used = total - n_left. We repeat only if used < limit; after our hop at most limit - used - 1 hops are
+    left. A total above the limit is written as the limit (WIDE7-7 -> WIDE2-1), so the next digi counts the
+    hops already done right (New-N: n - N = hops done). '' = no hop left (only our call* stays). """
+    stem = base.rstrip('0123456789')
+    digits = base[len(stem):]
+    total = int(digits) if digits else n_left
+    used = max(0, total - n_left)
+    if used >= limit:
+        return None, 'digi_hops_cap'
+    rest = max(0, min(n_left - 1, limit - used - 1))
+    if not rest:
+        return '', None
+    if digits and total > limit:
+        return f"{stem}{used + 1 + rest}-{rest}", None
+    return f"{base}-{rest}", None
 
 
 def dupe_window(value) -> int:
@@ -61,6 +92,7 @@ class APRSDigiPeater:
         self._trace_all     = digi_cfg.get('digi_trace_all',    True)
         self._dupe_time     = dupe_window(digi_cfg.get('digi_dup_time', DIGI_DUPE_DEFAULT))
         self._digi_ports    = digi_cfg.get('digi_ports',        [])     # empty = none (B2)
+        self._max_hops      = max_hops(digi_cfg.get('digi_max_hops', DIGI_MAX_HOPS_DEFAULT))
 
         # === Config Check
         if not self._mycall:
@@ -180,10 +212,13 @@ class APRSDigiPeater:
                         return None, 'digi_fillin_wide'
                 if n <= 0:
                     return None, 'digi_hops_used'
+                hop, cap = capped_hop(base, n, self._max_hops)
+                if hop is None:
+                    return None, cap
 
                 new_path.append(f"{self._mycall}*")
-                if n > 1:
-                    new_path.append(f"{base}-{n - 1}")
+                if hop:
+                    new_path.append(hop)
 
                 return new_path + path[i + 1:], 'digi_ok'
 
@@ -194,10 +229,13 @@ class APRSDigiPeater:
                 if n is None or n <= 0:
                     # TRACE without SSID: not digipeated (before: TypeError in the port RX thread)
                     return None, 'digi_trace_nossid'
+                hop, cap = capped_hop(base, n, self._max_hops)
+                if hop is None:
+                    return None, cap
 
                 new_path.append(f"{self._mycall}*")
-                if n > 1:
-                    new_path.append(f"{base}-{n - 1}")
+                if hop:
+                    new_path.append(hop)
 
                 return new_path + path[i + 1:], 'digi_ok'
 

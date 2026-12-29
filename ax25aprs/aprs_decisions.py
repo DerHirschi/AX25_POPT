@@ -18,7 +18,7 @@ SENT_CODES = ('digi_ok', 'ig_is_ok', 'ig_rf_ok')
 
 DIGI_CODES = ('digi_ok', 'digi_off', 'digi_port', 'digi_own_call', 'digi_no_path', 'digi_dupe', 'digi_loop',
               'digi_no_alias', 'digi_wide1_not_direct', 'digi_fillin_wide', 'digi_hops_used',
-              'digi_trace_nossid')
+              'digi_trace_nossid', 'digi_hops_cap')
 IGATE_CODES = ('ig_is_ok', 'ig_is_off', 'ig_port', 'ig_internet', 'ig_nogate', 'ig_thirdparty_empty',
                'ig_rate', 'ig_dupe', 'ig_query', 'ig_bad_call',
                'ig_rf_ok', 'ig_rf_off', 'ig_rf_locked', 'ig_rf_dupe', 'ig_rf_rule')

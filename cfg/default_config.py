@@ -481,6 +481,7 @@ def getNew_APRS_DIGI_cfg():
         digi_trace_active   = True,
         digi_trace_all      = True,
         digi_dup_time       = 30,
+        digi_max_hops       = 2,        # total WIDEn-N/TRACEn-N hops we help a packet to (1..7, New-N: 2)
         digi_ports          = [],       # port ids the digi works on (empty = none: off by default, B2)
     )
 
