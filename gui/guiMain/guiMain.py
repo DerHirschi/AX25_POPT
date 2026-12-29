@@ -849,6 +849,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         from gui.guiMain.frames import mon_pane_guard
         self._mon_guard = mon_pane_guard.install(self._mon_pw, self.mon_txt)
 
+    def cfg_reloaded(self, areas) -> bool:
+        """ GUI-285 (via GUI-281's tasker): the remote GUI built the main window while the station's stations or
+        ports were not read yet (factory copy) - the QSO and monitor colours of the station now. -> False: side bars
+        and tabs may still hold values of the build time, the main window keeps holding the factory mark (GUI-44) """
+        if {'stat_cfgs', 'port_cfgs'} & set(areas):
+            self.set_text_tags()
+        return False
+
     # Text Tags
     def set_text_tags(self):
         self.qso_frame.set_tags()

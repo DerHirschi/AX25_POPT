@@ -24,7 +24,7 @@ class TestTagCall(unittest.TestCase):
 
     def test_unknown_call_one_warning_no_error(self):
         from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
-        frame = NS(_all_tag_calls=['MD1ABC'])
+        frame = NS(_all_tag_calls=['MD1ABC'], _stations_changed=lambda: False)     # GUI-285: same stations
         ch_var = NS(last_tag_name='NOCALL')
         conn = NS(ch_index=0)
         with self.assertLogs('PoPT', 'WARNING') as logs:
@@ -36,7 +36,7 @@ class TestTagCall(unittest.TestCase):
 
     def test_known_call_quiet_and_remembered(self):
         from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
-        frame = NS(_all_tag_calls=['MD1ABC'])
+        frame = NS(_all_tag_calls=['MD1ABC'], _stations_changed=lambda: False)     # GUI-285: same stations
         ch_var = NS(last_tag_name='NOCALL')
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             self.assertEqual(QsoFrame._tag_call(frame, NS(ch_index=3), ch_var, 'MD1ABC-1', 'MD1ABC'), 'MD1ABC')

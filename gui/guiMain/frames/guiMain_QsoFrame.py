@@ -373,6 +373,12 @@ class QsoFrame(ttk.Frame):
             channel 0, CORE-53): the channel's last one ('NOCALL' at first), said once a minute as WARNING -
             before it was two ERROR lines on every received frame """
         call, known = pick_tag_call(self._all_tag_calls, my_call_str, my_call, getattr(ch_var, 'last_tag_name', ''))
+        if not known and self._stations_changed():
+            # GUI-285: the remote GUI built the tags on the factory copy (no station read yet) - the station's
+            # colours came since: the tags again, then the call is known
+            self.set_tags()
+            call, known = pick_tag_call(self._all_tag_calls, my_call_str, my_call,
+                                        getattr(ch_var, 'last_tag_name', ''))
         if known:
             ch_var.last_tag_name = call
         else:
@@ -380,6 +386,15 @@ class QsoFrame(ttk.Frame):
                           f"QSO: no colour tag for own call {my_call_str} (channel {getattr(conn, 'ch_index', '?')}),"
                           f" using {call}")
         return call
+
+    def _stations_changed(self) -> bool:
+        """ GUI-285: the stations of the config differ from those the tags were built for """
+        try:
+            keys = mirror_of(self._gui_root).get_stat_CFG_keys()
+        except (KeyError, ValueError, AttributeError) as e:   # no mirror / not readable: the tags stay
+            logger.debug(f"QSO: station list not readable ({e})")
+            return False
+        return {str(k) for k in keys} != set(self._all_tag_calls)
 
     def _update_qso_rx(self, conn, data):
         txt_enc = 'UTF-8'

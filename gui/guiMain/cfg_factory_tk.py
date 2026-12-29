@@ -42,9 +42,12 @@ def tasker(gui_root) -> list:
     root = getattr(gui_root, 'main_win', None)
     if root is None:
         return []                       # GUI-44 (rest KANN): no main window to ask - the areas stay tainted
-    wins = [root] + open_toplevels(root)                                # GUI-44: the main window holds too
     areas = tuple(areas)
-    holders = [win for win in wins if not _draws_again(win, areas)]
+    # GUI-285: the main window's own object (gui_root: QSO / monitor tags) is told too; GUI-44: it holds the mark
+    # unless it or its Tk window drew again
+    main_drew = _draws_again(gui_root, areas, alive=root) if gui_root is not root else False
+    holders = [] if main_drew or _draws_again(root, areas) else [root]
+    holders += [win for win in open_toplevels(root) if not _draws_again(win, areas)]
     for win in holders:
         _watch_close(mirror, win)
     tokens = [token_of(win) for win in holders]
@@ -55,7 +58,8 @@ def tasker(gui_root) -> list:
     return list(areas)
 
 
-def _draws_again(win, areas: tuple) -> bool:
+def _draws_again(win, areas: tuple, alive=None) -> bool:
+    """ alive: the Tk window that tells whether win is gone (win itself if None) """
     fnc = getattr(win, RELOADED_METHOD, None)
     if not callable(fnc):
         return False
@@ -63,9 +67,11 @@ def _draws_again(win, areas: tuple) -> bool:
         return fnc(areas) is True
     except tk.TclError:                 # GUI-44 KANN 1: drew again only if it is gone, else it holds the mark
         try:
-            return not win.winfo_exists()
+            return not (win if alive is None else alive).winfo_exists()
         except tk.TclError:
             return True                 # gone with its interpreter: holds nothing
+        except AttributeError:
+            return False                # nothing to ask whether it is gone: it holds the mark
 
 
 def token_of(win) -> int:
