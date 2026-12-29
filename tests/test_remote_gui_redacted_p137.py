@@ -155,7 +155,7 @@ class TestNetClientOfferedNames(unittest.TestCase):
         c = self.client()
         name = 'zzp137.area_query'
         self.assertNotIn(name, queries.QUERIES)
-        c._refused[name] = 'QueryRefused: unknown query'           # P176: the core refused it once already
+        c._refused[name] = ('QueryRefused: unknown query', None)   # P176: the core refused it once already
         got = []
         self.assertGreater(c.query_async(name, {}, lambda *a: got.append(a)), 0)
         c.poll()

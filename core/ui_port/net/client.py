@@ -73,6 +73,9 @@ STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed'
 RESUME_WAITS_S = (0.5, 1.0, 2.0, 3.0, 5.0)      # TB-FG-2: the waits between resume attempts ...
 RESUME_MARGIN_S = 5.0
 REFUSED_KEEP = 256                              # P176: names outside the login's list whose refusal is kept
+REFUSED_FOR_S = 60.0                            # SECURITY>WEB-96 SOLL 2: a refusal that may end is kept this long
+REFUSED_FOR_GOOD = ('unknown query', "only at the core's computer")   # ... these for the login (net_admin.CORE_ONLY)
+REFUSED_NEVER = ('StepUpRequired',)             # SOLL 1: ends by the admin's password - never kept
 TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
@@ -334,7 +337,7 @@ class NetClient(UiClient):
         self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
         self.slow_names = None                  # GUI-2-124: the slow ones of them (login answer); None: unknown
         self._slow_listed = False               # slow_names came from the core's list (not only learnt, _learn_slow)
-        self._refused = {}                      # P176: name outside the login's list -> the core's refusal text
+        self._refused = {}                      # P176: name outside the login's list -> (refusal text, until or None)
         self.command_names = None               # PRIO 137: commands the core lets this login send (login answer)
         self.state = 'closed'
         self.why = ''
@@ -690,7 +693,11 @@ class NetClient(UiClient):
             # sync way asks it, and its reason ('unknown query', "needs the switch 'remote system' ...") is the
             # answer; later asks get that reason here, not sent (PRIO 137: no refusal on the line each tick)
             with self._lock:
-                refused = self._refused.get(name) if isinstance(name, str) else None
+                kept = self._refused.get(name) if isinstance(name, str) else None
+                if kept is not None and kept[1] is not None and time.monotonic() >= kept[1]:
+                    del self._refused[name]                 # SOLL 2: past REFUSED_FOR_S - the core asked again
+                    kept = None
+                refused = kept[0] if kept is not None else None
                 full = len(self._refused) >= REFUSED_KEEP
             if not isinstance(name, str) or not name or (refused is None and full):
                 log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
@@ -735,10 +742,14 @@ class NetClient(UiClient):
             return
         if status != 200:
             text = _error_text(answer.get('error') or 'QueryRefused', answer.get('msg'))
-            if probe and status in (403, 404):
+            if probe and status in (403, 404) and answer.get('error') not in REFUSED_NEVER:
+                msg = str(answer.get('msg') or '')
+                # SECURITY>WEB-96: unknown or core-only for the login; anything else (the switch 'remote system', a
+                # role) may end while logged in - kept REFUSED_FOR_S only
+                until = None if any(t in msg for t in REFUSED_FOR_GOOD) else time.monotonic() + REFUSED_FOR_S
                 with self._lock:
                     if gen == self._gen and len(self._refused) < REFUSED_KEEP:
-                        self._refused[name] = text
+                        self._refused[name] = (text, until)
             self._tickets.answer(ticket, False, text, None)
             return
         if 'transfer' in answer:      # the parts in their own thread: the sender goes on with other requests

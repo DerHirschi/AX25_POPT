@@ -68,6 +68,36 @@ class TestRefused(unittest.TestCase):
                 ask(self, c, 'zz.x')
                 self.assertEqual(sent, ['zz.x', 'zz.x'])               # only a refusal (403/404) is the answer
 
+    def test_step_up_never_kept(self):
+        """ SECURITY>WEB-96 SOLL 1: ends by the admin's password - asked again each time """
+        c, sent = stub(msg='step-up needed')
+        self.addCleanup(c.close)
+        real = c._ctl_request
+        c._ctl_request = lambda gen, way, body, sent_matters=False: (
+            real(gen, way, body)[0], {'error': 'StepUpRequired', 'msg': 'the password once more'})
+        ask(self, c, 'zz.reveal_me')
+        ask(self, c, 'zz.reveal_me')
+        self.assertEqual(sent, ['zz.reveal_me', 'zz.reveal_me'])
+
+    def test_switch_refusal_forgotten_after_a_while(self):
+        """ SOLL 2: the switch 'remote system' may go on while logged in - its refusal kept REFUSED_FOR_S only;
+        'unknown query' and core-only for the login """
+        c, sent = stub()
+        self.addCleanup(c.close)
+        ask(self, c, 'zz.local_only')
+        ask(self, c, 'zz.local_only')
+        self.assertEqual(sent, ['zz.local_only'])
+        text, until = c._refused['zz.local_only']
+        self.assertIsNotNone(until)
+        c._refused['zz.local_only'] = (text, time.monotonic() - 1)     # its time is over
+        ask(self, c, 'zz.local_only')
+        self.assertEqual(sent, ['zz.local_only', 'zz.local_only'])
+        for msg in ("unknown query 'zz.u'", "zz.c: only at the core's computer"):
+            c2, _ = stub(msg=msg)
+            self.addCleanup(c2.close)
+            ask(self, c2, 'zz.u')
+            self.assertIsNone(c2._refused['zz.u'][1], msg)
+
     def test_listed_names_always_sent(self):
         c, sent = stub()
         self.addCleanup(c.close)
@@ -78,7 +108,7 @@ class TestRefused(unittest.TestCase):
     def test_bounded(self):
         c, sent = stub()
         self.addCleanup(c.close)
-        c._refused = {f'zz.n{i}': 'x' for i in range(nc.REFUSED_KEEP)}
+        c._refused = {f'zz.n{i}': ('x', None) for i in range(nc.REFUSED_KEEP)}
         self.assertEqual(c.query_async('zz.more', {}, lambda *a: None), 0)   # full: refused here as before
         self.assertEqual(c.query_async('', {}, lambda *a: None), 0)
         self.assertEqual(sent, [])
