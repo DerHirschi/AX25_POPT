@@ -10,6 +10,7 @@ the login and resume answer ('slow_queries', the slow ones of 'queries'); NetCli
   names alone never shorten it).
 Over the real listener of this tree (no field: an older core) and with the field patched into its answer.
 """
+import contextlib
 import unittest
 from unittest import mock
 
@@ -75,13 +76,30 @@ class TestOverTheListener(Base):
         queries.query('zzfast.q', role='operator', local_only=False)(lambda core: 'now')
         self.addCleanup(QUERIES.pop, 'zzfast.q', None)
 
+    def older_core(self):
+        """ the api without the field (a core before dd69a62ed): its name lists without 'slow_queries' """
+        names_of = getattr(api, '_names_of', None)
+        if names_of is None:
+            return contextlib.nullcontext()                                # this tree's api has no field yet
+        return mock.patch.object(api, '_names_of', lambda role: {
+            k: v for k, v in names_of(role).items() if k != 'slow_queries'})
+
     def test_older_core_learns(self):
-        c, _events, _ = self.logged_in()
+        with self.older_core():
+            c, _events, _ = self.logged_in()
         self.assertIsNone(c.slow_names)
         self.assertFalse(c._slow_listed)
         self.assertIsInstance(c.query('zzslow.q'), int)                 # a job id ...
         self.assertEqual(c.query('zzfast.q'), 'now')
         self.assertEqual(c.slow_names, frozenset({'zzslow.q'}))         # ... and from now on known as slow
+
+    def test_listed_by_the_real_core(self):
+        if not hasattr(api, '_names_of'):
+            self.skipTest('the api of this tree sends no slow_queries yet (DEV-Core a39c69524)')
+        c, _events, _ = self.logged_in()
+        self.assertTrue(c._slow_listed)
+        self.assertIn('zzslow.q', c.slow_names)
+        self.assertNotIn('zzfast.q', c.slow_names)
 
     def test_listed_by_the_core(self):
         orig = api.GuiApi._caps_of
