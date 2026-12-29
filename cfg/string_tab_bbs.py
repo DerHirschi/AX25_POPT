@@ -1528,6 +1528,14 @@ _DE_EN = {
     'bbs_import_local_only': ('Ordner und Stand nur in der lokalen GUI mit laufendem Kern.',
                               'Folder and state only in the local GUI with a running core.'),
     'bbs_import_remote': ('Ordner öffnen nur am PoPT-Rechner.', 'Open folder only at the PoPT computer.'),
+    # B11 (gap audit): the way from the BBS settings to the monthly report (Settings › Notifications)
+    'bbs_report_link': ('Monatsbericht', 'Monthly report'),
+    'bbs_report_link_tip': ('Den Monatsbericht der Box (Bulletin am 1. des Monats, Verteiler, Vorschau) richtest du '
+                            'unter Einstellungen › Benachrichtigungen ein. Dieses Fenster schließt dabei, '
+                            'ungespeicherte Änderungen werden vorher erfragt.',
+                            'The monthly report of the box (bulletin on the 1st of a month, distributor, preview) is '
+                            'set up in Settings › Notifications. This window closes on the way; unsaved changes are '
+                            'asked first.'),
     'bbs_tip_import': ('Eine Datei import.poxt in diesem Ordner wird automatisch importiert (SP/SB, Betreff, '
                        'Text, /EX). Fehler meldet eine PN an den Sysop.',
                        'A file import.poxt in this folder is imported by itself (SP/SB, subject, text, /EX). '
@@ -8276,6 +8284,38 @@ _TR_BBS = {
         'PN без маршрута столько времени возвращается отправителю, как в FBB: раз на BID, не более 20 в день. По умолчанию выкл.',
         'PN без маршруту стільки часу повертається відправнику, як у FBB: раз на BID, не більше 20 на день. Типово вимк.',
         'Una PN sin ruta durante este tiempo vuelve a su remitente, como en FBB: una vez por BID, como máximo 20 al día. Apagado de fábrica.',
+    ),
+    'bbs_report_link': (
+        'Maandrapport',
+        'Rapport mensuel',
+        'Měsíční zpráva',
+        'Raport miesięczny',
+        'Relatório mensal',
+        'Rapporto mensile',
+        'Месячный отчёт',
+        'Місячний звіт',
+        'Informe mensual',
+    ),
+    'bbs_report_link_tip': (
+        'Het maandrapport van de box (bulletin op de 1e van de maand, verdeler, voorbeeld) stel je in onder '
+        'Instellingen › Meldingen. Dit venster sluit daarbij; niet-opgeslagen wijzigingen worden eerst gevraagd.',
+        'Le rapport mensuel de la box (bulletin le 1er du mois, distributeur, aperçu) se règle dans '
+        'Paramètres › Notifications. Cette fenêtre se ferme alors ; les modifications non enregistrées sont '
+        'demandées avant.',
+        'Měsíční zprávu boxu (bulletin 1. den v měsíci, distributor, náhled) nastavíš v Nastavení › Oznámení. '
+        'Toto okno se přitom zavře; na neuložené změny se nejdřív zeptá.',
+        'Raport miesięczny skrzynki (biuletyn 1. dnia miesiąca, dystrybutor, podgląd) ustawisz w '
+        'Ustawienia › Powiadomienia. To okno się przy tym zamknie; o niezapisane zmiany zapyta najpierw.',
+        'O relatório mensal da caixa (boletim no dia 1 do mês, distribuidor, pré-visualização) configura-se em '
+        'Configurações › Notificações. Esta janela fecha-se; alterações não guardadas são perguntadas antes.',
+        'Il rapporto mensile della box (bollettino il 1° del mese, distributore, anteprima) si imposta in '
+        'Impostazioni › Notifiche. Questa finestra si chiude; le modifiche non salvate vengono chieste prima.',
+        'Месячный отчёт ящика (бюллетень 1-го числа, рассылка, просмотр) настраивается в '
+        'Настройки › Уведомления. Это окно при этом закроется; о несохранённых изменениях спросят заранее.',
+        'Місячний звіт скриньки (бюлетень 1-го числа, розсилка, перегляд) налаштовується в '
+        'Налаштування › Сповіщення. Це вікно при цьому закриється; про незбережені зміни спитають заздалегідь.',
+        'El informe mensual de la caja (boletín el día 1 del mes, distribuidor, vista previa) se configura en '
+        'Ajustes › Notificaciones. Esta ventana se cierra; los cambios sin guardar se preguntan antes.',
     ),
 }
 

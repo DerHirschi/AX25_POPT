@@ -98,6 +98,12 @@ class NotifySettings(SettingsTab):
             self._inner_pages[key] = page
             build(page)
 
+    def show_report(self):
+        """ B11: the inner tab of the monthly report in front (the way from the BBS settings) """
+        page = getattr(self, '_inner_pages', {}).get('notify.status_report')
+        if page is not None:
+            self._inner.select(page)
+
     def _build_table(self, parent):
         """ Events × targets: the columns come from the config (log, telegram, pr_mail, popup, others). """
         lang = self._lang

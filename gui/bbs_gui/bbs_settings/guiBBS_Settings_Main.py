@@ -30,6 +30,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_MailBeacon_Settings import BBSMailBeaconSet
 from gui.bbs_gui.bbs_settings.guiBBS_Passive_Settings import BBSPassiveFwdSettings
 from gui.bbs_gui.bbs_settings.guiBBS_CC_Settings import BBSccSettings
 from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
+from gui.bbs_gui.bbs_settings.report_link import ReportLink
 from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import BBSPartnerSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Reject_Settings import BBSRejectSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
@@ -129,6 +130,10 @@ class BBSSettingsMain(tk.Toplevel):
         self._ok_b.pack(side=tk.LEFT)
         self._save_b = ttk.Button(btn_frame, text=self._getTabStr('save'), command=self._save_btn)
         self._save_b.pack(side=tk.LEFT)
+        # B11 (gap audit): the monthly report is set up in Settings › Notifications - the way there in the button
+        # row (every tab, no height of a tab: the General tab is full, +26 px in classic with +10 % fonts)
+        self.report_link = ReportLink(btn_frame, self, self._getTabStr, self._lang)
+        self.report_link.pack(side=tk.LEFT, padx=(24, 0))
         abort_btn = ttk.Button(btn_frame, text=self._getTabStr('cancel'), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
         self.bind('<Escape>', lambda _e: self._abort_btn())
