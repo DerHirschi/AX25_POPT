@@ -299,7 +299,8 @@ class Memory(_Parts):
         c, c2 = self.conn(), self.conn()
         a, a2 = self.login_parts(c), self.login_parts(c2, OTHER)
         other = self.first(c2, a2, 400_000, 9)['transfer']
-        ts = [self.first(c, a, 400_000, s)['transfer'] for s in (1, 2, 3)]
+        from core.ui_port.net.transfers import TRANSFERS_PER_LOGIN     # PRIO 168: 8 (was 2)
+        ts = [self.first(c, a, 400_000, s)['transfer'] for s in range(1, TRANSFERS_PER_LOGIN + 2)]
         self.assertEqual(self.part(c, a, ts[0]['id'], 1)[0], 410, 'the oldest of this login is dropped')
         for t in ts[1:]:
             self.assertEqual(self.part(c, a, t['id'], 1)[0], 200)

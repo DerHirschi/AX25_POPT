@@ -48,3 +48,13 @@ ERROR_CLASSES = (AuthFailed, ProtocolMismatch, WireError, TooLarge, Refused, Una
 
 # the one text of every failed login (§4.1): the same whatever the reason
 LOGIN_FAILED = 'login failed'
+
+
+class Busy(GuiError):
+    """ PRIO 168: a brake of the transport (a part over the client's rate, POST parts within PARTS_WANT_S); 429
+    with retry_s - the seconds after which the client may ask again """
+    status = 429
+
+    def __init__(self, msg: str, retry_s: float = 1.0):
+        super().__init__(msg)
+        self.retry_s = float(retry_s)

@@ -38,7 +38,8 @@ class Clock:
 class TestStore(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
-        self.st = transfers.TransferStore(clock=self.clock, part_bytes=4 * KIB, bytes_max=64 * KIB)
+        # PRIO 168: room for TRANSFERS_PER_LOGIN (8) small transfers of one login (test_limits)
+        self.st = transfers.TransferStore(clock=self.clock, part_bytes=4 * KIB, bytes_max=128 * KIB)
         transfers.set_result_max(256 * KIB)
         self.addCleanup(transfers.set_result_max, transfers.RESULT_MAX_DEFAULT)
 
