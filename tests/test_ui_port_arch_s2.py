@@ -250,6 +250,8 @@ IMPORT_PURE_DEPS = frozenset((
     'ax25.ax25_ports.tnc_emu.commands', 'ax25.ax25_ports.tnc_emu.channels',   # TF interpreter, channel table
     'ax25.ax25_ports.tnc_emu.tf_text', 'ax25.ax25_ports.tnc_emu.tfparse',     # its texts and parser
     'ax25.ax25_ports.dama_slave',       # DAMA slave detection (class with its own lock); constants: dama_const
+    'ax25.reach_proof',                 # P181: loaded by dama_slave (PROOF_FLAGS, distance_*); class with its own
+                                        # lock, UserDB / POPT_CFG only inside default_locate (when called)
     'ax25.ax25_ports.axip_dupe',        # AXIP I-frame dupe filter (class); AXIP_I_DUPE_DEFAULT_S for the link page
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
