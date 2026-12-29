@@ -7,10 +7,11 @@ TNN, BPQ) merken nichts davon. Nichts ist verschlüsselt, das Passwort geht
 aber nie über die Luft (Challenge-Response).
 Für PRP-Admin braucht die Gegenstation bei der Zielstation:
 - „Remote-Zugriff grundsätzlich erlaubt“ ist dort an, Rechte-Stufe admin,
-- ein Passwort (mindestens 8 Zeichen): User-DB der Zielstation, Basis-
+- ein Passwort (mindestens 10 Zeichen): User-DB der Zielstation, Basis-
   Rufzeichen der Gegenstation, Reiter „Remote Rechte“, Rahmen
   „Passwörter“, Feld „PRP“ (getrennt vom SYS-Passwort, nur als Hash
   gespeichert; ohne GUI: PoPT.py --set-password <call> --for prp).
+  Ältere Passwörter mit 8 oder 9 Zeichen gelten weiter; setzen Sie sie neu.
 Auf der eigenen Seite nimmt PoPT für die Anmeldung das PRP-Passwort im
 Eintrag der Zielstation. Das „Sys-Passwort“ zählt dafür nicht mehr: Ohne
 PRP-Passwort keine Anmeldung (Hinweis im Log, --for prp).

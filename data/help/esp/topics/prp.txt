@@ -8,11 +8,13 @@ contraseña nunca sale al aire (desafío-respuesta).
 Para PRP admin, la estación que llama necesita en la estación destino:
 - "Generalmente se permite el acceso remoto" activado allí, nivel de
   derechos admin,
-- una contraseña (al menos 8 caracteres): base de datos de usuarios de la
+- una contraseña (al menos 10 caracteres): base de datos de usuarios de la
   estación destino, indicativo base de la estación que llama, pestaña
   "Derechos remotos", marco "Contraseñas", campo "PRP" (aparte de la
   contraseña SYS, guardada solo como hash; sin GUI:
   PoPT.py --set-password <call> --for prp).
+  Las contraseñas antiguas de 8 o 9 caracteres siguen valiendo;
+  vuelva a fijarlas.
 Por su parte, PoPT inicia sesión con la contraseña PRP de la entrada de la
 estación destino. Su "Sys-Password" ya no cuenta para ello: sin
 contraseña PRP no hay inicio de sesión (aviso en el log, --for prp).

@@ -8,11 +8,12 @@ maar het wachtwoord gaat nooit door de lucht (challenge-response).
 Voor PRP-admin heeft het roepende station bij het doelstation nodig:
 - "Remote toegang in principe toegestaan" staat daar aan, rechtenniveau
   admin,
-- een wachtwoord (minstens 8 tekens): gebruikersdatabase van het
+- een wachtwoord (minstens 10 tekens): gebruikersdatabase van het
   doelstation, basisroepnaam van het roepende station, tabblad
   "Remote Rechten", kader "Wachtwoorden", veld "PRP" (los van het
   SYS-wachtwoord, alleen als hash opgeslagen; zonder GUI:
   PoPT.py --set-password <call> --for prp).
+  Oudere wachtwoorden van 8 of 9 tekens blijven geldig; stel ze opnieuw in.
 Aan de eigen kant logt PoPT in met het PRP-wachtwoord in de vermelding van
 het doelstation. Diens "Gebruiker-wachtwoord" (Sys-Password) telt daarvoor
 niet meer: zonder PRP-wachtwoord geen login (melding in het log,

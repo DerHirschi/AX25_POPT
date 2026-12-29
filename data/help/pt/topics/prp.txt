@@ -7,11 +7,12 @@ TNN, BPQ) não notam nada. Nada é cifrado, mas a senha nunca passa pelo ar
 (desafio-resposta).
 Para PRP admin, a estação que chama precisa na estação de destino:
 - "Acesso remoto geralmente permitido" ligado lá, nível de direitos admin,
-- uma senha (pelo menos 8 caracteres): base de dados de utilizadores da
+- uma senha (pelo menos 10 caracteres): base de dados de utilizadores da
   estação de destino, indicativo base da estação que chama, separador
   "Direitos Remotos", quadro "Senhas", campo "PRP" (separada da senha
   SYS, guardada só como hash; sem GUI:
   PoPT.py --set-password <call> --for prp).
+  Senhas antigas com 8 ou 9 caracteres continuam válidas; defina-as de novo.
 Do seu lado, o PoPT faz login com a senha PRP na entrada da estação de
 destino. A sua "Palavra passe do sistema" já não conta para isso: sem
 senha PRP não há login (aviso no log, --for prp).

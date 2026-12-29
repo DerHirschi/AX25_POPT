@@ -8,11 +8,13 @@ mot de passe ne passe jamais sur l'air (défi-réponse).
 Pour PRP admin, la station appelante a besoin, sur la station cible :
 - "Accès distant généralement autorisé" activé là-bas, niveau de droits
   admin,
-- un mot de passe (8 caractères au moins) : base de données utilisateur de
+- un mot de passe (10 caractères au moins) : base de données utilisateur de
   la station cible, indicatif de base de la station appelante, onglet
   "Droits à distance", cadre "Mots de passe", champ "PRP" (séparé du mot
   de passe SYS, stocké seulement comme hash ; sans GUI :
   PoPT.py --set-password <call> --for prp).
+  Les anciens mots de passe de 8 ou 9 caractères restent valables ;
+  redéfinissez-les.
 De son côté, PoPT se connecte avec le mot de passe PRP de la fiche de la
 station cible. Son "Mot de passe Sys" ne compte plus pour cela : sans mot
 de passe PRP, pas de connexion (avertissement dans le log, --for prp).

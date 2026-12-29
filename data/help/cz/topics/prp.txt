@@ -7,10 +7,11 @@ nic nepoznají. Nic není šifrováno, ale heslo nikdy nejde do éteru
 (challenge response).
 Pro PRP admin potřebuje volající stanice na cílové stanici:
 - je tam zapnuto "Dálkový přístup v zásadě povolen", úroveň práv admin,
-- heslo (nejméně 8 znaků): databáze uživatelů cílové stanice, základní
+- heslo (nejméně 10 znaků): databáze uživatelů cílové stanice, základní
   značka volající stanice, záložka "Vzdálená práva", rámec "Hesla", pole
   "PRP" (odděleně od hesla SYS, uloženo jen jako hash; bez GUI:
   PoPT.py --set-password <call> --for prp).
+  Starší hesla s 8 nebo 9 znaky platí dál; nastavte je znovu.
 Na své straně se PoPT přihlašuje heslem PRP v záznamu cílové stanice.
 Její "Sys-Heslo" už pro to neplatí: bez hesla PRP žádné přihlášení
 (upozornění v logu, --for prp).
