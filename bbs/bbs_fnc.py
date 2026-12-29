@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
 from bbs.bbs_net_data import parse_r_line, HOPS_MAX as R_HOPS_MAX
+from bbs.bbs_subject import reply_subject   # noqa: F401 (PRIO 174: Re^n, the old name)
 from bbs.bbs_charset import cut_bytes, subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok, prop_bid_ok, BID_MAX
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.log_helpers import log_throttled
@@ -75,16 +76,6 @@ def build_fwd_proposal(typ: str, from_call: str, to_bbs: str, to_bbs_call: str, 
     ('P MD1ABC MD2BBS.#SAW.SAA.DEU.EU MD2XYZ 123_MD1BBS 456'); the bare call is only the fallback.
     """
     return f"{typ} {from_call} {(to_bbs or '').strip() or to_bbs_call} {to_call} {bid} {size}"
-
-
-def reply_subject(subject) -> str:
-    """ 'Re: <subject>' without stacking 'Re: Re: ...'. """
-    if isinstance(subject, (bytes, bytearray)):
-        subject = bytes(subject).decode('latin-1')
-    subject = str(subject or '').strip()
-    if subject[:3].upper() == 'RE:':
-        return subject
-    return f"Re: {subject}"
 
 
 def _is_head_line(line: bytes) -> bool:

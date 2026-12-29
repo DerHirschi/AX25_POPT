@@ -1263,6 +1263,26 @@ Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATIO
 
 Tests: `tests/test_bbs_fwd_reach_p158.py`, `tests/test_bbs_fwd_reach_wiring_p158.py`.
 
+### 3.25 Reply subject counts up: Re: -> Re^2: -> Re^3: (PRIO 174, R79, KOORDINATION>BBS-218)
+
+User wish: answer like other boxes do (seen in received mails, no foreign source read). One pure function
+`bbs/bbs_subject.reply_subject` for every way of answering: the message center (`gui/msgcenter/compose_model`),
+the window 'New mail' (`guiBBS_newMSG`, reply of a mail) and the box CLI (`SR`, `bbs.bbs_fnc.reply_subject` is the
+same function).
+
+- The reply prefixes at the start are counted, any case: `Re:` and `AW:` count 1, `Re^n:`, `Re[n]:` and `Re(n):`
+  count n; stacked ones add up (`AW: Re: X` = 2). The answer has one prefix with the sum + 1: `Re: ` for 1,
+  `Re^n: ` above, always written `Re`. Spaces around the parts are allowed (`RE :`, `Re^ 2:`).
+- Without a prefix: `X` -> `Re: X`; `Re: X` -> `Re^2: X`; `Re^2: X` -> `Re^3: X`; `RE: X` -> `Re^2: X`;
+  `Re[2]: X` -> `Re^3: X`.
+- A leading copy mark `CP <call>: ` stays in front, the count comes after it:
+  `CP MD2ABC: Re: X` -> `CP MD2ABC: Re^2: X`.
+- Other prefixes (`Fwd:`, `WG:`, `[RUBRIC] `) belong to the text and stay; an empty subject gives `Re:`.
+- At most 79 characters (`SUBJECT_MAX`, as `bbs_submit`): the end of the text is cut, never the prefixes. A count
+  over 9999 stays 9999.
+
+Tests: `tests/test_bbs_reply_subject_p174.py`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

@@ -47,7 +47,7 @@ class TestSR(unittest.TestCase):
     def test_reply_to_bulletin(self):
         out = self._sr([], [_row(7, 'B', 'Re: Hallo')])
         self.assertEqual('MD2XYZ', out['receiver'])
-        self.assertEqual('Re: Hallo', out['subject'])
+        self.assertEqual('Re^2: Hallo', out['subject'])     # PRIO 174: counts up
 
 
 class TestSendAddress(unittest.TestCase):
@@ -114,7 +114,7 @@ class TestReplySubject(unittest.TestCase):
 
     def test_no_stacking(self):
         self.assertEqual('Re: x', reply_subject('x'))
-        self.assertEqual('RE: x', reply_subject('RE: x'))
+        self.assertEqual('Re^2: x', reply_subject('RE: x'))      # PRIO 174: counts up (BBS-218)
         self.assertEqual('Re: \xe4', reply_subject(b'\xe4'))
 
 

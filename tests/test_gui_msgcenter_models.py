@@ -52,8 +52,9 @@ class TestQuote(unittest.TestCase):
         self.assertIn('> Er schrieb: gut', cm.reply_quote('Er schrieb: gut\nmehr'))
 
     def test_subjects(self):
-        self.assertEqual(cm.reply_subject('AW: Re: Treffen'), 'Re: Treffen')
-        self.assertEqual(cm.reply_subject('Re[2]: Treffen'), 'Re: Treffen')
+        # PRIO 174 (BBS-218): the reply counts up - two answers before, the third is Re^3
+        self.assertEqual(cm.reply_subject('AW: Re: Treffen'), 'Re^3: Treffen')
+        self.assertEqual(cm.reply_subject('Re[2]: Treffen'), 'Re^3: Treffen')
         self.assertEqual(cm.forward_subject('Re: Treffen'), 'Fwd: Treffen')
         self.assertEqual(cm.reply_subject(''), 'Re:')
 
