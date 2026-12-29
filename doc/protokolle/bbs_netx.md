@@ -307,8 +307,7 @@ the network; they never replace an own observation.
 - **Marked:**
   - Every reported node and edge carries "reported by `<box>`, as of `<date>`" (the `gen` of the run or the
     `period` of the report).
-  - It has its own style/colour in the graph and is switchable (`netgraph` layer switch `rep`, default on for
-    the picture, off for routing).
+  - It has its own style/colour in the graph and is switchable (`netgraph` layer `rep`, default off).
   - It shows "signed" or "unsigned (stated by the station)" (6.2).
 - **Never mixed:**
   - A reported edge is a separate fact next to the own one (certainty `reported`, `NETZ_LAGEBILD.md` 3.4). It never
@@ -331,15 +330,31 @@ the network; they never replace an own observation.
   - DEV-Core, as owner of the network graph, builds the display in graph, route audit and NET/ROM window. DEV-GUI
     builds the BBS window.
   - The facade is agreed with DEV-Core before the build.
-- **Facade (draft, to agree with DEV-Core and DEV-Security):** query `netrep.graph` (admin, as `netrep.list`),
-  arguments `since` (epoch, optional) and `page`. It answers:
-  - `nodes`: each with `call`, `kind` (`B`/`N`/`D`/`R` region), `by`, `asof`, `signed`;
-  - `edges`: each with `a`, `b`, `layer` (`fwd`/`netrom`), `hops`, `state`, `medium` (`R`/`I`/''), `ok_pct`,
-    `by`, `asof`, `signed`, `key`;
-  - `next_page`.
-
-  Each answer is below 256 KiB. For a network client, address-like values of other stations are `***` (as
-  `netrep.*`). It only reads; nothing writes reported data except the NETX intake and the report reader.
+- **Facade (agreed with DEV-Core, CORE>BBS-27; read by DEV-Security before the build):** query `netrep.graph`
+  (admin, as `netrep.list`).
+  - Arguments: `since` (epoch seconds, optional) and `page`.
+  - It answers `run`, `nodes`, `edges` and `next_page`, each answer below 256 KiB.
+  - `run`: a cheap counter of the last stored run. If it has not changed, the graph does not ask again; there is
+    no push, an event is optional.
+  - `nodes`: each with `call`, `kind` (`B`/`N`/`D`/`R` region), `by`, `asof`, `signed`.
+  - `edges`: each with these fields:
+    - `a`, `b`;
+    - `kind` (`fwd`/`netrom`);
+    - `hops` (int or None);
+    - `state` (`ok`/`bad`/`unknown`);
+    - `medium` (`R`/`I`/'');
+    - `ok_pct` (0..100 or None);
+    - `by`, `asof`, `signed`;
+    - `key` (a short stable text per edge, for the jump from the route audit).
+  - `asof` is in epoch seconds (int).
+  - For a network client, address-like values of other stations are `***` (as `netrep.*`).
+  - Expiry (`netrep_show_days`) is applied here; the graph does not filter again.
+  - It only reads; nothing writes reported data except the NETX intake and the report reader.
+- **Graph side (DEV-Core):**
+  - Its own layer `rep` (`model.LAYERS`, default off, switchable): cert `reported`, source `rep`, with `fwd` and
+    `netrom` as `kind` inside it.
+  - The own layer wins in the display for the same endpoints.
+  - DEV-Core builds its internal key (a, b, layer, kind) itself and keeps `key` on the edge.
 - **Tests:**
   - a reported edge never changes an own edge or table;
   - own beats reported in the display data;
