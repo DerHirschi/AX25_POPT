@@ -22,7 +22,7 @@ class TestNetrepUiPortContract(AreaContract, unittest.TestCase):
     def make_core(self):
         folder = tempfile.mkdtemp(prefix='popt_netrep_c_')
         self.addCleanup(shutil.rmtree, folder, True)
-        store = NetRepStore(folder)
+        store = NetRepStore(folder, clock=lambda: 1798761600.0)     # 2027-01-01: the gens are not ahead
         store.put('MD2BBS', 'status_m', '2026-12', '2027-01-01T03:00Z', {'call': 'MD2BBS', 'ports': '2'})
         patch = mock.patch('core.netrep.store.get_store', return_value=store)
         patch.start()
@@ -40,7 +40,7 @@ class TestNetMask(unittest.TestCase):
     def setUp(self):
         folder = tempfile.mkdtemp(prefix='popt_netrep_m_')
         self.addCleanup(shutil.rmtree, folder, True)
-        store = NetRepStore(folder)
+        store = NetRepStore(folder, clock=lambda: 1798761600.0)     # 2027-01-01: the gens are not ahead
         self.assertEqual(store.put('MD2BBS', 'status_m', '2026-12', '2027-01-01T03:00Z', self.DATA, via='MD9VIA'),
                          'stored')
         patch = mock.patch('core.netrep.store.get_store', return_value=store)

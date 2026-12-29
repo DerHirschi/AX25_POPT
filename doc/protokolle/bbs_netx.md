@@ -231,8 +231,11 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
   call under one lock). Row: `(call, kind, period)` with `gen` (a second report of the period replaces the first
   only with a younger `gen`, else `older`), `received`, `via` (the partner it came over), `signed`, the values as
   JSON (at most 16 KiB). Kept: `status_m` 13, `status_w` 26 per station (oldest period out), 500 stations (the
-  station heard of longest ago out); every dropped row or station is counted in `truncated` (`rows`,
-  `stations`), shown by `netrep.list`. Bad call, kind, period or gen: `refused`. Facade `core/netrep/ui_port.py`:
+  station heard of longest ago out), one partner (`via`) at most 250 stations (over that its own oldest
+  station's rows go, rows other partners brought stay; SECURITY>BBS-108 SOLL 2); every dropped row or station
+  is counted in `truncated` (`rows`, `stations`, `via`), shown by `netrep.list`. Bad call, kind, period or gen,
+  and a `gen` more than 2 days ahead of the clock (as in NETX; else a '2099' report would hold its period for
+  ever, SECURITY>BBS-108 SOLL 1): `refused`. Facade `core/netrep/ui_port.py`:
   `netrep.list(offset, limit)` (at most 100 stations a page, newest first, `next`), `netrep.get(call, kind,
   period)` (the newest period without `period`), role admin, not local_only, worker thread. NETX kinds come
   with S3/S4.

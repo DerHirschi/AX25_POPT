@@ -6,9 +6,13 @@ as JSON. Nothing here is executed or used as a path; the values are only shown (
 Kinds and how many periods a station keeps (oldest out first):
     status_m   monthly POPT-STATUS report (period YYYY-MM)        13
     status_w   weekly POPT-STATUS report  (period YYYY-Www)       26
-At most STATIONS_MAX stations; a new one over the limit pushes out the station heard of longest ago. Every
-dropped row or station is counted (truncated) and shown by list(), never hidden.
+At most STATIONS_MAX stations; a new one over the limit pushes out the station heard of longest ago. One partner
+(via) brings at most VIA_STATIONS_MAX stations: over that its own oldest goes, not the reports other partners
+brought (SECURITY>BBS-108 SOLL 2). A gen more than GEN_AHEAD_S ahead of the clock is refused, else a report from
+'2099' would hold its period for ever (SOLL 1). Every dropped row or station is counted (truncated) and shown by
+list(), never hidden.
 """
+import calendar
 import json
 import os
 import re
@@ -18,6 +22,8 @@ import time
 
 FILE_NAME = 'netrep.db'
 STATIONS_MAX = 500
+VIA_STATIONS_MAX = 250        # stations one partner may bring (SECURITY>BBS-108 SOLL 2)
+GEN_AHEAD_S = 2 * 86400       # gen at most 2 days ahead, as in NETX (SECURITY>BBS-108 SOLL 1)
 KEEP = {'status_m': 13, 'status_w': 26}
 DATA_MAX = 16 * 1024            # JSON of one report (a status block is at most 4 KiB)
 PAGE_MAX = 100                  # stations per list() page (answer well below the 256 KiB of the remote GUI)
@@ -30,6 +36,14 @@ _SCHEMA = ("CREATE TABLE IF NOT EXISTS reports (call TEXT NOT NULL, kind TEXT NO
            "gen TEXT NOT NULL, received REAL NOT NULL, via TEXT NOT NULL, signed INTEGER NOT NULL, "
            "data TEXT NOT NULL, PRIMARY KEY (call, kind, period))",
            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+
+
+def gen_epoch(gen: str):
+    """ UTC seconds of a gen 'YYYY-MM-DDTHH:MMZ', None when it is no real time """
+    try:
+        return calendar.timegm(time.strptime(str(gen), '%Y-%m-%dT%H:%MZ'))
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def clean_call(call) -> str:
@@ -78,6 +92,9 @@ class NetRepStore:
             return 'refused'
         if len(text) > DATA_MAX:
             return 'refused'
+        stamp = gen_epoch(gen)
+        if stamp is None or stamp - self._clock() > GEN_AHEAD_S:
+            return 'refused'
         received = self._clock() if received is None else float(received)
         with self._lock:
             con = self._connect()
@@ -90,6 +107,7 @@ class NetRepStore:
                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (call, kind, period, gen, received, via,
                                                                 int(bool(signed)), text))
                 self._trim(con, call, kind)
+                self._limit_via(con, via, call)
                 self._limit_stations(con, call)
                 con.commit()
             finally:
@@ -105,6 +123,20 @@ class NetRepStore:
         if drop:
             self._bump(con, 'truncated_rows', len(drop))
 
+    def _limit_via(self, con, via: str, keep: str):
+        """ one partner brings at most VIA_STATIONS_MAX stations; over that ITS OWN rows of its oldest station
+            go (a row another partner brought stays) """
+        if not via:
+            return
+        while True:
+            rows = con.execute("SELECT call, MAX(received) AS last FROM reports WHERE via = ? GROUP BY call "
+                               "ORDER BY last ASC, call ASC", (via,)).fetchall()
+            if len(rows) <= VIA_STATIONS_MAX:
+                return
+            victim = next(r[0] for r in rows if r[0] != keep)
+            con.execute("DELETE FROM reports WHERE call = ? AND via = ?", (victim, via))
+            self._bump(con, 'truncated_via', 1)
+
     def _limit_stations(self, con, keep: str):
         while True:
             rows = con.execute("SELECT call, MAX(received) AS last FROM reports GROUP BY call "
@@ -118,7 +150,7 @@ class NetRepStore:
     # ------------------------------------------------------------------ read
     def list(self, offset: int = 0, limit: int = PAGE_MAX) -> dict:
         """ {'stations': [{call, last, via, kinds: {kind: {period, gen, n}}}], 'total', 'next' (offset or None),
-            'truncated': {'rows', 'stations'}} - newest report first """
+            'truncated': {'rows', 'stations', 'via'}} - newest report first """
         offset, limit = max(0, int(offset)), max(1, min(PAGE_MAX, int(limit)))
         with self._lock:
             con = self._connect()
@@ -143,7 +175,8 @@ class NetRepStore:
         nxt = offset + len(out) if offset + len(out) < total else None
         return {'stations': out, 'total': total, 'next': nxt,
                 'truncated': {'rows': int(meta.get('truncated_rows', 0)),
-                              'stations': int(meta.get('truncated_stations', 0))}}
+                              'stations': int(meta.get('truncated_stations', 0)),
+                              'via': int(meta.get('truncated_via', 0))}}
 
     def get(self, call, kind: str, period: str = '') -> dict:
         """ one report ({call, kind, period, gen, received, via, signed, data}) - the newest period without

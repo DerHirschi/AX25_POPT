@@ -4,6 +4,7 @@ import os
 import shutil
 import stat
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -78,7 +79,7 @@ class TestStore(TmpStore):
         self.assertEqual(row['kinds']['status_w']['n'], 26)
         self.assertIsNone(self.store.get('MD2BBS', 'status_m', '2025-11'))     # the two oldest went
         self.assertIsNotNone(self.store.get('MD2BBS', 'status_m', '2025-12'))
-        self.assertEqual(self.store.list()['truncated'], {'rows': 4, 'stations': 0})
+        self.assertEqual(self.store.list()['truncated'], {'rows': 4, 'stations': 0, 'via': 0})
 
     def test_500_stations_oldest_heard_out(self):
         with mock.patch.object(ns, 'STATIONS_MAX', 3):
@@ -89,6 +90,47 @@ class TestStore(TmpStore):
             calls = [s['call'] for s in self.store.list()['stations']]
         self.assertEqual(calls, ['MD2DDD', 'MD2CCC', 'MD2BBB'])
         self.assertEqual(self.store.list()['truncated']['stations'], 1)
+
+    def test_gen_far_ahead_refused(self):
+        """ SECURITY>BBS-108 SOLL 1: a gen of '2099' would hold its period for ever """
+        self.assertEqual(ns.gen_epoch('2027-01-01T00:00Z'), NOW)
+        for gen in ('2099-12-01T03:00Z', '2026-13-40T03:00Z'):
+            self.assertEqual(self.store.put('MD2BBS', 'status_m', '2026-12', gen, {}), 'refused', gen)
+        ahead_ok = time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(NOW + ns.GEN_AHEAD_S - 60))
+        ahead_no = time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(NOW + ns.GEN_AHEAD_S + 120))
+        self.assertEqual(self.store.put('MD2BBS', 'status_m', '2026-12', ahead_no, {}), 'refused')
+        self.assertEqual(self.store.put('MD2BBS', 'status_m', '2026-12', ahead_ok, {}), 'stored')
+
+    def test_the_real_report_after_a_refused_future_one(self):
+        self.store.put('MD2BBS', 'status_m', '2026-12', '2099-01-01T00:00Z', {'fake': '1'})
+        real = time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(NOW))
+        self.assertEqual(self.store.put('MD2BBS', 'status_m', '2026-12', real, {'x': '1'}), 'stored')
+        self.assertEqual(self.store.get('MD2BBS', 'status_m')['data'], {'x': '1'})
+
+    def test_one_partner_cannot_push_out_the_others(self):
+        """ SECURITY>BBS-108 SOLL 2: a partner with made-up boxes loses its own oldest, not those of others """
+        gen = time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(NOW))
+        with mock.patch.object(ns, 'STATIONS_MAX', 6), mock.patch.object(ns, 'VIA_STATIONS_MAX', 3):
+            for n, call in enumerate(('MD2AAA', 'MD2BBB')):
+                self.clock[0] = NOW + n
+                self.store.put(call, 'status_m', '2026-12', gen, {}, via='MD3OK')
+            for n in range(6):                  # MD4BAD floods: 6 made-up boxes
+                self.clock[0] = NOW + 10 + n
+                self.store.put(f'MD5X{n:02d}', 'status_m', '2026-12', gen, {}, via='MD4BAD')
+            calls = {s['call'] for s in self.store.list()['stations']}
+            trunc = self.store.list()['truncated']
+        self.assertEqual(calls, {'MD2AAA', 'MD2BBB', 'MD5X03', 'MD5X04', 'MD5X05'})
+        self.assertEqual((trunc['via'], trunc['stations']), (3, 0))
+
+    def test_via_limit_keeps_the_rows_of_another_partner(self):
+        gen = time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(NOW))
+        with mock.patch.object(ns, 'VIA_STATIONS_MAX', 1):
+            self.store.put('MD2AAA', 'status_m', '2026-12', gen, {}, via='MD3OK')
+            self.store.put('MD2AAA', 'status_w', '2026-W52', gen, {}, via='MD4BAD')
+            self.clock[0] = NOW + 5
+            self.store.put('MD5X00', 'status_w', '2026-W52', gen, {}, via='MD4BAD')
+        self.assertIsNotNone(self.store.get('MD2AAA', 'status_m'))          # MD3OK's row stays
+        self.assertIsNone(self.store.get('MD2AAA', 'status_w'))             # MD4BAD's own oldest went
 
     def test_list_pages(self):
         for n in range(5):
