@@ -16,7 +16,8 @@ mitten im Datenstrom einer bestehenden AX.25- oder NET/ROM-Verbindung, zwischen 
 Handshake, Anmeldung (Challenge-Response, das Passwort geht nie über die Luft), Fern-Monitor, Log-Stream,
 komprimierte CLI-Ausgabe (CLI-ESC) und die Fernwartung PRP-Admin. Nichts ist verschlüsselt (Amateurfunk), nur
 LZHUF-komprimiert; Admin-Anfragen werden nach dem Login signiert. PoPT sendet von sich aus nichts: der automatische
-Handshake ist ab Werk aus (`handshake_always`), Fernzugriff braucht `remote_access_allowed`, die Rechte der
+Handshake ist ab Werk aus (`handshake_always`) und kommt nur von Sysop-Stationen, nie von Node oder BBS
+(PRIO 171). Fernzugriff braucht `remote_access_allowed`, die Rechte der
 Gegenstation in der UserDB und für PRP-Admin die Stufe „admin“ und ein Passwort (min. 8 Zeichen). Nur
 PoPT↔PoPT; FBB, TNN und BPQ sind nicht betroffen. Der gesicherte Transport PRP-L3 (Anhang) ist ein Entwurf und im
 Betrieb aus.
@@ -285,6 +286,13 @@ MD1ABC <- MD2XYZ   OPT 20 RESP "{PoPT-2.127.41-4D}" 00 <states>   ; or "F" = ref
     `handshake_always` is on: per station (UserDB `prp_handshake_always`) before global
     (`prp_cfg.handshake_always`, **off by default**). `cliMain._software_identifier` → `_init_popt_remote` →
     `PRPHandshakeHandler.init_from_cli`.
+  - Only from a sysop station (PRIO 171): the CLI of the connection must be the user/sysop CLI (`CLI_TYP_SYSOP`).
+    A node (NODE), a BBS (BOX), converse (CONV, converse link), MCAST or a station without CLI never sends one by
+    itself, also not with "yes" in the partner's UserDB entry; an unreadable CLI type sends nothing. An automation
+    that needs PRP on such a station names its purpose (`init_from_cli(..., purpose=...)`); only purposes in
+    `AUTO_HANDSHAKE_PURPOSES` pass (none yet).
+  - Never on a forward task, a connection with a running BBS forward or a linked-through connection
+    (`cliMain._may_send_on_its_own`), and never for a BBS SID at the box.
   - Otherwise only by hand (PRP-Admin window / GUI: `PRPremote.manual_handshake`).
 - **Server**: checks only `is_remote_access_allowed` (global switch `remote_access_allowed`, block list, blocked
   base call). Then answer with own identification and states, otherwise `F`. The identification only has to be

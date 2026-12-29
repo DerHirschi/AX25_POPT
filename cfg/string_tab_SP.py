@@ -484,8 +484,12 @@ STR_TABLE_SP = {
     'password_for_prp_login':       'Contraseña de acceso (logeo SYS y PRP)',
     'prp_settings':                 'PRP',
     'prp_options':                  'Opciones PRP',
-    'prp_handshake_always':         'Enviar handshake PRP',
-    'prp_handshake_hint':           'Desactivado = sin handshake saliente. Los handshake entrantes se siguen respondiendo.',
+    'prp_handshake_always':         'Enviar handshake PRP (solo estaciones de sysop)',
+    'prp_handshake_hint':           ('Activado = PoPT inicia el handshake solo en cuanto reconoce la otra estación, '
+                                     'pero únicamente en un indicativo de sysop. Node, BBS, converse y estaciones '
+                                     'sin CLI nunca lo envían por sí mismas. Desactivado = sin handshake saliente. '
+                                     'Los handshake entrantes se siguen respondiendo, «Iniciar handshake» en la '
+                                     'administración PRP funciona siempre.'),
     'prp_cli_esc_always':           'Usar siempre CLI-ESC',
     'prp_handshake_timeout':        'Tiempo de espera del handshake (segundos):',
     'prp_handshake_timeout_hint':   'Mínimo 60 s, por defecto 90 s.',

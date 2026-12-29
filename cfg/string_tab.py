@@ -6275,29 +6275,51 @@ STR_TABLE = {
     ),
 
     'prp_handshake_always': (
-        'PRP-Handshake senden',
-        'Send PRP handshake',
-        'PRP-handshake verzenden',
-        'Envoyer le handshake PRP',
-        'Odeslat PRP handshake',
-        'Wyślij handshake PRP',
-        'Enviar handshake PRP',
-        'Invia handshake PRP',
-        'Отправлять PRP handshake',
-        'Надсилати PRP handshake',
+        'PRP-Handshake senden (nur Sysop-Stationen)',
+        'Send PRP handshake (sysop stations only)',
+        'PRP-handshake verzenden (alleen sysop-stations)',
+        'Envoyer le handshake PRP (stations sysop uniquement)',
+        'Odeslat PRP handshake (jen stanice sysopa)',
+        'Wyślij handshake PRP (tylko stacje sysopa)',
+        'Enviar handshake PRP (só estações de sysop)',
+        'Invia handshake PRP (solo stazioni sysop)',
+        'Отправлять PRP handshake (только станции сисопа)',
+        'Надсилати PRP handshake (лише станції сисопа)',
     ),
 
     'prp_handshake_hint': (
-        'Aus = kein ausgehender Handshake. Eingehende Handshakes werden weiterhin beantwortet.',
-        'Off = no outgoing handshake. Incoming handshakes are still answered.',
-        'Uit = geen uitgaande handshake. Inkomende handshakes worden nog steeds beantwoord.',
-        'Désactivé = aucun handshake sortant. Les handshakes entrants restent traités.',
-        'Vypnuto = žádný odchozí handshake. Příchozí handshaky jsou stále zpracovány.',
-        'Wyłączone = brak wychodzącego handshake. Przychodzące handshaki są nadal obsługiwane.',
-        'Desligado = nenhum handshake de saída. Handshakes recebidos continuam a ser respondidos.',
-        'Disattivato = nessun handshake in uscita. Gli handshake in entrata vengono comunque gestiti.',
-        'Выкл. = нет исходящего handshake. Входящие handshake по-прежнему обрабатываются.',
-        'Вимк. = немає вихідного handshake. Вхідні handshake, як і раніше, обробляються.',
+        'An = PoPT startet den Handshake selbst, sobald es die Gegenstation erkennt – aber nur auf einem Sysop-Call. '
+        'Node, BBS, Converse und Stationen ohne CLI senden nie von sich aus. Aus = kein ausgehender Handshake. '
+        'Eingehende Handshakes werden weiterhin beantwortet, „Handshake starten“ im PRP-Admin geht immer.',
+        'On = PoPT starts the handshake itself as soon as it recognises the other station – but only on a sysop '
+        'call. Node, BBS, converse and stations without CLI never send one on their own. Off = no outgoing '
+        'handshake. Incoming handshakes are still answered, "Start handshake" in PRP admin always works.',
+        'Aan = PoPT start de handshake zelf zodra het het tegenstation herkent – maar alleen op een sysop-call. '
+        'Node, BBS, converse en stations zonder CLI sturen er nooit zelf een. Uit = geen uitgaande handshake. '
+        'Inkomende handshakes worden nog steeds beantwoord, "Handshake starten" in PRP-beheer werkt altijd.',
+        'Activé = PoPT lance lui-même le handshake dès qu\'il reconnaît la station distante – mais seulement sur un '
+        'indicatif sysop. Node, BBS, converse et stations sans CLI n\'en envoient jamais d\'elles-mêmes. '
+        'Désactivé = aucun handshake sortant. Les handshakes entrants restent traités, « Lancer le handshake » '
+        'dans l\'admin PRP fonctionne toujours.',
+        'Zapnuto = PoPT spustí handshake sám, jakmile rozpozná protistanici – ale jen na značce sysopa. Node, BBS, '
+        'converse a stanice bez CLI ho samy nikdy neposílají. Vypnuto = žádný odchozí handshake. Příchozí '
+        'handshaky jsou stále zpracovány, „Spustit handshake“ v PRP správě funguje vždy.',
+        'Włączone = PoPT sam uruchamia handshake, gdy rozpozna stację – ale tylko na znaku sysopa. Node, BBS, '
+        'converse i stacje bez CLI nigdy nie wysyłają go same. Wyłączone = brak wychodzącego handshake. '
+        'Przychodzące handshaki są nadal obsługiwane, „Uruchom handshake” w administracji PRP działa zawsze.',
+        'Ligado = o PoPT inicia o handshake sozinho assim que reconhece a outra estação – mas só num indicativo de '
+        'sysop. Node, BBS, converse e estações sem CLI nunca o enviam por si. Desligado = nenhum handshake de saída. '
+        'Handshakes recebidos continuam a ser respondidos, "Iniciar handshake" na administração PRP funciona sempre.',
+        'Attivato = PoPT avvia da solo l\'handshake appena riconosce la stazione remota – ma solo su un nominativo '
+        'sysop. Node, BBS, converse e stazioni senza CLI non lo inviano mai da sé. Disattivato = nessun handshake '
+        'in uscita. Gli handshake in entrata vengono comunque gestiti, "Avvia handshake" nell\'admin PRP funziona '
+        'sempre.',
+        'Вкл. = PoPT сам начинает handshake, как только распознаёт станцию, – но только на позывном сисопа. Node, '
+        'BBS, converse и станции без CLI никогда не отправляют его сами. Выкл. = нет исходящего handshake. '
+        'Входящие handshake по-прежнему обрабатываются, «Запустить handshake» в PRP-админке работает всегда.',
+        'Увімк. = PoPT сам починає handshake, щойно розпізнає станцію, – але лише на позивному сисопа. Node, BBS, '
+        'converse і станції без CLI ніколи не надсилають його самі. Вимк. = немає вихідного handshake. Вхідні '
+        'handshake, як і раніше, обробляються, «Запустити handshake» в PRP-адмінці працює завжди.',
     ),
 
     'prp_cli_esc_always': (

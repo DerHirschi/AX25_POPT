@@ -3307,6 +3307,10 @@ Neu:
   Zeitraum. „Flaps (Top)“ zeigt die Knoten, die am häufigsten kamen und gingen, mit Anzahl, Stunden mit Flaps und
   dem letzten Link. „Link-Verfügbarkeit“ zeigt je Link den Anteil der Zeit, in der er oben war, und die
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
+- PRP-Handshake (PRIO 171): Von sich aus startet PoPT den Handshake nur noch auf einem Sysop-Call. Node, BBS,
+  Converse und Stationen ohne CLI senden nie selbst einen, auch nicht, wenn in der UserDB der Gegenstation „ja“
+  steht. Wer „PRP-Handshake senden“ eingeschaltet hat, sieht auf Node- und BBS-Verbindungen keinen eigenen
+  Handshake mehr. Eingehende Handshakes werden weiter beantwortet, „Handshake starten“ im PRP-Admin geht immer.
 
 Fixes:
 - Routen-Audit › Schwellen und Statistik › Audit › Datei-Export: Jedes Feld zeigt beim Darüberfahren seine
