@@ -67,6 +67,18 @@ class TestModel(unittest.TestCase):
             raise OSError('unreachable')
         self.assertEqual(nm.interface_addresses(hostname='x', resolve=broken, route=no_route), [])
 
+    def test_plain_text_no_home_network_any_more(self):
+        """ GUI-2-137 / WEB-68 (user 29.12.): without TLS public addresses get in too - no language says 'home
+        network only' (counter-check: the reach of TLS and loopback unchanged) """
+        from fnc.str_fnc import get_strTab
+        texts = [get_strTab('rcon_nogui_reach_plain', lang) for lang in range(11)]
+        self.assertEqual(len(set(texts)), 11)
+        for word in ('Heimnetz', 'home network', 'thuisnet', 'domestique', 'domácí', 'domowa', 'doméstica',
+                     'domestica', 'домашн'):
+            self.assertFalse([t for t in texts if word in t], word)
+        self.assertEqual(nm.REACH_LOG['tls'], 'TLS')
+        self.assertEqual(nm.REACH_LOG['loopback'], 'this computer only')
+
     def test_reach(self):
         self.assertEqual(nm.reach(info(host='127.0.0.1', tls=False)), 'loopback')
         self.assertEqual(nm.reach(info(tls=True)), 'tls')
@@ -75,7 +87,8 @@ class TestModel(unittest.TestCase):
     def test_log_lines(self):
         line = nm.log_line(info(tls=False), interfaces=IFACES)
         self.assertIn('192.0.2.10:10093, 10.0.0.7:10093, 127.0.0.1:10093', line)
-        self.assertIn('home network only', line)
+        self.assertIn('clear text, public addresses with a warning', line)   # GUI-2-137 / WEB-68
+        self.assertNotIn('home network', line)
         self.assertIn('not available (off)', nm.log_line(info(on=False)))
         self.assertIn('console', nm.log_line(info(on=False)))
         stop = nm.stop_line(4242)

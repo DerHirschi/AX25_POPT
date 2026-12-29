@@ -389,7 +389,7 @@ class StartChoice(tk.Toplevel):
 
 
 class NoGuiDialog(tk.Toplevel):
-    """ PRIO 160: before the start without GUI - the remote GUI addresses with TLS / home network and a copy
+    """ PRIO 160: before the start without GUI - the remote GUI addresses with TLS / in clear text and a copy
         button, or why it would not run, with "switch on for this start" (stored address / 127.0.0.1) and
         "without GUI anyway"; how PoPT ends """
 
