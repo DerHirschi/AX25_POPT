@@ -24,6 +24,7 @@ from gui.settings.settings_base import SettingsTab
 ENTRY_WIDTH = 14
 LIST_WIDTH = 40
 PAIR_WIDTH = 18             # a list of two side by side (_pair)
+THEMES_FIELD_WIDTH = 5      # PRIO 163: the local topics field next to "Themes ..." (it grows; RU alt +10 %)
 PAIR_LABEL_WRAP = 200       # px: a long label (ru, uk) wraps instead of widening its half
 PN_AUTO_PATH_KEYS = {0: 'bbs_pn_auto_path_0', 1: 'bbs_pn_auto_path_1', 2: 'bbs_pn_auto_path_2'}
 
@@ -191,8 +192,20 @@ class BBSGeneralSettings(SettingsTab):
                               justify='left')
             label.grid(row=row, column=col, sticky='sw', padx=pad)
             labels.append(label)
-            entry = ttk.Entry(frame, textvariable=var, width=PAIR_WIDTH)
-            entry.grid(row=row + 1, column=col, sticky='we', padx=pad, pady=(0, 6))
+            if key == 'local_theme':
+                # PRIO 163: 'Themes ...' (dialog Bulletin themes) right of the field, in its row - the group keeps
+                # its height; the field is narrower for it
+                cell = ttk.Frame(frame)
+                cell.grid(row=row + 1, column=col, sticky='we', padx=pad, pady=(0, 6))
+                entry = ttk.Entry(cell, textvariable=var, width=THEMES_FIELD_WIDTH)
+                entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+                self._themes_btn = ttk.Button(cell, text=self._get('bbs_th_open'), command=self.open_themes,
+                                              padding=(4, 0))
+                self._themes_btn.pack(side=tk.LEFT, padx=(4, 0))
+                self._tip(self._themes_btn, 'themes_open')
+            else:
+                entry = ttk.Entry(frame, textvariable=var, width=PAIR_WIDTH)
+                entry.grid(row=row + 1, column=col, sticky='we', padx=pad, pady=(0, 6))
             self._vars[key] = var
             self._tip(entry, key)
         # R65 L7: wrap with the half the group really has (ru: one line, room for the mail footer line)
@@ -247,6 +260,18 @@ class BBSGeneralSettings(SettingsTab):
         self._mid_btn = ttk.Button(frame, text=self._get('bbs_mid_set'), command=self._set_mid)
         self._mid_btn.grid(row=0, column=2, sticky='w')
         self._show_mid()
+
+    def open_themes(self):
+        """ PRIO 163: the dialog Bulletin themes over the stored BBS config (it saves itself, bbs.cfg_apply); a
+            saved value goes into the window's copy too, so OK of the window keeps it """
+        from gui.bbs_gui.bbs_settings.themes_dialog import open_themes_dialog
+        return open_themes_dialog(self, self._link, base_cfg=lambda: self._root_win.get_root_pms_cfg(),
+                                  on_saved=self._themes_saved)
+
+    def _themes_saved(self, value):
+        for cfg in (self._root_win.get_root_pms_cfg(), getattr(self._root_win, '_pms_cfg0', None)):
+            if isinstance(cfg, dict):       # the copy and the 'as loaded' one: no question 'unsaved changes'
+                cfg['bl_themes'] = value
 
     def _tip(self, widget, key):
         text = self._get_optional(f'bbs_tip_{key}')

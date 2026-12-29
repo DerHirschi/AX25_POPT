@@ -62,4 +62,16 @@ NETX-Austausch (Knopf im Partner-Reiter, je Partner):
  Abstand (täglich, wöchentlich): gilt nur für Ein.
  WP-Mails an WP@ dieser Box nimmt die BBS nur aus dem Forward eines
    Partners an; sie landen in keinem Postfach und werden nie beantwortet.
+Bulletin-Themen (Knopf "Themen ..." neben den lokalen Bulletin-Rubriken):
+ Fasst Rubriken zu Themen zusammen; Nachrichten-Center, NNTP-Gruppen und LT
+   zeigen sie so. Links die Themen in ihrer Reihenfolge, Mitte die Rubriken
+   und Muster des gewählten Themas (AMSAT, SAT*, @LOCAL), rechts die
+   Rubriken ohne Thema - sie landen im Default-Thema.
+ Eine Rubrik gehört zum ERSTEN passenden Thema; ein Eintrag, den ein
+   früheres Thema schon nimmt, steht grau mit "in <Thema>".
+ Verschieben mit < und >, Doppelklick, Ziehen oder Entf. Das Default-Thema
+   bleibt. Das Kürzel ist der Name der NNTP-Gruppe: Ändern fragt nach.
+ "Vorschau: Baum" zeigt die Themen wie später; "THEMES.SYS importieren"
+   liest eine FBB-Datei dieses Rechners. Gespeichert wird erst mit
+   Übernehmen, auch bei ausgeschalteter BBS (dann ohne Zähler).
 Die Einstellungen der Forward-Aushandlung stehen unter HELP FWDNEG.

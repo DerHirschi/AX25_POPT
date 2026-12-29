@@ -212,6 +212,18 @@ class BbsLink:
                 req.finish(False, why)
             return
         cmd = COMMANDS.get(name)
+        if cmd is None:
+            way = self._remote_way(name)
+            if way == 'query':
+                # GUI-2>KOORDINATION-275: the remote GUI has not the area modules (S2) - a bbs.* query of its login
+                # goes over core_query_try (query_async there: value or job, req gets the value)
+                job, why = ui_access.core_query_try(self._owner, name, req.finish, **args)
+                if not job:
+                    req.finish(False, why or NO_CORE)
+                return
+            if way == 'command':
+                self._call_result(name, req, **args)     # job_done.result (None for a command without one)
+                return
         if cmd is not None and cmd.result:
             self._call_result(name, req, **args)
             return
@@ -248,6 +260,16 @@ class BbsLink:
         while len(waiters) >= ui_access.JOB_WAITERS_MAX:
             waiters.pop(next(iter(waiters)))
         waiters[job] = req.finish
+
+    def _remote_way(self, name: str) -> str:
+        """ a name this process does not know (the remote GUI loads no area module): 'query' / 'command' as the
+        login of the client offers it (NetClient.query_names / command_names), '' if it offers neither """
+        client = ui_access.client_of(self._owner)
+        for way, attr in (('query', 'query_names'), ('command', 'command_names')):
+            names = getattr(client, attr, None)
+            if isinstance(names, frozenset) and name in names:
+                return way
+        return ''
 
     # ---------------------------------------------------------------- for the window
     def request(self, name: str, **args) -> Request:

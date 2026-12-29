@@ -17,7 +17,8 @@ TIP_FIELDS = ('bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'dele_trash'
 # the NNTP section (KOORDINATION>BBS-141): bind and allow_plain share the POP3 texts
 NNTP_TIP_FIELDS = ('bind', 'nntp_port', 'nntp_group_prefix', 'nntp_group_case', 'allow_plain', 'tls_cert', 'tls_key', 'hide_rubrics',
                    'nntp_max_conn', 'nntp_max_conn_ip', 'nntp_max_conn_call', 'nntp_max_over', 'nntp_idle_auth',
-                   'nntp_idle_trans', 'nntp_max_size', 'nntp_render_budget', 'nntp_allow_post')     # R79 A9: + 2
+                   'nntp_idle_trans', 'nntp_max_size', 'nntp_render_budget', 'nntp_allow_post',     # R79 A9: + 2
+                   'nntp_rubric_alias', 'nntp_subject_rubric')                    # PRIO 163: theme switches
 # the SMTP section (R70): allow_plain shares the POP3 text
 SMTP_TIP_FIELDS = ('smtp_on', 'smtp_bind', 'smtp_port', 'smtp_tls_cert', 'smtp_tls_key', 'smtp_day_pn', 'smtp_day_bl',
                    'smtp_max_rcpt', 'smtp_max_size', 'smtp_max_conn', 'smtp_max_conn_ip', 'smtp_idle_auth',

@@ -62,4 +62,16 @@ NETX exchange (button in the partner tab, per partner):
  Interval (daily, weekly): only for On.
  WP mails to WP@ this box are taken only from the forward of a partner;
    they land in no mailbox and are never answered.
+Bulletin themes (button "Themes ..." next to the local bulletin rubrics):
+ Groups rubrics into themes; the message center, NNTP groups and LT show
+   them so. Left the themes in their order, middle the rubrics and patterns
+   of the chosen theme (AMSAT, SAT*, @LOCAL), right the rubrics without a
+   theme - they go to the default theme.
+ A rubric belongs to the FIRST theme that matches it; an entry an earlier
+   theme takes already is grey with "in <theme>".
+ Move with < and >, double click, drag or Delete. The default theme stays.
+   The id is the name of the NNTP group: changing it asks first.
+ "Preview: tree" shows the themes as they will be; "Import THEMES.SYS"
+   reads an FBB file of this computer. Nothing is saved before Apply, with
+   the BBS off too (then without counts).
 The settings of the forward negotiation are under HELP FWDNEG.

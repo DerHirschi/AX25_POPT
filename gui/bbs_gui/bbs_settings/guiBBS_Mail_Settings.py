@@ -25,6 +25,7 @@ NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'i
 NNTP_NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans', 'max_size',
                    'render_budget')
 NNTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key', 'group_prefix')
+NNTP_THEME_FLAGS = ('rubric_alias', 'subject_rubric')    # PRIO 163, on from the factory (cfg/mail_srv_cfg.py)
 # SMTP: the numbers in rows of two; audit R78 A9: connections and idle times too, every limit has its way (connections: the dialog, GUI-2-105)
 SMTP_NUM_FIELDS = ('day_pn', 'day_bl', 'max_rcpt', 'max_size', 'max_conn', 'max_conn_ip', 'idle_auth', 'idle_trans')
 SMTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key')
@@ -165,6 +166,8 @@ class BBSMailSrvSettings(ttk.Frame):
         v['on'] = tk.BooleanVar(self)
         v['allow_plain'] = tk.BooleanVar(self)
         v['allow_post'] = tk.BooleanVar(self)
+        for key in NNTP_THEME_FLAGS:
+            v[key] = tk.BooleanVar(self, value=True)
         self._case_var = tk.StringVar(self, CASE_TEXTS[0])
         for key in NNTP_TEXT_FIELDS + ('port', 'hide_rubrics'):
             v[key] = tk.StringVar(self)
@@ -183,6 +186,13 @@ class BBSMailSrvSettings(ttk.Frame):
         # R70 (N176): posting through the acceptance of SMTP, off from the factory (bbs_nntp.md 10)
         self._wrap_check(flags, t('mailsrv_nntp_post'), v['allow_post'], 'nntp_allow_post') \
             .pack(side=tk.LEFT, anchor='n', padx=(10, 0))
+        # PRIO 163 (BBS>GUI-2-32): the two switches of NNTP with bulletin themes, under the two above - the right
+        # part has had room since the connection limits went into the dialog 'More limits ...' (GUI-2-105)
+        themes = ttk.Frame(right)
+        themes.grid(row=1, column=0, columnspan=4, sticky=tk.W, pady=(2, 0))
+        for n, key in enumerate(NNTP_THEME_FLAGS):
+            self._wrap_check(themes, t('mailsrv_nntp_' + key), v[key], 'nntp_' + key) \
+                .pack(side=tk.LEFT, anchor='n', padx=(10 if n else 0, 0))
         # small widths: the entries grow with the window (expand), the fit test at +10 % fonts needs the room
         for row, pairs in ((1, (('group_prefix', 'nntp_group_prefix', 6), ('hide_rubrics', 'hide_rubrics', 8))),
                            (2, (('tls_cert', 'tls_cert', 6), ('tls_key', 'tls_key', 6)))):
@@ -393,6 +403,8 @@ class BBSMailSrvSettings(ttk.Frame):
     def _fill_nntp(self, cfg: dict):
         for key in ('on', 'allow_plain', 'allow_post'):
             self._nvars[key].set(bool(cfg.get(key)))
+        for key in NNTP_THEME_FLAGS:
+            self._nvars[key].set(cfg.get(key, True) is not False)
         for key in NNTP_TEXT_FIELDS:
             self._nvars[key].set(str(cfg.get(key, '')))
         self._nvars['port'].set(str(cfg.get('port', 0)))
@@ -425,7 +437,7 @@ class BBSMailSrvSettings(ttk.Frame):
     def nntp_form(self) -> dict:
         """ the NNTP values of the form; hide_rubrics: words separated by blanks or commas, in capitals """
         v = self._nvars
-        out = {key: bool(v[key].get()) for key in ('on', 'allow_plain', 'allow_post')}
+        out = {key: bool(v[key].get()) for key in ('on', 'allow_plain', 'allow_post') + NNTP_THEME_FLAGS}
         for key in NNTP_TEXT_FIELDS:
             out[key] = v[key].get().strip()
         out['group_case'] = GROUP_CASES[CASE_TEXTS.index(self._case_var.get())] \
