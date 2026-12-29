@@ -211,8 +211,9 @@ def _shell_client(core, ch_id, uid):
 def shell_client(core, ch_id, uid, since):
     """ the console of the PRP admin window (spec D.12): {state, end, busy, rate, warn, too_old, key_set, own,
     peer, entries: [[n, kind, text]] after since, last}. In the output only secrets ('password=...') are masked,
-    no addresses: local only and CORE_ONLY, it never reaches a remote GUI (coordination decision; audit and
-    exported logs stay masked as before) """
+    no addresses: the console belongs to the admin - remotely only with gui.remote_system on (REMOTE_SYSTEM,
+    prp.md D.11, R80). The entries live in the client object only, never in a store other roles read; audit and
+    exported logs stay masked as before """
     from prp.prp_admin.prp_admin_modules.prpAdminMod_log import scrub_secrets
     try:
         shell = _shell_client(core, ch_id, uid)
