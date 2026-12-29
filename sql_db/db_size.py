@@ -14,7 +14,8 @@ a loaded host, once per max_age). Builds without dbstat (e.g. some Windows build
 import sqlite3
 import time
 
-BBS_MAIL_TABLES = ('pms_in_msg', 'pms_out_msg', 'pms_fwd_q', 'pms_in_mark', 'pms_in_hold', 'pms_hold_log', 'pms_fwd_reroute', 'bbs_bid')
+BBS_MAIL_TABLES = ('pms_in_msg', 'pms_out_msg', 'pms_fwd_q', 'pms_in_mark', 'pms_in_hold', 'pms_hold_log', 'pms_fwd_reroute',
+                   'pms_in_hk', 'bbs_bid')
 BBS_SIZE_MAX_AGE = 3600         # seconds a result is reused
 
 

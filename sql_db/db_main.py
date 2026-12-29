@@ -20,6 +20,7 @@ from sql_db.db_bbs_search import BbsSearchDBMixin
 from sql_db.db_bbs_mark import BbsMarkDBMixin
 from sql_db.db_bbs_reroute import BbsRerouteDBMixin
 from sql_db.db_migrate_backup import MigrationBackupMixin
+from sql_db.db_bbs_hk import BbsHousekeepingDBMixin
 from sql_db.db_bbs_bid import BbsBidDBMixin
 from sql_db.db_bbs_net import BbsNetDBMixin, bbs_net_group_indexes, bbs_net_tables
 from sql_db.db_checkpoint import CheckpointMixin
@@ -189,8 +190,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
                    IndexBuildMixin, MysqlMaintMixin, CheckpointMixin, PeerParamsDBMixin, BbsSearchDBMixin,
                    BbsMarkDBMixin, BbsPop3DBMixin, BbsNntpDBMixin, BbsRerouteDBMixin,
-                   MigrationBackupMixin):
+                   MigrationBackupMixin, BbsHousekeepingDBMixin):
     _wx_pending = None          # PRIO 164 S3b: deque of (query, data) while the StatBatch holds (_wx_queue)
+
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "

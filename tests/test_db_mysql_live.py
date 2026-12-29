@@ -28,6 +28,7 @@ from sql_db.db_statistic import SCHEMA_TABLES, stat_tables
 from db_fixtures import lock_is_free
 from test_db_characterization import FWD_MSG, WX
 from test_db_bbs_bid import BidCases
+from test_db_bbs_hk import HkCases
 from test_db_net_inventory import NetCases
 from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
@@ -185,6 +186,11 @@ class TestSizeLive(SizeCases, LiveCase):
 class TestFwdMoveLive(FwdMoveCases, LiveCase):
     """ 58d stage 2 bbs_fwd_q_move on a real server. """
     groups = ('bbs',)
+
+
+class TestHkLive(HkCases, LiveCase):
+    """ A7 housekeeping (pms_in_hk, X, purge) on a real server. """
+    groups = ('bbs', 'bbs_bid')
 
 
 class TestRerouteLive(RerouteCases, LiveCase):

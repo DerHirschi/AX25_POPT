@@ -397,6 +397,15 @@ SQL_CREATE_PMS_FWD_REROUTE_TAB = ("CREATE TABLE IF NOT EXISTS pms_fwd_reroute (\
                                   "	`ts` DOUBLE NOT NULL,\n"
                                   "	PRIMARY KEY (BID)\n"
                                   ");")
+# Expired incoming mails of the housekeeping (A7, R83, sql_db/db_bbs_hk.py, DB>BBS-30): flag 'X' in pms_in_msg,
+# the flag before here, one row per mail (pms_in_msg keeps its columns, migration rule 1). ts = epoch.
+SQL_CREATE_PMS_IN_HK_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_hk (\n"
+                            "	`MSGID` int NOT NULL,\n"
+                            "	`BID` varchar(20) NOT NULL,\n"
+                            "	`prev_flag` varchar(2) NOT NULL DEFAULT '',\n"
+                            "	`ts` DOUBLE NOT NULL,\n"
+                            "	PRIMARY KEY (MSGID)\n"
+                            ");")
 # Held incoming mails (R41, DEV-BBS SKIZZE_HELD_MAILS, BBS>DB-20, sql_db/db_bbs_hold.py). pms_in_msg stays
 # untouched (migration rule 1): the reason of a held mail lives in pms_in_hold, one row per mail, kept after
 # release/discard so a restore shows it again. pms_hold_log: who released, discarded or restored what (ts = epoch).
@@ -599,6 +608,7 @@ SQL_BBS_TABLES = {
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
     "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
     "pms_in_hold": SQL_CREATE_PMS_IN_HOLD_TAB,
+    "pms_in_hk": SQL_CREATE_PMS_IN_HK_TAB,
     "pms_fwd_reroute": SQL_CREATE_PMS_FWD_REROUTE_TAB,
     "pms_hold_log": SQL_CREATE_PMS_HOLD_LOG_TAB,
 }
@@ -610,6 +620,7 @@ SQLITE_BBS_TABLES = {
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
     "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
     "pms_in_hold": SQL_CREATE_PMS_IN_HOLD_TAB,
+    "pms_in_hk": SQL_CREATE_PMS_IN_HK_TAB,
     "pms_fwd_reroute": SQL_CREATE_PMS_FWD_REROUTE_TAB,
     "pms_hold_log": SQLITE_CREATE_PMS_HOLD_LOG_TAB,
 }
