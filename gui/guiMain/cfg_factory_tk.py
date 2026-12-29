@@ -40,7 +40,9 @@ def tasker(gui_root) -> list:
     if not areas:
         return []
     root = getattr(gui_root, 'main_win', None)
-    wins = ([root] + open_toplevels(root)) if root is not None else []     # GUI-44: the main window holds too
+    if root is None:
+        return []                       # GUI-44 (rest KANN): no main window to ask - the areas stay tainted
+    wins = [root] + open_toplevels(root)                                # GUI-44: the main window holds too
     areas = tuple(areas)
     holders = [win for win in wins if not _draws_again(win, areas)]
     for win in holders:

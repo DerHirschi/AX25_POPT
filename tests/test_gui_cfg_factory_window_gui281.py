@@ -144,6 +144,14 @@ class TestTasker(_Copy):
         win.cfg_reloaded = fails
         self.assertFalse(F._draws_again(win, ('aprs_ais',)))
 
+    def test_without_a_main_window_the_mark_stays(self):
+        """ GUI-44 rest KANN: no windows known - never released (fail-closed) """
+        from gui.guiMain import cfg_factory_tk as F
+        mirror = mock.Mock()
+        mirror.factory_reloaded.return_value = ['aprs_ais']
+        self.assertEqual(F.tasker(mock.Mock(cfg_mirror=mirror, main_win=None)), [])
+        mirror.release_factory.assert_not_called()
+
     def test_tokens_are_never_used_again(self):
         """ KANN 2: a token per window, not id() (a new window may get the id of a closed one) """
         from gui.guiMain import cfg_factory_tk as F
