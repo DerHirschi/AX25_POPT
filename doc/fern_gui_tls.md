@@ -16,6 +16,8 @@ Dasselbe Paar kannst du auch für System-Web, BBS-Web und den Mailserver (STARTT
 Ohne TLS geht es auch, wenn der Weg schon geschützt ist (SSH-Tunnel, VPN). Dann bleiben Passwörter und Adressen
 in der Fern-GUI als `***` maskiert, solange der Schalter „Geheimnisse im Klartext“ aus ist.
 
+Englische Fassung: `doc/remote_gui_tls_en.md`.
+
 ## 1. Zertifikat erzeugen
 
 Die Skripte liegen in `doc/Scripts/tls/`. Sie überschreiben nie ein vorhandenes Paar.
@@ -81,8 +83,8 @@ PoPT startet den Zugang nicht, wenn der Schlüssel für andere Benutzer lesbar i
 
 ## 3. Verbinden (Fern-GUI)
 
-1. Im PoPT auf dem anderen Rechner das Menü „Mit entferntem PoPT verbinden …“ (oder `python3 PoPT.py --remote`): Rechner, Port, Haken bei **TLS (verschlüsselt)**, Rufzeichen,
-   Passwort.
+1. Im PoPT auf dem anderen Rechner das Menü „Mit entferntem PoPT verbinden …“ (oder `python3 PoPT.py --remote`):
+   Rechner, Port, Haken bei **TLS (verschlüsselt)**, Rufzeichen, Passwort.
 2. Beim ersten Mal erscheint „Zertifikat der Station“ mit dem Fingerabdruck in zwei Zeilen.
 3. Mit der Ausgabe des Skripts auf der Station vergleichen. Nur wenn **alle** Zeichen gleich sind: übernehmen.
 4. Ab dann verbindet die Fern-GUI ohne Rückfrage.
