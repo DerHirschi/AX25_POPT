@@ -70,6 +70,24 @@ class ShellEnd(_Facade):
         audit = server.sec.audit
         self.assertTrue(any('shell_end' in str(c) and 'local' in str(c) for c in audit.call_args_list))
 
+    def test_race_end_between_read_and_close(self):
+        """ SECURITY>PRP-105 KANN: the shell ends by itself (idle) after shell_end read it: close is idempotent,
+        no error, one audit line only, the end reason stays the first """
+        session = _session(_Clock())
+        server = _server(session)
+        real_close = server.close
+
+        def close_late(reason, audited=True):
+            real_close('idle')                  # the PRP tasker was first
+            real_close(reason, audited)
+        with mock.patch('prp.prp_shell.server.active_server', return_value=server), \
+                mock.patch.object(server, 'close', side_effect=close_late):
+            up.shell_end(None)
+        session.close.assert_called_once_with('idle')
+        ends = [c for c in server.sec.audit.call_args_list if 'shell_end' in str(c)]
+        self.assertEqual(len(ends), 1)
+        self.assertEqual(server._last_end, 'idle')
+
     def test_nothing_to_end(self):
         with mock.patch('prp.prp_shell.server.active_server', return_value=None):
             self.assertEqual(up.shell_end(None), {'ended': False, 'owner': ''})
