@@ -1105,10 +1105,9 @@ class BBSConnection:
                                          msg=spn('bbs_spn_held', bids[i], fwd_id, self._dest_bbs_call))
                 self._tx_out_msg_by_bid(bids[i])
             elif flag == FWD_REJ:
-                self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'),
-                                         msg=spn('bbs_spn_rejected', bids[i], fwd_id, self._dest_bbs_call))
-                # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'R')
+                # T3 (3.8.1): bids[i] is OUR proposal at this position (SECURITY>BBS-116 SOLL 1)
                 self._bbs.ack_next_fwd_q(fwd_id, 'R')
+                self._bbs.fwd_refused(bids[i], fwd_id, self._dest_bbs_call)
             elif flag == FWD_ERR:
                 self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
                                          msg=spn('bbs_spn_error_by', bids[i], fwd_id, self._dest_bbs_call))
@@ -1369,9 +1368,9 @@ class BBSConnection:
         if code == FWD_RESP_LATER:
             self._w_later(fwd_id)
         elif code == FWD_RESP_REJ:
-            self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'),
-                                     msg=spn('bbs_spn_rejected', bid, fwd_id, self._dest_bbs_call))
+            # T3 (3.8.1): the answer to our open line self._w_bid (SECURITY>BBS-116 SOLL 1)
             self._bbs.ack_next_fwd_q(fwd_id, 'R')
+            self._bbs.fwd_refused(bid, fwd_id, self._dest_bbs_call)
         elif code == FWD_RESP_ERR:
             self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
                                      msg=spn('bbs_spn_error_by', bid, fwd_id, self._dest_bbs_call))

@@ -1,0 +1,179 @@
+"""
+PRIO 154 T3 (bbs_forward.md 3.8.1, R80, SECURITY>BBS-116): one automatic reroute after a refusal.
+
+A configured partner answers our own proposal of a PN with 'R' (FS line by position, or the W0RLI answer to our
+open line): the mail gets ONE new queue row over the next partner of the real PN lookup, without the refusing
+partner, the R: path, partners with a row or a refusal of this BID, and partners whose call is blocked now. The
+memory mark (pms_fwd_reroute, DB part DEV-DB) is an atomic INSERT on the BID together with the new row: two
+sessions refusing at once make one reroute; a second refusal makes none (undeliverable).
+
+    refused(bbs, bid, fwd_id, partner, now=None) -> dict    called instead of today's "rejected" sysop PN
+    switch_on(pms_cfg) -> bool                              fwd_auto_reroute (K1: a kept config off)
+
+DB interface (sql_db, DEV-DB):
+    bbs_reroute_take(bid, from_partner, to_partner, reason, ts) -> 'ok' | 'known' | 'error'
+    bbs_reroute_get(bid) -> dict | None
+    bbs_fwd_q_partners(bid) -> [(partner, flag), ...]       every queue row of the BID (optional; without it the
+                                                            whole queue as the sysop reroute reads it)
+Never raises into the forward session: an error keeps today's behaviour (the row 'R', the PN).
+"""
+import threading
+import time
+
+from bbs.bbs_cfg_compat import new_key
+from bbs.bbs_sysop_text import spn
+from cfg.logger_config import BBS_LOG
+
+REASON_FS_R = 'fs_r'
+PN_THROTTLE_S = 3600            # one sysop PN per partner and hour, the rest counted
+FWDID_MAX = 20                  # pms_fwd_q.FWDID = <bid>-<partner> (DB>BBS-29): a longer one cannot be written
+CANDIDATES_MAX = 8              # lookups per refusal at most (each one skips the refused candidates)
+REROUTED, NO_WAY, ONCE, OFF, NOT_PN, ERROR = 'rerouted', 'no_way', 'once', 'off', 'not_pn', 'error'
+
+_lock = threading.Lock()
+
+
+def switch_on(pms_cfg) -> bool:
+    return bool(new_key(pms_cfg or {}, 'fwd_auto_reroute'))
+
+
+def _is_sysop_note(msg: dict) -> bool:
+    subject = str(msg.get('subject', '') or '').strip()
+    return subject.startswith('***') and subject.endswith('***')
+
+
+def _out_msg(bbs, bid):
+    from bbs import bbs_route_why as rw
+    rows = bbs.get_db().bbs_get_out_msg_for_GUI(bid) or []
+    return rw.lookup_msg(rows[0]) if rows else None
+
+
+def _passive(bbs, bid) -> bool:
+    from bbs.bbs_passive_fwd import MARK_HEARD
+    try:
+        return any(str(m).startswith(MARK_HEARD) for m in bbs.get_db().bbs_get_in_marks(bid) or [])
+    except Exception:       # noqa: BLE001 - unknown counts as passive: no reroute
+        return True
+
+
+def _blocked(bbs, partner: str) -> bool:
+    """ SECURITY>BBS-116 SOLL 2: a partner whose call is blocked now is no candidate (fail closed) """
+    try:
+        if partner in bbs._global_block_list('block_bbs', 'block_call', 'reject_bbs', 'reject_call'):
+            return True
+        from core.security import get_security
+        port_id = (bbs._fwd_cfg.get(partner) or {}).get('port_id', -1)
+        return bool(get_security().call_state(port_id, partner))
+    except Exception:       # noqa: BLE001 - unreadable block state: fail closed, no candidate
+        return True
+
+
+def _candidate(bbs, msg: dict, skip: set):
+    """ the first hit of the real PN lookup without skip, a configured partner with PN forward on, not blocked """
+    from bbs import bbs_route_why as rw
+    skip = set(skip)
+    for _ in range(CANDIDATES_MAX):
+        hit = str(bbs._get_fwd_bbs_pn(msg, skip=tuple(sorted(skip))) or '').upper()
+        if not hit or hit in skip:
+            return ''
+        cfg = bbs._fwd_cfg.get(hit)
+        why, _arg = rw.refuses(hit, cfg, msg, ()) if cfg else ('not_cfg', '')
+        fits = len(str(msg.get('bid_mid', ''))) + 1 + len(hit) <= FWDID_MAX
+        if cfg and not why and fits and not _blocked(bbs, hit):
+            return hit
+        skip.add(hit)
+    return ''
+
+
+def _audit(partner, bid, rerouted, to):
+    try:
+        from core.security import get_security
+        get_security().audit('bbs', 'bbs_fwd_refused', call=partner, bid=bid, reason=REASON_FS_R,
+                             rerouted='yes' if rerouted else 'no', to=to)
+    except Exception as ex:     # noqa: BLE001
+        BBS_LOG.error(f"BBS: audit bbs_fwd_refused {bid}: {ex!r}")
+
+
+def _pn(bbs, bid, fwd_id, partner, line, now):
+    """ today's 'rejected' PN with one more line; at most one per partner and PN_THROTTLE_S, the rest counted """
+    state = bbs.__dict__.setdefault('_reroute_pn', {})
+    with _lock:
+        last, held = state.get(partner, (0.0, 0))
+        if last and now - last < PN_THROTTLE_S:
+            state[partner] = (last, held + 1)
+            return False
+        state[partner] = (now, 0)
+    text = spn('bbs_spn_rejected', bid, fwd_id, partner) + '\r' + line
+    if held:
+        text += '\r' + spn('bbs_spn_reroute_more', held)
+    bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'), msg=text)
+    return True
+
+
+def _old_pn(bbs, bid, fwd_id, partner):
+    bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'), msg=spn('bbs_spn_rejected', bid, fwd_id, partner))
+
+
+def refused(bbs, bid: str, fwd_id: str, partner: str, now=None) -> dict:
+    """ a refusal 'R' of our proposal `bid` by the session partner `partner`; the caller acks the row 'R' as
+        before. Returns {result, to}. Not met (switch off, no PN, ...): today's PN, nothing else. """
+    now = time.time() if now is None else now
+    partner, bid = str(partner or '').strip().upper(), str(bid or '').strip()
+    try:
+        out = _decide(bbs, bid, partner)
+    except Exception as ex:     # noqa: BLE001 - never into the session: today's behaviour
+        BBS_LOG.error(f"BBS: reroute after refusal {bid}: {ex!r}")
+        out = dict(result=ERROR, to='')
+    if out['result'] in (OFF, NOT_PN, ERROR):
+        _old_pn(bbs, bid, fwd_id, partner)
+        return out
+    to = out['to']
+    if out['result'] == REROUTED:
+        BBS_LOG.info(f"BBS: Refused by {partner}: {bid} rerouted over {to}")
+        line = spn('bbs_spn_rerouted', to)
+    elif out['result'] == ONCE:
+        BBS_LOG.info(f"BBS: Refused by {partner}: {bid} already rerouted once (undeliverable)")
+        line = spn('bbs_spn_reroute_once')
+    else:
+        BBS_LOG.info(f"BBS: Refused by {partner}: {bid} no other way (undeliverable)")
+        line = spn('bbs_spn_reroute_none')
+    _audit(partner, bid, out['result'] == REROUTED, to)
+    _pn(bbs, bid, fwd_id, partner, line, now)
+    if out['result'] == REROUTED:
+        rebuild = getattr(bbs, '_build_new_fwd_Q', None)
+        if callable(rebuild):
+            rebuild()
+    return out
+
+
+def _q_partners(db, bid: str) -> list:
+    """ (partner, flag) of every queue row of the BID """
+    get = getattr(db, 'bbs_fwd_q_partners', None)
+    if callable(get):
+        return list(get(bid) or [])
+    from bbs import bbs_route_why as rw
+    return [(rw._text(q[6]), rw._text(q[10])) for q in db.pms_get_fwd_q_for_GUI(active_only=False) or []
+            if rw._text(q[1]) == bid]
+
+
+def _decide(bbs, bid: str, partner: str) -> dict:
+    if not switch_on(getattr(bbs, '_pms_cfg', {})):
+        return dict(result=OFF, to='')
+    if not bid or partner not in (getattr(bbs, '_fwd_cfg', {}) or {}):
+        return dict(result=NOT_PN, to='')
+    msg = _out_msg(bbs, bid)
+    if not msg or msg.get('message_type') != 'P' or _is_sysop_note(msg) or _passive(bbs, bid):
+        return dict(result=NOT_PN, to='')
+    db = bbs.get_db()
+    if db.bbs_reroute_get(bid):
+        return dict(result=ONCE, to='')
+    rows = _q_partners(db, bid)
+    skip = {partner} | {str(p or '').upper() for p, _flag in rows}
+    skip |= {str(c).upper() for c in bbs._path_and_heard(msg)}
+    to = _candidate(bbs, msg, skip)
+    res = db.bbs_reroute_take(bid, partner, to, REASON_FS_R, time.time())
+    if res == 'known':
+        return dict(result=ONCE, to='')
+    if res != 'ok':
+        return dict(result=ERROR, to='')
+    return dict(result=REROUTED if to else NO_WAY, to=to)

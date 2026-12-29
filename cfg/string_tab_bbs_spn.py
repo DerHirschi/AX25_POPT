@@ -548,6 +548,29 @@ SPN = {
         'MSG: {0}\rFWD-ID: {1}\rRecusado por {2}', 'MSG: {0}\rFWD-ID: {1}\rRifiutato da {2}',
         'MSG: {0}\rFWD-ID: {1}\rОтклонено {2}', 'MSG: {0}\rFWD-ID: {1}\rВідхилено {2}',
         'MSG: {0}\rFWD-ID: {1}\rRechazado por {2}'),
+    # PRIO 154 T3 (bbs_forward.md 3.8.1): one more line of the 'rejected' PN
+    'bbs_spn_rerouted': (
+        'Umgeleitet über {0}', 'Rerouted over {0}', 'Omgeleid via {0}', 'Redirigé par {0}', 'Přesměrováno přes {0}',
+        'Przekierowano przez {0}', 'Reencaminhado por {0}', 'Reindirizzato via {0}', 'Перенаправлено через {0}',
+        'Перенаправлено через {0}', 'Redirigido por {0}'),
+    'bbs_spn_reroute_none': (
+        'Kein anderer Weg (unzustellbar)', 'No other way (undeliverable)', 'Geen andere weg (onbestelbaar)',
+        'Pas d\'autre chemin (non distribuable)', 'Žádná jiná cesta (nedoručitelné)', 'Brak innej drogi (niedoręczalne)',
+        'Nenhum outro caminho (não entregável)', 'Nessun\'altra via (non recapitabile)', 'Другого пути нет (не доставить)',
+        'Іншого шляху немає (не доставити)', 'Ningún otro camino (no entregable)'),
+    'bbs_spn_reroute_once': (
+        'Schon einmal umgeleitet (unzustellbar)', 'Already rerouted once (undeliverable)',
+        'Al eens omgeleid (onbestelbaar)', 'Déjà redirigé une fois (non distribuable)',
+        'Již jednou přesměrováno (nedoručitelné)', 'Już raz przekierowano (niedoręczalne)',
+        'Já reencaminhado uma vez (não entregável)', 'Già reindirizzato una volta (non recapitabile)',
+        'Уже перенаправлено один раз (не доставить)', 'Вже перенаправлено один раз (не доставити)',
+        'Ya redirigido una vez (no entregable)'),
+    'bbs_spn_reroute_more': (
+        'und {0} weitere Ablehnungen dieses Partners', 'and {0} more refusals of this partner',
+        'en nog {0} weigeringen van deze partner', 'et {0} autres refus de ce partenaire',
+        'a dalších {0} odmítnutí tohoto partnera', 'i {0} kolejnych odmów tego partnera',
+        'e mais {0} recusas deste parceiro', 'e altri {0} rifiuti di questo partner',
+        'и ещё {0} отказов этого партнёра', 'і ще {0} відмов цього партнера', 'y {0} rechazos más de este socio'),
     'bbs_spn_error_by': (
         'MSG: {0}\rFWD-ID: {1}\rFehler bei {2}', 'MSG: {0}\rFWD-ID: {1}\rError by {2}',
         'MSG: {0}\rFWD-ID: {1}\rFout bij {2}', 'MSG : {0}\rFWD-ID : {1}\rErreur chez {2}',

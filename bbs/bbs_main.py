@@ -3926,6 +3926,12 @@ class BBS:
         self._fwd_ports[port_id]['block_timer']     = time.time()
         self._fwd_ports[port_id]['block_byte_c']    = 0
     # FWD-Q
+    def fwd_refused(self, bid: str, fwd_id: str, partner: str) -> dict:
+        """ a partner refused our proposal (FS 'R' / W0RLI 'R'): the sysop PN, and for a PN one automatic reroute
+            (PRIO 154 T3, bbs_forward.md 3.8.1, bbs/bbs_fwd_reroute.py). The row is acked 'R' by the caller. """
+        from bbs import bbs_fwd_reroute
+        return bbs_fwd_reroute.refused(self, bid, fwd_id, partner)
+
     def ack_next_fwd_q(self, fwd_id: str , flag: str):
         log_tag = self._logTag + f'ACK BBS-FWD-Next-Q({fwd_id})> '
         res     = self._db.bbs_ack_fwdQ_by_FWD_ID(fwd_id, flag)

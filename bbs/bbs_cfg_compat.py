@@ -22,6 +22,8 @@ NEW_KEYS = {
     'reach_probe':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='P158',
                             write_new=False),
     'reach_window':    dict(scope='partner', old=None, factory=None, values='window', stage='P158', write_new=False),
+    # PRIO 154 T3 (bbs_forward.md 3.8.1, N-154-5): one automatic reroute after a refusal - new on, kept off
+    'fwd_auto_reroute': dict(scope='box', old=False, factory=True, values=(False, True), stage='T3'),
     # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
     'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),
 }
