@@ -94,7 +94,9 @@ class OverviewTab(ttk.Frame):
         self._todo_note.bind('<Button-1>', lambda _e: self._win.show('notices'))
         self._notices = {}
         # -- newest admin changes (audit, C1)
-        self._lists = ttk.Notebook(right)
+        # a fixed name: the newest audit records and events are live lists - the PRIO 176 comparison takes the
+        # local and the remote picture moments apart (tests/gui_compare/windows.VOLATILE, KOORDINATION>SECURITY-234)
+        self._lists = ttk.Notebook(right, name='recent_lists')
         self._lists.grid(row=3, column=0, sticky='nsew')
         changes_tab = ttk.Frame(self._lists, padding=(4, 4, 4, 0))
         changes_tab.columnconfigure(0, weight=1)

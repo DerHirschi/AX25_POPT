@@ -130,6 +130,11 @@ def all_keys(root: str) -> list:
 # live values that change between the two takes without a fault (path fragments of snap.snapshot)
 VOLATILE = {
     'window:PortStat': ('.!eventspanel.', '.!kpitiles.!labelframe'),     # event list, system tiles (CPU, log counts)
+    # KOORDINATION>SECURITY-234: the overview's newest audit records (5) and recent events - the comparison's own
+    # remote commands (net_command of the test client) land in the audit between the two takes. The full audit
+    # tab and every other tab stay compared.
+    'menu:security': ('.recent_lists.',),
+    'menu:block_list': ('.recent_lists.',),
 }
 
 # KOORDINATION>TESTWACHE-129 (register): every menu id of gui/gui_modules.OWNER['menu'] is either a window of the
