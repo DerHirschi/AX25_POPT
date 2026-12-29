@@ -1,14 +1,14 @@
 """PRIO 154 T3 (R80, bbs_forward.md 3.8.1, SECURITY>BBS-116): one automatic reroute after a refusal - written by
 DEV-Testwache BEFORE the build, from the spec text (KOORDINATION>TESTWACHE-152). Until the build they skip.
 
-Seams (proposed to DEV-BBS, TESTWACHE>BBS; rename here if the build names them otherwise):
-  BBS.fwd_refused(fwd_id, bid, partner, reason='fs_r') -> dict(rerouted=bool, to=str, why=str)
-      the forward session calls it for an 'R' that answers OUR proposal (FBB FS position, W0RLI code), after
-      ack_next_fwd_q(fwd_id, 'R'); it decides the rest (PN only, switch, once per BID, candidates)
-  pms_fwd_reroute (BID key, from_partner, to_partner, reason, time) - the table of the spec, in SQLITE_BBS_TABLES
-  _pms_cfg['fwd_auto_reroute'] - the switch
-  core.security.get_security().audit('bbs', 'bbs_fwd_refused', call=, bid=, reason=, rerouted=, to=)
-  core.security.get_security().call_allowed(port_id, call, ...) != '' - a blocked call is no candidate
+Seams (names of DEV-BBS, BBS>TESTWACHE-29):
+  BBS.fwd_refused(bid, fwd_id, partner) -> dict(result, to); result 'rerouted' | 'no_way' | 'once' | 'off' |
+      'not_pn' | 'error'. The forward session calls ack_next_fwd_q(fwd_id, 'R') first, then fwd_refused, for an
+      'R' that answers OUR proposal (FBB FS position, W0RLI code); it decides the rest
+  pms_fwd_reroute (BID key, from_partner, to_partner, reason, ts) - the table of the spec (DB part: DEV-DB)
+  _pms_cfg['fwd_auto_reroute'] - the switch (a real bool)
+  core.security.get_security().audit('bbs', 'bbs_fwd_refused', call=, bid=, reason='fs_r', rerouted=, to=)
+  core.security.get_security().call_state(port_id, call) != 0 - a blocked call is no candidate
   the 'rejected' sysop PN (bbs_spn_t_rejected) comes from fwd_refused (with its new line and the hour throttle)
 Real parts: BBSConnection (FBB and W0RLI, harness of test_bbs_fwd_w0rli_flow), the real PN lookup
 (_get_fwd_bbs_pn with the R: path), SQL_Database on in-memory SQLite (tests/db_fixtures). Invented calls only.
@@ -47,7 +47,7 @@ NET = {'MD2AAA': part(), 'MD3BBB': part(), 'MD4CCC': part()}       # the real lo
 class TestSessionTrigger(FlowEnv):
     def fbb(self, mails, fs):
         box = Box('MD2AAA', mails=mails)
-        box.bbs.fwd_refused.return_value = {'rerouted': False, 'to': '', 'why': ''}
+        box.bbs.fwd_refused.return_value = {'result': 'no_way', 'to': ''}
         fwd, conn = self.master(box)
         self.feed(fwd, FBB_GREETING)
         take(conn)
@@ -56,15 +56,16 @@ class TestSessionTrigger(FlowEnv):
 
     @staticmethod
     def refused(box):
-        return [(c.args + tuple(c.kwargs.values())) for c in box.bbs.fwd_refused.call_args_list]
+        """ -> [(bid, fwd_id, partner)] """
+        return [(c.args + tuple(c.kwargs.values()))[:3] for c in box.bbs.fwd_refused.call_args_list]
 
     def test_fbb_r_by_its_position_in_our_block(self):
         box = self.fbb([('P', 'MD3A', 'MD2AAA', 'MD4ABC', '61_MD1BBS'), ('P', 'MD3B', 'MD2AAA', 'MD4ABC', '62_MD1BBS'),
                         ('P', 'MD3C', 'MD2AAA', 'MD4ABC', '63_MD1BBS')], b'FS R+R\r')
         got = self.refused(box)
-        self.assertEqual([g[1] for g in got], ['61_MD1BBS', '63_MD1BBS'])
+        self.assertEqual([g[0] for g in got], ['61_MD1BBS', '63_MD1BBS'])
         for g in got:
-            self.assertEqual(g[0], g[1] + '-MD2AAA')        # fwd_id of OUR row
+            self.assertEqual(g[1], g[0] + '-MD2AAA')        # fwd_id of OUR row
             self.assertEqual(g[2], 'MD2AAA')                # the session's call, never a call from a text
         self.assertEqual(box.acks['61_MD1BBS'], 'R')        # the refused row keeps flag R (history)
 
@@ -79,13 +80,13 @@ class TestSessionTrigger(FlowEnv):
 
     def test_w0rli_rej_code(self):
         box = Box('MD2XR', mails=[('P', 'MD3A', 'MD2XR', 'MD4ABC', '91_MD1BBS')])
-        box.bbs.fwd_refused.return_value = {'rerouted': True, 'to': 'MD3BBB', 'why': ''}
+        box.bbs.fwd_refused.return_value = {'result': 'rerouted', 'to': 'MD3BBB'}
         fwd, conn = self.master(box)
         self.feed(fwd, f'{SID_XR}\rWelcome\rMD2XR>\r'.encode())
         self.feed(fwd, b'>\r')
         take(conn)
         self.feed(fwd, b'REJ\r>\r')
-        self.assertEqual([g[1:3] for g in self.refused(box)], [('91_MD1BBS', 'MD2XR')])
+        self.assertEqual([(g[0], g[2]) for g in self.refused(box)], [('91_MD1BBS', 'MD2XR')])
         self.assertEqual(box.acks['91_MD1BBS'], 'R')
 
     def test_session_sends_no_second_rejected_pn(self):
@@ -100,8 +101,8 @@ class FakeSec:
         self.blocked = set(blocked)
         self.audits = []
 
-    def call_allowed(self, port_id, call, *args, **kwargs):
-        return 'blocked' if str(call).split('-')[0] in self.blocked else ''
+    def call_state(self, port_id, call, *args, **kwargs):
+        return 2 if str(call).split('-')[0] in self.blocked else 0
 
     def audit(self, service, action, call='', ip='', **detail):
         self.audits.append(dict(detail, service=service, action=action, call=call))
@@ -184,7 +185,9 @@ class _Box(unittest.TestCase):
             self.fail(f'table pms_fwd_reroute (bbs_forward.md 3.8.1 Memory): {ex}')
 
     def refuse(self, fwd_id, partner='MD2AAA', b=None, bid=BID):
-        return (b or self.b).fwd_refused(fwd_id, bid, partner, reason='fs_r')
+        res = (b or self.b).fwd_refused(bid, fwd_id, partner)
+        res['rerouted'] = res.get('result') == 'rerouted'          # short form for the checks below
+        return res
 
 
 @unittest.skipUnless(HAVE, NEED)
@@ -200,14 +203,14 @@ class TestReroute(_Box):
         self.refuse(self.mail())
         self.sql("UPDATE pms_fwd_q SET flag = 'R' WHERE FWDID = ?;", (f'{BID}-MD3BBB',))
         res = self.refuse(f'{BID}-MD3BBB', 'MD3BBB')
-        self.assertFalse(res['rerouted'])
+        self.assertEqual(res['result'], 'once')
         self.assertEqual(sorted(self.rows()), ['MD2AAA', 'MD3BBB'])
         self.assertEqual(len(self.marks()), 1)
 
     def test_no_candidate_undeliverable(self):
         self.b = self.box({'MD2AAA': part(), 'MD3BBB': part(pn_fwd=False)})
         res = self.refuse(self.mail())
-        self.assertFalse(res['rerouted'])
+        self.assertEqual(res['result'], 'no_way')
         self.assertEqual(self.rows(), {'MD2AAA': ('R', 3)})
         self.assertEqual(self.marks(), [(BID, 'MD2AAA', '', 'fs_r')])     # the BID had its one try
 
@@ -238,7 +241,7 @@ class TestReroute(_Box):
             bid = f'B{n}_MD1BBS'
             with self.subTest(typ=typ):
                 res = self.refuse(self.mail(bid=bid, typ=typ, to_call='ALL', to_bbs='WW'), bid=bid)
-                self.assertFalse(res['rerouted'])
+                self.assertEqual(res['result'], 'not_pn')
                 self.assertEqual(list(self.rows(bid)), ['MD2AAA'])
                 self.assertEqual(self.marks(bid), [])
 
@@ -255,7 +258,7 @@ class TestReroute(_Box):
     def test_switch_off_as_before(self):
         self.b = self.box(on=False)
         res = self.refuse(self.mail())
-        self.assertFalse(res['rerouted'])
+        self.assertEqual(res['result'], 'off')
         self.assertEqual(self.rows(), {'MD2AAA': ('R', 3)})
         self.assertEqual(self.marks(), [])
 
@@ -316,7 +319,7 @@ class TestReroute(_Box):
         finally:
             logging.disable(logging.NOTSET)
             self.db.db.conn = real
-        self.assertFalse(res['rerouted'])
+        self.assertEqual(res['result'], 'error')
         self.assertEqual(list(self.rows()), ['MD2AAA'])
         self.assertEqual(self.marks(), [])
 
