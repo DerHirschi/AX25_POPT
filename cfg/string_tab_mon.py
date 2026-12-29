@@ -662,6 +662,17 @@ _DE_EN = {
         'schließen und neu öffnen. Nichts gespeichert.',
         'Data reloaded: this window showed factory values because the station did not answer. Please close the '
         'window and open it again. Nothing saved.'),
+    # GUI-276 / CORE-216 (user decision 29.12.): addresses in the remote GUI's error texts, on by default
+    'rgui_f_err_addr': (
+        'Adressen in Fehlern',
+        'Addresses in error texts'),
+    'rgui_tip_err_addr': (
+        'An (ab Werk): IP-Adressen und Hostnamen in Fehlermeldungen der Fern-GUI im Klartext, auch ohne TLS. '
+        'Aus: dort ***. Passwörter und Schlüssel bleiben immer verdeckt. Fern änderbar nur mit '
+        '„Shell, Rechner und Dateien fern erlauben“.',
+        'On (default): IP addresses and host names in the remote GUI\'s error messages in clear text, also '
+        'without TLS. Off: *** there. Passwords and keys stay hidden always. From remote only with '
+        '"Allow shell, computer and files remotely".'),
     'rgui_confirm_sp_title': (
         'Geheimnisse ohne TLS zeigen',
         'Show secrets without TLS'),
@@ -3344,6 +3355,45 @@ _TR_MON = {
         'відкрийте знову. Нічого не збережено.',
         'Datos recargados: esta ventana mostraba valores de fábrica porque la estación no respondió. Cierra la '
         'ventana y ábrela de nuevo. No se guardó nada.'),
+    # GUI-276
+    'rgui_f_err_addr': (
+        'Adressen in fouten',
+        'Adresses en erreur',
+        'Adresy v chybách',
+        'Adresy w błędach',
+        'Endereços em erros',
+        'Indirizzi in errori',
+        'Адреса в ошибках',
+        'Адреси в помилках',
+        'Direcciones en errores'),
+    'rgui_tip_err_addr': (
+        'Aan (standaard): IP-adressen en hostnamen in foutmeldingen van de remote GUI leesbaar, ook zonder TLS. '
+        'Uit: daar ***. Wachtwoorden en sleutels blijven altijd verborgen. Op afstand alleen te wijzigen met '
+        '"Shell, computer en bestanden op afstand toestaan".',
+        'Activé (par défaut) : adresses IP et noms d\'hôte en clair dans les messages d\'erreur de la GUI distante, '
+        'même sans TLS. Désactivé : *** à leur place. Mots de passe et clés restent toujours masqués. À distance '
+        'modifiable seulement avec « Autoriser shell, ordinateur et fichiers à distance ».',
+        'Zapnuto (výchozí): IP adresy a názvy hostitelů v chybových hlášeních vzdáleného GUI čitelně, i bez TLS. '
+        'Vypnuto: tam ***. Hesla a klíče zůstávají vždy skryté. Na dálku změnitelné jen se zapnutým '
+        '„Povolit vzdáleně shell, počítač a soubory“.',
+        'Wł. (domyślnie): adresy IP i nazwy hostów w komunikatach błędów zdalnego GUI jawnie, także bez TLS. '
+        'Wył.: tam ***. Hasła i klucze zawsze ukryte. Zdalnie do zmiany tylko z włączonym „Zezwalaj zdalnie na '
+        'powłokę, komputer i pliki”.',
+        'Ligado (padrão): endereços IP e nomes de host nas mensagens de erro da GUI remota em claro, também sem '
+        'TLS. Desligado: *** no lugar. Senhas e chaves ficam sempre ocultas. Remotamente só alterável com '
+        '"Permitir remotamente shell, computador e ficheiros".',
+        'Attivo (predefinito): indirizzi IP e nomi host nei messaggi di errore della GUI remota in chiaro, anche '
+        'senza TLS. Disattivo: *** al loro posto. Password e chiavi restano sempre nascoste. Da remoto '
+        'modificabile solo con "Consentire da remoto shell, computer e file".',
+        'Вкл. (по умолчанию): IP-адреса и имена хостов в сообщениях об ошибках удалённого GUI открыто, также '
+        'без TLS. Выкл.: там ***. Пароли и ключи всегда скрыты. Удалённо изменяется только с включённым '
+        '«Разрешить удалённо оболочку, компьютер и файлы».',
+        'Увімк. (типово): IP-адреси та імена хостів у повідомленнях про помилки віддаленого GUI відкрито, також '
+        'без TLS. Вимк.: там ***. Паролі та ключі завжди приховані. Віддалено змінюється лише з увімкненим '
+        '«Дозволити віддалено оболонку, компʼютер і файли».',
+        'Activo (por defecto): direcciones IP y nombres de host en los mensajes de error de la GUI remota en '
+        'claro, también sin TLS. Inactivo: *** en su lugar. Contraseñas y claves siempre ocultas. En remoto solo '
+        'se cambia con "Permitir en remoto shell, ordenador y archivos".'),
     # N201
     'rgui_f_secrets_plain': (
         'Geheimen zonder TLS',
