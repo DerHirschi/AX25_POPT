@@ -18,7 +18,14 @@ from test_statistics_link_views import FakeLinkProvider
 
 RTT = 0.1
 N_PROVIDERS = 15
-TK_STEP_MAX_S = 0.3
+TK_STEP_MAX_S = 0.3     # one Tk step on an idle machine; grows with the load (step_max(), KOORDINATION>GUI-2-120)
+
+
+def step_max() -> float:
+    """ the bound of one Tk step: drawing a view is CPU time, it grows with a loaded host (0.43 s once under a
+    parallel suite on ws); waiting on the network is checked apart from it (Net.sync stays empty, Net.waited 0) """
+    from telnet_probe import load_factor
+    return TK_STEP_MAX_S * load_factor()
 
 
 class Net:
@@ -27,11 +34,13 @@ class Net:
 
     def __init__(self, inner, with_async=True):
         self.inner, self.sync, self.asyncs, self.pending = inner, [], [], []
+        self.waited = 0.0       # seconds the Tk thread waited on the link (query)
         if not with_async:
             self.query_async = None
 
     def query(self, name, /, **args):
         time.sleep(RTT)
+        self.waited += RTT
         self.sync.append(name)
         return self.inner.query(name, **args)
 
@@ -95,14 +104,17 @@ class _Base(unittest.TestCase):
         return win, took
 
     def pump(self, until, timeout=10.0) -> float:
-        """ runs the Tk loop until until(); the longest single step """
+        """ runs the Tk loop until until(); the longest single step (wall time; self.worst_cpu its CPU time) """
         worst = 0.0
+        self.worst_cpu = 0.0
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             self.net.poll()
-            t0 = time.monotonic()
+            t0, c0 = time.monotonic(), time.thread_time()
             self.root.update()
-            worst = max(worst, time.monotonic() - t0)
+            took = time.monotonic() - t0
+            if took > worst:
+                worst, self.worst_cpu = took, time.thread_time() - c0
             if until():
                 return worst
             time.sleep(0.01)
@@ -117,10 +129,10 @@ class _Base(unittest.TestCase):
 class TestOpenOverSlowLink(_Base):
     def test_open_never_waits_and_the_views_follow(self):
         win, took = self.open()
-        self.assertLess(took, TK_STEP_MAX_S)
-        self.assertEqual(self.net.sync, [])                         # before: 16 (1.7 s)
+        self.assertLess(took, step_max())
+        self.assertEqual(self.net.sync, [])                         # before: 16 (1.7 s) - the hard check
         worst = self.pump(lambda: self.views_in_nav(win) >= N_PROVIDERS * 4 and not win._nav_loading)
-        self.assertLess(worst, TK_STEP_MAX_S)
+        self.assertLess(worst, step_max(), f'Tk step {worst:.2f} s (CPU {self.worst_cpu:.2f} s)')
         self.assertEqual(self.net.sync, [])
         self.assertIn('stats.describe', self.net.asyncs)
 
@@ -140,12 +152,16 @@ class TestOpenOverSlowLink(_Base):
     def test_view_change_never_waits(self):
         win, _took = self.open()
         self.pump(lambda: not win._nav_loading)
+        bound = step_max()
         for view in ('rtt', 'profile', 'dist'):
             t0 = time.monotonic()
             self.assertTrue(win.model.select('prov05', view))
-            self.assertLess(time.monotonic() - t0, TK_STEP_MAX_S)
-            self.assertLess(self.pump(lambda: win._pending == 0), TK_STEP_MAX_S)
-        self.assertEqual(self.net.sync, [])
+            self.assertLess(time.monotonic() - t0, bound)
+            worst = self.pump(lambda: win._pending == 0)
+            self.assertLess(worst, bound, f'{view}: Tk step {worst:.2f} s (CPU {self.worst_cpu:.2f} s), bound '
+                                          f'{bound:.2f} s')
+        self.assertEqual(self.net.sync, [])             # never waited on the link: the hard part of the test
+        self.assertEqual(self.net.waited, 0.0)
 
 
 class TestWithoutQueryAsync(_Base):
