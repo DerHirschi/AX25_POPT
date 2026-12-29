@@ -552,8 +552,9 @@ taken as WP updates (3.9); every other line is skipped without an error.
 - Only a **configured** partner; never a new partner (E10).
 - FBB partner (SID not PoPT): a PN to `WP@<partner>`: the sysop's calls/patterns, the need list (PN recipients
   without a known home BBS, queue `no_way`), or "all". At most 100 request lines a mail. **"All" at an FBB
-  partner** (OPEN, a decision against N-153-1 asked at the coordination): FBB 7.0.15 does not know `?` alone, so the
-  run in parts starts there with the patterns `A* ?` ... `9* ?` at once; `?` alone only to a PoPT partner.
+  partner** (coordination decision 29.12., N-153-1 holds in its sense): FBB (7.0.15) does not know `?` alone - it
+  answers `***  not found.` - so the run in parts starts there with the patterns `A* ?` ... `9* ?` at once; `?`
+  alone goes only to a PoPT partner. PoPT as WP server answers `?` as before.
 - PoPT partner (PoPT SID): NETX `ask want=udb` (2.2), and `routes,links` by choice; the WP form works as well.
 - Automatic after the first contact (`wp_ask_auto` per partner, default **off**, N-153-2; a "for all partners"
   button): once a `?` when a configured partner first connects with an FBB SID; later only the need list, at most
