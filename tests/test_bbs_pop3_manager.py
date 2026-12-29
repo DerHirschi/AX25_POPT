@@ -388,9 +388,11 @@ class TestFacade(unittest.TestCase):
         return way(name, **args).poll()
 
     def test_registered(self):
-        for name, slow in (('bbs.mailsrv_cfg', False), ('bbs.mailsrv_state', False), ('bbs.mailsrv_users', True)):
+        # KOORDINATION>BBS-226 (Security 770): the state is open to the net, addresses masked
+        for name, slow, local in (('bbs.mailsrv_cfg', False, True), ('bbs.mailsrv_state', False, False),
+                                  ('bbs.mailsrv_users', True, True)):
             q = QUERIES[name]
-            self.assertEqual((q.role, q.slow, q.local_only), ('admin', slow, True), name)
+            self.assertEqual((q.role, q.slow, q.local_only), ('admin', slow, local), name)
         for name in ('bbs.mailsrv_apply', 'bbs.mailsrv_set_pw', 'bbs.mailsrv_set_access'):
             c = COMMANDS[name]
             self.assertEqual((c.role, c.slow, c.result, c.local_only), ('admin', True, True, True), name)

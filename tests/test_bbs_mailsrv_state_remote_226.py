@@ -59,6 +59,7 @@ class TestMailsrvStateRemote(unittest.TestCase):
     def test_unknown_client_masked(self):
         from bbs.bbs_ui_port_mailsrv import _mailsrv_state
         self.assertEqual(_mailsrv_state(self.core, 'no-such-client')['pop3']['bind'], '***')
+        self.assertEqual(_mailsrv_state(self.core)['pop3']['bind'], '***')       # no client given: masked too
 
 
 if __name__ == '__main__':

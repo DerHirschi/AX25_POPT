@@ -62,9 +62,9 @@ def _mailsrv_cfg(core):
 
 
 @query('bbs.mailsrv_state', role='admin', local_only=False, with_client=True)
-def _mailsrv_state(core, client):
+def _mailsrv_state(core, client=None):
     """ state of the mail servers; without a running BBS: not running, problem 'bbs_off'. A remote client
-    (or one the registry does not know: fail closed) gets the address values masked """
+    (or one the registry does not know, or none given: fail closed) gets the address values masked """
     from core.netrep.ui_port import masked_for
     return masked_for(core, client, _state(core))
 
