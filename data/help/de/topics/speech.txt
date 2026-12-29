@@ -15,4 +15,6 @@ Oberfläche.
 Fern-GUI: Stimmen, Tempo und "Probe" gehören zum Kern-Rechner. Ein Fern-admin
 liest und setzt sie wie am Rechner selbst (Audit-Eintrag); die Probe klingt am
 Kern-Rechner.
+Töne und Ansagen (Klingel, Mail, Kanalansage) klingen in der Fern-GUI am
+eigenen Rechner, nach dessen eigenen Ton- und Spracheinstellungen.
 Keine Stimme gefunden: unter Linux espeak-ng installieren.

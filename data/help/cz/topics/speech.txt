@@ -13,4 +13,6 @@ variantami (např. m3, f2) nebo spd-say, macOS say, Windows SAPI. Také tempo
 Vzdálené GUI: hlasy, tempo a "Zkouška" patří počítači jádra. Vzdálený admin je
 čte a nastavuje jako přímo u počítače (záznam v auditu); zkouška zní na
 počítači jádra.
+Ve vzdáleném GUI znějí zvuky a hlášení (zvonek, pošta, hlášení kanálu) na
+vlastním počítači, podle jeho vlastního nastavení zvuku a řeči.
 Nenalezen žádný hlas: v Linuxu nainstalujte espeak-ng.

@@ -15,4 +15,6 @@ l'interfaccia.
 GUI remota: voci, velocità e "Prova" appartengono al computer del core. Un
 admin remoto le legge e le imposta come al computer stesso (voce di audit); la
 prova suona sul computer del core.
+Nella GUI remota suoni e annunci (campanello, posta, annuncio del canale)
+suonano sul proprio computer, secondo le sue impostazioni di suono e voce.
 Nessuna voce trovata: su Linux installare espeak-ng.

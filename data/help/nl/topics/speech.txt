@@ -15,4 +15,6 @@ dan de interface.
 Remote GUI: stemmen, tempo en "Test" horen bij de computer van de kern. Een
 remote admin leest en zet ze zoals aan de computer zelf (auditregel); de test
 klinkt op de computer van de kern.
+In de remote GUI klinken geluiden en meldingen (bel, mail, kanaalmelding) op de
+eigen computer, volgens diens eigen geluids- en spraakinstellingen.
 Geen stem gevonden: onder Linux espeak-ng installeren.

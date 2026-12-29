@@ -14,4 +14,6 @@ with variants (e.g. m3, f2) or spd-say, macOS say, Windows SAPI. Also the tempo
 Remote GUI: voices, tempo and "Test" belong to the core's computer. A remote
 admin reads and sets them as at the computer itself (audit entry); the test
 sounds at the core's computer.
+In the remote GUI, sounds and announcements (bell, mail, channel announcement)
+play on your own computer, by its own sound and speech settings.
 No voice found: on Linux install espeak-ng.

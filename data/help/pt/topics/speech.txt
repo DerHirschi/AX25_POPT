@@ -13,4 +13,6 @@ guardar, "Padrão" volta à voz do sistema: o idioma segue então a interface.
 GUI remota: vozes, velocidade e "Teste" pertencem ao computador do núcleo. Um
 admin remoto lê-os e define-os como no próprio computador (registo de
 auditoria); o teste soa no computador do núcleo.
+Na GUI remota, sons e anúncios (campainha, correio, anúncio de canal) soam no
+próprio computador, segundo as suas próprias definições de som e voz.
 Nenhuma voz encontrada: no Linux instalar espeak-ng.

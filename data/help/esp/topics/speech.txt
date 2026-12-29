@@ -14,4 +14,6 @@ vuelve a la voz del sistema: el idioma sigue entonces la interfaz.
 GUI remota: voces, velocidad y "Prueba" pertenecen al ordenador del núcleo. Un
 admin remoto las lee y las ajusta como en el propio ordenador (entrada de
 auditoría); la prueba suena en el ordenador del núcleo.
+En la GUI remota, sonidos y avisos (timbre, correo, aviso de canal) suenan en
+el propio ordenador, según sus propios ajustes de sonido y voz.
 No se encontró voz: en Linux instalar espeak-ng.

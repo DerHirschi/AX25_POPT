@@ -84,6 +84,10 @@ REASONED_CAPS = {
     # the shared cache object). A remote GUI keeps its own tile cache anyway (S3/S4), so the import stays
     # (KOORDINATION R65 S2 rest C, decision (1))
     'gui/MapView/tkMapView_override.py': {'runtime_import': 1},
+    # R82 (KOORDINATION, decision A on GUI-2-308): the sound belongs to the GUI's computer (S4) - the remote GUI
+    # plays cues and speech with sound.popt_sound.SOUND (Player + LocalSpeech, no core state), lazily and only there;
+    # tests/test_gui_remote_sound_local_r82 proves the import pulls no core module but sound.*
+    'gui/guiMain/sound_access.py': {'live_singletons': 1, 'runtime_import': 1},
 }
 SKIP_DIRS = {'__pycache__'}
 

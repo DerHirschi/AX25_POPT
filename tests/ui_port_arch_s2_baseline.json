@@ -9,5 +9,9 @@
  },
  "gui/guiMain/guiMain.py": {
   "live_handed": 2
+ },
+ "gui/guiMain/sound_access.py": {
+  "live_singletons": 1,
+  "runtime_import": 1
  }
 }
