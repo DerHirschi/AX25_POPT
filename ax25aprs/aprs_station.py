@@ -12,6 +12,7 @@ import logging
 from cfg.log_helpers import Throttle, log_throttled, mask_host
 from datetime import datetime
 
+from ax25aprs.aprs_infra_seen import InfraSeen
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
 from ax25aprs.aprs_mon_stats import APRSmonStats
 from ax25aprs.aprs_telemetry import TelemetryStore, parse_base91, parse_report
@@ -80,6 +81,7 @@ class APRSmain(object):
         # network inventory (R41 S4): sources switched on by the inventory (register_aprs, DEV-UserDB)
         self._inv_feed          = AprsInventoryFeed(own_calls_fn=self._inventory_own_calls)
         self._userdb_feed       = UserDbPositionFeed(self._get_userDB)     # N161: positions always
+        self._infra_seen        = InfraSeen()           # B20: IGates/digis seen, read by UserDB/sync (S3b)
         self._inv_feed.set_alarm_hook(self._station_alarm)     # APRS over radio only (feed), S2
         """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
         self.mon_stats          = APRSmonStats()
@@ -602,6 +604,7 @@ class APRSmain(object):
         packet['port_id'] = APRS_INET_PORT_ID
         packet['rx_time'] = datetime.now()
         self._srv_feed(packet, 'is')
+        self._infra_note(packet, 'is')
 
         # === I-Gate IS → RF ===
         new_packet =  self._i_gate.should_gate_to_rf(packet)
@@ -634,6 +637,7 @@ class APRSmain(object):
         aprs_pack['port_id'] = str(port_id)
         aprs_pack['rx_time'] = datetime.now()
         self._srv_feed(aprs_pack, 'rf')
+        self._infra_note(aprs_pack, 'rf')
 
         if aprs_pack.get('popt_fallback', False):
             # only known to the PoPT fallback parser: receive/display only (no IGate, no digi)
@@ -934,6 +938,19 @@ class APRSmain(object):
         if not node:
             return None
         return {'pos': self._aprs_node_tab.get_position(call), 'symbol': tuple(node.get('symbol') or ('', ''))}
+
+    def _infra_note(self, pack: dict, via: str):
+        """ B20: note the IGates/digis of a received path (read only, never raises into the receive path) """
+        try:
+            own = set(self._inventory_own_calls()) | {str(c).upper() for c in POPT_CFG.get_stat_CFG_keys()}
+            self._infra_seen.note_packet(pack.get('from', ''), pack.get('path') or [], via, own)
+        except Exception as ex:         # noqa: BLE001 - a bad packet or config must not stop the receive
+            logger.debug(f"APRS: infra note failed: {ex!r}")
+
+    def infra_seen(self) -> list:
+        """ B20 (USERDB>APRS-5): copy of the IGates/digis seen - [{role, call, source, via, day, last}]; one
+        entry per UTC day; via 'rf' / 'is'; bounded (ax25aprs/aprs_infra_seen), memory only, thread safe """
+        return self._infra_seen.snapshot()
 
     def inventory_feed(self):
         """ network inventory supplier (R41 S4): AprsInventoryFeed """
