@@ -86,6 +86,12 @@ class MHPath(unittest.TestCase):
             p = mock.patch.object(ax25MHList, name, value)
             p.start()
             self.addCleanup(p.stop)
+        # its own factory mh_cfg: the MH loads dx_alarm_perma_hist from POPT_CFG, an earlier test of the run may
+        # have left alarms there (test_mh_statistics: AAA, DIGI1 'new') - red only in *mh*.py, green alone
+        from cfg.default_config import getNew_MH_cfg
+        p = mock.patch.object(ax25MHList.POPT_CFG, 'get_CFG_MH', lambda: getNew_MH_cfg())
+        p.start()
+        self.addCleanup(p.stop)
         self.mh = ax25Statistics.MH(SimpleNamespace(api=SimpleNamespace(set_dxAlarm=lambda: None)))
         for key, value in (('parm_new_call_alarm', False), ('parm_lastseen_alarm', 0), ('parm_distance_alarm', 0),
                            ('parm_rare_alarm', False), ('parm_unknown_alarm', True), ('parm_alarm_ports', [0]),
