@@ -114,7 +114,7 @@ class StepUpIf(Base):
 
 class StepUp(Base):
     NAMES = ('mcast.add_member', 'mcast.fetch', 'security.own_call_known', 'converse.console', 'ft.private_release',
-             'rights.level_clear', 'rights.level_rename', 'udbsync.apply', 'udbsync.partner_set')
+             'udbsync.apply', 'udbsync.partner_set')
 
     def test_each_call(self):
         for name in self.NAMES:
@@ -131,6 +131,31 @@ class StepUp(Base):
 def na_redacted():
     from core.ui_port import leaks
     return leaks.REDACTED
+
+
+class RightsLevels(Base):
+    """ RECHTE>CORE-14: level_rename / level_clear ask only when a level grants more (rights_manager, fail-closed);
+    a core without the functions asks each time """
+    def test_predicates(self):
+        from UserDB import rights_manager
+        for name, fnc, args in (('rights.level_rename', 'level_grants_more', dict(old='a', new='b')),
+                                ('rights.level_clear', 'level_clear_grants_more', dict(level='a'))):
+            for more, want in ((True, 'switch'), (False, '')):
+                with self.subTest(name, more=more), mock.patch.object(rights_manager, fnc, create=True,
+                                                                      return_value=more):
+                    self.assertEqual(self.need(name, **args), ('', want))
+            with self.subTest(name, missing=True):
+                saved = getattr(rights_manager, fnc, None)
+                if saved is not None:
+                    delattr(rights_manager, fnc)
+                try:
+                    self.assertEqual(self.need(name, **args), ('', 'switch'))
+                finally:
+                    if saved is not None:
+                        setattr(rights_manager, fnc, saved)
+            with self.subTest(name, raises=True), mock.patch.object(rights_manager, fnc, create=True,
+                                                                    side_effect=RuntimeError('x')):
+                self.assertEqual(self.need(name, **args)[1], 'always')
 
 
 class TncTerm(Base):
@@ -151,8 +176,8 @@ class TncTerm(Base):
 
 
 class Gaps(unittest.TestCase):
-    def test_only_the_two_left(self):
-        self.assertEqual(set(na.KNOWN_GAPS), {'routing.axip_unlock', 'wizard.apply'})
+    def test_only_axip_unlock_left(self):
+        self.assertEqual(set(na.KNOWN_GAPS), {'routing.axip_unlock'})      # waits for the user (SECURITY 29.12.)
 
 
 if __name__ == '__main__':

@@ -130,8 +130,6 @@ STEP_UP = frozenset({
     'security.own_call_known',          # the own call / a path exempt from the own call guard
     'converse.console',                 # a free host command line can do all, unban too (audit: arguments '***')
     'ft.private_release',               # a quarantined upload downloadable for the target
-    'rights.level_clear',               # entries fall back to the base / default level - may grant more
-    'rights.level_rename',              # entries to another level (the level check itself: DEV-Rechte)
     'udbsync.apply',                    # partner data into the User-DB: the sysop's decision
     'udbsync.partner_set',              # a new or enabled trusted sync partner
 }) | REMOTE_SYSTEM
@@ -179,6 +177,19 @@ def _roles_added(args) -> bool:
     return False
 
 
+def _rights_pred(name):
+    """ RECHTE>CORE-14 (UserDB.rights_manager, fail-closed there): a core without the function asks each time """
+    def pred(args) -> bool:
+        from UserDB import rights_manager
+        fnc = getattr(rights_manager, name, None)
+        if fnc is None:
+            return True
+        if name == 'level_grants_more':
+            return bool(fnc(args['old'], args['new']))
+        return bool(fnc(args['level']))
+    return pred
+
+
 STEP_UP_IF = {
     'bbs.mailsrv_set_access': lambda a: a['on'] is True,           # a mail login
     'bbs.mailsrv_set_pw': lambda a: bool(a['password']),           # a mail password set
@@ -191,6 +202,8 @@ STEP_UP_IF = {
     'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
     'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
     'wizard.apply': lambda a: a['wizard'] in WIZARD_STEP_UP,       # access: passwords and telnet access
+    'rights.level_rename': _rights_pred('level_grants_more'),      # the new level grants a right the old not
+    'rights.level_clear': _rights_pred('level_clear_grants_more'),     # a fallback grants more
 }
 
 # F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
