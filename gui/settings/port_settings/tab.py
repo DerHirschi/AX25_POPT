@@ -159,12 +159,18 @@ class PortSetTab:
         head = ttk.Frame(self.tab)
         head.grid(row=0, column=0, sticky='we', pady=(0, 6))
         head.columnconfigure(4, weight=1)
-        ttk.Label(head, text=self._get('port_cfg_port_name')).grid(row=0, column=0, sticky='w')
+        # short label, the long one as tooltip: the state on the right had too little room (RU 40 px at +10 %,
+        # KOORDINATION>DIREWOLF-65)
+        name_label = ttk.Label(head, text=self._get('pset_name_short'))
+        name_label.grid(row=0, column=0, sticky='w')
+        Tooltip(name_label, self._get('port_cfg_port_name').rstrip(' :'))
         self._name_var = tk.StringVar(self.tab, value=self._form['name'])
         ttk.Entry(head, textvariable=self._name_var, width=6).grid(row=0, column=1, sticky='w', padx=(6, 18))
         ttk.Label(head, text=self._get('pset_type')).grid(row=0, column=2, sticky='w')
         self._type_var = tk.StringVar(self.tab, value=self._form['choice'])
-        type_box = ttk.Combobox(head, textvariable=self._type_var, values=self._choices, state='readonly', width=26)
+        # as wide as the longest type (was 26 characters: ~90 px the state on the right needs, KOORDINATION>DIREWOLF-65)
+        type_box = ttk.Combobox(head, textvariable=self._type_var, values=self._choices, state='readonly',
+                                width=max([len(str(c)) for c in self._choices] + [10]) + 2)
         type_box.grid(row=0, column=3, sticky='w', padx=(6, 18))
         type_box.bind('<<ComboboxSelected>>', self._on_type_change)
         # the state takes the room that is left and is cut with … (full text as tooltip): with wider fonts
@@ -249,10 +255,11 @@ class PortSetTab:
         self._inner_nb.grid(row=0, column=0, sticky='nsew')
         self._inner_pages = {}
 
-        def page(key):
+        def page(key, title=None):
+            """ title: text key of a shorter tab text than the group's (key stays the page's name) """
             frame = ttk.Frame(self._inner_nb, padding=(4, 6))
             frame.columnconfigure(0, weight=1)
-            self._inner_nb.add(frame, text=self._get(key))
+            self._inner_nb.add(frame, text=self._get(title or key))
             self._inner_pages[key] = frame
             return frame
 
@@ -294,7 +301,7 @@ class PortSetTab:
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
             # wider fonts, KOORDINATION 22.12.: with them on the EAX.25 tab it was 36 px too high at +10 %)
-            self._proto_page = page('ptab_expert')
+            self._proto_page = page('ptab_expert', 'pset_tab_expert')       # short tab text (DIREWOLF-66)
             self._build_protocol(main, self._proto_page).grid(row=0, column=0, sticky='nwe')
             self._proto_page.bind('<Configure>', lambda e: self._reflow(e.width), add='+')
             self._show_proto_expert()
@@ -310,8 +317,10 @@ class PortSetTab:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             # program on one inner tab, state and log on the next (both together were ~85 px too high)
             prog = page('ptab_direwolf')
-            gen = page('dw_grp_gen')            # only in the mode 'PoPT writes the conf'
-            status = page('dw_grp_status')
+            # short tab texts: with the expert tab the 9 tabs were up to 88 px wider than the page (RU,
+            # KOORDINATION>DIREWOLF-66); the groups on them keep the long titles
+            gen = page('dw_grp_gen', 'dw_tab_gen')          # only in the mode 'PoPT writes the conf'
+            status = page('dw_grp_status', 'dw_tab_status')
             status.rowconfigure(2, weight=1)
 
             def show_gen(on, nb=self._inner_nb):
@@ -1480,7 +1489,7 @@ class PortSetTab:
                                                           port_cfg=dict(self.port_setting, **new_cfg))
             except direwolf_model.InstanceRefused as ex:
                 # R77: the config refused the instance (audio check): shown at the field, nothing saved
-                self.errors = [('dw_g_adevice', 'dw_err_text', (str(ex),))]
+                self.errors = [direwolf_model.dmsg.check_msg(str(ex))]
                 self._show_errors()
                 return False
         self.port_setting.update(new_cfg)

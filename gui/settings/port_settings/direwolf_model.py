@@ -23,6 +23,7 @@ import core.ext_process.direwolf_gen as dwg
 import core.ext_process.ext_const as em
 from core.ext_process.direwolf_setup import default_name, port_mycall, port_tcp  # noqa: F401 (also used by the views)
 from core.ext_process.direwolf_setup import InstanceRefused  # noqa: F401 (the port tab catches it)
+from gui.settings.port_settings import direwolf_msgs as dmsg
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
 BASE_TYPE = 'KISSTCP'               # what is saved as parm_PortTyp
@@ -36,6 +37,7 @@ FIELD_LABELS = dict(
     dw_ready_timeout='dw_ready_timeout', dw_restart_backoff='dw_restart_backoff',
     dw_restart_max='dw_restart_max', dw_restart_window='dw_restart_window', dw_stop_timeout='dw_stop_timeout',
     dw_conf_mode='dw_conf_mode', dw_kiss_port='dw_kiss_port', dw_g_mycall='dw_g_mycall',
+    dw_grp_gen='dw_grp_gen', dw_grp_prog='dw_grp_prog',
 )
 # stage 2: form fields of the generated conf (form key g_<key>)
 GEN_INT_FIELDS  = ('arate', 'modem', 'ptt_gpio', 'dcd_gpio', 'txdelay', 'txtail', 'slottime', 'persist', 'dwait',
@@ -191,11 +193,9 @@ def gen_from_form(form: dict, port_cfg=None, from_port_kiss: bool = True):
         gen[key] = str(form.get(f'g_{key}', gen[key]) or '').strip()
     if not adevice_kept(form):          # R77: a new or changed device only by the per-device rule
         if not dwg.DEVICE_RE.fullmatch(gen['adevice']):
-            errors.append(('dw_g_adevice', 'dw_err_text',
-                           ("gen.adevice: receive audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =)",)))
+            errors.append(('dw_g_adevice', 'dw_why_adevice', ()))
         if gen['adevice_out'] and not dwg.DEVICE_RE.fullmatch(gen['adevice_out']):
-            errors.append(('dw_g_adevice_out', 'dw_err_text',
-                           ("gen.adevice_out: transmit audio device, e.g. plughw:2,0, or empty (same as RX)",)))
+            errors.append(('dw_g_adevice_out', 'dw_why_adevice_out', ()))
     for key in GEN_BOOL_FIELDS:
         if not (from_port_kiss and key in FROM_PORT_KISS):
             gen[key] = bool(form.get(f'g_{key}', gen[key]))
@@ -263,9 +263,9 @@ def check_instance(inst: dict, file_check=None):
         errs = errs + [t for t in file_check.get('errors') or [] if t not in errs]
         warnings = warnings + list(file_check.get('warnings') or [])
     errors = []
-    for text in errs:
-        field = text.split(':', 1)[0].strip().replace('gen.', 'g_')
-        errors.append((f'dw_{field}' if f'dw_{field}' in FIELD_LABELS else 'dw_name', 'dw_err_text', (text,)))
+    for text in errs:       # KOORDINATION>DIREWOLF-65: in the language of the GUI, without the internal field name
+        label, key, args = dmsg.check_msg(text)
+        errors.append((label if label in FIELD_LABELS else 'dw_grp_prog', key, args))
     return errors, warnings
 
 
@@ -323,8 +323,7 @@ def gen_preview(form: dict, port_cfg=None):
     """ (text of the generated conf, errors [str]) for the preview """
     gen, errs = gen_from_form(form or {}, port_cfg)
     if errs:
-        return '', [args[0] if key == 'dw_err_text' and args else '{}: number'.format(field[5:])
-                    for field, key, args in errs]
+        return '', [f'gen.{field[5:]}: number required' for field, _key, _args in errs]
     kiss = port_tcp(port_cfg)
     errors = dwg.check_gen(gen, kiss)
     if errors:
@@ -446,6 +445,51 @@ def txc_hints(form: dict, port_cfg=None):
     if (port_cfg or {}).get('parm_kiss_F_Duplex', 0):
         hints.append(('wait', 'dw_txc_hint_duplex', ()))
     return hints
+
+
+# KOORDINATION>DIREWOLF-65 (user 29.12.): a new port has nearly every check red; the list must not grow out of
+# the page (no scroll bar). At most HINT_ROWS lines, one line each (cut with …, the whole text as tooltip); with more,
+# HINT_ROWS - 1 hints and a line with the count and a button for all of them.
+HINT_ROWS = 3        # classic +10 % at 1280x720: room for three lines of text
+_SEVERITY = {'down': 0, 'wait': 1, 'up': 2, 'off': 3}
+
+
+def _hint_cause(hint) -> tuple:
+    tag, key, args = hint
+    if key == dmsg.RAW_KEY and args:
+        label, why, why_args = dmsg.check_msg(args[0])
+        return why if why == 'dw_why_mycall' else (label, why, tuple(why_args))
+    return key, tuple(args)
+
+
+def sorted_hints(hints) -> list:
+    """ errors first, then warnings, then the rest (else in their order); one hint per cause: the same text once,
+        the core's 'callsign of the port missing' not next to the page's own hint about it """
+    keys = {key for _tag, key, _args in hints}
+    seen = {'dw_why_mycall'} if 'dw_hint_gen_nocall' in keys else set()
+    out = []
+    for hint in hints:
+        cause = _hint_cause(hint)
+        if cause in seen:
+            continue
+        seen.add(cause)
+        out.append(tuple(hint))
+    return sorted(out, key=lambda h: _SEVERITY.get(h[0], len(_SEVERITY)))
+
+
+def fold_hints(hints, rows: int = HINT_ROWS):
+    """ (shown, rest) of sorted_hints(hints): all when they fit in rows lines, else rows - 1 and the rest behind the
+        line of more_text() """
+    hints = sorted_hints(hints)
+    if len(hints) <= rows:
+        return hints, []
+    return hints[:rows - 1], hints[rows - 1:]
+
+
+def more_text(rest) -> tuple:
+    """ (text key, args) of the line for the hints that are not shown """
+    errors = sum(1 for tag, _key, _args in rest if tag == 'down')
+    return ('dw_chk_more_err', (len(rest), errors)) if errors else ('dw_chk_more', (len(rest),))
 
 
 # ------------------------------------------------------------------ status
