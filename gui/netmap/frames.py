@@ -354,8 +354,10 @@ class LagebildFrame(_NetFrame):
         # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts)
         ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var,
                         command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 6))
-        rep = ttk.Checkbutton(row, text=s('nm_layer_rep'), variable=self.rep_var, command=self.toggle_rep)
-        rep.pack(side=tk.RIGHT, padx=(0, 6))
+        # NETX: a toolbutton like the legend - the row is full in the route audit pane (fit, classic, +10 %)
+        rep = ttk.Checkbutton(row, text=s('nm_layer_rep'), variable=self.rep_var, style='Toolbutton',
+                              command=self.toggle_rep)
+        rep.pack(side=tk.RIGHT, padx=(0, 4))
         Tooltip(rep, lambda: s('nm_layer_rep_tip'))
 
     def toggle_rep(self):

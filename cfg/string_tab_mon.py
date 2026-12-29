@@ -141,7 +141,7 @@ _DE_EN = {
     'nm_leg_uncertain': ('grau ? = unsicher', 'grey ? = uncertain'),
     'nm_tip_proven': ('Selbst gesehen (eigener Verkehr)', 'Seen here (own traffic)'),
     'nm_tip_reported': ('Von einer Gegenstation gemeldet', 'Reported by another station'),
-    'nm_layer_rep': ('Gemeldet von', 'Reported by'),
+    'nm_layer_rep': ('Gemeldet', 'Reported'),     # short: the filter row is full in the route audit pane
     'nm_layer_rep_tip': ('Was andere Boxen über NETX melden, als eigene Ebene. Nie mit eigenen Daten vermischt, nie für Routen.', 'What other boxes report over NETX, as a layer of its own. Never mixed with own data, never used for routes.'),
     'nm_leg_rep': ('··· gemeldet von (NETX)', '··· reported by (NETX)'),
     'nm_tip_rep_by': ('Gemeldet von {by}, Stand {t}', 'Reported by {by}, as of {t}'),
@@ -1651,7 +1651,8 @@ _TR_MON = {
     'nm_leg_uncertain': ('grijs ? = onzeker', 'gris ? = incertain', 'šedá ? = nejisté', 'szara ? = niepewne', 'cinza ? = incerto', 'grigio ? = incerto', 'серая ? = неточно', 'сіра ? = неточно', 'gris ? = incierto'),
     'nm_tip_proven': ('Hier gezien (eigen verkeer)', 'Vu ici (trafic propre)', 'Viděno zde (vlastní provoz)', 'Widziane tutaj (własny ruch)', 'Visto aqui (tráfego próprio)', 'Visto qui (traffico proprio)', 'Видно здесь (свой трафик)', 'Видно тут (власний трафік)', 'Visto aquí (tráfico propio)'),
     'nm_tip_reported': ('Gemeld door een ander station', 'Signalé par une autre station', 'Hlášeno jinou stanicí', 'Zgłoszone przez inną stację', 'Relatado por outra estação', "Segnalato da un'altra stazione", 'Сообщено другой станцией', 'Повідомлено іншою станцією', 'Informado por otra estación'),
-    'nm_layer_rep': ('Gemeld door', 'Signalé par', 'Hlášeno od', 'Zgłoszone przez', 'Relatado por', 'Segnalato da', 'Сообщено от', 'Повідомлено від', 'Informado por'),
+    'nm_layer_rep': ('Gemeld', 'Signalé', 'Hlášeno', 'Zgłoszone', 'Relatado', 'Segnalato', 'Сообщено', 'Повідомлено',
+                     'Informado'),
     'nm_layer_rep_tip': ('Wat andere boxen via NETX melden, als eigen laag. Nooit gemengd met eigen gegevens, nooit voor routes.', "Ce que d'autres boîtes signalent via NETX, comme couche propre. Jamais mêlé aux données propres, jamais pour les routes.", 'Co hlásí jiné boxy přes NETX, jako vlastní vrstva. Nikdy nesmícháno s vlastními daty, nikdy pro trasy.', 'To, co inne skrzynki zgłaszają przez NETX, jako osobna warstwa. Nigdy nie mieszane z własnymi danymi, nigdy dla tras.', 'O que outras caixas relatam via NETX, como camada própria. Nunca misturado com dados próprios, nunca para rotas.', 'Ciò che altre box segnalano via NETX, come livello a sé. Mai mescolato ai dati propri, mai per le rotte.', 'То, что другие ящики сообщают через NETX, отдельным слоем. Никогда не смешивается со своими данными, никогда для маршрутов.', 'Те, що інші скриньки повідомляють через NETX, окремим шаром. Ніколи не змішується з власними даними, ніколи для маршрутів.', 'Lo que otras cajas informan por NETX, como capa propia. Nunca mezclado con datos propios, nunca para rutas.'),
     'nm_leg_rep': ('··· gemeld door (NETX)', '··· signalé par (NETX)', '··· hlášeno od (NETX)', '··· zgłoszone przez (NETX)', '··· relatado por (NETX)', '··· segnalato da (NETX)', '··· сообщено от (NETX)', '··· повідомлено від (NETX)', '··· informado por (NETX)'),
     'nm_tip_rep_by': ('Gemeld door {by}, stand {t}', 'Signalé par {by}, état {t}', 'Hlášeno od {by}, stav {t}', 'Zgłoszone przez {by}, stan {t}', 'Relatado por {by}, em {t}', 'Segnalato da {by}, al {t}', 'Сообщено от {by}, на {t}', 'Повідомлено від {by}, на {t}', 'Informado por {by}, a {t}'),
