@@ -34,6 +34,9 @@ class _Core:
 
     def gui_attached(self):
         self.attached += 1
+        return self.attached > self.busy
+
+    busy = 0
 
     def close_popt(self):
         self.closed += 1
@@ -135,6 +138,23 @@ class TestGuiRounds(unittest.TestCase):
         self.assertEqual(rc, 'closed')
         self.assertEqual(core.closed, 1)
         self.assertEqual(core.detached, 2)
+
+    def test_busy_core_no_second_driver(self):
+        core, shutdown = _Core(), ShutdownRequest(exit_fnc=lambda code: None)
+        core.busy = 1                   # the first hand-back fails: no window, [G] again
+        wins, answers, calls = [_Win(True), _Win(False)], ['g', 'g'], []
+
+        def gui_main(c, stop_request=None, gui_only=None):
+            calls.append(1)
+            w = wins.pop(0)
+            if not w.gui_only_closed:
+                c.close_popt()
+            return w
+
+        rc = PoPT._gui_rounds(core, shutdown, _args(), gui_main=gui_main,
+                              prompt_factory=lambda c, sd, gs: _Prompt(sd, gs, answers.pop(0)))
+        self.assertEqual(rc, 'closed')
+        self.assertEqual((core.detached, core.attached, len(calls)), (1, 2, 2))
 
     def test_first_window_error_raises(self):
         core, shutdown = _Core(), ShutdownRequest(exit_fnc=lambda code: None)

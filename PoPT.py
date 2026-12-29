@@ -924,15 +924,21 @@ def _gui_rounds(popt_core, shutdown, args, gui_main=None, prompt_factory=None):
         del win
         logger.info("PoPT: GUI closed, the core keeps running (console prompt)")
         popt_core.gui_detached()
-        wanted = threading.Event()
         if shutdown.is_set():                   # a stop came while the window closed
             run_core(popt_core, shutdown)
             return 'closed'
-        prompt = (prompt_factory or _gui_off_prompt)(popt_core, shutdown, wanted.set)
         hb_min = HEARTBEAT_DEFAULT_MIN if args.heartbeat is None else args.heartbeat
-        if run_core(popt_core, shutdown, heartbeat=Heartbeat(hb_min), prompt=prompt, gui_request=wanted) != 'gui':
-            return 'closed'
-        popt_core.gui_attached()
+        while True:
+            wanted = threading.Event()
+            prompt = (prompt_factory or _gui_off_prompt)(popt_core, shutdown, wanted.set)
+            if run_core(popt_core, shutdown, heartbeat=Heartbeat(hb_min), prompt=prompt,
+                        gui_request=wanted) != 'gui':
+                return 'closed'
+            # CORE>PLAN-HEADLESS-40 (1): the own tasker thread must end first - never two drivers of the core
+            if popt_core.gui_attached():
+                break
+            logger.warning("PoPT: the core is busy, the GUI was not started - please [G] again")
+            print("Core busy, GUI not started - please [G] again.", flush=True)
 
 
 def _gui_off_prompt(popt_core, shutdown, gui_start):
