@@ -127,7 +127,7 @@ INVENTORY = {
     'bbs.msg_save': 'Q:operator:local',
     'bbs.msg_set_new': 'C:admin:admin',
     'bbs.netx_send_now': 'C:admin:admin',
-    'bbs.netx_set': 'C:admin:admin+step_up_if',
+    'bbs.netx_set': 'C:admin:admin',
     'bbs.netx_state': 'Q:admin:admin',
     'bbs.noroute_hints': 'Q:admin:admin',
     'bbs.partner_states': 'Q:admin:admin',

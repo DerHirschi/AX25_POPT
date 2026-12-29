@@ -233,8 +233,8 @@ STEP_UP_IF = {
     'ft.answer_remember': lambda a: a['choice'] != 'never',        # 'always': onto rx_allow_calls
     'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
     'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
-    # SECURITY>BBS-133: a NETX sharing switch on - topology / user data of the station go to a third party
-    'bbs.netx_set': lambda a: opens_sharing('bbs_main', a['name'], a['value']),     # OPEN_ON, one source
+    # bbs.netx_set: no step-up (user 29.12., KOORDINATION>BBS-263/266) - a warning in the masks and one audit
+    # line per sharing switch on every way instead (bbs/bbs_share_audit.py)
     'wizard.apply': lambda a: a['wizard'] in WIZARD_STEP_UP,       # access: passwords and telnet access
     'rights.level_rename': _rights_pred('level_grants_more'),      # the new level grants a right the old not
     'rights.level_clear': _rights_pred('level_clear_grants_more'),     # a fallback grants more
@@ -641,6 +641,10 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
                          'bbs_cfg_check)',
     'bbs.man_route_del': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
                          'bbs_cfg_check)',
+    # user decision 29.12. (KOORDINATION>BBS-263/266, SECURITY>BBS-136): sharing without a step-up - the mask
+    # warns, every change of a sharing switch is audited on every way (bbs/bbs_share_audit.py)
+    'bbs.netx_set': 'one NETX / WP sharing switch or timing key in its exact K1 form; netx_udb refused; no step-up '
+                    '(user 29.12.), one audit line per change (bbs_share_audit, SECURITY>BBS-136)',
     'bbs.netx_send_now': 'one whole run of the kinds already on, to a configured PoPT partner (NETX_MIN_VER), at '
                          'most one a UTC day per kind; mask_ips drops a run with an IP (SECURITY>BBS-133)',
     'addressbook.add_sender': 'User-DB address book flag (call checked, audited) - no right, no address',
@@ -701,44 +705,11 @@ def _protect_walk(keys, old, new, path) -> list:
     return out
 
 
-# a sharing switch (on = more data of the station or its users to a third party) the net turns on only with a
-# step-up and a notice; turning it off stays free. area -> keys at any depth (SECURITY>BBS-134 MUSS 1: the NETX
-# sharing switches of SECURITY>BBS-133 and wp_server, for every way - bbs.cfg_apply, cfg.set, bbs.netx_set)
-OPEN_ON = {'bbs_main': frozenset({'netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_tell_ip_links', 'wp_server'})}
-
-
-def _open_walk(keys, old, new, path) -> list:
-    """ paths of keys (at any depth) that are True in new and not True in old at the same place - walked over new,
-        so a key old lacks (a new or renamed partner) counts too; a changed value of another form than bool counts
-        as wider (fail closed), an unchanged one not (the save changes nothing there) """
-    if not keys or not isinstance(new, dict):
-        return []
-    old = old if isinstance(old, dict) else {}
-    out = []
-    for key, value in new.items():
-        before = old.get(key)
-        if key in keys:
-            if value is True and before is not True:
-                out.append(f'{path}.{key}')
-            elif not isinstance(value, bool) and (value != before or type(value) is not type(before)):
-                out.append(f'{path}.{key}')
-        elif isinstance(value, dict):
-            out += _open_walk(keys, before, value, f'{path}.{key}')
-    return out
-
-
-def opens_sharing(area: str, key: str, value) -> bool:
-    """ one switch of OPEN_ON going on (bbs.netx_set: the same list, one source) """
-    return key in OPEN_ON.get(area, ()) and value is True
-
-
 def _bbs_main_widened(old, new, path) -> list:
-    """ bbs_main: its PROTECT_OFF switches, its OPEN_ON switches (SECURITY>BBS-134) and A7 (BBS>CORE-36,
-        SECURITY>BBS-127 SOLL 3) the housekeeping in bbs_hk_cfg deleting more (bbs_housekeeping.deletes_more; a key
-        left out keeps the stored value) """
+    """ bbs_main: its PROTECT_OFF switches and A7 (BBS>CORE-36, SECURITY>BBS-127 SOLL 3) the housekeeping in
+        bbs_hk_cfg deleting more (bbs_housekeeping.deletes_more; a key left out keeps the stored value) """
     from bbs.bbs_housekeeping import deletes_more       # lazy: net_admin loads without the BBS
     out = _protect_walk(PROTECT_OFF['bbs_main'], old, new, path)
-    out += _open_walk(OPEN_ON['bbs_main'], old, new, path)
     old = old if isinstance(old, dict) else {}
     if not isinstance(new, dict):
         return out + [f'{path}.bbs_hk_cfg']

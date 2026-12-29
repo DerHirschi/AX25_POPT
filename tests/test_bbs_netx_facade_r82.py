@@ -134,16 +134,14 @@ class TestFacade(unittest.TestCase):
         core.get_bbs.return_value.netx_send_now.assert_called_with('MD3BBS')
 
 
-class TestStepUp(unittest.TestCase):
-    def test_on_asks_off_and_timing_not(self):
+class TestNoStepUp(unittest.TestCase):
+    def test_user_decision_no_step_up(self):
+        """ user 29.12. (KOORDINATION>BBS-263/266): no step-up for a sharing switch - audit instead
+            (tests/test_bbs_share_audit_r82.py); the command stays decided in the setter inventory """
         from core.ui_port import net_admin
-        pred = net_admin.STEP_UP_IF['bbs.netx_set']
-        for name in ('netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_tell_ip_links'):
-            with self.subTest(name=name):
-                self.assertTrue(pred({'call': 'MD2BBS', 'name': name, 'value': True}))
-                self.assertFalse(pred({'call': 'MD2BBS', 'name': name, 'value': False}))     # off: always free
-        for name, value in (('netx_interval', 'monthly'), ('netx_change_update', True), ('netx_change_quiet_min', 60)):
-            self.assertFalse(pred({'call': '', 'name': name, 'value': value}))
+        self.assertNotIn('bbs.netx_set', net_admin.STEP_UP_IF)
+        self.assertNotIn('bbs.netx_set', net_admin.STEP_UP)
+        self.assertIn('bbs.netx_set', net_admin.SELF_CHECKED)
         self.assertIn('bbs.netx_send_now', net_admin.SELF_CHECKED)
 
 

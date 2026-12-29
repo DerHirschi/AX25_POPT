@@ -134,6 +134,7 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `automation.rules_switch_off` | a rule off (built-in refused, audited) - closes |
 | `bbs.man_route_del` | the call / BBS rule of one forward partner (routing only, no right, no address; bbs_cfg_check) |
 | `bbs.man_route_set` | the call / BBS rule of one forward partner (routing only, no right, no address; bbs_cfg_check) |
+| `bbs.netx_set` | one NETX / WP sharing switch or timing key in its exact K1 form; netx_udb refused; no step-up (user 29.12.), one audit line per change (bbs_share_audit, SECURITY>BBS-136) |
 | `bbs.netx_send_now` | one whole run of the kinds already on, to a configured PoPT partner (NETX_MIN_VER), at most one a UTC day per kind; mask_ips drops a run with an IP |
 | `bbs.reach_apply` | the call window of a forward partner from the current suggestion (timing only) |
 | `dx.set_cfg` | dx_mode_cfg: display and alarm settings (normalized, clamped) - no endpoint, no right |

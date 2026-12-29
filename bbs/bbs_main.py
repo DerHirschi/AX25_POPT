@@ -1121,7 +1121,7 @@ class BBS:
         if key in target and target[key] == value and type(target[key]) is type(value):
             return True, []
         target[key] = value
-        ok, errors, _pending = self.apply_cfg(new)
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
         if ok:
             BBS_LOG.info(self._logTag + f"NETX: {key} = {value!r}" + (f" for {call}" if call else ''))
             try:
@@ -1372,7 +1372,7 @@ class BBS:
         entry['conn_window'] = dict(win)
         entry['reach_window'] = dict(win)
         entry['reach_probe'] = True
-        ok, errors, _pending = self.apply_cfg(new)
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
         if not ok:
             return False, f'not saved: {errors[:1]}'
         BBS_LOG.info(self._logTag + f'reach: call window of {base} taken over from the suggestion: {old} -> '
@@ -6509,7 +6509,7 @@ class BBS:
         new, moved = bbs_man_route.set_route(old, kind, value, partner)
         if new == old:
             return True, [], []                 # SECURITY>BBS-131 KANN 1: already so - nothing written (P164)
-        ok, errors, _pending = self.apply_cfg(new)
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route: {kind} {value} over {partner}"
                          + (f" (was {', '.join(moved)})" if moved else ''))
@@ -6522,7 +6522,7 @@ class BBS:
         new, removed = bbs_man_route.del_route(POPT_CFG.get_BBS_cfg(), kind, value)
         if not removed:
             return True, [], []
-        ok, errors, _pending = self.apply_cfg(new)
+        ok, errors, _pending = self.apply_cfg(new, way='bbs.netx_set')
         if ok:
             BBS_LOG.info(self._logTag + f"Fixed route removed: {kind} {value} (was {', '.join(removed)})")
             self._man_route_audit('bbs_man_route_del', kind, value, removed_from=removed)
@@ -6539,18 +6539,23 @@ class BBS:
         except Exception as ex:      # noqa: BLE001 - the change is saved; the audit never breaks it
             BBS_LOG.warning(f"Fixed route: audit not written ({ex!r})")
 
-    def apply_cfg(self, cfg: dict) -> tuple:
+    def apply_cfg(self, cfg: dict, way: str = 'bbs.cfg_apply') -> tuple:
         """ One save path for GUI, CLI, Web, wizard (BS1b). -> (ok, errors, pending).
             Errors (bbs/bbs_cfg_check.check_all): nothing set, nothing saved. Else the config is set and saved, and
-            the BBS reinits; pending=True while a forward session runs (the reinit waits for its end). """
+            the BBS reinits; pending=True while a forward session runs (the reinit waits for its end). way: the
+            command for the audit of the sharing switches (bbs_share_audit, one line per change). """
+        from bbs import bbs_share_audit
         with self._APPLY_LOCK:
             ok, errors, _warnings, new = bbs_cfg_check.prepare(cfg, POPT_CFG)
             if not ok:
                 return False, errors, False
+            before = POPT_CFG.get_BBS_cfg()
             POPT_CFG.set_BBS_cfg(new)
             self.set_pms_cfg()
             POPT_CFG.request_save()
-            return True, [], bool(self._fwd_connections)
+            pending = bool(self._fwd_connections)
+        bbs_share_audit.audit(before, new, way)
+        return True, [], pending
 
     PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}
 
