@@ -33,8 +33,8 @@ HINT_FILE = 'UserDB_wp_hints.json'
 HINT_FILE_MAX = 1024 * 1024         # KANN 2: a bigger file is not read (the hints start anew)
 B_NEW_MAX = 200                     # KANN 3: entries a run of rank B may make new (a bulletin of 1000 calls)
 WP_KEYS = ('home_bbs', 'name', 'qth', 'zip')
-_ZIP = re.compile(r'^[A-Za-z0-9-]{1,10}$')
-_HADDR = re.compile(r'^[A-Z0-9]{1,6}(\.[A-Z0-9#]{1,8}){0,6}$')
+_ZIP = re.compile(r'^[A-Za-z0-9-]{1,10}\Z')
+_HADDR = re.compile(r'^[A-Z0-9]{1,6}(\.[A-Z0-9#]{1,8}){0,6}\Z')
 _LOCK = threading.Lock()
 
 

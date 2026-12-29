@@ -25,8 +25,8 @@ KINDS = ('BBS', 'NODE', 'DIGI', 'IGATE', 'APRS-DIGI')
 SOURCE_MAX = 2000               # calls per source (BBS>USERDB-12: fast enough for the tasker / a worker)
 APRS_IN_RULE_I = False          # MUSS 2 (SECURITY>USERDB-56): the APRS kinds come with S3b and its own review
 _SYSOP_KIND = {'BBS': 'BBS', 'SYS-BBS': 'BBS', 'NODE': 'NODE', 'DIGI': 'DIGI'}
-_DAY = re.compile(r'^\d{6}$')
-_CALL = re.compile(r'^[A-Z0-9]{1,6}(-\d{1,2})?$')
+_DAY = re.compile(r'^\d{6}\Z')
+_CALL = re.compile(r'^[A-Z0-9]{1,6}(-\d{1,2})?\Z')
 
 
 def _norm(call) -> str:
