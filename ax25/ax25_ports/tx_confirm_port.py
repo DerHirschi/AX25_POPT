@@ -125,11 +125,28 @@ class TxConfirmPortMixin:
             self._txc_map = {}
             self._txc_detach = attach(manager, name, tracker)
             self._txc = tracker
+            self._txc_lock_source(tracker)
         except Exception as ex:
             logger.warning(f"Port {self.port_id}: TX confirmation not started: {ex!r}")
             self._txc = None
             return
         logger.info(f"Port {self.port_id}: TX confirmation on (PTT lines of instance '{name}')")
+
+    def _txc_lock_source(self, tracker):
+        """ P182 A: Dire Wolf's PTT / DCD lines of this port are a source of the TX lock between ports
+            (tx_lock.note: nothing without a rule) """
+        from core.ext_process import tx_lock
+        port_id = self.port_id
+
+        def heard(kind, on, t):
+            lock = tx_lock.ACTIVE
+            if lock is None:
+                return
+            if kind == 'gone':
+                lock.gone(port_id)          # the instance stopped: nothing locks through this port
+            else:
+                lock.note(port_id, 'tx' if kind == 'ptt' else 'rx', on, t)
+        tracker.on_sig = heard
 
     def _txc_start_gpio(self):
         """ R79 S2: the tracker reads the port's PTT input (edge_service); refused or no input: no confirmation """
@@ -222,7 +239,13 @@ class TxConfirmPortMixin:
             True:  written, no '[kL]' line yet - still at the TNC
             False: on the air, end not yet confirmed
             None:  not known - confirmed, 'none', never expected, tracker off, no tracker, no id, error
-            Only True holds T1; False and None mean today's behaviour. """
+            Only True holds T1; False and None mean today's behaviour.
+            P182 A: a frame the TX lock between ports holds back (not written yet): True while held, False once
+            dropped (ax25Port.txlock_pending) """
+        held = getattr(self, 'txlock_pending', None)
+        held = held(frame_id) if callable(held) else None
+        if held is not None:
+            return held
         tracker = self._txc
         if tracker is None or frame_id is None:
             return None

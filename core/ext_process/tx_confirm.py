@@ -195,6 +195,7 @@ class TxConfirm:
         self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0, stray=0)
         self.timing = TimingLog(self.channel)       # P99 (2): transmissions, carriers, stations (timing_advice)
         self._sig = {'ptt': None, 'dcd': None}      # P182 status: (on, since monotonic, changes); None = no line yet
+        self.on_sig = None      # P182 A: fn(kind 'ptt'|'dcd'|'gone', on, t) per change, the TX lock (tx_confirm_port)
 
     def reset(self):
         """ port restart: start again, switched on, nothing pending (the caller dropped its frames) """
@@ -219,6 +220,7 @@ class TxConfirm:
             self._dcd_start = None
             self._ptt_on = False
             self._sig = {'ptt': None, 'dcd': None}      # the state of a dead process is not known
+            self._tell('gone', None, self._clock())     # P182 A: its Dire Wolf cannot transmit (fail open)
 
     def expect(self, frame_id, frame_bytes: bytes, airtime_s: float = 0.0, modulo: int = 8) -> bool:
         """ the port wrote this frame to Dire Wolf. False = no confirmation will come (tracker off,
@@ -399,6 +401,19 @@ class TxConfirm:
             self._sig[kind] = (on, t, 0)
         elif old[0] != on:
             self._sig[kind] = (on, t, old[2] + 1)
+        else:
+            return
+        self._tell(kind, on, t)
+
+    def _tell(self, kind: str, on, t: float):
+        """ P182 A: the TX lock hears the change (its own lock only, never this tracker's: no lock order) """
+        fn = self.on_sig
+        if fn is None:
+            return
+        try:
+            fn(kind, on, t)
+        except Exception as ex:     # noqa: BLE001  a broken listener never stops the tracker
+            logger.debug(f"TX confirmation {self.name}: TX lock source: {ex!r}")
 
     def signals(self, now: Optional[float] = None) -> dict:
         """ P182 status: {'ptt'|'dcd': (on, seconds since the last change, changes) or None (no line of Dire Wolf

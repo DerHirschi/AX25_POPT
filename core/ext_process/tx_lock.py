@@ -21,6 +21,13 @@ the channel is free (no port locks another out for good). A claim counts as 'tx'
 or its air time plus GUARD_S. Unknown state (note(..., None)): busy, for at most max_ms. A port that is gone
 (gone(port): stopped, its Dire Wolf down): it cannot transmit, nothing locks through it (fail open).
 Pure: no I/O, the clock injected. Python >= 3.8.
+
+The one lock of PoPT: ACTIVE (install(rules)); None without a switched-on rule (factory) - the TX path of the
+ports then reads that one name and asks nothing (no lock, no queue). The port part: ax25Port._radio_out (asks
+claim, port group first), _txlock_hold (the frames held back, per sending port, drained by its own loop),
+is_frame_pending (T1 waits while a frame is held). The key is the sending PoPT port's id, not (device,
+tnc_channel): one PoPT port is one radio channel and the rules name ports; a multi channel slave asks with its own
+id, not its master's, and goes out through its master's tx_out on its channel (DIREWOLF>CORE-17, CORE>DIREWOLF-16).
 """
 import threading
 import time
@@ -121,6 +128,7 @@ class TxLock:
         with self._lock:
             self._rules = keep
             self._waiting.clear()
+            self._claim.clear()                 # a rule change releases the open claims (DIREWOLF>CORE-17 c)
         return []
 
     @property
@@ -151,6 +159,13 @@ class TxLock:
             self._waiting.pop(port, None)
             for kind in ('tx', 'rx'):
                 self._ev.pop((port, kind), None)
+
+    def release(self, port: int):
+        """ the port restarts its device: its open claim and its turn go (its events stay: its Dire Wolf may
+            still be on air) """
+        with self._lock:
+            self._claim.pop(port, None)
+            self._waiting.pop(port, None)
 
     # ---------------------------------------------------------------- the lock
     def _busy(self, other: int, rule: dict, now: float) -> Optional[Tuple[str, float, bool]]:
@@ -242,3 +257,33 @@ class TxLock:
             return {'rules': rules, 'locked': bool(blocked),
                     'by': [(o, e, round(max(0.0, now - s), 1) if s <= now else 0.0, st) for o, e, s, st in blocked],
                     'waiting': port in self._waiting}
+
+
+# ---------------------------------------------------------------------------- the one lock of PoPT
+ACTIVE: Optional[TxLock] = None         # None: no switched-on rule (factory) - the ports ask nothing
+_install_lock = threading.Lock()
+
+
+def install(rules, clock: Callable[[], float] = time.monotonic) -> List[str]:
+    """ the rules of PoPT (core setup, a settings change); [] or only switched-off rules: ACTIVE None. Returns
+        the errors; an erroneous set is not taken (the old one stays). A change releases the open claims """
+    global ACTIVE
+    rules = rules or []
+    errors = check_rules(rules)
+    if errors:
+        return errors
+    with _install_lock:
+        if not any(isinstance(r, dict) and r.get('on', True) for r in rules):
+            ACTIVE = None
+            return []
+        lock = ACTIVE if ACTIVE is not None else TxLock(clock=clock)
+        lock.set_rules(rules)
+        ACTIVE = lock
+    return []
+
+
+def note(port: int, kind: str, on: Optional[bool], t: Optional[float] = None):
+    """ a source (the PTT / DCD lines of Dire Wolf, tx_confirm_port): nothing without ACTIVE """
+    lock = ACTIVE
+    if lock is not None:
+        lock.note(port, kind, on, t)
