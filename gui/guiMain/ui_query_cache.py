@@ -26,6 +26,10 @@ Rules:
     - a timeout - or prime()) is asked again on the next read after a growing wait (ask_again: 2 s up to 30 s),
     not after MAX_AGE_S with the default kept as if it were the answer. Only after done(): never a second ticket.
   * A refresh without its answer after REFRESH_MAX_S (a lost done) is sent again on the next read.
+  * WEB>GUI-2-21: an entry WITHOUT a real answer yet keeps its answer on the way through invalidate() - it is taken
+    and the entry stays invalid (asked once again on the next read). Dropping it made a frequent event (stats_ready
+    every refresh) faster than a slow answer (remote GUI, answer in parts): stats.describe never landed, the
+    statistics window stayed at 'Loading ...' for ever. An entry with a real answer drops it as before.
 Tk thread only (done of query_async runs in the client's poll, the collector's drain); standard library only,
 Python >= 3.8.
 """
@@ -47,13 +51,15 @@ def args_key(args: dict) -> str:
 
 
 class _Entry:
-    __slots__ = ('name', 'args', 'value', 'stamp', 'valid', 'ticket', 'sent', 'gen', 'good', 'again')
+    __slots__ = ('name', 'args', 'value', 'stamp', 'valid', 'ticket', 'sent', 'gen', 'good', 'again', 'stale')
 
     def __init__(self, name, args, value, stamp, good=True, clock=None):
         self.name, self.args, self.value, self.stamp = name, dict(args), value, stamp
         self.valid, self.ticket, self.sent, self.gen = True, 0, 0.0, next(_GENERATIONS)
         self.good = good            # a real answer is in value (False: the default after a timeout / prime)
         self.again = AskAgain(clock=clock)
+        self.stale = False          # WEB>GUI-2-21: invalidated while its first answer was on the way: taken, then
+                                    # invalid (asked once again)
 
 
 class QueryCache:
@@ -122,9 +128,12 @@ class QueryCache:
             if any(entry.args.get(k) != v for k, v in match.items()):
                 continue
             entry.valid = False
+            n += 1
+            if entry.ticket and not entry.good:
+                entry.stale = True      # WEB>GUI-2-21: no real answer yet - the one on its way is taken, then asked
+                continue                # once again (a frequent event must not starve a slow first answer)
             entry.gen = next(_GENERATIONS)  # an answer on its way is older than this change: dropped
             self._drop_ticket(entry)    # ... and its place is free at once (CORE>GUI-37 KANN a)
-            n += 1
             if not now and self._ask_async is not None:
                 continue            # get() sends it, without waiting
             if not self._refresh(key, entry, stamp):
@@ -189,7 +198,9 @@ class QueryCache:
         if entry is None or entry.gen != gen:
             return                  # closed, or invalidated again after it was sent: the newer answer follows
         entry.ticket = 0
-        entry.stamp, entry.valid = self._clock(), True     # failed: the next try after MAX_AGE_S
+        # failed: the next try after MAX_AGE_S (or ask_again); taken while stale: invalid, asked once again
+        entry.stamp, entry.valid = self._clock(), not (ok and entry.stale)
+        entry.stale = False
         if ok:
             entry.value, entry.good = value, True
             entry.again.answered()
