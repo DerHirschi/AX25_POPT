@@ -48,6 +48,7 @@ CORE_ONLY = frozenset({
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
 REMOTE_SYSTEM = frozenset({
     'pipe.attach', 'pipe.detach', 'pipe.remove', 'pipe.save',      # the pipe tool starts programs
+    'pipe.cfgs',            # holds the program command lines (SECURITY>CORE-160: free only with them '***')
     'ext.start', 'ext.stop', 'ext.restart', 'ext.release', 'ext.end_leftover',     # external programs
     'ext.dw_conf',                      # reads a direwolf.conf at a path of the core's computer
     'ext.timing_auto_undo',             # writes port timing keys that are remote=False (SECURITY>DIREWOLF-29)
@@ -72,9 +73,8 @@ REMOTE_SYSTEM = frozenset({
 SAFE_REMOTE = {
     # R80 (SECURITY>KOORDINATION-783, FILETRANSFER>CORE-10): for a remote admin without switch and step-up
     'ft.paths': 'reads four folder names, no file, no content',
-    # R80 (KOORDINATION>CORE-208, P176 LOCAL_ONLY per role): the pipe window reads them; starting a pipe
-    # (pipe.attach/save ...) stays in REMOTE_SYSTEM
-    'pipe.cfgs': 'reads the stored pipe settings (redacted for the net), starts nothing',
+    # R80 (KOORDINATION>CORE-208, SECURITY>CORE-160): the pipe window reads it; starting a pipe stays in
+    # REMOTE_SYSTEM, and pipe.cfgs as well (command lines)
     'pipe.of': 'reads own call and port of a channel, starts nothing',
     # PRIO 158 (SECURITY>BBS-98): the core checks the key against its own current suggestion, writes only the call
     # window keys of that one configured partner; no file, no program

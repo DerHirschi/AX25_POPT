@@ -40,14 +40,15 @@ class FtPaths(unittest.TestCase):
 
 
 class PipeReads(unittest.TestCase):
-    """ KOORDINATION>CORE-208: the pipe window's reads for a remote admin; starting stays REMOTE_SYSTEM """
+    """ KOORDINATION>CORE-208, SECURITY>CORE-160: pipe.of free for a remote admin; pipe.cfgs (command lines) and
+    starting stay REMOTE_SYSTEM """
 
     def test_tables(self):
-        for name in ('pipe.cfgs', 'pipe.of'):
-            self.assertNotIn(name, net_admin.REMOTE_SYSTEM)
-            self.assertIn(name, net_admin.SAFE_REMOTE)
-            self.assertEqual(net_admin.step_up_need(SimpleNamespace(name=name), {}), '')
-        for name in ('pipe.attach', 'pipe.detach', 'pipe.remove', 'pipe.save'):
+        self.assertNotIn('pipe.of', net_admin.REMOTE_SYSTEM)
+        self.assertIn('pipe.of', net_admin.SAFE_REMOTE)
+        self.assertEqual(net_admin.step_up_need(SimpleNamespace(name='pipe.of'), {}), '')
+        self.assertNotIn('pipe.cfgs', net_admin.SAFE_REMOTE)
+        for name in ('pipe.cfgs', 'pipe.attach', 'pipe.detach', 'pipe.remove', 'pipe.save'):
             self.assertIn(name, net_admin.REMOTE_SYSTEM)
 
 

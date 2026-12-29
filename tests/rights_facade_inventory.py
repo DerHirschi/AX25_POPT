@@ -336,7 +336,7 @@ INVENTORY = {
     'pacsat.request_now': 'C:admin:admin',
     'pacsat.state': 'Q:operator:local',
     'pipe.attach': 'C:admin:remote_system+step_up',
-    'pipe.cfgs': 'Q:admin:admin',
+    'pipe.cfgs': 'Q:admin:remote_system+step_up',
     'pipe.detach': 'C:admin:remote_system+step_up',
     'pipe.of': 'Q:admin:admin',
     'pipe.remove': 'C:admin:remote_system+step_up',
