@@ -292,8 +292,25 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 | status line, `Stab` column, audit columns, graph filter | see | see | see |
 | `routing.stability.*` (mode, echo_hold_s, all other keys, trusted) | see | see | see and change |
 
-- Changing stays where it is: the routing settings (`cfg.*`, local only, admin), like `flap_damp`.
-- **No remote way changes `routing.stability`:** not the PRP remote admin, not the remote GUI, not the system web. They only read (9.1), the same as for `flap_damp` (DEV-Rechte, R68).
+- Changing: the routing settings (`routing.config_apply` / `cfg.*` of the area `routing`), by an **admin, local or
+  remote** (remote GUI over the mirror, R80; KOORDINATION>PRP-114, user line N172 "a remote admin may do all a local
+  one may"; SECURITY>PRP-102). This replaces the R68 rule "no remote way changes `routing.stability`".
+  - operator and viewer, local or remote: read only (the fields are read only, `cfg.patch` is admin).
+  - **No REMOTE_SYSTEM:** it is no access to the computer, its files or programs.
+  - **Weaker** (protects less): the mode lower (`active` → `observe` → `off`), a call added to `trusted`, a smaller
+    `min_hop_tt`, `hyst_pct`, `hyst_min`, `echo_hold_s`, `report_min_s`, `demote_factor` or `release_quiet`, a larger
+    `new_dest_max`, `jump_factor` or `demote_hits`. From the net it goes the way of every routing widening
+    (`net_admin.routing_widened`): step-up after `gui.step_up` ('switch'), a notice at the core, the audit.
+    In the dialog, local and remote alike, saving asks first and names the weaker keys; cancel is the default.
+  - **Stronger** (the other direction, e.g. `observe` → `active`, a larger hysteresis): no step-up, no question.
+  - The area must be read before it is written (otherwise StaleVersion), as for every area.
+  - Default unchanged: mode `observe` (stage C and D off), as the user wants it.
+  - The PRP remote admin and the system web keep only reading (9.1) until they get their own text.
+  - **Precondition (SECURITY>PRP-103 MUSS):** `routing.config_apply` from the net is checked by `routing_widened`
+    against the STORED config (not the client's `base`), like `cfg.patch`, and `_stability_wider` knows the
+    directions above - DEV-Core 97553d956 (`fix/core-r80-routing-apply`). On R79 neither holds (no rule for
+    `routing.config_apply`; the stage C/D values counted as known keys, a smaller one passed unchecked). The
+    remote fields open only together with that core change.
 - **Audit:** every change of `routing.stability` writes one audit entry: who, key, old value, new value. The values are settings, no secrets; for `trusted` the entry names the calls added and removed. `trusted` is compared as a set of calls (upper case, no blanks): another order or case is no change and gives no entry.
 - **Who** (Security CORE-59, KOORDINATION): a UI command of a logged-in user (local GUI with role login, `gui_role`): `CALL (role)`; the local GUI without a login: `local`; a CLI command (routing CLI, console): `console`; anything else (internal, automatic, a way outside these): `system`.
   **TODO (S4 / N172, KOORDINATION 26.12.):** with the remote ways a logged-in user gets the origin as a prefix:
