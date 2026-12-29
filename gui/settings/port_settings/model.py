@@ -90,6 +90,9 @@ PARAM_LABELS = {
 }
 
 PACLEN_RANGE = (30, 256)
+# C4 (CORE>GUI-55, cfg/schema/ax25.py): highest PacLen a new link takes from the learnt peer; 0 = by port kind
+PACLEN_AUTO_KEY = 'parm_PacLen_auto_max'
+PACLEN_AUTO_RANGE = (0, 256)
 TCP_PORT_RANGE = (1, 65535)
 
 
@@ -214,6 +217,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         t3=str(cfg.get('parm_T3', 180)),
         n2=str(cfg.get('parm_N2', 20)),
         paclen=str(cfg.get('parm_PacLen', 160)),
+        paclen_auto_max=str(cfg.get(PACLEN_AUTO_KEY, 0)),
         maxframe=str(cfg.get('parm_MaxFrame', 3)),
         maxframe_auto=bool(cfg.get('parm_MaxFrameAuto', True)),
         dtr=bool(cfg.get('parm_serial_dtr', True)),
@@ -257,6 +261,12 @@ def t1_texts(field: str, lang: int) -> dict:
     entry = find_in(AX25_ENTRIES, 'port_cfgs.0.' + T1_KEYS[field])     # cfg/schema/lookup.py (R60 plan 2)
     return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang),
                 unit=entry.get('unit') or '')
+
+
+def paclen_auto_texts(lang: int) -> dict:
+    """ C4: label and help of parm_PacLen_auto_max from the config schema, DE for index 0, else EN """
+    entry = find_in(AX25_ENTRIES, 'port_cfgs.0.' + PACLEN_AUTO_KEY)
+    return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang))
 
 
 def t1_min_default() -> int:
@@ -457,6 +467,13 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         errors.append(('paclen', 'tn_err_range', PACLEN_RANGE))
     else:
         new['parm_PacLen'] = paclen
+    auto_max = _int(form.get('paclen_auto_max', cfg.get(PACLEN_AUTO_KEY, 0)))
+    if auto_max is None:
+        errors.append(('paclen_auto_max', 'tn_err_number', ()))
+    elif not PACLEN_AUTO_RANGE[0] <= auto_max <= PACLEN_AUTO_RANGE[1]:
+        errors.append(('paclen_auto_max', 'tn_err_range', PACLEN_AUTO_RANGE))
+    else:
+        new[PACLEN_AUTO_KEY] = auto_max
     new['parm_MaxFrameAuto'] = bool(form.get('maxframe_auto'))
     new['parm_serial_dtr'] = bool(form.get('dtr'))
     new['parm_serial_rts'] = bool(form.get('rts'))

@@ -55,6 +55,14 @@ class DBSettings(SettingsTab):
         foot.bind('<Configure>', lambda e: error_label.configure(wraplength=max(WRAP, e.width - 10)))
         self.set_error_label(error_label)
         self._show_backend()
+        # C4 (CORE>GUI-55): taking over the peer's PacLen needs the measurement - greyed without it
+        self._vars['peer_params'].trace_add('write', lambda *_a: self._peer_paclen_state())
+        self._peer_paclen_state()
+
+    def _peer_paclen_state(self):
+        on = bool(self._vars['peer_params'].get())
+        for widget in self._rows.get('peer_paclen_auto', ()):
+            widget.configure(state='normal' if on else 'disabled')
 
     # ------------------------------------------------------------------ build
     def _build_tab(self, parent, tab_key, fields):

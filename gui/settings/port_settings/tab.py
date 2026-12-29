@@ -710,8 +710,19 @@ class PortSetTab:
         label('pset_n2', 5, 2)
         entry('n2', 5, 3, 5)
         label('pset_paclen', 6, 0)
-        entry('paclen', 6, 1, 7)
-        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=6, column=2, columnspan=2, sticky='w')
+        # C4 (CORE>GUI-55): beside PacLen its automatic upper bound; the range text of PacLen in an ⓘ
+        cell = ttk.Frame(frame)
+        cell.grid(row=6, column=1, sticky='w', padx=(6, 16), pady=2)
+        ttk.Entry(cell, textvariable=self._var('paclen', tk.StringVar, self._form['paclen']), width=7
+                  ).pack(side=tk.LEFT)
+        info_icon(cell, self._get('port_cfg_pac_len')).pack(side=tk.LEFT, padx=(4, 0))
+        texts = model.paclen_auto_texts(lang)
+        ttk.Label(frame, text=f"{texts['label']}:").grid(row=6, column=2, sticky='w')
+        cell = self._paclen_auto_cell = ttk.Frame(frame)
+        cell.grid(row=6, column=3, sticky='w', padx=(6, 16), pady=2)
+        ttk.Entry(cell, textvariable=self._var('paclen_auto_max', tk.StringVar, self._form['paclen_auto_max']),
+                  width=4).pack(side=tk.LEFT)
+        info_icon(cell, texts['help']).pack(side=tk.LEFT, padx=(4, 0))
         label('pset_maxframe', 7, 0)
         ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
                      values=[str(x) for x in range(1, 8)], state='readonly', width=4
@@ -1320,7 +1331,7 @@ class PortSetTab:
         form['name'] = self._name_var.get()
         form['choice'] = self._type_var.get()
         for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't1_max', 't1_jitter', 't2', 't3', 'n2', 'paclen',
-                     'maxframe'):
+                     'paclen_auto_max', 'maxframe'):
             if name in self._vars:
                 form[name] = self._vars[name].get()
         for name in ('t2_auto', 'maxframe_auto', 'dtr', 'rts', 'xonxoff', 'mcast'):
@@ -1561,6 +1572,10 @@ class PortSetTab:
                 label = model.PARAM_LABELS.get(self._kind(), ('', ''))[1]
             elif field in model.T1_KEYS:
                 lines.append(f"{model.t1_texts(field, self._src.language())['label']}: {self._get(error).format(*args)}")
+                continue
+            elif field == 'paclen_auto_max':        # C4: label from the config schema
+                lines.append(f"{model.paclen_auto_texts(self._src.language())['label']}: "
+                             f"{self._get(error).format(*args)}")
                 continue
             else:
                 label = FIELD_LABELS.get(field, field)
