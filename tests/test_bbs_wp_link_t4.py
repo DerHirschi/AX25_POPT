@@ -188,6 +188,22 @@ class TestAskSide(Base):
                          'answer')
         self.assertEqual(self.bbs.applied, [('W', P1, ['MD5USR'])])
 
+    def test_a_request_from_the_asked_partner_is_no_answer(self):
+        """ TESTWACHE-155 (1): a user at P1 asks our WP while our request to P1 is open """
+        self.bbs._wp_ask.start(P1, calls=['MD5USR'])
+        self.bbs._wp_ask.next_request(P1)
+        self.assertEqual(link.on_wp_pn(self.bbs, record('MD5USR ?\r', partner=P1, sender_bbs=P1)), 'served')
+        self.assertTrue(self.bbs._wp_ask.state(P1)['open'])
+
+    def test_partner_without_regio_gets_the_bare_call(self):
+        """ TESTWACHE-155 (2): never silent - the bare call of the direct partner, a WARNING """
+        self.bbs._fwd_cfg[P1] = {'pn_fwd': True}
+        self.bbs._wp_ask.start(P1, calls=['MD5USR'])
+        with self.assertLogs('BBS', 'WARNING') as logs:
+            self.assertEqual(link.ask_task(self.bbs, NOW), 1)
+        self.assertEqual(self.bbs.msgs[self.bbs.queued[0][0]]['recipient_bbs'], P1)
+        self.assertIn('without regio', '\n'.join(logs.output))
+
     def test_partner_gone_ends_the_run(self):
         self.bbs._wp_ask.start(P2, calls=['MD5USR'])
         del self.bbs._fwd_cfg[P2]

@@ -125,6 +125,12 @@ def _send_pn(bbs, partner: str, to_call: str, to_bbs: str, subject: str, lines: 
     pcfg = (bbs._fwd_cfg or {}).get(partner) or {}
     to_at = submit.full_address(to_bbs, str(bbs._pms_cfg.get('user', '') or ''),
                                 partner_regio=str(pcfg.get('regio', '') or '') if _base(to_bbs) == partner else '')
+    if not to_at and str(to_bbs or '').strip().upper() == partner and submit.is_call(partner):
+        # TESTWACHE-155 (2): a partner configured without a regio - its bare call, the PN goes to it directly
+        to_at = partner
+        log_throttled(BBS_LOG, logging.WARNING, f'wp_pn_bare_{partner}',
+                      LOG_TAG + f'{subject} to {to_call}@{partner}: partner without regio, bare call used',
+                      throttle=_DAY_LOG)
     if not to_at:
         log_throttled(BBS_LOG, logging.WARNING, f'wp_pn_addr_{partner}',
                       LOG_TAG + f'PN to {to_call}@{to_bbs}: no H address, not sent')
@@ -173,10 +179,10 @@ def _answer(bbs, record: dict) -> bool:
 
 
 def on_wp_pn(bbs, record: dict) -> str:
-    if _answer(bbs, record):
-        return 'answer'
     from bbs.bbs_wp_server import parse_request
     requests = parse_request(record.get('msg', b''))
+    if not requests and _answer(bbs, record):       # TESTWACHE-155 (1): a request is never our answer
+        return 'answer'
     if not requests or not server_on(bbs):
         return ''
     if _base(record.get('sender_bbs')) == _base((bbs._pms_cfg or {}).get('user')):
@@ -208,6 +214,7 @@ def ask_task(bbs, now=None) -> int:
         if _send_pn(bbs, partner, 'WP', partner, REQUEST_SUBJECT, lines):
             sent += 1
         else:
+            BBS_LOG.warning(LOG_TAG + f'WP ask at {partner} ended: the request PN could not be queued')
             ask.end(partner)
     return sent
 
