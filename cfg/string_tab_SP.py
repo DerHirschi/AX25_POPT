@@ -485,7 +485,8 @@ STR_TABLE_SP = {
     'prp_settings':                 'PRP',
     'prp_options':                  'Opciones PRP',
     'prp_handshake_always':         'Enviar handshake PRP (solo estaciones de sysop)',
-    'prp_handshake_hint':           'Desactivado = sin handshake saliente. Los handshake entrantes se siguen respondiendo.',
+    'prp_handshake_hint':           ('Desactivado = sin handshake saliente. '
+                                     'Los handshake entrantes se siguen respondiendo.'),
     'prp_handshake_tip':            ('Activado = PoPT inicia el handshake solo en cuanto reconoce la otra estación, '
                                      'pero únicamente en un indicativo de sysop. Node, BBS, converse y estaciones '
                                      'sin CLI nunca lo envían por sí mismas. Desactivado = sin handshake saliente. '
