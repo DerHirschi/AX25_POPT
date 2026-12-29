@@ -28,6 +28,8 @@ WINDOW_MASKS = {
 QUERY_MASKS = {
     # SECURITY>BBS-105 (read by Security for NETX): addresses and host names of a report as '***' over the network
     'netrep.get': 'via / bbs of the report masked over the network (SECURITY>BBS-105)',
+    # KOORDINATION>BBS-226 (Security 770, Security reading pending): the bind address of each mail server '***'
+    'bbs.mailsrv_state': 'bind of the mail servers masked over the network (KOORDINATION>BBS-226)',
 }
 # Security's reading of P176 R79 (SECURITY>KOORDINATION-770, KOORDINATION go R80): no plain text without P137
 # (secrets_plain on a safe transport, step-up) - the comparison logs in without it
