@@ -1,7 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """PRIO 96 stage E 9.2 (doc/protokolle/ROUTING_STABILITAET.md, DEV-GUI): the routing window shows the snapshot part
 'stability' - one status line and the column 'Stab' in Links (tooltip with the single counters), the graph filter
-'suspect only' in Network (off by default), mode / trusted in Configuration (a local admin only). Read against a
+'suspect only' in Network (off by default), mode / trusted in Configuration (an admin, R80: remote too). Read against a
 frozen snapshot (Mapping, not dict)."""
 import os
 import tkinter as tk
