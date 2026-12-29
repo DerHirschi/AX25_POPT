@@ -221,6 +221,13 @@ class TestList(unittest.TestCase):
         self.assertEqual(face.list('hold')['items'][0]['bid'], 'H1_MD3BBS')
         self.assertEqual(face.read('hold', 'H1_MD3BBS')['body'], b'held')
 
+    def test_trash_expired_flag_a7(self):
+        row = (8, 'B8', 'MD2', 'X', 'MD1', 'TST', 'P', 'old', 9, 'X')       # the in-table's last column: flag
+        db = FakeDB(trash=([row, (7, 'B7', 'MD2', 'X', 'MD1', 'TST', 'P', 's', 9, 'DL')], [(3, 'B3', 'MD1')]))
+        face = make(db)[0]
+        items = face.list('trash')['items']
+        self.assertEqual([(i['mid'], i['flag']) for i in items], [(8, 'X'), (7, 'DL'), (3, None)])
+
     def test_unknown_and_not_yet(self):
         face, _ = make(FakeDB())
         for folder in ('nope',):

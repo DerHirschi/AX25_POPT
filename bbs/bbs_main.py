@@ -1564,6 +1564,17 @@ class BBS:
         from bbs import bbs_hk_run
         return bbs_hk_run.possible(self._db)
 
+    def housekeeping_restore(self, msgids, by_call: str = '') -> list:
+        """ A7: expired mails ('X') back to their flag before (DB pms_in_hk) -> the MSGIDs restored """
+        restore = getattr(self._db, 'bbs_hk_restore', None)
+        ids = [m for m in dict.fromkeys(msgids or ()) if isinstance(m, int) and not isinstance(m, bool)]
+        if not ids or not callable(restore):
+            return []
+        done = list(restore(ids) or [])
+        if done:
+            BBS_LOG.info(self._logTag + f"BBS housekeeping: {len(done)} expired mail(s) restored by {by_call or '?'}")
+        return done
+
     def housekeeping_night(self, now=None, should_stop=None, pace=None) -> dict:
         """ A7 (doc/protokolle/bbs_housekeeping.md 1): the step of DEV-Core's night job - expire, archive and delete
             in portions (bbs/bbs_hk_step.py); waits for a running forward session. -> the report """

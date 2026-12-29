@@ -137,3 +137,15 @@ class TestHoldtime(unittest.TestCase):
                          NOW, sleep=lambda s: None, hold=hold)
         self.assertEqual(rep['released'], 2)
         self.assertIn('2 released', step.result_line(rep))
+
+
+class TestRestore(unittest.TestCase):
+    def test_bbs_restore(self):
+        from types import SimpleNamespace
+        from bbs.bbs_main import BBS
+        calls = []
+        fake = SimpleNamespace(_db=SimpleNamespace(bbs_hk_restore=lambda ids: calls.append(ids) or ids[:1]),
+                               _logTag='T: ')
+        self.assertEqual(BBS.housekeeping_restore(fake, [5, 5, True, '6', 7], 'MD1HST'), [5])
+        self.assertEqual(calls, [[5, 7]])
+        self.assertEqual(BBS.housekeeping_restore(SimpleNamespace(_db=None, _logTag=''), [5]), [])
