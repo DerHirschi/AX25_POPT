@@ -30,15 +30,8 @@ FLAKY = {
 RATCHET = ('diff', 'error', 'empty', 'leak')     # 'masked' (gui_compare/masks.py) never fails, never in ALLOWED
 ALLOWED = {
     # PRIO 172 (until the rebuild): the remote GUI shows the config of its own computer, not the station's
-    ('settings:port', 'diff'): 'PRIO 172: port settings page empty (own config of the remote computer)',
-    ('settings:stat_settings', 'diff'): 'PRIO 172: station page empty',
-    ('settings:converse_settings', 'diff'): 'PRIO 172: converse partners empty, port "-"',
     ('settings:mqtt_settings', 'diff'): 'PRIO 172 family: MQTT prefix without the station call (own config)',
     ('sett:aprs_sett', 'diff'): 'PRIO 172 family: APRS settings without the port rows (own config)',
-    ('sett:pms_all_sett', 'diff'): 'PRIO 172 family: BBS settings - forward ports, mail beacon per port, counters; '
-                                   'mail server state local only',
-    ('routing', 'diff'): 'PRIO 172 family: routing config tab - no NODE station, node call empty (own config)',
-    ('mh', 'diff'): 'PRIO 172 family: MH DX alarm port row missing (CfgMirror.get_port_CFGs of the remote side)',
     ('menu:new_conn', 'diff'): 'PRIO 172 family: own call choice empty (station list of the own config)',
     ('window:new_conn', 'diff'): 'PRIO 172 family: own call choice empty',
     ('window:dx_mode', 'diff'): 'PRIO 172 family: port name missing ("0 (no radio)")',

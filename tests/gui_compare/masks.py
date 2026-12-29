@@ -15,6 +15,9 @@ MASK_TEXTS = ('***', '')        # what a masked value looks like on the remote s
 WINDOW_MASKS = {
     # filled only from Security's reading (SECURITY>TESTWACHE-1): a listed path is a single masked field, a plain
     # value there is a LEAK - whole window parts belong in cases.ALLOWED (local-only hints), not here
+    # P172 (GUI>GUI-2-53, to be read by DEV-Security): the core redacts every secret field, an empty one too (the
+    # answer must not tell whether a password is set, leaks.redact) - remote '***' where the local page shows ''
+    ('settings:db_settings', '.!notebook.!frame.!frame6.!entry'): 'DB password: the core gives *** (set or empty)',
 }
 QUERY_MASKS = {
 }
