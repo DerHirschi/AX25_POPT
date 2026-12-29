@@ -13,9 +13,16 @@ from cfg.popt_config import POPT_CFG
 from tests.test_gui_port_settings_scroll import ROOMS, _Tk
 
 from fit_themes import THEMES  # noqa: E402  GUI-2-101: awdark/awlight where the host has the awthemes
+from fit_rest import Tracker  # noqa: E402  GUI-2-145: the tightest rest in px
 
 
 class TestExpertTabAllThemes(_Tk):
+    TRACK = Tracker('Port > protocol > expert values (P181 DAMA slave)')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.TRACK.report()
+        super().tearDownClass()
 
     def misfits(self, rooms, themes):
         from gui.gui_classes import guiCL_fit
@@ -37,6 +44,7 @@ class TestExpertTabAllThemes(_Tk):
                             for path in guiCL_fit.each_tab(top):
                                 self.settle(top)
                                 rows += [(theme, lang, width, path, r) for r in guiCL_fit.overflow(top)]
+                                self.TRACK.add((theme, lang, width, path), top)
                             top.destroy()
         finally:
             style.theme_use(theme0)
@@ -47,7 +55,7 @@ class TestExpertTabAllThemes(_Tk):
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            rows = self.misfits(ROOMS[:1], THEMES) + self.misfits(ROOMS[1:], ('classic',))
+            rows = self.misfits(ROOMS, THEMES)       # GUI-2-145 (user 29.12.): both sizes in every theme
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
