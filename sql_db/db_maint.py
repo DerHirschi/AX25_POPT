@@ -251,7 +251,7 @@ def rotation_victims(backups: list, keep_daily: int, keep_weekly: int) -> list:
 
 
 def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False,
-                   failed: Optional[list] = None) -> list:
+                   failed: Optional[list] = None, kind: str = '') -> list:
     """
     Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
     ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). The newest
@@ -259,7 +259,7 @@ def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, d
     would be removed, nothing is deleted). failed: a list that gets (path, reason) of every backup that could not
     be removed (CLEANUP>CORE-11: they stayed silently and showed weeks later as no_space).
     """
-    victims = rotation_victims(list_backups(target_dir), keep_daily, keep_weekly)
+    victims = rotation_victims(list_backups(target_dir, kind), keep_daily, keep_weekly)
     if dry_run:
         return victims
     removed = []
@@ -330,9 +330,11 @@ def _copy_paced(src: sqlite3.Connection, part: str, step_pages: int, pause: floa
 
 def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: float = 0.05,
                   keep_daily: int = 3, keep_weekly: int = 2, verify_rows: bool = False,
-                  now: Optional[datetime] = None, should_stop=None) -> MaintResult:
+                  now: Optional[datetime] = None, should_stop=None, kind: str = '') -> MaintResult:
     """
     Consistent copy while PoPT runs, then quick_check of the copy and rotation.
+    kind: '' for the nightly backup; another kind (e.g. 'premig', sql_db/db_migrate_backup.py) gets its own names and
+    is rotated on its own, so it never pushes a nightly backup out.
     step_pages per step (1024 pages = 4 MB at 4 KB pages), pause seconds between the steps (IO of the SD card).
     Too little free space in target_dir (< database + WAL + 10 %): nothing is started.
     The copy is written as <name>.part and renamed only after the check; on any failure no file is left.
@@ -349,7 +351,7 @@ def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: flo
     if free < need:
         return MaintResult(False, 'backup', 'no_space', 0.0, '',
                            {'need_mb': _mb(need), 'free_mb': _mb(free)})
-    final = os.path.join(target_dir, backup_name(now))
+    final = os.path.join(target_dir, backup_name(now, kind))
     part = final + PART_SUFFIX
     for name in os.listdir(target_dir):             # leftovers of an aborted run (only our own names)
         if name.endswith(PART_SUFFIX) and _BACKUP_RE.match(name[:-len(PART_SUFFIX)]):
@@ -382,7 +384,7 @@ def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: flo
         _fsync_dir(target_dir)
         details['size_mb'] = _mb(_file_size(final))
         failed = []
-        details['removed'] = rotate_backups(target_dir, keep_daily, keep_weekly, failed=failed)
+        details['removed'] = rotate_backups(target_dir, keep_daily, keep_weekly, failed=failed, kind=kind)
         rotate_details(details, failed)
         return MaintResult(True, 'backup', '', time.monotonic() - start, final, details)
     except (sqlite3.Error, OSError, _BackupCheckError, _Stopped) as e:

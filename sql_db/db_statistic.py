@@ -245,6 +245,8 @@ class StatisticDBMixin:
                 continue                    # table missing (DB off): created with the columns later
             for col in STAT_TX_COLS:
                 if col not in have:
+                    if not self._before_migration(f'{table}.{col}'):
+                        return added        # no backup: nothing changed, tried again at the next start
                     self._run(f"ALTER TABLE {table} ADD COLUMN {_q(col)} BIGINT NOT NULL DEFAULT 0;", commit=True)
                     added.append(f'{table}.{col}')
         return added

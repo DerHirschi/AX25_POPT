@@ -147,6 +147,8 @@ class PeerParamsDBMixin:
                         "AND table_name = %s AND column_name = %s;", (_TABLE, 'modulo'))
         if not ret or 'unsigned' in str(ret[0][0]).lower():
             return []                       # no table yet (created with the new type) or done
+        if not self._before_migration(f'{_TABLE}.modulo'):
+            return []                       # no backup: unchanged, tried again at the next start
         self._run(f"ALTER TABLE {_TABLE} MODIFY `modulo` TINYINT UNSIGNED NULL;", commit=True)
         return [f'{_TABLE}.modulo']
 
