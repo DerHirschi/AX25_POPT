@@ -195,9 +195,23 @@ class SysLogin(unittest.TestCase):
         link = SimpleNamespace(is_local_link=lambda: True, _wire=SimpleNamespace(LINK_Connection=user))
         self.assertEqual(qso_secret.arm_line(link), 2)
         self.assertTrue(qso_secret.armed(user) and qso_secret.armed(link))
+        qso_secret.disarm_line(link)                        # SECURITY>CORE-158: every leg
+        self.assertFalse(qso_secret.armed(user) or qso_secret.armed(link))
         loop = SimpleNamespace(is_local_link=lambda: True)
         loop._wire = SimpleNamespace(LINK_Connection=loop)
         self.assertEqual(qso_secret.arm_line(loop), 1)
+
+    def test_empty_answer_disarms_every_leg(self):
+        user = SimpleNamespace()
+        link = SimpleNamespace(is_local_link=lambda: True, _wire=SimpleNamespace(LINK_Connection=user))
+        srv = self.server(link)
+        srv._cliMain.raw_input, srv._old_cli_statt = b'', 0
+        srv._get_ts_prompt = lambda: ''
+        with mock.patch('cli.cli_main.BaycomLoginServer.is_remote_locked', return_value=False):
+            srv.cmd_baycomSrv_login()
+        self.assertTrue(qso_secret.armed(user))
+        srv.cli_state_baycom_auth_response()
+        self.assertFalse(qso_secret.armed(user) or qso_secret.armed(link))
 
     def test_refused_login_arms_nothing(self):
         conn = SimpleNamespace()
@@ -288,6 +302,17 @@ class TelnetMonitor(unittest.TestCase):
         self.assertEqual(got[-1]['ax25_raw'], b'HEADER***\r')
         self.assertEqual(got[-1]['payload_len'], 4)
         self.assertTrue(qso_secret.armed(conn))
+
+    def test_raw_without_the_payload_at_its_end_goes(self):
+        """ SECURITY>CORE-158: never the clear raw frame """
+        conn = SimpleNamespace(to_call_str='MD1ABC')
+        port, got = self.port(conn)
+        qso_secret.arm(conn)
+        frame = self.frame(PW + b'\r')
+        frame['ax25_raw'] = b'HEADER' + PW + b'\rFCS'
+        port._update_monitor(frame, tx=False)
+        self.assertEqual(got[-1]['ax25_raw'], b'')
+        self.assertEqual(got[-1]['payload'], b'***\r')
 
     def test_other_call_tx_and_off(self):
         conn = SimpleNamespace(to_call_str='MD1ABC')

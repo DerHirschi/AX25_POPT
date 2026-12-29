@@ -236,7 +236,7 @@ class BaycomLoginServer(CliModulBase):
     # CLI State
     def cli_state_baycom_auth_response(self):
         if not self._raw_input:
-            qso_secret.disarm(getattr(self, '_connection', None))
+            qso_secret.disarm_line(getattr(self, '_connection', None))
             self._cliMain.change_cli_state(self._old_cli_statt)
             return self._get_ts_prompt()
 

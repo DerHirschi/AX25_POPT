@@ -124,20 +124,29 @@ def _is_local_link(conn) -> bool:
         return False
 
 
-def arm_line(conn, seconds: float = ARM_S) -> int:
-    """ arm() for conn and, when conn is a local link (NODE -> BBS / CLI), the legs back to the user's own
-    connection, which shows the line too (as cliBOX._origin_conn follows them). Returns the number armed """
-    armed_n = 0
+def _legs(conn):
+    """ conn and, while it is a local link (NODE -> BBS / CLI), the legs back to the user's own connection,
+    which shows the line too (as cliBOX._origin_conn follows them); at most 8, no loop """
     seen = set()
     for _ in range(8):
         if conn is None or id(conn) in seen:
-            break
+            return
         seen.add(id(conn))
-        armed_n += bool(arm(conn, seconds))
+        yield conn
         if not _is_local_link(conn):
-            break
+            return
         conn = getattr(getattr(conn, '_wire', None), 'LINK_Connection', None)
-    return armed_n
+
+
+def arm_line(conn, seconds: float = ARM_S) -> int:
+    """ arm() for conn and its legs back to the user (_legs). Returns the number armed """
+    return sum(bool(arm(leg, seconds)) for leg in _legs(conn))
+
+
+def disarm_line(conn):
+    """ disarm() for every leg arm_line armed (SECURITY>CORE-158) """
+    for leg in _legs(conn):
+        disarm(leg)
 
 
 def disarm(conn):

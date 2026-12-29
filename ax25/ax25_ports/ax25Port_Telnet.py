@@ -572,8 +572,8 @@ class TelnetPort(AX25Port):
             if shown is payload or shown == payload:
                 return
             raw = conf.get('ax25_raw', b'')
-            if raw.endswith(payload):
-                conf['ax25_raw'] = raw[:len(raw) - len(payload)] + shown
+            # the raw frame: header + shown payload; does it not end with the payload, it goes (SECURITY>CORE-158)
+            conf['ax25_raw'] = raw[:len(raw) - len(payload)] + shown if raw.endswith(payload) else b''
             conf['payload'], conf['payload_len'] = shown, len(shown)
             return
 
