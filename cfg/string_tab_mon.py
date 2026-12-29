@@ -656,6 +656,12 @@ _DE_EN = {
         'Only for an access without TLS in the home network: off (default) - the remote GUI shows no passwords '
         'and tokens there. On - it shows them as with TLS, but in clear text through the network; every display '
         'is in the audit. Switched only at this computer.'),
+    # GUI-279 / SECURITY>GUI-42: a save of an area the remote GUI showed with factory values (station did not answer)
+    'cfg_factory_based': (
+        'Daten neu geladen: Dieses Fenster zeigte Werkswerte, weil die Station nicht antwortete. Bitte Fenster '
+        'schließen und neu öffnen. Nichts gespeichert.',
+        'Data reloaded: this window showed factory values because the station did not answer. Please close the '
+        'window and open it again. Nothing saved.'),
     'rgui_confirm_sp_title': (
         'Geheimnisse ohne TLS zeigen',
         'Show secrets without TLS'),
@@ -3318,6 +3324,26 @@ _TR_MON = {
         'потреби. Змінити можна лише тут.',
         'Da a un admin remoto programas, archivos y rutas de este ordenador. Activar solo si hace '
         'falta. Solo se cambia aquí.'),
+    # GUI-279
+    'cfg_factory_based': (
+        'Gegevens opnieuw geladen: dit venster toonde fabriekswaarden omdat het station niet antwoordde. Sluit het '
+        'venster en open het opnieuw. Niets opgeslagen.',
+        'Données rechargées : cette fenêtre affichait les valeurs d\'usine car la station ne répondait pas. Fermez '
+        'la fenêtre et rouvrez-la. Rien enregistré.',
+        'Data znovu načtena: toto okno ukazovalo tovární hodnoty, protože stanice neodpověděla. Zavřete okno a '
+        'otevřete ho znovu. Nic neuloženo.',
+        'Dane wczytane ponownie: to okno pokazywało wartości fabryczne, bo stacja nie odpowiedziała. Zamknij okno '
+        'i otwórz je ponownie. Nic nie zapisano.',
+        'Dados recarregados: esta janela mostrava valores de fábrica porque a estação não respondeu. Feche a janela '
+        'e abra-a de novo. Nada foi guardado.',
+        'Dati ricaricati: questa finestra mostrava i valori di fabbrica perché la stazione non rispondeva. Chiudi '
+        'la finestra e riaprila. Nulla salvato.',
+        'Данные перезагружены: окно показывало заводские значения, так как станция не ответила. Закройте окно и '
+        'откройте снова. Ничего не сохранено.',
+        'Дані перезавантажено: вікно показувало заводські значення, бо станція не відповіла. Закрийте вікно й '
+        'відкрийте знову. Нічого не збережено.',
+        'Datos recargados: esta ventana mostraba valores de fábrica porque la estación no respondió. Cierra la '
+        'ventana y ábrela de nuevo. No se guardó nada.'),
     # N201
     'rgui_f_secrets_plain': (
         'Geheimen zonder TLS',

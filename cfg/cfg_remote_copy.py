@@ -15,8 +15,12 @@ computer it runs on. Its CfgMirror (cfg/cfg_mirror.py) therefore reads a RemoteC
 - under load (GUI-2-289, KOORDINATION>GUI-279 decided): the GUI thread's cfg.get waits up to LOAD_WAIT_S for the
   control line (the net client refuses after TK_LOCK_WAIT_S: CtlBusy - asked again until then); an area still not
   read gives its reader a COPY of the factory value (never the factory object, never 'loaded') and the loader
-  reads it next. Writing it stays refused (NotRead) until the station's value came. At the login every config area
-  is read in the loader in the background (FIRST first), so that the case stays rare.
+  reads it next. Writing it stays refused (NotRead) until the station's value came. SECURITY>GUI-42 MUSS: a window
+  may have opened on the factory copy and save after the station's value came - for such an area (tainted, for the
+  session) a write that would set a station value back to the factory value, or the whole area, is refused
+  (FactoryBased): close the window and open it again (then unchanged fields equal the station's).
+  At the login every config area is read in the loader in the background (FIRST first), so that the case stays
+  rare.
 
 Writing (S2, F1 decided by the coordination): per changed area only the changed paths (patch_changes: a diff
 of the wire forms of the copy read and of the new value), sent as cfg.patch with the copy's version and epoch.
@@ -51,15 +55,21 @@ FIRST = ('port_cfgs', 'stat_cfgs')
 DATA_AREAS = frozenset(('conn_history', 'net_live_edges', 'guestbook', 'bbs_fwd_statistics'))
 PAUSE_S = 0.25            # >= the GUI thread's wait for the line (net client TK_LOCK_WAIT_S)
 LOAD_WAIT_S = 1.0          # GUI-279 (b): the GUI thread's cfg.get asks again while the line is busy, this long
+GUI_QUIET_S = 0.5          # the login's reads wait while the GUI thread read the config this recently (it goes first)
 BUSY = 'CtlBusy'           # the net client's refusal 'control connection busy' (a cfg module imports no core)
 
 
 NOT_READ = 'not read from the station - read the config again'
+FACTORY_BASED = 'cfg_factory_based'     # the string key of the hint (cfg/string_tab_config.py, 11 languages)
 
 
 class NotRead(ValueError):
     """ a write of an area the copy never read from the core (its load failed, a data area not there yet): what the
     page shows is a factory value or empty - never sent (SECURITY>GUI-40) """
+
+
+class FactoryBased(NotRead):
+    """ SECURITY>GUI-42: a write of an area that was shown with factory values would set station values back """
 
 
 class NoPatch(ValueError):
@@ -199,7 +209,7 @@ class CoreVersions(AreaVersions):
 class RemoteCopy:
     """ The config a remote GUI's CfgMirror reads (see the module doc). cfg: the Main_CFG-like copy. """
 
-    def __init__(self, client, local_cfg, areas, gui_areas, tx_class, from_wire):
+    def __init__(self, client, local_cfg, areas, gui_areas, tx_class, from_wire, to_wire=None):
         self._client = client
         self._local = local_cfg
         self._gui_areas = frozenset(gui_areas)
@@ -212,6 +222,8 @@ class RemoteCopy:
         self.stand_in = set()       # GUI-279: areas the readers got a copy of the factory value of (not read yet)
         self._asked = set()         # data areas the loader was asked for (once until it arrived)
         self._from_wire = from_wire
+        self._to_wire = to_wire or (lambda value: value)
+        self.tainted = {}           # GUI-42: area -> wire form of the factory copy its readers got (this session)
         cfg = object.__new__(tx_class(type(local_cfg)))
         cfg.__dict__.update({k: v for k, v in vars(local_cfg).items() if k not in ('_config', '_runtime', 'versions')})
         cfg._config = {}
@@ -225,6 +237,7 @@ class RemoteCopy:
         self._loaded_at = {}        # area -> monotonic time of its last load (a queued request older: skipped)
         self._queue = queue.PriorityQueue()   # (rank, n, area, asked): a read a window waits for before the login's
         self._n = itertools.count()
+        self._gui_at = 0.0          # monotonic time of the GUI thread's last read (ensure)
         self._thread = None
         self._closed = False
         self.on_loaded = None       # fn(area) after a load (the mirror drops its copies), any thread
@@ -239,6 +252,8 @@ class RemoteCopy:
     def ensure(self, area: str):
         """ a read of an area the copy does not hold yet: a config area now (one request), a data area in the
         loader (the read meanwhile gets what the copy holds) """
+        if threading.current_thread() is threading.main_thread():
+            self._gui_at = time.monotonic()     # the login's reads wait for a quiet GUI thread
         if area in self.loaded or area in self._gui_areas:
             return
         if area in DATA_AREAS:
@@ -262,6 +277,7 @@ class RemoteCopy:
                 return
             self.cfg._config[area] = copy.deepcopy(default)
             self.stand_in.add(area)
+            self.tainted[area] = self._to_wire(copy.deepcopy(default))
         logger.warning(f'Remote config: {area} not read from the station yet ({self.failed.get(area, "?")}) - '
                        f'shown with the factory values until it came, not saved before')
         self.prefetch((area,))
@@ -337,9 +353,14 @@ class RemoteCopy:
     def _run(self):
         while not self._closed:
             try:
-                _rank, _n, area, asked = self._queue.get(timeout=1.0)
+                rank, n, area, asked = self._queue.get(timeout=1.0)
             except queue.Empty:
                 continue                # idle until close (a daemon thread)
+            quiet = self._gui_at + GUI_QUIET_S - time.monotonic()
+            if rank and quiet > 0 and not self._closed:
+                self._queue.put((rank, n, area, asked))     # back in its place: a window is being built
+                time.sleep(min(quiet, GUI_QUIET_S))
+                continue
             if not self._closed and self._loaded_at.get(area, -1.0) < asked:     # not read since it was asked
                 self.load_now(area)
                 time.sleep(PAUSE_S)     # the GUI thread's queries get the connection in between
@@ -348,6 +369,15 @@ class RemoteCopy:
         self._closed = True
 
     # -- writing (S2)
+    def _hint(self) -> str:
+        """ the factory based refusal in the GUI's language (that of this computer) """
+        from fnc.str_fnc import get_strTab
+        try:
+            lang = self._local.get_guiCFG_language()
+        except Exception:       # noqa: BLE001 - the hint in the first language rather than none
+            lang = 0
+        return get_strTab(FACTORY_BASED, lang)
+
     def jobs_for(self, area: str, value_wire, base_version: int) -> tuple:
         """ (command, args) for one changed area: cfg.patch of the changed paths, else cfg.set of the area.
         NotRead for an area the copy never read from the core: nothing is sent (SECURITY>GUI-40) """
@@ -355,9 +385,13 @@ class RemoteCopy:
         epoch = self.epoch
         if old is None or area not in self.loaded or not isinstance(epoch, str):
             raise NotRead(f'{area}: {NOT_READ}')
+        if area in self.tainted and resets_to_factory(old, value_wire, self.tainted[area]):
+            raise FactoryBased(f'{area}: {self._hint()}')
         try:
             changes = patch_changes(old, value_wire)
         except NoPatch as ex:
+            if area in self.tainted:        # the whole area cannot be told from a factory based one
+                raise FactoryBased(f'{area}: {self._hint()}') from ex
             logger.debug(f'Remote config: {area} goes whole ({ex})')
         else:
             if not changes:
@@ -366,6 +400,20 @@ class RemoteCopy:
                                  'epoch': epoch}
         return 'cfg.set', {'area': area, 'value': keep_marks(old, value_wire), 'base_version': int(base_version),
                            'epoch': epoch}
+
+
+def resets_to_factory(station, new, factory) -> bool:
+    """ GUI-42: a value of new that differs from the station's and equals the factory value at the same place - a
+    window built on the factory copy would send it. Dicts by their common keys, anything else as a whole """
+    if isinstance(new, dict) and isinstance(station, dict):
+        fac = factory if isinstance(factory, dict) else {}
+        return any(resets_to_factory(station[k], new[k], fac.get(k, _NONE)) for k in new if k in station)
+    if station == REDACTED and not new and new is not False:
+        return False                    # a mark a writer normalized away: unchanged (as patch_changes reads it)
+    return new != station and factory is not _NONE and new == factory
+
+
+_NONE = object()
 
 
 def is_remote_client(client) -> bool:

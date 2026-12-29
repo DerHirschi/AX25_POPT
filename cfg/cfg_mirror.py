@@ -509,7 +509,8 @@ class CfgMirror:
             from cfg.cfg_remote_copy import RemoteCopy, is_remote_client
             if is_remote_client(client):
                 local = _main_cfg()
-                self._remote = RemoteCopy(client, local, local.cfg_areas(), GUI_AREAS, _tx_class, from_wire)
+                self._remote = RemoteCopy(client, local, local.cfg_areas(), GUI_AREAS, _tx_class, from_wire,
+                                          to_wire)
                 self._remote.on_loaded = self.drop
                 self._cfg = self._remote.cfg
                 self.remote = True

@@ -130,6 +130,57 @@ class TestUnderLoad(_Base):
         self.assertIn('digi_cfg', mirror._remote.stand_in)
 
 
+class TestFactoryBasedSave(_Base):
+    """ SECURITY>GUI-42 MUSS: a window opened on the factory copy, then the station's value came (core version the
+    same or another), then a second reader read it, then the first window saves: refused - no factory value goes
+    to the core. A window opened after the load saves its real change """
+    STATION = {'ais_run': True, 'ais_host': ['***', 10093], 'ais_lat': 52.5, 'ais_lon': 13.4}
+
+    def run_case(self, version):
+        client = BusyClient(busy=True, values={'aprs_ais': dict(self.STATION)})
+        mirror, _local = self.mirror(client)
+        first = mirror.get_CFG_aprs_ais()                       # the window on the factory copy
+        client.busy = False
+        real_query = client.query
+        client.query = lambda name, **a: dict(real_query(name, **a), version=version)
+        self.assertTrue(wait(lambda: 'aprs_ais' in mirror._remote.loaded))
+        second = mirror.get_CFG_aprs_ais()                      # another reader after the load: base is fresh
+        self.assertEqual(second['ais_lat'], 52.5)
+        sent = []
+        client.call = lambda name, **args: sent.append((name, args)) or 1
+        first['ais_lat'] = 48.0                                 # its one real change, the rest factory values
+        with self.assertRaises(M.MirrorWriteError) as refused:
+            mirror.set('aprs_ais', first)
+        from fnc.str_fnc import get_strTab
+        self.assertIn(get_strTab('cfg_factory_based', _local.get_guiCFG_language()), str(refused.exception))
+        self.assertEqual(sent, [])
+        second['ais_lat'] = 48.0                                # a window that read the station's value
+        mirror.set('aprs_ais', second)
+        self.assertEqual([n for n, _a in sent], ['cfg.patch'])
+        self.assertEqual(sent[0][1]['changes'], {'ais_lat': 48.0})
+
+    def test_core_version_the_same_as_the_copy(self):
+        self.run_case(0)
+
+    def test_core_version_another(self):
+        self.run_case(5)
+
+    def test_hint_in_every_language(self):
+        from fnc.str_fnc import get_strTab
+        texts = [get_strTab('cfg_factory_based', lang) for lang in range(11)]
+        self.assertTrue(all(x and x != 'cfg_factory_based' for x in texts))
+        self.assertEqual(len(set(texts)), 11)
+
+    def test_resets_to_factory(self):
+        station, factory = {'a': 1, 'b': {'c': 2, 'd': 3}}, {'a': 0, 'b': {'c': 0, 'd': 3}}
+        self.assertTrue(R.resets_to_factory(station, {'a': 0, 'b': {'c': 2, 'd': 3}}, factory))
+        self.assertTrue(R.resets_to_factory(station, {'a': 1, 'b': {'c': 0, 'd': 3}}, factory))
+        self.assertFalse(R.resets_to_factory(station, {'a': 7, 'b': {'c': 2, 'd': 3}}, factory))
+        self.assertFalse(R.resets_to_factory(station, dict(station), factory))
+        self.assertFalse(R.resets_to_factory(station, {'a': 1, 'b': {'c': 2, 'd': 3}, 'e': 0}, factory))
+        self.assertFalse(R.resets_to_factory({'h': '***'}, {'h': ''}, {'h': ''}))      # a mark normalized away
+
+
 class TestPrefetch(_Base):
     def test_every_config_area_at_the_login_ports_first_no_data_area(self):
         client = BusyClient(busy=False)
@@ -141,6 +192,21 @@ class TestPrefetch(_Base):
         self.assertEqual(asked[:2], ['port_cfgs', 'stat_cfgs'])
         self.assertEqual(sorted(set(asked)), sorted(config))
         self.assertFalse(any(main for _a, main in client.asked))       # all of it in the loader
+
+    def test_the_login_reads_wait_while_a_window_reads_a_change_does_not(self):
+        client = BusyClient(busy=False)
+        with mock.patch.object(R.RemoteCopy, 'prefetch', lambda self, areas=None: None):
+            mirror, _local = self.mirror(client)
+        remote = mirror._remote
+        mirror.get_digi_CFG()                                   # the GUI thread reads: the login's reads wait
+        client.asked.clear()
+        with mock.patch.object(R, 'GUI_QUIET_S', 0.4):
+            R.RemoteCopy.prefetch(remote, None)                 # the login's reads (rank 1)
+            time.sleep(0.15)
+            self.assertEqual(client.asked, [])
+            remote.on_changed('digi_cfg', 99)                   # a change: at once
+            self.assertTrue(wait(lambda: ('digi_cfg', False) in client.asked, 0.3))
+            self.assertTrue(wait(lambda: len(client.asked) > 5, 3.0))     # quiet now: the login's reads go on
 
 
 if __name__ == '__main__':
