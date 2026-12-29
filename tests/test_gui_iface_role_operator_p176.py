@@ -129,6 +129,7 @@ class TestRoleOperator(RoleCase, unittest.TestCase):
         'security.icon': 'local_only, not offered to this role over the network',
         'security.lines': 'local_only, not offered to this role over the network',
         'sound.state': 'local_only, not offered to this role over the network',
+        'sound.voices': 'local_only like sound.state (PRIO 193): a remote admin reads it (net_admin), an operator not',
         'station.snapshot': 'local_only, not offered to this role over the network',
         'stats.providers': 'local_only, not offered to this role over the network',
         'text.expand': 'local_only, not offered to this role over the network',

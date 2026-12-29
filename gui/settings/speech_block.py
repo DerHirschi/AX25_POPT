@@ -16,6 +16,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from gui.gui_classes.guiCL_info import info_icon
+from gui.guiMain.ask_again import AskAgain, after_again
 from gui.settings import core_link
 
 RATE_RANGE = (50, 200)          # as sound.speech.RATE_RANGE (the core answers its own, the block takes that one)
@@ -94,6 +95,7 @@ class SpeechBlock(ttk.LabelFrame):
         self._owner = owner
         self._get = get
         self._closed = False
+        self._again = AskAgain()                # sound.voices without answer: asked again (R73)
         self._info = None
         self._voices = [(get('vc_default'), '')]
         self._variants = [(get('vc_variant_none'), '')]
@@ -153,17 +155,25 @@ class SpeechBlock(ttk.LabelFrame):
 
     # ------------------------------------------------------------------ core
     def _ask(self):
-        if not core_link.query_async(self._owner, 'sound.voices', self._got):
-            self._show(self._program, 'vc_no_answer')
+        """ sound.voices is slow (one program call): asked with query_then, its answer comes with job_done (R82
+            integration: query_async gave only the job id). No answer is 'unknown': asked again with a growing
+            wait (NETMAP-LEER R73, gui/guiMain/ask_again) until a real answer comes """
+        if not core_link.query_then(self._owner, 'sound.voices', self._got):
+            self._no_answer('')
+
+    def _no_answer(self, error):
+        self._show(self._program, 'vc_no_answer')
+        if error:
+            self._status.configure(text=str(error))
+        after_again(self, self._again, self._ask)
 
     def _got(self, ok, error, value):
         if self._closed:
             return
         if not ok or not isinstance(value, dict):
-            self._show(self._program, 'vc_no_answer')
-            if error:
-                self._status.configure(text=str(error))
+            self._no_answer(error)
             return
+        self._again.answered()
         self._info = value
         rng = value.get('rate_range')
         if isinstance(rng, (list, tuple)) and len(rng) == 2:

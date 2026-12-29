@@ -36,7 +36,7 @@ LIST_MAX        = 400       # voices kept of one listing (espeak-ng has ~130 lan
 LIST_BYTES      = 1 << 20   # SECURITY>GUI-2-29 KANN 1: a listing is foreign text - cut to 1 MB before parsing
 VOICES_TTL      = 300.0     # s, a listing is asked again after this long
 ESPEAK_WPM      = 175       # espeak / say: words per minute at 100 %
-_NAME_RE        = re.compile(r'^[\w][\w .+()-]{0,63}$')     # a voice / variant name as a program lists it
+_NAME_RE        = re.compile(r'[\w][\w .+()-]{0,63}')     # a voice / variant name as a program lists it
 
 # P17: PowerShell reads stdin in the OEM code page; the text comes as UTF-8 (umlauts were spoken wrong)
 _PS_SCRIPT = ("[Console]::InputEncoding = [System.Text.Encoding]::UTF8;"
@@ -69,7 +69,7 @@ def clamp_rate(rate) -> int:
 
 def good_name(name) -> bool:
     """ a voice / variant name as programs list them; never an option ('-...') or anything for a shell """
-    return isinstance(name, str) and bool(_NAME_RE.match(name))
+    return isinstance(name, str) and bool(_NAME_RE.fullmatch(name))
 
 
 def _espeak_rows(text: str) -> list:

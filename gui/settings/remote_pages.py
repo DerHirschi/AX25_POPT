@@ -33,8 +33,10 @@ def _p(kind, modules, writes=(), areas=(), local=(), note=''):
 
 
 REMOTE_PAGES = {
+    # PRIO 193: the speech block writes the core's voice (sound.voice_set) and plays its test at the core's computer
     'general_settings': _p('core', ('guiGeneralSettings.py', 'general_model.py'),
-                           {'core.autosave_reinit'}, {'unit_cfg', 'guestbook', 'log_cfg', 'shutdown_cfg'}),
+                           {'core.autosave_reinit', 'sound.voice_set', 'sound.voice_test'},
+                           {'unit_cfg', 'guestbook', 'log_cfg', 'shutdown_cfg'}),
     'prp_settings': _p('core', ('guiPRPSettings.py',),
                        {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
                         'prp.shell_key_set', 'prp.shell_key_remove', 'prp.ui_key_set', 'prp.ui_key_remove'},

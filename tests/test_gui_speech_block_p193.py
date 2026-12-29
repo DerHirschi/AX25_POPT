@@ -96,7 +96,7 @@ class _Tk(unittest.TestCase):
         self.answer_ticket = 7
         from gui.guiMain import sound_access
         patches = (
-            mock.patch.object(vd.core_link, 'query_async',
+            mock.patch.object(vd.core_link, 'query_then',      # R82: slow query, answer with job_done
                               side_effect=lambda owner, name, done, **a: self.asked.append((owner, name, done))
                               or self.answer_ticket),
             mock.patch.object(vd.core_link, 'call_result',
@@ -192,6 +192,24 @@ class TestBlock(_Tk):
         b.destroy()
         self.sent[-1][2](True, '', None)                                        # late: no error
         self.asked[0][2](True, '', INFO)
+
+    def test_no_answer_asks_again(self):
+        """ R82 integration (NETMAP-LEER R73): sound.voices without answer is asked again after a growing wait;
+            a real answer ends it (also 'no program'); counter-check: an answer asks nothing more """
+        again = []
+        with mock.patch.object(vd, 'after_again', side_effect=lambda w, a, fnc: again.append(fnc) or True):
+            b = self.block()
+            self.asked[0][2](False, 'timeout', None)
+            self.assertEqual(b._program.cget('text'), en('vc_no_answer'))
+            self.assertEqual(len(again), 1)
+            again[0]()                                                          # the wait is over
+            self.assertEqual(len(self.asked), 2)
+            self.asked[1][2](True, '', INFO)
+            self.assertEqual(b._program.cget('text'), 'Program: espeak-ng')
+            self.assertEqual(len(again), 1)
+            self.answer_ticket = 0                                              # not sent at all: also again
+            b._ask()
+            self.assertEqual(len(again), 2)
 
     def test_no_core_and_no_program(self):
         self.answer_ticket = 0

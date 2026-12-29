@@ -37,6 +37,8 @@ WRITERS = {
     'dx.set_cfg': 'dx_mode_cfg: no LOCAL_FIELDS area',
     'mh.set_alarm_cfg': 'mh_cfg alarm part: no LOCAL_FIELDS area',
     'sound.set': 'gui_main_parm sound switches: no LOCAL_FIELDS area',
+    'sound.voice_set': 'gui_main_parm gui_cfg_sprech_voice/_variant/_rate (PRIO 193): no LOCAL_FIELDS area; names '
+                       'only from the program\'s own list (sound_port._checked)',
     'rights.block_list_set': 'the rights block list: no LOCAL_FIELDS area; an opening asks step-up (rights_opening)',
 }
 NO_LOCAL_AREAS = ('dx_mode_cfg', 'mh_cfg', 'gui_main_parm')
