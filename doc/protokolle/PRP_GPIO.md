@@ -317,11 +317,15 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
   - automatic off / 5 / 15 / 60 min; the default is off;
   - automatic only while the window is open.
 - The layout is cached per peer with its CRC (`data/prp_gpio_layouts.json`, no secrets).
-- **Facade** (local only, admin, CORE_ONLY like the shell client):
+- **Facade** (admin; remotely `REMOTE_SYSTEM` like the shell client, R80, prp.md D.11):
   - `prp.gpio_client(peer)`: query, the rows of section 11;
   - `prp.gpio_client_send(peer, op, ...)`: command; op `open`, `close`, `tick`, `refresh`, `set`, `pulse`,
     `interval`, `discard` (answer `{'ok': True, 'dropped': n}`).
-- A remote GUI never drives remote GPIO; that is the same rule as the console of appendix D.
+- A remote GUI admin drives remote GPIO only while `gui.remote_system` is on at the core (R80, SECURITY>PRP-97);
+  `prp.gpio_client` and `prp.gpio_client_send` are `REMOTE_SYSTEM`, every switching (`set`, `pulse`) needs the
+  step-up `switch`. Off: refused with the hint of the switch.
+- Audit of remote use: per switching the station, pin, value and the remote login; the first use per remote
+  session a notice at the core (`remote_system_used`, warn).
 
 ## 8. Byte budget at 1200 Bd and mixed operation
 
