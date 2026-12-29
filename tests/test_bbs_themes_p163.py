@@ -310,7 +310,7 @@ class CheckAndK1(unittest.TestCase):
         new = k1.factory_new_install({})
         self.assertEqual(new['bl_themes'], th.factory())
         self.assertNotIn('bl_themes', k1.factory_new_partner({}))
-        self.assertEqual(k1.missing_keys({}, 'box'), ['bl_themes'])
+        self.assertIn('bl_themes', k1.missing_keys({}, 'box'))     # other box keys may follow (T3 R80)
 
     def test_first_start_writes_the_factory_themes(self):
         from cfg import popt_config as pc

@@ -13,6 +13,7 @@ from unittest import mock
 from bbs.bbs_constant import CNTRL_Z
 from bbs.bbs_fnc import generate_sid
 from bbs.bbs_fwd_connection import BBSConnection
+from bbs import bbs_fwd_reroute
 from bbs import bbs_fwd_w0rli as w0rli
 
 SID_XR = '[XR-505c-HM$]'
@@ -56,6 +57,9 @@ class Box:
         bbs.insert_incoming_fwd_bid.return_value = True
         bbs.end_fwd_conn.return_value = True
         bbs.send_sysop_msg = lambda topic, msg: self.sysop.append(topic)
+        # T3 (bbs_forward.md 3.8.1): the 'rejected' PN comes from fwd_refused - the real one, switch off here
+        bbs._pms_cfg = {}
+        bbs.fwd_refused = lambda bid, fwd_id, partner: bbs_fwd_reroute.refused(bbs, bid, fwd_id, partner)
         bbs.get_db.return_value.bbs_insert_msg_fm_fwd.side_effect = lambda m: self.stored.append(m) or True
         self.bbs = bbs
 
