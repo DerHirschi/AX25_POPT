@@ -125,7 +125,7 @@ def allowed(rel):
     return name in ALLOWED or (name.startswith('popt-remote') and name.endswith('.log'))
 
 
-@unittest.skipUnless(display_ok(), 'needs a display (Tk window)')
+@unittest.skipUnless(display_ok() or shutil.which('xvfb-run'), 'needs a display (Tk window) or xvfb-run')
 class RemoteWritesNothingLocal(unittest.TestCase):
     HOLD = 6
 
