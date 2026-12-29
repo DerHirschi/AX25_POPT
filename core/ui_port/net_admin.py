@@ -730,7 +730,7 @@ WIDEN_RULES = {'station_info': _station_info_widened, 'bbs_main': _bbs_main_wide
 def _mh_drops(old, new, path) -> list:
     """ mh_cfg (audit B33): parm_rxq_days lower than stored deletes the receive quality of the days beyond it.
         Each value as the MH list reads it (rx_quality.keep_days: out of range is the factory 90); a key left out
-        keeps the stored value. -> ['<path>.parm_rxq_days:<old>→<new>'] or []; a non-dict new: [path] """
+        keeps the stored value. -> ['<path>.parm_rxq_days:<old>-><new>'] or []; a non-dict new: [path] """
     from core.ext_process.rx_quality import keep_days       # lazy: net_admin loads without ext_process
     old = old if isinstance(old, dict) else {}
     if not isinstance(new, dict):
@@ -738,13 +738,13 @@ def _mh_drops(old, new, path) -> list:
     if 'parm_rxq_days' in new:
         before, after = keep_days(old.get('parm_rxq_days')), keep_days(new['parm_rxq_days'])
         if after < before:
-            return [f'{path}.parm_rxq_days:{before}→{after}']
+            return [f'{path}.parm_rxq_days:{before}->{after}']     # ASCII: Windows console, PN, export
     return []
 
 
 # B33 (user decision 30.12.: the remote admin may do all a local one may, plus a warning and an audit line - no
-# new step-up rule): a change that deletes data. area -> rule (old, new, path) -> ['path:old→new']. Only the notice
-# (remote_protection_off) and the audit line with old→new (plain numbers, never a secret); never step_up_need
+# new step-up rule): a change that deletes data. area -> rule (old, new, path) -> ['path:old->new']. Only the notice
+# (remote_protection_off) and the audit line with old->new (plain numbers, never a secret); never step_up_need
 DATA_DROP_RULES = {'mh_cfg': _mh_drops}
 
 
@@ -2208,7 +2208,7 @@ def plan_notice(entry, args, rec):
                 kind = kind or 'remote_protection_off'
                 target = safe_text(','.join(ends + offs), 120)
             drops = [d for area, old, value in _items3(name, dict(args or {})) for d in data_drops(area, old, value)]
-            if drops:                                   # B33: deletes data - notice and audit (old→new), no step-up
+            if drops:                                   # B33: deletes data - notice and audit (old->new), no step-up
                 kind = kind or 'remote_protection_off'
                 target = safe_text(','.join(ends + offs + drops), 120)
                 return _Plan(kind, f'Remote GUI: {name} ({target}) by {account} from the network: deletes older '

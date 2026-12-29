@@ -57,7 +57,7 @@ class TestRemote(Case):
         self.gate(args)                                 # no step-up asked: through (user decision 30.12.)
         plan = net_admin.plan_notice(COMMANDS['cfg.set'], args, REC)
         self.assertEqual(plan[0], 'remote_protection_off')
-        self.assertIn('mh_cfg.parm_rxq_days:90→30', plan[1])
+        self.assertIn('mh_cfg.parm_rxq_days:90->30', plan[1])
         self.assertIn('deletes older data', plan[1])
         sec = mock.Mock()
         with mock.patch('core.security.get_security', return_value=sec):
@@ -65,7 +65,7 @@ class TestRemote(Case):
         sec.notice.assert_called_once()
         self.assertEqual(sec.notice.call_args.kwargs['severity'], 'warn')
         sec.audit.assert_called_once_with('gui', 'remote_protection_off', by='MD5ADM',
-                                          keys=['mh_cfg.parm_rxq_days:90→30'])
+                                          keys=['mh_cfg.parm_rxq_days:90->30'])
 
     def test_step_up_rules_unchanged(self):
         self.assertNotIn('mh_cfg', net_admin.WIDEN_RULES)       # no new step-up rule (user decision 30.12.)
@@ -82,7 +82,7 @@ class TestRemote(Case):
         # out of range or no number stored is the factory 90 (rx_quality.keep_days): 30 drops days, 90 not
         self.stored['parm_rxq_days'] = 'x'
         self.assertEqual(net_admin.data_drops('mh_cfg', self.stored, dict(self.stored, parm_rxq_days=30)),
-                         ['mh_cfg.parm_rxq_days:90→30'])
+                         ['mh_cfg.parm_rxq_days:90->30'])
         self.assertEqual(net_admin.data_drops('mh_cfg', self.stored, dict(self.stored, parm_rxq_days=90)), [])
         self.assertEqual(net_admin.data_drops('mh_cfg', {}, {'parm_rxq_days': 400}), [])   # 400 = 90
         self.assertEqual(net_admin.data_drops('bbs_main', {}, {}), [])                       # no rule: nothing
