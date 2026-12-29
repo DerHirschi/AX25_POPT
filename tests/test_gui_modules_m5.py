@@ -107,7 +107,8 @@ class TestWindowFits(unittest.TestCase):
         from gui.wizard.modules_app import WIN_H, WIN_W, ModulesWindow
         style = ttk.Style(self.root)
         themes = list(__import__('fit_themes').ready(style))
-        self.assertIn('classic', themes)
+        if not __import__('fit_themes').win_limited():     # the Windows fit runs 'default' only
+            self.assertIn('classic', themes)
         for factor in SCALES:
             if factor != 1.0:
                 scale_fonts(self.root, factor)

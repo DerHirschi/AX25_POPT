@@ -68,6 +68,7 @@ class TestNoOwnAwthemesLookup(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get(fit_themes.ENV, '').strip(),
                      f'{fit_themes.ENV} not set: this host does not test awdark/awlight')
+@unittest.skipIf(fit_themes.win_limited(), fit_themes.win_limited())
 class TestSixThemesWhereSet(unittest.TestCase):
     """ the variable is set: a missing awthemes folder is an error here, not a skip """
     def test_theme_list_has_six(self):

@@ -66,6 +66,15 @@ def ready(style: ttk.Style) -> tuple:
     return tuple(t for t in THEMES if t in names)
 
 
+def win_limited() -> str:
+    """ why the theme list is cut to 'default' ('' when it is not): the Windows fit (tests/fit_win.py,
+    POPT_FUNK_FIT_WIN=1) runs the theme PoPT sets on Windows only - tests of the full theme list skip with this """
+    win = os.environ.get('POPT_FUNK_FIT_WIN', '').strip() == '1'
+    if win and os.environ.get('POPT_FUNK_FIT_WIN_THEMES', '').strip() != 'all':
+        return 'Windows fit (POPT_FUNK_FIT_WIN=1): only the theme default, the full theme list is not checked here'
+    return ''
+
+
 def _style():
     root = getattr(tk, '_default_root', None)
     return ttk.Style(root) if root is not None else None
