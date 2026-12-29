@@ -58,6 +58,14 @@ HINT_WRAP = 260
 WARN_FIELDS = ('via_calls', 'axip_host', 'sf_pw_type')
 WARN_FIELD_OF = {'axip_add': 'axip_host'}
 WRAP_STYLE = 'BBSWrap.TCheckbutton'
+# C9 under the full fit rule (BBS-251, test hosts): the partner tab has styles of its own, the routing tab keeps
+# WRAP_STYLE at HINT_WRAP. The switches wrap at 280 (one line less in classic: the forward group was 20 px too high
+# in DE/FR/RU/UA, 1280x720, +10 % fonts, before C9 too); the four small C9 fields lose the wide entry padding of
+# awdark/awlight (the row was 24 px too wide there) and the two dialog buttons the high one of classic
+PARTNER_WRAP = 280
+PARTNER_WRAP_STYLE = 'BBSPartnerWrap.TCheckbutton'
+SMALL_ENTRY_STYLE = 'BBSSmall.TEntry'
+SMALL_BUTTON_STYLE = 'BBSSmall.TButton'
 
 
 def state_text(state: str, tr) -> str:
@@ -171,7 +179,11 @@ class BBSPartnerSettings(SettingsTab):
     # ------------------------------------------------------------------ build
     def _build(self):
         # long switch texts wrap instead of widening the tab (user rule 1280x720, B-0400 was +35 px)
-        ttk.Style(self).configure(WRAP_STYLE, wraplength=HINT_WRAP)
+        style = ttk.Style(self)
+        style.configure(WRAP_STYLE, wraplength=HINT_WRAP)
+        style.configure(PARTNER_WRAP_STYLE, wraplength=PARTNER_WRAP)
+        style.configure(SMALL_ENTRY_STYLE, padding=1)
+        style.configure(SMALL_BUTTON_STYLE, padding=(6, 1))
         page = ttk.Frame(self, padding=(8, 6))
         page.pack(fill=tk.BOTH, expand=True)
         page.columnconfigure(1, weight=1)
@@ -306,9 +318,11 @@ class BBSPartnerSettings(SettingsTab):
         dialogs = ttk.Frame(fwd)
         dialogs.grid(row=row, column=0, columnspan=2, sticky='w')
         # R42 (DEV-GUI-2): one below the other - side by side they made the forward group 320-330 px in IT/RU
-        self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
+        self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule,
+                                     style=SMALL_BUTTON_STYLE)
         self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
-        self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
+        self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script,
+                                      style=SMALL_BUTTON_STYLE)
         self._btn_script.grid(row=1, column=0, columnspan=2, sticky='w')
         # R50 (BBS-84): the wait of one script step, under the script button - in the times group the left column
         # was 19 px too high (RU, error line shown, +10 % fonts, 1280x720); this group has room
@@ -357,7 +371,7 @@ class BBSPartnerSettings(SettingsTab):
             short = 'bbs_lbl_' + field.replace('.', '_')
             ttk.Label(box, text=self._get(short)).grid(row=0, column=2 * n, sticky='w', padx=(0 if not n else 5, 1))
             var = tk.StringVar(self)
-            entry = ttk.Entry(box, textvariable=var, width=3)
+            entry = ttk.Entry(box, textvariable=var, width=3, style=SMALL_ENTRY_STYLE)
             entry.grid(row=0, column=2 * n + 1, sticky='w')
             self._vars[field], self._widgets[field] = var, entry
             self._labels[field] = (label, self._label('bbs_lbl_t_o_state'))
@@ -380,7 +394,7 @@ class BBSPartnerSettings(SettingsTab):
     def _check(self, frame, row, key, label_key, more_tip='') -> int:
         var = tk.BooleanVar(self)
         widget = ttk.Checkbutton(frame, text=self._get(label_key), variable=var, command=self._update_states,
-                                 style=WRAP_STYLE)
+                                 style=PARTNER_WRAP_STYLE)
         widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
         self._vars[key], self._widgets[key] = var, widget
         if more_tip:
