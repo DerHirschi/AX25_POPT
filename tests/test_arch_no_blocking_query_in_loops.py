@@ -31,7 +31,6 @@ GENERIC = {'get', 'query', 'run', 'call', 'update', 'set', 'items', 'values', 'k
 
 # audit R79 (AUDIT_BLOCKIERENDE_ABFRAGEN_R79.md): (file, function with the loop, what it calls) -> audit item
 ALLOWED = {
-    ('gui/guiNewConnWin.py', '__init__', '_stat_calls'): 'A2 ports per port',
     ('gui/guiMain/ui_streams_tk.py', '_read', 'core_query_why'): 'C paging',
     ('gui/guiMain/ui_streams_tk.py', 'qso_entries', '_read'): 'A3 qso per channel and round',
     ('gui/guiMain/frames/guiMain_MonTreeFrame.py', 'batch_lookups', 'core_query'): 'B5 userdb.distance per 200',

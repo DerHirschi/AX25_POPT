@@ -62,6 +62,8 @@ INVENTORY = {
                                                        'the second tick (GUI-269), asked again after 10 s'),
     'gui/guiMain/frames/guiMain_ConnStatusFrame.py': (OWN, 'channel_detail (GUI-269): no answer - asked again '
                                                            'after 2 s (test_gui_mainwin_async_gui269)'),
+    'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
+                                                           'asks again, the view stays'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
     'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
