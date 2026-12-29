@@ -15,6 +15,7 @@
 #   --dry-run        show every command (also the sudo ones), change nothing
 # Without questions (all optional; only these values are taken, anything else stops the script):
 #   POPT_VARIANT=full|core|gui   POPT_BRANCH=master|ai-dev   POPT_SERVICE=A|B|N   POPT_SUDO=yes
+#   POPT_MESHTASTIC=0|1 (full and core only: optional Meshtastic add-on from requirements-meshtastic.txt)
 #   (sudo never runs without a terminal unless POPT_SUDO=yes)
 
 INST_LANG=en
@@ -93,7 +94,7 @@ choose() {  # choose <value> <allowed...> -> 0 when value is one of them (positi
     for a in "$@"; do [ "$v" = "$a" ] && return 0; done
     return 1
 }
-read_install_file() {   # .popt_install: read line by line, never sourced; only two keys with fixed values
+read_install_file() {   # .popt_install: read line by line, never sourced; only fixed keys with fixed values
     local file="$1" line key val
     [ -f "$file" ] || return 0
     while IFS= read -r line || [ -n "$line" ]; do
@@ -102,12 +103,13 @@ read_install_file() {   # .popt_install: read line by line, never sourced; only 
         case "$key" in
             POPT_VARIANT) if choose "$val" full core gui; then SAVED_VARIANT="$val"; else BAD_LINES=1; fi ;;
             POPT_BRANCH)  if choose "$val" master ai-dev; then SAVED_BRANCH="$val"; else BAD_LINES=1; fi ;;
+            POPT_MESHTASTIC) if choose "$val" 1; then SAVED_MESH=1; else BAD_LINES=1; fi ;;
             *) BAD_LINES=1 ;;
         esac
     done < "$file"
     if [ "${BAD_LINES:-0}" = 1 ]; then
-        t "⚠️ $file: lines with unknown keys or values were ignored (only POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev)." \
-          "⚠️ $file: Zeilen mit unbekannten Schlüsseln oder Werten wurden ignoriert (nur POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev)."
+        t "⚠️ $file: lines with unknown keys or values were ignored (only POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1)." \
+          "⚠️ $file: Zeilen mit unbekannten Schlüsseln oder Werten wurden ignoriert (nur POPT_VARIANT=full|core|gui, POPT_BRANCH=master|ai-dev, POPT_MESHTASTIC=1)."
     fi
 }
 
@@ -140,7 +142,7 @@ else
     PROJECT_DIR="$(pwd)/AX25_PoPT"
     EXISTING=0
 fi
-SAVED_VARIANT=""; SAVED_BRANCH=""
+SAVED_VARIANT=""; SAVED_BRANCH=""; SAVED_MESH=0
 read_install_file "$PROJECT_DIR/.popt_install"
 
 # 2. variant and branch -----------------------------------------------------------------------------
@@ -176,7 +178,23 @@ elif have_tty; then
 else
     BRANCH="${SAVED_BRANCH:-master}"
 fi
-t "➡️  $VARIANT, $BRANCH" "➡️  $VARIANT, $BRANCH"
+# optional Meshtastic add-on (port type MESHTASTIC, GPL-3.0, never bundled): full and core only, default no
+MESH=0
+if [ "$VARIANT" != gui ]; then
+    if [ -n "${POPT_MESHTASTIC:-}" ]; then
+        choose "$POPT_MESHTASTIC" 0 1 || { t "❌ POPT_MESHTASTIC must be 0 or 1." "❌ POPT_MESHTASTIC muss 0 oder 1 sein."; exit 2; }
+        MESH="$POPT_MESHTASTIC"
+    elif have_tty; then
+        echo ""
+        def=N; [ "$SAVED_MESH" = 1 ] && def=Y
+        ask "$(t "Also install Meshtastic support? (y/N, Enter = $def): " "Meshtastic-Unterstützung zusätzlich installieren? (j/N, Enter = $def): ")"
+        [[ "${REPLY:-$def}" =~ ^[JjYy]$ ]] && MESH=1
+    else
+        MESH="$SAVED_MESH"
+    fi
+fi
+MESH_TXT=""; [ "$MESH" = 1 ] && MESH_TXT=" + Meshtastic"
+t "➡️  $VARIANT, $BRANCH$MESH_TXT" "➡️  $VARIANT, $BRANCH$MESH_TXT"
 
 # 3. system packages (sudo, asked) ----------------------------------------------------------------------
 if [ "$VARIANT" = core ]; then
@@ -266,9 +284,19 @@ t "🌍 Virtual environment (venv), packages from $REQ ..." "🌍 Virtuelle Umge
 [ -x venv/bin/python ] || run python3 -m venv venv
 run venv/bin/python -m pip install --upgrade pip
 run venv/bin/python -m pip install -r "$REQ"
+if [ "$MESH" = 1 ]; then
+    if [ "$DRY_RUN" = 1 ] || [ -f requirements-meshtastic.txt ]; then
+        t "📦 Meshtastic add-on (requirements-meshtastic.txt) ..." "📦 Meshtastic-Zusatz (requirements-meshtastic.txt) ..."
+        run venv/bin/python -m pip install -r requirements-meshtastic.txt
+    else
+        t "⚠️ requirements-meshtastic.txt is missing in this PoPT version - Meshtastic add-on skipped." \
+          "⚠️ requirements-meshtastic.txt fehlt in dieser PoPT-Version - Meshtastic-Zusatz übersprungen."
+        MESH=0
+    fi
+fi
 
 # 7. the choice is kept for update_popt.sh (two plain lines, read back line by line, never sourced) ------------
-printf 'POPT_VARIANT=%s\nPOPT_BRANCH=%s\n' "$VARIANT" "$BRANCH" | write_file .popt_install 600
+{ printf 'POPT_VARIANT=%s\nPOPT_BRANCH=%s\n' "$VARIANT" "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; true; } | write_file .popt_install 600
 
 # 8. start scripts -----------------------------------------------------------------------------------------
 case "$VARIANT" in
@@ -438,12 +466,13 @@ if [ "$SERVICE" = A ]; then
     run python3 -m venv "$SYS_DIR/app/venv"
     run "$SYS_DIR/app/venv/bin/python" -m pip install --upgrade pip
     run "$SYS_DIR/app/venv/bin/python" -m pip install -r "$SYS_DIR/app/requirements-core.txt"
+    [ "$MESH" = 1 ] && run "$SYS_DIR/app/venv/bin/python" -m pip install -r "$SYS_DIR/app/requirements-meshtastic.txt"
     run "$SYS_DIR/app/venv/bin/python" -m compileall -q "$SYS_DIR/app"
     run chmod -R u=rwX,g=rX,o= "$SYS_DIR/app"
     if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] write $SYS_DIR/app/update_popt.sh (copy of doc/Scripts/update_popt.sh)"
     else sed "s/^DEFAULT_LANG=.*/DEFAULT_LANG=$INST_LANG/" "$SYS_DIR/app/doc/Scripts/update_popt.sh" > "$SYS_DIR/app/update_popt.sh"
          chmod 750 "$SYS_DIR/app/update_popt.sh"; fi
-    printf 'POPT_VARIANT=core\nPOPT_BRANCH=%s\n' "$BRANCH" | write_file "$SYS_DIR/app/.popt_install" 600
+    { printf 'POPT_VARIANT=core\nPOPT_BRANCH=%s\n' "$BRANCH"; [ "$MESH" = 1 ] && echo 'POPT_MESHTASTIC=1'; true; } | write_file "$SYS_DIR/app/.popt_install" 600
     # station data first (only on request; rights of the source never taken), then the shipped parts as links
     if [ -d "$PROJECT_DIR/data" ] && [ "$PROJECT_DIR" != "$SYS_DIR/app" ]; then
         ask "   $(t "Copy the station data of $PROJECT_DIR/data to the service? (config, UserDB, keys) [y/N]: " "Stationsdaten aus $PROJECT_DIR/data für den Dienst kopieren? (Konfiguration, UserDB, Schlüssel) [j/N]: ")"

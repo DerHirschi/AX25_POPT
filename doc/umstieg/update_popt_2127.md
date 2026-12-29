@@ -46,6 +46,12 @@ sudo systemctl start popt
 Das Skript prüft zuerst (PoPT läuft nicht, keine lokalen Änderungen an versionierten Dateien), sichert
 `data/`, holt den neuen Stand per git und aktualisiert die Python-Pakete. Scheitert git, ändert es nichts.
 
+**Meshtastic-Zusatz:** Das Skript nimmt `requirements-meshtastic.txt` mit, wenn in `.popt_install` die
+Zeile `POPT_MESHTASTIC=1` steht oder das bisherige venv das Paket `meshtastic` schon hat (eine ältere
+Installation, auch beim Neubau des venv). Die Ausgabe zeigt dann z. B.
+`📦 Pakete: requirements-core.txt (core) + Meshtastic`. Fehlt die Datei im neuen Stand, gibt es einen
+Hinweis, das Update läuft weiter.
+
 **Windows/macOS mit PoPT.exe:** PoPT beenden, `data/` sichern (Schritt 2), die neue exe in einen neuen
 Ordner entpacken und das gesicherte `data/` hineinkopieren. Den alten Ordner aufheben.
 

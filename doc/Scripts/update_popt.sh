@@ -79,13 +79,14 @@ main() {
     fi
 
     # PRIO 166: variant and branch of install_popt.sh - read line by line, never sourced, fixed values only
-    local variant=full saved_branch="" line key val
+    local variant=full saved_branch="" mesh=0 line key val
     if [ -f .popt_install ]; then
         while IFS= read -r line || [ -n "$line" ]; do
             key="${line%%=*}"; val="${line#*=}"
             case "$key=$val" in
                 POPT_VARIANT=full|POPT_VARIANT=core|POPT_VARIANT=gui) variant="$val" ;;
                 POPT_BRANCH=master|POPT_BRANCH=ai-dev) saved_branch="$val" ;;
+                POPT_MESHTASTIC=1) mesh=1 ;;
                 ''|'#'*) ;;
                 *) t "⚠️ .popt_install: line ignored (unknown key or value)." "⚠️ .popt_install: Zeile ignoriert (unbekannter Schlüssel oder Wert)." ;;
             esac
@@ -175,7 +176,22 @@ main() {
 
     # 4. Python packages -----------------------------------------------------------------------------
     [ -f "$req" ] || req=requirements.txt       # an older version without the split files
-    t "📦 Packages: $req ($variant)" "📦 Pakete: $req ($variant)"
+    # optional Meshtastic add-on: from .popt_install, or an older install whose venv already has it
+    # (checked here, before a venv rebuild removes the old venv)
+    if [ "$mesh" != 1 ] && [ -x venv/bin/python ] && venv/bin/python -c 'import meshtastic' >/dev/null 2>&1; then
+        mesh=1
+    fi
+    local mesh_txt=""
+    if [ "$mesh" = 1 ]; then
+        if [ -f requirements-meshtastic.txt ]; then
+            mesh_txt=" + Meshtastic"
+        else
+            t "⚠️ requirements-meshtastic.txt not found - Meshtastic add-on skipped." \
+              "⚠️ requirements-meshtastic.txt fehlt - Meshtastic-Zusatz übersprungen."
+            mesh=0
+        fi
+    fi
+    t "📦 Packages: $req ($variant)$mesh_txt" "📦 Pakete: $req ($variant)$mesh_txt"
     local sys_ver venv_ver=""
     sys_ver="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
     if [ -x venv/bin/python ]; then
@@ -185,6 +201,7 @@ main() {
         t "📦 Updating the Python packages in venv ..." "📦 Aktualisiere die Python-Pakete im venv ..."
         venv/bin/python -m pip install --upgrade pip
         venv/bin/python -m pip install --upgrade -r "$req"
+        [ "$mesh" = 1 ] && venv/bin/python -m pip install --upgrade -r requirements-meshtastic.txt
     else
         t "📦 Building a new venv (Python ${venv_ver:-none} -> $sys_ver) ..." \
           "📦 Baue ein neues venv (Python ${venv_ver:-keins} -> $sys_ver) ..."
@@ -192,6 +209,7 @@ main() {
         python3 -m venv venv.new
         venv.new/bin/python -m pip install --upgrade pip
         venv.new/bin/python -m pip install -r "$req"
+        [ "$mesh" = 1 ] && venv.new/bin/python -m pip install -r requirements-meshtastic.txt
         rm -rf venv
         mv venv.new venv
     fi

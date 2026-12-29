@@ -26,6 +26,10 @@ Rechtliches
 1. Installation (PoPT im venv, wie vom Install-Skript angelegt)
 ══════════════════════════════════════════════════════════════════════════
 
+  Bei einer neuen Installation fragt install_popt.sh (Varianten full und
+  core) „Meshtastic-Unterstützung zusätzlich installieren? (j/N)“. Mit „j“
+  ist alles erledigt. Für eine bestehende Installation:
+
   Im PoPT-Verzeichnis (dort liegt der Ordner „venv“):
 
       venv/bin/python3 -m pip install -r requirements-meshtastic.txt
@@ -65,8 +69,11 @@ Rechtliches
 4. Nach einem PoPT-Update
 ══════════════════════════════════════════════════════════════════════════
 
-  Das Update-Skript legt das venv neu an. Danach den Befehl aus Punkt 1
-  noch einmal ausführen.
+  update_popt.sh nimmt Meshtastic mit, wenn in .popt_install die Zeile
+  POPT_MESHTASTIC=1 steht oder das bisherige venv das Paket schon hat
+  (auch wenn das venv neu angelegt wird). Die Ausgabe zeigt dann
+  „Pakete: … + Meshtastic“. Nur ohne Update-Skript den Befehl aus Punkt 1
+  nach dem Update noch einmal ausführen.
 
 
 5. Prüfen und Entfernen
@@ -74,6 +81,8 @@ Rechtliches
 
   Prüfen:    venv/bin/python3 -c "import meshtastic; print('ok')"
   Entfernen: venv/bin/python3 -m pip uninstall meshtastic
+             und die Zeile POPT_MESHTASTIC=1 aus .popt_install löschen,
+             sonst installiert das nächste Update es wieder.
 
   Ein MESHTASTIC-Port startet nach dem Entfernen nicht mehr (eine
   Fehlerzeile), alles andere läuft weiter.
