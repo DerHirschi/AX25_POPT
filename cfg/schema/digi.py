@@ -1,7 +1,7 @@
 """
 Schema of the digipeater settings per station (digi_cfg.<call>.*, cfg/default_config.getNew_digi_cfg,
 read by ax25/ax25_ports/ax25Port.py and ax25/ax25_l3/ax25Digi.py), DEV-AX25. So far only the keys of
-PRIO 38 D3/D4/S10 (R24) and R25A; the older keys follow with DEV-AX25 (SC2). Only keys getNew_digi_cfg
+PRIO 38 D3/D4/S10 (R24) and R25A and since B26 (R82) the older keys too. Only keys getNew_digi_cfg
 has get an entry, so the file fits branches with and without the newest keys (like cfg/schema/ft.py).
 Not remote: every value changes what the digipeater sends on air. Read per frame or link, no restart.
 Missing or bad values fall back to the defaults in the digi code (old configs, imports).
@@ -14,6 +14,10 @@ from cfg.schema import P
 DIGI_MAX_VIAS = 8
 RNR_FRAMES_FACTOR_MAX = 10      # B-0273, field range of the digi tab
 UI_DUPE_SEC_MAX = 600           # R43 gap audit: field range of the digi tab (ui_dupe_sec)
+# B26: field ranges of the older keys = gui/settings/digi_model.LIMITS (tests/test_ax25_digi_schema_b26.py)
+MAX_BUFF_MAX = 100000
+MAX_N2_MAX = 15
+RX_FAIL_SEC_RANGE = (10, 3600)
 
 GROUPS = {
     'digi': ('Digipeater', 'Digipeater'),
@@ -110,6 +114,31 @@ _ALL = [
     P(_DIGI + 'alias_any_ssid', 'digi', ('Alias mit jeder SSID', 'Alias with any SSID'),
       ('Der Alias gilt mit jeder SSID (wie TNN). Aus (ab Werk): nur genau wie eingetragen.',
        'The alias matches with every SSID (like TNN). Off (default): only exactly as entered.'),
+      'bool', owner=_OWNER),
+    # B26 (R82 gap audit group B): the older keys
+    P(_DIGI + 'max_buff', 'digi', ('Puffer bis RNR (Byte)', 'Buffer until RNR (bytes)'),
+      ('Verwalteter Digi, nur mit „RNR ab Frames“ 0: RNR, wenn mehr Byte als hier warten. 0 = keine Grenze.',
+       'Managed digi, only with "RNR from frames" 0: RNR when more bytes than this wait. 0 = no limit.'),
+      'int', range=(0, MAX_BUFF_MAX), owner=_OWNER),
+    P(_DIGI + 'max_n2', 'digi', ('Wiederholungen (N2) bis RNR', 'Retries (N2) until RNR'),
+      ('Verwalteter Digi: RNR an die andere Seite, wenn eine Seite so oft wiederholen musste. 0 = aus.',
+       'Managed digi: RNR to the other side when one side had to retry this often. 0 = off.'),
+      'int', range=(0, MAX_N2_MAX), owner=_OWNER),
+    P(_DIGI + 'last_rx_fail_sec', 'digi', ('Aufbau aufgeben nach (s)', 'Give up setup after (s)'),
+      ('Verwalteter Digi: Kommt vom Rufenden so lange nichts (kein SABM), solange die Weiterverbindung noch im '
+       'Aufbau ist, gilt der Aufbau als gescheitert.',
+       'Managed digi: when nothing (no SABM) comes from the caller for this long while the onward link is still '
+       'being set up, the setup counts as failed.'),
+      'int', range=RX_FAIL_SEC_RANGE, owner=_OWNER),
+    P(_DIGI + 'digi_ssid_port', 'digi', ('Alter Schalter: SSID = Port', 'Old switch: SSID = port'),
+      ('Nur wenn „Sendeport-Regel“ leer ist: Die SSID des Digi-Rufzeichens ist der Sendeport. Gewinnt vor '
+       '„Port aus MH-Liste“.',
+       'Only when "TX port rule" is empty: the SSID of the digi callsign is the TX port. Wins over "port from MH '
+       'list".'),
+      'bool', owner=_OWNER),
+    P(_DIGI + 'digi_auto_port', 'digi', ('Alter Schalter: Port aus MH-Liste', 'Old switch: port from MH list'),
+      ('Nur wenn „Sendeport-Regel“ leer ist und SSID = Port aus: Sendeport aus der MH-Liste.',
+       'Only when "TX port rule" is empty and SSID = port is off: TX port from the MH list.'),
       'bool', owner=_OWNER),
 ]
 ENTRIES = [entry for entry in _ALL if entry['path'].split('.')[-1] in _KEYS]
