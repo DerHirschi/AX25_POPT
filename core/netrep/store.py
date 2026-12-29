@@ -6,6 +6,8 @@ as JSON. Nothing here is executed or used as a path; the values are only shown (
 Kinds and how many periods a station keeps (oldest out first):
     status_m   monthly POPT-STATUS report (period YYYY-MM)        13
     status_w   weekly POPT-STATUS report  (period YYYY-Www)       26
+    netx_routes / netx_links  NETX runs (period = the seq, 4 base-36 digits, zero padded)   4
+                              (bbs/bbs_netx_reader.py; a part of a run already stored is merged: same gen)
 At most STATIONS_MAX stations; a new one over the limit pushes out the station heard of longest ago. One partner
 (via) brings at most VIA_STATIONS_MAX stations: over that its own oldest goes, not the reports other partners
 brought (SECURITY>BBS-108 SOLL 2). A gen more than GEN_AHEAD_S ahead of the clock is refused, else a report from
@@ -24,12 +26,14 @@ FILE_NAME = 'netrep.db'
 STATIONS_MAX = 500
 VIA_STATIONS_MAX = 250        # stations one partner may bring (SECURITY>BBS-108 SOLL 2)
 GEN_AHEAD_S = 2 * 86400       # gen at most 2 days ahead, as in NETX (SECURITY>BBS-108 SOLL 1)
-KEEP = {'status_m': 13, 'status_w': 26}
+KEEP = {'status_m': 13, 'status_w': 26, 'netx_routes': 4, 'netx_links': 4}
 DATA_MAX = 16 * 1024            # JSON of one report (a status block is at most 4 KiB)
+DATA_MAX_KIND = {'netx_routes': 64 * 1024, 'netx_links': 32 * 1024}    # 400 / 200 rows of a NETX run (5.1)
 PAGE_MAX = 100                  # stations per list() page (answer well below the 256 KiB of the remote GUI)
 CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(?:-[0-9]{1,2})?\Z')
 PERIOD_RE = {'status_m': re.compile(r'^[0-9]{4}-(?:0[1-9]|1[0-2])\Z'),
-             'status_w': re.compile(r'^[0-9]{4}-W(?:0[1-9]|[1-4][0-9]|5[0-3])\Z')}
+             'status_w': re.compile(r'^[0-9]{4}-W(?:0[1-9]|[1-4][0-9]|5[0-3])\Z'),
+             'netx_routes': re.compile(r'^[0-9a-z]{4}\Z'), 'netx_links': re.compile(r'^[0-9a-z]{4}\Z')}
 GEN_RE = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z\Z')
 
 _SCHEMA = ("CREATE TABLE IF NOT EXISTS reports (call TEXT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL, "
@@ -79,9 +83,10 @@ class NetRepStore:
 
     # ------------------------------------------------------------------ write
     def put(self, call, kind: str, period: str, gen: str, data: dict, via: str = '', signed: bool = False,
-            received: float = None) -> str:
+            received: float = None, same_gen: bool = False) -> str:
         """ 'stored' (new), 'replaced' (a younger gen of the same period), 'older' (kept the one we have) or
-            'refused' (bad call / kind / period / gen / data) """
+            'refused' (bad call / kind / period / gen / data). same_gen: the same gen replaces too (a NETX part
+            merged into its run) """
         call, via = clean_call(call), clean_call(via)
         if not call or kind not in KEEP or not PERIOD_RE[kind].match(str(period or '')) \
                 or not GEN_RE.match(str(gen or '')) or not isinstance(data, dict):
@@ -90,7 +95,7 @@ class NetRepStore:
             text = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
         except (TypeError, ValueError):
             return 'refused'
-        if len(text) > DATA_MAX:
+        if len(text) > DATA_MAX_KIND.get(kind, DATA_MAX):
             return 'refused'
         stamp = gen_epoch(gen)
         if stamp is None or stamp - self._clock() > GEN_AHEAD_S:
@@ -101,7 +106,7 @@ class NetRepStore:
             try:
                 old = con.execute("SELECT gen FROM reports WHERE call = ? AND kind = ? AND period = ?",
                                   (call, kind, period)).fetchone()
-                if old is not None and str(old[0]) >= gen:
+                if old is not None and (str(old[0]) > gen or (str(old[0]) == gen and not same_gen)):
                     return 'older'
                 con.execute("INSERT OR REPLACE INTO reports (call, kind, period, gen, received, via, signed, data) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (call, kind, period, gen, received, via,

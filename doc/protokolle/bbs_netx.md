@@ -260,7 +260,26 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
     - `ChangeThrottle` holds the quiet time 10–240 min, 1 a UTC day and the interval run within 24 h. A change
       that went back counts for nothing, and the state is plain data.
   - Sending (with clock, spread and the partner switches) and the reader with the store "reported by" follow in
-    R83 (DEV-BBS).
+    R82 (DEV-BBS, KOORDINATION>BBS-255; the reader is built, see below).
+- **Reader built (R82, KOORDINATION>BBS-255, SECURITY>KOORDINATION-839 SOLL 1/2 as a must):**
+  `bbs/bbs_netx_reader.py`, registered as the `NETX` reader of the service intake (3.9.1), so it runs in the BBS
+  cron.
+  - Partner switches (K1 keys of `bbs/bbs_cfg_compat.py`, kept and new partners off): `netx`, `netx_routes`,
+    `netx_links`, `netx_udb`, `netx_interval` (`weekly`/`monthly`). The sender must be a configured partner with
+    `netx` and the kind on, else `off`: nothing stored, no seq, no rate.
+  - Order: `parse`, the row types, origin and signature (`check`; the key from `SyncPartners`, a broken key store
+    counts as key expected), `SeqStore.take`, the store.
+  - Row types: each field typed (target `TARGET_RE`, BBS target and via as calls, numbers with a top, letters of
+    their set). A bad row or the same id twice is `damaged`; the own call is left out (5.2).
+  - SOLL 2: `rx` with `TARGET_RE`, `lx` with the call pattern and at most 9 characters; the same id in `r` and `rx`
+    (`l` and `lx`) of one block is `damaged`.
+  - Stored as kind `netx_routes`/`netx_links`, period = the seq (4 digits, zero padded), the last 4 runs.
+    Parts with the same `gen` are merged; a row in two parts is `damaged`; `complete` when all parts are there.
+  - SOLL 1: a delta is applied only when complete, on top of exactly the stored complete run `delta=` of the
+    same sender and kind, after the signature check as for a whole run. It only changes or deletes rows of that
+    run. A signed base is never changed by an unsigned delta. Without that base: `delta_no_base`, nothing
+    applied, never a part. The result is stored as a whole run of its own seq with `base` named.
+  - The counts of every result are in `netrep.list` (`netx`).
 - **Tests:**
   - every change trigger red/green, each drift field never triggering;
   - quiet time, daily cap, change went back, interval run in 24 h;
@@ -316,8 +335,8 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
   and a `gen` more than 2 days ahead of the clock (as in NETX; else a '2099' report would hold its period for
   ever, SECURITY>BBS-108 SOLL 1): `refused`. Facade `core/netrep/ui_port.py`:
   `netrep.list(offset, limit)` (at most 100 stations a page, newest first, `next`), `netrep.get(call, kind,
-  period)` (the newest period without `period`), role admin, not local_only, worker thread. NETX kinds come
-  with S3/S4.
+  period)` (the newest period without `period`), role admin, not local_only, worker thread. NETX kinds
+  `netx_routes`/`netx_links` since R82 (3.2.1 reader; period = seq, 4 runs kept, JSON up to 64/32 KiB).
 
 ### 3.5 Network picture and suggestions (PRIO 129 c)
 

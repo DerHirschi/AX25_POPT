@@ -33,7 +33,20 @@ NEW_KEYS = {
     # A7 3.8.3 b (bbs_forward.md): the no-route reaction - reroute off (kept and new), a block 30 days
     'noroute_reroute': dict(scope='box', old=False, factory=False, values=(False, True), stage='A7'),
     'noroute_block_days': dict(scope='box', old=30, factory=30, values=tuple(range(1, 366)), stage='A7'),
+    # NETX (bbs_netx.md 3.2, 6.4, R82 KOORDINATION>BBS-255): per partner, every switch off (kept and new)
+    'netx':            dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_routes':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_links':      dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_udb':        dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
+    'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('weekly', 'monthly'),
+                            stage='R82'),
 }
+NETX_KINDS = ('routes', 'links', 'udb')
+
+
+def netx_on(pcfg, kind: str) -> bool:
+    """ bbs_netx.md 3.2: NETX of this kind with this partner (the partner switch and the kind both on) """
+    return kind in NETX_KINDS and new_key(pcfg, 'netx') is True and new_key(pcfg, f'netx_{kind}') is True
 WINDOW = 'window'
 HOURS = 'hours'             # values: an int 1..168 (not a bool), else the old value
 THEMES = 'themes'           # values: bbs_themes.norm; factory: bbs_themes.factory()

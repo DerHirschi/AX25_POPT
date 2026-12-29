@@ -917,7 +917,48 @@ class BBS:
             from cfg.constant import CFG_bbs_data_path
             service = self._service_mail = ServiceMail(CFG_bbs_data_path)
             service.register('WP', self._read_wp_pn)                # T1: WP PNs of partners, rank W
+            service.register('NETX', self._read_netx_pn)            # R82: routes / links of partners (3.2)
         return service
+
+    # NETX reader (bbs_netx.md 2.3, 3.2.1, 3.4; R82 KOORDINATION>BBS-255): routes / links -> core/netrep
+    def get_netx_seq(self):
+        """ the NETX seq store (bbs_netx.SeqStore, netx_seq.json): received seq per sender and kind, own seq """
+        seq = self.__dict__.get('_netx_seq')
+        if seq is None:
+            from bbs.bbs_netx import SeqStore
+            from cfg.constant import CFG_bbs_data_path
+            seq = self._netx_seq = SeqStore(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
+        return seq
+
+    def get_netx_reader(self):
+        reader = self.__dict__.get('_netx_reader')
+        if reader is None:
+            from bbs.bbs_netx_reader import Reader
+            from core.netrep.store import get_store
+            reader = self._netx_reader = Reader(get_store(), self.get_netx_seq(), self._own_box_call(),
+                                                keys=self._netx_key, allowed=self._netx_allowed)
+        return reader
+
+    def _netx_allowed(self, call: str, kind: str) -> bool:
+        """ 3.2 / 6.4: a configured partner with netx and this kind on """
+        from bbs.bbs_cfg_compat import netx_on
+        return netx_on((self._fwd_cfg or {}).get(str(call or '').upper()), kind)
+
+    @staticmethod
+    def _netx_key(call: str):
+        """ (UDS1 key bytes or None, key expected); an error never means allowed (3.10.3 F2) """
+        try:
+            from UserDB.sync.hub import get_hub
+            partners = get_hub().partners
+            return partners.key_bytes(call), bool((partners.get(call) or {}).get('key_expected'))
+        except Exception as ex:     # noqa: BLE001 - a broken key store: expected, so 'signature'
+            log_throttled(BBS_LOG, logging.WARNING, ('netx_key',), f"BBS NETX: no key store ({type(ex).__name__})")
+            return None, True
+
+    def _read_netx_pn(self, record: dict):
+        """ the NETX reader of the service intake: the result is counted in the reader (netx_state) """
+        self.get_netx_reader().read(record)
+        return True
 
     def get_wp_in(self):
         """ NETX T1 (bbs_netx.md 3.9.2): the WP reader; the user DB writes (wp_apply), else rows are only read """
