@@ -49,6 +49,17 @@ class RemoteAnswersTest(_Facade):
             self.assertNotIn(needle, text)
         self.assertEqual(leaks.find_secrets(json.loads(text)), [])
 
+    def test_shell_state_no_part_of_a_key_with_and_without_plain(self):
+        """ KOORDINATION>PRP-106 / SECURITY>PRP-101: as a remote admin without secrets_plain (redact_result) and
+        with it or with reveal (reveal) - not even a part of the key or of a stored value: no 8 characters of them
+        in a row """
+        self.store.set_key(OWN, ADMIN, KEY)
+        state = up.shell_state(None)
+        for label, text in (('redacted', json.dumps(leaks.redact_result(state))), ('plain', self._remote(state))):
+            for needle in self._needles():
+                for i in range(len(needle) - 7):
+                    self.assertNotIn(needle[i:i + 8], text, f'{label}: a part of the key material')
+
     def test_shell_check_no_key_and_changes_nothing(self):
         self.store.set_key(OWN, ADMIN, KEY)
         before = up.shell_state(None)
