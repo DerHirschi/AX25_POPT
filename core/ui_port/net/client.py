@@ -29,6 +29,7 @@ Rules:
 Tk-free, standard library only (Python >= 3.8).
 """
 import collections
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -87,7 +88,13 @@ GONE_AGAIN_NEVER = ('cfg.',)                    # WEB-151: names never asked aga
 TRANSFER_GONE = 'transfer gone'                 # the core dropped a transfer before it was whole (410)
 RETRY_S_RANGE = (0.1, 5.0)                      # CORE>WEB-18: the core's retry_s of a 429, clamped
 PROGRESS_MIN_PARTS = 4                          # CORE>WEB-17: a load display from this many parts on
-TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
+TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line
+# KOORDINATION>CORE-229: background requests marked yielding (NetClient.yielding: the remote config's preload) take
+# the line only after the GUI thread asked nothing for YIELD_QUIET_S - a window being built goes first, and a
+# yielding request holding the line makes the GUI thread wait up to YIELD_HOLD_WAIT_S (not TK_LOCK_WAIT_S): the
+# own preload is never a CtlBusy of the window
+YIELD_QUIET_S = 0.5
+YIELD_HOLD_WAIT_S = 2.0                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
           'listener_stop': 'remote_off'}
@@ -436,6 +443,7 @@ class NetClient(UiClient):
         self._since = time.time()
         self._lock = threading.RLock()
         self._ctl_lock = _CtlLock()             # one request at a time on the control connection, GUI thread first
+        self._yield = threading.local()         # CORE-229: this thread's requests yield to the GUI thread (yielding)
         self._jd_lock = threading.Lock()        # job_done of the stream against binding a job id to its ticket
         self._gen = 0                           # one per login: threads of an older one stop
         self._ctl = self._ev = None
@@ -680,6 +688,19 @@ class NetClient(UiClient):
             offered = self.query_names
             if isinstance(name, str) and isinstance(offered, frozenset) and name in offered:
                 self.slow_names = frozenset(self.slow_names or ()) | {name}
+
+    @contextlib.contextmanager
+    def yielding(self):
+        """ KOORDINATION>CORE-229: the requests of this (background) thread inside yield to the GUI thread - each
+        waits until the GUI thread asked nothing for YIELD_QUIET_S, and the GUI thread waits for one on the line up
+        to YIELD_HOLD_WAIT_S instead of refusing it CtlBusy after TK_LOCK_WAIT_S. For a preload (the remote
+        config's loader); in the GUI thread nothing changes. Nesting is fine """
+        before = getattr(self._yield, 'on', False)
+        self._yield.on = threading.current_thread() is not threading.main_thread()
+        try:
+            yield self
+        finally:
+            self._yield.on = before
 
     def query_marked(self, name: str, /, **args) -> tuple:
         """ SECURITY>WEB-82: (value, secret) of a synchronous query - secret is True unless the station said False
@@ -1271,7 +1292,8 @@ class NetClient(UiClient):
         # WEB-56: that is CtlBusy (a refusal, 'try again'), not 'no connection' - the connection is there. And the
         # GUI thread goes first: while it waits, the next part of a large result waits for it (_CtlLock)
         main = threading.current_thread() is threading.main_thread()
-        if not self._ctl_lock.acquire(main, TK_LOCK_WAIT_S if main else None):
+        low = not main and getattr(self._yield, 'on', False)
+        if not self._ctl_lock.acquire(main, TK_LOCK_WAIT_S if main else None, low=low):
             log_throttled(logger, logging.WARNING, ('netclient_busy', way),
                           f"NetClient: control connection busy - '{way}' from the GUI thread not sent")
             raise CtlBusy(f'{way}: {CTL_BUSY}')
@@ -1598,34 +1620,52 @@ class CtlBusy(QueryRefused):
 class _CtlLock:
     """ the lock of the control connection: one request at a time, the GUI (main) thread first (WEB-56). While
     the GUI thread waits, no other thread takes the line: between two parts of a large result the GUI's request
-    goes out next. Other threads wait without a bound, as with the plain lock before """
+    goes out next. Other threads wait without a bound, as with the plain lock before.
+    CORE-229: a low (yielding) request also waits until the GUI thread asked nothing for YIELD_QUIET_S; while a low
+    one holds the line, the GUI thread waits up to YIELD_HOLD_WAIT_S (at least its own timeout) """
 
     def __init__(self):
         self._cond = threading.Condition(threading.Lock())
         self._held = False
+        self._held_low = False
         self._main_waiting = 0
+        self._main_at = None        # monotonic time of the GUI thread's last request (None: none yet)
 
-    def acquire(self, main: bool = False, timeout=None) -> bool:
+    def _quiet_left(self) -> float:
+        return 0.0 if self._main_at is None else self._main_at + YIELD_QUIET_S - time.monotonic()
+
+    def acquire(self, main: bool = False, timeout=None, low: bool = False) -> bool:
         with self._cond:
             if not main:
-                self._cond.wait_for(lambda: not self._held and not self._main_waiting)
-                self._held = True
+                while True:
+                    self._cond.wait_for(lambda: not self._held and not self._main_waiting)
+                    left = self._quiet_left() if low else 0.0
+                    if left <= 0:
+                        break
+                    self._cond.wait(left)       # a GUI request meanwhile moves the end on (_main_at)
+                self._held, self._held_low = True, low
                 return True
             self._main_waiting += 1
+            self._main_at = time.monotonic()
             try:
-                got = self._cond.wait_for(lambda: not self._held, timeout)
+                got = self._cond.wait_for(lambda: not self._held or self._held_low, timeout)
+                if got and self._held:          # a yielding request on the line: it ends soon, the window waits
+                    rest = None if timeout is None else max(timeout, YIELD_HOLD_WAIT_S) - \
+                        (time.monotonic() - self._main_at)
+                    got = self._cond.wait_for(lambda: not self._held, rest)
                 if got:
-                    self._held = True
+                    self._held, self._held_low = True, False
                 return bool(got)
             finally:
                 self._main_waiting -= 1
+                self._main_at = time.monotonic()
                 self._cond.notify_all()
 
     def release(self):
         with self._cond:
             if not self._held:
                 raise RuntimeError('release of a free control lock')
-            self._held = False
+            self._held = self._held_low = False
             self._cond.notify_all()
 
     def locked(self) -> bool:

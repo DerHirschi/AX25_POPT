@@ -33,6 +33,7 @@ takes '***' there as "unchanged" (core/ui_port/cfg_port._keep_redacted, SECURITY
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import contextlib
 import copy
 import itertools
 import logging
@@ -383,7 +384,9 @@ class RemoteCopy:
                 time.sleep(min(quiet, GUI_QUIET_S))
                 continue
             if not self._closed and self._loaded_at.get(area, -1.0) < asked:     # not read since it was asked
-                self.load_now(area)
+                # KOORDINATION>CORE-229: the loader's requests yield to the GUI thread in the net client itself
+                with getattr(self._client, 'yielding', contextlib.nullcontext)():
+                    self.load_now(area)
                 time.sleep(PAUSE_S)     # the GUI thread's queries get the connection in between
 
     def close(self):
