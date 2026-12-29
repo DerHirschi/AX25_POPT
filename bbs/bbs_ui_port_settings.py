@@ -37,6 +37,12 @@ B39 (bbs_forward.md 3.27, the fixed route of the message center = the call / BBS
     command bbs.man_route_del(kind, value)  slow, result  {ok, errors, removed_from}
 Answers are plain (tuples as lists, times as epoch, other objects as text). Everything local only (a network
 admin reaches local_only names, N172). Tk-free.
+NETX (bbs_netx.md 3.2, 6.4; classes and net_admin SECURITY>BBS-133; all admin, local only, audit):
+    query   bbs.netx_state           (memory)          {box, partners [{call, keys, popt, version, sendable, kinds,
+                                                       throttle}], reader, sender}: switches and counts, no address
+    command bbs.netx_set(call, name, value)  slow, result  {ok, errors}: one NETX switch of a partner (call) or of
+                                                       the box (call ''); step-up when a sharing switch goes on
+    command bbs.netx_send_now(call)  slow, result      int: whole runs sent (at most one a UTC day per kind)
 """
 from bbs.bbs_ui_port_center import plain_out
 from core.ui_port.commands import command
@@ -365,3 +371,30 @@ def _man_route_del(core, kind, value):
     except RouteError as ex:
         raise JobFailed(f'man_route: {ex}') from None
     return {'ok': ok, 'errors': _errors(errors), 'removed_from': list(removed)}
+
+
+# NETX (bbs_netx.md 3.2, 6.4; SECURITY>BBS-133): Q/C admin, local only; netx_set asks a step-up when a sharing
+# switch goes on (net_admin.STEP_UP_IF), netx_send_now is SELF_CHECKED
+@query('bbs.netx_state', role='admin', local_only=True)
+def _netx_state(core):
+    """ the NETX switches of the box and the partners, the send state and the reader / sender counts """
+    return plain_out(_bbs(core).netx_state())
+
+
+@command('bbs.netx_set', role='admin', slow=True, local_only=True, result=True, key='name',
+         args={'call': str, 'name': str, 'value': object})
+def _netx_set(core, call, name, value):
+    """ {ok, errors}: one NETX switch (a partner key with call, a box key with call '') """
+    call = _call(call) if call else ''
+    try:
+        ok, errors = _bbs(core).netx_set(call, str(name), value)
+    except ValueError as ex:
+        raise JobFailed(f'netx_set: {ex}') from None
+    return {'ok': ok, 'errors': _errors(errors)}
+
+
+@command('bbs.netx_send_now', role='admin', slow=True, local_only=True, result=True, key='call',
+         args={'call': str})
+def _netx_send_now(core, call):
+    """ int: the whole runs sent now to this PoPT partner (the kinds on, at most one a UTC day per kind) """
+    return int(_bbs(core).netx_send_now(_call(call)))

@@ -70,6 +70,7 @@ QUERY_ARGS = {
     'bbs.mailsrv_state': {},
     'bbs.mailsrv_users': {},
     'bbs.mid': {},
+    'bbs.netx_state': {},
     'bbs.msg_list': {'folder': 'IN'},
     'bbs.msg_read': {'folder': 'IN', 'key': 1},
     'bbs.msg_save': SKIP("required argument 'msg' without a test value"),

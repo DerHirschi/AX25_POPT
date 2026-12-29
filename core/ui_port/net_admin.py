@@ -233,6 +233,9 @@ STEP_UP_IF = {
     'ft.answer_remember': lambda a: a['choice'] != 'never',        # 'always': onto rx_allow_calls
     'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
     'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
+    # SECURITY>BBS-133: a NETX sharing switch on - topology / user data of the station go to a third party
+    'bbs.netx_set': lambda a: a['name'] in ('netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_tell_ip_links')
+    and a['value'] is True,
     'wizard.apply': lambda a: a['wizard'] in WIZARD_STEP_UP,       # access: passwords and telnet access
     'rights.level_rename': _rights_pred('level_grants_more'),      # the new level grants a right the old not
     'rights.level_clear': _rights_pred('level_clear_grants_more'),     # a fallback grants more
@@ -639,6 +642,8 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
                          'bbs_cfg_check)',
     'bbs.man_route_del': 'the call / BBS rule of one forward partner (routing only, no right, no address; '
                          'bbs_cfg_check)',
+    'bbs.netx_send_now': 'one whole run of the kinds already on, to a configured PoPT partner (NETX_MIN_VER), at '
+                         'most one a UTC day per kind; mask_ips drops a run with an IP (SECURITY>BBS-133)',
     'addressbook.add_sender': 'User-DB address book flag (call checked, audited) - no right, no address',
     'addressbook.remove': 'User-DB address book flag off',
     'addressbook.save': 'User-DB address book fields (lengths checked, audited with old / new route)',

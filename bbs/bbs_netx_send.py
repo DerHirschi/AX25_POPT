@@ -232,6 +232,10 @@ class Sender:
         self._clock = clock
         self.counts = {'whole': 0, 'delta': 0, 'went_back': 0, 'ip_dropped': 0, 'no_seq': 0, 'not_queued': 0}
 
+    def state(self, call: str) -> dict:
+        """ a copy of the send state of one partner (bbs.netx_state), {} if none """
+        return self._state.get(call)
+
     # ------------------------------------------------------------ one run
     def _run(self, call, kind, rows, trunc, key, send, delta=None) -> int:
         """ one run with a new seq -> its seq, 0 when it did not go out """

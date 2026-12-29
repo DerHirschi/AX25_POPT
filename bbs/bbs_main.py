@@ -1068,6 +1068,65 @@ class BBS:
             return 0
         return self.get_netx_sender().send_now(call, pcfg, self._netx_rows_of, self._netx_key_of, self._netx_send_pn)
 
+    # NETX facades (bbs_netx.md 6.4, SECURITY>BBS-133): state, switches, send now
+    NETX_PARTNER_KEYS = ('netx', 'netx_routes', 'netx_links', 'netx_udb', 'netx_interval')
+    NETX_BOX_KEYS = ('netx_tell_ip_links', 'netx_change_update', 'netx_change_quiet_min')
+
+    def netx_state(self) -> dict:
+        """ {box: {key: value}, partners: [{call, keys, popt, version, sendable, kinds: {kind: {seq, ts}}, throttle}],
+            reader: counts, sender: counts} - numbers and calls only, no address """
+        from bbs.bbs_cfg_compat import new_key
+        sid = self.get_partner_sid()
+        sendable = {c for c, _p in self._netx_partners()}
+        sender = self.__dict__.get('_netx_sender')        # only what exists: the state view builds nothing
+        partners = []
+        for call, pcfg in sorted(dict(self._fwd_cfg or {}).items()):
+            ent = (sender.state(call) if sender is not None else None) or {}
+            kinds = {k: {'seq': v.get('whole_seq'), 'ts': v.get('whole_ts', 0)}
+                     for k, v in (ent.get('kinds') or {}).items()}
+            ver = sid.popt_version(call) if sid.is_popt(call) else ()
+            partners.append({'call': call, 'keys': {k: new_key(pcfg, k) for k in self.NETX_PARTNER_KEYS},
+                             'popt': bool(sid.is_popt(call)), 'version': '.'.join(str(v) for v in ver or ()),
+                             'sendable': call in sendable, 'kinds': kinds,
+                             'throttle': dict(ent.get('throttle') or {})})
+        reader = self.__dict__.get('_netx_reader')
+        return {'box': {k: self._netx_box_key(k) for k in self.NETX_BOX_KEYS}, 'partners': partners,
+                'reader': dict(reader.counts) if reader is not None else {},
+                'sender': dict(sender.counts) if sender is not None else {}}
+
+    def netx_set(self, call: str, key: str, value) -> tuple:
+        """ one NETX switch -> (ok, errors): a partner key (call given) or a box key (call ''), saved over
+            apply_cfg; a value not of the key's form: ValueError; the same value: nothing written """
+        from bbs.bbs_cfg_compat import NEW_KEYS
+        call = str(call or '').strip().upper()
+        if key not in (self.NETX_PARTNER_KEYS if call else self.NETX_BOX_KEYS):
+            raise ValueError(f'netx key: {key}')
+        if key == 'netx_udb':
+            raise ValueError('netx_udb: the kind udb is not built yet')     # bbs_netx.md 3.2: nothing would read it
+        spec = NEW_KEYS[key]
+        if type(value) is not type(spec['old']) or value not in spec['values']:
+            raise ValueError(f'{key}: not allowed {value!r}')       # 1 is no True, 'on' no bool
+        old = POPT_CFG.get_BBS_cfg()
+        new = copy.deepcopy(old)
+        if call:
+            target = (new.get('fwd_bbs_cfg') or {}).get(call)
+            if not isinstance(target, dict):
+                raise ValueError(f'no partner {call}')
+        else:
+            target = new
+        if key in target and target[key] == value and type(target[key]) is type(value):
+            return True, []
+        target[key] = value
+        ok, errors, _pending = self.apply_cfg(new)
+        if ok:
+            BBS_LOG.info(self._logTag + f"NETX: {key} = {value!r}" + (f" for {call}" if call else ''))
+            try:
+                from core.security import get_security
+                get_security().audit('bbs', 'bbs_netx_set', call=call or '-', key=key, value=str(value))
+            except Exception as ex:      # noqa: BLE001 - saved; the audit never breaks it
+                BBS_LOG.warning(f"NETX: audit not written ({ex!r})")
+        return bool(ok), errors
+
     def _read_netx_pn(self, record: dict):
         """ the NETX reader of the service intake: the result is counted in the reader (netx_state) """
         self.get_netx_reader().read(record)
