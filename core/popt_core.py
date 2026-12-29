@@ -275,7 +275,7 @@ class PoPTCore(object):
             get_engine=lambda: getattr(self, '_routing_engine', None)))
         # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
         self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
-                                                     get_db=self.get_database)
+                                                     get_db=self.get_database, get_bbs=self.get_bbs)
         self._shutdown.register(self._db_nightjob.shutdown_step)
         #######################################################
         # Init UserDB
