@@ -22,7 +22,9 @@ Heimnetz (nur Absender aus privaten Netzen).
   Heimnetz-Schalter in den FT-Einstellungen. Alle Listener erscheinen im Security Center. Anonym ist ein eigener
   Schalter, ab Werk aus, und nur lesend im öffentlichen Bereich.
 - Kein Klartext-Passwort über Funk: Das Passwort-Feld des FTP-Programms nimmt nur einen **Einmal-Code**, also 6
-  Ziffern aus einer Authenticator-App nach RFC 6238. Das Geheimnis dazu legt nur der Sysop am Kern-Rechner an; es
+  Ziffern aus einer Authenticator-App nach RFC 6238. Das Geheimnis dazu legt der Sysop an, am Kern-Rechner oder
+  als Admin über die Fern-GUI (dort nur mit „Anzeigen“, also über TLS oder mit dem Schalter, und mit dem
+  Step-up, wenn er eingeschaltet ist). Es
   geht nie über Funk. Jeder Code gilt nur einmal. Ein mitgehörter Code nützt also nichts.
 - Für Stationen ohne gestellte Uhr gibt es eine Klartext-Option mit dem Telnet-Passwort (ab Werk aus, Warnung
   beim Einschalten, Audit-Zeile, Bremse). Die Begrüßung zeigt die Serverzeit in UTC.
@@ -368,7 +370,11 @@ Decided (KOORDINATION, 2026-12-28):
   (field description sent: `ftp_code_secret`, `ftp_code_set`, reader `ftp_code_secret_of(base) -> bytes | None`).
 - F3 facade (built, `ax25/ax25_ft/ftp/ftp_ui_port.py`): `userdb.ftp_code_make(call)` -> `{call, secret}` once
   (`secret_result`), `userdb.ftp_code_delete(call)`, `userdb.ftp_code_state(call)` -> `{call, set, ready}`; admin,
-  local only, in `net_admin.CORE_ONLY`. Until the user DB has `ftp_code_make` / `ftp_code_delete` /
+  local_only. R80 (SECURITY>KOORDINATION-781): open for a remote admin - `state` holds no secret (no
+  `secret_result`), `delete` needs the step-up (`STEP_UP`), `make` runs from the net only with a granted reveal
+  (`secret_gate.open_gate`: TLS / loopback / `secrets_plain`, step-up, brake, audit), is refused before anything is
+  made (`SECRET_REFUSED`) and needs the step-up like the passwords (`STEP_UP`, while `gui.step_up` is on); the secret goes once to that admin (`job_done` `secret=True`),
+  never into an audit line or a log. The audit line names the actor (`local sysop` / `net:<account>`). Until the user DB has `ftp_code_make` / `ftp_code_delete` /
   `ftp_code_secret_of` the commands answer `ftp_code_not_ready`.
 - F4: the PACSAT store comes in phase 2 as `/PACSAT/`, read only.
 - F6: `DELE` of own uploads in `/UPLOAD/` stays in phase 1, with an audit line; besides a switch

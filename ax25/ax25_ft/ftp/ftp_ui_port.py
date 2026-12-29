@@ -6,7 +6,7 @@ The FTP code secrets in the S2 facade (PRIO 145 F3, doc/protokolle/ftp_ipoax25.m
     query   userdb.ftp_code_state(call)   -> {call, set, ready}: never the secret
 
 Role admin, local_only. R80 (P176, SECURITY>KOORDINATION-781): a remote admin may use all three (net_admin:
-make and delete in STEP_UP, make also STEP_UP_ALWAYS - DEV-Core's tables):
+make and delete in STEP_UP, like the passwords - DEV-Core's tables):
   * state: no secret in it (no secret_result; tests/test_ui_port_secret_guard_r69.py NOT_SECRET)
   * delete: step-up; the audit names the remote actor (and the dispatcher's own net audit line)
   * make: secret_result=True - from the net only with a granted reveal (secret_gate.open_gate: step-up, brake,

@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- FTP-Code aus der Fern-GUI (R80): Ein Admin in der Fern-GUI sieht jetzt, ob ein Rufzeichen einen FTP-Code hat, und
+  kann ihn löschen (mit Step-up) oder neu anlegen. Das neue Geheimnis zeigt PoPT nur bei „Anzeigen“, also über TLS
+  oder mit dem Schalter „Geheimnisse ohne TLS“; ist der Step-up eingeschaltet, erst nach der
+  Passwort-Bestätigung. Ohne das legt PoPT keinen Code an und nennt den Grund. Das Geheimnis steht nie in einem Log oder Audit.
+- Dateitransfer-Fenster in der Fern-GUI: Die Ordner des Kerns (Empfang, Uploads, Freigabe, FT-Log) werden auch
+  ohne den Schalter „Fernzugriff aufs System“ als Text angezeigt.
 - Stationskarte MAP (CLI, P159): MAP zeigt die Station auf einer Seite als ASCII-Bild: Sysop, Locator, QTH,
   Ports links, Link-Partner rechts, dann die BBS-Forward-Partner mit Locator, QTH, Entfernung und Richtung (8
   Himmelsrichtungen) und die öffentlichen Zugänge. Teile: MAP PORTS | LINKS | FWD | ACCESS. Für alle Nutzer, auch
