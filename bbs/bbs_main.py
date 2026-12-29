@@ -1559,6 +1559,11 @@ class BBS:
 
     ######################################
     # Add SYSOP-Msg (Noty) to the system
+    def housekeeping_possible(self) -> bool:
+        """ A7, for DEV-Core's night job (CORE>BBS-30): the DB layer has all housekeeping methods """
+        from bbs import bbs_hk_run
+        return bbs_hk_run.possible(self._db)
+
     def housekeeping_night(self, now=None, should_stop=None, pace=None) -> dict:
         """ A7 (doc/protokolle/bbs_housekeeping.md 1): the step of DEV-Core's night job - expire, archive and delete
             in portions (bbs/bbs_hk_step.py); waits for a running forward session. -> the report """

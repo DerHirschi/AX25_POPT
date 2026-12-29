@@ -170,3 +170,14 @@ class TestRun(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPossible(unittest.TestCase):
+    def test_needs_every_method(self):
+        from bbs import bbs_hk_run
+        self.assertFalse(bbs_hk_run.possible(None))
+        self.assertFalse(bbs_hk_run.possible(object()))
+        self.assertTrue(bbs_hk_run.possible(FakeDB([])))
+        db = FakeDB([])
+        db.bbs_hk_purge = None
+        self.assertFalse(bbs_hk_run.possible(db))

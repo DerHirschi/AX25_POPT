@@ -17,6 +17,13 @@ ARCHIVE_READ = 50                   # bbs_hk_archive_rows reads at most 50 MSGID
 STAGES = ('seen', 'expired', 'final', 'archived', 'purged', 'kept_no_archive')
 
 
+DB_NEEDS = ('bbs_hk_candidates', 'bbs_hk_seen', 'bbs_hk_expire', 'bbs_hk_archive_rows', 'bbs_hk_purge')   # DB>BBS-31/32
+
+
+def possible(db) -> bool:
+    """ the DB layer has every method the run uses (DEV-DB's part is picked) """
+    return db is not None and all(callable(getattr(db, name, None)) for name in DB_NEEDS)
+
 def mail_of(row: dict, is_local) -> dict:
     """ a candidate row of the DB -> the mail dict of bbs_housekeeping (fwd_done: queue rows, none open) """
     q_rows = row.get('q_rows') or 0
