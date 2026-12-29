@@ -601,6 +601,10 @@ class BoxCLI(DefaultCLI):
                                          f"in the UserDB - the forward will be refused")
         self.fwd_pw_check = bbs_fwd_pw.FwdPwCheck(pw_type, password)
         challenge = self.fwd_pw_check.challenge()
+        if challenge:
+            # SECURITY-753 (KOORDINATION>BBS-223): the partner's answer line (its SID and the BAYCOM characters or
+            # the MD5 hash) is '***' in the QSO; the forward session reads the real line
+            self._arm_secret_line()
         return ' ' + challenge if challenge else ''
 
     def _use_call_lock(self) -> bool:
