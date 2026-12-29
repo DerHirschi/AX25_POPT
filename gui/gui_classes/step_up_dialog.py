@@ -93,6 +93,11 @@ class StepUpDialog(tk.Toplevel):
             self._send.state(['!disabled'])
             self._state.configure(text=self._tr('secret_failed'))
 
+    def _forget_refusals(self):
+        client = ui_access.client_of(self._owner)
+        if client is not None:
+            ui_access.forget_step_up_refusals(client)
+
     def _done(self, ok, error='', _valid_s=None):
         self._ticket = 0
         try:
@@ -102,6 +107,7 @@ class StepUpDialog(tk.Toplevel):
             return
         if ok:
             self._accepted = True
+            self._forget_refusals()     # Audit 122 D: queries refused for step-up may be asked again
             self.destroy()              # _gone sends every waiting request again
             return
         # only the listener's refusal ('Refused: step-up failed', the class in front) counts as a try: no

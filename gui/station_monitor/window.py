@@ -25,7 +25,7 @@ from cfg.popt_config import POPT_CFG
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
-from gui.guiMain.ui_access import mirror_of
+from gui.guiMain.ui_access import KeptRefusals, mirror_of
 from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiToplevelBase import PoPTToplevel
 from cfg.logger_config import logger
@@ -322,13 +322,17 @@ class FacadePoller:
         if self._ui is None:
             return False
         try:
-            self.latest = self._ui.query('station.snapshot', call=self.call)
-        except Exception as ex:     # noqa: BLE001 - refused (role) / core gone: the side panel keeps the last one
+            # Audit 122 B4: a refusal (local only for a remote GUI, the role) kept per login - not asked each tick
+            latest, why = KeptRefusals(self._ui).query_why('station.snapshot', call=self.call)
+        except Exception as ex:     # noqa: BLE001 - core gone: the side panel keeps the last one
+            latest, why = None, str(ex) or type(ex).__name__
+        if why:
             self.errors += 1
             if not self._failed:
                 self._failed = True
-                logger.warning(f"Station monitor: station.snapshot: {ex}")
+                logger.warning(f"Station monitor: station.snapshot: {why}")
             return False
+        self.latest = latest
         self._failed = False
         return True
 

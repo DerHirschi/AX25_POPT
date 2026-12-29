@@ -705,6 +705,9 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
         return None, NO_CONNECTION
     if name in local_only_refused(client):
         return None, LOCAL_ONLY         # S3.4b: refused as local only before - not asked again in this session
+    why = refused_before(client, name)
+    if why:
+        return None, why                # Audit 122 D: refused for the role / step-up before - not asked again
     from core.ui_port.queries import QUERIES
     if getattr(QUERIES.get(name), 'slow', False):
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
@@ -724,10 +727,68 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
             _query_keep(owner, client, name, args, value)
         return value, ''
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
-        if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
-            local_only_refused(client).add(name)
+        if isinstance(ex, CommandRefused):
+            remember_refusal(client, name, ex)
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
         return None, str(ex) or type(ex).__name__
+
+
+def client_query_why(client, name: str, /, **args) -> tuple:
+    """ Audit 122 B3/B4: a query over a window's own client (get_ui_client: portgroup.state, station.snapshot in a
+    tick): (value, '') or (None, why). A refusal as local only, for the role or for step-up is kept per login as with
+    core_query_why - a remote GUI asks such a name once, not in every tick (each a round trip and an audit line) """
+    if client is None:
+        return None, NO_CONNECTION
+    if name in local_only_refused(client):
+        return None, LOCAL_ONLY
+    why = refused_before(client, name)
+    if why:
+        return None, why
+    from core.ui_port.commands import CommandRefused
+    try:
+        return client.query(name, **args), ''
+    except CommandRefused as ex:
+        remember_refusal(client, name, ex)
+        return None, str(ex) or type(ex).__name__
+
+
+class KeptRefusals:
+    """ a window's own client with the kept refusals of client_query_why: query_why(name, **args) """
+
+    def __init__(self, client):
+        self.client = client
+
+    def query_why(self, name: str, /, **args) -> tuple:
+        return client_query_why(self.client, name, **args)
+
+
+ROLE_REFUSED = 'needs role'     # QueryRefused / CommandRefused of the core: '<name>: needs role ...'
+
+
+def remember_refusal(client, name: str, ex) -> None:
+    """ Audit 122 D: keep a refusal that stays until the login changes (local only, the role) or a step-up is
+    accepted (StepUpRequired) - per client and login (PER_LOGIN); a limit, a timeout or another error is not kept """
+    text = str(ex or '')
+    if LOCAL_ONLY in text:
+        local_only_refused(client).add(name)
+    elif ROLE_REFUSED in text or needs_step_up(text) or needs_step_up(f'{type(ex).__name__}: {text}'):
+        try:
+            client.__dict__.setdefault('_gui_refused', {})[name] = text or type(ex).__name__
+        except AttributeError:
+            pass                        # a client without __dict__ keeps nothing
+
+
+def refused_before(client, name: str) -> str:
+    """ the kept refusal of name for the role or for step-up in this login, '' if none """
+    return str(getattr(client, '__dict__', {}).get('_gui_refused', {}).get(name, ''))
+
+
+def forget_step_up_refusals(client) -> None:
+    """ a step-up was accepted: the names refused for it may be asked again (the role ones stay until the login) """
+    kept = getattr(client, '__dict__', {}).get('_gui_refused')
+    if kept:
+        for name in [n for n, text in kept.items() if ROLE_REFUSED not in text]:
+            del kept[name]
 
 
 def cfg_area_version(owner, area: str) -> int:
@@ -841,8 +902,8 @@ def note_command_refused(client, name: str, why) -> None:
         client.__dict__.setdefault('_gui_cmd_refused', set()).add(name)
 
 
-PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries',
-             '_gui_queries_gen', '_gui_refreshing')
+PER_LOGIN = ('_gui_local_only', '_gui_refused', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending',
+             '_gui_queries', '_gui_queries_gen', '_gui_refreshing')
 
 
 def forget_login(client):

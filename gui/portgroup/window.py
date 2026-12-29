@@ -15,7 +15,7 @@ from tkinter import ttk, messagebox
 from cfg.cfg_mirror import CfgMirror
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.ui_access import mirror_of
+from gui.guiMain.ui_access import KeptRefusals, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.portgroup import model as m
 from gui.portgroup.tab_settings import SettingsTab
@@ -272,11 +272,14 @@ class PortGroupWin(PoPTToplevel):
         if prim is None or self._ui is None:
             return None
         try:
-            state = self._ui.query('portgroup.state', port_id=int(prim))
-        except Exception as ex:     # noqa: BLE001 - refused (role), not there, core gone: shown as not running
+            # Audit 122 B3: a refusal (local only for a remote GUI, the role) kept per login - not asked each TICK
+            state, why = KeptRefusals(self._ui).query_why('portgroup.state', port_id=int(prim))
+        except Exception as ex:     # noqa: BLE001 - not there, core gone: shown as not running
+            state, why = None, str(ex) or type(ex).__name__
+        if why:
             if not self._state_failed:
                 self._state_failed = True
-                logger.warning(f"Port group window: portgroup.state: {ex}")
+                logger.warning(f"Port group window: portgroup.state: {why}")
             return None
         self._state_failed = False
         if not isinstance(state, dict):
