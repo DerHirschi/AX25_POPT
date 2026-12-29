@@ -196,6 +196,41 @@ Per (neighbour, destination): an **improvement** of an existing usable way is ta
 
 The existing flap damping (`routing.flap_damp`, own switch, default off) counts a way of a neighbour that comes back within its window after an unreachable report like a link flap. Nothing changes while `flap_damp.on` is off.
 
+### 6.5 Effect on what PoPT reports (INP3 RIF, NODES)
+
+Stage C changes no frame and no field (principle 1); it changes only which way is chosen, and our reports always
+carry the chosen way (KOORDINATION>PRP-111, R80):
+
+- **INP3 RIF:** the entry of a destination carries the transport time and hop count of the chosen way, as without
+  stage C. With the hysteresis (6.1) that is the held way, also while another way is up to `hyst_pct` percent (or
+  less than `hyst_min`) better; the neighbours then see our time of the held way, not the slightly better one.
+  - A neighbour sees a new hop count / a jump in the time only when our choice really changes, so a destination
+    that flips between two ways of almost the same time no longer flips in our reports either.
+  - The time of the held way still follows its own reports; the smoothing (6.3) limits how often an improvement
+    of it is taken (and so reported), a worsening is reported at once.
+  - A loss is reported at once as always (principle 2): the next usable way, or unreachable (HORIZON) for the
+    rest of an echo hold-down (6.2).
+- **NODES:** the same for the quality of the chosen way and its best neighbour field.
+- **mode `observe` (default) and `off`:** no difference to a PoPT without stage C; every sent frame is the same
+  (compare as in §5).
+- Measured on the replay corpus (PRIO 178, `tests/routing_replay_p178.py`, 72 h, real link times): see §6.6.
+
+### 6.6 Measured on the replay corpus (PRIO 178, R80)
+
+`tests/routing_replay_p178.py` over `cb_net_72h` (1.17 million frames, ~60 h, real link times from the station's
+own L3RTT probes), changes of the best neighbour per destination (checked once a minute), the table the same in
+every row (162 nodes, 2200 ways):
+
+| `routing.stability` | changes | most of one destination |
+|---|---|---|
+| `observe` (default) | 12451 | 778 |
+| `active` (all of stage C and D, defaults) | 5102 (-59 %) | 471 |
+| `active`, only 6.1 (`echo_hold_s` 0, `report_min_s` 0, `demote_factor` 1), `hyst_pct` 20 | 4850 (-61 %) | 402 |
+| the same with `hyst_pct` 10 | 5706 (-54 %) | 491 |
+
+The live station itself (its own INP3 reports in the capture) changes the hop count of the top destinations about
+as often as the replay with `observe` (KOORDINATION>PRP-111): the flapping is the live network's, not the replay's.
+
 ## 7. Stage D: neighbour factor (mode `active`)
 
 ### 7.1 Demotion (M5 stage 2)
