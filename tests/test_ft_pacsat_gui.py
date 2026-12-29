@@ -638,6 +638,47 @@ class RemoteGuiTest(unittest.TestCase):
         opened.assert_not_called()
         self.assertIn('/core/data/ft_share_upload', info.call_args.args[1])
 
+    def test_core_paths_only_as_text(self):
+        """ R80 (SECURITY>FILETRANSFER-38 condition 1): ft.paths reaches a remote admin; its folders are the core's
+            and are only shown as text - never opened, listed, tested or handed to a dialog on this computer """
+        import builtins
+        import subprocess
+        import webbrowser
+        self.remote()
+        win = self.manager()
+        mark = '/core-only-R80'
+        win._paths = {'download_dir': mark + '/rx', 'upload_root': mark + '/upl', 'share_root': mark + '/share',
+                      'log_file': mark + '/log/ft.log'}
+        used = []
+
+        def spy(fnc):
+            def call(*a, **k):
+                if mark in repr(a) + repr(k):
+                    used.append((getattr(fnc, '__name__', '?'), a))
+                return fnc(*a, **k)
+            return call
+        targets = [(os.path, n) for n in ('exists', 'isdir', 'isfile', 'realpath', 'abspath', 'getsize')] + \
+                  [(os, n) for n in ('listdir', 'scandir', 'stat', 'startfile') if hasattr(os, n)] + \
+                  [(builtins, 'open'), (subprocess, 'Popen'), (webbrowser, 'open')]
+        for obj, name in targets:
+            p = mock.patch.object(obj, name, spy(getattr(obj, name)))
+            p.start()
+            self.addCleanup(p.stop)
+        shown = []
+        with mock.patch('gui.ft.ft_view.open_folder') as opened, \
+                mock.patch('gui.ft.guiFT_Manager.messagebox.showinfo', lambda *a, **k: shown.append(a[1])), \
+                mock.patch('tkinter.filedialog.askopenfilename') as ask_file, \
+                mock.patch('tkinter.filedialog.askdirectory') as ask_dir:
+            for what in ('download_dir', 'upload_root', 'share_root', 'log_file'):
+                win._open_path(what)
+            win._show_details()
+        opened.assert_not_called()
+        ask_file.assert_not_called()
+        ask_dir.assert_not_called()
+        self.assertEqual(used, [], 'a path of the core used on this computer')
+        self.assertEqual(len(shown), 4)
+        self.assertTrue(all(mark in text for text in shown), shown)
+
     def test_refusals_translated(self):
         get = get_de
         for error, key in (("pacsat.delete_received: only from the local user interface", 'ft_net_local'),

@@ -120,8 +120,11 @@ class TestRows(unittest.TestCase):
         with Facade(role='operator') as facade:
             self.assertIsNone(facade.core_query('main', 'ft.paths'))
         with Facade() as facade:
-            self.assertEqual(set(facade.core_query('main', 'ft.paths')),
-                             {'download_dir', 'upload_root', 'share_root', 'log_file'})
+            got = facade.core_query('main', 'ft.paths')
+        # R80 (SECURITY>FILETRANSFER-38 condition 2): ft.paths goes to a remote admin - these four folder names
+        # and nothing else; a new field only after Security's reading
+        self.assertEqual(set(got), {'download_dir', 'upload_root', 'share_root', 'log_file'})
+        self.assertTrue(all(isinstance(v, str) for v in got.values()), got)
 
 
 class TestSecurityKann(unittest.TestCase):
