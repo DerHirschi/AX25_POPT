@@ -73,11 +73,13 @@ ENTRIES = [
     P('db_maint_cfg.peer_params', 'db.maint',
       ('Gegenstation-Parameter messen', 'Measure peer parameters'),
       ('PoPT schätzt aus dem mitgehörten Verkehr je Gegenstation die AX.25-Parameter (T1, T3, N2, MaxFrame, '
-       'Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: nichts wird mehr gemessen, Gemerktes bleibt '
-       'und lässt sich in der Stationsinfo löschen. Ab Werk an.',
+       'Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: nichts wird mehr gemessen, Gemerktes bleibt. '
+       'Die Werte zeigt die User-DB (Reiter „Stationen“, nur lesen); der Nachtjob löscht Einträge, die 365 Tage '
+       'nicht gehört wurden. Ab Werk an.',
        'PoPT estimates the AX.25 parameters of each peer (T1, T3, N2, MaxFrame, Paclen) from the traffic it '
-       'hears and keeps them; nothing is sent for it. Off: nothing is measured any more, what is kept stays and '
-       'can be deleted in the station info. Default on.'),
+       'hears and keeps them; nothing is sent for it. Off: nothing is measured any more, what is kept stays. '
+       'The user DB shows the values (tab "Stations", read only); the nightly job deletes entries not heard for '
+       '365 days. Default on.'),
       'bool', owner='DEV-UserDB'),
     # C4 (KOORDINATION>CORE-237): read at link start only (ax25/ax25_l3/peer_params.paclen_auto_on)
     P('db_maint_cfg.peer_paclen_auto', 'db.maint',
