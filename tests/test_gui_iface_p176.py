@@ -21,18 +21,7 @@ sys.path.insert(0, HERE)
 from gui_compare import iface  # noqa: E402
 from gui_compare.run import run_pair  # noqa: E402
 
-_JOB_ID = """
-aprs.mon_text bbs.msg_list bbs.msg_read bbs.route_why bbs.folders bbs.fwd_net bbs.fwd_paths bbs.mailsrv_users bbs.mid bbs.queue_partners bbs.route_why_box
-bbs.rubrics bbs.suggestions boxmail.boxes boxmail.list boxmail.read converse.win_state converse.win_view ext.dw_audio
-ext.dw_gpio_pins ext.rx_own_fec ft.private ft.uploads gpio.check_pin gpio.pin_live map.tile_source mh.conn_hist_page
-net.graph net.nr_route net.route notify.report_preview onewire.sensors routing.history sched.history
-security.archive security.cfg security.port_allow security.stats security.window telnet.access_log userdb.conn_history
-userdb.net_seen userdb.peer_params userdb.sys_profiles
-""".split()
 ALLOWED_DIFF = {
-    # GUI-2-124 (fix running): core_query in the remote GUI returns the job id of a slow query it does not know
-    **{f'{name} query': 'GUI-2-124: remote core_query returns the job id (slow query unknown remotely)'
-       for name in _JOB_ID},
 }
 # findings that come and go with the timing (seen both ways): allowed, not under the shrink rule
 FLAKY_DIFF = {

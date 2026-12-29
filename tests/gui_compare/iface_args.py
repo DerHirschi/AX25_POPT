@@ -170,6 +170,8 @@ QUERY_ARGS = {
     'net.station': {'call': 'MD2AAA'},
     'net.version': {},
     'netinv.running': {},
+    'netrep.get': {'call': 'MD2AAA'},
+    'netrep.list': {},
     'notify.report_preview': {},
     'notify.status': {},
     'onewire.available': {},
