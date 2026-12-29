@@ -81,7 +81,7 @@ class BBSRoutingSettings(SettingsTab):
     def _routing_now(self) -> dict:
         """ the routing fields of every partner in the window's config (has_changes) """
         partners = self._pms_cfg.get('fwd_bbs_cfg') or {}
-        fields = tuple(rm.FIELDS) + tuple(f for f in WINDOW_FIELDS if f not in rm.FIELDS)
+        fields = tuple(rm.FIELDS) + rm.K1_FIELDS + tuple(f for f in WINDOW_FIELDS if f not in rm.FIELDS)
         return {c: {f: copy.deepcopy(p.get(f)) for f in fields}
                 for c, p in partners.items() if isinstance(p, dict)}
 

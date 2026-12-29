@@ -523,6 +523,12 @@ _DE_EN = {
     'bbs_lbl_bl_fwd': ('Bulletins an diesen Partner weiterleiten', 'Forward bulletins to this partner'),
     'bbs_lbl_pn_prio': ('PN vor Bulletins', 'Personal mail before bulletins'),
     'bbs_lbl_pn_fwd_auto_path': ('Gelernte Wege über diesen Partner nutzen', 'Use learned routes via this partner'),
+    # PRIO 154 T2 (bbs_forward.md 3.26): PN back route
+    'bbs_lbl_pn_back_route': ('PN-Rückweg über diesen Partner', 'PN back route via this partner'),
+    'bbs_tip_pn_back_route': ('Schickte dieser Partner in den letzten 30 Tagen PN von einer Box, gehen PN an diese '
+                              'Box über ihn - nach deinen Regeln für Call und BBS, vor den H-Regeln.',
+                              'If this partner delivered mail from a BBS in the last 30 days, mail to that BBS goes '
+                              'via it - after your call and BBS rules, before the H rules.'),
     'bbs_route_pms_hint': ('Forward ist aus (nur PMS): Diese Einstellungen wirken erst, wenn er an ist.',
         'Forwarding is off (PMS only): these settings take effect once it is on.'),
     'bbs_tip_route_bbs': ('Boxen, die hinter diesem Partner liegen, z. B. MD3BBS MD4BBS',
@@ -920,6 +926,8 @@ _DE_EN = {
     'bbs_rw_call_block': ('Call gesperrt', 'call blocked'),
     'bbs_rw_bbs_block': ('BBS gesperrt', 'BBS blocked'),
     'bbs_rw_h_block': ('H-Adresse gesperrt', 'H address blocked'),
+    'bbs_rw_back_route': ('PN-Rückweg: von dieser Box kamen PN über diesen Partner',
+                          'back route: mail from this BBS came via this partner'),
     'bbs_rw_topic_block': ('Rubrik gesperrt', 'topic blocked'),
     'bbs_rw_local': ('bleibt hier (eigene Box oder lokaler Verteiler)', 'stays here (own box or a local distributor)'),
     'bbs_rw_no_route': ('keine Route: kein Partner nimmt die PN', 'no route: no partner takes the PN'),
@@ -4669,6 +4677,39 @@ _TR_BBS = {
                         'Mensagens pessoais antes dos boletins', 'Messaggi personali prima dei bollettini',
                         'Личные сообщения раньше бюллетеней', 'Особисті повідомлення раніше за бюлетені',
                         'Mensajes personales antes que boletines'),
+    'bbs_lbl_pn_back_route': ('PN-terugweg via deze partner', 'Retour PN par ce partenaire',
+                              'Zpětná cesta PN přes tohoto partnera', 'Droga powrotna PN przez tego partnera',
+                              'Retorno PN por este parceiro', 'Ritorno PN tramite questo partner',
+                              'Обратный путь PN через этого партнёра', 'Зворотний шлях PN через цього партнера',
+                              'Retorno PN por este socio'),
+    'bbs_tip_pn_back_route': (
+        'Bracht deze partner de laatste 30 dagen post van een BBS, dan gaat post naar die BBS via hem - na je '
+        'regels voor call en BBS, vóór de H-regels.',
+        'Si ce partenaire a livré du courrier d’une BBS ces 30 derniers jours, le courrier vers cette BBS passe '
+        'par lui - après tes règles d’indicatif et de BBS, avant les règles H.',
+        'Pokud tento partner za posledních 30 dní doručil poštu z nějaké BBS, jde pošta pro tuto BBS přes něj - '
+        'po tvých pravidlech pro značku a BBS, před pravidly H.',
+        'Jeśli ten partner w ostatnich 30 dniach dostarczył pocztę z jakiejś BBS, poczta do tej BBS idzie przez '
+        'niego - po twoich regułach znaku i BBS, przed regułami H.',
+        'Se este parceiro entregou correio de uma BBS nos últimos 30 dias, o correio para essa BBS vai por ele - '
+        'depois das tuas regras de indicativo e BBS, antes das regras H.',
+        'Se questo partner ha consegnato posta di una BBS negli ultimi 30 giorni, la posta per quella BBS passa '
+        'da lui - dopo le tue regole di nominativo e BBS, prima delle regole H.',
+        'Если этот партнёр за последние 30 дней доставлял почту от BBS, почта к этой BBS идёт через него - '
+        'после твоих правил позывного и BBS, до правил H.',
+        'Якщо цей партнер за останні 30 днів доставляв пошту від BBS, пошта до цієї BBS іде через нього - '
+        'після твоїх правил позивного й BBS, до правил H.',
+        'Si este socio entregó correo de una BBS en los últimos 30 días, el correo a esa BBS va por él - '
+        'después de tus reglas de indicativo y BBS, antes de las reglas H.'),
+    'bbs_rw_back_route': ('terugweg: post van deze BBS kwam via deze partner',
+                          'retour : le courrier de cette BBS est venu par ce partenaire',
+                          'zpětná cesta: pošta z této BBS přišla přes tohoto partnera',
+                          'droga powrotna: poczta z tej BBS przyszła przez tego partnera',
+                          'retorno: o correio desta BBS veio por este parceiro',
+                          'ritorno: la posta di questa BBS è arrivata tramite questo partner',
+                          'обратный путь: почта от этой BBS пришла через этого партнёра',
+                          'зворотний шлях: пошта від цієї BBS прийшла через цього партнера',
+                          'retorno: el correo de esta BBS llegó por este socio'),
     'bbs_lbl_pn_fwd_auto_path': ('Geleerde routes via deze partner gebruiken',
                                  'Utiliser les routes apprises via ce partenaire',
                                  'Používat naučené cesty přes tohoto partnera',

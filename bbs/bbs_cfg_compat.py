@@ -17,6 +17,8 @@ fills those into every kept record): they are listed here once, and only these h
 NEW_KEYS = {
     'wp_out':          dict(scope='partner', old='off', factory='off', values=('off', 'on', 'auto'), stage='T1'),
     'wp_out_interval': dict(scope='partner', old='daily', factory='daily', values=('daily', 'weekly'), stage='T1'),
+    # PRIO 154 T2 (bbs_forward.md 3.26, N-154-3): PN back route - a kept partner keeps its route choice exactly
+    'pn_back_route':   dict(scope='partner', old=False, factory=True, values=(False, True), stage='T2'),
     'reach_probe':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='P158',
                             write_new=False),
     'reach_window':    dict(scope='partner', old=None, factory=None, values='window', stage='P158', write_new=False),

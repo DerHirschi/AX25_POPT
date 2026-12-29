@@ -1290,7 +1290,8 @@ Tests: `tests/test_bbs_reply_subject_p174.py`.
 
 ### 3.26 PN back route: the partner that delivered a PN from a box (PRIO 154 T2, R79, sketch 3.3, N-154-3)
 
-Status: **spec, not built; for the Security read before the code** (KOORDINATION>BBS-197/199). Sketch
+Status: **built for R79** (`bbs/bbs_back_route.py`, `BBS.note_back_route` / `_back_route_pick`, pass 1b of
+`_pn_lookup`); Security read SECURITY>BBS-103 (free, 2 SOLL and the KANN taken in) (KOORDINATION>BBS-197/199). Sketch
 `DEV-Plan-Protokoll/berichte/SKIZZE_P153_P154_FWD_ROUTING.md` 3.3, decision N-154-3 (user 28.12.).
 
 **Why.** A PN to a box that is no partner and has no rule goes by the H rules, AutoPath or nowhere. The partner
@@ -1303,12 +1304,18 @@ held or failed mail, never from the passive forward, a local way, SMTP, NNTP or 
 
 - partner = the call of the **session** (the configured forward partner we are in session with), never a call of
   the mail: R: lines and From: can be written by anyone before the partner;
-- origin = the base call of the sender's BBS of that mail (From: / the lowest R: line, as stored); skipped when it
-  is the own box, the partner itself (that is the direct route anyway) or not a valid call;
+- origin = the base call of the sender's BBS of that mail (From:, as stored); skipped when it is the own box, the
+  partner itself (that is the direct route anyway) or not a valid call;
+- plausibility (SECURITY>BBS-103 F2 and KANN): the BBS of the **lowest** R: line must be the origin and the **top**
+  R: line must be the partner's own stamp; without R: lines or when they differ nothing is learned (the mail is
+  stored as always);
 - learned only when the partner is configured, its `pn_back_route` is on (see below) and the partner is not paused
   or blocked; a partner removed from the config loses its entries at the next load.
 
-The store keeps per origin up to 3 partners with `last` (UTC epoch of the last such PN) and `n` (count). One file
+The store keeps per origin up to 3 partners with `last` (UTC epoch of the last such PN) and `n` (count); one
+partner is in at most 1000 origins (SOLL 2: when it is full, its own oldest entry goes, never one of another
+partner). When the winning partner of an origin changes, one INFO line `BBS back route: PN to <origin> now over
+<new> (before <old>)` is logged (SOLL 1, no sysop PN). One file
 `data/bbs/back_route.json`, 0600, written atomically, at most once a minute and at the stop (SD cards: no write per
 mail), a broken file goes to `.bad` and the store starts empty. At most 2000 origins; when full, the origin with the
 oldest `last` goes. The store is state of this station: never exported, imported, sent or written remotely.
