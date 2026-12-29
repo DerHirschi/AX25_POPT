@@ -4,7 +4,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
 from types import SimpleNamespace
-from cfg.bundled import bundled
 from cfg.logger_config import logger, setup_logging, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
@@ -26,7 +25,7 @@ MON_REDRAW_DELAY_MS = 150       # PRIO 111: switches changed together draw the m
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
-from gui.popt_logo import logo_image, ICON_SIZE
+from gui.popt_logo import set_window_icon
 from gui.guiNewConnWin import trim_conn_history
 from gui.new_conn_model import clean_favs
 from gui.guiMain.guiMain_ViewMode import ViewMode
@@ -142,18 +141,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg = POPT_CFG.load_guiPARM_main()
         self.main_win.geometry(f"{guiCfg.get('gui_parm_main_width', 1400)}x{guiCfg.get('gui_parm_main_height', 850)}")
         # self.main_win.attributes('-topmost', 0)
-        try:
-            self.main_win.iconbitmap(bundled('favicon.ico'))
-        except Exception as ex:
-            # .ico is not supported on every platform (Linux): expected, popt.png follows
-            logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
-            try:
-                icon = logo_image(self.main_win, ICON_SIZE)     # PRIO 33: small cached logo (not 1024 px)
-                if icon is None:
-                    raise OSError('no logo file')
-                self.main_win.iconphoto(False, icon)
-            except Exception as ex:
-                logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
+        # B30 (gap audit, PRIO 136 c): the logo as the DEFAULT icon of this root - every later Toplevel, dialog and
+        # message box gets it too (before: iconphoto(False), and ~38 of 81 windows showed none)
+        set_window_icon(self.main_win, default=True)
         self.main_win.protocol("WM_DELETE_WINDOW", self.quit_popt)    # R68: asks first (quit_ask)
         ######################################
         ######################################

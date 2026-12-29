@@ -32,11 +32,11 @@ from fnc.str_fnc import get_strTab
 CLOSE_METHODS = ('destroy_win', '_destroy_win', 'close', '_close')
 
 
-def set_popt_icon(win):
+def set_popt_icon(win, default: bool = False):
     """ favicon.ico (Windows), fallback the cached logo (Linux/macOS). Never raises. PRIO 136: one helper for every
-    window icon - gui/popt_logo.set_window_icon """
+    window icon - gui/popt_logo.set_window_icon; default=True for a root (B30: its later windows get it too) """
     from gui.popt_logo import set_window_icon
-    set_window_icon(win)
+    set_window_icon(win, default=default)
 
 
 # tk (not ttk) widget classes that only fill space: they must carry the theme background, else they show as

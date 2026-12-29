@@ -144,7 +144,7 @@ class WizardWindow:
     def _set_icon(self):
         try:
             from gui.guiToplevelBase import set_popt_icon
-            set_popt_icon(self.win)
+            set_popt_icon(self.win, default=self._own_root)     # B30: an own root gives it to its dialogs
         except Exception as ex:
             logger.debug(f'Wizard: no window icon ({ex})')
 
