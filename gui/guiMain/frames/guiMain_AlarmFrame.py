@@ -12,7 +12,7 @@ from gui.guiMain.service_states import RGUI_POLL_S, rgui_change_msg, rgui_of, rg
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
     web_active, web_problems
 from gui.guiMain.incoming_mode import icon_unknown, tip_key
-from gui.guiMain.ui_access import core_call, core_query, snapshot
+from gui.guiMain.ui_access import core_call, core_query, core_query_async, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -267,6 +267,9 @@ def dx_status_of(state):
     st = {'ports': list(state.get('ports') or ()), 'by': state.get('by', ''), 'since': state.get('since') or 0,
           'until': state.get('end') or 0, 'tail_until': 0}
     return SimpleNamespace(status=lambda: dict(st))
+
+
+ROUTER_RETRY_S = 10.0       # routing.health refused or not answered: asked again after this
 
 
 class AlarmIconFrame(tk.Frame):
@@ -628,17 +631,41 @@ class AlarmIconFrame(tk.Frame):
 
     def _router_read(self) -> dict:
         """ router_health() from the snapshot routing.health_state (S3.4b: read only when it changed, no job each
-        second); before its first build or from an older core the query routing.health; no answer: as shown """
+        second); before its first build or from an older core the query routing.health - GUI-269 (3): without
+        waiting (the remote GUI stood a round trip every second), its answer is shown in a later round; one on its
+        way at most, a failed one asked again after ROUTER_RETRY_S. Without a collector (stand-ins): at once as
+        before. No answer: as shown """
         owner = getattr(self, '_main_gui', None)
         try:
             answer = snapshot(owner, 'routing.health_state')
             if answer is None:
-                answer = core_query(owner, 'routing.health')
+                answer = AlarmIconFrame._router_ask(self, owner)
         except Exception:       # the icon must never break the tasker
             answer = None
         if answer is None:
             return dict(zip(('level', 'links_up', 'links_total', 'problem'), self._router_health or ('off',)))
         return router_health_of(answer)
+
+    def _router_ask(self, owner):
+        """ the last answer of routing.health (asked without waiting); None while none came """
+        now = time.monotonic()
+        if getattr(self, '_router_ticket', 0) or now < getattr(self, '_router_next', 0.0):
+            return getattr(self, '_router_reply', None)
+
+        def came(ok, _error, value):
+            self._router_ticket = 0
+            if ok and value is not None:
+                self._router_reply = value
+            else:
+                self._router_next = time.monotonic() + ROUTER_RETRY_S
+        self._router_ticket = -1
+        ticket = core_query_async(owner, 'routing.health', came)
+        if self._router_ticket == -1:
+            self._router_ticket = ticket
+        if not ticket:
+            self._router_ticket = 0
+            return core_query(owner, 'routing.health')
+        return getattr(self, '_router_reply', None)
 
     def show_remote_lock(self, state: dict):
         """ lock icon while remote control is locked (or its file is broken: fail closed); the tooltip says since
