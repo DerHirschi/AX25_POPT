@@ -219,6 +219,50 @@ class Box(unittest.TestCase):
                       "log_args='none'", src)
 
 
+class QsoMask(Box):
+    """ SECURITY-753 (CORE>USERDB-18): before each of the three password questions the next RX line is armed -
+        '***' in the QSO; the box still reads the real bytes. A cancel disarms. """
+
+    def setUp(self):
+        super().setUp()
+        c = self.c
+        c._connection.own_port.port_kind = 'TELNET'
+        c._connection.telnet_tls = True
+        c._tn_proven = True
+
+    def test_each_question_arms(self):
+        from core import qso_secret
+        c = self.c
+        c._cmd_box_telpw()
+        for line in (OLD, NEW):
+            self.assertTrue(qso_secret.armed(c._connection), line)
+            self.assertEqual(qso_secret.mask(c._connection, line.encode() + b'\r'), b'***\r')
+            c._telpw_answer(line.encode() + b'\r')
+        self.assertTrue(qso_secret.armed(c._connection))                        # the repetition
+        self.assertEqual(qso_secret.mask(c._connection, NEW.encode() + b'\r'), b'***\r')
+        self.assertIn('changed', c._telpw_answer(NEW.encode() + b'\r'))         # the real bytes reached the box
+
+    def test_cancel_disarms_and_users_leg(self):
+        from types import SimpleNamespace
+        from core import qso_secret
+        c = self.c
+        leg = SimpleNamespace()
+        with mock.patch.object(c, '_origin_conn', return_value=leg), \
+                mock.patch.object(c, '_telpw_way_ok', return_value=True):
+            c._cmd_box_telpw()
+            self.assertTrue(qso_secret.armed(leg))
+            c._telpw_answer(b'\r')                                             # empty = cancel
+        self.assertFalse(qso_secret.armed(c._connection))
+        self.assertFalse(qso_secret.armed(leg))
+
+    def test_refused_way_arms_nothing(self):
+        from core import qso_secret
+        c = self.c
+        c._connection.telnet_tls = False
+        c._cmd_box_telpw()
+        self.assertFalse(qso_secret.armed(c._connection))
+
+
 class Notify(unittest.TestCase):
     def test_pn_texts_mask_ip(self):
         from bbs import bbs_web_notify as wn

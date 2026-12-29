@@ -1832,6 +1832,19 @@ class BoxCLI(DefaultCLI):
         for conn in conns:
             qso_secret.arm(conn, self.MAILPW_WAIT_S, lines=lines)
 
+    def _disarm_secret_line(self):
+        """ SECURITY-753: a dialog cancelled - no password line is expected any more """
+        from core import qso_secret
+        conns = [self._connection]
+        try:
+            origin = self._origin_conn()
+        except Exception:     # noqa: BLE001  no origin known: the box connection only
+            origin = None
+        if origin is not None and origin is not self._connection:
+            conns.append(origin)
+        for conn in conns:
+            qso_secret.disarm(conn)
+
     def _mailpw_answer(self, raw) -> str:
         call, first, deadline = self._mailpw_pending
         text = bytes(raw or b'').decode('utf-8', 'ignore').replace('\r', '').replace('\n', '')
@@ -1870,6 +1883,7 @@ class BoxCLI(DefaultCLI):
             return self._getTabStr_CLI('box_telpw_wrong')
         call = bbs_user_login.base_call(self._to_call)          # the call of the session, never a typed one
         self._telpw_pending = [call, None, None, time.time() + self.TELPW_WAIT_S]
+        self._arm_secret_line()                                 # SECURITY-753: the answer is '***' in the QSO
         return self._getTabStr_CLI('box_telpw_old').format(call=call)
 
     def _telpw_answer(self, raw) -> str:
@@ -1877,13 +1891,16 @@ class BoxCLI(DefaultCLI):
         text = bytes(raw or b'').decode('utf-8', 'ignore').replace('\r', '').replace('\n', '')
         if time.time() > deadline or not text:
             self._telpw_pending = None
+            self._disarm_secret_line()
             return self._getTabStr_CLI('bbs_hold_cancel')
         self._telpw_pending[3] = time.time() + self.TELPW_WAIT_S
         if old is None:
             self._telpw_pending[1] = text
+            self._arm_secret_line()
             return self._getTabStr_CLI('box_telpw_new')
         if new is None:
             self._telpw_pending[2] = text
+            self._arm_secret_line()
             return self._getTabStr_CLI('box_mailpw_again')
         self._telpw_pending = None
         if text != new:
