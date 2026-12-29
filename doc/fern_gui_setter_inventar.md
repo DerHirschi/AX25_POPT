@@ -20,6 +20,7 @@ Für alle gilt: Jeder Fern-Command bekommt eine Audit-Zeile mit Name und geschw�
 | STEP_UP_IF (SECURITY>CORE-173) | Mail-Zugang/-Passwort, Priv-Passwort, Converse (admin_needs_sys, Bann aufheben, Grenzen lockerer, Rolle dazu), FT rx_allow_calls, UDB GET | Prüfung des Commands | Prädikat über die geprüften Argumente; wirft es: 'always' | ja | nur beim Öffnen |
 | STEP_UP (CORE-173) | mcast.add_member/fetch, security.own_call_known, converse.console, ft.private_release, rights.level_clear/rename, udbsync.apply/partner_set | Prüfung des Commands | jeder Aufruf | ja (console: Zeile '***') | ja |
 | REMOTE_SYSTEM (CORE-173) | tncterm.attach, tncterm.send (Roh-TNC) | Token, Sitzung | nur mit gui.remote_system | ja, ohne Bytes | ja |
+| wizard.apply (CORE-173 (4)) | die Bereiche des Assistenten (aprs, beacon, bbs, fwd, converse, port, netrom, node, tnn) | die eigenen Prüfungen des Assistenten | Trockenlauf auf einer Konfig-Kopie (ohne laufende Teile, Sicherung, Textdateien), dann die Bereichsregeln von cfg.set; access: Step-up jedes Mal; unbekannt oder Fehler im Trockenlauf: abgelehnt | ja | beim Öffnen |
 
 ## Schreibt keinen Einstellungsbereich (`NOT_A_SETTER`, 89)
 
@@ -139,11 +140,10 @@ Die eigene Prüfung steht im Grund. Ferne Prüfung: die des Commands; Audit: ja;
 | `security.own_call_known_remove` | an exemption of the own call guard removed (stricter) |
 | `stat.texts_save` | station text files (names whitelisted, sizes limited) |
 
-## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 2)
+## Bekannte Lücken (Sperrklinke, vor dem Kandidaten leer) (`KNOWN_GAPS`, 1)
 
-Kann weiter öffnen ohne Step-up. Die 21 übrigen von 23 sind seit SECURITY>CORE-173 geregelt (Tabelle oben).
+Kann weiter öffnen ohne Step-up. Die 22 übrigen von 23 sind seit SECURITY>CORE-173 geregelt (Tabelle oben). routing.axip_unlock wartet auf die Nutzerentscheidung.
 
 | Command | Grund |
 |---|---|
 | `routing.axip_unlock` | an AXIP address lock released by hand (Security 29.12.: STEP_UP switch) |
-| `wizard.apply` | a whole wizard area (ports, partners, passwords, access): should go through FACADE_ITEMS |

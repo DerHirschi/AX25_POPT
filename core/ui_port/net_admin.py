@@ -190,6 +190,7 @@ STEP_UP_IF = {
     'ft.answer_remember': lambda a: a['choice'] != 'never',        # 'always': onto rx_allow_calls
     'ft.remember_call': lambda a: a['allow'] is not False,         # onto rx_allow_calls
     'udbsync.get_enabled_set': lambda a: a['on'] is True,          # the UDB GET served
+    'wizard.apply': lambda a: a['wizard'] in WIZARD_STEP_UP,       # access: passwords and telnet access
 }
 
 # F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
@@ -461,6 +462,53 @@ FACADE_ITEMS = {
 FACADE_ITEMS.update({name: _routing_setter_items(name) for name in ROUTING_SETTERS})
 
 
+# wizard.apply (SECURITY>CORE-173 (4), MUSS): a wizard run from the net goes through the area rules of cfg.set.
+# The wizard's own apply runs on a copy of the config (cfg_mirror.CfgTransaction: the writers unchanged, their
+# saves no-ops) without its live parts (no BBS, port manager, routing engine, converse, APRS station: every
+# wizard then takes the offline path that only writes the config) and without backup and text files; the areas
+# it changed are the items. access writes the User-DB itself (passwords, telnet access): no dry run, a step-up
+# each time (STEP_UP_IF). Any other wizard: refused (fail-closed).
+WIZARD_DRY = frozenset(('aprs', 'beacon', 'bbs', 'fwd', 'converse', 'port', 'netrom', 'node', 'tnn'))
+WIZARD_STEP_UP = frozenset(('access',))
+
+
+def _wizard_dry_run(wizard, state) -> dict:
+    """ {area: new value (wire form)} the wizard would write - nothing is stored """
+    import importlib
+    from cfg.cfg_mirror import CfgTransaction, to_wire
+    from cfg.popt_config import POPT_CFG
+    tx = CfgTransaction(SimpleNamespace(cfg=POPT_CFG, remote=False))
+    work = tx._work
+    ctx = {'cfg': work, 'backup': None, 'lang': 0, 'check_files': False,
+           'write_text': lambda *_a, **_k: True}
+    state = copy.deepcopy(state)
+    if wizard == 'tnn':
+        mod = importlib.import_module('core.wizard.tnn_wizard')
+        mod.build(work.get_routing_cfg(), work.get_port_CFGs(), work.get_stat_CFGs(),
+                  work.get_converse_cfg()).apply(state, ctx)
+    else:
+        if wizard == 'netrom':
+            from core.wizard import netrom_wizard
+            ctx['node'] = netrom_wizard.build(work.get_routing_cfg(), work.get_port_CFGs(),
+                                              work.get_stat_CFGs()).node
+        importlib.import_module(f'core.wizard.{wizard}_wizard').apply(state, ctx=ctx)
+    return {area: to_wire(value) for area, value in tx.changed().items()}
+
+
+def _wizard_items(args):
+    wizard, state = args['wizard'], args['state']
+    if not isinstance(state, dict):
+        raise TypeError('state: a dict')
+    if wizard in WIZARD_STEP_UP:
+        return []
+    if wizard not in WIZARD_DRY:
+        raise TypeError(f'wizard {wizard!r}: no area rule from the net')
+    return [(area, _stored(area), value) for area, value in sorted(_wizard_dry_run(wizard, state).items())]
+
+
+FACADE_ITEMS['wizard.apply'] = _wizard_items
+
+
 # ------------------------------------------------ setter inventory (SECURITY>CORE-172 MUSS 2, KOORDINATION>CORE-225)
 # Every command with role admin and local_only - open to a network admin (N172) - that no rule above names
 # (CORE_ONLY, REMOTE_SYSTEM, STEP_UP, STEP_UP_IF, STEP_UP_ALWAYS, ARG_RULES with FACADE_ITEMS / CFG_WRITERS; not
@@ -578,7 +626,6 @@ SELF_CHECKED = {    # writes a setting, but nothing it can set opens the station
 }
 KNOWN_GAPS = {      # a setter that can open wider without a step-up - empty before the candidate (ratchet)
     'routing.axip_unlock': 'an AXIP address lock released by hand (Security 29.12.: STEP_UP switch)',
-    'wizard.apply': 'a whole wizard area (ports, partners, passwords, access): should go through FACADE_ITEMS',
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'}),
