@@ -209,6 +209,23 @@ build routes + links (+ udb delta)  -> PN NETX@MD2BBS.#AB.DEU.EU   ... forward .
 - A run that is not due is never sent, except the change update of 3.2.1; "send now" in the BBS window sends one run (not more than one per kind and partner a day).
 - Spread: the start time of each partner gets a random 0–30 minutes, so not all boxes forward at the same minute.
 - Monitoring (BBS window): per partner last sent, last received, size, parts, state of the last read (`ok`, `damaged`, `foreign`, `signature`, `stale`, `replay`, `rate`).
+- **Sender built (R82, KOORDINATION>BBS-255):** `bbs/bbs_netx_send.py`, BBS cron step `netx_send` (every 5 min).
+  - Partners: configured, `netx` and the kind on (K1 keys, 3.2.1 reader), last SID PoPT of at least
+    `NETX_MIN_VER` = 2.127.99 (`BBS.NETX_MIN_VER`, the first version with the reader). Kinds `routes` and
+    `links`; `udb` is not sent yet (`netx_udb` stays without effect, WP out unchanged).
+  - Slot: Monday (weekly) or the first Monday of the month (monthly) 03:30 local time plus 0–30 min per partner
+    (random once, kept). A kind switched on waits for its next slot; `BBS.netx_send_now(call)` sends whole runs
+    at once, at most one a UTC day per kind.
+  - Rows: `routes_rows` from `fwdPaths`; `links_rows` from the forward partners (F, age from the last forward
+    session), the NET/ROM neighbours (N, state from the link, medium `I` for an AXIP/Telnet port only with
+    `netx_tell_ip_links`) and the digis of the own forward paths (D), each filtered by rule I. A time the source
+    does not have gives `age_d` 0; `ok_pct` stays empty.
+  - Each run takes a new own seq before the mail is built. Parts of at most 6 KiB / 200 lines, at most 8, then
+    `trunc=1` in every part. `mask_ips` over every part: a hit drops the run (WARNING).
+  - Mail: PN `NETX@<own H address>` to `NETX@<partner H address>`, subject `NETX <kind> <seq36>`, BID of 2.1,
+    into the queue of that partner only. A part not queued leaves the run due.
+  - State per partner in `netx_send.json` (0600, atomic; a broken file: fresh state, the next runs are whole).
+  - Box keys (K1): `netx_change_update` (on), `netx_change_quiet_min` (10–240, 30), `netx_tell_ip_links` (off).
 
 #### 3.2.1 Change update [Nutzer 29.12.] (KOORDINATION>BBS-245)
 

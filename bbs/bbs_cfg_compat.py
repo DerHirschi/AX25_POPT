@@ -40,6 +40,10 @@ NEW_KEYS = {
     'netx_udb':        dict(scope='partner', old=False, factory=False, values=(False, True), stage='R82'),
     'netx_interval':   dict(scope='partner', old='weekly', factory='weekly', values=('weekly', 'monthly'),
                             stage='R82'),
+    # 3.2.1: the change update new and kept on (user decision); quiet time 10-240 min; IP links never by default
+    'netx_change_update': dict(scope='box', old=True, factory=True, values=(False, True), stage='R82'),
+    'netx_change_quiet_min': dict(scope='box', old=30, factory=30, values=tuple(range(10, 241)), stage='R82'),
+    'netx_tell_ip_links': dict(scope='box', old=False, factory=False, values=(False, True), stage='R82'),
 }
 NETX_KINDS = ('routes', 'links', 'udb')
 

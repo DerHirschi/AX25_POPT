@@ -621,7 +621,8 @@ class BBS:
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
-                ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
+                ('wp_out', self._wp_out_task), ('netx_send', self._netx_send_task),
+                ('fwd_reach', self._fwd_reach_task),
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
@@ -954,6 +955,118 @@ class BBS:
         except Exception as ex:     # noqa: BLE001 - a broken key store: expected, so 'signature'
             log_throttled(BBS_LOG, logging.WARNING, ('netx_key',), f"BBS NETX: no key store ({type(ex).__name__})")
             return None, True
+
+    # NETX sender (bbs_netx.md 2.1, 3.2, 3.2.1; R82): routes / links to PoPT partners with netx on
+    NETX_SEND_EVERY_S = 300
+    NETX_MIN_VER = (2, 127, 99)     # the first version with the NETX reader (older PoPT keeps the mail unread)
+
+    def get_netx_sender(self):
+        sender = self.__dict__.get('_netx_sender')
+        if sender is None:
+            from bbs.bbs_netx_send import SendState, Sender
+            from cfg.constant import CFG_bbs_data_path, VER
+            own = {'call': self._own_box_call().upper().split('-')[0], 'bbs': str(self._own_bbs_address).upper(),
+                   'sw': f'PoPT/{VER}'}
+            state = SendState(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
+            sender = self._netx_sender = Sender(state, self.get_netx_seq(), own)
+        return sender
+
+    def _netx_partners(self) -> list:
+        """ [(call, pcfg)] of the configured partners with netx on that are PoPT boxes of NETX_MIN_VER (2.1) """
+        from bbs.bbs_cfg_compat import netx_on
+        sid, out = self.get_partner_sid(), []
+        for call, pcfg in dict(self._fwd_cfg or {}).items():
+            if not any(netx_on(pcfg, k) for k in ('routes', 'links')):
+                continue
+            if sid.is_popt(call) and sid.popt_version(call) >= self.NETX_MIN_VER:
+                out.append((call, pcfg))
+        return out
+
+    def _netx_rows_of(self, kind: str):
+        """ (rows, trunc) of the own data; an error gives no rows and no run of that kind """
+        from bbs import bbs_netx_change as nc
+        if kind == 'routes':
+            cols = ('path', 'destBBS', 'fromBBS', 'hops', 'destR1', 'destR2', 'destR3', 'destR4', 'destR5',
+                    'destR6', 'lastUpdate')
+            paths = [dict(zip(cols, row)) for row in (self._db.bbs_get_fwdPaths() or ()) if len(row) >= len(cols)]
+            return nc.routes_rows(paths, list(self._fwd_cfg or {}), own_call=self._own_box_call())
+        from UserDB.sync import infra
+        sources = infra.collect_sources(self._port_handler)
+        return nc.links_rows(self._netx_link_candidates(sources), lambda c: infra.infra_kind(c, sources) is not None,
+                             tell_ip=self._netx_box_key('netx_tell_ip_links'))
+
+    def _netx_link_candidates(self, sources) -> list:
+        """ F: forward partners (age from the last forward session), N: NET/ROM neighbours (state of the link,
+            medium of the port), D: digis of the own forward paths; a time the source does not have: age 0 """
+        now, out = time.time(), []
+        sid = self.get_partner_sid()
+        for call in sources.partners:
+            ts = sid.get(call).get('ts')
+            out.append({'call': call, 'ltype': 'F', 'medium': '', 'state': '', 'ok_pct': None,
+                        'age_d': int(max(0, now - ts) // 86400) if isinstance(ts, float) else 0})
+        engine = getattr(self._port_handler, 'get_routing_engine', lambda: None)()
+        ports = dict(self._port_handler.get_all_ports() or {})
+        for peer in list(getattr(getattr(engine, 'db', None), 'peers', ()) or ()):
+            kind = str(getattr(ports.get(getattr(peer, 'port_id', None)), 'port_kind', '') or '').upper()
+            state = {'up': '1', 'down': '0'}.get(getattr(peer, 'link_state', ''), '')
+            heard = getattr(peer, 'heard_t', 0) or 0
+            out.append({'call': getattr(peer, 'call', ''), 'ltype': 'N', 'state': state, 'ok_pct': None,
+                        'medium': 'I' if kind in ('AXIP', 'TELNET') else 'R',
+                        'age_d': int(max(0, now - heard) // 86400) if heard else 0})
+        for call in sources.own_path_digis:
+            out.append({'call': call, 'ltype': 'D', 'medium': '', 'state': '', 'ok_pct': None, 'age_d': 0})
+        return out
+
+    def _netx_box_key(self, key: str):
+        from bbs.bbs_cfg_compat import new_key
+        return new_key(self._pms_cfg or {}, key)
+
+    def _netx_send_pn(self, call: str, kind: str, seq: int, part: int, n: int, text: str) -> bool:
+        """ one NETX part as a PN NETX@own -> NETX@partner, subject 'NETX <kind> <seq36>', BID of 2.1 """
+        from bbs import bbs_netx
+        pcfg = (self._fwd_cfg or {}).get(call) or {}
+        partner_at = submit.full_address(call, self._own_box_call(), partner_regio=str(pcfg.get('regio', '') or ''))
+        if not partner_at:
+            log_throttled(BBS_LOG, logging.WARNING, f'netx_addr_{call}',
+                          self._logTag + f'NETX to {call}: no H address of the partner (regio), not sent')
+            return False
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type='P', sender='NETX', sender_bbs=str(self._own_bbs_address),
+                            receiver='NETX', recipient_bbs=partner_at, flag='S+',
+                            subject=f'NETX {kind} {bbs_netx.seq36(seq)}',
+                            bid_mid=bbs_netx.bid(seq, part, self._own_box_call()),
+                            msg=(text.replace('\n', '\r') + '\r').encode('ascii', 'replace')))
+        mid = self.new_msg(out_msg)
+        if not mid or not self.add_local_msg_to_fwd_by_id(mid, fwd_bbs_call=call):
+            BBS_LOG.error(self._logTag + f'NETX {kind} to {call}: part {part}/{n} not queued (MID {mid})')
+            return False
+        BBS_LOG.info(self._logTag + f'NETX {kind} to {call}: part {part}/{n} queued (MID {mid})')
+        return True
+
+    def _netx_key_of(self, call: str):
+        key, _expected = self._netx_key(call)
+        return key
+
+    def _netx_send_task(self, now=None):
+        """ every 5 min: interval runs and change updates (bbs_netx_send.Sender.step) """
+        now = time.time() if now is None else now
+        if now < self.__dict__.get('_netx_send_next', 0):
+            return 0
+        self._netx_send_next = now + self.NETX_SEND_EVERY_S
+        partners = self._netx_partners()
+        if not partners:
+            return 0
+        return self.get_netx_sender().step(partners, self._netx_rows_of, self._netx_key_of, self._netx_send_pn,
+                                           change_on=bool(self._netx_box_key('netx_change_update')),
+                                           quiet_min=self._netx_box_key('netx_change_quiet_min'), now=now)
+
+    def netx_send_now(self, call: str) -> int:
+        """ the sysop's 'send now' for one partner (3.2): whole runs, at most one a UTC day per kind """
+        call = str(call or '').upper()
+        pcfg = dict(self._netx_partners()).get(call)
+        if pcfg is None:
+            return 0
+        return self.get_netx_sender().send_now(call, pcfg, self._netx_rows_of, self._netx_key_of, self._netx_send_pn)
 
     def _read_netx_pn(self, record: dict):
         """ the NETX reader of the service intake: the result is counted in the reader (netx_state) """
