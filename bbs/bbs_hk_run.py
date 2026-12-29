@@ -13,6 +13,7 @@ from datetime import datetime
 
 from bbs import bbs_hk_archive, bbs_housekeeping as hk
 
+ARCHIVE_READ = 50                   # bbs_hk_archive_rows reads at most 50 MSGIDs a call (DB>BBS-32)
 STAGES = ('seen', 'expired', 'final', 'archived', 'purged', 'kept_no_archive')
 
 
@@ -92,8 +93,11 @@ def _portion(db, cfg, now, rows, is_local, archive_dir, real, report):
     if not final:
         return
     if cfg['hk_archive']:
-        path = bbs_hk_archive.append_night(archive_dir, db.bbs_hk_archive_rows(final), now,
-                                           cfg['hk_archive_keep']) if archive_dir else None
+        rows = []
+        for n in range(0, len(final), ARCHIVE_READ):       # DB>BBS-32: at most 50 a call
+            rows += db.bbs_hk_archive_rows(final[n:n + ARCHIVE_READ]) or []
+        path = bbs_hk_archive.append_night(archive_dir, rows, now, cfg['hk_archive_keep']) \
+            if archive_dir and len(rows) == len(final) else None
         if path is None:
             report['kept_no_archive'] += len(final)
             return

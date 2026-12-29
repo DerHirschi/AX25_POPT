@@ -24,7 +24,7 @@ def ts(days):
 def row(msgid, days, **kw):
     r = dict(msgid=msgid, bid=f'B{msgid}MD1BBS', typ='P', flag='F', new=0, rx_time=ts(days), time=ts(days),
              to_call='MD3XYZ', from_call='MD1ABC', to_bbs='MD2BBS.#TST.DEU.EU', from_bbs='MD1BBS.#TST.DEU.EU',
-             subject='s', header=b'', open_q=False, marked=False, q_rows=0, hk_ts=None, trash_ts=None)
+             subject='s', header='', open_q=False, marked=False, q_rows=0, hk_ts=None, trash_ts=None)
     r.update(kw)
     return r
 
@@ -52,6 +52,8 @@ class FakeDB:
         return list(msgids)
 
     def bbs_hk_archive_rows(self, msgids):
+        if len(msgids) > 50:
+            raise ValueError('at most 50')                  # as DB>BBS-32
         self.calls.append(('archive_rows', list(msgids)))
         return [dict(self.rows[k], msg=b'text') for k in msgids]
 
@@ -62,6 +64,25 @@ class FakeDB:
 
 def local(r):
     return r['to_bbs'].startswith('MD2BBS')
+
+
+class TestArchiveChunks(unittest.TestCase):
+
+    def test_120_finals_read_in_chunks_of_50(self):
+        base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, base, True)
+        db = FakeDB([row(n, 1, flag='X', hk_ts=ts(20)) for n in range(1, 121)])
+        rep = hkrun.run(db, {'hk_dry_run': False}, NOW, local, os.path.join(base, 'a'))
+        self.assertEqual([len(c[1]) for c in db.calls if c[0] == 'archive_rows'], [50, 50, 20])
+        self.assertEqual((rep['archived'], rep['purged']), (120, 120))
+
+    def test_missing_rows_no_purge(self):
+        base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, base, True)
+        db = FakeDB([row(n, 1, flag='X', hk_ts=ts(20)) for n in range(1, 4)])
+        db.bbs_hk_archive_rows = lambda ids: []
+        rep = hkrun.run(db, {'hk_dry_run': False}, NOW, local, os.path.join(base, 'a'))
+        self.assertEqual((rep['kept_no_archive'], rep['purged']), (3, 0))
 
 
 class TestRun(unittest.TestCase):
