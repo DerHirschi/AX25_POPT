@@ -420,9 +420,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
     # BBS - PMS
     def bbs_check_mid_exists(self, bid_mid: str):
 
-        if search_sql_injections(bid_mid):
-            logger.warning(f"BBS BID_MID SQL Injection Warning. !!")
-            return False
+        # parameterised query: a pattern hit is logged only (A8 / N2/7)
+        search_sql_injections(bid_mid)
         # query = f"SELECT EXISTS(SELECT pms_pn_msg.BID FROM pms_pn_msg WHERE BID = 'MD2SAW');"
         query = "SELECT EXISTS(SELECT pms_in_msg.BID FROM pms_in_msg WHERE BID = %s);"
         ret = self._send_query_bin(query, (bid_mid,))
@@ -460,15 +459,13 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 not msg_size or \
                 typ not in ['B', 'P']:
             return False
-        for el in [from_call, from_bbs, to_call, to_bbs, subject]:
-            if search_sql_injections(el):
-                return False
-        if search_sql_injections(msg.decode('UTF-8', 'ignore')):
-            logger.warning(f"SQL-Injection erkannt in Nachricht {bid} von {from_call}@{from_bbs}")
-            return False
-        if search_sql_injections(subject):
-            logger.warning(f"SQL-Injection erkannt in Betreff {bid} von {from_call}@{from_bbs}")
-            return False
+        # KOORDINATION>BBS-244 (audit A8, N2/7): the INSERT is parameterised, so a pattern hit
+        # never drops the mail; the log names the fields only, never their text.
+        hits = [name for name, val in (('from_call', from_call), ('from_bbs', from_bbs), ('to_call', to_call),
+                                       ('to_bbs', to_bbs), ('subject', subject), ('msg', msg))
+                if search_sql_injections(val)]
+        if hits:
+            logger.warning(f"SQL injection pattern in mail {str(bid)[:16]!r} ({', '.join(hits)}), stored anyway")
         """
         table = {
             'P': 'pms_in_msg',
