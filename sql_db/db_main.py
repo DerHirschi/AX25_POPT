@@ -1337,7 +1337,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "size, "
                  "flag "
                  "FROM pms_in_msg "
-                 "WHERE flag='DL' ORDER BY MSGID;")
+                 "WHERE flag IN ('DL', 'X') ORDER BY MSGID;")      # A7: expired mails (X) too
 
         res = self._send_query(query)
         return res

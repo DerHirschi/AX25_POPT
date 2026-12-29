@@ -260,6 +260,16 @@ class TestHoldtimeVia(unittest.TestCase):
             db.bbs_hold_apply(['MD1H0009'], 'release', via='HOLDTIMEX')
 
 
+class TestTrashShowsExpired(unittest.TestCase):
+    """ BBS>DB-36: the trash of the BBS window lists 'DL' and 'X' (flag last column), no other flag. """
+
+    def test_trash_lists_dl_and_x_only(self):
+        db = make_memory_db(with_data=False)
+        ids = {f: add_mail(db, f'MD1W000{i}', flag=f) for i, f in enumerate(('DL', 'X', 'IN', 'H', 'E', 'S+'))}
+        rows = db.bbs_get_trash_inTab_for_BBS_gui()
+        self.assertEqual(sorted((r[0], r[-1]) for r in rows), sorted([(ids['DL'], 'DL'), (ids['X'], 'X')]))
+
+
 class TestHkMysqlQuery(unittest.TestCase):
 
     def test_placeholders_only(self):
