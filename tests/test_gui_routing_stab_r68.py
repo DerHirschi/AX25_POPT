@@ -54,9 +54,12 @@ class TestModel(unittest.TestCase):
         self.assertEqual(sm.suspects(self.stab), frozenset({'MD1AAA', 'MD3CCC'}))
         self.assertEqual(sm.suspects({}), frozenset())
 
-    def test_can_edit_local_admin_only(self):
-        self.assertTrue(sm.can_edit(NS(origin='local', role='admin')))
-        for client in (NS(origin='net', role='admin'), NS(origin='local', role='operator'), None, MagicMock()):
+    def test_can_edit_admin_local_and_remote(self):
+        """ 9.4 (R80, SECURITY>PRP-102): an admin from anywhere; operator / viewer read only """
+        for origin in ('local', 'net', 'prp'):
+            self.assertTrue(sm.can_edit(NS(origin=origin, role='admin')), origin)
+        for client in (NS(origin='net', role='operator'), NS(origin='local', role='operator'),
+                       NS(origin='net', role='viewer'), None, MagicMock()):
             self.assertFalse(sm.can_edit(client))
 
     def test_trusted(self):
@@ -151,7 +154,7 @@ class TestTabs(unittest.TestCase):
             return self.build(tab_config.ConfigTab)
 
     def test_config_read_only_keeps_the_stored_values(self):
-        tab = self.config(NS(origin='net', role='admin'))
+        tab = self.config(NS(origin='net', role='operator'))
         self.assertIn('disabled', tab._stab_mode.state())
         stored = dict(tab._cfg.get('stability') or {})
         tab._stab_trusted.set('MD7XXX')
