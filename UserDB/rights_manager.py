@@ -1857,7 +1857,8 @@ def telnet_reset_allowed(call_str: str, user_db=None, own_calls=None) -> str:
     if _privileged_entry(entry):
         return TELPW_NOT_PRIVILEGED
     try:
-        if base in _own_station_bases(own_calls):          # SOLL B: an own call of this station, with any SSID
+        own = _own_station_bases(own_calls)
+        if not own or base in own:          # SOLL B: an own call (any SSID); none known counts as unknown (KANN 53)
             return TELPW_NOT_PRIVILEGED
     except Exception:       # noqa: BLE001 - own calls unknown: fail closed
         return TELPW_NOT_PRIVILEGED

@@ -141,6 +141,7 @@ class Core(unittest.TestCase):
             raise RuntimeError('no own calls')
         with mock.patch('UserDB.sync.hub._own_calls', broken):
             self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db), rm.TELPW_NOT_PRIVILEGED)
+        self.assertEqual(rm.telnet_reset_allowed(USER, user_db=self.db, own_calls=()), rm.TELPW_NOT_PRIVILEGED)
 
     def test_empty_access_is_off(self):
         """ question in SECURITY>USERDB-52: '' (never set) opens no access - no reset either """
