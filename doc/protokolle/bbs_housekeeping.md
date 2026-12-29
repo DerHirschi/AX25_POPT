@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **spec first, nothing built** (R82/R83). Sketch `DEV-BBS/berichte/SKIZZE_A7_BBS_HOUSEKEEPING.md`; user decisions 29.12. (KOORDINATION>BBS-247) marked **[Nutzer 29.12.]**, coordination decisions **[K 29.12.]**. Security reading and Testwache tests before the build. |
+| Status | **spec first, nothing built** (R82/R83). Read by DEV-Security: OK with 2 MUSS, 4 SOLL, 2 KANN, all taken in (SECURITY>BBS-127). Sketch `DEV-BBS/berichte/SKIZZE_A7_BBS_HOUSEKEEPING.md`; user decisions 29.12. (KOORDINATION>BBS-247) marked **[Nutzer 29.12.]**, coordination decisions **[K 29.12.]**. Security reading and Testwache tests before the build. |
 | Owner | DEV-BBS (rules, run, archive, return, facades); DEV-DB (table `pms_in_hk`, portions, flag X; co-owner per audit); DEV-Core (night-job step); DEV-GUI (window part, optional) |
 | Code (planned) | `bbs/bbs_housekeeping.py` (no Tk, no network), `sql_db/db_bbs_hk.py` (DEV-DB), the step in `core/db_nightjob.py`, checks in `bbs/bbs_cfg_check.py` |
 | Related | `bbs_forward.md` 3.8 (no-route answers, 3.8.3), `bbs_netx.md` 3.2.2 (route ask), P164 (`DEV-Core/planung/SKIZZE_P164_SD_SCHONUNG.md`) |
@@ -68,9 +68,10 @@
 | `hk_pn_unread_days` | 180 | unread PN to a local user → X |
 | `hk_pn_fwd_days` | 30 | forwarded PN (every queue row done: `S+`, `S-`, `S=`, `R`, `EE`) → X |
 | `hk_bl_days` | 60 | bulletins → X |
-| `hk_rules` | `[]` | special lifetimes `{match: to/from/at/subject, value, days}`, at most 50, first hit wins (e.g. daily PN of a machine 7 days, H2) |
+| `hk_rules` | `[]` | special lifetimes `{match: to/from/at/subject, value, days}`, at most 50, first hit wins (e.g. daily PN of a machine 7 days, H2); `value` is a fixed text or a wildcard (`fnmatch`, `*` and `?`), never a regex, at most 40 characters (SOLL 4) |
 | `hk_lifetime` | True | `LT:nnn` of the R: line or field 8 of an FA/FB proposal as lifetime, cut to 1..`hk_lifetime_max` |
 | `hk_lifetime_max` | 365 | cap of `LT:` |
+| `hk_lifetime_min_pn` | 7 | KANN 2: `LT:` of a PN to a local user is never shorter than this (an `LT:1` of the sender does not take an unread PN after one day) |
 | `hk_hold_hours` | 0 (off) | HOLDTIME: release a held mail after n hours (audit `release`, by `system`, via `holdtime`) |
 | `hk_noroute_return_days` | 0 (off) | PN without a way back to the sender after n days (5) |
 | `hk_trash_days` | 14 | X / DL → final |
@@ -86,7 +87,9 @@ count. A rule with a bad form is not saved (error), never guessed.
 - One file per month: `data/bbs/archive/bbs_YYYY-MM.zip`, holding `bbs_YYYY-MM.txt` in the import format
   (`bbs_mail_import.md`, `S<typ> … /EX`), so the import of PoPT reads it back.
 - The mails of one night go in as one append: one write a night (P164).
-- File mode 0600. The archive dir is never served.
+- **SECURITY>BBS-127 MUSS 2:** the archive holds PNs (private data). The dir `data/bbs/archive` is made with mode
+  0700 (`make_private_dir` / `secure_dir` as `data/security`), the files 0600, written atomically. Never under a web
+  or FTP path. Test: the mode of dir and file.
 - Free space below twice the estimated size: no archive and no final stage that night; the mails stay X (nothing
   lost), with a WARNING.
 - In the SD mode of P164 the archive and the final stage run once a week (Sunday night); the X stage stays nightly.
@@ -102,7 +105,8 @@ count. A rule with a bad form is not saved (error), never guessed.
   - Text: one line naming this box and the date, then the reason (an own text, `bbs_hk_return_noroute`, 11
     languages), a blank line, the head line of the original (`SP <to> @ <at> < <from>`), its subject and at most
     `hk_return_lines` (10) lines of its text.
-- At most one return per BID (the memory of `bbs_forward.md` 3.8.1, reason `hk_return`). Never for a bulletin,
+- At most one return per BID (the memory of `bbs_forward.md` 3.8.1, reason `hk_return`), and at most
+  `hk_return_per_day` (20) returns a day in all (KANN 1: the lowest R: line can be forged). Never for a bulletin,
   never for a mail of a service address, never for a return itself (subject check).
 - The no-route answers of other boxes are read in `bbs_forward.md` 3.8.3.
 
@@ -119,6 +123,11 @@ count. A rule with a bad form is not saved (error), never guessed.
   - query `bbs.hk_status`: last run, numbers per stage, dry run report, next run;
   - command `bbs.hk_confirm`: ends the dry run, audit;
   - command `bbs.hk_run_now`: one run now, in portions, audit.
+- **From the network (SOLL 3, with DEV-Core's STEP_UP / STEP_UP_IF table):** these need the step-up `switch`:
+  - `bbs.hk_confirm` (real deletions start after it);
+  - `bbs.hk_run_now` when the dry run is over;
+  - config changes that delete more: a shorter `hk_*_days` or `hk_trash_days`, `hk_archive` off, `hk_dry_run`
+    False, a new rule or a rule with fewer days.
 - Settings: a part "Housekeeping" in the BBS settings window, without scrolling (a sub-tab only after asking the
   user).
 - Trash: column "expired", restore for X.

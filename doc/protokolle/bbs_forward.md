@@ -696,10 +696,24 @@ hint (3.8.2 list) plus one INFO line, never guessed.
 
 **b) Reaction to a recognised no-route report of another box:**
 
+**Counts only (SECURITY>BBS-127 MUSS 1):**
+- (a) The report came in a forward session from exactly the partner that gets the block. The session partner counts,
+  never a call in the text or in an R: line.
+- (b) The BID it names is a mail we really handed to that partner: a queue row `S+` to that partner.
+- Otherwise it is a hint only (3.8.2 list), with no block and no Hold. So a forger can only block recipients of
+  mails that really went over it.
+
 1. **Sysop:** a PoPT sysop PN `bbs_spn_noroute_report`: box, BID, target, what was done (one of the steps below).
+   **SOLL 2:** at most one such PN per partner and UTC day, holding all reports of that day (the later ones are
+   added to the next day's PN when the day's PN went out).
 2. **Block:** the recipient (call@target box of that PN) is blocked **for the forward to that partner**.
-   - New per partner list `noroute_block` `{<call@box>: <until epoch>}`, at most 200 entries, 30 days each
-     (`noroute_block_days`, 1..365).
+   - New per partner list `noroute_block` `{<call@box>: {until, bid, reason, time}}`, at most 200 entries, 30 days
+     each (`noroute_block_days`, 1..365).
+   - The block works without a sysop confirmation (Security: one recipient, one partner, it expires, it can be
+     lifted).
+   - The window shows reason, BID and time per entry.
+   - **List full (SOLL 1):** nothing new is blocked and no older entry is pushed out. The mail goes to Hold, with a
+     sysop hint "block list full" once a day.
    - The PN lookup (3.16 / 3.26) skips that partner for that recipient.
    - The sysop can lift an entry in the BBS window or with the CLI. A config import never writes the list.
 3. **Alternative route:**
@@ -719,6 +733,10 @@ hint (3.8.2 list) plus one INFO line, never guessed.
   (T6 day limits) on top.
 - **Tests:**
   - b) 1–5 each;
+  - MUSS 1: a report from another partner, a report over another session, or a BID we never gave that partner →
+    hint only;
+  - the full block list → Hold plus one hint a day, no pushing out;
+  - one sysop PN per partner and day;
   - the block skips only that partner and that recipient, expires and can be lifted;
   - switch off → Hold with reason;
   - a second report over the alternative → its block + Hold, no third try;
