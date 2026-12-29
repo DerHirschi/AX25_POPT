@@ -105,17 +105,25 @@ class ShutdownRequest:
             logger.warning(f"Headless: SetConsoleCtrlHandler: {ex}")
 
 
-def run_core(popt_core, shutdown: ShutdownRequest, poll=0.5, heartbeat=None, prompt=None):
+def run_core(popt_core, shutdown: ShutdownRequest, poll=0.5, heartbeat=None, prompt=None, gui_request=None):
     """
     Blocks until a stop is requested or the core stops, then closes the core.
     heartbeat: core.headless_status.Heartbeat (sign of life in the log) or None
     prompt: core.console_prompt.ConsolePrompt (PRIO 138, terminal only) or None
+    gui_request: threading.Event (R81 "close GUI only"): set by [G] of the prompt -> returns 'gui' at once and
+    leaves the core running (the caller builds the GUI again); otherwise None after the core is closed
     """
     t_start = time.monotonic()
     if prompt is not None:
         prompt.start()
     try:
         while not shutdown.is_set() and popt_core.is_running:
+            if gui_request is not None and gui_request.is_set():
+                if prompt is not None:
+                    prompt.stop()
+                logger.info(f"Headless: GUI start requested after {round(time.monotonic() - t_start)} s, "
+                            f"the core keeps running")
+                return 'gui'
             # short timeout: on Windows the main thread only sees Ctrl+C between waits
             shutdown.event.wait(poll)
             if heartbeat is not None:
@@ -129,3 +137,4 @@ def run_core(popt_core, shutdown: ShutdownRequest, poll=0.5, heartbeat=None, pro
         popt_core.close_popt()
     finally:
         shutdown.done.set()
+    return None
