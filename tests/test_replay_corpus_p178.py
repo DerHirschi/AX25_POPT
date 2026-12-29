@@ -52,6 +52,10 @@ class Corpus(unittest.TestCase):
         with mock.patch.dict(os.environ, {corpus.ENV: self.dir}):
             self.assertEqual(corpus.corpus_dir('net1'), self.folder)
             self.assertIsNone(corpus.corpus_dir('missing'))
+        with mock.patch.dict(os.environ, {corpus.ENV: '~/x', 'HOME': self.dir}):
+            os.mkdir(os.path.join(self.dir, 'x'))
+            os.mkdir(os.path.join(self.dir, 'x', 'net2'))
+            self.assertEqual(corpus.corpus_dir('net2'), os.path.join(self.dir, 'x', 'net2'))     # the tilde
         self.assertEqual(corpus.head(self.folder), {'stations': 2})
         self.assertEqual(corpus.head(self.dir), {})
 

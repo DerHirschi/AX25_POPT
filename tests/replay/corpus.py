@@ -27,7 +27,7 @@ LOCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_korpus')
 
 
 def corpus_dir(name: str):
-    for base in (os.environ.get(ENV, ''), LOCAL):
+    for base in (os.path.expanduser(os.environ.get(ENV, '')), LOCAL):     # '~/popt-ci/replay' (DEV-PRP)
         if base:
             path = os.path.join(base, name)
             if os.path.isdir(path):
