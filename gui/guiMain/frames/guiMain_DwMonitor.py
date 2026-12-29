@@ -134,14 +134,20 @@ class DwMonitorHost:
 
 
 def build(gui, pw, text_widget, gui_cfg: dict, tr):
-    """ DwMonitorHost or None (view not there yet, or any error: the main window must start anyway) """
+    """ DwMonitorHost or None (view not there yet, the remote GUI, or any error: the main window must start anyway)
+        P172 S5 (KOORDINATION>DIREWOLF-45): the ports come from the main window's CfgMirror - the station's, never
+        this computer's config. The remote GUI has no core of its own (SECURITY-449: no popt_handler), and what the
+        monitor shows (state and log of the program) is local_only at the core (ext.instance): there the pane
+        would follow the station's ports and stay empty - so the remote GUI gets no Direwolf monitor. """
     if not has_view():
         return None
+    handler = getattr(gui, '_popt_handler', None)
+    if handler is None:
+        return None
     try:
-        handler = getattr(gui, '_popt_handler', None)
-        from cfg.popt_config import POPT_CFG
-        return DwMonitorHost(gui, pw, text_widget, POPT_CFG.get_port_CFGs,
-                             lambda: handler.get_ext_process() if handler is not None else None, tr, gui_cfg)
+        from gui.guiMain.ui_access import mirror_of
+        return DwMonitorHost(gui, pw, text_widget, mirror_of(gui).get_port_CFGs, handler.get_ext_process, tr,
+                             gui_cfg)
     except Exception:
         logger.exception('GUI: Direwolf monitor not built')
         return None
