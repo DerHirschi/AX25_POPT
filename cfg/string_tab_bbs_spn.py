@@ -414,7 +414,7 @@ SPN = {
         'Guardado, pero no puesto en cola (en los borradores): MID {0}\r'),
 
     # ------------------------------------------------------------------ no route / not queued
-    'bbs_hk_return_noroute': (       # A7 spec 5: the reason line of a return; {0} the target box, {1} days
+    'bbs_spn_hk_return_noroute': (   # A7 spec 5: the reason line of a return; {0} the target box, {1} days
         'Für {0} gibt es seit {1} Tagen keinen Weg; die Mail konnte nicht zugestellt werden.',
         'There has been no route to {0} for {1} days; the mail could not be delivered.',
         'Er is al {1} dagen geen route naar {0}; de mail kon niet worden bezorgd.',

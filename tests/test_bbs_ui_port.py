@@ -64,6 +64,9 @@ class FakeBbs:
         return dict(running=[dict(call='MD2BBS', side='A', state='OFFER', seconds=3)],
                     results=[dict(call='MD3BBS', side='B', result='NO auth', time=1.8e9)], auth_tries={'MD3BBS': 2})
 
+    def housekeeping_status(self):                      # A7: bbs.hk_status (numbers and settings only)
+        return dict(cfg={'hk_on': False, 'hk_dry_run': True}, rules=0, last_run='', last_result={}, confirmed=0)
+
     def fwd_start(self, call):
         self.done.append(('now', call))
         return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')

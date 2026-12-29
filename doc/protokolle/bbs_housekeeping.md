@@ -117,7 +117,7 @@ count. A rule with a bad form is not saved (error), never guessed.
 - Format, as FBB does it (described from its documentation and behaviour, no text taken over):
   - To the sender at the box of the **lowest** R: line (the origin), from this box.
   - Subject `Undelivered mail in <own call>`.
-  - Text: one line naming this box and the date, then the reason (an own text, `bbs_hk_return_noroute`, 11
+  - Text: one line naming this box and the date, then the reason (an own text, `bbs_spn_hk_return_noroute`, 11
     languages), a blank line, the head line of the original (`SP <to> @ <at> < <from>`), its subject and at most
     `hk_return_lines` (10) lines of its text.
 - At most one return per BID (the memory of `bbs_forward.md` 3.8.1, reason `hk_return`), and at most

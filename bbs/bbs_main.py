@@ -1602,7 +1602,7 @@ class BBS:
         own = str(self._pms_cfg.get('user', ''))
         # KANN 2: the foreign target box in the reason only short and printable
         target = ''.join(c for c in str(mail.get('to_bbs', '')) if c.isprintable())[:40]
-        reason = spn('bbs_hk_return_noroute', target, cfg['hk_noroute_return_days'])
+        reason = spn('bbs_spn_hk_return_noroute', target, cfg['hk_noroute_return_days'])
         back = hk.return_mail(dict(mail, typ=mail.get('typ'), bid=bid), own, reason,
                               time.strftime('%d.%m.%y %H:%M', time.gmtime()), cfg['hk_return_lines'])
         if back is None:
