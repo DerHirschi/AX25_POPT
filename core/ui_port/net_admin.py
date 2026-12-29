@@ -76,6 +76,9 @@ SAFE_REMOTE = {
     # R80 (KOORDINATION>CORE-208, SECURITY>CORE-160): the pipe window reads it; starting a pipe stays in
     # REMOTE_SYSTEM, and pipe.cfgs as well (command lines)
     'pipe.of': 'reads own call and port of a channel, starts nothing',
+    # KOORDINATION>BBS-230 (P176): reads the last mail import; remote: no absolute folder ('folder' '', the fixed
+    # relative folder), opens no file, starts no program
+    'bbs.import_state': 'reads the state of the last mail import; remote without the folder of this computer',
     # PRIO 158 (SECURITY>BBS-98): the core checks the key against its own current suggestion, writes only the call
     # window keys of that one configured partner; no file, no program
     'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
