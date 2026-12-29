@@ -1667,7 +1667,8 @@ class UserDB:
                     self._rev += 1
                     ent.rev = self._rev
                 continue
-            if value == getattr(ent, att, ''):
+            same = value == getattr(ent, att, '')
+            if same:
                 # same value from a better source: only the source gets better (never for '')
                 if value == '' or cur is None or udb_meta.rank(src) >= udb_meta.rank(cur[1]) \
                         or not udb_meta.wins(cur, src, ts, origin, False, own):
@@ -1682,8 +1683,11 @@ class UserDB:
             ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
             self._rev += 1
             ent.rev = self._rev
-            if src in ('M', 'U') and key in WP_FIELD_KEYS:
-                ent.wp_rev = self._rev      # PRIO 122 S4: only a change by the user / the sysop makes a WP line
+            if src in ('M', 'U') and key in WP_FIELD_KEYS and not (same and cur[1] in ('M', 'U')):
+                # PRIO 122 S4: only a change by the user / the sysop makes a WP line; the sysop setting the value
+                # the user gave already changes nothing a WP line carries (KOORDINATION>BBS-264: FBB sends only
+                # what changed). A learned value the sysop takes over is new in WP: it makes a line.
+                ent.wp_rev = self._rev
             if src in ('M', 'U'):           # learned values are no edit of the entry (SECURITY>USERDB-1 NIT)
                 ent.last_edit = conv_time_DE_str()
             done.append(key)

@@ -477,6 +477,14 @@ Hard limits of stage 2 (not configurable in v1):
 
 `On <yymmdd> <CALL>/U @ <home H address> zip <zip|?> <name|?> <qth|?>` (FBB documentation `docwp.htm`: `/U` = given by the user). PoPT sends `/U` only for fields of source `U` (the user) or `M` (the sysop) of users whose home BBS is the own box; never `/G` or `/I` (FBB makes those itself from R: lines). Name ≤ 12, QTH ≤ 30 characters (cut), 7-bit ASCII. No locator (FBB WP has no field for it).
 
+**Only what changed** (user 29.12., KOORDINATION>BBS-264; FBB sends an update only when there is one):
+- No mail without a line: when every row of a run is dropped (cut, not 7-bit, not own), nothing is sent; only the
+  cursor moves.
+- A row only for a real change: the user DB marks a WP change (`wp_rev`) when a `U`/`M` value of a WP field
+  changes. The sysop setting the value the user gave already (`M` over `U`, same value) is none; a learned value
+  (`W`, `I`, `G`) the sysop takes over is (it was not in WP before).
+- The interval is the highest rate, not a send rate (the dialog says so).
+
 ### 3.9 Service intake and WP in/out (S1 + T1, R79; PRIO 153, user 28.12. BBS-196/197)
 
 Stage plan: S1 (intake) and T1 (WP in with a new parser, ranks, WP out Off/On/Auto) of the sketch
@@ -793,7 +801,9 @@ taken as WP updates (3.9); every other line is skipped without an error.
   counts and a log line is written); a locally delivered request is delivered to the sender. Never to an address
   the mail names (Reply-To, text): no amplifier.
 - Lines in the FBB answer form `On <yymmdd> <CALL> @ <H> zip <zip> <name> <qth>`, subject `WP Reply`, the trailer
-  `[ From WP @ <own box> ]`; no hit: `***  <call> not found.`. The rules of WP out (3.8): only source
+  `[ From WP @ <own box> ]`; no hit: `***  <call> not found.`. An answer that would hold only the trailer
+  (nothing new since the sender's last `?`, a pattern without a hit) is not sent (audit reason `nothing_new`,
+  KOORDINATION>BBS-264). The rules of WP out (3.8): only source
   `U`/`M`, only public fields, never private entries, never field `A`, never the locator.
 - Which 100 lines (N-153-4): the most recently changed first; a second request of the same sender within 30 days
   gets only what changed since its last one; a pattern: its hits, most recently changed first.

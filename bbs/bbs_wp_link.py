@@ -108,6 +108,11 @@ def _serve(bbs, record: dict, requests: list) -> bool:
                                                                            f'over {partner} not answered: {why}',
                       throttle=_day_log(bbs))
         return False
+    if not any(ln.startswith('On ') or ln.startswith('***') for ln in lines):
+        # KOORDINATION>BBS-264: nothing new since the last '?' and no pattern hit - no reply with only the footer
+        # (a named call without a hit still gets its '*** not found' line, as FBB)
+        _audit(_base(sender_bbs), kind, 0, False, 'nothing_new')
+        return False
     first = _first_box(record.get('path'))
     if first and first != partner and first != _base(sender_bbs):
         BBS_LOG.info(LOG_TAG + f'request of {sender}: first R: line names {first}, answered over the session '
