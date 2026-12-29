@@ -115,14 +115,14 @@ def status_rows(core, remote: bool = True, plain: bool = False, fields=None, key
     """ the rows of pipe.status without the client registry - also for DEV-PRP's read path (SYS_INFO pipe_list,
         B27: over the air always remote, never plain). fields: only these of STATUS_FIELDS; key: that pipe only.
         Read from the pipe manager, never from POPT_CFG; at most STATUS_ROWS_MAX rows """
-    manager = getattr(core, 'pipe_manager', None)
-    if manager is None:
-        return []
+    status = getattr(getattr(core, 'pipe_manager', None), 'status', None)
+    if not callable(status):
+        return []                   # no pipe manager (yet), or one without status(): nothing to show
     if key:
-        row = manager.status(key)
+        row = status(key)
         rows = [row] if row else []
     else:
-        rows = list(manager.status() or ())[:STATUS_ROWS_MAX]
+        rows = list(status() or ())[:STATUS_ROWS_MAX]
     keep = None if fields is None else set(fields) & set(STATUS_FIELDS)
     out = []
     for row in rows:
