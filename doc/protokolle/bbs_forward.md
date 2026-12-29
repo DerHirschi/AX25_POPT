@@ -569,7 +569,10 @@ only on its own forward queue.
   (today's `FWD_REJ` / `FWD_RESP_REJ`). `-` (have it), `=` (later), `H` (held), `E` (error) and a missing answer are no
   refusal and never trigger it.
 - It comes in the forward session of a **configured** partner (`fwd_bbs_cfg`), the partner is the session's call
-  (`_dest_bbs_call`), never a call from a mail text. Texts of foreign boxes are T6 (3.8.2), not this trigger.
+  (`_dest_bbs_call`), never a call from a mail text.
+- It answers a proposal **we sent in this session** (SECURITY>BBS-116 SOLL 1): the `R` is matched by its position
+  in our proposal block (FBB) or to our open line (W0RLI), never by a BID or a text the partner names. An answer
+  without our proposal behind it triggers nothing. Texts of foreign boxes are T6 (3.8.2), not this trigger.
 - The mail is a **PN** (type `P`). Bulletins (`B`) and NTS (`T`) never: a refused bulletin is not sent elsewhere.
 - The mail has not had its automatic reroute yet (**at most one per BID**, for the life of the mail; it survives a
   restart, see "Memory").
@@ -578,11 +581,13 @@ only on its own forward queue.
 
 1. The real PN lookup (`_get_fwd_bbs_pn`, the same rules and order as the forward, 3.16 / 3.26) on the stored mail,
    **without**: the refusing partner, every partner on the mail's R: path (`on_path`, as today), every partner that
-   already has a queue row of this BID (any flag), and every partner that refused this BID before.
+   already has a queue row of this BID (any flag), every partner that refused this BID before, and every partner
+   whose call is blocked now (security ban or `call_block`, SECURITY>BBS-116 SOLL 2).
 2. The first hit is the new partner. No hit: no reroute.
 3. The refused row keeps flag `R` as today (history: who refused). The BID gets one new queue row for the new
    partner with flag `F` (waiting), its `try` counter 0. One DB transaction: the memory mark and the new row, or
-   neither.
+   neither. The mark is an atomic INSERT with the BID as unique key (SECURITY>BBS-116 SOLL 2): when the BID is there
+   already the INSERT fails and there is no reroute - two sessions refusing at the same time make one reroute.
 4. A reroute never changes a config, a rule or the path table (`fwdPaths`), and never learns a way.
 
 **Undeliverable:** no hit, or the mail had its reroute already (a second refusal, also by the new partner): no new
@@ -614,7 +619,9 @@ sysop switches it on. Off: refusals as before R80.
 PoPT itself (`*** ... ***`, no loop of notes); never two reroutes; never a reroute to a partner that is not
 configured or whose PN forward is off.
 
-Tests (DEV-Testwache, from this text): R -> one new row over the next candidate; second R -> no third row; no
+Tests (DEV-Testwache, from this text): R -> one new row over the next candidate; an R in a block with a BID we did
+not propose -> nothing for that BID; two sessions refusing at once -> one reroute; a blocked partner is no
+candidate; second R -> no third row; no
 candidate -> undeliverable; bulletin/NTS/H/E/-/= never; refusing partner and R: path partners never candidates;
 restart keeps the mark; one transaction (DB error: neither); audit/log/PN texts; throttle of the PN; switch off.
 

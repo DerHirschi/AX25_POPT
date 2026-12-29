@@ -532,9 +532,15 @@ check order go to DEV-Testwache (10) after the code.
 ### 3.11 WP query and WP server (PRIO 153 T4, R80, sketch P153/P154 2.1-2.3, SPEC FIRST)
 
 Status: spec for the Security reading (WP server: sketch 4.1 item 2) and the tests of DEV-Testwache; no code yet.
-User decisions N-153-1 to N-153-5 (sketch 5). **Open before the build:** the exact form of an FBB WP answer
-(sender, subject, line form) from a capture of the FBB test box (DEV-TestBBS); until then the reader takes any PN
-from the asked partner to `WP@<own box>` or the sysop, lines as 3.9.
+User decisions N-153-1 to N-153-5 (sketch 5). Security read SECURITY>BBS-117 (OK, 3 SOLL taken in).
+
+**FBB answer form (capture of the FBB test box, LinFBB 7.0.15, KOORDINATION>BBS-235):** one PN per request PN,
+from the box (not from `WP`), to the sender of the request, subject `WP Reply`, BID `<nr>_<box>`. One line per hit
+`On <yymmdd> <CALL> @ <home BBS[.H route]> zip <zip> <name> <qth>` (no `/U`/`/G`/`/I` after the call, unknown
+fields `?`, single blanks), not sorted, at the end `[ From WP @ <box> ]`. No hit: `***  <call> not found.`. `?` alone
+was answered as a call: `***  not found.` (no full query in this FBB). No line limit was seen (26 of 26). Names
+and QTH come through unfiltered (a line had a prompt as name): the reader checks every field (3.9 rules, 7-bit,
+lengths) and drops a line that fails.
 
 **3.11.1 Request form (FBB, docwp "WP server requests").** A PN to `WP@<box>`, any title. One request a line:
 `<CALL> ?`, `<PATTERN> ?` (a prefix of 1 to 3 characters, then `*`: `E* ?`, `EA* ?`, `EA3* ?`) or `?` alone (all).
@@ -544,8 +550,10 @@ taken as WP updates (3.9); every other line is skipped without an error.
 **3.11.2 PoPT asks (button and automatic).**
 
 - Only a **configured** partner; never a new partner (E10).
-- FBB partner (SID not PoPT): a PN to `WP@<partner>`: `?`, the sysop's calls/patterns, or the need list (PN
-  recipients without a known home BBS, queue `no_way`). At most 100 request lines a mail.
+- FBB partner (SID not PoPT): a PN to `WP@<partner>`: the sysop's calls/patterns, the need list (PN recipients
+  without a known home BBS, queue `no_way`), or "all". At most 100 request lines a mail. **"All" at an FBB
+  partner** (OPEN, a decision against N-153-1 asked at the coordination): FBB 7.0.15 does not know `?` alone, so the
+  run in parts starts there with the patterns `A* ?` ... `9* ?` at once; `?` alone only to a PoPT partner.
 - PoPT partner (PoPT SID): NETX `ask want=udb` (2.2), and `routes,links` by choice; the WP form works as well.
 - Automatic after the first contact (`wp_ask_auto` per partner, default **off**, N-153-2; a "for all partners"
   button): once a `?` when a configured partner first connects with an FBB SID; later only the need list, at most
@@ -563,8 +571,11 @@ taken as WP updates (3.9); every other line is skipped without an error.
 - **State** `data/bbs_wp_ask.json` (mode 0600, written atomically, read at most 512 KiB, survives a restart): per
   partner run id, start, open patterns, done patterns with their line count, cut patterns, the open request (pattern,
   sent) and the next time.
-- **Answers:** a PN from the asked partner to `WP@<own box>` or to the sysop, at most 7 days after the request,
-  while a request to that partner is open: it belongs to the open request. Its lines go through the WP intake (3.9)
+- **Answers:** a PN that came **in a forward session of the asked partner** (the session's call; From or R: lines
+  naming that partner are not enough, SECURITY>BBS-117 SOLL 2), to `WP@<own box>`, to the sysop or to the user who
+  asked, at most 7 days after the request, while a request to that partner is open: it belongs to the open
+  request. Both line forms count: `On <date> <CALL>/<U|G|I> @ ...` (update) and `On <date> <CALL> @ ...` (FBB
+  answer); the trailer `[ From WP @ <box> ]` and `***  ... not found.` lines are skipped. Its lines go through the WP intake (3.9)
   with rank **W/C**: never over the fields of source `U`/`M`, never over an own observation. Any other WP mail is an
   ordinary update with the lowest rank. WP bulletins: lowest rank, never asked, never answered.
 
@@ -579,25 +590,34 @@ taken as WP updates (3.9); every other line is skipped without an error.
   brought the request (the back route of bbs_forward.md 3.26; if the first R: line names another box, the session
   counts and a log line is written); a locally delivered request is delivered to the sender. Never to an address
   the mail names (Reply-To, text): no amplifier.
-- Lines in FBB form `On <yymmdd> <CALL>/U @ <H> zip <zip> <name> <qth>`, the rules of WP out (3.8): only source
+- Lines in the FBB answer form `On <yymmdd> <CALL> @ <H> zip <zip> <name> <qth>`, subject `WP Reply`, the trailer
+  `[ From WP @ <own box> ]`; no hit: `***  <call> not found.`. The rules of WP out (3.8): only source
   `U`/`M`, only public fields, never private entries, never field `A`, never the locator.
 - Which 100 lines (N-153-4): the most recently changed first; a second request of the same sender within 30 days
   gets only what changed since its last one; a pattern: its hits, most recently changed first.
-- **Limits:** per sender BBS at most **6 answers a day** with at least **1 hour** between; in all at most **20
-  answers a day**; at most 20 request lines a mail (the rest skipped); a request mail over 4 KiB is not answered.
+- **Limits:** per **session partner** (the call of the forward session that brought the request; a locally
+  delivered request: the local login call; never the sender or a BBS from the head or the R: lines, those are
+  forgeable, SECURITY>BBS-117 SOLL 1) at most **6 answers a day** with at least **1 hour** between; in all at most
+  **20 answers a day**; at most 20 request lines a mail (the rest skipped); a request mail over 4 KiB is not answered.
   A request over a limit stays without answer (one log line a day per reason).
 - **Audit** `bbs_wp_server`: sender BBS, kind (`all` / `pattern` / `call`), number of lines, answered yes/no and the
   reason - never the contents.
 
 **3.11.4 FWDNEG keys (PoPT to PoPT, bbs_fwdneg.md 2.4):** `NEG LOC <locator>` (the box's 6-character locator,
 public as in the status report) and `NEG NETX <kinds>` (the NETX kinds this box reads). An old station skips them
-(unknown keyword, no new version). The locator goes into the partner config, new field `loc` (the sysop may change
-it; source "FWDNEG"). A user's locator never goes over FWDNEG.
+(unknown keyword, no new version). A user's locator never goes over FWDNEG.
+- `LOC` (SECURITY>BBS-117 SOLL 3): only Maidenhead, 6 characters `[A-R]{2}[0-9]{2}[A-X]{2}` (case ignored, stored
+  upper/lower as the config does), else dropped with one log line. Only from the configured partner of the session.
+  It goes into the partner config field `loc` with source "FWDNEG" and **never** over a value the sysop set (source
+  not FWDNEG). A config import takes the field over; a partner sets nothing else with it.
+- `NETX` is information only: it never switches a NETX kind on here; this box sends no more than configured.
 
 Tests (DEV-Testwache, sketch 4.2): parser `/U/G/I` and `... ?`, mixed mail, rank, 100 lines, the rates per sender
 and in all, the wildcard rule (1-character prefix at least), the run in parts (refine, gap, never parallel, restart
-survives, cancel, 200 requests, 30-day pause), only the asked partner's PN counts, the way back over the session,
-defaults new/taken over, FWDNEG `LOC`/`NETX` old<->new.
+survives, cancel, 200 requests, 30-day pause), only a PN in the asked partner's session counts (a forged From
+does not), forged changing senders over one partner reach 6 answers at most, the way back over the session,
+defaults new/taken over, the FBB answer form (built from the capture, no raw file), FWDNEG `LOC` strict (bad form,
+sysop value kept, other partner) and `NETX` old<->new.
 
 ## 4. States
 
