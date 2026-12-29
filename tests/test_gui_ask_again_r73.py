@@ -107,6 +107,8 @@ INVENTORY = {
     'gui/settings/gpio_remote_frame.py': (AGAIN, 'ext.dw_gpio_pins, gpio.remote_sensors, gpio.pin_live'),
     'gui/settings/gui1WireSettings.py': (USER, 'onewire.sensors: button, error shown'),
     'gui/settings/guiConverseSettings.py': (TICK, 'converse.state on each tick'),
+    'gui/settings/guiDBSettings.py': (USER, 'sd.status of the SD card tab at its build: unknown on failure, '
+                                            'the next open asks'),
     'gui/settings/guiGPIO_PinSetup.py': (USER, 'gpio.check_pin: user action'),
     'gui/settings/guiNotifySettings.py': (USER, 'notify.report_preview: button'),
     'gui/settings/guiWebSettings.py': (AGAIN, 'map.tile_source'),
