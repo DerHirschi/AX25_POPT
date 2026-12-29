@@ -64,6 +64,10 @@ class TestDryRun(unittest.TestCase):
         self.assertIn('requirements-core.txt', out)
         self.assertIn('[dry-run] sudo', out)
         self.assertNotIn('sudoers', out)
+        # SECURITY>PLAN-HEADLESS-25: the installing user must be able to enter /opt/popt (o+x)
+        self.assertIn('install -d -o root -g root -m 0755 /opt/popt', out)
+        self.assertIn('-g popt -m 0750 /opt/popt/app', out)
+        self.assertIn('-o popt -g popt -m 0700 /opt/popt/run', out)
         rc, out = self._run(POPT_VARIANT='core', POPT_BRANCH='master', POPT_SERVICE='B')
         self.assertEqual(rc, 0, out)
         self.assertIn('systemctl --user', out)
@@ -121,6 +125,8 @@ class TestFiles(unittest.TestCase):
         self.assertNotIn('. ./.popt_install', upd)
         self.assertIn('requirements-core.txt', upd)
         self.assertIn('(3, 8)', upd)
+        self.assertNotIn('git fetch origin', upd)              # the fixed REPO_URL, as the installer
+        self.assertIn('REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"', upd)
 
 
 if __name__ == '__main__':

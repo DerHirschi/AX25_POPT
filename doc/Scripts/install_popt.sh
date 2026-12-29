@@ -47,7 +47,7 @@ REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"      # fixed: a changed r
 AWT_NAME="awthemes-10.4.0"
 AWT_URL="https://sourceforge.net/projects/tcl-awthemes/files/awthemes-10.4.0.zip/download"
 AWT_TREE_SHA256="027b89d18ece41d77bd902254a972c2068d8279e86a963110364ad1ff99a2894"
-SYS_DIR=/opt/popt           # service way A: app/ (code + app/venv, yours, read-only for popt), run/ (working dir), run/data
+SYS_DIR=/opt/popt           # root:root 0755 (the limits are app/ and run/); service way A: app/ (code + app/venv, yours, read-only for popt), run/ (working dir), run/data
 
 # ---------------------------------------------------------------------------------------- helpers
 q() { printf '%q ' "$@"; }
@@ -428,7 +428,7 @@ if [ "$SERVICE" = A ]; then
         sudo_run "$(t 'Groups for popt' 'Gruppen für popt')" usermod -a -G "$GROUPS_ADD" popt
     fi
     ask_ax25
-    sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o root -g popt -m 0750 "$SYS_DIR"
+    sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o root -g root -m 0755 "$SYS_DIR"
     sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o "$ME" -g popt -m 0750 "$SYS_DIR/app"
     sudo_run "$(t "Folders in $SYS_DIR" "Ordner in $SYS_DIR")" install -d -o popt -g popt -m 0700 "$SYS_DIR/run" "$SYS_DIR/run/data"
     # SOLL 3: only the versioned files, never the data of this folder

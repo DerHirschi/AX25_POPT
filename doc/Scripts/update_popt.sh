@@ -18,6 +18,7 @@
 # The whole script runs inside main(): bash reads it completely before git may replace this file.
 
 DEFAULT_LANG=en    # set to de by install_popt_de.sh
+REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"      # fixed, as in install_popt.sh (PRIO 166)
 
 main() {
     set -euo pipefail
@@ -141,7 +142,18 @@ main() {
 
     # 3. git -----------------------------------------------------------------------------------------
     t "⬇️ Fetching $branch ..." "⬇️ Hole $branch ..."
-    if ! git fetch origin "$branch"; then
+    local origin
+    origin="$(git remote get-url origin 2>/dev/null || true)"
+    if [ "$origin" != "$REPO_URL" ]; then
+        t "⚠️ This folder's origin is '$origin', not $REPO_URL. The update fetches from $REPO_URL only." \
+          "⚠️ origin dieses Ordners ist '$origin', nicht $REPO_URL. Das Update holt nur von $REPO_URL."
+        ask "   $(t 'Go on? [y/N]: ' 'Weiter? [j/N]: ')"
+        if ! [[ "$REPLY" =~ ^[JjYy]$ ]]; then
+            t "❌ Stopped – nothing was changed." "❌ Abgebrochen – es wurde nichts geändert."
+            exit 1
+        fi
+    fi
+    if ! git fetch "$REPO_URL" "+refs/heads/$branch:refs/remotes/origin/$branch"; then
         t "❌ git fetch failed (network? branch?) – code and venv unchanged." \
           "❌ git fetch fehlgeschlagen (Netz? Branch?) – Code und venv unverändert."
         exit 1
