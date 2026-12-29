@@ -1302,7 +1302,7 @@ class MessageCenter(PoPTToplevel):
 
     def show(self, folder: str):
         """ open at a folder (menu 'open at ...', side panel) """
-        if folder in fm.FOLDER_IDS or folder.startswith((fm.RUBRIC_PREFIX, fm.PARTNER_PREFIX)):
+        if folder in fm.FOLDER_IDS or folder.startswith((fm.RUBRIC_PREFIX, fm.PARTNER_PREFIX, fm.THEME_PREFIX)):
             self._item = folder
             if self._tree.exists(folder):
                 self._tree.selection_set(folder)

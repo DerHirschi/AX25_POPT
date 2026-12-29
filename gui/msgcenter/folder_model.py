@@ -31,6 +31,10 @@ FOLDER_IDS = tuple(f[0] for f in FOLDERS)
 RUBRIC_PREFIX, PARTNER_PREFIX = 'rubric:', 'partner:'
 MAX_RUBRICS = 30            # more rubrics with mail: the rest under one 'more' entry (user F7)
 MORE_RUBRICS = f'{RUBRIC_PREFIX}*'      # PRIO 130: unfolds into the rest; clicked itself: all of them at once
+# B12 (PRIO 163, sketch 7, doc/protokolle/bbs_themes.md 5): with bulletin themes the rubrics hang under their theme
+# (bbs.rubrics gives theme/theme_pos/theme_label, the core assigns, the GUI groups). theme:<id> unfolds into its
+# rubrics; clicked itself: the bulletins (the list has no filter for several rubrics). theme:<id>:* = its 'more'
+THEME_PREFIX = 'theme:'
 NEW_COUNTS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl')     # folders whose bold count is 'new'; else total
 
 # ---- actions (toolbar, keys); N5: row menus never send, delete or hold - these run from the toolbar only
@@ -68,7 +72,8 @@ class TreeItem:
     @property
     def count(self) -> int:
         """ the number shown behind the name: new mail for the incoming folders, else all of the folder """
-        return self.new if self.id in NEW_COUNTS or self.id.startswith(RUBRIC_PREFIX) else self.total
+        return self.new if self.id in NEW_COUNTS or self.id.startswith((RUBRIC_PREFIX, THEME_PREFIX)) \
+            else self.total
 
 
 def _pair(value) -> Tuple[int, int]:
@@ -82,10 +87,47 @@ def _pair(value) -> Tuple[int, int]:
         return 0, 0
 
 
+def _rubric_items(out: list, names: list, rubrics: dict, parent: str, more_id: str):
+    """ the rubrics of one branch: the first MAX_RUBRICS, the rest under one 'more' entry (PRIO 130) """
+    rest = names[MAX_RUBRICS:]
+    for name in names[:MAX_RUBRICS]:
+        n, t = _pair(rubrics[name])
+        out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', parent, text=str(name), new=n, total=t))
+    if rest:
+        n = sum(_pair(rubrics[r])[0] for r in rest)
+        t = sum(_pair(rubrics[r])[1] for r in rest)
+        out.append(TreeItem(more_id, parent, 'mc_f_more_rubrics', new=n, total=t))
+        # PRIO 130 (user 28.12.): the rest was reachable only as one list; now each under 'more'
+        for name in rest:
+            n, t = _pair(rubrics[name])
+            out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', more_id, text=str(name), new=n, total=t))
+
+
+def _theme_items(out: list, shown: list, rubrics: dict, themes) -> list:
+    """ B12: the theme branches under the bulletins in the themes' order (only themes with mail); gives the
+        rubrics without a known theme (they stay directly under the bulletins) """
+    of = {}
+    for tid, _key, _text, names in themes:
+        for name in names:
+            of.setdefault(name, tid)
+    loose = [r for r in shown if r not in of]
+    for tid, key, text, _names in themes:
+        mine = [r for r in shown if of.get(r) == tid]
+        if not mine:
+            continue
+        node = f'{THEME_PREFIX}{tid}'
+        out.append(TreeItem(node, 'pms_bl', key, text, new=sum(_pair(rubrics[r])[0] for r in mine),
+                            total=sum(_pair(rubrics[r])[1] for r in mine)))
+        _rubric_items(out, mine, rubrics, node, f'{node}:*')
+    return loose
+
+
 def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = None,
-               partners: Dict[str, object] = None, bbs_on: bool = True) -> List[TreeItem]:
+               partners: Dict[str, object] = None, bbs_on: bool = True, themes=None) -> List[TreeItem]:
     """ the tree, parents before children. counts {folder: (new, total) or total}; rubrics {name: (new, total)}
-        only those with mail; partners {call: queued}. Without bbs_on no BBS branch (F2). """
+        only those with mail; partners {call: queued}. Without bbs_on no BBS branch (F2).
+        themes (B12): [(id, text key, text, [rubric, ..])] in their order - the bulletins then group by theme;
+        None or [] = no themes (the rubrics directly under the bulletins, as before) """
     counts, rubrics, partners = counts or {}, rubrics or {}, partners or {}
     out = []
     for iid, parent, key in FOLDERS:
@@ -95,18 +137,9 @@ def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = No
         out.append(TreeItem(iid, parent, key, new=new, total=total))
         if iid == 'pms_bl':
             shown = sorted((r for r in rubrics if _pair(rubrics[r])[1]), key=lambda r: str(r).upper())
-            rest = shown[MAX_RUBRICS:]
-            for name in shown[:MAX_RUBRICS]:
-                n, t = _pair(rubrics[name])
-                out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', 'pms_bl', text=str(name), new=n, total=t))
-            if rest:
-                n = sum(_pair(rubrics[r])[0] for r in rest)
-                t = sum(_pair(rubrics[r])[1] for r in rest)
-                out.append(TreeItem(MORE_RUBRICS, 'pms_bl', 'mc_f_more_rubrics', new=n, total=t))
-                # PRIO 130 (user 28.12.): the rest was reachable only as one list; now each under 'more'
-                for name in rest:
-                    n, t = _pair(rubrics[name])
-                    out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', MORE_RUBRICS, text=str(name), new=n, total=t))
+            if themes:
+                shown = _theme_items(out, shown, rubrics, themes)
+            _rubric_items(out, shown, rubrics, 'pms_bl', MORE_RUBRICS)
         elif iid == 'fwd_q':
             for call in sorted(partners, key=lambda c: str(c).upper()):
                 _n, t = _pair(partners[call])
@@ -116,7 +149,7 @@ def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = No
 
 def folder_of(item_id: str) -> str:
     """ the folder that decides the actions: a rubric is a bulletin folder, a partner a queue folder """
-    if item_id.startswith(RUBRIC_PREFIX):
+    if item_id.startswith((RUBRIC_PREFIX, THEME_PREFIX)):
         return 'pms_bl'
     if item_id.startswith(PARTNER_PREFIX):
         return 'fwd_q'
