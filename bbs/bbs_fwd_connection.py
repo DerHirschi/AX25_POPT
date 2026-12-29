@@ -1821,6 +1821,7 @@ class BBSConnection:
             self._note_wp_bulletin(bid)
             self._note_status_bulletin(bid)
             self._note_back_route(bid)
+            self._note_noroute(bid)
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
@@ -1862,6 +1863,17 @@ class BBSConnection:
             note(msg, self._dest_bbs_call)
         except Exception:
             logger.exception(self._logTag + f'WP bulletin {bid}: not read, the bulletin is stored')
+
+    def _note_noroute(self, bid):
+        """ PRIO 154 T6 (bbs_forward.md 3.8.2): a stored PN of this session is queued for the "no route" reader
+            (BBS cron); never read here, never stops the session """
+        note = getattr(getattr(self, '_bbs', None), 'note_noroute', None)
+        if not callable(note):
+            return
+        try:
+            note(self._rx_msg_header[bid], self._dest_bbs_call)
+        except Exception:
+            logger.exception(self._logTag + f'no route reader {bid}: not queued, the mail is stored')
 
     def _note_back_route(self, bid):
         """ PRIO 154 T2 (bbs_forward.md 3.26): a stored PN of this session teaches the back route to its origin

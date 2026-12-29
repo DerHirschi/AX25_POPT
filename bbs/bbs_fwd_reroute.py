@@ -25,6 +25,7 @@ from bbs.bbs_sysop_text import spn
 from cfg.logger_config import BBS_LOG
 
 REASON_FS_R = 'fs_r'
+REASON_BCM_UNKNOWN = 'bcm_unknown'     # T6 (3.8.2): pattern 1 of a foreign box's "no route" answer
 KEEP_DAYS = 90                  # a mark goes after 90 days at the latest (3.8.1 'Memory')
 PN_THROTTLE_S = 3600            # one sysop PN per partner and hour, the rest counted
 FWDID_MAX = 20                  # pms_fwd_q.FWDID = <bid>-<partner> (DB>BBS-29): a longer one cannot be written
@@ -93,17 +94,18 @@ def _candidate(bbs, msg: dict, skip: set):
     return ''
 
 
-def _audit(partner, bid, rerouted, to):
+def _audit(partner, bid, rerouted, to, reason=REASON_FS_R):
     try:
         from core.security import get_security
-        get_security().audit('bbs', 'bbs_fwd_refused', call=partner, bid=bid, reason=REASON_FS_R,
+        get_security().audit('bbs', 'bbs_fwd_refused', call=partner, bid=bid, reason=reason,
                              rerouted='yes' if rerouted else 'no', to=to)
     except Exception as ex:     # noqa: BLE001
         BBS_LOG.error(f"BBS: audit bbs_fwd_refused {bid}: {ex!r}")
 
 
-def _pn(bbs, bid, fwd_id, partner, line, now):
-    """ today's 'rejected' PN with one more line; at most one per partner and PN_THROTTLE_S, the rest counted """
+def _pn(bbs, bid, fwd_id, partner, line, now, head=None):
+    """ today's 'rejected' PN with one more line; at most one per partner and PN_THROTTLE_S, the rest counted.
+        head: another first text (T6: 'reported as unknown by <box>') """
     state = bbs.__dict__.setdefault('_reroute_pn', {})
     with _lock:
         last, held = state.get(partner, (0.0, 0))
@@ -111,7 +113,7 @@ def _pn(bbs, bid, fwd_id, partner, line, now):
             state[partner] = (last, held + 1)
             return False
         state[partner] = (now, 0)
-    text = spn('bbs_spn_rejected', bid, fwd_id, partner) + '\r' + line
+    text = (head or spn('bbs_spn_rejected', bid, fwd_id, partner)) + '\r' + line
     if held:
         text += '\r' + spn('bbs_spn_reroute_more', held)
     bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'), msg=text)
@@ -167,7 +169,43 @@ def _q_partners(db, bid: str) -> list:
             if rw._text(q[1]) == bid]
 
 
-def _decide(bbs, bid: str, partner: str) -> dict:
+def bcm_unknown(bbs, bid: str, partner: str, box: str, now=None) -> dict:
+    """ T6 (bbs_forward.md 3.8.2): `box` reported our PN `bid` (sent to `partner`) as unknown (pattern 1, checked
+        by bbs_noroute). The one reroute of 3.8.1, reason bcm_unknown; the box is left out too if it is a partner.
+        Returns {result, to}; the caller counts the day limit (SECURITY>BBS-125 SOLL 1). """
+    now = time.time() if now is None else now
+    partner, box, bid = (str(x or '').strip().upper() for x in (partner, box, bid))
+    try:
+        out = _decide(bbs, bid, partner, REASON_BCM_UNKNOWN, extra_skip={box})
+    except Exception as ex:     # noqa: BLE001
+        BBS_LOG.error(f"BBS: reroute after unknown report {bid}: {ex!r}")
+        out = dict(result=ERROR, to='')
+    if out['result'] in (OFF, NOT_PN, ERROR):
+        return out
+    to = out['to']
+    if out['result'] == REROUTED:
+        BBS_LOG.info(f"BBS: Reported unknown by {box}: {bid} (sent over {partner}) rerouted over {to}, "
+                     f"the mail is on its way twice now")
+        line = spn('bbs_spn_rerouted', to) + '\r' + spn('bbs_spn_bcm_twice')
+    elif out['result'] == ONCE:
+        BBS_LOG.info(f"BBS: Reported unknown by {box}: {bid} already rerouted once")
+        line = spn('bbs_spn_reroute_once')
+    else:
+        BBS_LOG.info(f"BBS: Reported unknown by {box}: {bid} no other way")
+        line = spn('bbs_spn_reroute_none')
+    _audit(partner, bid, out['result'] == REROUTED, to, REASON_BCM_UNKNOWN)
+    _pn(bbs, bid, '', partner, line, now, head=spn('bbs_spn_bcm_unknown', bid, box, partner))
+    if out['result'] == REROUTED:
+        rebuild = getattr(bbs, '_build_new_fwd_Q', None)
+        try:
+            if callable(rebuild):
+                rebuild()
+        except Exception as ex:     # noqa: BLE001
+            BBS_LOG.error(f"BBS: queue build after reroute {bid}: {ex!r}")
+    return out
+
+
+def _decide(bbs, bid: str, partner: str, reason: str = REASON_FS_R, extra_skip=()) -> dict:
     if not switch_on(getattr(bbs, '_pms_cfg', {})):
         return dict(result=OFF, to='')
     if not bid or partner not in (getattr(bbs, '_fwd_cfg', {}) or {}):
@@ -181,8 +219,9 @@ def _decide(bbs, bid: str, partner: str) -> dict:
     rows = _q_partners(db, bid)
     skip = {partner} | {str(p or '').upper() for p, _flag in rows}
     skip |= {str(c).upper() for c in bbs._path_and_heard(msg)}
+    skip |= {str(c).upper() for c in extra_skip if c}
     to = _candidate(bbs, msg, skip)
-    res = db.bbs_reroute_take(bid, partner, to, REASON_FS_R, time.time())
+    res = db.bbs_reroute_take(bid, partner, to, reason, time.time())
     if res == 'known':
         return dict(result=ONCE, to='')
     if res != 'ok':

@@ -626,7 +626,16 @@ class BBS:
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task), ('fwd_reroute_prune', self._reroute_prune_task),
-                ('wp_ask', self._wp_ask_task))
+                ('wp_ask', self._wp_ask_task), ('noroute', self._noroute_task))
+
+    def note_noroute(self, msg: dict, partner: str) -> bool:
+        """ T6 (bbs_forward.md 3.8.2): the forward session stored a PN of `partner` - queued for the cron """
+        from bbs import bbs_noroute
+        return bbs_noroute.note(self, msg, partner)
+
+    def _noroute_task(self, now: float = None):
+        from bbs import bbs_noroute
+        return bbs_noroute.task(self, now)
 
     def _wp_ask_task(self, now: float = None):
         """ T4 (bbs_netx.md 3.11.2/3.11.3): the due WP requests; once the note that the WP server is off """
