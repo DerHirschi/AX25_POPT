@@ -20,6 +20,13 @@ def _bbs_themes(gui):
     return win._tab_list['general_settings'].open_themes()
 
 
+def _bbs_reach(gui):
+    """ PRIO 158 (KOORDINATION>GUI-300): BBS settings > partner tab > 'Reachability ...' of an invented partner (the
+        settings window stays, the driver closes only the dialog) """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    return win._tab_list['fwd_settings'].open_reach('MD2BBS')
+
+
 def _fwd_q_dialog(method: str):
     """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
         the driver closes only the dialog; the next open lifts it) """
@@ -110,6 +117,7 @@ WINDOWS.update({key: (fnc, None) for key, fnc in MENU.items()})
 DIALOGS = {
     'bbs:wp_ask': _fwd_q_dialog('open_wp_ask'),
     'bbs:noroute_hints': _fwd_q_dialog('open_noroute_hints'),
+    'bbs:reach': _bbs_reach,
     'window:dw_all_hints': _dw_all_hints,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})

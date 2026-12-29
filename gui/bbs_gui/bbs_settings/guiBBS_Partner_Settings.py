@@ -17,6 +17,7 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
   here, nothing is saved or connected; 'accepted' is stored only after the window saved it.
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
+import copy
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
@@ -32,6 +33,7 @@ from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
 from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Netx import BBSNetxDialog
+from gui.bbs_gui.bbs_settings.guiBBS_Reach import BBSReachDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip, attach_texts
@@ -135,6 +137,7 @@ class BBSPartnerSettings(SettingsTab):
         self._accepted = {}             # 58c: call -> kind, 'accepted' once the window saved it (MULTICAST>BBS-11)
         self._fwdneg_win = None         # 58e window (one at a time)
         self._netx_win = None           # NETX T1 window 'NETX exchange' (one at a time, KOORDINATION>BBS-201)
+        self._reach_win = None          # PRIO 158 'Reachability ...' of one partner (one at a time, GUI-300)
         self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
@@ -239,6 +242,9 @@ class BBSPartnerSettings(SettingsTab):
         self._btn_netx = ttk.Button(btns, text=self._get('bbs_netx_btn'), command=self._netx)
         self._btn_netx.grid(row=5, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         self._tips.append(attach_texts(self._btn_netx, self._get('bbs_netx_tip')))
+        # PRIO 158 (KOORDINATION>GUI-300): grid weekday x hour and the call window suggestion of the chosen partner
+        self._btn_reach = ttk.Button(btns, text=self._get('bbs_reach_btn'), command=self._reach)
+        self._btn_reach.grid(row=6, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
             ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
@@ -812,6 +818,48 @@ class BBSPartnerSettings(SettingsTab):
 
     def suggest_closed(self):
         self._suggest_win = None
+
+    # ------------------------------------------------------------------ PRIO 158 reachability (GUI-300)
+    def _reach(self):
+        self.open_reach()
+
+    def open_reach(self, call: str = ''):
+        """ the dialog of call (default: the partner in the editor); one at a time - another partner closes the
+            open one. Returns the dialog, None without a partner """
+        call = str(call or self._call or '').upper()
+        if not call:
+            return None
+        win = self._reach_win
+        if win is not None and win.winfo_exists() and getattr(win, '_call', '') == call:
+            win.lift()
+            return win
+        if win is not None:
+            win.close()
+        self._reach_win = BBSReachDialog(self, self._link, self._get, call)
+        return self._reach_win
+
+    def reach_closed(self):
+        self._reach_win = None
+
+    def reach_may_apply(self) -> bool:
+        """ Take over writes the core's config: only while the settings window holds no unsaved input (it saves
+            its copy whole) """
+        changed = getattr(self._root_win, 'has_changes', None)
+        return not (callable(changed) and changed())
+
+    def reach_taken_over(self, call: str, window: dict):
+        """ the core took the suggestion over (conn_window, reach_window, reach_probe of call): the window's copy
+            and its 'unchanged' state get the same, so a later OK keeps them """
+        values = {'conn_window': dict(window), 'reach_window': dict(window), 'reach_probe': True}
+        entry = (self._pms_cfg.get('fwd_bbs_cfg') or {}).get(call)
+        if not isinstance(entry, dict):
+            return
+        entry.update(copy.deepcopy(values))
+        if call in self._base:
+            self._base[call] = copy.deepcopy(entry)
+        taken = getattr(self._root_win, 'reach_taken_over', None)
+        if callable(taken):
+            taken(call, values)
 
     def accept_suggestion(self, kind: str, call: str) -> bool:
         """ 'direct' only: a new partner in the editor, pre-filled by the model. Saving stays the sysop's click;

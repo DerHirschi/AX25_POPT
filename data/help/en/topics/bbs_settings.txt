@@ -62,6 +62,17 @@ NETX exchange (button in the partner tab, per partner):
  Interval (daily, weekly): only for On.
  WP mails to WP@ this box are taken only from the forward of a partner;
    they land in no mailbox and are never answered.
+Reachability (button "Reachability ..." in the partner tab, per partner):
+ Grid weekday x hour of the last 8 weeks: # reached, + mixed, . not
+   reached, ~ outside the call window, blank unknown (as FWDINFO <call>
+   REACH). Way: all, AXIP, radio or own node.
+ From 3 weeks and 60 hours PoPT suggests ONE call window. "Take over"
+   sets it as the partner's call window and turns the weekly probe on
+   (once a week also outside the window); "Decline" keeps the suggestion
+   quiet for 91 days. Both only over "all" ways and only while the
+   settings window has no unsaved input. A call window changed by hand
+   ends the probe.
+ In the remote GUI only with the role admin.
 Bulletin themes (button "Themes ..." next to the local bulletin rubrics):
  Groups rubrics into themes; the message center, NNTP groups and LT show
    them so. Left the themes in their order, middle the rubrics and patterns

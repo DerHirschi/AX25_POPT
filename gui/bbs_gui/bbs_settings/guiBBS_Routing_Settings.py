@@ -483,6 +483,16 @@ class BBSRoutingSettings(SettingsTab):
             self._call = ''             # its form went above; _select must not store the shown one again
         self._fill_list()
 
+    def reach_taken_over(self, call: str):
+        """ PRIO 158 (GUI-300): the call window of call came from the core (the settings window had no unsaved
+            input) - its 'unchanged' state and, if shown, the form follow """
+        now = self._routing_now()
+        if call in now:
+            self._base[call] = now[call]
+        self._forms.pop(call, None)
+        if call == self._call:
+            self._load(call)
+
     # ------------------------------------------------------------------ form
     def form_now(self) -> dict:
         form = {f: text.get('1.0', 'end-1c') for f, text in self._texts.items()}

@@ -62,6 +62,17 @@ NETX-Austausch (Knopf im Partner-Reiter, je Partner):
  Abstand (täglich, wöchentlich): gilt nur für Ein.
  WP-Mails an WP@ dieser Box nimmt die BBS nur aus dem Forward eines
    Partners an; sie landen in keinem Postfach und werden nie beantwortet.
+Erreichbarkeit (Knopf "Erreichbarkeit ..." im Partner-Reiter, je Partner):
+ Raster Wochentag x Stunde der letzten 8 Wochen: # erreicht, + gemischt,
+   . nicht erreicht, ~ außerhalb des Anruffensters, leer unbekannt (wie
+   FWDINFO <call> REACH). Weg: alle, AXIP, Funk oder eigener Node.
+ Ab 3 Wochen und 60 Stunden schlägt PoPT EIN Anruffenster vor.
+   "Übernehmen" setzt es als Anruffenster des Partners und schaltet die
+   Wochenprobe ein (einmal je Woche auch außerhalb des Fensters);
+   "Ablehnen" lässt den Vorschlag 91 Tage ruhen. Beides nur über "alle"
+   Wege und erst, wenn das Einstellungsfenster keine ungespeicherten
+   Eingaben hat. Ein von Hand geändertes Anruffenster beendet die Probe.
+ In der Fern-GUI nur mit der Rolle admin.
 Bulletin-Themen (Knopf "Themen ..." neben den lokalen Bulletin-Rubriken):
  Fasst Rubriken zu Themen zusammen; Nachrichten-Center, NNTP-Gruppen und LT
    zeigen sie so. Links die Themen in ihrer Reihenfolge, Mitte die Rubriken

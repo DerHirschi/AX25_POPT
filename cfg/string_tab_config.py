@@ -2022,6 +2022,22 @@ _FULL_GUI297 = {
         'En la GUI remota, esta ventana requiere el rol admin.'),
 }
 
+# KOORDINATION>GUI-300 (PRIO 158): Take over in the dialog 'Reachability ...' writes the core's config
+_FULL_GUI300 = {
+    'bbs_reach_save_first': (
+        'Erst die Eingaben dieses Fensters speichern oder verwerfen, dann übernehmen.',
+        'Save or discard the input of this window first, then take over.',
+        'Sla eerst de invoer van dit venster op of verwerp ze, neem daarna over.',
+        'Enregistrez ou annulez d’abord les saisies de cette fenêtre, puis adoptez.',
+        'Nejprve uložte nebo zahoďte zadání tohoto okna, pak převezměte.',
+        'Najpierw zapisz lub odrzuć zmiany w tym oknie, potem przejmij.',
+        'Primeiro grave ou descarte as entradas desta janela, depois adote.',
+        'Prima salva o annulla le modifiche di questa finestra, poi adotta.',
+        'Сначала сохраните или отмените ввод в этом окне, затем примите.',
+        'Спочатку збережіть або скасуйте введене в цьому вікні, потім прийміть.',
+        'Primero guarde o descarte lo introducido en esta ventana, luego adopte.'),
+}
+
 
 def _build() -> dict:
     table = {}
@@ -2037,6 +2053,7 @@ def _build() -> dict:
     table.update(_FULL_P172)
     table.update(_FULL_GUI295)
     table.update(_FULL_GUI297)
+    table.update(_FULL_GUI300)
     return table
 
 

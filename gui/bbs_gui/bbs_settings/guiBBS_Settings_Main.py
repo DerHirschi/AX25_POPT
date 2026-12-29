@@ -222,6 +222,16 @@ class BBSSettingsMain(tk.Toplevel):
         """ the partner tab added/removed/renamed a partner: the routing tab lists partners """
         self._reinit_fwdBBS_tabs()
 
+    def reach_taken_over(self, call: str, values: dict):
+        """ PRIO 158 (GUI-300): the core wrote these fields of one partner (bbs.reach_apply) - the 'no change' copy
+            follows (the window's copy has them already), the routing tab shows the new call window """
+        entry = (self._pms_cfg0.get('fwd_bbs_cfg') or {}).get(call)
+        if isinstance(entry, dict):
+            entry.update(copy.deepcopy(values))
+        tab = self._tab_list.get('routing_settings')
+        if tab is not None and hasattr(tab, 'reach_taken_over'):
+            tab.reach_taken_over(call)
+
     def _save_cfg(self, done=None):
         """ All tabs into the window's copy, then one apply (BS2) through bbs.cfg_apply. done(saved) when the core
             answered; returns True / False if that was at once (input errors, or a link that answers at once),
