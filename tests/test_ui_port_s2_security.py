@@ -43,7 +43,8 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
                'converse.user_store',                      # SECURITY>CORE-116: admin
-               'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings'}  # SECURITY>CORE-118
+               'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
+               'netrep.list', 'netrep.get'}                # SECURITY>BBS-105
 
 
 class Base(unittest.TestCase):

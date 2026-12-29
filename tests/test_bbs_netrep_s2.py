@@ -222,20 +222,20 @@ class TestWiring(TmpStore):
         import core.netrep.ui_port as up
         for name in ('netrep.list', 'netrep.get'):
             q = QUERIES[name]
-            self.assertEqual((q.role, q.slow, q.local_only), ('admin', True, True), name)
+            self.assertEqual((q.role, q.slow, q.local_only), ('admin', True, False), name)
         self.store.put('MD2BBS', 'status_m', '2026-12', '2027-01-01T03:00Z', {'call': 'MD2ABC'})
         rd = self.reader()
         bbs = type('B', (), {})()
         bbs._status_reader = rd
         core = SimpleNamespace(get_bbs=lambda: bbs)
         with mock.patch('core.netrep.store.get_store', return_value=self.store):
-            listed = up._list(core, 0, 100)
-            one = up._get(core, 'MD2BBS', 'status_m', '')
+            listed = up._list(core, 'c1', 0, 100)
+            one = up._get(core, 'c1', 'MD2BBS', 'status_m', '')
         self.assertEqual(listed['stations'][0]['call'], 'MD2BBS')
         self.assertEqual(listed['reader']['waiting'], 0)
         self.assertEqual(one['data'], {'call': 'MD2ABC'})
         with mock.patch('core.netrep.store.get_store', return_value=self.store):
-            self.assertIsNone(up._list(SimpleNamespace(get_bbs=lambda: None), 0, 1)['reader'])     # BBS off
+            self.assertIsNone(up._list(SimpleNamespace(get_bbs=lambda: None), 'c1', 0, 1)['reader'])     # BBS off
 
     def test_answer_size_at_the_limits(self):
         """ a full page of 100 stations with both kinds stays far below the 256 KiB of the remote GUI """

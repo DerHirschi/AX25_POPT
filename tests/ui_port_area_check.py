@@ -29,6 +29,7 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',
     'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block', 'linkprobe.unblock',
     'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
+    'netrep.list', 'netrep.get',                    # SECURITY>BBS-105 (NETX S2, admin, address values masked)
 ))
 
 
