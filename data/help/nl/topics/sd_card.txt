@@ -1,0 +1,22 @@
+# PoPT CLI help (sd_card, nl) - lines <= 79 chars, see data/help/README.txt
+@short SD-kaarten sparen: minder vaak naar de schijf schrijven
+@see DB_MAINT
+Instellingen › Database › SD-kaart. De SD-spaarmodus schrijft minder vaak naar
+de schijf, zodat een SD-kaart langer meegaat. Automatisch (standaard): aan op
+een Raspberry Pi of als de gegevens op een SD-kaart of USB-stick staan. De
+regel bovenaan toont de toestand van deze start, bijv. "Nu: actief (herkend:
+mmcblk0)". Wijzigingen werken na een herstart.
+Prijs: bij stroomuitval ontbreken hoogstens de waarden van de ingestelde
+intervallen; de database blijft heel.
+ Database terugschrijven na (600 s, 30-3600): na zoveel rust gaan nieuwe
+   pagina's naar het databasebestand.
+ Statistiek schrijven elke (600 s, 60-3600): statistiek, verbindingen en weer
+   gaan als één blok naar de database.
+ Automatisch opslaan elke (240 min, 10-1440): MH-lijst, gebruikersdatabase en
+   instellingen, alleen bij wijzigingen.
+ Looptijdbestand schrijven elke (1800 s, 600-7200): het looptijdbestand van de
+   meldingen.
+ BBS-forwardpaden bewaren (3650 dagen, 30-3650): altijd: oudere geleerde paden
+   wist de nachttaak.
+De intervallen gelden alleen zolang de modus actief is. Voor zeer grote
+stations is een SSD of USB-SSD aan de Pi beter dan een SD-kaart.

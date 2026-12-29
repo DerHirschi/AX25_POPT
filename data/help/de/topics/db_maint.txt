@@ -1,6 +1,6 @@
 # PoPT CLI-Hilfe (db_maint, de) - Zeilen <= 79, siehe data/help/README.txt
 @short Datenbank-Pflege: nächtliche Sicherung, Prüfung, Aufbewahrung
-@see STAT
+@see STAT, SD_CARD
 Der Nachtjob pflegt die Datenbank (Einstellungen › Datenbank › Nachtjob),
 Werkswert in Klammern. Er liest die Werte jede Nacht neu.
  Uhrzeit (03:30): Zeit des Nachtjobs, HH:MM.

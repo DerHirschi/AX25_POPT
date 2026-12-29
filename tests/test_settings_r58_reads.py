@@ -54,7 +54,7 @@ class _Tk(unittest.TestCase):
 
 
 PAGES = (
-    ('gui.settings.guiDBSettings', 'DBSettings', ('db_cfg', 'db_maint_cfg')),
+    ('gui.settings.guiDBSettings', 'DBSettings', ('db_cfg', 'db_maint_cfg', 'sd_mode_cfg')),     # P164 S7: tab SD card
     ('gui.settings.guiFTSettings', 'FTSettings', ('ft_cfg', 'log_cfg')),
     ('gui.settings.guiNetInventorySettings', 'NetInventorySettings', ('net_inventory',)),
     ('gui.settings.guiConverseSettings', 'ConverseSettings', ('converse', 'port_cfgs', 'stat_cfgs')),
