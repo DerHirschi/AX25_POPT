@@ -27,9 +27,10 @@ import re
 # network takes a value equal to REDACTED as unchanged - never write the mark back as a password
 REDACTED = '***'
 
-# a key that names a secret: pw, passwd, password, pass, secret, token, api_key, apikey, host_mask, priv(ate)_key
-SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key|host_?mask|priv\w*_?key'
-                        r'|cookie|session_?id)($|[_\-.])')
+# a key that names a secret: pw, passwd, password, pass, passcode (APRS-IS, KOORDINATION 29.12.), secret, token,
+# api_key, apikey, host_mask, priv(ate)_key
+SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|passcode|pin|secret\w*|token\w*|api_?key|host_?mask'
+                        r'|priv\w*_?key|cookie|session_?id)($|[_\-.])')
 # key material (SECURITY>CORE-68 KANN 1, CORE-69): always '***' for a network client, with and without secret_read,
 # also when no SECRET_KEY / ADDR_KEY names it (pair_key, sync_key). Narrow on purpose: blhash, msg_hash, cache_key,
 # a bare key stay (no secret). A part of NEVER_READ (a test holds it). bool / None stay: "set" is allowed
@@ -120,9 +121,24 @@ def _key_material(k, v) -> bool:
 ERROR_TEXT_MAX = 500
 # 'password=geheim', "pw: 'x'", 'token "abc"', "{'pw': 'x'}": a secret key (maybe quoted), then = or : (or a space
 # and a quote), then its value
-_SECRET_PAIR = re.compile(r'(?i)(?<![\w])((?:[\w.\-]*[_\-.])?(?:pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key'
-                          r'|host_?mask|priv\w*_?key|cookie|session_?id)[\'"]?)(\s*[=:]\s*|\s+(?=[\'"]))'
+_SECRET_PAIR = re.compile(r'(?i)(?<![\w])((?:[\w.\-]*[_\-.])?(?:pw|passw\w*|passcode|pass|pin|secret\w*|token\w*'
+                          r'|api_?key|host_?mask|priv\w*_?key|cookie|session_?id)[\'"]?)(\s*[=:]\s*|\s+(?=[\'"]))'
                           r'(\'[^\']*\'|"[^"]*"|[^\s,;)\]}\'"]+)')
+
+# an APRS-IS login line or a Dire Wolf log: 'user MD1ABC pass 12345 vers ...', 'Passcode 12345' - the word, a space,
+# a number (with '=' / ':' / quotes _SECRET_PAIR takes it)
+_PASS_NUMBER = re.compile(r'(?i)(?<![\w\-])(pass(?:code)?)(\s+)(-?\d+)(?!\w)')
+# Dire Wolf's config / log: 'IGLOGIN MD1ABC-10 12345' - the call, then the passcode
+_IGLOGIN = re.compile(r'(?i)(?<![\w\-])(IGLOGIN\s+\S+)(\s+)(-?\d+)(?!\w)')
+
+
+def secret_text(text: str) -> str:
+    """ text with the value of every 'secret key = value', every 'pass(code) <number>' and Dire Wolf's 'IGLOGIN
+    <call> <number>' '***' """
+    text = _SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + REDACTED, str(text))
+    for pattern in (_PASS_NUMBER, _IGLOGIN):
+        text = pattern.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
+    return text
 
 
 def error_text(ex, plain: bool = False) -> str:
@@ -135,7 +151,7 @@ def error_text(ex, plain: bool = False) -> str:
         text = f'{type(ex).__name__}: {ex}'
     except Exception:           # noqa: BLE001  a __str__ that raises: the type only
         text = type(ex).__name__
-    text = _SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
+    text = secret_text(text)
     if not plain:
         text = mask_addresses(text)
     return text if len(text) <= ERROR_TEXT_MAX else text[:ERROR_TEXT_MAX - 3] + '...'
