@@ -15,7 +15,7 @@ from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import merge_cfg, parse_net  # noqa: F401 (merge_cfg: the tabs, tests; R63 C in the core)
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
-from core.security.net_mask import TOKEN_RE
+from core.security.net_token_const import TOKEN_RE    # a constant module: no net_mask state in the GUI
 from core.security.lines import BUSY_EVENTS_HOUR, WHITELIST_SERVICES  # one source: the core (SECURITY-117)
 from core.security.rules import RULE_DEFS
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)

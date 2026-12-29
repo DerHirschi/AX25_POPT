@@ -263,6 +263,24 @@ class TestCompareMasks(unittest.TestCase):
         self.assertEqual(self.m.window_verdict(key, '.x', ['Label', 'MD3ABC'], ['Label', 'MD3ABD']), '')
         self.assertEqual(self.m.window_verdict('menu:mh', '.x', ['Label', '203.0.113.7'], ['Label', '***']), '')
 
+    def test_loopback_station_plain_is_no_leak(self):
+        """ R80 run (KOORDINATION>SECURITY-226): a station on loopback without clear_net gives an admin the plain
+        addresses by rule (P137) - the full window comparison runs so; the address check only for clear_net """
+        for key in ('menu:security', 'menu:block_list'):
+            with self.subTest(key=key):
+                self.assertEqual(self.m.window_verdict(key, '.x', ['Label', '203.0.113.7'], ['Label', '203.0.113.7'],
+                                                       clear_net=False), '')
+                self.assertEqual(self.m.window_verdict(key, '.x', ['Label', '203.0.113.7'], ['Label', '203.0.113.7'],
+                                                       clear_net=True), 'leak')
+
+    def test_token_form_one_source(self):
+        """ the GUI's token pattern is the one net_mask hands out (net_token_const, no net_mask in the GUI) """
+        from core.security import net_token_const
+        from gui.security import model
+        self.assertIs(model.TOKEN_RE, net_mask.TOKEN_RE)
+        self.assertIs(net_mask.TOKEN_RE, net_token_const.TOKEN_RE)
+        self.assertTrue(model.is_token(net_mask.mask_text('203.0.113.7')))
+
 
 if __name__ == '__main__':
     unittest.main()

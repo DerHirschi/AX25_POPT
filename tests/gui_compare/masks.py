@@ -35,7 +35,8 @@ QUERY_MASKS = {
     'bbs.mailsrv_state': 'bind of the mail servers masked over the network (KOORDINATION>BBS-226)',
 }
 # Security's reading of P176 R79 (SECURITY>KOORDINATION-770, KOORDINATION go R80): no plain text without P137
-# (secrets_plain on a safe transport, step-up) - the comparison logs in without it
+# (secrets_plain on a safe transport, step-up) - the comparison logs in without it. Only for a station run as
+# clear_net (GC_CLEAR_NET, N199 without TLS outside loopback): on loopback the addresses are plain by rule (R80 run)
 ADDRESS_WINDOWS = {
     'menu:security': 'R80 SECURITY-770: bans, events, audit, notices, whitelist, trusted proxies, protect list - '
                      'addresses as tokens over the net',
@@ -115,10 +116,11 @@ def _plain(value) -> bool:
     return value not in MASK_TEXTS and '***' not in str(value)
 
 
-def window_verdict(key: str, path: str, local, remote) -> str:
+def window_verdict(key: str, path: str, local, remote, clear_net: bool = True) -> str:
     """ 'masked' (a listed place, remote masked), 'leak' (a listed place, remote shows the plain local value),
-    '' (not a listed place: the caller decides) """
-    if key in ADDRESS_WINDOWS:
+    '' (not a listed place: the caller decides). clear_net False: the station's listener on loopback - an admin
+    gets the addresses plain there by rule (P137, api._transport_plain), ADDRESS_WINDOWS do not apply """
+    if key in ADDRESS_WINDOWS and clear_net:
         verdict = _address_verdict(local, remote)
         if verdict:
             return verdict

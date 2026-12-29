@@ -33,10 +33,9 @@ import secrets
 import threading
 from collections import OrderedDict
 
+from core.security.net_token_const import TOKEN_HEAD, TOKEN_RE  # noqa: F401 (one source, the GUI reads it too)
 from core.ui_port import leaks
 
-TOKEN_HEAD = '***#'
-TOKEN_RE = re.compile(r'\*\*\*#([0-9a-f]{10})')
 KNOWN_MAX = 20000               # tokens remembered (oldest handed out go first)
 
 _KEY = secrets.token_bytes(32)  # per process: a token says nothing outside this run
