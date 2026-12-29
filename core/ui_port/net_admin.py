@@ -1133,7 +1133,12 @@ def _stability_wider(a, b) -> list:
 
 def _reach_wider(a, b) -> list:
     """ P181: mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on; any other key that
-    changes: wider (fail-closed) """
+    changes: wider (fail-closed). Compared as the core runs them (SECURITY>PRP-104 SOLL 1: lost_min out of range
+    becomes the default 90, longer than a small current value) - routing_widened normalizes already, this keeps
+    a direct call safe too """
+    from core.routing.config import normalize_reach_cfg
+    raw_a, raw_b = a, b
+    a, b = normalize_reach_cfg(a), normalize_reach_cfg(b)
     out = []
     for f in ('mode', 'auto_mode'):
         if REACH_MODE_RANK.get(b.get(f), -1) < REACH_MODE_RANK.get(a.get(f), -1):
@@ -1148,7 +1153,9 @@ def _reach_wider(a, b) -> list:
         out.append('reach.exempt')
     if b.get('probe') is True and a.get('probe') is not True:
         out.append('reach.probe')
-    return out + _sub_rest('reach', a, b, {'mode', 'auto_mode', 'ports', 'exempt', 'probe'} | set(REACH_UP))
+    known = {'mode', 'auto_mode', 'ports', 'exempt', 'probe'} | set(REACH_UP)
+    return out + _sub_rest('reach', raw_a if isinstance(raw_a, dict) else {}, raw_b if isinstance(raw_b, dict) else {},
+                           known)
 
 
 def _debug_wider(a, b) -> list:

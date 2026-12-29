@@ -386,6 +386,17 @@ class TestRemoteChange(unittest.TestCase):
         self.assertEqual(self.widened(exempt=['MD1AAA']), ['reach.exempt'])
         self.assertEqual(self.widened(probe=True), ['reach.probe'])
 
+    def test_out_of_range_compared_as_run(self):
+        """ SECURITY>PRP-104 SOLL 1: lost_min 1 or '10' becomes 90 in the core - longer than 30 """
+        from core.ui_port import net_admin as na
+        for bad in (1, '10', None, 99999):
+            old, new = C.getNew_routing_cfg(), C.getNew_routing_cfg()
+            old['reach']['lost_min'] = 30
+            new['reach']['lost_min'] = bad
+            with self.subTest(bad=bad):
+                self.assertEqual(na.routing_widened(old, new), ['reach.lost_min'])
+                self.assertEqual(na._reach_wider(old['reach'], new['reach']), ['reach.lost_min'])
+
     def test_stronger_is_free(self):
         self.assertEqual(self.widened(mode='strict', auto_mode='strict', lost_min=30), [])
 
