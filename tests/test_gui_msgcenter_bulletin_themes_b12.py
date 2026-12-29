@@ -144,7 +144,9 @@ class TestThemesFit(_fit.TestMessageCenterFit):
             from gui.msgcenter.center_win import TREE_MAX
             # every theme row in full: the tree column (up to TREE_MAX) is as wide as its longest row
             need = win.tree_need()
-            width = int(tree.column('#0', 'width'))
+            tree.update_idletasks()
+            # the column stretches with the tree (stretch=True): what shows is the wider of the two
+            width = max(int(tree.column('#0', 'width')), tree.winfo_width())
             rests.append((TREE_MAX - need, theme, lang))      # how far the longest row is from the tree's cap
             if need > width:
                 bad.append({'win': 'center', 'size': 'tree', 'where': 'theme row', 'dx': need - width, 'dy': 0,
