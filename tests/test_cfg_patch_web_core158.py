@@ -157,6 +157,7 @@ class Facade(Base):
             with self.subTest(name), self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
                 self.adm.call(name, area='web', **args)
         self.step_up(False)
+        self.adm.query('cfg.get', area='web')          # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='web', changes={'sys.enabled': True, 'gui.host': '0.0.0.0'}, base_version=1)
         self.run_jobs()
         self.assertIs(self.area('web')['sys']['enabled'], True)
@@ -224,6 +225,7 @@ class Facade(Base):
                         {'gui.result_max': 64 * 1024 * 1024}):
             with self.subTest(changes), self.assertRaisesRegex(CommandRefused, net_admin.CORE_ONLY_TEXT):
                 self.adm.call('cfg.patch', area='web', changes=changes, base_version=1)
+        self.adm.query('cfg.get', area='web')          # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='web', changes={'gui.enabled': False}, base_version=1)    # off: free
         self.run_jobs()
         self.assertIs(self.area('web')['gui']['enabled'], False)
