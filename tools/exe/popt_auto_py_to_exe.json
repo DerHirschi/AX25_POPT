@@ -731,6 +731,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_tr_b35"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_userdb"
     },
     {
