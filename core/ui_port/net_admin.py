@@ -38,8 +38,6 @@ CORE_ONLY = frozenset({
     'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
     # PRIO 148: the FTP client's secrets and a file of any path of the core's computer
     'ft.ftp_key_set', 'ft.ftp_key_delete', 'ft.ftp_put_path', 'ft.ftp_peer_set',      # RECHTE>FILETRANSFER-3
-    # A7 housekeeping (RECHTE>BBS-9, SECURITY>BBS-129): until DEV-Core's step-up for them is in, then STEP_UP(_IF)
-    'bbs.hk_confirm', 'bbs.hk_run_now',
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
@@ -85,6 +83,9 @@ SAFE_REMOTE = {
     # window keys of that one configured partner; no file, no program
     'bbs.reach_apply': 'takes the current call window suggestion of one forward partner over',
     'bbs.reach_decline': 'keeps the current call window suggestion of one forward partner quiet',
+    # A7 (bbs_housekeeping.md 7, SECURITY>BBS-127/129): no argument; the archive ZIP only in the fixed archive
+    # folder of the BBS, no path from the client, no program; deleting for real asks the step-up (STEP_UP_IF)
+    'bbs.hk_run_now': 'one housekeeping run of the BBS; no path or program from the client; real deletes: step-up',
     # PRIO 148 (SECURITY>FILETRANSFER-35): the FTP client window
     'ft.ftp_cwd': 'path is a folder on the FTP peer, never one of this computer; Session.cwd refuses CR, LF, NUL '
                   'and more than 500 characters',
@@ -123,6 +124,7 @@ PRP_CORE_ONLY_SUB_OPS = frozenset({'SHELL'})
 # step-up (SKIZZE §5; with gui.step_up on, default off): passwords, roles, accounts, security lists, import,
 # the openings of the rights, quitting PoPT and everything of REMOTE_SYSTEM
 STEP_UP = frozenset({
+    'bbs.hk_confirm',       # A7 (SECURITY>BBS-127): ends the dry run - the next runs delete for real
     'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set', 'userdb.mail_pw_clear',
     'userdb.telnet_access_set', 'userdb.telnet_password_clear', 'userdb.sysweb_access_set',
     'userdb.sysweb_password_clear', 'userdb.mail_access_set',
@@ -207,7 +209,18 @@ def _rights_pred(name):
     return pred
 
 
+def _hk_deletes(_args) -> bool:
+    """ A7 bbs.hk_run_now (CORE>BBS-28): the step-up when the run deletes for real - the housekeeping on and its
+        dry run over, read from the stored bbs_main; fail closed: any failure asks it """
+    try:
+        from bbs.bbs_housekeeping import dry_run_over       # lazy: net_admin loads without the BBS
+        return bool(dry_run_over((_stored('bbs_main') or {}).get('bbs_hk_cfg') or {}))
+    except Exception:       # noqa: BLE001 - fail closed: step-up
+        return True
+
+
 STEP_UP_IF = {
+    'bbs.hk_run_now': _hk_deletes,                                 # A7: a run that deletes for real
     'bbs.mailsrv_set_access': lambda a: a['on'] is True,           # a mail login
     'bbs.mailsrv_set_pw': lambda a: bool(a['password']),           # a mail password set
     'chan.priv_login': lambda a: bool(a['sys_pw']),                # the Priv (SYS) password of a station stored
@@ -663,15 +676,43 @@ OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'}),
 PROTECT_OFF = {'bbs_main': frozenset({'axip_no_addr_strict'})}
 
 
+def _protect_walk(keys, old, new, path) -> list:
+    """ paths of keys (at any depth) that were True in old and are not True in new (PROTECT_OFF) """
+    if not keys or not isinstance(old, dict):
+        return []
+    new = new if isinstance(new, dict) else {}
+    out = []
+    for key, before in old.items():
+        if key in keys:
+            out += [f'{path}.{key}'] if before is True and new.get(key, False) is not True else []
+        else:
+            out += _protect_walk(keys, before, new.get(key), f'{path}.{key}')
+    return out
+
+
+def _bbs_main_widened(old, new, path) -> list:
+    """ bbs_main: its PROTECT_OFF switches and A7 (BBS>CORE-36, SECURITY>BBS-127 SOLL 3) the housekeeping in
+        bbs_hk_cfg deleting more (bbs_housekeeping.deletes_more; a key left out keeps the stored value) """
+    from bbs.bbs_housekeeping import deletes_more       # lazy: net_admin loads without the BBS
+    out = _protect_walk(PROTECT_OFF['bbs_main'], old, new, path)
+    old = old if isinstance(old, dict) else {}
+    if not isinstance(new, dict):
+        return out + [f'{path}.bbs_hk_cfg']
+    if 'bbs_hk_cfg' in new:
+        out += [f'{path}.bbs_hk_cfg' + ('' if k == 'bbs_hk_cfg' else f'.{k}')
+                for k in deletes_more(old.get('bbs_hk_cfg') or {}, new['bbs_hk_cfg'])]
+    return out
+
+
 def _station_info_widened(old, new, path) -> list:
     from cfg.station_info_cfg import widened        # lazy: net_admin loads without the cfg module
     return widened(old, new, path)
 
 
 # an area with its own rule what opens it wider (P159, SECURITY>KOORDINATION-716 MUSS 2, CORE>WEB-14): area ->
-# rule (old, new, path) -> the paths it widens. Such an area is never in PROTECT_OFF: protection_off calls itself
+# rule (old, new, path) -> the paths it widens. An area of both (bbs_main): its rule walks PROTECT_OFF itself;
 # with the same area for the sub-dicts, the rule runs once on the whole area.
-WIDEN_RULES = {'station_info': _station_info_widened}
+WIDEN_RULES = {'station_info': _station_info_widened, 'bbs_main': _bbs_main_widened}
 
 
 def _widened(area, old, new, path) -> list:
@@ -688,17 +729,7 @@ def protection_off(area, old, new, path='') -> list:
         an area of WIDEN_RULES: what its rule finds opened wider """
     if area in WIDEN_RULES:
         return _widened(area, old, new, path or area)
-    keys, path = PROTECT_OFF.get(area), path or area
-    if not keys or not isinstance(old, dict):
-        return []
-    new = new if isinstance(new, dict) else {}
-    out = []
-    for key, before in old.items():
-        if key in keys:
-            out += [f'{path}.{key}'] if before is True and new.get(key, False) is not True else []
-        else:
-            out += protection_off(area, before, new.get(key), f'{path}.{key}')
-    return out
+    return _protect_walk(PROTECT_OFF.get(area), old, new, path or area)
 
 
 def opening_local_only(area, old, new) -> list:
