@@ -57,7 +57,6 @@ REMOTE_SYSTEM = frozenset({
     'routing.debug_bundle',             # writes a ZIP into the log folder, gives its path
     'station.dump',                     # writes a file, its path in station_dump_done
     'prp.logs_fetch',                   # writes the fetched logs into a folder of the core's computer
-    'bbs.import_state',                 # the absolute mail import folder of the core's computer
     'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
     'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
     'gpio.init_pin',                    # a new pin: direction and start value drive hardware (SECURITY-540 SOLL 8)

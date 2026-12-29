@@ -1395,6 +1395,7 @@ _DE_EN = {
     'bbs_import_not_queued': ('{} nicht eingereiht (Entwürfe)', '{} not queued (drafts)'),
     'bbs_import_local_only': ('Ordner und Stand nur in der lokalen GUI mit laufendem Kern.',
                               'Folder and state only in the local GUI with a running core.'),
+    'bbs_import_remote': ('Ordner öffnen nur am PoPT-Rechner.', 'Open folder only at the PoPT computer.'),
     'bbs_tip_import': ('Eine Datei import.poxt in diesem Ordner wird automatisch importiert (SP/SB, Betreff, '
                        'Text, /EX). Fehler meldet eine PN an den Sysop.',
                        'A file import.poxt in this folder is imported by itself (SP/SB, subject, text, /EX). '
@@ -7132,6 +7133,17 @@ _TR_BBS = {
         'Папка и состояние только в локальном GUI с работающим ядром.',
         'Тека і стан лише в локальному GUI з працюючим ядром.',
         'Carpeta y estado solo en la GUI local con el núcleo activo.',
+    ),
+    'bbs_import_remote': (
+        'Map openen alleen op de PoPT-computer.',
+        'Ouvrir le dossier seulement sur l\'ordinateur PoPT.',
+        'Otevřít složku jen na počítači PoPT.',
+        'Otwórz folder tylko na komputerze PoPT.',
+        'Abrir a pasta só no computador PoPT.',
+        'Aprire la cartella solo sul computer PoPT.',
+        'Открыть папку только на компьютере PoPT.',
+        'Відкрити теку лише на комп\'ютері PoPT.',
+        'Abrir la carpeta solo en el ordenador PoPT.',
     ),
     'bbs_tip_import': (
         'Een bestand import.poxt in deze map wordt automatisch geïmporteerd (SP/SB, onderwerp, tekst, /EX). '

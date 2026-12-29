@@ -6,8 +6,10 @@ BBS settings, tab "General": the mail import line (R66 gap audit, KOORDINATION g
 One line (the tab is full with +10 % fonts). The folder is fixed (cfg.constant) and only shown, never edited; the tooltip names the file import.poxt. The last
 import is in the tooltip of the line (time, stored, not stored, left out, not queued); a '!' in red before the label
 says without the tooltip that the last import had an error (format error, a mail not stored or not queued).
-Folder and last import come from the query bbs.import_state (admin, local only): a remote GUI or a closed core gets
-no answer, then 'Open folder' stays grey and the tooltip says so. 'Open folder' runs only the file manager of the
+Folder and last import come from the query bbs.import_state (admin): a closed core gets no answer, then 'Open
+folder' stays grey and the tooltip says so. A remote GUI (KOORDINATION>BBS-230) gets the last import but no folder
+of the PoPT computer: the mark and the numbers as locally, 'Open folder' grey (it would open a folder of the remote
+computer), the tooltip ends with 'only at the PoPT computer'. 'Open folder' runs only the file manager of the
 system (gui/ft/ft_view.open_folder) with the folder the core answered - a fixed path, no user input. The import
 itself has no switch: a file put there is taken.
 """
@@ -122,8 +124,16 @@ class ImportLine(ttk.Frame):
             after_again(self, self._again, self.refresh)
         elif getattr(self, '_again', None) is not None:
             self._again.answered()
+        if kind == 'ok' and isinstance(value, Mapping) and value.get('remote') and not value.get('folder'):
+            # remote GUI (BBS-230): the last import as locally, nothing to open on this computer
+            self._folder = ''
+            self._btn.state(['disabled'])
+            last = value.get('last')
+            self._mark.configure(text=MARK if had_error(last) else '')
+            self._tip_text = state_detail(self._get, last) + '\n' + self._get('bbs_import_remote')
+            return
         if kind != 'ok' or not isinstance(value, Mapping) or not str(value.get('folder') or ''):
-            # remote GUI or no core: the path stays as text, nothing to open here
+            # no core: the path stays as text, nothing to open here
             self._folder = ''
             self._btn.state(['disabled'])
             self._mark.configure(text='')
