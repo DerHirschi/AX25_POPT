@@ -707,6 +707,23 @@ hint (3.8.2 list) plus one INFO line, never guessed.
 - the OpenBCM forms that the DEV-TestBBS captures show (added after the TEST02/03 run);
 - anything else that looks like an answer: hint only, one INFO line, never guessed.
 
+**Captures of DEV-TestBBS (FBB 7.0.15, OpenBCM 1.13 on TEST02/03, 29.12., TESTBBS>BBS-72):**
+
+- FBB takes a PN with an unknown box or H address from its partner with `OK`; nothing is refused in the protocol.
+  With bit 16 of its warning mask it writes at once a PN to **its own** sysop (From its own box, subject
+  `*** UNKNOWN ROUTE ***`, two lines "Unknown route to …" / "Message #… written by … received …"). Without the bit
+  nothing. Nothing goes to the sender or to the forward partner.
+- FBB EPURMESS (clock +3 days) archived the PNs without a route but wrote **no** return ("Undelivered mail …").
+  Whether the nightly housekeeping of xfbbd writes one is not proven (2 days of real run time needed). Pattern 2
+  therefore stays as read in the FBB documentation and is not proven by a capture: its replay test uses a
+  constructed sample of that form.
+- OpenBCM has no report form of its own. `nounknownroute 0`: `FS +`, delivered locally, no report.
+  `nounknownroute 1`: `FS R` in the protocol, no text. That refusal is 3.8.1 (`fs_r`), not a report of this
+  section: it never writes a block entry.
+- So a report of another box reaches us only as pattern 1 (a real OpenBCM case, 3.8.2) or pattern 2. The FBB
+  sysop warning `*** UNKNOWN ROUTE ***` goes to that box's own sysop; when it reaches us at all (a sysop mail
+  forwarded to us), it counts as a hint only (its subject is a sysop note, `***…***`).
+
 **b) Reaction to a recognised no-route report of another box:**
 
 **Counts only (SECURITY>BBS-127 MUSS 1):**
@@ -729,18 +746,24 @@ hint (3.8.2 list) plus one INFO line, never guessed.
      sysop hint "block list full" once a day.
    - The PN lookup (3.16 / 3.26) skips that partner for that recipient.
    - The sysop can lift an entry in the BBS window or with the CLI. A config import never writes the list.
+   - Stored in `<bbs data>/bbs_noroute_block.json` (0600, atomic), not in the config. The days are the box key
+     `noroute_block_days` (K1, 30).
 3. **Alternative route:**
-   - Only with the switch `noroute_reroute` (default **off**): the one reroute of 3.8.1, without the reporting
-     partner and without every partner with a block entry for that recipient.
-   - Switch off, or no other way: the mail is set to **Hold** (`H`, reason `NOROUTE`, held-mail log as R41), so the
-     sysop decides.
+   - Only with the switch `noroute_reroute` (box key K1, default **off**, kept and new): the one reroute of 3.8.1,
+     without the reporting partner and without every partner with a block entry for that recipient.
+   - Switch off, or no other way: the mail is set to **Hold** (`H`, reason `noroute`, held-mail log as R41), so the
+     sysop decides. Releasing it (H -> `$`) lets the next forward run route it, the block skipping the reporting
+     partner. The DB has no step "hold a mail that is already stored" yet: DEV-DB builds
+     `bbs_hold_by_bid(bid, reason, by_call)` (H only from `$`/`S+`, one log row in the same transaction); until
+     it is in, the sysop PN says "held: not possible" and nothing else changes.
    - This also changes T6: before it the reroute of 3.8.2 ran without a switch. With the switch off, a pattern 1 match
      now goes to Hold. Default off as the user decided.
 4. **Again no route over the alternative:** the same steps for that partner, with its own block entry, and Hold.
    There is no third try (one reroute per BID stays the rule).
 5. **NETX:** with NETX on for at least one PoPT partner, PoPT asks the PoPT partners whether they know a route to
    that target (`bbs_netx.md` 3.2.2), at most once per target and day. An answer only gives a suggestion (route
-   audit), never a reroute by itself.
+   audit), never a reroute by itself. Not in R82: the kind `ask` has no sender yet (the reader ignores it); the
+   received `routes` runs of the partners (`netrep`) already give the route audit what they know.
 
 - **Limits:** at most 20 reports handled per partner and day (more: hint list only, counted), with the rate of 3.8.2
   (T6 day limits) on top.
