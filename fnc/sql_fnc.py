@@ -1,5 +1,4 @@
 from cfg.logger_config import logger
-import hashlib
 import re
 
 
@@ -8,7 +7,8 @@ def search_sql_injections(code):
 
     Only a hint: every query is parameterised, so a hit never rejects data
     (KOORDINATION>BBS-244, audit A8 / N2/7). Never logs the text itself,
-    only its length and a short hash.
+    only its length, and only at DEBUG (the caller logs one throttled line;
+    SECURITY>BBS-126).
     """
     # Dies sind einige einfache Muster, die auf mögliche SQL-Injektionen hinweisen können.
     patterns = [
@@ -22,16 +22,17 @@ def search_sql_injections(code):
     code = str(code or '')
     for pattern in patterns:
         if re.search(pattern, code, re.IGNORECASE):
-            logger.warning(f"SQL injection pattern found ({sql_text_tag(code)})")
+            logger.debug(f"SQL injection pattern found ({sql_text_tag(code)})")
             return True
     return False
 
 
 def sql_text_tag(code) -> str:
-    """Length and short hash of a text, for logs that must not hold the text."""
+    """Length of a text, for logs that must not hold the text (no hash: short texts such as calls, BIDs and
+    PN subjects would be reversible, SECURITY>BBS-126 SOLL 1)."""
     if type(code) != bytes:
         code = str(code or '').encode('UTF-8', 'ignore')
-    return f"len {len(code)}, sha256 {hashlib.sha256(code).hexdigest()[:12]}"
+    return f"len {len(code)}"
 
 
 def convert_sql_list(str_list: str):

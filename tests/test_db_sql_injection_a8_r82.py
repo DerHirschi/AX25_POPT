@@ -1,10 +1,11 @@
 """
 Audit A8 / N2/7 (KOORDINATION>BBS-244): a forward mail whose text or subject looks like a SQL injection
-pattern is stored (the INSERT is parameterised), and the log holds only field names and a hash, never the
+pattern is stored (the INSERT is parameterised), and the log holds only field names and lengths, never the
 text. Invented calls MD<n>xxx.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
+from unittest import mock
 
 from db_fixtures import make_memory_db
 from fnc.sql_fnc import search_sql_injections, sql_text_tag
@@ -28,7 +29,11 @@ def stored(db):
 class TestForwardMailKept(unittest.TestCase):
 
     def setUp(self):
+        from cfg import log_helpers
         self.db = make_memory_db(with_data=False)
+        patcher = mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60))   # fresh per test
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _logged(self, fn):
         with self.assertLogs(level='WARNING') as cm:
@@ -52,6 +57,14 @@ class TestForwardMailKept(unittest.TestCase):
         self.assertIn('subject', log)
         self.assertNotIn('union', log.lower())
 
+    def test_many_bad_mails_give_one_warning(self):
+        with self.assertLogs(level='WARNING') as cm:
+            for n in range(5):
+                self.assertTrue(mail(self.db, f'B0000{n}MD1BBS', subject="a' or 1=1", msg=SECRET.encode()))
+        self.assertEqual(len(cm.records), 1)
+        self.assertIn('subject, msg', cm.output[0])
+        self.assertEqual(len(stored(self.db)), 5)
+
     def test_table_survives_the_classic_payload(self):
         self.assertTrue(mail(self.db, 'A00003MD1BBS', subject="x'); DROP TABLE pms_in_msg; --"))
         self.assertTrue(mail(self.db, 'A00004MD1BBS'))
@@ -59,7 +72,7 @@ class TestForwardMailKept(unittest.TestCase):
 
     def test_mid_check_with_pattern_queries_normally(self):
         mail(self.db, "A00005' OR 1=1")
-        with self.assertLogs(level='WARNING') as cm:
+        with self.assertLogs(level='DEBUG') as cm:
             self.assertTrue(self.db.bbs_check_mid_exists("A00005' OR 1=1"))
         self.assertNotIn('1=1', '\n'.join(cm.output))
         self.assertFalse(self.db.bbs_check_mid_exists("NOPE' OR 1=1"))
@@ -67,22 +80,24 @@ class TestForwardMailKept(unittest.TestCase):
 
 class TestSearchFunction(unittest.TestCase):
 
-    def test_hit_logs_hash_only(self):
-        with self.assertLogs(level='WARNING') as cm:
+    def test_hit_logs_length_only_at_debug(self):
+        with self.assertLogs(level='DEBUG') as cm:
             self.assertTrue(search_sql_injections(SECRET.encode()))
         out = '\n'.join(cm.output)
         self.assertNotIn('Anna', out)
-        self.assertIn(sql_text_tag(SECRET), out)
+        self.assertNotIn('sha', out)
+        self.assertIn(f'len {len(SECRET.encode())}', out)
+        self.assertTrue(all(r.levelname == 'DEBUG' for r in cm.records))
 
     def test_plain_text_and_none(self):
         self.assertFalse(search_sql_injections('73 de MD1ABC, alles klar'))
         self.assertFalse(search_sql_injections(None))
         self.assertFalse(search_sql_injections(b''))
 
-    def test_tag_is_stable_and_short(self):
-        self.assertEqual(sql_text_tag('abc'), sql_text_tag(b'abc'))
-        self.assertTrue(sql_text_tag('abc').startswith('len 3, sha256 '))
-        self.assertEqual(len(sql_text_tag('x' * 5000).split()[-1]), 12)
+    def test_tag_is_the_length_only(self):
+        self.assertEqual(sql_text_tag('abc'), 'len 3')
+        self.assertEqual(sql_text_tag(b'abc'), 'len 3')
+        self.assertEqual(sql_text_tag(None), 'len 0')
 
 
 if __name__ == '__main__':

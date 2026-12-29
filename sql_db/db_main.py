@@ -465,7 +465,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                                        ('to_bbs', to_bbs), ('subject', subject), ('msg', msg))
                 if search_sql_injections(val)]
         if hits:
-            logger.warning(f"SQL injection pattern in mail {str(bid)[:16]!r} ({', '.join(hits)}), stored anyway")
+            log_throttled(logger, logging.WARNING, ('sqlinj_fwd',),
+                          f"SQL injection pattern in mail {str(bid)[:16]!r} ({', '.join(hits)}), stored anyway")
         """
         table = {
             'P': 'pms_in_msg',
