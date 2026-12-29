@@ -221,7 +221,7 @@ def decide(offer: dict, caps: dict):
         return 'ACCEPT', None
     return 'COUNTER', new_offer(caps['haddr'], caps.get('path', ()), can_bin, pn, bl,
                                 caps.get('dist', ()) if bl else (), caps.get('topic', ()) if bl else (),
-                                caps.get('window', ''))
+                                caps.get('window', ''), caps.get('loc', ''), caps.get('netx', ()))
 
 
 def agreement(offer: dict, counter) -> dict:
@@ -836,10 +836,12 @@ def make_draft(peer: str, side: str, offer: dict, counter, agreed: dict, baddr: 
     mine, theirs = ('a_from_b', 'b_from_a') if side == 'A' else ('b_from_a', 'a_from_b')
     if side == 'B':
         haddr, path = offer['haddr'], list(offer['path'])
+        loc = offer.get('loc', '')
     else:
         haddr = counter['haddr'] if counter is not None else baddr
         path = list(counter['path']) if counter is not None else []
+        loc = counter.get('loc', '') if counter is not None else ''     # B names its LOC only in a counter
     return dict(call=peer, side=side, haddr=haddr, path=path, bin=list(agreed['bin']),
                 pn=agreed[mine]['pn'], bl=agreed[mine]['bl'],
                 dist_out=list(agreed[theirs]['dist']), topic_out=list(agreed[theirs]['topic']),
-                window=agreed[mine]['window'], source='fwdneg')
+                window=agreed[mine]['window'], source='fwdneg', loc=loc_of(loc))

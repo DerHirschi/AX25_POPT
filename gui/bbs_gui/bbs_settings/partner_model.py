@@ -444,4 +444,20 @@ def partner_from_draft(pms_cfg: dict, draft: dict) -> tuple:
     entry['bin_mode'] = 'B' in (draft.get('bin') or ())
     if not entry.get('regio'):
         entry['regio'] = _regio_of(draft.get('haddr'), call)
+    _loc_from_draft(entry, draft, known=call in _partners(pms_cfg))
     return new, ''
+
+
+LOC_SRC_FWDNEG = 'FWDNEG'
+
+
+def _loc_from_draft(entry: dict, draft: dict, known: bool):
+    """ T4 (bbs_netx.md 3.11.4, SECURITY>BBS-117 SOLL 3): the partner's NEG LOC goes into 'loc' with source
+        FWDNEG - only for a partner configured before, never over a locator the sysop set (source not FWDNEG) """
+    from bbs.bbs_fwdneg import loc_of
+    loc = loc_of(draft.get('loc'))
+    if not loc or not known:
+        return
+    if entry.get('loc') and entry.get('loc_src', '') != LOC_SRC_FWDNEG:
+        return
+    entry['loc'], entry['loc_src'] = loc, LOC_SRC_FWDNEG

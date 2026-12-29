@@ -625,7 +625,16 @@ class BBS:
                 ('themes', self._themes_task), ('net_data', self._net_task),
                 ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
-                ('partner_events', self._partner_events_task), ('fwd_reroute_prune', self._reroute_prune_task))
+                ('partner_events', self._partner_events_task), ('fwd_reroute_prune', self._reroute_prune_task),
+                ('wp_ask', self._wp_ask_task))
+
+    def _wp_ask_task(self, now: float = None):
+        """ T4 (bbs_netx.md 3.11.2/3.11.3): the due WP requests; once the note that the WP server is off """
+        from bbs import bbs_wp_link
+        if not self.__dict__.get('_wp_server_noted'):
+            self._wp_server_noted = True
+            bbs_wp_link.server_note(self)
+        return bbs_wp_link.ask_task(self, now)
 
     def _reroute_prune_task(self, now: float = None):
         """ T3 (3.8.1 'Memory'): the reroute marks go after 90 days at the latest, checked once a UTC day """
@@ -930,6 +939,9 @@ class BBS:
     def _read_wp_pn(self, record: dict):
         """ the WP reader of the service intake: the partner counts for WP out 'auto' (3.9.4), then rank W """
         from bbs.bbs_wp_in import is_wp_sender
+        from bbs import bbs_wp_link
+        if bbs_wp_link.on_wp_pn(self, record) == 'answer':     # T4 3.11.2: the answer to our open request, rank W
+            return True
         if is_wp_sender(record):                    # SECURITY>BBS-96: a user's PN to WP never counts for 'auto'
             self.get_wp_out().note_rx(record.get('partner', ''))
         return self.get_wp_in().read_pn(record)
@@ -1701,7 +1713,20 @@ class BBS:
     def fwdneg_caps(self) -> dict:
         """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
         bin_caps = ['B'] if self._pms_cfg.get('bin_mode', True) else []
-        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True)
+        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True,
+                                loc=self._own_locator(), netx=self.NETX_READS)
+
+    # T4 (bbs_netx.md 3.11.4): NEG NETX - information only, the kinds this box reads
+    NETX_READS = ('status', 'routes', 'links', 'udb')
+
+    @staticmethod
+    def _own_locator() -> str:
+        """ NEG LOC: the 6-character locator of the station (as the status report), '' when unset or longer """
+        from bbs.bbs_fwdneg import loc_of
+        try:
+            return loc_of(str(POPT_CFG.get_guiCFG_locator() or '')[:6])
+        except Exception:       # noqa: BLE001 - no station config: no LOC line
+            return ''
 
     def fwdneg_sf_password(self, call: str) -> str:
         """ S&F password of a call the UserDB knows as BBS (spec 6.1 a); '' else. Never logged. """

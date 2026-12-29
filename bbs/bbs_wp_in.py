@@ -88,6 +88,22 @@ class WpIn:
         self._read(record.get('msg', b''), RANK_PN, partner, record.get('bid', ''))
         return True
 
+    def read_answer(self, record: dict, res) -> bool:
+        """ T4 (bbs_netx.md 3.11.2): the answer to our open request, from the asked partner's session - rank W
+            under the PN day limit; `res` is bbs_wp.parse_answer of its text """
+        partner = _base(record.get('partner', ''))
+        if not partner:
+            return False
+        self._new_day()
+        if self._pn.get(partner, 0) >= PN_DAY_PER_PARTNER:
+            self._limit(f'pn_{partner}', f'more than {PN_DAY_PER_PARTNER} WP PNs today from {partner}: kept, '
+                                         f'not read')
+            return False
+        self._pn[partner] = self._pn.get(partner, 0) + 1
+        self.stats['pn'] += 1
+        self._take(res, RANK_PN, partner, record.get('bid', ''))
+        return True
+
     # ------------------------------------------------------------------ bulletin (forward session, after storing)
     def read_bulletin(self, msg: dict, partner: str) -> bool:
         """ a bulletin to WP stored from the forward session of partner; True when read """
@@ -116,8 +132,10 @@ class WpIn:
         log_throttled(BBS_LOG, logging.INFO, f'wp_in_{key}', LOG_TAG + text, throttle=_DAY_LOG)
 
     def _read(self, text, rank: str, partner: str, bid: str):
+        self._take(bbs_wp.parse(text, _date(self._clock())), rank, partner, bid)
+
+    def _take(self, res, rank: str, partner: str, bid: str):
         now = self._clock()
-        res = bbs_wp.parse(text, _date(now))
         rows = [r for r in res.rows if r['call'] not in self._own]
         own = len(res.rows) - len(rows)
         for key, val in (('rows', len(rows)), ('queries', len(res.queries)), ('skipped', res.skipped),

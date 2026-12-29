@@ -548,6 +548,22 @@ SPN = {
         'MSG: {0}\rFWD-ID: {1}\rRecusado por {2}', 'MSG: {0}\rFWD-ID: {1}\rRifiutato da {2}',
         'MSG: {0}\rFWD-ID: {1}\rОтклонено {2}', 'MSG: {0}\rFWD-ID: {1}\rВідхилено {2}',
         'MSG: {0}\rFWD-ID: {1}\rRechazado por {2}'),
+    # PRIO 153 T4 (bbs_netx.md 3.11.3): once after the update
+    'bbs_spn_t_wp_server': (
+        'WP-Server', 'WP server', 'WP-server', 'Serveur WP', 'WP server', 'Serwer WP', 'Servidor WP', 'Server WP',
+        'WP-сервер', 'WP-сервер', 'Servidor WP'),
+    'bbs_spn_wp_server_note': (
+        'Der WP-Server ist verfügbar und nach dem Update aus.\rEinstellungen: BBS -> WP -> WP-Server',
+        'The WP server is available and off after the update.\rSettings: BBS -> WP -> WP server',
+        'De WP-server is beschikbaar en na de update uit.\rInstellingen: BBS -> WP -> WP-server',
+        'Le serveur WP est disponible et désactivé après la mise à jour.\rRéglages : BBS -> WP -> Serveur WP',
+        'WP server je k dispozici a po aktualizaci vypnutý.\rNastavení: BBS -> WP -> WP server',
+        'Serwer WP jest dostępny i po aktualizacji wyłączony.\rUstawienia: BBS -> WP -> Serwer WP',
+        'O servidor WP está disponível e desligado após a atualização.\rDefinições: BBS -> WP -> Servidor WP',
+        'Il server WP è disponibile e spento dopo l\'aggiornamento.\rImpostazioni: BBS -> WP -> Server WP',
+        'WP-сервер доступен и после обновления выключен.\rНастройки: BBS -> WP -> WP-сервер',
+        'WP-сервер доступний і після оновлення вимкнений.\rНалаштування: BBS -> WP -> WP-сервер',
+        'El servidor WP está disponible y apagado tras la actualización.\rAjustes: BBS -> WP -> Servidor WP'),
     # PRIO 154 T3 (bbs_forward.md 3.8.1): one more line of the 'rejected' PN
     'bbs_spn_rerouted': (
         'Umgeleitet über {0}', 'Rerouted over {0}', 'Omgeleid via {0}', 'Redirigé par {0}', 'Přesměrováno přes {0}',

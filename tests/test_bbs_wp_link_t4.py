@@ -1,0 +1,226 @@
+"""PRIO 153 T4 (bbs_netx.md 3.11, SECURITY>BBS-117): the BBS side of the WP server and the WP ask (bbs_wp_link), and
+the NEG LOC chain into the partner config. A fake BBS with the real WpServer / WpAsk / WpIn. Invented calls only."""
+import cli  # noqa: F401  (import order)
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from bbs import bbs_fwdneg as neg
+from bbs import bbs_wp_link as link
+from bbs.bbs_wp_ask import WpAsk
+from bbs.bbs_wp_in import WpIn
+from gui.bbs_gui.bbs_settings import partner_model as pm
+
+OWN, P1, P2 = 'MD1BBS', 'MD2BBB', 'MD3CCC'
+NOW = 1798761600.0
+
+
+class _Sec:
+    def __init__(self):
+        self.audits = []
+
+    def audit(self, service, action, **kw):
+        self.audits.append((service, action, kw))
+
+
+class FakeBBS:
+    def __init__(self, server=True, data_dir=None):
+        self._pms_cfg = {'user': OWN}
+        if server is not None:
+            self._pms_cfg['wp_server'] = server
+        self._fwd_cfg = {P1: {'pn_fwd': True, 'regio': '#TST.DEU.EU'}, P2: {'pn_fwd': True, 'regio': '#TST.DEU.EU'}}
+        self._own_bbs_address = OWN + '.#TST.DEU.EU'
+        self.msgs, self.queued, self.sysop, self.applied = {}, [], [], []
+        self.user_db = mock.Mock()
+        self.user_db.wp_rows.side_effect = lambda cursor, limit: (
+            [dict(call='MD5USR', haddr='MD1BBS.#TST.DEU.EU', zip='12345', name='Ann', qth='Town',
+                  changed_date=NOW - 86400)] if cursor == 0 else [], 1)
+        self._wp_in = WpIn(own_calls=[OWN], apply=lambda rows, rank, partner, now: self.applied.append(
+            (rank, partner, [r['call'] for r in rows])) or {'taken': len(rows)}, clock=lambda: NOW)
+        if data_dir:
+            self._wp_ask = WpAsk(data_dir, lambda: NOW)
+        self.sid = mock.Mock()
+        self.sid.is_popt.return_value = False
+
+    def get_userDB(self):
+        return self.user_db
+
+    def get_wp_in(self):
+        return self._wp_in
+
+    def get_partner_sid(self):
+        return self.sid
+
+    def new_msg(self, msg):
+        mid = len(self.msgs) + 1
+        self.msgs[mid] = dict(msg)
+        return mid
+
+    def add_local_msg_to_fwd_by_id(self, mid, fwd_bbs_call=''):
+        self.queued.append((mid, fwd_bbs_call))
+        return True
+
+    def send_sysop_msg(self, topic, msg):
+        self.sysop.append((topic, msg))
+
+
+def record(text, partner=P1, sender='MD8USR', sender_bbs='MD9FAR.#TST.DEU.EU'):
+    return dict(bid='7_MD9FAR', kind='WP', partner=partner, sender=sender, sender_bbs=sender_bbs, subject='x',
+                path=[], header=b'', msg=text.encode('latin-1'))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.sec = _Sec()
+        p = mock.patch('core.security.get_security', lambda: self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+
+class TestServerSide(Base):
+    def test_request_answered_over_the_session_partner(self):
+        bbs = FakeBBS()
+        self.assertEqual(link.on_wp_pn(bbs, record('MD5USR ?\r')), 'served')
+        (mid, via), = bbs.queued
+        self.assertEqual(via, P1)                                  # the session partner, nothing else
+        msg = bbs.msgs[mid]
+        self.assertEqual((msg['receiver'], msg['recipient_bbs'], msg['subject'], msg['sender']),
+                         ('MD8USR', 'MD9FAR.#TST.DEU.EU', 'WP Reply', 'WP'))
+        self.assertEqual(msg['msg'], b'On 261231 MD5USR @ MD1BBS.#TST.DEU.EU zip 12345 Ann Town\r'
+                                     b'[ From WP @ MD1BBS ]\r')
+        self.assertEqual(self.sec.audits, [('bbs', 'bbs_wp_server', dict(call='MD9FAR', kind='call', lines=1,
+                                                                         answered='yes', reason='ok'))])
+
+    def test_server_off_or_kept_config(self):
+        for server in (False, None):                               # None: a kept config without the key
+            bbs = FakeBBS(server=server)
+            self.assertEqual(link.on_wp_pn(bbs, record('MD5USR ?\r')), '')
+            self.assertEqual(bbs.queued, [])
+
+    def test_no_request_no_answer(self):
+        bbs = FakeBBS()
+        self.assertEqual(link.on_wp_pn(bbs, record('On 261230 MD5USR/U @ MD5BBS zip ? ? ?\r')), '')
+        self.assertEqual(bbs.queued, [])
+
+    def test_own_box_never(self):
+        bbs = FakeBBS()
+        self.assertEqual(link.on_wp_pn(bbs, record('? \r', sender_bbs=OWN + '.#TST.DEU.EU')), '')
+
+    def test_limit_audited_without_pn(self):
+        bbs = FakeBBS()
+        link.on_wp_pn(bbs, record('MD5USR ?\r'))
+        self.assertEqual(link.on_wp_pn(bbs, record('MD5USR ?\r', sender='MD8XYZ')), 'served')
+        self.assertEqual(len(bbs.queued), 1)
+        self.assertEqual(self.sec.audits[-1][2]['answered'], 'no')
+        self.assertEqual(self.sec.audits[-1][2]['reason'], 'rate_gap')
+
+    def test_audit_has_no_contents(self):
+        bbs = FakeBBS()
+        link.on_wp_pn(bbs, record('MD5USR ?\r'))
+        self.assertNotIn('Ann', repr(self.sec.audits))
+        self.assertNotIn('MD5USR', repr(self.sec.audits))
+
+
+class TestAskSide(Base):
+    def setUp(self):
+        super().setUp()
+        self.dir = tempfile.mkdtemp(prefix='popt_wplink_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.bbs = FakeBBS(data_dir=self.dir)
+
+    def test_auto_run_sends_the_patterns_to_wp_at_the_partner(self):
+        self.bbs._fwd_cfg[P1]['wp_ask_auto'] = True
+        self.assertEqual(link.ask_task(self.bbs, NOW), 1)
+        (mid, via), = self.bbs.queued
+        msg = self.bbs.msgs[mid]
+        self.assertEqual((via, msg['receiver'], msg['recipient_bbs'], msg['subject']),
+                         (P1, 'WP', P1 + '.#TST.DEU.EU', 'WP Request'))
+        self.assertTrue(msg['msg'].startswith(b'A* ?\rB* ?\r'))
+        self.assertEqual(link.ask_task(self.bbs, NOW + 1), 0)            # once a minute at most
+        self.assertEqual(link.ask_task(self.bbs, NOW + 61), 0)           # one open request
+
+    def test_no_auto_without_the_switch(self):
+        self.assertEqual(link.ask_task(self.bbs, NOW), 0)
+        self.assertIsNone(self.bbs._wp_ask.state(P1))
+
+    def test_answer_only_from_the_asked_partners_session(self):
+        self.bbs._wp_ask.start(P1, calls=['MD5USR'])
+        self.bbs._wp_ask.next_request(P1)
+        answer = 'On 261229 MD5USR @ MD5BBS.#TST.DEU.EU zip ? Ann ?\r[ From WP @ MD2BBB ]\r'
+        self.assertNotEqual(link.on_wp_pn(self.bbs, record(answer, partner=P2, sender='WP',
+                                                           sender_bbs=P1)), 'answer')     # forged: other session
+        self.assertEqual(link.on_wp_pn(self.bbs, record(answer, partner=P1, sender='MD2BBB', sender_bbs=P1)),
+                         'answer')
+        self.assertEqual(self.bbs.applied, [('W', P1, ['MD5USR'])])
+
+    def test_partner_gone_ends_the_run(self):
+        self.bbs._wp_ask.start(P2, calls=['MD5USR'])
+        del self.bbs._fwd_cfg[P2]
+        link.ask_task(self.bbs, NOW)
+        self.assertTrue(self.bbs._wp_ask.state(P2)['ended'])
+
+
+class TestNote(Base):
+    def test_once_for_a_kept_config(self):
+        bbs = FakeBBS(server=None)
+        with mock.patch('cfg.popt_config.POPT_CFG') as cfg:
+            cfg.get_BBS_cfg.return_value = {}
+            self.assertTrue(link.server_note(bbs))
+            self.assertFalse(link.server_note(bbs))
+            self.assertEqual(cfg.set_BBS_cfg.call_args[0][0], {link.NOTE_KEY: True})
+        self.assertEqual(len(bbs.sysop), 1)
+
+    def test_none_for_a_new_installation(self):
+        bbs = FakeBBS(server=True)
+        self.assertFalse(link.server_note(bbs))
+        self.assertEqual(bbs.sysop, [])
+
+
+class TestLocChain(unittest.TestCase):
+    def test_draft_takes_the_partners_loc(self):
+        offer = neg.new_offer(haddr='MD2BBB.#TST.DEU.EU', pn=True, loc='JO62QM')
+        agreed = neg.agreement(offer, None)
+        self.assertEqual(neg.make_draft(P1, 'B', offer, None, agreed)['loc'], 'JO62QM')
+        counter = neg.new_offer(haddr='MD2BBB.#TST.DEU.EU', pn=True, loc='jo62qm')
+        self.assertEqual(neg.make_draft(P1, 'A', offer, counter, neg.agreement(offer, counter))['loc'], 'JO62QM')
+        self.assertEqual(neg.make_draft(P1, 'A', offer, None, agreed)['loc'], '')
+
+    def cfg(self, **entry):
+        return {'user': OWN, 'fwd_bbs_cfg': {P1: dict({'regio': '#TST.DEU.EU', 'pn_fwd': True}, **entry)}}
+
+    def draft(self, loc='JO62QM', call=P1):
+        return dict(call=call, haddr=call + '.#TST.DEU.EU', pn=True, bl=False, bin=[], dist_out=[], topic_out=[],
+                    loc=loc)
+
+    def test_into_a_known_partner_with_source(self):
+        new, err = pm.partner_from_draft(self.cfg(), self.draft())
+        self.assertEqual(err, '')
+        self.assertEqual((new['fwd_bbs_cfg'][P1]['loc'], new['fwd_bbs_cfg'][P1]['loc_src']), ('JO62QM', 'FWDNEG'))
+
+    def test_never_over_a_sysop_value(self):
+        new, _err = pm.partner_from_draft(self.cfg(loc='JO50AA'), self.draft())
+        self.assertEqual(new['fwd_bbs_cfg'][P1]['loc'], 'JO50AA')
+        new, _err = pm.partner_from_draft(self.cfg(loc='JO50AA', loc_src='FWDNEG'), self.draft())
+        self.assertEqual(new['fwd_bbs_cfg'][P1]['loc'], 'JO62QM')           # an earlier FWDNEG value: renewed
+
+    def test_not_for_a_new_partner_nor_a_bad_value(self):
+        new, err = pm.partner_from_draft(self.cfg(), self.draft(call=P2))
+        if not err:
+            self.assertNotIn('loc', new['fwd_bbs_cfg'][P2])
+        new, _err = pm.partner_from_draft(self.cfg(), self.draft(loc='10.0.0.1'))
+        self.assertNotIn('loc', new['fwd_bbs_cfg'][P1])
+
+    def test_own_offer_has_loc_and_netx(self):
+        from bbs.bbs_main import BBS
+        box = BBS.__new__(BBS)
+        box._pms_cfg, box._own_bbs_address = {'bin_mode': True}, OWN + '.#TST.DEU.EU'
+        with mock.patch('bbs.bbs_main.POPT_CFG') as cfg:
+            cfg.get_guiCFG_locator.return_value = 'jo62qm12'
+            offer = box.fwdneg_caps()
+        self.assertEqual((offer['loc'], offer['netx']), ('JO62QM', ['status', 'routes', 'links', 'udb']))
+        self.assertIn('NEG LOC JO62QM', neg.encode_offer(offer))
+
+
+if __name__ == '__main__':
+    unittest.main()
