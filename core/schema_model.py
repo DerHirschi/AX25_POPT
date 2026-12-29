@@ -1122,7 +1122,9 @@ def path_of(row: dict, ports: list, nodes: Dict[str, SchemaNode]) -> List[str]:
     kind = str(row.get('kind', ''))
     uid = str(row.get('uid', ''))
     end = 'bbs' if row.get('bbs') else 'cli'
-    if row.get('routing_link'):
+    if row.get('converse_link'):
+        end = 'converse'                # GUI-2-115: a converse host link is served by CONVERSE, not the CLI
+    elif row.get('routing_link'):
         end = 'router'                  # link setup / neighbour: the router's line, no CLI user (R34)
     elif not row.get('bbs') and (row.get('outgoing') or row.get('terminal')):
         end = ''                        # sysop terminal, outgoing without a user: served by the host itself
@@ -1244,7 +1246,7 @@ def is_cli_user(row: dict, path: List[str]) -> bool:
     if not path or path[-1] != 'cli':
         return False
     return not (row.get('routing_link') or row.get('bbs') or row.get('digi') or row.get('terminal')
-                or row.get('outgoing'))
+                or row.get('outgoing') or row.get('converse_link'))
 
 
 def _header(view: SchemaView):

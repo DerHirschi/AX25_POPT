@@ -1116,6 +1116,12 @@ class LocalConverse:
             return [p.name for conn, p in self._conn_peer.items()
                     if p.handle is conn and (port_id is None or getattr(conn, 'port_id', None) == port_id)]
 
+    def link_connections(self) -> list:
+        """ GUI-2-115 (system schema): the transport connections of the open host links - their path in the
+        schema ends at CONVERSE, not at the host. Read only, a copy """
+        with self._plock:
+            return [conn for conn, p in self._conn_peer.items() if p.handle is conn]
+
     def shutdown_links(self, port_id=None):
         """ Shutdown step: PoPT exit (port_id None: everything) or reinit of one port """
         if port_id is None:
