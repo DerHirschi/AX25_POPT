@@ -17,9 +17,12 @@ from unittest import mock
 from sql_db import db_maint
 from sql_db.db_migrate_backup import KIND, fresh_backup, migration_backup
 from test_db_maint_all_groups import open_db
+from test_db_statistic import minute
 from test_db_statistic_tx import OLD_HOUR_DDL, cols
+from tests.log_assert import assert_no_logs
 
 Usage = namedtuple('Usage', 'total used free')
+FULL = Usage(10, 10, 0)
 NOW = datetime(2026, 12, 29, 20, 0, 0)
 
 
@@ -147,12 +150,82 @@ class TestMigrationHook(Case):
 
     def test_no_backup_no_migration(self):
         db = self.old_state()
-        with mock.patch.object(db_maint.shutil, 'disk_usage', return_value=Usage(10, 10, 0)), \
+        with mock.patch.object(db_maint.shutil, 'disk_usage', return_value=FULL), \
                 self.assertLogs('PoPT', 'ERROR') as logs:
             self.assertEqual(db.stat_migrate_columns(), [])
         self.assertIn('skipped: no backup', logs.output[0])
         self.assertNotIn('tx_bytes', cols(db, 'PortStatHour'))
-        self.assertEqual(db.stat_migrate_columns().__len__(), 4)     # next start, space again: migrates
+        db._migration_backup_ok = None                                       # next start, space again
+        self.assertEqual(len(db.stat_migrate_columns()), 4)
+
+    def test_one_try_per_run(self):
+        db = self.old_state()
+        with mock.patch.object(db_maint.shutil, 'disk_usage', return_value=FULL), \
+                mock.patch.object(db_maint, 'backup_online', wraps=db_maint.backup_online) as spy, \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(db.stat_migrate_columns(), [])
+            self.assertFalse(db._before_migration('peer_params.modulo'))      # same run: no second copy
+        self.assertEqual(spy.call_count, 1)
+
+    def test_bad_backup_dir_never_stops_the_start(self):
+        db = self.old_state()
+        blocker = os.path.join(self.dir, 'a_file')
+        open(blocker, 'w').close()
+        db.migration_backup_dir = blocker                                   # a file where the directory should be
+        with self.assertLogs('PoPT', 'ERROR') as logs:
+            self.assertEqual(db.stat_migrate_columns(), [])
+        self.assertIn('skipped: no backup', logs.output[0])
+        self.assertNotIn('tx_bytes', cols(db, 'PortStatHour'))
+
+    def test_backup_dir_from_config_is_normalised(self):
+        db = self.old_state()
+        db.migration_backup_dir = None
+        with mock.patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', return_value={'backup_dir': 123}):
+            target = db._migration_target()
+        self.assertIsInstance(target, str)
+        self.assertTrue(target.endswith('backup/db/'))
+        with mock.patch('cfg.popt_config.POPT_CFG.get_CFG_by_key', return_value={'backup_dir': self.bak}):
+            self.assertEqual(db._migration_target(), self.bak)
+
+    def test_skipped_migration_gives_a_daily_notice(self):
+        db = self.old_state()
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec), \
+                mock.patch.object(db_maint.shutil, 'disk_usage', return_value=FULL), self.assertLogs('PoPT', 'ERROR'):
+            db.stat_migrate_columns()
+        sec.notice.assert_called_once()
+        args, kwargs = sec.notice.call_args
+        self.assertEqual(args[:2], ('db', 'migration_skipped'))
+        self.assertEqual(kwargs['severity'], 'warn')
+        self.assertEqual(kwargs['key'], 'db|migration_skipped|' + time.strftime('%Y-%m-%d'))
+
+    def test_new_code_runs_without_the_new_columns(self):
+        """ KOORDINATION>DB-41: a skipped migration - statistics write, roll up and read without errors; the TX
+            minutes wait in PortStatTx and reach the hours after the migration (nothing lost). """
+        db = self.old_state()
+        with mock.patch.object(db_maint.shutil, 'disk_usage', return_value=FULL), self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(db.stat_migrate_columns(), [])
+        with assert_no_logs(self, 'PoPT', 'ERROR'):
+            for t in ('2026-12-01 10:00:00', '2026-12-01 10:30:00'):
+                minute(db, t)
+                db.stat_tx_add(t, 1, 1000, 10)
+            self.assertEqual(db.stat_roll_up('hour', '2026-12-01 00:00:00', '2026-12-02 00:00:00')[1], 2)
+            self.assertEqual(db.stat_roll_up('day', '2026-12-01 00:00:00', '2026-12-02 00:00:00')[1], 1)
+            self.assertEqual(db.stat_tx_sums('2026-12-01', '2027-01-01'), {1: {'tx_bytes': 2000, 'tx_frames': 20}})
+            self.assertEqual([r['tx_bytes'] for r in db.stat_rows('day')], [0])
+        db._migration_backup_ok = None                                       # next start, space again
+        self.assertEqual(len(db.stat_migrate_columns()), 4)
+        minute(db, '2026-12-01 11:00:00')
+        db.stat_roll_up('hour', '2026-12-01 00:00:00', '2026-12-02 00:00:00')
+        self.assertEqual(db.stat_tx_sums('2026-12-01', '2027-01-01'), {1: {'tx_bytes': 2000, 'tx_frames': 20}})
+        self.assertEqual(db._run("SELECT COUNT(*) FROM PortStatTx;")[0][0], 0)
+
+    def test_mysql_never_skips(self):
+        db = self.open()
+        db.MYSQL = True
+        with mock.patch.object(db_maint, 'backup_online') as spy:
+            self.assertTrue(db._before_migration('peer_params.modulo'))
+        spy.assert_not_called()
 
     def test_nothing_to_migrate_writes_nothing(self):
         db = self.open()

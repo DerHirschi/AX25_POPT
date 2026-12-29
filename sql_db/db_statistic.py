@@ -179,7 +179,9 @@ class StatisticDBMixin:
         else:
             sel_minutes = "SUM(minutes)"
             sel_max = [f"MAX({_q(col)})" for col, _ in STAT_MAX_COLS]
-        sums = STAT_SUM_COLS + (STAT_TX_COLS if level == 'day' else ())
+        # A10: without the tx columns (migration skipped, no backup) the TX stays in PortStatTx / out of the days
+        tx_day = level == 'day' and self._stat_tx_ready('PortStatHour') and self._stat_tx_ready('PortStatDay')
+        sums = STAT_SUM_COLS + (STAT_TX_COLS if tx_day else ())
         cols = ('time', 'port_id', 'minutes') + sums + tuple(c for c, _ in STAT_MAX_COLS)
         select = ([key, 'port_id', sel_minutes] + [f"SUM({_q(c)})" for c in sums] + sel_max)
         add_cols = ('minutes',) + sums
@@ -205,8 +207,8 @@ class StatisticDBMixin:
                 groups = int(ret[0][0]) if ret else 0
                 self._run(query, rng, commit=True)
                 self._run(f"DELETE FROM {src} WHERE {cond};", rng, commit=True)
-            if level == 'hour':
-                self._stat_roll_up_tx(key, cond, rng)
+            if level == 'hour' and self._stat_tx_ready('PortStatHour'):
+                self._stat_roll_up_tx(key, cond, rng)     # else the TX minutes wait for the migration
         return groups, n_src
 
     def _stat_roll_up_tx(self, key: str, cond: str, rng: tuple):
@@ -234,11 +236,21 @@ class StatisticDBMixin:
             return {str(r[0]) for r in ret or ()}
         return {str(r[1]) for r in self._run(f"PRAGMA table_info({table});") or ()}
 
+    def _stat_tx_ready(self, table: str) -> bool:
+        """ The tx columns are in table (cached; stat_migrate_columns clears it). False only for an older table whose
+            migration was skipped (A10: no backup); then readers count 0 and the TX minutes stay in PortStatTx. """
+        have = self.__dict__.setdefault('_stat_tx_have', {})
+        if table not in have:
+            cols = self._stat_columns(table)
+            have[table] = not cols or all(c in cols for c in STAT_TX_COLS)     # no table (DB off): created new
+        return have[table]
+
     def stat_migrate_columns(self) -> list:
         """ Adds the tx columns to PortStatHour / PortStatDay of an older state (ALTER TABLE ADD COLUMN, DEFAULT 0,
             at the end; PortStatistic is never altered). Returns the columns added as 'table.column'. Called by
             check_tables_exists('port_stat'); a second call adds nothing. """
         added = []
+        self.__dict__['_stat_tx_have'] = {}
         for table in ('PortStatHour', 'PortStatDay'):
             have = self._stat_columns(table)
             if not have:
@@ -273,6 +285,8 @@ class StatisticDBMixin:
         cond, rng = _ports_and_range(since, until)
         out = {}
         for table in (STAT_TX_TABLE, 'PortStatHour', 'PortStatDay'):
+            if table != STAT_TX_TABLE and not self._stat_tx_ready(table):
+                continue
             ret = self._read(f"SELECT port_id, {', '.join(f'SUM({_q(c)})' for c in STAT_TX_COLS)} FROM {table} "
                              f"WHERE {cond} GROUP BY port_id;", rng)
             for port_id, nb, nf in ret or ():
@@ -344,7 +358,9 @@ class StatisticDBMixin:
             data.append(stat_time(until))
         data.append(max(1, int(limit)))
         cond = (" WHERE " + " AND ".join(where)) if where else ""
-        ret = self._read(f"SELECT {', '.join(_q(c) for c in STAT_LEVEL_COLS)} FROM {table}{cond} "
+        tx = self._stat_tx_ready(table)
+        sel = ', '.join(_q(c) if tx or c not in STAT_TX_COLS else '0' for c in STAT_LEVEL_COLS)
+        ret = self._read(f"SELECT {sel} FROM {table}{cond} "
                          f"ORDER BY time, port_id LIMIT %s;", tuple(data))
         return [dict(zip(STAT_LEVEL_COLS, r)) for r in ret or ()]
 

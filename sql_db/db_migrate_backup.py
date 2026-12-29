@@ -11,12 +11,17 @@ db_maint.backup_online (kind 'premig': own names, own rotation, a nightly backup
   of the database and its WAL file (nightly or premig) is taken as it is, nothing is written;
 * space check of backup_online (database + WAL + 10 %): too little space - no copy and NO migration. The
   migration is skipped and logged (ERROR); it runs at the next start. Every migration of PoPT only widens or adds,
-  older code works without it.
+  older code works without it;
+* any failure (no space, a broken backup_dir, a directory that is a file, any exception) never stops the start:
+  ERROR line, the migrations of this run are skipped (one try per run), and once a day a sysop notice (security
+  notices, severity warn), so it does not stay unseen on a full SD card;
+* backup_dir from db_maint_cfg through the same normalisation as the night job (core.db_nightjob.merged_cfg).
 
 MySQL has no file: _before_migration answers True and logs once that no file backup was made (the neutral export
 of db_export is the sysop's backup there). An in-memory database (tests) needs no backup.
 """
 import os
+import time
 from datetime import datetime
 from typing import Optional
 
@@ -70,18 +75,33 @@ class MigrationBackupMixin:
             return self.migration_backup_dir
         try:
             from cfg.popt_config import POPT_CFG
-            cfg = POPT_CFG.get_CFG_by_key('db_maint_cfg') or {}
-            if cfg.get('backup_dir'):
-                return cfg['backup_dir']
+            from core.db_nightjob import merged_cfg
+            backup_dir = merged_cfg(POPT_CFG.get_CFG_by_key('db_maint_cfg'))['backup_dir']
+            if backup_dir:
+                return backup_dir
         except Exception:           # no config (tools, tests): the default directory
             pass
         from cfg.constant import CFG_data_path
         return CFG_data_path + 'backup/db/'
 
+    def _migration_skipped(self, what: str, why: str):
+        logger.error(self._logTag + f"migration {what} skipped: no backup before it ({why}); "
+                                    "it runs at the next start")
+        day = time.strftime('%Y-%m-%d')
+        try:
+            from core.security import get_security
+            get_security().notice('db', 'migration_skipped', severity='warn', key=f'db|migration_skipped|{day}',
+                                  text=f"Database: a schema migration was skipped, no backup could be made before "
+                                       f"it ({why[:120]}). Free space in the backup directory; PoPT tries again "
+                                       f"at the next start.")
+        except Exception as e:      # no security engine (tools): the ERROR line stays
+            logger.error(self._logTag + f"migration notice failed: {e!r}")
+
     def _before_migration(self, what: str) -> bool:
         """ True: the migration `what` may change the schema now (backup there, or none needed). False: skip it. """
-        if getattr(self, '_migration_backup_ok', False):
-            return True
+        state = getattr(self, '_migration_backup_ok', None)
+        if state is not None:
+            return state                # one try per run: no second copy, no second ERROR
         if self.MYSQL:
             logger.info(self._logTag + f"migration {what}: MySQL, no file backup (use the neutral export)")
             self._migration_backup_ok = True
@@ -89,10 +109,13 @@ class MigrationBackupMixin:
         path = getattr(self.db, 'path', '') or ''
         if not path or ':memory:' in path:
             return True
-        res = migration_backup(path, self._migration_target())
+        try:
+            res = migration_backup(path, self._migration_target())
+        except Exception as e:          # bad backup_dir, a file in its place, ...: the start goes on
+            res = db_maint.MaintResult(False, 'backup', 'error', 0.0, '', {'error': repr(e)})
         if not res.ok:
-            logger.error(self._logTag + f"migration {what} skipped: no backup before it ({res.reason}"
-                         f"{', ' + str(res.details) if res.details else ''}); it runs at the next start")
+            self._migration_skipped(what, f"{res.reason}{', ' + str(res.details) if res.details else ''}")
+            self._migration_backup_ok = False
             return False
         how = 'reused' if res.details.get('reused') else 'made'
         logger.info(self._logTag + f"migration {what}: backup {how}: {res.file}")
