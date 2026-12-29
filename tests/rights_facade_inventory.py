@@ -138,10 +138,10 @@ INVENTORY = {
     'bbs.themes_parse': 'Q:admin:admin',
     'bbs.themes_preview': 'Q:admin:admin',
     'bbs.timeout_reset': 'C:admin:admin',
-    'bbs.wp_ask_cancel': 'C:admin:admin',               # SECURITY>BBS-121
-    'bbs.wp_ask_restart': 'C:admin:admin',              # SECURITY>BBS-121
-    'bbs.wp_ask_start': 'C:admin:admin',                # SECURITY>BBS-121
-    'bbs.wp_ask_state': 'Q:admin:admin',                # SECURITY>BBS-121
+    'bbs.wp_ask_cancel': 'C:admin:admin',
+    'bbs.wp_ask_restart': 'C:admin:admin',
+    'bbs.wp_ask_start': 'C:admin:admin',
+    'bbs.wp_ask_state': 'Q:admin:admin',
     'beacon.file_preview': 'Q:admin:admin',
     'beacon.files': 'Q:admin:admin',
     'beacon.reinit': 'C:admin:admin',
