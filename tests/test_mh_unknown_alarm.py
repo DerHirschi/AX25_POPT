@@ -55,6 +55,28 @@ class Blank(unittest.TestCase):
         self.assertFalse(userdb_blank(_entry(Connects='x')))        # odd entry: no alarm reason
 
 
+class Flood(unittest.TestCase):
+    """ SECURITY KANN 1 (CORE>SECURITY-103): a flood of invented calls with "Not in user DB" on - the brake of
+        StationAlarm (flood_h per hour over all reasons, then one '+n more') caps it; factory: the switch off """
+    def test_hundred_invented_calls(self):
+        from core.station_alarm import DEFAULTS, StationAlarm
+        self.assertIs(DEFAULTS['unknown'], False)
+        for flood_h, want in ((20, 20), (1, 1)):
+            alarm = StationAlarm({'new': False, 'back_days': 0, 'rare': False, 'dx_km': 0, 'unknown': True,
+                                  'per_call_h': 6, 'flood_h': flood_h}, own_bases=lambda: frozenset())
+            t0 = 1_800_000_000.0 - 1_800_000_000.0 % 3600 + 60
+            got = [alarm.decide(f'MD{i % 10}X{i:03d}', 'ax25', 0, t0 + i * 0.5, unknown=True) for i in range(100)]
+            self.assertEqual(sum(d is not None for d in got), want)
+            more = alarm.take_more(t0 + 3600)
+            self.assertIsNotNone(more)
+            self.assertEqual((more.reason, more.more), ('more', 100 - want))
+
+    def test_dx_mode_not_started_by_unknown_from_factory(self):
+        from core import dx_mode
+        self.assertIs(dx_mode.DX_DEFAULTS['auto_on_dx_alarm'], False)
+        self.assertEqual(dx_mode.DX_DEFAULTS['auto_reasons'], ['dx'])
+
+
 class MHPath(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
