@@ -70,6 +70,23 @@ ALARM_KEYS = (('parm_new_call_alarm', 'new', False), ('parm_lastseen_alarm', 'ba
               ('parm_alarm_per_call_h', 'per_call_h', 6), ('parm_alarm_flood_h', 'flood_h', 20))
 ALARM_BOOL = ('parm_new_call_alarm', 'parm_distance_direct_only', 'parm_rare_alarm', 'parm_unknown_alarm')
 ALARM_LISTS = ('alarm_white', 'alarm_black')
+# 'unknown' (doc/specs/station_alarm.txt 2: "an entry without any data and never connected"): the user DB fields
+# that count as data. The MH creates an entry for every heard station, so "no entry" alone would never alarm
+# (Handbuch R81, KOORDINATION>CORE-238)
+USERDB_DATA_FIELDS = ('Name', 'QTH', 'LOC', 'Land', 'ZIP', 'PRmail', 'Email', 'HTTP', 'Info', 'Sysop_Call', 'TYP',
+                      'Alias', 'Software')
+
+
+def userdb_blank(entry) -> bool:
+    """ the station alarm's 'unknown': no user DB entry, or one without any data and never connected """
+    if entry is None:
+        return True
+    try:
+        if int(getattr(entry, 'Connects', 0) or 0) or getattr(entry, 'last_conn', None):
+            return False
+        return not any(str(getattr(entry, name, '') or '').strip() for name in USERDB_DATA_FIELDS)
+    except (TypeError, ValueError):
+        return False        # an odd entry is no alarm reason
 # reasons as stored in the alarm history (CLI/GUI read 'new', 'lastseen', 'dist' since R9)
 REASON_STORED = {'back': 'lastseen', 'dx': 'dist'}
 ALARM_STATE_SUFFIX = '.alarm'       # day masks of the station alarm, next to the MH file
@@ -707,9 +724,11 @@ class MHList:
         self.station_alarm.set_downtime(getattr(self, '_session_start', 0.0), self._downtime_sec)
         return self.station_alarm
 
-    def _station_alarm_decide(self, call_str, source, port_id, rx_time, distance, direct, is_new, siblings):
+    def _station_alarm_decide(self, call_str, source, port_id, rx_time, distance, direct, is_new, siblings,
+                              unknown=False):
         """ station alarm for one MH frame (core/station_alarm.py). siblings: (last_seen, distance) of the
-        station's SSIDs on this port before this frame. Returns a Decision or None. """
+        station's SSIDs on this port before this frame; unknown: userdb_blank of its entry. Returns a Decision or
+        None. """
         sa = self._station_alarm()
         base = base_call(call_str)
         known = bool(siblings) or self._known_anywhere(base, skip_port=port_id)     # this port: siblings
@@ -719,7 +738,7 @@ class MHList:
             ports_on = self.parm_alarm_ports
             return sa.decide(call_str, source, port_id, rx_time.timestamp(), km=km, direct=direct, known=known,
                              dist_known_before=any((d or 0) > 0 for _, d in siblings),
-                             port_on=port_id in ports_on,
+                             port_on=port_id in ports_on, unknown=bool(unknown),
                              last_seen=prev_seen.timestamp() if prev_seen is not None else None)
         except Exception:                           # the receive path must go on; logged with the trace
             logger.exception('MH: station alarm decision failed')
@@ -734,6 +753,7 @@ class MHList:
             base = base_call(call)
             dec = self._station_alarm().decide(call, source, port_id, ts, km=km, direct=direct,
                                             known=self._known_anywhere(base),
+                                            unknown=userdb_blank(USER_DB.get_entry(call, add_new=False)),
                                             port_on=port_id in self.parm_alarm_ports)
         if dec is None:
             return False
@@ -929,7 +949,7 @@ class MHList:
         # station alarm (R41 S2, one reason per frame, per base call over all ports and sources)
         direct = bool(digi) or not ent.route
         dec = self._station_alarm_decide(call_str, 'ax25', port_id, rx_time, ent.distance, direct, is_new,
-                                         siblings)
+                                         siblings, unknown=userdb_blank(db_ent))
         if dec is not None:
             self._set_dx_alarm(ent=ent, reason=REASON_STORED.get(dec.reason, dec.reason), unseen_days=dec.days,
                                force=dec.reason == 'list', pattern=dec.pattern)
