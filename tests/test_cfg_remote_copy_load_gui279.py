@@ -215,20 +215,16 @@ class TestPrefetch(_Base):
         self.assertEqual(sorted(set(asked)), sorted(config))
         self.assertFalse(any(main for _a, main in client.asked))       # all of it in the loader
 
-    def test_a_query_of_the_gui_thread_holds_the_login_reads(self):
-        """ GUI-280: any request of the GUI thread on the client (not only a config read) holds the login's reads,
-        else one on the line made a window's query refused (CtlBusy) """
+    def test_the_client_is_left_as_it_is(self):
+        """ GUI-280 wrapped query/call of the client instance to hold the login's reads; since KOORDINATION>CORE-229
+        the net client orders the line itself (NetClient.yielding, tests/test_net_client_yield_core229.py) - the
+        copy no longer touches the client """
         client = BusyClient(busy=False)
         with mock.patch.object(R.RemoteCopy, 'prefetch', lambda self, areas=None: None):
-            mirror, _local = self.mirror(client)
-        remote = mirror._remote
-        with mock.patch.object(R, 'GUI_QUIET_S', 0.4):
-            client.query('cfg.get', area='probe')               # the GUI thread on the line (not via the copy)
-            client.asked.clear()
-            R.RemoteCopy.prefetch(remote, None)
-            time.sleep(0.15)
-            self.assertEqual(client.asked, [])
-            self.assertTrue(wait(lambda: len(client.asked) > 5, 3.0))     # quiet now: the login's reads go on
+            self.mirror(client)
+        self.assertNotIn('query', vars(client))
+        self.assertNotIn('call', vars(client))
+        self.assertFalse(hasattr(R.RemoteCopy, '_watch_gui'))
 
     def test_the_login_reads_wait_while_a_window_reads_a_change_does_not(self):
         client = BusyClient(busy=False)
