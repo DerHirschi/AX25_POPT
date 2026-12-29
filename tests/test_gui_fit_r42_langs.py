@@ -15,6 +15,7 @@ from unittest import mock
 
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
+from fit_themes import each_theme
 
 FACTORS = (1.0, 1.1)
 LANGS = range(len(LANG_IND))
@@ -46,6 +47,7 @@ class _Fonts:
 from tests.test_gui_port_settings_scroll import ROOMS, _Tk  # noqa: E402
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestPortSettingsAllLanguages(_Tk):
 
     def test_tx_types_fit_in_every_language(self):
@@ -78,6 +80,7 @@ class TestPortSettingsAllLanguages(_Tk):
 
 # ---------------------------------------------------------------------- planner window
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestPlannerAllLanguages(unittest.TestCase):
 
     def test_planner_fits_in_every_language(self):

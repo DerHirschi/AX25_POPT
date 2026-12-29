@@ -117,6 +117,7 @@ class Facade(Base):
 
     # ------------------------------------------------------------------ cfg.patch (WEB>CORE-21)
     def test_patch_writes_only_the_paths(self):
+        self.adm.query('cfg.get', area='web')          # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='web', changes={'bbs.send': True, 'gui.max_gui': 2}, base_version=1)
         self.run_jobs()
         self.assertEqual(self.area('web')['bbs']['send'], True)
@@ -156,6 +157,7 @@ class Facade(Base):
             with self.subTest(name), self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
                 self.adm.call(name, area='web', **args)
         self.step_up(False)
+        self.adm.query('cfg.get', area='web')          # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='web', changes={'sys.enabled': True, 'gui.host': '0.0.0.0'}, base_version=1)
         self.run_jobs()
         self.assertIs(self.area('web')['sys']['enabled'], True)
@@ -213,7 +215,7 @@ class Facade(Base):
         na = net_admin
         known = (set(na.WEB_OPEN_ON) | set(na.WEB_OPEN_OFF) | set(na.WEB_LIMITS_UP) | set(na.WEB_LISTS_WIDER)
                  | set(na.WEB_HARMLESS) | set(na.WEB_TLS_FILES) | {'host', 'port'}
-                 | set(na.GUI_META_ON + na.GUI_META_OFF + na.GUI_META_ANY))
+                 | set(na.GUI_META_ON + na.GUI_META_OFF + na.GUI_META_ANY + na.GUI_META_SYSTEM))
         for area in ALL_AREAS:
             with self.subTest(area):
                 self.assertEqual(sorted(set(getNew_web_area_cfg(area)) - known), [])
@@ -223,6 +225,7 @@ class Facade(Base):
                         {'gui.result_max': 64 * 1024 * 1024}):
             with self.subTest(changes), self.assertRaisesRegex(CommandRefused, net_admin.CORE_ONLY_TEXT):
                 self.adm.call('cfg.patch', area='web', changes=changes, base_version=1)
+        self.adm.query('cfg.get', area='web')          # SECURITY-769: read before write
         self.adm.call('cfg.patch', area='web', changes={'gui.enabled': False}, base_version=1)    # off: free
         self.run_jobs()
         self.assertIs(self.area('web')['gui']['enabled'], False)

@@ -98,6 +98,10 @@ _DE_EN = {
     'stat_m_payload': ('Nutzdaten', 'Payload'),
     'stat_m_busy': ('Belegung %', 'Load %'),
     'stat_m_rej_ratio': ('REJ je I-Frame %', 'REJ per I frame %'),
+    # PRIO 162 S4: Dire Wolf receive quality of a port per day (view 'Quality'), days only
+    'stat_m_rx_level_med': ('Empfangspegel (Median)', 'Receive level (median)'),
+    'stat_m_fx_share': ('FX.25-Anteil %', 'FX.25 share %'),
+    'stat_win_day_only': ('Nur Tageswerte - Auflösung Tag wählen', 'Day values only - choose resolution day'),
     'stat_k_frames': ('Frames', 'Frames'),
     'stat_k_bytes': ('Bytes', 'Bytes'),
     'stat_k_active_ports': ('Aktive Ports', 'Active ports'),
@@ -114,6 +118,18 @@ for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', '
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
 _TR_STAT = {}
+# PRIO 162 S4
+_TR_STAT['stat_m_rx_level_med'] = ('Ontvangstniveau (mediaan)', 'Niveau de réception (médiane)', 'Úroveň příjmu (medián)',
+                                   'Poziom odbioru (mediana)', 'Nível de receção (mediana)',
+                                   'Livello di ricezione (mediana)', 'Уровень приёма (медиана)',
+                                   'Рівень прийому (медіана)', 'Nivel de recepción (mediana)')
+_TR_STAT['stat_m_fx_share'] = ('FX.25-aandeel %', 'Part FX.25 %', 'Podíl FX.25 %', 'Udział FX.25 %', 'Parte FX.25 %',
+                               'Quota FX.25 %', 'Доля FX.25 %', 'Частка FX.25 %', 'Proporción FX.25 %')
+_TR_STAT['stat_win_day_only'] = ('Alleen dagwaarden - kies resolutie dag', 'Valeurs journalières seulement - choisir jour',
+                                 'Jen denní hodnoty - zvolte rozlišení den', 'Tylko wartości dzienne - wybierz dzień',
+                                 'Só valores diários - escolha resolução dia', 'Solo valori giornalieri - scegli giorno',
+                                 'Только дневные значения - выберите день', 'Лише денні значення - оберіть день',
+                                 'Solo valores diarios - elija resolución día')
 _TR_STAT['stat_menu_data'] = ('Gegevens', 'Données', 'Data', 'Dane', 'Dados', 'Dati', 'Данные', 'Дані', 'Datos')
 _TR_STAT['stat_win_earlier'] = ('Eerder', 'Plus tôt', 'Dříve', 'Wcześniej', 'Antes', 'Prima', 'Раньше', 'Раніше',
                                  'Antes')
@@ -3545,6 +3561,18 @@ _ROUTE_AUDIT_BBS = {
                        'outro caminho: {path} ({hops} saltos)', 'altro percorso: {path} ({hops} salti)',
                        'другой путь: {path} ({hops} хопов)', 'інший шлях: {path} ({hops} хопів)',
                        'otra ruta: {path} ({hops} saltos)'),
+    'ra_d_bbs_own_old': ('{n} alte Wege zu diesem Ziel mit der eigenen Box ausgeblendet (aus einer älteren Version)',
+                         '{n} old paths to this destination with the own box hidden (from an older version)',
+                         '{n} oude paden naar deze bestemming met de eigen box verborgen (uit een oudere versie)',
+                         '{n} anciens chemins vers cette destination avec la box locale masqués (version antérieure)',
+                         '{n} starých cest k tomuto cíli s vlastním boxem skryto (ze starší verze)',
+                         '{n} starych ścieżek do tego celu z własną skrzynką ukryto (ze starszej wersji)',
+                         '{n} caminhos antigos para este destino com a própria caixa ocultos (de uma versão anterior)',
+                         '{n} vecchi percorsi verso questa destinazione con la propria box nascosti (da una versione '
+                         'precedente)',
+                         '{n} старых путей к этой цели с собственным ящиком скрыто (из старой версии)',
+                         '{n} старих шляхів до цієї цілі з власною скринькою приховано (зі старої версії)',
+                         '{n} rutas antiguas a este destino con la caja propia ocultas (de una versión anterior)'),
     'ra_k_bbs_targets': ('Ziele', 'Destinations', 'Bestemmingen', 'Destinations', 'Cíle', 'Cele', 'Destinos',
                          'Destinazioni', 'Цели', 'Цілі', 'Destinos'),
     'ra_k_bbs_partners': ('über Partner', 'via partners', 'via partners', 'via partenaires', 'přes partnery',
@@ -3777,23 +3805,37 @@ _ROUTE_AUDIT_BBS = {
                        'W ścieżce {path} skrzynka występuje dwa razy', 'Uma caixa aparece duas vezes no caminho {path}',
                        'Una box compare due volte nel percorso {path}', 'В пути {path} ящик встречается дважды',
                        'У шляху {path} скринька трапляється двічі', 'Una caja aparece dos veces en la ruta {path}'),
-    'ra_s_b3_reason_own': ('Im Weg {path} steht die eigene Box', 'The own box is in the path {path}',
-                           'De eigen box staat in het pad {path}', 'La box locale est dans le chemin {path}',
-                           'V cestě {path} je vlastní box', 'W ścieżce {path} jest własna skrzynka',
-                           'A própria caixa está no caminho {path}', 'La propria box è nel percorso {path}',
-                           'В пути {path} есть собственный ящик', 'У шляху {path} є власна скринька',
-                           'La caja propia está en la ruta {path}'),
-    'ra_s_b3_benefit': ('Hinweis: Fehlkonfiguration hier oder beim Partner; mit dem Partner absprechen',
-                        'hint: a misconfiguration here or at the partner; talk to the partner',
-                        'hint: verkeerde configuratie hier of bij de partner; met de partner overleggen',
-                        'remarque : mauvaise configuration ici ou chez le partenaire ; en parler avec lui',
-                        'pozn.: chybná konfigurace zde nebo u partnera; domluvit se s partnerem',
-                        'uwaga: błędna konfiguracja tutaj lub u partnera; uzgodnić z partnerem',
-                        'nota: configuração errada aqui ou no parceiro; falar com o parceiro',
-                        'nota: configurazione errata qui o dal partner; parlarne con il partner',
-                        'примечание: ошибка настройки здесь или у партнёра; согласовать с партнёром',
-                        'примітка: помилка налаштування тут або в партнера; узгодити з партнером',
-                        'nota: configuración errónea aquí o en el socio; hablar con el socio'),
+    'ra_s_b3_reason_n': ('In {n} Wegen kommt eine Box zweimal vor ({box}), zuletzt {path}',
+                         'A box appears twice in {n} paths ({box}), last {path}',
+                         'Een box komt twee keer voor in {n} paden ({box}), laatst {path}',
+                         'Une box apparaît deux fois dans {n} chemins ({box}), dernier {path}',
+                         'V {n} cestách je box dvakrát ({box}), naposledy {path}',
+                         'W {n} ścieżkach skrzynka występuje dwa razy ({box}), ostatnio {path}',
+                         'Uma caixa aparece duas vezes em {n} caminhos ({box}), último {path}',
+                         'Una box compare due volte in {n} percorsi ({box}), ultimo {path}',
+                         'В {n} путях ящик встречается дважды ({box}), последний {path}',
+                         'У {n} шляхах скринька трапляється двічі ({box}), останній {path}',
+                         'Una caja aparece dos veces en {n} rutas ({box}), última {path}'),
+    'ra_s_b3_benefit': ('Hinweis: eine fremde Box hat die Mail zweimal angenommen (neue BID oder keine BID-Prüfung); '
+                        'ihrem Sysop melden',
+                        'hint: a foreign box took the mail twice (a new BID or no BID check); tell its sysop',
+                        'hint: een andere box nam de mail twee keer aan (nieuwe BID of geen BID-controle); de sysop '
+                        'melden',
+                        'remarque : une autre box a accepté le mail deux fois (nouveau BID ou pas de contrôle BID) ; '
+                        'prévenir son sysop',
+                        'pozn.: cizí box přijal zprávu dvakrát (nový BID nebo bez kontroly BID); oznámit jeho sysopovi',
+                        'uwaga: obca skrzynka przyjęła wiadomość dwa razy (nowy BID lub brak kontroli BID); zgłosić '
+                        'jej sysopowi',
+                        'nota: outra caixa aceitou a mensagem duas vezes (novo BID ou sem verificação de BID); avisar '
+                        'o sysop',
+                        "nota: un'altra box ha accettato il messaggio due volte (nuovo BID o nessun controllo BID); "
+                        'avvisare il sysop',
+                        'примечание: чужой ящик принял письмо дважды (новый BID или без проверки BID); сообщить его '
+                        'сисопу',
+                        'примітка: чужа скринька прийняла лист двічі (новий BID або без перевірки BID); повідомити її '
+                        'сисопа',
+                        'nota: otra caja aceptó el mensaje dos veces (nuevo BID o sin control de BID); avisar a su '
+                        'sysop'),
     'ra_s_b4': ('Partner {partner} forwardet schlecht', 'Partner {partner} forwards badly',
                 'Partner {partner} forwardt slecht', 'Le partenaire {partner} forwarde mal',
                 'Partner {partner} forwarduje špatně', 'Partner {partner} słabo forwarduje',

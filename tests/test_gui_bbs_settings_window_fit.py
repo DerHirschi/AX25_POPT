@@ -70,6 +70,7 @@ class TestBbsWindowFits(unittest.TestCase):
     def window(self, theme):
         from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         style.theme_use(theme)
         root_win = SimpleNamespace(main_win=self.root, style=style, style_name=theme,
                                    toplevel_manager=SimpleNamespace(settings_win=None),
@@ -102,6 +103,7 @@ class TestBbsWindowFits(unittest.TestCase):
     def check(self, theme):
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         if theme not in style.theme_names():
             self.skipTest(f'theme {theme} missing')
         theme0 = style.theme_use()

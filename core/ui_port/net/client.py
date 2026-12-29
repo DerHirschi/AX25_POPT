@@ -62,6 +62,7 @@ REQUEST_TIMEOUT_S = queries.JOB_WAIT_S + 10.0   # the core answers a query withi
 EVENTS_WAIT_S = 25                              # the long poll (§6.1)
 EVENTS_TIMEOUT_S = EVENTS_WAIT_S + 15.0
 LOGOUT_TIMEOUT_S = 2.0
+CTL_BUSY = 'control connection busy (a large result is on its way) - not sent, try again'   # WEB-56
 ANSWER_MAX = 16 * 1024 * 1024                   # an answer larger than this is no answer of the station
 SUB_QUEUE_MAX = 4000                            # events waiting in one subscription for poll(); beyond: resync
 HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the waits between attempts
@@ -71,6 +72,10 @@ PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
 STATES = ('connecting', 'connected', 'events_lost', 'resuming', 'lost', 'closed')
 RESUME_WAITS_S = (0.5, 1.0, 2.0, 3.0, 5.0)      # TB-FG-2: the waits between resume attempts ...
 RESUME_MARGIN_S = 5.0
+REFUSED_KEEP = 256                              # P176: names outside the login's list whose refusal is kept
+REFUSED_FOR_S = 60.0                            # SECURITY>WEB-96 SOLL 2: a refusal that may end is kept this long
+REFUSED_FOR_GOOD = ('unknown query', "only at the core's computer")   # ... these for the login (net_admin.CORE_ONLY)
+REFUSED_NEVER = ('StepUpRequired',)             # SOLL 1: ends by the admin's password - never kept
 TK_LOCK_WAIT_S = 0.25                           # TB-FG-4: the Tk (main) thread waits this long for the control line                           # ... until resume_s of the station less this is over
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
@@ -214,9 +219,12 @@ class _Conn:
         return self
 
     def request(self, method: str, way: str, body=None, token: str = '', timeout: float = REQUEST_TIMEOUT_S):
-        """ (status, dict); Lost on any transport error (the connection is closed then) """
+        """ (status, dict); Lost on any transport error (the connection is closed then). close() from another
+        thread (NetClient.close while the events thread waits here) is such an error too: the socket is held
+        here, and an AttributeError of a connection closed under it counts as 'closed' (TESTWACHE-114, WEB-51) """
         conn = self.http
-        if conn is None or conn.sock is None:
+        sock = conn.sock if conn is not None else None
+        if sock is None:
             raise Lost(NO_CONNECTION)
         headers = {'Accept': 'application/json'}
         data = None
@@ -226,7 +234,7 @@ class _Conn:
         if token:
             headers['Authorization'] = f'Bearer {token}'
         try:
-            conn.sock.settimeout(timeout)
+            sock.settimeout(timeout)
             conn.request(method, PREFIX + way, body=data, headers=headers)
             resp = conn.getresponse()
             length = resp.getheader('Content-Length')
@@ -236,7 +244,8 @@ class _Conn:
             status = resp.status
             if resp.will_close:
                 self.close()
-        except (OSError, http.client.HTTPException, ValueError) as ex:
+        except (OSError, http.client.HTTPException, ValueError, AttributeError) as ex:
+            # AttributeError: http.client after a close() of another thread (sock / fp None) - closed, no traceback
             self.close()
             raise Lost(f'{NO_CONNECTION} ({type(ex).__name__})') from None
         if len(raw) > ANSWER_MAX:
@@ -326,12 +335,15 @@ class NetClient(UiClient):
         self.client_id = ''
         self.remote_system = False
         self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
+        self.slow_names = None                  # GUI-2-124: the slow ones of them (login answer); None: unknown
+        self._slow_listed = False               # slow_names came from the core's list (not only learnt, _learn_slow)
+        self._refused = {}                      # P176: name outside the login's list -> (refusal text, until or None)
         self.command_names = None               # PRIO 137: commands the core lets this login send (login answer)
         self.state = 'closed'
         self.why = ''
         self._since = time.time()
         self._lock = threading.RLock()
-        self._ctl_lock = threading.Lock()       # one request at a time on the control connection
+        self._ctl_lock = _CtlLock()             # one request at a time on the control connection, GUI thread first
         self._jd_lock = threading.Lock()        # job_done of the stream against binding a job id to its ticket
         self._gen = 0                           # one per login: threads of an older one stop
         self._ctl = self._ev = None
@@ -449,6 +461,10 @@ class NetClient(UiClient):
             self.remote_system = answer.get('remote_system') is True
             names = answer.get('queries')
             self.query_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else None
+            self._refused = {}                  # a new login: its own lists, the core asked again
+            names = answer.get('slow_queries')
+            self._slow_listed = isinstance(names, list)
+            self.slow_names = frozenset(n for n in names if isinstance(n, str)) if self._slow_listed else None
             names = answer.get('commands')
             self.command_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) \
                 else None
@@ -544,8 +560,18 @@ class NetClient(UiClient):
             answer = dict(answer, value=self._pull(gen, name, answer))
         self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
+            self._learn_slow(name)
             return int(answer['job_id'])
         return answer.get('value')
+
+    def _learn_slow(self, name):
+        """ GUI-2-124: the core answered a query with a job - it is slow. An older core sends no slow_queries with the
+        login: the name joins slow_names here, so the GUI (ui_access.query_slow) never takes the job id as the value
+        and asks it the slow way from then on. Only a name of the login's list (a broken answer heaps up nothing) """
+        with self._lock:
+            offered = self.query_names
+            if isinstance(name, str) and isinstance(offered, frozenset) and name in offered:
+                self.slow_names = frozenset(self.slow_names or ()) | {name}
 
     def query_marked(self, name: str, /, **args) -> tuple:
         """ SECURITY>WEB-82: (value, secret) of a synchronous query - secret is True unless the station said False
@@ -557,6 +583,7 @@ class NetClient(UiClient):
         if not secret:
             self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
+            self._learn_slow(name)
             return int(answer['job_id']), True
         return answer.get('value'), secret
 
@@ -618,8 +645,8 @@ class NetClient(UiClient):
             return
         try:
             self._ctl_request(gen, 'part', {'transfer': tid, 'cancel': True})
-        except Lost:
-            pass                # the login's end frees it in the core anyway
+        except (Lost, CtlBusy):
+            pass                # the login's end (or PART_IDLE_S) frees it in the core anyway
 
     def _pull_job(self, gen, fields):
         """ a job_done that announced a transfer: fetched in its own thread (never in the events thread), then
@@ -660,20 +687,40 @@ class NetClient(UiClient):
             done = self._marked_done(done)
         q = queries.QUERIES.get(name)
         offered = self.query_names
+        probe, refused = False, None
         if q is None and not (isinstance(offered, frozenset) and name in offered):
-            log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
-                          "NetClient: query_async '(unregistered)' refused: unknown query")
-            return 0
+            # P176 (KOORDINATION>WEB-66): a name outside the login's list - the core is asked once per login, as the
+            # sync way asks it, and its reason ('unknown query', "needs the switch 'remote system' ...") is the
+            # answer; later asks get that reason here, not sent (PRIO 137: no refusal on the line each tick)
+            with self._lock:
+                kept = self._refused.get(name) if isinstance(name, str) else None
+                if kept is not None and kept[1] is not None and time.monotonic() >= kept[1]:
+                    del self._refused[name]                 # SOLL 2: past REFUSED_FOR_S - the core asked again
+                    kept = None
+                refused = kept[0] if kept is not None else None
+                full = len(self._refused) >= REFUSED_KEEP
+            if not isinstance(name, str) or not name or (refused is None and full):
+                log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
+                              "NetClient: query_async '(unregistered)' refused: unknown query")
+                return 0
+            probe = refused is None
         # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
         # round must not let it run out), never shorter than one request. PRIO 137: an area query this process does
-        # not know (only in the login's list) may be slow: the long deadline
-        slow = q.slow if q is not None else True
+        # not know (only in the login's list) may be slow: the long deadline - unless the core's list of slow ones
+        # (GUI-2-124 slow_queries) leaves it out; learnt names alone (an older core) never shorten it
+        if q is not None:
+            slow = q.slow
+        else:
+            slow = not self._slow_listed or name in (self.slow_names or ())
         deadline = queries.SLOW_DEADLINE_S if slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
         ticket = self._tickets.new(name, done, owner, deadline)
         if not ticket:
             log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', name),
                           f"NetClient: '{name}' refused: too many open queries")
             return 0
+        if refused is not None:
+            self._tickets.answer(ticket, False, refused, None)     # the core's own reason, done from poll()
+            return ticket
         body = {'name': name, 'args': dict(args or {}), 'async': True}
         if reveal:
             body['reveal'] = True
@@ -683,18 +730,27 @@ class NetClient(UiClient):
                 self._open_marks[ticket] = True     # secret until the answer says False
         gen = self._gen
         self._ensure_sender()
-        self._sendq.put(lambda: self._send_query(gen, ticket, name, body))
+        self._sendq.put(lambda: self._send_query(gen, ticket, name, body, probe))
         return ticket
 
-    def _send_query(self, gen, ticket, name, body):
+    def _send_query(self, gen, ticket, name, body, probe: bool = False):
+        """ probe: a name outside the login's list (P176) - a refusal of the core is kept as its answer """
         try:
             status, answer = self._ctl_request(gen, 'query', body)
         except Lost:
             self._tickets.answer(ticket, False, NO_CONNECTION, None)
             return
         if status != 200:
-            self._tickets.answer(ticket, False, _error_text(answer.get('error') or 'QueryRefused',
-                                                           answer.get('msg')), None)
+            text = _error_text(answer.get('error') or 'QueryRefused', answer.get('msg'))
+            if probe and status in (403, 404) and answer.get('error') not in REFUSED_NEVER:
+                msg = str(answer.get('msg') or '')
+                # SECURITY>WEB-96: unknown or core-only for the login; anything else (the switch 'remote system', a
+                # role) may end while logged in - kept REFUSED_FOR_S only
+                until = None if any(t in msg for t in REFUSED_FOR_GOOD) else time.monotonic() + REFUSED_FOR_S
+                with self._lock:
+                    if gen == self._gen and len(self._refused) < REFUSED_KEEP:
+                        self._refused[name] = (text, until)
+            self._tickets.answer(ticket, False, text, None)
             return
         if 'transfer' in answer:      # the parts in their own thread: the sender goes on with other requests
             threading.Thread(target=self._pull_ticket, args=(gen, ticket, name, answer), daemon=True,
@@ -750,6 +806,9 @@ class NetClient(UiClient):
         except _NotSent:
             self._book.refused(local)
             raise Lost(NO_CONNECTION) from None
+        except CtlBusy:
+            self._book.refused(local)       # nothing went out: refused, not unknown
+            raise
         except Lost:
             self._deliver(self._book.no_answer(local))
             return local
@@ -1015,13 +1074,15 @@ class NetClient(UiClient):
             raise Lost(NO_CONNECTION)
         # TB-FG-4 (R75): one request at a time on the control connection; while the sender thread's request hangs
         # in a stall (up to REQUEST_TIMEOUT_S), a synchronous query of the Tk thread waited for the lock - the whole
-        # GUI stood. The main thread waits TK_LOCK_WAIT_S at most, then nothing is sent (the caller's 'no
-        # connection'; the login stays, nothing is resumed). Other threads wait as before
+        # GUI stood. The main thread waits TK_LOCK_WAIT_S at most, then nothing is sent; the login stays, nothing
+        # is resumed. Other threads wait as before.
+        # WEB-56: that is CtlBusy (a refusal, 'try again'), not 'no connection' - the connection is there. And the
+        # GUI thread goes first: while it waits, the next part of a large result waits for it (_CtlLock)
         main = threading.current_thread() is threading.main_thread()
-        if not self._ctl_lock.acquire(timeout=TK_LOCK_WAIT_S if main else -1):
+        if not self._ctl_lock.acquire(main, TK_LOCK_WAIT_S if main else None):
             log_throttled(logger, logging.WARNING, ('netclient_busy', way),
                           f"NetClient: control connection busy - '{way}' from the GUI thread not sent")
-            raise _NotSent(NO_CONNECTION)
+            raise CtlBusy(f'{way}: {CTL_BUSY}')
         try:
             status, answer = ctl.request('POST', way, body, token)
         except Lost:
@@ -1161,6 +1222,11 @@ class NetClient(UiClient):
             names = answer.get('queries')
             if isinstance(names, list):
                 self.query_names = frozenset(n for n in names if isinstance(n, str))
+                self._refused = {}
+            names = answer.get('slow_queries')
+            if isinstance(names, list):         # an older core sends none: what was learnt stays
+                self.slow_names = frozenset(n for n in names if isinstance(n, str))
+                self._slow_listed = True
             names = answer.get('commands')
             if isinstance(names, list):
                 self.command_names = frozenset(n for n in names if isinstance(n, str))
@@ -1297,6 +1363,57 @@ class NetClient(UiClient):
 
 class _NotSent(Lost):
     """ nothing went out: no connection at all (a command is then refused, not unknown) """
+
+
+class CtlBusy(QueryRefused):
+    """ WEB-56: the GUI thread found the control connection in use longer than TK_LOCK_WAIT_S (a large result
+    on a slow link): nothing went out, the login stays. A refusal - the caller asks again later; never the text
+    'no connection' (ui_access.no_connection is False for it). A CommandRefused, as every caller handles """
+
+
+class _CtlLock:
+    """ the lock of the control connection: one request at a time, the GUI (main) thread first (WEB-56). While
+    the GUI thread waits, no other thread takes the line: between two parts of a large result the GUI's request
+    goes out next. Other threads wait without a bound, as with the plain lock before """
+
+    def __init__(self):
+        self._cond = threading.Condition(threading.Lock())
+        self._held = False
+        self._main_waiting = 0
+
+    def acquire(self, main: bool = False, timeout=None) -> bool:
+        with self._cond:
+            if not main:
+                self._cond.wait_for(lambda: not self._held and not self._main_waiting)
+                self._held = True
+                return True
+            self._main_waiting += 1
+            try:
+                got = self._cond.wait_for(lambda: not self._held, timeout)
+                if got:
+                    self._held = True
+                return bool(got)
+            finally:
+                self._main_waiting -= 1
+                self._cond.notify_all()
+
+    def release(self):
+        with self._cond:
+            if not self._held:
+                raise RuntimeError('release of a free control lock')
+            self._held = False
+            self._cond.notify_all()
+
+    def locked(self) -> bool:
+        return self._held
+
+    def __enter__(self):
+        self.acquire(threading.current_thread() is threading.main_thread())
+        return self
+
+    def __exit__(self, *_exc):
+        self.release()
+        return False
 
 
 def _no_done(ok, error, result):

@@ -19,6 +19,7 @@ AREA_MODULES = (
     'bbs.bbs_ui_port_paths',    # DEV-BBS: forward path plot (KOORDINATION>BBS-116)
     'bbs.bbs_ui_port_settings', # DEV-BBS: BBS settings window (KOORDINATION>BBS-116)
     'bbs.bbs_ui_port_mailsrv',  # DEV-BBS: mail servers POP3 (KOORDINATION>BBS-126)
+    'core.netrep.ui_port',      # DEV-BBS: netrep.* report store (NETX S2, KOORDINATION>BBS-195)
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
     'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
     'schedule.beacon_ui_port',               # DEV-AX25 (Fern-S2 C): beacons

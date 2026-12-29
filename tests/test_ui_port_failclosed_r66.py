@@ -39,6 +39,8 @@ NET_NAMES = frozenset((
     'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',
     'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block', 'linkprobe.unblock',
     'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
+    # SECURITY>BBS-105 (NETX S2): the report store, admin, read only, address values masked for the network
+    'netrep.list', 'netrep.get',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -47,7 +49,7 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
              'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
              'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
-             **{n: 'admin' for n in LINKPROBE}}
+             **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin'}
 
 
 def _load_registry():

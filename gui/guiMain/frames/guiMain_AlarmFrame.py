@@ -8,10 +8,11 @@ from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
+from gui.guiMain.service_states import RGUI_POLL_S, rgui_change_msg, rgui_of, rgui_tip
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
     web_active, web_problems
 from gui.guiMain.incoming_mode import icon_unknown, tip_key
-from gui.guiMain.ui_access import core_call, core_query, snapshot
+from gui.guiMain.ui_access import core_call, core_query, core_query_async, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -243,6 +244,18 @@ STATUS_FRM_CFG = {
                                                   'init_state': False},
                     }
                 },
+                # PRIO 173 (user): a remote GUI is logged in - red; grey without (U+2328, BMP)
+                'rgui': {
+                    'icon_size': 13,
+                    'state_cfg': {
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⌨',
+                                                  'color': '#fa2020',
+                                                  'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
+                                                  'alarm_reset_behavior': 'restore',
+                                                  'invert_blink': False,
+                                                  'init_state': False},
+                    }
+                },
             }
         }
 
@@ -254,6 +267,9 @@ def dx_status_of(state):
     st = {'ports': list(state.get('ports') or ()), 'by': state.get('by', ''), 'since': state.get('since') or 0,
           'until': state.get('end') or 0, 'tail_until': 0}
     return SimpleNamespace(status=lambda: dict(st))
+
+
+ROUTER_RETRY_S = 10.0       # routing.health refused or not answered: asked again after this
 
 
 class AlarmIconFrame(tk.Frame):
@@ -305,6 +321,7 @@ class AlarmIconFrame(tk.Frame):
         self._sec_level = None          # (level, open notices) last shown
         self._router_health = None      # (level, links up, links total, problem) last shown
         self._web_problems = {}         # web areas on but not running -> reason (tooltip)
+        self._init_rgui(icon_tab['rgui'].icon)
 
         ##############################
         # States
@@ -528,6 +545,66 @@ class AlarmIconFrame(tk.Frame):
         self._show_web_problems(web_problems())
         self.show_security_level(*level)
         self.show_remote_lock(lock)
+        self.rgui_tasker()
+
+    # ============================= PRIO 173: remote GUI logged in (red), over web.status, never waiting
+    def _init_rgui(self, icon):
+        self._rgui = None               # rgui_of() last shown
+        self._rgui_n = None             # the number of the last status line (None: no answer yet)
+        self._rgui_ticket = 0
+        self._rgui_next = 0.0
+        self._rgui_on = self._rgui_local()
+        if not self._rgui_on:
+            icon.pack_forget()          # the remote GUI: it is itself one of the clients - no icon there
+            return
+        icon.configure(cursor='hand2')
+        icon.bind('<Button-1>', lambda _e: self._toplevel_manager.open_window('system_schema'))
+        self._tips['rgui'] = Tooltip(icon, self._tr('svc_icon_rgui'))
+
+    def _rgui_local(self) -> bool:
+        from gui.guiMain.ui_access import client_of
+        try:
+            return getattr(client_of(getattr(self, '_main_gui', None)), 'origin', 'local') == 'local'
+        except Exception:       # the icon must never break the bar
+            return True
+
+    def rgui_tasker(self, now=None):
+        """ asks web.status when no answer is on its way, at most every RGUI_POLL_S """
+        if not getattr(self, '_rgui_on', False) or self._rgui_ticket:
+            return
+        now = time.monotonic() if now is None else now
+        if now < self._rgui_next:
+            return
+        self._rgui_next = now + RGUI_POLL_S
+        from gui.guiMain.ui_access import core_query_async
+        self._rgui_ticket = core_query_async(getattr(self, '_main_gui', None), 'web.status', self._rgui_came)
+
+    def _rgui_came(self, ok, _error, value):
+        self._rgui_ticket = 0
+        if not ok:
+            return
+        try:
+            if self.winfo_exists():
+                self.show_rgui(rgui_of(value))
+        except tk.TclError:
+            pass                        # the bar is gone (shutdown): a late answer finds no icon
+
+    def show_rgui(self, rg: dict):
+        """ red while a remote GUI is logged in; tooltip count, port, TLS; a status line when the count changes.
+        Tk calls only when it changed """
+        if self._rgui == rg:
+            return
+        self._rgui = rg
+        n = rg.get('n', 0)
+        self._status_frame.set_icon_state('rgui', bool(n))
+        if 'rgui' in self._tips:
+            self._tips['rgui'].set_text(rgui_tip(rg, self._tr))
+        msg = rgui_change_msg(self._rgui_n, n, self._tr)
+        self._rgui_n = n
+        if msg:
+            say = getattr(getattr(self, '_main_gui', None), 'sysMsg_to_monitor', None)
+            if callable(say):
+                say(msg)
 
     @staticmethod
     def _web_read() -> bool:
@@ -554,17 +631,41 @@ class AlarmIconFrame(tk.Frame):
 
     def _router_read(self) -> dict:
         """ router_health() from the snapshot routing.health_state (S3.4b: read only when it changed, no job each
-        second); before its first build or from an older core the query routing.health; no answer: as shown """
+        second); before its first build or from an older core the query routing.health - GUI-269 (3): without
+        waiting (the remote GUI stood a round trip every second), its answer is shown in a later round; one on its
+        way at most, a failed one asked again after ROUTER_RETRY_S. Without a collector (stand-ins): at once as
+        before. No answer: as shown """
         owner = getattr(self, '_main_gui', None)
         try:
             answer = snapshot(owner, 'routing.health_state')
             if answer is None:
-                answer = core_query(owner, 'routing.health')
+                answer = AlarmIconFrame._router_ask(self, owner)
         except Exception:       # the icon must never break the tasker
             answer = None
         if answer is None:
             return dict(zip(('level', 'links_up', 'links_total', 'problem'), self._router_health or ('off',)))
         return router_health_of(answer)
+
+    def _router_ask(self, owner):
+        """ the last answer of routing.health (asked without waiting); None while none came """
+        now = time.monotonic()
+        if getattr(self, '_router_ticket', 0) or now < getattr(self, '_router_next', 0.0):
+            return getattr(self, '_router_reply', None)
+
+        def came(ok, _error, value):
+            self._router_ticket = 0
+            if ok and value is not None:
+                self._router_reply = value
+            else:
+                self._router_next = time.monotonic() + ROUTER_RETRY_S
+        self._router_ticket = -1
+        ticket = core_query_async(owner, 'routing.health', came)
+        if self._router_ticket == -1:
+            self._router_ticket = ticket
+        if not ticket:
+            self._router_ticket = 0
+            return core_query(owner, 'routing.health')
+        return getattr(self, '_router_reply', None)
 
     def show_remote_lock(self, state: dict):
         """ lock icon while remote control is locked (or its file is broken: fail closed); the tooltip says since

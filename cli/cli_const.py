@@ -164,6 +164,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'GEB',
                       'COMP',
                       'BEACON',
+                      'MAP',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -268,6 +269,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'CQ',
                      'BEACON',
                      'PARAMETER',
+                     'MAP',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -287,6 +289,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               ## User Info
                               'BELL',
                               'FWDINFO',
+                              'LT',             # PRIO 163: bulletins by theme
                               'ALTER',
                               'WEBCODE',
                               'INFO',
@@ -431,6 +434,7 @@ CLI_GUEST_CMDS = [
     # information, statistics
     'INFO', 'LINFO', 'NEWS', 'USER', 'UDB', 'PATH', 'PORT', 'PSTAT', 'BWSTAT', 'RTT', 'CSTAT', 'CHIST',
     'LCSTATUS', 'MH', 'LMH', 'DXLIST', 'WX', 'ATR',
+    'MAP',      # station map (P159, KOORDINATION>WEB-49 F2: guests like INFO/PORT, brake per connection)
     # TNN for everybody (Audit T1): time, status, one line to a user, CQ and the beacon list (setting
     # beacons and CQ limits: cli_cmd_beacon / cli_cmd_tnn, 7b70aa60)
     'TIME', 'STAT', 'TALK', 'CQ', 'BEACON',
@@ -444,6 +448,7 @@ CLI_GUEST_CMDS = [
     # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
     # L18 fix (first password only with a proven call) - until then the sysop sets it
     'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
+    'LT',                       # PRIO 163: bulletins by theme, read only like LB
     # confirm the own BBS-Web registration by radio (DEV-Web B-0230; refused over Telnet without password)
     'WEBCODE',
     # own session and own profile (R2a-2)
@@ -458,6 +463,7 @@ CLI_TELNET_GUEST_CMDS = [
     'QUIT', 'BYE', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
     'TIME', 'STAT',     # T1 / KOORDINATION>CLI-74: read only; TALK, CQ, BEACON blocked by tag (core/rights)
     'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
+    'MAP',      # P159: only public accesses, never an address from the config
     'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
 ]
@@ -490,4 +496,7 @@ CLI_RIGHTS_MIGRATION = (
     (18, 'no_login', ['PARAMETER'], ('guest',)),
     (19, 'no_login', ['ABLN', 'ABTX']),             # APRS bulletins (N128, DEV-Rechte): basic and extended
     (20, 'no_login', ['ABLN'], ('guest',)),         # reading the board only (KOORDINATION Q2)
+    (21, 'no_login', ['MAP']),                      # station map (P159, DEV-Web): basic and extended
+    (22, 'no_login', ['MAP'], ('guest', 'telnet_guest')),   # KOORDINATION>WEB-49 F2: guests like INFO/PORT
+    (23, 'no_login', ['LT'], ('basic', 'extended', 'guest')),   # PRIO 163 (DEV-BBS): bulletins by theme, like LB
 )

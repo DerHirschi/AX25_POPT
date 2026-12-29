@@ -64,6 +64,7 @@ class StringTableTest(unittest.TestCase):
                     'gui/settings/onewire_model.py', 'gui/settings/guiGPIO_Settings.py',
                     'gui/settings/gpio_model.py', 'gui/settings/guiMonColorSettings.py',
                     'gui/settings/open_from_page.py',   # R74: a window that could not be opened
+                    'gui/settings/station_info_dialog.py',   # P159: accesses of the station map (MAP)
                     'cfg/cfg_schema.py',      # validation errors of the central schema (SC1)
                     'cfg/schema/lookup.py',   # the check rules of the schema (R60 plan 2)
                     'cfg/cfg_fnc.py', 'cfg/cfg_writer.py', 'cfg/popt_config.py',   # notices L3/L4

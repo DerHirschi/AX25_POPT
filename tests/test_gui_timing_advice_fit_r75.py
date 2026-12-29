@@ -30,6 +30,7 @@ class TimingFrameFits(_Tk):
         from gui.settings import core_link
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         old_theme = style.theme_use()
         real = core_link.query
 
@@ -85,6 +86,7 @@ class AutoDialogFits(_Tk):
         from gui.settings.port_settings.timing_auto_dialog import TimingAutoDialog
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         old_theme = style.theme_use()
         log = [{'t': 0, 'key': k, 'old': 30000, 'new': 30000, 'undo': False, 'undone': False}
                for k in ('txd', 't1_min', 'maxframe') * 3]

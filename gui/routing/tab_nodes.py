@@ -8,9 +8,10 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import SortableTree, fmt_ms, fmt_age
 from gui.gui_classes.row_menu_model import call_from_shown
-from gui.gui_classes.guiCL_tooltip import CellTip
+from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.routing import locks_model
 from gui.routing.topology import ways_count
+from gui.routing.node_menu import l4_stations
 
 NODE_COLUMNS = [
     ('node', 'rt_col_alias_call', 150),
@@ -58,10 +59,12 @@ class NodesTab(ttk.Frame):
         self._count.pack(side=tk.LEFT, padx=10)
         ttk.Button(top, text=s('rt_btn_trace'), command=self._trace).pack(side=tk.RIGHT, padx=2)
         ttk.Button(top, text=s('rt_btn_l4_connect'), command=self._connect).pack(side=tk.RIGHT, padx=2)
-        self._own_call = ttk.Combobox(top, width=10, state='readonly', values=window.own_station_calls())
+        self._own_call = ttk.Combobox(top, width=10, state='readonly', values=l4_stations(window),
+                                      postcommand=self._own_call_default)
         self._own_call.pack(side=tk.RIGHT, padx=2)
         if self._own_call['values']:
-            self._own_call.current(0)
+            self._own_call.current(0)       # PRIO 165: the last chosen own call, else the sysop call
+        Tooltip(self._own_call, s('rt_l4_own_tip'))
         ttk.Label(top, text=s('rt_as') + ':').pack(side=tk.RIGHT)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
@@ -152,8 +155,18 @@ class NodesTab(ttk.Frame):
                 ), (tag,)))
         self.routes.set_rows(rows)
 
+    def _own_call_default(self):
+        """the list again (a sysop or station call may have come); the shown call stays - none shown yet (the own
+        calls came after the tab was built, PRP-101): the default"""
+        values = l4_stations(self._win)
+        self._own_call['values'] = values
+        if values and not self._own_call.get():
+            self._own_call.current(0)
+
     def _connect(self):
         call = self.nodes.selected()
+        if not self._own_call.get():
+            self._own_call_default()        # PRP-101: the own calls may have come since the tab was built
         own = self._own_call.get()
         if call and own:
             self._win.l4_connect(own, call)

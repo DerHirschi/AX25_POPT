@@ -12,7 +12,7 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from tests.test_gui_port_settings_scroll import ROOMS, _Tk
 
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in; awdark/awlight need data/ (not on the test hosts)
+from fit_themes import THEMES  # noqa: E402  GUI-2-101: awdark/awlight where the host has the awthemes
 
 
 class TestExpertTabAllThemes(_Tk):
@@ -20,6 +20,7 @@ class TestExpertTabAllThemes(_Tk):
     def misfits(self, rooms, themes):
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)
         theme0 = style.theme_use()
         rows = []
         try:

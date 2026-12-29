@@ -92,7 +92,8 @@ class TestL4Connect(unittest.TestCase):
             return session, 'connected'
         self.session = session
         engine = SimpleNamespace(l4_connect=l4_connect,
-                                 admin=SimpleNamespace(station_calls=lambda: ['MD1NOD']))
+                                 admin=SimpleNamespace(l4_own_calls=lambda: {'calls': ['MD1NOD'], 'node': 'MD1NOD',
+                                                                        'sysop': ''}))
         self.core = SimpleNamespace(ui_clients=ClientRegistry())
         self.op = self.core.ui_clients.register('net', 'operator', 'MD2OPS').id
         self.adm = self.core.ui_clients.register('local', 'admin').id

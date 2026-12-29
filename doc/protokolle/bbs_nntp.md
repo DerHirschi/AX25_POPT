@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | **built in R58, read only** (KOORDINATION>BBS-141; spec KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**; `NEWNEWS` stays planned. **R70 (N176, PRIO 102): posting behind the switch `allow_post` (default off), section 10, through the acceptance of the SMTP server (`bbs_smtp.md` 7)** |
+| Status | **built in R58, read only** (KOORDINATION>BBS-141; spec KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**; `NEWNEWS` stays planned. **R70 (N176, PRIO 102): posting behind the switch `allow_post` (default off), section 10, through the acceptance of the SMTP server (`bbs_smtp.md` 7)**. **PRIO 163 (R80, KOORDINATION>BBS-212, SECURITY>BBS-101): with bulletin themes the groups are the themes (3.3a), `Keywords`, `[RUBRIC]` before the subject, old rubric groups as aliases; POST rubric in 10** |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
 | Code | `bbs/mail_server/nntp_session.py` (`NntpSession`, `NntpContext`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn(Pop3Conn)`), `bbs/mail_server/nntp_server.py` (`NntpServer(Pop3Server)`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py`, config check `check_nntp` in `cfg/mail_srv_cfg.py` |
 | Layer | TCP, RFC 3977 (NNTP), RFC 4642 (STARTTLS), RFC 4643 (AUTHINFO USER/PASS), RFC 5536 (article format), RFC 6048 (LIST extensions); not on radio |
 | Pattern | `doc/protokolle/bbs_pop3.md` (built in R57): everything not said here holds as there, with the service key `nntp` instead of `pop3` |
-| Tests | `tests/test_bbs_nntp_*.py` (cfg, feed, manager, session), `tests/test_proto_nntp_*.py` (helpers, integration, security, session, setup), fakes `tests/nntp_spec_fakes.py`; list in section 11 |
+| Tests | `tests/test_bbs_nntp_*.py` (cfg, feed, manager, session, themes_p163), `tests/test_proto_nntp_*.py` (helpers, integration, security, session, setup), fakes `tests/nntp_spec_fakes.py`; list in section 11 |
 
 ## Kurzfassung (Deutsch)
 
@@ -21,6 +21,11 @@ Ereignisse, Hinweise, Audit, Drossel je Adresse und die gemeinsame Login-Bremse 
 Lesen ändert nichts in der BBS: kein „gelesen“-Haken, nichts wird gelöscht, der Lesestand liegt beim Newsreader.
 Verschlüsselung optional über STARTTLS. Version 1 ist **nur lesen** (Nutzerentscheidung N164): Posten kommt
 später mit eigenem Review; Abschnitt 10 hält fest, was es bräuchte.
+
+**Bulletin-Themen (PRIO 163, 3.3a):** Hat der Sysop Themen eingerichtet (`bl_themes`, `bbs_themes.md`), sind die
+Gruppen die Themen: `bbs.sat` enthält alle Rubriken des Themas SAT, eine Rubrik ohne Thema landet in der Gruppe
+des Default-Themas (`bbs.divers`). Die Rubrik steht im Artikel als `Keywords: AMSAT` und vor dem Betreff
+(`[AMSAT] …`, abschaltbar). Alte Abos `bbs.<rubrik>` lesen als Alias weiter (abschaltbar, nicht gelistet).
 
 ## 1. Purpose
 
@@ -83,6 +88,12 @@ X-BBS-Path: R:261225/0958 @:MD2BBS.#NRW.DEU.EU
 X-BBS-Type: B
 Lines: 12
 ```
+
+Since PRIO 163 the head also has **`Keywords: AMSAT`** (RFC 5536 3.2.12, the rubric, always - also without themes),
+after `Distribution`. With bulletin themes (3.3a) `Newsgroups` names the theme group (`bbs.sat`) and the subject
+starts with **`[AMSAT] `** (switch `subject_rubric`, default on; the stored subject never changes). Both only of a
+rubric of the form `[A-Z0-9]{1,8}`: a stored rubric of another form (old data) gives neither (SECURITY>BBS-101
+MUSS 1; such a row is not offered anyway, 3.3).
 
 - **Message-ID** is the one of POP3: `<BID@<own BBS call>.popt.invalid>`. The BID is unique in the box and in
   the packet network, so the same bulletin keeps its ID across restarts and in every group it could appear in.
@@ -205,6 +216,34 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
 - The group list is read at most once per **60 s** per server (a short cache shared by the sessions), so many
   readers do not run the `GROUP BY` again and again; the forward keeps the DB lock free.
 
+### 3.3a Groups = bulletin themes (PRIO 163)
+
+With themes set up (`bl_themes`, `bbs_themes.md`; an Assignment of the box through `BBS.get_themes`, rebuilt when
+the themes or `local_theme` change):
+
+- **One group per theme** with at least one visible article: `<prefix>.<theme id>` (`bbs.sat`; `group_case
+  upper` → `bbs.SAT`). It holds the offered rubrics the theme takes (the first theme that matches, `bbs_themes.md`
+  2); a rubric no theme takes is in the group of the **default theme**. A theme without articles is no group.
+  The short form takes the theme id (`GROUP SAT`).
+- **`hide_rubrics` and the name check come first** (SECURITY>BBS-101 MUSS 2): a hidden rubric is in no theme
+  group - not in its count, low/high, `LISTGROUP`, `OVER`/`HDR`, `ARTICLE`, not in `LIST NEWSGROUPS`, no alias.
+- **Queries:** a theme group is the tuple of its rubrics as the group list found them (at most 500): `to_call IN
+  (...)` with bound values, never `LIKE` per pattern (`sql_db/db_bbs_nntp.py`). A rubric that appears after the
+  list was read is in its group with the next read (60 s, as a new group today); changed themes are read at once.
+- **Article numbers** stay the `MSGID` (3.4): a theme group is the union of its rubrics with gaps. A rubric that
+  moves to another theme takes its numbers along; no number is ever in two groups at once.
+- **`LIST NEWSGROUPS`** → `bbs.sat<TAB>Satellit: AMSAT KEPS SATNEWS (PoPT BBS MD1BOX)`: the label (the sysop's or
+  the factory name in the language of the program; printable, one line, 24 characters) and the rubrics up to 200
+  characters (`...` after). The name and the description come only from checked values (MUSS 1).
+- **`Xref` / `Newsgroups`** of an article name its theme group, whichever group it was read in.
+- **Old rubric groups as aliases** (switch `rubric_alias`, default on, KOORDINATION>BBS-212): `GROUP` /
+  `LISTGROUP` / `POST` still take `bbs.<rubric>` and the short form `<RUBRIC>`; the answer names the alias and it
+  holds only that rubric. Aliases are **never listed** (`LIST ACTIVE`, `LIST NEWSGROUPS`, `NEWGROUPS`), so new
+  readers see the themes; their articles carry the theme group in `Newsgroups`/`Xref`. A theme of the same name
+  wins (theme `DX` and rubric `DX`: `GROUP bbs.dx` is the theme). Switch off: `411`. A hidden rubric: `411`.
+- Without themes (an old box, `bl_themes` missing) everything stays as in 3.3, only `Keywords` is new.
+- Themes not readable (an error of the box): the groups are the rubrics, a throttled warning.
+
 ### 3.4 Article numbers
 
 - Article number = **`MSGID`** of the row in `pms_in_msg`. It is unique in the box, rises with every new mail
@@ -243,7 +282,8 @@ Xref:full
 ```
 
 - `References` is always empty (bulletins have no thread headers; a `RE:` subject is not guessed into a thread).
-- `Xref` is `<own call> bbs.amsat:4711`.
+- `Xref` is `<own call> bbs.amsat:4711` (with themes the theme group, `bbs.sat:4711`, 3.3a).
+- With themes the `Subject` field has the `[RUBRIC] ` prefix as the article (switch `subject_rubric`).
 - Every value in an overview line loses TAB, CR and LF (RFC 3977 8.3.2) – after the control-character rule.
 - One `OVER`/`XOVER`/`HDR`/`LISTGROUP` answer gives at most **`max_over`** lines (default 1000); a larger range
   is cut at its start (the newest kept) and the reader asks again.
@@ -435,6 +475,8 @@ nntp = {
     'group_prefix': 'bbs',          # bbs.<rubric>
     'group_case':   'lower',        # 'lower' bbs.afu, 'upper' bbs.AFU (R68)
     'hide_rubrics': [],             # never offered
+    'rubric_alias':   True,         # PRIO 163: with themes, old groups bbs.<rubric> stay readable (3.3a)
+    'subject_rubric': True,         # PRIO 163: with themes, '[RUBRIC] ' before the subject
     'max_conn':     8, 'max_conn_ip': 3, 'max_conn_call': 3, 'max_over': 1000,
     'max_size':     2 * 1024 * 1024, 'render_budget': 32 * 1024 * 1024,
     'idle_auth':    180, 'idle_trans': 600,
@@ -486,6 +528,19 @@ they are built:
   The own box call (`user`, without SSID) is a distributor too, like SMTP rule 3 (`bbs_smtp.md`): an SMTP
   `ALL@<own box>` is a bulletin of the own box, and a reply to it from a news client names that call (R75, TW-R75-1);
   only while the list is not empty. Another box call stays refused.
+- **Into a theme group** (PRIO 163, 3.3a) the rubric is found in this order:
+  1. the one word of a `Keywords` header (split at commas and blanks, 20 words at most) that is a rubric of this
+     group - also a new rubric the theme takes by a prefix (`SAT*` → `SATNEU`); two such words → `441 posting
+     failed: more than one rubric of bbs.sat in Keywords (...)`;
+  2. else the rubric of the answered article (`In-Reply-To` / `References` as for the distributor), if it is in
+     this group;
+  3. else the exact rubric of the theme if it has **exactly one** (theme `DX` with the entries `DX`, `DX*`);
+  4. else `441 posting failed: no rubric: name one in a Keywords header (Keywords: <RUBRIC>), here: ...` -
+     a theme of several exact rubrics, only patterns, or the default theme. Decided after SECURITY>BBS-101 KANN:
+     a bulletin in a wrong rubric goes to every partner and cannot be taken back.
+  A hidden rubric is never taken (MUSS 2), neither from `Keywords` nor from a reply nor as the one exact rubric.
+  A word of another theme counts as no rubric. With `subject_rubric` a leading `[RUBRIC] ` of the chosen rubric
+  leaves the subject (also after `Re: `). Into an alias group the rubric is the alias, as before.
 - The day limit is that of SMTP (`smtp.day_bl`, read live, 0 = unlimited) on one day counter for SMTP and
   `POST` (`bbs_smtp.md` 6); the audit `post` names call, group, recipient and size, never subject or text.
 

@@ -36,6 +36,7 @@ from gui.routing.common import palette, theme_background
 REFRESH_MS = 30000          # preset periods follow the clock
 PENDING_MAX_S = 600.0       # a load still running holds the refresh back at most this long (a lost answer)
 POLL_MS = 100               # results from the hub thread
+LOADING_IID = '__loading__'  # GUI-2-112: navigation row of a provider whose description is on the way
 DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
 RESET_RELOAD_MS = 500       # after stats.port_reset: reload once the core tasker ran the job
@@ -139,6 +140,8 @@ class StatWindow(PoPTToplevel):
         self._missed_refresh = False
         self._refresh_error = None      # last refresh error (logged once)
         self.model = StatViewModel(self._hub) if self._hub is not None else None
+        from gui.plots.statistic.load_diag import LoadDiag
+        self._diag = LoadDiag()             # GUI-2-112: load and drawing times in the log
         self._build()
         self.bind('<Map>', self._on_map, add='+')
         if self.model is None:
@@ -245,28 +248,60 @@ class StatWindow(PoPTToplevel):
             logger.warning(f'Statistics window: {ex}')
 
     # ================================================================ navigation
-    def _fill_nav(self):
+    def _fill_nav(self, keep: bool = False):
+        """ keep: rebuilt because descriptions came (GUI-2-112) - the selection stays where it was """
         s = self._getTabStr
         nav = self._nav
+        sel = nav.selection() if keep else ()
         for iid in nav.get_children(''):
             nav.delete(iid)
         self._reasons = {}
-        for area in self.model.nav():
-            if area['available'] and area['id'] not in FIXED_AREAS and not area['views']:
+        areas = self.model.nav()
+        self._nav_loading = any(a.get('loading') for a in areas) or len(areas) <= len(FIXED_AREAS)
+        self._nav_answers = self._hub_answers()
+        for area in areas:
+            if area['available'] and area['id'] not in FIXED_AREAS and not area['views'] and not area.get('loading'):
                 continue        # a provider without views (e.g. only overview KPIs): no empty node (APRS>STATISTIK-5)
             tags = () if area['available'] else ('off',)
             nav.insert('', tk.END, iid=area['id'], text=s(area['title_key']), open=True, tags=tags)
             if not area['available']:
                 self._reasons[area['id']] = area['reason']
+            if area.get('loading'):
+                # GUI-2-112: its views follow when the description is there (the remote GUI never waits for it)
+                nav.insert(area['id'], tk.END, iid=f"{area['id']}:{LOADING_IID}", text=s('stat_win_loading'),
+                           tags=('off',))
             for view in area['views']:
                 nav.insert(area['id'], tk.END, iid=f"{area['id']}:{view['id']}", text=s(view['title_key']))
-        nav.selection_set(OVERVIEW)
+        self._diag.nav(sum(1 for a in areas if a.get('loading')) + (len(areas) <= len(FIXED_AREAS)))
+        if sel and nav.exists(sel[0]):
+            nav.selection_set(sel[0])
+        elif not sel:
+            nav.selection_set(OVERVIEW)
+        else:
+            area = sel[0].partition(':')[0]
+            nav.selection_set(area if nav.exists(area) else OVERVIEW)
+
+    def _hub_answers(self) -> int:
+        fnc = getattr(self._hub, 'answers', None)
+        return fnc() if callable(fnc) else 0
+
+    def _nav_follow(self):
+        """ GUI-2-112 (Tk thread, from the poll): descriptions came while the navigation waits for some - rebuilt
+        once per poll at most, the selection kept """
+        if not getattr(self, '_nav_loading', False) or self._hub_answers() == getattr(self, '_nav_answers', 0):
+            return
+        self._fill_nav(keep=True)
+        self._sync_nav()
 
     def _nav_selected(self, _event=None):
         sel = self._nav.selection()
         if not sel:
             return
         area, _sep, view_id = sel[0].partition(':')
+        if view_id == LOADING_IID:
+            return              # GUI-2-112: the 'loading' row of a provider whose views follow
+        if area == self.model.area and (view_id == self.model.view_id or area in FIXED_AREAS):
+            return              # GUI-2-112: the navigation was rebuilt (descriptions came) - the same view, no reload
         if area in self._reasons:
             # kept until the next navigation: a late hub result must not overwrite it (_update_status)
             self._note = self._getTabStr('stat_win_not_available').format(
@@ -357,6 +392,7 @@ class StatWindow(PoPTToplevel):
                 if isinstance(widget, ChartPanel):
                     widget.compare = None
         self._pending = len(requests)
+        self._diag.started(self._diag_view(), len(requests))
         self.show_requests(requests)
         inbox = self._inbox                 # the hub thread holds only the queue, never the window:
         for req in requests:                # a window freed there would run Tk code outside the Tk thread
@@ -376,6 +412,7 @@ class StatWindow(PoPTToplevel):
         poll = getattr(self._hub, 'poll', None)
         if callable(poll):
             poll()                          # FacadeHub: asks again for the requests still pending
+        self._nav_follow()
         while True:
             try:
                 gen, req, result = self._inbox.get_nowait()
@@ -400,11 +437,18 @@ class StatWindow(PoPTToplevel):
         if gen != self._gen or not self.winfo_exists():
             return
         key = (req.panel, req.kind, req.compare)
-        if key not in self._results:
+        first = key not in self._results
+        if first:
             self._pending = max(0, self._pending - 1)
         self._results[key] = result
+        t0 = time.monotonic()
         self.show_result(req, result)
+        if first:
+            self._diag.result(self._diag_view(), time.monotonic() - t0)
         self._update_status()
+
+    def _diag_view(self) -> str:
+        return f'{self.model.area}/{self.model.view_id}' if self.model.view_id else str(self.model.area)
 
     def _update_status(self):
         s = self._getTabStr

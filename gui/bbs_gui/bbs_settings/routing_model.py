@@ -30,12 +30,14 @@ import copy
 import bbs.bbs_bl_group as bl_group       # pure (IMPORT_PURE, R62)
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 import bbs.bbs_fwd_window as fwd_window   # pure (IMPORT_PURE, R62)
+import bbs.bbs_cfg_compat as compat         # pure (IMPORT_PURE, R79 K1)
 
 PN_LISTS = ('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out', 'pn_fwd_h_out', 'pn_fwd_not_h_out',
             'pn_fwd_call_out', 'pn_fwd_not_call_out')
 BL_LISTS = ('bl_dist_out', 'bl_dist_not_out', 'bl_top_out', 'bl_top_not_out')
 LIST_FIELDS = PN_LISTS + BL_LISTS
 BOOL_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')
+K1_FIELDS = ('pn_back_route',)     # K1 keys (bbs_forward.md 3.23): not in getNew_BBS_FWD_cfg, read by new_key
 TEXT_FIELDS = ('fwd_bl_group',)
 WINDOW_FIELDS = fwd_window.KEYS
 FIELDS = LIST_FIELDS + BOOL_FIELDS + TEXT_FIELDS + WINDOW_FIELDS
@@ -62,6 +64,7 @@ def form_from_cfg(pms_cfg: dict, call: str) -> dict:
     entry = (_partners(pms_cfg).get(_key(call)) or {})
     form = {f: '\n'.join(str(x) for x in (entry.get(f) or [])) for f in LIST_FIELDS}
     form.update({f: bool(entry.get(f, _BOOL_DEFAULT[f])) for f in BOOL_FIELDS})
+    form.update({f: compat.new_key(entry, f) is True for f in K1_FIELDS})       # K1: a kept partner shows off
     return form
 
 
@@ -90,6 +93,9 @@ def collect(pms_cfg: dict, call: str, form: dict) -> tuple:
             entry[field] = items
     for field in BOOL_FIELDS:
         if field in (form or {}):
+            entry[field] = bool(form[field])
+    for field in K1_FIELDS:             # written only when changed: a kept partner saved as it is stays as it is
+        if field in (form or {}) and bool(form[field]) != (compat.new_key(entry, field) is True):
             entry[field] = bool(form[field])
     for field in WINDOW_FIELDS:
         if field in (form or {}):
@@ -133,6 +139,7 @@ def field_states(form: dict) -> dict:
     states['pn_prio'] = pn
     states['pn_fwd_auto_path'] = pn
     states['fwd_balance_pn'] = pn
+    states['pn_back_route'] = pn
     states['fwd_bl_group'] = bl
     states['conn_window'] = True
     states['pn_window'] = pn

@@ -179,7 +179,7 @@ class TestLabels(unittest.TestCase):
         from gui.bbs_gui.bbs_settings import routing_model as rm
         self.assertEqual(set(bss.ROUTE_LABEL), set(rm.LIST_FIELDS))
         switches = {sw for _g, sw, _r, more in bss.ROUTE_LAYOUT for sw in (sw,) + tuple(more)}
-        self.assertEqual(switches, set(rm.BOOL_FIELDS))
+        self.assertEqual(switches, set(rm.BOOL_FIELDS) | set(getattr(rm, 'K1_FIELDS', ())))   # + K1 (T2)
 
     def test_list_hint_depends_on_the_column_only(self):
         """ the tab shows the hint once under the column head (R40 fit), so every row of a column has the same """

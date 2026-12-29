@@ -101,7 +101,7 @@ und startet T1 erst mit dem Ende der Aussendung. Das geht auch mit einem anderen
 | `parm_ptt_gpio_active_low` | an | an: Sender an bei 0 V (Optokoppler mit Pull-up) |
 | `parm_ptt_gpio_debounce_ms` | `5` | so lange muss ein neuer Pegel stehen, bevor er zählt; 0 bis 1000 |
 
-Einstellen: Reiter „AX.25“ des KISS-Ports, Feld „PTT-Eingang (GPIO)“ rechts neben T3/Paclen/Maxframe. Ein Pin schaltet die
+Einstellen: Reiter „AX.25“ des KISS-Ports, Feld „PTT-Eingang (GPIO)“ rechts neben T2 bis Maxframe. Ein Pin schaltet die
 Sendebestätigung auf „PTT-Leitung am GPIO“, `-1` schaltet sie wieder aus. Es gelten dieselben Pin-Prüfungen wie
 für DCD, auch gegen den DCD-Eingang desselben Ports.
 

@@ -90,7 +90,7 @@ class TestMHColumn(unittest.TestCase):
     def setUp(self):
         from tests import test_gui_userdb_mh_fit as fx
         self.fx = fx
-        fit = fx.TestUserDBAndMHFit('test_mh_window')
+        fit = fx.TestUserDBAndMHFit('test_mh_window_other_themes')     # only its setUp (GUI-2-108: split names)
         fit.setUp()
         self.addCleanup(fit.tearDown)                       # last: the cwd back, the temp dir away
         self.addCleanup(fit.doCleanups)                     # first: the window root and the patches

@@ -112,20 +112,22 @@ class TestAnalyse(unittest.TestCase):
         src['paths'].append({'path': ['MD2BBB', OWN, 'MD9BBI'], 'dest': 'MD9BBI', 'seen': NOW})
         res = analyse(src)
         self.assertEqual(pair(res, 'MD1BBA', 'MD5BBE')['state'], 'loop')
-        self.assertEqual(pair(res, 'MD9BBI', 'MD2BBB')['state'], 'loop')
+        # BBS-215: a path with the own box is hidden (learned before R79), only counted for the detail
+        self.assertFalse(any(p['dest'] == 'MD9BBI' for p in res['pairs']))
+        self.assertEqual(res['own_old'], {'MD9BBI': 1})
         self.assertFalse(br.is_loop(['MD5BBE', 'MD6BBF', 'MD1BBA'], OWN))
 
     def test_own_call_under_the_name_of_the_bbs(self):
         src = source()
         src['own_call'] = src.pop('own')
         src['paths'].append({'path': ['MD2BBB', OWN, 'MD9BBI'], 'dest': 'MD9BBI', 'seen': NOW})
-        self.assertEqual(pair(analyse(src), 'MD9BBI', 'MD2BBB')['state'], 'loop')
+        self.assertEqual(analyse(src)['own_old'], {'MD9BBI': 1})
 
     def test_loop_flag_of_the_bbs(self):
         src = source()
         src['paths'][0]['loop'] = True                  # the BBS saw the own call (not passed on as a hop)
-        self.assertEqual(pair(analyse(src), 'MD1BBA', 'MD2BBB')['state'], 'loop')
-        self.assertEqual([s.reason_key for s in run(rl.rule_b3, src)], ['ra_s_b3_reason_own'])
+        self.assertEqual(analyse(src)['own_old'], {'MD1BBA': 1})        # BBS-215: hidden, no B3
+        self.assertEqual(run(rl.rule_b3, src), [])
 
     def test_counts_since_start(self):
         p = pair(analyse(source()), 'MD1BBA', 'MD2BBB')
@@ -287,8 +289,8 @@ class TestRules(unittest.TestCase):
         src['paths'].append({'path': ['MD5BBE', 'MD6BBF', 'MD5BBE', 'MD1BBA'], 'dest': 'MD1BBA', 'seen': NOW})
         src['paths'].append({'path': ['MD2BBB', OWN, 'MD9BBI'], 'dest': 'MD9BBI', 'seen': NOW})
         sugs = run(rl.rule_b3, src)
-        self.assertEqual([s.reason_key for s in sugs], ['ra_s_b3_reason', 'ra_s_b3_reason_own'])
-        self.assertTrue(all(s.risk == 'high' and s.apply is None for s in sugs))
+        self.assertEqual([s.reason_key for s in sugs], ['ra_s_b3_reason'])      # BBS-215: not the own box
+        self.assertTrue(all(s.risk == 'low' and s.apply is None for s in sugs))
         self.assertEqual(run(rl.rule_b3, source()), [])
 
     def test_b3_path_in_mail_flow(self):
@@ -311,7 +313,8 @@ class TestRules(unittest.TestCase):
         sugs = run(rl.rule_b3, src)
         self.assertEqual(len(sugs), 1)
         self.assertEqual(sugs[0].reason_params['path'], 'MD1AAA > MD2BBB > MD3CCC > MD5EEE > MD4DDD > MD5EEE')
-        self.assertEqual(sugs[0].id, 'B3|bbs|MD5EEE>MD4DDD>MD5EEE>MD3CCC>MD2BBB>MD1AAA')  # id kept (hidden list)
+        self.assertEqual(sugs[0].id, 'B3|bbs|MD1AAA')       # BBS-215: one per destination
+        self.assertEqual(sugs[0].reason_params['box'], 'MD5EEE')
 
     def test_b4_errors(self):
         src = with_partner('MD5BBE', errors=3, fail_since=NOW - 24 * H)

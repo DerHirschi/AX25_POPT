@@ -42,6 +42,7 @@ owners: `INDEX.md`.
 | `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
 | `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
 | `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
+| `bbs_themes.md` | BBS: bulletin themes (PRIO 163) – assignment rubric → theme, default theme, warning |
 | `bbs_fwdneg.md` | BBS forward negotiation FWDNEG between two PoPT BBS (draft, not built yet) |
 | `bbs_mail_fusszeile.md` | BBS mail footer: human and machine line at the end of mails made at this station (spec, not built yet) |
 | `bbs_mail_import.md` | BBS mail import file: format, store before remove, format errors, sysop PN |

@@ -60,6 +60,13 @@ def is_busy(reason: str) -> bool:
     return str(reason).endswith(BUSY)
 
 
+def lost(error) -> bool:
+    """ the core dropped the result (RESULTS_WAITING_MAX) - locally the plain text, over the net with the class in
+    front ('JobFailed: result not delivered ...', net client _error_text): both count (P172 S5) """
+    text = str(error or '')
+    return text.startswith(LOST) or text.split(': ', 1)[-1].startswith(LOST)
+
+
 def writes(name: str) -> bool:
     """ the slow query changes data (its name says so): its lost result must not make it run twice """
     verb = str(name).split('.', 1)[-1]
@@ -227,7 +234,7 @@ class SlowTakt:
     def _answered(self, entry, ok, error, result):
         """ the collector's job_done of a sent query """
         self._out.pop(entry.job, None)
-        if not ok and str(error).startswith(LOST) and entry.resend and entry.owner is not None:
+        if not ok and lost(error) and entry.resend and entry.owner is not None:
             self._back(entry, error)
         else:
             self._finish(entry, ok, error, result)

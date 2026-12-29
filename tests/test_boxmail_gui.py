@@ -12,6 +12,7 @@ from unittest import mock
 from cfg.string_tab import STR_TABLE
 from core.boxmail import hub as hub_mod
 from core.boxmail.store import BoxMailStore
+from cfg.popt_config import POPT_CFG
 from gui.boxmail import hook, model
 from gui.gui_classes import guiCL_fit
 from gui_fake_client import FakeUiClient
@@ -139,9 +140,9 @@ class TestHook(_Base):
         self.assertEqual(self._store('MD1USR').rows('MD1BBS'), {})
 
     def test_switch_missing_means_on(self):
-        with mock.patch.object(hook.POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=None):
+        with mock.patch.object(POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=None):
             self.assertTrue(hook.is_enabled())
-        with mock.patch.object(hook.POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=False):
+        with mock.patch.object(POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=False):
             self.assertFalse(hook.is_enabled())
 
     def test_spooler_feeds_nothing(self):
@@ -226,9 +227,9 @@ class TestView(_Base):
     def test_switch_keep_the_list(self):
         """ KOORDINATION>GUI-107: the switch gui_parm_boxmail_on on the page, saved at once """
         saved = []
-        with mock.patch.object(hook.POPT_CFG, 'load_guiPARM_main', return_value={'x': 1}), \
-                mock.patch.object(hook.POPT_CFG, 'set_CFG_by_key', side_effect=lambda *a: saved.append(a)), \
-                mock.patch.object(hook.POPT_CFG, 'save_guiPARM_main', side_effect=AssertionError('direct')):
+        with mock.patch.object(POPT_CFG, 'load_guiPARM_main', return_value={'x': 1}), \
+                mock.patch.object(POPT_CFG, 'set_CFG_by_key', side_effect=lambda *a: saved.append(a)), \
+                mock.patch.object(POPT_CFG, 'save_guiPARM_main', side_effect=AssertionError('direct')):
             self.view._on.set(False)
             self.view._on_switch()
         # through the config mirror (GUI area gui_main_parm, Fern-GUI S2), not POPT_CFG.save_guiPARM_main

@@ -1,0 +1,52 @@
+# Nápověda PoPT CLI (map, cz) - řádky <= 79 znaků, viz data/help/README.txt
+# AI-generated translation of en/map.txt (README.md, Supported languages)
+@short Mapa stanice: porty, linky, partneři FWD, přístupy
+@syntax MAP [PORTS|LINKS|FWD|ACCESS|SCHEMA]
+@see INFO, PORT, LINKS, FWDINFO
+Ukáže tuto stanici na jedné stránce: sysop, lokátor a QTH, obrázek s
+porty vlevo, stanicí uprostřed a partnery linků (NET/ROM, INP, FlexNet,
+místní linky) vpravo, potom partnery forwardu BBS s lokátorem, QTH,
+vzdáleností a směrem, a přístupy, které sysop zveřejnil (Telnet, AXIP,
+web, FTP, ...).
+Dlouhé seznamy přehled zkrátí ('+3 more (MAP LINKS)'); MAP s částí ji
+ukáže celou. Část lze zkrátit: MAP L, MAP F.
+Přístupy dosažitelné jen v domácí síti se nikdy neukážou, ani žádná
+adresa z konfigurace stanice: jen veřejná adresa, kterou zadal sysop.
+Jeden MAP na spojení za 10 sekund; dříve přijde 'please wait'.
+Alias MAP stanice je tímto příkazem zakrytý.
+Příklady:
+  MAP
+  MAP LINKS
+@sysop
+Po SYS vidíte i skryté a vypnuté partnery linků, od kdy partner forwardu
+selhává, a každý přístup se sloupcem 'Shown to'.
+Který přístup je veřejný: Nastavení > Obecné, karta 'Poloha a jednotky',
+tlačítko 'Mapa stanice (MAP): přístupy'. Výchozí pro každý přístup: jen
+domácí síť.
+Veřejná adresa je název hostitele s TLD nebo veřejná IP adresa, volitelně
+s portem (telnet.example.org:10094). PoPT název hostitele nikdy
+nepřekládá: kam ukazuje, je vaše volba. Adresa z domácí sítě je
+odmítnuta.
+MAP SCHEMA (jen sysop) ukáže schéma systému ve zkratce, viz níže.
+@sub PORTS
+MAP PORTS vypíše každý port: číslo, název, typ, rádio nebo ip, zap. nebo
+vyp. Žádné parametry portu (adresy, zařízení).
+@sub LINKS
+MAP LINKS vypíše partnery linků uzlu: značka, typ (I INP, N/N+/N- NET/ROM,
+F FlexNet, L místní), kvalita, port a stav. Skryté partnery vidí jen
+sysop.
+@sub FWD
+MAP FWD vypíše partnery forwardu BBS: lokátor a QTH z databáze uživatelů,
+vzdálenost a směr (N NE E SE S SW W NW) od lokátoru této stanice a port
+forwardu. Dosažitelnost partnera přes AXIP, rádio nebo uzel (sysop):
+FWDINFO <call> REACH.
+@sub ACCESS
+MAP ACCESS vypíše veřejné přístupy této stanice s adresou, kterou zadal
+sysop. Vypnutý přístup chybí.
+@sub SCHEMA
+MAP SCHEMA (jen sysop) ukáže schéma systému stanice ve zkratce: vlevo
+rádiové porty, uprostřed stupně hostitele (security, router, digi,
+forward BBS, CLI/uzel, APRS, converse ...), vpravo strana IP (AXIP,
+Telnet, web, MCast, APRS-IS, mail ...). Jeden řádek na box se stavem:
+ok, up (provoz), off, warn, FAULT, n/a (žádná data).
+Stejné stavy jako v okně schématu systému.

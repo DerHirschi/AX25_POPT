@@ -740,11 +740,12 @@ class PortSetTab:
     def _build_ptt(self, frame):
         """ R79 S2: the radio's PTT line on a GPIO input as the TX confirmation (pin -1 = off); the other values
             only with a pin. Greyed when the port's managed Dire Wolf keys the PTT through GPIO itself.
-            KOORDINATION>DIREWOLF-38: right of the rows T3 / paclen / maxframe, in three rows - a line of its own
-            under the DCD source made the page 12 px too high (ws, classic, +10 %); in the column of the ⓘ of row 1
-            (DIREWOLF-43: a column of its own was 9 px too wide in the 1200 px window) """
+            KOORDINATION>DIREWOLF-38: right of the rows, not a line of its own under the DCD source (that made the
+            page 12 px too high: ws, classic, +10 %); in the column of the ⓘ of row 1 (DIREWOLF-43: a column of its
+            own was 9 px too wide in the 1200 px window); DIREWOLF-44: four rows from T2 on (free in this column),
+            the debounce label over its entry - side by side, with a pin set, FR/PT were up to 29 px too wide """
         ptt = ttk.Frame(frame)
-        ptt.grid(row=5, column=4, rowspan=3, sticky='nw')
+        ptt.grid(row=4, column=4, rowspan=4, sticky='nw')
         # narrow (FR was 45 px too wide with label and pin side by side): the label over both columns, the pin
         # and its polarity in the second row, debounce in the third
         pin = self._proto_widget(ptt, 'ptt_pin', 0, 0, right=0)
@@ -754,12 +755,11 @@ class PortSetTab:
         pin.configure(width=4)                  # -1 .. 511; debounce 0 .. 1000: 4 digits (DIREWOLF-43, 1200 px)
         low = self._proto_widget(ptt, 'ptt_active_low', 1, 1, right=0)
         debounce = self._proto_widget(ptt, 'ptt_debounce', 2, 0, right=0)
-        # the entry under the pin, its label right of it (under 'active low'): label | entry side by side was the
-        # widest row (NL, 1200 px window)
+        # the label over both columns, the entry under it (under the pin): side by side it was the widest row
         deb_label = ptt.grid_slaves(row=2, column=0)
         for widget in deb_label:
-            widget.grid_configure(column=1)
-        debounce.grid_configure(column=0, padx=(0, 4))
+            widget.grid_configure(columnspan=2)
+        debounce.grid_configure(row=3, column=0, padx=(0, 4))
         debounce.configure(width=4)
         self._ptt_more = [low, debounce] + deb_label
         var = self._vars.get('p_ptt_pin')
@@ -1207,18 +1207,19 @@ class PortSetTab:
 
     def _build_telnet_limits(self, parent):
         tn = self._form['telnet']
-        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 6))
+        # GUI-2-101: rows without spacing - FR was 9-17 px too tall (awdark/awlight, ws and vps)
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 3))
         for row, key in enumerate(model.LIMIT_KEYS):
             _default, low, high = TELNET_LIMITS[key]
             ttk.Label(frame, text=self._label(f'tn_lim_{key}'), wraplength=TN_LABEL_WRAP, justify='left'
-                      ).grid(row=row, column=0, sticky='w', pady=2)
+                      ).grid(row=row, column=0, sticky='w')
             ttk.Spinbox(frame, from_=low, to=high, width=7, textvariable=self._var(f'tn_{key}', tk.StringVar, tn[key])
-                        ).grid(row=row, column=1, sticky='w', padx=(6, 6), pady=2)
+                        ).grid(row=row, column=1, sticky='w', padx=(6, 6))
             unit = model.LIMIT_UNITS.get(key)
             if unit:
                 ttk.Label(frame, text=self._get(unit)).grid(row=row, column=2, sticky='w')
         ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=TN_WRAP, justify='left'
-                  ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(6, 0))
+                  ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(3, 0))
         return frame
 
     def _build_telnet_links(self, parent):

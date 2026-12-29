@@ -43,7 +43,8 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
                'converse.user_store',                      # SECURITY>CORE-116: admin
-               'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings'}  # SECURITY>CORE-118
+               'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
+               'netrep.list', 'netrep.get'}                # SECURITY>BBS-105
 
 
 class Base(unittest.TestCase):
@@ -219,7 +220,10 @@ class TestM4Origin(Base):
 
 
 class TestS1ErrorTexts(Base):
-    def test_net_command_failure_is_general(self):
+    """ S1 is off (user decision 29.12., KOORDINATION>CORE-205/206): a network client gets the error text as the
+    local user interface, only secret values in it '***' (leaks.error_text) """
+
+    def test_net_command_failure_as_local(self):
         # admin: below admin the net gets WRITE_DENIED for an empty channel before the lookup (R78 F5)
         net, loc = NetSession(self.core, 'admin'), LocalClient(self.core)
         got_net, got_loc = Rec(), Rec()
@@ -229,17 +233,119 @@ class TestS1ErrorTexts(Base):
             net.call('chan.set_rnr', ch_id=9, on=True)              # no connection on channel 9
             loc.call('chan.set_rnr', ch_id=9, on=True)
             tasker_round(self.core)
-        self.assertEqual(got_net.got[0][1]['error'], commands.NET_ERROR)
         self.assertIn('channel 9', got_loc.got[0][1]['error'])
+        self.assertEqual(got_net.got[0][1]['error'], got_loc.got[0][1]['error'])
         self.assertTrue(any('channel 9' in line for line in cm.output))     # the detail stays in the local log
 
-    def test_net_query_failure_is_general(self):
+    def test_error_text_masks_secret_values(self):
+        from core.ui_port import leaks
+        cases = (
+            (ValueError('password=Geheim1 is too short'), 'ValueError: password=*** is too short'),
+            (ValueError("bad pw: 'Geheim 2' for MD1ABC"), "ValueError: bad pw: *** for MD1ABC"),
+            (KeyError('api_key=abc123'), "KeyError: 'api_key=***'"),
+            (ValueError('db.password: "x y", host 192.0.2.7'), 'ValueError: db.password: ***, host ***'),
+            (ValueError('token "t0k3n" expired'), 'ValueError: token *** expired'),
+            (OSError('/home/sysop/x: no such file'), 'OSError: /home/sysop/x: no such file'),
+            (ValueError('max_buff=12 out of range'), 'ValueError: max_buff=12 out of range'),
+            (ValueError("{'pw': 'abc', 'call': 'MD1A'}"), "ValueError: {'pw': ***, 'call': 'MD1A'}"),
+            (ValueError('{"secret": "s3", "n": 1}'), 'ValueError: {"secret": ***, "n": 1}'),
+            (ValueError('passport 5 ok, spin=3'), 'ValueError: passport 5 ok, spin=3'),
+        )
+        for ex, want in cases:
+            with self.subTest(want):
+                self.assertEqual(leaks.error_text(ex), want)
+        self.assertEqual(len(leaks.error_text(ValueError('x' * 2000))), leaks.ERROR_TEXT_MAX)
+
+    def test_error_text_addresses_only_with_a_gate(self):
+        """ SECURITY>CORE-162: without a gate (no standing, no reveal) addresses and host names '***' """
+        from core.ui_port import leaks
+        cases = (
+            (ConnectionRefusedError(111, '203.0.113.7:10093'), 'ConnectionRefusedError: [Errno 111] ***'),
+            (OSError('gw.example.org nicht erreichbar'), 'OSError: *** nicht erreichbar'),
+            (OSError('[2001:db8::7]:10093 down, net 198.51.100.0/24'), 'OSError: *** down, net ***'),
+            (OSError('/home/sysop/x.txt: no such file'), 'OSError: /home/sysop/x.txt: no such file'),
+            (ValueError('12:30:45 at 999.1.1.1'), 'ValueError: 12:30:45 at 999.1.1.1'),
+        )
+        for ex, want in cases:
+            with self.subTest(want):
+                self.assertEqual(leaks.error_text(ex), want)
+                self.assertEqual(leaks.error_text(ex, plain=True), f'{type(ex).__name__}: {ex}')
+        self.assertEqual(leaks.error_text(ValueError("b'pw=Geheim1' at 192.0.2.7"), plain=True),
+                         "ValueError: b'pw=***' at 192.0.2.7")       # the secret stays masked with a gate
+
+    def test_answer_plain_with_a_gate(self):
+        """ gui.error_addresses_plain off: addresses '***' without a gate, plain with one """
+        from core.ui_port import net_admin
+        off = mock.patch.object(net_admin, 'error_addresses_plain', return_value=False)
+        off.start()
+        self.addCleanup(off.stop)
+        boom = mock.Mock(side_effect=OSError('203.0.113.7:10093 refused'))
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            queries._answer('net', 's1-a', boom)
+        self.assertEqual(str(cm.exception), 'OSError: *** refused')
+        gate = mock.Mock(out=lambda v: v)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            queries._answer('net', 's1-b', boom, gate)
+        self.assertEqual(str(cm.exception), 'OSError: 203.0.113.7:10093 refused')
+        run = commands._net_guard('s1-c', boom)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            run()
+        self.assertEqual(str(cm.exception), 'OSError: *** refused')
+        run = commands._net_guard('s1-d', boom, plain=True)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            run()
+        self.assertEqual(str(cm.exception), 'OSError: 203.0.113.7:10093 refused')
+
+    def test_addresses_plain_by_default(self):
+        """ KOORDINATION>CORE-216 (user decision): the switch gui.error_addresses_plain is on by default - the
+        addresses stay, also without a gate; secrets stay '***' """
+        from core.ui_port import net_admin
+        boom = mock.Mock(side_effect=OSError('pw=Geheim1 at 203.0.113.7:10093'))
+        with mock.patch.object(net_admin, 'error_addresses_plain', return_value=True):
+            with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+                queries._answer('net', 's1-e', boom)
+            self.assertEqual(str(cm.exception), 'OSError: pw=*** at 203.0.113.7:10093')
+            with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+                commands._net_guard('s1-f', boom)()
+            self.assertEqual(str(cm.exception), 'OSError: pw=*** at 203.0.113.7:10093')
+
+    def test_the_switch(self):
+        from cfg.web_cfg import getNew_web_area_cfg
+        from core.ui_port import net_admin
+        self.assertIs(getNew_web_area_cfg('gui')['error_addresses_plain'], True)
+        key = 'error_addresses_plain'
+        for gui, want in (({}, True), ({key: True}, True), ({key: False}, False), ({key: 0}, True)):
+            with self.subTest(gui=gui), mock.patch('cfg.popt_config.POPT_CFG') as cfg:
+                cfg.get_web_cfg.return_value = {'gui': gui}
+                self.assertIs(net_admin.error_addresses_plain(), want)
+        with mock.patch('cfg.popt_config.POPT_CFG') as cfg, self.assertLogs('PoPT', 'WARNING'):
+            cfg.get_web_cfg.side_effect = OSError('x')
+            self.assertIs(net_admin.error_addresses_plain(), False)           # a read error: masked
+
+    def test_the_switch_from_the_net_is_remote_system(self):
+        from core.ui_port import net_admin
+        self.assertEqual(net_admin.gui_change({'error_addresses_plain': True}, {'error_addresses_plain': False}),
+                         net_admin.REMOTE_SYSTEM_TEXT)
+        self.assertEqual(net_admin.gui_change({}, {'error_addresses_plain': False}), net_admin.REMOTE_SYSTEM_TEXT)
+        self.assertEqual(net_admin.gui_change({'error_addresses_plain': False}, {'error_addresses_plain': False}), '')
+        self.assertEqual(net_admin.web_widened({'gui': {'error_addresses_plain': True}},
+                                               {'gui': {'error_addresses_plain': False}}), [])
+
+    def test_error_text_of_a_broken_str(self):
+        from core.ui_port import leaks
+
+        class Bad(Exception):
+            def __str__(self):
+                raise RuntimeError('no')
+        self.assertEqual(leaks.error_text(Bad()), 'Bad')
+
+    def test_net_query_failure_as_local(self):
         self.core.ui_tasker_thread = threading.current_thread()
         self.core.get_all_connections = mock.Mock(side_effect=OSError('/home/sysop/secret path'))
         net = NetSession(self.core, 'viewer')
         with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
             net.query('channel', ch_id=3)
-        self.assertEqual(str(cm.exception), queries.NET_ERROR)
+        self.assertEqual(str(cm.exception), 'OSError: /home/sysop/secret path')
         with self.assertRaises(OSError):
             LocalClient(self.core).query('channel', ch_id=3)        # the local sysop sees it
 

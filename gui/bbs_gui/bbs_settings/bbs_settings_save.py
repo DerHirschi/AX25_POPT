@@ -30,6 +30,7 @@ LABEL_KEY = {
     # routing switches (BS4)
     'pn_fwd': 'bbs_lbl_pn_fwd', 'bl_fwd': 'bbs_lbl_bl_fwd', 'pn_prio': 'bbs_lbl_pn_prio',
     'pn_fwd_auto_path': 'bbs_lbl_pn_fwd_auto_path', 'fwd_balance_pn': 'bbs_lbl_fwd_balance_pn',
+    'pn_back_route': 'bbs_lbl_pn_back_route',       # PRIO 154 T2
     'fwd_bl_group': 'bbs_lbl_fwd_bl_group',         # PRIO 58d
     'conn_window': 'bbs_lbl_conn_window', 'pn_window': 'bbs_lbl_pn_window',     # Block A S2
     'bl_window': 'bbs_lbl_bl_window',
@@ -46,7 +47,7 @@ ROUTE_LAYOUT = (
     ('bbs_grp_route_pn', 'pn_fwd', (('bbs_route_row_bbs', 'pn_fwd_bbs_out', 'pn_fwd_not_bbs_out'),
                                     ('bbs_route_row_h', 'pn_fwd_h_out', 'pn_fwd_not_h_out'),
                                     ('bbs_route_row_call', 'pn_fwd_call_out', 'pn_fwd_not_call_out')),
-     ('pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')),
+     ('pn_prio', 'pn_fwd_auto_path', 'pn_back_route', 'fwd_balance_pn')),
     ('bbs_grp_route_bl', 'bl_fwd', (('bbs_route_row_dist', 'bl_dist_out', 'bl_dist_not_out'),
                                     ('bbs_route_row_top', 'bl_top_out', 'bl_top_not_out')),
      ()),
@@ -54,7 +55,7 @@ ROUTE_LAYOUT = (
 ROUTE_COLS = ('bbs_route_col_allow', 'bbs_route_col_block')
 ROUTE_LABEL = {field: (group, row, ROUTE_COLS[n])
                for group, _sw, rows, _more in ROUTE_LAYOUT for row, *fields in rows for n, field in enumerate(fields)}
-ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn', 'fwd_bl_group',
+ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'pn_back_route', 'fwd_balance_pn', 'fwd_bl_group',
                   'conn_window', 'pn_window', 'bl_window')
 PARTNER_TAB_FIELDS = ('pn_fwd_alter_path',)        # a routing switch shown in the partner editor (BS3)
 MAX_LINES = 8                       # more errors: the first ones and '+n'

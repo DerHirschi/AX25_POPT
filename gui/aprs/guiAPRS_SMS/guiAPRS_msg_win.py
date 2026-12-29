@@ -389,8 +389,21 @@ class APRSMessageWindow(tk.Toplevel):
         pos = aprs_ui.query(self, 'aprs.node_position', call=str(call))
         return tuple(pos) if pos else None
 
+    def _gone(self) -> bool:
+        """ TESTWACHE-120 (R79): closing or closed - a kept answer (aprs.msg_pool, read marks) may still call
+        back after the window is gone; the answers have no way to unregister, so the callbacks look here """
+        if self._closing or getattr(self, 'is_destroyed', False):
+            return True
+        try:
+            return not self.winfo_exists()
+        except tk.TclError:
+            return True
+
     def update_aprs_msg(self, aprs_pack=None):
-        """ toplevel manager: a message came in or went out - refresh once at the next idle moment """
+        """ toplevel manager: a message came in or went out - refresh once at the next idle moment; also the
+        on_new of the kept answers, which may come after closing (then nothing) """
+        if self._gone():
+            return
         if self._refresh_job is None:
             self._refresh_job = self.after_idle(self._refresh)
 
@@ -413,6 +426,8 @@ class APRSMessageWindow(tk.Toplevel):
 
     def _refresh(self):
         self._refresh_job = None
+        if self._gone():
+            return                      # TESTWACHE-120: planned before the window closed
         self._mark_bulletins_read()
         pool = self._pool()
         self._fill_conversations(pool['message'])

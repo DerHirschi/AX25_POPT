@@ -137,6 +137,25 @@ def _query_names(role: str) -> list:
         return []
 
 
+def _slow_names(names) -> list:
+    """ KOORDINATION>GUI-2-124: the slow ones of the login's queries - the remote GUI does not load the area
+    modules, so it cannot tell a slow query by its own table; asked the plain way the core answers with the job id
+    (core_query gave that number as the value). [] if the table cannot be read (the GUI then knows its base queries
+    only, as before) """
+    try:
+        from core.ui_port.queries import QUERIES
+        return [n for n in names if getattr(QUERIES.get(n), 'slow', False)]
+    except Exception as ex:     # noqa: BLE001 - a login never fails on the list
+        logger.warning(f'GUI listener: slow query list not built ({ex!r})')
+        return []
+
+
+def _names_of(role: str) -> dict:
+    """ the name lists of a login / resume answer """
+    queries_ = _query_names(role)
+    return {'queries': queries_, 'slow_queries': _slow_names(queries_), 'commands': _command_names(role)}
+
+
 def _command_names(role: str) -> list:
     """ PRIO 137: the commands this login may send (core/ui_port/commands.names_for): the remote GUI sends no other
     (no clock-driven refusal, no audit line each tick); [] if the table cannot be read (the GUI then takes its own
@@ -447,7 +466,7 @@ class GuiApi:
         return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
                 'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
-                'queries': _query_names(role), 'commands': _command_names(role),
+                **_names_of(role),
                 'resume': resume, 'resume_s': int(self.store.resume_s) if resume else 0, **self._caps_of()}
 
     # ------------------------------------------------------------------ resume (TB-FG-2)
@@ -527,7 +546,7 @@ class GuiApi:
         return {'token': token, 'role': role, 'client_id': login.client_id, 'proto': chosen, 'ticket': ticket,
                 'resume': secret, 'resume_s': int(self.store.resume_s), 'resync': True,
                 'idle_s': int(self.store.idle_s), 'max_s': int(self.store.max_s), 'remote_system': _remote_system(),
-                'queries': _query_names(role), 'commands': _command_names(role),
+                **_names_of(role),
                 **(self._caps_of() if login.client_id in self._parts else {})}
 
     def _notice_resume_misuse(self, ip, why):

@@ -2920,6 +2920,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 conn.ft_reset_timer(ax25_frame.addr_uid)
 
     def _update_monitor(self, ax25frame, tx: bool = True):
+        self._popt_handler.update_monitor(ax25frame_conf=self._monitor_conf(ax25frame, tx))
+
+    def _monitor_conf(self, ax25frame, tx: bool) -> dict:
+        """ the monitor's dict of a frame """
         axframe_conf = ax25frame.get_frame_conf()
         axframe_conf['tx']        = bool(tx)
         axframe_conf['port']      = int(self.port_id)
@@ -2927,7 +2931,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         # type + multicast) - a copy of the whole port config cost ~1.6 kB per frame in every monitor buffer
         port_cfg = self._port_cfg
         axframe_conf['port_conf'] = {key: port_cfg[key] for key in MON_PORT_KEYS if key in port_cfg}
-        self._popt_handler.update_monitor(ax25frame_conf=axframe_conf)
+        return axframe_conf
 
     def _mh_input(self, ax25frame_conf, tx: bool, copy=False):
         # MH / Port-Statistic; copy: port group copy of a frame, port statistic only (DEV-Statistik)

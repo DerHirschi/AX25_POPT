@@ -8,8 +8,13 @@ database file and syncs it. That commit runs under the lock of SQL_Database: eve
 Now the main connection runs with wal_autocheckpoint=0 and WalCheckpointer copies the WAL back on a connection of
 its own, in a thread of its own, never under that lock:
 * PASSIVE: never waits for and never blocks a reader or a writer; what a reader still needs stays in the WAL and
-  follows in a later round. Throttled: at most every MIN_GAP_S, when the WAL has CHECKPOINT_PAGES pages or more,
-  else every IDLE_S when anything is in it.
+  follows in a later round. Throttled by the frames NOT YET COPIED (PRIO 164 S1): wal_frame_count reads them from
+  the WAL file itself (header salts, binary search over the frame headers - a dozen reads of 24 bytes), minus the
+  frames the last round copied in the same WAL cycle. None - no round; at least CHECKPOINT_PAGES - a round after
+  MIN_GAP_S; fewer - after IDLE_S. Frames a reader kept count too, so they follow without a new commit. Before,
+  the file's size decided: it only shrinks by journal_size_limit, so once it held CHECKPOINT_PAGES pages every
+  second ran a round and each commit was copied back with three syncs within a second (measured x1: 3 400 rounds
+  and 745 fsync per hour; on an SD card the worst pattern). A WAL file that cannot be read: the size as before.
 * RESTART when the WAL holds RESTART_BYTES of frames: under steady writes a PASSIVE round never catches up with
   the newest frame, and SQLite only starts the WAL from the beginning again after a complete checkpoint (measured:
   236 MB WAL in 60 s of heavy writes). RESTART blocks every writer until it has copied what is left (like FULL), so
@@ -76,6 +81,43 @@ def wal_bytes(path: str) -> int:
         return os.path.getsize(wal_path(path))
     except OSError:
         return 0
+
+
+WAL_HEADER = 32                 # SQLite file format §4: magic, version, page size, checkpoint seq, salt-1, salt-2, ...
+FRAME_HEADER = 24               # page number, size after commit, salt-1, salt-2, checksum-1, checksum-2
+WAL_MAGIC = (0x377F0682, 0x377F0683)
+
+
+def wal_frame_count(path: str):
+    """ (salts, frames) of the current WAL cycle, read from the file: the frames whose header carries the salts of
+    the WAL header (a reset gives new salts; the frames after the last one written are of an older cycle). None
+    when the file is missing, too short or not a WAL. Never raises """
+    try:
+        with open(wal_path(path), 'rb') as f:
+            head = f.read(WAL_HEADER)
+            if len(head) < WAL_HEADER or int.from_bytes(head[0:4], 'big') not in WAL_MAGIC:
+                return None
+            page = int.from_bytes(head[8:12], 'big')
+            page = 65536 if page == 1 else page
+            if page < 512 or page & (page - 1):
+                return None
+            salts = head[16:24]
+            step = FRAME_HEADER + page
+            size = os.fstat(f.fileno()).st_size
+            lo, hi = 0, max(0, (size - WAL_HEADER) // step)
+
+            def ours(i):
+                f.seek(WAL_HEADER + i * step + 8)
+                return f.read(8) == salts
+            while lo < hi:                          # frames [0, lo) are of this cycle, [hi, ...) are not
+                mid = (lo + hi) // 2
+                if ours(mid):
+                    lo = mid + 1
+                else:
+                    hi = mid
+            return salts, lo
+    except (OSError, ValueError):
+        return None
 
 
 def checkpoint(path: str, mode: str = 'PASSIVE', conn: Optional[sqlite3.Connection] = None,
@@ -198,7 +240,10 @@ class WalCheckpointer:
         self._thread = None
         self._conn = None
         self._page_size = 4096
+        self._copied = None                         # (salts, frames copied) of the last round (S1)
+        self._salts_before = None                   # salts of the WAL cycle read just before a round
         self.rounds = 0
+        self.quiet = 0                              # polls with nothing new in the WAL (no round, S1)
         self.restarts = 0
         self.forced = 0                             # RESTART past force_bytes without catching up
         self.skipped = 0                            # RESTART due but left out (not caught up)
@@ -244,7 +289,8 @@ class WalCheckpointer:
         return not alive
 
     def stats(self) -> dict:
-        return {'running': self.running, 'rounds': self.rounds, 'restarts': self.restarts, 'forced': self.forced,
+        return {'running': self.running, 'rounds': self.rounds, 'quiet': self.quiet, 'restarts': self.restarts,
+                'forced': self.forced,
                 'skipped': self.skipped, 'busy_rounds': self.busy_rounds, 'paced': self.paced,
                 'pace_s': round(self.pace_seconds, 1), 'pace_timeouts': self.pace_timeouts,
                 'errors': self.errors, 'last_s': round(self.last_seconds, 3), 'max_s': round(self.max_seconds, 3),
@@ -286,10 +332,14 @@ class WalCheckpointer:
                     if not size:
                         last = time.monotonic()
                         continue
+                    left = self._not_copied(size)
+                    if left == 0:
+                        self.quiet += 1                 # S1: nothing in the WAL the last round did not copy
+                        continue
                     since = time.monotonic() - last
                     if since < self._min_gap:
                         continue
-                    if size < self._pages * self._page_size and since < self._idle:
+                    if left < self._pages and since < self._idle:
                         continue
                 with self._round:
                     self._one_round()
@@ -342,9 +392,32 @@ class WalCheckpointer:
         with self._round:
             return checkpoint_caught_up(self.path, mode)
 
+    def _not_copied(self, size: int) -> int:
+        """ S1: frames in the WAL that no round copied yet (wal_frame_count minus what the last round copied in
+        the same cycle); the file cannot be read: its size in pages, as before S1 """
+        got = wal_frame_count(self.path)
+        if got is None:
+            return size // self._page_size
+        salts, frames = got
+        copied = self._copied
+        if copied is not None and copied[0] == salts:
+            return max(0, frames - copied[1])
+        return frames
+
+    def _note_copied(self, details):
+        """ after a round: its copied frames in the cycle it saw (salts read just before it: a reset during the
+        round gives other salts - then every frame counts as not copied, never one lost) """
+        frames = _frames(details)
+        salts = self._salts_before
+        self._copied = None if frames is None or salts is None else (salts, frames[1])
+
     def _one_round(self):
         """ PASSIVE; when restart_due: catch_up, then RESTART (or past force_bytes anyway), see the module text """
+        got = wal_frame_count(self.path)
+        self._salts_before = None if got is None else got[0]
         res = checkpoint(self.path, 'PASSIVE', conn=self._conn)
+        if res.ok:
+            self._note_copied(res.details)
         self._count(res)
         frames = _frames(res.details) if res.ok else None
         self.wal_frames = None if frames is None else frames[0]
@@ -360,6 +433,7 @@ class WalCheckpointer:
         state, details, extra = catch_up(self.path, res.details, conn=self._conn, rounds=self._catch_up_rounds,
                                           left_pages=self._restart_left, pinned_max=self._pinned_max)
         self.rounds += extra
+        self._note_copied(details)                  # the last catch-up round copied these
         frames = _frames(details)
         if frames is not None:
             self.wal_frames = frames[0]

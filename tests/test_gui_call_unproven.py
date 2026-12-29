@@ -94,7 +94,6 @@ class TestStatusLineName(TkCase):
         return freeze(plain(QUERIES['channel_detail'].fnc(core, ch_id=1))), chan_port
 
     def bar(self, detail):
-        from unittest import mock
         from gui.guiMain.frames import guiMain_ConnStatusFrame as bar
         top = tk.Toplevel(self.root)
         self.addCleanup(top.destroy)
@@ -103,8 +102,7 @@ class TestStatusLineName(TkCase):
                                _set_status_click=lambda f: None, _toplevelMng=SimpleNamespace(open_ft_manager=None))
         for name in ('name', 'qth', 'loc', 'typ', 'sw', 'encoding', 'status'):
             setattr(stub, f'_stat_info_{name}_var', tk.StringVar(top))
-        with mock.patch.object(bar, 'core_query', return_value=detail):
-            bar.ConnStatusBar.update_station_info(stub)
+        bar.ConnStatusBar._show_station_info(stub, detail)      # GUI-269: the answer of channel_detail
         return stub, label
 
     def test_unproven_name(self):

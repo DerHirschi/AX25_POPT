@@ -43,6 +43,7 @@ class CoreCfgArea:
         self.area = area
         self.value = None               # the core's value of the area (None: not read, or not readable)
         self.version = None
+        self.epoch = None               # PRIO 172: the core's epoch of the read (cfg.set from the net sends it)
         self.error = NO_CORE            # why value is None; '' once read
 
     @property
@@ -56,6 +57,7 @@ class CoreCfgArea:
         def answer(ok, error, got):
             if ok and isinstance(got, dict) and isinstance(got.get('version'), int):
                 self.value, self.version, self.error = from_wire(got.get('value')), got['version'], ''
+                self.epoch = got.get('epoch') if isinstance(got.get('epoch'), str) else None
             else:
                 self.error = BAD_ANSWER if ok else str(error or NO_CORE)
                 log_throttled(logger, logging.WARNING, ('core_cfg_area_read', self.area),
@@ -92,8 +94,9 @@ class CoreCfgArea:
                 return
             self.read(lambda _ok: done(True, ''))
 
+        extra = {'epoch': self.epoch} if self.epoch is not None else {}     # PRIO 172: the core of the read
         job, why = ui_access.core_call_then_try(self._owner, 'cfg.set', answer, area=self.area, value=to_wire(value),
-                                                base_version=int(self.version))
+                                                base_version=int(self.version), **extra)
         if not job:
             done(False, why or NO_CORE)         # R71: the core's refusal (its argument check), not 'no connection'
         return job

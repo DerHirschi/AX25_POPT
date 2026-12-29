@@ -84,19 +84,23 @@ class StatViewModel:
         return self._describe[provider_id]
 
     def nav(self) -> list:
-        """ [{id, title_key, available, reason, views: [{id, title_key}]}], overview first """
+        """ [{id, title_key, available, reason, views: [{id, title_key}], loading}], overview first; loading: the
+        provider's description is not there yet (its views follow) """
         out = [{'id': OVERVIEW, 'title_key': 'stat_area_overview', 'available': True, 'reason': '',
-                'views': []},
-               {'id': AUDIT, 'title_key': 'stat_area_audit', 'available': True, 'reason': '', 'views': []}]
+                'views': [], 'loading': False},
+               {'id': AUDIT, 'title_key': 'stat_area_audit', 'available': True, 'reason': '', 'views': [],
+                'loading': False}]
         for info in self._hub.providers():
             if info.get('area', 'stats') != 'stats':
                 continue                    # route audit providers have their own window (PRIO 73)
             views = []
+            loading = False
             if info['available']:
-                views = [{'id': v['id'], 'title_key': v['title_key']}
-                         for v in self.describe(info['id']).get('views', [])]
+                desc = self.describe(info['id'])
+                loading = not desc          # GUI-2-112: its description is on the way (remote GUI: never waited for)
+                views = [{'id': v['id'], 'title_key': v['title_key']} for v in desc.get('views', [])]
             out.append({'id': info['id'], 'title_key': info['title_key'], 'available': info['available'],
-                        'reason': info['reason'], 'views': views})
+                        'reason': info['reason'], 'views': views, 'loading': loading})
         return out
 
     def refresh_nav(self):

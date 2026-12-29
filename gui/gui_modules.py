@@ -119,6 +119,7 @@ OWNER = {
         'diesel': 'term', 'conn_block': 'term', 'beacon': 'term', 'bell': 'term', 'dx_alarm': 'term',
         'tracer': 'aprs', 'new_aprs_mail': 'aprs', 'rx_echo': 'node', 'router': 'node',
         'bbs_fwd': 'bbs', 'new_mail': 'bbs', 'security': 'sec', 'remote_lock': 'sec', 'web': 'web',
+        'rgui': 'term',         # PRIO 173: a remote GUI logged in - always shown (mandatory module), a warning
     },
     'global': {
         'sound': 'term', 'language': 'term', 'beacon': 'term', 'bell': 'term', 'dx_alarm': 'term',

@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
-from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 from gui.bbs_gui.bbs_settings import ports_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.gui_classes.guiCL_tooltip import attach_texts
@@ -24,7 +24,8 @@ def port_names(popt_cfg) -> dict:
 class BBS_FWD_PortSettings(SettingsTab):
     def __init__(self, tabctl, root_win, source=None, popt_cfg=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
-        self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
+        # P172 S5: the station's ports over the main window's mirror, not POPT_CFG (a remote GUI: this computer's)
+        self._popt_cfg = popt_cfg if popt_cfg is not None else ui_access.mirror_of(root_win)
         self._pms_cfg: dict = root_win.get_root_pms_cfg()
         types = chk.port_types(self._popt_cfg)
         # R43 (BBS>GUI-50): factory values by port kind, incl. the 'is radio' switch (parm_port_kind)

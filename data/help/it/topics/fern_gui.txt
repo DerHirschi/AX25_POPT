@@ -113,3 +113,8 @@ locale e bloccata; il passaggio a una sessione remota lo segnala e non
 termina la stazione. Scrivete le opzioni per intero: --start da solo è
 ambiguo (--start-blocked, --start-local), PoPT si ferma allora con un
 errore.
+Nella finestra principale della stazione il simbolo ⌨ nella barra delle
+icone mostra se è connessa una GUI remota: rosso = almeno una, grigio =
+nessuna. Il suggerimento indica il numero, la porta e se TLS è attivo; un
+clic apre lo schema del sistema. Quando una GUI remota entra o esce,
+compare una riga nel monitor. La GUI remota stessa non ha questo simbolo.

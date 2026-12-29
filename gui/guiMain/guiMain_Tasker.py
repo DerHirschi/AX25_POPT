@@ -17,6 +17,9 @@ from gui.guiMain.tk_gc import MainThreadGC
 from gui import guiNotifyPopup
 
 
+FIRST_PICTURE_S = 120.0         # GUI-255: the first slow redraw this long after the start is the first picture
+
+
 class GuiTasker:
     def __init__(self, gui_root_cl):
         self._logTag = 'GUI-Tasker: '
@@ -121,6 +124,9 @@ class GuiTasker:
         timer_overall    = time.time()
         self._core_t_delta = 0.0
         self._slowest = (0.0, '')       # F6: (own s, path) of the slowest guarded part of this round
+        redraw_s = 0.0                  # GUI-255: the round's own update_idletasks (Tk redraws)
+        if not hasattr(self, '_t_started'):
+            self._t_started = timer_overall
         self._guarded('win_gc', self._win_gc_tasker)
         self._guarded('tk_gc', self._tk_gc_tick)
         if not self.quit and hasattr(self._gui_root, 'check_stop_request'):
@@ -144,7 +150,9 @@ class GuiTasker:
 
             # Nur wenn vorherige Tasks ausgeführt wurden
             if update_needed or tasker_q:
+                t_draw = time.time()
                 self._guarded('update_idletasks', self._gui_main_win.update_idletasks)
+                redraw_s = time.time() - t_draw
 
         t_delta      = time.time() - timer_overall
         if self._profiler is not None:
@@ -153,13 +161,24 @@ class GuiTasker:
             # LOGS>GUI-8: a WARNING only for an overload of the GUI itself; the core part alone over the limit
             # is the core tasker's warning already
             # (own throttle key per level: a DEBUG line must not swallow a real GUI overload, LOGS>GUI-9)
+            # GUI-255 (Mac, Tk 9 aqua): the redraw share is named - windows opened between two rounds are drawn in
+            # the round's update_idletasks; the first picture of the main window after the start is INFO only: the
+            # first slow redraw within FIRST_PICTURE_S of the start (the window is drawn when the splash goes, rounds
+            # before that draw nothing)
+            redraw = redraw_s * 2 >= t_delta
             if getattr(self, '_core_t_delta', 0.0) > GUI_TASKER_TIME_D_UNTIL_BURN:
                 level, key = logging.DEBUG, 'gui_tasker_overload_core'
+            elif redraw and not getattr(self, '_first_picture_seen', False) and \
+                    timer_overall - self._t_started < FIRST_PICTURE_S:
+                self._first_picture_seen = True
+                level, key = logging.INFO, 'gui_tasker_overload_first'
             else:
                 level, key = logging.WARNING, 'gui_tasker_overload'
             slow_s, slow_name = self._slowest
+            first = ', first picture after start' if level == logging.INFO else ''
             log_throttled(logger, level, key, self._logTag + f"overload, loop took {round(t_delta, 2)} s, "
-                                                             f"slowest={slow_name or '-'} {round(slow_s, 2)} s")
+                                                             f"slowest={slow_name or '-'} {round(slow_s, 2)} s, "
+                                                             f"redraw={round(redraw_s, 2)} s{first}")
             return GUI_TASKER_BURN_DELAY
         return GUI_TASKER_NOT_BURN_DELAY
 

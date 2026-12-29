@@ -107,3 +107,8 @@ Po starcie z --start-blocked także restart uruchamia stację lokalnie i
 zablokowaną; przejście do sesji zdalnej to zgłasza i nie kończy stacji.
 Opcje pisz w całości: samo --start jest niejednoznaczne (--start-blocked,
 --start-local), PoPT kończy się wtedy błędem.
+W głównym oknie stacji symbol ⌨ na pasku ikon pokazuje, czy zalogowane
+jest zdalne GUI: czerwony = co najmniej jedno, szary = żadne. Podpowiedź
+podaje liczbę, port i czy TLS jest włączony; kliknięcie otwiera schemat
+systemu. Gdy zdalne GUI się zaloguje lub wyloguje, w monitorze pojawia się
+wiersz. Samo zdalne GUI nie ma tego symbolu.

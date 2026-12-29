@@ -88,7 +88,7 @@ class TestWindow(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
         from test_gui_userdb_mh_fit import TestUserDBAndMHFit
-        self.base = TestUserDBAndMHFit('test_userdb_window')     # its setUp: Tk, filled user DB, main window
+        self.base = TestUserDBAndMHFit('test_mh_window_other_themes')     # its setUp: Tk, filled user DB, main window
         self.base.setUp()
         self.addCleanup(self.base.doCleanups)
 

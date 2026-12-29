@@ -264,8 +264,68 @@ class TestThread(ThreadBase):
         self.assertGreater(wal_bytes(self.path), 300_000)
         cp, _calls = self.make(pages=1, restart_bytes=200_000)
         cp.start()
-        self.assertTrue(self.wait(lambda: cp.rounds >= 3), cp.stats())
+        self.assertTrue(self.wait(lambda: cp.rounds >= 1), cp.stats())
+        write(self.conn, 2)                             # PRIO 164 S1: a round again only for new frames
+        self.assertTrue(self.wait(lambda: cp.rounds >= 2), cp.stats())
         self.assertEqual(cp.restarts, 0, cp.stats())
+
+    def test_frame_count_matches_sqlite(self):
+        """ S1: wal_frame_count reads the frames of the current cycle as SQLite counts them (PASSIVE's log), also
+        after a reset in a bigger file """
+        from sql_db.db_checkpoint import wal_frame_count
+        self.conn.execute("PRAGMA wal_autocheckpoint=0;")
+        write(self.conn, 120)
+        salts, n = wal_frame_count(self.path)
+        self.assertEqual(n, checkpoint(self.path, 'PASSIVE').details['wal_pages'])
+        self.assertTrue(checkpoint(self.path, 'RESTART').ok)
+        write(self.conn, 3)                             # a new cycle from the start of the same file
+        salts2, n2 = wal_frame_count(self.path)
+        self.assertNotEqual(salts, salts2)
+        self.assertEqual(n2, checkpoint(self.path, 'PASSIVE').details['wal_pages'])
+        self.assertLess(n2, n)
+        with open(self.path + '-wal', 'r+b') as f:
+            f.write(b'\0' * 8)                           # not a WAL header: None, the size decides then
+        self.assertIsNone(wal_frame_count(self.path))
+
+    def test_nothing_new_no_round(self):
+        """ PRIO 164 S1: a WAL file over CHECKPOINT_PAGES (it never shrinks by itself) with nothing new in it - no
+        round every MIN_GAP_S (measured x1: 3 400 rounds and 745 fsync per hour) """
+        self.conn.execute("PRAGMA wal_autocheckpoint=0;")
+        write(self.conn, 150)
+        self.assertTrue(checkpoint(self.path, 'PASSIVE').ok)
+        self.assertGreater(wal_bytes(self.path), 50 * 4096)
+        cp, _calls = self.make(pages=50, idle=3600.0)
+        cp.start()
+        self.assertTrue(self.wait(lambda: cp.rounds >= 1), cp.stats())     # the first poll: not seen yet
+        rounds = cp.rounds
+        time.sleep(0.4)                                 # 40 polls, min_gap 0
+        self.assertEqual(cp.rounds, rounds, cp.stats())
+        self.assertGreater(cp.quiet, 10)
+
+    def test_few_new_frames_wait_for_idle(self):
+        """ S1: new frames below CHECKPOINT_PAGES in a big file - a round only after IDLE_S, not every MIN_GAP_S """
+        self.conn.execute("PRAGMA wal_autocheckpoint=0;")
+        write(self.conn, 150)
+        self.assertTrue(checkpoint(self.path, 'RESTART').ok)
+        cp, _calls = self.make(pages=50, idle=0.6)
+        cp.start()
+        self.assertTrue(self.wait(lambda: cp.rounds >= 1), cp.stats())
+        rounds = cp.rounds
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:                   # a small commit every 50 ms: the file never grows
+            write(self.conn, 1, size=100)
+            time.sleep(0.05)
+        self.assertLessEqual(cp.rounds - rounds, 3, cp.stats())        # ~1 s / idle 0.6 s, not 20
+
+    def test_growth_starts_a_round_soon(self):
+        """ S1: the file grew by CHECKPOINT_PAGES pages since the last round - a round after MIN_GAP_S """
+        cp, _calls = self.make(pages=20, idle=3600.0)
+        cp.start()
+        write(self.conn, 5)
+        time.sleep(0.2)
+        rounds = cp.rounds
+        write(self.conn, 100)                           # far more than 20 pages
+        self.assertTrue(self.wait(lambda: cp.rounds > rounds, 3.0), cp.stats())
 
     def test_throttled_below_the_threshold(self):
         cp, _calls = self.make(pages=100_000, idle=3600.0)

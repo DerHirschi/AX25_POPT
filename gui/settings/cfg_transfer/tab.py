@@ -71,7 +71,8 @@ class ConfigTransferTab(ttk.Frame):
             local = name in model.UI_SECTIONS       # the GUI's own: stays on this computer, the core never takes it
             var = tk.BooleanVar(self, value=bool(self._export_form['sections'].get(name)))
             check = ttk.Checkbutton(sections, text=self._get(model.section_label_key(name)), variable=var)
-            check.grid(row=i // SECTION_COLUMNS, column=i % SECTION_COLUMNS, sticky='w', padx=(0, 14))
+            # GUI-2-101: 8 px between the columns, not 14 - PT was 7 px too wide (awdark, 10 % wider fonts, vps)
+            check.grid(row=i // SECTION_COLUMNS, column=i % SECTION_COLUMNS, sticky='w', padx=(0, 8))
             if local:
                 check.state(['disabled'])
                 continue

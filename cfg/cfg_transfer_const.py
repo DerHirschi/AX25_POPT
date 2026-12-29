@@ -35,6 +35,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg', 'stat_compaction')),
+                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg', 'stat_compaction',
+                  'station_info')),     # P159: never exported nor imported (cfg_transfer NOT_EXPORTED_SUBKEYS)
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])

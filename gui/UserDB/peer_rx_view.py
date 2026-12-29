@@ -103,3 +103,45 @@ def merged(live, rec):
     if isinstance(live, Mapping):
         base = dict(base, **{k: v for k, v in live.items() if v is not None})
     return base or None
+
+
+# ---------------------------------------------------------------------------------------------- PRIO 162 S4
+# The station view "Days" (sketch DEV-Direwolf/planung/SKIZZE_P162_GUETE_MH_STATISTIK.md 3.1): up to 90 day values
+# of the MH entry (mh.rxq: days [[date ordinal, med, min, max, frames, fx25, il2p], ...]) as the median line with the
+# band min..max behind it. "Hours" stays the 32 minute values of peer_params above.
+def day_rows(stored, now=None, days: int = 90) -> list:
+    """ (date ordinal, med, min, max, frames) of the answer of mh.rxq, oldest first; [] without day values """
+    return list(rqv.day_series(stored, now, days)) if isinstance(stored, Mapping) else []
+
+
+def band_points(rows, width: int, height: int, pad: int = 3):
+    """ (median line [x0, y0, ...], band polygon [x, y, ...]) of the day rows in a box width x height: the days
+        side by side (a missing day leaves its gap on the x axis), the lowest minimum at the bottom, the highest
+        maximum at the top. ([], []) for fewer than two days """
+    if len(rows) < 2:
+        return [], []
+    d0, d1 = rows[0][0], rows[-1][0]
+    lo = min(r[2] for r in rows)
+    hi = max(r[3] for r in rows)
+    span_d = (d1 - d0) or 1
+    span_v = hi - lo
+    inner_w, inner_h = max(1, width - 2 * pad), max(1, height - 2 * pad)
+
+    def x_of(day):
+        return round(pad + inner_w * (day - d0) / span_d, 1)
+
+    def y_of(val):
+        return round(pad + (inner_h / 2 if not span_v else inner_h * (hi - val) / span_v), 1)
+    line, top, bottom = [], [], []
+    for day, med, low, high, _n in rows:
+        line += [x_of(day), y_of(med)]
+        top += [x_of(day), y_of(high)]
+        bottom = [x_of(day), y_of(low)] + bottom
+    return line, top + bottom
+
+
+def day_tip(rows, fmt_day) -> str:
+    """ the tooltip of the day line: 'first – last, k days, n=frames'; fmt_day(date ordinal) -> text """
+    if not rows:
+        return ''
+    return f'{fmt_day(rows[0][0])} – {fmt_day(rows[-1][0])}, {len(rows)} d, n={sum(r[4] for r in rows)}'

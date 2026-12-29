@@ -31,6 +31,7 @@ class TestMessageCenterFit(_ab._Base):
         from cfg.constant import LANG_IND
         from cfg.popt_config import POPT_CFG
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         try:
             with _bs3.wider_fonts(self.root):

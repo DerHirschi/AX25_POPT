@@ -116,3 +116,8 @@ Mit --start-blocked gestartet, startet auch ein Neustart die Station
 lokal und gesperrt; der Wechsel zur Fernsitzung sagt das und beendet die
 Station nicht. Optionen bitte ausschreiben: --start allein ist mehrdeutig
 (--start-blocked, --start-local), PoPT bricht dann mit einem Fehler ab.
+Im Hauptfenster der Station zeigt das Symbol ⌨ oben in der Symbolleiste,
+ob eine Fern-GUI angemeldet ist: rot = mindestens eine, grau = keine. Der
+Tooltip nennt die Anzahl, den Port und ob TLS an ist; ein Klick öffnet das
+System-Schema. Kommt eine Fern-GUI dazu oder geht eine, steht eine Zeile im
+Monitor. In der Fern-GUI selbst gibt es das Symbol nicht.

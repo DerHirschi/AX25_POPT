@@ -107,14 +107,27 @@ class RowMenu:
             callback(value)
 
     def build(self, iid, column: str = ''):
-        self._menu.delete(0, tk.END)
-        for kind, label, enabled, payload in self.lines(iid, column):
+        menu = self._menu
+        end = menu.index(tk.END)
+        for index in range(end + 1 if end is not None else 0):
+            if menu.type(index) == 'cascade':           # PRIO 165: the submenus of the last opening
+                menu.nametowidget(menu.entrycget(index, 'menu')).destroy()
+        menu.delete(0, tk.END)
+        self._fill(menu, self.lines(iid, column))
+        return menu
+
+    def _fill(self, menu, lines):
+        for kind, label, enabled, payload in lines:
             if kind == 'sep':
-                self._menu.add_separator()
+                menu.add_separator()
                 continue
-            self._menu.add_command(label=label, state=tk.NORMAL if enabled else tk.DISABLED,
-                                   command=lambda k=kind, p=payload: self._run(k, p))
-        return self._menu
+            state = tk.NORMAL if enabled else tk.DISABLED
+            if kind == 'cascade':
+                sub = tk.Menu(menu, tearoff=0)
+                self._fill(sub, payload)
+                menu.add_cascade(label=label, menu=sub, state=state)
+                continue
+            menu.add_command(label=label, state=state, command=lambda k=kind, p=payload: self._run(k, p))
 
     def _post(self, iid, column, x_root, y_root):
         self.last_iid = iid

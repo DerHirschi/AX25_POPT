@@ -233,14 +233,18 @@ class SortableTree(ttk.Frame):
         selection; choosing an action selects the row under the mouse first and then calls
         callback(iid), so actions written for the selection (the buttons) act on that row.
         entries: ('copy', key, column[, transform]), ('copy_rows', key), ('sep',),
-        ('action', key, callback(iid)[, enabled(values)]); keys rt_*/rm_* are translated."""
+        ('action', key, callback(iid)[, enabled(values)]), ('cascade', key, entries or entries()); keys rt_*/rm_*
+        are translated."""
         from gui.gui_classes.guiCL_row_menu import RowMenu
+        from gui.gui_classes.row_menu_model import sub_entries
         get = self._getTabStr
 
         def tr(key):
             return get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key
 
         def wrap(ent):
+            if ent[0] == 'cascade':                 # PRIO 165: its actions act on the row like the others
+                return 'cascade', ent[1], lambda subs=ent[2]: [wrap(e) for e in sub_entries(subs)]
             if ent[0] != 'action':
                 return ent
             callback = ent[2]

@@ -248,7 +248,8 @@ class SchemaSources:
     def _conns(self) -> list:
         from cli.cli_user_collect import collect
         peers = routing_peers(_safe(lambda: self._core.get_routing_engine()))
-        return [conn_input(row, peers) for row in collect(self._core) or ()]
+        conv = converse_uids(_call(self._core, 'get_loConverse'))
+        return [conn_input(row, peers, conv) for row in collect(self._core) or ()]
 
     # ---------------------------------------------------------------- routing, local, digi
     @staticmethod
@@ -483,10 +484,22 @@ def routing_peers(engine) -> set:
     return out
 
 
-def map_path(tokens, bbs: bool = False, link: bool = False) -> list:
+def converse_uids(conv) -> set:
+    """ GUI-2-115: uids of the connections that are converse host links (LocalConverse.link_connections) """
+    fnc = getattr(conv, 'link_connections', None) if conv is not None else None
+    try:
+        conns = fnc() if callable(fnc) else ()
+    except Exception as ex:     # noqa: BLE001 - a converse that cannot answer: no link marked, the rest stays
+        _log_warning(f'System schema: converse links not readable: {ex!r}')
+        return set()
+    return {str(getattr(c, 'uid', '') or '') for c in conns or ()} - {''}
+
+
+def map_path(tokens, bbs: bool = False, link: bool = False, converse: bool = False) -> list:
     """DEV-CLI path tokens -> schema boxes, ending at the stage the connection serves.
     The token 'host' comes for the sysop terminal and for outgoing connections without a user (link setup,
-    forward, beacon): the host itself serves them, not the CLI. link: a routing link, it ends at the router."""
+    forward, beacon): the host itself serves them, not the CLI. link: a routing link, it ends at the router.
+    converse: a converse host link (GUI-2-115), it ends at CONVERSE."""
     out = []
     for tok in tokens or ():
         tok = str(tok)
@@ -496,12 +509,14 @@ def map_path(tokens, bbs: bool = False, link: bool = False) -> list:
     if not out or 'digi' in out:        # digipeated: port -> digi (-> port), no stage of this host
         return out
     if out == ['router']:               # a NET/ROM circuit that ends here: a user at the node (R34)
-        return out + ['host', 'bbs' if bbs else 'cli']
+        return out + ['host', 'converse' if converse else ('bbs' if bbs else 'cli')]
     if out[-1] not in ('router', 'local'):
         served_by_host = 'host' in out
         if not served_by_host:
             out.append('host')
-        if link:
+        if converse:
+            out.append('converse')
+        elif link:
             out.append('router')
         elif bbs:
             out.append('bbs')
@@ -510,9 +525,10 @@ def map_path(tokens, bbs: bool = False, link: bool = False) -> list:
     return out
 
 
-def conn_input(row: dict, peers: Optional[set] = None) -> dict:
+def conn_input(row: dict, peers: Optional[set] = None, converse: Optional[set] = None) -> dict:
     """One collect() row -> the connection row of the model. Remote call: 'up', for an outgoing connection
-    without uplink 'target' (DEV-CLI conn_row). Addresses ('host') are never copied."""
+    without uplink 'target' (DEV-CLI conn_row). Addresses ('host') are never copied. converse: uids of the
+    converse host links (GUI-2-115) - their path ends at CONVERSE."""
     outgoing = row.get('state') == 'out'
     out = {'kind': row.get('kind', ''), 'port': row.get('port'), 'time': row.get('time'),
            'dst': str((row.get('target') if outgoing else row.get('up')) or ''),
@@ -527,6 +543,9 @@ def conn_input(row: dict, peers: Optional[set] = None) -> dict:
     # routing link (link setup out, or the neighbour in): never a user at the CLI, ends at the router
     out['routing_link'] = bool(peers) and out['kind'] == 'l2' and not out['digi'] and not out['bbs'] \
         and (remote, row.get('port')) in peers
+    out['converse_link'] = bool(converse) and str(row.get('uid') or '') in converse
+    if out['converse_link']:
+        out['routing_link'] = False     # a converse link to a neighbour's host: not the router's own line
     if row.get('path'):
-        out['path'] = map_path(row['path'], out['bbs'], link=out['routing_link'])
+        out['path'] = map_path(row['path'], out['bbs'], link=out['routing_link'], converse=out['converse_link'])
     return out

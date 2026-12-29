@@ -4,8 +4,16 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from cfg.constant import CLI_TYP_SYSOP
 from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_OPT_20, PRP_NACK
+
+# PRIO 171 (user 29.12.): a handshake on its own only from a sysop station (the user CLI); a node, a BBS (BOX), a
+# converse (link), MCAST or a station without CLI never sends one - also not with "yes" in the partner's UserDB entry
+AUTO_HANDSHAKE_CLI = frozenset({CLI_TYP_SYSOP})
+# purpose-bound exceptions for an automation that needs PRP on such a station (e.g. a BBS forward negotiation);
+# a caller names its purpose, init_from_cli(..., purpose=...). None yet.
+AUTO_HANDSHAKE_PURPOSES = frozenset()
 
 
 class PRPHandshakeHandler:
@@ -249,10 +257,30 @@ class PRPHandshakeHandler:
     # ===================================================================
     # CLI-Integration
     # ===================================================================
-    def init_from_cli(self, remote_identy):
+    def _cli_name(self):
+        """ the CLI type of the connection (cli_name), None if it cannot be read """
+        try:
+            name = getattr(self._prp_root.cli, 'cli_name', None)
+        except Exception:       # noqa: BLE001 - no connection / CLI any more: no type, nothing is sent (fail-closed)
+            return None
+        return name if isinstance(name, str) else None
+
+    def may_send_on_its_own(self, purpose: str = '') -> bool:
+        """ PRIO 171: may this connection start a handshake by itself? A named purpose only if it is one of
+        AUTO_HANDSHAKE_PURPOSES (an automation brings its own switch); else only the sysop CLI, and there the
+        option (partner entry before the global one). Unreadable: no. The manual start (initiate) is not asked """
+        if purpose:
+            return purpose in AUTO_HANDSHAKE_PURPOSES
+        if self._cli_name() not in AUTO_HANDSHAKE_CLI:
+            return False
+        return bool(self._prp_root.prp_rights.get_prp_handshake_always(self._prp_root.to_call_str))
+
+    def init_from_cli(self, remote_identy, purpose: str = ''):
         """Wird von CLI aufgerufen, wenn Gegenstation identifiziert wurde"""
-        if not self._prp_root.prp_rights.get_prp_handshake_always(self._prp_root.to_call_str):
-            logger.debug(f"PRP: outgoing handshake disabled for {self._prp_root.to_call_str}")
+        if not self.may_send_on_its_own(purpose):
+            # PRIO 171: off, or no sysop station (node, BBS, converse ...) - the incoming one is still answered
+            logger.debug(f"PRP: no outgoing handshake to {self._prp_root.to_call_str} "
+                         f"(CLI {self._cli_name()!r}, purpose {purpose!r})")
             return
 
         logger.info(f"PRP: handshake forced for {self._prp_root.to_call_str}")

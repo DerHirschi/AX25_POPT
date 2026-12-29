@@ -52,18 +52,19 @@ class StatsTab(ttk.Frame):
         self._range_names = [s('rt_range_days').format(days=d) for d in RANGES]
         self._range = ttk.Combobox(bar, values=self._range_names, width=9, state='readonly')
         self._range.current(1)
-        self._range.pack(side=tk.LEFT, padx=(2, 8))
+        # R79 (measured by DEV-GUI-2): 4 px gaps, not 8 - the bar was 12 px too wide (UK, 10 % fonts, classic, vps)
+        self._range.pack(side=tk.LEFT, padx=(2, 4))
         self._range.bind('<<ComboboxSelected>>', lambda _e: self.load())
         ttk.Label(bar, text=s('rt_lbl_metric')).pack(side=tk.LEFT)
         self._metric_names = [s(f'rt_metric_{m}') for m in hs.ALL_METRICS]
         self._metric = ttk.Combobox(bar, values=self._metric_names, width=24, state='readonly')
         self._metric.current(hs.ALL_METRICS.index('route_changes'))
-        self._metric.pack(side=tk.LEFT, padx=(2, 8))
+        self._metric.pack(side=tk.LEFT, padx=(2, 4))
         self._metric.bind('<<ComboboxSelected>>', lambda _e: self._metric_changed())
         ttk.Label(bar, text=s('rt_col_link')).pack(side=tk.LEFT)
         self._link = ttk.Combobox(bar, values=[s('rt_all')], width=10, state='readonly')
         self._link.current(0)
-        self._link.pack(side=tk.LEFT, padx=(2, 8))
+        self._link.pack(side=tk.LEFT, padx=(2, 4))
         self._link.bind('<<ComboboxSelected>>', lambda _e: self._draw())
         self._view = tk.StringVar(self, value='timeline')
         for view in VIEWS:

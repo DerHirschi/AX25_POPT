@@ -27,10 +27,16 @@ from cli import cli_cmd_log as cmd_log
 from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
+from core import qso_secret
 from fnc.str_fnc import zeilenumbruch, find_eol
 
 # R44: the one answer to the BBS login challenge that goes to FWDNEG (bbs_fwdneg.md 2.2, PLAN-PROTOKOLL>BBS-2 SOLL 3)
 _FWDNEG_LINE_RE = re.compile(rb'FWDNEG [0-9]{1,5}')
+
+# KOORDINATION>CORE-201: 'ALTER PW <new>' carries the password in its own line - '***' in the QSO (core/qso_secret);
+# the words as _cmd_box_alter takes them (ALTER from 1 letter, PASSWORD from 2, PW)
+qso_secret.register_command('ALTER', 1, 'PASSWORD', 2, ('PW',))
+qso_secret.register_command('WEBCODE', 4)        # BBS>CORE-27: the web code in its own line
 
 
 def body_text(body: bytes, encoding: str, errors: str = 'ignore') -> str:
@@ -82,6 +88,7 @@ class BoxCLI(DefaultCLI):
         CliCmd('L',       1, '_cmd_box_l',       short_key='cmd_l',       area='bbs'),
         CliCmd('S',       1, '_cmd_box_s',       short_key='cmd_s',       area='bbs'),
         CliCmd('LB',      2, '_cmd_box_lb',      short_key='cmd_lb',      area='bbs'),
+        CliCmd('LT',      2, '_cmd_box_lt',      short_key='cmd_lt',      area='bbs'),     # PRIO 163
         CliCmd('LN',      2, '_cmd_box_ln',      short_key='cmd_ln',      area='bbs'),
         CliCmd('LM',      2, '_cmd_box_lm',      short_key='cmd_lm',      area='bbs'),
         CliCmd('LL',      2, '_cmd_box_ll',      short_key='cmd_ll',      area='bbs'),
@@ -175,6 +182,8 @@ class BoxCLI(DefaultCLI):
         self._atfix_seen        = ()        # the MSGIDs of that preview, in order (a changed list asks again)
         self._atfix_pending     = None      # (at, mids, numbers, deadline) waiting for J/N
         self._mailpw_pending    = None      # BBS-126: (call, first input or None, deadline) of MAILPW
+        self._alterpw_pending   = None      # SECURITY-753 (BBS-496): (first input or None, deadline) of 'A PW ?'
+        self._alterpw_tip_shown = False     # the tip 'A PW ? asks hidden' once a session
         self._fwdneg            = None      # 58e: running FWDNEG negotiation (answerer side B)
         self._fwdneg_buf        = b''
 
@@ -594,6 +603,10 @@ class BoxCLI(DefaultCLI):
                                          f"in the UserDB - the forward will be refused")
         self.fwd_pw_check = bbs_fwd_pw.FwdPwCheck(pw_type, password)
         challenge = self.fwd_pw_check.challenge()
+        if challenge:
+            # SECURITY-753 (KOORDINATION>BBS-223): the partner's answer line (its SID and the BAYCOM characters or
+            # the MD5 hash) is '***' in the QSO; the forward session reads the real line
+            self._arm_secret_line()
         return ' ' + challenge if challenge else ''
 
     def _use_call_lock(self) -> bool:
@@ -670,6 +683,9 @@ class BoxCLI(DefaultCLI):
             # SID. The SID of the normal greeting alone on the first line, the challenge unchanged on its own
             # line: on one line OpenBCM/PoPT would read it as an S&F password challenge.
             challenge = self._bbs.bbs_id_flag.decode('ASCII', 'ignore') + '\r' + challenge
+        # SECURITY-753 (KOORDINATION>BBS-223): the answer holds 5 password characters (BAYCOM) or a hash an
+        # offline guess can test (MD5) - '***' in the QSO, the remote GUI and the disk; the CLI reads the real line
+        self._arm_secret_line()
         self.send_output(challenge, env_vars=False)
         return True
 
@@ -793,6 +809,9 @@ class BoxCLI(DefaultCLI):
         if self._mailpw_pending is not None:
             # the password lines: never into the command log, never run as a command
             self.send_output(self._mailpw_answer(self._raw_input), self._env_var_cmd)
+            return ''
+        if self._alterpw_pending is not None:
+            self.send_output(self._alterpw_answer(self._raw_input), self._env_var_cmd)      # as MAILPW
             return ''
         self._input = self._raw_input
         self.send_output(self.exec_cmd(), self._env_var_cmd)
@@ -1328,6 +1347,24 @@ class BoxCLI(DefaultCLI):
                 BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
+    def _cmd_box_lt(self):
+        """ PRIO 163: LT [<no>|<id>|ALL] - the bulletins of the box by theme (KOORDINATION>BBS-212), read only """
+        bbs = self._port_handler.get_bbs()
+        if not hasattr(bbs, 'themes_lt'):
+            logger.error("CLI: _cmd_box_lt: No BBS available")
+            return "\r # Error: No Mail-Box available !\r\r"
+        self._decode_param(defaults=[''])
+        params = [str(p) for p in (self._parameter or []) if p]
+        arg = params[0] if params else ''
+        if len(arg) > 12:
+            return self._getTabStr_CLI('box_parameter_error')
+        try:
+            lines = bbs.themes_lt(arg, text_of=self._getTabStr_CLI)
+        except Exception as ex:
+            logger.error(self._logTag + f"LT: {ex!r}")
+            return "\r # LT: not available\r\r"
+        return '\r' + '\r'.join(lines) + '\r\r'
+
     def _cmd_box_ln(self):
         bbs = self._port_handler.get_bbs()
         if not hasattr(bbs, 'get_pn_msg_tab_by_call'):
@@ -1771,7 +1808,21 @@ class BoxCLI(DefaultCLI):
         if self._mail_mgr() is None:
             return self._getTabStr_CLI('box_mailsrv_none')
         self._mailpw_pending = (call, None, time.time() + self.MAILPW_WAIT_S)
+        self._arm_secret_line(lines=2)          # both answers may come typed ahead in one frame
         return self._getTabStr_CLI('box_mailpw_ask').format(call=call)
+
+    def _arm_secret_line(self, lines: int = 1):
+        """ SECURITY-753: the next RX line(s) of this connection are a password - '***' in the QSO
+        (core/qso_secret); a line after them is shown (the command after a login answer, KOORDINATION>CORE-212) """
+        conns = [self._connection]
+        try:
+            origin = self._origin_conn()          # via a node: the user's own leg shows the line too
+        except Exception:     # noqa: BLE001  no origin known: the box connection is armed
+            origin = None
+        if origin is not None and origin is not self._connection:
+            conns.append(origin)
+        for conn in conns:
+            qso_secret.arm(conn, self.MAILPW_WAIT_S, lines=lines)
 
     def _mailpw_answer(self, raw) -> str:
         call, first, deadline = self._mailpw_pending
@@ -1781,6 +1832,7 @@ class BoxCLI(DefaultCLI):
             return self._getTabStr_CLI('bbs_hold_cancel')
         if first is None:
             self._mailpw_pending = (call, text, deadline)
+            self._arm_secret_line()
             return self._getTabStr_CLI('box_mailpw_again')
         self._mailpw_pending = None
         if text != first:
@@ -2277,6 +2329,8 @@ class BoxCLI(DefaultCLI):
                     and getattr(ent, 'telnet_pw_hash', None))
 
     def _alter_pw(self, ent, args) -> str:
+        if args == ['?']:
+            return self._alterpw_ask(ent)
         if not args or (len(args) == 1 and args[0].upper() == 'OFF'):
             ent.bbs_pw, ent.bbs_pw_type = '', lp.PW_TYPE_OFF
             logger.info(self._logTag + f"BBS login password of {self._to_call} deleted by the user")
@@ -2292,12 +2346,57 @@ class BoxCLI(DefaultCLI):
         ent.bbs_pw = new_pw
         # Never log the password. Over radio it was readable for everyone: say so.
         logger.info(self._logTag + f"BBS login password of {self._to_call} set by the user")
+        ret = self._alter_pw_stored(ent, new_pw)
+        if not self._alterpw_tip_shown:         # KOORDINATION>BBS-496: once, the hidden way
+            self._alterpw_tip_shown = True
+            ret += self._getTabStr_CLI('bbs_alter_pw_tip')
+        return ret
+
+    def _alter_pw_stored(self, ent, new_pw: str) -> str:
         ret = self._getTabStr_CLI('bbs_alter_pw_stored').format(len(new_pw))
         if lp.norm_pw_type(getattr(ent, 'bbs_pw_type', '')) == lp.PW_TYPE_OFF:
             ret += self._getTabStr_CLI('bbs_alter_lo_hint')
         if self._origin_kind() != 'TELNET':
             ret += self._getTabStr_CLI('bbs_alter_pw_radio')
         return ret
+
+    def _alterpw_ask(self, ent) -> str:
+        """ 'A PW ?' (SECURITY-753, KOORDINATION>BBS-496): the new password twice, each line '***' in the QSO
+            (core/qso_secret); it REPLACES the old one (A PW <text> appends). The same gates as A PW <text>. """
+        if not getattr(ent, 'bbs_pw', '') and not self._first_pw_allowed():
+            logger.info(self._logTag + f"BBS login password of {self._to_call}: first set refused "
+                                       f"(no proven call on this way)")
+            return self._getTabStr_CLI('bbs_alter_pw_first_way')
+        self._alterpw_pending = (None, time.time() + self.MAILPW_WAIT_S)
+        self._arm_secret_line(lines=2)          # both answers may come typed ahead in one frame
+        return self._getTabStr_CLI('bbs_alter_pw_ask').format(lp.USER_PW_MAX)
+
+    def _alterpw_answer(self, raw) -> str:
+        first, deadline = self._alterpw_pending
+        text = ' '.join(bytes(raw or b'').decode(self._encoding[0], 'ignore').replace('\r', ' ')
+                        .replace('\n', ' ').split())
+        if time.time() > deadline or not text:
+            self._alterpw_pending = None
+            return self._getTabStr_CLI('bbs_hold_cancel')
+        if first is None:
+            self._alterpw_pending = (text, deadline)
+            self._arm_secret_line()
+            return self._getTabStr_CLI('box_mailpw_again')
+        self._alterpw_pending = None
+        if text != first:
+            return self._getTabStr_CLI('box_mailpw_mismatch')
+        if len(text) > lp.USER_PW_MAX:
+            return self._getTabStr_CLI('bbs_alter_pw_too_long').format(lp.USER_PW_MAX)
+        if text.upper() == 'OFF':
+            return self._getTabStr_CLI('box_parameter_error')       # as A PW: 'OFF' is no password
+        ent = self._alter_entry()
+        if not ent or not self._alter_allowed(ent):     # the gates again: the login may have changed meanwhile
+            return self._getTabStr_CLI('bbs_alter_pw_locked')
+        if not getattr(ent, 'bbs_pw', '') and not self._first_pw_allowed():
+            return self._getTabStr_CLI('bbs_alter_pw_first_way')
+        ent.bbs_pw = text
+        logger.info(self._logTag + f"BBS login password of {self._to_call} replaced by the user (hidden dialog)")
+        return self._alter_pw_stored(ent, text)
 
     def _alter_lo(self, ent, args) -> str:
         if not args:

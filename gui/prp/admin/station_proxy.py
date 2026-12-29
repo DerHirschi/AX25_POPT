@@ -15,11 +15,21 @@ from types import SimpleNamespace
 
 from core.ui_port.plain import thaw
 from core.ui_port.streams import unpack
-from gui.guiMain.ui_access import core_call_then, core_query
+from gui.guiMain.ui_access import core_call_then, core_query, core_query_async
 from prp.prp_const import PRP_OPT_LOGIN_RESP, PRP_OPT_STATE_UPDATE
 
 LOCAL_PENDING_S = 1.0       # keys sent count as pending this long, or until the snapshot shows them pending/applied
 
+
+
+def _mon_pairs(answer, seq: int):
+    """ an answer of prp.mon_text -> (newest seq, [(frame dict, text)], more); none: (seq, [], False) """
+    if not answer:
+        return seq, [], False
+    answer = thaw(answer)
+    frames, texts = answer.get('frames') or [], answer.get('texts') or []
+    pairs = [(unpack(f), t if isinstance(t, str) else '') for f, t in zip(frames, texts) if isinstance(f, dict)]
+    return int(answer.get('seq', seq)), pairs, bool(answer.get('more'))
 
 class StationProxy:
     def __init__(self, owner, row: dict):
@@ -127,13 +137,16 @@ class StationProxy:
         -> (newest seq, [(frame dict, text)], more) """
         answer = core_query(self._owner, 'prp.mon_text', ch_id=self.ch_id, uid=self.uid, seq=int(seq),
                             last=int(last), mon_cfg=dict(mon_cfg or {}))
-        if not answer:
-            return seq, [], False
-        answer = thaw(answer)
-        frames, texts = answer.get('frames') or [], answer.get('texts') or []
-        pairs = [(unpack(f), t if isinstance(t, str) else '') for f, t in zip(frames, texts)
-                 if isinstance(f, dict)]
-        return int(answer.get('seq', seq)), pairs, bool(answer.get('more'))
+        return _mon_pairs(answer, seq)
+
+    def mon_text_async(self, seq: int, done, mon_cfg=None) -> int:
+        """ PRIO 167 / audit 122 C: the frames after seq without waiting (prp.mon_text over core_query_async);
+        done(newest seq, [(frame dict, text)], more) in the Tk thread - a refusal gives (seq, [], False). The ticket,
+        0 without a client (done does not come then) """
+        def got(ok, _error, answer):
+            done(*_mon_pairs(answer if ok else None, seq))
+        return core_query_async(self._owner, 'prp.mon_text', got, ch_id=self.ch_id, uid=self.uid, seq=int(seq),
+                                last=0, mon_cfg=dict(mon_cfg or {}))
 
     # -- what the window and the tabs do
     def _call(self, name, done=None, **args):

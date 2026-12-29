@@ -62,11 +62,14 @@ class PRPSettings(ttk.Frame):
         self._shell_say = lambda title, text: messagebox.showwarning(title, text, parent=self)
         self._run_cmd_say = self._shell_say         # K7: RUN_COMMAND with risky entries, when saved
 
-        ttk.Checkbutton(
+        handshake = ttk.Checkbutton(
             main_frame,
             text=self._getTabStr('prp_handshake_always'),
             variable=self._handshake_always_var,
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=15, pady=8)
+        )
+        handshake.grid(row=0, column=0, columnspan=2, sticky="w", padx=15, pady=8)
+        # PRIO 171: who sends on its own (sysop stations only) - the long text as a tooltip, the hint stays one line
+        self._handshake_tip = Tooltip(handshake, self._getTabStr('prp_handshake_tip'))
 
         ttk.Label(
             main_frame,
@@ -125,7 +128,7 @@ class PRPSettings(ttk.Frame):
 
         ttk.Entry(
             main_frame,
-            width=40,
+            width=36,       # GUI-2-101: 40 was 5 px too wide (FR, awdark, 10 % wider fonts, vps)
             textvariable=self._run_cmd_whitelist_var,
         ).grid(row=8, column=1, sticky="w", padx=15, pady=8)
 

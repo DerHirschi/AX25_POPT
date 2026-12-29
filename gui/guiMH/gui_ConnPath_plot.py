@@ -107,8 +107,9 @@ class ConnPathsPlot(ttk.Frame):
                                      increment=5,
                                      width=4,
                                      command=self._refresh_btn)
-        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=4)
-        last_seen_days.pack(side=tk.LEFT, padx=4)
+        # label and its spin box closer (KOORDINATION>USERDB-108: the row was 5 px too wide in clam on a Pi)
+        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=(4, 0))
+        last_seen_days.pack(side=tk.LEFT, padx=(2, 4))
 
         show_hops_chk = ttk.Checkbutton(btn_frame,
                                        variable=self._show_last_route_var,
@@ -123,8 +124,8 @@ class ConnPathsPlot(ttk.Frame):
                            increment=1,
                            width=4,
                            command=self._update_Graph)
-        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=4)
-        port.pack(side=tk.LEFT, padx=4)
+        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=(4, 0))
+        port.pack(side=tk.LEFT, padx=(2, 4))
         #############################################################################
 
         g_frame = ttk.Frame(self)
@@ -137,6 +138,11 @@ class ConnPathsPlot(ttk.Frame):
         self._fig.set_dpi(85)
         # self._plot2 = self._plot1.twinx()
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
+        # GUI-255 V3: the empty picture as the drawn graph looks (no axes, dark) - the canvas draws it at once with
+        # the window's first picture, and the ticks and labels of the empty axes cost most of it (ws2 0.2 s, Mac
+        # more: text through Agg); a graph is always drawn without axes
+        self._plot1.axis('off')
+        self._fig.set_facecolor('#191621')
         self._canvas = FigureCanvasTkAgg(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill=tk.BOTH)
         # PRIO 24: small ttk toolbar (follows the theme), above the graph

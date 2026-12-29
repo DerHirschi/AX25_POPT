@@ -342,7 +342,8 @@ class MHWin(PoPTToplevel):
                            )
         spin.pack(side='left', )
         self._bind_typed(spin, self._set_alarm_distance)
-        if not POPT_CFG.get_guiCFG_locator():
+        # P172 S5 point 6: a station key - over the mirror (a remote GUI: the station's value)
+        if not mirror_of(self).get_guiCFG_locator():
             # GUI-27/X10: without the own locator no distance is known, so the distance alarm never fires.
             # A line of its own under the settings row: in French, Russian and Ukrainian the row was 50 px too
             # wide at 1280x720 (KOORDINATION>USERDB-26)

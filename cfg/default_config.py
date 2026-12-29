@@ -901,7 +901,7 @@ def getNew_globalRights():
 
 def getNew_PRP_cfg():
     return dict(
-        handshake_always=False,     # Handshake auch ohne PoPT-/Versionsfreigabe senden
+        handshake_always=False,     # PRIO 171: send the handshake on its own (sysop stations only)
         cli_esc_always=True,        # CLI-ESC standardmäßig im Handshake aktivieren
         handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
         admin_run_cmd=False,        # PRP-Admin RUN_COMMAND erlauben (Standard: aus!)

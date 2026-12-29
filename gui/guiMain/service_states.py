@@ -156,3 +156,50 @@ def router_health_of(snap) -> dict:
         out['problem'] = str(snap['problem'])
         out['level'] = 'warn'
     return out
+
+
+# PRIO 173 (user 29.12.): the remote GUI icon of the local main window - red while at least one remote GUI is
+# logged in. The same data as the box REMOTE GUI of the system schema (core/schema_model._rgui): web.status ->
+# the area 'gui' of web/service.status() (running, address, sessions, tls). Numbers only, no address, no call
+# (names and roles follow with gui.remote_clients of DEV-Web, R80). Asked over query_async, every RGUI_POLL_S.
+RGUI_POLL_S = 2.0
+
+
+def rgui_of(status) -> dict:
+    """ web.status (or None) -> {'known', 'running', 'n', 'port', 'tls'}; known False: no answer to read """
+    if not isinstance(status, Mapping):
+        return {'known': False, 'running': False, 'n': 0, 'port': None, 'tls': False}
+    st = status.get('gui')
+    st = st if isinstance(st, Mapping) else {}
+    running = bool(st.get('running'))
+    addr = st.get('address')
+    port = addr[1] if running and isinstance(addr, (list, tuple)) and len(addr) >= 2 else None
+    try:
+        n = max(0, int(st.get('sessions') or 0)) if running else 0
+    except (TypeError, ValueError):
+        n = 0
+    return {'known': True, 'running': running, 'n': n, 'port': port, 'tls': bool(st.get('tls'))}
+
+
+def rgui_tip(rg: dict, tr) -> str:
+    """ the tooltip: what the icon means, then the count, port and TLS (or that the listener is off) """
+    tip = tr('svc_icon_rgui')
+    if not rg.get('known'):
+        return tip
+    if not rg.get('running'):
+        return tip + '\n' + tr('svc_icon_rgui_off')
+    tip += '\n' + tr('svc_icon_rgui_clients').format(rg.get('n', 0))
+    yes_no = tr('svc_icon_rgui_yes') if rg.get('tls') else tr('svc_icon_rgui_no')
+    if rg.get('port'):
+        tip += '\n' + tr('svc_icon_rgui_port').format(rg['port'], yes_no)
+    return tip
+
+
+def rgui_change_msg(before, now: int, tr) -> str:
+    """ the status line when the number of remote GUIs changes ('' for none); before None: the first answer -
+    a line only when someone is already logged in """
+    if before == now or (before is None and not now):
+        return ''
+    if now > (before or 0):
+        return tr('svc_rgui_msg_more').format(now)
+    return tr('svc_rgui_msg_less').format(now)

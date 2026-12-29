@@ -141,15 +141,34 @@ def test_remote_monitor_frames_of_the_selected_link_only():
         def mon_text_since(self, seq, last=0, mon_cfg=None):
             asked.append((seq, last, mon_cfg))
             return (seq + 2, [({'n': seq + 1}, f't{seq + 1}'), ({'n': seq + 2}, f't{seq + 2}')], False)
+
+        def mon_text_async(self, seq, done, mon_cfg=None):
+            """ PRIO 167: the answer comes later (answer()); one at a time """
+            pending.append(lambda: done(*self.mon_text_since(seq, mon_cfg=mon_cfg)))
+            return len(asked) + len(pending)
+    pending = []
+
+    def answer():
+        while pending:
+            pending.pop(0)()
     prp = Prp()
     tab = SimpleNamespace(add_packet=lambda f, t: got.append((f, t)), mon_cfg=lambda: {'hex_out': True})
     win = SimpleNamespace(_stations={prp.uid: prp}, _prp=prp, _mon_uid=None, _mon_seq=0, _mon_inst=None,
-                          _monitor_tab=lambda: tab)
+                          _monitor_tab=lambda: tab, _mon_ticket=0)
+    win._pull_monitor = lambda: aw.PRPAdminWindow._pull_monitor(win)
     aw.PRPAdminWindow._pull_monitor(win)
     assert got == [], 'nothing before the station was shown'
     assert aw.PRPAdminWindow.monitor_history(win, prp.uid) == [({'n': 1}, 't1'), ({'n': 2}, 't2')]
     aw.PRPAdminWindow._pull_monitor(win)
+    aw.PRPAdminWindow._pull_monitor(win)                                 # one on the way: no second ask
+    assert got == [] and len(pending) == 1, 'the window never waits for the answer'
+    answer()
     assert got == [({'n': 3}, 't3'), ({'n': 4}, 't4')] and asked[-1] == (2, 0, {'hex_out': True})
+    aw.PRPAdminWindow._pull_monitor(win)
+    win.__dict__['_mon_uid'] = 'MD9OTH-1:MD1TES'                         # another station meanwhile
+    answer()
+    assert len(got) == 2, 'an answer for the station shown before is dropped'
+    win._mon_uid = prp.uid
     win._prp = None
     aw.PRPAdminWindow._pull_monitor(win)                                 # no station chosen
     assert len(got) == 2

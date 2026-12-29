@@ -36,6 +36,8 @@ def bbs_mock():
     bbs.drop_fwdneg_draft.return_value = True
     bbs.fwdneg_start.return_value = (False, 'no S&F password for this BBS')
     bbs.fwdneg_issue_code.return_value = 'K7Q2'
+    bbs.themes_preview.return_value = {'ok': True, 'on': False, 'default': '', 'rubrics': 0, 'bulletins': 0,
+                                       'themes': [], 'free': []}     # PRIO 163
     return bbs
 
 
@@ -43,7 +45,8 @@ class TestBbsUiPortSettingsContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port_settings'
     AREA = 'bbs'
     SAMPLE_ARGS = {'cfg': {'user': 'MD1BBS'}, 'mid': 7, 'kind': 'direct', 'subject': 'MD3BBS', 'state': 'declined',
-                   'call': 'MD4BBS', 'code': '', 'port_id': -1}
+                   'call': 'MD4BBS', 'code': '', 'port_id': -1,
+                   'text': 'DIVERS\nSAT AMSAT SAT*\n'}
 
     def make_core(self):
         core = FacadeWorld(self, bbs_mock(), role='admin').core

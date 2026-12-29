@@ -9,7 +9,7 @@ calls MD..., addresses RFC 5737.
 """
 import importlib
 
-THEMES = ('default', 'clam', 'alt', 'classic')
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 SCALES = (1.0, 1.1)
 
 
@@ -144,7 +144,9 @@ def measure(theme: str, scale: float, wizard_ids=None) -> list:
         root = tk.Tk()
         try:
             root.withdraw()
-            ttk.Style(root).theme_use(theme)
+            _style = ttk.Style(root)
+            __import__('fit_themes').ready(_style)          # GUI-2-101: awdark/awlight loaded
+            _style.theme_use(theme)
             scale_fonts(root, scale)
             for wid, plist in pages.items():
                 win = None

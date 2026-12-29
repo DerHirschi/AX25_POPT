@@ -29,6 +29,7 @@ class TestLinkDialogFits(unittest.TestCase):
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
         cls.style = ttk.Style(cls.root)
+        __import__('fit_themes').ready(cls.style)          # GUI-2-101: awdark/awlight loaded
         cls.theme = cls.style.theme_use()
 
     @classmethod

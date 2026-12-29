@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 from bbs.mail_server import mail_auth
 from bbs.mail_server import newsfeed as nf
 from bbs.mail_server.maildrop import MaildropOff, dot_stuff
-from bbs.mail_server.mail_submit import RawLimits, Refused, article_heads, article_refs, parse_message
+from bbs.mail_server.mail_submit import (RawLimits, Refused, article_heads, article_keywords, article_refs,
+                                        parse_message)
 from bbs.mail_server.mail_net import is_local, norm_ip
 from bbs.mail_server.mail_tls import tls_context
 from bbs.mail_server.pop3_session import GARBAGE_KIND, MAX_ERRORS, MAX_LOGIN_FAILS, PASS_DELAY, USER_RE, Reply
@@ -379,12 +380,20 @@ class NntpSession:
             # bbs_nntp.md 10.2: exactly one offered group, no crosspost, no new group
             self.ctx.sec.report(self.ip, 'cmd_denied', reason='group', call=self.call)
             return _reply('441 posting failed: exactly one offered newsgroup needed')
+        rubric = grp.rubric
+        if grp.theme:
+            rubric, why = self._post_rubric(grp, data)
+            if not rubric:
+                logger.info(f'NNTP: POST of {self.call} to {grp.name} refused ({why})')
+                return _reply(f'441 posting failed: {safe_text(why, REFUSED_TEXT_MAX)}')
         sub = self.ctx.submitter
         if not dist:
             dist = self._reply_dist(data)       # R74: a reply goes into the distributor of the article it answers
         try:
-            entry = sub.bulletin(self.call, grp.rubric, dist)
+            entry = sub.bulletin(self.call, rubric, dist)
             subject, text = parse_message(data)
+            if self.feed.assignment() is not None and self.feed.subject_rubric:
+                subject = nf.strip_subject(subject, rubric)
             stored, _failed = sub.store(self.call, [entry], subject, text)
         except Refused as ref:
             logger.info(f'NNTP: POST of {self.call} to {grp.name} refused ({ref.status})')
@@ -396,6 +405,38 @@ class NntpSession:
         if not stored:
             return _reply('441 posting failed: refused by the box')
         return _reply('240 article received')          # in the group once the box stored it (group cache 60 s)
+
+    def _post_rubric(self, grp, data: bytes) -> tuple:
+        """ PRIO 163 (bbs_nntp.md 10.2): the rubric of a POST into a theme group -> (rubric, '') or ('', why):
+            1. the one word of Keywords that is a rubric of this group, 2. the rubric of the answered article if it
+            is in this group, 3. the rubric of the theme if it has exactly ONE exact rubric (SECURITY>BBS-101 KANN:
+            a bulletin in a wrong rubric goes to every partner). Never a hidden rubric (MUSS 2). """
+        assign = self.feed.assignment()
+        if assign is None or not assign.theme(grp.theme):
+            return '', 'the themes of the box changed, select the group again'
+
+        def mine(rubric) -> bool:
+            return nf.rubric_ok(rubric) and not self.feed.hidden(rubric) and assign.theme_of(rubric) == grp.theme
+        words = [w for w in article_keywords(data) if mine(w)]
+        if len(words) == 1:
+            return words[0], ''
+        if len(words) > 1:
+            return '', f"more than one rubric of {grp.name} in Keywords ({' '.join(words[:5])})"
+        for mid in article_refs(data):
+            bid = nf.parse_msgid(mid, self.feed.own_call)
+            if not bid:
+                continue
+            try:
+                rubric = self.feed.rubric_of(bid)
+            except MaildropOff:
+                break
+            if rubric and mine(rubric):
+                return rubric, ''
+        exact = [r for r in assign.exact_rubrics(grp.theme) if mine(r)]
+        if len(exact) == 1:
+            return exact[0], ''
+        shown = ' '.join(sorted(grp.rubric)[:8]) + (' ...' if len(grp.rubric) > 8 else '')
+        return '', f'no rubric: name one in a Keywords header (Keywords: <RUBRIC>), here: {shown}'
 
     def _reply_dist(self, data: bytes) -> str:
         """ R74 (bbs_nntp.md 10.2): without a Distribution header the distributor of the first answered article

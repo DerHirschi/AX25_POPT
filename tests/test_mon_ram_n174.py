@@ -53,6 +53,8 @@ def monitor_conf(cfg, tx=False):
     got = []
     port = SimpleNamespace(_port_cfg=cfg, port_id=cfg['parm_PortNr'],
                            _popt_handler=SimpleNamespace(update_monitor=lambda ax25frame_conf: got.append(ax25frame_conf)))
+    # SECURITY-753: _update_monitor builds the dict in _monitor_conf (TelnetPort masks a secret line there)
+    port._monitor_conf = lambda ax25frame, tx: AX25Port._monitor_conf(port, ax25frame, tx)
     frame = SimpleNamespace(get_frame_conf=lambda: dict(from_call_str='MD1ABC', to_call_str='CQ', payload=b'hi'))
     AX25Port._update_monitor(port, frame, tx=tx)
     return got[0]

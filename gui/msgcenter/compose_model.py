@@ -5,6 +5,7 @@ message ('MD2ABC wrote:'), and a signature below '-- ' are cut; at most QUOTE_MA
 bandwidth is small: an answer must not carry the whole history again. """
 import re
 
+from bbs.bbs_subject import reply_subject as _reply_subject
 from bbs.bbs_mail_footer import HUMAN as FOOTER_HUMAN, MACHINE as FOOTER_MACHINE, SEP as FOOTER_SEP, strip_footer
 
 QUOTE_MAX = 20
@@ -88,7 +89,8 @@ def base_subject(subject: str) -> str:
 
 
 def reply_subject(subject: str) -> str:
-    return f'Re: {base_subject(subject)}'.rstrip()
+    """ PRIO 174: one rule for every reply (bbs.bbs_subject): 'Re: X' -> 'Re^2: X' ... """
+    return _reply_subject(subject)
 
 
 def forward_subject(subject: str) -> str:

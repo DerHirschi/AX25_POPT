@@ -1164,6 +1164,8 @@ _WINDOW = {
         'Вікно converse працює лише на комп\'ютері станції.',
         'La ventana converse solo funciona en el ordenador de la estación.',
     ),
+    'cw_loading': ('Lädt …', 'Loading …', 'Laden …', 'Chargement …', 'Načítá se …', 'Wczytywanie …',
+                   'A carregar …', 'Caricamento …', 'Загрузка …', 'Завантаження …', 'Cargando …'),
     'cw_no_converse': (
         'Converse läuft nicht.',
         'Converse is not running.',
@@ -2516,6 +2518,9 @@ _LIMITS = {
     'cv_lim_default': ('Standard: {}', 'Default: {}', 'Standaard: {}', 'Défaut : {}', 'Výchozí: {}',
                        'Domyślnie: {}', 'Padrão: {}', 'Predefinito: {}', 'По умолч.: {}', 'Типово: {}',
                        'Por defecto: {}'),
+    # GUI-2-101: column head over the built-in values (two columns of limits, every theme at 1280x720)
+    'cv_lim_default_head': ('Standard', 'Default', 'Standaard', 'Défaut', 'Výchozí', 'Domyślnie', 'Padrão',
+                            'Predefinito', 'По умолч.', 'Типово', 'Estándar'),      # ES short: a column head (GUI-2-101)
     'cv_lim_reset': ('Standardwerte', 'Defaults', 'Standaardwaarden', 'Valeurs par défaut', 'Výchozí hodnoty',
                      'Wartości domyślne', 'Valores padrão', 'Valori predefiniti', 'По умолчанию', 'Типові значення',
                      'Valores por defecto'),

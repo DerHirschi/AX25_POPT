@@ -24,7 +24,7 @@ MAIL = {'pop3': {'running': True, 'problem': '', 'bind': '192.0.2.5', 'port': 10
         'smtp': {'running': True, 'problem': '', 'bind': '192.0.2.5', 'port': 10096, 'clients': 1, 'logged_in': 1,
                  'tls': True, 'tls_reason': '', 'on': True, 'allow_plain': False, 'security': True}}
 APRS_SRV = {'running': True, 'problem': '', 'clients': 3, 'exposure': 'public'}   # R63: line in APRS-IS
-THEMES = (('default', 'clam'), ('alt', 'classic'))
+THEMES = (('default', 'clam'), ('alt', 'classic'), ('awdark', 'awlight'))   # part 3: GUI-2-101, needs awthemes
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
@@ -93,6 +93,7 @@ class TestMailBoxFits(unittest.TestCase):
         from cfg.constant import LANG_IND
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         old_theme = style.theme_use()
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         bad = []

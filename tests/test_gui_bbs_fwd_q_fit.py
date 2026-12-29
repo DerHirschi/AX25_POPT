@@ -16,7 +16,7 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 
 SIZES = ((1280, 720), (1536, 810))
-THEMES = ('default', 'clam', 'alt', 'classic')     # built in; awdark/awlight need data/ (not on the test hosts)
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
@@ -59,6 +59,7 @@ class TestFwdQueueFits(unittest.TestCase):
     def misfits(self):
         from gui.gui_classes import guiCL_fit
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         theme0 = style.theme_use()
         rows = []
         try:

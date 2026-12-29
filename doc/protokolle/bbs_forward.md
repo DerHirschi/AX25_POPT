@@ -895,6 +895,12 @@ lines with one parser, `bbs_fnc.r_hops` on `bbs_net_data.parse_r_line`:
   never goes into the user DB;
 - K1: rows of older versions stay as they are (nothing deleted); the lookups compare calls in upper case and read
   a way that is there in lower and upper case as one.
+- route audit B3 (KOORDINATION>BBS-214/215): a row with the own box comes from before R79 and before the BID table
+  (PRIO 58a: a mail whose original was gone came in again). Today impossible, so it is no loop: `bbs_routes`
+  hides it (no B3, no pair state `loop`, no KPI Loops) and counts it per destination in the detail
+  (`ra_d_bbs_own_old`). It is not deleted (the sysop decides on real data). B3 is a foreign box twice in a path
+  seen within `window_days`, one suggestion per destination (the newest path, the count, the boxes), risk low.
+  The table is never pruned (no age limit): open retention question, PRIO 164.
 
 Tests: `tests/test_tw_r_lines_fwd_paths_r79.py` (R1-R9, DEV-Testwache), `tests/test_bbs_rlines_ways_r79.py`.
 
@@ -1256,6 +1262,99 @@ Sketch `DEV-BBS/berichte/SKIZZE_PRIO158_ERREICHBARKEIT.md`, released KOORDINATIO
   `~` outside the call window, blank unknown; 7-bit, <= 79 columns, no address; read only.
 
 Tests: `tests/test_bbs_fwd_reach_p158.py`, `tests/test_bbs_fwd_reach_wiring_p158.py`.
+
+### 3.25 Reply subject counts up: Re: -> Re^2: -> Re^3: (PRIO 174, R79, KOORDINATION>BBS-218)
+
+User wish: answer like other boxes do (seen in received mails, no foreign source read). One pure function
+`bbs/bbs_subject.reply_subject` for every way of answering: the message center (`gui/msgcenter/compose_model`),
+the window 'New mail' (`guiBBS_newMSG`, reply of a mail) and the box CLI (`SR`, `bbs.bbs_fnc.reply_subject` is the
+same function).
+
+- The reply prefixes at the start are counted, any case: `Re:` and `AW:` count 1, `Re^n:`, `Re[n]:` and `Re(n):`
+  count n; stacked ones add up (`AW: Re: X` = 2). The answer has one prefix with the sum + 1: `Re: ` for 1,
+  `Re^n: ` above, always written `Re`. Spaces around the parts are allowed (`RE :`, `Re^ 2:`).
+- Without a prefix: `X` -> `Re: X`; `Re: X` -> `Re^2: X`; `Re^2: X` -> `Re^3: X`; `RE: X` -> `Re^2: X`;
+  `Re[2]: X` -> `Re^3: X`.
+- A leading copy mark `CP <call>: ` stays in front, the count comes after it:
+  `CP MD2ABC: Re: X` -> `CP MD2ABC: Re^2: X`.
+- Other prefixes (`Fwd:`, `WG:`, `[RUBRIC] `) belong to the text and stay; an empty subject gives `Re:`.
+- At most 79 characters (`SUBJECT_MAX`, as `bbs_submit`): the end of the text is cut, never the prefixes. A count
+  over 9999 stays 9999.
+
+| Constant | Value |
+|---|---|
+| `bbs_subject.SUBJECT_MAX` | 79 |
+| `bbs_subject.COUNT_MAX` | 9999 |
+
+Tests: `tests/test_bbs_reply_subject_p174.py`.
+
+### 3.26 PN back route: the partner that delivered a PN from a box (PRIO 154 T2, R79, sketch 3.3, N-154-3)
+
+Status: **built for R79** (`bbs/bbs_back_route.py`, `BBS.note_back_route` / `_back_route_pick`, pass 1b of
+`_pn_lookup`); Security read SECURITY>BBS-103 (free, 2 SOLL and the KANN taken in) (KOORDINATION>BBS-197/199). Sketch
+`DEV-Plan-Protokoll/berichte/SKIZZE_P153_P154_FWD_ROUTING.md` 3.3, decision N-154-3 (user 28.12.).
+
+**Why.** A PN to a box that is no partner and has no rule goes by the H rules, AutoPath or nowhere. The partner
+that brought us PN mail from that box is a good way back: the box reached us over it. AutoPath mode 1 (`fromBBS`
+of the newest learned way) comes close, but only with `pn_auto_path` = 1, only for partners with
+`pn_fwd_auto_path`, after the H rules, and the way table never ages.
+
+**Learning (receive side).** After a PN (type `P`) of a forward session is stored (not on a refused, duplicate,
+held or failed mail, never from the passive forward, a local way, SMTP, NNTP or a guest):
+
+- partner = the call of the **session** (the configured forward partner we are in session with), never a call of
+  the mail: R: lines and From: can be written by anyone before the partner;
+- origin = the base call of the sender's BBS of that mail (From:, as stored); skipped when it is the own box, the
+  partner itself (that is the direct route anyway) or not a valid call;
+- plausibility (SECURITY>BBS-103 F2 and KANN): the BBS of the **lowest** R: line must be the origin and the **top**
+  R: line must be the partner's own stamp; without R: lines or when they differ nothing is learned (the mail is
+  stored as always);
+- learned only when the partner is configured, its `pn_back_route` is on (see below) and the partner is not paused
+  or blocked; a partner removed from the config loses its entries at the next load.
+
+The store keeps per origin up to 3 partners with `last` (UTC epoch of the last such PN) and `n` (count); one
+partner is in at most 1000 origins (SOLL 2: when it is full, its own oldest entry goes, never one of another
+partner). When the winning partner of an origin changes, one INFO line `BBS back route: PN to <origin> now over
+<new> (before <old>)` is logged (SOLL 1, no sysop PN; at most one line a minute per origin, the next one
+with the count left out, SECURITY>BBS-104). One file
+`data/bbs/back_route.json`, 0600, written atomically, at most once a minute and at the stop (SD cards: no write per
+mail), a broken file goes to `.bad` and the store starts empty. At most 2000 origins; when full, the origin with the
+oldest `last` goes. The store is state of this station: never exported, imported, sent or written remotely.
+
+**Decay.** An entry counts for 30 days after its `last`; older entries are dropped at load and before a save.
+Only the back route decays; the way table `fwdPaths` and AutoPath stay as they are (retention: PRIO 164).
+
+**Lookup (send side, order of 3.16 extended).** Global blocks; pass 1 named (direct, call rule, BBS rule) as in
+3.16; **new pass 1b back route**; pass 2 H rules; AutoPath; NO ROUTE.
+
+- Pass 1b looks up the recipient BBS call (`recipient_bbs_call`). Of its partners (not older than 30 days) the one
+  with the newest `last` wins, if it passes the same per-partner checks as pass 1: `pn_fwd` on, not on the mail's
+  path, not skipped, no call / BBS / H block for this mail, `pn_back_route` on, not an `alt_route` partner (as
+  call and BBS rules). Otherwise the next one, else pass 2.
+- An explicit rule of the sysop always wins: pass 1 comes first; a sysop who wants another way sets a BBS rule.
+- route_why (3.8): reason `back_route` with the origin and the age in days (text key `bbs_rw_back_route`); a partner
+  whose H rule matched but lost to the back route gets `h_after_named` as in 3.16.
+- Not silently rerouted: when pass 1b picks X and an earlier partner P had a matching H rule, the note of 3.16
+  ("not silently rerouted", WARNING once per pair, sysop PN, daily cap 5) is given with the kind `back route`.
+- Later (S4/S5, NETX routes): a way a PoPT partner reports for a PoPT box comes before the back route.
+
+**Switch (K1, 3.23).** `pn_back_route` per partner in `fwd_bbs_cfg.<call>`: old `off` (a kept config without the
+key keeps its route choice exactly), factory `on` for new installations and new partners. Settings › Forward ›
+partner: one check box "PN back route" with a tooltip, no new tab, no scroll (fit 1280x720, 11 languages). Over
+the remote GUI like every other partner setting (audit of fwd_bbs_cfg as today).
+
+**Security points.** A partner can name any origin in the mails it delivers and so draw our PNs to that box through
+itself - it could do the same with an H rule claim or AutoPath today, and the sysop chose the partner; the back
+route is after the sysop's call and BBS rules, per partner switchable, decays, and is bounded (3 partners per
+origin, 2000 origins, one write a minute). Nothing of a mail is executed; only calls are stored (no IP, no text).
+
+**Tests (DEV-Testwache, from this text):** learn only from a stored PN of a configured partner in a forward
+session (not BL, refused, duplicate, held, passive, local, SMTP); origin own box / partner itself / invalid
+skipped; the newest partner wins; 30 days: at 29 d used, at 31 d not; pass order: direct, call and BBS rule before
+the back route, back route before the H rule (with the 3.16 note), AutoPath after it; per-partner checks (pn_fwd
+off, on path, blocks, alt_route, switch off); K1: an old config without `pn_back_route` gives the same choices as
+before, a new partner gets `on` written; store bounds (3 per origin, 2000 origins, oldest goes), atomic file,
+`.bad`, at most one write a minute; route_why reason.
 
 ## 4. States
 

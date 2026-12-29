@@ -408,8 +408,15 @@ class TkUiCollector:
         self.notify_waiting = True
 
     def _ev_cfg_changed(self, f: dict):
-        """ S2: the Tk window still reads POPT_CFG directly; the config mirror (DEV-Config) takes this over """
-        return None
+        """ S2: an area of the core's config changed - a remote GUI's mirror reads it again (PRIO 172 S1); locally
+        the mirror sees the new version itself """
+        mirror = getattr(self._gui, 'cfg_mirror', None)
+        if getattr(mirror, 'remote', False) is True and isinstance(f.get('area'), str):
+            try:
+                version = int(f.get('version'))
+            except (TypeError, ValueError):
+                version = None
+            mirror.on_cfg_changed(f['area'], version)
 
     def _ev_qso_new(self, f: dict):
         """ S2 (order 3): the QSO stream of a channel has new entries - the QSO window reads them in its round """

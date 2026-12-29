@@ -314,7 +314,8 @@ class TestSystemWeb(unittest.TestCase):
         self.assertEqual(sys_bridge.CALLS.get(sys_bridge.FORM_COMMAND), 'admin')
         with open(os.path.join(ROOT, 'web', 'sys_bridge.py'), encoding='utf-8') as f:
             src = f.read()
-        self.assertEqual(src.count('FORM_COMMAND, {'), 1)                   # sent at one place ...
+        # sent at one place ... (PRIO 172: the args are built first - they carry the epoch)
+        self.assertEqual(src.count('self._send(req, entry, FORM_COMMAND'), 1)
         save = src[src.index('    def form_save('):src.index('    def step_up(')]
         self.assertLess(save.index("gate.admit(req, 'ui:' + FORM_COMMAND"), save.index('self._send(req, entry, '
                                                                                          'FORM_COMMAND'))

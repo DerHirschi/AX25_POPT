@@ -99,13 +99,16 @@ class WebSettings(SettingsTab):
                 inner.add(accounts, text=f' {self._get("web_grp_accounts")} ')
                 self._build_accounts(accounts)
             self._inner_tabs[area] = inner
-        page.columnconfigure(0, weight=3, uniform='web')
-        page.columnconfigure(1, weight=2, uniform='web')
+        # GUI-2-101: without uniform - 3:2 made the page as wide as 5/2 of the wider limits column (RU classic,
+        # +10 % fonts, vps: 16 px too wide); the spare room still goes 3:2
+        page.columnconfigure(0, weight=3)
+        page.columnconfigure(1, weight=2)
         # GUI-2>WEB-2: in classic/clam/alt the connection column was up to 45 px too high at +10 % fonts -
         # less padding in the frames and the field rows (FIELD_PADY), the state lines closer
-        conn = ttk.LabelFrame(page, text=self._get('web_grp_conn'), padding=(10, 3))
-        conn.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
-        limits = ttk.LabelFrame(page, text=self._get('web_grp_limits'), padding=(10, 3))
+        # GUI-2-101: 4 px at the sides, not 10 (ES clam, PT classic, 10 % wider fonts, vps: 9-10 px too wide)
+        conn = ttk.LabelFrame(page, text=self._get('web_grp_conn'), padding=(4, 3))
+        conn.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
+        limits = ttk.LabelFrame(page, text=self._get('web_grp_limits'), padding=(4, 3))
         limits.grid(row=0, column=1, sticky='nsew')
         rows = {id(conn): 0, id(limits): 0, id(funcs): 0}
         for field in wm.fields(area):

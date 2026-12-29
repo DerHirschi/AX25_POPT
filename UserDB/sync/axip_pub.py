@@ -11,39 +11,17 @@ station itself (opt-in of its sysop) and only in its own record.
 A received A is display only: never passed on (not in offers, not in UDB GET), never used for a connect (AXIP
 stays the partner configuration, bbs_fwdneg.md 2.1). Tk-free, standard library only.
 """
-import ipaddress
-import re
+from fnc import pub_addr
 
 KEY = 'axip_reported'
 ATT = 'AXIP_reported'
-MAX_LEN = 80
-_LABEL = r'(?!-)[A-Za-z0-9-]{1,63}(?<!-)'
-_HOST_RE = re.compile(rf'{_LABEL}(\.{_LABEL})*\.[A-Za-z]{{2,24}}')
+MAX_LEN = pub_addr.MAX_LEN
 
 
 def check(value):
-    """ 'host:port' (host lower case) or None """
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text or len(text) > MAX_LEN or text.count(':') != 1:
-        return None                                     # IPv6 literals have more than one colon: refused in v1
-    host, port = text.rsplit(':', 1)
-    if not port.isdigit() or len(port) > 5 or not 1 <= int(port) <= 65535:
-        return None
-    try:
-        ip = ipaddress.IPv4Address(host)
-    except ValueError:
-        ip = None
-    if ip is not None:
-        if not ip.is_global or ip.is_multicast or ip in ipaddress.IPv4Network('100.64.0.0/10'):
-            return None
-        return f'{ip}:{int(port)}'
-    if host.replace('.', '').isdigit():
-        return None                                     # a broken dotted number is no host name
-    if not _HOST_RE.fullmatch(host) or len(host) > 253:
-        return None
-    return f'{host.lower()}:{int(port)}'
+    """ 'host:port' (host lower case) or None - the shared positive list fnc/pub_addr (SECURITY>KOORDINATION-716
+    MUSS 1: one rule with the public addresses of the station map MAP, P159); here port required, no IPv6 (v1) """
+    return pub_addr.check(value, need_port=True, ipv6=False, max_len=MAX_LEN)
 
 
 def takes(record_call: str, sender: str, origin: str, hops: int) -> bool:

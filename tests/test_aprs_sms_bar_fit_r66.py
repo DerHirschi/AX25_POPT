@@ -12,8 +12,10 @@ from unittest import mock
 from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 from cfg.popt_config import POPT_CFG
 from test_aprs_mon_window import _AIS, _Map
+from fit_themes import each_theme  # noqa: E402
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class SmsBarFitTest(unittest.TestCase):
     def setUp(self):
         try:

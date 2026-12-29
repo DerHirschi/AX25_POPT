@@ -330,9 +330,20 @@ class TestWays(Base):
         self.assertEqual(self.ran, [3])
 
     def test_unknown_names_refused_without_a_round_trip(self):
+        """ a command outside the list: 0, never sent. A query outside the list (P176, KOORDINATION>WEB-66): the
+        core is asked once per login and its reason kept - the second ask is answered here, not sent """
         c, _, _ = self.logged_in()
-        self.assertEqual(c.query_async('zz_no_such_query', {}, lambda *a: None), 0)
         self.assertEqual(c.call_async('zz.no_such_command', {}, lambda *a: None), 0)
+        sent = []
+        real = c._ctl_request
+        c._ctl_request = lambda gen, way, body, **kw: sent.append(body.get('name')) or real(gen, way, body, **kw)
+        for _ in range(2):
+            got = []
+            self.assertGreater(c.query_async('zz_no_such_query', {}, lambda *a: got.append(a)), 0)
+            wait_for(self, c, lambda: got)
+            self.assertFalse(got[0][0])
+            self.assertIn('unknown query', got[0][1])
+        self.assertEqual(sent, ['zz_no_such_query'])
 
     def test_step_up_refused_below_admin(self):
         c, _, _ = self.logged_in()

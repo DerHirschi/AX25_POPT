@@ -17,12 +17,14 @@ from tkinter import ttk
 from unittest.mock import MagicMock, patch
 
 from cfg.constant import LANG_IND
+from fit_themes import each_theme  # noqa: E402
 
 SIZES = ((1280, 720), (1536, 810))
 LANG = 'gui.routing.tab_network.POPT_CFG.get_guiCFG_language'
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestRoutingFits(unittest.TestCase):
 
     @classmethod

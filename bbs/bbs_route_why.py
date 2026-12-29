@@ -33,12 +33,13 @@ TOPIC_BLOCK, DIST_BLOCK, GLOBAL_BLOCK = 'topic_block', 'dist_block', 'global_blo
 NO_RULE, NO_AUTO_PATH, AUTO_OFF = 'no_rule', 'no_auto_path', 'auto_off'
 AFTER_PICK, NOT_BALANCED, BL_GROUP = 'after_pick', 'not_balanced', 'bl_group'
 H_AFTER_NAMED = 'h_after_named'      # spec 3.16: its H rule matched, but a named partner (pass 1) won
+BACK_ROUTE = 'back_route'            # spec 3.26 (PRIO 154 T2): the partner that delivered PN from this box
 
 RULE_REASONS = (RULE_CALL, RULE_BBS, RULE_H, RULE_DIST, RULE_TOPIC, RULE_ALL)
 TRACE_REASONS = (DIRECT,) + RULE_REASONS + (AUTO_PATH, BALANCE, MANUAL, SKIPPED, PN_OFF, BL_OFF, ON_PATH, CALL_BLOCK,
                                             BBS_BLOCK, H_BLOCK, TOPIC_BLOCK, DIST_BLOCK, GLOBAL_BLOCK, NO_RULE,
                                             NO_AUTO_PATH, AUTO_OFF, AFTER_PICK, NOT_BALANCED, BL_GROUP,
-                                            H_AFTER_NAMED)
+                                            H_AFTER_NAMED, BACK_ROUTE)
 
 # ---- reroute answers (string keys, as FWD_START_*)
 REROUTE_TAKES = 'reroute'             # route_why_box (R71): this partner would take the PN on a reroute
@@ -146,7 +147,7 @@ def why_of(entry: dict) -> str:
         return WHY_DIRECT
     if reason in RULE_REASONS:
         return WHY_RULE
-    if reason == AUTO_PATH:
+    if reason in (AUTO_PATH, BACK_ROUTE):         # both learned from received mail
         return WHY_AUTO
     if reason == BALANCE:
         return WHY_BALANCE

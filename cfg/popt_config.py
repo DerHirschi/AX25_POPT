@@ -38,6 +38,7 @@ from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
+from cfg.station_info_cfg import getNew_station_info_cfg, normalize_station_info_cfg
 from cfg.mail_srv_cfg import getNew_mail_srv_cfg, normalize_mail_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg, refused_adevice
@@ -166,6 +167,22 @@ def _key_list(cfg: dict) -> str:
     return f": {', '.join(str(k) for k in cfg)}" if cfg else ''
 
 
+def _audit_station_info(old: dict, new: dict):
+    """ P159 (SECURITY>KOORDINATION-716 MUSS 2): each change of public or addr of the station map into the security
+    audit - the access key and 'public on/off' or 'addr set/cleared', never the address. Never raises. """
+    try:
+        from cfg.station_info_cfg import audit_lines
+        lines = audit_lines(old, new)
+        if not lines:
+            return
+        from core.security import get_security
+        sec = get_security()
+        for key, what in lines:
+            sec.audit('cfg', 'station_info', access=key, change=what)
+    except Exception as ex:     # noqa: BLE001 - the setting is stored; a missing audit line is logged
+        logger.warning(f"Main CFG: station_info audit: {type(ex).__name__}")
+
+
 def _normalize_alias_cfg(raw) -> dict:
     """ cli/cli_alias.normalize_alias_cfg (DEV-CLI); without it a deep copy of a dict of dicts,
     so stored aliases are kept until the CLI part is there. """
@@ -252,6 +269,9 @@ class Main_CFG:
             'aprs_igate': getNew_APRS_IGate_cfg,
             'aprs_digi':  getNew_APRS_DIGI_cfg,
             'aprs_srv':   getNew_APRS_srv_cfg,      # built-in APRS server (PRIO 74, local only)
+            ##########################
+            # -- station map MAP (P159): which access the CLI shows to other users; none by default
+            'station_info': getNew_station_info_cfg,
             ##########################
             # -- GUI
             # GUI Main
@@ -730,6 +750,8 @@ class Main_CFG:
                 # the expected first start (LOGS>CONFIG-11)
                 logger.info('Main CFG: no main config yet, defaults created (first start)')
             self._set_all_default_CFGs()
+            if not os.path.exists(CFG_data_path + CFG_MAIN_data_file):
+                self._factory_new_install()
         """
         logger.debug('-----------------------------')
         for cfg_name, cfg in self._config.get('bbs_main', {}).items():
@@ -737,6 +759,17 @@ class Main_CFG:
         # self._config.read(self._config_filename)
         logger.debug('-----------------------------')
         """
+
+    def _factory_new_install(self):
+        """ K1 (bbs_forward.md 3.23): only a new installation gets the factory value of the new BBS keys written
+            (PRIO 163: the bulletin themes); a kept or unreadable config keeps their old value """
+        try:
+            from bbs.bbs_cfg_compat import factory_new_install
+            bbs_cfg = self._config.get('bbs_main')
+            if isinstance(bbs_cfg, dict):
+                factory_new_install(bbs_cfg)
+        except Exception as ex:     # a new install starts without them then (as a kept box): never stop the start
+            logger.error(f'Main CFG: factory BBS keys not written: {ex!r}')
 
     def _copy_on_version_change(self):
         """ Another PoPT version wrote the main config (VERSION_KEY; missing = before R43, or an older PoPT that
@@ -1161,6 +1194,20 @@ class Main_CFG:
     @_locked
     def set_CFG_aprs_srv(self, data: dict):
         self._config['aprs_srv'] = normalize_aprs_srv_cfg(data)
+
+    ####################
+    # station map MAP (P159, cfg/station_info_cfg.py)
+    def get_station_info_cfg(self):
+        """ normalized copy: {'access': {key: {'public', 'addr'}}}; old configs: no entry, nothing public """
+        return normalize_station_info_cfg(self._config.get('station_info', {}))
+
+    @_locked
+    def set_station_info_cfg(self, data: dict):
+        """ normalized; every change of public/addr into the security audit, never the address (SECURITY-716) """
+        old = normalize_station_info_cfg(self._config.get('station_info', {}))
+        new = normalize_station_info_cfg(data)
+        self._config['station_info'] = new
+        _audit_station_info(old, new)
 
     def get_APRS_beacon_cfg(self):
         return copy.deepcopy(self._config.get('aprs_ais', getNew_APRS_ais_cfg()).get('aprs_beacons', {}))

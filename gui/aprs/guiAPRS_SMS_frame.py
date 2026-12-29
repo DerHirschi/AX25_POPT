@@ -211,7 +211,8 @@ class APRSChatFrame(ttk.Frame):
         self.entry.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(2, 0))
         self.entry.bind("<Return>", self._send)
 
-        ttk.Button(bottom, text="Send", command=self._send).grid(row=1, column=4, sticky="e", padx=(3, 0),
+        # GUI-2-101: width 6, not the theme's button minimum (about 11 characters in clam/alt): 15 px cut (vps)
+        ttk.Button(bottom, text="Send", width=6, command=self._send).grid(row=1, column=4, sticky="e", padx=(3, 0),
                                                                   pady=(2, 0))
 
     # =====================================================

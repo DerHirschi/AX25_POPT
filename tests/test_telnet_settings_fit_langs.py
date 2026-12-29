@@ -13,7 +13,7 @@ from cfg.popt_config import POPT_CFG
 from tests.test_direwolf_port_settings import port_cfg
 from tests.test_gui_port_settings_scroll import ROOMS, _Tk
 
-THEMES = ('default', 'clam', 'alt', 'classic')
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 OTHER = {pid: port_cfg(pid, 'AXIP', ('', 10093 + pid)) for pid in (0, 2, 3, 4, 5, 6, 7, 8, 9)}
 
 
@@ -28,6 +28,7 @@ class TestTelnetTabFitsEveryLanguage(_Tk):
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         rows = []
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)

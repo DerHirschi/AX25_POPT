@@ -9,7 +9,6 @@ from unittest import mock
 import cli  # noqa: F401  import order of PoPT
 from core.ui_port.client import LocalClient, NetSession
 from core.ui_port.commands import COMMANDS, command
-from core.ui_port.commands import NET_ERROR
 from test_ui_port_s2_facade import Rec, fake_core, tasker_round
 
 NAME = 'test_k1.result'
@@ -54,11 +53,10 @@ class TestNetCommandResult(unittest.TestCase):
         self.assertEqual((net['ok'], net['result']), (loc['ok'], loc['result']))
 
     def test_net_error_text_unchanged(self):
-        """ S1 stays: a network client learns that it failed, not why """
+        """ S1 off (user decision 29.12., KOORDINATION>CORE-205): a network client learns why, as locally """
         done = self.done_of(NetSession(self.core, 'operator'), FAIL)
         self.assertFalse(done['ok'])
-        self.assertEqual(done['error'], NET_ERROR)
-        self.assertNotIn('secret', str(done))
+        self.assertEqual(done['error'], "KeyError: '/secret/path'")
 
 
 if __name__ == '__main__':

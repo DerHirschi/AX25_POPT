@@ -382,7 +382,14 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
                       f"GUI: query {name!r} not sent, no connection to the core (UiClient)")
         return 0, 'no connection to the core'
     from core.ui_port.queries import QUERIES
-    slow = bool(getattr(QUERIES.get(name), 'slow', False))
+    if QUERIES.get(name) is None and can_query_async(owner):
+        # GUI-2-118 (user, remote GUI): the remote GUI does not load the area modules (S2) - a slow query of an
+        # area (converse.win_state) was asked the plain way, the core answered with its job id and done got that
+        # number as the result (converse window empty). A query this process does not know goes over query_async:
+        # its answer comes as value or after the job, done gets the value in both cases
+        job = core_query_async(owner, name, done, **args)
+        return (job, '') if job else (0, f'{name}: not sent ({NO_CONNECTION} or too many open queries)')
+    slow = query_slow(client, name)
     if slow and not col.results_of(client):
         return 0, 'no result subscription'
     takt = getattr(col, 'slow_takt', None) if slow else None
@@ -417,6 +424,12 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
 def owner_key(owner) -> str:
     """ the key of an owner for query_async (S3.4c: a str or int, never the window itself) """
     return f'{type(owner).__name__}:{id(owner)}'
+
+
+def can_query_async(owner) -> bool:
+    """ the main window's client can query_async (the remote GUI and the local one) - a window choosing its way
+    asks here, never the client itself (test_ui_async_no_sync_fallback) """
+    return callable(getattr(client_of(owner), 'query_async', None))
 
 
 def core_query_async(owner, name: str, done, /, **args) -> int:
@@ -697,6 +710,18 @@ def _query_keep(owner, client, name: str, args: dict, value):
             kept.pop(next(iter(kept)))
 
 
+def query_slow(client, name: str) -> bool:
+    """ KOORDINATION>GUI-2-124: name is a slow query (its plain answer would be the job id) - by the table of this
+    process, and for a name it does not know (the remote GUI loads no area module) by the login's list of the slow
+    ones (NetClient.slow_names) """
+    from core.ui_port.queries import QUERIES
+    q = QUERIES.get(name)
+    if q is not None:
+        return bool(getattr(q, 'slow', False))
+    names = getattr(client, 'slow_names', None)
+    return isinstance(names, frozenset) and name in names
+
+
 def core_query_why(owner, name: str, /, **args) -> tuple:
     """ core_query and why there is no answer: (value, '') or (None, reason) - NO_CONNECTION without a client,
     else the core's text (PRIO 108: a refused channel 'channel not readable' is not asked again each round) """
@@ -705,8 +730,10 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
         return None, NO_CONNECTION
     if name in local_only_refused(client):
         return None, LOCAL_ONLY         # S3.4b: refused as local only before - not asked again in this session
-    from core.ui_port.queries import QUERIES
-    if getattr(QUERIES.get(name), 'slow', False):
+    why = refused_before(client, name)
+    if why:
+        return None, why                # Audit 122 D: refused for the role / step-up before - not asked again
+    if query_slow(client, name):
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
                       f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
         return None, 'slow query'
@@ -718,16 +745,82 @@ def core_query_why(owner, name: str, /, **args) -> tuple:
     from core.ui_port.queries import QueryTimeout
     try:
         if not _keeps(owner, client):
-            return transport(client.query, name, name, **args), ''
+            value = transport(client.query, name, name, **args)
+            return (None, 'slow query') if query_slow(client, name) else (value, '')
         value, plain = _plain(transport(client.query_marked, name, name, **args))
+        if query_slow(client, name):
+            return None, 'slow query'       # GUI-2-124: an older core answered with a job - learned, never the value
         if plain:               # SECURITY>GUI-2-23: a secret (or unmarked) answer is never kept
             _query_keep(owner, client, name, args, value)
         return value, ''
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
-        if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
-            local_only_refused(client).add(name)
+        if isinstance(ex, CommandRefused):
+            remember_refusal(client, name, ex)
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
         return None, str(ex) or type(ex).__name__
+
+
+def client_query_why(client, name: str, /, **args) -> tuple:
+    """ Audit 122 B3/B4: a query over a window's own client (get_ui_client: portgroup.state, station.snapshot in a
+    tick): (value, '') or (None, why). A refusal as local only, for the role or for step-up is kept per login as with
+    core_query_why - a remote GUI asks such a name once, not in every tick (each a round trip and an audit line) """
+    if client is None:
+        return None, NO_CONNECTION
+    if name in local_only_refused(client):
+        return None, LOCAL_ONLY
+    why = refused_before(client, name)
+    if why:
+        return None, why
+    if query_slow(client, name):        # GUI-2-124: never the job id as the value
+        log_throttled(logger, logging.ERROR, ('ui_access_slow_client', name),
+                      f"GUI: query {name!r} is slow - asked with client_query_why, not sent (core_query_then)")
+        return None, 'slow query'
+    from core.ui_port.commands import CommandRefused
+    try:
+        value = client.query(name, **args)
+        return (None, 'slow query') if query_slow(client, name) else (value, '')     # GUI-2-124: older core
+    except CommandRefused as ex:
+        remember_refusal(client, name, ex)
+        return None, str(ex) or type(ex).__name__
+
+
+class KeptRefusals:
+    """ a window's own client with the kept refusals of client_query_why: query_why(name, **args) """
+
+    def __init__(self, client):
+        self.client = client
+
+    def query_why(self, name: str, /, **args) -> tuple:
+        return client_query_why(self.client, name, **args)
+
+
+ROLE_REFUSED = 'needs role'     # QueryRefused / CommandRefused of the core: '<name>: needs role ...'
+
+
+def remember_refusal(client, name: str, ex) -> None:
+    """ Audit 122 D: keep a refusal that stays until the login changes (local only, the role) or a step-up is
+    accepted (StepUpRequired) - per client and login (PER_LOGIN); a limit, a timeout or another error is not kept """
+    text = str(ex or '')
+    if LOCAL_ONLY in text:
+        local_only_refused(client).add(name)
+    elif ROLE_REFUSED in text or needs_step_up(text) or needs_step_up(f'{type(ex).__name__}: {text}'):
+        try:
+            client.__dict__.setdefault('_gui_refused', {})[name] = text or type(ex).__name__
+        except AttributeError:
+            pass                        # a client without __dict__ keeps nothing
+
+
+def refused_before(client, name: str) -> str:
+    """ the kept refusal of name for the role or for step-up in this login, '' if none """
+    return str(getattr(client, '__dict__', {}).get('_gui_refused', {}).get(name, ''))
+
+
+def forget_step_up_refusals(client) -> None:
+    """ a step-up was accepted: the names refused for it may be asked again (the role ones stay until the login) """
+    kept = getattr(client, '__dict__', {}).get('_gui_refused')
+    if kept:
+        for name in [n for n, text in kept.items() if ROLE_REFUSED not in text]:
+            del kept[name]
 
 
 def cfg_area_version(owner, area: str) -> int:
@@ -746,7 +839,9 @@ def cfg_areas_set(owner, values: dict, done, bases: dict = None) -> int:
     bases = dict(bases or {})
     items = [{'area': area, 'value': value, 'base_version': int(bases.get(area, cfg_area_version(owner, area)))}
              for area, value in values.items()]
-    job = core_call_then(owner, 'cfg.set_many', done, items=items)
+    epoch = getattr(mirror_of(owner), 'epoch', None)    # PRIO 172: a remote GUI's copy is of this core run
+    extra = {'epoch': epoch} if isinstance(epoch, str) else {}
+    job = core_call_then(owner, 'cfg.set_many', done, items=items, **extra)
     if not job:
         done(False, '')
     return job
@@ -841,8 +936,8 @@ def note_command_refused(client, name: str, why) -> None:
         client.__dict__.setdefault('_gui_cmd_refused', set()).add(name)
 
 
-PER_LOGIN = ('_gui_local_only', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending', '_gui_queries',
-             '_gui_queries_gen', '_gui_refreshing')
+PER_LOGIN = ('_gui_local_only', '_gui_refused', '_gui_snapshots', '_gui_cmd_refused', '_gui_snap_pending',
+             '_gui_queries', '_gui_queries_gen', '_gui_refreshing')
 
 
 def forget_login(client):

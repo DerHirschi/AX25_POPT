@@ -8,7 +8,7 @@
 """
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 
 from cfg.constant import SQL_TIME_FORMAT
 from cfg.popt_config import POPT_CFG
@@ -33,6 +33,41 @@ COL.update({f'n_{ft}': 15 + i for i, ft in
 
 # rolled-up levels (DEV-DB stat_rows) read per resolution; minutes always come from PortStatistic
 _LEVELS_FOR = {'hour': ('hour',), 'day': ('hour', 'day')}
+
+# PRIO 162 S4 (sketch DEV-Direwolf/planung/SKIZZE_P162_GUETE_MH_STATISTIK.md 3.2): the receive quality of a Dire
+# Wolf port per day, from the day values the MH keeps per station (MyHeard.rxq days: [date ordinal, med, min, max,
+# frames, fx25, il2p]) - no table of its own. Days only: at hour / minute the series are empty (the panel says so)
+RXQ_METRICS = ('rx_level_med', 'fx_share')
+RXQ_RESOLUTIONS = ['day']
+
+
+def rxq_port_days(rxqs) -> dict:
+    """ {date ordinal: (level median, lowest, highest, fx share %)} of a port from the rxq of its stations: the
+        median of the station medians weighted by their frames, the band of the station minima / maxima, the FX.25
+        share from the counters. A day without frames is left out; damaged values are skipped """
+    per = {}
+    for rxq in rxqs:
+        days = rxq.get('days') if isinstance(rxq, dict) else None
+        for day in days or ():
+            if not isinstance(day, (list, tuple)) or len(day) < 6 or \
+                    not all(type(v) is int for v in day[:6]) or day[4] <= 0:
+                continue
+            per.setdefault(day[0], []).append(day)
+    out = {}
+    for ordinal, rows in per.items():
+        weighted = sorted((d[1], d[4]) for d in rows)
+        total = sum(n for _m, n in weighted)
+        half, run, med = total / 2.0, 0, weighted[-1][0]
+        for value, n in weighted:
+            run += n
+            if run >= half:
+                med = value
+                break
+        fx = sum(d[5] for d in rows)
+        out[ordinal] = (float(med), float(min(d[2] for d in rows)), float(max(d[3] for d in rows)),
+                        round(100.0 * fx / total, 1))
+    return out
+
 
 # metric id -> row column (counters)
 _COUNTERS = {'frames': 'N_pack', 'bytes': 'DATA_W_HEADER', 'payload': 'DATA'}
@@ -104,6 +139,11 @@ class PortStatProvider(StatProvider):
             MetricDef('busy_pct', 'stat_m_busy', 'percent', 'gauge', 'port', cli_label='Load%'),
             MetricDef('rej_ratio', 'stat_m_rej_ratio', 'percent', 'ratio', 'port',
                       ratio_of=['n_REJ', 'n_I'], cli_label='REJ/I%'),
+            # PRIO 162 S4: Dire Wolf receive quality, days only (rxq_port_days)
+            MetricDef('rx_level_med', 'stat_m_rx_level_med', 'count', 'gauge', 'port',
+                      resolutions=list(RXQ_RESOLUTIONS), cli_label='RX level'),
+            MetricDef('fx_share', 'stat_m_fx_share', 'percent', 'gauge', 'port',
+                      resolutions=list(RXQ_RESOLUTIONS), cli_label='FX.25%'),
         ]
         for ft in FRAME_TYPES:
             out.append(MetricDef(f'n_{ft}', f'stat_m_n_{ft}', 'count', 'counter', 'port', cli_label=ft))
@@ -171,6 +211,9 @@ class PortStatProvider(StatProvider):
             ViewDef('quality', 'stat_v_port_quality', [
                 PanelDef('timeseries', ['rej_ratio'], {'by_entity': True}),
                 PanelDef('bar', ['n_REJ', 'n_SREJ', 'n_RNR', 'n_FRMR']),
+                # PRIO 162 S4: only Dire Wolf ports with day values have a line (no empty entries)
+                PanelDef('timeseries', ['rx_level_med'], {'by_entity': True}),
+                PanelDef('timeseries', ['fx_share'], {'by_entity': True}),
             ]),
             ViewDef('profile', 'stat_v_port_profile', [
                 PanelDef('heatmap', ['frames'], {'x': 'hour', 'y': 'weekday'}),
@@ -291,11 +334,17 @@ class PortStatProvider(StatProvider):
         minutes_in = [bucket_seconds(bucket, res) / 60.0 for bucket in buckets]
         port_ids = self._port_ids(query.entity_ids)
         ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
+        rxq_ids = [m for m in query.metric_ids if m in RXQ_METRICS]
+        metric_ids = [m for m in query.metric_ids if m not in RXQ_METRICS]
+        if rxq_ids:
+            self._rxq_series(result, port_ids, rxq_ids, buckets, res)
+            if not metric_ids:
+                return result           # no PortStatistic rows needed (and no coverage of them)
         for port_id in port_ids:
             agg = self._agg(port_id, query.start, query.end, res)
             baud = self._baud(port_id)
             accs = [agg.get(bucket) for bucket in buckets]
-            for metric_id in query.metric_ids:
+            for metric_id in metric_ids:
                 col = _COUNTERS.get(metric_id)
                 if col is not None:
                     # counters (most metrics, e.g. 11 frame types x 60 ports x 1440 minutes): one pass without
@@ -320,6 +369,35 @@ class PortStatProvider(StatProvider):
         if port_ids:
             result.coverage = [round(c / len(port_ids), 4) for c in cover_sum]
         return result
+
+    def _rxq_series(self, result, port_ids, metric_ids, buckets, res):
+        """ PRIO 162 S4: rx_level_med (with the band of the station minima / maxima) and fx_share of the ports with
+            day values; nothing at hour / minute and for ports without values (not a Dire Wolf port) """
+        if res != 'day':
+            return
+        mh = self._get_mh()
+        by_port = getattr(mh, 'get_mh_db_by_port', None)
+        if not callable(by_port):
+            return
+        days = [date.fromtimestamp(b).toordinal() for b in buckets]
+        for port_id in port_ids:
+            try:
+                rxqs = [getattr(ent, 'rxq', None) for ent in list((by_port(int(port_id)) or {}).values())]
+                per = rxq_port_days(r for r in rxqs if isinstance(r, dict))
+            except Exception:
+                log_source_error(self.id, 'MH receive quality')
+                continue
+            if not any(d in per for d in days):
+                continue
+            rows = [per.get(d) for d in days]
+            for metric_id in metric_ids:
+                if metric_id == 'rx_level_med':
+                    result.series.append(Series(metric_id, [r[0] if r else None for r in rows],
+                                                entity_id=str(port_id), vmin=[r[1] if r else None for r in rows],
+                                                vmax=[r[2] if r else None for r in rows]))
+                else:
+                    result.series.append(Series(metric_id, [r[3] if r else None for r in rows],
+                                                entity_id=str(port_id)))
 
     def _ran_check(self, start, end):
         """ fnc(bucket start, bucket end) -> True (PoPT ran in it), False (it was off), None (unknown: before the

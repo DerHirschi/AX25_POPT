@@ -64,6 +64,8 @@
   "LOC",
   "LOCATOR",
   "LOGOUT",
+  "LT",
+  "MAP",
   "MH",
   "MONITOR",
   "MR",
@@ -129,6 +131,7 @@
   "WX",
   "BELL",
   "FWDINFO",
+  "LT",
   "ALTER",
   "WEBCODE",
   "INFO",
@@ -318,7 +321,8 @@
   "STAT",
   "CQ",
   "BEACON",
-  "PARAMETER"
+  "PARAMETER",
+  "MAP"
  ],
  "ROUTING": [
   "NODES",
@@ -390,6 +394,7 @@
   "BIRTHDAY",
   "GEB",
   "COMP",
-  "BEACON"
+  "BEACON",
+  "MAP"
  ]
 }

@@ -10,6 +10,7 @@ worker published them (at most 1 s, like the local GUI).
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query, snapshot
@@ -46,8 +47,29 @@ def _routing_status(core):
     engine.want_snapshot(*PARTS)
     snap = engine.latest_snapshot()
     if not snap or not {'status', 'peers'} <= set(snap.get('parts', ())):
+        snap = _status_now(engine)          # P176: the first ask answers too (before, None until the worker's round)
+    if not snap:
         return None
     return _operator_view(_plain({key: snap[key] for key in PARTS + ('parts',) if key in snap}))
+
+
+STATUS_LOCK_WAIT_S = 0.2    # P176: the first routing.status builds its small parts itself, waiting this long at most
+
+
+def _status_now(engine):
+    """ PARTS built now when the worker did not publish them yet (P176 comparison: locally the first then/async
+    ask was None, over the net - a round later - the dict). Only if db.lock is free within STATUS_LOCK_WAIT_S
+    (any thread may ask: never wait a worker round); else None as before """
+    build, lock = getattr(engine, 'build_snapshot', None), getattr(getattr(engine, 'db', None), 'lock', None)
+    if not callable(build) or lock is None or not lock.acquire(timeout=STATUS_LOCK_WAIT_S):
+        return None
+    try:
+        return build(PARTS)         # db.lock is an RLock: build_snapshot takes it again inside
+    except Exception as ex:         # noqa: BLE001 - a broken copy: no status this time, as without the parts
+        logger.warning(f'Routing: status built for the first ask failed: {ex!r}')
+        return None
+    finally:
+        lock.release()
 
 
 # ---- addresses stay below admin (SECURITY>KOORDINATION-269 M1) ------------------------------------------------
@@ -386,10 +408,24 @@ def _routing_ports(core):
 
 @query('routing.stations', role='operator', local_only=True)
 def _routing_stations(core):
-    """ calls of the own PoPT stations (choice of the own call of an L4 connect); [] without a routing engine """
+    """ the own calls an L4 connect may start from (PRIO 165: stations, port calls, node and BBS sysop call;
+    the same list routing.l4_connect checks); [] without a routing engine """
+    return list(_l4_calls(core)['calls'])
+
+
+@query('routing.l4_calls', role='operator', local_only=True)
+def _routing_l4_calls(core):
+    """ PRIO 165: {'calls': [...], 'node': node call, 'sysop': BBS sysop call} - the choice of the own call of an
+    L4 connect and which of them are the node and the sysop call (the menu's default) """
+    return _l4_calls(core)
+
+
+def _l4_calls(core) -> dict:
     engine = core.get_routing_engine()
     admin = getattr(engine, 'admin', None) if engine is not None else None
-    return list(admin.station_calls()) if admin is not None else []
+    if admin is None:
+        return {'calls': [], 'node': '', 'sysop': ''}
+    return admin.l4_own_calls()
 
 
 # ---- simple actions (the routing worker does them in its next round) -----------------------------------------
@@ -465,8 +501,8 @@ def _l4_connect(core, client, own_call, dest):
     from core.ui_port.conn_port import _client_role
     engine = _engine(core)
     own = str(own_call or '').strip().upper()
-    if own not in {str(c).upper() for c in engine.admin.station_calls()}:
-        raise ValueError('own_call: not a station of this PoPT')
+    if own not in set(engine.admin.l4_own_calls()['calls']):        # PRIO 165: fail-closed, same list as the menu
+        raise ValueError('own_call: not an own call of this PoPT')
     dest = str(dest or '').strip().upper()
     if not dest or len(dest) > 9 or not dest.replace('-', '').isalnum() or not dest.isascii():
         raise ValueError('dest: node call or alias')

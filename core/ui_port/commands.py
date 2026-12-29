@@ -68,7 +68,7 @@ NET_MAX_ITEMS = 1000
 NET_MAX_DEPTH = 8
 NET_MAX_BYTES = 65536
 
-NET_ERROR = 'the command failed (details in the log of the station)'
+NET_ERROR = 'the command failed (details in the log of the station)'   # S1, off since 29.12. (error_text)
 
 
 class CommandRefused(ValueError):
@@ -490,8 +490,10 @@ class _Unknown:
         self.id = client
 
 
-def _net_guard(name, fnc):
-    """ S1: a network client learns that it failed, not why (paths, reprs, values stay in the local log) """
+def _net_guard(name, fnc, plain: bool = False):
+    """ a network client learns why it failed, as the local user interface: 'Type: text' with secret values
+    '***' (leaks.error_text). S1 (only 'failed') is off by the user's decision 29.12. (KOORDINATION>CORE-205/206):
+    the remote admin manages the whole station; transport security is the user's (TLS, VPN, SSH tunnel) """
     def run():
         try:
             return fnc()        # a command with a result (command(result=True)) needs it (K1: was dropped)
@@ -500,7 +502,8 @@ def _net_guard(name, fnc):
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('ui_net_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
-            raise JobFailed(NET_ERROR) from None
+            from core.ui_port.queries import _err_addresses_plain
+            raise JobFailed(leaks.error_text(ex, plain=plain or _err_addresses_plain())) from None
     return run
 
 
@@ -604,7 +607,9 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
             _audit_net(rec.id, role, name, None, refused=refused, rec=rec)
             raise CommandRefused(f'{name}: {refused}')
         _audit_net(rec.id, role, name, args, rec=rec)
-        fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args))
+        # addresses in the error text: plain with a gate (standing or a granted reveal) or with the switch
+        # gui.error_addresses_plain on (default; KOORDINATION>CORE-216, the user corrects SECURITY>CORE-162)
+        fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args), plain=gate is not None)
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
     fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit

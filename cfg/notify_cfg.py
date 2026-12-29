@@ -52,6 +52,9 @@ CATEGORIES = {
     # R72 PRIO 110 (DEV-FileTransfer): a user with the right pacsat_tx put a file into the PACSAT broadcast (FS
     # PACSAT); on by default: it goes on the air without a check before
     'pacsat_user': True,
+    # PRIO 163 (DEV-BBS, KOORDINATION>BBS-212): a bulletin rubric no theme takes (once per rubric); on by default:
+    # the sysop is to give it a theme
+    'bbs_theme':  True,
 }
 
 WINDOW_RANGE = (5, 3600)

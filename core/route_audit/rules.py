@@ -28,8 +28,8 @@
                   partner that is still configured                                               risk low
       B2  bbs     the newest path to a destination is costly: more than b2_max_hops hops, or >= b2_gain hops more
                   than a path over another configured partner                                     risk medium
-      B3  bbs     a loop: a call twice in a path, or the own call in it (hint only: fault here or at the
-                  partner, acts on the whole network like N4/N5)                                  risk high
+      B3  bbs     a loop: a foreign call twice in a path seen within window_days, one per destination (hint
+                  only; paths with the own box are hidden, BBS-215)                                risk low
       B4  bbs     a partner forwards badly: errors for b4_err_h hours, or the last session failed and is
                   older than b4_err_h, or < b4_bad_pct % ok at >= b4_min_tries of the last sessions (since the
                   start of the BBS)                                                              risk medium
@@ -499,20 +499,29 @@ def rule_b2(data, now, cfg):
 
 
 def rule_b3(data, now, cfg):
+    """ KOORDINATION>BBS-214/215: a foreign box twice in a path seen within window_days, one suggestion per
+        destination (the newest path as example, the count of paths). Paths with the own box never (bbs_routes
+        hides them: learned before R79, today impossible - the BID table refuses a mail we had). Risk low: our
+        forward is fine, the foreign box took the mail twice (a new BID or no BID check there). """
     br, res = _bbs_res(data, now, cfg)
     if res is None:
         return []
-    out = []
+    c = settings(cfg)
+    groups = {}
     for p in res['paths']:
-        if not (p['loop'] or br.is_loop(p['path'], res['own'])):
-            continue
-        pid = br.path_id(p['path'])
-        own = bool(res['own'] and res['own'] in p['path']) or (p['loop'] and not br.is_loop(p['path']))
+        if br.recent_loop(p, now, c):
+            groups.setdefault(p['dest'], []).append(p)
+    out = []
+    for dest in sorted(groups):
+        items = sorted(groups[dest], key=lambda p: (-(p['seen'] or 0), br.path_id(p['path'])))
+        newest, n = items[0], len(items)
+        boxes = sorted({call for p in items for call in br.twice(p['path'])})
+        params = {'dest': dest, 'path': br.flow_text(newest['path']), 'box': ', '.join(boxes), 'n': n}
         out.append(Suggestion(
-            id=f'B3|bbs|{pid}', kind='bbs', rule='B3', title_key='ra_s_b3', params={'dest': p['dest']},
-            reason_key='ra_s_b3_reason_own' if own else 'ra_s_b3_reason',
-            reason_params={'dest': p['dest'], 'path': br.flow_text(p['path'])}, benefit_key='ra_s_b3_benefit',
-            risk='high', target=('route_audit', p['dest']), basis=('B3', pid), since=p['seen']))
+            id=f'B3|bbs|{dest}', kind='bbs', rule='B3', title_key='ra_s_b3', params={'dest': dest},
+            reason_key='ra_s_b3_reason' if n == 1 else 'ra_s_b3_reason_n', reason_params=params,
+            benefit_key='ra_s_b3_benefit', risk='low', target=('route_audit', dest),
+            basis=('B3', dest) + tuple(boxes), since=min(p['seen'] for p in items)))
     return out
 
 

@@ -145,8 +145,8 @@ DIRECT_CALLS = {
     'gui/automation/guiDxMode.py': 4, 'gui/dama/window.py': 1,
     'gui/guiDualPortMon.py': 3, 'gui/guiMH/mh_facade.py': 3,
     'gui/guiRightLevelEditor.py': 2, 'gui/mesh/chat_model.py': 2, 'gui/plots/statistic/facade_hub.py': 2,
-    'gui/portgroup/window.py': 3, 'gui/schema/sources.py': 1, 'gui/security/core_link.py': 1,
-    'gui/settings/cfg_write.py': 1, 'gui/settings/guiPipeToolSettings.py': 3, 'gui/station_monitor/window.py': 3,
+    'gui/portgroup/window.py': 2, 'gui/schema/sources.py': 1, 'gui/security/core_link.py': 1,
+    'gui/settings/cfg_write.py': 1, 'gui/settings/guiPipeToolSettings.py': 3, 'gui/station_monitor/window.py': 2,
     'gui/tnc_term/remote.py': 3, 'gui/wizard/core_link.py': 1,
 }
 DIRECT = re.compile(r"(?<![\w.])(?:self\.)?(?:_?client|_ui|ui_client|_link\._client)\."

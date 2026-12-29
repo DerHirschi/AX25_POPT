@@ -85,8 +85,10 @@ class LinksTab(ttk.Frame):
         self._detail.pack(fill=tk.BOTH, expand=True)
         pane.add(self.table, weight=3)
         pane.add(detail, weight=2)
-        # wraps: RU with 10 % wider fonts was 7 px too wide at 1280x720 (ws, R48 fit test)
-        ttk.Label(self, text=s('rtl_legend'), wraplength=1180, justify=tk.LEFT).pack(fill=tk.X, padx=6, pady=(0, 4))
+        # wraps: RU with 10 % wider fonts was 7 px too wide at 1280x720 (ws, R48 fit test); at the bottom, packed
+        # before the pane: a short height squeezes the pane, not the legend (R79: RU, classic, 10 % fonts 6 px)
+        ttk.Label(self, text=s('rtl_legend'), wraplength=1180, justify=tk.LEFT).pack(
+            side=tk.BOTTOM, fill=tk.X, padx=6, pady=(0, 4), before=pane)
         self.table.heading_tips({'locks': s('rtl_heading_tip'), 'stab': s('rt_stab_head_tip')})
         self.lock_tip = CellTip(self.table.tree, self._lock_tip)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())

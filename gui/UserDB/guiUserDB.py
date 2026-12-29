@@ -271,8 +271,10 @@ class UserDB(tk.Toplevel):
         typ_ent = field(0, 2, 'Typ', ttk.OptionMenu(tab1, self._typ_var, *([self._typ_var.get()] + STATION_TYPS)))
         typ_ent.configure(width=8)
         field(1, 0, 'QTH', ttk.Entry(tab1, textvariable=self._qth_var, width=22))
-        opt = sorted(self._user_db.get_keys_by_typ(typ='SYSOP')) or ['']
-        self._sysop_ent = field(1, 2, 'Sysop', ttk.OptionMenu(tab1, self._sysop_var, *([self._sysop_var.get()] + opt)))
+        # R79 audit 122 A4: the sysop calls come async (_ask_sysops); until then the menu has the known ones
+        self._sysop_calls = []
+        self._sysop_ask = 0
+        self._sysop_ent = field(1, 2, 'Sysop', ttk.OptionMenu(tab1, self._sysop_var, self._sysop_var.get(), ''))
         self._sysop_ent.configure(width=8)
         field(2, 0, 'LOC', ttk.Entry(tab1, textvariable=self._loc_var, width=8))
         field(2, 2, 'LAND', ttk.Entry(tab1, textvariable=self._land_var, width=8))
@@ -399,7 +401,8 @@ class UserDB(tk.Toplevel):
         self._peer_params_frame = GuiPeerParams(tab4, self._read_peer_params,
                                                 POPT_CFG.get_guiCFG_language(), self._peer_params_learning_on,
                                                 ask_live=self._read_rx_live, ask_own=self._read_rx_own_fec,
-                                                open_setting=self._open_port_setting)       # P99 c
+                                                open_setting=self._open_port_setting,       # P99 c
+                                                ask_days=self._read_rx_days)                # P162 S4
         self._peer_params_frame.grid(row=3, column=0, sticky='we', padx=12, pady=(10, 4))
         ################################
         #
@@ -733,8 +736,33 @@ class UserDB(tk.Toplevel):
             # print(f"Sysop_ca: {self._db_ent.Sysop_Call}")
             self._sysop_ent.setvar(self.current_ent.Sysop_Call)
 
-            for opt in sorted(self._user_db.get_keys_by_typ(typ='SYSOP')):
-                self._sysop_ent['menu'].add_command(label=opt, command=tk._setit(self._sysop_var, opt))
+            self._fill_sysop_menu()
+            self._ask_sysops()
+
+    def _fill_sysop_menu(self):
+        try:
+            menu = self._sysop_ent['menu']
+            menu.delete(0, 'end')
+            if self.current_ent is None or self.current_ent.TYP == 'SYSOP':
+                return
+            for opt in self._sysop_calls:
+                menu.add_command(label=opt, command=tk._setit(self._sysop_var, opt))
+        except tk.TclError:
+            pass                                # the window is gone
+
+    def _ask_sysops(self):
+        """ R79 audit 122 A4: one async run over the pages of userdb.calls_page (no blocking query a selection in
+            the Tk thread); an older answer is dropped, a refused / lost one keeps the list known so far """
+        self._sysop_ask += 1
+        gen = self._sysop_ask
+
+        def got(ok, calls):
+            if gen != self._sysop_ask:
+                return
+            if ok:
+                self._sysop_calls = sorted(str(c) for c in calls)
+            self._fill_sysop_menu()
+        self._user_db.get_keys_by_typ_async('SYSOP', got)
 
     def _update_stations(self):
         sysop_key = ''
@@ -777,6 +805,11 @@ class UserDB(tk.Toplevel):
         """ P99 c: live reception summary of call on port (DEV-Direwolf ext.rx_quality), without waiting """
         from gui.guiMain.ui_access import core_query_async
         return core_query_async(self._root_win, 'ext.rx_quality', done, call=call, port=int(port))
+
+    def _read_rx_days(self, call: str, port, done) -> int:
+        """ P162 S4: the day values of call on port kept with the MH entry (mh.rxq), without waiting """
+        from gui.guiMain.ui_access import core_query_async
+        return core_query_async(self._root_win, 'mh.rxq', done, call=call, port_id=int(port))
 
     def _read_rx_own_fec(self, port, done) -> int:
         """ P99 c: FX25TX / IL2PTX of the port's Dire Wolf (slow query ext.rx_own_fec) """

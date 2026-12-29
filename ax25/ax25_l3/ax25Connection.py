@@ -27,7 +27,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
 from ax25.ax25_l3 import peer_params
-from core import auto_login_gate
+from core import auto_login_gate, qso_secret
 from cfg.port_kind import port_kind
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
@@ -1841,6 +1841,7 @@ class AX25Conn:
         """ to QSO (TX-Echo)"""
         if self.ft_obj or self.pipe or self.app_bind is not None:
             return
+        data = qso_secret.mask_tx(self, data)   # BBS>CORE-27: a secret line the station sends is '***' in the QSO
         boxmail_tap(self, 'TX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'TX', data)         # PRIO 113: converse mark of the channel button
         self.rx_tx_buf_guiData.buffer_write(('TX', data, _ch_of(self)))
@@ -1850,6 +1851,7 @@ class AX25Conn:
         """ to QSO (RX Date to QSO)"""
         if self.ft_obj or self.pipe or self.app_bind is not None:
             return
+        data = qso_secret.mask(self, data)  # SECURITY-753: a password line the CLI asked for is '***' in the QSO
         boxmail_tap(self, 'RX', data)       # R62b: the core's box mail hub (one flag check while off)
         conv_tap(self, 'RX', data)         # PRIO 113: converse mark of the channel button
         self.rx_tx_buf_guiData.buffer_write(('RX', data, _ch_of(self)))

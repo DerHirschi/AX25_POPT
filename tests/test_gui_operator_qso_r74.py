@@ -346,6 +346,7 @@ class TestConnectDialog(unittest.TestCase):
         main = Main(stand_in_client(), call='MD2ABC')
         mirror = SimpleNamespace(get_stationCalls_fm_port=lambda port: ['MD2ABC-3', 'MD5OTH'])
         dlg = SimpleNamespace(_main=main, _ports=lambda: {1: {}}, _operator=True)
+        dlg._calls_of = lambda port, ports: nw.NewConnWin._calls_of(dlg, port, ports)
         with mock.patch.object(nw, 'mirror_of', return_value=mirror):
             self.assertEqual(nw.NewConnWin._stat_calls(dlg, 1), ['MD2ABC-3'])
             dlg._operator = False
@@ -365,7 +366,7 @@ class TestConnectDialog(unittest.TestCase):
             src = f.read()
         self.assertIn("if self._operator and not remote_system_on(root_gui):", src)
         self.assertIn("self._local_btn = None              # G4", src)
-        self.assertIn("port_list = [port for port in port_list if self._stat_calls(port)]", src)
+        self.assertIn("port_list = [port for port in port_list if self._calls_of(port, ports)]", src)
         self.assertIn("if axip_port.isdigit() and not self._operator:", src)
 
 

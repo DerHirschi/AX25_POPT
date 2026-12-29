@@ -521,11 +521,12 @@ class PRPremote:
     # ====== CTL CMD's - OPT 20 - 63
     # ===================================================================
     # == OPT-ID 20 - Handshake
-    def init_prp_handshake(self, remote_identy):
-        """ Bekommt Station Identy Objekt von CLI """
+    def init_prp_handshake(self, remote_identy, purpose: str = ''):
+        """ Bekommt Station Identy Objekt von CLI; PRIO 171: sends only from a sysop station or for a named
+        purpose (prp_handshake_handler.AUTO_HANDSHAKE_PURPOSES) """
         if not self.stream_ok():
             return
-        self._handshake.init_from_cli(remote_identy)
+        self._handshake.init_from_cli(remote_identy, purpose=purpose)
 
     def manual_handshake(self, short_format=False):
         """Startet den PRP-Handshake manuell aus der GUI."""

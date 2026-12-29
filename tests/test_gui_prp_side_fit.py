@@ -75,7 +75,9 @@ class TestFit(_Base):
     def _over(self):
         over = []
         for theme in _themes(self.root):
-            ttk.Style(self.root).theme_use(theme)
+            _style = ttk.Style(self.root)
+            __import__('fit_themes').ready(_style)          # GUI-2-101: awdark/awlight loaded
+            _style.theme_use(theme)
             for lang in LANGS:
                 for name, prp in (('no PRP', None), ('connected', FakePRP(hs=False)),
                                   ('logged in, monitor', FakePRP(login=True, mon=True))):

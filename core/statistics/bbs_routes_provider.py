@@ -6,7 +6,7 @@
     (fwdPaths/fwdNodes of the DB, forward queue, bbs_status, connection history). Any part may be missing:
         own       own BBS call ('own_call' in bbs/fwd_route_data)
         paths     [{'path': [neighbour, ..., origin], 'dest': origin, 'region': text, 'hops': n, 'seen': epoch,
-                    'loop': bool (optional: the BBS saw the own call in it)}]
+                    'loop': bool (optional: the BBS saw the own call in it - such a path is hidden, BBS-215)}]
                   (fwdPaths: the R: lines of incoming forward mails; seen = our receive time, no run time)
         nodes     [{'node', 'address', 'seen'}] (fwdNodes; a call may come with two H addresses)
         partners  {call: {'configured', 'port_id', 'state', 'blocked', 'last_ts', 'last_ok', 'errors',
@@ -70,9 +70,27 @@ def flow_text(path) -> str:
 
 
 def is_loop(path, own: str = '') -> bool:
-    """ B3: a call twice in the same path, or the own call in it """
+    """ a call twice in the same path, or the own call in it (own given) """
     calls = [clean(c) for c in path]
     return len(set(calls)) != len(calls) or bool(own and clean(own) in calls)
+
+
+def twice(path) -> list:
+    """ the calls that are more than once in the path, in mail flow (the origin first) """
+    calls = [clean(c) for c in reversed(list(path))]
+    return [c for i, c in enumerate(calls) if calls.count(c) > 1 and c not in calls[:i]]
+
+
+def own_in(p: dict, own: str) -> bool:
+    """ KOORDINATION>BBS-214/215: a learned path with the own box (or the BBS flag 'loop': the same). Learned before
+        R79 (ceb636e81 learns no such path) and before the BID table (PRIO 58a): the mail came back after its
+        original was gone. Today impossible: no loop, hidden from the audit, only counted in the detail. """
+    return bool(p.get('loop')) or bool(own and own in p['path'])
+
+
+def recent_loop(p: dict, now: float, cfg: dict) -> bool:
+    """ B3 / pair state 'loop': a foreign box twice in a path seen within the audit window (window_days) """
+    return bool(twice(p['path'])) and p['seen'] is not None and now - p['seen'] <= cfg['window_days'] * DAY
 
 
 def norm_paths(source) -> list:
@@ -150,7 +168,12 @@ def analyse(source, now: float, cfg: dict) -> dict:
     partners = {clean(k): norm_partner(v) for k, v in (source.get('partners') or {}).items() if isinstance(v, dict)}
     queue = {clean(k): dict(v) for k, v in (source.get('queue') or {}).items() if isinstance(v, dict)}
     regs = regions(source)
-    paths = norm_paths(source)
+    paths, own_old = [], {}
+    for p in norm_paths(source):
+        if own_in(p, own):
+            own_old[p['dest']] = own_old.get(p['dest'], 0) + 1
+        else:
+            paths.append(p)
     groups = {}
     for p in paths:
         groups.setdefault((p['dest'], p['via']), []).append(p)
@@ -164,7 +187,7 @@ def analyse(source, now: float, cfg: dict) -> dict:
                   and partners.get(v, {}).get('configured', v in partners) for p in its]
         other_best = min(others) if others else None
         why = []
-        if any(p['loop'] or is_loop(p['path'], own) for p in items):
+        if any(recent_loop(p, now, cfg) for p in items):
             state, why = 'loop', ['loop']
         else:
             if seen is not None and now - seen >= cfg['b1_path_days'] * DAY:
@@ -189,7 +212,7 @@ def analyse(source, now: float, cfg: dict) -> dict:
                       'tries': info.get('tries'), 'ok': info.get('ok'),
                       'port_id': info.get('port_id'), 'open': q.get('open'), 'oldest': epoch(q.get('oldest'))})
     return {'own': own, 'pairs': pairs, 'partners': partners, 'queue': queue, 'regions': regs, 'paths': paths,
-            'since_start': epoch(source.get('since_start'))}
+            'own_old': own_old, 'since_start': epoch(source.get('since_start'))}
 
 
 class BbsRoutesProvider(RouteProvider):
@@ -347,6 +370,8 @@ class BbsRoutesProvider(RouteProvider):
         for p in sorted(others, key=lambda p: (p['hops'], -(p['seen'] or 0)))[:DETAIL_PATHS]:
             rows.append([p['seen'], 'ra_d_bbs_other', {'path': ' > '.join(p['path']), 'hops': p['hops']}])
         rows.sort(key=lambda r: r[0] or 0)
+        if res['own_old'].get(path['dest']):        # BBS-215: hidden old paths with the own box, only counted
+            rows.insert(0, [None, 'ra_d_bbs_own_old', {'n': res['own_old'][path['dest']]}])
         return {'chain': chain, 'rows': rows,
                 'facts': {'partner': path['via'], 'hops': path['hops'], 'state': pair.get('state', ''),
                           'why': list(pair.get('why') or []), 'tries': info.get('tries'),

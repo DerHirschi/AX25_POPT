@@ -12,7 +12,10 @@ from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.frames.guiMain_ChBtnFrame import UNPROVEN_MARK, fit_text, unproven_tip
 from gui.guiMain.frames.qso_state import qso_state_text
-from gui.guiMain.ui_access import channel_snap, core_call, core_query, mirror_of, snapshot
+from gui.guiMain.ui_access import channel_snap, core_call, core_query, core_query_async, mirror_of, snapshot
+
+
+INFO_RETRY_MS = 2000        # channel_detail without answer: asked again after this
 
 
 class ConnStatusBar(ttk.Frame):
@@ -326,6 +329,41 @@ class ConnStatusBar(ttk.Frame):
 
     # ================================
     def update_station_info(self):
+        """ GUI-269 (3): channel_detail of the window's channel without waiting - the remote GUI stood one round trip
+        per status change (>= 200 ms over a slow line). One question on its way at most; a change meanwhile asks
+        again when it came. Without a collector (stand-ins) or client the query is asked at once, as before """
+        ch_id = int(self._gui_root.channel_index or 0)
+        if not ch_id:
+            self._show_station_info(None)
+            return
+        if getattr(self, '_info_ticket', 0):
+            self._info_again = True
+            return
+        self._info_again = False
+
+        def came(ok, _error, value):
+            self._info_ticket = 0
+            if getattr(self, '_info_again', False) or int(self._gui_root.channel_index or 0) != ch_id:
+                self._info_again = False
+                self.update_station_info()          # changed meanwhile: the answer is old
+                return
+            if ok:
+                self._info_conn = (ch_id, value)
+                self._show_station_info(value)
+                return
+            try:                                    # no answer (timeout, refused, line lost): asked again, the
+                self.after(INFO_RETRY_MS, self.update_station_info)     # shown values stay meanwhile
+            except (AttributeError, tk.TclError):
+                pass                                # a stand-in without after() / the window is gone
+        self._info_ticket = -1                      # an answer before the ticket returns finds no ticket left
+        ticket = core_query_async(self._gui_root, 'channel_detail', came, ch_id=ch_id)
+        if self._info_ticket == -1:
+            self._info_ticket = ticket
+        if not ticket:
+            self._info_ticket = 0
+            self._show_station_info(core_query(self._gui_root, 'channel_detail', ch_id=ch_id))
+
+    def _show_station_info(self, conn):
         name = '-------'
         qth = '-------'
         loc = '------'
@@ -335,8 +373,6 @@ class ConnStatusBar(ttk.Frame):
         sw = '---------'
         enc = 'UTF-8'
         # S2: one query channel_detail per status change (no job in every round); a copy, None without connection
-        ch_id = int(self._gui_root.channel_index or 0)
-        conn = core_query(self._gui_root, 'channel_detail', ch_id=ch_id) if ch_id else None
         if conn is not None:
             db_ent = conn.get('userdb')
             if db_ent:
@@ -425,7 +461,11 @@ class ConnStatusBar(ttk.Frame):
     def _station_with_entry(self):
         """ S2: (connection row, it has a UserDB entry) of the window's channel - (None, False) without one """
         ch_id = int(self._gui_root.channel_index or 0)
-        conn = core_query(self._gui_root, 'channel_detail', ch_id=ch_id) if ch_id else None
+        kept = getattr(self, '_info_conn', None)
+        if ch_id and kept is not None and kept[0] == ch_id:
+            conn = kept[1]                          # the row of the last update_station_info: no round trip
+        else:
+            conn = core_query(self._gui_root, 'channel_detail', ch_id=ch_id) if ch_id else None
         return conn, bool(conn and conn.get('userdb'))
 
     def _set_stat_typ(self, event=None):

@@ -482,7 +482,12 @@ class BbsCenterRead:
 
     def _rubrics(self) -> list:
         rows = self._db().bbs_web_rubrics(TYP_BL, exclude_flags=IN_HIDDEN, limit=500) or []
-        return [{'rubric': _copy(name), 'count': int(count)} for name, count in rows]
+        rows = [{'rubric': _copy(name), 'count': int(count)} for name, count in rows]
+        get_themes = getattr(self._bbs(), 'get_themes', None)
+        if not callable(get_themes):
+            return rows
+        from bbs.bbs_themes import center_rows
+        return center_rows(rows, get_themes())      # PRIO 163: the theme of each rubric (sketch 7)
 
     def queue_partners(self):
         return self._section('queue_partners', self._queue_partners)

@@ -15,7 +15,7 @@ from test_gui_port_settings_scroll import _Tk, ROOMS
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 
-THEMES = ('default', 'clam', 'alt', 'classic')
+from fit_themes import THEMES  # noqa: E402  built in + awdark/awlight where the host has awthemes (GUI-2-101)
 PARTS = 3
 
 
@@ -28,6 +28,7 @@ class TestDirewolfTabFitsInThemes(_Tk):
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         style = ttk.Style(self.root)
+        __import__('fit_themes').ready(style)          # GUI-2-101: awdark/awlight loaded
         old_theme = style.theme_use()
         rows = []
         try:

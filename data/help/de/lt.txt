@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (lt, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bulletins nach Themen
+@syntax LT [<Nummer>|<Kuerzel>|ALL]
+@see LB, L>, R
+Zeigt die Bulletins der Mailbox nach Themen geordnet (wie die Themen bei
+FBB): je Thema die Zahl der Bulletins und seine Rubriken.
+LT <Nummer> oder LT <Kuerzel> zeigt die Rubriken eines Themas mit der Zahl
+ihrer Bulletins; die Bulletins einer Rubrik listet L> <Rubrik>.
+LT ALL zeigt auch Themen ohne Bulletins.
+Rubriken ohne eigenes Thema stehen im Default-Thema (mit * markiert).
+Hat der Sysop keine Themen eingerichtet, listet LT alle Rubriken.

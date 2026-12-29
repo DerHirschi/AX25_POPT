@@ -248,6 +248,32 @@ CATEGORY_TR = {
          'Un usuario con el derecho pacsat_tx puso un archivo en la difusión con FS PACSAT; sale al aire sin '
          'control previo. Indicativo y nombre del archivo solo con detalles. Activado de fábrica.'),
     ),
+    # PRIO 163 (DEV-BBS): a bulletin rubric no theme takes
+    'bbs_theme': (
+        (
+         'Bulletinrubriek zonder thema', 'Rubrique de bulletin sans thème', 'Rubrika bulletinu bez tématu',
+         'Dział biuletynu bez tematu', 'Rubrica de boletim sem tema', 'Rubrica bollettino senza tema',
+         'Рубрика бюллетеня без темы', 'Рубрика бюлетеня без теми', 'Rúbrica de boletín sin tema'),
+        (
+         'Een bulletin kwam in een rubriek zonder bulletinthema; het komt in het standaardthema (BBS-'
+         "instellingen > Thema's). Eén keer per rubriek; BID en box alleen met details. Standaard aan.",
+         'Un bulletin est arrivé dans une rubrique sans thème ; il va dans le thème par défaut (réglages BBS >'
+         ' Thèmes). Une fois par rubrique ; BID et BBS seulement avec les détails. Activé par défaut.',
+         'Bulletin přišel v rubrice bez tématu; jde do výchozího tématu (nastavení BBS > Témata). Jednou za '
+         'rubriku; BID a BBS jen s podrobnostmi. Ve výchozím stavu zapnuto.',
+         'Biuletyn przyszedł w dziale bez tematu; trafia do tematu domyślnego (ustawienia BBS > Tematy). Raz '
+         'na dział; BID i BBS tylko ze szczegółami. Domyślnie włączone.',
+         'Chegou um boletim numa rubrica sem tema; vai para o tema padrão (definições BBS > Temas). Uma vez '
+         'por rubrica; BID e BBS só com detalhes. Ativado de fábrica.',
+         'È arrivato un bollettino in una rubrica senza tema; va nel tema predefinito (impostazioni BBS > '
+         'Temi). Una volta per rubrica; BID e BBS solo con i dettagli. Attivo di fabbrica.',
+         'Пришёл бюллетень в рубрике без темы; он попадает в тему по умолчанию (настройки BBS > Темы). Один '
+         'раз на рубрику; BID и BBS только в деталях. Включено по умолчанию.',
+         'Надійшов бюлетень у рубриці без теми; він потрапляє до теми за замовчуванням (налаштування BBS > '
+         'Теми). Один раз на рубрику; BID і BBS лише в деталях. Увімкнено типово.',
+         'Llegó un boletín en una rúbrica sin tema; va al tema predeterminado (ajustes BBS > Temas). Una vez '
+         'por rúbrica; BID y BBS solo con detalles. Activado de fábrica.'),
+    ),
     # L18 (STATISTIK>CONFIG-18) and L2 (DEV-Core, key 'db_lost')
     'database': (
         ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Base de dados', 'Database',

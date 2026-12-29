@@ -5,6 +5,9 @@ Bulletins only: every query has typ = 'B' in its WHERE clause, so a PN is never 
 (spec 6.3). A group is a rubric (to_call), the article number is the MSGID. Read only: nothing here writes.
 Short queries with bound values only (B-0047); they use the index idx_pmsin_typ_to (typ, to_call, MSGID, flag).
 
+A theme group (PRIO 163, bbs_nntp.md 3.3) is several rubrics: rubric may be a tuple, 'to_call IN (...)' with at most
+NNTP_GROUPS_MAX bound values (the rubrics the group list found, never LIKE); an empty tuple selects nothing.
+
 Return values tell 'database off' (None) from 'nothing there' ([] / ()).
 """
 NNTP_COLS = "MSGID, BID, from_call, from_bbs, to_call, to_bbs, subject, header, msg, time, rx_time"
@@ -26,7 +29,15 @@ class BbsNntpDBMixin:
 
     def _nntp_where(self, rubric, exclude_flags) -> tuple:
         where, args = ["typ = %s"], ['B']
-        if rubric is not None:
+        if isinstance(rubric, (tuple, list, frozenset, set)):
+            names = sorted({str(r) for r in rubric})[:NNTP_GROUPS_MAX]
+            if not names:
+                where.append("1 = 0")           # an empty theme group: nothing
+            else:
+                marks, data = self._in_list(tuple(names))
+                where.append(f"to_call IN {marks}")
+                args += list(data)
+        elif rubric is not None:
             where.append("to_call = %s")
             args.append(str(rubric))
         flags = tuple(exclude_flags or ())

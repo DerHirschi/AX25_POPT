@@ -19,7 +19,8 @@ from gui.settings.settings_base import SettingsTab
 class DIGI_cfg_Tab(ttk.Frame):
     """ Settings of one station call. """
     def __init__(self, root_win, digi_settings: dict, get_str=None):
-        ttk.Frame.__init__(self, root_win, padding=(10, 8))
+        # GUI-2-101: less padding in the nested notebooks - 'Basic' was 21 px too tall (FR, awdark/awlight, ws)
+        ttk.Frame.__init__(self, root_win, padding=(10, 2))
         self._get = get_str or (lambda key: key)
         form = model.form_from_cfg(digi_settings)
         self._vars = {}
@@ -40,7 +41,7 @@ class DIGI_cfg_Tab(ttk.Frame):
         self._pages = ttk.Notebook(self)
         self._pages.grid(row=0, column=0, sticky='nsew')
         # R47 (DEV-NetRom): the TNN options on a third tab
-        basic, more, tnn = (ttk.Frame(self._pages, padding=(0, 8, 0, 0)) for _ in range(3))
+        basic, more, tnn = (ttk.Frame(self._pages, padding=(0, 4, 0, 0)) for _ in range(3))
         self._pages.add(basic, text=self._get('cfg_digi_page_basic'))
         self._pages.add(more, text=self._get('cfg_digi_page_more'))
         self._pages.add(tnn, text=self._get('cfg_digi_page_tnn'))
@@ -58,7 +59,7 @@ class DIGI_cfg_Tab(ttk.Frame):
 
     def _group(self, parent, row, col, key):
         frame = ttk.LabelFrame(parent, text=self._get(key), padding=(10, 4))
-        frame.grid(row=row, column=col, sticky='nsew', padx=(0 if col == 0 else 6, 0 if col else 6), pady=(0, 8))
+        frame.grid(row=row, column=col, sticky='nsew', padx=(0 if col == 0 else 6, 0 if col else 6), pady=(0, 4))
         frame.columnconfigure(1, weight=1)
         return frame
 

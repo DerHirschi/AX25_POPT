@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from settings_fit_base import PageFitTest, ROOMS, all_langs
 from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C, settings_owner, answer_jobs
+from fit_themes import each_theme  # noqa: E402
 
 
 def fake_server():
@@ -42,6 +43,7 @@ def page_cls():
     return MulticastSettings
 
 
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestMcastSettingsFit(PageFitTest):
 
     def test_fits(self):

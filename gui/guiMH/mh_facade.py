@@ -133,13 +133,27 @@ def conn_hist_seq(ask, since: int = 0) -> tuple:
 
 class ConnHistSource:
     """ what ConnHistFeed.poll reads (get_conn_hist_seq) over the query mh.conn_hist - the side bar's connect
-        history (GUI-177); ask(name, **args) as for conn_hist_seq """
+        history (GUI-177); ask(name, **args) as for conn_hist_seq.
+        Audit 122 B1 (KOORDINATION>GUI-261): with a mirror (ConnHistMirror, hist_mirror) it answers from it at once
+        and the new entries come without waiting - before, every tasker round of the side bar read mh.conn_hist
+        blocking, up to 100 pages (remote GUI: one network round trip each, 'slowest=side_frame 0.15 s' live). The
+        blocking read only while the mirror cannot ask (no client: disabled). """
 
-    def __init__(self, ask):
+    def __init__(self, ask, mirror=None):
         self._ask = ask
+        self._mirror = mirror
 
     def get_conn_hist_seq(self, since: int = 0):
+        mirror = self._mirror
+        if mirror is not None:
+            answer = mirror.read(since)
+            if not mirror.disabled:
+                return answer
         return conn_hist_seq(self._ask, since)[:3]
+
+    def close(self):
+        if self._mirror is not None:
+            self._mirror.close()
 
 
 class ConnHistMirror:
@@ -215,6 +229,20 @@ class ConnHistMirror:
     def _changed(self):
         if callable(self.on_new):
             self.on_new()
+
+
+def hist_mirror(owner, keep: int = ROWS_MAX, on_failed=None) -> ConnHistMirror:
+    """ a ConnHistMirror asking over ui_access.core_query_async for owner (the MH window, the side bar) """
+    from core.ui_port.plain import thaw
+    from gui.guiMain import ui_access
+
+    def ask_async(name, args, done):
+        def answer(ok, error='', value=None):
+            done(ok, error, thaw(value) if ok else None)
+        answer.logs_failure = on_failed is not None     # P131: on_failed logs it, the async gate not
+        return ui_access.core_query_async(owner, name, answer, **args)
+    return ConnHistMirror(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket), keep=keep,
+                          on_failed=on_failed)
 
 
 HIST_PAGE = 250             # mh.conn_hist_page: entries per page (mh_ui_port.HIST_PAGE_MAX)
@@ -324,16 +352,7 @@ class FacadeMH:
                           lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S)
 
     def _hist_mirror(self, owner):
-        from core.ui_port.plain import thaw
-        from gui.guiMain import ui_access
-
-        def ask_async(name, args, done):
-            def answer(ok, error='', value=None):
-                done(ok, error, thaw(value) if ok else None)
-            answer.logs_failure = True              # P131: ConnHistMirror's on_failed logs it, the async gate not
-            return ui_access.core_query_async(owner, name, answer, **args)
-        return ConnHistMirror(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
-                              on_failed=self._log_failed)
+        return hist_mirror(owner, on_failed=self._log_failed)
 
     def _older_pager(self, owner):
         from cfg.log_helpers import log_throttled

@@ -12,6 +12,7 @@ from core.security import lines as core_lines
 from fake_ui_client import FakeUiClient
 from gui.schema import sources as src
 from test_gui_schema_no_box_crossing import cases
+from fit_themes import each_theme  # noqa: E402
 
 SNAP = {'status': {'running': True, 'enabled': True, 'calls': 0, 'events_1h': 41, 'bans': 2, 'notices_open': 1,
                    'incoming_mode': 'deny',
@@ -33,6 +34,7 @@ def facade_state() -> dict:
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+@each_theme      # GUI-2-101: every ttk theme, awdark/awlight where the host has them
 class TestFacadeSecurityFits(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

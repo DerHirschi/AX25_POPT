@@ -181,6 +181,30 @@ class RoutingAdmin:
         except Exception:   # noqa: BLE001 - no station config yet (start, tests): no choice
             return []
 
+    def l4_own_calls(self) -> dict:
+        """PRIO 165: the calls an operator may open an L4 circuit from (user call of the circuit; the origin node
+        stays this node): the station configs, the station calls of the ports, the node call and the BBS sysop
+        call; only valid AX.25 calls. {'calls': sorted list, 'node': node call or '', 'sysop': sysop call or ''}.
+        The same list is the check of routing.l4_connect (a call not in it is refused). A part that cannot be read
+        adds nothing."""
+        from ax25.ax25_netrom.codec import is_valid_call
+        cfg = self._cfg()
+        found = set(self.station_calls())
+        try:
+            found.update(str(call) for call in (cfg.get_all_stationCalls() or []))
+        except Exception:   # noqa: BLE001 - no port config yet (start, tests): the other calls still count
+            pass
+        node = norm_call(getattr(self.e, 'node_call', '') or '')
+        sysop = ''
+        try:
+            from cfg.notify_cfg import sysop_of
+            sysop = norm_call(sysop_of(cfg.get_BBS_cfg()))
+        except Exception:   # noqa: BLE001 - no BBS config: no sysop call to offer
+            sysop = ''
+        found.update((node, sysop))
+        calls = sorted({norm_call(call) for call in found if is_valid_call(norm_call(call))})
+        return {'calls': calls, 'node': node if node in calls else '', 'sysop': sysop if sysop in calls else ''}
+
     def port_choices(self) -> dict:
         """{port_id: (name, type)} of the ports that can carry routing (virtual ports left out)."""
         from core.routing.port_model import routing_ports, running_ports

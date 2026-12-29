@@ -44,6 +44,8 @@ PORT_ID = 6
 ANSWER_TIMEOUT = 30.0          # an answer later than this is a hang
 FLOOD_TIMEOUT = 180.0          # after 10..40 commands at once: the answers of all before the last one
 WATCHDOG_MAX = 10.0            # the port loop may not stand still longer
+TRACE_LEAK_MB = 10.0      # TESTWACHE-121: the leak bound (tracemalloc, Python heap)
+RSS_INFO_MB = 150.0       # RSS growth after warm-up: only a wide bound (allocator, tracemalloc's own memory)
 TRACE = os.environ.get('SOAK_TRACE', '1') != '0'     # tracemalloc: growth by code line, warm-up -> end
 TRACE_TOP = 25
 LINE_SPECIAL = {0x00, 0x08, 0x0A, 0x0D, 0x7F, 0xFF}     # bytes the line editor/decoder does not pass through
@@ -56,7 +58,19 @@ def open_fds() -> int:
         return -1
 
 
+def malloc_trim():
+    """ TESTWACHE-121: glibc keeps freed memory in its arenas (36 threads here) - give it back to the system before
+    an RSS reading, else the reading shows the allocator, not the program. Nothing elsewhere (macOS, musl) """
+    try:
+        import ctypes
+        ctypes.CDLL('libc.so.6').malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 def rss_mb() -> float:
+    gc.collect()
+    malloc_trim()
     try:
         with open('/proc/self/statm') as f:
             return int(f.read().split()[1]) * os.sysconf('SC_PAGE_SIZE') / 1e6
@@ -424,6 +438,7 @@ class TestTelnetSoak(unittest.TestCase):
         for st in stats[:TRACE_TOP]:
             frame = st.traceback[0]
             log(f'  {st.size_diff / 1e3:+9.1f} kB {st.count_diff:+7d} blocks  {frame.filename}:{frame.lineno}')
+        return total / 1e6
 
     def test_soak(self):
         workers = [threading.Thread(target=self.worker, args=(n,), daemon=True, name=f'soak_client_{n}')
@@ -467,8 +482,7 @@ class TestTelnetSoak(unittest.TestCase):
             w.join(ANSWER_TIMEOUT * 3)
         self.assertFalse([w.name for w in workers if w.is_alive()], 'clients hang')
         rss.append(self.quiet_point('end', base_threads - WORKERS, base_fds))
-        if TRACE and snap0 is not None:
-            self.report_growth(snap0, self.snapshot())
+        traced = self.report_growth(snap0, self.snapshot()) if TRACE and snap0 is not None else None
         log('stats', self.stats)
         log('longest times (s)', {k: round(v, 1) for k, v in self.times.items()})
         log(f'rss at the quiet points (MB): {[round(r, 1) for r in rss]}; watchdog max {watchdog_max:.2f} s')
@@ -476,8 +490,13 @@ class TestTelnetSoak(unittest.TestCase):
         self.assertGreater(done, WORKERS * MINUTES, 'too few actions: the load did not run')
         self.assertLess(watchdog_max, WATCHDOG_MAX)
         self.assertFalse(self.problems, '\n'.join(self.problems))
-        if len(rss) >= 4:       # growth after warm-up: second half against first half (informative bound)
-            self.assertLess(rss[-1] - rss[1], 50.0, f'rss grows: {rss}')
+        # TESTWACHE-121: the leak bound is the Python heap (tracemalloc, first quiet point -> end); RSS (allocator
+        # arenas, tracemalloc's own traces) is information with a wide bound - vps Py 3.8 grew 16-56 MB with a heap
+        # of -2.7..+4.9 MB
+        if traced is not None:
+            self.assertLess(traced, TRACE_LEAK_MB, f'python heap grows by {traced:.1f} MB (tracemalloc lines above)')
+        if len(rss) >= 4:
+            self.assertLess(rss[-1] - rss[1], RSS_INFO_MB, f'rss grows: {rss}')
 
 
 if __name__ == '__main__':

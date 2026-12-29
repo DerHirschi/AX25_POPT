@@ -106,6 +106,9 @@ def _fwd_backoff_held(call) -> bool:
     return BACKOFF.held(call)
 
 
+# PRIO 163: the bulletins the views show (= bbs_center_facade TYP_BL / IN_HIDDEN: not trashed, not held)
+TYP_BL = 'B'
+BL_HIDDEN = ('DL', 'H')
 # PRIO 158: the way of a forward session (bbs_fwd_partner.conn_way) -> the way of the reachability profile
 _REACH_WAY = {'AXIP': 'a', 'TELNET': 'a', 'PORT': 'r', 'LOCAL': 'n', 'L4': 'n'}
 
@@ -480,6 +483,12 @@ class BBS:
         reach = self.__dict__.get('_fwd_reach')
         if reach is not None:
             self._step('fwd_reach_store', reach.save, True)
+        back = self.__dict__.get('_back_route')
+        if back is not None:
+            self._step('back_route_store', back.save, True)
+        unassigned = self.__dict__.get('_themes_unassigned')
+        if unassigned is not None:
+            self._step('themes_store', unassigned.save, True)
 
     # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
     # and writes the file (tests building one without it never touch the data folder)
@@ -613,7 +622,8 @@ class BBS:
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('service_mail', self._service_mail_task),
                 ('wp_out', self._wp_out_task), ('fwd_reach', self._fwd_reach_task),
-                ('net_data', self._net_task),
+                ('themes', self._themes_task), ('net_data', self._net_task),
+                ('status_reader', self._status_reader_task),
                 ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
                 ('partner_events', self._partner_events_task))
 
@@ -931,6 +941,127 @@ class BBS:
         return wp_out
 
     # PRIO 158 (bbs/bbs_fwd_reach.py): reachability profile per partner -> a call window suggestion
+    # ------------------------------------------------------------------ PRIO 163: bulletin themes
+    THEMES_EVERY_S = 60
+    THEMES_FIRST_S = 30
+
+    def get_themes(self):
+        """ the bulletin themes of this config (bbs_themes.Assignment; .on False without themes), cached per
+            config and local_theme list; any thread """
+        from bbs import bbs_themes
+        pms = self.__dict__.get('_pms_cfg') or {}
+        cfg = bbs_themes.of_cfg(pms)
+        local = tuple(pms.get('local_theme') or ())
+        key = (repr(cfg), local)
+        cached = self.__dict__.get('_themes_cache')
+        if cached is None or cached[0] != key:
+            cached = self._themes_cache = (key, bbs_themes.Assignment(cfg, local))
+        return cached[1]
+
+    def get_themes_unassigned(self):
+        unassigned = self.__dict__.get('_themes_unassigned')
+        if unassigned is None:
+            from bbs.bbs_themes import Unassigned
+            from cfg.constant import CFG_bbs_data_path
+            unassigned = self._themes_unassigned = Unassigned(
+                CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
+        return unassigned
+
+    def _themes_task(self, now=None):
+        """ once a minute: rubrics of the box that no theme takes -> one warning each (BBS log, event log, notify
+            'bbs_theme'), one summary when themes were switched on (KOORDINATION>BBS-212). Returns the warnings. """
+        now = time.time() if now is None else now
+        due = self.__dict__.get('_themes_next')
+        if due is None:
+            self._themes_next = now + self.THEMES_FIRST_S
+            return []
+        if now < due:
+            return []
+        self._themes_next = now + self.THEMES_EVERY_S
+        themes = self.get_themes()
+        unassigned = self.get_themes_unassigned()
+        counts = (self._db.bbs_web_rubrics(TYP_BL, exclude_flags=BL_HIDDEN, limit=1000) or []) if themes.on else []
+        warn, summary = unassigned.sync(themes, counts, self._themes_newest)
+        default = themes.default
+        if summary:
+            text = f'{summary} rubrics have no theme, their bulletins go to {default} - see the theme dialog'
+            BBS_LOG.warning(self._logTag + f'themes: {text}')
+            self.note_event('theme', text=text, severity='warn')
+            self._themes_notify('bbs_theme_many', 'summary', '', n=summary, default=default)
+        for rubric, bid, box in warn:
+            text = f'Bulletin {bid or "?"} / rubric {rubric} has no theme (-> {default})'
+            BBS_LOG.warning(self._logTag + f'themes: {text}' + (f', from {box}' if box else ''))
+            self.note_event('theme', partner=box, text=text, bid=bid, severity='warn')
+            self._themes_notify('bbs_theme', rubric, f'{bid} {box}'.strip(), rubric=rubric, default=default)
+        full = unassigned.full_notice()
+        if full:
+            text = (f'{full} more rubrics have no theme, the list of {len(unassigned.rows())} is full - '
+                    f'see the theme dialog')
+            BBS_LOG.warning(self._logTag + f'themes: {text}')
+            self.note_event('theme', text=text, severity='warn')
+            self._themes_notify('bbs_theme_many', 'full', '', n=full, default=default)
+        if unassigned.invalid:
+            log_throttled(BBS_LOG, logging.INFO, 'themes_invalid',
+                          self._logTag + f'themes: {unassigned.invalid} rubrics not of the form A-Z/0-9 (1-8), '
+                                         f'not listed')
+        if warn or summary or full:
+            events = getattr(getattr(self._port_handler, 'ui_events', None), 'publish', None)
+            if callable(events):
+                events('bbs_changed', what='themes')
+        unassigned.save()
+        return warn
+
+    THEMES_COUNTS_S = 10        # the rubric counts of the dialog preview are read at most this often
+
+    def themes_preview(self, value) -> dict:
+        """ PRIO 163, the theme dialog (sketch 4.2/4.3, bbs.themes_preview): the assignment of an unsaved bl_themes
+            value with the counts of the box, the rubrics without a theme (first/last seen) and the NNTP group of each
+            theme. Read only; one GROUP BY at most every THEMES_COUNTS_S (SECURITY>BBS-101 SOLL 2) """
+        from bbs import bbs_themes
+        from bbs.mail_server.newsfeed import group_name
+        now = time.time()
+        cached = self.__dict__.get('_themes_counts')
+        if cached is None or now - cached[0] >= self.THEMES_COUNTS_S or now < cached[0]:
+            rows = self._db.bbs_web_rubrics(TYP_BL, exclude_flags=BL_HIDDEN,
+                                            limit=bbs_themes.PREVIEW_RUBRICS) or []
+            cached = self._themes_counts = (now, [(str(r), int(c)) for r, c in rows])
+        nntp = {}
+        try:
+            from cfg.mail_srv_cfg import normalize_mail_srv_cfg
+            from cfg.popt_config import POPT_CFG
+            nntp = normalize_mail_srv_cfg(POPT_CFG.get_CFG_mail_srv())['nntp']
+        except Exception as ex:     # no mail server config: no group names, no hidden rubrics
+            BBS_LOG.debug(self._logTag + f'themes preview: no NNTP config ({ex!r})')
+        prefix = str(nntp.get('group_prefix') or 'bbs')
+        case = 'upper' if nntp.get('group_case') == 'upper' else 'lower'
+        unassigned = self.__dict__.get('_themes_unassigned')
+        return bbs_themes.preview(value, cached[1], local=(self._pms_cfg or {}).get('local_theme') or (),
+                                  unassigned_rows=unassigned.rows() if unassigned is not None else (),
+                                  hidden=nntp.get('hide_rubrics') or (),
+                                  group_of=lambda tid: group_name(prefix, tid, case))
+
+    def themes_lt(self, arg: str = '', text_of=None) -> list:
+        """ PRIO 163: the lines of the CLI command LT [<no>|<id>|ALL] (read only, the rubric counts of the box) """
+        from bbs import bbs_themes
+        counts = self._db.bbs_web_rubrics(TYP_BL, exclude_flags=BL_HIDDEN, limit=1000) or []
+        unassigned = self.__dict__.get('_themes_unassigned')
+        n = len(unassigned.rows()) if unassigned is not None else 0
+        return bbs_themes.format_lt(self.get_themes(), counts, box=(self._pms_cfg or {}).get('user', ''), arg=arg,
+                                    text_of=text_of, unassigned=n)
+
+    def _themes_newest(self, rubric: str) -> tuple:
+        rows = self._db.bbs_web_in_page(TYP_BL, to_call=rubric, exclude_flags=BL_HIDDEN, limit=1) or []
+        return (str(rows[0][1] or ''), str(rows[0][3] or '')) if rows else ('', '')
+
+    @staticmethod
+    def _themes_notify(text_key: str, key: str, detail: str, **fmt):
+        """ notify 'bbs_theme': short text of the GUI language (rubric, count); BID and box only as detail """
+        try:
+            from core import notify
+            notify.publish('bbs_theme', notify.message(text_key, **fmt), detail=detail, key=f'theme_{key}')
+        except Exception as ex:     # the log line is written; the popup is a view
+            log_throttled(BBS_LOG, logging.WARNING, 'themes_notify', f'themes: notify: {ex!r}')
+
     FWD_REACH_EVERY_S = 600
 
     def get_fwd_reach(self):
@@ -1037,7 +1168,67 @@ class BBS:
                 probed += 1
                 self.set_bbs_timeout(call)
         reach.save()
+        self._back_route_task()
         return probed
+
+    # PRIO 154 T2 (bbs_forward.md 3.26): PN back route ---------------------------------------------------
+    def get_back_route(self):
+        store = self.__dict__.get('_back_route')
+        if store is None:
+            from bbs.bbs_back_route import BackRoute
+            from cfg.constant import CFG_bbs_data_path
+            store = self._back_route = BackRoute(CFG_bbs_data_path,
+                                                 persist=bool(self.__dict__.get('_service_persist')))
+            store.keep_only(list(self._fwd_cfg or {}))
+        return store
+
+    @staticmethod
+    def back_route_on(cfg) -> bool:
+        from bbs.bbs_cfg_compat import new_key
+        return new_key(cfg, 'pn_back_route') is True
+
+    def note_back_route(self, msg: dict, partner: str) -> bool:
+        """ 3.26 learning: a PN stored from the forward session of `partner`. Learned only from a configured
+            partner with pn_back_route on, when the origin (the sender's BBS) is the BBS of the lowest R: line
+            (SECURITY>BBS-103 F2) and the top R: line is the partner's own stamp (KANN); never the own box or the
+            partner itself. True if learned. """
+        from bbs.bbs_back_route import base
+        from bbs.bbs_fnc import r_hops
+        partner = base(partner)
+        cfg = (self._fwd_cfg or {}).get(partner)
+        if cfg is None or not self.back_route_on(cfg):
+            return False
+        if str(msg.get('message_type', '')).upper() != 'P' or str(msg.get('flag', '')).upper() == 'H':
+            return False
+        origin = base(msg.get('sender_bbs'))
+        hops = r_hops(msg.get('path') or ())
+        if not hops or base(hops[-1][0]) != origin or base(hops[0][0]) != partner:
+            return False
+        if origin in (base((self._pms_cfg or {}).get('user')), partner):
+            return False
+        return self.get_back_route().note(origin, partner)
+
+    def _back_route_pick(self, recv_bbs_call: str, cands: list, now=None):
+        """ 3.26 pass 1b: (partner, origin, age_d) of the newest back route partner that passed the checks of
+            pass 1 (cands), has pn_back_route on and is no alternative-route partner; None if there is none """
+        if not recv_bbs_call:
+            return None
+        now = time.time() if now is None else now
+        for partner, last, _n in self.get_back_route().partners(recv_bbs_call, now):
+            cfg = (self._fwd_cfg or {}).get(partner)
+            if partner not in cands or cfg is None or not self.back_route_on(cfg):
+                continue
+            if cfg.get('pn_fwd_alter_path', False):
+                continue
+            return partner, recv_bbs_call, int((now - last) // 86400)
+        return None
+
+    def _back_route_task(self):
+        """ with the reach step (every 10 min, no cron step of its own): partners no longer configured go, save """
+        store = self.__dict__.get('_back_route')
+        if store is not None:
+            store.keep_only(list(self._fwd_cfg or {}))
+            store.save()
 
     def _netx_udb_on(self, _call: str) -> bool:
         """ a PoPT partner with the NETX kind udb on gets no WP lines (3.7); the NETX switches come with S2 """
@@ -1098,6 +1289,36 @@ class BBS:
         if str(partner or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
             return False
         return self.get_wp_in().read_bulletin(msg, partner)
+
+    def get_status_reader(self):
+        """ NETX S2 (bbs_netx.md 3.3): the reader of the POPT-STATUS reports of other stations """
+        reader = self.__dict__.get('_status_reader')
+        if reader is None:
+            from bbs.bbs_status_reader import StatusReader
+            from core.netrep.store import get_store
+            reader = self._status_reader = StatusReader(store_getter=get_store, own_call_getter=self._own_box_call,
+                                                        topic_getter=self._report_topic)
+        return reader
+
+    def _own_box_call(self) -> str:
+        return str((self._pms_cfg or {}).get('user', '') or '')
+
+    @staticmethod
+    def _report_topic() -> str:
+        from cfg.notify_cfg import normalize_report_cfg
+        from cfg.popt_config import POPT_CFG
+        return normalize_report_cfg((POPT_CFG.get_notify_cfg() or {}).get('status_report'))['topic']
+
+    def note_status_bulletin(self, msg: dict, partner: str) -> bool:
+        """ a bulletin stored from the forward session of a configured partner (3.3) """
+        if str(partner or '').upper().split('-')[0] not in (self._fwd_cfg or {}):
+            return False
+        return self.get_status_reader().take(msg, partner)
+
+    def _status_reader_task(self):
+        reader = self.__dict__.get('_status_reader')
+        if reader is not None:
+            reader.run()
 
     def get_partner_sid(self):
         store = self.__dict__.get('_partner_sid')
@@ -4759,6 +4980,15 @@ class BBS:
             else:
                 note.out(fwd_bbs, rw.NO_RULE)
             h_cands.append((fwd_bbs, el))
+
+        # pass 1b (spec 3.26, PRIO 154 T2): the back route - after the sysop's named rules, before the H rules
+        back = self._back_route_pick(recv_bbs_call, [c for c, _el in h_cands])
+        if back is not None:
+            fwd_bbs, origin, age = back
+            log.info(log_tag + f"Msg: {mid} - Back route FWD to {fwd_bbs} (PN from {origin} {age} d ago).")
+            note.pick(fwd_bbs, rw.BACK_ROUTE, f'{origin}, {age} d')
+            self._route_changed(msg, fwd_bbs, 'back route', h_first, trace)
+            return fwd_bbs
 
         # pass 2: the H rules (the blocks were checked in pass 1)
         for fwd_bbs, el in h_cands:

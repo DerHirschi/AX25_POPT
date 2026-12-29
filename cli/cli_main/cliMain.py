@@ -13,6 +13,7 @@ from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
 from cli.cli_commands.cli_cmd_aprsBln import CliCmdAprsBln
+from cli.cli_commands.cli_cmd_map import CliCmdMap
 from cli.cli_commands.cli_cmd_conv import CliCmdConv
 from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
@@ -314,6 +315,7 @@ class DefaultCLI(object):
         ('_rule_cmds',       CliCmdRule,         'CLI_CMDS'),       # RULE FIRE (B2/A19, automation), sysop
         ('_gpio_cmds',       CliCmdGpio,         'CLI_CMDS'),       # GPIO remote GPIO (PRIO 106), sysop
         ('_aprs_bln_cmds',   CliCmdAprsBln,      'CLI_CMDS'),       # ABLN ABTX (APRS bulletins, N128)
+        ('_map_cmds',        CliCmdMap,          'CLI_CMDS'),       # MAP station map (P159, DEV-Web)
     )
 
     def __init__(self, connection):

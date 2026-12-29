@@ -53,6 +53,9 @@ class Base(unittest.TestCase):
         self.system(False)
         self.step_up(False)
         net_admin._remote_system_said.clear()
+        from core.ui_port import cfg_port
+        cfg_port._read_by.clear()           # SECURITY-769: the client ids of a fake core start at 1 again
+        self.addCleanup(cfg_port._read_by.clear)
 
     def system(self, on):
         p = mock.patch.object(net_admin, 'remote_system_on', lambda: on)

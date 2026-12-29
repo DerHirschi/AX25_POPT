@@ -46,14 +46,23 @@ def make_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, l
     return Pop3Context(sec, auth, open_drop, cfg, locks=locks, clock=clock)
 
 
+def _box_text(key: str) -> str:
+    """ a text of the string table in the language of the program (the factory names of the themes) """
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    return get_strTab(key, POPT_CFG.get_guiCFG_language(), warning=False)
+
+
 def make_nntp_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, counts=None, attachments=None,
-                      clock=time.time, locked_calls=None, submitter=None):
+                      clock=time.time, locked_calls=None, submitter=None, themes=None):
     """ the shared state of the sessions of one NNTP server: cfg is the NNTP part of 'bbs_mail_servers' (read
     live), db the BBS database, sec a MailSecurity('nntp'); the news feed with its group cache; submitter the
-    acceptance of POST (mail_submit.Submitter, R70) or None (POST refused) """
+    acceptance of POST (mail_submit.Submitter, R70) or None (POST refused); themes () -> the bulletin themes of
+    the box (bbs_themes.Assignment, PRIO 163) or None """
     from bbs.mail_server.newsfeed import Newsfeed
     from bbs.mail_server.nntp_session import NntpContext
-    feed = Newsfeed(db, own_call, own_bbs, cfg, attachments=attachments, clock=clock)
+    feed = Newsfeed(db, own_call, own_bbs, cfg, attachments=attachments, clock=clock, themes=themes,
+                    text_of=_box_text)
     auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
     return NntpContext(sec, auth, feed, cfg, counts=counts, clock=clock, submitter=submitter)
 
@@ -192,12 +201,17 @@ class MailServers:
                              rights=self._smtp_rights, src='NNTP')
             return make_nntp_context(cfg, self._bbs_db(), self.user_db, self.secs['nntp'], own_call, own_bbs,
                                      counts=self.counts, attachments=self._attachments, clock=self._clock,
-                                     submitter=post)
+                                     submitter=post, themes=self._box_themes)
         if self.locks is None:
             from bbs.mail_server.pop3_session import MaildropLocks
             self.locks = MaildropLocks()    # shared by old and new servers: one session per call
         return make_context(cfg, self._bbs_db(), self.user_db, self.sec, own_call, own_bbs, locks=self.locks,
                             attachments=self._attachments, clock=self._clock)
+
+    def _box_themes(self):
+        """ the bulletin themes of the box (BBS.get_themes, cached there per config) or None """
+        get = getattr(self._bbs, 'get_themes', None)
+        return get() if callable(get) else None
 
     def _day_counter(self):
         """ stored mails per call and day: one for SMTP and NNTP POST, shared by old and new servers """

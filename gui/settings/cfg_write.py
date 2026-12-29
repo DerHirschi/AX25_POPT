@@ -333,7 +333,17 @@ class _Resend:
         self.sent = {'+'.join(i['area'] for i in items)} if len(items) > 1 else {i['area'] for i in items}
         self.sent.update(set(refused) | {n for n, _a in calls})
         client = self._mirror._client
-        if len(items) > 1:
+        if getattr(self._mirror, 'remote', False) is True:     # PRIO 172 S2: patch + version + epoch per area
+            for item in items:
+                try:
+                    name, args = self._mirror.remote_job(item['area'], item['value'], item['base_version'])
+                except ValueError as ex:    # NotRead (SECURITY>GUI-40): never read from the core, not sent
+                    logger.warning(f"Settings: {ex}")
+                    self.applied[item['area']] = (False, str(ex))
+                    continue
+                if name is not None:
+                    self._send(client, name, item['area'], **args)
+        elif len(items) > 1:
             self._send(client, 'cfg.set_many', '+'.join(i['area'] for i in items), items=items)
         else:
             for item in items:

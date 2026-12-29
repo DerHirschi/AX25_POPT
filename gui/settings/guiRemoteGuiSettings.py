@@ -44,11 +44,16 @@ HINT_KEYS = {'step_up': 'rgui_short_step_up', 'remote_system': 'rgui_short_remot
 # place of the short line: no new row, the page keeps its height at 1200x660)
 PLAIN_HINT_KEY = 'rgui_short_plain'
 TIP_KEYS.update({'step_up': 'rgui_hint_step_up', 'remote_system': 'rgui_hint_remote_system',
-                 'secrets_plain': 'rgui_hint_secrets_plain'})
+                 'secrets_plain': 'rgui_hint_secrets_plain', 'error_addresses_plain': 'rgui_tip_err_addr'})
 # N201: 'show secrets without TLS' sits in the row of remote_system (the shortest switch label: in the row of
 # step_up German was 21 px too wide on the vps with +10 % fonts; no new row, fit 1200x660); when on, the short line
 # under the row is red and says so. Only at the core's computer: grey in a --remote window
-PAIRED = {'secrets_plain': 'remote_system'}
+PAIRED = {'secrets_plain': 'remote_system',
+          # GUI-276: in the row of enabled (the shortest label) - a row of its own made the page 10 px too high in
+          # Dutch (+10 % fonts), in the row of step_up (the longest) Dutch/German 9-12 px too wide on the vps (GUI-280);
+          # changeable in a --remote window too (the core asks REMOTE_SYSTEM)
+          'error_addresses_plain': 'enabled'}
+LOCAL_ONLY_SWITCHES = ('secrets_plain',)    # grey in a --remote window
 SECRETS_PLAIN_HINT_KEY = 'rgui_short_secrets_plain'
 
 
@@ -124,7 +129,7 @@ class RemoteGuiSettings(SettingsTab):
             var = tk.BooleanVar(self, value=value)
             widget = ttk.Checkbutton(self._cells[PAIRED[key]], text=label, variable=var, command=self._update_hints)
             widget.pack(side='left', padx=(12, 0))
-            if remote_fields.remote(self):      # N201: only the local sysop switches it (the core refuses it too)
+            if key in LOCAL_ONLY_SWITCHES and remote_fields.remote(self):   # N201: only the local sysop (core too)
                 widget.state(['disabled'])
             self._vars[key] = var
             self._widgets[key] = widget

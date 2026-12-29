@@ -112,3 +112,8 @@ Started with --start-blocked, a restart starts the station locally and
 blocked as well; the switch to a remote session says so and does not end
 the station. Please write options out in full: --start alone is
 ambiguous (--start-blocked, --start-local), PoPT then stops with an error.
+In the station's main window the symbol ⌨ in the icon bar shows whether a
+remote GUI is logged in: red = at least one, grey = none. The tooltip gives
+the number, the port and whether TLS is on; a click opens the system schema.
+When a remote GUI logs in or out, a line appears in the monitor. The remote
+GUI itself has no such symbol.

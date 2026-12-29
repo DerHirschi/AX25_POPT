@@ -44,8 +44,13 @@ FIELDS = (
     # N201 (user decision): secrets without TLS (home network listener, N199); off by default, switched only here,
     # asked first with a warning (rgui_confirm_secrets_plain); on the page in the row of remote_system (no new row)
     ('secrets_plain', 'bool', 'rgui_f_secrets_plain'),
+    # KOORDINATION>GUI-276 / CORE-216 (user decision 29.12.): addresses in the remote GUI's error texts plain, also
+    # without TLS; on by default (only exactly False is off, as the core reads it); changeable from the net too
+    # (REMOTE_SYSTEM at the core). Only error texts - secrets in them stay '***' always
+    ('error_addresses_plain', 'bool', 'rgui_f_err_addr'),
 )
-SWITCHES = ('step_up', 'remote_system', 'secrets_plain')     # audited as gui_switch (SKIZZE 2.2, N201)
+SWITCHES = ('step_up', 'remote_system', 'secrets_plain', 'error_addresses_plain')   # audited as gui_switch
+DEFAULT_ON = ('error_addresses_plain',)     # missing (an older core's defaults): on, as the core reads it
 KEYS = tuple(f[0] for f in FIELDS)
 NEVER = ('allow_plain', 'behind_proxy')     # GUI_FORCED: not on this page
 
@@ -67,7 +72,7 @@ def form_from_cfg(web_cfg) -> dict:
     for key, typ, _label in FIELDS:
         value = area.get(key)
         if typ == 'bool':
-            form[key] = bool(value)
+            form[key] = value is not False if key in DEFAULT_ON else bool(value)
         elif typ == 'list':
             form[key] = ', '.join(value or [])
         else:

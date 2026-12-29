@@ -22,7 +22,7 @@ from tkinter import messagebox, ttk
 
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.bbs_gui.bbs_settings import draft_model as dm
 from gui.bbs_gui.bbs_settings import partner_model as pm
@@ -101,7 +101,9 @@ class BBSPartnerSettings(SettingsTab):
     def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None, axip_lookup=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
         self._root_win = root_win
-        self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
+        # P172 S5: the station's ports and calls - over the main window's mirror (a remote GUI: the core's copy;
+        # POPT_CFG there is the config of the computer the remote GUI runs on)
+        self._popt_cfg = popt_cfg if popt_cfg is not None else ui_access.mirror_of(root_win)
         self._link = link_of(root_win)       # BBS-116: the BBS only through the facade
         self._pms_cfg: dict = root_win.get_root_pms_cfg()
         self._pms_cfg.get('fwd_bbs_cfg', {}).pop(pm.PLACEHOLDER, None)     # matrix 3.4: dropped on load

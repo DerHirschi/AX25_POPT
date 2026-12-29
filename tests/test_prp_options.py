@@ -34,6 +34,8 @@ class _FakeIdent:
 
 
 class _FakeCLI:
+    cli_name = 'USER'       # PRIO 171: a sysop station (CLI_TYP_SYSOP) - only it sends a handshake on its own
+
     def __init__(self):
         self.ident = _FakeIdent('{PoPT-2.123.64-4}')
 

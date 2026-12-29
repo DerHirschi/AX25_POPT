@@ -58,7 +58,12 @@ INVENTORY = {
     'gui/guiMain/ask_again.py': (WRAP, 'the helper (named in its docstring)'),
     'gui/guiMain/chan_mine.py': (OWN, 'chan.mine: AskAgain on the tick, fail closed (test_gui_operator_qso_r74)'),
     'gui/guiMain/core_cfg_area.py': (AGAIN, 'cfg.get of the small dialogs (AreaDialog)'),
-    'gui/guiMain/frames/guiMain_AlarmFrame.py': (TICK, 'sched.plan on the alarm frame refresh'),
+    'gui/guiMain/frames/guiMain_AlarmFrame.py': (TICK, 'sched.plan on the alarm frame refresh; routing.health in '
+                                                       'the second tick (GUI-269), asked again after 10 s'),
+    'gui/guiMain/frames/guiMain_ConnStatusFrame.py': (OWN, 'channel_detail (GUI-269): no answer - asked again '
+                                                           'after 2 s (test_gui_mainwin_async_gui269)'),
+    'gui/guiMain/frames/guiMain_TabbedSideFrame.py': (TICK, 'routing.status (Audit 122): the next tasker round '
+                                                           'asks again, the view stays'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),
     'gui/guiMain/ui_round.py': (WRAP, 'the round query helper'),
     'gui/UserDB/guiUserDB_ftpcode.py': (USER, 'userdb.ftp_code_state per entry: unknown shown, the next entry asks'),
@@ -76,7 +81,11 @@ INVENTORY = {
     'gui/plots/statistic/facade_hub.py': (TICK, 'the statistics hub asks per round'),
     'gui/prp/admin/client_proxy.py': (TICK, 'prp.admin_result polled, prp.cache misses only'),
     'gui/prp/guiPRP_control.py': (TICK, 'the channel rows asked on each refresh'),
+    'gui/prp/admin/station_proxy.py': (TICK, 'prp.mon_text (PRIO 167): one at a time, a failed or timed-out one '
+                                             'ends the ticket, the next tasker round asks again from the same seq'),
     'gui/routing/linkprobe_win.py': (AGAIN, 'linkprobe.* lists and ports (PRIO 112), every READ_EVERY_MS too'),
+    'gui/routing/tab_network.py': (TICK, 'userdb.locations (PRIO 167): refused / failed / timed out - unknown '
+                                         'until POSITION_TTL, then asked again with the next draw'),
     'gui/routing/routing_window.py': (OWN, 'routing.health: HEALTH_RETRY_S, test_gui_routing_health_retry_r73; '
                                             'ask_async for tab_links: linkprobe.requests every COUNT_EVERY_S (PRIO 112)'),
     'gui/schema/detail_win.py': (TICK, 'asked every tasker interval'),

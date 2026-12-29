@@ -31,7 +31,8 @@ K_RESTORE = 'restore'       # discarded held mails restored
 K_REJECT = 'reject'         # a proposal refused by the reject table
 K_PASSIVE = 'passive'       # a mail taken over by the passive forward
 K_IMPORT = 'import'         # mails imported from the import folder
-KINDS = (K_FWD, K_ERROR, K_BLOCK, K_HOLD, K_RELEASE, K_DISCARD, K_RESTORE, K_REJECT, K_PASSIVE, K_IMPORT)
+K_THEME = 'theme'           # PRIO 163: a rubric without a bulletin theme (once per rubric)
+KINDS = (K_FWD, K_ERROR, K_BLOCK, K_HOLD, K_RELEASE, K_DISCARD, K_RESTORE, K_REJECT, K_PASSIVE, K_IMPORT, K_THEME)
 KIND_OF = {'fwd_now': K_FWD, 'fwd_end': K_FWD, 'error': K_ERROR, 'block': K_BLOCK, 'unblock': K_BLOCK}
 SEVERITIES = ('info', 'warn', 'error')
 

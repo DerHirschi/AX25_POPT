@@ -7,12 +7,14 @@ The map is created when its tab is opened for the first time (tile threads, tile
 download) and follows the existing MapView mechanism (see map_layer.py).
 """
 import math
+import threading
 import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.ui_access import core_query, gui_cfg_merge, mirror_of
+from gui.guiMain.ui_access import core_query_async, gui_cfg_merge, mirror_of
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing import node_menu
@@ -35,6 +37,10 @@ LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, 
 POSITION_TTL = 60.0         # s: User-DB positions are looked up again after this time
 LOCATIONS_BATCH = 200       # calls per userdb.locations query (its limit)
 COUNT_FAILED_MAX = 60       # characters of a failure in the count line (P131: the filter row must not grow)
+BIG_NET = 2000              # PRIO 167: more destinations - the network is built in a helper thread (x50: 0.25 s)
+LIST_BLOCK = 1000           # PRIO 167: list rows per Tk round (x50: 9100 rows were 0.2 s at a stretch)
+BUILT_POLL_MS = 20          # PRIO 167: how often the Tk thread looks for the helper thread's network
+BLOCK_WAIT_MAX = 2.0        # s: a list block waits at most this long for the window's helper thread
 TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+', 'L-')
 
 
@@ -166,6 +172,9 @@ class NetworkTab(ttk.Frame):
         self._selected = ''
         self._schema_sig = None
         self._places = {}           # call -> ((lat, lon, locator) | None, looked-up time) of the User-DB
+        self._places_pending = set()    # PRIO 167: calls asked over userdb.locations, no answer yet
+        self._gen = 0               # PRIO 167: the snapshot shown last; a helper result or list block of an
+        self.building = False       # older one is dropped. building: a network or the list is still being made
         self._last_peer = {}        # destination -> link of its last best route (keeps it in its ring group)
         self._map = None
         self._layer = None
@@ -221,7 +230,42 @@ class NetworkTab(ttk.Frame):
         if tuple(self._f_link['values']) != tuple(links):
             self._f_link.configure(values=links)
         nrr = snap.get('nrr', [])[-10:] if self._f_nrr.get() else []
-        self._net = mark_link_locks(build_network(snap, nrr=nrr, flt=self._filter()), snap.get('locks'))
+        self._gen += 1
+        gen, flt = self._gen, self._filter()
+
+        def build():
+            return mark_link_locks(build_network(snap, nrr=nrr, flt=flt), snap.get('locks'))
+        if len(snap.get('nodes', [])) <= BIG_NET:
+            self._show_net(gen, build())
+            return
+        self.building = True                    # PRIO 167: a big table - built aside, the Tk thread stays free
+        box = []
+
+        def run():
+            try:
+                box.append((True, build()))
+            except Exception as ex:     # noqa: BLE001 - said in the log, the tab keeps what it shows
+                box.append((False, ex))
+        threading.Thread(target=run, name='routing-network', daemon=True).start()
+        self.after(BUILT_POLL_MS, lambda: self._built(gen, box))
+
+    def _built(self, gen, box):
+        """ Tk thread: the helper thread's network, once it is there (an older snapshot's is dropped) """
+        if gen != self._gen:
+            return
+        if not box:
+            self.after(BUILT_POLL_MS, lambda: self._built(gen, box))
+            return
+        ok, net = box[0]
+        if not ok:
+            self.building = False
+            logger.warning(f'Routing window: network of {len(self._snap.get("nodes", []))} nodes not built: {net!r}')
+            return
+        self._show_net(gen, net)
+
+    def _show_net(self, gen, net):
+        snap = self._snap
+        self._net = net
         if self._f_located.get():
             self._drop_unlocated()
         view = self._visible_view()
@@ -231,8 +275,10 @@ class NetworkTab(ttk.Frame):
         self._count.configure(text=self._getTabStr('rt_net_count').format(
             dests=dests, total=snap.get('nodes_total', len(snap.get('nodes', []))), links=len(snap.get('peers', []))))
         if view == 0:
-            self._fill_list()
-        elif view == 1:
+            self._fill_list(gen)
+            return                              # the list ends with _show_detail (in blocks)
+        self.building = False
+        if view == 1:
             self._draw_schema()
         else:
             self._update_map()
@@ -249,28 +295,60 @@ class NetworkTab(ttk.Frame):
         net.edges = [e for e in net.edges if e.a not in gone and e.b not in gone]
 
     def _fetch_places(self, calls):
-        """ User-DB places of calls not cached (or older than POSITION_TTL), each with its base call, over the
-        query userdb.locations in batches of LOCATIONS_BATCH; a failed query caches nothing (asked again later) """
+        """ PRIO 167: ask the User-DB places of the calls not cached (or older than POSITION_TTL), each with its base
+        call, over the query userdb.locations in batches of LOCATIONS_BATCH - WITHOUT waiting (core_query_async):
+        the Tk thread never waits for the core (a remote GUI: one network round per query; userdb.locations is
+        local_only, so the remote core refuses it). Every asked call is marked at once (place unknown = None) and
+        stays so for POSITION_TTL when the query fails or is refused - no new query per row and draw. An answer
+        fills the cache and shows the snapshot again (_places_done). """
         now = time.monotonic()
         want = []
         for call in calls:
             cached = self._places.get(call)
             if cached is None or now - cached[1] >= POSITION_TTL:
                 want.append(call)
+        if not want:
+            return
+        for call in want:                   # asked: no second query before the answer or POSITION_TTL
+            cached = self._places.get(call)
+            self._places[call] = (cached[0] if cached else None, now)
         keys = sorted({key for call in want for key in (call, call.split('-')[0])})
-        found = {}
-        for i in range(0, len(keys), LOCATIONS_BATCH):
-            got = core_query(self._win, 'userdb.locations', calls=keys[i:i + LOCATIONS_BATCH])
-            if not isinstance(got, dict):
-                return
-            found.update(got)
-        for call in want:
+        batches = [keys[i:i + LOCATIONS_BATCH] for i in range(0, len(keys), LOCATIONS_BATCH)]
+        fetch = {'left': len(batches), 'found': {}, 'want': want, 'asking': True}   # call + base call: 2 batches
+        self._places_pending.update(want)
+        for batch in batches:
+            ticket = core_query_async(self._win, 'userdb.locations',
+                                      lambda ok, _err, value, f=fetch: self._places_done(f, ok, value), calls=batch)
+            if not ticket:                  # no client (stand-ins) or refused at once: no answer will come
+                self._places_done(fetch, False, None)
+        fetch['asking'] = False
+
+    def _places_done(self, fetch, ok, value):
+        """ Tk thread: the answer of one userdb.locations query of a fetch; after its last one the places of the
+        fetch are set (refused / failed: they stay unknown until POSITION_TTL) and the snapshot is shown again
+        (places and the '…' of the list; not while still asking - the caller draws then) """
+        if ok and isinstance(value, dict):
+            fetch['found'].update(value)
+        fetch['left'] -= 1
+        if fetch['left'] > 0:
+            return
+        now, found = time.monotonic(), fetch['found']
+        for call in fetch['want']:
+            self._places_pending.discard(call)
             place = found.get(call) or found.get(call.split('-')[0])
             self._places[call] = (tuple(place) if place else None, now)
+        if not fetch['asking']:
+            try:
+                if self._snap and self.winfo_exists():
+                    self.update_snapshot(self._snap)        # the places in list, schema, map and detail
+            except tk.TclError:
+                pass                # window gone meanwhile: nothing to show
 
     def _place(self, call: str):
-        """ (lat, lon, locator) of call from the User-DB (base call as fallback) or None """
-        self._fetch_places([call])
+        """ (lat, lon, locator) of call from the User-DB (base call as fallback) or None; not known yet: asked
+        without waiting (the answer shows it) """
+        if call not in self._places:
+            self._fetch_places([call])
         cached = self._places.get(call)
         return cached[0] if cached else None
 
@@ -298,17 +376,60 @@ class NetworkTab(ttk.Frame):
         return str(place[2] or '') if place else ''
 
     # ---- list ----------------------------------------------------------------------------------
-    def _fill_list(self):
-        s = self._getTabStr
-        rows = []
-        for call, node in self._net.nodes.items():
-            pos = self._location(call)
-            rows.append((call, (
-                node_label(node), s(f'rt_kind_{node.kind}'), f"{STATE_SYMBOL.get(node.state, '')} "
-                f"{s('rt_reachable') if node.state in ('up', 'hidden', 'own', 'static') else s('rt_unreachable')}",
-                node.best_peer or '-', node.hops or '', fmt_ms(node.quality), node.routes or '', node.ip or '',
-                self._locator(call) if pos else s('rt_no_location')), (node.state,)))
-        self._list.set_rows(rows)
+    def _fill_list(self, gen=None):
+        """ the rows of the list; PRIO 167: a big one in blocks of LIST_BLOCK rows, one block per Tk round, each
+        made when it is put in (x50: making all rows was 0.2 s, putting them in 0.1 s at a stretch) """
+        texts = {}
+
+        def s(key):                             # the same few texts for every row: looked up once
+            if key not in texts:
+                texts[key] = self._getTabStr(key)
+            return texts[key]
+        self._fetch_places(list(self._net.nodes))       # PRIO 167: one query per LOCATIONS_BATCH, not per row
+        nodes = list(self._net.nodes.items())
+
+        def rows(part):
+            out = []
+            for call, node in part:
+                pos = self._location(call)
+                out.append((call, (
+                    node_label(node), s(f'rt_kind_{node.kind}'), f"{STATE_SYMBOL.get(node.state, '')} "
+                    f"{s('rt_reachable') if node.state in ('up', 'hidden', 'own', 'static') else s('rt_unreachable')}",
+                    node.best_peer or '-', node.hops or '', fmt_ms(node.quality), node.routes or '', node.ip or '',
+                    self._locator(call) if pos else '…' if call in self._places_pending else s('rt_no_location')),
+                    (node.state,)))
+            return out
+        if len(nodes) <= LIST_BLOCK:
+            self._list.set_rows(rows(nodes))
+            self._list_done()
+            return
+        self.building = True
+        self._list.keep_only(call for call, _node in nodes)
+        self._list_block(self._gen if gen is None else gen, nodes, rows, 0, time.monotonic())
+
+    def _aside_busy(self) -> bool:
+        """ the window's helper thread copies a snapshot (it holds the GIL: every Tk call of a block would wait for
+        it, 1000 rows took 1 s instead of 0.05 s) """
+        fetch = getattr(self._win, '_snap_fetch', None)
+        return getattr(fetch, 'busy', False) is True
+
+    def _list_block(self, gen, nodes, rows, start, since):
+        if gen != self._gen:
+            return                              # a newer snapshot fills the list
+        if self._aside_busy() and time.monotonic() - since < BLOCK_WAIT_MAX:
+            self.after(BUILT_POLL_MS, lambda: self._list_block(gen, nodes, rows, start, since))
+            return
+        end = start + LIST_BLOCK
+        last = end >= len(nodes)
+        self._list.add_rows(rows(nodes[start:end]), sort=last)
+        if last:
+            self._list_done()
+        else:
+            self.after(1, lambda: self._list_block(gen, nodes, rows, end, time.monotonic()))
+
+    def _list_done(self):
+        self.building = False
+        self._show_detail()
 
     # ---- schematic ----------------------------------------------------------------------------
     def _blend(self, color: str, share: float) -> str:
@@ -558,6 +679,7 @@ class NetworkTab(ttk.Frame):
     def _update_map(self):
         self._ensure_map()
         positions = {}
+        self._fetch_places(list(self._net.nodes))       # PRIO 167: batched, without waiting
         for call in self._net.nodes:
             pos = self._location(call)
             if pos:

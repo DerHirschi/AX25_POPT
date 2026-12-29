@@ -134,12 +134,13 @@ class TestSlowQuery(Base):
         self.assertEqual(self.core.ui_jobs.waiting(), 0)
         self.assertEqual(SEEN, {})
 
-    def test_net_client_gets_no_details(self):
+    def test_net_client_gets_the_local_text(self):
+        """ S1 off (user decision 29.12., KOORDINATION>CORE-205): the error as the local user interface gets it """
         n, rec = self.client(NetSession)
         with self.assertLogs('PoPT', level='ERROR'):
             got = self.wait_done(rec, n.query(NAME, mode='broken'))
         self.assertEqual((got['ok'], got['result']), (False, None))
-        self.assertNotIn('/srv', got['error'])
+        self.assertEqual(got['error'], "KeyError: '/srv/secret/path'")
         got = self.wait_done(rec, n.query(NAME, mode='ok'))
         self.assertEqual(got['result']['mode'], 'ok')
 

@@ -1,0 +1,53 @@
+# PoPT CLI-hulp (map, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/map.txt (README.md, Supported languages)
+@short Stationskaart: poorten, links, FWD-partners, toegangen
+@syntax MAP [PORTS|LINKS|FWD|ACCESS|SCHEMA]
+@see INFO, PORT, LINKS, FWDINFO
+Toont dit station op een pagina: sysop, locator en QTH, een beeld met de
+poorten links, het station in het midden en de linkpartners (NET/ROM, INP,
+FlexNet, lokale links) rechts, dan de forwardpartners van de BBS met
+locator, QTH, afstand en richting, en de toegangen die de sysop openbaar
+heeft gemaakt (Telnet, AXIP, web, FTP, ...).
+Lange lijsten worden in het overzicht ingekort ('+3 more (MAP LINKS)');
+MAP met een deel toont het volledig. Het deel mag afgekort: MAP L, MAP F.
+Toegangen die alleen in het thuisnetwerk bereikbaar zijn, verschijnen
+nooit, en ook geen adres uit de configuratie van het station: alleen het
+openbare adres dat de sysop heeft ingevoerd.
+Een MAP per verbinding per 10 seconden; eerder krijg je 'please wait'.
+Een alias MAP van het station wordt door dit commando verborgen.
+Voorbeelden:
+  MAP
+  MAP LINKS
+@sysop
+Na SYS zie je ook verborgen en uitgeschakelde linkpartners, sinds wanneer
+een forwardpartner faalt, en elke toegang met de kolom 'Shown to'.
+Welke toegang openbaar is: Instellingen > Algemeen, tabblad 'Locatie &
+eenheden', knop 'Stationskaart (MAP): toegangen'. Standaard voor elke
+toegang: alleen thuisnetwerk.
+Het openbare adres is een hostnaam met TLD of een openbaar IP-adres, met
+optionele poort (telnet.example.org:10094). PoPT zoekt een hostnaam nooit
+op: waar hij naartoe wijst, bepaal jij. Een thuisnetwerkadres wordt
+geweigerd.
+MAP SCHEMA (alleen sysop) toont het systeemschema in het kort, zie onder.
+@sub PORTS
+MAP PORTS toont elke poort: nummer, naam, type, radio of ip, aan of uit.
+Geen poortparameters (adressen, apparaten).
+@sub LINKS
+MAP LINKS toont de linkpartners van de node: call, type (I INP, N/N+/N-
+NET/ROM, F FlexNet, L lokaal), kwaliteit, poort en toestand. Verborgen
+partners ziet alleen de sysop.
+@sub FWD
+MAP FWD toont de forwardpartners van de BBS: locator en QTH uit de
+gebruikersdatabase, afstand en richting (N NE E SE S SW W NW) vanaf de
+locator van dit station, en de poort van de forward. Bereikbaarheid van
+een partner via AXIP, radio of node (sysop): FWDINFO <call> REACH.
+@sub ACCESS
+MAP ACCESS toont de openbare toegangen van dit station met het adres dat
+de sysop heeft ingevoerd. Een toegang die uit staat, ontbreekt.
+@sub SCHEMA
+MAP SCHEMA (alleen sysop) toont het systeemschema van het station kort:
+links de radiopoorten, in het midden de trappen van de host (security,
+router, digi, BBS-forward, CLI/node, APRS, converse ...), rechts de
+IP-kant (AXIP, Telnet, web, MCast, APRS-IS, mail ...). Een regel per vak
+met zijn toestand: ok, up (verkeer), off, warn, FAULT, n/a (geen data).
+Dezelfde toestanden als in het venster 'PoPT - Totaalsysteem'.

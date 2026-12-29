@@ -86,7 +86,8 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         hint = get_strTab('rgui_short_step_up', self.tab._lang, warning=False)     # R70: a short line, the text
         full = get_strTab('rgui_hint_step_up', self.tab._lang, warning=False)      # in full as the tooltip
         self.assertIn(full, [t._text for t in self.tab._tooltips if t._widget is box])
-        texts = [str(w.cget('text')) for w in box.master.winfo_children() if isinstance(w, ttk.Label)]
+        rows = (box.master, box.master.master)          # GUI-276: the box may sit in a row frame with a paired switch
+        texts = [str(w.cget('text')) for m in rows for w in m.winfo_children() if isinstance(w, ttk.Label)]
         self.assertIn(hint, texts)
 
     def test_saved_with_set_web_cfg_only(self):

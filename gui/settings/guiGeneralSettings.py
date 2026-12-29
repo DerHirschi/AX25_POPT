@@ -27,6 +27,15 @@ PAD_GROUP = dict(padx=(0, 10), pady=(0, 8))
 
 
 
+def font_values(auto: str, shown: str, names) -> list:
+    """ the values of the text font box: automatic first, the monospace fonts, a set one not installed here last
+    (stays selectable) """
+    values = [auto] + list(names)
+    if shown not in values:
+        values.append(shown)
+    return values
+
+
 class _Owner:
     """ owner for cfg_tx in static helpers: this module's POPT_CFG without a main window """
 
@@ -128,6 +137,14 @@ class GeneralSettings(SettingsTab):
         ttk.Entry(frame, textvariable=self._var('locator', form['locator']), width=10).grid(
             row=2, column=1, sticky='w', pady=2)
         self._hint(frame, 3, 'cfg_gen_locator_hint')
+        if not self._remote:
+            # P159 (KOORDINATION>WEB-49 F3): which access the CLI command MAP shows - a dialog, no tab of its own
+            ttk.Button(frame, text=self._get('cfg_si_btn'), command=self._open_station_info).grid(
+                row=3, column=0, columnspan=2, sticky='w', pady=(4, 2))
+
+    def _open_station_info(self):
+        from gui.settings.station_info_dialog import open_dialog
+        return open_dialog(self)
 
     def _build_units(self, parent, form):
         frame = self._group(parent, 1, 'cfg_gen_units')
@@ -168,13 +185,13 @@ class GeneralSettings(SettingsTab):
         from gui.guiMain.frames import text_font
         self._label(frame, row, 'gtab_text_font')
         auto = self._get('gtab_text_font_auto').format(text_font.resolve(self, ''))
-        values = [auto] + text_font.choices(self)
         shown = form['text_font'] or auto
-        if shown not in values:
-            values.append(shown)        # set before, not installed here: stays selectable
         self._text_font_auto = auto
         var = self._var('text_font_shown', shown)
-        box = ttk.Combobox(frame, textvariable=var, values=values, state='readonly', width=24)
+        # GUI-255: the list of all monospace fonts only when it opens (on the Mac 2.2 s for every settings window)
+        box = ttk.Combobox(frame, textvariable=var, values=[auto] + ([shown] if shown != auto else []),
+                           state='readonly', width=24)
+        box.configure(postcommand=lambda: box.configure(values=font_values(auto, shown, text_font.choices(self))))
         box.grid(row=row, column=1, sticky='w', pady=2)
         Tooltip(box, self._get('gtab_text_font_tip'))
 

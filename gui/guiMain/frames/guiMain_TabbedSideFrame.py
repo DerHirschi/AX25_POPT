@@ -7,7 +7,7 @@ from ax25.ax25_l2.ax25dec_enc import PIDByte
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_time_delta, get_kb_str_fm_bytes, get_strTab
-from gui.guiMH.mh_facade import ConnHistSource
+from gui.guiMH.mh_facade import ConnHistSource, hist_mirror
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes import call_menu
@@ -25,7 +25,7 @@ from gui.routing.status_view import RoutingStatusView
 from gui.guiMain.chan_mine import chan_mine_of, disco_all_keys, net_operator
 from gui.guiMain.chan_refusal import chan_call
 from gui.guiMain.ui_access import (channel_row, channel_state, core_call, core_call_then, core_query,
-                                   gui_cfg_merge, snapshot)
+                                   core_query_async, gui_cfg_merge, snapshot)
 from gui.bbs_gui.bbs_status_view import BBSStatusView
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -90,7 +90,9 @@ class SideTabbedFrame:
         # Connect History (G3: display limit, reset detection – conn_hist_model)
         self._conn_hist_feed = ConnHistFeed(SIDE_MAX_ROWS)
         # GUI-177: the connect history over the query mh.conn_hist (sequence numbers, only new entries)
-        self._conn_hist_src = ConnHistSource(lambda name, **args: core_query(self._root_class, name, **args))
+        # Audit 122 B1: over a mirror (no blocking read per tasker round), the blocking read only without a client
+        self._conn_hist_src = ConnHistSource(lambda name, **args: core_query(self._root_class, name, **args),
+                                             mirror=hist_mirror(self._root_class, keep=SIDE_MAX_ROWS))
         ##########################################
         # GUI Vars
         self._max_frame_var  = tk.StringVar( frame, value='1')
@@ -599,10 +601,25 @@ class SideTabbedFrame:
 
     def _update_routing_status(self):
         """Routing tab: the last published parts as plain data (query routing.status of DEV-NetRom); None: not
-        yet published (or no engine) - the view stays"""
-        snap = core_query(self._root_class, 'routing.status')
-        if snap is not None:
-            self._routing_status.update_snapshot(snap)
+        yet published (or no engine) - the view stays. Audit 122 (B2 place): without waiting - the remote GUI stood
+        a round trip every tasker round with the tab shown; one question on its way at most, the answer shows when it
+        came (a failed one: the next round asks again). Without a collector (stand-ins): at once as before"""
+        if getattr(self, '_routing_ticket', 0):
+            return False
+
+        def came(ok, _error, value):
+            self._routing_ticket = 0
+            if ok and value is not None:
+                self._routing_status.update_snapshot(value)
+        self._routing_ticket = -1           # an answer before the ticket returns finds no ticket left
+        ticket = core_query_async(self._root_class, 'routing.status', came)
+        if self._routing_ticket == -1:
+            self._routing_ticket = ticket
+        if not ticket:
+            self._routing_ticket = 0
+            snap = core_query(self._root_class, 'routing.status')
+            if snap is not None:
+                self._routing_status.update_snapshot(snap)
         return False
 
     def _update_bbs_status(self):

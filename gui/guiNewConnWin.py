@@ -143,7 +143,7 @@ class NewConnWin(PoPTToplevel):
         self._ports_seen = ports
         port_list = radio_port_rows(ports)
         if self._operator:
-            port_list = [port for port in port_list if self._stat_calls(port)]
+            port_list = [port for port in port_list if self._calls_of(port, ports)]     # Audit 122 A2: one 'ports'
             if port_list and self._port_index not in port_list:
                 self._port_index = port_list[0]
         for port in port_list:
@@ -882,7 +882,11 @@ class NewConnWin(PoPTToplevel):
 
     def _stat_calls(self, port_id) -> list:
         """ own station calls of a port that exists (api.get_stat_calls_fm_port did the same) """
-        if port_id not in self._ports():
+        return self._calls_of(port_id, self._ports())
+
+    def _calls_of(self, port_id, ports) -> list:
+        """ _stat_calls with the ports already read (Audit 122 A2: no 'ports' query per port in a loop) """
+        if port_id not in ports:
             return []
         calls = list(mirror_of(self._main).get_stationCalls_fm_port(port_id) or [])     # R65 S2: the mirror
         return own_calls(self._main, calls) if getattr(self, '_operator', False) else calls

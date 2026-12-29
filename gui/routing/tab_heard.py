@@ -84,9 +84,8 @@ class HeardTab(ttk.Frame):
         """L3-MHeard: the menu of Betrieb › Ziele (node_menu: check route, trace, L4 from an own station)
         plus copy and 'add as link' (dialog, like the double click below). Heard nodes / refused: copy and
         'add as link' (= double click). Actions that send exist already there (no new kinds)."""
-        own = list(window.own_station_calls())
-        l4 = [('action', f"{s('rt_btn_l4_connect')} ({station})" if len(own) > 1 else 'rt_btn_l4_connect',
-               lambda call, c=station: self._win.l4_connect(c, call)) for station in own]
+        from gui.routing.node_menu import l4_row_entries
+        l4 = l4_row_entries(window, s)      # PRIO 165: submenu of the own calls
         self.l3mh.row_menu([
             ('action', 'rt_btn_check_route', self._win.check_route, self._is_known_node),
             ('action', 'rt_btn_trace', lambda call: self._win.show('network', 'trace', select=call))] + l4 + [

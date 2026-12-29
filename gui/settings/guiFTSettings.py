@@ -33,7 +33,7 @@ class FTSettings(SettingsTab):
         self._hint = None
 
         nb = ttk.Notebook(self)
-        nb.pack(fill='both', expand=True, padx=10, pady=(10, 4))
+        nb.pack(fill='both', expand=True, padx=10, pady=(6, 4))      # GUI-2-101: 6 above (awdark: 7 px too tall)
         for group, group_fields in fm.GROUPS.items():
             nb.add(self._build_group(nb, group, group_fields), text=f' {self._get(group)} ')
         foot = ttk.Frame(self)
@@ -45,14 +45,17 @@ class FTSettings(SettingsTab):
 
     # ------------------------------------------------------------------ build
     def _build_group(self, parent, group, group_fields):
-        page = ttk.Frame(parent, padding=(10, 8))
+        page = ttk.Frame(parent, padding=(10, 4))         # GUI-2-101: 4 px above/below (awdark: 14-18 px too tall)
         page.columnconfigure(1, weight=1)
         row = 0
         for key, typ, extra in group_fields:
             row = self._build_field(page, key, typ, extra, row)
         if group == 'ft_grp_rx':
             self._hint = ttk.Label(page, wraplength=WRAP, justify='left')
-            self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(6, 0))
+            self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(1, 0))
+            # GUI-2-101: wraps at the page width, not at 560 px - fewer lines (awdark/awlight)
+            hint = self._hint
+            page.bind('<Configure>', lambda e: hint.configure(wraplength=max(WRAP, e.width - 24)), add='+')
         return page
 
     def _build_field(self, frame, key, typ, extra, row) -> int:

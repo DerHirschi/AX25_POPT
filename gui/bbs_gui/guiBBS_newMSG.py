@@ -7,6 +7,7 @@ from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP, CLI_TYP_BOX
 import cfg.pms_compose_cfg as compose_cfg     # pure (IMPORT_PURE): sender choice, R63
+from bbs.bbs_subject import reply_subject  # pure (IMPORT_PURE): PRIO 174 Re^n
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
@@ -724,7 +725,7 @@ class BBS_newMSG(tk.Toplevel):
         rep_msg = f"{self._reply_msg['time']} fm {self._reply_msg['from_call']}:\n\n" + rep_msg
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
-        self._subject_var.set(self._reply_msg.get('subject', 'Re: '))
+        self._subject_var.set(reply_subject(self._reply_msg.get('subject', '')))     # PRIO 174: Re^n
         self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()

@@ -354,7 +354,7 @@ class TestCompose(unittest.TestCase):
         self.assertNotIn('>', reply['msg'])                            # quote switched off
         for msg in (reply, new, fwd, edit):                             # GUI-210 (c): the window adds it at sending
             self.assertNotIn('73 de MD1HST', msg['msg'])
-        self.assertEqual(reply['subject'], 'Re: Treffen')
+        self.assertEqual(reply['subject'], 'Re^2: Treffen')      # PRIO 174: the mail was 'Re: Treffen'
         self.assertEqual(new['msg'], '')
         self.assertEqual((reply['from_call'], new['from_call']), ('MD1HST', ''))   # never the BBS call (b)
         self.assertEqual(fwd['subject'], 'Fwd: Treffen')

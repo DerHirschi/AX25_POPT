@@ -15,6 +15,9 @@ Entries (tuples, also for other teams' tables):
                                               '#iid' = the row id); enabled(values) -> bool greys it out;
                                               visible(values) -> bool leaves it out of the menu (R72: "Fern-GPIO"
                                               only for a station with a key)
+    ('cascade', label_key, entries)          a submenu (PRIO 165); entries: a list of the entries above or a
+                                              function returning it (read when the menu opens); greyed out when
+                                              none of its lines can be chosen
     ('sep',)
 An entry whose value is empty is shown disabled; separators at the start/end or doubled are dropped.
 The Tk helper adds the row id as values['#iid'] and the column under the mouse as values['#col'].
@@ -99,11 +102,19 @@ def resolve(entries: Sequence[tuple], values: Dict[str, object], tr: Callable[[s
             if enabled and len(ent) > 4 and ent[4] is not None:
                 enabled = bool(ent[4](values))
             out.append(('action', label, enabled, (callback, value)))
+        elif kind == 'cascade':
+            sub = resolve(sub_entries(ent[2]), values, tr, rows)
+            out.append(('cascade', label, any(line[2] for line in sub), sub))
         else:
             raise ValueError(f'unknown menu entry {kind!r}')
     while out and out[-1][0] == 'sep':
         out.pop()
     return out
+
+
+def sub_entries(entries) -> list:
+    """the entries of a cascade: the list itself or what its function returns (read when the menu opens)"""
+    return list(entries() if callable(entries) else entries or [])
 
 
 def object_lines(entries: Sequence[tuple], tr: Callable[[str], str]) -> List[Tuple[str, str, bool, object]]:
@@ -126,7 +137,7 @@ def object_lines(entries: Sequence[tuple], tr: Callable[[str], str]) -> List[Tup
             text = shown(ent[2])
             out.append(('copy', label, not is_empty(text), text))
         elif kind == 'cascade':
-            sub = object_lines(ent[2], tr)
+            sub = object_lines(sub_entries(ent[2]), tr)
             out.append(('cascade', label, bool(sub), sub))
         elif kind == 'check':
             out.append(('check', label, True, (ent[2], ent[3], ent[4] if len(ent) > 4 else '')))

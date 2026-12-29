@@ -246,6 +246,9 @@ class ScaleTk:
                 t0 = time.perf_counter()
                 tab.update_snapshot(snap)
                 root.update()
+                while tab.building:                 # PRIO 167: a big table is built aside, the list in blocks
+                    root.update()
+                    time.sleep(0.005)
                 took = time.perf_counter() - t0
                 say(self.FACTOR, f'tk_draw_view{view}', took)
                 self.assertLess(took, FIRST_MAX)

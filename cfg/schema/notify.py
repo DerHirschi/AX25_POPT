@@ -59,6 +59,12 @@ CATEGORY_TEXTS = {
                      'sie geht ohne Vorabkontrolle auf Funk. Rufzeichen und Dateiname nur mit Details. Ab Werk an.',
                      'A user with the right pacsat_tx put a file into the broadcast with FS PACSAT; it goes on the '
                      'air without a check before. Call and file name only with details. On by default.')),
+    'bbs_theme':  (('Bulletin-Rubrik ohne Thema', 'Bulletin rubric without theme'),
+                   ('Ein Bulletin kam in einer Rubrik, die keinem Bulletin-Thema zugeordnet ist; es landet im '
+                    'Default-Thema (BBS-Einstellungen > Themen). Einmal je Rubrik; BID und Box nur mit Details. '
+                    'Ab Werk an.',
+                    'A bulletin came in a rubric no bulletin theme takes; it goes to the default theme (BBS '
+                    'settings > Themes). Once per rubric; BID and box only with details. On by default.')),
     'database':   (('Datenbank', 'Database'),
                    ('Die Datenbank fehlt, läuft nur als Ersatz oder ist ausgefallen; Verlauf und Statistik gehen '
                     'dann verloren. Ab Werk an.',

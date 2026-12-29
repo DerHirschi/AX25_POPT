@@ -36,6 +36,10 @@ POLL_S = 0.1            # open requests asked again at most this often (a cache 
 PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
 EVENT_FALLBACK_S = 1.0  # PRIO 98: once stats_ready came, open requests are asked again only this often without it
 PAGES_MAX = 64          # R77: a long list a net client gets in parts (stats.cached 'more'): at most this many parts
+SYNC_BUDGET_S = 0.05    # GUI-2-112 / audit 122 B6: without query_async waiting stats.cached in one poll only within
+                        # this time - the first always; a slow line (100 ms per ask) one per poll, a fast one
+                        # (local) all at once (KOORDINATION R79, Testwache P147: one per poll cost 270-540 ms)
+_wall = time.perf_counter   # the real time of the asks (not the hub's clock: a test clock stands still meanwhile)
 ASYNC_MAX = 16          # PRIO 98: stats.cached on their way at a time; the rest waits here, not in the Tk thread
                         # (the client allows MAX_OPEN_ASYNC['local'] = 32 for the whole window, a big view needs more)
 
@@ -216,12 +220,31 @@ class FacadeHub:
 
     # ------------------------------------------------------------ as the hub
     def providers(self) -> list:
+        """ GUI-2-112: with query_async the first read never waits - [] until the answer is there (loading) """
+        if self._warm('stats.providers', []):
+            return []
         return list(self._kept.get('stats.providers', []) or [])
 
     def describe(self, provider_id: str):
+        """ GUI-2-112: with query_async the first read of a provider never waits - None until its answer is there
+        (the window opened with 15 providers waited for 15 round trips: 1.7 s at 100 ms) """
         if not provider_id:
             return None
+        if self._warm('stats.describe', None, provider=str(provider_id)):
+            return None
         return self._kept.get('stats.describe', None, provider=str(provider_id))
+
+    def answers(self) -> int:
+        """ GUI-2-112: how many kept answers (providers, descriptions) came so far - the window rebuilds its
+        navigation when this grows """
+        return int(getattr(self._kept, 'answers', 0) or 0)
+
+    def _warm(self, name, default, **args) -> bool:
+        """ True: no answer yet, its query is on the way (prime) - the caller shows 'loading'. False: kept
+        already (read it), or no async way - then the first read asks as before """
+        if self._owner is None or self._kept.has(name, **args):
+            return False
+        return self._kept.prime(name, default, **args)
 
     def cached(self, kind: str, provider_id: str, callback=None, **args):
         """ the last result at once (or None); pending: callback(result) follows from poll(). With an owner
@@ -258,14 +281,25 @@ class FacadeHub:
         if not self._open or (now < self._next and not force):
             return 0
         done = 0
+        waited = 0
+        t_sync = _wall()
         self._next = now + (EVENT_FALLBACK_S if self._events else POLL_S)
-        for key, (kind, provider, args, callbacks, since) in list(self._open.items()):
+        for key, entry in list(self._open.items()):
+            # GUI-2-118 (user, remote GUI): an entry has a 6th field once its parts are fetched (_next_part, count
+            # of parts) - 'too many values to unpack' stopped every poll of the statistics and route audit window
+            kind, provider, args, callbacks, since = entry[:5]
             if key in self._flight:
                 continue                    # its answer is on the way
             if self._owner is not None and len(self._flight) >= ASYNC_MAX:
                 continue                    # no place: the next round
             if self._owner is not None and self._send(key, kind, provider, args):
                 continue
+            if self._owner is not None and self._async_way():
+                continue                    # audit 122 B6: not sent now (gate full) - the next round, never waiting
+            if waited and _wall() - t_sync >= SYNC_BUDGET_S:
+                break                       # audit 122 B6: without query_async the waiting asks of one poll within
+                                            # SYNC_BUDGET_S, not one per open request (the rest in the next rounds)
+            waited += 1
             answer = self._ask('stats.cached', None, kind=kind, provider=provider, args=args)
             gave_up = now - since > PENDING_MAX_S
             if isinstance(answer, dict) and answer.get('pending') and not gave_up:
@@ -401,6 +435,11 @@ class FacadeHub:
                 break
             value, more = joined, nxt.get('more')
         return value
+
+    def _async_way(self) -> bool:
+        """ the main window's client can query_async (the remote GUI and the local one) """
+        from gui.guiMain import ui_access
+        return self._owner is not None and ui_access.can_query_async(self._owner)
 
     def _ask(self, name, default, **args):
         try:

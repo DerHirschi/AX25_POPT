@@ -546,6 +546,25 @@ def article_heads(raw: bytes) -> tuple:
 
 
 REFS_MAX = 10                       # message-ids of In-Reply-To / References looked at (the direct parent first)
+KEYWORDS_MAX = 20                   # words of a Keywords header looked at (PRIO 163)
+
+
+def article_keywords(raw: bytes) -> list:
+    """ NNTP POST into a theme group (PRIO 163): the words of the Keywords header in capitals (split at commas
+        and blanks), at most KEYWORDS_MAX; never raises """
+    try:
+        from email.parser import BytesHeaderParser
+        from email import policy
+        head = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+        words = re.split(r'[\s,]+', str(head.get('Keywords', '') or '')[:400])
+    except Exception:     # noqa: BLE001 - an unreadable head: no keyword
+        return []
+    out = []
+    for word in words:
+        word = word.strip().upper()
+        if word and word not in out:
+            out.append(word)
+    return out[:KEYWORDS_MAX]
 
 
 def article_refs(raw: bytes) -> list:
