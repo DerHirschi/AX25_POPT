@@ -325,7 +325,8 @@ LOCAL_CORPUS = '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/repl
 
 
 def corpus_dir():
-    """ the anonymised corpus (never in the repository; KOORDINATION>APRS-76): POPT_FUNK_REPLAY_CI=1 ->
+    """ the full anonymised corpus (never in the repository; the repository holds only the synthetic excerpt
+    tests/data/aprs_replay_r80_excerpt.jsonl.gz, see test_aprs_replay_r80) - KOORDINATION>APRS-76: POPT_FUNK_REPLAY_CI=1 ->
     ~/popt-ci/replay (ws/ws2); without it the coordination's folder if it exists (local), else _replay_corpus in
     the test copy (absent: the corpus tests skip, the synthetic excerpt runs) """
     if os.environ.get('POPT_FUNK_REPLAY_CI', '') == '1':

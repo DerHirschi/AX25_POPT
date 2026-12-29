@@ -3,8 +3,10 @@ APRS replay (PRIO 178, R80): the shapes of a live station's traffic through the 
 
 Source: an anonymised capture of a live station (KISS-TCP radio port, AXUDP links, APRS-IS; 28./29.12.). The
 capture stays outside the repository. Here:
-- tests/data/aprs_replay_r80_excerpt.jsonl.gz: a small synthetic excerpt derived from its shapes (400 UI frames
-  PID F0: positions '!'/'=', messages ':', non-APRS beacons; own calls MD7xxx, invented positions). Always runs.
+- tests/data/aprs_replay_r80_excerpt.jsonl.gz: a small synthetic excerpt (400 UI frames PID F0: positions '!'/'=',
+  messages ':', non-APRS beacons). Only the frame shapes (types, symbols, path forms, text classes and lengths,
+  timing) follow the capture; no record of it is copied: own calls MD7xxx, positions invented, no payload, the
+  other addresses checked against a whitelist (WIDEn, APZnnn, ID, APRS, BEACON ...). Always runs.
 - the full corpus, if the test copy has it (aprs_replay.corpus_dir: POPT_FUNK_REPLAY_CI=1 -> ~/popt-ci/replay on ws/ws2):
   see aprs_replay.corpus_dir; cb_net_tcp24h (kiss_tcp + axudp + aprs_is sizes) and cb_net_72h (axudp, 60 h). Skipped without it.
 
