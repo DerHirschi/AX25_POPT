@@ -627,3 +627,17 @@ def _wp_ask_cancel(core, partner):
 def _wp_ask_restart(core, partner):
     """ the run again from its start """
     return _wp_ask(core, 'button_restart', partner)
+
+
+# PRIO 154 T6 (bbs_forward.md 3.8.2, Security released the name 29.12.): the hint list for the message center
+NOROUTE_KEYS = ('bid', 'answers', 'box', 'time', 'pattern', 'why')
+
+
+@query('bbs.noroute_hints', role='admin', local_only=True)
+def _noroute_hints(core):
+    """ [{bid, answers, box, time, pattern, why}] newest last - no subject, no text; [] while the BBS is off """
+    from bbs import bbs_noroute
+    bbs = _bbs(core)
+    if bbs is None:
+        return []
+    return [{k: row.get(k) for k in NOROUTE_KEYS} for row in bbs_noroute.get_hints(bbs).rows()]

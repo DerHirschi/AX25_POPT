@@ -120,6 +120,7 @@ INVENTORY = {
     'bbs.msg_restore': 'C:admin:admin',
     'bbs.msg_save': 'Q:operator:local',
     'bbs.msg_set_new': 'C:admin:admin',
+    'bbs.noroute_hints': 'Q:admin:admin',
     'bbs.partner_states': 'Q:admin:admin',
     'bbs.passive_stats': 'Q:admin:admin',
     'bbs.port_block_reset': 'C:admin:admin',

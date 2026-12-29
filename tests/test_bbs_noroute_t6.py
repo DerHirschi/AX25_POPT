@@ -201,6 +201,25 @@ class TestSecurity(Base):
         self.assertNotIn('Meeting', repr(row) + repr(self.sec.audits))
 
 
+class TestFacade(Base):
+    def test_noroute_hints_admin_local_only_no_subject(self):
+        import bbs.bbs_ui_port  # noqa: F401  (registers the names)
+        from core.ui_port.queries import QUERIES
+        q = QUERIES['bbs.noroute_hints']
+        self.assertEqual((q.role, q.local_only), ('admin', True))
+        self.bbs.send(bid='41_MD0AAA')
+        self.bbs.send(bid='42_MD0AAA')
+        self.run_one()
+        core = mock.Mock()
+        core.get_bbs.return_value = self.bbs
+        rows = q.fnc(core)
+        self.assertEqual(set(rows[-1]), {'bid', 'answers', 'box', 'time', 'pattern', 'why'})
+        self.assertEqual((rows[-1]['box'], rows[-1]['why']), (BOX, nr.WHY_MANY))
+        self.assertNotIn('Meeting', repr(rows))
+        core.get_bbs.return_value = None
+        self.assertEqual(q.fnc(core), [])
+
+
 class TestHints(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix='popt_noroute_')

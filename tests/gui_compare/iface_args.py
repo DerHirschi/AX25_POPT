@@ -72,6 +72,7 @@ QUERY_ARGS = {
     'bbs.msg_list': {'folder': 'IN'},
     'bbs.msg_read': {'folder': 'IN', 'key': 1},
     'bbs.msg_save': SKIP("required argument 'msg' without a test value"),
+    'bbs.noroute_hints': {},                # PRIO 154 T6: hint rows, no subject
     'bbs.partner_states': {},
     'bbs.passive_stats': {},
     'bbs.queue_partners': {},
