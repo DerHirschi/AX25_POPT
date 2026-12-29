@@ -181,6 +181,14 @@ class TestThrottle(unittest.TestCase):
         self.assertEqual(bad.to_dict(), {'last_change': None, 'sent_day': '', 'sent_n': 0})
         self.assertEqual(nc.ChangeThrottle.from_dict(None).to_dict()['sent_n'], 0)
 
+    def test_last_change_ahead_dropped(self):
+        """ SECURITY>KOORDINATION-839 KANN 1: a last_change over a day ahead would hold a change back for ever """
+        ok = nc.ChangeThrottle.from_dict({'last_change': NOW + 3600}, 10, now=NOW)
+        self.assertEqual(ok.last_change, NOW + 3600)
+        for bad in (NOW + 86401, float('nan'), 10 ** 12):
+            with self.subTest(bad=bad):
+                self.assertIsNone(nc.ChangeThrottle.from_dict({'last_change': bad}, 10, now=NOW).last_change)
+
 
 if __name__ == '__main__':
     unittest.main()

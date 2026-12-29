@@ -235,11 +235,15 @@ class ChangeThrottle:
         return dict(last_change=self.last_change, sent_day=self.sent_day, sent_n=self.sent_n)
 
     @classmethod
-    def from_dict(cls, data, quiet_min: int = QUIET_DEFAULT):
+    def from_dict(cls, data, quiet_min: int = QUIET_DEFAULT, now: float = None):
+        """ SECURITY>KOORDINATION-839 KANN 1: every field by its type; a last_change more than a day ahead is
+            dropped (a broken state would hold a change back for ever) """
         obj = cls(quiet_min)
         data = data if isinstance(data, dict) else {}
+        now = time.time() if now is None else float(now)
         last = data.get('last_change')
-        obj.last_change = float(last) if isinstance(last, (int, float)) and not isinstance(last, bool) else None
+        last = float(last) if isinstance(last, (int, float)) and not isinstance(last, bool) else None
+        obj.last_change = last if last is not None and last == last and last <= now + 86400 else None
         day = data.get('sent_day')
         obj.sent_day = day if isinstance(day, str) and len(day) == 10 else ''
         n = data.get('sent_n')
