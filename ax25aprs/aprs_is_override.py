@@ -101,6 +101,14 @@ def parse(packet):
     return parsed
 
 
+LOGIN_FILTER_MAX = 512
+
+
+def _one_line(value) -> str:
+    """ value without control characters (login line, SECURITY>APRS-14) """
+    return ''.join(ch for ch in str(value or '') if ch >= ' ' and ch != '\x7f')
+
+
 class APRS_IS(aprslib.IS):
     """ aprslib.IS with PoPT's parse() and a short connect timeout """
     CONNECT_TIMEOUT = 5     # s; aprslib waits longer
@@ -113,8 +121,11 @@ class APRS_IS(aprslib.IS):
         """ aprslib 0.7.2 _send_login with 'vers PoPT <VER>' instead of 'vers aprslib 0.7.2' (B1, audit N8/13:
         APRS-IS servers show the software of a client); everything else as aprslib (one answer line, checks) """
         from cfg.constant import VER
-        login_str = f"user {self.callsign} pass {self.passwd} vers PoPT {VER}" \
-                    f"{(' filter ' + self.filter) if self.filter != '' else ''}\r\n"
+        # SECURITY>APRS-14 KANN 1: no control character (a CR/LF would be a second line to the server), filter
+        # at most LOGIN_FILTER_MAX characters
+        call, passwd = _one_line(self.callsign), _one_line(self.passwd)
+        flt = _one_line(self.filter)[:LOGIN_FILTER_MAX]
+        login_str = f"user {call} pass {passwd} vers PoPT {VER}{(' filter ' + flt) if flt else ''}\r\n"
         self.logger.info("Sending login information")
         try:
             self._sendall(login_str)

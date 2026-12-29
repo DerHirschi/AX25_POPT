@@ -36,6 +36,29 @@ class Login(unittest.TestCase):
         self.assertNotIn('aprslib', login[0])
 
 
+class LoginLineClean(unittest.TestCase):
+    """ SECURITY>APRS-14 KANN 1: a CR/LF in the config never makes a second line; the filter is cut at 512 """
+
+    def test_control_characters_and_length(self):
+        srv = SilentServer()
+        self.addCleanup(srv.close)
+        got = []
+        real_sendall = APRS_IS._sendall
+        with mock.patch.object(APRS_IS, '_sendall', lambda this, data: got.append(data) or real_sendall(this, data)):
+            ais = APRS_IS(callsign='MD1ABC', passwd='-1', host='127.0.0.1', port=srv.port, skip_login=False)
+            ais.set_filter('r/10/20/50\r\n#evil ' + 'x' * 600)
+            try:
+                ais.connect()
+            except Exception:       # noqa: BLE001 - the fake answers with the cleaned call; only the line counts
+                pass
+            finally:
+                ais.close()
+        line = [g for g in got if g.startswith('user ')][0]
+        self.assertEqual(line.count('\r\n'), 1)
+        self.assertTrue(line.endswith('\r\n'))
+        self.assertLessEqual(len(line.split(' filter ', 1)[1]) - 2, 512)
+
+
 class Backoff(unittest.TestCase):
     def setUp(self):
         self.store = CfgStore(ais=ais_cfg(ais_call='MD9OWN', ais_active=True, ais_host=('192.0.2.1', 10093)))
