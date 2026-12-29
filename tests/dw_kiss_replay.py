@@ -15,9 +15,11 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXCERPT = os.path.join(HERE, 'data', 'dw_kiss_replay', 'excerpt.jsonl')
-# the corpus itself never goes into the repo: the folder of the coordination, or a copy in the test copy
+# the corpus itself never goes into the repo (KOORDINATION>DIREWOLF-47): POPT_FUNK_REPLAY_DIR (~ allowed), the
+# test hosts ws/ws2 (~/popt-ci/replay), a copy in the test copy (./_replay, in .gitignore) or the coordination's folder
 CORPUS_NAME = os.path.join('cb_net_tcp24h', 'kiss_tcp.jsonl')
-CORPUS_DIRS = (os.environ.get('POPT_REPLAY_DIR', ''),
+CORPUS_DIRS = (os.environ.get('POPT_FUNK_REPLAY_DIR', ''),
+               '~/popt-ci/replay',
                os.path.join(os.path.dirname(HERE), '_replay'),
                '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/replay')
 
@@ -32,7 +34,7 @@ _CLS = {'upper': b'A', 'lower': b'a', 'digit': b'0', 'punct': b'.', 'space': b' 
 def corpus_path():
     """ the corpus file, or '' (the full test is skipped then) """
     for folder in CORPUS_DIRS:
-        path = os.path.join(folder, CORPUS_NAME) if folder else ''
+        path = os.path.join(os.path.expanduser(folder), CORPUS_NAME) if folder else ''
         if path and os.path.isfile(path):
             return path
     return ''
