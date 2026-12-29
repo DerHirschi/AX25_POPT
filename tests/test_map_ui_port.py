@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from core.map import map_ui_port as mup
+from core.ui_port.jobs import JobFailed
 from core.ui_port import QUERIES, LocalClient, NetSession, QueryRefused
 from log_assert import assert_no_logs
 from test_ui_port_s2_facade import fake_core
@@ -42,8 +43,11 @@ class TestTileSource(unittest.TestCase):
 
     def test_only_the_two_modes(self):
         for mode in ('', 'fetch', '/etc', '../x', 'folder/..'):
-            with self.subTest(mode=mode), self.assertRaises(ValueError):
+            with self.subTest(mode=mode), self.assertRaises(JobFailed) as got:
                 mup._tile_source(None, mode)
+            self.assertEqual(str(got.exception), 'mode: one of folder, mbtiles')     # GUI-2-127: same text remote
+            if mode:
+                self.assertNotIn(mode, str(got.exception))       # the value sent is not echoed
         with mock.patch('core.map.tile_source.source_info', return_value=None):
             self.assertEqual(mup._tile_source(None, 'mbtiles')['exists'], False)     # counter-check: valid mode
 
