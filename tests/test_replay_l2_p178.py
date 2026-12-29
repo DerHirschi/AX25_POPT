@@ -1,7 +1,9 @@
 """
 PRIO 178 (KOORDINATION>CORE-213): AXUDP lines through PoPT's real layer 2 (tests/replay/l2_node.ReplayNode).
 Checked: no ERROR log line and no exception on the receive path, the link table bounded, every link ended after a
-drain (no hanging connection), the time per 100k frames.
+drain (no hanging connection), the time per 100k frames, the resident memory; and PoPT's answers against the
+recorded node's (KOORDINATION>CORE-222): every received DISC a UA or DM within 3 s (10 % tolerance), SABM(E) and
+UA counts against the recorded node's.
 - Synthetic: a made-up excerpt (MD<n>xxx) with the frame kinds of the corpus - always.
 - Corpus: the first REPLAY_LINES lines (default 100000; POPT_FUNK_REPLAY_LINES, 0 = all) of each folder, time
   compressed (virtual clock) - only with the corpus (POPT_FUNK_REPLAY_DIR or tests/replay/_korpus).
@@ -16,6 +18,10 @@ FOLDERS = ('cb_net_72h', 'cb_net_tcp24h')
 LINES = int(os.environ.get('POPT_FUNK_REPLAY_LINES', '100000') or 0) or None
 DRAIN_S = 2 * 3600.0
 WALL_PER_100K_MAX_S = 600.0
+DISC_LATE_SHARE = 0.10       # KOORDINATION>CORE-222: received DISCs without UA/DM in 3 s (base: 2 of 71 / 82)
+SABM_PER_RECORDED = 4        # PoPT's SABM(E) at most 4x the recorded node's + 20 (base 231/66, 46/45; DISC
+SABM_SLACK = 20              # ignored: 583, 515)
+UA_PER_RECORDED = 0.3        # PoPT's UA at least 0.3x the recorded node's (base 142/166, 95/188; DISC ignored: 16)
 RSS_MAX_MB = 1500.0          # KOORDINATION>CORE-221: the run stops above it (ws ran full once, 29.12.)
 RSS_EVERY = 5000
 OWN, PEER, PEER2, PEER3 = 'MD1NOD', 'MD2PEE', 'MD3PEE', 'MD4PEE'
@@ -68,6 +74,7 @@ class Synthetic(unittest.TestCase):
         self.assertGreaterEqual(busy, 1)
         self.assertGreaterEqual(stats.get('tx_UA', 0), 1, stats)
         self.assertEqual(stats.get('dropped', 0), 1, stats)          # the bad datagram
+        self.assertEqual((stats.get('disc_answered', 0), stats.get('disc_unanswered', 0)), (1, 0), stats)
         self.assertEqual(stats.get('rx', 0), len([x for x in lines if x['dir'] == 'in']) - 1, stats)
 
 
@@ -98,7 +105,21 @@ class Corpus(unittest.TestCase):
         self.assertEqual(exceptions[:10], [], f'{len(exceptions)} exceptions')
         self.assertEqual(links[:10], [], f'{len(links)} links still open after {DRAIN_S:.0f} s')
         self.assertLess(busy, 200)
+        self.check_counts(name, stats)
         self.assertLess(per_100k, WALL_PER_100K_MAX_S)
+
+    def check_counts(self, name, stats):
+        """ KOORDINATION>CORE-222 (Testwache's counter-probe: DISC ignored stayed green): PoPT's answers against
+        the recorded node's frames ('out' lines), with a tolerance """
+        late = stats.get('disc_unanswered', 0)
+        discs = stats.get('disc_answered', 0) + late
+        if discs >= 10:
+            self.assertLessEqual(late, max(3, DISC_LATE_SHARE * discs), f'{name}: {late} of {discs} DISC unanswered')
+        sabm = stats.get('tx_SABM', 0) + stats.get('tx_SABME', 0)
+        recorded = stats.get('out_SABM', 0) + stats.get('out_SABME', 0)
+        self.assertLessEqual(sabm, SABM_PER_RECORDED * recorded + SABM_SLACK, f'{name}: SABM {sabm} vs {recorded}')
+        if stats.get('out_UA', 0) >= 20:
+            self.assertGreaterEqual(stats.get('tx_UA', 0), UA_PER_RECORDED * stats['out_UA'], f'{name}: UA')
 
     def test_folders(self):
         for name in FOLDERS:

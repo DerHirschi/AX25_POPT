@@ -9,6 +9,7 @@ the station calls of the recorded node, real AX25Conn per link, the real Connect
                                     with its own frames (counted in .tx)
         .drain(seconds)             the clock on without frames (T1/T3/N2 end the links whose peer fell silent)
         .stats()                    {'rx', 'dropped', 'tx', 'errors', 'exceptions', 'conns_max', 'conns_now', ...}
+        .disc_late                  received DISCs to an own call PoPT answered with neither UA nor DM within 3 s
         .rss_mb()                   the process' resident memory (the test's cap: the corpus run stops above it)
         .close()                    the patches off (also as a context manager)
     own_calls_of(lines)             the calls the recorded node sent from (base call of most 'out' frames, all SSIDs)
@@ -49,6 +50,7 @@ from UserDB.UserDBmain import USER_DB
 
 PORT_ID = 0
 GUI_DRAIN_S = 0.5
+DISC_ANSWER_S = 3.0     # a received DISC to an own call: UA or DM to that peer within this (KOORDINATION>CORE-222)
 GC_EVERY = 2000         # frames: a full cyclic collection (see ReplayNode.feed)
 
 
@@ -79,6 +81,10 @@ class ReplayNode:
         self.counts = collections.Counter()
         self.exceptions = []
         self.conns_max = 0
+        self.sent_to = collections.Counter()    # (peer, 'UA'|'DM'|...) of PoPT's own frames
+        self.out_types = collections.Counter()  # the recorded node's own frames by type ('out' lines)
+        self._disc_wait = []                    # (deadline, peer, UA+DM sent to peer before)
+        self.disc_late = []                     # (t, peer) of DISCs PoPT did not answer
         self._last_drain = self.clock.now
         cfg = copy.deepcopy(POPT_CFG._config)
         cfg['port_cfgs'] = {PORT_ID: dict(getNew_port_cfg(), parm_PortNr=PORT_ID, parm_PortName='REPLAY',
@@ -138,8 +144,25 @@ class ReplayNode:
 
     # --- the run
     def _tx(self, frame, ch=0):
+        flag = str(getattr(frame.ctl_byte, 'flag', '?'))
         self.counts['tx'] += 1
-        self.counts['tx_' + str(getattr(frame.ctl_byte, 'flag', '?'))] += 1
+        self.counts['tx_' + flag] += 1
+        self.sent_to[(frame.to_call.call_str, flag)] += 1
+
+    def _answers(self, peer):
+        return self.sent_to[(peer, 'UA')] + self.sent_to[(peer, 'DM')]
+
+    def _check_discs(self, final=False):
+        keep = []
+        for deadline, peer, before, t in self._disc_wait:
+            if self._answers(peer) > before:
+                self.counts['disc_answered'] += 1
+            elif final or self.clock.now >= deadline:
+                self.counts['disc_unanswered'] += 1
+                self.disc_late.append((t, peer))
+            else:
+                keep.append((deadline, peer, before, t))
+        self._disc_wait = keep
 
     def _step(self):
         port = self.port
@@ -162,6 +185,8 @@ class ReplayNode:
             gap = until - self.clock.now
             self.clock.now += min(gap, self.step_s if gap <= 2 * self.gap_s else self.gap_s)
             self._step()
+            if self._disc_wait:
+                self._check_discs()
 
     def feed(self, line: dict):
         t = line.get('t')
@@ -170,8 +195,11 @@ class ReplayNode:
         if self.t0 is None:
             self.t0 = self.clock.now - t
         self._advance(self.t0 + t)
+        ax25 = (line.get('frame') or {}).get('ax25') or {}
         if line.get('dir') != 'in':
             self.counts['out_skipped'] += 1
+            if ax25.get('type'):
+                self.out_types[ax25['type']] += 1
             return
         try:
             raw = rax.datagram(line, self.netrom)
@@ -187,6 +215,9 @@ class ReplayNode:
             self.counts['dropped_' + verdict.reason] += 1
             return
         self.counts['rx'] += 1
+        if ax25.get('type') == 'DISC' and call_str(ax25.get('dst')) in self.own:
+            peer = call_str(ax25.get('src'))
+            self._disc_wait.append((self.clock.now + DISC_ANSWER_S, peer, self._answers(peer), t))
         if self.counts['rx'] % GC_EVERY == 0:
             # The test run switches the automatic GC off (tests/tk_main_thread_gc.py, TK-GC1) and collects only
             # between tests; the GUI collects in its own thread (gui/guiMain/tk_gc.py). One replay is one test:
@@ -201,6 +232,7 @@ class ReplayNode:
 
     def drain(self, seconds: float):
         self._advance(self.clock.now + seconds)
+        self._check_discs(final=True)
 
     @staticmethod
     def rss_mb() -> float:
@@ -218,6 +250,7 @@ class ReplayNode:
 
     def stats(self) -> dict:
         out = dict(self.counts)
+        out.update({'out_' + k: v for k, v in self.out_types.items()})
         out.update(errors=len(self.errors.lines), exceptions=len(self.exceptions), conns_max=self.conns_max,
                    conns_now=len(self.port.connections), wall_s=round(real_time.perf_counter() - self._started, 2),
                    virtual_s=round(self.clock.now - (self.t0 or self.clock.now), 1))
