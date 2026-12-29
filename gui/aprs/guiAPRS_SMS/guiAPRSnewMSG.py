@@ -158,7 +158,7 @@ class NewMessageWindow(tk.Toplevel):
                 tmp = add_str.split(' ')
                 to_call = tmp[0]
                 # PRIO 32 Q3: without a typed path our default path of the port
-                path = [p for p in tmp[1:] if p] or msg_default_path(port_id)
+                path = [p for p in tmp[1:] if p] or msg_default_path(port_id, aprs_ui.cfg(self).get_CFG_aprs_ais())
                 aprs_str = f"{from_call}>{APRS_SW_ID}"
                 for el in path:
                     aprs_str += f",{el}"
