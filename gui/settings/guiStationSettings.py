@@ -9,6 +9,7 @@ from tkinter.colorchooser import askcolor
 
 from cfg.constant import COLOR_MAP, CLI_NAMES, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
+from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
@@ -204,7 +205,7 @@ class StatSetTab:
         # ========================================================================================
         # Tabs for C-Text and so on
         # Root Tab
-        self._textTab = ttk.Notebook(tab_frame)
+        self._textTab = ScrollNotebook(tab_frame)    # GUI-2-154: ◀ ▶ instead of a cut tab row
         self._textTab.pack(fill='both', expand=True)
         # ########################################################################################
         # ========================================================================================
@@ -973,7 +974,7 @@ class StationSettingsWin(ttk.Frame):
         ####################################
         # Tab
         # Root Tab
-        self._tabControl = ttk.Notebook(upper_frame)
+        self._tabControl = ScrollNotebook(upper_frame)  # GUI-2-154: one tab per station, ◀ ▶ when many
         self._tabControl.pack(fill='both', expand=True)
         # Tab Vars
         # self.tab_index = 0
@@ -1029,6 +1030,7 @@ class StationSettingsWin(ttk.Frame):
             if call not in dbl_calls:
                 el.set_vars_to_cfg()
                 self._tabControl.tab(self._tab_list.index(el), text=call)
+                self._tabControl.relayout_soon()     # the tab got wider or narrower
                 dbl_calls.append(call)
             else:
                 el.call_var.set(getNew_station_cfg().get('stat_parm_Call', 'NOCALL'))
