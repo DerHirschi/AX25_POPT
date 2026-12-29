@@ -198,6 +198,28 @@ class TestMigrationHook(Case):
         self.assertEqual(args[:2], ('db', 'migration_skipped'))
         self.assertEqual(kwargs['severity'], 'warn')
         self.assertEqual(kwargs['key'], 'db|migration_skipped|' + time.strftime('%Y-%m-%d'))
+        self.assertEqual(kwargs['text_key'], 'db_ntc_migration_skipped')
+        self.assertEqual(kwargs['args'], {'reason': 'no_space'})
+        self.assertNotIn('text', kwargs)                                     # no path, no raw value
+
+    def test_notice_has_only_the_reason(self):
+        db = self.old_state()
+        blocker = os.path.join(self.dir, 'secret_dir_name')
+        open(blocker, 'w').close()
+        db.migration_backup_dir = blocker
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec), self.assertLogs('PoPT', 'ERROR') as logs:
+            db.stat_migrate_columns()
+        self.assertNotIn('secret_dir_name', repr(sec.notice.call_args))
+        self.assertTrue(any('secret_dir_name' in line for line in logs.output))   # the details stay in the log
+
+    def test_notice_text_in_all_languages(self):
+        from cfg.string_tab import STR_TABLE
+        texts = STR_TABLE['db_ntc_migration_skipped']
+        self.assertGreaterEqual(len(texts), 11)
+        for text in texts:
+            self.assertIn('{reason}', text)
+            text.format(reason='no_space')
 
     def test_new_code_runs_without_the_new_columns(self):
         """ KOORDINATION>DB-41: a skipped migration - statistics write, roll up and read without errors; the TX

@@ -84,16 +84,16 @@ class MigrationBackupMixin:
         from cfg.constant import CFG_data_path
         return CFG_data_path + 'backup/db/'
 
-    def _migration_skipped(self, what: str, why: str):
+    def _migration_skipped(self, what: str, why: str, reason: str = 'error'):
+        """ ERROR with the details (log only), a sysop notice with the reason word only (no path, no raw value). """
         logger.error(self._logTag + f"migration {what} skipped: no backup before it ({why}); "
                                     "it runs at the next start")
         day = time.strftime('%Y-%m-%d')
         try:
             from core.security import get_security
-            get_security().notice('db', 'migration_skipped', severity='warn', key=f'db|migration_skipped|{day}',
-                                  text=f"Database: a schema migration was skipped, no backup could be made before "
-                                       f"it ({why[:120]}). Free space in the backup directory; PoPT tries again "
-                                       f"at the next start.")
+            get_security().notice('db', 'migration_skipped', text_key='db_ntc_migration_skipped',
+                                  args={'reason': str(reason)[:20]}, severity='warn',
+                                  key=f'db|migration_skipped|{day}')
         except Exception as e:      # no security engine (tools): the ERROR line stays
             logger.error(self._logTag + f"migration notice failed: {e!r}")
 
@@ -114,7 +114,8 @@ class MigrationBackupMixin:
         except Exception as e:          # bad backup_dir, a file in its place, ...: the start goes on
             res = db_maint.MaintResult(False, 'backup', 'error', 0.0, '', {'error': repr(e)})
         if not res.ok:
-            self._migration_skipped(what, f"{res.reason}{', ' + str(res.details) if res.details else ''}")
+            self._migration_skipped(what, f"{res.reason}{', ' + str(res.details) if res.details else ''}",
+                                    res.reason or 'error')
             self._migration_backup_ok = False
             return False
         how = 'reused' if res.details.get('reused') else 'made'

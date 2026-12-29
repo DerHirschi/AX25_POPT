@@ -55,6 +55,12 @@ _DE_EN = {
     'sec_ntc_own_call_direct': ('Verdacht: {call} sendet direkt auf Port {port}, aber nicht von uns ({n}×).', 'Suspicion: {call} transmits directly on port {port}, but not from us ({n}×).'),
     'sec_ntc_own_call_digi': ('Verdacht: {call} kommt über {hop} auf Port {port}, aber nicht von uns ({n}×).', 'Suspicion: {call} comes via {hop} on port {port}, but not from us ({n}×).'),
     'sec_ntc_own_call_connect': ('Verdacht: Jemand verbindet sich als {call} mit unserer Station (Port {port}, {n}×).', 'Suspicion: someone connects to our station as {call} (port {port}, {n}×).'),
+    # DEV-DB A10: a schema migration was skipped (no backup); {reason}: no_space, error, check_failed, ...
+    'db_ntc_migration_skipped': ('Datenbank: Eine Schema-Migration wurde übersprungen, weil vorher keine Sicherung '
+                                 'möglich war ({reason}). Bitte Platz im Sicherungsordner schaffen; PoPT versucht es '
+                                 'beim nächsten Start wieder.',
+                                 'Database: a schema migration was skipped, no backup could be made before it '
+                                 '({reason}). Free space in the backup directory; PoPT tries again at the next start.'),
     'sec_ntc_login_table_full': ('Login-Bremse voll: {service} bekommt sehr viele Fehl-Logins mit verschiedenen Rufzeichen. Neue Rufzeichen warten jetzt ebenfalls, auch ein echtes Konto.', 'Login brake full: {service} gets very many failed logins with different calls. New calls wait now as well, also a real account.'),
     'sec_ntc_own_call_ssid': ('Prüfen: {call} (unser Call, fremde SSID) ist auf Port {port} über {hop} zu hören ({n}×).', 'Check: {call} (our call, foreign SSID) is heard on port {port} via {hop} ({n}×).'),
     'sec_services': ('Überwachte Dienste', 'Watched services'),
@@ -5782,6 +5788,17 @@ _OTHER = {
         '{} внесён как известное устройство.',
         '{} внесено як відомий пристрій.',
         '{} registrado como dispositivo conocido.',
+    ),
+    'db_ntc_migration_skipped': (
+        'Database: een schemamigratie is overgeslagen, vooraf kon geen back-up worden gemaakt ({reason}). Maak ruimte vrij in de back-upmap; PoPT probeert het bij de volgende start opnieuw.',
+        'Base de données : une migration de schéma a été ignorée, aucune sauvegarde n\'a pu être faite avant ({reason}). Libérez de la place dans le dossier de sauvegarde ; PoPT réessaie au prochain démarrage.',
+        'Databáze: migrace schématu byla přeskočena, předem nešlo vytvořit zálohu ({reason}). Uvolněte místo ve složce záloh; PoPT to zkusí znovu při dalším startu.',
+        'Baza danych: migracja schematu została pominięta, wcześniej nie udało się wykonać kopii ({reason}). Zwolnij miejsce w folderze kopii; PoPT spróbuje ponownie przy następnym starcie.',
+        'Base de dados: uma migração de esquema foi ignorada, não foi possível fazer uma cópia antes ({reason}). Liberte espaço na pasta de cópias; o PoPT tenta de novo no próximo arranque.',
+        'Database: una migrazione dello schema è stata saltata, prima non è stato possibile fare un backup ({reason}). Libera spazio nella cartella dei backup; PoPT riprova al prossimo avvio.',
+        'База данных: миграция схемы пропущена, перед ней не удалось сделать резервную копию ({reason}). Освободите место в папке копий; PoPT попробует снова при следующем запуске.',
+        'База даних: міграцію схеми пропущено, перед нею не вдалося зробити резервну копію ({reason}). Звільніть місце в теці копій; PoPT спробує знову під час наступного запуску.',
+        'Base de datos: se omitió una migración del esquema, antes no se pudo hacer una copia ({reason}). Libere espacio en la carpeta de copias; PoPT lo intenta de nuevo en el próximo inicio.',
     ),
     'sec_ntc_login_table_full': (
         'Loginrem vol: {service} krijgt zeer veel mislukte logins met verschillende roepnamen. Nieuwe roepnamen wachten nu ook, ook een echt account.',
