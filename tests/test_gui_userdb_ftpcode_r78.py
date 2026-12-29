@@ -206,6 +206,25 @@ class FtpCodeRowTest(unittest.TestCase):
         self.assertFalse(row._busy)
 
 
+    def test_remote_step_up_cancelled_no_retry_row_free(self):
+        """ SECURITY>USERDB-61 KANN: the step-up dialog closed without a password - no retry, the row is free """
+        self.is_remote = True
+        calls = []
+
+        def reveal(_owner, name, done, **args):
+            calls.append(name)
+            done(False, 'StepUpRequired: x', None)
+            return 1
+        self.patch(self.ua, 'core_call_reveal', reveal)
+        self.patch(self.ua, 'ask_step_up', lambda owner, retry, cancel: cancel() or True)
+        row = self.row()
+        row.load('MD2xxx')
+        row.make()
+        self.assertEqual(calls, ['userdb.ftp_code_make'], 'not sent again')
+        self.assertFalse(row._busy)
+        self.assertIsNone(row.dialog)
+
+
 class OtpauthLine(unittest.TestCase):
     def test_same_as_ftp_auth(self):
         from ax25.ax25_ft.ftp import ftp_auth
