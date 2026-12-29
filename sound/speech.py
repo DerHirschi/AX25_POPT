@@ -33,6 +33,7 @@ RATE_RANGE      = (50, 200)  # PRIO 193: tempo in percent of the program's own (
 RATE_DEFAULT    = 100
 LIST_TIMEOUT    = 5.0       # s, a voice listing (one program call)
 LIST_MAX        = 400       # voices kept of one listing (espeak-ng has ~130 languages)
+LIST_BYTES      = 1 << 20   # SECURITY>GUI-2-29 KANN 1: a listing is foreign text - cut to 1 MB before parsing
 VOICES_TTL      = 300.0     # s, a listing is asked again after this long
 ESPEAK_WPM      = 175       # espeak / say: words per minute at 100 %
 _NAME_RE        = re.compile(r'^[\w][\w .+()-]{0,63}$')     # a voice / variant name as a program lists it
@@ -186,7 +187,7 @@ class LocalSpeech:
         except (OSError, subprocess.SubprocessError, ValueError) as ex:
             logger.debug(f"Sound: voice list of {exe} failed: {ex!r}")
             return ''
-        out = done.stdout or b''
+        out = (done.stdout or b'')[:LIST_BYTES]
         return out.decode('utf-8', 'replace') if isinstance(out, bytes) else str(out)
 
     def voices(self, fresh: bool = False) -> dict:

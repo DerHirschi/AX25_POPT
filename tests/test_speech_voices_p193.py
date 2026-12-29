@@ -186,6 +186,11 @@ class TestLocalSpeech(unittest.TestCase):
         s2 = sp.LocalSpeech(platform='linux', run=boom)
         with which:
             self.assertEqual(s2.voices(), {'program': 'espeak-ng', 'voices': [], 'variants': []})
+        flood = ESPEAK_VOICES + ' 5  xx  --/M  X  gmw/xx\n' * 200000              # ~6 MB of a broken program
+        huge = sp.LocalSpeech(platform='linux', run=runner({('--voices',): flood}))
+        with which:
+            self.assertEqual(len(huge._ask('/usr/bin/espeak-ng', ['--voices'])), sp.LIST_BYTES)     # KANN 1: cut
+            self.assertLessEqual(len(huge.voices()['voices']), sp.LIST_MAX)
         s3, which3 = speech('linux', set())
         with which3:
             self.assertEqual(s3.voices(), {'program': None, 'voices': [], 'variants': []})
