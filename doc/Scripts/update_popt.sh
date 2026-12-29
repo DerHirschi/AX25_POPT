@@ -20,6 +20,29 @@
 DEFAULT_LANG=en    # set to de by install_popt_de.sh
 REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"      # fixed, as in install_popt.sh (PRIO 166)
 
+# popt_running_here DIR: 0 if a PoPT of this folder runs (PRIO 194: a PoPT of a second install in another
+# folder must not block the update). Its own lock data/popt.lock (held while PoPT runs, core/instance_lock.py);
+# a PoPT process started from DIR (working folder DIR, or DIR/PoPT*.py on its command line);
+# popt.service whose ExecStart names DIR (the service runs in /opt/popt/run, its code is in /opt/popt/app).
+popt_running_here() {
+    local dir="$1" pid cmd exe
+    if [ -f "$dir/data/popt.lock" ] && command -v flock >/dev/null 2>&1; then
+        flock -n "$dir/data/popt.lock" true 2>/dev/null || return 0
+    fi
+    for pid in $(pgrep -f 'PoPT(_core)?\.py( |$)' 2>/dev/null); do
+        [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" = "$dir" ] && return 0
+        cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)"
+        case "$cmd" in *"$dir/PoPT"*) return 0 ;; esac
+    done
+    if systemctl is-active --quiet popt.service 2>/dev/null; then
+        exe="$(systemctl show -p ExecStart --value popt.service 2>/dev/null)"
+        # unknown start line: careful, count it as running
+        [ -z "$exe" ] && return 0
+        case "$exe" in *"$dir/PoPT"*) return 0 ;; esac
+    fi
+    return 1
+}
+
 main() {
     set -euo pipefail
 
@@ -57,8 +80,7 @@ main() {
 
     # 1. checks ------------------------------------------------------------------------------------
     # a running PoPT would get an inconsistent backup (SQLite) and could lose its venv
-    if pgrep -f 'PoPT(_core)?\.py( |$)' >/dev/null 2>&1 \
-        || systemctl is-active --quiet popt.service 2>/dev/null; then
+    if popt_running_here "$(pwd -P)"; then
         t "❌ PoPT is running. Please close it first (service: sudo systemctl stop popt) – nothing was changed." \
           "❌ PoPT läuft. Bitte erst beenden (Dienst: sudo systemctl stop popt) – es wurde nichts geändert."
         exit 1
