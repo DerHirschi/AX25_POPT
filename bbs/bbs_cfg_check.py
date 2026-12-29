@@ -18,7 +18,15 @@ PORT_RANGES = dict(block_time=(0, 1440), send_limit=(0, 1024), conn_limit=(1, 10
 AXIP_PORT_TYPES = ('AXIP',)
 
 
-DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn
+DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn when the value is 0 / no number (a saved entry keeps its value)
+DEAD_CONN_NEW = 30             # min, t_o_dead_conn of a new partner (KOORDINATION>BBS-244, audit C9 / N3/D4)
+# C9: the dead-connection timeout per state group of the forward session (t_o_state); a group not set (or 0)
+# uses t_o_dead_conn
+STATE_TIMEOUT_KEYS = ('login', 'wait', 'rx', 'tx')
+STATE_GROUP = {20: 'login', 30: 'login',                                  # until the SID / the W0RLI prompt
+               1: 'wait', 3: 'wait', 5: 'wait', 11: 'wait', 31: 'wait', 33: 'wait',   # prompt, proposals, FS, FQ
+               4: 'rx', 34: 'rx',                                         # receiving a mail
+               2: 'tx'}                                                   # sending proposals and mails
 SCRIPT_STEP_DEFAULT = 5        # min, t_o_script: wait of one connect script step (KOORDINATION>BBS-84)
 SCRIPT_STEP_RANGE = (1, 60)
 
@@ -31,6 +39,39 @@ def dead_conn_minutes(value) -> int:
     except (TypeError, ValueError):
         return DEAD_CONN_DEFAULT
     return minutes if minutes >= 1 else DEAD_CONN_DEFAULT
+
+
+def state_timeout_minutes(cfg, state) -> int:
+    """ C9: minutes of the dead-connection timeout in this session state: the state group's value of t_o_state
+        (1..1440) if set, else t_o_dead_conn as dead_conn_minutes reads it. A bad group value never blocks. """
+    cfg = cfg if isinstance(cfg, dict) else {}
+    base = dead_conn_minutes(cfg.get('t_o_dead_conn', DEAD_CONN_DEFAULT))
+    per_state = cfg.get('t_o_state')
+    group = STATE_GROUP.get(state)
+    if not group or not isinstance(per_state, dict):
+        return base
+    try:
+        minutes = int(per_state.get(group) or 0)
+    except (TypeError, ValueError):
+        return base
+    return minutes if MINUTES[0] <= minutes <= MINUTES[1] else base
+
+
+def check_state_timeouts(value) -> list:
+    """ C9: t_o_state - a dict of the STATE_TIMEOUT_KEYS, each 0 (= t_o_dead_conn) or 1..1440 minutes """
+    if value in (None, ''):
+        return []
+    if not isinstance(value, dict):
+        return [('t_o_state', 'bbs_err_choice', value)]
+    errors = []
+    for key, minutes in value.items():
+        if key not in STATE_TIMEOUT_KEYS:
+            errors.append(('t_o_state', 'bbs_err_choice', key))
+            continue
+        number, err = check_int(minutes, 0, MINUTES[1])
+        if err:
+            errors.append((f't_o_state.{key}', err, minutes))
+    return errors
 
 
 def script_step_minutes(value) -> int:
@@ -238,6 +279,7 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
     value, err = check_int(cfg.get('t_o_script', SCRIPT_STEP_DEFAULT), *SCRIPT_STEP_RANGE)
     if err:
         errors.append(('t_o_script', err, cfg.get('t_o_script')))
+    errors += check_state_timeouts(cfg.get('t_o_state'))
     warnings += self_loop_warnings(cfg, own_calls, own_ports)
     return errors, warnings
 

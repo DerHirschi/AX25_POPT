@@ -1518,7 +1518,8 @@ not part of this specification; they change.
 
 | Case | Detection | Reaction | Timer / limit (default, config key) |
 |---|---|---|---|
-| peer silent | no data on the forward connection | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 5 min |
+| peer silent | no data on the forward connection (a shrinking L2 TX backlog counts as data) | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 30 min for a new partner (C9, R82; a saved value stays, 0 or no number = 5); per state group `t_o_state` (below) |
+| peer silent, per state group (C9, R82) | as above, by the session state: `login` (until the SID / W0RLI prompt, states 20, 30), `wait` (prompt, proposals, FS, FQ: 1, 3, 5, 11, 31, 33), `rx` (receiving a mail: 4, 34), `tx` (sending: 2) | disconnect | `fwd_bbs_cfg.<call>.t_o_state.<group>`, 1..1440 min; missing or 0 = `t_o_dead_conn`; a bad value never blocks (`bbs_cfg_check.state_timeout_minutes`) |
 | no answer to our `FF` | state 11, clear case only: TX buffer empty, every frame acknowledged (L2 unACK, L4 circuit), no frame (also RR/poll) and no data from the partner since | `FQ`, disconnect, no error count, INFO log; any partner frame in the wait: only the dead-connection timeout | `FQ_WAIT_S`, 60 s |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
 | connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |

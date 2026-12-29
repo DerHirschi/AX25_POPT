@@ -291,7 +291,8 @@ def getNew_BBS_FWD_cfg():
         reverseFWD      = True,     # Scheduled FWD
         noConnect       = False,    # No outgoing connect
         bin_mode        = False,    # Bin-Mode (OpenBCM False),
-        t_o_dead_conn   = 5,        # Timeout Minutes,
+        t_o_dead_conn   = 30,       # Timeout Minutes without data (C9: 30 for a new partner, a saved value stays)
+        t_o_state       = {},       # C9: minutes per state group login/wait/rx/tx, 0 or missing = t_o_dead_conn
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_script      = 5,        # Minutes one connect script step waits for the node, 1..60 (BBS-84)
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
