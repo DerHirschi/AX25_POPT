@@ -352,6 +352,7 @@ class TestKnownBugs(unittest.TestCase):
         """ B6 (D6): luminosity is read from data_struc['luminosity'] instead of data_struc['weather']. """
         db = make_memory_db()
         db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        db.aprsWX_flush_pending()   # PRIO 164 S3b: a holding StatBatch keeps the row; readers flush first
         self.assertEqual(db.db.conn.execute("SELECT luminosity FROM APRSwx").fetchone()[0], '')
 
 
