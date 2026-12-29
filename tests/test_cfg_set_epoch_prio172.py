@@ -129,6 +129,18 @@ class TestEpoch(Base):
                                                                        ['MD1DIG'], ['MD1DIG.max_buff']))
         self.assertNotIn('77', repr(lines))
 
+    def test_audit_path_without_addresses(self):
+        """ SECURITY>CORE-148: a path part that is an address or a host name is '***' in the audit """
+        for path, shown in (('blk.2001:db8::7.why', 'blk.***.why'), ('srv.localhost', 'srv.***'),
+                            ('gui.host', 'gui.host'),
+                            ('MD1DIG.max_buff', 'MD1DIG.max_buff'), ('l.1.x', 'l.1.x')):
+            with self.subTest(path=path):
+                self.assertEqual(cfg_port._audit_path(path), shown)
+        # a dotted address key is no part of a path: refused before anything is written or audited
+        self.cfg.areas['beacon_tasks'][1]['203.0.113.5'] = 1
+        with self.assertRaises(cfg_port.PatchError):
+            cfg_port.apply_patch(self.cfg.areas['beacon_tasks'][1], {'203.0.113.5': 2})
+
     def test_config_without_versions_not_checked(self):
         cfg = SimpleNamespace()
         with mock.patch('core.ui_port.commands.current_origin', return_value='net'):

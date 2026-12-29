@@ -302,7 +302,7 @@ def _audit_area(area: str, before, after, paths=None):
             shown.append(f'+{len(keys) - AUDIT_KEYS_MAX}')
         extra = {}
         if paths:
-            extra['paths'] = [safe_text(p, 80) for p in list(paths)[:AUDIT_KEYS_MAX]]
+            extra['paths'] = [_audit_path(p) for p in list(paths)[:AUDIT_KEYS_MAX]]
             if len(paths) > AUDIT_KEYS_MAX:
                 extra['paths'].append(f'+{len(paths) - AUDIT_KEYS_MAX}')
         get_security().audit('cfg', 'area_set', by=current() or 'system', area=safe_text(area, 40), keys=shown,
@@ -311,6 +311,15 @@ def _audit_area(area: str, before, after, paths=None):
     # or raise a notice (SECURITY>CORE-64 KANN 2)
     except Exception as ex:     # noqa: BLE001  the area is written; a lost audit line is logged, never raised
         log_throttled(logger, logging.WARNING, ('cfg_audit', str(area)), f'UI cfg audit: {area}: {ex!r}')
+
+
+def _audit_path(path) -> str:
+    """ a cfg.patch path for the audit: a part that is an address or host name (a key of a table of addresses,
+    e.g. an IPv6 address or localhost) becomes '***' (SECURITY>CORE-148). A key with dots (203.0.113.5,
+    host.example.net) cannot be one part of a path: apply_patch finds no parent for it and writes nothing, so it
+    never comes to the audit """
+    parts = [_leaks.REDACTED if _leaks._scan_str('', part) else part for part in str(path).split('.')]
+    return safe_text('.'.join(parts), 80)
 
 
 MAX_ITEMS = 32
