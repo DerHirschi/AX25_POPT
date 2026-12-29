@@ -1,16 +1,22 @@
 """
-NETX T1 GUI (bbs_netx.md 3.9.4, KOORDINATION>BBS-195/201): window 'NETX exchange' of one forward partner, opened by
-the button in the partner tab (no new tab, the main frame never scrolls). So far the WP part: WP out off / on / auto,
-interval daily / weekly (for on), the help says that name, QTH and zip of the own users go public (SECURITY>BBS-94
-KANN 1). The NETX kinds follow with S2/S6. OK writes into the partner of the settings window's config (saved with
-the window, like the schedule); Cancel / Escape drops the change. Model: netx_model (pure).
+NETX GUI (bbs_netx.md 3.9.4, 3.11.2, 3.2; KOORDINATION>BBS-195/201/262 a): window 'NETX exchange' of one forward
+partner, opened by the button in the partner tab (no new tab, the main frame never scrolls). Two groups side by side:
+- WP: WP out off / on / auto, interval daily / weekly (for on), the help says that name, QTH and zip of the own users
+  go public (SECURITY>BBS-94 KANN 1); asking WP automatically after the first contact, the gap between two requests
+  (1-168 h) and 'For all partners' (the ticked state to every configured partner).
+- NETX: the switch and the kinds routes / links, interval weekly / monthly (the kinds only while the switch is on).
+  netx_udb stays hidden while the kind udb is not built.
+OK writes into the config of the settings window (saved with the window over bbs.cfg_apply, where net_admin.OPEN_ON
+asks a step-up when a sharing switch goes on from the net, SECURITY>BBS-134); Cancel / Escape drops the change -
+also the one of 'For all partners'. Model: netx_model (pure).
 """
+import copy
 import tkinter as tk
 from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import netx_model as nm
 
-WRAP = 460
+WRAP = 400
 
 
 class BBSNetxDialog(tk.Toplevel):
@@ -20,18 +26,30 @@ class BBSNetxDialog(tk.Toplevel):
         self._tab = tab
         self._call = str(call or '')
         self._tr = tr
+        self._all_undo = None           # the partners before 'For all partners' (Cancel puts them back)
         self.title(tr('bbs_netx_title').format(self._call))
         self.transient(tab.winfo_toplevel())
         self.protocol('WM_DELETE_WINDOW', self.close)
         form = nm.form_from_entry(self._entry())
         self._mode = tk.StringVar(self, value=form['wp_out'])
         self._interval = tk.StringVar(self, value=tr('bbs_netx_' + form['wp_out_interval']))
+        self._ask = tk.BooleanVar(self, value=form['wp_ask_auto'])
+        self._gap = tk.StringVar(self, value=str(form['wp_ask_gap_h']))
+        self._netx = tk.BooleanVar(self, value=form['netx'])
+        self._routes = tk.BooleanVar(self, value=form['netx_routes'])
+        self._links = tk.BooleanVar(self, value=form['netx_links'])
+        self._netx_iv = tk.StringVar(self, value=tr('bbs_netx_' + form['netx_interval']))
+        self._note = tk.StringVar(self, value='')
         self._build()
         self._mode_changed()
+        self._netx_changed()
         self.bind('<Escape>', lambda _e: self.close())
 
+    def _cfg(self) -> dict:
+        return getattr(self._tab, '_pms_cfg', None) or {}
+
     def _entry(self) -> dict:
-        partners = (getattr(self._tab, '_pms_cfg', None) or {}).get('fwd_bbs_cfg') or {}
+        partners = self._cfg().get('fwd_bbs_cfg') or {}
         entry = partners.get(self._call)
         return entry if isinstance(entry, dict) else {}
 
@@ -40,10 +58,21 @@ class BBSNetxDialog(tk.Toplevel):
         page = ttk.Frame(self, padding=8)
         page.pack(fill=tk.BOTH, expand=True)
         page.columnconfigure(0, weight=1)
-        ttk.Label(page, text=self._tr('bbs_netx_hint'), wraplength=WRAP, justify=tk.LEFT) \
-            .grid(row=0, column=0, sticky='w', pady=(0, 6))
+        page.columnconfigure(1, weight=1)
+        ttk.Label(page, text=self._tr('bbs_netx_hint'), wraplength=2 * WRAP, justify=tk.LEFT) \
+            .grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 6))
+        self._build_wp(page)
+        self._build_netx(page)
+        ttk.Label(page, textvariable=self._note, wraplength=2 * WRAP, justify=tk.LEFT) \
+            .grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        btns = ttk.Frame(page)
+        btns.grid(row=3, column=0, columnspan=2, sticky='e', pady=(8, 0))
+        ttk.Button(btns, text=self._tr('OK'), command=self.ok).pack(side=tk.LEFT)
+        ttk.Button(btns, text=self._tr('cancel'), command=self.close).pack(side=tk.LEFT, padx=(8, 0))
+
+    def _build_wp(self, page):
         wp = ttk.LabelFrame(page, text=self._tr('bbs_netx_wp_group'), padding=6)
-        wp.grid(row=1, column=0, sticky='we')
+        wp.grid(row=1, column=0, sticky='nswe', padx=(0, 4))
         modes = ttk.Frame(wp)
         modes.grid(row=0, column=0, columnspan=2, sticky='w')
         self._radios = {}
@@ -59,27 +88,95 @@ class BBSNetxDialog(tk.Toplevel):
         self._combo.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(6, 0))
         ttk.Label(wp, text=self._tr('bbs_netx_wp_help'), wraplength=WRAP, justify=tk.LEFT) \
             .grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
-        btns = ttk.Frame(page)
-        btns.grid(row=2, column=0, sticky='e', pady=(8, 0))
-        ttk.Button(btns, text=self._tr('OK'), command=self.ok).pack(side=tk.LEFT)
-        ttk.Button(btns, text=self._tr('cancel'), command=self.close).pack(side=tk.LEFT, padx=(8, 0))
+        ask = ttk.Frame(wp)
+        ask.grid(row=3, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        ttk.Checkbutton(ask, text=self._tr('bbs_netx_ask_auto'), variable=self._ask).grid(row=0, column=0, sticky='w')
+        self._btn_all = ttk.Button(ask, text=self._tr('bbs_netx_ask_all'), command=self.ask_all)
+        self._btn_all.grid(row=0, column=1, sticky='w', padx=(8, 0))
+        gap = ttk.Frame(wp)
+        gap.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._gap_label = ttk.Label(gap, text=self._tr('bbs_netx_ask_gap') + ':')
+        self._gap_label.grid(row=0, column=0, sticky='w')
+        self._gap_box = ttk.Spinbox(gap, from_=nm.GAP_LOW, to=nm.GAP_HIGH, increment=1, width=5,
+                                    textvariable=self._gap)
+        self._gap_box.grid(row=0, column=1, sticky='w', padx=(6, 0))
+
+    def _build_netx(self, page):
+        nx = ttk.LabelFrame(page, text=self._tr('bbs_netx_grp_netx'), padding=6)
+        nx.grid(row=1, column=1, sticky='nswe', padx=(4, 0))
+        ttk.Checkbutton(nx, text=self._tr('bbs_netx_netx'), variable=self._netx, command=self._netx_changed) \
+            .grid(row=0, column=0, columnspan=2, sticky='w')
+        self._chk_routes = ttk.Checkbutton(nx, text=self._tr('bbs_netx_routes'), variable=self._routes)
+        self._chk_routes.grid(row=1, column=0, columnspan=2, sticky='w', padx=(16, 0), pady=(4, 0))
+        self._chk_links = ttk.Checkbutton(nx, text=self._tr('bbs_netx_links'), variable=self._links)
+        self._chk_links.grid(row=2, column=0, columnspan=2, sticky='w', padx=(16, 0), pady=(2, 0))
+        ttk.Label(nx, text=self._tr('bbs_netx_interval') + ':').grid(row=3, column=0, sticky='w', padx=(16, 0),
+                                                                      pady=(6, 0))
+        self._netx_ivs = {self._tr('bbs_netx_' + v): v for v in nm.NETX_INTERVALS}
+        self._netx_combo = ttk.Combobox(nx, textvariable=self._netx_iv, values=list(self._netx_ivs),
+                                        state='readonly', width=12)
+        self._netx_combo.grid(row=3, column=1, sticky='w', padx=(6, 0), pady=(6, 0))
+        ttk.Label(nx, text=self._tr('bbs_netx_netx_help'), wraplength=WRAP, justify=tk.LEFT) \
+            .grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
 
     def _mode_changed(self):
         on = nm.interval_active(self.form_now())
         self._combo.configure(state='readonly' if on else 'disabled')
 
+    def _netx_changed(self):
+        on = nm.netx_sub_active(self.form_now())
+        for widget in (self._chk_routes, self._chk_links):
+            widget.state(['!disabled'] if on else ['disabled'])
+        self._netx_combo.configure(state='readonly' if on else 'disabled')
+
     # ------------------------------------------------------------------ form
+    def _gap_value(self):
+        text = self._gap.get().strip()
+        return int(text) if text.isdigit() and len(text) <= 4 else None
+
     def form_now(self) -> dict:
         return {'wp_out': self._mode.get(),
-                'wp_out_interval': self._intervals.get(self._interval.get(), nm.WP_INTERVALS[0])}
+                'wp_out_interval': self._intervals.get(self._interval.get(), nm.WP_INTERVALS[0]),
+                'wp_ask_auto': bool(self._ask.get()), 'wp_ask_gap_h': self._gap_value(),
+                'netx': bool(self._netx.get()), 'netx_routes': bool(self._routes.get()),
+                'netx_links': bool(self._links.get()),
+                'netx_interval': self._netx_ivs.get(self._netx_iv.get(), nm.NETX_INTERVALS[0])}
+
+    def ask_all(self):
+        """ 'For all partners': the ticked state to every configured partner of the window config (OK keeps it,
+            Cancel puts the partners back) """
+        partners = self._cfg().get('fwd_bbs_cfg')
+        if not isinstance(partners, dict):
+            return []
+        if self._all_undo is None:
+            self._all_undo = {c: copy.deepcopy(e) for c, e in partners.items() if isinstance(e, dict)}
+        done = nm.ask_all(self._cfg(), bool(self._ask.get()))
+        self._note.set(self._tr('bbs_netx_ask_all_done').format(len(done)))
+        return done
 
     def ok(self):
+        form = self.form_now()
+        errors = nm.check_form(form)
+        if errors:
+            _key, text_key, value = errors[0]
+            self._note.set(f"{self._tr('bbs_netx_ask_gap')}: {self._tr(text_key)} ({value})")
+            self._gap_box.focus_set()
+            return False
         entry = self._entry()
         if entry:
-            nm.apply_form(entry, self.form_now())
+            nm.apply_form(entry, form)      # the tab sees it: has_changes compares the partners with its base
+        self._all_undo = None
         self.close()
+        return True
 
     def close(self):
+        if self._all_undo is not None:          # Cancel after 'For all partners': nothing of it stays
+            partners = self._cfg().get('fwd_bbs_cfg') or {}
+            for call, entry in self._all_undo.items():
+                if isinstance(partners.get(call), dict):
+                    partners[call].clear()          # in place: the tab holds the same dicts
+                    partners[call].update(entry)
+            self._all_undo = None
         closed = getattr(self._tab, 'netx_closed', None)
         if callable(closed):
             closed()

@@ -353,6 +353,10 @@ def _save_note():
         log_throttled(BBS_LOG, logging.WARNING, 'wp_server_note_save', LOG_TAG + f'note mark: {ex!r}')
 
 
+# where the switch is (KOORDINATION>BBS-262): the English GUI texts, the same path as the PN bbs_spn_wp_server_note
+LOG_PATH = 'BBS -> BBS settings -> Housekeeping -> Exchange / reroute -> Answer WP requests'
+
+
 def server_note(bbs) -> bool:
     """ once after the update: a kept config has the WP server off - one PN to the sysop and one log line """
     pms = bbs._pms_cfg or {}
@@ -362,6 +366,6 @@ def server_note(bbs) -> bool:
     _save_note()
     from bbs.bbs_sysop_text import spn
     text = spn('bbs_spn_wp_server_note')
-    BBS_LOG.info(LOG_TAG + 'WP server available, off after the update: settings BBS -> WP -> WP server')
+    BBS_LOG.info(LOG_TAG + 'WP server available, off after the update: ' + LOG_PATH)
     bbs.send_sysop_msg(spn('bbs_spn_t_wp_server'), text)
     return True

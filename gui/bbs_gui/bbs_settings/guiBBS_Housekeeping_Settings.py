@@ -64,6 +64,12 @@ class BBSHousekeepingSettings(SettingsTab):
         hold.grid(row=1, column=1, sticky='nsew', pady=(8, 0))
         self._number(hold, 'hk_hold_hours', form, 0)
         self._number(hold, 'hk_noroute_return_days', form, 1)          # spec 5, off from the factory
+        # KOORDINATION>BBS-262 b: the box keys without a field (WP server, reroute, NETX) - a dialog; the General
+        # tab had no room for the button at 1280x720 (measured: -15 to -49 px in PL/RU, +10 % fonts)
+        self._box_keys_btn = ttk.Button(hold, text=self._get('bbs_bk_btn'), command=self.open_box_keys)
+        self._box_keys_btn.grid(row=2, column=0, columnspan=2, sticky='w', pady=(4, 1))
+        self._tips.append(attach_texts(self._box_keys_btn, self._get('bbs_bk_tip')))
+        self._box_keys_win = None
         rules = ttk.LabelFrame(page, text=self._get('bbs_grp_hk_rules'), padding=(10, 4))
         rules.grid(row=2, column=1, sticky='nsew', pady=(8, 0))
         self._rules = tk.Text(rules, width=RULE_COLS, height=RULE_ROWS, wrap='none', undo=True)
@@ -72,11 +78,24 @@ class BBSHousekeepingSettings(SettingsTab):
         self._tips.append(attach_texts(self._rules, self._get('bbs_hk_rules_hint')))
         self._states()
 
+    def open_box_keys(self):
+        """ KOORDINATION>BBS-262 b: the dialog 'Exchange / reroute ...' on the window's config copy (one at a time;
+            the window saves it with OK over bbs.cfg_apply) """
+        if self._box_keys_win is not None:
+            self._box_keys_win.lift()
+            return self._box_keys_win
+        from gui.bbs_gui.bbs_settings.guiBBS_BoxKeys import BBSBoxKeysDialog
+        self._box_keys_win = BBSBoxKeysDialog(self, self._pms_cfg, self._get, on_close=self._box_keys_closed)
+        return self._box_keys_win
+
+    def _box_keys_closed(self):
+        self._box_keys_win = None
+
     def _night_time(self) -> str:
         """ HH:MM of the nightly job (db_maint_cfg.time); '?' when the config cannot be read (a remote window) """
         try:
             return str(self.cfg_view().get_db_maint_cfg().get('time') or '?')
-        except Exception:
+        except Exception:       # noqa: BLE001 - a remote window has no config view: shown as ?
             return '?'
 
     def _number(self, frame, key, form, row):

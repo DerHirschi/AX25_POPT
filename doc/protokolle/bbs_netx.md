@@ -763,7 +763,9 @@ taken as WP updates (3.9); every other line is skipped without an error.
 
 - Switch `wp_server` (global; from the net on only with a step-up, SECURITY>BBS-134 SOLL 1, `OPEN_ON`): **on** for a new installation, **off** for a taken-over config (3.23 of
   bbs_forward.md, KOORDINATION>PLAN-PROTOKOLL-69). After the update one sysop note (a PN to SYSOP and one log line):
-  "WP server available, settings BBS -> WP -> WP server".
+  "WP server available, BBS -> BBS settings -> Housekeeping -> Exchange / reroute -> Answer WP requests". The switch
+  is in the dialog "Exchange / reroute ..." of the Housekeeping tab (KOORDINATION>BBS-262 b); the PN names this path
+  in the GUI language, built from the GUI texts (a test keeps them equal).
 - Answered: a PN to `WP@<own box>` from **any sender** (N-153-3), from the forward or delivered locally. Never a
   bulletin, never a mail of the passive forward, never a mail of PoPT itself.
 - **Answer:** one PN to the sender, at most **100 lines**, also for `?`. Way: over the partner of the session that

@@ -27,6 +27,25 @@ def _bbs_reach(gui):
     return win._tab_list['fwd_settings'].open_reach('MD2BBS')
 
 
+def _bbs_box_keys(gui):
+    """ KOORDINATION>BBS-262 b: BBS settings > Housekeeping > 'Exchange / reroute ...' (the settings window stays,
+        the driver closes only the dialog; the next open lifts it) """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    return win._tab_list['hk_settings'].open_box_keys()
+
+
+def _bbs_netx(gui):
+    """ KOORDINATION>BBS-262 a: BBS settings > partner > 'NETX exchange ...' of a partner. The compare station has
+        no forward partner: the dialog opens for an invented call not in the config (it shows the old values and
+        writes nothing until OK), so the window's copy stays unchanged and closes without a question """
+    win = _tm(gui).open_settings_window('pms_all_sett')
+    tab = win._tab_list['fwd_settings']
+    if tab._netx_win is None:
+        from gui.bbs_gui.bbs_settings.guiBBS_Netx import BBSNetxDialog
+        tab._netx_win = BBSNetxDialog(tab, 'MD2GCB', tab._get)
+    return tab._netx_win
+
+
 def _fwd_q_dialog(method: str):
     """ KOORDINATION>GUI-281 (R80, BBS T4/T6): a dialog over a button of the forward queue window (the window stays,
         the driver closes only the dialog; the next open lifts it) """
@@ -132,6 +151,8 @@ DIALOGS = {
     'bbs:reach': _bbs_reach,
     'window:dw_all_hints': _dw_all_hints,
     'routing:neighbour_check': _routing_neighbour_check,
+    'bbs:box_keys': _bbs_box_keys,
+    'bbs:netx': _bbs_netx,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)

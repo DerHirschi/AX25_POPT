@@ -80,7 +80,8 @@ class Window(_Tab):
     def test_one_window_shows_the_partner(self):
         dlg = self.open()
         self.assertIn('MD2BBS', dlg.title())
-        self.assertEqual(dlg.form_now(), {'wp_out': 'off', 'wp_out_interval': 'daily'})
+        self.assertEqual({k: dlg.form_now()[k] for k in ('wp_out', 'wp_out_interval')},
+                         {'wp_out': 'off', 'wp_out_interval': 'daily'})          # BBS-262 a: more keys now
         self.assertEqual(str(dlg._combo.cget('state')), 'disabled')         # interval only for on
         self.tab._netx()
         self.assertIs(self.tab._netx_win, dlg)

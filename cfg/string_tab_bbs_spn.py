@@ -564,18 +564,31 @@ SPN = {
     'bbs_spn_t_wp_server': (
         'WP-SERVER', 'WP SERVER', 'WP-SERVER', 'SERVEUR WP', 'WP SERVER', 'SERWER WP', 'SERVIDOR WP', 'SERVER WP',
         'WP SERVER', 'WP SERVER', 'SERVIDOR WP'),        # a subject: Latin-1 (R67), as the other titles
+    # the path = the GUI texts (KOORDINATION>BBS-262: BBS menu > BBS settings > Housekeeping > 'Exchange /
+    # reroute' > the switch; tests/test_bbs_gui_keys_pn_r82 keeps them equal)
     'bbs_spn_wp_server_note': (
-        'Der WP-Server ist verfügbar und nach dem Update aus.\rEinstellungen: BBS -> WP -> WP-Server',
-        'The WP server is available and off after the update.\rSettings: BBS -> WP -> WP server',
-        'De WP-server is beschikbaar en na de update uit.\rInstellingen: BBS -> WP -> WP-server',
-        'Le serveur WP est disponible et désactivé après la mise à jour.\rRéglages : BBS -> WP -> Serveur WP',
-        'WP server je k dispozici a po aktualizaci vypnutý.\rNastavení: BBS -> WP -> WP server',
-        'Serwer WP jest dostępny i po aktualizacji wyłączony.\rUstawienia: BBS -> WP -> Serwer WP',
-        'O servidor WP está disponível e desligado após a atualização.\rDefinições: BBS -> WP -> Servidor WP',
-        'Il server WP è disponibile e spento dopo l\'aggiornamento.\rImpostazioni: BBS -> WP -> Server WP',
-        'WP-сервер доступен и после обновления выключен.\rНастройки: BBS -> WP -> WP-сервер',
-        'WP-сервер доступний і після оновлення вимкнений.\rНалаштування: BBS -> WP -> WP-сервер',
-        'El servidor WP está disponible y apagado tras la actualización.\rAjustes: BBS -> WP -> Servidor WP'),
+        'Der WP-Server ist verfügbar und nach dem Update aus.\r'
+        'BBS -> BBS-Einstellungen -> Housekeeping -> Austausch / Umleiten -> WP-Anfragen beantworten',
+        'The WP server is available and off after the update.\r'
+        'BBS -> BBS settings -> Housekeeping -> Exchange / reroute -> Answer WP requests',
+        'De WP-server is beschikbaar en na de update uit.\r'
+        'BBS -> BBS-instellingen -> Housekeeping -> Uitwisseling / omleiden -> WP-verzoeken beantwoorden',
+        'Le serveur WP est disponible et désactivé après la mise à jour.\r'
+        'BBS -> Paramètres BBS -> Nettoyage -> Échange / déviation -> Répondre aux demandes WP',
+        'WP server je k dispozici a po aktualizaci vypnutý.\r'
+        'BBS -> Nastavení BBS -> Úklid -> Výměna / přesměrování -> Odpovídat na dotazy WP',
+        'Serwer WP jest dostępny i po aktualizacji wyłączony.\r'
+        'BBS -> Ustawienia BBS -> Porządki -> Wymiana / przekierowanie -> Odpowiadać na zapytania WP',
+        'O servidor WP está disponível e desligado após a atualização.\r'
+        'BBS -> Definições BBS -> Limpeza -> Troca / desvio -> Responder a pedidos WP',
+        "Il server WP è disponibile e spento dopo l'aggiornamento.\r"
+        'BBS -> Impostazioni BBS -> Pulizia -> Scambio / deviazione -> Rispondere alle richieste WP',
+        'WP-сервер доступен и после обновления выключен.\r'
+        'BBS -> Настройки BBS -> Очистка -> Обмен / перенаправление -> Отвечать на запросы WP',
+        'WP-сервер доступний і після оновлення вимкнений.\r'
+        'BBS -> Налаштування BBS -> Очищення -> Обмін / перенаправлення -> Відповідати на запити WP',
+        'El servidor WP está disponible y apagado tras la actualización.\r'
+        'BBS -> Ajustes BBS -> Limpieza -> Intercambio / desvío -> Responder a solicitudes WP'),
     # PRIO 154 T3 (bbs_forward.md 3.8.1): one more line of the 'rejected' PN
     'bbs_spn_rerouted': (
         'Umgeleitet über {0}', 'Rerouted over {0}', 'Omgeleid via {0}', 'Redirigé par {0}', 'Přesměrováno přes {0}',
