@@ -5,7 +5,7 @@
  "gui/guiMain/core_boot.py": {
   "POPT_CFG_write": 1,
   "live_handed": 3,
-  "popt_handler": 7
+  "popt_handler": 8
  },
  "gui/guiMain/guiMain.py": {
   "live_handed": 2

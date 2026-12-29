@@ -21,7 +21,7 @@ from cfg.logger_config import logger
 
 # what this file may use of the core handler - nothing else (tests/test_gui_core_boot)
 BOOT_NAMES = frozenset(('get_ui_events', 'get_shutdown_coordinator', 'set_gui', 'popt_core_task', 'get_ph_end',
-                        'close_sound_PH', 'close_popt'))
+                        'close_sound_PH', 'close_popt', 'gui_detached'))
 LAST_ROUNDS = 10                # closing: core rounds at most for the commands sent last ...
 LAST_ROUNDS_S = 1.0             # ... and seconds at most; then the end goes on whatever is still waiting
 
@@ -93,6 +93,17 @@ class CoreBoot:
 
     def close_sound(self):
         self._popt_handler.close_sound_PH()
+
+    def hand_core_over(self) -> bool:
+        """ R81 'close GUI only' (PLAN-HEADLESS>GUI-19): the window goes, the core runs on - the core lets go of
+        the window (no callback, no wake into the old Tk) and ticks in its own thread. Tk thread, after the GUI
+        tasker ended, BEFORE the Tk root is destroyed; idempotent (PoPT.py calls it again). False: the core has
+        no gui_detached (it is not ticked until the window comes back) """
+        detach = getattr(self._popt_handler, 'gui_detached', None)
+        if not callable(detach):
+            return False
+        detach()
+        return True
 
     def close_core(self) -> threading.Thread:
         """ close_popt() in its own thread (the window waits for it in its tasker: ended()) """

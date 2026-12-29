@@ -670,6 +670,24 @@ _DE_EN = {
     'rgui_f_err_addr': (
         'Fehleradressen',
         'Addresses in error texts'),
+    # R81 'close GUI only' (PLAN-HEADLESS>GUI-18): menu entry, greyed with its reason, the question
+    'gui_only_quit': (
+        'Nur GUI beenden',
+        'Close GUI only'),
+    'gui_only_off_no_console': (
+        'Nur GUI beenden (keine Konsole)',
+        'Close GUI only (no console)'),
+    'gui_only_off_no_prompt': (
+        'Nur GUI beenden (--no-prompt)',
+        'Close GUI only (--no-prompt)'),
+    'gui_only_ask_title': (
+        'Nur GUI beenden',
+        'Close GUI only'),
+    'gui_only_ask_text': (
+        'Das Fenster schließt, PoPT läuft weiter: Ports, Verbindungen, BBS und Baken bleiben aktiv.\n\nIn der '
+        'Konsole lässt sich die GUI wieder starten oder PoPT beenden.',
+        'The window closes, PoPT keeps running: ports, connections, BBS and beacons stay active.\n\nIn the console '
+        'you can start the GUI again or end PoPT.'),
     'rgui_tip_err_addr': (
         'An (ab Werk): IP-Adressen und Hostnamen in Fehlermeldungen der Fern-GUI im Klartext, auch ohne TLS. '
         'Aus: dort ***. Passwörter und Schlüssel bleiben immer verdeckt. Fern änderbar nur mit '
@@ -3383,6 +3401,66 @@ _TR_MON = {
         'Адреса в ошибках',
         'Адреси в помилках',
         'Direcciones en errores'),
+    # R81 'close GUI only' (PLAN-HEADLESS>GUI-18)
+    'gui_only_quit': (
+        'Alleen GUI sluiten',
+        "Fermer l'interface seule",
+        'Zavřít jen GUI',
+        'Zamknij tylko GUI',
+        'Fechar só a GUI',
+        'Chiudi solo la GUI',
+        'Закрыть только GUI',
+        'Закрити лише GUI',
+        'Cerrar solo la GUI'),
+    'gui_only_off_no_console': (
+        'Alleen GUI sluiten (geen console)',
+        "Fermer l'interface seule (pas de console)",
+        'Zavřít jen GUI (bez konzole)',
+        'Zamknij tylko GUI (brak konsoli)',
+        'Fechar só a GUI (sem consola)',
+        'Chiudi solo la GUI (nessuna console)',
+        'Закрыть только GUI (нет консоли)',
+        'Закрити лише GUI (немає консолі)',
+        'Cerrar solo la GUI (sin consola)'),
+    'gui_only_off_no_prompt': (
+        'Alleen GUI sluiten (--no-prompt)',
+        "Fermer l'interface seule (--no-prompt)",
+        'Zavřít jen GUI (--no-prompt)',
+        'Zamknij tylko GUI (--no-prompt)',
+        'Fechar só a GUI (--no-prompt)',
+        'Chiudi solo la GUI (--no-prompt)',
+        'Закрыть только GUI (--no-prompt)',
+        'Закрити лише GUI (--no-prompt)',
+        'Cerrar solo la GUI (--no-prompt)'),
+    'gui_only_ask_title': (
+        'Alleen GUI sluiten',
+        "Fermer l'interface seule",
+        'Zavřít jen GUI',
+        'Zamknij tylko GUI',
+        'Fechar só a GUI',
+        'Chiudi solo la GUI',
+        'Закрыть только GUI',
+        'Закрити лише GUI',
+        'Cerrar solo la GUI'),
+    'gui_only_ask_text': (
+        'Het venster sluit, PoPT blijft draaien: poorten, verbindingen, BBS en bakens blijven actief.\n\nIn de '
+        'console kunt u de GUI opnieuw starten of PoPT beëindigen.',
+        'La fenêtre se ferme, PoPT continue : ports, connexions, BBS et balises restent actifs.\n\nDans la console, '
+        "vous pouvez relancer l'interface ou arrêter PoPT.",
+        'Okno se zavře, PoPT běží dál: porty, spojení, BBS a majáky zůstávají aktivní.\n\nV konzoli můžete GUI '
+        'znovu spustit nebo PoPT ukončit.',
+        'Okno się zamknie, PoPT działa dalej: porty, połączenia, BBS i beacony pozostają aktywne.\n\nW konsoli '
+        'można ponownie uruchomić GUI lub zakończyć PoPT.',
+        'A janela fecha, o PoPT continua: portas, ligações, BBS e beacons ficam ativos.\n\nNa consola pode iniciar '
+        'a GUI de novo ou terminar o PoPT.',
+        'La finestra si chiude, PoPT continua: porte, connessioni, BBS e beacon restano attivi.\n\nNella console '
+        'puoi riavviare la GUI o chiudere PoPT.',
+        'Окно закроется, PoPT продолжит работу: порты, соединения, BBS и маяки остаются активными.\n\nВ консоли '
+        'можно снова запустить GUI или завершить PoPT.',
+        'Вікно закриється, PoPT працює далі: порти, з’єднання, BBS і маяки залишаються активними.\n\nУ консолі '
+        'можна знову запустити GUI або завершити PoPT.',
+        'La ventana se cierra, PoPT sigue funcionando: puertos, conexiones, BBS y balizas siguen activos.\n\nEn la '
+        'consola puede iniciar la GUI de nuevo o terminar PoPT.'),
     'rgui_tip_err_addr': (
         'Aan (standaard): IP-adressen en hostnamen in foutmeldingen van de remote GUI leesbaar, ook zonder TLS. '
         'Uit: daar ***. Wachtwoorden en sleutels blijven altijd verborgen. Op afstand alleen te wijzigen met '

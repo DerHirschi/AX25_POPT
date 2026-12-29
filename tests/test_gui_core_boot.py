@@ -22,7 +22,7 @@ from gui.guiMain.ui_events_tk import TkUiCollector
 BOOT_FILE = 'gui/guiMain/core_boot.py'
 # the fixed cap of the S2 ratchet for core_boot.py: the BOOT_NAMES, the client / close thread handed the handler and
 # the config save of a window without UI client (KOORDINATION>GUI-181)
-BOOT_CAP = {'POPT_CFG_write': 1, 'live_handed': 3, 'popt_handler': 7}
+BOOT_CAP = {'POPT_CFG_write': 1, 'live_handed': 3, 'popt_handler': 8}    # R81: gui_detached (PLAN-HEADLESS)
 
 
 class Core:

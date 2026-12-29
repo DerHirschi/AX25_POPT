@@ -184,7 +184,8 @@ class GuiTasker:
         return GUI_TASKER_NOT_BURN_DELAY
 
     def _tasker_quit(self):
-        if self._core_boot is not None and not self._core_boot.ended():
+        gui_only = bool(getattr(self._gui_root, '_gui_only_closing', False))     # R81: the core runs on
+        if self._core_boot is not None and not gui_only and not self._core_boot.ended():
             return False
         #if self._tasker_q:
         #    logger.info('GUI: Still jobs in _tasker_q')
@@ -207,17 +208,56 @@ class GuiTasker:
         close_client = getattr(self._gui_root, 'close_ui_client', None)
         if callable(close_client):
             close_client()                          # S2: the client id goes away with the window
+        if gui_only and self._core_boot is not None:
+            # PLAN-HEADLESS>GUI-19: the core lets go of the window before its Tk goes (no wake into a dead Tcl)
+            self._guarded('hand_core_over', self._core_boot.hand_core_over)
+        if gui_only:
+            # R81: the process goes on - Tcl holds the callbacks of pending after() jobs (and with them the whole
+            # window) as long as it lives; a full quit ends the process anyway
+            self._guarded('after_cancel', self._cancel_pending_after)
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
             logger.info(self._logTag + 'Closing GUI: Done')
         except Exception as ex:
             logger.warning(self._logTag + f"closing GUI: destroy failed: {ex!r}")
+        if gui_only:
+            self._guarded('tcl_commands', self._drop_tcl_commands)
         tk_gc = getattr(self, '_tk_gc', None)
         if tk_gc is not None:
             tk_gc.release()         # the Tk objects of the GUI are freed here, in the Tk thread
         return True
 
+
+    def _drop_tcl_commands(self) -> int:
+        """ R81 'close GUI only', after destroy(): Tcl keeps every Python callback still registered (variable
+        traces, bindings of objects not destroyed) and with it the whole old window - the process goes on, so
+        they are deleted here; tkinter names them '<id><name>'. -> how many """
+        tk_app = self._gui_main_win.tk
+        names = [n for n in tk_app.splitlist(tk_app.call('info', 'commands')) if n[:1].isdigit()]
+        for name in names:
+            try:
+                tk_app.deletecommand(name)
+            except Exception as ex:     # noqa: BLE001 - one gone meanwhile: the others still go
+                logger.debug(self._logTag + f"deletecommand {name}: {ex!r}")
+        # the variables' own list of them: their __del__ would delete them a second time (TclError)
+        import gc
+        import tkinter
+        for obj in gc.get_objects():
+            if isinstance(obj, tkinter.Variable) and getattr(obj, '_tk', None) is tk_app:
+                obj._tclCommands = None
+        return len(names)
+
+    def _cancel_pending_after(self) -> int:
+        """ R81 'close GUI only': every pending after() job of the Tk interpreter cancelled; -> how many """
+        win = self._gui_main_win
+        jobs = win.tk.splitlist(win.tk.call('after', 'info'))
+        for job in jobs:
+            try:
+                win.after_cancel(job)
+            except Exception as ex:     # noqa: BLE001 - one job gone meanwhile: the others still go
+                logger.debug(self._logTag + f"after_cancel {job}: {ex!r}")
+        return len(jobs)
 
     def _tasker_queue(self, start_time: time.time):
         if self._tasker_q_prio.is_empty and self._tasker_q.is_empty:

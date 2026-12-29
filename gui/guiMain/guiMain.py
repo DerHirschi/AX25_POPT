@@ -58,12 +58,21 @@ from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, co
     gui_cfg_set, mirror_of, note_main_client
 
 
+def _askyesno(title, text, parent):
+    from tkinter import messagebox
+    return messagebox.askyesno(title=title, message=text, parent=parent)
+
 
 class PoPT_GUI_Main(GuiAlarmMixin):
-    def __init__(self, popt_handler, stop_request=None, core_boot=None):
+    def __init__(self, popt_handler, stop_request=None, core_boot=None, gui_only=None):
         setup_logging('gui')       # CONFIG-86 safety net: nothing when the start path did it (it should)
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
         self._stop_request = stop_request
+        # R81 'close GUI only' (PLAN-HEADLESS>GUI-18): None = no menu entry (remote GUI), 'ok' = active, else the
+        # reason it is greyed ('no_console', 'no_prompt'); after the return gui_only_closed says how it ended
+        self.gui_only = gui_only
+        self.gui_only_closed = False
+        self._gui_only_closing = False
         self._core_boot_given = core_boot  # R71: RemoteBoot of a window on a station far away, else None
         try:
             self._init_and_run(popt_handler)
@@ -458,6 +467,34 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if not confirm_quit(self):
             return
         self._destroy_win()
+
+    def close_gui_only(self, ask=None) -> bool:
+        """ R81 (PLAN-HEADLESS>GUI-18): the window goes, the core runs on - no port block, no close_popt, no end
+        of the sound. Asks first (ask(title, text, parent) -> bool, default askyesno); the windows close, the GUI
+        state is saved; the GUI tasker ends, hands the core over (core_boot.hand_core_over -> gui_detached, before
+        the Tk root goes)
+        and destroys Tk; PoPT_GUI_Main() returns with gui_only_closed True. True: closing started """
+        if self._quit or self.gui_only != 'ok':
+            return False
+        lang = POPT_CFG.get_guiCFG_language()
+        ask = ask or _askyesno
+        if not ask(get_strTab('gui_only_ask_title', lang), get_strTab('gui_only_ask_text', lang), self.main_win):
+            return False
+        logger.info(self._logTag + 'close GUI only: the window goes, the core runs on')
+        self._gui_only_closing = True
+        self.gui_only_closed = True
+        self._quit = True
+        self._GuiTasker.quit = True
+        for step in (lambda: self.dw_monitor.stop() if getattr(self, 'dw_monitor', None) is not None else None,
+                     self.toplevel_manager.destroy_win,
+                     # the splash listens to the core's shutdown coordinator: off, else the core keeps the window
+                     lambda: self.splash.close() if getattr(self, 'splash', None) is not None else None,
+                     self.save_all_data):           # the core runs on: the config is saved now as by the autosave
+            try:
+                step()
+            except Exception:
+                logger.exception('GUI: close GUI only: a closing step failed, closing anyway')
+        return True
 
     def check_stop_request(self) -> bool:
         """ GUI tasker, Tk thread: a stop signal arrived (systemctl stop, reboot, logoff, Ctrl+C) -> close PoPT

@@ -18,6 +18,7 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'route_audit',                                      # menu 'Network': route audit (PRIO 73)
                'planner',                                          # menu 'Network': planner (PRIO 69 S4)
                'restart',                                          # menu 'Connections': restart PoPT (R43)
+               'gui_only_close',                                   # menu 'Connections': close GUI only (R81)
                'remote_connect',                                   # menu 'Connections': remote GUI process (R71)
                'remote_switch', 'remote_back_local',               # menu 'Connections': N200 local <-> remote
                'remote_start_show',                                # menu 'Connections': N200 start choice switch

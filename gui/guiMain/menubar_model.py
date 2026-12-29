@@ -20,7 +20,10 @@ ADMIN_ONLY = ('uds_partners',)
 REMOTE_SWITCH = 'remote_switch'
 REMOTE_BACK = 'remote_back_local'
 START_SHOW = 'remote_start_show'
-LOCAL_WINDOW_ONLY = (REMOTE_SWITCH,)
+# R81 (PLAN-HEADLESS>GUI-18): 'close GUI only' - the window goes, the core runs on (console: GUI again / end); only in
+# the window of this station; greyed with the reason when PoPT has no console to come back from
+GUI_ONLY = 'gui_only_close'
+LOCAL_WINDOW_ONLY = (REMOTE_SWITCH, GUI_ONLY)
 REMOTE_WINDOW_ONLY = (REMOTE_BACK,)
 CHECK_ACTIONS = (START_SHOW,)
 
@@ -51,6 +54,7 @@ MENUBAR = (
         ('rcon_back_local', REMOTE_BACK),   # N200: remote window only - log out, PoPT starts this station
         ('rcon_start_show_menu', START_SHOW),   # N200: checkbutton, the start choice at a start
         SEP,
+        ('gui_only_quit', GUI_ONLY),    # R81: above restart and Quit
         ('restart_popt', RESTART),      # R43 (CORE>GUI-19): active only when the core can restart now
         ('quit', 'quit'),
     )),
