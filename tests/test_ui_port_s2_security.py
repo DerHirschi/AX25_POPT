@@ -265,6 +265,12 @@ class TestS1ErrorTexts(Base):
             (OSError('[2001:db8::7]:10093 down, net 198.51.100.0/24'), 'OSError: *** down, net ***'),
             (OSError('/home/sysop/x.txt: no such file'), 'OSError: /home/sysop/x.txt: no such file'),
             (ValueError('12:30:45 at 999.1.1.1'), 'ValueError: 12:30:45 at 999.1.1.1'),
+            # SECURITY>CORE-169 KANN: file names are no host names (FILE_EXTS), paths are allowed (user)
+            (FileNotFoundError(2, 'No such file', 'data/back_route.json'),
+             "FileNotFoundError: [Errno 2] No such file: 'data/back_route.json'"),
+            (OSError('popt_cfg.popt, user.db, main.py, a.txt, popt.log: locked'),
+             'OSError: popt_cfg.popt, user.db, main.py, a.txt, popt.log: locked'),
+            (OSError('mail.example.org/back.json'), 'OSError: ***/back.json'),
         )
         for ex, want in cases:
             with self.subTest(want):
