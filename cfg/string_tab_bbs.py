@@ -4004,7 +4004,7 @@ _TR_BBS = {
     'bbs_lbl_t_o_increment': ('Langere tussenpoos na mislukking', 'Intervalle plus long après un échec',
                               'Delší interval po neúspěchu', 'Dłuższy odstęp po niepowodzeniu',
                               'Intervalo maior após uma falha', 'Intervallo più lungo dopo un errore',
-                              'Увеличивать интервал после неудачи', 'Збільшувати інтервал після невдачі',
+                              'Дольше пауза после сбоя', 'Довша пауза після збою',
                               'Intervalo más largo tras un fallo'),
     'bbs_lbl_pn_fwd_alter_path': ('Andere weg voor PN toestaan', 'Autoriser un autre chemin pour les PN',
                                   'Povolit jinou cestu pro PN', 'Zezwól na inną drogę dla PN',
@@ -4123,8 +4123,8 @@ _TR_BBS = {
     'bbs_lbl_t_o_state': ('Per toestand (min)', 'Par état (min)', 'Podle stavu (min)', 'Wg stanu (min)',
                           'Por estado (min)', 'Per stato (min)', 'По состоянию (мин)', 'За станом (хв)',
                           'Por estado (min)'),
-    'bbs_lbl_t_o_state_wait': ('Wachten', 'Attente', 'Čekání', 'Czekanie', 'Espera', 'Attesa', 'Ожидание',
-                               'Очікування', 'Espera'),
+    'bbs_lbl_t_o_state_wait': ('Wachten', 'Attente', 'Čekání', 'Czekanie', 'Espera', 'Attesa', 'Ожид.',
+                               'Очік.', 'Espera'),
     'bbs_tip_t_o_state': ('Minuten zonder data per toestand, 1–1440; leeg of 0 = de time-out erboven. Login: tot de '
                           'SID; Wachten: prompt, voorstellen, FS, FQ; RX: er komt een mail; TX: wij zenden',
                           'Minutes sans données par état, 1–1440 ; vide ou 0 = le délai ci-dessus. Login : '

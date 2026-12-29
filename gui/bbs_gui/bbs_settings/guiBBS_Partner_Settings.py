@@ -276,11 +276,11 @@ class BBSPartnerSettings(SettingsTab):
 
         login = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_login'), padding=(8, 4))
         login.grid(row=3, column=0, sticky='nsew', padx=(0, 6))
-        self._choice(login, 0, 'sf_pw_type', 'bbs_fwd_sf_pw', SF_PW_TYPES)
+        # C9 (BBS-251 full fit): the S&F password hint is in the tooltip of the choice, like the mode hint (R48) -
+        # the per state box made the left column up to 81 px too high (RU/UA, clam, +10 % fonts, 1280x720)
+        self._choice(login, 0, 'sf_pw_type', 'bbs_fwd_sf_pw', SF_PW_TYPES, more_tip='bbs_fwd_sf_pw_hint')
         self._pw_label = ttk.Label(login, wraplength=HINT_WRAP, justify='left')
         self._pw_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
-        ttk.Label(login, text=self._get('bbs_fwd_sf_pw_hint'), wraplength=HINT_WRAP, justify='left') \
-            .grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
         fwd = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_fwd'), padding=(8, 4))
         fwd.grid(row=1, column=1, rowspan=3, sticky='nsew')
@@ -345,20 +345,20 @@ class BBSPartnerSettings(SettingsTab):
         return row + 1
 
     def _state_entries(self, frame, row) -> int:
-        """ C9: the dead-connection timeout per state group - its label, then four small fields 2x2 with a short
-            label each (Login/Wait, RX/TX) across both columns; empty = the timeout above. Narrow so the tab keeps
-            its width (1280x720, +10 % fonts) and needs no scrolling. """
+        """ C9: the dead-connection timeout per state group - its label, then four small fields in one row with a
+            short label each (Login, Wait, RX, TX); empty = the timeout above. BBS-251 full fit (11 languages x 6
+            themes, +10 % fonts, 1280x720): one row (2x2 was up to 81 px too high in RU/UA, clam), no paddings,
+            RU/UA 'wait' short, the S&F hint in a tooltip - the tab keeps the height it had before C9. """
         label = ttk.Label(frame, text=self._label('bbs_lbl_t_o_state'), wraplength=200, justify='left')
         label.grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))
         box = ttk.Frame(frame)
-        box.grid(row=row + 1, column=0, columnspan=2, sticky='w', padx=(8, 0), pady=(0, 2))
+        box.grid(row=row + 1, column=0, columnspan=2, sticky='w', padx=(2, 0))
         for n, field in enumerate(pm.STATE_FIELDS):
-            r, c = divmod(n, 2)
             short = 'bbs_lbl_' + field.replace('.', '_')
-            ttk.Label(box, text=self._get(short)).grid(row=r, column=2 * c, sticky='w', padx=(0 if not c else 8, 2))
+            ttk.Label(box, text=self._get(short)).grid(row=0, column=2 * n, sticky='w', padx=(0 if not n else 5, 1))
             var = tk.StringVar(self)
-            entry = ttk.Entry(box, textvariable=var, width=4)
-            entry.grid(row=r, column=2 * c + 1, sticky='w', pady=1)
+            entry = ttk.Entry(box, textvariable=var, width=3)
+            entry.grid(row=0, column=2 * n + 1, sticky='w')
             self._vars[field], self._widgets[field] = var, entry
             self._labels[field] = (label, self._label('bbs_lbl_t_o_state'))
             self._tip(entry, 't_o_state')
