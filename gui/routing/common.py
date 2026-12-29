@@ -27,6 +27,9 @@ STATE_COLORS = {
 }
 STATE_SYMBOL = {'up': '●', 'wait': '◐', 'down': '✕', 'static': '■', 'off': '○', 'own': '◆', 'hidden': '●',
                 'probation': '◑'}
+ROWS_BLOCK = 1000           # PRIO 167 (R80): table rows per Tk round in set_rows_blocks
+BLOCK_POLL_MS = 20         # how often a waiting block looks again
+BLOCK_WAIT_MAX_S = 2.0     # s: a block waits at most this long for busy()
 LINK_STATE_TAG = {'up': 'up', 'static': 'static', 'connecting': 'wait', 'down': 'down'}
 
 
@@ -169,8 +172,44 @@ class SortableTree(ttk.Frame):
 
     def set_rows(self, rows: list[tuple]):
         """rows: (iid, values, tags); rows not in it go"""
+        self._fill_gen = getattr(self, '_fill_gen', 0) + 1     # the rest of a set_rows_blocks still on its way goes
         self.keep_only(iid for iid, _v, _t in rows)
         self.add_rows(rows)
+
+    def set_rows_blocks(self, rows: list, done=None, busy=None, block: int = ROWS_BLOCK):
+        """ PRIO 167 (R80): set_rows, but over `block` rows put in by blocks, one per Tk round - the Tk thread never
+        fills thousands at a stretch (x50: 9100 node rows were 0.6 s). A newer set_rows / set_rows_blocks drops the
+        rest of an older one. busy(): a block waits while it is true (the window's helper thread holds the GIL),
+        at most BLOCK_WAIT_MAX_S. done() once the last row is in (at once for a small table) """
+        self._fill_gen = gen = getattr(self, '_fill_gen', 0) + 1
+        if len(rows) <= block:
+            self.keep_only(iid for iid, _v, _t in rows)
+            self.add_rows(rows)
+            if done is not None:
+                done()
+            return
+        self.keep_only(iid for iid, _v, _t in rows)
+        changed = [False]
+
+        def step(start, since):
+            if gen != self._fill_gen:
+                return                  # a newer table fills the list
+            try:
+                if busy is not None and busy() and time.monotonic() - since < BLOCK_WAIT_MAX_S:
+                    self.tree.after(BLOCK_POLL_MS, step, start, since)
+                    return
+                end = start + block
+                changed[0] = self.add_rows(rows[start:end], sort=False) or changed[0]
+                if end < len(rows):
+                    self.tree.after(1, step, end, time.monotonic())
+                    return
+                if changed[0] and self._sort[0]:
+                    self._apply_sort()
+            except tk.TclError:
+                return                  # the table is gone meanwhile (window closed)
+            if done is not None:
+                done()
+        step(0, time.monotonic())
 
     def keep_only(self, iids):
         """rows whose iid is not in iids go (a table put in by chunks: keep_only, then add_rows, TW-P147-8)"""
@@ -198,6 +237,7 @@ class SortableTree(ttk.Frame):
             changed = True
         if sort and changed and self._sort[0]:
             self._apply_sort()
+        return changed
 
     def selected(self) -> str:
         sel = self.tree.selection()

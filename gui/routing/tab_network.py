@@ -421,8 +421,11 @@ class NetworkTab(ttk.Frame):
             return
         end = start + LIST_BLOCK
         last = end >= len(nodes)
-        self._list.add_rows(rows(nodes[start:end]), sort=last)
+        changed = self._list.add_rows(rows(nodes[start:end]), sort=False)
+        self._list_changed = changed or (start > 0 and getattr(self, '_list_changed', False))
         if last:
+            if self._list_changed and self._list._sort[0]:
+                self._list._apply_sort()        # also when only an earlier block changed something
             self._list_done()
         else:
             self.after(1, lambda: self._list_block(gen, nodes, rows, end, time.monotonic()))

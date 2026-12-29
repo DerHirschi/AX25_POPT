@@ -119,10 +119,15 @@ class NodesTab(ttk.Frame):
                 ways_count(node),
                 locks_model.dest_codes(snap.get('locks'), node['call']), node['ip'], fmt_age(node['first_seen']),
             ), (tag,)))
-        self.nodes.set_rows(rows)
         total = snap.get('nodes_total', len(snap.get('nodes', [])))     # P131: a remote GUI's list may be cut
         self._count.configure(text=s('rt_nodes_count').format(shown=len(rows), total=total))
-        self._show_routes()
+        # PRIO 167 (R80): a big table by blocks, one per Tk round; the ways of the selection after the last one
+        self.nodes.set_rows_blocks(rows, done=self._show_routes, busy=self._aside_busy)
+
+    def _aside_busy(self) -> bool:
+        """ the window's helper thread copies a snapshot (it holds the GIL: a block would wait for it) """
+        fetch = getattr(self._win, '_snap_fetch', None)
+        return getattr(fetch, 'busy', False) is True
 
     def _lock_tip(self, iid: str, column: str) -> str:
         """ PRIO 10: tooltip of the locks cell: blocked ways and ways on probation with source and time """
