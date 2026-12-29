@@ -21,8 +21,6 @@ FORBIDDEN = ('gui', 'tkinter', '_tkinter', 'PIL', 'matplotlib', 'networkx', 'tki
 KNOWN = {
     ('bbs/mail_server/maildrop.py', 'gui.bbs_gui.bbs_MSGcenter_gui.msg_charset'):
         'B1 (DEV-BBS): msg_charset to bbs/, gui re-exports',
-    ('fnc/aprs_icon_draw.py', 'PIL'):
-        'B1 (DEV-APRS): ax25aprs/aprs_map.py:52 needs only icon_file_name/normalize_key - to a module without PIL',
 }
 
 

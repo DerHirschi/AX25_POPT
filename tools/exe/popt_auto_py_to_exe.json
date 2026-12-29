@@ -535,6 +535,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.sd_mode"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.stat_audit"
     },
     {
@@ -548,6 +552,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.web"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.sd_mode"
     },
     {
       "optionDest": "hiddenimports",
@@ -720,6 +728,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_userdb"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_voice"
     },
     {
       "optionDest": "hiddenimports",
