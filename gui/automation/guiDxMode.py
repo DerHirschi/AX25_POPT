@@ -15,6 +15,7 @@ the shape of the core's DxMode.status().
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk
 
 import automation.dx_mode_view as view
@@ -32,7 +33,7 @@ class _StateDx:
     """ the dx_state snapshot in the shape automation/dx_mode_view reads from the core's DxMode (status(),
     was_active): end times back from the seconds left """
 
-    def __init__(self, state: dict, clock=time.time):
+    def __init__(self, state: Mapping, clock=time.time):
         now = clock()
         left, tail = int(state.get('left_s') or 0), int(state.get('tail_left_s') or 0)
         self._status = {'ports': list(state.get('ports') or []), 'by': str(state.get('by') or ''),
@@ -162,7 +163,8 @@ class DxModeWin(PoPTToplevel):
         except Exception as ex:
             logger.debug(f"DX mode window: dx_state not read: {ex!r}")
             return None
-        return state if isinstance(state, dict) and state.get('available') else None
+        # CORE>GUI-54: the local client hands snapshots frozen (MappingProxyType) - a Mapping, not a dict
+        return state if isinstance(state, Mapping) and state.get('available') else None
 
     def _cfg(self):
         """ the config mirror of the main window (R65 S2: reading over the mirror, not POPT_CFG) """
@@ -175,7 +177,7 @@ class DxModeWin(PoPTToplevel):
         except Exception as ex:
             logger.debug(f"DX mode window: cfg: {ex!r}")
             return {}
-        return cfg if isinstance(cfg, dict) else {}
+        return dict(cfg) if isinstance(cfg, Mapping) else {}
 
     @staticmethod
     def _max_min(cfg) -> int:
