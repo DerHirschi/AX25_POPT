@@ -53,8 +53,10 @@ It clones PoPT into `./AX25_PoPT` (or uses the PoPT folder it is started in), cr
 - Without questions: `POPT_VARIANT=full|core|gui POPT_BRANCH=master|ai-dev POPT_SERVICE=A|B|N` (and
   `POPT_SUDO=yes` to allow sudo without a terminal).
 - The choice is stored in `.popt_install`; `update_popt.sh` uses it.
-- Meshtastic port type (optional, GPL-3.0, never bundled):
-  `./venv/bin/python -m pip install -r requirements-meshtastic.txt`, guide `doc/meshtastic_install.txt`.
+- Meshtastic port type (optional, GPL-3.0, never bundled): Full and Core only ask "install Meshtastic support
+  too?" (default no; without a terminal `POPT_MESHTASTIC=0|1`). `update_popt.sh` keeps it installed.
+  By hand: `./venv/bin/python -m pip install -r requirements-meshtastic.txt`; remove: `pip uninstall meshtastic`
+  and delete the line `POPT_MESHTASTIC=1` in `.popt_install`. Guide: `doc/meshtastic_install.txt`.
 
 ### Linux: by hand
 ``` sh
