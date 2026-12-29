@@ -217,6 +217,8 @@ IMPORT_PURE = frozenset((
     'bbs.bbs_cfg_check',                # value checks of the BBS settings; FWD_MODES/SF_PW_TYPES from bbs_constant
     'bbs.bbs_bl_group',                 # BL group names and overview of the given config
     'bbs.bbs_fwd_window',               # forward windows: norm, text, state of the given config (automation.rules)
+    'bbs.bbs_fwd_reach',                # PRIO 158 (GUI-300): cell states, suggestion keys of the reach_model view;
+                                        # its file I/O runs only in the core's BBS (FwdReach.load/save), never at import
     'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
     'bbs.bbs_mail_footer',              # R64 PRIO 90: build, strip, parse the mail footer (text only; quote, preview)

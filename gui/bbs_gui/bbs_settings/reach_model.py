@@ -11,8 +11,8 @@ The answer comes over the line (remote GUI): clean() takes only the documented f
 broken answer shows "no data" and never offers an action. Times and counts only, no address. Text keys in
 cfg/string_tab_bbs.py (bbs_reach_*).
 """
-from bbs import bbs_fwd_reach as fr
-from bbs import bbs_fwd_window as fw
+import bbs.bbs_fwd_reach as fr            # pure (IMPORT_PURE, GUI-300)
+import bbs.bbs_fwd_window as fw           # pure (IMPORT_PURE)
 
 WAYS = ('', fr.WAY_AXIP, fr.WAY_RADIO, fr.WAY_NODE)         # = bbs_ui_port_settings.REACH_WAYS (a test)
 WAY_KEYS = {'': 'bbs_reach_way_all', fr.WAY_AXIP: 'bbs_reach_way_axip', fr.WAY_RADIO: 'bbs_reach_way_radio',

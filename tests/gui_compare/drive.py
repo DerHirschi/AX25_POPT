@@ -219,6 +219,9 @@ class Drive:
             rows = [['.', 'error', repr(ex)]]
         age = time.monotonic() - t0
         stable = stable + 1 if rows == last else 0
+        busy = getattr(win, 'busy', None)
+        if callable(busy) and busy():   # GUI-300: a dialog still waiting for its answer (remote: a later round)
+            stable = 0
         if (age >= SETTLE_MIN_S and stable >= STABLE - 1) or age >= SETTLE_MAX_S:
             self._write(key, {'rows': rows, 'settle_s': round(age, 1), 'found': part is not None,
                               'title': win.title() if win is not None else ''})

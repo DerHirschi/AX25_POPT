@@ -17,7 +17,6 @@ window > partner tab, next to 'Suggest partners ...'. Model and texts: DEV-BBS (
 import tkinter as tk
 from tkinter import ttk
 
-from bbs import bbs_fwd_reach as fr
 from gui.bbs_gui.bbs_settings import reach_model as rm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
 from gui.guiMain import ui_access
@@ -25,17 +24,18 @@ from gui.settings.port_settings.common import show_state
 
 POLL_MS = 100
 PROFILE = 'bbs.reach_profile'
+GOOD, MIXED, BAD, UNKNOWN, OUTSIDE = rm.STATES     # the cell states (bbs_fwd_reach, through the model: S2)
 CELL = 20                           # px of one hour; 24 of them + the day column fit the narrowest room
 HEAD = 18                           # px of the hour row
 DAY_W = 34                          # px of the day column (short day names)
 WRAP = 560                          # start value; then the window's width
 # colour and mark of a state; the marks are those of the CLI view, so a colour is never the only sign
 LOOK = {
-    fr.CELL_GOOD: ('#3a9a4a', '#'),
-    fr.CELL_MIXED: ('#d8b23a', '+'),
-    fr.CELL_BAD: ('#c4483f', '.'),
-    fr.CELL_UNKNOWN: ('#a8a8a8', ''),
-    rm.OUTSIDE: ('#e4e4e4', '~'),
+    GOOD: ('#3a9a4a', '#'),
+    MIXED: ('#d8b23a', '+'),
+    BAD: ('#c4483f', '.'),
+    UNKNOWN: ('#a8a8a8', ''),
+    OUTSIDE: ('#e4e4e4', '~'),
 }
 MARK_FG = '#000000'
 
@@ -130,7 +130,7 @@ class BBSReachDialog(tk.Toplevel):
             cv.create_text(DAY_W - 6, top + CELL // 2, text=self._tr(rm.DAY_KEYS[day]), anchor='e', fill=self._fg,
                            tags=('day',))
             for hour, state in enumerate(row):
-                colour, mark = LOOK.get(state, LOOK[fr.CELL_UNKNOWN])
+                colour, mark = LOOK.get(state, LOOK[UNKNOWN])
                 left = DAY_W + hour * CELL
                 cv.create_rectangle(left, top, left + CELL, top + CELL, fill=colour, outline='#808080',
                                     tags=('cell', f'{day}:{hour}', state))
