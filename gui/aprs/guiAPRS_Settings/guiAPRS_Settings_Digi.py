@@ -59,7 +59,7 @@ class APRSdigiSettings(ttk.Frame):
 
     def _build_gui(self):
         pad_x = 15
-        pad_y = 12
+        pad_y = 8       # R80: one row more (hop limit) - 12 cut the buttons at 1200x660
 
         main_f = ttk.LabelFrame(self, text=self._getTabStr('digi_settings'))
         main_f.pack(fill='both', expand=True, padx=10, pady=10)
@@ -102,9 +102,13 @@ class APRSdigiSettings(ttk.Frame):
         ttk.Label(f_dup, text=self._getTabStr('digi_dup_time')).pack(side='left')
         ttk.Spinbox(f_dup, from_=0, to=600, width=6, textvariable=self._digi_dup_time_var).pack(side='left', padx=8)
         ttk.Label(f_dup, text=self._getTabStr('seconds') or "Sekunden").pack(side='left')
-        # hop limit in the same row (no extra height: the settings window has no scrollbar)
-        ttk.Label(f_dup, text=self._getTabStr('digi_max_hops')).pack(side='left', padx=(24, 0))
-        ttk.Spinbox(f_dup, from_=DIGI_MAX_HOPS_RANGE[0], to=DIGI_MAX_HOPS_RANGE[1], width=3,
+        row += 1
+
+        # --- hop limit WIDEn-N / TRACEn-N (R80) ---
+        f_hops = ttk.Frame(main_f)
+        f_hops.grid(row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=(0, pad_y))
+        ttk.Label(f_hops, text=self._getTabStr('digi_max_hops')).pack(side='left')
+        ttk.Spinbox(f_hops, from_=DIGI_MAX_HOPS_RANGE[0], to=DIGI_MAX_HOPS_RANGE[1], width=3,
                     textvariable=self._digi_max_hops_var).pack(side='left', padx=8)
         row += 1
 
@@ -118,8 +122,9 @@ class APRSdigiSettings(ttk.Frame):
         row += 1
         """
         # Ports, auf denen der Digipeater aktiv sein soll ===
-        ttk.Label(main_f, text=self._getTabStr('digi_ports') or "Digipeater aktiv auf folgenden Ports:").grid(
-            row=row, column=0, sticky='nw', padx=pad_x, pady=(pad_y, 5))
+        ttk.Label(main_f, text=self._getTabStr('digi_ports') or "Digipeater aktiv auf folgenden Ports:",
+                  wraplength=500, justify='left').grid(
+            row=row, column=0, columnspan=2, sticky='nw', padx=pad_x, pady=(pad_y, 5))
         row += 1
 
         port_frame = ttk.Frame(main_f)
@@ -144,7 +149,8 @@ class APRSdigiSettings(ttk.Frame):
 
         # Hinweis-Text unten
         hint = self._getTabStr('digi_hint')
-        ttk.Label(main_f, text=hint, foreground="gray", justify='left').grid(
+        # wraps: RU/UK were 10..22 px too wide at 800 px with +10 % fonts (R80 fit test)
+        ttk.Label(main_f, text=hint, foreground="gray", justify='left', wraplength=500).grid(
             row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=(15, 10))
 
 
