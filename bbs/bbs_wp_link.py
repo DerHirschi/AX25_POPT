@@ -27,9 +27,16 @@ REQUEST_SUBJECT = 'WP Request'
 ASK_EVERY_S = 60
 ROWS_PAGE = 500
 ROWS_MAX = 20000            # rows the server looks at, at most (the own users with U/M fields)
-_DAY_LOG = Throttle(interval=86400)
 LOG_TAG = 'BBS WP: '
 NOTE_KEY = 'wp_server_noted'    # pms config: the sysop was told once that the WP server is off after the update
+
+
+def _day_log(bbs):
+    """ one log line a day per key - state of this BBS, not of the module (KOORDINATION>BBS-239) """
+    throttle = bbs.__dict__.get('_wp_day_log')
+    if throttle is None:
+        throttle = bbs._wp_day_log = Throttle(interval=86400)
+    return throttle
 
 
 def _base(call) -> str:
@@ -99,7 +106,7 @@ def _serve(bbs, record: dict, requests: list) -> bool:
         _audit(_base(sender_bbs), kind, 0, False, why)
         log_throttled(BBS_LOG, logging.INFO, f'wp_server_{why}', LOG_TAG + f'request of {sender}@{sender_bbs} '
                                                                            f'over {partner} not answered: {why}',
-                      throttle=_DAY_LOG)
+                      throttle=_day_log(bbs))
         return False
     first = _first_box(record.get('path'))
     if first and first != partner and first != _base(sender_bbs):
@@ -130,7 +137,7 @@ def _send_pn(bbs, partner: str, to_call: str, to_bbs: str, subject: str, lines: 
         to_at = partner
         log_throttled(BBS_LOG, logging.WARNING, f'wp_pn_bare_{partner}',
                       LOG_TAG + f'{subject} to {to_call}@{partner}: partner without regio, bare call used',
-                      throttle=_DAY_LOG)
+                      throttle=_day_log(bbs))
     if not to_at:
         log_throttled(BBS_LOG, logging.WARNING, f'wp_pn_addr_{partner}',
                       LOG_TAG + f'PN to {to_call}@{to_bbs}: no H address, not sent')
