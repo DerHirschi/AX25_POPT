@@ -348,8 +348,11 @@ class PoPTCore(object):
         # db_maint_cfg.peer_params_max, closed by the step 'peer_params store' after the ports (R49)
         self._peer_params = self._start_peer_params()
         self._peer_params_writer = self._start_peer_params_writer()
-        from UserDB.sync.hub import wire_g          # PRIO 122 S3a (DEV-UserDB): field G needs MH / NET/ROM / history
-        wire_g(self)
+        try:                                        # PRIO 122 S3a (DEV-UserDB): field G needs MH / NET/ROM / history
+            from UserDB.sync.hub import wire_g
+            wire_g(self)
+        except Exception as ex:     # noqa: BLE001 - no G, the start goes on (SECURITY>USERDB-58 KANN)
+            logger.error(f"PH: user DB sync G not wired: {ex!r}")
 
         #######################################################
         # BBS
