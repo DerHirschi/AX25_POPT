@@ -64,7 +64,9 @@ def fx25_block(nbytes: int, check: int) -> Optional[int]:
 
 def extra_s(nbytes: int, baud, fec: Fec) -> float:
     """ seconds on air one frame of nbytes takes on top of plain AX.25 (its bytes, FCS, flags, stuffing).
-        0.0 for OFF, UNKNOWN, None, an unknown check value and a frame too long for FX.25 """
+        0.0 for OFF, UNKNOWN, None, an unknown check value and a frame too long for FX.25.
+        It takes off 3 % stuffing (STUFFING) while port_group.estimate_airtime adds 10 % for plain AX.25: the
+        sum comes out a little long - the safe side for the timers (DEV-Core KANN 3) """
     if not isinstance(fec, tuple) or len(fec) != 2 or fec[0] != 'fx25':
         return 0.0
     block = fx25_block(nbytes, fec[1])

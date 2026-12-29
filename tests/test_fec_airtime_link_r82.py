@@ -136,7 +136,7 @@ class TestTxFecCache(unittest.TestCase):
         p = mock.patch('cfg.popt_config.POPT_CFG', cfg)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch('core.ext_process.ext_ui_port._read_conf_plain', self._read)
+        p = mock.patch('core.ext_process.ext_ui_port.read_conf_plain', self._read)
         p.start()
         self.addCleanup(p.stop)
         self.port = TxConfirmPortMixin()

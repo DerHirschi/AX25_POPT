@@ -196,7 +196,7 @@ def _rx_own_fec(core, port):
         (R82: the reading moved to fec_airtime.own_fec, the port's air time uses it too) """
     from core.ext_process import dw_version, fec_airtime
     pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
-    return fec_airtime.own_fec(pcfg, _cfg().get_ext_process_cfg() or [], lambda path: _read_conf_plain(path)[0],
+    return fec_airtime.own_fec(pcfg, _cfg().get_ext_process_cfg() or [], lambda path: read_conf_plain(path)[0],
                                dw_version.of)
 
 
@@ -337,8 +337,9 @@ def _reason_only(text: str) -> str:
     return out[:300]
 
 
-def _read_conf_plain(path: str):
-    """ (text, reason): only a plain file (no link, no folder, no FIFO), at most CONF_MAX_BYTES """
+def read_conf_plain(path: str):
+    """ (text, reason): only a plain file (no link, no folder, no FIFO), at most CONF_MAX_BYTES. Public since R82
+        (DEV-Core): TxConfirmPortMixin.tx_fec reads the own conf with it """
     try:
         st = os.lstat(path)
     except FileNotFoundError:
@@ -386,7 +387,7 @@ def _dw_conf(core, path):
         kiss_disabled, agw_port, channels, conf_channels, gpio_pins, warnings}. error: the reason only. """
     from core.ext_process import direwolf_gen as dwg
     _check_path(path)
-    text, reason = _read_conf_plain(path)
+    text, reason = read_conf_plain(path)
     if text is None:
         return {'ok': False, 'error': f'direwolf.conf {reason}'}
     info = dwg.parse_conf(text)
