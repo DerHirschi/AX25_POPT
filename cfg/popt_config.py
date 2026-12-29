@@ -1,6 +1,7 @@
 import copy
 import functools
 import glob
+import hashlib
 import logging
 import os
 import pickle
@@ -208,9 +209,11 @@ class Main_CFG:
         self._port_files_ver = 0                # version of port_cfgs last in the port files (request_save)
         self._dump_gen = 0                      # number of the last snapshot taken
         self._saved_gen = 0                     # number of the snapshot in the file
+        self._saved_digest = None               # sha256 of the bytes this run last wrote (PRIO 164 S4, M5)
         # Background saving (K2): request_save() hands snapshots to self._writer
         self._bg_lock = threading.Lock()        # snapshot number + submit in the same order
         self._bg_gen = 0                        # number of the newest snapshot given to the writer
+        self._bg_digest = None                  # sha256 of that snapshot (PRIO 164 S4, M5)
         self._writer = None                     # BackgroundFileWriter, created by the first request_save()
         self._writer_closed = False             # after close_saves() every save is synchronous
         self._saves_discarded = False           # after discard_saves() nothing is written any more
@@ -823,8 +826,15 @@ class Main_CFG:
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return False
-            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
+            path = CFG_data_path + CFG_MAIN_data_file
+            digest = hashlib.sha256(raw).digest()
+            if digest == self._saved_digest and os.path.isfile(path):
+                # PRIO 164 S4 (M5): the same bytes are in the file already - no rewrite, no fsync
+                self._saved_gen = gen
+                return True
+            write_file_atomic(path, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
             self._saved_gen = gen
+            self._saved_digest = digest
             return True
 
     def save_MAIN_CFG_to_file(self):
@@ -910,13 +920,19 @@ class Main_CFG:
         except (EOFError, TypeError, pickle.PicklingError) as e:
             logger.error(f"save_to_file Error: {CFG_MAIN_data_file}: {e!r} - old file kept")
             return False
+        digest = hashlib.sha256(raw).digest()
         with self._bg_lock:
             if self._writer_closed:
                 writer = None
             elif gen < self._bg_gen:
                 return True                 # a newer snapshot is already with the writer
+            elif (digest == self._saved_digest == self._bg_digest
+                  and os.path.isfile(CFG_data_path + CFG_MAIN_data_file)):
+                # PRIO 164 S4 (M5): these bytes are in the file and nothing else waits - no rewrite, no fsync
+                writer = self._writer
             else:
                 self._bg_gen = gen
+                self._bg_digest = digest
                 if self._writer is None:
                     self._writer = BackgroundFileWriter('CFG-Writer', write_fn=self._write_from_writer)
                 self._writer.submit(CFG_data_path + CFG_MAIN_data_file, raw, priority=True)
@@ -947,12 +963,14 @@ class Main_CFG:
             return
         t_start = time.monotonic()
         with self._save_lock:
-            gen = self._bg_gen
+            with self._bg_lock:
+                gen, digest = self._bg_gen, self._bg_digest
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return
             write_file_atomic(path, write, mode=CFG_SECRET_MODE)
             self._saved_gen = gen
+            self._saved_digest = digest
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
                     f'({round((time.monotonic() - t_start) * 1000)} ms)')
 

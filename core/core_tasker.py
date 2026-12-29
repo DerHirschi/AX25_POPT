@@ -22,6 +22,23 @@ TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, p
 AUTOSAVE_RETRY_S = 300  # s: a failed autosave is tried again after at most this time (full disk: not every 2 s)
 
 
+def autosave_minutes(param) -> float:
+    """ minutes between two autosaves: the GUI's param_autosave (0 or no number: off); while the SD mode is active
+        at least its autosave_min (PRIO 164 S4, 240 min from the factory; a larger param_autosave stays) """
+    try:
+        minutes = float(param or 0)
+    except (TypeError, ValueError):
+        minutes = 0.0
+    if minutes <= 0:
+        return 0.0
+    try:
+        from cfg import sd_mode
+        sd = sd_mode.effective('autosave_min')
+    except Exception:       # noqa: BLE001 - the GUI's value as before
+        sd = None
+    return max(minutes, float(sd)) if sd else minutes
+
+
 class PoPTCoreTasker:
     _dup_round = None       # see __init__ (class defaults: tests build the tasker with __new__)
     _overloaded = False
@@ -553,10 +570,7 @@ class PoPTCoreTasker:
     def _next_autosave(self) -> float:
         """ time.monotonic() deadline of the next autosave; 0 when param_autosave is 0 ('0 = off' in the
             settings) or no number - before, 0 gave a deadline of 'now' and a full save every 2 s """
-        try:
-            minutes = float(self._parm_save_data_task_timer or 0)
-        except (TypeError, ValueError):
-            minutes = 0.0
+        minutes = autosave_minutes(self._parm_save_data_task_timer)
         if minutes <= 0:
             return 0
         return time.monotonic() + minutes * 60
@@ -589,7 +603,8 @@ class PoPTCoreTasker:
         next_due = time.time() + max(0.0, self._save_data_task_timer - time.monotonic()) if on else None
         return [dict(eid='job:autosave', title='Autosave',
                      next_due=next_due,
-                     rule_text=f'alle {minutes} min', note='' if on else 'aus', enabled=on, port_ids=(),
+                     rule_text=f'alle {autosave_minutes(minutes):g} min', note='' if on else 'aus', enabled=on,
+                     port_ids=(),
                      last=[dict(ts=last[0], result=last[1], reason=last[2])] if last else [])]
 
     def set_parm_autosave(self):

@@ -11,6 +11,7 @@
                          (list(...)) because the tasker may add entries meanwhile.
 """
 import copy
+import hashlib
 import os
 import pickle
 import shutil
@@ -256,6 +257,7 @@ class MHList:
     _mh_trim_next = 0.0
     _mh_lim = (MH_MAX_ENTRIES, MH_MAX_ROUTES_PER_CALL, MH_MAX_TO_CALLS_PER_CALL)
     _mh_backup_due = 0.0        # 0.0: no backup needed (made, or no old file), else monotonic() of the next try
+    _mh_saved_digest = None     # PRIO 164 S4: sha256 of the bytes this run last wrote to the MH file
 
     def __init__(self, popt_handler):
         self._port_handler                  = popt_handler
@@ -423,8 +425,15 @@ class MHList:
             tmp_mh = copy.deepcopy(self._MH_db)
         for k in list(tmp_mh.keys()):
             tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
-        # atomic: a failing dump no longer truncates the MH file
-        write_file_atomic(CFG_mh_data_file, lambda outp: pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL))
+        raw = pickle.dumps(tmp_mh, pickle.HIGHEST_PROTOCOL)
+        digest = hashlib.sha256(raw).digest()
+        if digest == self._mh_saved_digest and os.path.isfile(CFG_mh_data_file):
+            # PRIO 164 S4 (M4): nothing changed since the last save - the same bytes are in the file
+            logger.info('MH: unchanged, not written')
+        else:
+            # atomic: a failing dump no longer truncates the MH file
+            write_file_atomic(CFG_mh_data_file, lambda outp: outp.write(raw))
+            self._mh_saved_digest = digest
         with self._lock:
             self._station_alarm().trim()
             state_ok = True
