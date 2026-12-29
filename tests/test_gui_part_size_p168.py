@@ -233,7 +233,7 @@ class ApiParts(unittest.TestCase):
                 self.api._sized_answer(self.login, 'zz.q', {'ok': True, 'value': 'x' * 20000, 'secret': False})
         from core.ui_port.net.api import error_answer
         status, body = error_answer(cm.exception)
-        self.assertEqual((status, body['retry_s']), (429, 2.0))
+        self.assertEqual((status, body['retry_s'], body['error']), (429, 2.0, 'JobFailed'))   # the name as before
         self.assertIn('busy', body['msg'])
 
     def test_parts_max_under_the_burst(self):

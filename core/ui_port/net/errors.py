@@ -55,6 +55,7 @@ class Busy(GuiError):
     with retry_s - the seconds after which the client may ask again """
     status = 429
 
-    def __init__(self, msg: str, retry_s: float = 1.0):
+    def __init__(self, msg: str, retry_s: float = 1.0, error: str = 'Busy'):
         super().__init__(msg)
         self.retry_s = float(retry_s)
+        self.error = error              # the name in the answer ('JobFailed' where it was that before)

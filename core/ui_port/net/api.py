@@ -205,7 +205,7 @@ def error_answer(ex) -> tuple:
     if _step_up_needed(ex):
         return 403, {'error': STEP_UP_ERROR, 'msg': safe_text(str(ex), 200)}
     if isinstance(ex, Busy):
-        return 429, {'error': 'Busy', 'msg': safe_text(str(ex), 200), 'retry_s': round(ex.retry_s, 2)}
+        return 429, {'error': ex.error, 'msg': safe_text(str(ex), 200), 'retry_s': round(ex.retry_s, 2)}
     if isinstance(ex, (GuiError, CommandRefused, QueryTimeout, JobFailed)):
         return _status_of(ex), {'error': type(ex).__name__, 'msg': safe_text(str(ex), 200)}
     return 500, {'error': 'RuntimeError', 'msg': 'internal error'}
@@ -728,7 +728,7 @@ class GuiApi:
         except JobFailed as ex:
             size_guard.note('query', name, size, transfers.result_max())
             if 'busy' in str(ex):       # SOLL 3: room again soon - the client may send it once more (CORE>WEB-18)
-                raise Busy(str(ex), retry_s=BUSY_RETRY_S) from None
+                raise Busy(str(ex), retry_s=BUSY_RETRY_S, error='JobFailed') from None   # the name as before
             raise
         out = {k: v for k, v in answer.items() if k != 'value'}
         out['transfer'], out['part'] = meta, {'n': 0, 'data': part0}
