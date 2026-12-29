@@ -43,3 +43,6 @@ tools/exe/*.local.json
 # awthemes for the theme tests in a test copy only (KOORDINATION>GUI-2-65), never versioned
 tests/_awthemes-*/
 data/converse_pers.json
+
+# PRIO 178: a replay corpus copied into a test copy - never in the repo
+tests/replay/_korpus/
