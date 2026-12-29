@@ -25,6 +25,7 @@ All admin and local only (rights are security relevant; a network release is DEV
 """
 import copy
 import logging
+import os
 import re
 from types import SimpleNamespace
 
@@ -192,15 +193,29 @@ def _store_glb(cfg, glb: dict) -> str:
         the answer (like the local console's --rights-block); '' = written, else the reason. Not under the config
         lock: flush_saves waits for the writer thread, which takes it. glb: what was set (for test doubles) """
     from cfg.constant import CFG_data_path, CFG_MAIN_data_file
-    from core.console_files import FileWatch
+    from core.console_files import unchanged_saves
     main_file = CFG_data_path + CFG_MAIN_data_file
-    watch = FileWatch([main_file], cfg)       # the same bytes already: done (S4, KOORDINATION>CORE-249)
+    before, skipped0 = _stat(main_file), unchanged_saves(cfg)
     cfg.save_MAIN_CFG_to_file()
     if not cfg.flush_saves(SAVE_WAIT_S):
         return 'main config not written in time (see log)'
-    if watch.not_written():
+    after = _stat(main_file)
+    if after is not None and after == before:
+        # the same bytes in the file already: S4 left the save out - done (KOORDINATION>CORE-249)
+        skipped = unchanged_saves(cfg)
+        if skipped0 is not None and skipped is not None and skipped > skipped0:
+            return ''
+    if after is None or after == before:
         return 'main config not written (see log)'
     return ''
+
+
+def _stat(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
 
 
 ORIGIN_MAX = 16             # characters of the origin in the audit (cfg_import, gui, ...)

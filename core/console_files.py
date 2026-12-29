@@ -48,7 +48,7 @@ def _main_cfg_path() -> str:
     return os.path.abspath(CFG_data_path + CFG_MAIN_data_file)
 
 
-def _unchanged_saves(cfg):
+def unchanged_saves(cfg):
     """ POPT_CFG.saves_unchanged() (or of cfg), None if it cannot be read: then only a written file counts """
     try:
         if cfg is None:
@@ -63,7 +63,7 @@ class FileWatch:
         self._before = {p: _stat(p) for p in paths}
         self._main = [p for p in paths if os.path.abspath(p) == _main_cfg_path()]
         self._cfg = cfg
-        self._unchanged0 = _unchanged_saves(cfg) if self._main else None
+        self._unchanged0 = unchanged_saves(cfg) if self._main else None
         self.unchanged = []             # paths left as they were: the same bytes (main config, S4)
 
     def not_written(self) -> list:
@@ -75,7 +75,7 @@ class FileWatch:
             after = _stat(path)
             if after is not None and after == before and path in self._main:
                 if skipped is None:
-                    now = _unchanged_saves(self._cfg)
+                    now = unchanged_saves(self._cfg)
                     skipped = self._unchanged0 is not None and now is not None and now > self._unchanged0
                 if skipped:
                     self.unchanged.append(path)
