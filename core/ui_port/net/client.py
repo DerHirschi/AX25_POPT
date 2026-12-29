@@ -331,6 +331,8 @@ class NetClient(UiClient):
         self.client_id = ''
         self.remote_system = False
         self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
+        self.slow_names = None                  # GUI-2-124: the slow ones of them (login answer); None: unknown
+        self._slow_listed = False               # slow_names came from the core's list (not only learnt, _learn_slow)
         self.command_names = None               # PRIO 137: commands the core lets this login send (login answer)
         self.state = 'closed'
         self.why = ''
@@ -454,6 +456,9 @@ class NetClient(UiClient):
             self.remote_system = answer.get('remote_system') is True
             names = answer.get('queries')
             self.query_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else None
+            names = answer.get('slow_queries')
+            self._slow_listed = isinstance(names, list)
+            self.slow_names = frozenset(n for n in names if isinstance(n, str)) if self._slow_listed else None
             names = answer.get('commands')
             self.command_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) \
                 else None
@@ -549,8 +554,18 @@ class NetClient(UiClient):
             answer = dict(answer, value=self._pull(gen, name, answer))
         self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
+            self._learn_slow(name)
             return int(answer['job_id'])
         return answer.get('value')
+
+    def _learn_slow(self, name):
+        """ GUI-2-124: the core answered a query with a job - it is slow. An older core sends no slow_queries with the
+        login: the name joins slow_names here, so the GUI (ui_access.query_slow) never takes the job id as the value
+        and asks it the slow way from then on. Only a name of the login's list (a broken answer heaps up nothing) """
+        with self._lock:
+            offered = self.query_names
+            if isinstance(name, str) and isinstance(offered, frozenset) and name in offered:
+                self.slow_names = frozenset(self.slow_names or ()) | {name}
 
     def query_marked(self, name: str, /, **args) -> tuple:
         """ SECURITY>WEB-82: (value, secret) of a synchronous query - secret is True unless the station said False
@@ -562,6 +577,7 @@ class NetClient(UiClient):
         if not secret:
             self._note_version(name, answer)
         if 'job_id' in answer and 'value' not in answer:
+            self._learn_slow(name)
             return int(answer['job_id']), True
         return answer.get('value'), secret
 
@@ -671,8 +687,12 @@ class NetClient(UiClient):
             return 0
         # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
         # round must not let it run out), never shorter than one request. PRIO 137: an area query this process does
-        # not know (only in the login's list) may be slow: the long deadline
-        slow = q.slow if q is not None else True
+        # not know (only in the login's list) may be slow: the long deadline - unless the core's list of slow ones
+        # (GUI-2-124 slow_queries) leaves it out; learnt names alone (an older core) never shorten it
+        if q is not None:
+            slow = q.slow
+        else:
+            slow = not self._slow_listed or name in (self.slow_names or ())
         deadline = queries.SLOW_DEADLINE_S if slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
         ticket = self._tickets.new(name, done, owner, deadline)
         if not ticket:
@@ -1171,6 +1191,10 @@ class NetClient(UiClient):
             names = answer.get('queries')
             if isinstance(names, list):
                 self.query_names = frozenset(n for n in names if isinstance(n, str))
+            names = answer.get('slow_queries')
+            if isinstance(names, list):         # an older core sends none: what was learnt stays
+                self.slow_names = frozenset(n for n in names if isinstance(n, str))
+                self._slow_listed = True
             names = answer.get('commands')
             if isinstance(names, list):
                 self.command_names = frozenset(n for n in names if isinstance(n, str))
