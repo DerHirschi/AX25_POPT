@@ -75,6 +75,7 @@ QUERY_ARGS = {
     'bbs.msg_save': SKIP("required argument 'msg' without a test value"),
     'bbs.noroute_hints': {},                # PRIO 154 T6: hint rows, no subject
     'bbs.partner_states': {},
+    'bbs.man_routes': {},
     'bbs.passive_stats': {},
     'bbs.queue_partners': {},
     'bbs.reach_profile': {'call': 'MD2AAA'},

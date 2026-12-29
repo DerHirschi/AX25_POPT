@@ -1574,6 +1574,26 @@ off, on path, blocks, alt_route, switch off); K1: an old config without `pn_back
 before, a new partner gets `on` written; store bounds (3 per origin, 2000 origins, oldest goes), atomic file,
 `.bad`, at most one write a minute; route_why reason.
 
+### 3.27 Fixed route of the message center (B39, P86 stage C, plan K S1, R82)
+
+"Mails to this call / this box always over partner X", set from the message center (and the Fern-GUI).
+
+- **No table of its own.** A fixed route is the call rule (`pn_fwd_call_out`) or the BBS rule (`pn_fwd_bbs_out`)
+  of one partner: the rules the PN lookup takes in pass 1 (3.16), before the H rules, the back route (3.26) and
+  AutoPath. The settings window, the CLI and the message center show and change the same lists; the route
+  explanation names them already (`call rule` / `BBS rule`).
+- **One fixed way:** setting a value at a partner takes it out of the same list of every other partner (the
+  answer names them, `moved_from`). Deleting takes it out of all.
+- Values are base calls (the SSID is cut as in the settings); kind `call` (the recipient) or `bbs` (the target box,
+  its call without hierarchy).
+- Saved over `BBS.apply_cfg`, with all checks of `bbs_cfg_check` (for example the value in the block list of the
+  same kind at that partner is an error; nothing is saved then). The BBS reinits as after a settings save.
+- Limits as for the rules: a partner with `pn_fwd_alter_path` ignores its call/BBS rules (the list shows
+  `alt_path`); a partner with PN forward off, the mail's path or a block rule still win (3.16 order).
+- Facades (admin, local only; a network admin reaches them, N172): `bbs.man_routes` -> `[{kind, value, partner,
+  alt_path}]`; `bbs.man_route_set(kind, value, partner)` -> `{ok, errors, moved_from}`;
+  `bbs.man_route_del(kind, value)` -> `{ok, errors, removed_from}`. Code: `bbs/bbs_man_route.py`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

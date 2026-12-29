@@ -6280,6 +6280,32 @@ class BBS:
 
     _APPLY_LOCK = threading.Lock()
 
+    # B39 (bbs_forward.md 3.27): the fixed route of the message center = the call / BBS rule of one partner
+    def man_routes(self) -> list:
+        from bbs import bbs_man_route
+        return bbs_man_route.routes(POPT_CFG.get_BBS_cfg())
+
+    def man_route_set(self, kind: str, value: str, partner: str) -> tuple:
+        """ -> (ok, errors, moved_from): the value only at this partner, saved over apply_cfg (all its checks) """
+        from bbs import bbs_man_route
+        new, moved = bbs_man_route.set_route(POPT_CFG.get_BBS_cfg(), kind, value, partner)
+        ok, errors, _pending = self.apply_cfg(new)
+        if ok:
+            BBS_LOG.info(self._logTag + f"Fixed route: {kind} {value} over {partner}"
+                         + (f" (was {', '.join(moved)})" if moved else ''))
+        return bool(ok), errors, moved if ok else []
+
+    def man_route_del(self, kind: str, value: str) -> tuple:
+        """ -> (ok, errors, removed_from) """
+        from bbs import bbs_man_route
+        new, removed = bbs_man_route.del_route(POPT_CFG.get_BBS_cfg(), kind, value)
+        if not removed:
+            return True, [], []
+        ok, errors, _pending = self.apply_cfg(new)
+        if ok:
+            BBS_LOG.info(self._logTag + f"Fixed route removed: {kind} {value} (was {', '.join(removed)})")
+        return bool(ok), errors, removed if ok else []
+
     def apply_cfg(self, cfg: dict) -> tuple:
         """ One save path for GUI, CLI, Web, wizard (BS1b). -> (ok, errors, pending).
             Errors (bbs/bbs_cfg_check.check_all): nothing set, nothing saved. Else the config is set and saved, and

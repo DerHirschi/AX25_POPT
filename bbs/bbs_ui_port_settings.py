@@ -30,7 +30,13 @@ PRIO 158 (reachability profile, SECURITY>BBS-98):
     command bbs.reach_apply(call, suggestion)  result        [ok, reason]: the CURRENT suggestion taken over (the core
                                                        computes the window anew, the client names it by its key, not secret)
     command bbs.reach_decline(call, suggestion)  result      bool: the suggestion quiet for 91 days
-Answers are plain (tuples as lists, times as epoch, other objects as text). Everything local only. Tk-free.
+B39 (bbs_forward.md 3.27, the fixed route of the message center = the call / BBS rule of one partner):
+    query   bbs.man_routes           (memory)          [{kind 'call'|'bbs', value, partner, alt_path}]
+    command bbs.man_route_set(kind, value, partner)  slow, result  {ok, errors, moved_from}: the value only at this
+                                                       partner, saved over BBS.apply_cfg
+    command bbs.man_route_del(kind, value)  slow, result  {ok, errors, removed_from}
+Answers are plain (tuples as lists, times as epoch, other objects as text). Everything local only (a network
+admin reaches local_only names, N172). Tk-free.
 """
 from bbs.bbs_ui_port_center import plain_out
 from core.ui_port.commands import command
@@ -318,3 +324,44 @@ def _reach_apply(core, call, suggestion):
 def _reach_decline(core, call, suggestion):
     """ bool: the current suggestion of call quiet for 91 days """
     return bool(_bbs(core).reach_decline(_call(call), _reach_key(suggestion)))
+
+
+# B39 (bbs_forward.md 3.27): the fixed route of the message center
+def _route_args(kind, value):
+    from bbs import bbs_man_route
+    if kind not in bbs_man_route.KINDS:
+        raise ValueError('kind: call or bbs')
+    if len(str(value or '')) > CALL_MAX:
+        raise ValueError(f'value: at most {CALL_MAX} characters')
+
+
+@query('bbs.man_routes', role='admin', local_only=True)
+def _man_routes(core):
+    """ [{kind 'call'|'bbs', value, partner, alt_path}]: the fixed routes (the call / BBS rules of the partners) """
+    return plain_out(_bbs(core).man_routes())
+
+
+@command('bbs.man_route_set', role='admin', slow=True, local_only=True, result=True, key='value',
+         args={'kind': str, 'value': str, 'partner': str})
+def _man_route_set(core, kind, value, partner):
+    """ {ok, errors, moved_from}: the value only at this partner (out of the same list of the others), saved """
+    from bbs.bbs_man_route import RouteError
+    _route_args(kind, value)
+    try:
+        ok, errors, moved = _bbs(core).man_route_set(kind, value, _call(partner))
+    except RouteError as ex:
+        raise JobFailed(f'man_route: {ex}') from None
+    return {'ok': ok, 'errors': _errors(errors), 'moved_from': list(moved)}
+
+
+@command('bbs.man_route_del', role='admin', slow=True, local_only=True, result=True, key='value',
+         args={'kind': str, 'value': str})
+def _man_route_del(core, kind, value):
+    """ {ok, errors, removed_from}: the value out of the call / BBS rules of every partner, saved """
+    from bbs.bbs_man_route import RouteError
+    _route_args(kind, value)
+    try:
+        ok, errors, removed = _bbs(core).man_route_del(kind, value)
+    except RouteError as ex:
+        raise JobFailed(f'man_route: {ex}') from None
+    return {'ok': ok, 'errors': _errors(errors), 'removed_from': list(removed)}

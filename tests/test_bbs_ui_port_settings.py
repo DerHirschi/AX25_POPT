@@ -32,6 +32,9 @@ def bbs_mock():
     bbs.get_partner_suggestions.return_value = SUGS
     bbs.get_fwdneg_drafts.return_value = DRAFTS
     bbs.apply_cfg.return_value = (True, [], False)
+    bbs.man_routes.return_value = [{'kind': 'call', 'value': 'MD5XYZ', 'partner': 'MD2BBS', 'alt_path': False}]
+    bbs.man_route_set.return_value = (True, [], ('MD3BBS',))           # B39
+    bbs.man_route_del.return_value = (True, [], ['MD2BBS'])
     bbs.set_suggestion_state.return_value = True
     bbs.drop_fwdneg_draft.return_value = True
     bbs.fwdneg_start.return_value = (False, 'no S&F password for this BBS')
