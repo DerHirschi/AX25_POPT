@@ -1666,6 +1666,11 @@ _DE_EN = {
         'Gehaltene Mails gehen nach so vielen Stunden von selbst weiter. Nie: mitgehörte fremde PN und Mails ohne CRC.',
         'Held mails go on by themselves after this many hours. Never: PN of others heard passively and mails without CRC.',
     ),
+    # A7 (CORE>BBS-31): the run time is the one of the nightly job (db_maint_cfg.time)
+    'bbs_hk_time_hint': (
+        'Läuft im Nachtjob; die Uhrzeit steht unter',
+        'Runs in the nightly job; its time is under',
+    ),
 }
 
 _TR_BBS = {
@@ -8230,6 +8235,17 @@ _TR_BBS = {
         'Задержанные письма уходят сами через столько часов. Никогда: чужие PN, услышанные пассивно, и письма без CRC.',
         'Затримані листи йдуть самі через стільки годин. Ніколи: чужі PN, почуті пасивно, і листи без CRC.',
         'Los correos retenidos siguen solos tras estas horas. Nunca: PN ajenas oídas pasivamente ni correos sin CRC.',
+    ),
+    'bbs_hk_time_hint': (
+        'Loopt in de nachttaak; de tijd staat onder',
+        'Tourne dans la tâche nocturne ; l’heure se règle sous',
+        'Běží v noční úloze; čas je v',
+        'Działa w zadaniu nocnym; godzina jest w',
+        'Corre na tarefa noturna; a hora está em',
+        'Gira nell’attività notturna; l’ora è in',
+        'Работает в ночном задании; время задаётся в',
+        'Працює в нічному завданні; час задається в',
+        'Corre en la tarea nocturna; la hora está en',
     ),
 }
 

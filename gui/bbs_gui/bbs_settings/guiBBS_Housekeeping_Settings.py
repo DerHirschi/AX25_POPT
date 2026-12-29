@@ -42,7 +42,10 @@ class BBSHousekeepingSettings(SettingsTab):
         self._check(left, 'hk_on', form, 0)
         self._check(left, 'hk_dry_run', form, 1)
         self._hint(left, 'bbs_hk_dry_hint', 2)
-        row = 3
+        # CORE>BBS-31: no time of its own - the step runs in the nightly job (Database > Nightly job > time)
+        ttk.Label(left, text=f"{self._get('bbs_hk_time_hint')} {self._get('db_settings')} › {self._get('db_tab_maint')}",
+                  wraplength=WRAP, justify='left').grid(row=3, column=0, columnspan=2, sticky='w', pady=(0, 4))
+        row = 4
         for key in hm.DAY_FIELDS:
             self._number(left, key, form, row)
             row += 1

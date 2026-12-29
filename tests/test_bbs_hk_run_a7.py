@@ -123,6 +123,12 @@ class TestRun(unittest.TestCase):
         self.assertLess(order.index('archive_rows'), order.index('purge'))
         with zipfile.ZipFile(os.path.join(self.arch, 'bbs_2026-12-29.zip')) as z:
             self.assertIn(b'$B8MD1BBS', z.read('bbs_2026-12-29.txt'))
+        # CORE>BBS-31 (P164): a second run without new finals writes nothing into the archive
+        path = os.path.join(self.arch, 'bbs_2026-12-29.zip')
+        before = (os.path.getsize(path), os.stat(path).st_mtime_ns, sorted(os.listdir(self.arch)))
+        again = hkrun.run(db, {'hk_dry_run': False}, NOW, local, self.arch)
+        self.assertEqual(again['archived'], 0)
+        self.assertEqual((os.path.getsize(path), os.stat(path).st_mtime_ns, sorted(os.listdir(self.arch))), before)
 
     def test_no_archive_no_purge(self):
         db = FakeDB(self.rows())

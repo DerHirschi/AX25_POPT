@@ -117,6 +117,9 @@ class TestArchive(unittest.TestCase):
         self.assertEqual(len(written), 28)
         self.assertLess(max(sizes), 2 * min(sizes))          # night 28 writes what night 1 wrote, not 28 nights
         self.assertLess(max(sizes), 5 * 1024)
+        # CORE>BBS-31: bytes of a ZIP <= raw bytes of its mails + a fixed overhead, no copy of other nights
+        raw = sum(len(arch.mail_text(pn(f'A1N{n}MD1BBS', msg=os.urandom(600)))) for n in range(5))
+        self.assertLess(max(sizes), raw + 400)
 
     def test_broken_night_file_writes_nothing(self):       # SECURITY>BBS-129 KANN: no temp file, no open fd
         os.makedirs(self.dir)
