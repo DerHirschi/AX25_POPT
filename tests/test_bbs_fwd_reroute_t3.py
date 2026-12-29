@@ -22,7 +22,7 @@ class FakeDB:
         if msg is None:
             return []
         return [(7, bid, 'MD5FFF', 'MD5FFF.#X.DEU.EU', 'MD5FFF', msg.get('to', 'MD6GGG'), msg.get('at', 'MD9ZZZ.#Y.DEU.EU'),
-                 'MD9ZZZ', 100, msg.get('subject', 'hello'), b'', b'', '', '', '', msg.get('typ', 'P'), 'F')]
+                 msg.get('at', 'MD9ZZZ').split('.')[0], 100, msg.get('subject', 'hello'), b'', b'', '', '', '', msg.get('typ', 'P'), 'F')]
 
     def bbs_get_in_marks(self, bid):
         return self.in_marks.get(bid, [])
@@ -161,6 +161,11 @@ class TestReroute(unittest.TestCase):
                 self.assertEqual(self.bbs._db.marks, {})
                 self.assertEqual(len(self.bbs.pns), 1)              # today's PN
                 self.assertEqual(self.sec.audits, [])
+
+    def test_local_delivery_never(self):
+        self.bbs._db.out['1_MD5FFF'] = {'at': OWN + '.#X.DEU.EU'}
+        self.assertEqual(self.refuse()['result'], rr.NOT_PN)
+        self.assertEqual(self.bbs._db.marks, {})
 
     def test_partner_not_configured_nothing(self):
         self.assertEqual(self.refuse(partner='MD7HHH')['result'], rr.NOT_PN)

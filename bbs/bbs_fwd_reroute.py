@@ -48,6 +48,13 @@ def _out_msg(bbs, bid):
     return rw.lookup_msg(rows[0]) if rows else None
 
 
+def _local(bbs, msg: dict) -> bool:
+    """ a mail for this box itself (local delivery): never rerouted """
+    own = str((getattr(bbs, '_pms_cfg', {}) or {}).get('user', '') or '').strip().upper()
+    to_bbs = str(msg.get('recipient_bbs_call', '') or msg.get('recipient_bbs', '') or '').upper().split('.')[0]
+    return bool(own) and to_bbs.split('-')[0] == own.split('-')[0]
+
+
 def _passive(bbs, bid) -> bool:
     from bbs.bbs_passive_fwd import MARK_HEARD
     try:
@@ -165,7 +172,7 @@ def _decide(bbs, bid: str, partner: str) -> dict:
     if not bid or partner not in (getattr(bbs, '_fwd_cfg', {}) or {}):
         return dict(result=NOT_PN, to='')
     msg = _out_msg(bbs, bid)
-    if not msg or msg.get('message_type') != 'P' or _is_sysop_note(msg) or _passive(bbs, bid):
+    if not msg or msg.get('message_type') != 'P' or _is_sysop_note(msg) or _local(bbs, msg) or _passive(bbs, bid):
         return dict(result=NOT_PN, to='')
     db = bbs.get_db()
     if db.bbs_reroute_get(bid):
