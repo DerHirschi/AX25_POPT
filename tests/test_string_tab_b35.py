@@ -59,8 +59,9 @@ class TestTable(unittest.TestCase):
             ent = STR_TABLE.get(key)
             if not ent or len(ent) < 11 or not isinstance(ent[1], str) or not ent[1]:
                 continue
-            # a key of TR_B35 that stays English everywhere was checked (PacLen, IGate, '1 h' ...)
-            if all(x == ent[1] for x in ent[3:11]) and not SAME_EVERYWHERE.fullmatch(ent[1]) and key not in TR_B35:
+            # a key whose TR_B35 texts are English on purpose was checked (PacLen, IGate, '1 h' ...)
+            checked = all(x == ent[1] for x in TR_B35.get(key, ('',)))
+            if all(x == ent[1] for x in ent[3:11]) and not SAME_EVERYWHERE.fullmatch(ent[1]) and not checked:
                 left.append(key)
         self.assertEqual(left, [], 'texts that still show English in FR..ES')
 
