@@ -101,6 +101,23 @@ class TestArchive(unittest.TestCase):
             self.assertIsNone(arch.append_night(self.dir, [pn('A1MD1BBS')], DAY, 24))
         self.assertEqual(os.listdir(self.dir), [])
 
+    def test_write_amount_per_night_does_not_grow(self):     # KOORDINATION>BBS-257 4 / SECURITY SOLL 1 (P164)
+        written, real = [], arch.tempfile.mkstemp
+
+        def counted(*a, **kw):
+            fd, path = real(*a, **kw)
+            written.append(path)
+            return fd, path
+        sizes = []
+        with mock.patch.object(arch.tempfile, 'mkstemp', side_effect=counted):
+            for night in range(1, 29):
+                mails = [pn(f'A{night}N{n}MD1BBS', msg=os.urandom(600)) for n in range(5)]
+                path = arch.append_night(self.dir, mails, DAY.replace(month=2, day=night), 24)
+                sizes.append(os.path.getsize(path))         # = the bytes written this night (one temp file)
+        self.assertEqual(len(written), 28)
+        self.assertLess(max(sizes), 2 * min(sizes))          # night 28 writes what night 1 wrote, not 28 nights
+        self.assertLess(max(sizes), 5 * 1024)
+
     def test_broken_night_file_writes_nothing(self):       # SECURITY>BBS-129 KANN: no temp file, no open fd
         os.makedirs(self.dir)
         with open(arch.archive_path(self.dir, DAY), 'wb') as f:

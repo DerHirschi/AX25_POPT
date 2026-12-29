@@ -72,7 +72,9 @@ class BBSHousekeepingSettings(SettingsTab):
         entry = ttk.Entry(frame, textvariable=var, width=ENTRY_WIDTH)
         entry.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=1)
         low, high = hk.RANGES[key]
-        self._tips.append(attach_texts(entry, f'{low}–{high}'))
+        tip = f'{low}–{high}'
+        help_text = self._get_optional(f'bbs_tip_{key}')
+        self._tips.append(attach_texts(entry, f'{help_text}\n{tip}' if help_text else tip))
         self._vars[key] = var
         return entry
 
@@ -80,6 +82,9 @@ class BBSHousekeepingSettings(SettingsTab):
         var = tk.BooleanVar(self, value=bool(form[key]))
         widget = ttk.Checkbutton(frame, text=self._get(f'bbs_lbl_{key}'), variable=var, command=command)
         widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+        help_text = self._get_optional(f'bbs_tip_{key}')
+        if help_text:
+            self._tips.append(attach_texts(widget, help_text))
         self._vars[key] = var
 
     def _hint(self, frame, key, row):
