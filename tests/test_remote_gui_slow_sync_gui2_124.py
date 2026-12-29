@@ -67,8 +67,11 @@ class SlowUnknownHere(Base):
         owner = SimpleNamespace(ui_client=c)
         self.assertEqual(ui_access.core_query_why(owner, SLOW), (None, 'slow query'))   # first answer: a job
         self.assertIn(SLOW, c.slow_names)                        # ... learned from it
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertEqual(ui_access.core_query_why(owner, SLOW), (None, 'slow query'))   # not sent again
+        # not sent again (no ERROR checked here: log_throttled per name - an earlier test may have logged it)
+        sent = mock.Mock(side_effect=AssertionError('sent again'))
+        with mock.patch.object(c, 'query', sent), mock.patch.object(c, 'query_marked', sent):
+            self.assertEqual(ui_access.core_query_why(owner, SLOW), (None, 'slow query'))
+        sent.assert_not_called()
         self.assertEqual(ui_access.core_query_why(owner, PLAIN), ({'rows': [2]}, ''))      # counter-check
 
     def test_names_of_login_and_resume(self):
