@@ -348,9 +348,11 @@ class MailPw(unittest.TestCase):
             c._cmd_box_mailpw()
             self.assertTrue(qso_secret.armed(c._connection))
             self.assertEqual(qso_secret.mask(c._connection, PW + b'\r'), b'***\r')    # the first line
-            self.assertFalse(qso_secret.armed(c._connection))
+            self.assertTrue(qso_secret.armed(c._connection))       # armed for two: the repetition may follow at once
             c._mailpw_answer(PW + b'\r')
             self.assertTrue(qso_secret.armed(c._connection))                       # the repetition
+            self.assertEqual(qso_secret.mask(c._connection, PW + b'\rLB\r'), b'***\rLB\r')
+            self.assertFalse(qso_secret.armed(c._connection))
 
     def test_via_a_node_the_users_leg_too(self):
         c = self.box()
