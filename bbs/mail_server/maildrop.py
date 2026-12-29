@@ -198,7 +198,7 @@ def flowed(text: str) -> str:
 
 
 def decode_body(raw) -> str:
-    from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body as _decode
+    from bbs.bbs_msg_charset import decode_body as _decode
     try:
         return _decode(raw)
     except Exception:     # noqa: BLE001 - never an exception into the session (spec 5)

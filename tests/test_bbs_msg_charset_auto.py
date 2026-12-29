@@ -66,5 +66,25 @@ class TestAuto(unittest.TestCase):
         self.assertEqual(win._var_encoding.get(), 'UTF-8')                 # written in UTF-8, not 'Auto'
 
 
+class TestCoreSide(unittest.TestCase):
+    """ R82 B34 T1 (KOORDINATION>BBS-258): the module is in bbs/, the mail server imports nothing of gui/ """
+
+    def test_gui_re_exports_the_core_module(self):
+        import bbs.bbs_msg_charset as core
+        for name in ('ENC_AUTO', 'OUT_DEFAULT', 'enc_choices', 'decode_body', 'out_encoding'):
+            self.assertIs(getattr(mc, name), getattr(core, name), name)
+
+    def test_maildrop_imports_no_gui(self):
+        import ast
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'bbs', 'mail_server',
+                            'maildrop.py')
+        with open(path, encoding='UTF-8') as f:
+            tree = ast.parse(f.read())
+        names = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module] + \
+            [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+        self.assertEqual([n for n in names if n == 'gui' or n.startswith('gui.')], [])
+
+
 if __name__ == '__main__':
     unittest.main()
