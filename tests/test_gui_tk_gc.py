@@ -7,6 +7,7 @@ import threading
 import unittest
 
 from gui.guiMain import tk_gc
+from log_assert import assert_no_logs
 
 
 class FakeGC:
@@ -30,6 +31,9 @@ class FakeGC:
 
     def get_threshold(self):
         return self.threshold
+
+    def get_objects(self):
+        return [{}, {}, (), 'x', 1.5] if getattr(self, 'objects', True) else []
 
     def collect(self, gen=2):
         self.collected.append(gen)
@@ -148,6 +152,54 @@ class TestWiring(unittest.TestCase):
         tasker = GuiTasker.__new__(GuiTasker)
         self.assertFalse(tasker._tk_gc_tick())
 
+
+
+
+class TestStatsGui284(unittest.TestCase):
+    """ GUI-284: once an hour after a full collection a DEBUG line with its time and the most frequent types """
+    def setUp(self):
+        self.gc = FakeGC()
+        self.clock = Clock()
+        self.times = iter(float(n) for n in range(1000))
+        self.mgc = tk_gc.MainThreadGC(self.gc, self.clock, timer=lambda: next(self.times))
+        self.mgc.install()
+
+    def full(self, at):
+        self.clock.now = at
+        return self.mgc.tick()
+
+    def test_first_full_collection_logs_then_once_an_hour(self):
+        with self.assertLogs(tk_gc.logger, 'DEBUG') as logs:
+            self.full(100.0 + tk_gc.FORCE_EVERY)
+            for n in range(2, 60):              # one an hour: 59 more full collections, no line
+                self.full(100.0 + n * tk_gc.FORCE_EVERY)
+            self.full(100.0 + tk_gc.FORCE_EVERY + tk_gc.STATS_EVERY)
+        lines = [r.getMessage() for r in logs.records]
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn('last full collection 1.0 s, 5 objects tracked, most: dict 2,', lines[0])
+        self.assertEqual(self.mgc.last_full_s, 1.0)
+
+    def test_without_debug_nothing_is_counted(self):
+        counted = []
+        self.gc.get_objects = lambda: counted.append(1) or []
+        level = tk_gc.logger.level
+        tk_gc.logger.setLevel('INFO')
+        self.addCleanup(tk_gc.logger.setLevel, level)
+        self.full(100.0 + tk_gc.FORCE_EVERY)
+        self.assertEqual(counted, [])
+        self.assertEqual(self.mgc.last_full_s, 1.0)        # the time is kept anyway
+
+    def test_a_generation_by_threshold_logs_nothing(self):
+        self.gc.counts = [701, 0, 0]
+        with assert_no_logs(self, tk_gc.logger, 'DEBUG'):
+            self.assertTrue(self.mgc.tick())
+        self.assertIsNone(self.mgc.last_full_s)
+
+    def test_stats_keep_no_object(self):
+        total, top, _took = tk_gc.MainThreadGC(gc).stats(3)
+        self.assertGreater(total, 1000)
+        self.assertEqual(len(top), 3)
+        self.assertTrue(all(isinstance(name, str) and count > 0 for name, count in top))
 
 if __name__ == '__main__':
     unittest.main()
