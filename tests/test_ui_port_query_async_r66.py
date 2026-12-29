@@ -302,13 +302,14 @@ class TestNetCore(Base):
         sub.drain()
         self.assertEqual(seen, [])
 
-    def test_net_error_text_general(self):
+    def test_net_error_text_as_local(self):
+        """ S1 off (user decision 29.12., KOORDINATION>CORE-205): the error as the local user interface gets it """
         with self.assertLogs(level='ERROR'):
             self.submit(FAST, {'mode': 'broken'})
             self.core.ui_jobs.run_fast()
         self.sub.drain()
         self.assertFalse(self.events[0]['ok'])
-        self.assertNotIn('secret', self.events[0]['error'])
+        self.assertEqual(self.events[0]['error'], "KeyError: '/srv/secret/path'")
 
     def test_local_only_and_role_refused(self):
         with self.assertRaises(QueryRefused):
