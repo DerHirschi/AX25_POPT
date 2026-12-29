@@ -1311,6 +1311,39 @@ class PoPTCore(object):
         else:
             self._unsubscribe_tk()
 
+    def gui_detached(self) -> bool:
+        """ R81 'close the GUI only' (PLAN-HEADLESS>CORE-42): the Tk window is gone, its loop ended - the core runs
+        on. Forgets the window (its UI event subscription, the config notice sink: notices are kept again until a
+        window comes) and hands the beat to an own thread (fast UI jobs wake it). The sound module stays: it plays
+        from its own threads, without Tk. Ports, rights and listeners unchanged; close_popt does not run.
+        Idempotent; True: the core beats on """
+        if not self.is_running:
+            return False
+        self._gui = None
+        self.set_gui(None)
+        cfg_notices.set_sink(None)
+        tasker = self._core_tasker
+        if tasker is None:
+            return False
+        ok = tasker.start_own()
+        logger.info('PH: GUI closed, the core runs on' + ('' if ok else ' - NO core thread'))
+        return ok
+
+    def gui_attached(self) -> bool:
+        """ R81: a new GUI is built in the calling thread (Tk) - its loop beats the core again. The own thread ends
+        after its round (is_running stays). True: the caller builds the GUI now (it calls set_gui as at the
+        start); False: the core thread is still in a round (stop_own timeout) - no GUI now, never two beats """
+        if not self.is_running:
+            return False
+        tasker = self._core_tasker
+        if tasker is None:
+            return False
+        ok = tasker.stop_own()
+        if ok:
+            self.ui_tasker_thread = threading.current_thread()
+            logger.info('PH: GUI back, it beats the core')
+        return ok
+
     def _security_load_to_monitor(self):
         """ L29 (gap audit r42 part 2): stored bans / call bans / notices that could not be read at the start
             started empty (blocked hosts come in again) - one system line in the monitor, the notice is in the
