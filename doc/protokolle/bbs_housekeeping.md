@@ -13,7 +13,7 @@
 - Ab Werk ist das Housekeeping an. Der erste Lauf ist ein Trockenlauf mit Bericht, bis der Sysop bestätigt.
 - Fristen: gelesene PN 90 Tage, ungelesene PN 180, weitergeleitete PN 30, Bulletins 60. `LT:` gilt, gekappt auf 365.
 - Abgelaufene Mails bekommen das neue Flag `X`, sie sind dann „abgelaufen“. `DL` bleibt „vom Nutzer gelöscht“.
-- Nach 14 Tagen im Papierkorb werden Mails archiviert (Monats-ZIP, 24 behalten) und gelöscht. Die BID bleibt bekannt.
+- Nach 14 Tagen im Papierkorb werden Mails archiviert (ein ZIP je Nacht, 24 Monate behalten) und gelöscht. Die BID bleibt bekannt.
 - HOLDTIME ist ab Werk aus. Die Rücksendung einer PN ohne Weg an den Absender ist ab Werk aus.
 - Der frühere Stand liegt in einer eigenen Tabelle `pms_in_hk`. Es gibt keine Migration einer bestehenden Tabelle.
 
@@ -85,7 +85,7 @@
 | `hk_noroute_return_days` | 0 (off) | PN without a way back to the sender after n days (5) |
 | `hk_trash_days` | 14 | X / DL → final |
 | `hk_archive` | True | archive at the final stage (H1 a) |
-| `hk_archive_keep` | 24 | monthly archives kept |
+| `hk_archive_keep` | 24 | months of archives kept (night files, 4) |
 | `hk_portion`, `hk_max_portions` | 200, 50 | 1 |
 
 The checks are in `bbs_cfg_check` (one source for GUI, CLI, Web and wizard): ranges 0..3650 days, rule form, rule
@@ -93,11 +93,15 @@ count. A rule with a bad form is not saved (error), never guessed.
 
 ## 4. Archive (H1 a)
 
-- One file per month: `data/bbs/archive/bbs_YYYY-MM.zip`, holding `bbs_YYYY-MM.txt` in the import format
-  (`bbs_mail_import.md`, `S<typ> … /EX`; a text line `/EX` gets a leading `>`), so the import of PoPT reads it
-  back. Each night that archives adds one member `bbs_YYYY-MM-DD.txt`; the ZIP is replaced atomically (temp + rename).
-- The mails of one night go in with one write a night (P164); the month file is written anew then (it holds one
-  month at most).
+- One file per night that archives: `data/bbs/archive/bbs_YYYY-MM-DD.zip`, holding `bbs_YYYY-MM-DD.txt` in the
+  import format (`bbs_mail_import.md`, `S<typ> … /EX`; a text line `/EX` gets a leading `>`), so the import of PoPT
+  reads it back. The ZIP is written atomically (temp + rename).
+- **SECURITY>BBS-129 SOLL 1 (P164):** a night writes only its own mails, never the month again (no write load or RAM
+  that grows over the month). A second run in the same night writes that night's file anew (it holds one night).
+- `hk_archive_keep` counts months: the night files of the oldest months over it go. Only names of the form
+  `bbs_YYYY-MM-DD.zip` are removed, never another file of the sysop in the folder (KANN 2).
+- Any error while writing (also MemoryError, LargeZipFile) leaves no temp file and writes nothing; the mails stay X
+  (KANN 1). Temp files `.bbs_arch_*.tmp` older than an hour (power cut) go at the next run (KANN 3).
 - **SECURITY>BBS-127 MUSS 2:** the archive holds PNs (private data). The dir `data/bbs/archive` is made with mode
   0700 (`make_private_dir` / `secure_dir` as `data/security`), the files 0600, written atomically. Never under a web
   or FTP path. Test: the mode of dir and file.

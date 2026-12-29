@@ -121,7 +121,7 @@ class TestRun(unittest.TestCase):
         self.assertIsNotNone(db.rows[11]['hk_ts'])
         order = [c[0] for c in db.calls]
         self.assertLess(order.index('archive_rows'), order.index('purge'))
-        with zipfile.ZipFile(os.path.join(self.arch, 'bbs_2026-12.zip')) as z:
+        with zipfile.ZipFile(os.path.join(self.arch, 'bbs_2026-12-29.zip')) as z:
             self.assertIn(b'$B8MD1BBS', z.read('bbs_2026-12-29.txt'))
 
     def test_no_archive_no_purge(self):
