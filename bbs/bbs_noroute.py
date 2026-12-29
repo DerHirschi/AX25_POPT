@@ -207,13 +207,35 @@ def _sent_pns(bbs, user: str, now: float) -> list:
     return out
 
 
+REGION_PARTS_MIN = 2            # KOORDINATION (T6): a region like DEU.EU; a shorter one only for a known box
+
+
+def _known_box(bbs, box: str) -> bool:
+    """ the box is known here: a way to it in the way table, or the user DB has it as a BBS """
+    try:
+        if bbs.get_db().bbs_get_fwdPaths_lowHop(box):
+            return True
+    except Exception:       # noqa: BLE001 - no way table
+        pass
+    try:
+        ent = bbs.get_userDB().get_entry(box, add_new=False)
+    except Exception:       # noqa: BLE001 - no user DB: not known
+        return False
+    return bool(ent) and str(getattr(ent, 'TYP', '') or '').upper() in ('BBS', 'SYS-BBS')
+
+
+def _region_counts(bbs, box: str, region: str) -> bool:
+    return bool(region) and (len([p for p in region.split('.') if p]) >= REGION_PARTS_MIN or _known_box(bbs, box))
+
+
 def _behind(bbs, box: str, box_addr: str, to_bbs: str) -> bool:
-    """ the target box is the reporting box or lies behind it: region suffix, or the box on a stored way """
+    """ the target box is the reporting box or lies behind it: region suffix (a region of at least 2 parts, or a
+        box known by the way table / user DB), or the box on a stored way to the target """
     target = _base(to_bbs)
     if target == box:
         return True
     region = box_addr.split('.', 1)[1] if '.' in box_addr else ''
-    if region and to_bbs.endswith('.' + region):
+    if region and to_bbs.endswith('.' + region) and _region_counts(bbs, box, region):
         return True
     try:
         ways = bbs.get_db().bbs_get_fwdPaths_lowHop(target) or []

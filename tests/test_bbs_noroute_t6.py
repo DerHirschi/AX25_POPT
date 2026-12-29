@@ -130,6 +130,44 @@ class TestMatch(Base):
         self.run_one()
         self.assertIn(BID, self.bbs._db.marks)
 
+    def test_short_region_only_for_a_known_box(self):
+        """ KOORDINATION (T6, Testwache MD9FAK.EU probe): region 'EU' alone is not enough """
+        fake = 'MD9FAK'
+        self.bbs.send(to_bbs='MD9DST.EU')
+        path = (f'R:261229/0800z @:{B}.#TST.DEU.EU', f'R:261229/0759z @:{fake}.EU')
+        self.run_one(box=fake + '.EU', path=path)
+        self.assertEqual(self.bbs._db.marks, {})
+        self.assertEqual(self.bbs._noroute_hints.rows()[-1]['why'], nr.WHY_NO_CAND)
+        self.bbs._db.ways[fake] = [(A, 1, f'{A}>{fake}')]                # known by the way table
+        self.run_one(box=fake + '.EU', path=path)
+        self.assertIn(BID, self.bbs._db.marks)
+
+    def test_short_region_known_by_the_user_db(self):
+        from types import SimpleNamespace
+        fake = 'MD9FAK'
+        self.bbs.send(to_bbs='MD9DST.EU')
+        udb = mock.Mock()
+        udb.get_entry.return_value = SimpleNamespace(TYP='BBS')
+        self.bbs.get_userDB = lambda: udb
+        self.run_one(box=fake + '.EU', path=(f'R:261229/0800z @:{B}.#TST.DEU.EU', f'R:261229/0759z @:{fake}.EU'))
+        self.assertIn(BID, self.bbs._db.marks)
+
+    def test_two_part_region_counts(self):
+        self.bbs.send(to_bbs='MD9DST.DEU.EU')
+        self.run_one(box=BOX + '.DEU.EU', path=(f'R:261229/0800z @:{B}.#TST.DEU.EU', f'R:261229/0759z @:{BOX}.DEU.EU'))
+        self.assertIn(BID, self.bbs._db.marks)
+
+    def test_no_way_keeps_the_mark_free(self):
+        """ KOORDINATION (T6): no way after a foreign report - a later real FS R may still reroute """
+        self.bbs.send()
+        self.bbs.order = [A]                                            # A sent it: no other candidate
+        self.run_one()
+        self.assertEqual(self.bbs._db.marks, {})
+        self.assertEqual(self.bbs._db.rows[BID], [(A, 'S+')])
+        self.bbs.order = [A, B, C]
+        out = rr.refused(self.bbs, BID, f'{BID}-{A}', A, now=NOW)       # a real refusal later
+        self.assertEqual(out['result'], rr.REROUTED)
+
     def test_region_suffix_is_behind(self):
         self.bbs.send(to_bbs='MD9DST.#TST.DEU.EU')
         self.run_one()

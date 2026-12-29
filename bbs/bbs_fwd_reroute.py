@@ -221,6 +221,10 @@ def _decide(bbs, bid: str, partner: str, reason: str = REASON_FS_R, extra_skip=(
     skip |= {str(c).upper() for c in bbs._path_and_heard(msg)}
     skip |= {str(c).upper() for c in extra_skip if c}
     to = _candidate(bbs, msg, skip)
+    if not to and reason == REASON_BCM_UNKNOWN:
+        # KOORDINATION (T6): no way after a foreign report - the mark is not used up, a real FS R later can still
+        # reroute the BID (a made-up box costs nothing)
+        return dict(result=NO_WAY, to='')
     res = db.bbs_reroute_take(bid, partner, to, reason, time.time())
     if res == 'known':
         return dict(result=ONCE, to='')
