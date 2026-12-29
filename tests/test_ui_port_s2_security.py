@@ -243,7 +243,7 @@ class TestS1ErrorTexts(Base):
             (ValueError('password=Geheim1 is too short'), 'ValueError: password=*** is too short'),
             (ValueError("bad pw: 'Geheim 2' for MD1ABC"), "ValueError: bad pw: *** for MD1ABC"),
             (KeyError('api_key=abc123'), "KeyError: 'api_key=***'"),
-            (ValueError('db.password: "x y", host 192.0.2.7'), 'ValueError: db.password: ***, host 192.0.2.7'),
+            (ValueError('db.password: "x y", host 192.0.2.7'), 'ValueError: db.password: ***, host ***'),
             (ValueError('token "t0k3n" expired'), 'ValueError: token *** expired'),
             (OSError('/home/sysop/x: no such file'), 'OSError: /home/sysop/x: no such file'),
             (ValueError('max_buff=12 out of range'), 'ValueError: max_buff=12 out of range'),
@@ -255,6 +255,41 @@ class TestS1ErrorTexts(Base):
             with self.subTest(want):
                 self.assertEqual(leaks.error_text(ex), want)
         self.assertEqual(len(leaks.error_text(ValueError('x' * 2000))), leaks.ERROR_TEXT_MAX)
+
+    def test_error_text_addresses_only_with_a_gate(self):
+        """ SECURITY>CORE-162: without a gate (no standing, no reveal) addresses and host names '***' """
+        from core.ui_port import leaks
+        cases = (
+            (ConnectionRefusedError(111, '203.0.113.7:10093'), 'ConnectionRefusedError: [Errno 111] ***'),
+            (OSError('gw.example.org nicht erreichbar'), 'OSError: *** nicht erreichbar'),
+            (OSError('[2001:db8::7]:10093 down, net 198.51.100.0/24'), 'OSError: *** down, net ***'),
+            (OSError('/home/sysop/x.txt: no such file'), 'OSError: /home/sysop/x.txt: no such file'),
+            (ValueError('12:30:45 at 999.1.1.1'), 'ValueError: 12:30:45 at 999.1.1.1'),
+        )
+        for ex, want in cases:
+            with self.subTest(want):
+                self.assertEqual(leaks.error_text(ex), want)
+                self.assertEqual(leaks.error_text(ex, plain=True), f'{type(ex).__name__}: {ex}')
+        self.assertEqual(leaks.error_text(ValueError("b'pw=Geheim1' at 192.0.2.7"), plain=True),
+                         "ValueError: b'pw=***' at 192.0.2.7")       # the secret stays masked with a gate
+
+    def test_answer_plain_with_a_gate(self):
+        boom = mock.Mock(side_effect=OSError('203.0.113.7:10093 refused'))
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            queries._answer('net', 's1-a', boom)
+        self.assertEqual(str(cm.exception), 'OSError: *** refused')
+        gate = mock.Mock(out=lambda v: v)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            queries._answer('net', 's1-b', boom, gate)
+        self.assertEqual(str(cm.exception), 'OSError: 203.0.113.7:10093 refused')
+        run = commands._net_guard('s1-c', boom)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            run()
+        self.assertEqual(str(cm.exception), 'OSError: *** refused')
+        run = commands._net_guard('s1-d', boom, plain=True)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            run()
+        self.assertEqual(str(cm.exception), 'OSError: 203.0.113.7:10093 refused')
 
     def test_error_text_of_a_broken_str(self):
         from core.ui_port import leaks

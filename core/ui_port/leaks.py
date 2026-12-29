@@ -11,8 +11,9 @@ S2 (Fern-GUI, security review S4/S5): no secret crosses the facade.
                                                     commands and queries, SECURITY>KOORDINATION-421), but a
                                                     bool or None under such a key stays: a state, no secret
                                                     (pw_set, with_secrets)
-    error_text(ex)                                  the error a network client gets: 'Type: text' as locally,
-                                                    the value of a secret key in it '***' (user decision 29.12.)
+    error_text(ex, plain)                           the error a network client gets: 'Type: text' as locally,
+                                                    secret values '***', without plain also addresses and host
+                                                    names (user decisions 29.12.)
 
 The rule: no query and no snapshot below the role admin returns a password, token, host mask, AXIP/Telnet address,
 host name or a live link parameter. The test runs every registered query with sample data through find_secrets (window orders
@@ -124,17 +125,49 @@ _SECRET_PAIR = re.compile(r'(?i)(?<![\w])((?:[\w.\-]*[_\-.])?(?:pw|passw\w*|pass
                           r'(\'[^\']*\'|"[^"]*"|[^\s,;)\]}\'"]+)')
 
 
-def error_text(ex) -> str:
+def error_text(ex, plain: bool = False) -> str:
     """ KOORDINATION>CORE-205 (user decision 29.12., S1 off): the error of a query or command for a network client
     as the local user interface shows it - 'Type: text' (the job runner's form) - with the value of every
-    'secret key = value' in it '***'; at most ERROR_TEXT_MAX characters. Addresses and paths stay: the remote
-    admin manages the station (transport security is the user's: TLS, VPN, SSH tunnel) """
+    'secret key = value' in it '***'; at most ERROR_TEXT_MAX characters. plain=False (no gate: no standing, no
+    granted reveal - SECURITY>CORE-162 after the user's answer 03:45): IPv4/IPv6 addresses (with a port or /n)
+    and host names '***' too. Paths stay (neither address nor secret) """
     try:
         text = f'{type(ex).__name__}: {ex}'
     except Exception:           # noqa: BLE001  a __str__ that raises: the type only
         text = type(ex).__name__
     text = _SECRET_PAIR.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
+    if not plain:
+        text = mask_addresses(text)
     return text if len(text) <= ERROR_TEXT_MAX else text[:ERROR_TEXT_MAX - 3] + '...'
+
+
+_PORT_TAIL = re.compile(r'(?::\d{1,5}|/\d{1,3})?')
+
+
+def _cut(pattern, text, ok=lambda m: True):
+    out, pos = [], 0
+    for m in pattern.finditer(text):
+        if m.start() < pos or not ok(m):
+            continue
+        start, end = m.start(), m.end()
+        if start > pos and text[start - 1] == '[' and text[end:end + 1] == ']':     # [2001:db8::7]:10093
+            start, end = start - 1, end + 1
+        end = _PORT_TAIL.match(text, end).end()
+        out += [text[pos:start], REDACTED]
+        pos = end
+    out.append(text[pos:])
+    return ''.join(out)
+
+
+def mask_addresses(text: str) -> str:
+    """ text with every IPv4/IPv6 address (with ':port' or '/n') and host name (HOSTNAME) '***' """
+    text = _cut(IPV4, text, lambda m: all(int(p) <= 255 for p in m.groups()))
+    text = _cut(IPV6, text)
+    return _cut(HOSTNAME, text, lambda m: not _KEY_OF_MASKED.match(text, m.end()))
+
+
+# 'db.password: ***' - the key of a secret value masked before, no host name
+_KEY_OF_MASKED = re.compile(r'[\'"]?\s*[=:]\s*\*\*\*')
 
 
 def redact(value):

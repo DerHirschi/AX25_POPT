@@ -619,7 +619,8 @@ def _for(origin, value, gate=None):
 
 def _answer(origin, label, fnc, gate=None):
     """ plain copy of the answer; for 'net' redacted (421; a granted reveal: gate.out); an error as locally
-    ('Type: text', secret values '***': leaks.error_text - S1 off by the user's decision, KOORDINATION>CORE-205) """
+    ('Type: text', secret values '***': leaks.error_text - S1 off by the user's decision, KOORDINATION>CORE-205;
+    addresses '***' too without a gate, SECURITY>CORE-162) """
     if origin == 'local':
         return plain(fnc())
     try:
@@ -630,7 +631,7 @@ def _answer(origin, label, fnc, gate=None):
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
                       exc_info=True)
-        raise JobFailed(leaks.error_text(ex)) from None
+        raise JobFailed(leaks.error_text(ex, plain=gate is not None)) from None
 
 
 # ---------------------------------------------------------------------------------------------- the queries
