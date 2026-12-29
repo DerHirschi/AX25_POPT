@@ -131,6 +131,7 @@ class TestAskSide(Base):
 
     def test_auto_run_sends_the_patterns_to_wp_at_the_partner(self):
         self.bbs._fwd_cfg[P1]['wp_ask_auto'] = True
+        self.bbs.sid.get.return_value = {'software': 'FBB', 'version': '7.0.15'}
         self.assertEqual(link.ask_task(self.bbs, NOW), 1)
         (mid, via), = self.bbs.queued
         msg = self.bbs.msgs[mid]
@@ -139,6 +140,39 @@ class TestAskSide(Base):
         self.assertTrue(msg['msg'].startswith(b'A* ?\rB* ?\r'))
         self.assertEqual(link.ask_task(self.bbs, NOW + 1), 0)            # once a minute at most
         self.assertEqual(link.ask_task(self.bbs, NOW + 61), 0)           # one open request
+
+    def test_auto_waits_for_an_fbb_sid(self):
+        self.bbs._fwd_cfg[P1]['wp_ask_auto'] = True
+        self.bbs.sid.get.return_value = {}
+        self.assertEqual(link.ask_task(self.bbs, NOW), 0)               # no SID read yet
+        self.bbs.sid.get.return_value, self.bbs.sid.is_popt.return_value = {'software': 'POPT'}, True
+        self.assertEqual(link.ask_task(self.bbs, NOW + 100), 0)         # PoPT: asked by NETX, not here
+        self.assertIsNone(self.bbs._wp_ask.state(P1))
+
+    def test_need_list_weekly_after_the_first_run(self):
+        self.bbs._fwd_cfg[P1]['wp_ask_auto'] = True
+        self.bbs._wp_ask.start(P1, calls=['MD6OLD'])
+        self.bbs._wp_ask.end(P1)
+        link.need_add(self.bbs, ['md7new', 'MD7NEW', 'not a call', 'MD7NEX'])
+        self.assertEqual(link.ask_task(self.bbs, NOW), 0)               # the week is not over
+        self.bbs._wp_ask._clock = lambda: NOW + link.NEED_EVERY_S + 1
+        self.assertEqual(link.ask_task(self.bbs, NOW + link.NEED_EVERY_S + 1), 1)
+        mid, _via = self.bbs.queued[-1]
+        self.assertEqual(self.bbs.msgs[mid]['msg'], b'MD7NEW ?\rMD7NEX ?\r')
+        self.assertEqual(link.need_take(self.bbs), [])
+
+    def test_no_way_fills_the_need_list(self):
+        from bbs.bbs_main import BBS
+        box = BBS.__new__(BBS)
+        box._fwd_cfg, box._pms_cfg, box._logTag = {}, {'pn_auto_path': 0, 'user': OWN}, ''
+        box._global_block_list = lambda key: []
+        box._path_and_heard = lambda msg: []
+        box._pn_lookup(dict(mid=1, receiver='MD7NEW', recipient_bbs='MD9FAR.#TST.DEU.EU',
+                            recipient_bbs_call='MD9FAR'))
+        self.assertEqual(link.need_take(box), ['MD7NEW'])
+        box._pn_lookup(dict(mid=1, receiver='MD7NEW', recipient_bbs='MD9FAR.#TST.DEU.EU',
+                            recipient_bbs_call='MD9FAR'), trace=[])
+        self.assertEqual(link.need_take(box), [])                       # route_why's trace: never
 
     def test_no_auto_without_the_switch(self):
         self.assertEqual(link.ask_task(self.bbs, NOW), 0)

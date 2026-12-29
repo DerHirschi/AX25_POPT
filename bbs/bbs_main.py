@@ -4945,6 +4945,9 @@ class BBS:
 
         def no_way(text: str):
             """ no partner left: an error only if partners were left out for being on the path """
+            if trace is None and recv_call:     # T4 3.11.2: the need list of the automatic WP ask
+                from bbs.bbs_wp_link import need_add
+                need_add(self, [recv_call])
             if on_path:
                 log.error(log_tag + text + f" Partners on the mail's path left out: {', '.join(on_path)}")
             else:

@@ -199,8 +199,8 @@ def ask_task(bbs, now=None) -> int:
     for partner, pcfg in cfg.items():
         partner = _base(partner)
         popt = _is_popt(bbs, partner)
-        if new_key(pcfg or {}, 'wp_ask_auto') and ask.state(partner) is None:
-            ask.start(partner, popt=popt, auto=True, gap_h=new_key(pcfg or {}, 'wp_ask_gap_h'))
+        if new_key(pcfg or {}, 'wp_ask_auto'):
+            _auto(bbs, ask, partner, pcfg or {}, now)
         lines = ask.next_request(partner, popt=popt)
         if not lines:
             continue
@@ -209,6 +209,48 @@ def ask_task(bbs, now=None) -> int:
         else:
             ask.end(partner)
     return sent
+
+
+def _auto(bbs, ask, partner: str, pcfg: dict, now: float):
+    """ 3.11.2 automatic (wp_ask_auto): only after a SID was read and it is not PoPT (a PoPT partner is asked by
+        NETX); the first time 'all' (the patterns), later the need list, at most once a week """
+    try:
+        sid = bbs.get_partner_sid().get(partner)
+    except Exception:       # noqa: BLE001 - SID store not readable: no automatic ask
+        return
+    if not sid or _is_popt(bbs, partner):
+        return
+    run, gap = ask.state(partner), new_key(pcfg, 'wp_ask_gap_h')
+    if run is None:
+        ask.start(partner, auto=True, gap_h=gap)
+        return
+    if not run.get('ended') or now - float(run['ended']) < NEED_EVERY_S:
+        return
+    need = need_take(bbs)
+    if need and not ask.start(partner, calls=need, gap_h=gap):
+        need_add(bbs, need)         # not started: kept for the next partner / week
+
+
+# ---------------------------------------------------------------------------------------------------- need list
+NEED_MAX = 200                  # PN recipients without a way, in memory (lost on a restart: asked again later)
+NEED_EVERY_S = 7 * 86400
+
+
+def need_add(bbs, calls):
+    """ PN recipients whose mail found no way (the forward lookup's no_way) """
+    from bbs.bbs_submit import is_call
+    need = bbs.__dict__.setdefault('_wp_need', {})
+    for call in calls:
+        call = _base(call)
+        if is_call(call) and call not in need and len(need) < NEED_MAX:
+            need[call] = True
+
+
+def need_take(bbs) -> list:
+    need = bbs.__dict__.get('_wp_need') or {}
+    out = list(need)
+    need.clear()
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------- the note
