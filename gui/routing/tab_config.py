@@ -31,10 +31,11 @@ from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, lin
     auto_peers_for_config, is_auto_link
 from gui.routing.common import SortableTree, Tooltip, palette, param_tip, heading_tips
 from gui.routing.link_dialog import LinkDialog
+from gui.routing.neighbour_dialog import NeighbourCheckDialog
 from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
-from gui.routing import stab_model
+from gui.routing import reach_model, stab_model
 from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
@@ -208,6 +209,9 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_new_link'), command=self._new_link).pack(side=tk.LEFT, padx=2, pady=2)
         ttk.Button(bar, text=s('rt_btn_edit'), command=self._edit_link).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_link).pack(side=tk.LEFT, padx=2)
+        # PRP-135 (R82): reverse direction (routing.reach, P181) and quarantine / sysop PN (B15) in a dialog of their
+        # own - no free height on the pages at 1280x720 (fit test, 6 themes); beside the links it checks
+        ttk.Button(bar, text=s('rt_btn_nbcheck'), command=self._neighbour_check).pack(side=tk.RIGHT, padx=2)
         self._links = SortableTree(links, LINK_COLUMNS, height=6)
         self._links.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._links, pt.LINK_COLUMN_KEYS)
@@ -1115,6 +1119,16 @@ class ConfigTab(ttk.Frame):
         self._fill_links()
         self._mark()
 
+    def _neighbour_check(self):
+        """ PRP-135: the dialog over the page's draft; an admin writes (stab_model.can_edit), else read only """
+        return NeighbourCheckDialog(self, self._cfg, self._win.port_choices(), self._store_neighbour_check,
+                                    editable=getattr(self, '_stab_edit', False), add_win_gc=self._win.add_win_gc)
+
+    def _store_neighbour_check(self, reach: dict, stab: dict):
+        self._cfg['reach'] = reach
+        self._cfg.setdefault('stability', {}).update(stab)
+        self._mark()
+
     def _dialog(self, link, local):
         LinkDialog(self, self._win.port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
                    local_only=local, link_calls=[lk['call'] for lk in self._cfg['links']
@@ -1313,6 +1327,7 @@ class ConfigTab(ttk.Frame):
         """ 9.4 (R80, SECURITY>PRP-102): protects routing.stability less than stored - ask, local and remote alike
         (cancel is the default); nothing weaker: no question """
         keys = stab_model.weaker((self._base or {}).get('stability'), draft.get('stability'))
+        keys += reach_model.weaker(self._base, draft)        # PRP-135: the reach keys of the dialog
         if not keys:
             return True
         return bool(messagebox.askokcancel(self._getTabStr('rt_cfg_stab_weaker_title'),

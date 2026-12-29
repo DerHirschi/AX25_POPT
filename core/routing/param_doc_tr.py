@@ -7890,4 +7890,16 @@ TR = {
         'Лише з опцією «Вимірювати лише після прийому». Наступний прийнятий кадр запускає наступне вимірювання.',
         'Solo con "Medir solo tras la recepción". La siguiente trama oída trae la siguiente medición.',
     ),
+    # PRP-135 (R82): the dialog behind the button of the links (gui/routing/neighbour_dialog.py)
+    'Configuration › node and links › neighbour check …': (
+        'Configuratie › Node en Links › Burencontrole …',
+        'Configuration › Node et Links › Contrôle des voisins …',
+        'Konfigurace › Node a Links › Kontrola sousedů …',
+        'Konfiguracja › Node i Links › Kontrola sąsiadów …',
+        'Configuração › Node e Links › Verificação de vizinhos …',
+        'Configurazione › Node e Links › Verifica vicini …',
+        'Конфигурация › Node и Links › Проверка соседей …',
+        'Конфігурація › Node і Links › Перевірка сусідів …',
+        'Configuración › Node y Links › Comprobación de vecinos …',
+    ),
 }

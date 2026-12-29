@@ -91,6 +91,18 @@ def _gpio_status(gui):
     return top
 
 
+def _routing_neighbour_check(gui):
+    """ PRP-135 (R82): routing > configuration > node and links, button 'Neighbour check ...' - the dialog of
+        routing.reach and the quarantine / sysop PN (the window stays, the driver closes only the dialog) """
+    tm = _tm(gui)
+    tm.open_RoutingTab_win()
+    win = tm.routingTab_win
+    if not hasattr(win, 'show'):                # the module hidden: no window, no dialog
+        return None
+    win.show('config', 'config')
+    return win._tabs[('config', 'config')]._neighbour_check()
+
+
 WINDOWS = {
     'converse': (lambda gui: _tm(gui).open_converse_win(), None),
     'settings:port': (lambda gui: _tm(gui).open_settings_window('all_sett'), 'port'),
@@ -119,6 +131,7 @@ DIALOGS = {
     'bbs:noroute_hints': _fwd_q_dialog('open_noroute_hints'),
     'bbs:reach': _bbs_reach,
     'window:dw_all_hints': _dw_all_hints,
+    'routing:neighbour_check': _routing_neighbour_check,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)

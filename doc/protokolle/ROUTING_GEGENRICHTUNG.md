@@ -49,6 +49,8 @@ The corpus (§7) shows that `nodes` alone is not enough for every neighbour: whe
 
 The factory values stay `observe` until the user decides on numbers from the live net (§7: the corpus has no pure N- neighbour). Unknown keys are dropped, a wrong value falls back to the factory value, never an exception (`normalize_reach_cfg`).
 
+GUI (PRP-135, R82): routing window › Configuration › Node and links, button **Neighbour check …** beside the links (`gui/routing/neighbour_dialog.py`, model `reach_model.py`): mode and auto_mode as a choice, `lost_min`, `probe`, `exempt` as a call list and one switch per port, together with the quarantine and the sysop PN of `routing.stability` (ROUTING_STABILITAET.md §7.5/7.6). Saved with the routing settings of the page; an admin writes, local or remote (`net_admin._reach_wider`), operator and viewer read. Before saving, the page asks when a value protects less (the directions of `_reach_wider`). No new tab: the pages have no free height at 1280×720.
+
 Checked links: configured links of type N- (THENET) and every autorouting link; never internal links, never measured links, never a link on a port with `ports[port_id] == false`, never a call in `exempt`.
 
 ## 4. Effect without proof

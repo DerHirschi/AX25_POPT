@@ -131,6 +131,7 @@ _NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
 _BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
 _SHARE = ('Konfiguration › AXIP-Adresse', 'Configuration › AXIP address')
 _STAB_VAL = ('Konfiguration › Routen-Audit', 'Configuration › Route audit')     # R78 audit A8
+_NBC = ('Konfiguration › Node und Links › Nachbar-Prüfung …', 'Configuration › node and links › neighbour check …')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -969,7 +970,7 @@ DOC = {
          'Nachbarn kann so Wege über uns verlieren.',
          'Its ways count only without another way and are never reported on; ways already reported are withdrawn '
          'once. The link and its measurement stay. Off by default: a part of the net behind the neighbour can '
-         'lose its ways over us.'), gui=_CHECK),
+         'lose its ways over us.'), gui=_NBC),
     'stability.quarantine_hits': Doc(
         'stability', ('Quarantäne ab Treffern', 'Quarantine from hits'),
         ('So viele Verdachtsmeldungen eines Nachbarn in einer Stunde bringen ihn in Quarantäne.',
@@ -977,21 +978,21 @@ DOC = {
         ('Nur mit Quarantäne automatisch. Freigabe nach den ruhigen Minuten wie bei der Abwertung. trusted, L, '
          'L+ und interne Links nie.',
          'Only with quarantine automatically. Released after the quiet minutes as for the demotion. Never '
-         'trusted, L, L+ or internal links.'), gui=_CHECK),
+         'trusted, L, L+ or internal links.'), gui=_NBC),
     'stability.sysop_pn': Doc(
         'stability', ('PN an den eigenen Sysop', 'PN to the own sysop'),
         ('Eine PN an den Sysop der eigenen BBS, wenn ein Nachbar automatisch abgewertet wird oder in Quarantäne geht.',
          'A PN to the sysop of the own BBS when a neighbour is demoted or goes into quarantine automatically.'),
         ('Höchstens eine je Nachbar und Tag, nur lokal, nie geforwardet. Ohne BBS oder Sysop-Call geht nichts.',
          'At most one per neighbour and day, local only, never forwarded. Without a BBS or sysop call nothing goes.'),
-        gui=_CHECK),
+        gui=_NBC),
     'stability.quarantine_calls': Doc(
         'stability', ('Quarantäne von Hand', 'Quarantine by hand'),
         ('Diese Nachbarn sind in Quarantäne, solange die Betriebsart nicht aus ist.',
          'These neighbours are in quarantine while the mode is not off.'),
         ('Rufzeichen, höchstens 100. Wirkt auch ohne Quarantäne automatisch; nie auf interne Links.',
          'Calls, at most 100. Acts also without quarantine automatically; never on internal links.'),
-        gui=_CHECK),
+        gui=_NBC),
 
     # ---------------------------------------------------------------- reach proof (PRIO 181, ROUTING_GEGENRICHTUNG.md)
     'reach.mode': Doc(
@@ -1001,33 +1002,33 @@ DOC = {
          'weitergemeldet. strict: ohne Nachweis unerreichbar.',
          'observe: shows and logs only. soft: without proof used only without another way and never reported '
          'on. strict: without proof unreachable.'),
-        advice=('observe lassen.', 'Keep observe.')),
+        advice=('observe lassen.', 'Keep observe.'), gui=_NBC),
     'reach.auto_mode': Doc(
         'reach', ('Betriebsart Auto-Links', 'Mode for auto links'),
         ('observe (Vorgabe), soft oder strict.', 'observe (default), soft or strict.'),
         ('strict: eine fremde Station wird erst Auto-Link, wenn sie uns nennt oder uns auf L2 antwortet.',
-         'strict: a stranger becomes an auto link only once it names us or answers us on L2.')),
+         'strict: a stranger becomes an auto link only once it names us or answers us on L2.'), gui=_NBC),
     'reach.lost_min': Doc(
         'reach', ('Nachweis gilt', 'Proof lasts'),
         ('So lange nach dem letzten Nachweis zählt ein Link als hörend.',
          'A link counts as hearing for this long after its last proof.'),
         ('Ein Nachweis wirkt sofort, der Verlust erst nach dieser Zeit.',
-         'A proof counts at once, its loss only after this time.'), unit='min'),
+         'A proof counts at once, its loss only after this time.'), unit='min', gui=_NBC),
     'reach.probe': Doc(
         'reach', ('Probe', 'Probe'),
         ('Ein unbewiesener N-Link bekommt höchstens einmal je Nachweisdauer einen Verbindungsaufbau; das UA ist '
          'der Nachweis.',
          'An unproven N- link gets at most one link setup per proof time; the UA is the proof.'),
-        ('Nie für Auto-Links.', 'Never for auto links.')),
+        ('Nie für Auto-Links.', 'Never for auto links.'), gui=_NBC),
     'reach.exempt': Doc(
         'reach', ('Ausgenommene Nachbarn', 'Exempt neighbours'),
         ('Diese Nachbarn werden nie geprüft.', 'These neighbours are never checked.'),
-        ('Rufzeichen, höchstens 100.', 'Calls, at most 100.')),
+        ('Rufzeichen, höchstens 100.', 'Calls, at most 100.'), gui=_NBC),
     'reach.ports.*': Doc(
         'reach', ('Prüfung je Port', 'Check per port'),
         ('false: auf diesem Port keine Prüfung. Fehlt der Port, wird geprüft.',
          'false: no check on this port. A port not listed is checked.'),
-        ('Funk, AXIP und TCP gleich.', 'Radio, AXIP and TCP alike.')),
+        ('Funk, AXIP und TCP gleich.', 'Radio, AXIP and TCP alike.'), gui=_NBC),
 
     # ---------------------------------------------------------------- flap damping (NETROM-110, R49)
     'flap_damp.on': Doc(

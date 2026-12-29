@@ -10064,4 +10064,175 @@ STR_TABLE_ROUTING = {
         'Como mucho una PN por vecino y día. Los vecinos de confianza (trusted) nunca se degradan; '
         'routing.stability.sysop_pn activa esta PN.',
     ),
+    # PRP-135 (R82): the dialog "neighbour check" (gui/routing/neighbour_dialog.py)
+    'rt_btn_nbcheck': (
+        'Nachbar-Prüfung …',
+        'Neighbour check …',
+        'Burencontrole …',
+        'Contrôle des voisins …',
+        'Kontrola sousedů …',
+        'Kontrola sąsiadów …',
+        'Verificação de vizinhos …',
+        'Verifica vicini …',
+        'Проверка соседей …',
+        'Перевірка сусідів …',
+        'Comprobación de vecinos …',
+    ),
+    'rt_nbc_title': (
+        'Nachbar-Prüfung',
+        'Neighbour check',
+        'Burencontrole',
+        'Contrôle des voisins',
+        'Kontrola sousedů',
+        'Kontrola sąsiadów',
+        'Verificação de vizinhos',
+        'Verifica vicini',
+        'Проверка соседей',
+        'Перевірка сусідів',
+        'Comprobación de vecinos',
+    ),
+    'rt_nbc_intro': (
+        'Hört ein Nachbar uns, und was geschieht mit einem auffälligen Nachbarn? Ab Werk ändert sich '
+        'nichts.',
+        'Does a neighbour hear us, and what happens to a suspect neighbour? Nothing changes by default.',
+        'Hoort een buur ons, en wat gebeurt er met een verdachte buur? Standaard verandert er niets.',
+        'Un voisin nous entend-il, et que devient un voisin suspect ? Par défaut rien ne change.',
+        'Slyší nás soused a co se stane s podezřelým sousedem? Výchozí nastavení nic nemění.',
+        'Czy sąsiad nas słyszy i co dzieje się z podejrzanym sąsiadem? Domyślnie nic się nie zmienia.',
+        'Um vizinho ouve-nos, e o que acontece a um vizinho suspeito? Por omissão nada muda.',
+        'Un vicino ci sente, e cosa succede a un vicino sospetto? Di fabbrica non cambia nulla.',
+        'Слышит ли нас сосед и что происходит с подозрительным соседом? По умолчанию ничего не меняется.',
+        'Чи чує нас сусід і що відбувається з підозрілим сусідом? За замовчуванням нічого не змінюється.',
+        '¿Nos oye un vecino y qué pasa con un vecino sospechoso? De fábrica no cambia nada.',
+    ),
+    'rt_nbc_hint': (
+        'Gegenrichtung: Ein N-Link oder Auto-Link zählt erst, wenn er uns nachweislich hört (seine NODES '
+        'nennen uns oder er antwortet auf L2). Quarantäne: Ein sehr auffälliger Nachbar wird nur noch ohne '
+        'anderen Weg genutzt und nie weitergemeldet. Die Werte werden mit der Routing-Konfiguration '
+        'gespeichert.',
+        'Reverse direction: an N- link or auto link counts only once it shows that it hears us (its NODES '
+        'name us or it answers on L2). Quarantine: a very suspect neighbour is used only without another '
+        'way and never reported on. The values are saved with the routing configuration.',
+        'Tegenrichting: een N-link of autolink telt pas als hij aantoonbaar ons hoort (zijn NODES noemen '
+        'ons of hij antwoordt op L2). Quarantaine: een zeer verdachte buur wordt alleen zonder andere weg '
+        'gebruikt en nooit doorgemeld. De waarden worden met de routingconfiguratie opgeslagen.',
+        "Sens inverse : un lien N- ou automatique ne compte que s'il prouve qu'il nous entend (ses NODES "
+        "nous citent ou il répond en L2). Quarantaine : un voisin très suspect n'est utilisé que sans autre"
+        " chemin et n'est jamais annoncé. Les valeurs sont enregistrées avec la configuration du routage.",
+        'Opačný směr: N- nebo automatická linka platí, až když prokazatelně slyší nás (její NODES nás '
+        'uvádějí nebo odpoví na L2). Karanténa: velmi podezřelý soused se použije jen bez jiné cesty a '
+        'nikdy se dál nehlásí. Hodnoty se uloží s konfigurací routingu.',
+        'Kierunek przeciwny: łącze N- lub automatyczne liczy się dopiero, gdy wykaże, że nas słyszy (jego '
+        'NODES nas wymieniają lub odpowiada na L2). Kwarantanna: bardzo podejrzany sąsiad jest używany '
+        'tylko bez innej drogi i nigdy nie jest zgłaszany dalej. Wartości zapisują się z konfiguracją '
+        'routingu.',
+        'Sentido inverso: um link N- ou automático só conta quando prova que nos ouve (os seus NODES '
+        'citam-nos ou responde em L2). Quarentena: um vizinho muito suspeito só é usado sem outro caminho e'
+        ' nunca é anunciado. Os valores são guardados com a configuração do routing.',
+        'Direzione inversa: un link N- o automatico conta solo quando dimostra di sentirci (i suoi NODES ci'
+        " nominano o risponde in L2). Quarantena: un vicino molto sospetto è usato solo senza un'altra via "
+        'e mai annunciato. I valori sono salvati con la configurazione del routing.',
+        'Обратное направление: N-линк или автолинк засчитывается, только когда доказано, что он нас слышит '
+        '(его NODES называют нас или он отвечает на L2). Карантин: очень подозрительный сосед используется '
+        'только без другого пути и никогда не анонсируется. Значения сохраняются вместе с конфигурацией '
+        'маршрутизации.',
+        'Зворотний напрям: N-лінк або автолінк зараховується, лише коли доведено, що він нас чує (його '
+        'NODES називають нас або він відповідає на L2). Карантин: дуже підозрілий сусід використовується '
+        'лише без іншого шляху і ніколи не анонсується. Значення зберігаються разом із конфігурацією '
+        'маршрутизації.',
+        'Sentido inverso: un enlace N- o automático solo cuenta cuando demuestra que nos oye (sus NODES nos'
+        ' nombran o responde en L2). Cuarentena: un vecino muy sospechoso solo se usa sin otro camino y '
+        'nunca se anuncia. Los valores se guardan con la configuración del routing.',
+    ),
+    'rt_nbc_reach': (
+        'Gegenrichtung (hört er uns?)',
+        'Reverse direction (does it hear us?)',
+        'Tegenrichting (hoort hij ons?)',
+        'Sens inverse (nous entend-il ?)',
+        'Opačný směr (slyší nás?)',
+        'Kierunek przeciwny (czy nas słyszy?)',
+        'Sentido inverso (ouve-nos?)',
+        'Direzione inversa (ci sente?)',
+        'Обратное направление (слышит ли нас?)',
+        'Зворотний напрям (чи чує нас?)',
+        'Sentido inverso (¿nos oye?)',
+    ),
+    'rt_nbc_quar': (
+        'Quarantäne und Meldung',
+        'Quarantine and report',
+        'Quarantaine en melding',
+        'Quarantaine et avis',
+        'Karanténa a hlášení',
+        'Kwarantanna i powiadomienie',
+        'Quarentena e aviso',
+        'Quarantena e avviso',
+        'Карантин и уведомление',
+        'Карантин і повідомлення',
+        'Cuarentena y aviso',
+    ),
+    'rt_nbc_save_note': (
+        'Wirkt nach dem Speichern der Seite.',
+        'Takes effect once the page is saved.',
+        'Werkt na het opslaan van de pagina.',
+        "Prend effet après l'enregistrement de la page.",
+        'Platí po uložení stránky.',
+        'Działa po zapisaniu strony.',
+        'Tem efeito depois de guardar a página.',
+        'Ha effetto dopo il salvataggio della pagina.',
+        'Действует после сохранения страницы.',
+        'Діє після збереження сторінки.',
+        'Tiene efecto tras guardar la página.',
+    ),
+    'rt_nbc_bad': (
+        'Ungültiger Wert: {}',
+        'Invalid value: {}',
+        'Ongeldige waarde: {}',
+        'Valeur invalide : {}',
+        'Neplatná hodnota: {}',
+        'Nieprawidłowa wartość: {}',
+        'Valor inválido: {}',
+        'Valore non valido: {}',
+        'Недопустимое значение: {}',
+        'Неприпустиме значення: {}',
+        'Valor no válido: {}',
+    ),
+    'rt_nbc_close': (
+        'Schließen',
+        'Close',
+        'Sluiten',
+        'Fermer',
+        'Zavřít',
+        'Zamknij',
+        'Fechar',
+        'Chiudi',
+        'Закрыть',
+        'Закрити',
+        'Cerrar',
+    ),
+    'rt_reach_mode_soft': (
+        'weich (soft)',
+        'soft',
+        'zacht (soft)',
+        'souple (soft)',
+        'měkký (soft)',
+        'łagodny (soft)',
+        'suave (soft)',
+        'morbido (soft)',
+        'мягкий (soft)',
+        "м'який (soft)",
+        'suave (soft)',
+    ),
+    'rt_reach_mode_strict': (
+        'streng (strict)',
+        'strict',
+        'streng (strict)',
+        'strict',
+        'přísný (strict)',
+        'ścisły (strict)',
+        'estrito (strict)',
+        'rigoroso (strict)',
+        'строгий (strict)',
+        'суворий (strict)',
+        'estricto (strict)',
+    ),
 }

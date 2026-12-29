@@ -76,8 +76,10 @@ class ParamDocTranslationTest(unittest.TestCase):
                 with self.subTest(key=key, lang=lang):
                     self.assertEqual(parts[0], area[lang])
                     self.assertIn(parts[1].lower(), [t[lang].lower() for t in tabs])
-                    if len(parts) > 2:
-                        self.assertEqual(parts[2].lower(), T['rt_cfg_beacon'][lang].lower())
+                    if len(parts) > 2:      # PRP-135: or the neighbour check behind the button of the links
+                        third = {T['rt_cfg_params'][lang].lower(): T['rt_cfg_beacon'][lang].lower(),
+                                 T['rt_cfg_node_links'][lang].lower(): T['rt_btn_nbcheck'][lang].lower()}
+                        self.assertEqual(parts[2].lower(), third.get(parts[1].lower()))
         self.assertGreater(seen, 400)
 
 
