@@ -1100,10 +1100,68 @@ def routing_widened(old, new) -> list:
     return out
 
 
+# ------------------------------------------------- aprs_digi: what the digipeater sends (APRS>CORE-16, DEV-APRS)
+# Every key steers what the digi sends, none is harmless. Wider = the digi may send more afterwards: step-up
+# ('switch'), notice and audit like an endpoint; narrower is free. Compared clamped as the core runs them
+# (ax25aprs.aprs_digi.dupe_window / max_hops). digi_fillin has a mixed effect together with digi_trace_all
+# (fill-in only mode, aprs_digi._process_path): any change of it counts as wider (fail-closed, DEV-APRS).
+APRS_DIGI_ON = ('digi_active', 'digi_trace_active', 'digi_trace_all')   # False -> True: wider
+APRS_DIGI_ANY = ('digi_fillin',)                                        # any change: wider
+APRS_DIGI_HOPS_RANGE = (1, 7)
+APRS_DIGI_HOPS_DEFAULT = 2
+
+
+def _digi_dupe(value) -> int:
+    from ax25aprs.aprs_digi import dupe_window
+    return dupe_window(value)
+
+
+def _digi_hops(value) -> int:
+    try:
+        from ax25aprs.aprs_digi import max_hops
+        return max_hops(value)
+    except ImportError:     # a core before DEV-APRS' digi_max_hops: the same clamp
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return APRS_DIGI_HOPS_DEFAULT
+        return max(APRS_DIGI_HOPS_RANGE[0], min(APRS_DIGI_HOPS_RANGE[1], value))
+
+
+def aprs_digi_widened(old, new) -> list:
+    """ the keys of aprs_digi with which new lets the digipeater send more than old (old: the core's value);
+    an unknown key that changes counts as wider (fail-closed) """
+    old = old if isinstance(old, dict) else {}
+    new = new if isinstance(new, dict) else {}
+    out = []
+    for key in sorted(set(old) | set(new), key=str):
+        a, b = old.get(key), new.get(key)
+        if a == b:
+            continue
+        if key in APRS_DIGI_ON:
+            wider = b is True and a is not True
+        elif key in APRS_DIGI_ANY:
+            wider = True
+        elif key == 'digi_ports':
+            wider = _list_wider(a, b) and bool(b)       # emptied: no port any more - narrower
+        elif key == 'digi_dup_time':
+            da, db = _digi_dupe(a), _digi_dupe(b)
+            wider = db < da                             # shorter, or 0 = the dupe check off
+        elif key == 'digi_max_hops':
+            wider = _digi_hops(b) > _digi_hops(a)
+        else:
+            wider = True
+        if wider:
+            out.append(key)
+    return out
+
+
 def cfg_hits(area, old, new) -> tuple:
     """ (file fields, endpoint fields) the client changes in area """
     if area == 'routing':
         return [], routing_widened(old, new)
+    if area == 'aprs_digi':
+        return [], aprs_digi_widened(old, new)
     if area == 'web':           # the TLS files of every listener (web.gui too since CORE-158: no longer core only)
         return new_leaves(old, new, lambda k: k in WEB_FILE_FIELDS), []
     match = _local_field_match(area)
