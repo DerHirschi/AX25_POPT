@@ -21,5 +21,10 @@ Werkswert in Klammern. Er liest die Werte jede Nacht neu.
    Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: Es wird
    nichts mehr gemessen, Gemerktes bleibt und lässt sich in der
    Stationsinfo löschen.
+ PacLen der Gegenstation übernehmen (ein, nur mit dem Messen): Eine neue
+   direkte Verbindung ohne XID hebt ihre PacLen auf das größte I-Feld, das
+   die Gegenstation auf mehreren Verbindungen gesendet hat, höchstens bis
+   „Auto-PacLen bis“ des Ports (0 = Funk 236, IP 256). Nur anheben, nie
+   senken; feste PacLen, XID und DX-Modus gehen vor.
  Gegenstation-Parameter höchstens (Einträge) (5000, 100-50000): ist die
    Tabelle voll, fällt die am längsten nicht gehörte Station heraus.

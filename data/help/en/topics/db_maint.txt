@@ -20,5 +20,10 @@ default value in brackets. It reads the values anew every night.
    peer (T1, T3, N2, MaxFrame, Paclen) from the traffic it hears and keeps
    them; nothing is sent for it. Off: nothing is measured any more, what
    is kept stays and can be deleted in the station info.
+ Take over the peer's PacLen (on, only with measuring): a new direct link
+   without XID raises its PacLen to the largest I field the peer sent on
+   several links, at most to the port's "Auto PacLen up to" (0 = radio
+   236, IP 256). Only raising, never lowering; a fixed PacLen, XID and the
+   DX mode come first.
  Peer parameters at most (entries) (5000, 100-50000): when the table is
    full, the station not heard for the longest time is dropped.
