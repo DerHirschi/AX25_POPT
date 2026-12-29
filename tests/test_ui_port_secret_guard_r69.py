@@ -34,6 +34,8 @@ NOT_SECRET = {
     'userdb.bbs_pw_set': '{call: bool}: whether a BBS password is stored',
     'userdb.ftp_code_state': '{call, set, ready}: whether an FTP code secret is stored, never the secret '
                              '(R80, SECURITY>KOORDINATION-781 1)',
+    'userdb.sys_password_set': "{warning}: '' or the fixed C6 text (prp_password.sys_password_warning) - never the "
+                               'password or its length (R82, SECURITY>KOORDINATION-236)',
 }
 
 
