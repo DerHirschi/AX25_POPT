@@ -10,6 +10,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
 from gui.bbs_gui import bbs_async_snap
+from gui.bbs_gui import bbs_t346_model as t346
 from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
 from gui.bbs_gui.bbs_pages import PageReader
@@ -20,6 +21,7 @@ from gui.guiMain import ui_access
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
 CONN_HIS_MAX_ROWS = 2000
+NOTE_WRAP = 140             # GUI-281: the reroute note under the buttons (the button column is 150 px)
 FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
 CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
 CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
@@ -232,6 +234,11 @@ class BBS_fwd_Q(tk.Toplevel):
                    text=self._getTabStr('delete'),
                    command=self._del_fwd_id
                    ).pack(padx=5)
+        # KOORDINATION>GUI-281 (R80): BBS T4 (WP query runs) and T6 (possible "no route" answers) - dialogs over a
+        # button, no new tab
+        ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_wp_btn'), command=self.open_wp_ask).pack(padx=5, pady=(5, 0))
+        ttk.Button(btn_frame, text=self._getTabStr('bbs_fq_hints_btn'),
+                   command=self.open_noroute_hints).pack(padx=5, pady=(5, 0))
         filter_f = ttk.Frame(btn_frame)
         filter_f.pack(fill='x', padx=5)
         ttk.Label(filter_f, text='Filter: ').pack(side='left', anchor='w')
@@ -240,6 +247,9 @@ class BBS_fwd_Q(tk.Toplevel):
                        self._fwd_q_filter_var,
                        *opt,
                        command=lambda e: self._update_fwdQ_tree(force_update=True)).pack(side='left')
+        # GUI-281 (BBS T3): what the core says of the chosen row's automatic reroute
+        self._note_label = ttk.Label(btn_frame, text='', wraplength=NOTE_WRAP, justify='left')
+        self._note_label.pack(fill='x', padx=5, pady=(8, 0))
         self._build_routes(route_frame)
         ##########################################################################################
         # Statistic/Counter TREE
@@ -905,16 +915,19 @@ class BBS_fwd_Q(tk.Toplevel):
             if this == shown and not force_update:
                 return False                            # the table shown: nothing new
             if not self._data and rows:
-                self._show_queue(rows, force_update)    # the first page at once
+                self._show_queue(rows, force_update, self._q_reader.notes)  # the first page at once
             return True
 
         def done(rows, page):
             self._q_shown = (bool(page.get('active_only')), page.get('ts'))
-            self._show_queue(rows, force_update)
+            self._show_queue(rows, force_update, self._q_reader.notes)
         self._q_reader.start({'newest_first': True}, on_page=on_page, done=done)
 
-    def _show_queue(self, rows, force_update=False):
-        data = [list(row) for row in rows]
+    def _show_queue(self, rows, force_update=False, notes=()):
+        """ GUI-281: each row gets the note of bbs.fwd_queue_page (T3: refused_by / rerouted_from) as its 13th field """
+        notes = list(notes or ())
+        data = [list(row)[:12] + [notes[i] if i < len(notes) and isinstance(notes[i], dict) else {}]
+                for i, row in enumerate(rows)]
         if self._data != data or force_update:
             self._data = data
             self._format_tree_data()
@@ -950,7 +963,7 @@ class BBS_fwd_Q(tk.Toplevel):
                     f'{el[7]}',   # typ
                     f'{el[8]}',   # sub
                     f'{el[9]}',   # size
-                    f'{el[10]}',  # flag
+                    f'{el[10]}{t346.note_mark(el[12])}',  # flag (GUI-281: MARK when rerouted)
                     f'{el[11]}',  # tx-time
                 ), image))
 
@@ -1166,6 +1179,50 @@ class BBS_fwd_Q(tk.Toplevel):
                 self._selected_fwdid.append(fwd_id)
             if bbs_call not in self._selected_bbs:
                 self._selected_bbs.append(bbs_call)
+        self._show_note()
+
+    def _show_note(self):
+        """ GUI-281 (BBS T3): the reroute of the one chosen row in words; nothing for none or several """
+        text = ''
+        if len(self._selected_fwdid) == 1:
+            fwd_id = str(self._selected_fwdid[0])
+            rows = [(str(el[1]), str(el[6]), el[12]) for el in self._data if len(el) > 12]
+            for el in self._data:
+                if len(el) > 12 and str(el[0]) == fwd_id:
+                    text = t346.note_text(el[12], el[10], str(el[1]), rows, self._getTabStr)
+                    break
+        try:
+            self._note_label.configure(text=text)
+        except (AttributeError, tk.TclError):
+            pass    # closed meanwhile: nothing to show
+
+    # ---- GUI-281: BBS T4 / T6 dialogs (one each per window, a second click lifts it)
+    def _dialog(self, attr: str, make):
+        old = getattr(self, attr, None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return old
+        except tk.TclError:
+            pass    # closed meanwhile: nothing to show
+        dlg = make()
+        setattr(self, attr, dlg)
+        return dlg
+
+    def open_wp_ask(self):
+        from gui.bbs_gui.guiBBS_wp_ask import WpAskDialog
+        return self._dialog('_wp_dialog', lambda: WpAskDialog(self, self._root_win, partners=self._partner_calls))
+
+    def open_noroute_hints(self):
+        from gui.bbs_gui.guiBBS_noroute import NorouteHintsDialog
+        return self._dialog('_nr_dialog', lambda: NorouteHintsDialog(
+            self, self._root_win, subjects=lambda: t346.subjects_of(self._data, 1, 8)))
+
+    def _partner_calls(self) -> list:
+        """ the forward partners this window knows (statistic rows, queue rows) for the WP dialog """
+        calls = [str(row[0]).upper() for row in self._s_rows if row]
+        calls += [str(el[6]).upper() for el in self._data if len(el) > 6]
+        return sorted({c for c in calls if c and c != 'NONE'})
 
     def _del_fwd_id(self):
         if not self._selected_fwdid:

@@ -189,6 +189,16 @@ class SettingsMain(tk.Toplevel):
         if ind is not None:
             self._tabControl.select(ind)
 
+    def cfg_reloaded(self, area: str) -> bool:
+        """ GUI-281: the remote GUI showed an area with factory values (the station did not answer), now its value
+        came: the pages are built again from it -> True. With unsaved input: kept (built on factory values, its save
+        is refused with the hint to open the window again) -> False """
+        if self.has_changes():
+            logger.info(f"Settings: '{area}' came from the station - the input stays, the window holds factory values")
+            return False
+        self._reinit_tabs()
+        return True
+
     def apply_modules(self) -> bool:
         """ N131 M3 (GUI-2 NIT 186): the GUI modules changed while the window is open - the pages follow at once.
         A page that goes with unsaved input stays until Save, OK or Cancel (GUI-2 SOLL, KOORDINATION>PLAN-WIZARD-31),

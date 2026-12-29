@@ -16,9 +16,11 @@ computer it runs on. Its CfgMirror (cfg/cfg_mirror.py) therefore reads a RemoteC
   control line (the net client refuses after TK_LOCK_WAIT_S: CtlBusy - asked again until then); an area still not
   read gives its reader a COPY of the factory value (never the factory object, never 'loaded') and the loader
   reads it next. Writing it stays refused (NotRead) until the station's value came. SECURITY>GUI-42 MUSS: a window
-  may have opened on the factory copy and save after the station's value came - for such an area (tainted, for the
-  session) a write that would set a station value back to the factory value, or the whole area, is refused
-  (FactoryBased): close the window and open it again (then unchanged fields equal the station's).
+  may have opened on the factory copy and save after the station's value came - for such an area (tainted) a write
+  that would set a station value back to the factory value, delete a station key, or send the whole area, is refused
+  (FactoryBased): close the window and open it again (then unchanged fields equal the station's). GUI-281 (R80):
+  the mark goes with the windows - the GUI names the windows open when the value came that did not draw again
+  (gui/guiMain/cfg_factory_tk.py), the mark ends when the last of them closed; without the GUI it stays.
   At the login every config area is read in the loader in the background (FIRST first), so that the case stays
   rare.
 
@@ -224,7 +226,13 @@ class RemoteCopy:
         self._asked = set()         # data areas the loader was asked for (once until it arrived)
         self._from_wire = from_wire
         self._to_wire = to_wire or (lambda value: value)
-        self.tainted = {}           # GUI-42: area -> wire form of the factory copy its readers got (this session)
+        self.tainted = {}           # GUI-42: area -> wire form of the factory copy its readers got
+        # GUI-281 (R80): the mark goes with the windows - when a tainted area came, the GUI names the windows open
+        # then that did not draw again (release_factory); it ends when the last of them closed (window_closed).
+        # Until the GUI named them (or without a GUI): the area stays marked (fail-closed, as R79)
+        self.factory_holders = {}   # area -> set of window tokens
+        self._factory_came = []     # tainted areas loaded since the GUI's last factory_reloaded()
+        self._factory_lock = threading.Lock()
         cfg = object.__new__(tx_class(type(local_cfg)))
         cfg.__dict__.update({k: v for k, v in vars(local_cfg).items() if k not in ('_config', '_runtime', 'versions')})
         cfg._config = {}
@@ -325,9 +333,43 @@ class RemoteCopy:
         if renew:
             logger.info('Remote config: the station started again, every area is read again')
             self.prefetch(tuple(a for a in self.loaded if a != area))
+        if area in self.tainted:
+            with self._factory_lock:
+                if area not in self._factory_came:
+                    self._factory_came.append(area)
         if callable(self.on_loaded):
             self.on_loaded(area)
         return True
+
+    # ---- GUI-281: the factory mark per window
+    def factory_reloaded(self) -> list:
+        """ the tainted areas whose station value came since the last call (the GUI thread asks in its round) """
+        with self._factory_lock:
+            came, self._factory_came = self._factory_came, []
+        return came
+
+    def release_factory(self, area: str, holders) -> None:
+        """ the GUI after the station value of a tainted area came: holders are the windows open then that did not
+        draw again (they may hold factory values); none: the mark ends, a window opened now saves as any other """
+        holders = set(holders)
+        with self._factory_lock:
+            if area not in self.tainted or area in self.stand_in:
+                return                  # shown with factory values again meanwhile: the mark stays as it is
+            if holders:
+                self.factory_holders[area] = holders | self.factory_holders.get(area, set())
+            else:
+                self.factory_holders.pop(area, None)
+                self.tainted.pop(area, None)
+
+    def window_closed(self, token) -> None:
+        """ a window of factory_holders closed (or drew again): an area none holds any more is no longer marked """
+        with self._factory_lock:
+            for area, holders in list(self.factory_holders.items()):
+                holders.discard(token)
+                if not holders:
+                    del self.factory_holders[area]
+                    if area not in self.stand_in:
+                        self.tainted.pop(area, None)
 
     def prefetch(self, areas=None):
         """ every area (or areas) again from the core, in the loader thread; the login's (areas None) after
