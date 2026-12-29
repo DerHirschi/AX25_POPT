@@ -24,6 +24,10 @@ Rules:
     staggered: ui_access.ask_step_up(owner, retry, cancel) shows the dialog (DEV-GUI, R70
     feature/gui-r70-step-up-paths); accepted, the query goes out again with the same done; refused or without
     a window, done gets the refusal. Used only where ui_access has needs_step_up / ask_step_up.
+  * P172 S5 (BBS settings over the remote GUI): a result the core dropped ('result not delivered: n earlier results
+    not read yet', RESULTS_WAITING_MAX of core/ui_port/events.py - a window asking three slow queries at once lost
+    the third) is asked again like a refused one: back to the head of the queue with the doubling pause, at most
+    TRIES_MAX sends - as the beat of the slow queries does (slow_takt). A query that writes is never sent again.
   * Every done(False, ...) to a live owner writes a warning, once a minute per query name (P131: many windows drop
     a failure without a word) - unless the done says it logs the failure itself (attribute logs_failure = True).
   * No lock, no wait: everything runs in the Tk thread (ask, the client's poll inside collector.drain, pump).
@@ -36,7 +40,7 @@ from collections import Counter, deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from gui.guiMain.slow_takt import alive
+from gui.guiMain.slow_takt import alive, lost, writes
 
 TRIES_MAX = 5               # sends of one refused query, then it ends with REFUSED
 BACKOFF_S = 0.1             # pause before the next send, doubled each time ...
@@ -226,9 +230,21 @@ class AsyncGate:
     def _answered(self, entry, ok, error, value):
         if self._out.get(entry.ticket) is entry:
             self._out.pop(entry.ticket, None)
+        if not ok and entry.done is not None and self._lost_again(entry, error):
+            return                      # the core dropped the result: asked again (P172 S5)
         if not ok and entry.done is not None and self._step_up(entry, error):
             return                      # the dialog decides: sent again with the same done, or done(refusal)
         self._call(entry, ok, error, value)
+
+    def _lost_again(self, entry, error) -> bool:
+        """ a reading query whose result the core dropped: back to the head of the queue with a pause; True if so """
+        if not lost(error) or writes(entry.name) or entry.tries >= TRIES_MAX:
+            return False
+        self.stats['retried'] += 1
+        entry.real = 0
+        entry.due = self._clock() + min(BACKOFF_MAX_S, BACKOFF_S * (2 ** (entry.tries - 1)))
+        self._wait.appendleft(entry)
+        return True
 
     def _step_up(self, entry, error) -> bool:
         """ StepUpRequired: the step-up dialog (ui_access.ask_step_up, R70); True if it took the entry over """
