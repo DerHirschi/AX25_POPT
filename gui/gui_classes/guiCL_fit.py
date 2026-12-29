@@ -8,7 +8,8 @@
     A row is reported where the main frame would have to scroll:
       - a scroll frame (guiCL_scrollframe.ScrollFrame or any frame with needs_scroll()/_canvas/inner) whose
         content is taller/wider than its view, or
-      - the window itself: its content asks for more than the window has (cut off at the bottom/right).
+      - the window itself: its content asks for more than the window has (cut off at the bottom/right), or
+      - a notebook whose tab row is wider than the notebook (ttk cuts the last tabs off, tab_cuts).
     Lists, tables and text fields scroll inside themselves and are not counted.
 
     Tk helper for tests and the GUI smoke (AGENTS/tools/gui_smoke.py step 'v3 fit'), not used at run time.
@@ -181,6 +182,42 @@ def overflow(top) -> list:
         out.insert(0, (f'window({where})', max(0, cut_x), max(0, cut_y)))
     # R45: a table whose columns are wider than it, without horizontal scrolling, hides its right columns
     out.extend((f'tree({path})', total - width, 0) for path, total, width in tree_cuts(top))
+    # GUI-2-149: a tab row wider than its notebook - ttk cuts the last tabs off without a sign (the widgets above
+    # see no cut: the pages shrink); PRIO 193 had General's inner tab row 63 px too wide in RU, unseen
+    out.extend((f'tabs({path})', dx, 0) for path, dx in tab_cuts(top))
+    return out
+
+
+TAB_PAGE_PAD = 8            # px a notebook adds around its pages (border, client padding) beyond the pages' request
+
+
+def _horizontal_tabs(notebook) -> bool:
+    try:
+        pos = str(ttk.Style(notebook).lookup(str(notebook.cget('style')) or 'TNotebook', 'tabposition') or 'n')
+    except tk.TclError:
+        return True
+    return pos[:1] in ('n', 's', '')
+
+
+def tab_cuts(top) -> list:
+    """ [(notebook path, px)] of every mapped ttk.Notebook in the current selection whose tab row asks for more width
+    than the notebook has (more than TOLERANCE). A notebook asks for the wider of its tab row and its largest page:
+    only when it asks clearly more than its pages, the tab row is what is cut (else a page is, see overflow) """
+    top.update_idletasks()
+    out = []
+    for widget in _walk(top):
+        if not isinstance(widget, ttk.Notebook) or not _mapped(widget) or _in_canvas(widget, top):
+            continue
+        try:
+            if not _horizontal_tabs(widget):
+                continue
+            pages = [widget.nametowidget(t) for t in widget.tabs()]
+            page_w = max((p.winfo_reqwidth() for p in pages), default=0)
+            req, width = widget.winfo_reqwidth(), widget.winfo_width()
+        except (tk.TclError, KeyError):
+            continue
+        if width > 1 and req - width > TOLERANCE and req > page_w + TAB_PAGE_PAD:
+            out.append((str(widget), req - max(width, page_w + TAB_PAGE_PAD)))
     return out
 
 
