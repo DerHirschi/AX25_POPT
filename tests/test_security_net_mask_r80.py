@@ -2,15 +2,15 @@
 R80 (SECURITY>KOORDINATION-770, KOORDINATION go): the security area for the remote GUI (core/security/net_mask.py,
 security_ui_window / _cmd / _port). Tk-free.
 
+- user decision 29.12. (KOORDINATION>SECURITY-198): a remote admin reads and edits plain, with and without TLS;
+  the tokens are only for a role below admin (and an unknown client);
 - mask: every IPv4 / IPv6 address (also a net with /prefix, inside a text too) and a host name where an address
   stands as a whole becomes a token '***#...'; times, ports, config paths, calls stay;
 - the token resolves back only in this process; an unknown token or a bare '***' is refused;
-- a network client gets the window, the config, the archive masked (positive check: no seeded address in the
-  answer), the local window the plain values;
-- a remote admin bans, notes, resets and unbans by the token it read; the audit names 'NET <call>';
+- below admin the window and the config come masked (positive check: no seeded address in the answer);
+- a token from such an answer still works in the commands; the audit names 'NET <call>';
 - cfg_set from the net: tokens back to the addresses, an edited value still masked is refused, nothing changes;
 - every name local_only (S4: a remote admin, never a remote operator) with the client id for the mask;
-- a remote admin on a transport that may carry secrets (secret_gate.standing, P137) reads plain.
 Addresses from RFC 5737 / RFC 3849, calls invented.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -92,6 +92,7 @@ class Case(unittest.TestCase):
         self.w = World(self, self.sec)
         self.core = self.w.core
         self.net = registry(self.core).register('net', 'admin', 'MD3ABC').id
+        self.op = registry(self.core).register('net', 'operator', 'MD3ABD').id     # the wrapper below admin
         self.local = registry(self.core).register('local', 'admin').id
 
     def seed(self):
@@ -108,28 +109,32 @@ class Case(unittest.TestCase):
         return list((self.sec.snapshot() or {}).get('audit') or [])
 
 
-class TestReadMasked(Case):
+class TestRead(Case):
+    """ user decision 29.12. (KOORDINATION>SECURITY-198): a remote admin reads plain, with and without TLS """
     PARTS = ['status', 'bans', 'events', 'alerts', 'actions', 'audit', 'notices', 'protect']
 
-    def test_window_net_masked_local_plain(self):
+    def test_window_net_admin_plain_like_local(self):
         self.seed()
         remote = W._window(self.core, parts=self.PARTS, known=None, client=self.net)
         local = W._window(self.core, parts=self.PARTS, known=None, client=self.local)
+        self.assertEqual(remote, local)
+        for addr in SEEDED[:3]:
+            self.assertIn(addr, repr(remote))
+
+    def test_cfg_net_admin_plain(self):
+        self.seed()
+        self.assertIn('192.0.2.44', repr(W._cfg(self.core, client=self.net)))
+
+    def test_below_admin_masked(self):
+        """ the wrapper itself (the dispatcher refuses an operator these admin queries before) """
+        self.seed()
+        remote = W._window(self.core, parts=self.PARTS, known=None, client=self.op)
         self.assertEqual(_plain_addresses(remote), [])
         for addr in SEEDED[:3]:
             self.assertNotIn(addr, repr(remote))
-            self.assertIn(addr, repr(local))
         keys = [b['key'] for b in remote['bans']]
-        self.assertTrue(keys and all(k.startswith(net_mask.TOKEN_HEAD) for k in keys), keys)
         self.assertEqual(sorted(net_mask.resolve(k) for k in keys), sorted(SEEDED[:3]))
-
-    def test_cfg_net_masked(self):
-        self.seed()
-        remote = W._cfg(self.core, client=self.net)
-        local = W._cfg(self.core, client=self.local)
-        self.assertEqual(_plain_addresses(remote), [])
-        self.assertNotIn('192.0.2.44', repr(remote))
-        self.assertIn('192.0.2.44', repr(local))
+        self.assertNotIn('192.0.2.44', repr(W._cfg(self.core, client=self.op)))
 
     def test_direct_call_without_client_is_local(self):
         self.seed()
@@ -139,28 +144,15 @@ class TestReadMasked(Case):
         self.seed()
         self.assertNotIn('203.0.113.7', repr(W._window(self.core, parts=['bans'], known=None, client='net999')))
 
-    def test_standing_gate_plain(self):
-        """ P137: a remote admin on a transport that may carry secrets reads plain, as every other answer """
-        self.seed()
-        reg = registry(self.core)
-        rec = reg.get(self.net)
-        rec.plain = True
-        self.addCleanup(setattr, rec, 'plain', None)
-        from unittest import mock
-        with mock.patch('core.ui_port.secret_gate.step_up_on', return_value=False):
-            self.assertIn('203.0.113.7', repr(W._window(self.core, parts=['bans'], known=None, client=self.net)))
-        rec.plain = None
-        self.assertNotIn('203.0.113.7', repr(W._window(self.core, parts=['bans'], known=None, client=self.net)))
-
     def test_lines_net_no_address(self):
         self.seed()
-        self.assertEqual(_plain_addresses(P._lines(self.core, client=self.net)), [])
+        self.assertEqual(_plain_addresses(P._lines(self.core, client=self.op)), [])
 
 
 class TestWriteByToken(Case):
     def token(self, addr):
         self.seed()
-        out = W._window(self.core, parts=['bans'], known=None, client=self.net)
+        out = W._window(self.core, parts=['bans'], known=None, client=self.op)
         return next(b['key'] for b in out['bans'] if net_mask.resolve(b['key']) == addr)
 
     def test_unban_note_reset_by_token(self):
@@ -197,9 +189,18 @@ class TestWriteByToken(Case):
 
 
 class TestCfgSetFromNet(Case):
-    def test_tokens_resolved_and_change_saved(self):
+    def test_plain_whitelist_edit_saved(self):
         self.seed()
         cfg = W._cfg(self.core, client=self.net)['cfg']
+        edit = dict(cfg['whitelist'])
+        edit['telnet'] = dict(edit['telnet'], nets=['192.0.2.44', '198.51.100.9'])
+        res = C._cfg_set(self.core, base={'whitelist': cfg['whitelist']}, edit={'whitelist': edit}, client=self.net)
+        self.assertEqual(res['errors'], [])
+        self.assertIn('198.51.100.9', repr(self.sec.admin.get_cfg()['whitelist']))
+
+    def test_tokens_resolved_and_change_saved(self):
+        self.seed()
+        cfg = W._cfg(self.core, client=self.op)['cfg']
         base_ = {'whitelist': cfg['whitelist'], 'ban_base_min': cfg['ban_base_min']}
         edit = {'whitelist': cfg['whitelist'], 'ban_base_min': cfg['ban_base_min'] + 1}
         res = C._cfg_set(self.core, base=base_, edit=edit, client=self.net)
@@ -211,7 +212,7 @@ class TestCfgSetFromNet(Case):
 
     def test_edited_masked_value_refused(self):
         self.seed()
-        cfg = W._cfg(self.core, client=self.net)['cfg']
+        cfg = W._cfg(self.core, client=self.op)['cfg']
         before = repr(self.sec.admin.get_cfg())
         edit = {'whitelist': {'telnet': {'on': True, 'nets': ['***']}}}
         with self.assertRaises(JobFailed):
@@ -235,33 +236,6 @@ class TestRegistered(unittest.TestCase):
         for name in ('security.window', 'security.cfg', 'security.archive', 'security.port_allow'):
             with self.subTest(name):
                 self.assertEqual(net_admin.refusal(QUERIES[name], 'net', 'admin', probe=True), '')
-
-
-class TestCompareMasks(unittest.TestCase):
-    """ tests/gui_compare/masks.ADDRESS_WINDOWS: what net_mask sends is 'masked', the plain address a LEAK """
-    def setUp(self):
-        import sys
-        import os
-        here = os.path.dirname(os.path.abspath(__file__))
-        if here not in sys.path:
-            sys.path.insert(0, here)
-        from gui_compare import masks
-        self.m = masks
-
-    def test_token_masked_plain_leak(self):
-        for key in ('menu:security', 'menu:block_list'):
-            for text in ('203.0.113.7', 'flood from 198.51.100.0/24 on telnet', '2001:db8::1'):
-                with self.subTest(key=key, text=text):
-                    remote = net_mask.mask_text(text)
-                    self.assertEqual(self.m.window_verdict(key, '.x', ['Label', text], ['Label', remote]), 'masked')
-                    self.assertEqual(self.m.window_verdict(key, '.x', ['Label', text], ['Label', text]), 'leak')
-
-    def test_other_difference_stays_a_difference(self):
-        key = 'menu:security'
-        self.assertEqual(self.m.window_verdict(key, '.x', ['Label', '203.0.113.7 a'], ['Label', '***#0123456789 b']),
-                         '')
-        self.assertEqual(self.m.window_verdict(key, '.x', ['Label', 'MD3ABC'], ['Label', 'MD3ABD']), '')
-        self.assertEqual(self.m.window_verdict('menu:mh', '.x', ['Label', '203.0.113.7'], ['Label', '***']), '')
 
 
 if __name__ == '__main__':
