@@ -56,6 +56,7 @@ def _stat_batch_holding() -> bool:
 FWD_CALL_MAX = 10                          # pms_fwd_q.fwd_bbs_call VARCHAR(10)
 FWD_MOVE_FLAGS = ('F',)                    # bbs_fwd_q_move: waiting in the table
 FWD_MOVE_FLAGS_RESERVED = ('F', '$')       # ... with reserved=True: also loaded into the BBS queue (BBS>DB-18)
+FWD_PATHS_DELETE_BATCH = 500               # P164 S6 / M8: fwdPaths/fwdNodes rows per lock hold
 
 
 
@@ -938,16 +939,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         self._commit_query_bin(query, temp_data)
 
     def bbs_get_msg_fwd_check(self):
-        query = ("SELECT * "
-                 "FROM pms_in_msg "
-                 "WHERE flag='$' ORDER BY MSGID;")
-        # "WHERE flag='$' OR flag='S=';")
-        res = self._commit_query_bin(query, ())
-
-        query = ("UPDATE pms_in_msg SET flag='F' "
-                 "WHERE flag='$';")
-        # "WHERE flag='$' OR flag='S=';")
-        self._commit_query(query)
+        """ The mails waiting for the forward check (flag '$'), marked 'F' as taken. P164 S6 / M6: one transaction,
+            and only the rows read are marked (a mail stored between SELECT and UPDATE stayed unchecked as 'F');
+            no UPDATE and so no empty commit when nothing waits (the check runs every minute). """
+        with self.transaction():
+            res = self._send_query_bin("SELECT * FROM pms_in_msg WHERE flag='$' ORDER BY MSGID;", ())
+            if res:
+                marks, data = self._in_list(row[0] for row in res)
+                self._commit_query_bin(f"UPDATE pms_in_msg SET flag='F' WHERE flag='$' AND MSGID IN {marks};", data)
         return res
 
     # LL #######################
@@ -1735,6 +1734,32 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
              "WHERE UPPER(destBBS)=%s "
              f"ORDER BY lastUpdate DESC;")
         return _fwd_rows_merged(self._send_query_bin(q, (str(destBBS or '').upper(),)))
+
+    def bbs_fwd_paths_delete_older(self, before, should_stop=None, batch=FWD_PATHS_DELETE_BATCH):
+        """ P164 S6 / M8 (CORE>BBS-26): retention of the learned forward ways for the night job. Deletes fwdPaths
+            rows with lastUpdate < before (datetime or 'YYYY-MM-DD HH:MM:SS'; text compare in SQL_TIME_FORMAT) and
+            fwdNodes rows not updated since before, in portions of `batch` rows, one short lock each, should_stop()
+            between them. Returns the rows deleted (both tables), None if the DB is off or before is None. """
+        if before is None or not self.db:
+            return None
+        if isinstance(before, datetime):
+            before = before.strftime(SQL_TIME_FORMAT)
+        before, batch, total = str(before)[:19], max(1, int(batch)), 0
+        for table, key in (('fwdPaths', 'path'), ('fwdNodes', 'node')):
+            while not (should_stop and should_stop()):
+                with self.transaction():
+                    rows = self._send_query_bin(f"SELECT `{key}` FROM `{table}` WHERE `lastUpdate` < %s LIMIT %s;",
+                                                (before, batch))
+                    if rows is None:
+                        return None if not total else total
+                    if rows:
+                        marks, data = self._in_list(row[0] for row in rows)
+                        self._commit_query_bin(f"DELETE FROM `{table}` WHERE `{key}` IN {marks};", data)
+                        total += len(rows)
+                if len(rows or ()) < batch:
+                    break
+                self._pace(should_stop)         # the WAL is copied back before the next portion (R44)
+        return total
 
     def _fwd_paths_insert(self, path: list):
         """ one learned way (KOORDINATION>BBS-202, JAGD_R_ZEILEN_R79).
