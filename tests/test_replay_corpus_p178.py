@@ -57,8 +57,10 @@ class Corpus(unittest.TestCase):
             os.mkdir(os.path.join(self.dir, 'x', 'net2'))
             self.assertEqual(corpus.corpus_dir('net2'), os.path.join(self.dir, 'x', 'net2'))     # the tilde
         os.makedirs(os.path.join(self.dir, 'popt-ci', 'replay', 'net3'))
-        env = {k: v for k, v in os.environ.items() if k != corpus.ENV}
+        env = {k: v for k, v in os.environ.items() if k not in (corpus.ENV, corpus.ENV_CI)}
         with mock.patch.dict(os.environ, dict(env, HOME=self.dir), clear=True):
+            self.assertIsNone(corpus.corpus_dir('net3'))                 # without the flag not looked at
+        with mock.patch.dict(os.environ, dict(env, HOME=self.dir, **{corpus.ENV_CI: '1'}), clear=True):
             self.assertEqual(corpus.corpus_dir('net3'), os.path.join(self.dir, 'popt-ci', 'replay', 'net3'))
         self.assertEqual(corpus.head(self.folder), {'stations': 2})
         self.assertEqual(corpus.head(self.dir), {})

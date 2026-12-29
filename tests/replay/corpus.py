@@ -7,9 +7,13 @@ character classes). One line:
     {"t": seconds from the start, "dir": "in"|"out", "svc": ..., "peer": "peerN",
      "frame": {"ax25": {src, dst, digi, cr, type, nr, ns, pf, pid, netrom: {...}, info: {len, lines, cls}}, "crc": 1}}
 
-    corpus_dir(name)                    the folder of a corpus or None (the tests skip then):
-                                        $POPT_FUNK_REPLAY_DIR/<name>, else tests/replay/_korpus/<name> (only in a
-                                        test copy, never in the repo)
+    corpus_dir(name)                    the folder of a corpus or None (the tests skip then), first found of
+                                        (KOORDINATION>CORE-218):
+                                        - $POPT_FUNK_REPLAY_CI=1: ~/popt-ci/replay/<name> (ws/ws2; pi_suite passes
+                                          no '/' or '~' in POPT_FUNK_* values, so the flag names the place)
+                                        - $POPT_FUNK_REPLAY_DIR/<name> (a local run only, for the same reason)
+                                        - the coordination's folder integration/testdaten/replay/<name> (local)
+                                        - tests/replay/_korpus/<name> (only in a test copy, never in the repo)
     iter_lines(path, svc=None, limit=None, since=0.0, until=None)
                                         the lines as dicts, in file order (t rises); a broken line is skipped and
                                         counted in the generator's .bad (see Lines)
@@ -23,12 +27,22 @@ import json
 import os
 
 ENV = 'POPT_FUNK_REPLAY_DIR'        # suite.sh passes only POPT_FUNK_* to the test computers
+ENV_CI = 'POPT_FUNK_REPLAY_CI'
+CI = '~/popt-ci/replay'
+COORD = '/home/masto/PoPT-DEV/DEV-Koordination/integration/testdaten/replay'
 LOCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_korpus')
-CI = '~/popt-ci/replay'     # ws/ws2: suite.sh passes no '/' or '~' in POPT_FUNK_* values, so this is the default
+
+
+def _bases():
+    if os.environ.get(ENV_CI) == '1':
+        yield os.path.expanduser(CI)
+    yield os.path.expanduser(os.environ.get(ENV, ''))
+    yield COORD
+    yield LOCAL
 
 
 def corpus_dir(name: str):
-    for base in (os.path.expanduser(os.environ.get(ENV, '')), LOCAL, os.path.expanduser(CI)):
+    for base in _bases():
         if base:
             path = os.path.join(base, name)
             if os.path.isdir(path):
