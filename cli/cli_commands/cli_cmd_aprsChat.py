@@ -46,6 +46,16 @@ class CliCmdAprsChat(CliModulBase):
         # B2 (audit N8/14, decided: full call with SSID): the call ACHAT sends from - replies come to it
         return self._to_call_str.strip().upper()
 
+    def _own_read_calls(self) -> tuple:
+        """ B2 addition (KOORDINATION>APRS-87): the calls whose messages this connection sees - its full call and
+        the base call without SSID; another SSID of the same base stays unseen. //ACLEAR clears only the full call
+        (_own_aprs_call), so messages to the base call only for a login without SSID. () for an unproven guest. """
+        call = self._own_aprs_call()
+        if call == self.NO_APRS_CALL:
+            return ()
+        base = call.split('-')[0]
+        return (call,) if base == call else (call, base)
+
     # ===========================================
     @property
     def own_state_id(self):
@@ -103,7 +113,7 @@ class CliCmdAprsChat(CliModulBase):
             return "\r" + self._getTabStr_CLI('aprs_chat_no_service') + "\r\r"
 
         sms: APRSsms = aprs_ais.aprs_sms
-        my_call = self._own_aprs_call()
+        mine = self._own_read_calls()
 
         all_msgs = sms.aprs_msg_pool.get('message', [])[-50:]
 
@@ -117,7 +127,7 @@ class CliCmdAprsChat(CliModulBase):
                 break
             fr = msg.get('from', '???')
             to = msg.get('addresse', '???')
-            if my_call != fr and my_call != to and to not in APRS_CQ_ADDRESSES:
+            if fr not in mine and to not in mine and to not in APRS_CQ_ADDRESSES:
                 continue
 
             ts = msg.get('rx_time', '')
@@ -128,7 +138,7 @@ class CliCmdAprsChat(CliModulBase):
 
             text = msg.get('message_text', '').strip()
 
-            marker = '>' if to == my_call else ' '
+            marker = '>' if to in mine else ' '
             out += f"{ts_str:5} {fr:9}{marker}{to:9} {text}\n"
             shown += 1
 
@@ -163,8 +173,9 @@ class CliCmdAprsChat(CliModulBase):
         call = self._own_aprs_call()
         if call == self.NO_APRS_CALL:
             return ''
-
-        msgs = sms.get_pn_msg_for_call(call)
+        mine = self._own_read_calls()
+        # full call and base call, in the order they came (B2 addition)
+        msgs = [m for m in list(sms.aprs_msg_pool.get('message', [])) if m.get('addresse', '') in mine]
 
         if not msgs:
             return "\r" + self._getTabStr_CLI('aprs_recent_no_unread').format(call) + "\r\r"
@@ -181,7 +192,7 @@ class CliCmdAprsChat(CliModulBase):
             sender = msg.get('from', '???')
             text = msg.get('message_text', '').strip()
 
-            if msg.get('addresse') == call:
+            if msg.get('addresse') in mine:
                 out += f"{ts_str} {sender:9}> {text}\n"
             else:
                 out += f"{ts_str} {sender:9}  {text}\n"
@@ -296,14 +307,14 @@ class CliCmdAprsChat(CliModulBase):
         if self._cliMain.state_index != self._own_state_id:
             return
 
-        my_call = self._own_aprs_call()
+        mine = self._own_read_calls()
         target = msg.get('addresse', '').upper()
         path = msg.get('path', [])
         sender = msg.get('from', '')
         port_id = msg.get('port_id', '')
 
         if not (
-            target == my_call or
+            target in mine or
             (self._aprs_chat_target in APRS_CQ_ADDRESSES and target in APRS_CQ_ADDRESSES) or
             target == self._aprs_chat_target
         ):
@@ -317,7 +328,7 @@ class CliCmdAprsChat(CliModulBase):
 
         text = msg.get('message_text', '').strip()
 
-        if target == my_call or (msg.get('tx_time') and sender == my_call):
+        if target in mine or (msg.get('tx_time') and sender in mine):
             output = (f"{ts_str} [{target}] Port {port_id} - via: {' '.join(path)}:\n"
                       f"[{sender}]>: {text}\n")
         else:
