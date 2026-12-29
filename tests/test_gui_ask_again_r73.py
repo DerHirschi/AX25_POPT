@@ -79,7 +79,11 @@ INVENTORY = {
     'gui/plots/statistic/facade_hub.py': (TICK, 'the statistics hub asks per round'),
     'gui/prp/admin/client_proxy.py': (TICK, 'prp.admin_result polled, prp.cache misses only'),
     'gui/prp/guiPRP_control.py': (TICK, 'the channel rows asked on each refresh'),
+    'gui/prp/admin/station_proxy.py': (TICK, 'prp.mon_text (PRIO 167): one at a time, a failed or timed-out one '
+                                             'ends the ticket, the next tasker round asks again from the same seq'),
     'gui/routing/linkprobe_win.py': (AGAIN, 'linkprobe.* lists and ports (PRIO 112), every READ_EVERY_MS too'),
+    'gui/routing/tab_network.py': (TICK, 'userdb.locations (PRIO 167): refused / failed / timed out - unknown '
+                                         'until POSITION_TTL, then asked again with the next draw'),
     'gui/routing/routing_window.py': (OWN, 'routing.health: HEALTH_RETRY_S, test_gui_routing_health_retry_r73; '
                                             'ask_async for tab_links: linkprobe.requests every COUNT_EVERY_S (PRIO 112)'),
     'gui/schema/detail_win.py': (TICK, 'asked every tasker interval'),
