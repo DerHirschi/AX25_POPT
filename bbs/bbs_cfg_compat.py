@@ -24,10 +24,15 @@ NEW_KEYS = {
     'reach_window':    dict(scope='partner', old=None, factory=None, values='window', stage='P158', write_new=False),
     # PRIO 154 T3 (bbs_forward.md 3.8.1, N-154-5): one automatic reroute after a refusal - new on, kept off
     'fwd_auto_reroute': dict(scope='box', old=False, factory=True, values=(False, True), stage='T3'),
+    # PRIO 153 T4 (bbs_netx.md 3.11.2/3.11.3): WP server new on, kept off; asking automatically off for every partner
+    'wp_server':       dict(scope='box', old=False, factory=True, values=(False, True), stage='T4'),
+    'wp_ask_auto':     dict(scope='partner', old=False, factory=False, values=(False, True), stage='T4'),
+    'wp_ask_gap_h':    dict(scope='partner', old=6, factory=6, values='hours', stage='T4'),
     # PRIO 163 (KOORDINATION>BBS-212 F4): a new installation gets the factory themes, a kept box none (its button)
     'bl_themes':       dict(scope='box', old=None, factory='themes', values='themes', stage='P163'),
 }
 WINDOW = 'window'
+HOURS = 'hours'             # values: an int 1..168 (not a bool), else the old value
 THEMES = 'themes'           # values: bbs_themes.norm; factory: bbs_themes.factory()
 
 
@@ -42,6 +47,9 @@ def new_key(cfg, key: str, old=None):
         from bbs import bbs_themes
         themes, err = bbs_themes.norm(value)
         return fallback if err else themes
+    if spec['values'] == HOURS:
+        ok = isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 168
+        return value if ok else fallback
     if spec['values'] == WINDOW:
         if not isinstance(value, dict):
             return fallback
