@@ -175,6 +175,26 @@ class TestTab(GuiCase):
         self.assertFalse(tab.has_changes())
         tab.destroy_win()
 
+    def test_field_help_behind_info_icons(self):
+        """ GUI-2-145 (full fit): every field's help is an ⓘ tooltip, none is a line of the tab (it was the tallest
+            page: 22..60 px over the room with the error lines) """
+        from gui.gui_classes.guiCL_info import INFO
+        tab = self.page()
+        nb = next(w for w in tab.winfo_children() if w.winfo_class() == 'TNotebook')
+        page = tab.nametowidget(nb.tabs()[-1])
+        icons, lines = [], []
+
+        def walk(w):
+            if w.winfo_class() == 'TLabel':
+                (icons if w.cget('text') == INFO else lines).append(getattr(w, 'info_text', w.cget('text')))
+            for c in w.winfo_children():
+                walk(c)
+        walk(page)
+        tips = [tab._get(m.tip_key(k)) for k, _t in m.FIELDS]
+        self.assertEqual(icons, tips)
+        self.assertFalse(set(tips) & set(lines))
+        tab.destroy_win()
+
     def test_save_and_errors(self):
         tab = self.page()
         tab._sd_vars['mode'].set(tab._get('sd_mode_off'))

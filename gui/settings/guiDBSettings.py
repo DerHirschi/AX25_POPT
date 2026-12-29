@@ -143,19 +143,15 @@ class DBSettings(SettingsTab):
                 var.set(next((t for t, v in self._sd_choice.items() if v == self._sd_form[key]), self._sd_form[key]))
                 ttk.Combobox(cell, textvariable=var, values=list(self._sd_choice), state='readonly',
                              width=16).pack(side='left')
-                # the mode's long help (price of a power cut) behind its ⓘ: as a line the tab was 54 px too high
-                info_icon(cell, self._get(sdm.tip_key(key))).pack(side='left', padx=(6, 0))
-                self._sd_vars[key] = var
-                row += 1
-                continue
             else:
                 low, high = sdm.limits(key)
                 ttk.Spinbox(cell, textvariable=var, from_=low, to=high, width=7).pack(side='left')
                 ttk.Label(cell, text=f"{sdm.UNITS[key]} ({low}–{high})").pack(side='left', padx=(4, 0))
-            ttk.Label(page, text=self._get(sdm.tip_key(key)), wraplength=TIP_WRAP,
-                      justify='left').grid(row=row + 1, column=1, columnspan=2, sticky='w', padx=(6, 0))
+            # every field's help behind its ⓘ: as lines the tab was the tallest of the page - 22..60 px over the
+            # room with the error lines shown (full fit 11 languages x 6 themes, +10 %, GUI-2-145)
+            info_icon(cell, self._get(sdm.tip_key(key))).pack(side='left', padx=(6, 0))
             self._sd_vars[key] = var
-            row += 2
+            row += 1
         hint = ttk.Label(page, text=self._get('sd_hint_restart'), wraplength=WRAP, justify='left')
         hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(4, 0))
         page.bind('<Configure>', lambda e, h=hint: h.configure(wraplength=max(WRAP, e.width - 30)), add='+')
