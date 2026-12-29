@@ -10,7 +10,8 @@ can choose, awdark/awlight too).
   'package require' as gui/guiMain/guiMain.py does; nothing of awthemes is read or kept in the repository.
 * each_theme(cls): class decorator - every measuring test method (its name has 'fit') runs once per theme (subTest theme=...), the theme set
   before the method builds its windows; cls.THEME_PART (fit_parts.part) takes a slice of the themes, for parts of
-  a long module. The theme of the interpreter is set back afterwards.
+  a long module; POPT_FUNK_FIT_PART='i.n' (fit_parts.env_part) a slice for a slow test host. The theme of the
+  interpreter is set back afterwards.
 """
 import functools
 import os
@@ -84,16 +85,19 @@ def each_theme(cls):
             if style is None:
                 return _method(self)
             themes = ready(style)
+            import fit_parts
             if getattr(self, 'THEME_PART', None):
-                from fit_parts import part
-                themes = part(themes, self.THEME_PART)
+                themes = fit_parts.part(themes, self.THEME_PART)
+            themes = fit_parts.env_slice(themes, 'themes')     # POPT_FUNK_FIT_PART: a slow host runs a slice
             theme0 = style.theme_use()
+            fit_parts._THEMES_SPLIT.append(name)
             try:
                 for theme in themes:
                     with self.subTest(theme=theme):
                         style.theme_use(theme)
                         _method(self)
             finally:
+                fit_parts._THEMES_SPLIT.pop()
                 style.theme_use(theme0)
         run._each_theme = True
         setattr(cls, name, run)

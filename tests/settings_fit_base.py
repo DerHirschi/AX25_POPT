@@ -22,9 +22,11 @@ from tests.display_ok import display_ok
 
 
 def all_langs() -> tuple:
-    """ every GUI language index (cfg.constant.LANG_IND: DE, EN, NL, FR, ...) """
+    """ every GUI language index (cfg.constant.LANG_IND: DE, EN, NL, FR, ...); with POPT_FUNK_FIT_PART='i.n' every
+    n-th of them (fit_parts.env_slice - not inside fit_themes.each_theme, which slices the themes then) """
     from cfg.constant import LANG_IND
-    return tuple(sorted(set(LANG_IND.values())))
+    from fit_parts import env_slice
+    return tuple(env_slice(sorted(set(LANG_IND.values())), 'langs'))
 
 
 NAV_FRAME = 32      # px around the navigation column of the settings window: gap 8, window paddings 2 x 10, borders

@@ -14,7 +14,8 @@ class TestFTPacsatRowFits(PageFitTest):
         return FTSettings
 
     def test_eleven_languages(self):
-        self.assertEqual(len(all_langs()), 11)
+        from fit_parts import env_slice
+        self.assertEqual(len(all_langs()), len(env_slice(range(11), 'langs')))     # 11, or a POPT_FUNK_FIT_PART part
         self.assertFits(self._page(), langs=all_langs())
 
     def test_eleven_languages_wider_fonts(self):
