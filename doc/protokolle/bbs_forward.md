@@ -618,6 +618,57 @@ Tests (DEV-Testwache, from this text): R -> one new row over the next candidate;
 candidate -> undeliverable; bulletin/NTS/H/E/-/= never; refusing partner and R: path partners never candidates;
 restart keeps the mark; one transaction (DB error: neither); audit/log/PN texts; throttle of the PN; switch off.
 
+#### 3.8.2 "No route" answers of foreign boxes: pattern 1 (PRIO 154 T6, R80, sketch 3.4, SPEC FIRST)
+
+Status: spec for the Security reading and the tests; no code yet. Texts of foreign boxes are forgeable: they count
+only as described here, trigger at most the one reroute of 3.8.1 and never change a config.
+
+**Pattern 1 (OpenBCM, one case in the live data of a real box, anonymised):** a PN that a foreign box makes when it
+has no way for a PN of ours.
+
+- Subject: `UNKNOWN:` directly followed by the subject of our PN (no blank in between; the subject compare ignores
+  case and blanks at both ends, and our subject may be cut to the length the foreign box allows: a prefix of at
+  least 20 characters of ours is enough, or all of ours if shorter).
+- In the head block the line `X-Info: This message was generated automatically`.
+- The text is empty or only blank lines.
+- Both marks (subject **and** X-Info line) are needed; one alone is no pattern.
+
+**Where it counts:** only a mail received in the forward session of a **configured** partner (as 3.8.1), a PN, to
+a local user of this box. A mail made here, a passive mail, a bulletin or a mail to a foreign box never counts.
+
+**Matching it to our PN:**
+
+- The reporting box: the call of its `From:` line; its H address from the `From:` line, else from the lowest R: line.
+- Candidates: PNs **sent** from this box in the last 30 days (`pms_out_msg`, flag `S+`, a queue row with `S+`) whose
+  sender is the recipient of the report (our user) and whose subject matches as above.
+- Of those only PNs whose target box is the reporting box, or whose way (the R: line we wrote and the partner it
+  went to) can lie behind it: the target box's H address ends with the region of the reporting box (its H address
+  without its call), or the reporting box is in the path table on the way to the target box.
+- Exactly **one** candidate: a match. None or more than one: only a hint (list, below), never a reroute.
+
+**On a match:** the reroute of 3.8.1 for that BID, reason `bcm_unknown`, with these differences:
+
+- the "refusing partner" left out of the lookup is the partner we sent the PN to (its queue row `S+`), and the
+  reporting box is left out too if it is a partner;
+- a BID that had its reroute already (3.8.1 or this) gets none: one per mail in all;
+- the report mail itself is kept in the user's mailbox as any PN (the user is told); the sysop PN of 3.8.1 says
+  "reported as unknown by <box>".
+
+**Hint list (all other possible answers, no automatic step):** a received PN to the sysop or to the sender of one of
+our PNs of the last 30 days whose subject holds that PN's subject or BID, and that is not pattern 1. One row in the
+list `bbs_noroute_hints` (BID of the hint, BID it may answer, reporting box, time, pattern '' or a later pattern name).
+At most 500 rows, the oldest go first; rows older than 30 days go. Read by the message center (DEV-GUI): "possible
+answer to <subject> from <box>". New patterns only with a proven case, each in the pattern file with box software,
+marks and source.
+
+**Never counts:** the sysop notes of PoPT itself (`*** NO ROUTE ***` and the others); a pattern found in a bulletin;
+a report about a mail that was not a PN.
+
+Tests (DEV-Testwache): pattern 1 with both marks -> one reroute; only subject or only X-Info -> nothing; text not
+empty -> nothing; cut subject (20 characters) still matches; two candidates -> hint only; reporting box neither
+target nor before it -> hint only; not from a configured partner / passive / bulletin -> nothing; a BID that was
+rerouted already -> no second; the hint list limits; own sysop notes never.
+
 ### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
 
 `bbs/bbs_attach.py`, message center facade `BbsCenterWrite.send_7plus`. No protocol change: every part is an
