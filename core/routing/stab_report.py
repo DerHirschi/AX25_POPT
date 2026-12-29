@@ -29,25 +29,28 @@ def _call_key(call) -> str:
 
 
 def neighbours(snapshot) -> list:
-    """ [(call, suspect, counts, demoted)] of the snapshot, ports summed per call, most suspect first """
+    """ [(call, suspect, counts, state)] of the snapshot, ports summed per call, most suspect first; state:
+    'quarantine' (B15), 'demoted' or '' """
     per = {}
     for key, row in ((snapshot or {}).get('nbr') or {}).items():
         call = _call_key(str(key).rpartition('|')[0] or key)
         if not call:
             continue
-        acc = per.setdefault(call, {'counts': dict.fromkeys(COUNT_KEYS, 0), 'demoted': False})
+        acc = per.setdefault(call, {'counts': dict.fromkeys(COUNT_KEYS, 0), 'demoted': False, 'quar': False})
         for name in COUNT_KEYS:
             try:
                 acc['counts'][name] += int((row or {}).get(name, 0) or 0)
             except (TypeError, ValueError):
                 pass            # a broken count is left out, the others stay
         acc['demoted'] = acc['demoted'] or bool((row or {}).get('demoted'))
+        acc['quar'] = acc['quar'] or bool((row or {}).get('quarantined'))
     out = []
     for call, acc in per.items():
         suspect = sum(acc['counts'][k] for k in SUSPECT_KEYS)
-        if suspect or acc['demoted'] or any(acc['counts'].values()):
-            out.append((call, suspect, acc['counts'], acc['demoted']))
-    out.sort(key=lambda r: (-r[1], -int(r[3]), r[0]))
+        state = 'quarantine' if acc['quar'] else 'demoted' if acc['demoted'] else ''
+        if suspect or state or any(acc['counts'].values()):
+            out.append((call, suspect, acc['counts'], state))
+    out.sort(key=lambda r: (-r[1], -int(bool(r[3])), r[0]))
     return out
 
 
@@ -74,9 +77,9 @@ def _dest_lines(flaps, alias_of, top) -> list:
 
 
 def _nbr_lines(rows, top) -> list:
-    lines = ['Neighbour  Susp  State    Counts']
-    for call, suspect, counts, demoted in rows[:top]:
-        lines.append(f'{call:<10} {suspect:>4}  {"demoted" if demoted else "-":<7}  {_rules(counts)}'[:79])
+    lines = ['Neighbour  Susp  State       Counts']
+    for call, suspect, counts, state in rows[:top]:
+        lines.append(f'{call:<10} {suspect:>4}  {state or "-":<10}  {_rules(counts)}'[:79])
     if len(lines) == 1:
         lines.append('No suspect neighbours this hour.')
     return lines
@@ -112,8 +115,9 @@ def _one(call, flaps, rows, alias_of) -> list:
         if _call_key(node) == call or _call_key(node).split('-')[0] == base:
             out.append(f'Destination {_name(_call_key(node), alias_of)}: {int(count)} flaps in {HOURS} h, '
                        f'via {_call_key(via) or "-"}')
-    for nbr, suspect, counts, demoted in rows:
+    for nbr, suspect, counts, state in rows:
         if nbr == call or nbr.split('-')[0] == base:
-            out.append(f'Neighbour {nbr}: suspect {suspect}, {"demoted" if demoted else "not demoted"}')
+            text = 'in quarantine' if state == 'quarantine' else state or 'not demoted'
+            out.append(f'Neighbour {nbr}: suspect {suspect}, {text}')
             out.append(f'  {_rules(counts)}'[:79])
     return out or [f'{call}: no flaps in {HOURS} h and no counts this hour.']

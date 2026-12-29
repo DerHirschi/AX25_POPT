@@ -44,6 +44,7 @@ _TYPES = {
     'reach.auto_mode': ('choice', dict(choices=(('observe', ('beobachten', 'observe')), ('soft', ('weich', 'soft')),
                                                 ('strict', ('streng', 'strict'))))),
     'reach.exempt': ('list', dict(item_type='call')),
+    'stability.quarantine_calls': ('list', dict(item_type='call')),                         # audit B15
 }
 # keys of param_doc that are no single value (tables, per port, pairs): DEV-Config's table type
 NOT_IN_SCHEMA = ('check.blocked', 'route_quality')

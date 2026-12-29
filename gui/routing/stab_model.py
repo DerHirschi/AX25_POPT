@@ -103,7 +103,7 @@ def can_edit(client) -> bool:
 # demoted neighbour's ways count less worse, 1 is off (7.1); release_quiet lower - released sooner (7.2);
 # new_dest_max / jump_factor / demote_hits higher - more new destinations, bigger jumps, more suspects before a demotion
 LOWER_WEAKER = ('min_hop_tt', 'hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor', 'release_quiet')
-HIGHER_WEAKER = ('new_dest_max', 'jump_factor', 'demote_hits')
+HIGHER_WEAKER = ('new_dest_max', 'jump_factor', 'demote_hits', 'quarantine_hits')     # quarantine_hits: B15
 
 
 def weaker(old, new) -> list:
@@ -115,6 +115,11 @@ def weaker(old, new) -> list:
         out.append('mode')
     if set(b['trusted']) - set(a['trusted']):
         out.append('trusted')
+    # audit B15 (7.5): the quarantine switched off, a call taken out of it by hand
+    if a['quarantine'] and not b['quarantine']:
+        out.append('quarantine')
+    if set(a['quarantine_calls']) - set(b['quarantine_calls']):
+        out.append('quarantine_calls')
     for key in VALUES:
         if (key in LOWER_WEAKER and b[key] < a[key]) or (key in HIGHER_WEAKER and b[key] > a[key]):
             out.append(key)

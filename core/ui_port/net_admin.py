@@ -1013,7 +1013,7 @@ ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the ot
 # quiet before a demotion ends - fewer release sooner), min_hop_tt (a way faster than hops x min_hop_tt is suspect -
 # smaller suspects less). A key of STABILITY_LIMITS without a direction here counts as wider on any change
 PROTECT_UP = {'params': ('l3_max_lt', 'max_nodes', 'l3_max_time'),
-              'stability': ('new_dest_max', 'jump_factor', 'demote_hits'),
+              'stability': ('new_dest_max', 'jump_factor', 'demote_hits', 'quarantine_hits'),
               'axip_share': ('anomalies',)}             # higher: weaker
 PROTECT_DOWN = {'params': ('min_quality',), 'check': ('max_block', 'backoff_max', 'probation_factor'),
                 'stability': ('hyst_pct', 'hyst_min', 'echo_hold_s', 'report_min_s', 'demote_factor',
@@ -1161,8 +1161,14 @@ def _stability_wider(a, b) -> list:
     rank = STABILITY_MODE_RANK
     if rank.get(b.get('mode'), -1) < rank.get(a.get('mode'), -1):
         out.append('stability.mode')
+    # audit B15 quarantine: switched off, or a call taken out of the quarantine by hand, reports more again
+    if a.get('quarantine') is True and b.get('quarantine') is not True:
+        out.append('stability.quarantine')
+    if _added(b.get('quarantine_calls'), a.get('quarantine_calls')):
+        out.append('stability.quarantine_calls')
     out += _protect('stability', a, b)
-    known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode'}
+    known = set(PROTECT_UP['stability'] + PROTECT_DOWN['stability']) | {'trusted', 'mode', 'quarantine',
+                                                                         'quarantine_calls'}     # audit B15
     return out + _sub_rest('stability', a, b, known)
 
 
@@ -1223,7 +1229,8 @@ def routing_widened(old, new) -> list:
       axip_share          an allowed address added, any switch changed, anomalies up, window down
       stability           a trusted call added, the mode lower, new_dest_max / jump_factor / demote_hits up,
                           hyst_pct / hyst_min / echo_hold_s / report_min_s / demote_factor / release_quiet /
-                          min_hop_tt down (SECURITY>CORE-172)
+                          min_hop_tt down (SECURITY>CORE-172); quarantine off, a quarantine call removed,
+                          quarantine_hits up (audit B15)
       route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
       reach               mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on (P181)
       debug               frames on, anonymize off, a category or frame call added

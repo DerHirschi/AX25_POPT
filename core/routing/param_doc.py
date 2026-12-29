@@ -960,6 +960,31 @@ DOC = {
          'These neighbours are never demoted.'),
         ('Rufzeichen, höchstens 100.',
          'Calls, at most 100.'), gui=_CHECK),
+    'stability.quarantine': Doc(
+        'stability', ('Quarantäne automatisch', 'Quarantine automatically'),
+        ('Ein sehr auffälliger Nachbar kommt in Quarantäne (nur active).',
+         'A very suspect neighbour goes into quarantine (active only).'),
+        ('Seine Wege zählen nur, wenn es keinen anderen Weg gibt, und werden nie weitergemeldet; schon gemeldete '
+         'werden einmal abgemeldet. Der Link und seine Messung bleiben. Ab Werk aus: ein Teilnetz hinter dem '
+         'Nachbarn kann so Wege über uns verlieren.',
+         'Its ways count only without another way and are never reported on; ways already reported are withdrawn '
+         'once. The link and its measurement stay. Off by default: a part of the net behind the neighbour can '
+         'lose its ways over us.'), gui=_CHECK),
+    'stability.quarantine_hits': Doc(
+        'stability', ('Quarantäne ab Treffern', 'Quarantine from hits'),
+        ('So viele Verdachtsmeldungen eines Nachbarn in einer Stunde bringen ihn in Quarantäne.',
+         'This many suspect reports of a neighbour in one hour put it into quarantine.'),
+        ('Nur mit Quarantäne automatisch. Freigabe nach den ruhigen Minuten wie bei der Abwertung. trusted, L, '
+         'L+ und interne Links nie.',
+         'Only with quarantine automatically. Released after the quiet minutes as for the demotion. Never '
+         'trusted, L, L+ or internal links.'), gui=_STAB_VAL),
+    'stability.quarantine_calls': Doc(
+        'stability', ('Quarantäne von Hand', 'Quarantine by hand'),
+        ('Diese Nachbarn sind in Quarantäne, solange die Betriebsart nicht aus ist.',
+         'These neighbours are in quarantine while the mode is not off.'),
+        ('Rufzeichen, höchstens 100. Wirkt auch ohne Quarantäne automatisch; nie auf interne Links.',
+         'Calls, at most 100. Acts also without quarantine automatically; never on internal links.'),
+        gui=_CHECK),
 
     # ---------------------------------------------------------------- reach proof (PRIO 181, ROUTING_GEGENRICHTUNG.md)
     'reach.mode': Doc(

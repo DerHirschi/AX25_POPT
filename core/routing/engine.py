@@ -348,6 +348,7 @@ class RoutingEngine:
                     self.links.disconnect(peer, 'link no longer in the config' if self.enabled else 'routing off')
             self.reach.prime(peers)                 # P181: no checked link counts before its first 10 s round
             self.db.set_peers(peers)
+            self._guarded('stab_mark', self.stability.mark, peers)     # B15: quarantine by hand acts at once
             self._local_calls = frozenset(p.call for p in peers if p.internal)
             self._own_calls = frozenset(c for c in (norm_call(x) for x in (node_call, *self._local_calls)) if c)
             self.refresh_claim_map()
@@ -1139,6 +1140,7 @@ class RoutingEngine:
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
             self._guarded('stability', self.stability.minute)      # PRIO 96 7.2 releases, 6.2 hold ends
+            self._guarded('stab_mark', self.stability.mark, self.db.peers)     # B15: the export filter of quarantine
             self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
             self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()

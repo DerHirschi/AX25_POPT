@@ -7369,6 +7369,134 @@ TR = {
         'Radio, AXIP i TCP jednakowo.', 'Rádio, AXIP e TCP por igual.', 'Radio, AXIP e TCP allo stesso modo.',
         'Радио, AXIP и TCP одинаково.', 'Радіо, AXIP і TCP однаково.', 'Radio, AXIP y TCP por igual.',
     ),
+    # audit B15 quarantine (DEV-PRP; translated by an AI, please report errors)
+    'Quarantine automatically': (
+        'Quarantaine automatisch',
+        'Quarantaine automatique',
+        'Karanténa automaticky',
+        'Kwarantanna automatyczna',
+        'Quarentena automática',
+        'Quarantena automatica',
+        'Карантин автоматически',
+        'Карантин автоматично',
+        'Cuarentena automática',
+    ),
+    'A very suspect neighbour goes into quarantine (active only).': (
+        'Een zeer verdachte buur gaat in quarantaine (alleen active).',
+        'Un voisin très suspect est mis en quarantaine (active seulement).',
+        'Velmi podezřelý soused jde do karantény (jen active).',
+        'Bardzo podejrzany sąsiad trafia do kwarantanny (tylko active).',
+        'Um vizinho muito suspeito entra em quarentena (só active).',
+        'Un vicino molto sospetto va in quarantena (solo active).',
+        'Очень подозрительный сосед попадает в карантин (только active).',
+        'Дуже підозрілий сусід потрапляє в карантин (лише active).',
+        'Un vecino muy sospechoso entra en cuarentena (solo active).',
+    ),
+    'Its ways count only without another way and are never reported on; ways already reported are withdrawn once. The '
+    'link and its measurement stay. Off by default: a part of the net behind the neighbour can lose its '
+    'ways over us.': (
+        'Zijn wegen tellen alleen zonder andere weg en worden nooit doorgemeld; al gemelde worden eenmaal afgemeld. '
+        'De link en zijn meting blijven. Standaard uit: een deel van het net achter de buur kan zijn wegen via ons '
+        'verliezen.',
+        'Ses chemins ne comptent que sans autre chemin et ne sont jamais retransmis ; ceux déjà annoncés sont retirés '
+        'une fois. Le lien et sa mesure restent. Désactivé par défaut : une partie du réseau derrière le voisin peut '
+        'perdre ses chemins via nous.',
+        'Jeho cesty platí jen bez jiné cesty a nikdy se nehlásí dál; už ohlášené se jednou odhlásí. Spoj a jeho '
+        'měření zůstávají. Výchozí vypnuto: část sítě za sousedem může ztratit cesty přes nás.',
+        'Jego drogi liczą się tylko bez innej drogi i nigdy nie są przekazywane dalej; już zgłoszone są raz '
+        'wycofywane. Link i jego pomiar zostają. Domyślnie wyłączone: część sieci za sąsiadem może stracić drogi '
+        'przez nas.',
+        'Os seus caminhos só contam sem outro caminho e nunca são reencaminhados; os já anunciados são retirados uma '
+        'vez. A ligação e a sua medição ficam. Desligado de fábrica: uma parte da rede atrás do vizinho pode perder '
+        'os caminhos através de nós.',
+        "Le sue vie contano solo senza un'altra via e non vengono mai inoltrate; quelle già annunciate vengono "
+        'ritirate una volta. Il collegamento e la sua misura restano. Disattivato di fabbrica: una parte della rete '
+        'dietro il vicino può perdere le vie attraverso di noi.',
+        'Его пути учитываются только без другого пути и никогда не передаются дальше; уже объявленные отзываются один '
+        'раз. Линк и его измерение остаются. По умолчанию выкл.: часть сети за соседом может потерять пути через нас.',
+        'Його шляхи враховуються лише без іншого шляху й ніколи не передаються далі; вже оголошені відкликаються один '
+        'раз. Лінк і його вимірювання залишаються. Типово вимк.: частина мережі за сусідом може втратити шляхи через '
+        'нас.',
+        'Sus caminos solo cuentan sin otro camino y nunca se retransmiten; los ya anunciados se retiran una vez. El '
+        'enlace y su medición se mantienen. Desactivado de fábrica: una parte de la red detrás del vecino puede '
+        'perder sus caminos a través de nosotros.',
+    ),
+    'Quarantine from hits': (
+        'Quarantaine vanaf treffers',
+        'Quarantaine à partir de',
+        'Karanténa od zásahů',
+        'Kwarantanna od trafień',
+        'Quarentena a partir de',
+        'Quarantena da',
+        'Карантин от срабатываний',
+        'Карантин від спрацювань',
+        'Cuarentena desde',
+    ),
+    'This many suspect reports of a neighbour in one hour put it into quarantine.': (
+        'Zoveel verdachte meldingen van een buur in één uur brengen hem in quarantaine.',
+        "Autant de rapports suspects d'un voisin en une heure le mettent en quarantaine.",
+        'Tolik podezřelých hlášení souseda za hodinu ho pošle do karantény.',
+        'Tyle podejrzanych zgłoszeń sąsiada w ciągu godziny wprowadza go do kwarantanny.',
+        'Tantos relatórios suspeitos de um vizinho numa hora põem-no em quarentena.',
+        "Tanti rapporti sospetti di un vicino in un'ora lo mettono in quarantena.",
+        'Столько подозрительных сообщений соседа за час отправляют его в карантин.',
+        'Стільки підозрілих повідомлень сусіда за годину відправляють його в карантин.',
+        'Tantos informes sospechosos de un vecino en una hora lo ponen en cuarentena.',
+    ),
+    'Only with quarantine automatically. Released after the quiet minutes as for the demotion. Never trusted, L, L+ '
+    'or internal links.': (
+        'Alleen met quarantaine automatisch. Vrijgave na de rustige minuten zoals bij de afwaardering. Nooit trusted, '
+        'L, L+ of interne links.',
+        'Seulement avec la quarantaine automatique. Libéré après les minutes calmes comme pour la rétrogradation. '
+        'Jamais trusted, L, L+ ni liens internes.',
+        'Jen s automatickou karanténou. Uvolnění po klidných minutách jako u snížení. Nikdy trusted, L, L+ ani '
+        'interní spoje.',
+        'Tylko z kwarantanną automatyczną. Zwolnienie po spokojnych minutach jak przy obniżeniu. Nigdy trusted, L, L+ '
+        'ani łącza wewnętrzne.',
+        'Só com a quarentena automática. Libertado após os minutos calmos como na despromoção. Nunca trusted, L, L+ '
+        'nem ligações internas.',
+        'Solo con la quarantena automatica. Rilascio dopo i minuti tranquilli come per il declassamento. Mai trusted, '
+        'L, L+ o collegamenti interni.',
+        'Только с автоматическим карантином. Освобождение после спокойных минут, как при понижении. Никогда trusted, '
+        'L, L+ и внутренние линки.',
+        'Лише з автоматичним карантином. Звільнення після спокійних хвилин, як при пониженні. Ніколи trusted, L, L+ '
+        'та внутрішні лінки.',
+        'Solo con la cuarentena automática. Liberado tras los minutos tranquilos como en la degradación. Nunca '
+        'trusted, L, L+ ni enlaces internos.',
+    ),
+    'Quarantine by hand': (
+        'Quarantaine met de hand',
+        'Quarantaine manuelle',
+        'Karanténa ručně',
+        'Kwarantanna ręczna',
+        'Quarentena manual',
+        'Quarantena manuale',
+        'Карантин вручную',
+        'Карантин вручну',
+        'Cuarentena manual',
+    ),
+    'These neighbours are in quarantine while the mode is not off.': (
+        'Deze buren zijn in quarantaine zolang de modus niet uit is.',
+        "Ces voisins sont en quarantaine tant que le mode n'est pas off.",
+        'Tito sousedé jsou v karanténě, dokud režim není vypnutý.',
+        'Ci sąsiedzi są w kwarantannie, dopóki tryb nie jest wyłączony.',
+        'Estes vizinhos estão em quarentena enquanto o modo não for off.',
+        'Questi vicini sono in quarantena finché la modalità non è off.',
+        'Эти соседи в карантине, пока режим не выключен.',
+        'Ці сусіди в карантині, доки режим не вимкнено.',
+        'Estos vecinos están en cuarentena mientras el modo no sea off.',
+    ),
+    'Calls, at most 100. Acts also without quarantine automatically; never on internal links.': (
+        'Roepnamen, hoogstens 100. Werkt ook zonder quarantaine automatisch; nooit op interne links.',
+        'Indicatifs, au plus 100. Agit aussi sans quarantaine automatique ; jamais sur les liens internes.',
+        'Značky, nejvýše 100. Platí i bez automatické karantény; nikdy na interní spoje.',
+        'Znaki, najwyżej 100. Działa też bez kwarantanny automatycznej; nigdy na łącza wewnętrzne.',
+        'Indicativos, no máximo 100. Atua também sem quarentena automática; nunca em ligações internas.',
+        'Nominativi, al massimo 100. Agisce anche senza quarantena automatica; mai sui collegamenti interni.',
+        'Позывные, не более 100. Действует и без автоматического карантина; никогда на внутренних линках.',
+        'Позивні, не більше 100. Діє й без автоматичного карантину; ніколи на внутрішніх лінках.',
+        'Indicativos, como mucho 100. Actúa también sin cuarentena automática; nunca en enlaces internos.',
+    ),
     # PRIO 96 routing stability (R68, DEV-Core; translated by an AI, please report errors)
     'off, observe (default) or active.': (
         'off, observe (standaard) of active.',

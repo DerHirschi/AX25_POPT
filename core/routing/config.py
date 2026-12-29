@@ -105,15 +105,31 @@ STABILITY_LIMITS = dict(new_dest_max=(200, 10, 5000), min_hop_tt=(2, 1, 50), jum
                         # stage C (§6) and D (§7), only with mode 'active'
                         hyst_pct=(20, 0, 100), hyst_min=(10, 0, 1000), echo_hold_s=(60, 0, 300),
                         report_min_s=(60, 0, 3600), demote_factor=(2, 1, 16), demote_hits=(20, 1, 10000),
-                        release_quiet=(60, 1, 1440))
+                        release_quiet=(60, 1, 1440),
+                        quarantine_hits=(40, 1, 10000))     # audit B15 (7.5), only with the switch quarantine
 STABILITY_TRUSTED_MAX = 100
+# audit B15 / sketch M5 stage 3 (user F2: offered, off by default): quarantine. quarantine on: a neighbour whose suspect
+# counts in one clock hour reach quarantine_hits goes into quarantine (mode 'active' only, never trusted / L / L+ /
+# internal); quarantine_calls: by hand (any mode but 'off'). quarantine_hits is in STABILITY_LIMITS.
 
 
 def getNew_stability_cfg() -> dict:
     cfg = {key: value[0] for key, value in STABILITY_LIMITS.items()}
     cfg['mode'] = 'observe'
     cfg['trusted'] = []
+    cfg['quarantine'] = False
+    cfg['quarantine_calls'] = []
     return cfg
+
+
+def _stab_calls(value) -> list:
+    """ calls of a stability list: upper case, each once, at most STABILITY_TRUSTED_MAX; anything else dropped """
+    calls = []
+    if isinstance(value, (list, tuple)):
+        for call in value:
+            if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
+                calls.append(call.strip().upper())
+    return calls[:STABILITY_TRUSTED_MAX]
 
 
 def normalize_stability_cfg(stab) -> dict:
@@ -126,13 +142,9 @@ def normalize_stability_cfg(stab) -> dict:
         value = stab.get(key, default)
         value = value if type(value) is int else default      # no bool, float or text: default
         result[key] = value if low <= value <= high else default
-    trusted = stab.get('trusted', [])
-    if isinstance(trusted, (list, tuple)):
-        calls = []
-        for call in trusted:
-            if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
-                calls.append(call.strip().upper())
-        result['trusted'] = calls[:STABILITY_TRUSTED_MAX]
+    result['trusted'] = _stab_calls(stab.get('trusted', []))
+    result['quarantine'] = stab.get('quarantine') is True             # anything but True: off (default)
+    result['quarantine_calls'] = _stab_calls(stab.get('quarantine_calls', []))
     return result
 
 

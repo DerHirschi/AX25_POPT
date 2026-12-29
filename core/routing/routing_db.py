@@ -174,6 +174,8 @@ class Peer:
         export_self_only (`best`) has only its own node announced on other links."""
         if best is None or best is self:
             return False
+        if getattr(best, 'stab_quarantine', False) and not self.internal:
+            return True     # audit B15 (M5 stage 3): what a neighbour in quarantine reports is never reported on
         if getattr(best, 'export_self_only', False) and node_call != best.call \
                 and not (self.internal or getattr(best, 'internal', False)):
             return True     # PoPT-own stations (internal links) are part of the own node
