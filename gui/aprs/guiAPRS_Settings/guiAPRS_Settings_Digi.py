@@ -59,7 +59,7 @@ class APRSdigiSettings(ttk.Frame):
 
     def _build_gui(self):
         pad_x = 15
-        pad_y = 8       # R80: one row more (hop limit) - 12 cut the buttons at 1200x660
+        pad_y = 5       # R80/R82: rows tight - the buttons were cut at 1200x660 in classic/awthemes (fit A2)
 
         main_f = ttk.LabelFrame(self, text=self._getTabStr('digi_settings'))
         main_f.pack(fill='both', expand=True, padx=10, pady=10)
@@ -72,7 +72,7 @@ class APRSdigiSettings(ttk.Frame):
                         variable=self._digi_active_var).grid(row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=pad_y)
         row += 1
 
-        ttk.Separator(main_f, orient='horizontal').grid(row=row, column=0, columnspan=2, sticky='ew', padx=pad_x, pady=8)
+        ttk.Separator(main_f, orient='horizontal').grid(row=row, column=0, columnspan=2, sticky='ew', padx=pad_x, pady=4)
         row += 1
 
         # --- Fill-In Digi (WIDE1-1 only) ---
@@ -93,7 +93,7 @@ class APRSdigiSettings(ttk.Frame):
                         variable=self._digi_trace_all_var).grid(row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=pad_y)
         row += 1
 
-        ttk.Separator(main_f, orient='horizontal').grid(row=row, column=0, columnspan=2, sticky='ew', padx=pad_x, pady=8)
+        ttk.Separator(main_f, orient='horizontal').grid(row=row, column=0, columnspan=2, sticky='ew', padx=pad_x, pady=4)
         row += 1
 
         # --- Duplikat-Filter Zeit ---
@@ -151,7 +151,7 @@ class APRSdigiSettings(ttk.Frame):
         hint = self._getTabStr('digi_hint')
         # wraps: RU/UK were 10..22 px too wide at 800 px with +10 % fonts (R80 fit test)
         ttk.Label(main_f, text=hint, foreground="gray", justify='left', wraplength=500).grid(
-            row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=(15, 10))
+            row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=(8, 6))
 
 
     # =============================================
