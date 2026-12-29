@@ -222,7 +222,7 @@ class TestWiring(TmpStore):
         import core.netrep.ui_port as up
         for name in ('netrep.list', 'netrep.get'):
             q = QUERIES[name]
-            self.assertEqual((q.role, q.slow, q.local_only), ('admin', True, False), name)
+            self.assertEqual((q.role, q.slow, q.local_only), ('admin', True, True), name)
         self.store.put('MD2BBS', 'status_m', '2026-12', '2027-01-01T03:00Z', {'call': 'MD2ABC'})
         rd = self.reader()
         bbs = type('B', (), {})()

@@ -144,7 +144,7 @@ class TestMainCronBudget(unittest.TestCase):
         names = [name for name, _ in BBS._main_cron_steps(b)]
         self.assertEqual(names, ['prune_dead_fwd', 'web_pn', 'sys_pn', 'l4_hint', 'mail_beacon', 'mail_beacon_rx',
                                  'passive_fwd', 'service_mail', 'wp_out', 'fwd_reach', 'themes', 'net_data',
-                                 'user_msg', 'self_loop', 'partner_events'])
+                                 'status_reader', 'user_msg', 'self_loop', 'partner_events'])
 
 
 class TestSlowStepLogged(unittest.TestCase):

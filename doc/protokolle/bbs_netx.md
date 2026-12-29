@@ -579,7 +579,7 @@ Only calls, numbers and H addresses as in POPT-STATUS (§5 of its spec). Never: 
 
 - All switches off by default: `netx` per partner, `wp_out` per partner, `route_auto` = 0, `udb_publish_axip`, `netx_tell_ip_links`. A config import never switches them on.
 - Facade, all admin (released by SECURITY>PLAN-PROTOKOLL-1):
-  - queries `bbs.fwdneg_status`, `bbs.netx_state`, `netrep.list`, `netrep.get`: also over the remote GUI (not `local_only`), when `A` and every address field fall under `leaks.ADDR_KEY` and the answers are paged below 256 KiB;
+  - queries `bbs.fwdneg_status`, `bbs.netx_state`, `netrep.list`, `netrep.get`: also over the remote GUI (not `local_only`), when `A` and every address field fall under `leaks.ADDR_KEY` and the answers are paged below 256 KiB; each name is registered local only first and opened for the network after the release of the name by DEV-Security (`core/ui_port/REGISTRIEREN.md` 2; `netrep.*` built local only in S2, R79);
   - commands `bbs.netx_set`, `bbs.netx_send_now`, `bbs.route_auto_set`, `bbs.route_auto_undo`: also remotely (N172), each with an audit line; `route_auto_set` to stage 2 like the remote switches with a warning, step-up when switching on.
 - Rest risk: on the forward path anyone can read a NETX mail (no encryption over radio). An unsigned block can be forged; it only ever becomes a "reported" fact and a suggestion.
 - Rest risk of unsigned partners (SECURITY>PLAN-PROTOKOLL-2): a forgery that arrives through a real partner forward can pass the origin check and use up the daily rate of that sender. Accepted, because unsigned data are only "stated" and never feed stage 2. The BBS window recommends setting the UDS1 key for every NETX partner without one (one hint line per partner).
