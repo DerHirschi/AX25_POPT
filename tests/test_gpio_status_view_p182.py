@@ -276,16 +276,19 @@ class TestSideFits(unittest.TestCase):
         from gui.guiMain.gpio_status_view import GpioStatusFrame
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         style = ttk.Style(self.root)
+        from settings_fit_base import all_langs
         themes = fit_themes.ready(style)
+        self.themes = tuple(themes)
         old = style.theme_use()
         over = []
+        self.rest = (10 ** 6, 10 ** 6, '')         # the tightest (dx, dy, where) left
         try:
             for theme in themes:
                 for name, size in sizes.items():
                     tkfont.nametofont(name).configure(size=size)
                 guiCL_fit.scale_fonts(self.root, 1.1)
                 style.theme_use(theme)
-                for lang in range(11):
+                for lang in all_langs():
                     text = lambda k, lang=lang: STR_TABLE_DIREWOLF.get(k, (k,) * 11)[lang]       # noqa: E731
                     for admin in (True, False):
                         holder = tk.Frame(self.root)
@@ -306,6 +309,19 @@ class TestSideFits(unittest.TestCase):
                         w, h = v.winfo_reqwidth(), v.winfo_reqheight()
                         if w > self.MAX_W or h > self.MAX_H:
                             over.append(f'{theme} lang {lang} admin {admin}: {w}x{h}')
+                        where = f'{theme} lang {lang} admin {admin}'
+                        self.rest = (min(self.rest[0], self.MAX_W - w), min(self.rest[1], self.MAX_H - h),
+                                     where if min(self.MAX_W - w, self.MAX_H - h) < min(self.rest[:2])
+                                     else self.rest[2])
+                        if side:
+                            holder.configure(width=self.MAX_W, height=self.MAX_H)
+                            v.pack_forget()
+                            v.place(x=0, y=0, width=self.MAX_W, height=self.MAX_H)
+                            holder.pack()
+                            self.root.update_idletasks()
+                            over += [f'{where}: {r}' for r in guiCL_fit.overflow(holder)]
+                            if v.head.cget('text').endswith('…'):
+                                over.append(f'{where}: state line cut')
                         if side and len(v.tree.get_children()) > int(v.tree.cget('height')):
                             over.append(f'{theme} lang {lang}: rows hidden')
                         holder.destroy()
@@ -316,7 +332,16 @@ class TestSideFits(unittest.TestCase):
         return over
 
     def test_side_fit(self):
-        self.assertEqual(self.measure(side=True)[:10], [])
+        """ KOORDINATION>DIREWOLF-63: 11 languages x 6 themes, +10 %; 1280x720 is the smaller page (178 px high,
+            1536x810: 223), so it decides. No overflow, no cut text; the tightest rest goes to the log """
+        import sys
+        import fit_themes
+        over = self.measure(side=True)
+        self.assertEqual(set(fit_themes.BUILT_IN + fit_themes.AWTHEMES) - set(self.themes), set(),
+                         'all six themes (POPT_FUNK_AWTHEMES_DIR)')
+        print(f'\nGPIO side tab: tightest rest {self.rest[0]} px wide, {self.rest[1]} px high ({self.rest[2]}), '
+              f'{len(self.themes)} themes x 11 languages', file=sys.stderr)
+        self.assertEqual(over[:10], [])
 
     def test_full_view_would_not_fit(self):
         self.assertTrue(self.measure(side=False), 'Gegenprobe: the measure must see the full view too wide')
