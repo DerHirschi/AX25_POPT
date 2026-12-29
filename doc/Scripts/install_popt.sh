@@ -91,7 +91,12 @@ write_file() {  # write_file <path> <mode>  (content from stdin)
     chmod "$mode" "$path"
 }
 valid_instance() {  # valid_instance <name>: a-z 0-9 -, starts with a letter or digit, at most 16 (empty = default)
-    [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,15}$ ]]
+    # tun, xvfb, user, gui: names of the helper units popt-tun/-xvfb/-user.service, popt-gui.conf (SECURITY-31)
+    [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,15}$ ]] || return 1
+    case "$1" in tun|xvfb|user|gui) return 1 ;; esac
+}
+foreign_unit() {    # foreign_unit <unit file> <own path>: 0 if the unit exists and is not this instance's
+    [ -f "$1" ] && ! grep -qF -- "$2" "$1"
 }
 choose() {  # choose <value> <allowed...> -> 0 when value is one of them (positive list, nothing else)
     local v="$1"; shift
@@ -203,8 +208,8 @@ fi
 if [ -n "${POPT_INSTANCE+x}" ]; then
     INSTANCE="$POPT_INSTANCE"
     [ -z "$INSTANCE" ] || valid_instance "$INSTANCE" || {
-        t "❌ POPT_INSTANCE: only a-z, 0-9 and -, at most 16, starting with a letter or digit." \
-          "❌ POPT_INSTANCE: nur a-z, 0-9 und -, höchstens 16, beginnt mit Buchstabe oder Ziffer."; exit 2; }
+        t "❌ POPT_INSTANCE: only a-z, 0-9 and -, at most 16, starting with a letter or digit; not tun, xvfb, user, gui." \
+          "❌ POPT_INSTANCE: nur a-z, 0-9 und -, höchstens 16, beginnt mit Buchstabe oder Ziffer; nicht tun, xvfb, user, gui."; exit 2; }
 elif have_tty; then
     echo ""
     t "Instance name - only for a second PoPT on this computer (e.g. cb); Enter = ${SAVED_INSTANCE:-none, default names}" \
@@ -212,8 +217,8 @@ elif have_tty; then
     ask "   [a-z 0-9 -]: "
     INSTANCE="${REPLY:-$SAVED_INSTANCE}"
     [ -z "$INSTANCE" ] || valid_instance "$INSTANCE" || {
-        t "❌ Only a-z, 0-9 and -, at most 16, starting with a letter or digit." \
-          "❌ Nur a-z, 0-9 und -, höchstens 16, beginnt mit Buchstabe oder Ziffer."; exit 2; }
+        t "❌ Only a-z, 0-9 and -, at most 16, starting with a letter or digit; not tun, xvfb, user, gui." \
+          "❌ Nur a-z, 0-9 und -, höchstens 16, beginnt mit Buchstabe oder Ziffer; nicht tun, xvfb, user, gui."; exit 2; }
 else
     INSTANCE="$SAVED_INSTANCE"
 fi
@@ -467,6 +472,16 @@ ask_ax25() {
     return 0
 }
 
+if [ "$SERVICE" = A ] && foreign_unit "/etc/systemd/system/$SVC.service" "$SYS_DIR/"; then
+    t "❌ /etc/systemd/system/$SVC.service exists and is not this instance's ($SYS_DIR) - nothing was changed. Choose another instance name." \
+      "❌ /etc/systemd/system/$SVC.service gibt es schon, und sie gehört nicht zu dieser Instanz ($SYS_DIR) - nichts geändert. Bitte anderen Instanznamen wählen."
+    exit 1
+fi
+if [ "$SERVICE" = B ] && foreign_unit "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$SVC.service" "$PROJECT_DIR"; then
+    t "❌ The user unit $SVC.service exists and belongs to another folder - nothing was changed. Choose another instance name." \
+      "❌ Die Benutzer-Unit $SVC.service gibt es schon, und sie gehört zu einem anderen Ordner - nichts geändert. Bitte anderen Instanznamen wählen."
+    exit 1
+fi
 if [ "$SERVICE" = A ]; then
     # MUSS 1-2 (SECURITY>PLAN-HEADLESS-24): code + venv belong to you (group popt, read-only for popt);
     # popt writes only into run/data; popt is a system user without login, password or sudo.
@@ -620,8 +635,8 @@ if [ -n "$INSTANCE" ] && [ "$VARIANT" != gui ]; then
     # PRIO 194: both PoPT have the same ports from the factory; a port in use only stops that one service
     t "⚠️ Instance $INSTANCE: the other PoPT on this computer uses the same ports from the factory." \
       "⚠️ Instanz $INSTANCE: das andere PoPT auf diesem Rechner hat ab Werk dieselben Ports."
-    t "   Set other ports in this PoPT during the first setup, for example (+100):" \
-      "   Bei der ersten Einrichtung in diesem PoPT andere Ports einstellen, zum Beispiel (+100):"
+    t "   Set other ports in this PoPT during the first setup; example values (+100), not fixed:" \
+      "   Bei der ersten Einrichtung in diesem PoPT andere Ports einstellen; Beispielwerte (+100), keine feste Vorgabe:"
     t "     Telnet 4819, Web BBS/System/remote GUI 10181/10182/10183, TNC emulator 10193, AXIP 10193 (UDP)," \
       "     Telnet 4819, Web BBS/System/Fern-GUI 10181/10182/10183, TNC-Emulator 10193, AXIP 10193 (UDP),"
     t "     APRS server 14680, Direwolf KISS/AGW 8101/8100, FTP, Converse TCP and POP3 also on their own ports." \

@@ -92,6 +92,7 @@ main() {
     if [ -f .popt_install ]; then
         inst="$(sed -n 's/^POPT_INSTANCE=\([a-z0-9][a-z0-9-]\{0,15\}\)$/\1/p' .popt_install | tail -n 1)"
     fi
+    case "$inst" in tun|xvfb|user|gui) inst="" ;; esac     # helper unit names, refused by install_popt.sh
     [ -n "$inst" ] && unit="popt-$inst"
 
     # 1. checks ------------------------------------------------------------------------------------

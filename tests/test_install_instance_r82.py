@@ -102,6 +102,33 @@ class TestInstance(unittest.TestCase):
             self.assertNotIn('pip install', out)
         self.assertFalse(os.path.exists(self.marker))
 
+    def test_helper_unit_names_refused(self):
+        # SECURITY>PLAN-HEADLESS-31: popt-tun/-xvfb/-user.service and popt-gui.conf are helper units
+        for bad in ('tun', 'xvfb', 'user', 'gui'):
+            rc, out = self._run(POPT_VARIANT='core', POPT_SERVICE='A', POPT_INSTANCE=bad)
+            self.assertEqual(rc, 2, (bad, out))
+            self.assertNotIn('useradd', out)
+        rc, out = self._run(POPT_VARIANT='core', POPT_INSTANCE='tun2')
+        self.assertEqual(rc, 0, out)
+
+    def test_foreign_user_unit_stops(self):
+        unit_dir = os.path.join(self.tmp, '.config', 'systemd', 'user')
+        os.makedirs(unit_dir)
+        with open(os.path.join(unit_dir, 'popt-cb.service'), 'w') as f:
+            f.write('ExecStart=/elsewhere/PoPT.py\n')
+        rc, out = self._run(POPT_VARIANT='core', POPT_SERVICE='B', POPT_INSTANCE='cb')
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn('--user enable', out)
+        with open(os.path.join(unit_dir, 'popt-cb.service'), 'w') as f:
+            f.write('ExecStart=' + self.proj + '/venv/bin/python ' + self.proj + '/PoPT.py\n')
+        rc, out = self._run(POPT_VARIANT='core', POPT_SERVICE='B', POPT_INSTANCE='cb')
+        self.assertEqual(rc, 0, out)
+
+    def test_foreign_system_unit_check_present(self):
+        text = open(INSTALL, encoding='utf-8').read()
+        self.assertIn('foreign_unit "/etc/systemd/system/$SVC.service" "$SYS_DIR/"', text)
+        self.assertLess(text.index('foreign_unit "/etc/systemd/system/'), text.index('useradd --system'))
+
     def test_empty_env_is_default(self):
         with open(os.path.join(self.proj, '.popt_install'), 'w') as f:
             f.write('POPT_VARIANT=core\nPOPT_INSTANCE=cb\n')
@@ -151,6 +178,7 @@ class TestUpdateInstance(unittest.TestCase):
         self.assertEqual(self._inst('POPT_INSTANCE=$(id)\n'), '')
         self.assertEqual(self._inst('POPT_INSTANCE=CB\n'), '')
         self.assertEqual(self._inst('POPT_VARIANT=core\n'), '')
+        self.assertIn('case "$inst" in tun|xvfb|user|gui) inst="" ;; esac', self.text)
 
     def test_unit_and_menu_entry_follow_instance(self):
         self.assertIn('[ -n "$inst" ] && unit="popt-$inst"', self.text)
