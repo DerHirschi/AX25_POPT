@@ -68,6 +68,7 @@ def getNew_routing_cfg() -> dict:
         axip_share=getNew_axip_share_cfg(),
         flap_damp=getNew_flap_damp_cfg(),
         stability=getNew_stability_cfg(),
+        reach=getNew_reach_cfg(),
     )
 
 
@@ -132,6 +133,62 @@ def normalize_stability_cfg(stab) -> dict:
             if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
                 calls.append(call.strip().upper())
         result['trusted'] = calls[:STABILITY_TRUSTED_MAX]
+    return result
+
+
+# ---- reach proof of N- links and autorouting neighbours (P181 (N21/27, PRP-122/123), ax25/reach_proof.py) ----------
+# A neighbour over N- (THENET) UI broadcasts and an autorouting neighbour count only once they proved that they hear
+# US (their NODES name us, or an L2 frame of theirs answers us). mode: configured N- links, auto_mode: autorouting.
+#   off      as before (heard = counts)
+#   observe  shown and logged, no effect
+#   soft     usable here only when no proven way exists, never reported on to other neighbours
+#   strict   quality 0 (like a disturbed link)
+# lost_min: a proof runs out after that many minutes (a NODES broadcast comes every 30 min).
+# ports: {port_id: False} = no reach check on that port (missing: checked). exempt: calls that never answer.
+# probe: a short L2 probe (SABM, DISC on UA) of an unproven N- link, at most once per lost_min; off by default.
+REACH_MODES = ('off', 'observe', 'soft', 'strict')
+REACH_AUTO_MODES = ('observe', 'soft', 'strict')
+REACH_DEFAULTS = dict(mode='observe', auto_mode='observe', probe=False)   # factory values: by the corpus (PRP-123)
+REACH_LIMITS = dict(lost_min=(90, 5, 1440))
+REACH_EXEMPT_MAX = 100
+
+
+def getNew_reach_cfg() -> dict:
+    cfg = dict(REACH_DEFAULTS)
+    cfg.update({key: value[0] for key, value in REACH_LIMITS.items()})
+    cfg['ports'] = {}
+    cfg['exempt'] = []
+    return cfg
+
+
+def normalize_reach_cfg(reach) -> dict:
+    """ unknown keys dropped, out of range -> default, never an exception """
+    reach = reach if isinstance(reach, dict) else {}
+    result = getNew_reach_cfg()
+    mode = reach.get('mode')
+    result['mode'] = mode if isinstance(mode, str) and mode in REACH_MODES else REACH_DEFAULTS['mode']
+    mode = reach.get('auto_mode')
+    result['auto_mode'] = mode if isinstance(mode, str) and mode in REACH_AUTO_MODES else REACH_DEFAULTS['auto_mode']
+    probe = reach.get('probe', REACH_DEFAULTS['probe'])
+    result['probe'] = probe if isinstance(probe, bool) else REACH_DEFAULTS['probe']
+    for key, (default, low, high) in REACH_LIMITS.items():
+        value = reach.get(key, default)
+        value = value if type(value) is int else default
+        result[key] = value if low <= value <= high else default
+    ports = reach.get('ports', {})
+    for port_id, on in (ports.items() if isinstance(ports, dict) else ()):
+        try:
+            port_id = int(port_id)
+        except (TypeError, ValueError):
+            continue
+        if on is False and 0 <= port_id <= 255:
+            result['ports'][port_id] = False
+    exempt = reach.get('exempt', [])
+    calls = []
+    for call in exempt if isinstance(exempt, (list, tuple)) else ():
+        if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
+            calls.append(call.strip().upper())
+    result['exempt'] = calls[:REACH_EXEMPT_MAX]
     return result
 
 
@@ -526,6 +583,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['axip_share'] = normalize_axip_share_cfg(routing.get('axip_share', {}))
     result['flap_damp'] = normalize_flap_damp_cfg(routing.get('flap_damp', {}))
     result['stability'] = normalize_stability_cfg(routing.get('stability', {}))
+    result['reach'] = normalize_reach_cfg(routing.get('reach', {}))
     return result
 
 

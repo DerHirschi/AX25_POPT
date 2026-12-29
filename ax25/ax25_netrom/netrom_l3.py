@@ -46,6 +46,18 @@ CHANGES = 0
 ALL = 1
 
 
+def _names_us(engine, best_call: str) -> bool:
+    best_call = str(best_call or '').upper()
+    return best_call == str(getattr(engine, 'node_call', '') or '').upper() or engine.is_own_call(best_call)
+
+
+def _reach_named(engine, peer):
+    """ P181: the neighbour's NODES name us with us as best neighbour (engines of tests may have no reach) """
+    reach = getattr(engine, 'reach', None)
+    if reach is not None:
+        reach.nodes_named_us(peer.call, peer.port_id)
+
+
 def _count_echo(engine, peer, dest: str):
     """Neighbour audit (B14): a target the neighbour reports back to us (engines of tests may have no history)."""
     history = getattr(engine, 'history', None)
@@ -464,6 +476,9 @@ class NetRomL3:
             return
         alias = codec.decode_alias(payload[1:7])
         peer.stats['rx_nodes'] += 1
+        reach = getattr(self.e, 'reach', None)
+        if reach is not None:
+            reach.proofs.seen(peer.call, peer.port_id)     # P181: heard (no proof of the other direction yet)
         if alias.startswith('#'):
             return
         if self.db.add_route(peer, peer.call, 1) is not None:
@@ -499,6 +514,8 @@ class NetRomL3:
             if entry['best_neighbor_call'] == self.myid or quality == LEARNQUAL or alias.startswith('#'):
                 quality = 0
             if dest == self.myid or self.e.is_own_call(dest):
+                if _names_us(self.e, entry['best_neighbor_call']):
+                    _reach_named(self.e, peer)       # P181: it heard us (any quality: split horizon may say 0)
                 continue
             if peer.typ in (NETROM, THENET):
                 if quality < worqua:

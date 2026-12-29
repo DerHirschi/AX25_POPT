@@ -2943,11 +2943,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _rx_gate_heard(self, ax25frame_conf, primary_port_id):
         """ PRIO 112 3.5: a heard frame may open the next measurement of an L+ / L- link (only a time stamp in the
-            routing engine); never slows or breaks the receive path """
+            routing engine); P181: an answer of an N- or autorouting link to us is its reach proof. Never slows or
+            breaks the receive path: nothing to do without such links """
         try:
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
-            if engine is None or not engine.rx_gate_index:
+            if engine is None or not (engine.rx_gate_index or getattr(getattr(engine, 'reach', None), 'index', None)):
                 return
             port_ids = (int(self.port_id),) if primary_port_id in (-1, None, self.port_id) \
                 else (int(self.port_id), int(primary_port_id))

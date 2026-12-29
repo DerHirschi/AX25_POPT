@@ -56,6 +56,7 @@ from core.routing.link_fault import LinkFault
 from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
 from core.routing.flap_damp import FlapDamp
 from core.routing.stability import Stability
+from core.routing.reach import RoutingReach
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -197,6 +198,7 @@ class RoutingEngine:
         self.best.on_change = self.stability.best_changed
         self.db.stability = self.stability  # stage C/D in the choice (find_best) and the route table
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
+        self.reach = RoutingReach()       # P181: N- and autorouting links count once they hear us (routing.reach)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
@@ -335,6 +337,7 @@ class RoutingEngine:
             self.axip_share.configure(routing.get('axip_share', {}))
             self.flap_damp.configure(routing.get('flap_damp', {}))
             self.stability.configure(routing.get('stability', {}))
+            self.reach.configure(routing.get('reach', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -900,6 +903,8 @@ class RoutingEngine:
     def heard_peer(self, port_ids, frame_conf: dict):
         """ port thread, every received frame (PRIO 112, linkprobe_lmin.md 3.5): notes the time for a link that
             measures only after reception. One dict lookup, no queue, no log; nothing to do without such links """
+        if self.reach.index:
+            self.reach.rx_l2(port_ids, frame_conf, self.is_own_call)     # P181: an answer of a checked link
         index = self.rx_gate_index
         if not index:
             return
@@ -1106,6 +1111,7 @@ class RoutingEngine:
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
+            self._guarded('reach', self.reach.update, self.db.peers, self.db.log_change, self.links.connect_on_demand)
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
             self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
@@ -1230,6 +1236,7 @@ class RoutingEngine:
                 self.stat(f'rx_pid_{pid:02x}')
         elif kind == 'auto_link':
             _, conn, typ, km = event
+            self.reach.l2_link(conn.to_call_str, int(conn.port_id))    # its I frame acknowledged our UA
             if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
                 self._link_up(conn)
         elif kind == 'auto_refused':
@@ -1331,7 +1338,27 @@ class RoutingEngine:
             if reason not in ('mode', 'off', 'own'):
                 self.auto.refuse(call, port_id, reason, km, 'nodes')
             return None
+        # P181: a stranger is heard first; with auto_mode strict it becomes a link only once it proved to hear us
+        self.reach.proofs.seen(call, port_id)
+        if self._names_us(bytes(conf.get('payload', b''))):
+            self.reach.nodes_named_us(call, port_id)
+        if self.reach.auto_mode_for(call, port_id) == 'strict':
+            ok, why = self.reach.proofs.state(call, port_id)
+            if not ok:
+                self.auto.refuse(call, port_id, why, km, 'nodes')
+                return None
         return self.auto.add(call, port_id, typ, km, 'nodes')
+
+    def _names_us(self, payload: bytes) -> bool:
+        """ P181: a NODES broadcast with an entry 'destination = us, best neighbour = us' (it heard us) """
+        if len(payload) < 7 or payload[0] != codec.NODES_SIGNATURE:
+            return False
+        try:
+            entries = codec.decode_nodes_entries(payload[7:])
+        except Exception:       # noqa: BLE001  a broken broadcast proves nothing
+            return False
+        return any(self.is_own_call(e.get('dest_call', '')) and self.is_own_call(e.get('best_neighbor_call', ''))
+                   for e in entries)
 
     def _set_peer_quality(self, call: str, port_id: int, quality: int):
         """TNN ROUTES L4 parameters (THENETMOD): QUAL=10..255 for a THENET link, out of range only
@@ -2031,6 +2058,7 @@ class RoutingEngine:
             snap['locks'] = self._locks()
         if 'stability' in parts:
             snap['stability'] = self.stability.snapshot()      # PRIO 96 9.1 (read only)
+            snap['reach'] = self.reach.snapshot()              # P181 (read only)
 
     # PRIO 36: status icon of the main window (no logic in the GUI)
     PROBLEM_GRACE = 180     # s after start without any link up: still starting, no problem yet

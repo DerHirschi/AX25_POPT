@@ -29,6 +29,8 @@ from core.routing.constants import (
 )
 from ax25.ax25_netrom.codec import norm_call, split_call
 from core.routing.debug_log import LOG as DEBUG_LOG
+
+REACH_SOFT_FACTOR = HORIZON    # P181 soft: an unproven way counts HORIZON - 1 next to a usable other way
 from core.routing.lock_log import LockLog
 
 
@@ -178,6 +180,8 @@ class Peer:
         if (self.lock_export_all or getattr(best, 'lock_export_all', False)) \
                 and not (self.internal or getattr(best, 'internal', False)):
             return True     # PoPT-own stations (internal links) are part of the own node
+        if getattr(best, 'reach_soft', False) and not self.internal:
+            return True     # P181 soft: what an unproven neighbour reports is never reported on
         return best.call in self.no_export_via
 
     @property
@@ -216,6 +220,8 @@ class Peer:
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
             stats=dict(self.stats), last_error=self.last_error, inp_hint=self.inp_hint,
             connect_tries=self.connect_tries,
+            reach_mode=getattr(self, 'reach_mode', 'off'), reach_ok=getattr(self, 'reach_ok', True),
+            reach_reason=getattr(self, 'reach_reason', ''),
             pause_left=max(0, int(self.next_connect - time.time())) if self.link_state != 'up' else 0,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
@@ -519,8 +525,8 @@ class RoutingDB:
     # ---- quality ---------------------------------------------------------
     @staticmethod
     def getquality(route_qual: int, peer: Peer) -> int:
-        if not route_qual or not peer.quality or getattr(peer, 'fault', False):
-            return 0
+        if not route_qual or not peer.quality or getattr(peer, 'fault', False) or getattr(peer, 'reach_block', False):
+            return 0        # reach_block (P181, routing.reach strict): no proof that it hears us
         if is_netrom_class(peer.typ):
             return min(HORIZON, route_qual + peer.quality)
         return route_qual
@@ -564,6 +570,8 @@ class RoutingDB:
                     factor = damp.factor(peer)
                 if stab is not None:
                     factor *= stab.factor(peer)     # PRIO 96 7.1: demoted neighbour
+                if getattr(peer, 'reach_soft', False):
+                    factor *= REACH_SOFT_FACTOR     # P181 soft: no proof that it hears us - only without another way
                 factored = factored or factor > 1
             cands.append([quality, peer, entry, factor])
         if factored and usable > 1:

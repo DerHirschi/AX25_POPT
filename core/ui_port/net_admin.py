@@ -968,7 +968,7 @@ def _ip_widened(old, new) -> list:
 ROUTING_HARMLESS = ('version', 'params_rev', 'migrated_from', 'beacon', 'flap_damp')
 ROUTING_ANY = ('node_call', 'alias', 'cli_rights')     # any change: who the node is, which CLI rights merge
 ROUTING_RULES = ('ip', 'enabled', 'params', 'links', 'local', 'bridge', 'check', 'auto', 'axip_share', 'stability',
-                 'debug', 'route_quality')
+                 'debug', 'route_quality', 'reach')
 ROUTING_PARAMS_ANY = ('autoipr',)       # IP routes learned from the net; the other params are timing and sizes
 # PRP>CORE-11 (DEV-PRP): limits that protect - only the weaker direction counts as wider; 0 of an *_ZERO key is off
 # stability (SECURITY>CORE-172, PRP>CORE-18; core/routing/stability.py): demote_hits is the count of suspect
@@ -994,6 +994,10 @@ AUTO_HARMLESS = ('idle_min', 'ctext_hold')
 # lifted - check.blocked is its own rule); SECURITY>CORE-132 KANN: left harmless on purpose
 CHECK_HARMLESS = ('links',)
 STABILITY_MODE_RANK = {'off': 0, 'observe': 1, 'active': 2}     # lower: less protection
+# P181 (PRP-123; proposal DEV-PRP, to be agreed by DEV-Core, read by DEV-Security): routing.reach - lower mode,
+# longer proof time, a port switched off, an exempt call added and the probe on (it sends) count as wider
+REACH_MODE_RANK = {'off': 0, 'observe': 1, 'soft': 2, 'strict': 3}
+REACH_UP = ('lost_min',)                # higher: an old proof counts longer
 DEBUG_ON = ('frames',)
 DEBUG_OFF = ('anonymize',)              # off: calls in the debug log in clear (privacy)
 DEBUG_LISTS = ('categories', 'frame_calls')     # an entry added: more is logged
@@ -1127,6 +1131,26 @@ def _stability_wider(a, b) -> list:
     return out + _sub_rest('stability', a, b, known)
 
 
+def _reach_wider(a, b) -> list:
+    """ P181: mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on; any other key that
+    changes: wider (fail-closed) """
+    out = []
+    for f in ('mode', 'auto_mode'):
+        if REACH_MODE_RANK.get(b.get(f), -1) < REACH_MODE_RANK.get(a.get(f), -1):
+            out.append(f'reach.{f}')
+    for f in REACH_UP:
+        x, y = _num(a.get(f)), _num(b.get(f))
+        if x != y and (x is None or y is None or y > x):
+            out.append(f'reach.{f}')
+    pa, pb = a.get('ports') or {}, b.get('ports') or {}
+    out += [f'reach.ports.{k}' for k in sorted(set(pb) - set(pa), key=str)]
+    if _added(a.get('exempt'), b.get('exempt')):
+        out.append('reach.exempt')
+    if b.get('probe') is True and a.get('probe') is not True:
+        out.append('reach.probe')
+    return out + _sub_rest('reach', a, b, {'mode', 'auto_mode', 'ports', 'exempt', 'probe'} | set(REACH_UP))
+
+
 def _debug_wider(a, b) -> list:
     out = _switches('debug', a, b, on=DEBUG_ON, off=DEBUG_OFF)
     out += [f'debug.{f}' for f in DEBUG_LISTS if _added(a.get(f), b.get(f))]
@@ -1159,6 +1183,7 @@ def routing_widened(old, new) -> list:
                           hyst_pct / hyst_min / echo_hold_s / report_min_s / demote_factor / release_quiet /
                           min_hop_tt down (SECURITY>CORE-172)
       route_quality       an entry new or smaller (the preferred way, PRP>CORE-11)
+      reach               mode / auto_mode lower, lost_min up, a port off, an exempt call added, probe on (P181)
       debug               frames on, anonymize off, a category or frame call added
       beacon, flap_damp, version   harmless
       any other key       any change
@@ -1200,6 +1225,8 @@ def routing_widened(old, new) -> list:
             out += _debug_wider(xd, yd)
         elif key == 'route_quality':
             out += _route_quality_wider(xd, yd)
+        elif key == 'reach':
+            out += _reach_wider(xd, yd)
         else:                               # ROUTING_ANY and every key not known here (fail-closed)
             out.append(key)
     return out

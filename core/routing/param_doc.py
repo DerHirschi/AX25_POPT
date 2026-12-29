@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, FLAP_DAMP_LIMITS, STABILITY_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, REACH_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, FLAP_DAMP_LIMITS, STABILITY_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_const import CATEGORIES, DEBUG_LIMITS
@@ -102,6 +102,13 @@ GROUPS = {
                   'nicht; ab Werk aus.',
                   'A link that breaks and comes back again and again in a short time counts worse for a while '
                   'afterwards, so ways over steadier links are chosen. PoPT extension, TNN has none; off by default.'),
+    'reach': ('Gegenrichtung (Nachweis)', 'Other direction (proof)',
+              'Ein N-Link oder Auto-Link zählt erst, wenn er nachweist, dass er uns hört: seine NODES nennen uns '
+              'mit uns als bestem Nachbarn, oder ein L2-Rahmen von ihm antwortet uns. Gegen Überreichweite '
+              '(Tropo, Es, KW). Gemessene Links (I, T, F, L+) nie. PoPT-Erweiterung; ab Werk nur beobachten.',
+              'An N- link or auto link counts only once it proves that it hears us: its NODES name us with us as '
+              'best neighbour, or an L2 frame of it answers us. Against over-reach (tropo, Es, HF). Measured links '
+              '(I, T, F, L+) never. PoPT extension; by default observe only.'),
     'stability': ('Netz-Stabilität', 'Network stability',
                   'Zählt verdächtige Werte je Nachbar (64-Bit-Spur, fast unmögliche Laufzeiten, große Sprünge) und '
                   'prüft jeden eigenen Eintrag vor dem Senden. Ein Nachbar kann die Zieltabelle nicht fluten. Ein '
@@ -954,6 +961,42 @@ DOC = {
         ('Rufzeichen, höchstens 100.',
          'Calls, at most 100.'), gui=_CHECK),
 
+    # ---------------------------------------------------------------- reach proof (PRIO 181, ROUTING_GEGENRICHTUNG.md)
+    'reach.mode': Doc(
+        'reach', ('Betriebsart N-Links', 'Mode for N- links'),
+        ('off, observe (Vorgabe), soft oder strict.', 'off, observe (default), soft or strict.'),
+        ('observe: zeigt und protokolliert nur. soft: ohne Nachweis nur ohne anderen Weg genutzt und nie '
+         'weitergemeldet. strict: ohne Nachweis unerreichbar.',
+         'observe: shows and logs only. soft: without proof used only without another way and never reported '
+         'on. strict: without proof unreachable.'),
+        advice=('observe lassen.', 'Keep observe.')),
+    'reach.auto_mode': Doc(
+        'reach', ('Betriebsart Auto-Links', 'Mode for auto links'),
+        ('observe (Vorgabe), soft oder strict.', 'observe (default), soft or strict.'),
+        ('strict: eine fremde Station wird erst Auto-Link, wenn sie uns nennt oder uns auf L2 antwortet.',
+         'strict: a stranger becomes an auto link only once it names us or answers us on L2.')),
+    'reach.lost_min': Doc(
+        'reach', ('Nachweis gilt', 'Proof lasts'),
+        ('So lange nach dem letzten Nachweis zählt ein Link als hörend.',
+         'A link counts as hearing for this long after its last proof.'),
+        ('Ein Nachweis wirkt sofort, der Verlust erst nach dieser Zeit.',
+         'A proof counts at once, its loss only after this time.'), unit='min'),
+    'reach.probe': Doc(
+        'reach', ('Probe', 'Probe'),
+        ('Ein unbewiesener N-Link bekommt höchstens einmal je Nachweisdauer einen Verbindungsaufbau; das UA ist '
+         'der Nachweis.',
+         'An unproven N- link gets at most one link setup per proof time; the UA is the proof.'),
+        ('Nie für Auto-Links.', 'Never for auto links.')),
+    'reach.exempt': Doc(
+        'reach', ('Ausgenommene Nachbarn', 'Exempt neighbours'),
+        ('Diese Nachbarn werden nie geprüft.', 'These neighbours are never checked.'),
+        ('Rufzeichen, höchstens 100.', 'Calls, at most 100.')),
+    'reach.ports.*': Doc(
+        'reach', ('Prüfung je Port', 'Check per port'),
+        ('false: auf diesem Port keine Prüfung. Fehlt der Port, wird geprüft.',
+         'false: no check on this port. A port not listed is checked.'),
+        ('Funk, AXIP und TCP gleich.', 'Radio, AXIP and TCP alike.')),
+
     # ---------------------------------------------------------------- flap damping (NETROM-110, R49)
     'flap_damp.on': Doc(
         'flap_damp', ('Wackelnde Links dämpfen', 'Damp wobbly links'),
@@ -1667,6 +1710,8 @@ def _limits_table(key: str):
         return AXIP_SHARE_LIMITS[name][1:]
     if section == 'flap_damp' and name in FLAP_DAMP_LIMITS:
         return FLAP_DAMP_LIMITS[name][1:]
+    if section == 'reach' and name in REACH_LIMITS:
+        return REACH_LIMITS[name][1:]
     if section == 'stability' and name in STABILITY_LIMITS:
         return STABILITY_LIMITS[name][1:]
     if section == 'debug' and name in DEBUG_LIMITS:
