@@ -306,12 +306,10 @@ class AutoConnTask:
                             stop()
                         if self._conn_script_i == len(self._conf.get('conn_script', [])):
                             if str(self._conf.get('dest_call') or '').split('-')[0] != conn_dest_call:
-                                BBS_LOG.warning("Conn-Script Dest-Call != BBS Dest-Call")
-                                BBS_LOG.warning(f"  Dest-Call: {conn_dest_call}")
-                                BBS_LOG.warning(f"  BBS -Call: {self._conf.get('dest_call')}")
-                                logger.warning("Conn-Script Dest-Call != BBS Dest-Call")
-                                logger.warning(f"  Dest-Call: {conn_dest_call}")
-                                logger.warning(f"  BBS -Call: {self._conf.get('dest_call')}")
+                                # KOORDINATION>BBS-243 c (live 2.127.97): the script ended elsewhere (e.g. still at
+                                # the own node) - no forward with that station, a failed try like a node answer
+                                self._script_failed(f"script ended at {conn_dest_call}, not at the partner")
+                                return
                             # BBS-FWD Init
                             self._set_state_exec(2)
                         return
