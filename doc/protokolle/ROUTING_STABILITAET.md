@@ -267,14 +267,18 @@ User decision F2: offered, off by default, automatic only with its switch, also 
 - **By hand:** a neighbour in `quarantine_calls` is in quarantine in every mode but `off`, also without the switch; never an internal link.
 - **Effect:**
   - Choice: its ways count `QUARANTINE_FACTOR` (= HORIZON) times worse, so only where no other way exists (`find_best`, as 7.1; capped at HORIZON-1). An only way stays usable.
-  - Export: what it reports is never reported on. NET/ROM: `Peer.export_blocked`, so a way already reported is withdrawn once (quality 0). FlexNet: reported 0 once, then nothing. Internal links still see all.
+  - Export: what it reports is never reported on. Internal links still see all. The filter acts on three ways, and they differ (CORE>PRP-20):
+    - INP3 / unicast (`netrom_l3.py`, export loop with `Peer.export_blocked`): a way already reported is withdrawn once with quality 0, then nothing.
+    - NODES broadcast (`_send_bake`): the entry is only left out. NODES knows no withdrawal, so the way ages out at the neighbour by its own obsolescence (OBSINIT there, a count of NODES broadcasts; for a N- neighbour of TNN `OBC_INI` = 60 min, `core/routing/constants.py`). Our broadcast interval is the param `broadcast` (30).
+    - FlexNet (`flexnet_l3.py`): reported 0 once, then nothing.
   - The link itself, its measurement and the L2 stay; the counting goes on.
 - **Release** (automatic only): after `release_quiet` minutes below `quarantine_hits`, checked once a minute. The neighbour is then still demoted until its own release (7.2). The switch off ends every automatic quarantine at once. A change of `quarantine_calls` acts at once (the new config marks the neighbours).
+- **Restart:** an automatic quarantine lives in memory only, like the counters of stages A and C. After a restart of PoPT the counting starts anew. Only `quarantine_calls` (by hand, in the config) stays. So nothing sticks for good by itself (CORE>PRP-20).
 - **Lag:** the export filter reads `peer.stab_quarantine`, set at the start (`load_config`) and once a minute. A new automatic quarantine acts on the choice at once and on the export within 60 s.
-- **Logs:** one WARNING into, one INFO out of an automatic quarantine. Snapshot (9.1): `quarantined` per neighbour, `quarantined` (count, automatic) and `quarantine_calls`. CLI `STAB`: state `quarantine`.
+- **Logs:** one WARNING into an automatic quarantine, at most once per neighbour and clock hour (`log_throttled`, so a neighbour going in and out does not fill the log); one INFO out. Snapshot (9.1): `quarantined` per neighbour, `quarantined` (count, automatic) and `quarantine_calls`. CLI `STAB`: state `quarantine`.
 - **Rights (9.4):** weaker is the switch off, a call taken out of `quarantine_calls`, or a larger `quarantine_hits` (`net_admin._stability_wider`, step-up from the net). A call added is stronger.
 - **Why off by default:** a part of the net behind the neighbour can lose its ways over us. Only a sysop who knows the neighbour switches it on.
-- **Tests:** `tests/test_routing_stab_quarantine_b15.py` (config, unit, choice in the replay engine, NET/ROM and FlexNet export in the three-node sim, net_admin, STAB; counter-check: without the export hooks the export tests are red).
+- **Tests:** `tests/test_routing_stab_quarantine_b15.py` (config, unit, choice in the replay engine, INP3 export (withdrawn with 0), NODES broadcast (left out) and FlexNet export in the three-node sim, net_admin, STAB; counter-check: without the export hooks the export tests are red).
 
 ## 8. Tests for stages C and D (for DEV-Testwache)
 
