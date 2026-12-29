@@ -12,6 +12,21 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 
 
+def _same_call(test, core_link, fake):
+    """ KOORDINATION>DIREWOLF-62: a fake of core_link.query takes its arguments as the real one (name positional
+        only: the views pass name= as an argument of the query) - else the views' refresh logs a TypeError while
+        the test stays green. Returns the patched logger.error of the views, checked empty at the end """
+    import inspect
+    from gui.settings.port_settings import direwolf_views
+    kinds = [p.kind for p in inspect.signature(core_link.query).parameters.values()]
+    test.assertEqual([p.kind for p in inspect.signature(fake).parameters.values()], kinds)
+    patch = mock.patch.object(direwolf_views.logger, 'error')
+    log_error = patch.start()
+    test.addCleanup(patch.stop)
+    test.addCleanup(lambda: test.assertEqual([str(c)[:200] for c in log_error.call_args_list], []))
+    return log_error
+
+
 def tallest_answer():
     rows = []
     for key, field, cfg in (('txd', 'txd', 'parm_TXD'), ('t1_min', 't1_min', 'parm_T1_min'),
@@ -34,8 +49,9 @@ class TimingFrameFits(_Tk):
         old_theme = style.theme_use()
         real = core_link.query
 
-        def fake(win, name, **args):
+        def fake(win, name, /, **args):     # positional only as core_link.query: the views pass name=
             return tallest_answer() if name == 'ext.timing_advice' else real(win, name, **args)
+        log_error = _same_call(self, core_link, fake)
         cut = []
         try:
             for theme in ('default', 'clam', 'alt', 'classic'):
@@ -91,8 +107,9 @@ class AutoDialogFits(_Tk):
         log = [{'t': 0, 'key': k, 'old': 30000, 'new': 30000, 'undo': False, 'undone': False}
                for k in ('txd', 't1_min', 'maxframe') * 3]
 
-        def fake(win, name, **args):
+        def fake(win, name, /, **args):     # positional only as core_link.query: the views pass name=
             return log if name == 'ext.timing_auto_log' else None
+        log_error = _same_call(self, core_link, fake)
         too_big = []
         try:
             for theme in ('default', 'clam', 'alt', 'classic'):
@@ -127,6 +144,21 @@ class AutoDialogFits(_Tk):
                 tkfont.nametofont(name).configure(size=size)
             style.theme_use(old_theme)
         self.assertEqual(too_big, [])
+
+
+
+class FakeSignature(unittest.TestCase):
+    def test_old_fake_is_caught(self):
+        """ Gegenprobe (KOORDINATION>DIREWOLF-62): the fake without '/' (the old one) fails the check, and the
+            call of the views (name= as a query argument) really breaks it """
+        from gui.settings import core_link
+
+        def old(win, name, **args):
+            return None
+        with self.assertRaises(TypeError):
+            old(None, 'ext.instance', name='dw1')
+        with self.assertRaises(AssertionError):
+            _same_call(self, core_link, old)
 
 
 if __name__ == '__main__':
