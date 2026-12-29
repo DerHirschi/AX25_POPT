@@ -48,7 +48,7 @@ _PREFIX = r'(?:/\d{1,3})?'
 _ADDR = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,3})?(?![\d.])'
                    r'|(?<![0-9a-f:])(?=[0-9a-f:]*:[0-9a-f]*:)[0-9a-f:]{2,39}(?:/\d{1,3})?(?![0-9a-z:])',
                    re.IGNORECASE)
-_HOST = re.compile(r'(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\.?$|^localhost$')
+_HOST = re.compile(r'(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\.?|localhost')   # fullmatch (no $)
 # a host name is masked where an address stands as a whole (these keys, also as items of their lists); inside free
 # texts only IP addresses are (a config path 'rules.flood.mode' in the audit is no host name)
 HOST_KEYS = frozenset(('key', 'target', 'net', 'nets', 'whitelist', 'trusted_proxies', 'protect', 'proxy',
@@ -82,7 +82,7 @@ def mask_text(text: str, whole_host: bool = False) -> str:
     """ text with its IP addresses (and, with whole_host, the text itself when it is a host name) as tokens """
     if not isinstance(text, str) or not text:
         return text
-    if whole_host and _HOST.match(text.strip()):
+    if whole_host and _HOST.fullmatch(text.strip()):
         return _token(text.strip())
     return _ADDR.sub(lambda m: _token(m.group(0)) if _is_address(m) else m.group(0), text)
 
