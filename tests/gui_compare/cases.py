@@ -25,19 +25,13 @@ SHOWN = int(os.environ.get('POPT_FUNK_GC_SHOW', '6'))     # differences shown pe
 # lines only (they follow the host's load: a loaded slot has 'GUI-Tasker: overload' locally too)
 # known findings that come and go with the timing (seen both ways): allowed, but not under the shrink rule
 FLAKY = {
-    ('window:system_schema', 'diff'): 'PRIO 176 finding 29.12.: schema texts differ now and then (start timing)',
 }
 RATCHET = ('diff', 'error', 'empty', 'leak')     # 'masked' (gui_compare/masks.py) never fails, never in ALLOWED
 ALLOWED = {
     # PRIO 172 (until the rebuild): the remote GUI shows the config of its own computer, not the station's
     ('settings:mqtt_settings', 'diff'): 'PRIO 172 family: MQTT prefix without the station call (own config)',
     ('sett:aprs_sett', 'diff'): 'PRIO 172 family: APRS settings without the port rows (own config)',
-    ('menu:new_conn', 'diff'): 'PRIO 172 family: own call choice empty (station list of the own config)',
-    ('window:new_conn', 'diff'): 'PRIO 172 family: own call choice empty',
     ('window:dx_mode', 'diff'): 'PRIO 172 family: port name missing ("0 (no radio)")',
-    ('window:aprs_mon', 'diff'): 'PRIO 172 family: own call of the APRS chat empty',
-    ('window:aprs_msg', 'diff'): 'PRIO 172 family: own call empty',
-    ('window:port_group', 'diff'): 'PRIO 172 family: "not listed: port 0" missing (own port list)',
     ('menu:block_list', 'diff'): 'PRIO 176 finding 29.12.: block list - "data not readable", port allow list '
                                  'empty, incoming mode shown wrong (allow off)',
     # local-only parts: the remote window shows a hint instead - Security to read (MASKED or a finding)

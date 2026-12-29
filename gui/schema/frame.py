@@ -26,6 +26,11 @@ from gui.schema.demo import demo_inputs
 from gui.schema.sources import facade_source
 
 TICK = 2.0
+# GUI-2-126 (PRIO 176 flake): the router box has no data on the first tick (the routing worker publishes its
+# snapshot only after the first read asked for it, at most 1/s) - while it has none, the next tick comes after
+# QUICK_S, at most QUICK_MAX times: the picture is right within a second, not a whole TICK later
+QUICK_S = 0.5
+QUICK_MAX = 6
 TABLE_CFG_KEY = 'gui_schema_table'      # R50: connection table shown (gui_main_parm, kept over restarts)
 CONN_COLUMNS = (('call', 'sy_col_call', 96), ('port', 'Port', 40), ('kind', 'sy_col_kind', 44),
                 ('time', 'sy_col_time', 66))
@@ -93,6 +98,9 @@ class SystemSchemaFrame(ttk.Frame):
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
         self._view: Optional[m.SchemaView] = None
         self._next = 0.0
+        # GUI-2-126: only the window of its own - the side tab of the main window keeps its beat (in a remote GUI each
+        # tick is a query over the line: quick ticks there delayed the next window's queries)
+        self._quick = 0 if compact else QUICK_MAX
         self._step = 0
         self._demo_t0 = time.time()
         self._selected = ''          # uid of the chosen connection
@@ -196,6 +204,12 @@ class SystemSchemaFrame(ttk.Frame):
                 if self._view is not None:
                     return
                 inputs = {}
+        if self._quick and not self._demo:
+            if inputs.get('router') is None:
+                self._quick -= 1
+                self._next = now + QUICK_S      # settling: the routing snapshot follows its first read
+            else:
+                self._quick = 0
         self._view = m.build_view(inputs, self._view, self._tr)
         self._fill_conns()
         conn = self._conn()
