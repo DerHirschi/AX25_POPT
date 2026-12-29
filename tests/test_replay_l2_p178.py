@@ -78,7 +78,8 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(stats.get('rx', 0), len([x for x in lines if x['dir'] == 'in']) - 1, stats)
 
 
-@unittest.skipUnless(any(corpus.corpus_dir(n) for n in FOLDERS), f'no replay corpus (${corpus.ENV_CI}=1 or ${corpus.ENV})')
+@unittest.skipUnless(any(corpus.corpus_dir(n) for n in FOLDERS),
+                     f'no replay corpus (${corpus.ENV_CI}=1 or ${corpus.ENV})')
 class Corpus(unittest.TestCase):
     def run_folder(self, name):
         path = os.path.join(corpus.corpus_dir(name), 'axudp.jsonl')
