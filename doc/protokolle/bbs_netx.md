@@ -396,7 +396,7 @@ pattern or format string.
   or later) or `ok` with the head values and the rows in order. Order of the checks (2.3, SECURITY MUSS 2): mail
   ≤ 64 KiB, exactly one BEGIN/END pair, block ≤ 6 KiB and ≤ 200 lines after normalizing (2.3: as POPT-STATUS 3);
   every line `key=value` with the key pattern, ≤ 64 characters, no key twice; `fmt` first; the end order `lines`,
-  [`sig`], `crc`; every head field by its type (3.10.2) and every row key belonging to the kind; then `lines`, then
+  [`sig`], `crc` (and `fmt`, `lines`, `sig`, `crc` nowhere else, SECURITY>BBS-105); every head field by its type (3.10.2) and every row key belonging to the kind; then `lines`, then
   `crc`. The text after END is handed on unread as `tail` **only for kind `udb`** (UDS1, ≤ 6 KiB for the part in all,
   2.3); with any other kind text after END is `damaged` (SECURITY>BBS-104 SOLL 2). The tail is checked by the UDS1
   reader with its own signature only: `signed` of the NETX block never covers it.
@@ -462,7 +462,8 @@ kinds. Plus the own send counter (one for all kinds, 2.2).
 
 Judging a part that passed `check` (6.3), first hit wins:
 
-1. `gen` older than 14 days or more than 2 days ahead → `stale`;
+1. `gen` older than 14 days or more than 2 days ahead → `stale`; a part of the stored run (same `seq`) with
+   another part count `n` → `damaged` (SECURITY>BBS-105);
 2. **signed run:** `seq` lower than the stored one, or equal with that `part` already seen → `replay`;
 3. **unsigned run:** equal `seq` and `part` already seen with the same `crc` → `duplicate`, dropped; otherwise
    a lower `seq` or a part seen with another `crc` is `ok` with the mark `replay` (shown, not dropped: SECURITY

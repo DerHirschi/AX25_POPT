@@ -132,6 +132,28 @@ class TestBuildParse(unittest.TestCase):
         udb = nx.build(head(kind='udb'), (), tail='UDS1 DATA MD2BBS 1 r=MD1BBS')
         self.assertEqual(block(udb)['tail'], 'UDS1 DATA MD2BBS 1 r=MD1BBS')
 
+    def test_fixed_places(self):
+        """ SECURITY>BBS-105 SOLL: sig, lines and fmt only at their places """
+        signed = nx.build(head(), ROWS, key=KEY)
+        ls = lines_of(signed)[1:-1]
+        sig = ls.pop(-2)
+        ls.insert(3, sig)
+        ls[-1] = f'crc={nx.checksum(ls[:-1])}'
+        self.assertEqual(self.damaged('\n'.join([nx.BEGIN] + ls + [nx.END])), 'sig out of place')
+        good = nx.build(head(), ROWS)
+        ls = lines_of(good)[1:-1]
+        ls.insert(2, 'fmt=POPT-NETX/1')                          # fmt twice
+        self.assertEqual(self.damaged('\n'.join([nx.BEGIN] + ls + [nx.END])), 'bad line')
+        ls = lines_of(good)[1:-1]
+        ls.insert(2, ls.pop(-2))                                 # lines in the middle, crc made right
+        ls[-1] = f'crc={nx.checksum(ls[:-1])}'
+        self.assertIn(self.damaged('\n'.join([nx.BEGIN] + ls + [nx.END])), ('no lines', 'lines out of place'))
+
+    def test_empty_key_refused(self):
+        for key in (b'', bytearray(), 'text'):
+            with self.assertRaises(ValueError):
+                nx.build(head(), ROWS, key=key)
+
     def test_order_earlier_fault_wins(self):
         """ a bad field type and a wrong crc: the field type (2.3 order) """
         good = nx.build(head(), ROWS)
@@ -237,6 +259,12 @@ class TestStore(unittest.TestCase):
         self.assertEqual(self.store.take(self.part(seq='1k3'), False), ('ok', set()))     # the 3rd run today
         self.assertEqual(self.store.take(self.part(seq='1k4'), False), ('rate', set()))
 
+    def test_part_count_of_the_run(self):
+        """ SECURITY>BBS-105 KANN: a part with another n than the stored run is damaged, nothing noted """
+        self.store.take(self.part(part='1/2'), True)
+        self.assertEqual(self.store.take(self.part(part='3/4'), True), ('damaged', set()))
+        self.assertEqual(self.store.take(self.part(part='2/2'), True), ('ok', {'signed'}))
+
     def test_jump_suspicious(self):
         self.store.take(self.part(), False)
         jump = nx.seq36(int('1k2', 36) + 1001)
@@ -245,7 +273,7 @@ class TestStore(unittest.TestCase):
     def test_rate_counts_accepted_runs_only(self):
         self.assertEqual(self.store.take(self.part(gen=nx.gen_text(NOW - 20 * 86400)), True)[0], 'stale')
         for n in range(3):
-            self.assertEqual(self.store.take(self.part(seq=nx.seq36(10 + n)), True)[0], 'ok')
+            self.assertEqual(self.store.take(self.part(seq=nx.seq36(10 + n), part='1/2'), True)[0], 'ok')
             self.assertEqual(self.store.take(self.part(seq=nx.seq36(10 + n), part='2/2'), True)[0], 'ok')
         self.assertEqual(self.store.take(self.part(seq=nx.seq36(20)), True), ('rate', set()))
         self.assertEqual(self.store.take(self.part(seq=nx.seq36(20), kind='links', rows=()), True)[0], 'ok')

@@ -183,7 +183,9 @@ def build(head: dict, rows=(), key=None, tail: str = '') -> str:
         seen.add(k)
         lines.append(f'{k}={v}')
     lines.append(f'lines={len(lines)}')
-    if key:
+    if key is not None:
+        if not isinstance(key, (bytes, bytearray)) or not key:
+            raise ValueError('empty key')       # SECURITY>BBS-105 KANN: never silently unsigned
         lines.append(f'sig={_sign(key, lines)}')
     lines.append(f'crc={checksum(lines)}')
     if any(len(ln) > LINE_MAX for ln in lines):
@@ -232,6 +234,12 @@ def parse(text):
     n_lines = len(lines) - (3 if signed else 2)
     if not lines[n_lines].startswith('lines='):
         return 'damaged', 'no lines'
+    # SECURITY>BBS-105 SOLL: fmt, lines, sig and crc only at their places (end order lines, [sig], crc)
+    places = {'fmt': (0,), 'lines': (n_lines,), 'sig': (len(lines) - 2,) if signed else (), 'crc': (len(lines) - 1,)}
+    for n, ln in enumerate(lines):
+        k = ln.partition('=')[0]
+        if k in places and n not in places[k]:
+            return 'damaged', f'{k} out of place'
     # field types (2.3: before lines and crc)
     head = {}
     for k in HEAD_NEEDED:
@@ -366,6 +374,8 @@ class SeqStore:
             sender = self._data['senders'].get(call)
             st = (sender or {}).get('kinds', {}).get(kind)
             same = bool(st) and seq == st['seq']
+            if same and n != st['n']:
+                return 'damaged', set()         # SECURITY>BBS-105 KANN: 3/4 beside 1/2 is no part of that run
             seen = same and str(i) in st['parts']
             if st:
                 if signed and (seq < st['seq'] or seen):
