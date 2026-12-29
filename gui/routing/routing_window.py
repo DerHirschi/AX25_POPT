@@ -58,6 +58,7 @@ DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 KEPT_SNAPS = 16             # PRIO 167: part sets kept for a tab switch (the newest snapshot of each; ~one per tab)
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
 HEALTH_RETRY_S = (2.0, 30.0)  # s: routing.health unknown (NETMAP-LEER): asked again after 2 s, doubling to 30 s
+BUSY_MAX_S = 12.0           # PRP-136: busy() at most this long after the opening (a refused query never ends)
 
 
 class RoutingWindow:
@@ -66,6 +67,7 @@ class RoutingWindow:
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._gui_root = gui_root
         self._ports_cache = None        # PRIO 98: QueryCache of routing.ports (port_choices), made on first read
+        self._opened_at = time.monotonic()     # PRP-136: busy() ends BUSY_MAX_S after this at the latest
         self._present = None            # PRIO 98 (R68): routing.health over query_async, see _ask_health
         self._health_ticket = 0
         self._health_again_at = 0.0     # NETMAP-LEER (R73): unknown (timeout, refusal, no connection) - asked again
@@ -81,6 +83,7 @@ class RoutingWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(900, 480)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
+        self._window.busy = self.busy   # PRP-136: the comparison asks the Toplevel (gui_compare/drive._settle)
         # PRIO 98 (DEV-GUI): the Toplevel destroyed by another way (a helper that destroys raw Toplevels, the main
         # window going): close() as well - else toplevel_manager kept a dead window and the next open lifted it
         self._window.bind('<Destroy>', self._destroyed, add='+')
@@ -182,6 +185,21 @@ class RoutingWindow:
         cache.prime('routing.debug_status', None)
         st = cache.get('routing.debug_status', None)
         return st if isinstance(st, Mapping) else None      # the cache's object: the same until a new answer
+
+    def busy(self) -> bool:
+        """ PRP-136 (P176, GUI-300): the first answers are not all there yet - routing.health, the first snapshot,
+        the debug state once it was asked - or one of their queries is out. The comparison (gui_compare/drive)
+        takes the window only after that: over a slow remote round (2.9 s) two equal takes of a still empty window
+        counted as settled. At most BUSY_MAX_S after the opening (a refused or lost query never answers). """
+        if getattr(self, '_quit', False) or time.monotonic() - getattr(self, '_opened_at', 0.0) > BUSY_MAX_S:
+            return False
+        if self._present is None or self._health_ticket or self._snap_ticket:
+            return True
+        if self._present and self.snap is None:
+            return True
+        cache = getattr(self, '_ports_cache', None)
+        return cache is not None and cache.has('routing.debug_status') and \
+            not isinstance(cache.get('routing.debug_status', None), Mapping)
 
     def debug_status_renew(self):
         """ R80: after an own routing.debug_set the state is asked again without waiting """
