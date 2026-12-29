@@ -677,6 +677,9 @@ class BoxCLI(DefaultCLI):
             # SID. The SID of the normal greeting alone on the first line, the challenge unchanged on its own
             # line: on one line OpenBCM/PoPT would read it as an S&F password challenge.
             challenge = self._bbs.bbs_id_flag.decode('ASCII', 'ignore') + '\r' + challenge
+        # SECURITY-753 (KOORDINATION>BBS-223): the answer holds 5 password characters (BAYCOM) or a hash an
+        # offline guess can test (MD5) - '***' in the QSO, the remote GUI and the disk; the CLI reads the real line
+        self._arm_secret_line()
         self.send_output(challenge, env_vars=False)
         return True
 
