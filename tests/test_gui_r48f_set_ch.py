@@ -96,6 +96,7 @@ class TestInnerTabRefreshes(_Tk):
         side.on_ch_stat_change = lambda event=None: calls.append(event) or False
         side._tabControl = ttk.Notebook(self.root)
         side._pages, side._hidden, side._sub_nbs = {}, [], {}
+        side._getTabStr = lambda key: key      # PRIO 193: full-name pages take their text from the table
         side._tabControl.bind('<<NotebookTabChanged>>', side.on_ch_stat_change)     # as SideTabbedFrame.__init__
         settings = side._add_group(side._tabControl, 'settings')
         kanal = side._add_page(settings, 'kanal', ttk.Frame(settings))
@@ -114,6 +115,7 @@ class TestInnerTabRefreshes(_Tk):
         side.on_ch_stat_change = lambda event=None: calls.append(event) or False
         side._tabControl = ttk.Notebook(self.root)
         side._pages, side._hidden, side._sub_nbs = {}, [], {}
+        side._getTabStr = lambda key: key      # PRIO 193: full-name pages take their text from the table
         side._tabControl.bind('<<NotebookTabChanged>>', side.on_ch_stat_change)
         settings = side._add_group(side._tabControl, 'settings')
         side._add_page(settings, 'kanal', ttk.Frame(settings))
