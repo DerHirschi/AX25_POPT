@@ -763,6 +763,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.txlock_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.units"
     },
     {
