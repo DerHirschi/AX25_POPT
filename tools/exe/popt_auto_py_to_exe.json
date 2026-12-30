@@ -643,6 +643,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_gui_r82"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_linkprobe"
     },
     {
