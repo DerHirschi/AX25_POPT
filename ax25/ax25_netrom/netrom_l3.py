@@ -266,6 +266,8 @@ class NetRomL3:
                 tic = self.e.tic10()
                 self._watch_l2(peer, tic)
                 age = tic - peer.rttstart
+                if age >= L3_RTT_TIMEOUT * 100 and self._no_l3rtt_partner(peer, tic):
+                    continue
                 if age >= L3_RTT_TIMEOUT * 100:
                     alive = self._l2_alive(peer, tic)
                     if alive and age < L3_RTT_DEFER_MAX * 100:
@@ -298,6 +300,32 @@ class NetRomL3:
                 self._rtt_due(peer)
             else:
                 peer.rtt_time -= 1
+
+    def _no_l3rtt_partner(self, peer, tic: int) -> bool:
+        """ PRP-143 (interop LinBPQ without INP3, link type N+): the neighbour never sent one of our L3RTT frames
+        back on this link, but it sends classic NODES UI broadcasts (within OBC_BRO) - a NET/ROM node without
+        L3RTT, no TNN. Its type was still unknown (N): neither a broadcast (L4NOBAKE) nor an answer to the
+        measurement, so the link was reset every L3_RTT_TIMEOUT s and the neighbour never learnt us. Now it works
+        as N- for this run (UI NODES both ways, quality from the L2 times, no L3RTT); the config keeps N+.
+        A TNN neighbour echoes the first measurement and never comes here (its mini beacon alone does not do it).
+        True: switched, no reset """
+        if peer.soll_typ != TNN or peer.typ != NETROM or peer.rtt_echoes:
+            return False
+        heard = getattr(peer, 'ui_nodes_t', 0)
+        if not heard or tic - heard > OBC_BRO * 60 * 100:
+            return False
+        self.db.set_peer_typ(peer, THENET)
+        peer.rttstart = 0
+        peer.rtt_time = 0                   # _rtt_due: the N- quality from L2 at once
+        peer.rtt_deferred = False
+        peer.obscnt = OBC_BRO
+        self.e.stat('l3rtt_no_partner_nminus')
+        self.db.log_change('type', f'{peer.call}: no L3RTT echo, classic NODES: N+ -> N- (this run)')
+        log_throttled(logger, logging.WARNING, ('netrom_no_l3rtt', peer.call, peer.port_id),
+                      f'NET/ROM: neighbour {peer.call} (port {peer.port_id}) is configured N+ but sends no L3RTT '
+                      f'echo and classic NODES broadcasts: works as N- now (no link reset; the config keeps N+ - '
+                      f'set N- there, or INP3 on the neighbour)')
+        return True
 
     @staticmethod
     def _l2_mark(peer):
@@ -419,6 +447,7 @@ class NetRomL3:
                     and peer.rttstart == rtt['tic10'] and self._echo_in_time(peer, tic - rtt['tic10'])):
                 measured = tic - rtt['tic10'] + 2
                 peer.last_rtt = measured
+                peer.rtt_echoes = getattr(peer, 'rtt_echoes', 0) + 1      # PRP-143: an L3RTT partner
                 self.e.history.rtt(peer.call, measured)
                 self.db.update_peer_quality(peer, measured // 2, DONT_CHANGE_QUAL)
                 if self.db.add_route(peer, peer.call, 1) is not None:
@@ -438,8 +467,8 @@ class NetRomL3:
             return
         self._send_i(peer, codec.set_ttl(payload, ttl))
         if rtt['version'].upper().startswith('LEVEL3_V2.1'):
-            if peer.typ == NETROM:
-                self.db.set_peer_typ(peer, TNN)
+            if peer.typ == NETROM or (peer.typ == THENET and peer.soll_typ == TNN):
+                self.db.set_peer_typ(peer, TNN)     # PRP-143: a N+ link back from N- once it measures
             peer.version = rtt['soft']
             alias = rtt['alias']
         else:
@@ -476,6 +505,7 @@ class NetRomL3:
             return
         alias = codec.decode_alias(payload[1:7])
         peer.stats['rx_nodes'] += 1
+        peer.ui_nodes_t = self.e.tic10()       # PRP-143: a classic NODES speaker (_no_l3rtt_partner)
         reach = getattr(self.e, 'reach', None)
         if reach is not None:
             reach.proofs.seen(peer.call, peer.port_id)     # P181: heard (no proof of the other direction yet)

@@ -1556,6 +1556,7 @@ class RoutingEngine:
         at most L3_RTT_FAST_MAX times per L3_RTT_FAST_WINDOW and neighbour (review R25 SOLL-2)."""
         peer.rttstart = 0
         peer.rtt_time = 0
+        peer.rtt_echoes = 0                 # PRP-143: no echo on the new link yet
         now = _fast_clock()
         starts = [t for t in getattr(peer, 'rtt_fast_starts', []) if now - t < L3_RTT_FAST_WINDOW]
         if len(starts) < L3_RTT_FAST_MAX:

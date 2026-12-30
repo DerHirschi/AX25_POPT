@@ -35,6 +35,10 @@ L3RTT auf langsamen Links (ab R42, NR-F4): Bleibt das Echo länger als 180 s aus
 wenn L2 in den letzten 180 s keinen Fortschritt hatte (keine Quittung, kein neuer I-Rahmen des Nachbarn);
 höchstens 30 min Aufschub. Ein spätes Echo (über 100 s) der offenen Messung zählt. TNN setzt solche Links nach
 180 s zurück und beendet damit alle Circuits darauf. Auf dem Draht ändert sich nichts.
+N+ ohne L3RTT-Partner (ab R82, PRP-143, 3.22): Ein als N+ eingetragener Nachbar, der auf diesem Link nie ein
+L3RTT-Echo schickt, aber klassische NODES-UI sendet (BPQ ohne INP3), läuft für diesen Lauf als N-: kein
+Link-Reset alle 180 s mehr, NODES-UI in beide Richtungen; die Konfiguration bleibt N+. Misst er später mit TNN-L3RTT,
+wird der Link wieder N+.
 Circuits zu einem verlorenen Knoten (ab R42, 3.12): Fällt der Zielknoten aus der Knotenliste (gleich aus welchem Grund), endet der Circuit nach `params.l4_node_gone` (60 s, 0 = aus), wenn der Knoten nicht zurückkommt; der Nutzer liest „Failure with <call> (NET/ROM): node unreachable“. Ein Circuit im Abbau endet sofort. Gesendet wird nichts; TNN beendet sofort und still.
 IP (3.6): Der VC-Modus (IP über eine AX.25-Verbindung, laut TNN-Handbuch auf DAMA Pflicht) und dynamische Adressen für Nutzer (`IPR +`, `ARP +`) sind nicht gebaut; VC-Einträge gehen als UI-Datagramme hinaus. Beides kommt nach dem Umstieg.
 
@@ -700,6 +704,46 @@ Limits:
   carry entries only while `obscnt` runs.
 - Tests: `tests/test_routing_tb_nr1_r77.py`.
 
+### 3.22 N+ link to a neighbour without L3RTT (PRP-143, R82; visible to the neighbour)
+
+Seen in the interop test R82 against LinBPQ 6.0.26.7 without INP3 (`ROUTES` without `INP3=1`), link type N+ on
+our side: BPQ does not echo L3RTT frames and sends classic NODES UI broadcasts. The neighbour's type stayed
+unknown (`N`, TNN detects N+ only from an L3RTT frame with `LEVEL3_V2.1`), so with `L4NOBAKE` it got no
+broadcast of any kind and never learnt us, and every measurement ran out: a link reset every 180 s, or after
+the 3.11 deferral while L2 moved (capture: DISC/SABM every 3 to 4 minutes, our L3RTT never back).
+
+TNN behaves the same (it only knows N+ from a measurement). PoPT deviates
+(`ax25/ax25_netrom/netrom_l3.py` `_no_l3rtt_partner`, called from `l3rtt_service` when a measurement is overdue):
+
+- Condition: configured N+ (`soll_typ` TNN), current type still unknown (`N`), no echo of our L3RTT on this link
+  since its link up (`peer.rtt_echoes` 0, reset by the engine's link-up tail), and a classic NODES UI broadcast of
+  the neighbour within `OBC_BRO` minutes (`peer.ui_nodes_t`, set in `rx_ui_broadcast`).
+- Then the link works as N- for this run: no link reset, the measurement ends; quality from the L2 times as for
+  every N- link (`_rtt_due`), `obscnt` starts at `OBC_BRO`, so the next minute broadcast (`broadcast_bake`)
+  carries our nodes. The type stays N- over a link reset (only INP/TNN fall back to `N` there).
+- Log: one warning per neighbour and port (`configured N+ but sends no L3RTT echo and classic NODES broadcasts:
+  works as N- now`), routing log `type`, counter `l3rtt_no_partner_nminus`. The config keeps N+: the sysop sets
+  `N-` there, or INP3 on the neighbour (then the link is detected as I, unchanged).
+- Back to N+: an L3RTT frame of the neighbour with `LEVEL3_V2.1` (it now measures, TNN) makes the link N+ again,
+  as a `N` link is upgraded (`rx_l3rtt_frame`).
+
+Not changed:
+
+- A neighbour that echoed once on this link (a TNN whose L3 went away) and one that sends no NODES UI at all are
+  reset after 180 s (3.11) as before.
+- Configured `N` and `N-` links: unchanged (`N` gets no L3RTT under `L4NOBAKE`; UI NODES of a `N` neighbour make it
+  N- as TNN-CB's THENETMOD does).
+
+Answer to a NODES UI addressed to the neighbour (interop R82 finding L2, deliberate): on the first UI broadcast
+of a N- neighbour (`obscnt` 0, after `OBC_BRO` minutes of silence or a new link) PoPT answers at once with a NODES
+header addressed to the neighbour's call instead of `NODES` (`rx_ui_broadcast`, TNN-CB THENETMOD `bcast()` to
+CALL), so the link becomes usable before the next minute broadcast; on AXIP ports the minute broadcast of a N-
+neighbour goes to its call too (`_send_bake`, TNN `bcastAXIP`). BPQ takes both. The AX.25 response bit on these
+UI frames is PoPT's default for every UI frame it sends (`send_UI_frame` `cmd_poll=(False, False)`), not special
+to NODES.
+
+Tests: `tests/test_routing_nplus_no_l3rtt_prp143.py` (the course of the capture with made-up calls).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -773,6 +817,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
 | – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
 | `POPT127` | R42 | 2.1: L3RTT `ident` random per neighbour instead of a memory address | TNN, XRouter, BPQ: echo the frame unchanged, nothing changes |
+| `POPT127` | R82 | 3.22: N+ link without L3RTT echo but with classic NODES UI works as N- (no reset every 180 s) | BPQ without INP3: now learns us; TNN, XRouter: echo, unchanged |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.
@@ -782,7 +827,7 @@ L3RTT frame unchanged, so a new ident does not affect the measurement.
 | System | Status | Notes |
 |---|---|---|
 | TNN (N+, I) | fully compatible | visible only: ident `POPT<minor>` in L3RTT (2.1), more L3RTT in the first minutes (3.1), optional extra NRR (3.2) |
-| BPQ (classic NET/ROM, N-, no measurement) | compatible | L3RTT and INP play no role; filters (3.4) visible as missing entries; classic NET/ROM cannot withdraw, so a filtered destination only expires there by ageing |
+| BPQ (classic NET/ROM, N-, no measurement) | compatible | a link set N+ by mistake works as N- (3.22); L3RTT and INP play no role; filters (3.4) visible as missing entries; classic NET/ROM cannot withdraw, so a filtered destination only expires there by ageing |
 | XRouter (INP) | compatible, as TNN | ident in L3RTT and fast measurement visible |
 | FBB | not affected | no NET/ROM node |
 
