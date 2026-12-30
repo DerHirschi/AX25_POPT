@@ -830,7 +830,7 @@ class PortSetTab:
         if not more:
             return
         self._sync_protocol()
-        on = protocol_model.ptt_gpio_on(self._protocol_form())
+        on = protocol_model.ptt_gpio_on(self._protocol_form(), self.port_setting)     # F1: a masked pin
         for widget in more:
             if on:
                 widget.grid()

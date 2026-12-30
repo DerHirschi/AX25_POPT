@@ -27,6 +27,7 @@ from gui.settings.port_settings import link_model
 from gui.settings.port_settings import axip_block_model
 from gui.settings.port_settings import protocol_model
 from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
+from core.ui_port.leaks import REDACTED      # F1 (R82): the mark of a value masked for a network client
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
 from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
 from cfg.schema.lookup import find_in
@@ -517,10 +518,16 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
                 new[key] = defaults.get(key, new.get(key))
     if kind == 'telnet':
         telnet_cfg, telnet_errors = telnet_collect(form.get('telnet', {}))
+        telnet_cfg = telnet_keep_masked(telnet_cfg, cfg.get('parm_telnet', {}))
+        if telnet_cfg['station'] == REDACTED:          # F1: the station's own value, masked - not empty
+            telnet_errors = [e for e in telnet_errors if e[0] != 'station']
         errors += telnet_errors
         new['parm_telnet'] = telnet_cfg
         new.update(FIXED_PORT_PARAMS)
-        new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
+        if telnet_cfg['station'] == REDACTED:          # F1: masked - the station's calls stay as they came
+            new['parm_StationCalls'] = list(cfg.get('parm_StationCalls', []) or [])
+        else:
+            new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
     if agw_model.shows(choice):
         agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
@@ -588,6 +595,28 @@ def telnet_form(parm_telnet) -> dict:
     form['guest_all'] = cfg['guest_link_ports'] == 'all'
     form['guest_ports'] = [] if cfg['guest_link_ports'] == 'all' else list(cfg['guest_link_ports'])
     return form
+
+
+def telnet_keep_masked(telnet_cfg: dict, stored) -> dict:
+    """ KOORDINATION F1 (R82): the remote GUI gets parm_telnet masked by the core (leaks.redact_result: the whole
+        dict '***' - key 'parm_telnet' names an address - or single values '***'). telnet_form shows the defaults
+        there; a value the user left as shown goes back as the mark, so cfg.set from the net keeps the station's
+        value (cfg_port._keep_redacted, per key; a mark without a value there: refused, nothing written) - never
+        the defaults over the station's settings. A value the user changed is taken. Local: unchanged """
+    if stored == REDACTED:
+        masked = set(telnet_cfg)
+    elif isinstance(stored, dict):
+        masked = {key for key, value in stored.items() if value == REDACTED}
+    else:
+        return telnet_cfg
+    if not masked:
+        return telnet_cfg
+    shown, _errors = telnet_collect(telnet_form(stored))
+    out = dict(telnet_cfg)
+    for key in masked & set(out):
+        if out[key] == shown.get(key):
+            out[key] = REDACTED
+    return out
 
 
 def telnet_collect(form: dict):

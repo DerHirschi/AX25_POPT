@@ -159,6 +159,14 @@ def _number(text, typ):
         return None
 
 
+def redacted(raw, stored) -> bool:
+    """ KOORDINATION F1 (R82): the field still shows the mark of a value the core masked for a network client
+        (leaks.REDACTED, e.g. the GPIO pins - key '..._pin'): unchanged, never an error, never written back (cfg.set
+        from the net keeps the core's value for a mark, cfg_port._keep_redacted) """
+    from core.ui_port.leaks import REDACTED
+    return str(stored).strip() == REDACTED and str(raw).strip() == REDACTED
+
+
 def _same_number(value, stored) -> bool:
     if isinstance(stored, bool) or not isinstance(stored, (int, float)):
         return False
@@ -194,6 +202,8 @@ def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list):
                     unique.append(call)
             new[key] = unique
         else:
+            if redacted(raw, stored):
+                continue                        # F1: masked by the core, the user did not touch it
             value = _number(raw, typ)
             low, high = range_of(field)
             if value is None:
@@ -285,6 +295,8 @@ def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None
         return []
     stored_on = _choice_of('dcd_source', cfg.get('parm_dcd_source', default('parm_dcd_source'))) == 'gpio'
     pin_text = str(form.get('dcd_pin', '')).strip()
+    if redacted(pin_text, cfg.get('parm_dcd_gpio_pin', default('parm_dcd_gpio_pin'))):
+        return []                               # F1: the stored pin, masked for the remote GUI - the core checks it
     if stored_on and pin_text == fmt_number(cfg.get('parm_dcd_gpio_pin', default('parm_dcd_gpio_pin'))):
         return []
     from poptGPIO.edge_service import dcd_pin_problems
@@ -303,8 +315,11 @@ def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None
     return [('dcd_pin', 't2e_err_dcd_pin', (fmt_number(pin), ', '.join(texts)))]
 
 
-def ptt_gpio_on(form: dict) -> bool:
-    """ R79 S2: a PTT pin is set (>= 0): the TX confirmation comes from the PTT input """
+def ptt_gpio_on(form: dict, cfg: dict = None) -> bool:
+    """ R79 S2: a PTT pin is set (>= 0): the TX confirmation comes from the PTT input. F1 (R82): a pin masked for
+        the remote GUI ('***', cfg given) is on when the stored TX confirmation is 'gpio' (apply_ptt sets it) """
+    if cfg is not None and redacted(form.get('ptt_pin', ''), cfg.get('parm_ptt_gpio_pin', '')):
+        return str(cfg.get('parm_tx_confirm', '') or '').strip().lower() == 'gpio'
     pin = _number(form.get('ptt_pin', ''), 'int')
     return pin is not None and pin >= 0
 
