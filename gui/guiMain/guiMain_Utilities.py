@@ -390,6 +390,7 @@ class GuiUtilities:
             'new_conn':              tm.open_new_conn_win,
             'disconnect':            self._root_cl.disco_conn,
             'disconnect_all':        self._root_cl.disco_all,
+            'sysop_msg_all':         self._root_cl.open_sysop_msg,
             # R43: the global incoming mode of the security center (gui/guiMain/incoming_mode.py)
             'port_unblock_all':      lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_unblock_all']),
             'port_block_ignore_all': lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_block_ignore_all']),

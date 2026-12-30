@@ -142,6 +142,49 @@ _FULL_GUI308 = {
 }
 
 
+# PRIO 184 (a), user 29.12.: Connections > 'Message to all ...' (gui/guiMain/sysop_msg). Full 11 rows:
+# DE, EN, NL, FR, CS, PL, PT, IT, RU, UK, ES
+_FULL_P184A = {
+    'sysop_msg_all': ('Nachricht an alle …', 'Message to all …', 'Bericht aan allen …', 'Message à tous …',
+                      'Zpráva všem …', 'Wiadomość do wszystkich …', 'Mensagem a todos …', 'Messaggio a tutti …',
+                      'Сообщение всем …', 'Повідомлення всім …', 'Mensaje a todos …'),
+    'sysop_msg_title': ('Sysop-Nachricht an alle Kanäle', 'Sysop message to all channels',
+                        'Sysop-bericht aan alle kanalen', 'Message sysop à tous les canaux',
+                        'Zpráva sysopa všem kanálům', 'Wiadomość sysopa do wszystkich kanałów',
+                        'Mensagem do sysop a todos os canais', 'Messaggio del sysop a tutti i canali',
+                        'Сообщение сисопа во все каналы', 'Повідомлення сисопа в усі канали',
+                        'Mensaje del sysop a todos los canales'),
+    'sysop_msg_head': ('Geht an {} verbundene Kanäle (ohne Pipes):', 'Goes to {} connected channels (no pipes):',
+                       'Gaat naar {} verbonden kanalen (geen pipes):', 'Envoyé à {} canaux connectés (sans pipes) :',
+                       'Půjde do {} připojených kanálů (bez pipe):', 'Trafi do {} połączonych kanałów (bez pipe):',
+                       'Vai para {} canais ligados (sem pipes):', 'Va a {} canali connessi (senza pipe):',
+                       'Уйдёт в {} подключённых каналов (без pipe):', 'Піде в {} підключених каналів (без pipe):',
+                       'Va a {} canales conectados (sin pipes):'),
+    'sysop_msg_none': ('Kein Kanal verbunden.', 'No channel connected.', 'Geen kanaal verbonden.',
+                       'Aucun canal connecté.', 'Žádný kanál není připojen.', 'Brak połączonego kanału.',
+                       'Nenhum canal ligado.', 'Nessun canale connesso.', 'Нет подключённых каналов.',
+                       'Немає підключених каналів.', 'Ningún canal conectado.'),
+    'sysop_msg_send': ('An alle senden', 'Send to all', 'Aan allen verzenden', 'Envoyer à tous', 'Odeslat všem',
+                       'Wyślij do wszystkich', 'Enviar a todos', 'Invia a tutti', 'Отправить всем', 'Надіслати всім',
+                       'Enviar a todos'),
+    'sysop_msg_empty': ('Kein Text – nichts gesendet.', 'No text - nothing sent.', 'Geen tekst – niets verzonden.',
+                        'Pas de texte – rien envoyé.', 'Žádný text – nic neodesláno.', 'Brak tekstu – nic nie wysłano.',
+                        'Sem texto – nada enviado.', 'Nessun testo – niente inviato.',
+                        'Нет текста – ничего не отправлено.',
+                        'Немає тексту – нічого не надіслано.', 'Sin texto – nada enviado.'),
+    'sysop_msg_done': ('Sysop-Nachricht an {} Kanäle gesendet.', 'Sysop message sent to {} channels.',
+                       'Sysop-bericht naar {} kanalen verzonden.', 'Message sysop envoyé à {} canaux.',
+                       'Zpráva sysopa odeslána do {} kanálů.', 'Wiadomość sysopa wysłana do {} kanałów.',
+                       'Mensagem do sysop enviada a {} canais.', 'Messaggio del sysop inviato a {} canali.',
+                       'Сообщение сисопа отправлено в {} каналов.', 'Повідомлення сисопа надіслано в {} каналів.',
+                       'Mensaje del sysop enviado a {} canales.'),
+    'sysop_msg_refused': ('{} sofort abgelehnt.', '{} refused at once.', '{} direct geweigerd.',
+                          '{} refusé(s) aussitôt.', '{} hned odmítnuto.', '{} od razu odrzucono.',
+                          '{} recusado(s) de imediato.', '{} rifiutato/i subito.', '{} сразу отклонено.',
+                          '{} одразу відхилено.', '{} rechazado(s) al instante.'),
+}
+
+
 STR_TABLE_GUI_R82 = {}
-for _part in (_FULL_GUI295, _FULL_GUI297, _FULL_GUI300, _FULL_GUI308):
+for _part in (_FULL_GUI295, _FULL_GUI297, _FULL_GUI300, _FULL_GUI308, _FULL_P184A):
     STR_TABLE_GUI_R82.update(_part)

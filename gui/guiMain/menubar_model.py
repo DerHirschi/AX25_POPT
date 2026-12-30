@@ -44,6 +44,7 @@ MENUBAR = (
         ('new_conn', 'new_conn', ACCEL_NEW_CONN),
         ('disconnect', 'disconnect', ACCEL_DISCONNECT),
         ('disconnect_all', 'disconnect_all'),
+        ('sysop_msg_all', 'sysop_msg_all'),     # PRIO 184 (a): one text to every connected channel
         SEP,
         ('port_unblock_all', 'port_unblock_all'),
         ('port_block_ignore_all', 'port_block_ignore_all'),

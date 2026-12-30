@@ -1350,6 +1350,23 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                                   parent=self.main_win):
             chan_call(self, 'chan.disconnect_all')
 
+    def open_sysop_msg(self):
+        """ PRIO 184 (a): the dialog 'Message to all channels' (one window; gui/guiMain/sysop_msg) """
+        win = getattr(self, '_sysop_msg_win', None)
+        if win is not None:
+            try:
+                win.lift()
+                win.refresh()
+                return win
+            except tk.TclError:
+                pass                    # gone with its parent
+        from gui.guiMain.sysop_msg import SysopMsgDialog
+        self._sysop_msg_win = SysopMsgDialog(self, self._getTabStr)
+        return self._sysop_msg_win
+
+    def sysop_msg_closed(self):
+        self._sysop_msg_win = None
+
     # DISCO ENDE
     def kaffee(self):
         self.monFrame.sysMsg_to_monitor_task('Hinweis: Hier gibt es nur Muckefuck !')
