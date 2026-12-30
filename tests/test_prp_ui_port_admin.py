@@ -5,6 +5,7 @@ prp.log_lines) and the masking of config, user database and system info of the r
 PRPremote pairs (tests/test_prp_ui_port._Step1). Calls MD<n>xxx, RFC 5737 addresses.
 """
 import threading
+import time
 import unittest
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
@@ -289,6 +290,9 @@ class TestLogLines(_Admin):
         self.assertEqual(recs[0]['level'], 30)
 
 
+POLL_WAIT_S = 30.0       # test_request_poll_on_done: a hang, not a slow host
+
+
 class TestClientProxy(_Admin):
     """ gui/prp/admin/client_proxy.py: the PRPAdminClient interface of the tabs, from the facade """
 
@@ -307,13 +311,16 @@ class TestClientProxy(_Admin):
         got = []
         job = proxy.request('PING', {'ts': 1.0}, label='ping', cache_key=('ping',), on_done=got.append)
         self.assertFalse(job.is_final)
-        for _ in range(40):
+        # CORE>KOORDINATION-451: the job runs in another thread - wait for a deadline, not a number of rounds (a
+        # slow host, 30 ms a job, needed more than 40 rounds); the rounds stop as soon as the answer is there
+        deadline = time.monotonic() + POLL_WAIT_S
+        while not got and time.monotonic() < deadline:
             __import__('test_ui_port_s2_facade').tasker_round(self.core)
             self.pump(2)
             col.drain()
             proxy.poll()
-            if got:
-                break
+            if not got:
+                time.sleep(0.005)       # let the job's thread run
         self.assertEqual(got, [job])
         self.assertTrue(job.ok)
         self.assertEqual(proxy.cached(('ping',))['value'].get('status'), 'ok')
