@@ -35,6 +35,10 @@ SELECT_SEC = 0.05
 RECV_SIZE = 4096
 MAX_OUT_BUF = 512 * 1024       # output for one slow client; more -> the session is ended
 FLUSH_TIMEOUT = 5.0            # seconds to send the rest before closing
+# R83 (Mac M4): a client that never reads - not one byte of the output went out for this long: the session is ended
+# (end_by 'stalled'). MAX_OUT_BUF alone is not enough: the server pauses reading the input of a busy session, so no
+# new output comes; with the large send buffers of macOS the buffer limit was never reached and the session hung
+SEND_STALL_S = 120.0
 COUNT_SEC = 1.0                # security traffic counter interval
 MAX_INPUT_QUEUED = 64 * 1024   # input handed to the port but not processed yet: above -> stop reading (T3)
 RESUME_INPUT = 16 * 1024       # ... read again below this
@@ -133,6 +137,7 @@ class TelnetSession:
         self._eof_quiet_since = 0.0
         self._eof_state = ''
         self.online_out = 0        # out_total when the session went online: the link answered once it grows
+        self.stall_since = 0.0     # output waits and not one byte went out since then (SEND_STALL_S)
         self.radio = False         # PRIO 105: came in over the NET/ROM IP (second listener)
 
     # ------------------------------------------------------------------ port thread
@@ -213,12 +218,20 @@ def set_keepalive(sock):
     for name, value in (('TCP_KEEPIDLE', KEEPALIVE_IDLE), ('TCP_KEEPINTVL', KEEPALIVE_INTVL),
                         ('TCP_KEEPCNT', KEEPALIVE_CNT)):
         opt = getattr(socket, name, None)
+        if opt is None and name == 'TCP_KEEPIDLE':
+            opt = keepidle_darwin()     # macOS: the idle time is TCP_KEEPALIVE (Mac M4)
         if opt is None:
             continue
         try:
             sock.setsockopt(socket.IPPROTO_TCP, opt, value)
         except OSError as ex:
             logger.debug(f'Telnet: {name} not set: {ex}')    # system default time then
+
+
+def keepidle_darwin():
+    """ the option for the keepalive idle time on macOS (TCP_KEEPALIVE there, seconds), None elsewhere """
+    import sys
+    return getattr(socket, 'TCP_KEEPALIVE', None) if sys.platform == 'darwin' else None
 
 
 _DB_ERROR = object()        # TelnetAuthenticator._entry: the user DB raised (never "unknown call")
@@ -1052,6 +1065,7 @@ class TelnetServer:
 
     def _flush(self, session, now: float):
         if not session.has_out:
+            session.stall_since = 0.0
             return
         if not self.security.allow_tx(session.ip):
             session.take_out()
@@ -1068,6 +1082,15 @@ class TelnetServer:
         session.tx_count += sent              # output does not count as activity: only input (T12)
         if sent < len(data):
             session.unsent(data[sent:])
+        if sent:
+            session.stall_since = 0.0
+        elif not session.stall_since:
+            session.stall_since = now
+        elif now - session.stall_since > SEND_STALL_S and session.state != CLOSING:
+            logger.info(f'Telnet: {mask_host(session.ip)}: client reads nothing for {int(SEND_STALL_S)} s - ended')
+            session.stall_since = float('inf')     # once: the end is under way
+            session.end('stalled')
+            self._port.submit_client_closed(session)
 
     def _begin_close(self, session, reason: str):
         if session.state == ONLINE:

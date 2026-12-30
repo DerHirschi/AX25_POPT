@@ -20,7 +20,8 @@ vom Typ TELNET an, trägt die NODE-Station ein und stellt je Nutzer in der User-
 oder nur Rufzeichen). Ein Gastzugang lässt sich zuschalten. Ein fremdes Telnet-Anmeldeprotokoll (FBB, TNN, BPQ)
 bildet der Port nicht nach. Es gibt keine Verschlüsselung; für Zugang aus dem Internet einen SSH-Tunnel oder ein
 VPN nutzen. Nach vielen Fehlversuchen je Rufzeichen oder IP muss der Client warten; das Passwort wird dann gar
-nicht geprüft. TCP-Keepalive erkennt verschwundene Clients nach etwa 4 Minuten. Neu (R39):
+nicht geprüft. TCP-Keepalive erkennt verschwundene Clients nach etwa 4 Minuten (macOS: Leerlaufzeit über
+`TCP_KEEPALIVE`). Ein Client, der nie liest, wird nach 120 s ohne gesendetes Byte getrennt (R83). Neu (R39):
 Eine neue Anmeldung mit Passwort von derselben IP übernimmt die alte Sitzung desselben Rufzeichens.
 
 ## 1. Purpose
@@ -342,6 +343,7 @@ line waiting the session ends at once.
 | `EOF_MAX_LINES` 16 / `EOF_DRAIN_SEC` 10 s / `EOF_QUIET_SEC` 1 s | lines still run after a client EOF (3.7) |
 | `MAX_SB_LEN` 512 | longer sub negotiations are dropped |
 | `MAX_OUT_BUF` 512 KB | output for a slow client; above it the session ends |
+| `SEND_STALL_S` 120 s | output waits and not one byte went out for this long: the session ends (`stalled`, log INFO). For a client that never reads while the server holds its input back (R83, found on macOS, true on every OS) |
 | `MAX_INPUT_QUEUED` 64 KB / `RESUME_INPUT` 16 KB | input back pressure |
 | `FLUSH_TIMEOUT` 5 s | send the rest before closing |
 | `ACCEPT_PAUSE` 1 s | pause after an `accept()` error; warning at most once per minute |

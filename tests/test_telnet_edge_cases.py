@@ -7,6 +7,7 @@ reserved call, AX.25 connection).
 Example values only: calls MD..., loopback, server port chosen by the OS.
 """
 import socket
+import sys
 import threading
 import time
 import unittest
@@ -206,7 +207,14 @@ class TestFlood(_PwStack):
         self.assertIsNotNone(c.read_until(b')>', timeout=10))
         (session,) = [s for s in self.port.server.sessions() if s.call == USERS[2]]
         session.sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
-        with unittest.mock.patch.object(telnet_server, 'MAX_OUT_BUF', 16 * 1024):
+        if sys.platform == 'darwin':
+            # R83 Mac M4: macOS keeps SO_RCVBUF at 256 KiB when set after connect and the test Mac makes little
+            # output - the real buffers do not fill in 30 s; the kernel that takes nothing more is simulated
+            from tests.test_telnet_send_stall_r83 import FullKernel
+            session.sock = FullKernel(session.sock)
+        # R83 Mac M4: macOS buffers so much that MAX_OUT_BUF may never be reached - the stall limit ends it then
+        with unittest.mock.patch.object(telnet_server, 'MAX_OUT_BUF', 16 * 1024), \
+                unittest.mock.patch.object(telnet_server, 'SEND_STALL_S', 5.0):
             end = time.time() + 30
             while time.time() < end and self.port.session_count():
                 try:
