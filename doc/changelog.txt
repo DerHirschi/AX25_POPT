@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Zeilenumbruch abschaltbar (PRIO 184): Im Menü Ansicht und unter Einstellungen › Allgemein › Anzeige gibt es zwei
+  Schalter. „QSO-Umbruch bei 100 Zeichen“ aus: Eine QSO-Zeile bricht nicht mehr nach 100 Zeichen um, sondern erst am
+  Fensterrand, auch in Kanälen im Hintergrund. „Monitor-Zeilenumbruch“ aus: Monitorzeilen brechen gar nicht um, unter
+  dem Monitor erscheint ein waagerechter Rollbalken. Ab Werk sind beide an, also wie bisher. Hex- und
+  NET/ROM-Folgezeilen im Monitor bleiben. Eine Fern-GUI merkt sich die Schalter auf ihrem Rechner (remote_gui.json).
 - Einstellungen › Dateitransfer passt auch auf dem Mac ohne Abschneiden: Im Reiter „Empfang“ steht der Hinweis zu
   den Rufzeichenlisten jetzt neben der Sperrliste, und „Abgebrochene Übertragungen fortsetzen“ steht in einer Zeile
   neben dem Schalter für den Empfang.
