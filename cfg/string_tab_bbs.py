@@ -1773,6 +1773,10 @@ _DE_EN = {
         'Eine PN, für die es so lange keinen Weg gibt, geht an ihren Absender zurück, wie bei FBB: einmal je BID, höchstens 20 am Tag. Ab Werk aus.',
         'A PN with no route for this long goes back to its sender, as FBB does: once per BID, at most 20 a day. Off from the factory.',
     ),
+    # $shout in a C / info / news text while the guestbook is on but empty (KOORDINATION>BBS-276/566)
+    'bbs_gb_shout_empty': (
+        'Das Gästebuch ist noch leer - SHOUT <Text> trägt dich ein.',
+        'The guestbook is still empty - SHOUT <text> signs it.'),
 }
 
 _TR_BBS = {
@@ -8538,6 +8542,17 @@ _TR_BBS = {
         'Налаштування › Сповіщення. Це вікно при цьому закриється; про незбережені зміни спитають заздалегідь.',
         'El informe mensual de la caja (boletín el día 1 del mes, distribuidor, vista previa) se configura en '
         'Ajustes › Notificaciones. Esta ventana se cierra; los cambios sin guardar se preguntan antes.',
+    ),
+    'bbs_gb_shout_empty': (
+        'Het gastenboek is nog leeg - SHOUT <tekst> schrijft je in.',
+        'Le livre d’or est encore vide - SHOUT <texte> pour le signer.',
+        'Kniha návštěv je zatím prázdná - SHOUT <text> tě zapíše.',
+        'Księga gości jest jeszcze pusta - SHOUT <tekst> wpisuje cię.',
+        'O livro de visitas ainda está vazio - SHOUT <texto> assina-o.',
+        'Il libro degli ospiti è ancora vuoto - SHOUT <testo> per firmarlo.',
+        'Гостевая книга пока пуста - SHOUT <текст> оставит запись.',
+        'Гостьова книга поки порожня - SHOUT <текст> залишить запис.',
+        'El libro de visitas aún está vacío - SHOUT <texto> lo firma.',
     ),
 }
 

@@ -74,11 +74,11 @@ class TestShoutEmpty(ShoutCase):
             conn = MagicMock(user_db_ent=MagicMock(Language=lang))
             with self.subTest(lang=lang):
                 out = sv.get_shout(port_handler=self.handler, connection=conn)
-                self.assertEqual(out, get_strTab('gb_shout_empty', lang))
+                self.assertEqual(out, get_strTab('bbs_gb_shout_empty', lang))
                 self.assertIn('SHOUT', out)
                 self.assertLessEqual(len(out), 79)
         conn = MagicMock(user_db_ent=None)
-        self.assertEqual(sv.get_shout(port_handler=self.handler, connection=conn), get_strTab('gb_shout_empty', 1))
+        self.assertEqual(sv.get_shout(port_handler=self.handler, connection=conn), get_strTab('bbs_gb_shout_empty', 1))
         self.cfg = dict(CFG_ON, on=False)                               # off: nothing, also with a connection
         self.assertEqual(sv.get_shout(port_handler=self.handler, connection=conn), '')
 

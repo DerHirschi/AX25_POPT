@@ -298,7 +298,7 @@ def _shout_empty(connection) -> str:
     from fnc.str_fnc import get_strTab
     lang = getattr(getattr(connection, 'user_db_ent', None), 'Language', None)
     lang = lang if isinstance(lang, int) and not isinstance(lang, bool) and 0 <= lang < 11 else 1
-    return get_strTab('gb_shout_empty', lang)
+    return get_strTab('bbs_gb_shout_empty', lang)
 
 
 STRING_VARS = {
