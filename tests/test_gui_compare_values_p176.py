@@ -48,11 +48,12 @@ FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_
 # (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
 # coordination); only shrinks
 KNOWN = {
-    ('rpage:network.check', '*'): (
-        ('x1', 'x10'),
-        'GCV-1 (30.12.): route check with 24 ways in live form - remote no core values (before 88264aadc the factory '
-        'values, since then greyed and blank); core/routing/routing_ui_port._net_form empties a part over 1/8 of the '
-        "budget (parts_cut: 'check' ~ 50 KB)"),
+    # GCV-1 (route check remote without the core's values from the live form on) fixed by e19cd9938 (_net_form cuts
+    # only long lists). Left in x10: 240 ways, the remote list holds the first 50 - the status line says so
+    ('rpage:network.check', '.!panedwindow.!frame.!frame.!label'): (
+        ('x10',), 'GCV-1 rest (30.12.): x10 - "ways 50/50" remote for 240 (long list shortened, status line hint)'),
+    ('rpage:network.check', '.!panedwindow.!frame.!sortabletree.!treeview'): (
+        ('x10',), 'GCV-1 rest (30.12.): x10 - the ways table remote the first 50 of 240 (shortened, status line hint)'),
     ('rpage:config.config', '.!notebook.!frame7.*'): (
         ('klein', 'x1', 'x10'),
         'GCV-2 (30.12.): routing > configuration > AXIP sharing - remote the factory values (switches, anomalies, '
@@ -206,6 +207,8 @@ class ValuesCase(CompareCase):
               f"{len(data.get('back', {}))} back at their default; runtime: {data.get('runtime')}", file=sys.stderr)
         for p, why in sorted(data.get('skipped', {}).items()):
             print(f'GCV-SKIP {p}: {why}', file=sys.stderr)
+        for rule, paths in sorted(data.get('leak_keys', {}).items()):
+            print(f'GCV-KEYHIT {rule} ({len(paths)}): {paths}', file=sys.stderr)
         for p, v in sorted(data.get('back', {}).items()):
             print(f'GCV-BACK {p}: default {v[0]!r}, seeded {v[1]!r}, core holds {v[2]!r}', file=sys.stderr)
 

@@ -125,6 +125,7 @@ def _mainloop(self, n=0):
         seed.seed_security(core, GUI[0].main_win.after)
         if os.environ.get('GC_SEED') == 'values':
             values.effective()
+            values.note_leak_keys()
             values.seed_runtime(core, GUI[0].main_win.after)
         if MODE == 'iface':
             with open(os.path.join(OUT, 'catalog.json'), encoding='utf-8') as fh:

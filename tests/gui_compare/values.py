@@ -350,3 +350,37 @@ def read_writes(path: str = '', since: float = 0.0) -> list:
     except OSError:
         return []
     return [line for line in lines if float(line.split(' ', 1)[0]) >= since]
+
+
+# ---- which config keys the facade's redaction rules hit (KOORDINATION 30.12., GCV-6/7: 'sha\d*\w*' took share_* and
+# handshake_*) - a report of every key path whose name one rule of core/ui_port/leaks matches, never a finding
+LEAK_RULES = ('SECRET_KEY', 'ADDR_KEY', 'KEY_MATERIAL', 'NEVER_READ', 'FILE_KEY')
+
+
+def leak_key_hits(cfg=None) -> dict:
+    """ {rule: [key path, ...]} over every section of the running config (key names only, values not read) """
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    from core.ui_port import leaks
+    rules = {name: getattr(leaks, name) for name in LEAK_RULES if hasattr(getattr(leaks, name, None), 'search')}
+    out = {name: [] for name in rules}
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                sub = f'{path}.{key}'
+                if isinstance(key, str):
+                    for name, rule in rules.items():
+                        if rule.search(key):
+                            out[name].append(sub)
+                walk(item, sub)
+    for key in list(cfg._default_cfg_tab):
+        walk(cfg.get_CFG_by_key(key), key)
+    return {name: sorted(set(paths)) for name, paths in out.items()}
+
+
+def note_leak_keys(cfg=None):
+    with _LOCK:
+        data = _read()
+        data['leak_keys'] = leak_key_hits(cfg)
+        _write_now(__import__('json'), data)
