@@ -252,6 +252,7 @@ QUERY_ARGS = {
     'sound.voices': {},                                     # PRIO 193: voice dialog (slow, local program list)
     'stat.qso_colors': {},                                  # GUI-315: QSO colours of the own stations
     'stat.texts': {'call': 'MD2AAA'},
+    'text.variants': {},                                    # PRIO 184 (rest b1): side frame combobox
     'station.snapshot': {},
     'stats.cached': {'kind': 'all'},
     'stats.describe': {'provider': ''},

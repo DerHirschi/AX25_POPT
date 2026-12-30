@@ -1049,6 +1049,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))
 
+    text_variant_seq = 0        # PRIO 184 (rest b1): counts the events text_variant (side_global asks again)
+
+    def text_variant_changed(self, _call=''):
+        """ UI event text_variant: the global tab of the side frame asks text.variants again in its next round """
+        self.text_variant_seq += 1
+
     def set_peer_ansi(self, ch_id=None, uid='', gen=None):
         """ R82 (CORE>GUI-2-14, cli_station_ident_login.md 2.5): UI event peer_ansi - the peer of the channel shows
         ANSI (A in its {..}, user DB 'yes'): the channel's ANSI display goes on, once per connection. Only while

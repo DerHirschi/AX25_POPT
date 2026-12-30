@@ -55,6 +55,9 @@ NET_NAMES = frozenset((
     'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
     # KOORDINATION DW-150 (R83 N2): the TX lock rules of the Dire Wolf ports, admin, audited (Security reads R84)
     'ext.txlock', 'ext.txlock_set',
+    # PRIO 184 rest b1 (KOORDINATION, sketch DEV-GUI/SKIZZE_P184_REST.md; release of DEV-Security asked before the
+    # pick): the active station text variant of an own station, operator, logged and audited, no addresses
+    'text.variants', 'text.variant_set',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -65,7 +68,7 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
              **{n: 'admin' for n in LINKPROBE}, 'netrep.list': 'admin', 'netrep.get': 'admin',
              'bbs.mailsrv_state': 'admin', 'rgui.status': 'viewer', 'ext.gpio_state': 'viewer',
-             'stat.qso_colors': 'viewer',
+             'stat.qso_colors': 'viewer', 'text.variants': 'operator', 'text.variant_set': 'operator',
              'ext.txlock': 'admin', 'ext.txlock_set': 'admin',     # KOORDINATION DW-150 (R83 N2)
              **{n: 'operator' for n in NET_NAMES if n.startswith('newconn.')}}    # R83 user bug (KOORDINATION)
 

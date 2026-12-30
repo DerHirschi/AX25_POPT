@@ -131,6 +131,31 @@ _FULL_P184_CMDLOG = {
 }
 
 
+# PRIO 184 (rest b1): the active station text variant in the side frame's global tab
+_FULL_P184_VARIANT = {
+    'gtab_glb_var': ('Text',) * 4 + ('Text', 'Tekst', 'Texto', 'Testo', 'Текст', 'Текст', 'Texto'),
+    'gtab_glb_var_auto': ('Auto',) * 11,
+    'gtab_glb_var_tip': (
+        'Aktive Variante von C-, Bye-, Info- und News-Text (wie TEXT VAR). Auto: nach Zeitplan und Port.',
+        'Active variant of C, bye, info and news text (as TEXT VAR). Auto: by schedule and port.',
+        'Actieve variant van C-, bye-, info- en newstekst (zoals TEXT VAR). Auto: volgens schema en poort.',
+        'Variante active des textes C, bye, info et news (comme TEXT VAR). Auto : selon horaire et port.',
+        'Aktivní varianta C-, bye-, info- a news-textu (jako TEXT VAR). Auto: podle plánu a portu.',
+        'Aktywny wariant tekstu C, bye, info i news (jak TEXT VAR). Auto: wg harmonogramu i portu.',
+        'Variante ativa do texto C, bye, info e news (como TEXT VAR). Auto: por horário e porta.',
+        'Variante attiva del testo C, bye, info e news (come TEXT VAR). Auto: secondo orario e porta.',
+        'Активный вариант C-, bye-, info- и news-текста (как TEXT VAR). Auto: по расписанию и порту.',
+        'Активний варіант C-, bye-, info- і news-тексту (як TEXT VAR). Auto: за розкладом і портом.',
+        'Variante activa del texto C, bye, info y news (como TEXT VAR). Auto: según horario y puerto.'),
+    'gtab_glb_var_now': ('{call}: {variant}',) * 11,
+    'gtab_glb_var_by_cli': ('per CLI', 'by CLI', 'via CLI', 'par la CLI', 'přes CLI', 'przez CLI', 'pela CLI',
+                            'dalla CLI', 'через CLI', 'через CLI', 'por CLI'),
+    'gtab_glb_var_by_gui': ('per GUI', 'by GUI', 'via GUI', 'par la GUI', 'přes GUI', 'przez GUI', 'pela GUI',
+                            'dalla GUI', 'через GUI', 'через GUI', 'por GUI'),
+    'gtab_glb_var_by_afk': ('AFK',) * 11,
+}
+
+
 STR_TABLE_GUI_R83 = {}
-for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG):
+for _part in (_FULL_P184_WRAP, _FULL_P184_DATE, _FULL_P184_CMDLOG, _FULL_P184_VARIANT):
     STR_TABLE_GUI_R83.update(_part)

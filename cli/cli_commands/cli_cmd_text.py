@@ -53,14 +53,14 @@ class CliCmdText(CliModulBase):
         call = self._station()
         name = words[1]
         if name.upper() == 'AUTO':
-            station_texts.set_active_variant(call, '')
+            station_texts.set_active_variant(call, '', origin='cli')
             logger.info(f'CLI: station text variant of {call} back to auto by {self._to_call_str}')
             return '\r # Text variant: auto (schedule and port)\r'
         name = name.lower()
         known = self._cfg().get('variants')
         if not station_texts.valid_variant(name) or (known is not None and name not in known):
             return '\r # Unknown variant' + (f" ({', '.join(known)})" if known else '') + '\r'
-        station_texts.set_active_variant(call, name)
+        station_texts.set_active_variant(call, name, origin='cli')
         logger.info(f'CLI: station text variant of {call} set to {name} by {self._to_call_str}')
         return f'\r # Text variant: {name} (until TEXT VAR AUTO or a restart)\r'
 

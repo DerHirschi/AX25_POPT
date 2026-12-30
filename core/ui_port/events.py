@@ -73,6 +73,7 @@ KINDS = {
     'station_dump_done': ('call', 'path', 'error'),         # S2: answer to station.dump (local windows only)
     'boxmail_changed': ('own', 'box'),                      # S2 (DEV-BBS, R62b): a box mail list changed
     'cmd_log':         ('row', 'dropped'),                  # PRIO 184 (rest c): a CLI command (cmdlog_ui_port)
+    'text_variant':    ('call', 'variant', 'origin'),       # PRIO 184 (rest b1): active station text variant
     'peer_ansi':       ('ch_id',),                          # R82: the peer shows ANSI (A, user DB yes); [uid, gen]
     'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }

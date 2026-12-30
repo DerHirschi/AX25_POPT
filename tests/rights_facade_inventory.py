@@ -533,6 +533,8 @@ INVENTORY = {
     'sys.serial_ports': 'Q:admin:admin',
     'telnet.access_log': 'Q:admin:admin',
     'text.expand': 'Q:operator:local',
+    'text.variant_set': 'C:operator:net',
+    'text.variants': 'Q:operator:net',
     'tncterm.attach': 'C:admin:remote_system+step_up',
     'tncterm.confirm': 'Q:admin:admin',
     'tncterm.detach': 'C:admin:admin',

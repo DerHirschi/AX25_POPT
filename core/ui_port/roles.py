@@ -35,6 +35,7 @@ KIND_ROLE = {
     'stats_ready': 'operator',          # names a statistic only; stats.cached itself is operator
     'boxmail_changed': 'operator',      # own call and box call; boxmail.* itself is operator
     'peer_ansi': 'operator',            # R82: a channel's peer shows ANSI (its own channels only, net_chan)
+    'text_variant': 'operator',         # PRIO 184 (rest b1): own call and a variant name (text.variants: operator)
     'cmd_log': 'admin',                 # PRIO 184 (rest c): who sent which command (cmdlog.page is admin as well)
     'notify_waiting': 'admin',          # S3.4b: a count only; notify.popup_take itself is admin and local only
 }
