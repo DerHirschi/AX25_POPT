@@ -176,7 +176,9 @@ class Fit(unittest.TestCase):
                         return row[_l] if row and len(row) > _l else (row[1] if row else key)
                     dlg = sm.SysopMsgDialog(SimpleNamespace(main_win=main), tr)
                     dlg.deiconify()
-                    _shown(dlg)
+                    if not _shown(dlg):
+                        dlg.destroy()
+                        self.skipTest('this host shows no new window (Win test VM): nothing to measure')
                     dlg._note.set(max((tr('sysop_msg_empty'), tr('sysop_msg_none')), key=len))
                     dlg.update()
                     rows += [(theme, lang, r) for r in fit_report(dlg, SIZES)]
