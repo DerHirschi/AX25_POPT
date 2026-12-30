@@ -81,6 +81,10 @@ def _platform() -> str:
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
 EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 elsewhere)
+# R82 Mac F11 (KOORDINATION>GUI-2-171): characters of a number field in the expert groups (7 elsewhere) - on aqua
+# at +10 % the three columns needed 940 px of the 936 the tab has (1280x720), two were 151 px too high; the values
+# there have at most 6 characters (86400, 3600.5: protocol_model.range_of)
+EXPERT_ENTRY_WIDTH = 6
 def short_label(text: str) -> str:
     """ 'Baud (for timers):' -> 'Baud:' (the bracket part goes to a tooltip); the label's own ':' / ' :' stays """
     head, sep, _rest = str(text).partition(' (')
@@ -102,6 +106,21 @@ _PROTO_PAD = 30
 
 # gap audit r53: (row, column) of the RNR courtesy fields in their expert group (protocol_model.EXPERT_RNR order)
 RNR_GRID = ((0, 0), (1, 0), (1, 2), (2, 0), (2, 2), (3, 0), (3, 2))
+
+def _text_chars(texts, font='TkTextFont') -> int:
+    """ KOORDINATION>GUI-2-171 (Mac F11): the width in characters a combobox needs for its longest text, measured
+        in its font - len() counts every letter as wide as '0' (the unit of width=) and made 'Port: statistics' of
+        TELNET 10 px too wide on aqua at +10 %; one character of room for the field's own padding """
+    import math
+    import tkinter.font as tkfont
+    texts = [str(text) for text in texts] or ['']
+    try:
+        named = tkfont.nametofont(font)
+        unit = named.measure('0') or 1
+        return max(1, math.ceil(max(named.measure(text) for text in texts) / unit) + 1)
+    except (tk.TclError, RuntimeError):     # no Tk root yet: the count of letters as before
+        return max(len(text) for text in texts)
+
 
 class PortSetTab:
     def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int, source=None):
@@ -898,7 +917,7 @@ class PortSetTab:
             form['expert_open'] = protocol_model.expert_changed(self.port_setting)
         return form
 
-    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0, right=16):
+    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0, right=16, entry_width=7):
         """ label + widget of one protocol field at (row, col); tooltip from the schema help.
             stacked: a choice under its label (row + 1), so the group stays narrow; pady: space above and below;
             wrap: the label wraps at this many px (0: never); right: space right of the widget """
@@ -918,7 +937,7 @@ class PortSetTab:
                 widget = ttk.Combobox(parent, textvariable=var, values=names, state='readonly', width=20)
                 widget.bind('<<ComboboxSelected>>', self._on_protocol)
             else:
-                width = 24 if typ == 'list' else 7
+                width = 24 if typ == 'list' else entry_width
                 widget = ttk.Entry(parent, width=width,
                                    textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
                 widget.bind('<KeyRelease>', self.set_need_reinit)
@@ -971,7 +990,8 @@ class PortSetTab:
                 # R51: 8 px right instead of 16 - with DejaVu (vps) RU was 6 px short of three columns in
                 # clam/classic (two were 93 px too high); a narrower label wrap cost Noto a line instead
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0, stacked=stacked, pady=1,
-                                                                wrap=EXPERT_LABEL_WRAP, right=EXPERT_RIGHT)
+                                                                wrap=EXPERT_LABEL_WRAP, right=EXPERT_RIGHT,
+                                                                entry_width=EXPERT_ENTRY_WIDTH)
                 row += 2 if stacked and protocol_model.type_of(field) == 'choice' else 1
         self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()
@@ -1099,7 +1119,7 @@ class PortSetTab:
         var = self._var('port_kind', tk.StringVar, shown[self._form.get('port_kind', 'auto')])
         texts_shown = [text for _value, text in self._port_kind_choices]
         ttk.Combobox(frame, textvariable=var, state='readonly', values=texts_shown,
-                     width=max(len(text) for text in texts_shown)).grid(row=0, column=1, sticky='w')
+                     width=_text_chars(texts_shown)).grid(row=0, column=1, sticky='w')
         # the explanation behind ⓘ: as a grey line it cut the stations tab of TELNET by 17 px at +10 % (22.12.)
         info_icon(frame, texts['help']).grid(row=0, column=2, sticky='w', padx=(6, 0))
         return frame
