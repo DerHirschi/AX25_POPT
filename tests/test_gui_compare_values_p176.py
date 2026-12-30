@@ -67,6 +67,14 @@ KNOWN = {
         'instead of the core\'s 93 (prp_cfg.handshake_timeout)'),
     ('settings:mqtt_settings', '.!frame.!label2'): (
         ('klein', 'x1', 'x10'), 'no finding: the remote GUI\'s own hint line (cases.ALLOWED settings:mqtt_settings)'),
+    ('noapply_sett_aprs_sett', '*'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-8 (30.12.): APRS settings, save unchanged in the remote GUI - aprs.settings_save writes aprs_ais / '
+        'igate / digi, aprs_ais.be_tracer_wide back to its default'),
+    ('noapply_sett_all_sett', '*'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-9 (30.12.): settings window, OK unchanged in the remote GUI before every page was shown - cfg.patch '
+        'guestbook, 4 guestbook values back to their defaults'),
     # 'Apply' without a change (check_noapply, key 'noapply_<target>'): GCV-3 (remote Apply wrote the shown factory
     # values) and GCV-5 (Apply unchanged saved the config) fixed by the GUI guard 88264aadc - the lists are as on the
     # integration head e78b10b5b
@@ -266,6 +274,16 @@ class ValuesCase(CompareCase):
         self.assertEqual([], wrote, f'noapply {target}: Apply without a change wrote in the core')
 
 
+    def check_noapply_local(self, target):
+        """ the same press in the LOCAL GUI of the core - a report (GCVL), never red: does the local window write too """
+        if f'noapply_{target}' not in only([f'noapply_{target}']):
+            self.skipTest('not in POPT_FUNK_GC_ONLY')
+        local, _remote, _sec = self.pair.ask(f'do:noapply_{target}@local', budget=60.0)
+        data = local.get('data', {})
+        lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or 0) - 0.05)
+        print(f'GCVL {target} {FORM}: pressed {data.get("pressed")} {data.get("error", "")}; core lines: {lines}',
+              file=sys.stderr)
+
     def check_state(self, name):
         """ a report, never red: what an action of both sides gives (e.g. rcheck_state: greyed controls, status) """
         if name not in only([name]):
@@ -295,14 +313,15 @@ def add_methods(cls):
     for name in getattr(cls, 'CHANGES', ()):
         setattr(cls, 'test_zzz_change_' + name, lambda self, n=name: self.check_change(n))
     for target in getattr(cls, 'NOAPPLY', ()):
-        setattr(cls, 'test_zz_noapply_' + target, lambda self, t=target: self.check_noapply(t))
+        setattr(cls, 'test_noapply_' + target, lambda self, t=target: self.check_noapply(t))
+    for target in getattr(cls, 'NOAPPLY_LOCAL', ()):
+        setattr(cls, 'test_noapply_local_' + target, lambda self, t=target: self.check_noapply_local(t))
     return cls
 
 
 @add_methods
 class TestValues(ValuesCase):
     KEYS = tuple(f'rpage:{p}' for p in ROUTING_PAGES)      # window 1: routing, every tab
-    NOAPPLY = ('rcheck', 'rflap')
     STATES = ('rcheck_state',)
     CHANGES = ('change_rflap',)     # after the noapply tests (test order: zy, zz, zzz)
     LINE_S = 0.0
@@ -314,7 +333,6 @@ class TestValuesSettings(ValuesCase):
     """ window 2: the settings window (all_sett), every page of the register; Apply / OK of the window unchanged """
     KEYS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith('settings:'))
     LINE_S = 0.0
-    NOAPPLY = ('sett_all_sett',)
 
 
 
@@ -323,10 +341,32 @@ SETT_WINDOWS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith(
 
 @add_methods
 class TestValuesSettWindows(ValuesCase):
-    """ window 3 ff.: the other settings windows (sett:*: BBS, APRS, file transfer, pipes ...); Apply / OK unchanged """
+    """ window 3 ff.: the other settings windows (sett:*: BBS, APRS, file transfer, pipes ...) """
     KEYS = SETT_WINDOWS
     LINE_S = 0.0
-    NOAPPLY = tuple(f"sett_{k.split(':', 1)[1]}" for k in SETT_WINDOWS if k not in ('sett:about', 'sett:keybinds'))
+
+
+# 'Apply' / 'OK' without a change, on a pair of their own: a press that writes (GCV-8 / GCV-9) changes the core's
+# config, the value comparisons of the window classes must not see that. Every window is opened fresh by its press:
+# no page built before (GCV-9: the remote settings window saved the factory values of a page never shown)
+NOAPPLY_ALL = ('rcheck', 'rflap', 'sett_all_sett') + tuple(
+    f"sett_{k.split(':', 1)[1]}" for k in SETT_WINDOWS if k not in ('sett:about', 'sett:keybinds'))
+
+
+@add_methods
+class TestValuesNoApply(ValuesCase):
+    """ remote GUI: Apply / OK of every window with one, unchanged - the core must write nothing """
+    KEYS = ()
+    LINE_S = 0.0
+    NOAPPLY = NOAPPLY_ALL
+
+
+@add_methods
+class TestValuesNoApplyLocal(ValuesCase):
+    """ the same presses in the local GUI of the core: a report (GCVL lines) whether the local window writes too """
+    KEYS = ()
+    LINE_S = 0.0
+    NOAPPLY_LOCAL = NOAPPLY_ALL
 
 
 if __name__ == '__main__':
