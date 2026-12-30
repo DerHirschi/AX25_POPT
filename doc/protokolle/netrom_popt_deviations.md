@@ -789,9 +789,12 @@ and the circuit ends anyway. Counter `l4_fail_disreq`.
 Not changed: the number of tries and T1; a circuit in set-up (no partner address yet) ends without a frame; the
 DISREQ repeats of a disconnect we started (`DISC_REQUEST`) stay as they are.
 
-Whether TNN sends a DISREQ here is to be shown by a capture (asked of DEV-TestBBS); until then this is listed as
-a PoPT behaviour. A DISREQ for a circuit the partner no longer knows is answered or ignored by every
-implementation in the interop runs (3.9).
+TNN does not (capture of the interop island R82, TNN 1.79 as the circuit's origin, the way back blocked): every
+INFO goes three times (1 + 2 repeats, 30 s apart, window 10), then TNN drops the circuit without a DISREQ and sends
+nothing more to the partner; Xnet kept that circuit half open. The DISREQ here is a deliberate deviation from TNN
+(coordination, K2): it clears the half-open circuit at the partner as soon as the way carries again, instead of
+leaving it until the partner sends something itself. A DISREQ for a circuit the partner no longer knows is answered
+or ignored by every implementation in the interop runs (3.9).
 
 Tests: `tests/test_routing_l4_fail_disreq_k2.py`.
 
@@ -971,9 +974,14 @@ L3RTT frame unchanged, so a new ident does not affect the measurement.
 
 Whether and where a neighbour shows the `POPT<minor>` ident is up to that system (not verified).
 
+NODES display of INP nodes (interop R82, K6): TNN writes the call of an INP node in lowercase as soon as its RIF
+carried options besides the alias (seen with XRouter: options 16, 17, 23, 18, 20 - `XRT5:md5xrt`), and in uppercase
+while only the alias is known (`XRT5:MD5XRT`); nothing lowercase is on the wire. PoPT shows them the same way
+(`cli_view._putnod`); the call is stored, keyed and passed on in uppercase, so there are no double entries.
+
 Deliberate deviations from TNN: fast measurement of new links (faster first report to INP neighbours); NRR over
 a chosen first hop; filters `no_export_via`, `export_self_only`, `no_transit_with`, `transit_self_only`, `bridge`, `hidden`; locks with probation;
-the route to a silent N- neighbour with a fixed quality stays (3.21);
+the route to a silent N- neighbour with a fixed quality stays (3.21); one DISREQ when an L4 circuit gives up (3.23);
 autorouting filters; IP: first reporter wins, ARP per address, ICMP and queue limits, no AX.25 VC mode.
 
 ## 9. Examples
