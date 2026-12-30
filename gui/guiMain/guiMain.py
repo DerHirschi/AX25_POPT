@@ -1337,6 +1337,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def snd_text(self, event=None):
         self._pre_txt_frame.snd_text()
 
+    def send_ctrl_z(self, event=None):
+        """ GUI-307: Ctrl-Z in the input field - 0x1A to the channel's station; 'break' (no Tk <<Undo>>) """
+        return self._pre_txt_frame.send_ctrl_z()
+
     # SEND TEXT
     #######################################################################
     #######################################################################

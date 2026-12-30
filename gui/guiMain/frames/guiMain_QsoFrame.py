@@ -330,7 +330,7 @@ class QsoFrame(ttk.Frame):
         my_call_str = str(conn.my_call_str)
         my_call = str(conn.my_call)
         inp = data.decode(txt_enc, 'ignore')
-        inp = tk_filter_bad_chars(inp)
+        inp = tk_filter_bad_chars(inp.replace('\x1a', '^Z'))       # GUI-307: the end of a mail text, visible
 
         Ch_var = self._gui_root.get_ch_var(ch_index=conn.ch_index)
         if getattr(Ch_var, 'timestamp_opt', False):
