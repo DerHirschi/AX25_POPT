@@ -755,7 +755,8 @@ polls all the time. Now:
   (`rx_frame_count` of the L2 connection, poll answers included). The deferral then holds up to `L3_RTT_DEFER_MAX`.
 - K7 (interop Xnet, R82): this holds also after the neighbour's first echo; the strict NR-F4 rule (only V(A) /
   V(R) count) is gone. Xnet answered our poll at once (RR F) and was reset 1 s later. A reset for a missing echo
-  now comes only when the neighbour's L2 stands still (no frame of it for `L3_RTT_TIMEOUT`); a neighbour that
+  now comes only when the neighbour's L2 stands still (no frame of it for `L3_RTT_TIMEOUT`, or our I frames stay
+  unacknowledged that long - its answers without a new N(R) then do not count); a neighbour that
   echoed and whose L3 stays silent while its L2 answers is still reset at `L3_RTT_DEFER_MAX` (L3 gone, WARNING),
   never made N-.
 - K7, echo in its own tick: Xnet reflects an L3RTT frame within 2 ms. An echo handled in the 10 ms tick of its
