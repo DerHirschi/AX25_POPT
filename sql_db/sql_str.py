@@ -115,6 +115,7 @@ SQL_CREATE_FWD_PATHS_TAB = ("CREATE TABLE fwdPaths (\n"
                             "destR5 varchar(10) NULL,\n"
                             "destR6 varchar(10) NULL,\n"
                             "lastUpdate varchar(30) NOT NULL,\n"
+                            "lastPN varchar(30) NULL,\n"
                             "PRIMARY KEY (`path`)\n"
                             ");\n")
 

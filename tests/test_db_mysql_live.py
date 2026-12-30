@@ -33,6 +33,7 @@ from test_db_net_inventory import NetCases
 from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
 from test_db_guestbook_pin import PinCases
+from test_db_fwdpaths_lastpn import LastPnCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_bbs_reroute import RerouteCases
@@ -182,6 +183,11 @@ class TestSizeLive(SizeCases, LiveCase):
         self.assertFalse(res['exact'])
         self.assertGreater(res['total'], 0)
         self.assertGreater(res['mail'], 0)
+
+
+class TestFwdPathsLastPnLive(LastPnCases, LiveCase):
+    """ PRIO 185 G fwdPaths.lastPN (GREATEST/COALESCE, pn_since) on a real server. """
+    groups = ('bbs',)
 
 
 class TestFwdMoveLive(FwdMoveCases, LiveCase):

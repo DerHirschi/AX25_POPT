@@ -35,6 +35,7 @@ PUBLIC_METHODS = [
     'bbs_fwd_paths_delete_older', 'bbs_get_MID',
     'bbs_get_bl_msg_Tab_for_CLI', 'bbs_get_bl_msg_Tab_for_GUI', 'bbs_get_bl_msg_by_msg_id',
     'bbs_get_bl_msg_for_GUI', 'bbs_get_fwdPaths', 'bbs_get_fwdPaths_lowHop', 'bbs_get_fwdPaths_mostCurrent',
+    'fwd_paths_migrate_columns',
     'bbs_get_fwd_q_Tab_for_BBS_gui', 'bbs_get_fwd_q_Tab_for_GUI', 'bbs_get_fwd_q_Tab_for_PMS',
     'bbs_get_hold_Tab_for_BBS_gui', 'bbs_get_in_msg_by_BID', 'bbs_get_in_msg_by_MID', 'bbs_get_l_at',
     'bbs_get_l_from', 'bbs_get_l_to', 'bbs_get_ll', 'bbs_get_msg_fm_outTab_by_mid', 'bbs_get_msg_fwd_check',
