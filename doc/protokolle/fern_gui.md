@@ -926,8 +926,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **Secrets in answers** (R69, SECURITY>KOORDINATION-421 MUSS; `leaks.py`, `commands.py`, `queries.py`):
   - every answer to a network client, for any role, goes through `leaks.redact_result`: command results
     (`result=True`, also in `job_done.result`), job, slow and asynchronous queries, snapshots. The value under a
-    secret or address key (`leaks.SECRET_KEY`, `leaks.ADDR_KEY`) becomes `leaks.REDACTED` (`'***'`); a bool or
-    `null` there stays (`pw_set`, `prp_set`, `with_secrets` say whether, never what). Local answers are unchanged;
+    secret or address key (`leaks.SECRET_KEY`, `leaks.ADDR_KEY`) becomes `leaks.REDACTED` (`'***'`); a bool,
+    `null` or an empty string there stays (`pw_set`, `prp_set`, `with_secrets` say whether, never what; `''` since
+    R83/A13: an unset password read "set" in the remote GUI). Local answers are unchanged;
     the audit keeps `leaks.redact`.
   - `secret_result=True` on `@command`/`@query`/`@snapshot`: the answer **is** the secret, without a key the redact
     would find. For `net` it is refused in the check, **before** the handler runs (slow queries before

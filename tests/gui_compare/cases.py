@@ -38,9 +38,9 @@ ROLE_RATCHET = ('error', 'leak', 'crash', 'admin_leak', 'admin_stale')
 CRASH = re.compile(r'Traceback|\b(TypeError|KeyError|AttributeError|ValueError|IndexError|UnboundLocalError|'
                    r'ZeroDivisionError|RecursionError|TclError)\b')
 ALLOWED = {
-    # PRIO 172 (until the rebuild): the remote GUI shows the config of its own computer, not the station's
-    ('settings:mqtt_settings', 'diff'): 'PRIO 172 family: MQTT prefix without the station call (own config)',
-    ('sett:aprs_sett', 'diff'): 'PRIO 172 family: APRS settings without the port rows (own config)',
+    # PRIO 172 done (A13, R83): prefix, port rows and DX port come from the station; an unset password came as
+    # '***' (leaks.redact_result) and read "password is set" - now ''. Left: the remote GUI's own hint line
+    ('settings:mqtt_settings', 'diff'): 'remote GUI hint line only (what is off cannot be switched on, step-up)',
     # local-only parts: the remote window shows a hint instead - Security to read (MASKED or a finding)
     ('window:remote_gpio', 'diff'): 'remote GPIO only at the core computer, Security reading pending',
     ('window:dualPort_monitor', 'empty'): 'dual port monitor without a dual port in the seed',

@@ -285,13 +285,15 @@ def redact(value, _ctx=None):
 
 def redact_result(value, _ctx=None):
     """ redact() for an answer to a network client: the values of secret and address keys become '***', except
-    a bool or None (pw_set, prp_set, with_secrets say whether, never what). A secret without such a key (a bare
-    code, {'key': ...}) is not found here: such a command or query carries secret_result (commands.py).
+    a bool or None (pw_set, prp_set, with_secrets say whether, never what) and an empty string (A13, P172 rest: an
+    unset password came as '***', the remote GUI showed "password is set" - '' says only "not set", like pw_set).
+    A secret without such a key (a bare code, {'key': ...}) is not found here: such a command or query carries
+    secret_result (commands.py).
     Until secret_read (fern_gui.md 8, S4): then a remote admin sees what the local user interface sees, with
     switch, warning and audit (N172/N173) - this redact is the transition, not the lasting rule """
     if isinstance(value, dict) or hasattr(value, 'items'):
         return {k: _whitelist_result(v) if k == WHITELIST_KEY and _is_service_map(v)
-                else (v if v is None or isinstance(v, bool) else REDACTED)
+                else (v if v is None or isinstance(v, bool) or v == '' else REDACTED)
                 if _secret(k, _ctx) or isinstance(k, str) and (ADDR_KEY.search(k) or KEY_MATERIAL.search(k))
                 else redact_result(v, _child_ctx(value, k, _ctx))
                 for k, v in value.items()}
@@ -337,9 +339,9 @@ def _whitelist_result(value) -> dict:
 
 def redact_secrets(value, _ctx=None):
     """ WEB>CORE-20 (cfg.get for an admin on a safe transport without reveal): only the secrets and key material
-    '***' (SECRET_KEY, KEY_MATERIAL, NEVER_READ), the addresses stay; a bool or None stays (a state) """
+    '***' (SECRET_KEY, KEY_MATERIAL, NEVER_READ), the addresses stay; a bool, None or '' stays (a state, A13) """
     if isinstance(value, dict) or hasattr(value, 'items'):
-        return {k: (v if v is None or isinstance(v, bool) else REDACTED)
+        return {k: (v if v is None or isinstance(v, bool) or v == '' else REDACTED)
                 if _secret(k, _ctx) or isinstance(k, str) and (KEY_MATERIAL.search(k) or NEVER_READ.search(k))
                 else redact_secrets(v, _child_ctx(value, k, _ctx))
                 for k, v in value.items()}
