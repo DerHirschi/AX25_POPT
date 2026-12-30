@@ -55,11 +55,15 @@ KNOWN = {
         'window, recheck 1-3), the other sub tabs show the core'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
-        'GCV-6 (30.12., number to be confirmed): settings > file transfer > share, "upload total" - remote the factory '
+        'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
         'value 32768 instead of the core\'s 631954 (ft_cfg.share_upload_total_kb)'),
+    ('settings:ft_settings', '.!notebook.!frame3.!frame2.!spinbox'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-6 (30.12.): settings > file transfer > share, "gets per hour" - remote the factory value 10 instead of the '
+        'core\'s 152 (ft_cfg.share_gets_per_hour)'),
     ('settings:prp_settings', '.!notebook.!frame.!labelframe.!spinbox'): (
         ('klein', 'x1', 'x10'),
-        'GCV-7 (30.12., number to be confirmed): settings > PRP, handshake timeout - remote the factory value 90 '
+        'GCV-7 (30.12.): settings > PRP, handshake timeout - remote the factory value 90 '
         'instead of the core\'s 93 (prp_cfg.handshake_timeout)'),
     ('settings:mqtt_settings', '.!frame.!label2'): (
         ('klein', 'x1', 'x10'), 'no finding: the remote GUI\'s own hint line (cases.ALLOWED settings:mqtt_settings)'),
@@ -311,6 +315,18 @@ class TestValuesSettings(ValuesCase):
     KEYS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith('settings:'))
     LINE_S = 0.0
     NOAPPLY = ('sett_all_sett',)
+
+
+
+SETT_WINDOWS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith('sett:'))
+
+
+@add_methods
+class TestValuesSettWindows(ValuesCase):
+    """ window 3 ff.: the other settings windows (sett:*: BBS, APRS, file transfer, pipes ...); Apply / OK unchanged """
+    KEYS = SETT_WINDOWS
+    LINE_S = 0.0
+    NOAPPLY = tuple(f"sett_{k.split(':', 1)[1]}" for k in SETT_WINDOWS if k not in ('sett:about', 'sett:keybinds'))
 
 
 if __name__ == '__main__':
