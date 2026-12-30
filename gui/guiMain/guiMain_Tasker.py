@@ -249,12 +249,16 @@ class GuiTasker:
         return len(names)
 
     def _cancel_pending_after(self) -> int:
-        """ R81 'close GUI only': every pending after() job of the Tk interpreter cancelled; -> how many """
+        """ R81 'close GUI only': every pending after() job of the Tk interpreter cancelled; -> how many.
+        Only the Tcl job goes, not its Python command: that belongs to the widget that scheduled it and is deleted
+        by its destroy() (or _drop_tcl_commands). root.after_cancel deleted it here, the widget's destroy() then
+        failed on it ("can't delete Tcl command"), Tk.destroy stopped half way and the root stayed alive
+        (GUI-311: the timer of the P182 GPIO side tab) """
         win = self._gui_main_win
         jobs = win.tk.splitlist(win.tk.call('after', 'info'))
         for job in jobs:
             try:
-                win.after_cancel(job)
+                win.tk.call('after', 'cancel', job)
             except Exception as ex:     # noqa: BLE001 - one job gone meanwhile: the others still go
                 logger.debug(self._logTag + f"after_cancel {job}: {ex!r}")
         return len(jobs)

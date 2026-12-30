@@ -1,6 +1,8 @@
-""" GUI-311 (test_gui_only_close_r81 test_twice red since P182): the GPIO status frame's timer ends with the frame.
-    A tick after the frame went scheduled the next one on the interpreter; that Tcl command kept the frame and, over
-    its masters, the main window's Tk root alive after 'close GUI only'. Tk: xvfb-run -a. """
+""" GUI-311 (test_gui_only_close_r81 test_twice red since P182): 'close GUI only' cancels every pending after() job
+    before the root goes. It deleted the job's Python command over the root, the widget that had scheduled it (the
+    GPIO side tab's timer) failed on it in its destroy() ("can't delete Tcl command"), Tk.destroy stopped half way and
+    the Tk root stayed alive. Now only the Tcl job is cancelled. Besides, the GPIO frame's timer ends with the frame.
+    Tk: xvfb-run -a. """
 import cli  # noqa: F401  (import order)
 import gc
 import tkinter as tk
@@ -68,6 +70,28 @@ class TestTickEndsWithTheFrame(unittest.TestCase):
         self.assertIsNotNone(frame._job)
         self.assertNotEqual(first, frame._job)
         frame.stop()
+
+
+class TestCancelPendingAfter(unittest.TestCase):
+    """ GuiTasker._cancel_pending_after, then destroy(): the root goes completely """
+    def test_root_destroys_after_the_cancel(self):
+        from gui.guiMain.guiMain_Tasker import GuiTasker
+        try:
+            root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        root.withdraw()
+        frame = _frame(root, [])
+        frame.start()                           # a pending job scheduled by a widget, not by the root
+        holder = type('T', (), {'_gui_main_win': root, '_logTag': 'test: '})()
+        self.assertGreaterEqual(GuiTasker._cancel_pending_after(holder), 1)
+        self.assertEqual(root.tk.splitlist(root.tk.call('after', 'info')), ())
+        root.destroy()                          # raised TclError("can't delete Tcl command") before
+        self.assertIsNot(getattr(tk, '_default_root', None), root)
+        ref = weakref.ref(root)
+        del root, frame, holder
+        gc.collect()
+        self.assertIsNone(ref(), 'the Tk root is still alive')
 
 
 if __name__ == '__main__':
