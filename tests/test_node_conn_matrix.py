@@ -112,6 +112,7 @@ def make_node_cli(way, role, prompt=''):
             mock.patch('cfg.popt_config.POPT_CFG.get_converse_cfg', return_value={'host_links': conn.host_links}):
         node_cli = NodeCLI(conn)
     node_cli._BaycomAuth_srv._is_auth = (role == 'sysop')
+    node_cli._sys_login_sysop = lambda: role == 'sysop'     # E12.08: the sysop role is an admin (SYS makes him sysop)
     node_cli._encoding = ('UTF-8', 'ignore')
     node_cli.engine = engine
     return node_cli
