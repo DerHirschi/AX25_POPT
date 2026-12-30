@@ -1,7 +1,8 @@
 """
 NETROM-106 (2) (KOORDINATION, operation 2.127.63): 'X: L3RTT timeout -> link reset' stood twice within one second.
 The link ends in the core thread a moment after the request; the next second saw the same old measurement and
-asked again. Now one reset per timeout, with its reason in the 'down' line (own DISC: L3RTT timeout).
+asked again. Now one reset per timeout, with its reason in the 'down' line (own DISC: L3RTT timeout). K8: the
+reset is a 'reset' request and the peer is down at once.
 Calls are free inventions.
 """
 import unittest
@@ -25,14 +26,17 @@ class TestL3rttResetOnce(rsim.RoutingSimBase):
 
     def test_one_reset_per_timeout(self):
         peer = self._timeout()
+        conn = peer.conn
         n0 = len([1 for _t, k, _x in self.a.db.changes if k == 'rtt'])
         for _ in range(3):
             self.a.l3.l3rtt_service()
             self.a._sim_t += 100
         resets = [x for _t, k, x in self.a.db.changes if k == 'rtt'][n0:]
         self.assertEqual(resets, ['BBB: L3RTT timeout -> link reset'])
-        self.assertEqual([a for a, _c in self.a.links._requests], ['disconnect'])
-        self.assertEqual(peer.conn.l3_disco_why, 'L3RTT timeout')
+        # K8: a routing reset (routes at once, hard L2 end in the core thread); the peer has no link any more
+        self.assertEqual([a for a, _c in self.a.links._requests], ['reset'])
+        self.assertIsNone(peer.conn)
+        self.assertEqual(conn.l3_disco_why, 'L3RTT timeout')
 
     def test_counter_check_echo_in_time_no_reset(self):
         peer = self._timeout()
