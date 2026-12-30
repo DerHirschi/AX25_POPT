@@ -48,6 +48,9 @@ NET_NAMES = frozenset((
     'rgui.status',
     # SECURITY>DIREWOLF-39 (P182 F6): the GPIO status without pin numbers, viewer, never a program
     'ext.gpio_state',
+    # KOORDINATION R83 N3: the carrier protection's state and the release of a locked port, admin, audited
+    # (Security reads R84)
+    'ext.carrier', 'ext.carrier_release',
     # GUI-315 (user bug, KOORDINATION>CORE-256, Security reads): the own stations' QSO colours only, viewer
     'stat.qso_colors',
     # R83 user bug (KOORDINATION release, DEV-Security reads in R84): the connect dialog's favourites / history of
@@ -65,6 +68,7 @@ NET_NAMES = frozenset((
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
+             'ext.carrier': 'admin', 'ext.carrier_release': 'admin',      # KOORDINATION R83 N3
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
              'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},

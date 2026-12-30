@@ -147,6 +147,7 @@ def getNew_port_cfg():
         parm_timing_auto_maxframe_min = -1,  # parm_MaxFrame
         parm_timing_auto_maxframe_max = -1,
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
+        parm_carrier_max_s = 60,     # R83 N3: carrier protection, PTT on longer than this: stop (0 = off)
         parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
         parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame
         parm_rnr_courtesy_max_s = 120,      # s, at most in a row (0 = courtesy off)

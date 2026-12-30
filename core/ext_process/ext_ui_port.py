@@ -359,6 +359,42 @@ def _timing_auto_log(core, port):
     return auto.changes(port) if auto is not None else []
 
 
+@query('ext.carrier', role='admin', local_only=False)
+def _carrier(core):
+    """ R83 N3: the carrier protection of the running ports - {'ports': [{'id', 'name', 'state', 'max_s', 'source',
+        'dropped', 'trips', 'pause_s', 'ptt_s', 'last'}], 'limits': {...}} (ax25/ax25_ports/carrier_guard).
+        Admin, also over the net (KOORDINATION, R83 N3; no secret: port numbers, names, seconds) """
+    from ax25.ax25_ports import carrier_guard as cg
+    names = {pid: str((c or {}).get('parm_PortName', '') or '')
+             for pid, c in (_cfg().get_port_CFGs() or {}).items() if isinstance(c, dict)}
+    ports = []
+    for pid, guard in sorted(cg.guards().items()):
+        ports.append(dict(guard.state(), id=int(pid), name=names.get(pid, '')))
+    return {'ports': ports, 'limits': {'check_s': cg.CHECK_S, 'pause_s': cg.PAUSE_S, 'trips_lock': cg.TRIPS_LOCK,
+                                       'trips_window_s': cg.TRIPS_WINDOW_S, 'range': list(cg.CARRIER_MAX_RANGE)}}
+
+
+@command('ext.carrier_release', role='admin', local_only=False, args={'port_id': int}, key='port_id',
+         with_client=True)
+def _carrier_release(core, port_id, client=None):
+    """ R83 N3: the sysop releases a port the carrier protection locked (3 trips in 600 s). Admin, also over the net;
+        audited as every command (S5) and with its own audit line; a port that is not locked: JobFailed """
+    from ax25.ax25_ports import carrier_guard as cg, port_events
+    guard = cg.guard_of(port_id)
+    if guard is None:
+        raise JobFailed(f'port {port_id}: no carrier protection running')
+    if not guard.release():
+        raise JobFailed(f'port {port_id}: not locked')
+    by = str(client or 'local')
+    port_events.record(port_id, port_events.CARRIER_RELEASE, by)
+    try:
+        from core.security import get_security
+        get_security().audit('port', 'carrier_release', port_id=int(port_id), by=by)
+    except Exception as ex:     # noqa: BLE001  released; the S5 audit of the command has it too
+        logger.warning(f"Port {port_id}: carrier release audit line not written: {ex!r}")
+    logger.warning(f"Port {port_id}: carrier protection: sending released by {by}")
+
+
 @command('ext.timing_auto_undo', role='admin', local_only=True, args={'port': int, 'index': int}, key='port')
 def _timing_auto_undo(core, port, index):
     """ P99 (2) step 2: the old value of automatic change number index back (never over a value changed by hand) """

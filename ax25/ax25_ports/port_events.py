@@ -25,8 +25,14 @@ MCAST_NEW = 'mcast_new'             # MCast server: a member registered (text: t
 MCAST_GONE = 'mcast_gone'           # MCast server: a member deleted or not heard within the member timeout
 MCAST_LOOP = 'mcast_loop'           # MCast server: own server call heard from the net (loop)
 MCAST_MORE = 'mcast_more'           # MCast lines held back in one window (text: how many)
+CARRIER_TRIP = 'carrier_trip'       # R83 N3: PTT on longer than parm_carrier_max_s, the port stops sending
+CARRIER_END = 'carrier_end'         # the carrier ended after stage 1 or 2 (text: the stage)
+CARRIER_FAILED = 'carrier_failed'   # no PTT off after stage 2
+CARRIER_LOCKED = 'carrier_locked'   # 3 trips in 600 s: sending locked until the sysop releases it
+CARRIER_RELEASE = 'carrier_release'     # the sysop released a locked port
 KINDS = (PORT_DOWN, PORT_UP, PORT_FAILED, DAMA_VIOLATION, DAMA_DROP, DAMA_MASTER,
-         MESH_LOST, MESH_BACK, MESH_MORE, MCAST_NEW, MCAST_GONE, MCAST_LOOP, MCAST_MORE)
+         MESH_LOST, MESH_BACK, MESH_MORE, MCAST_NEW, MCAST_GONE, MCAST_LOOP, MCAST_MORE,
+         CARRIER_TRIP, CARRIER_END, CARRIER_FAILED, CARRIER_LOCKED, CARRIER_RELEASE)
 RING_MAX = 1000
 TEXT_MAX = 120
 LIMIT_WINDOW_S = 600.0              # record_limited: one window

@@ -90,6 +90,18 @@ def _dw_all_hints(gui):
     return view._hints_win
 
 
+def _carrier(gui):
+    """ R83 N3: Settings > Port, the AX.25 page of a port, button "State ..." beside "Carrier max" - the carrier
+        protection of every running port (ext.carrier) and the release of a locked one """
+    win = _tm(gui).open_settings_window('all_sett')
+    win.show_tab('port')
+    page = win.page('port')
+    tab = next((t for t in page._tab_list.values() if getattr(t, '_carrier_cell', None) is not None), None)
+    if tab is None:
+        page._new_port_btn_cmd()
+        tab = page._tab_list[max(page._tab_list)]
+    return tab.open_carrier().top
+
 def _dw_txlock(gui):
     """ R83 N2: Settings > Port, a port of type DIREWOLF, its status tab's button "TX lock ..." - the dialog with the
         rules of the TX lock between Dire Wolf ports (the rules come from the core: ext.txlock) """
@@ -188,6 +200,7 @@ DIALOGS = {
     'bbs:reach': _bbs_reach,
     'window:dw_all_hints': _dw_all_hints,
     'window:dw_txlock': _dw_txlock,
+    'window:carrier': _carrier,
     'routing:neighbour_check': _routing_neighbour_check,
     'bbs:box_keys': _bbs_box_keys,
     'bbs:auto_changes': _bbs_auto_changes,

@@ -234,7 +234,10 @@ class PortStatProvider(StatProvider):
                       'dama_drop': 'warn', 'dama_master': 'info',
                       # A4 (KOORDINATION>CORE-437): mesh link, MCast server; '<area>_more' = lines held back
                       'mesh_lost': 'warn', 'mesh_back': 'info', 'mesh_more': 'warn',
-                      'mcast_new': 'info', 'mcast_gone': 'info', 'mcast_loop': 'warn', 'mcast_more': 'warn'}
+                      'mcast_new': 'info', 'mcast_gone': 'info', 'mcast_loop': 'warn', 'mcast_more': 'warn',
+                      # R83 N3: carrier protection
+                      'carrier_trip': 'warn', 'carrier_end': 'info', 'carrier_failed': 'alarm',
+                      'carrier_locked': 'alarm', 'carrier_release': 'info'}
 
     def events(self, start, end, kinds=None):
         """ port failures and returns, DAMA violations, drops and master changes since the start (ring

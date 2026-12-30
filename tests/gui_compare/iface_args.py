@@ -124,6 +124,7 @@ QUERY_ARGS = {
     'ext.dw_gpio_pins': {},
     'ext.gpio_state': {},
     'ext.txlock': {},
+    'ext.carrier': {},
     'ext.gpio_status': {},
     'ext.instance': {'name': 'md2nod'},
     'ext.rx_cells': {},

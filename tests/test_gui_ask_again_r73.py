@@ -123,6 +123,8 @@ INVENTORY = {
     'gui/settings/guiGPIO_PinSetup.py': (USER, 'gpio.check_pin: user action'),
     'gui/settings/guiNotifySettings.py': (USER, 'notify.report_preview: button'),
     'gui/settings/guiWebSettings.py': (AGAIN, 'map.tile_source'),
+    'gui/settings/port_settings/carrier_views.py': (AGAIN, 'ext.carrier (read on open and by its button; '
+                                                           'ext.carrier_release: USER, the error shown)'),
     'gui/settings/port_settings/direwolf_views.py': (AGAIN, 'ext.dw_check (dw_audio button, dw_conf per input)'),
     'gui/settings/port_settings/tab.py': (USER, 'ext.dw_gpio_pins: again when GPIO is chosen again'),
     'gui/settings/port_settings/telnet_views.py': (USER, 'telnet.access_log: refresh button, filter'),

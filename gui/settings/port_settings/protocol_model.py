@@ -16,7 +16,7 @@ from collections.abc import Mapping
 
 from ax25.ax25_l3.eax_config import EAX_MODES, eax_mode_of
 from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES      # R60: without the DAMA logic
-from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
+from ax25.ax25_ports.port_limits import CARRIER_MIN_S, RX_WAIT_BYPASS_MODES
 from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
 from cfg.schema.lookup import find_in, validate_entry
 
@@ -71,7 +71,11 @@ DCD_SOURCES = ('dw_lines', 'gpio', 'off')
 AX25_PTT = (('ptt_pin', 'parm_ptt_gpio_pin'), ('ptt_active_low', 'parm_ptt_gpio_active_low'),
             ('ptt_debounce', 'parm_ptt_gpio_debounce_ms'))
 PTT_GPIO_FIELDS = tuple(field for field, _key in AX25_PTT[1:])
-FIELDS = MAIN + EXPERT + EXPERT_RNR + AX25_TIMER + AX25_DCD + AX25_PTT     # RNR courtesy: main page (tab.py)
+# R83 N3 (KOORDINATION): carrier protection, seconds of PTT in one go (0 = off, 5..600; 1..4 refused here, the port
+# counts them as 5); on the AX.25 page in row 2 beside T1 max, its state dialog behind the button there
+AX25_CARRIER = (('carrier_max', 'parm_carrier_max_s'),)
+FIELDS = (MAIN + EXPERT + EXPERT_RNR + AX25_TIMER + AX25_DCD + AX25_PTT     # RNR courtesy: main page (tab.py)
+          + AX25_CARRIER)
 KEY_OF = dict(FIELDS)
 CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES,
                dcd_source=DCD_SOURCES)
@@ -212,6 +216,8 @@ def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list):
                 continue                        # unchanged: keep the stored value as it is
             elif not low <= value <= high:
                 errors.append((field, 'tn_err_range', (fmt_number(low), fmt_number(high))))
+            elif field == 'carrier_max' and 0 < value < CARRIER_MIN_S:
+                errors.append((field, 't2e_err_carrier', (CARRIER_MIN_S, fmt_number(high))))
             else:
                 new[key] = value
 

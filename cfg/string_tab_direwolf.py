@@ -1819,6 +1819,169 @@ _CHECK_TEXTS = {
 }
 # R83 N2 (P182 A): the TX lock between Dire Wolf ports - its dialog (button on the status tab); DE, EN, NL, FR, CZ,
 # PL, PT, IT, RU, UA, ESP
+# R83 N3: carrier protection - field on the AX.25 page, the state dialog (gui/settings/port_settings/carrier_views)
+_CHECK_TEXTS.update({
+    't2e_carrier_max': ('Träger max.', 'Carrier max', 'Draaggolf max.', 'Porteuse max', 'Nosná max.', 'Nośna maks.',
+                        'Portadora máx.', 'Portante max', 'Несущая макс.', 'Несуча макс.', 'Portadora máx.'),
+    't2e_carrier_max_tip': (
+        'Dauerträger-Schutz: Sendet der Port länger als so viele Sekunden am Stück, hört PoPT auf zu liefern und '
+        'lässt das Gerät die PTT loslassen (eigener Dire Wolf: Neustart, 6PACK: Neusynchronisation). 60 s Pause; '
+        'nach 3 Auslösungen in 10 min bleibt der Port gesperrt, bis der Sysop ihn freigibt. Ab Werk 60. 0 = aus, '
+        'sonst 5 bis 600.',
+        'Carrier protection: if the port transmits longer than this many seconds in one go, PoPT stops delivering '
+        'and makes the device let the PTT go (own Dire Wolf: restart, 6PACK: resync). 60 s pause; after 3 trips in '
+        '10 min the port stays locked until the sysop releases it. Factory 60. 0 = off, else 5 to 600.',
+        'Bescherming tegen continue draaggolf: zendt de poort langer dan zoveel seconden achter elkaar, dan stopt '
+        'PoPT met leveren en laat het apparaat de PTT los (eigen Dire Wolf: herstart, 6PACK: hersynchronisatie). '
+        '60 s pauze; na 3 keer in 10 min blijft de poort geblokkeerd tot de sysop hem vrijgeeft. Standaard 60. '
+        '0 = uit, anders 5 tot 600.',
+        'Protection contre la porteuse continue : si le port émet plus de ce nombre de secondes d’affilée, PoPT '
+        'cesse de livrer et fait relâcher le PTT (Dire Wolf propre : redémarrage, 6PACK : resynchronisation). '
+        'Pause de 60 s ; après 3 déclenchements en 10 min le port reste bloqué jusqu’à libération par le sysop. '
+        'Par défaut 60. 0 = arrêt, sinon 5 à 600.',
+        'Ochrana proti trvalé nosné: vysílá-li port déle než tolik sekund v kuse, PoPT přestane dodávat a nechá '
+        'zařízení pustit PTT (vlastní Dire Wolf: restart, 6PACK: nová synchronizace). Pauza 60 s; po 3 spuštěních '
+        'za 10 min zůstane port zablokován, dokud ho sysop neuvolní. Výchozí 60. 0 = vypnuto, jinak 5 až 600.',
+        'Ochrona przed ciągłą nośną: jeśli port nadaje dłużej niż tyle sekund bez przerwy, PoPT przestaje '
+        'dostarczać i każe urządzeniu puścić PTT (własny Dire Wolf: restart, 6PACK: resynchronizacja). 60 s '
+        'przerwy; po 3 zadziałaniach w 10 min port zostaje zablokowany, aż sysop go zwolni. Domyślnie 60. '
+        '0 = wył., poza tym 5 do 600.',
+        'Proteção contra portadora contínua: se a porta transmitir mais do que estes segundos seguidos, o PoPT '
+        'deixa de entregar e faz o aparelho largar o PTT (Dire Wolf próprio: reinício, 6PACK: ressincronização). '
+        'Pausa de 60 s; após 3 disparos em 10 min a porta fica bloqueada até o sysop a libertar. Padrão 60. '
+        '0 = desligado, senão 5 a 600.',
+        'Protezione dalla portante continua: se la porta trasmette più di questi secondi di fila, PoPT smette di '
+        'consegnare e fa rilasciare il PTT (Dire Wolf proprio: riavvio, 6PACK: risincronizzazione). Pausa di 60 s; '
+        'dopo 3 interventi in 10 min la porta resta bloccata finché il sysop la sblocca. Predefinito 60. '
+        '0 = spento, altrimenti da 5 a 600.',
+        'Защита от постоянной несущей: если порт передаёт дольше стольких секунд подряд, PoPT прекращает подачу и '
+        'заставляет устройство отпустить PTT (свой Dire Wolf: перезапуск, 6PACK: ресинхронизация). Пауза 60 с; '
+        'после 3 срабатываний за 10 мин порт заблокирован, пока сисоп его не разблокирует. По умолчанию 60. '
+        '0 = выкл., иначе от 5 до 600.',
+        'Захист від постійної несучої: якщо порт передає довше стількох секунд поспіль, PoPT припиняє подачу й '
+        'змушує пристрій відпустити PTT (свій Dire Wolf: перезапуск, 6PACK: ресинхронізація). Пауза 60 с; після '
+        '3 спрацювань за 10 хв порт заблоковано, доки сисоп його не розблокує. Типово 60. 0 = вимк., інакше від 5 '
+        'до 600.',
+        'Protección contra portadora continua: si el puerto transmite más de estos segundos seguidos, PoPT deja de '
+        'entregar y hace que el equipo suelte el PTT (Dire Wolf propio: reinicio, 6PACK: resincronización). Pausa '
+        'de 60 s; tras 3 disparos en 10 min el puerto queda bloqueado hasta que el sysop lo libere. Por defecto '
+        '60. 0 = apagado, si no 5 a 600.'),
+    't2e_err_carrier': ('Träger max.: 0 (aus) oder {} bis {} s', 'Carrier max: 0 (off) or {} to {} s',
+                        'Draaggolf max.: 0 (uit) of {} tot {} s', 'Porteuse max : 0 (arrêt) ou {} à {} s',
+                        'Nosná max.: 0 (vyp.) nebo {} až {} s', 'Nośna maks.: 0 (wył.) lub {} do {} s',
+                        'Portadora máx.: 0 (desligado) ou {} a {} s', 'Portante max: 0 (spento) o da {} a {} s',
+                        'Несущая макс.: 0 (выкл.) или от {} до {} с', 'Несуча макс.: 0 (вимк.) або від {} до {} с',
+                        'Portadora máx.: 0 (apagado) o {} a {} s'),
+    'cg_btn': ('Zustand …', 'State …', 'Toestand …', 'État …', 'Stav …', 'Stan …', 'Estado …', 'Stato …',
+               'Состояние …', 'Стан …', 'Estado …'),
+    'cg_title': ('Dauerträger-Schutz', 'Carrier protection', 'Bescherming draaggolf', 'Protection porteuse',
+                 'Ochrana nosné', 'Ochrona nośnej', 'Proteção da portadora', 'Protezione portante',
+                 'Защита от несущей', 'Захист від несучої', 'Protección de portadora'),
+    'cg_intro': (
+        'Sendet ein Port länger als sein Wert „Träger max.“ am Stück, stoppt PoPT das Senden für 60 s. Nach 3 '
+        'Auslösungen in 10 min bleibt der Port gesperrt, bis du ihn hier freigibst.',
+        'If a port transmits longer than its "Carrier max" in one go, PoPT stops sending for 60 s. After 3 trips '
+        'in 10 min the port stays locked until you release it here.',
+        'Zendt een poort langer dan zijn „Draaggolf max.” achter elkaar, dan stopt PoPT het zenden 60 s. Na 3 keer '
+        'in 10 min blijft de poort geblokkeerd tot je hem hier vrijgeeft.',
+        'Si un port émet plus longtemps que sa « Porteuse max » d’affilée, PoPT arrête l’émission 60 s. Après 3 '
+        'déclenchements en 10 min le port reste bloqué jusqu’à ce que tu le libères ici.',
+        'Vysílá-li port déle než jeho „Nosná max.“ v kuse, PoPT zastaví vysílání na 60 s. Po 3 spuštěních za '
+        '10 min zůstane port zablokován, dokud ho zde neuvolníš.',
+        'Jeśli port nadaje dłużej niż jego „Nośna maks.” bez przerwy, PoPT zatrzymuje nadawanie na 60 s. Po 3 '
+        'zadziałaniach w 10 min port pozostaje zablokowany, aż go tu zwolnisz.',
+        'Se uma porta transmitir mais do que a sua „Portadora máx.” seguida, o PoPT para o envio 60 s. Após 3 '
+        'disparos em 10 min a porta fica bloqueada até a libertares aqui.',
+        'Se una porta trasmette più a lungo della sua «Portante max» di fila, PoPT ferma l’invio per 60 s. Dopo 3 '
+        'interventi in 10 min la porta resta bloccata finché non la sblocchi qui.',
+        'Если порт передаёт дольше своего «Несущая макс.» подряд, PoPT останавливает передачу на 60 с. После 3 '
+        'срабатываний за 10 мин порт заблокирован, пока ты не разблокируешь его здесь.',
+        'Якщо порт передає довше свого «Несуча макс.» поспіль, PoPT зупиняє передачу на 60 с. Після 3 спрацювань '
+        'за 10 хв порт заблоковано, доки ти не розблокуєш його тут.',
+        'Si un puerto transmite más que su «Portadora máx.» seguida, PoPT detiene el envío 60 s. Tras 3 disparos '
+        'en 10 min el puerto queda bloqueado hasta que lo liberes aquí.'),
+    'cg_reload': ('Neu lesen', 'Read again', 'Opnieuw lezen', 'Relire', 'Načíst znovu', 'Odczytaj ponownie',
+                  'Ler de novo', 'Rileggi', 'Прочитать снова', 'Прочитати знову', 'Leer de nuevo'),
+    'cg_loading': ('Lese den Zustand …', 'Reading the state …', 'Toestand lezen …', 'Lecture de l’état …',
+                   'Čtu stav …', 'Odczyt stanu …', 'A ler o estado …', 'Lettura dello stato …',
+                   'Читаю состояние …', 'Читаю стан …', 'Leyendo el estado …'),
+    'cg_none': ('Kein laufender Port mit Dauerträger-Schutz.', 'No running port with carrier protection.',
+                'Geen lopende poort met bescherming.', 'Aucun port actif avec protection.',
+                'Žádný běžící port s ochranou.', 'Brak działającego portu z ochroną.',
+                'Nenhuma porta ativa com proteção.', 'Nessuna porta attiva con protezione.',
+                'Нет работающего порта с защитой.', 'Немає робочого порту із захистом.',
+                'Ningún puerto activo con protección.'),
+    'cg_no_core': ('Keine Verbindung zum Kern.', 'No connection to the core.', 'Geen verbinding met de kern.',
+                   'Pas de connexion au cœur.', 'Žádné spojení s jádrem.', 'Brak połączenia z rdzeniem.',
+                   'Sem ligação ao núcleo.', 'Nessuna connessione al nucleo.', 'Нет связи с ядром.',
+                   'Немає зв’язку з ядром.', 'Sin conexión con el núcleo.'),
+    'cg_refused': ('Abgelehnt: {}', 'Refused: {}', 'Geweigerd: {}', 'Refusé : {}', 'Odmítnuto: {}', 'Odrzucono: {}',
+                   'Recusado: {}', 'Rifiutato: {}', 'Отклонено: {}', 'Відхилено: {}', 'Rechazado: {}'),
+    'cg_release': ('Freigeben', 'Release', 'Vrijgeven', 'Libérer', 'Uvolnit', 'Zwolnij', 'Libertar', 'Sblocca',
+                   'Разблокировать', 'Розблокувати', 'Liberar'),
+    'cg_released': ('Port {} freigegeben.', 'Port {} released.', 'Poort {} vrijgegeven.', 'Port {} libéré.',
+                    'Port {} uvolněn.', 'Port {} zwolniony.', 'Porta {} libertada.', 'Porta {} sbloccata.',
+                    'Порт {} разблокирован.', 'Порт {} розблоковано.', 'Puerto {} liberado.'),
+    'cg_st_off': ('aus', 'off', 'uit', 'arrêt', 'vypnuto', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.',
+                  'apagado'),
+    'cg_st_no_source': ('keine PTT-Quelle, kein Schutz', 'no PTT source, no protection', 'geen PTT-bron, geen '
+                        'bescherming', 'pas de source PTT, pas de protection', 'žádný zdroj PTT, bez ochrany',
+                        'brak źródła PTT, bez ochrony', 'sem fonte de PTT, sem proteção',
+                        'nessuna sorgente PTT, nessuna protezione', 'нет источника PTT, нет защиты',
+                        'немає джерела PTT, немає захисту', 'sin fuente de PTT, sin protección'),
+    'cg_st_ok': ('an, {max_s} s ({source})', 'on, {max_s} s ({source})', 'aan, {max_s} s ({source})',
+                 'actif, {max_s} s ({source})', 'zapnuto, {max_s} s ({source})', 'wł., {max_s} s ({source})',
+                 'ligado, {max_s} s ({source})', 'attivo, {max_s} s ({source})', 'вкл., {max_s} с ({source})',
+                 'увімк., {max_s} с ({source})', 'activo, {max_s} s ({source})'),
+    'cg_st_check': ('ausgelöst, Gegenprobe läuft', 'tripped, counter-check running', 'geactiveerd, controle loopt',
+                    'déclenché, contrôle en cours', 'spuštěno, kontrola běží', 'zadziałało, trwa sprawdzenie',
+                    'disparado, verificação em curso', 'intervenuto, verifica in corso',
+                    'сработала, идёт проверка', 'спрацювала, триває перевірка', 'disparado, comprobación en curso'),
+    'cg_st_pause': ('Pause, sendet wieder in {pause_s} s ({trips} in 10 min)',
+                    'pause, sends again in {pause_s} s ({trips} in 10 min)',
+                    'pauze, zendt weer over {pause_s} s ({trips} in 10 min)',
+                    'pause, émet à nouveau dans {pause_s} s ({trips} en 10 min)',
+                    'pauza, vysílá znovu za {pause_s} s ({trips} za 10 min)',
+                    'przerwa, nadaje znowu za {pause_s} s ({trips} w 10 min)',
+                    'pausa, envia de novo em {pause_s} s ({trips} em 10 min)',
+                    'pausa, trasmette di nuovo tra {pause_s} s ({trips} in 10 min)',
+                    'пауза, снова передаёт через {pause_s} с ({trips} за 10 мин)',
+                    'пауза, знову передає через {pause_s} с ({trips} за 10 хв)',
+                    'pausa, envía de nuevo en {pause_s} s ({trips} en 10 min)'),
+    'cg_st_locked': ('gesperrt nach {trips} Auslösungen, wartet auf Freigabe',
+                     'locked after {trips} trips, waits for release',
+                     'geblokkeerd na {trips} keer, wacht op vrijgave',
+                     'bloqué après {trips} déclenchements, attend la libération',
+                     'zablokováno po {trips} spuštěních, čeká na uvolnění',
+                     'zablokowany po {trips} zadziałaniach, czeka na zwolnienie',
+                     'bloqueada após {trips} disparos, aguarda libertação',
+                     'bloccata dopo {trips} interventi, attende lo sblocco',
+                     'заблокирован после {trips} срабатываний, ждёт разблокировки',
+                     'заблоковано після {trips} спрацювань, чекає розблокування',
+                     'bloqueado tras {trips} disparos, espera liberación'),
+    'cg_src_dw': ('Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf',
+                  'Dire Wolf', 'Dire Wolf', 'Dire Wolf', 'Dire Wolf'),
+    'cg_src_gpio': ('PTT-GPIO', 'PTT GPIO', 'PTT-GPIO', 'GPIO PTT', 'GPIO PTT', 'GPIO PTT', 'GPIO PTT',
+                    'GPIO PTT', 'GPIO PTT', 'GPIO PTT', 'GPIO PTT'),
+    'cg_src_6pack': ('6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK', '6PACK',
+                     '6PACK'),
+    'cg_src_none': ('–', '–', '–', '–', '–', '–', '–', '–', '–', '–', '–'),
+    'cg_last': ('zuletzt {held_s} s, vor {min} min, {result}', 'last {held_s} s, {min} min ago, {result}',
+                'laatst {held_s} s, {min} min geleden, {result}', 'dernier {held_s} s, il y a {min} min, {result}',
+                'naposledy {held_s} s, před {min} min, {result}', 'ostatnio {held_s} s, {min} min temu, {result}',
+                'último {held_s} s, há {min} min, {result}', 'ultimo {held_s} s, {min} min fa, {result}',
+                'последний {held_s} с, {min} мин назад, {result}',
+                'останній {held_s} с, {min} хв тому, {result}',
+                'último {held_s} s, hace {min} min, {result}'),
+    'cg_res_released': ('beendet', 'ended', 'beëindigd', 'terminée', 'ukončeno', 'zakończona', 'terminada',
+                        'terminata', 'снята', 'знято', 'terminada'),
+    'cg_res_failed': ('nicht beendet', 'not ended', 'niet beëindigd', 'non terminée', 'neukončeno',
+                      'nie zakończona', 'não terminada', 'non terminata', 'не снята', 'не знято',
+                      'no terminada'),
+    'cg_res_open': ('Gegenprobe läuft', 'counter-check running', 'controle loopt', 'contrôle en cours',
+                    'kontrola běží', 'trwa sprawdzenie', 'verificação em curso', 'verifica in corso',
+                    'идёт проверка', 'триває перевірка', 'comprobación en curso'),
+})
 _CHECK_TEXTS.update({
     'dw_tl_btn': ('TX-Sperre …', 'TX lock …', 'TX-blokkering …', 'Verrou TX …', 'Blokace TX …', 'Blokada TX …',
                   'Bloqueio TX …', 'Blocco TX …', 'Блокировка TX …', 'Блокування TX …', 'Bloqueo TX …'),

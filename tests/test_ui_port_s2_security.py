@@ -36,6 +36,7 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
                 'chan.connect',     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
                 'converse.user_store_set', 'converse.user_store_del',     # SECURITY>CORE-116: admin, audited
+                'ext.carrier_release',      # KOORDINATION R83 N3: admin, audited, Security reads R84
                 # SECURITY>CORE-118 (PRIO 112): admin, audited, no remote_system, no step-up
                 'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block',
                 'linkprobe.unblock', 'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
@@ -49,6 +50,7 @@ NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
                'converse.user_store',                      # SECURITY>CORE-116: admin
+               'ext.carrier',                              # KOORDINATION R83 N3: admin
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118
                'netrep.list', 'netrep.get',                # SECURITY>BBS-105
                'bbs.mailsrv_state',                        # KOORDINATION>BBS-226 (Security 770): admin, masked

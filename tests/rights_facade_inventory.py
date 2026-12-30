@@ -226,6 +226,8 @@ INVENTORY = {
     'dx.start': 'C:operator:local',
     'dx.stop': 'C:operator:local',
     'dx_state': 'Q:operator:local',
+    'ext.carrier': 'Q:admin:net',
+    'ext.carrier_release': 'C:admin:net',
     'ext.dw_audio': 'Q:admin:admin',
     'ext.dw_check': 'Q:admin:admin',
     'ext.dw_conf': 'Q:admin:remote_system+step_up',
