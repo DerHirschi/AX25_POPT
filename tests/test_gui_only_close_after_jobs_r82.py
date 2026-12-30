@@ -1,4 +1,4 @@
-""" GUI-311 (test_gui_only_close_r81 test_twice red since P182): 'close GUI only' cancels every pending after() job
+""" R82 only_close (test_gui_only_close_r81 test_twice red since P182): 'close GUI only' cancels every pending after() job
     before the root goes. It deleted the job's Python command over the root, the widget that had scheduled it (the
     GPIO side tab's timer) failed on it in its destroy() ("can't delete Tcl command"), Tk.destroy stopped half way and
     the Tk root stayed alive. Now only the Tcl job is cancelled. Besides, the GPIO frame's timer ends with the frame.

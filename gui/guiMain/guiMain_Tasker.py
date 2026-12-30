@@ -253,7 +253,7 @@ class GuiTasker:
         Only the Tcl job goes, not its Python command: that belongs to the widget that scheduled it and is deleted
         by its destroy() (or _drop_tcl_commands). root.after_cancel deleted it here, the widget's destroy() then
         failed on it ("can't delete Tcl command"), Tk.destroy stopped half way and the root stayed alive
-        (GUI-311: the timer of the P182 GPIO side tab) """
+        (R82 only_close: the timer of the P182 GPIO side tab) """
         win = self._gui_main_win
         jobs = win.tk.splitlist(win.tk.call('after', 'info'))
         for job in jobs:

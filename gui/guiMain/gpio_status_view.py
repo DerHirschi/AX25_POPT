@@ -83,7 +83,7 @@ class GpioStatusFrame(ttk.Frame):
         self._choices = []
         self._build(on_open)
         # the timer ends with the frame: a tick after the frame went would schedule the next one on the interpreter
-        # and that Tcl command would keep the frame - and the main window - alive (close GUI only, GUI-311)
+        # and that Tcl command would keep the frame - and the main window - alive (close GUI only, R82 only_close)
         self.bind('<Destroy>', self._on_destroy, add='+')
 
     tr = property(lambda self: self.model.tr)
