@@ -592,7 +592,9 @@ IMPORT_LOCAL_PATHS = {
     # stays out: a file may switch the listener off, never on (IMPORT_NEVER_SWITCHED_ON)
     'web': tuple((area, key) for area in WEB_AREAS if area != WEB_GUI_AREA
                  for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts'))
-           + tuple((WEB_GUI_AREA, key) for key in sorted(getNew_web_area_cfg(WEB_GUI_AREA)) if key != 'enabled'),
+           + tuple((WEB_GUI_AREA, key) for key in sorted(getNew_web_area_cfg(WEB_GUI_AREA)) if key != 'enabled')
+           # System-Web from the network (P100 W3-2, KOORDINATION): set only at this computer, never by a file
+           + (('sys', 'net'),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes

@@ -2101,9 +2101,32 @@ def area_rule(area: str, old, new) -> str:
     value). web: only the switches of the remote control itself (gui_change); a wider listener is allowed with
     step-up and notice (web_widened via _endpoint_hits) """
     if area == 'web':
+        if web_sys_net_changed(old, new):
+            return CORE_ONLY_TEXT       # P100 (KOORDINATION): System-Web from the network - set only at the core
         return gui_change((old or {}).get('gui') if isinstance(old, dict) else None,
                           (new or {}).get('gui') if isinstance(new, dict) else None)
     return ''
+
+
+_MISSING_NET, _BAD_NET = object(), object()
+
+
+def web_sys_net_changed(old, new) -> bool:
+    """ web.sys.net (P100 W3-2: which sources reach the System-Web) differs between old and new - added, removed or
+        changed; an unreadable shape counts as changed (fail closed) """
+    def net(value):
+        if not isinstance(value, dict):
+            return _MISSING_NET
+        sys_cfg = value.get('sys', _MISSING_NET)
+        if sys_cfg is _MISSING_NET:
+            return _MISSING_NET
+        if not isinstance(sys_cfg, dict):
+            return _BAD_NET         # no dict: unreadable
+        return sys_cfg.get('net', _MISSING_NET)
+    before, after = net(old), net(new)
+    if after is _BAD_NET:
+        return True
+    return before != after
 
 
 # ---------------------------------------------------------------------------------------------- the decision
