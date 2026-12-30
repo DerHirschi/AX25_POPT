@@ -72,7 +72,7 @@ class QsoFrame(ttk.Frame):
         #self._channel_index = gui_root_cl.channel_index
         # ================================
         self._all_tag_calls = []
-        self._ansi_dec      = {}        # G8: ch_index -> (weakref(conn), AnsiDecoder)
+        self._ansi_dec      = {}        # G8: ch_index (RX) / ('tx', ch_index) (R82 TX echo) -> (weakref(conn), AnsiDecoder)
         self._conn_views    = {}        # S2: ch_index -> ConnView of the connection whose lines came last
         self._ansi_tags     = set()     # combined ANSI tags configured in the QSO window
         self._ansi_fonts    = {}        # GUI-2-161: (bold, italic) -> font of the QSO text in that variant
@@ -251,11 +251,15 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.tag_raise(tk.SEL)
 
     def reset_ansi(self, ch_index: int):
-        """Forget colour state and unfinished sequences of a channel (ANSI switched off, disconnect)."""
+        """Forget colour state and unfinished sequences of a channel (ANSI switched off, disconnect), RX and TX."""
         self._ansi_dec.pop(ch_index, None)
+        self._ansi_dec.pop(('tx', ch_index), None)
 
-    def _ansi_segments(self, conn, ch_var, text: str):
-        """[(text, style)] for RX text; plain text with one segment when ANSI is off for the channel."""
+    def _ansi_segments(self, conn, ch_var, text: str, tx: bool = False):
+        """[(text, style)] for RX text - or the own TX echo (tx, R82 user screenshot): the same decoder, a state of
+        its own (an open colour in sending never colours the reception, and the other way); the one channel switch
+        ansi_opt for both. Plain text with one segment when ANSI is off for the channel."""
+        key = ('tx', conn.ch_index) if tx else conn.ch_index
         bound, uid = str(getattr(ch_var, 'ansi_uid', '') or ''), str(getattr(conn, 'uid', '') or '')
         if bound and uid and bound != uid:              # R82 (CORE>GUI-2-14): another connection - starts off
             ch_var.ansi_opt, ch_var.ansi_uid = False, ''
@@ -265,16 +269,16 @@ class QsoFrame(ttk.Frame):
                     if hasattr(side, 'show_channel_checks'):
                         side.show_channel_checks()
         if not getattr(ch_var, 'ansi_opt', False):
-            self._ansi_dec.pop(conn.ch_index, None)
+            self._ansi_dec.pop(key, None)
             return [(tk_filter_bad_chars(text), None)]
-        conn_ref, dec = self._ansi_dec.get(conn.ch_index, (None, None))
+        conn_ref, dec = self._ansi_dec.get(key, (None, None))
         if dec is None or conn_ref() is not conn:               # new connection: fresh colour state
             dec = AnsiDecoder()
             try:
                 conn_ref = weakref.ref(conn)
             except TypeError:                                   # object without weak references (tests)
                 conn_ref = (lambda c: (lambda: c))(conn)
-            self._ansi_dec[conn.ch_index] = (conn_ref, dec)
+            self._ansi_dec[key] = (conn_ref, dec)
         segments = []
         for seg, style in dec.feed(text.replace('\r\n', '\n')):
             seg = tk_filter_bad_chars(seg)
@@ -344,7 +348,7 @@ class QsoFrame(ttk.Frame):
         ch_var.output_win = ''
         ch_var.output_win_tags = {}
         ch_var.t2speech_buf = ''
-        self._ansi_dec.pop(ch_id, None)
+        self.reset_ansi(ch_id)
         if self._gui_root.channel_index == ch_id:
             self._qso_txt.configure(state='normal')
             self._qso_txt.delete('1.0', tk.END)
@@ -371,12 +375,15 @@ class QsoFrame(ttk.Frame):
             txt_enc = str(conn.user_db_ent.Encoding)
         my_call_str = str(conn.my_call_str)
         my_call = str(conn.my_call)
-        inp = data.decode(txt_enc, 'ignore')
-        inp = tk_filter_bad_chars(inp.replace('\x1a', '^Z'))       # GUI-307: the end of a mail text, visible
-
         Ch_var = self._gui_root.get_ch_var(ch_index=conn.ch_index)
+        # R82 (user screenshot): the own echo through the ANSI decoder too, with its own state (also does
+        # tk_filter_bad_chars); the stamp stays without colour (apply_segments)
+        # GUI-307 (e585c6f2f): 0x1A, the end of a mail text, visible as ^Z - before the decoder (no ESC in it)
+        inp = data.decode(txt_enc, 'ignore')
+        segments = self._ansi_segments(conn, Ch_var, inp.replace('\x1a', '^Z'), tx=True)
         if getattr(Ch_var, 'timestamp_opt', False):
-            inp = self.stamper.apply(conn.ch_index, inp)
+            segments = self.stamper.apply_segments(conn.ch_index, segments)
+        inp = ''.join(seg for seg, _style in segments)
         # Ch_var.output_win += inp
         tag_name_tx = 'TX-' + self._tag_call(conn, Ch_var, my_call_str, my_call)
         #print("TX " + tag_name_tx)
@@ -385,14 +392,21 @@ class QsoFrame(ttk.Frame):
             # Max wide
             eol = find_eol_in_str(inp, default='\n')
             inp = zeilenumbruch_lines(inp, PARAM_MAX_MON_WIDTH, eol)
+            if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
+                segments = wrap_segments(segments, inp, eol)
+            else:
+                segments = [(inp, None)]
             was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
-            ind = self._qso_txt.index('end-1c')
-            self._qso_txt.insert('end', inp)
-            ind2 = self._qso_txt.index('end-1c')
-            if tag_name_tx:
-                self._qso_txt.tag_add(tag_name_tx, ind, ind2)
+            for seg, style in segments:
+                ind = self._qso_txt.index('end-1c')
+                self._qso_txt.insert('end', seg)
+                ind2 = self._qso_txt.index('end-1c')
+                if tag_name_tx:
+                    self._qso_txt.tag_add(self._ansi_budget.tag(tag_name_tx, style), ind, ind2)
+            if any(style is not None for _seg, style in segments):
+                self._config_ansi_tags()
 
             # ==== Line Limit
             self._qso_line_limit()
@@ -405,9 +419,10 @@ class QsoFrame(ttk.Frame):
         else:
             Ch_var.output_win += inp
             if tag_name_tx:
-                Ch_var.new_tags.append(
-                    (tag_name_tx, len(inp))
-                )
+                for seg, style in segments:
+                    Ch_var.new_tags.append(
+                        (self._ansi_budget.tag(tag_name_tx, style), len(seg))
+                    )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
 
     def _tag_call(self, conn, ch_var, my_call_str: str, my_call: str) -> str:
@@ -464,7 +479,7 @@ class QsoFrame(ttk.Frame):
             # Max wide
             eol = find_eol_in_str(out, default='\n')
             out = zeilenumbruch_lines(out, PARAM_MAX_MON_WIDTH, eol)
-            if len(segments) > 1 or (segments and segments[0][1] is not None):
+            if any(style is not None for _seg, style in segments):     # plain text (also stamped): one insert
                 segments = wrap_segments(segments, out, eol)
             else:
                 segments = [(out, None)]
