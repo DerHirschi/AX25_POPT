@@ -174,10 +174,11 @@ class TestPlayer(unittest.TestCase):
             fake.PlaySound.assert_called_with(None, 0)
         self.assertEqual(self.procs, [])
 
-    @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('true'), 'needs a real process')
     def test_real_process(self):
+        # a real process on every system: the running Python instead of 'true' (Windows has no 'true'; TW 30.12.,
+        # the skip 'needs a real process' hid that it runs there too)
         pl = Player(self.root, platform='linux')
-        with mock.patch.object(player_mod, '_LINUX_PLAYERS', (('true', (), ('.wav',)),)):
+        with mock.patch.object(player_mod, '_LINUX_PLAYERS', ((sys.executable, ('-c', 'pass'), ('.wav',)),)):
             handle = pl.play(self.wav)
             self.assertIsNotNone(handle)
             for _ in range(50):
