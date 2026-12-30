@@ -1553,7 +1553,8 @@ class Main_CFG:
         uid = f'{port}-{call}'
         try:
             from core.pipe.paths import check_cfg
-            bad = check_cfg(pipe_cfg, uid)
+            from cfg.pipe_cfg import limit_problems
+            bad = check_cfg(pipe_cfg, uid) or limit_problems(pipe_cfg)     # E13.102: the limits too
         except Exception as ex:     # noqa: BLE001  fail closed
             bad = [('', f'not checked ({type(ex).__name__})')]
         if bad:

@@ -135,6 +135,11 @@ def area_refusal(pipe_cfgs, data_path: str = CFG_data_path) -> str:
     cannot run refuses (fail closed). Never raises """
     try:
         bad = check_area(pipe_cfgs, data_path)
+        if not bad:
+            # E13.102: the limits of cfg/pipe_cfg (numbers in range, texts not too long) - before only clamped
+            from cfg.pipe_cfg import limit_problems
+            bad = [(str(key), field, reason) for key, cfg in dict(pipe_cfgs or {}).items()
+                   for field, reason in limit_problems(cfg)] if isinstance(pipe_cfgs, dict) else []
     except Exception as ex:     # noqa: BLE001  the rule could not run: nothing is stored
         return f'pipe paths not checked ({type(ex).__name__})'
     if not bad:

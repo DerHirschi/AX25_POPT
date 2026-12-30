@@ -13,6 +13,7 @@ from gui.gui_classes.guiCL_scroll_notebook import ScrollNotebook
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
+from cfg.pipe_cfg import within_pipe_limits
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
@@ -880,6 +881,7 @@ class StatSetTab:
             self._pipe_reinit.apply(new_pipe_cfg, backend)          # U7-4
             self._pipe_flow.apply(new_pipe_cfg)                     # U7-3 (ValueError: see input_errors)
             self._pipe_rx_limit.apply(new_pipe_cfg)
+            within_pipe_limits(new_pipe_cfg)                        # E13.102: else set_pipe_CFG refuses it
             #new_pipe_cfg['pipe_parm_txt_encoder']    = self._pipe_encoding_var.get()
 
             tx.del_pipe_CFG(f'{-1}-{old_call}')

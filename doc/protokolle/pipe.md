@@ -94,7 +94,11 @@ From `getNew_pipe_cfg()` (stored under `pipe_cfgs`, key `<port>-<own call>`):
 S8 keys: `feature/core` 3daf75a9; S9: 507560ae. Limits (`cfg/pipe_cfg.LIMITS`): PacLen 0–256 and
 MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1–3600 s, `pipe_parm_pipe_loop_timer`
 1–3600 s, `pipe_parm_address_str` at most 120 characters (`ADDRESS_STR_MAX`), `pipe_parm_c_text` and
-`pipe_be_send_at_init` at most 1024 each (`C_TEXT_MAX`, `SEND_AT_INIT_MAX`). Local only (never set remotely,
+`pipe_be_send_at_init` at most 1024 each (`C_TEXT_MAX`, `SEND_AT_INIT_MAX`). They are checked when a pipe is
+stored (`cfg/pipe_cfg.limit_problems`: `cfg.set`/`patch`/`set_many`, `--set-cfg`, PRP SET_CONFIG, import,
+`set_pipe_CFG`, `validate` with `pipe_err_value`); a value outside refuses the whole change. The station settings
+clamp the numbers and cut the texts before they store (`within_pipe_limits`, what the run time did before). E13.102,
+R83: before, only the run time clamped. Local only (never set remotely,
 `LOCAL_FIELDS`): paths, back end, `pipe_be_address`, `pipe_be_send_at_init`; `pipe_parm_own_call` and
 `pipe_parm_rx_max_kib` are ordered.
 

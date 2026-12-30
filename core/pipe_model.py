@@ -86,6 +86,8 @@ def validate(cfg: dict) -> list:
             errs.append(('pipe_be_address', 'pipe_err_addr', ()))
     if call and validate_ax25Call(call):
         errs += path_errors(cfg)            # CORE-264: every backend (a path beside tcp/serial too)
+    from cfg.pipe_cfg import limit_problems
+    errs += [(field, 'pipe_err_value', (field,)) for field, _reason in limit_problems(cfg)]   # E13.102
     return errs
 
 
