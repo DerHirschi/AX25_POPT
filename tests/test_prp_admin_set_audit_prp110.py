@@ -50,7 +50,8 @@ class PRPSetAudit(base.PRPAdminCfgApplyTest):
     def test_a_whole_section(self):
         ret, lines = self._audited('digi_cfg', {'MD1XXX': {'digi_enabled': True}})
         self.assertEqual(ret['status'], 'ok')
-        self.assertEqual([(f['area'], f['by'], 'paths' in f) for _s, _a, f in lines], [('digi_cfg', 'prp:MD1SYS', False)])
+        shown = [(f['area'], f['by'], 'paths' in f) for _s, _a, f in lines]
+        self.assertEqual(shown, [('digi_cfg', 'prp:MD1SYS', False)])
 
 
 def load_tests(loader, _tests, _pattern):
