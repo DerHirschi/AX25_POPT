@@ -154,7 +154,9 @@ A peer that does not show ANSI gets the text without ESC sequences:
   they go out byte for byte;
 - PRP and COMP: text sent over PRP CLI-ESC or COMP is filtered before it is packed; the PRP and COMP frames
   themselves go out byte for byte;
-- beacons (UI frames to all, no peer, no identification): ESC sequences are always removed;
+- beacons (UI frames to all, no peer, no identification): ESC sequences are always removed - the beacons of the
+  planner (`schedule/tasks/BeaconTask.py`) and the BBS mail beacon (`bbs/bbs_mail_beacon.py`, DEV-BBS, follows
+  in R82);
 - the first time a connection's text loses a sequence, the QSO window gets one note
   ` *** ANSI removed: <call> shows no ANSI` (once per connection, not per line).
 
