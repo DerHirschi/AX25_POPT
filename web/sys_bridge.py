@@ -8,6 +8,7 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
     GET  /api/ui/views                                    -> {"views": [...], "queries": [...], "calls": [...]}
     POST /api/ui/call    {"name": "...", "args": {...}}   -> {"ok": true, "job_id": n} | 4xx/5xx   (W2)
     POST /api/ui/step_up {"password": "..."}              -> {"ok": true} | 4xx/5xx                (W2)
+    GET  /api/ui/commands?area=bbs                        -> {"area", "commands": [describe(...)]}   (W2-1)
     GET  /api/ui/form?form=web                            -> {"form", "title", "version", "fields"} (W2)
     POST /api/ui/form    {"form", "version", "changes": {path: value}} -> {"ok": true, "job_id"} | 4xx (W2)
 
@@ -29,6 +30,11 @@ GUI - role, local_only, net_admin, secret_gate and audit decide there, not here.
   audit line sys_action names it 'ui:<name>' and only the area (never a value). The facade then decides as for
   the remote GUI (role, net_admin, step-up, notices of after_dispatch, its own audit). Its job_done comes to the
   page with name, ok and the error text, never a result.
+- W2-1 (PLAN_P100_W2W3_R83, KOORDINATION 30.12.): besides CALLS the way 'call' takes every command of the login's
+  catalog (web/sys_cmds.catalog: what its facade login offered, commands.names_for('net', role), minus the
+  interactive streams and cfg.*), with the command's own least role for check 6 - no table of rights here. The
+  facade decides again (net_admin CORE_ONLY, REMOTE_SYSTEM without gui.remote_system, step-up, its audit). The
+  views list the areas of the catalog, /api/ui/commands the forms of one area (types from the argument check).
 - Step-up instead of sudo (sketch §5 W2): when the facade answers 403 StepUpRequired the page asks for the
   password and sends it to /api/ui/step_up; the facade checks it like a login (brake, audit step_up with
   via=sysweb). The password is not kept. Same checks 1-7 as a call.
@@ -75,7 +81,7 @@ FORM_COMMAND = 'cfg.patch'
 CALLS = {
     FORM_COMMAND: 'admin',          # settings form of an area: only the changed paths, base_version (W2 Web)
 }
-CALL_TARGET_KEYS = ('area',)        # the args shown in the audit (names, never values)
+CALL_TARGET_KEYS = ('area', 'call', 'name')   # the args shown in the audit (names only, _target_text; never values)
 TARGET_MAX = 32                     # characters of a target name in the audit
 PASSWORD_MAX = 256
 FORM_BODY = ('form', 'version', 'changes')      # W2: the only keys of a form save
@@ -187,6 +193,7 @@ class SysBridge:
                                            'calls': {}, 'queries': [str(n) for n in answer.get('queries') or ()],
                                            'commands': ([str(n) for n in answer['commands']]
                                                         if isinstance(answer.get('commands'), list) else None)}
+            self._logins[sess.sid_hash]['catalog'] = frozenset(_catalog(answer.get('commands')))
         return True
 
     def close(self, sess, ip: str = ''):
@@ -259,14 +266,15 @@ class SysBridge:
         return self._answer(status, answer, name)
 
     def call(self, req):
-        """ W2: one facade command of CALLS, after the ActionGate checks 1-7 """
+        """ W2: one facade command of CALLS or of the login's catalog (W2-1), after the ActionGate checks 1-7 """
         gate = self.gate
         body = req.json()
         name = body.get('name') if isinstance(body, dict) else None
-        if gate is None or not isinstance(name, str) or name not in CALLS:
+        role = self._role_of(req, name) if gate is not None else None
+        if role is None:
             return json_response({'error': 404, 'key': 'call'}, 404)
         act = 'ui:' + name
-        refused = gate.admit(req, act, CALLS[name])
+        refused = gate.admit(req, act, role)
         if refused is not None:
             return refused
         args = body.get('args', {})
@@ -463,8 +471,39 @@ class SysBridge:
         names = entry['queries'] if entry is not None else []
         from web.sys_forms import FORMS, READ
         forms = [{'name': n, 'title': f[2]} for n, f in FORMS.items()] if READ in names else []
+        from web.sys_cmds import areas
+        calls = self.calls_for(req, entry)
+        catalog = entry.get('catalog', ()) if entry is not None else ()
         return json_response({'available': entry is not None, 'views': views_for(role, names), 'queries': names,
-                              'calls': self.calls_for(req, entry), 'forms': forms})
+                              'calls': calls, 'forms': forms,
+                              'command_areas': areas(n for n in calls if n in catalog)})
+
+    def _role_of(self, req, name):
+        """ the least role of a command this login may try: CALLS, else its catalog (the core's own role of the
+        command); None = not offered here (404) """
+        if not isinstance(name, str):
+            return None
+        if name in CALLS:
+            return CALLS[name]
+        entry = self._entry(req)
+        if entry is None or name not in entry.get('catalog', ()):
+            return None
+        from core.ui_port import commands
+        rec = commands.COMMANDS.get(name)
+        return None if rec is None else rec.role
+
+    def commands(self, req):
+        """ W2-1: the forms of the catalog's commands of one area (only those this session may try now) """
+        from web.sys_cmds import describe
+        entry = self._entry(req)
+        if entry is None:
+            return json_response({'error': 503, 'key': 'facade'}, 503)
+        area = _area_name(getattr(req, 'query', ''))
+        if not area:
+            return json_response({'error': 400, 'key': 'area'}, 400)
+        names = [n for n in self.calls_for(req, entry) if n in entry.get('catalog', ()) and n.split('.', 1)[0] == area]
+        forms = [d for d in (describe(n) for n in names) if d is not None]
+        return self._answer(200, {'area': area, 'commands': forms}, 'commands:' + area)
 
     def calls_for(self, req, entry) -> list:
         """ W2: the CALLS this session may try now (switch on, its role, the facade offers it); [] = no forms """
@@ -477,8 +516,13 @@ class SysBridge:
                 return []
             rank = ROLE_RANK.get(req.session.data.get('gui_role', ''), -1)
             offered = entry.get('commands')     # None: a core before PRIO 137 sends no list (the facade checks)
-            return sorted(n for n, role in CALLS.items() if rank >= ROLE_RANK.get(role, 99)
-                          and (offered is None or n in offered))
+            from core.ui_port import commands
+            own = sorted(n for n, role in CALLS.items() if rank >= ROLE_RANK.get(role, 99)
+                         and (offered is None or n in offered))
+            table = commands.COMMANDS
+            more = sorted(n for n in entry.get('catalog', ()) if n not in CALLS and n in table
+                          and rank >= ROLE_RANK.get(table[n].role, 99))
+            return own + more
         except Exception:       # noqa: BLE001 - no forms (fail closed)
             return []
 
@@ -507,6 +551,30 @@ def _target_text(value) -> str:
                                                                      for c in value):
         return value
     return '?'
+
+
+def _catalog(offered) -> list:
+    try:
+        from web.sys_cmds import catalog
+        return catalog(offered)
+    except Exception as ex:     # noqa: BLE001 - no catalog: no free calls (fail closed)
+        log_throttled(logger, logging.ERROR, ('sysweb_catalog', ex.__class__.__name__),
+                      f'SYS-Web bridge: command catalog not built ({ex.__class__.__name__})')
+        return []
+
+
+def _area_name(query: str) -> str:
+    """ ?area=<name>: letters, digits and _ only, at most 32; '' if not """
+    from urllib.parse import parse_qs
+    query = str(query or '')
+    if len(query) > 64:
+        return ''
+    try:
+        values = parse_qs(query, max_num_fields=2).get('area') or ['']
+    except ValueError:
+        return ''
+    value = values[0] if len(values) == 1 else ''
+    return value if 0 < len(value) <= 32 and value.isascii() and value.replace('_', '').isalnum() else ''
 
 
 def _form_name(query: str) -> str:
@@ -550,6 +618,7 @@ def install_bridge(sys_api, core):
     app.route('GET', '/api/ui/views', _locked(sys_api, 'views'), role='sysop')
     app.route('POST', '/api/ui/call', _locked(sys_api, 'call'), role='sysop')
     app.route('POST', '/api/ui/step_up', _locked(sys_api, 'step_up'), role='sysop')
+    app.route('GET', '/api/ui/commands', _locked(sys_api, 'commands'), role='sysop')
     app.route('GET', '/api/ui/form', _locked(sys_api, 'form'), role='sysop')
     app.route('POST', '/api/ui/form', _locked(sys_api, 'form_save'), role='sysop')
     hooks.append(lambda: sys_api.bridge is not None and sys_api.bridge.tick())

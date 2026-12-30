@@ -238,7 +238,10 @@ class TestCallsForPage(W2Env):
         self.assertEqual(self.body(self.bridge.views(req))['calls'], [])
         self.on = True
         sess.data['gui_role'] = 'operator'
-        self.assertEqual(self.body(self.bridge.views(req))['calls'], [])
+        # W2-1: an operator page lists only the catalog commands of its role (the admin CALLS not)
+        calls = self.body(self.bridge.views(req))['calls']
+        self.assertNotIn(CMD, calls)
+        self.assertTrue(all(commands.COMMANDS[n].role in ('viewer', 'operator') for n in calls), calls)
 
     def test_calls_of_the_bridge_are_known_facade_commands(self):
         from core.ui_port import areas

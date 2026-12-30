@@ -514,6 +514,7 @@ class TestSysApiRoutes(unittest.TestCase):
         self.assertEqual(listener.app.routes, {('POST', '/api/ui/query'): 'sysop', ('GET', '/api/ui/events'): 'sysop',
                                                ('GET', '/api/ui/views'): 'sysop', ('POST', '/api/ui/call'): 'sysop',
                                                ('POST', '/api/ui/step_up'): 'sysop', ('GET', '/api/ui/form'): 'sysop',
+                                               ('GET', '/api/ui/commands'): 'sysop',     # W2-1
                                                ('POST', '/api/ui/form'): 'sysop'})
         self.assertEqual(len(listener.tick_hooks), 1)
         self.assertTrue(TestSysApi)
