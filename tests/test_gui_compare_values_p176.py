@@ -423,7 +423,7 @@ def add_methods(cls):
     for name in getattr(cls, 'CHANGES', ()):
         setattr(cls, 'test_zzz_change_' + name, lambda self, n=name: self.check_change(n))
     for target in getattr(cls, 'NOAPPLY', ()):
-        setattr(cls, 'test_noapply_' + target, lambda self, t=target: self.check_noapply(t))
+        setattr(cls, 'test_noapply_' + re.sub(r'\W+', '_', target), lambda self, t=target: self.check_noapply(t))
     for target in getattr(cls, 'NOAPPLY_LOCAL', ()):
         setattr(cls, 'test_noapply_local_' + target, lambda self, t=target: self.check_noapply_local(t))
     return cls
@@ -497,6 +497,28 @@ for _role in ('operator', 'viewer'):
     for _part in range(ROLE_PARTS):
         _cls = _role_class(_role, _part, ROLE_PARTS)
         globals()[_cls.__name__] = _cls
+
+
+# KOORDINATION 31.12. (GCV-20): OK / Apply unchanged as operator / viewer on the pages that show factory values -
+# does the core take the cfg.patch (writes the shown defaults: class B) or refuse it
+def _role_noapply_class(role, keys, tag):
+    return add_methods(type(f'TestValuesRoleNoApply{role.capitalize()}{tag}', (ValuesCase,),
+                            {'KEYS': (), 'LINE_S': 0.0, 'ROLE': role, '__module__': __name__,
+                             'NOAPPLY': tuple(f'key_{k}' for k in keys)}))
+
+
+_GCV20 = KNOWN_ROLE['klein']
+for _cls in (_role_noapply_class('operator', _GCV20[0::2], 1), _role_noapply_class('operator', _GCV20[1::2], 2),
+             _role_noapply_class('viewer', ('settings:general_settings', 'rpage:network.check', 'window:dx_mode'),
+                                 'Probe')):
+    globals()[_cls.__name__] = _cls
+
+# KOORDINATION 31.12.: roles in x1 / x10 as a sample - the GCV-20 pages plus port and stations
+for _role in ('operator', 'viewer'):
+    _cls = add_methods(type(f'TestValuesRoleSample{_role.capitalize()}', (ValuesCase,),
+                            {'KEYS': tuple(_GCV20) + ('settings:port', 'settings:stat_settings'), 'LINE_S': 0.0,
+                             'ROLE': _role, '__module__': __name__}))
+    globals()[_cls.__name__] = _cls
 
 
 # 'Apply' / 'OK' without a change, on a pair of their own: a press that writes (GCV-8 / GCV-9) changes the core's

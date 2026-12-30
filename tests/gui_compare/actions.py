@@ -433,6 +433,49 @@ def noapply_userdb(method):
     return act
 
 
+KEY_SAVE = SAVE_BUTTONS + ('_ok_btn_cmd', '_save_btn_cmd', '_apply', '_save', '_ok', '_on_ok', '_ok_cmd', 'save',
+                          'apply', 'ok', '_set_auto')
+
+
+def noapply_key(key):
+    """ KOORDINATION 31.12. (GCV-20): any window / page of the register (windows.opener) as it opens - its save /
+        OK / apply method as the button calls it (the page's own first, then the window's); the name pressed is
+        reported, 'no save button' when it has none """
+    def act(gui, finish):
+        from gui_compare.drive import _toplevels
+        from gui_compare.windows import opener
+        win = {}
+
+        def target():
+            if 'w' not in win:
+                open_fn, page = opener(key)
+                before = set(map(str, _toplevels(gui.main_win)))
+                got = open_fn(gui)
+                if not isinstance(got, tk.Misc):
+                    new = [w for w in _toplevels(gui.main_win) if str(w) not in before]
+                    got = new[-1] if new else None
+                win['w'], win['page'] = got, page
+                if got is not None and page and hasattr(got, 'show_tab'):
+                    got.show_tab(page)
+            return win['w']
+
+        def press(w):
+            page = win.get('page')
+            holders = []
+            if page and hasattr(w, 'page'):
+                holders.append(w.page(page))
+            holders.append(w)
+            for holder in holders:
+                for method in KEY_SAVE:
+                    fnc = getattr(holder, method, None)
+                    if callable(fnc):
+                        fnc()
+                        return f'{type(holder).__name__}.{method}'
+            return 'no save button'
+        _press_later(gui, finish, target, press)
+    return act
+
+
 def rcheck_state(gui, finish):
     """ routing > network > check after the first answers: which controls are greyed (switches, limits, apply
         buttons, flap) and the routing window's status line - the GUI guard of GCV-1 / GCV-3 """
@@ -484,6 +527,8 @@ def _all_children(w):
 
 class _Actions(dict):
     def __missing__(self, name):
+        if name.startswith('noapply_key_'):
+            return noapply_key(name[len('noapply_key_'):])
         if name.startswith('noapply_userdb_'):
             return noapply_userdb('_' + name[len('noapply_userdb_'):])
         if name.startswith('noapply_page_'):
