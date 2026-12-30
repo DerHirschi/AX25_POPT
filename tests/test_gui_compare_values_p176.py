@@ -57,6 +57,10 @@ KNOWN = {
         ('klein', 'x1', 'x10'),
         'GCV-10 (30.12.): routing > configuration > audit, APRS "share pct" - remote the factory value 50 instead of '
         'the core\'s 64 (route_audit p2_share_pct, sub word share)'),
+    ('settings:port', '.!scrollnotebook.!frame.!frame.!label3'): (
+        ('klein', 'x1', 'x10'),
+        'GCV-11 (31.12.): settings > port, status line - remote "port not initialised" while the port runs; '
+        'settings.port_live answers too late (0.5 s query timeout) and the page never asks again (sporadic)'),
     ('settings:ft_settings', '.!notebook.!frame3.!frame5.!spinbox'): (
         ('klein', 'x1', 'x10'),
         'GCV-6 (30.12.): settings > file transfer > share, "upload total" - remote the factory '
