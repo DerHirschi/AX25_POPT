@@ -1080,6 +1080,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return [ch for ch, ch_var in dict(self.channel_vars).items()
                 if ch and str(getattr(ch_var, 'input_win', '') or '').strip()]
 
+    def qso_from_core(self):
+        """ A12: the stream reader got the core's history index - the QSO windows start empty """
+        self.qso_frame.qso_from_core()
+
     def pre_changed(self, ch_id=None, rev=0, by=''):
         """ UI event pre_changed: another GUI wrote the channel's pre-write text """
         share = getattr(self, 'pre_share', None)

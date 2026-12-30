@@ -359,6 +359,12 @@ class QsoFrame(ttk.Frame):
             return
         self.clear_channel_qso(ch_id)
 
+    def qso_from_core(self):
+        """ A12 (user decision): the core gives the QSO history of every channel - each channel's own copy (from
+        gui_channel_vars, shown since the start) empty once, before the core's entries come """
+        for ch_id in [ch for ch in list(getattr(self._gui_root, 'channel_vars', {}) or {}) if ch]:
+            self.clear_channel_qso(ch_id)
+
     def clear_channel_qso(self, ch_id: int):
         """ the QSO of one channel empty: its buffer, and the window when it shows that channel """
         ch_var = self._gui_root.get_ch_var(ch_index=ch_id)

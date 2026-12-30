@@ -306,6 +306,37 @@ class TestColours(unittest.TestCase):
         self.assertEqual(view.my_call_str, '')
 
 
+class TestStartsEmpty(unittest.TestCase):
+    """ KOORDINATION (user decision, A12): the GUI starts empty and takes the QSO from the core, local or remote;
+    its own copy (gui_channel_vars output_win) is emptied once when the index came and not kept any more """
+
+    def test_index_empties_once_refusal_keeps(self):
+        calls = []
+        gui = SimpleNamespace(channel_index=0, qso_from_core=lambda: calls.append(1))
+        reader = us.StreamReader(gui)
+        reader._history_came(False, "unknown query 'qso.history_index'", None)
+        self.assertEqual((calls, reader.from_core), ([], False))         # a core before A12: as before
+        reader = us.StreamReader(gui)
+        reader._history_came(True, '', [])
+        self.assertEqual((calls, reader.from_core), ([1], True))          # also with nothing ended
+
+    def test_window_empties_every_channel(self):
+        from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
+        cleared = []
+        fake = SimpleNamespace(_gui_root=SimpleNamespace(channel_vars={0: 'mon', 1: 'a', 7: 'b'}),
+                               clear_channel_qso=cleared.append)
+        QsoFrame.qso_from_core(fake)
+        self.assertEqual(cleared, [1, 7])
+
+    def test_saved_without_own_copy(self):
+        import inspect
+        from gui.guiMain import guiMain_ChVars
+        src = inspect.getsource(guiMain_ChVars.ChannelVars.save_Channel_Vars) \
+            if hasattr(guiMain_ChVars, 'ChannelVars') else inspect.getsource(guiMain_ChVars)
+        self.assertIn("'from_core', False)", src)
+        self.assertIn("ch_vars[ch_id]['output_win'], ch_vars[ch_id]['output_win_tags'] = '', {}", src)
+
+
 class TestSysLineTime(unittest.TestCase):
     """ a SYS line fetched later shows the time the core gave it, not the time it was loaded """
 

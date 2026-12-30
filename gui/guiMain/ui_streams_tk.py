@@ -32,6 +32,10 @@ handed out only when it is complete, with one SYS line after the entries of each
 ('— history until HH:MM (call) —') and one before them when the ring dropped older ones. history_progress() gives
 the status bar 'n/m channels'. A core without the query, or a refusal (the network allows it to admin only): no
 history, as before.
+KOORDINATION (user decision, A12): the GUI starts empty and takes the QSO of every channel from the core it is
+connected to, local or remote - the remote GUI shows what the local one would. When the index came, the reader
+empties every channel's QSO once (gui.qso_from_core(), before the first entries) and from_core is True: the GUI
+keeps no copy of its own (gui_channel_vars output_win, saved before and shown again at the next start).
 Tk-free logic, Python >= 3.8.
 """
 import logging
@@ -69,6 +73,7 @@ class StreamReader:
         self._hist_open = set()         # history channels whose first read has not been handed out yet
         self._hist_want = set()         # history channels not started yet
         self.hist_total = 0
+        self.from_core = False          # the core gives the QSO history: the GUI keeps no own copy of it
 
     def _collector(self):
         return getattr(self._gui, 'ui_collector', None)
@@ -278,6 +283,10 @@ class StreamReader:
             # a core before A12 ('unknown query') or a role below admin over the network: no history, as before
             logger.debug(f"GUI: QSO history not read: {why!r}")
             return
+        self.from_core = True
+        start = getattr(self._gui, 'qso_from_core', None)
+        if callable(start):
+            start()                         # empty first: the core's rings hold the history now (no doubles)
         items = {}
         for item in res:
             try:

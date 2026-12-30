@@ -82,6 +82,9 @@ class GUIChannels:
             del ch_vars[ch_id]['input_win_tags']
             ch_vars[ch_id]['output_win_tags'] = cleanup_tags(self.channel_vars[ch_id].output_win_tags)
             ch_vars[ch_id]['input_win_tags']  = cleanup_tags(self.channel_vars[ch_id].input_win_tags)
+            if getattr(getattr(self._gui_root, 'ui_streams', None), 'from_core', False):
+                # A12 (user decision): the core holds the QSO history (its rings, history/qso.jsonl)
+                ch_vars[ch_id]['output_win'], ch_vars[ch_id]['output_win_tags'] = '', {}
             if share is not None and not share.keep_local(ch_id):
                 # A12 / PRIO 169 b: the core holds the pre-write text (pre.json), the GUI keeps no copy of its own
                 ch_vars[ch_id]['input_win'], ch_vars[ch_id]['input_win_tags'] = '', {}
