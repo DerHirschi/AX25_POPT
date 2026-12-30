@@ -36,7 +36,10 @@ from gui_compare.values import FORM_FACTOR, form as _form  # noqa: E402
 if FORM_FACTOR[_form()]:   # value comparison, forms x1 / x10: MH and UserDB in live form x factor (tw_bloat_p147)
     import tw_bloat_p147 as _bl  # noqa: E402
     _f = FORM_FACTOR[_form()]
-    _bl.attach_mh(core, _bl.BASE['mh'] * _f)
+    # the MH list only: tw_bloat_p147.attach_mh also puts stubs in place of the UserDB and the APRS tables, which
+    # broke the APRS settings' save in x1 / x10 (no finding of the product)
+    _mh = _bl.mh_list(_bl.BASE['mh'] * _f)
+    core.get_mh = lambda: _mh
     from UserDB.UserDBmain import USER_DB as _udb  # noqa: E402
     for _i in range(_bl.BASE['userdb'] * _f):
         _e = _udb.get_entry(_bl.call(_i, ssid=False), add_new=True)

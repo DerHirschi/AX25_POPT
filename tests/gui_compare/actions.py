@@ -323,7 +323,7 @@ ACTIONS = {'sec_state': sec_state, 'sec_unban': sec_unban, 'sec_whitelist': sec_
 # ---- value comparison (PRIO 176, 30.12.): "Apply" / "OK" without a change - the station notes every write of its
 # core (values.watch_writes), the test compares the lines of the action. Key 'do:noapply_<target>@remote'.
 NOAPPLY_LOAD_S = 6.0        # the window's first answers in (busy() is asked too) before the button is pressed
-NOAPPLY_AFTER_S = 4.0       # the core's answer to what the button sent
+NOAPPLY_AFTER_S = 6.0       # the core's answer to what the button sent
 SAVE_BUTTONS = ('_save_cfg', 'save_btn_cmd', '_save_btn', '_ok_btn_click', '_ok_btn')
 
 

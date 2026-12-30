@@ -37,6 +37,7 @@ from gui_compare.windows import ROUTING_PAGES, VOLATILE, all_keys  # noqa: E402
 
 BUILD_MAX_S = 5.0
 BUILD_FACTOR = 10.0
+LATE_S = 4.0         # a write of the core that comes late (a loaded core: x1 / x10) still counts
 HOST = os.environ.get('POPT_FUNK_GC_HOST') or socket.gethostname()
 REF = os.environ.get('POPT_FUNK_GC_REF', '-')
 FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_compare/values.FORMS)
@@ -263,6 +264,7 @@ class ValuesCase(CompareCase):
         t0 = time.time()
         local, remote, sec = self.pair.ask(f'do:noapply_{target}@remote', budget=60.0)
         data = remote.get('data', {})
+        time.sleep(LATE_S)
         lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or t0) - 0.05)
         print(f'GCVW {target} {FORM}: pressed {data.get("pressed")} {data.get("error", "")}; core lines: {lines}',
               file=sys.stderr)
@@ -280,6 +282,7 @@ class ValuesCase(CompareCase):
             self.skipTest('not in POPT_FUNK_GC_ONLY')
         local, _remote, _sec = self.pair.ask(f'do:noapply_{target}@local', budget=60.0)
         data = local.get('data', {})
+        time.sleep(LATE_S)
         lines = values.read_writes(os.path.join(self.pair.out, 'writes.log'), float(data.get('at') or 0) - 0.05)
         print(f'GCVL {target} {FORM}: pressed {data.get("pressed")} {data.get("error", "")}; core lines: {lines}',
               file=sys.stderr)
@@ -343,6 +346,30 @@ SETT_WINDOWS = tuple(k for k in all_keys(os.path.dirname(HERE)) if k.startswith(
 class TestValuesSettWindows(ValuesCase):
     """ window 3 ff.: the other settings windows (sett:*: BBS, APRS, file transfer, pipes ...) """
     KEYS = SETT_WINDOWS
+    LINE_S = 0.0
+
+
+# windows 4 ff.: every other window of the register (frame, menu, open_window, panes, dialogs), in three blocks of
+# their own pair each (blocks <= 5 min); the routing window is TestValues (tab by tab)
+WIN_KEYS = tuple(k for k in all_keys(os.path.dirname(HERE)) if not k.startswith(('sett:', 'settings:'))
+                 and k != 'routing')
+
+
+@add_methods
+class TestValuesWin1(ValuesCase):
+    KEYS = WIN_KEYS[0::3]
+    LINE_S = 0.0
+
+
+@add_methods
+class TestValuesWin2(ValuesCase):
+    KEYS = WIN_KEYS[1::3]
+    LINE_S = 0.0
+
+
+@add_methods
+class TestValuesWin3(ValuesCase):
+    KEYS = WIN_KEYS[2::3]
     LINE_S = 0.0
 
 
