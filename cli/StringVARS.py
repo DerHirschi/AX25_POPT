@@ -270,8 +270,8 @@ def get_shout(port=None,
               port_handler=None,
               connection=None,
               user_db=None):
-    """ $shout: the newest 3 guestbook entries; '' while the guestbook is off, without a database or empty, and on a
-        database error (fail closed, no error text in a C-text) """
+    """ $shout: the newest 3 guestbook entries; '' while the guestbook is off, without a database and on a database
+        error (fail closed, no error text in a C-text); empty: a short hint for the user of the connection """
     try:
         from cli.cli_commands.cli_cmd_guestbook import guestbook_cfg
         if not guestbook_cfg()['on']:
@@ -285,7 +285,20 @@ def get_shout(port=None,
         log_throttled(logger, logging.ERROR, ('stringvars_shout', type(ex).__name__),
                       f'StringVARS $shout: {type(ex).__name__}')
         return ''
+    if not rows:
+        return _shout_empty(connection)
     return '\n'.join(shout_lines(rows))
+
+
+def _shout_empty(connection) -> str:
+    """ BBS-566: the guestbook is on and empty - a short hint in the language of the connection's user; without a
+        connection (a beacon) nothing """
+    if connection is None:
+        return ''
+    from fnc.str_fnc import get_strTab
+    lang = getattr(getattr(connection, 'user_db_ent', None), 'Language', None)
+    lang = lang if isinstance(lang, int) and not isinstance(lang, bool) and 0 <= lang < 11 else 1
+    return get_strTab('gb_shout_empty', lang)
 
 
 STRING_VARS = {

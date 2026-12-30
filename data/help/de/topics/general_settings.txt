@@ -15,8 +15,9 @@ Gästebuch:
  Abstand je Rufzeichen (10 min, 0 = ohne Grenze) und Einträge je
    Rufzeichen und Tag (5, 0-1000, 0 = ohne Grenze).
  $shout in C-, Info- oder News-Text: die neuesten 3 Einträge, je einer
-   pro Zeile (Datum, Rufzeichen, Text). Leer, wenn das Gästebuch aus oder
-   leer ist. Variablen in Einträgen werden nicht ersetzt.
+   pro Zeile (Datum, Rufzeichen, Text). Leer, wenn das Gästebuch aus ist;
+   ist es leer, ein kurzer Hinweis in der Sprache des Nutzers (in Baken
+   nichts). Variablen in Einträgen werden nicht ersetzt.
 Einheiten:
  Einheitensystem (metrisch oder imperial) und Windgeschwindigkeit (leer =
    nach Einheitensystem, sonst km/h, mph, m/s oder kn).

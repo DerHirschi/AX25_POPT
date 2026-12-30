@@ -65,7 +65,22 @@ class TestShoutEmpty(ShoutCase):
         self.assertEqual(self.shout('[$shout]'), '[]')
 
     def test_empty_guestbook(self):
-        self.assertEqual(self.shout('[$shout]'), '[]')
+        self.assertEqual(self.shout('[$shout]'), '[]')                  # no connection (a beacon): nothing
+
+    def test_empty_guestbook_hint_in_the_users_language(self):
+        # BBS-566: on and empty - a short hint for the user of the connection, in his language
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            conn = MagicMock(user_db_ent=MagicMock(Language=lang))
+            with self.subTest(lang=lang):
+                out = sv.get_shout(port_handler=self.handler, connection=conn)
+                self.assertEqual(out, get_strTab('gb_shout_empty', lang))
+                self.assertIn('SHOUT', out)
+                self.assertLessEqual(len(out), 79)
+        conn = MagicMock(user_db_ent=None)
+        self.assertEqual(sv.get_shout(port_handler=self.handler, connection=conn), get_strTab('gb_shout_empty', 1))
+        self.cfg = dict(CFG_ON, on=False)                               # off: nothing, also with a connection
+        self.assertEqual(sv.get_shout(port_handler=self.handler, connection=conn), '')
 
     def test_no_database(self):
         for handler in (None, MagicMock(get_database=MagicMock(return_value=None))):
