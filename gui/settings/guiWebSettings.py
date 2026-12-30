@@ -267,7 +267,11 @@ class WebSettings(SettingsTab):
     def _tls_from_gui(self):
         """ W3-1: certificate and key of the remote GUI listener (web.gui) into the System-Web fields - the same
         files, the listener checks them as its own (TLS 1.2, key not readable by others) """
-        cert, key = wm.gui_tls_files()
+        try:
+            web_cfg = self.cfg_view().get_web_cfg()     # the page's facade (local POPT_CFG or the remote mirror)
+        except Exception:       # noqa: BLE001 - nothing to take, the note says so
+            web_cfg = {}
+        cert, key = wm.gui_tls_files(web_cfg)
         if not (cert and key):
             try:
                 messagebox.showinfo(self._get('web_sys_tls_from_gui'), self._get('web_sys_tls_gui_none'), parent=self)

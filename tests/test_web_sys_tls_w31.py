@@ -270,18 +270,13 @@ class TestHsts(unittest.TestCase):
 
 
 class TestGuiFiles(unittest.TestCase):
-    def files(self, gui):
-        from gui.settings import web_model as wm
-        with mock.patch('cfg.popt_config.POPT_CFG.get_web_cfg', return_value={'gui': gui}):
-            return wm.gui_tls_files()
-
     def test_the_remote_gui_files_never_a_mark(self):
-        self.assertEqual(self.files({'tls_cert': '/x/c.pem', 'tls_key': '/x/k.pem'}), ('/x/c.pem', '/x/k.pem'))
-        self.assertEqual(self.files({'tls_cert': '***', 'tls_key': '/x/k.pem'}), ('', ''))
-        self.assertEqual(self.files({}), ('', ''))
-        with mock.patch('cfg.popt_config.POPT_CFG.get_web_cfg', side_effect=RuntimeError):
-            from gui.settings import web_model as wm
-            self.assertEqual(wm.gui_tls_files(), ('', ''))
+        from gui.settings import web_model as wm
+        self.assertEqual(wm.gui_tls_files({'gui': {'tls_cert': '/x/c.pem', 'tls_key': '/x/k.pem'}}),
+                         ('/x/c.pem', '/x/k.pem'))
+        self.assertEqual(wm.gui_tls_files({'gui': {'tls_cert': '***', 'tls_key': '/x/k.pem'}}), ('', ''))
+        for bad in ({}, None, {'gui': None}, {'gui': 'x'}, 'x'):
+            self.assertEqual(wm.gui_tls_files(bad), ('', ''), bad)
 
 
 if __name__ == '__main__':

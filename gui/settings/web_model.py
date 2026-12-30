@@ -246,12 +246,12 @@ def start_hint(form_area: dict):
 SYS_STAGE_A_FIXED = ('behind_proxy', 'allowed_hosts')      # = service.SYS_STAGE_A_IGNORED (W3-1: TLS is free)
 
 
-def gui_tls_files() -> tuple:
-    """ (tls_cert, tls_key) of the remote GUI listener (config web.gui), ('', '') if not set or not readable -
+def gui_tls_files(web_cfg) -> tuple:
+    """ (tls_cert, tls_key) of the remote GUI listener (web_cfg['gui'], the web config as the page read it
+    through its cfg_view - never POPT_CFG here, test_ui_port_arch_s2), ('', '') if not set or not readable -
     PRIO 100 W3-1: System-Web may take the same files (sketch §12.4) """
     try:
-        from cfg.popt_config import POPT_CFG
-        gui = (POPT_CFG.get_web_cfg() or {}).get('gui') or {}
+        gui = (web_cfg or {}).get('gui') or {}
         cert, key = str(gui.get('tls_cert') or '').strip(), str(gui.get('tls_key') or '').strip()
     except Exception:       # noqa: BLE001 - nothing to take
         return '', ''
