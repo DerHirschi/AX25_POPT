@@ -968,7 +968,50 @@ class BBS:
                    'sw': f'PoPT/{VER}'}
             state = SendState(CFG_bbs_data_path, persist=bool(self.__dict__.get('_service_persist')))
             sender = self._netx_sender = Sender(state, self.get_netx_seq(), own)
+            sender.wp_part = self._netx_wp_part
         return sender
+
+    # 3.2.3 (variant A): WP and NETX in one mail to a partner that reads it
+    def _wp_joinable(self, call: str, pcfg) -> bool:
+        """ the partner's SID names a software that reads the joined mail ('wp' in NETX_SOFTWARE) and NETX runs
+            go to it (netx with a kind on); never with the kind udb (3.7) """
+        from bbs.bbs_cfg_compat import netx_on
+        from bbs.bbs_netx_software import partner_capable
+        if not isinstance(pcfg, dict) or not any(netx_on(pcfg, k) for k in ('routes', 'links')):
+            return False
+        return not self._netx_udb_on(call) and partner_capable(self.get_partner_sid(), call, 'wp')
+
+    def _wp_rows_fnc(self):
+        try:
+            fnc = getattr(self.get_userDB(), 'wp_rows', None)
+        except Exception:       # noqa: BLE001 - no user DB: nothing to send
+            return None
+        return fnc if callable(fnc) else None
+
+    def _netx_wp_part(self, call: str):
+        """ the WP part of the NETX run to call (Sender.wp_part): its due lines, None without any. A line with an
+            IP address (6.1) is left out and never sent again: the cursor goes past it """
+        from bbs.bbs_netx_send import has_ip
+        from bbs.bbs_wp_out import LINES_MAX, joined_lines
+        pcfg = (self._fwd_cfg or {}).get(call)
+        rows_fnc = self._wp_rows_fnc()
+        if rows_fnc is None or not self._wp_joinable(call, pcfg):
+            return None
+        wp_out = self.get_wp_out()
+        if not wp_out.due(call, pcfg, time.time(), netx_udb=self._netx_udb_on(call)):
+            return None
+        cursor = wp_out.cursor(call)
+        rows, new_cursor = rows_fnc(cursor, LINES_MAX)
+        entries = joined_lines(rows)
+        keep = [(line, used) for line, used in entries if not has_ip(line)]
+        if len(keep) < len(entries):
+            log_throttled(BBS_LOG, logging.WARNING, f'wp_part_ip_{call}', self._logTag +
+                          f'WP to {call}: {len(entries) - len(keep)} line(s) with an IP address left out (6.1)')
+        if not keep:
+            if new_cursor != cursor:
+                wp_out.move_cursor(call, new_cursor)
+            return None
+        return _WpPart(self, wp_out, rows_fnc, call, cursor, new_cursor, keep)
 
     def _netx_partners(self) -> list:
         """ [(call, pcfg)] of the configured partners with netx on whose SID names a NETX software (2.1,
@@ -1132,8 +1175,39 @@ class BBS:
         return bool(ok), errors
 
     def _read_netx_pn(self, record: dict):
-        """ the NETX reader of the service intake: the result is counted in the reader (netx_state) """
+        """ the NETX reader of the service intake: the result is counted in the reader (netx_state); the WP lines
+            before the block of part 1 (3.2.3) go to WP in first - also when the block is damaged """
+        try:
+            self._read_netx_wp(record)
+        except Exception as ex:     # noqa: BLE001 - the WP part never stops the NETX reader
+            log_throttled(BBS_LOG, logging.ERROR, ('netx_wp_in',), self._logTag + f'WP part of a NETX mail: {ex!r}')
         self.get_netx_reader().read(record)
+        return True
+
+    _PART_RE = re.compile(r'^part=([0-9]+)/[0-9]+[ \t]*$', re.M)
+
+    def _read_netx_wp(self, record: dict) -> bool:
+        """ 3.2.3: lines before -----BEGIN POPT-NETX----- of part 1 from a configured partner's session, the box
+            writing as NETX -> WP in (rank W); parts 2-8 carry none (ignored) """
+        from bbs import bbs_netx
+        msg = record.get('msg') or b''
+        text = msg.decode('latin-1') if isinstance(msg, (bytes, bytearray)) else str(msg)
+        if len(text) > bbs_netx.MAIL_MAX:
+            return False
+        at = text.find(bbs_netx.BEGIN)
+        if at <= 0 or not text[:at].strip():
+            return False
+        partner = str(record.get('partner', '') or '').strip().upper().split('-')[0]
+        if partner not in (self._fwd_cfg or {}):
+            return False
+        if str(record.get('sender') or '').strip().upper().split('-')[0] != 'NETX':
+            return False
+        part = self._PART_RE.search(text[at:].replace('\r', '\n'))
+        if part and part.group(1) != '1':
+            return False
+        if not self.get_wp_in().read_netx_part(text[:at], partner, record.get('bid', '')):
+            return False
+        self.get_wp_out().note_rx(partner)          # it sends WP: 'auto' may answer (3.9.4)
         return True
 
     def get_wp_in(self):
@@ -1494,11 +1568,24 @@ class BBS:
         for call, pcfg in dict(self._fwd_cfg or {}).items():
             if not wp_out.due(call, pcfg, now, netx_udb=self._netx_udb_on(call)):
                 continue
+            if self._wp_joinable(call, pcfg) and self._wp_waits(wp_out, rows_fnc, call, pcfg, now):
+                continue            # 3.2.3: waits for the next NETX run, one interval at most
             try:
                 sent += bool(self._wp_out_one(wp_out, rows_fnc, call, pcfg, now))
             except Exception as ex:     # noqa: BLE001 - one partner never stops the others
                 log_throttled(BBS_LOG, logging.ERROR, f'wp_out_{call}', self._logTag + f'WP out to {call}: {ex!r}')
         return sent
+
+    @staticmethod
+    def _wp_waits(wp_out, rows_fnc, call: str, pcfg: dict, now: float) -> bool:
+        """ 3.2.3: due lines of a partner that reads the joined mail wait (from the first look, kept); without a
+            line nothing waits """
+        from bbs.bbs_wp_out import LINES_MAX
+        rows, _cursor = rows_fnc(wp_out.cursor(call), LINES_MAX)
+        if not wp_out.lines(rows):
+            wp_out.end_wait(call)
+            return False            # _wp_out_one moves the cursor over rows without a line
+        return not wp_out.waited_out(call, pcfg, now)
 
     def _wp_out_one(self, wp_out, rows_fnc, call: str, pcfg: dict, now: float) -> bool:
         from bbs.bbs_wp_out import LINES_MAX, SUBJECT
@@ -1507,7 +1594,8 @@ class BBS:
         lines = wp_out.lines(rows)
         if not lines:
             if new_cursor != cursor:
-                wp_out.sent(call, new_cursor, wp_out.get(call).get('last', 0))      # only the cursor moves
+                wp_out.move_cursor(call, new_cursor)        # only the cursor moves
+            wp_out.end_wait(call)
             return False
         partner_at = submit.full_address(call, str(self._pms_cfg.get('user', '') or ''),
                                          partner_regio=str(pcfg.get('regio', '') or ''))
@@ -6851,3 +6939,23 @@ class BBS:
     def reset_bbs_statistic(self):
         for bbs_call, fwd_BBS_q in self._fwd_BBS_q.items():
             fwd_BBS_q['bbs_fwd_statistic'] = getNew_fwdStatistic_cfg()
+
+
+class _WpPart:
+    """ the WP part of one NETX run (bbs_netx.md 3.2.3): its lines; take(n) once part 1 with the first n is queued,
+        separate() when not one fits beside the block """
+    def __init__(self, bbs, wp_out, rows_fnc, call, cursor, new_cursor, keep):
+        self._bbs, self._wp_out, self._rows_fnc = bbs, wp_out, rows_fnc
+        self._call, self._cursor, self._new_cursor, self._keep = call, cursor, new_cursor, keep
+        self.lines = [line for line, _used in keep]
+
+    def take(self, n: int):
+        if n >= len(self._keep):
+            cursor = self._new_cursor
+        else:                       # the rest waits behind the cursor: the user DB's cursor after the rows sent
+            _rows, cursor = self._rows_fnc(self._cursor, self._keep[n - 1][1])
+        self._wp_out.sent(self._call, cursor, time.time())
+        BBS_LOG.info(self._bbs._logTag + f'WP to {self._call}: {n} line(s) in the NETX mail')
+
+    def separate(self):
+        self._wp_out.go_alone(self._call)

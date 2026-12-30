@@ -55,7 +55,8 @@ class WpIn:
         self._pn = {}           # partner -> PNs read today
         self._bl = {}           # origin box -> bulletins read today
         self._bl_all = 0
-        self.stats = {'pn': 0, 'bl': 0, 'rows': 0, 'queries': 0, 'skipped': 0, 'limit': 0, 'own': 0, 'not_wp': 0}
+        self.stats = {'pn': 0, 'bl': 0, 'rows': 0, 'queries': 0, 'skipped': 0, 'limit': 0, 'own': 0, 'not_wp': 0,
+                      'netx_part': 0}
 
     def set_apply(self, apply):
         self._apply = apply
@@ -102,6 +103,22 @@ class WpIn:
         self._pn[partner] = self._pn.get(partner, 0) + 1
         self.stats['pn'] += 1
         self._take(res, RANK_PN, partner, record.get('bid', ''))
+        return True
+
+    def read_netx_part(self, text: str, partner: str, bid: str = '') -> bool:
+        """ bbs_netx.md 3.2.3: the WP lines before the block of part 1 of a NETX mail of a configured partner's
+            forward session (the box writes as NETX) - rank W under the PN day limit, like its WP PN """
+        partner = _base(partner)
+        if not partner or not str(text or '').strip():
+            return False
+        self._new_day()
+        if self._pn.get(partner, 0) >= PN_DAY_PER_PARTNER:
+            self._limit(f'pn_{partner}', f'more than {PN_DAY_PER_PARTNER} WP PNs today from {partner}: kept, '
+                                         f'not read')
+            return False
+        self._pn[partner] = self._pn.get(partner, 0) + 1
+        self.stats['netx_part'] += 1
+        self._read(text, RANK_PN, partner, bid)
         return True
 
     # ------------------------------------------------------------------ bulletin (forward session, after storing)

@@ -14,6 +14,9 @@ Per PoPT partner with netx and the kind on (bbs_cfg_compat.netx_on):
 Each run gets a new own seq (SeqStore.next_seq, stored before the mail is built; none at zzzz). The rows are cut
 into parts of at most 6 KiB / 200 lines (bbs_netx.build), at most 8; then trunc=1. Before a part goes out the
 whole text is checked with mask_ips (6.1): a hit drops the run and logs a WARNING.
+3.2.3 (variant A): Sender.wp_part(call) -> a WP part or None; its lines go before the block of part 1 of the run
+(then one empty line), as many as keep the mail under bbs_netx.MAIL_MAX (the rest waits behind the WP cursor). The
+part is told take(n) once part 1 is queued, separate() when not one line fits (then WP goes alone).
 
     SendState(folder, persist)          per partner: offset, per kind last whole seq/time/snapshot, sent snapshot,
                                         throttle, send-now day (netx_send.json, 0600, atomic)
@@ -113,6 +116,11 @@ def split(head: dict, rows, key=None, parts_max: int = bbs_netx.PARTS_MAX):
             h['trunc'] = '1'
         out.append(bbs_netx.build(h, chunk, key=key))
     return out, trunc
+
+
+def join_wp(lines, block: str) -> str:
+    """ 3.2.3: the WP lines, one empty line, the block """
+    return '\n'.join(lines) + '\n\n' + block
 
 
 def has_ip(text: str) -> bool:
@@ -230,7 +238,9 @@ class Sender:
         self._seq = seq_store
         self._own = dict(own_head)
         self._clock = clock
-        self.counts = {'whole': 0, 'delta': 0, 'went_back': 0, 'ip_dropped': 0, 'no_seq': 0, 'not_queued': 0}
+        self.counts = {'whole': 0, 'delta': 0, 'went_back': 0, 'ip_dropped': 0, 'no_seq': 0, 'not_queued': 0,
+                       'wp_joined': 0, 'wp_alone': 0}
+        self.wp_part = None             # fn(call) -> WP part (lines, take(n), separate()) or None (3.2.3)
 
     def state(self, call: str) -> dict:
         """ a copy of the send state of one partner (bbs.netx_state), {} if none """
@@ -254,12 +264,43 @@ class Sender:
             self.counts['ip_dropped'] += 1
             BBS_LOG.warning(LOG_TAG + f'{kind} to {call}: an IP address in the run, not sent (6.1)')
             return 0
+        part, n_wp = self._wp_of(call, texts[0])
+        if n_wp:
+            texts[0] = join_wp(part.lines[:n_wp], texts[0])
         for i, text in enumerate(texts, 1):
             if not send(call, kind, seq, i, len(texts), text):
                 self.counts['not_queued'] += 1
                 return 0
+            if i == 1 and n_wp:             # 3.2.3: the WP cursor moves once part 1 is queued
+                self.counts['wp_joined'] += 1
+                self._wp_call(part.take, n_wp)
         self.counts['delta' if delta is not None else 'whole'] += 1
         return seq
+
+    def _wp_of(self, call, first: str):
+        """ (WP part, lines that fit beside part 1) - (None, 0) without one; not one fits: WP goes alone """
+        if not callable(self.wp_part):
+            return None, 0
+        part = self._wp_call(self.wp_part, call)
+        lines = list(getattr(part, 'lines', None) or ()) if part is not None else []
+        if not lines:
+            return None, 0
+        n_wp = len(lines)
+        while n_wp and len(join_wp(lines[:n_wp], first)) > bbs_netx.MAIL_MAX:
+            n_wp -= 1
+        if not n_wp:
+            self.counts['wp_alone'] += 1
+            self._wp_call(part.separate)
+        return part, n_wp
+
+    @staticmethod
+    def _wp_call(fnc, *args):
+        """ WP is the user DB's: its error never stops the NETX run """
+        try:
+            return fnc(*args)
+        except Exception as ex:     # noqa: BLE001 - the run goes without WP lines
+            BBS_LOG.error(LOG_TAG + f'WP part: {ex!r}')
+            return None
 
     def _whole(self, call, ent, kind, got, key, send, now) -> bool:
         rows, trunc = got

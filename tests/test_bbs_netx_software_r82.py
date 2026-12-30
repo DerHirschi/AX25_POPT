@@ -21,7 +21,19 @@ T0 = 1798416000.0
 
 class Capable(unittest.TestCase):
     def test_list_is_popt_from_the_reader_version(self):
-        self.assertEqual(ns.NETX_SOFTWARE, {'POPTBOX': (2, 127, 99)})
+        self.assertEqual(ns.NETX_SOFTWARE, {'POPTBOX': {'netx': (2, 127, 99), 'wp': (2, 127, 101)}})
+
+    def test_feature_wp(self):
+        """ 3.2.3 E1: the joined mail from 2.127.101; below, unreadable or missing: two mails """
+        for ver, want in (('2.127.100', False), ('2.127.101', True), ('2.128.0', True), ('x', False), ('', False),
+                          (None, False)):
+            with self.subTest(ver=ver):
+                self.assertIs(ns.netx_capable('PoPTBOX', ver, 'wp'), want)
+        self.assertTrue(ns.netx_capable('PoPTBOX', '2.127.100'))            # NETX itself still from 2.127.99
+        self.assertFalse(ns.netx_capable('PoPTBOX', '2.127.101', 'udb'))    # a feature not in the list
+        with mock.patch.dict(ns.NETX_SOFTWARE, {'MD2SOFT': (1, 2)}):         # a bare tuple: NETX only
+            self.assertTrue(ns.netx_capable('MD2SOFT', '1.2'))
+            self.assertFalse(ns.netx_capable('MD2SOFT', '9.9', 'wp'))
 
     def test_capable(self):
         for soft, ver, want in (('PoPTBOX', '2.127.99', True), ('POPTBOX', '2.128.1', True),

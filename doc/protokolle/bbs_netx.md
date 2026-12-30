@@ -57,19 +57,23 @@ Not the purpose: a new routing protocol, remote control of another box, any auto
 
 Which software speaks NETX is one fixed list in the code, `bbs/bbs_netx_software.py`:
 
-    NETX_SOFTWARE = {'POPTBOX': (2, 127, 99)}      # software name of the SID -> first version with the reader
+    NETX_SOFTWARE = {'POPTBOX': {'netx': (2, 127, 99),    # software name of the SID -> per feature the first
+                                 'wp': (2, 127, 101)}}    # version with its reader (wp: the joined mail, 3.2.3)
 
 - The software name and the version come from the partner's SID of its last forward session (`bbs_forward.md`
   2.1): `[<software>-<version>-<flags>$]`, for example `[POPTBOX-2.127.99-AB1FHMRX$]` gives `POPTBOX` and
   2.127.99. The name is compared in upper case; the version part by part as numbers (a part that is no number
   counts 0).
-- Every sender asks only `netx_capable(software, version)` (or `partner_capable(sid, call)`): the NETX sender
+- Features: `netx` (the block reader of 2.3) and `wp` (the WP lines before the block, 3.2.3). A software without
+  `wp` gets WP and NETX in two mails; a bare version tuple in the list means `netx` only.
+- Every sender asks only `netx_capable(software, version[, feature])` (or `partner_capable(sid, call[, feature])`):
+  the NETX sender
   (`_netx_partners`) and the state view (`netx_state`: `capable`, `sid_known`). No other place keeps a version.
 - A partner not in the list, under its version, or without a SID yet gets no NETX part, whatever `netx` says;
   WP out (FBB `/U` lines) does not depend on it (2.1, BBS-265 1). The GUI lets a sysop switch `netx` on before the
   first contact, with the note that it works only once the partner speaks NETX.
 - **Adding a software:** one line in `NETX_SOFTWARE`, its SID name and the first version whose reader takes
-  `POPT-NETX/1` as in 2.2, 2.3 and 3.2.1 (block, seq, parts, signature). Add a test in
+  `POPT-NETX/1` as in 2.2, 2.3 and 3.2.1 (block, seq, parts, signature); `wp` only when its reader takes 3.2.3. Add a test in
   `tests/test_bbs_netx_software_r82.py`. The SID is the partner's own word: a hint for what to send, never a right
   (SECURITY>BBS-94 SOLL 2).
 
@@ -340,46 +344,52 @@ or is applied by the step of the automatic mode, within the limits of 3.6, exact
 - Tests: one ask per target and day; the answer filtered to the target; the suggestion only; an unknown target → an
   empty run.
 
-#### 3.2.3 WP lines in the NETX mail [Nutzer 29.12.] (KOORDINATION>BBS-266) - DRAFT, not built
+#### 3.2.3 WP lines in the NETX mail [Nutzer 29.12.] (KOORDINATION>BBS-266, built R82)
 
 Goal: a partner that speaks NETX gets its WP `/U` lines and its NETX parts in **one** mail instead of two. Every
 other partner keeps the plain FBB WP mail of 3.8, and only when there is something to update (3.8 'Only what
 changed').
 
-- **Who:** a partner whose last SID passes `netx_capable` for the feature `wp` (2.1.1: `NETX_SOFTWARE` gets a
-  second minimum version per software, `{'POPTBOX': {'netx': (2, 127, 99), 'wp': <merge version>}}`), with
-  `netx` and at least one kind on, and WP out on (`wp_out` not `off`). A partner below that version, or NETX off,
-  gets WP as today (3.8) and NETX as today (2.1). **2.127.99 does not read the WP part** (its reader takes only the
-  block, 2.3; text outside it is ignored), so it never gets the joined mail: the `wp` version is the release that
-  ships the reader below (set by the coordination with the merge, like `NETX_MIN_VER`).
-- **Where the WP part sits:** part 1 of a NETX run carries the WP lines **before** `-----BEGIN POPT-NETX-----`,
-  as plain FBB lines exactly as 3.8 builds them (`On <yymmdd> <CALL>/U @ <H> zip ... `), at most `LINES_MAX` of
-  WP out, one per line, then one empty line. Parts 2-8 never carry WP lines. The block, its `lines=`, `sig=` and
-  `crc=` cover the block only (2.2): the WP part is unsigned, exactly as a WP mail is; the reader treats it as a WP
-  mail of the session partner (rank and rules of 3.9 WP in). The 6 KiB of a part count the block only; the whole
-  mail stays under `MAIL_MAX`.
-- **Reader (new):** the NETX intake hands part 1 to the NETX reader (unchanged) **and** its lines before `BEGIN`
-  to WP in (`bbs_wp_in.read` with the session partner) - both from the same check of 3.9.1 (configured partner,
-  forward session). A part with WP lines and a damaged block: the WP lines are still read (they never depended on
-  the block), the block counts `damaged`. Lines before `BEGIN` that are no WP line are skipped (3.9 WP in).
-- **Only one side has something:** only WP -> a plain WP mail of 3.8 (`WP@`), as to any partner; only NETX -> a
-  NETX mail as today, without a WP part. **Never an empty mail**, never a NETX mail made only to carry WP lines.
-- **When** (decision open, see below): the WP lines that are due for such a partner wait for its next NETX mail
-  of this cron tick (variant B) or up to its next NETX run (variant A).
-  - A: WP to a NETX partner goes only with its NETX mails (interval run or change update of 3.2.1); a WP mail
-    alone only when no NETX mail is due within `wp_out_interval` (the WP rate is never slower than set).
-  - B: joined only when WP is due in the same tick as a NETX mail; otherwise both go as today.
-- **Cursor and seq:** the WP cursor (3.8) and the NETX seq (`SeqStore`) move only once part 1 is in the queue
-  (`add_local_msg_to_fwd_by_id` true). Part 1 not queued: neither moves, the WP lines go again next time; the
-  NETX run is handled as today (the run is dropped, a new seq next time).
-- **`netx_udb`:** as today a partner with the kind `udb` on gets no WP lines at all (3.7: never both), so no WP
-  part either.
-- **Limits and safety:** `mask_ips` (6.1) checks the whole part 1, WP part included: an IP drops the run as
-  today. The WP part carries only what WP out may carry (3.8: source U/M, public fields, own users).
-- **Tests (DEV-Testwache):** a NETX partner of the `wp` version gets exactly one mail with both parts; a partner
-  of 2.127.99 gets two (WP mail, NETX mail); a non-PoPT partner never a NETX part; WP on + NETX off: a plain WP
-  mail; nothing changed: no mail; part 1 not queued: cursor and seq stay; WP part with a damaged block: WP read,
-  block `damaged`; an IP in a WP line drops the run; a WP line in parts 2-8 is ignored by the reader.
+- **Who:** a partner whose last SID passes `netx_capable` for the feature `wp` (2.1.1: PoPT from **2.127.101**),
+  with `netx` and at least one kind (`routes`, `links`) on, WP out on (`wp_out` `on` or `auto`) and never the kind
+  `udb` (3.7: never both). A partner below that version, with a version that cannot be read, without a SID, or NETX
+  off gets WP as today (3.8, at once) and NETX as today (2.1). **2.127.99 / 2.127.100 do not read the WP part**
+  (their reader takes only the block, 2.3; text before it is ignored without a message), so they never get it.
+- **Where the WP part sits:** part 1 of a NETX run (interval run, change update of 3.2.1 or 'send now') carries
+  the due WP lines **before** `-----BEGIN POPT-NETX-----`, as plain FBB lines exactly as 3.8 builds them
+  (`On <yymmdd> <CALL>/U @ <H> zip ...`), at most `LINES_MAX`, one per line, then one empty line. Parts 2-8 never
+  carry WP lines. The block, its `lines=`, `sig=` and `crc=` cover the block only (2.2): the WP part is unsigned,
+  exactly as a WP mail is. The 6 KiB of a part count the block only.
+- **`MAIL_MAX`:** the mail never goes over `MAIL_MAX`. The WP lines fill only the room beside the block; the rest
+  stays behind the WP cursor and goes next time. When not one line fits, WP goes alone (the wait ends at once).
+- **When (variant A):** WP lines that are due for such a partner wait for its next NETX run. The wait begins when
+  WP is due and has lines (`wait` per partner in `bbs_wp_out.json`, kept over a restart) and lasts at most one
+  `wp_out_interval` (`auto`: a day); then the lines go alone as a WP mail of 3.8. A NETX run that is dropped (6.1,
+  not queued) takes nothing: WP goes alone at the latest at the end of the wait. Without a line nothing waits.
+- **Only one side has something:** only WP -> a plain WP mail of 3.8 (`WP@`) at the end of the wait; only NETX ->
+  a NETX mail as today, part 1 bit for bit as before. **Never an empty mail**, never a NETX mail made only to carry
+  WP lines.
+- **Cursor and seq:** the WP cursor (3.8) moves only once part 1 is in the queue (`add_local_msg_to_fwd_by_id`
+  true), to the user DB's cursor after the last line sent. Part 1 not queued: the cursor stays, the lines go again
+  next time; the NETX run is handled as today (dropped, a new seq next time).
+- **Limits and safety:** `mask_ips` (6.1) checks the block as today: an IP drops the run. A WP line with an IP is
+  left out of the WP part and the cursor goes past it, so it is never sent and never tried again (WARNING,
+  throttled); the other lines go. The WP part carries only what WP out may carry (3.8: source U/M, public fields,
+  own users).
+- **Reader:** the NETX intake hands the lines before `BEGIN` to WP in (`WpIn.read_netx_part`, rank W under the PN
+  day limit, counted `netx_part`) and the mail to the NETX reader (unchanged). WP lines are read only from a
+  configured partner's forward session, the box writing as `NETX`, and only from part 1 (no `part=` or `part=1/n`);
+  a damaged block does not stop them (they never depended on the block, the block counts `damaged`). Lines before
+  `BEGIN` that are no WP line are skipped (3.9 WP in). The partner counts for WP out `auto` (3.9.4).
+- **Counts:** the NETX sender counts `wp_joined` (part 1 with WP lines queued) and `wp_alone` (not one line fit).
+- **Built:** `bbs/bbs_netx_send.py` (`Sender.wp_part`, `join_wp`), `bbs/bbs_wp_out.py` (`wait`, `joined_lines`,
+  `interval_s`), `bbs/bbs_main.py` (`_wp_joinable`, `_netx_wp_part`, `_wp_waits`, `_read_netx_wp`),
+  `bbs/bbs_wp_in.py` (`read_netx_part`), `bbs/bbs_netx_software.py` (feature `wp`).
+- **Tests:** `tests/test_bbs_netx_wp_joined_r82.py` (one mail with both parts, two mails below 2.127.101 / other
+  software / no kind, nothing changed, `wp_out` off, `udb`, `auto`, part 1 not queued, IP in a WP line,
+  `MAIL_MAX` cut and WP alone, `LINES_MAX`, the wait and its end, a restart, the reader with its counter tests,
+  parts 2-8 ignored, a damaged block, the 2.127.99 reader as counter test of the version switch);
+  `tests/test_bbs_netx_software_r82.py` (feature `wp`). Further tests: DEV-Testwache (review TESTWACHE-179).
 
 ### 3.3 Reading the status reports (PRIO 129 a)
 
