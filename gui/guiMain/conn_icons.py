@@ -4,7 +4,8 @@
   APRS icon 0-82 (radio mast).
 * Converse = the local Converse CLI ('CONV') and a Converse host link ('Task: CONV'): APRS icon 0-04 (telephone).
 * Router link = the L2 connection of a node interlink (NET/ROM, INP, FlexNet: an AX25Conn with ``l3_link``,
-  PRIO 118, user 28.12.): APRS icon 0-39 (grid), history tables only.
+  PRIO 118, user 28.12.): APRS icon 0-39 (grid), in the history tables and (KOORDINATION>GUI-314, PRIO 118 b)
+  in the connects table - snapshot field 'router'. A forward session (BOX / FWD) keeps its own icon.
 
 The connects table (16x16 column, 35 px wide) shows the APRS icon itself. The connection history tables
 (32x16) show a composite made at run time: the arrow half of an existing history icon (conn/disco, in/out/inter)
@@ -16,7 +17,7 @@ Tk-free: compose() returns a PIL image; gui/guiMain/guiMain_Icons.py makes Photo
 """
 import os
 
-from cfg.constant import CLI_TYP_CONVERSE, CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE
+from cfg.constant import CLI_TYP_CONVERSE, CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE, CLI_TYP_DIGI
 
 LINK = 'LINK'
 CONV = CLI_TYP_CONVERSE              # 'CONV', as the Converse CLI and the old history keys
@@ -36,13 +37,24 @@ def is_link(conn) -> bool:
     return hasattr(conn, 'circuit')
 
 
-def side_icon_key(typ: str, conn) -> str:
+def is_router(conn) -> bool:
+    """ the L2 connection of a node interlink (an AX25Conn the routing engine claimed: l3_link), no L4 circuit """
+    return getattr(conn, 'l3_link', None) is not None and not is_link(conn)
+
+
+def side_icon_key(typ: str, conn, router=None) -> str:
     """ Key in GuiIcons.conn_typ_icons for a row of the connects table; typ as the table shows it. conn: the
-        connection, or its 'link' flag (snapshot connections, GUI-177) """
+        connection, or its 'link' flag (snapshot connections, GUI-177); router: the snapshot's 'router' flag
+        (GUI-314), None = asked of conn """
     if typ in (CONV, CONV_LINK):
         return CONV
-    if (conn if isinstance(conn, bool) else is_link(conn)) and typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE):
+    own = typ in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE)
+    if (conn if isinstance(conn, bool) else is_link(conn)) and not own:
         return LINK
+    if router is None:
+        router = not isinstance(conn, bool) and is_router(conn)
+    if router and not own and typ != CLI_TYP_DIGI:
+        return ROUTER
     return typ
 
 
