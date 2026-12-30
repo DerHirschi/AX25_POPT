@@ -142,6 +142,7 @@ QUERY_ARGS = {
     'gpio.pin_val': {'pin': 4},
     'gpio.remote_sensors': {},
     'gpio.state': {},
+    'guestbook.entries': {'offset': 0, 'limit': 10},        # GUI-2-160 (R82)
     'linkprobe.blocked': {},
     'linkprobe.known': {},
     'linkprobe.requests': {},

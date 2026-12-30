@@ -106,6 +106,8 @@ INVENTORY = {
     'gui/security/tab_overview.py': (TICK, 'web.status every RGUI_EVERY_S on the snapshot, last answer kept'),
     'gui/security/tab_rules.py': (TICK, '_load() again on the next snapshot'),
     'gui/settings/core_link.py': (WRAP, 'query_then/query_async of the settings: nothing kept'),
+    'gui/settings/guestbook_window.py': (USER, 'guestbook.entries at the opening: error shown, Refresh asks again '
+                                               '(GUI-2-160)'),
     'gui/settings/gpio_remote_frame.py': (AGAIN, 'ext.dw_gpio_pins, gpio.remote_sensors, gpio.pin_live'),
     'gui/settings/gui1WireSettings.py': (USER, 'onewire.sensors: button, error shown'),
     'gui/settings/guiConverseSettings.py': (TICK, 'converse.state on each tick'),

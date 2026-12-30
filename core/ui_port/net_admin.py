@@ -590,6 +590,7 @@ NOT_A_SETTER = {    # writes no config area: running state, a reload of the stor
     'ft.private_discard': 'deletes a file of a private folder',
     'ft.upload_discard': 'deletes a quarantined upload',
     'gpio.reinit': 'applies the stored pin config',
+    'guestbook.delete': 'deletes entries of the CLI guestbook (data, no setting; audit line of its own, R82)',
     'mcast.del_channel': 'running MCast state',
     'mcast.del_member': 'running MCast state',
     'mcast.move_member': 'running MCast state',

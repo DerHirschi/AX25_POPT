@@ -206,7 +206,9 @@ class CliCmdGuestbook(CliModulBase):
         if db is None:
             return '\r # Not available\r'
         try:
-            ok = db.gb_delete(int(words[0])) is True
+            # GUI-2-160 (R82): the same audit line as the GUI dialog (way cli, by, count, call - no text)
+            from cli.guestbook_admin import delete_entries
+            ok = bool(delete_entries(db, [int(words[0])], 'cli', self._to_call_str)[0])
         except Exception as ex:
             self._db_error('delete', ex)
             return '\r # Not available\r'

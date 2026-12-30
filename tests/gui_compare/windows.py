@@ -129,6 +129,14 @@ def _routing_neighbour_check(gui):
     return win._tabs[('config', 'config')]._neighbour_check()
 
 
+def _guestbook(gui):
+    """ KOORDINATION>GUI-2-160 (R82): Settings > General > Guestbook > 'Entries ...' - the dialog of
+        guestbook.entries / guestbook.delete (the settings window stays, the driver closes only the dialog; until the
+        button is on the page it opens over the settings window) """
+    from gui.settings.guestbook_window import open_guestbook
+    return open_guestbook(_tm(gui).open_settings_window('all_sett'))
+
+
 WINDOWS = {
     'converse': (lambda gui: _tm(gui).open_converse_win(), None),
     'settings:port': (lambda gui: _tm(gui).open_settings_window('all_sett'), 'port'),
@@ -161,6 +169,7 @@ DIALOGS = {
     'bbs:box_keys': _bbs_box_keys,
     'bbs:swap': _bbs_swap,
     'bbs:netx': _bbs_netx,
+    'window:guestbook_entries': _guestbook,
 }
 WINDOWS.update({key: (fnc, None) for key, fnc in DIALOGS.items()})
 # panes of the main window that the remote GUI shows from the station (no window of the register)
