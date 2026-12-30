@@ -23,10 +23,40 @@ from test_gui_userdb_mh_fit import _NoTiles, root_win
 from test_tw_load_mh_p147 import note
 from test_tw_load_tk_p147 import FIRST_PICTURE_S, TK_CALL_S, TK_FACTORS, real_mh
 from tests.display_ok import display_ok
+import tk_calib
+
+
+class _Calib:
+    """ R82 (coordination 30.12.): the bounds scaled with the calibration of the measuring host (tests/tk_calib);
+        factor above tk_calib.MAX_FACTOR: skip with the reason. A test may set self.factor before (counter checks) """
+    factor = None
+
+    def calibrate(self, root):
+        if self.factor is None:
+            self.factor, self.calib_text = tk_calib.calib_factor(root)
+        else:
+            self.calib_text = f'calibration set x{self.factor:.2f}'
+        if tk_calib.too_slow(self.factor):
+            self.skipTest(f'host too loaded for a time statement: {self.calib_text} > x{tk_calib.MAX_FACTOR:.0f}')
+
+    def bounds(self, name, first, worst, first_limit=None, step=None, step_limit=None):
+        """ step = the longest single main-loop step of the first picture: bounded like one Tk call (a hang in the
+            window during its start counts as a hang, not as a slow first picture) """
+        note('tk', name, self.calib_text)
+        bad = tk_calib.judge(name, first, worst, FIRST_PICTURE_S if first_limit is None else first_limit,
+                             TK_CALL_S, self.factor)
+        step_limit = FIRST_STEP_S if step_limit is None else step_limit
+        if step is not None and step > step_limit * self.factor:
+            bad.append(f'{name}: start step {step * 1000:.0f} ms > {step_limit * 1000:.0f} x{self.factor:.2f}')
+        return bad
+
+
+FIRST_STEP_S = 0.4     # the longest single step of the first picture (vps 30.12.: 5-183 ms); x4 = 1.6 s < a 2 s hang
+STAT_STEP_X20_S = 1.0  # stat window x20: one step of 909 ms on vps (charts built in one go; reported 30.12.)
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
-class _Tk(TmpDataDirMixin, unittest.TestCase):
+class _Tk(_Calib, TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
         try:
@@ -34,6 +64,7 @@ class _Tk(TmpDataDirMixin, unittest.TestCase):
         except tk.TclError as ex:
             self.skipTest(f'no display: {ex}')
         self.addCleanup(self.root.destroy)
+        self.calibrate(self.root)
         from gui.MapView import tkMapView_override as mv
         p = mock.patch.object(mv, 'shared_cache', lambda: _NoTiles())
         p.start()
@@ -75,8 +106,11 @@ class _Tk(TmpDataDirMixin, unittest.TestCase):
         win = make(rw)
         self.root.update()
         end = t + 15.0
+        step = 0.0
         while not ready(win) and time.perf_counter() < end:
+            s0 = time.perf_counter()
             self.pump(rw, win)
+            step = max(step, time.perf_counter() - s0)
             time.sleep(0.002)
         first = time.perf_counter() - t
         try:
@@ -90,13 +124,9 @@ class _Tk(TmpDataDirMixin, unittest.TestCase):
             worst = max(calls)
         finally:
             self.close(win)
-        note('tk', name, f'x{factor}', f'first picture {first * 1000:.0f} ms', f'Tk call max {worst * 1000:.0f} ms')
-        bad = []
-        if first > FIRST_PICTURE_S:
-            bad.append(f'{name} x{factor}: first picture {first * 1000:.0f} ms > {FIRST_PICTURE_S * 1000:.0f}')
-        if worst > TK_CALL_S:
-            bad.append(f'{name} x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
-        return bad
+        note('tk', name, f'x{factor}', f'first picture {first * 1000:.0f} ms', f'Tk call max {worst * 1000:.0f} ms',
+             f'start step {step * 1000:.0f} ms')
+        return self.bounds(f'{name} x{factor}', first, worst, step=step)
 
 
 class FwdQueueWindow(_Tk):
@@ -124,7 +154,7 @@ class FwdQueueWindow(_Tk):
         self.assertEqual([], bad)
 
 
-class RouteAuditWindowTimes(_MHCase):
+class RouteAuditWindowTimes(_Calib, _MHCase):
     """ the route audit window (AX.25 routes area, period 1 year) over the facade stats.* on a real StatisticsHub
         (its thread) with Ax25RoutesProvider over a real SQLite ConnHistory: 120609 entries over 99 x factor
         stations, the last 85 days; first picture = start until the route table shows rows """
@@ -138,6 +168,7 @@ class RouteAuditWindowTimes(_MHCase):
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
+        self.calibrate(self.root)
         self.sql.check_tables_exists('conn_hist')
 
     def hub_for(self, factor):
@@ -167,9 +198,12 @@ class RouteAuditWindowTimes(_MHCase):
             areas = [a for a in win._nav.get_children('') if a not in ('overview', 'suggestions')]
             win._nav.selection_set(areas[0])
             end = t + 20.0
+            step = 0.0
             while time.perf_counter() < end and not (win._rows and not win._pending
                                                       and win._table.tree.get_children('')):
+                s0 = time.perf_counter()
                 win.update()
+                step = max(step, time.perf_counter() - s0)
                 time.sleep(0.002)
             first = time.perf_counter() - t
             shown = len(win._table.tree.get_children(''))
@@ -186,13 +220,8 @@ class RouteAuditWindowTimes(_MHCase):
         finally:
             win.destroy_win()
         note('tk', 'route audit', f'x{factor}', f'{shown} rows', f'first picture {first * 1000:.0f} ms',
-             f'Tk call max {worst * 1000:.0f} ms')
-        bad = []
-        if first > FIRST_PICTURE_S:
-            bad.append(f'route audit x{factor}: first picture {first * 1000:.0f} ms > {FIRST_PICTURE_S * 1000:.0f}')
-        if worst > TK_CALL_S:
-            bad.append(f'route audit x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
-        return bad
+             f'Tk call max {worst * 1000:.0f} ms', f'start step {step * 1000:.0f} ms')
+        return self.bounds(f'route audit x{factor}', first, worst, step=step)
 
     def test_route_audit_window(self):
         bad = []
@@ -205,7 +234,7 @@ STAT_FIRST_PICTURE_X20_S = 3.0
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
-class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
+class StatWindowTimes(_Calib, TmpDataDirMixin, unittest.TestCase):
     """ the statistics window, area ports, its first view (24 h) over the facade stats.* on a real StatisticsHub
         (thread) with PortStatProvider over the PortStatistic minute rows of 3 x factor ports (a day each);
         first picture = start, area chosen, until every request is answered; one Tk call = all panels drawn anew """
@@ -217,6 +246,7 @@ class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
+        self.calibrate(self.root)
 
     def measure(self, factor):
         from core.statistics import port_provider as pp
@@ -240,8 +270,11 @@ class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
             area = next(a for a in win.model.nav() if a['available'] and a['id'] == 'ports')
             self.assertTrue(win.model.select('ports', area['views'][0]['id']))
             end = t + 20.0
+            step = 0.0
             while time.perf_counter() < end:
+                s0 = time.perf_counter()
                 self.root.update()
+                step = max(step, time.perf_counter() - s0)
                 if not win._pending and win._widgets:
                     break
                 time.sleep(0.002)
@@ -260,16 +293,12 @@ class StatWindowTimes(TmpDataDirMixin, unittest.TestCase):
         finally:
             win.destroy_win()
         note('tk', 'stat window ports', f'x{factor}', f'{len(charts)} charts', f'first picture {first * 1000:.0f} ms',
-             f'Tk call max {worst * 1000:.0f} ms')
-        bad = []
+             f'Tk call max {worst * 1000:.0f} ms', f'start step {step * 1000:.0f} ms')
         # coordination 28.12. (R77): x20 may take 3 s for its first picture (Scheduler 03f48da99 about 2.1 s, the
         # rest is the hub's computation, a candidate for R78); x1 keeps FIRST_PICTURE_S
         limit = STAT_FIRST_PICTURE_X20_S if factor > 1 else FIRST_PICTURE_S
-        if first > limit:
-            bad.append(f'stat window x{factor}: first picture {first * 1000:.0f} ms > {limit * 1000:.0f}')
-        if worst > TK_CALL_S:
-            bad.append(f'stat window x{factor}: Tk call {worst * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}')
-        return bad
+        return self.bounds(f'stat window x{factor}', first, worst, first_limit=limit, step=step,
+                           step_limit=STAT_STEP_X20_S if factor > 1 else None)
 
     def test_stat_window_ports(self):
         bad = []
@@ -296,7 +325,7 @@ class _AisWin(bl.AisStub):
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
-class AprsMonitorWindowTimes(unittest.TestCase):
+class AprsMonitorWindowTimes(_Calib, unittest.TestCase):
     """ the APRS monitor window (harness of test_aprs_mon_window: map and chat fakes, facade AprsUiClient) with
         the receive buffer full (5000, it fills within hours on a live station) and 360 x factor stations, 100 x
         factor objects; first picture = start until the packet table shows rows; Tk calls: a new packet, a filter
@@ -308,6 +337,7 @@ class AprsMonitorWindowTimes(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
+        self.calibrate(self.root)
         from test_aprs_mon_window import _Chat, _Map
         for patch in (mock.patch('gui.aprs.guiAPRS_Monitor.guiAPRSmon.SafeTkinterMapView', _Map),
                       mock.patch('gui.aprs.guiAPRS_Monitor.guiAPRSmon.APRSChatFrame', _Chat),
@@ -348,6 +378,7 @@ class AprsMonitorWindowTimes(unittest.TestCase):
             while time.perf_counter() < end and not mon._tables['packets'].column_values('from'):
                 self.drain(mon, client, rw)
             first = time.perf_counter() - t
+            start_step = self.step
             rows = len(mon._tables['packets'].column_values('from'))
             self.assertTrue(rows, f'aprs monitor x{factor}: no rows within 20 s')
             calls, totals = {}, {}
@@ -374,13 +405,8 @@ class AprsMonitorWindowTimes(unittest.TestCase):
         worst = {k: max(v) for k, v in calls.items()}
         note('tk', 'aprs monitor', f'x{factor}', f'{rows} rows', f'first picture {first * 1000:.0f} ms',
              *(f'{k} longest step {v * 1000:.0f} ms (all rounds {max(totals[k]) * 1000:.0f} ms)'
-               for k, v in worst.items()))
-        bad = []
-        if first > FIRST_PICTURE_S:
-            bad.append(f'aprs monitor x{factor}: first picture {first * 1000:.0f} ms > {FIRST_PICTURE_S * 1000:.0f}')
-        bad += [f'aprs monitor x{factor}: {k} {v * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}'
-                for k, v in worst.items() if v > TK_CALL_S]
-        return bad
+               for k, v in worst.items()), f'start step {start_step * 1000:.0f} ms')
+        return self.bounds(f'aprs monitor x{factor}', first, max(worst.values()), step=start_step)
 
     def test_aprs_monitor_window(self):        # R77 (DEV-Meshtastic): open mark removed, green
         bad = []
@@ -390,7 +416,7 @@ class AprsMonitorWindowTimes(unittest.TestCase):
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
-class ConverseWindowTimes(unittest.TestCase):
+class ConverseWindowTimes(_Calib, unittest.TestCase):
     """ the converse window over the facade converse.* (tests/converse_win_facade: real handlers, answer at once,
         plain() as the wire - no size bound: x20 is refused over the real port, TW-P147-6, so this shows the time
         after a fix) with a running converse of 25/25 x factor users, 20 x factor channels, 5 x factor links;
@@ -405,6 +431,7 @@ class ConverseWindowTimes(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
+        self.calibrate(self.root)
         for name in LATE_IMPORTS:
             importlib.import_module(name)
         self.conv = None
@@ -446,18 +473,107 @@ class ConverseWindowTimes(unittest.TestCase):
         worst = max(calls.values())
         note('tk', 'converse window', f'x{factor}', f'first picture {first * 1000:.0f} ms', f'query {ask * 1000:.0f} ms',
              ' '.join(f'{k} {v * 1000:.0f}' for k, v in calls.items()), 'ms')
-        bad = []
-        if first > FIRST_PICTURE_S:
-            bad.append(f'converse x{factor}: first picture {first * 1000:.0f} ms > {FIRST_PICTURE_S * 1000:.0f}')
-        bad += [f'converse x{factor}: {k} {v * 1000:.0f} ms > {TK_CALL_S * 1000:.0f}'
-                for k, v in calls.items() if v > TK_CALL_S]
-        return bad
+        return self.bounds(f'converse x{factor}', first, worst)
 
     def test_converse_window(self):
         bad = []
         for factor in TK_FACTORS:
             bad += self.measure(factor)
         self.assertEqual([], bad)
+
+
+# ============================================================== counter check: a hang of 2 s is red at every factor
+HANG_S = 2.0
+
+
+def _hang_once(func, when=lambda *a, **k: True):
+    """ func wrapped: the first call for which when(...) is true sleeps HANG_S before it runs """
+    state = {'done': False}
+
+    def wrapped(*args, **kwargs):
+        if not state['done'] and when(*args, **kwargs):
+            state['done'] = True
+            time.sleep(HANG_S)
+        return func(*args, **kwargs)
+    return wrapped
+
+
+class HangBoundsEveryFactor(unittest.TestCase):
+    """ coordination 30.12.: the scaled bounds keep a 2 s hang red at every factor up to tk_calib.MAX_FACTOR (above
+        it the time tests skip); in a Tk call and as the longest step of the first picture """
+    def test_every_factor(self):
+        f = 1.0
+        while f <= tk_calib.MAX_FACTOR + 1e-9:
+            self.assertTrue(tk_calib.judge('x', 0.1, HANG_S, FIRST_PICTURE_S, TK_CALL_S, f), f)
+            self.assertGreater(HANG_S, FIRST_STEP_S * f, f)
+            f += 0.25
+        self.assertTrue(tk_calib.too_slow(tk_calib.MAX_FACTOR + 0.01))
+        self.assertFalse(tk_calib.too_slow(tk_calib.MAX_FACTOR))
+
+    def test_forced_factor(self):
+        with mock.patch.dict(os.environ, {'POPT_FUNK_TK_CALIB': '2.5'}):
+            self.assertEqual(2.5, tk_calib.calib_factor(None)[0])
+        with mock.patch.dict(os.environ, {'POPT_FUNK_TK_CALIB': '0.3'}):
+            self.assertEqual(1.0, tk_calib.calib_factor(None)[0])     # never below 1
+
+
+class StatWindowHang(StatWindowTimes):
+    """ the real statistics window at x1 with the largest factor allowed: a hang of 2 s in a chart is red """
+    factor = tk_calib.MAX_FACTOR
+    test_stat_window_ports = None
+
+    def test_hang_in_tk_call(self):
+        from gui.plots.statistic.panels import ChartPanel
+        def after_start(panel, *_a, keep=False, **_k):        # a redraw once the first picture is there
+            top = panel.winfo_toplevel()
+            return keep and not getattr(top, '_pending', True) and getattr(top, '_widgets', None)
+        with mock.patch.object(ChartPanel, 'set_data', _hang_once(ChartPanel.set_data, after_start)):
+            bad = self.measure(1)
+        self.assertTrue([b for b in bad if 'Tk call' in b], bad)
+
+    def test_hang_at_start(self):
+        from gui.plots.statistic.panels import ChartPanel
+        with mock.patch.object(ChartPanel, 'set_data', _hang_once(ChartPanel.set_data)):
+            bad = self.measure(1)
+        self.assertTrue([b for b in bad if 'start step' in b], bad)
+
+
+class RouteAuditWindowHang(RouteAuditWindowTimes):
+    """ the real route audit window at x1 with the largest factor allowed: a hang of 2 s is red """
+    factor = tk_calib.MAX_FACTOR
+    test_route_audit_window = None
+
+    def test_hang(self):
+        from gui.route_audit.window import RouteAuditWindow
+        with mock.patch.object(RouteAuditWindow, '_show_routes', _hang_once(RouteAuditWindow._show_routes)):
+            bad = self.measure(1)
+        self.assertTrue([b for b in bad if 'start step' in b or 'Tk call' in b], bad)
+
+
+class AprsMonitorWindowHang(AprsMonitorWindowTimes):
+    """ TW-189: the real APRS monitor window at x1 with the largest factor allowed: a hang of 2 s is red """
+    factor = tk_calib.MAX_FACTOR
+    test_aprs_monitor_window = None
+
+    def test_hang_at_start(self):
+        from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
+        with mock.patch.object(AISmonitor, 'tasker', _hang_once(AISmonitor.tasker)):
+            bad = self.measure(1)
+        self.assertTrue([b for b in bad if 'start step' in b], bad)
+
+    def test_hang_new_packet(self):
+        """ the hang in the first tasker round after a new packet (the window's work on the main loop) """
+        from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
+        seen = {'packet': False}
+        orig = AISmonitor.pack_to_mon
+
+        def pack(mon, pack):
+            seen['packet'] = True
+            return orig(mon, pack)
+        with mock.patch.object(AISmonitor, 'pack_to_mon', pack), \
+                mock.patch.object(AISmonitor, 'tasker', _hang_once(AISmonitor.tasker, lambda *_a: seen['packet'])):
+            bad = self.measure(1)
+        self.assertTrue([b for b in bad if 'Tk call' in b], bad)
 
 
 if __name__ == '__main__':
