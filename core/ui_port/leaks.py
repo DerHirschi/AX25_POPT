@@ -37,27 +37,36 @@ _SECRET_KEY_RE = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|passcode|pin|secre
 NOT_SECRET_KEYS = frozenset(('parm_dcd_gpio_pin', 'parm_ptt_gpio_pin'))
 
 
-class _SecretKey:
-    """ SECRET_KEY.search(key) as before, but never for a key of NOT_SECRET_KEYS (the whole key, any case) """
-    pattern = _SECRET_KEY_RE.pattern
-    flags = _SECRET_KEY_RE.flags
+class _KeyRule:
+    """ a key pattern with exact exceptions: .search(key) as the pattern's, but None for a key of `exempt` (the
+    whole key, any case) - every caller of SECRET_KEY / ADDR_KEY keeps its code """
 
-    @staticmethod
-    def search(key, *args):
-        if isinstance(key, str) and key.lower() in NOT_SECRET_KEYS:
+    def __init__(self, regex, exempt: frozenset):
+        self._re, self._exempt = regex, exempt
+        self.pattern, self.flags = regex.pattern, regex.flags
+
+    def search(self, key, *args):
+        if isinstance(key, str) and key.lower() in self._exempt:
             return None
-        return _SECRET_KEY_RE.search(key, *args)
+        return self._re.search(key, *args)
 
 
-SECRET_KEY = _SecretKey()
+SECRET_KEY = _KeyRule(_SECRET_KEY_RE, NOT_SECRET_KEYS)
 # key material (SECURITY>CORE-68 KANN 1, CORE-69): always '***' for a network client, with and without secret_read,
 # also when no SECRET_KEY / ADDR_KEY names it (pair_key, sync_key). Narrow on purpose: blhash, msg_hash, cache_key,
 # a bare key stay (no secret). A part of NEVER_READ (a test holds it). bool / None stay: "set" is allowed
 KEY_MATERIAL = re.compile(r'(?i)(^|[_\-.])(salt|priv\w*_?key|pair_?key|\w*sync_?key|sha\d+|(?:pw|pass\w*)_?hash)'
                           r'($|[_\-.])')
 # a key that names an address (SECURITY>KOORDINATION-252 SOLL 4a): host, addr, address, ip, axip..., telnet...
-ADDR_KEY = re.compile(r'(?i)(^|[_\-.])(hosts?|host_?name|addr\w*|address\w*|ip|ipv[46]|ip_?add\w*|axip\w*'
-                      r'|telnet\w*)($|[_\-.])')
+_ADDR_KEY_RE = re.compile(r'(?i)(^|[_\-.])(hosts?|host_?name|addr\w*|address\w*|ip|ipv[46]|ip_?add\w*|axip\w*'
+                          r'|telnet\w*)($|[_\-.])')
+# KOORDINATION>CORE-257 (TESTBBS F1, DEV-GUI-2): port keys the address rule took although they hold no address -
+# AXIP numbers and switches, the Telnet port's settings dict (a secret or an address key inside it is still masked:
+# the redact goes down into it) and its limits per IP. These exact keys only; each new one needs DEV-Security
+NOT_ADDR_KEYS = frozenset(('parm_axip_i_dupe_s', 'parm_axip_block_after', 'parm_axip_block_for',
+                           'parm_axip_block_answer_s', 'parm_axip_multicast', 'parm_axip_watch',
+                           'parm_axip_watch_block', 'parm_telnet', 'max_per_ip', 'takeover_same_ip'))
+ADDR_KEY = _KeyRule(_ADDR_KEY_RE, NOT_ADDR_KEYS)
 # a host name: labels and any top-level domain of letters (SOLL 4b) - but not a file name (x.txt, popt_cfg.popt)
 FILE_EXTS = ('py', 'pyc', 'txt', 'log', 'json', 'popt', 'cfg', 'ini', 'conf', 'md', 'rst', 'html', 'htm', 'css', 'js',
              'png', 'jpg', 'jpeg', 'gif', 'ico', 'svg', 'wav', 'mp3', 'ogg', 'zip', 'gz', 'tgz', 'bz2', 'xz', 'tar',

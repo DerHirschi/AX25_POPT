@@ -1,6 +1,7 @@
 """
 KOORDINATION>CORE-257 (TESTBBS F1, R82): over the remote GUI no port setting could be saved. leaks.SECRET_KEY took
-'..._pin' as a PIN code, so parm_dcd_gpio_pin / parm_ptt_gpio_pin came as '***' and the port page refused the
+'..._pin' as a PIN code and ADDR_KEY the AXIP numbers as addresses, so parm_dcd_gpio_pin / parm_ptt_gpio_pin
+(and parm_axip_i_dupe_s, parm_axip_block_*) came as '***' and the port page refused the
 whole save (no whole number) - on an AXIP port the fields are not even shown. Through the real remote GUI
 (gui_compare/actions.py port_t3) as admin, the listener as clear_net (N199: on loopback an admin gets the plain
 values by rule, the bug would not show): the pins come as numbers, T3 of port 0 is saved, the core has the new T3
@@ -47,15 +48,16 @@ class TestRemoteAdminSavesPort(unittest.TestCase):
         before = self.do('port_state', 'local')
         self.assertNotEqual(PORT_T3, before['t3'], 'seed')
         saved = self.do('port_t3', 'remote')
-        self.assertEqual({'parm_dcd_gpio_pin': before['dcd_pin'], 'parm_ptt_gpio_pin': before['ptt_pin']},
-                         saved['shown'], 'the GPIO pins must reach the remote port page as numbers, not ***')
+        self.assertEqual(before['shown'], saved['shown'],
+                         'GPIO pins and AXIP numbers must reach the remote port page as numbers, not ***')
+        self.assertNotIn(None, before['shown'].values(), 'seed')
         self.assertEqual(([], ''), (saved['errors'], saved['error_tab']), saved)
         after = {}
         for _ in range(10):
             after = self.do('port_state', 'local')
             if after['t3'] == PORT_T3:
                 break
-        self.assertEqual({'t3': PORT_T3, 'dcd_pin': before['dcd_pin'], 'ptt_pin': before['ptt_pin']}, after)
+        self.assertEqual({'t3': PORT_T3, 'shown': before['shown']}, after)
 
 
 if __name__ == '__main__':

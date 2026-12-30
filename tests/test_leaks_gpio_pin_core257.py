@@ -3,6 +3,9 @@ KOORDINATION>CORE-257 (TESTBBS F1, R82): leaks.SECRET_KEY took '..._pin' as a PI
 parm_ptt_gpio_pin (BCM numbers of a port) came to the remote GUI as '***', its port page refused every save.
 1. NOT_SECRET_KEYS: exactly these two keys are no secret (the whole key, any case); every other '..pin..' key stays a
    secret - no looser pattern. The list is frozen here: each new key needs DEV-Security.
+   The same for the address rule (DEV-GUI-2's addendum): NOT_ADDR_KEYS - the AXIP numbers and switches, the Telnet
+   settings dict parm_telnet (the redact goes down into it: a secret or address key inside stays masked) and its
+   limits per IP. Every other axip / telnet / ip / host key stays an address.
 2. Safety net: a '***' a remote client sends back is never stored - cfg.set (origin net) keeps the stored value,
    cfg.patch refuses the mark. Inventions only.
 """
@@ -52,6 +55,41 @@ class TestNotSecret(unittest.TestCase):
         self.assertTrue(check('pin_code'))
 
 
+AXIP = {'parm_axip_i_dupe_s': 0, 'parm_axip_block_after': 30, 'parm_axip_block_for': 60,
+        'parm_axip_block_answer_s': 30, 'parm_axip_Multicast': False, 'parm_axip_watch': True,
+        'parm_axip_watch_block': False}
+ADDR_STAY = ('parm_axip_add', 'axip_add', 'parm_axip_host', 'telnet_host', 'host', 'ip', 'ip_add', 'parm_telnet_x',
+             'telnet', 'remote_ip', 'max_per_ip_x')
+
+
+class TestNotAddress(unittest.TestCase):
+    def test_the_list_is_frozen(self):
+        self.assertEqual(leaks.NOT_ADDR_KEYS, frozenset((
+            'parm_axip_i_dupe_s', 'parm_axip_block_after', 'parm_axip_block_for', 'parm_axip_block_answer_s',
+            'parm_axip_multicast', 'parm_axip_watch', 'parm_axip_watch_block', 'parm_telnet', 'max_per_ip',
+            'takeover_same_ip')), 'a new key without an address needs DEV-Security (KOORDINATION>CORE-257)')
+
+    def test_no_address_and_every_other_stays(self):
+        for key in list(AXIP) + ['parm_telnet', 'max_per_ip', 'takeover_same_ip']:
+            with self.subTest(key=key):
+                self.assertIsNone(leaks.ADDR_KEY.search(key))
+        for key in ADDR_STAY:
+            with self.subTest(key=key):
+                self.assertTrue(leaks.ADDR_KEY.search(key))
+
+    def test_the_telnet_dict_opens_but_its_secrets_stay(self):
+        telnet = {'max_sessions': 10, 'max_per_ip': 3, 'takeover_same_ip': True, 'banner': 'Welcome',
+                  'link_ports': 'all', 'sysop_pw': 'geheim', 'bind_host': '192.0.2.9', 'api_token': 'tk'}
+        port = dict(AXIP, parm_telnet=telnet, parm_axip_add='203.0.113.4')
+        want_telnet = dict(telnet, sysop_pw=R, bind_host=R, api_token=R)
+        for name in ('redact', 'redact_result'):
+            with self.subTest(fnc=name):
+                self.assertEqual(getattr(leaks, name)({'1': port}),
+                                 {'1': dict(AXIP, parm_telnet=want_telnet, parm_axip_add=R)})
+        self.assertEqual(leaks.redact_secrets({'1': port})['1']['parm_telnet'],
+                         dict(telnet, sysop_pw=R, api_token=R))       # addresses stay there (WEB>CORE-20)
+
+
 class TestMarkNeverStored(unittest.TestCase):
     """ step 2: what went to the net as '***' never comes back as a value """
     STORED = {0: dict(GPIO, parm_T3=180, pin_code='4711'), 1: dict(GPIO, parm_T3=180)}
@@ -60,6 +98,14 @@ class TestMarkNeverStored(unittest.TestCase):
         new = {0: dict(parm_dcd_gpio_pin=R, parm_ptt_gpio_pin=R, parm_T3=177, pin_code=R), 1: dict(GPIO, parm_T3=9)}
         self.assertEqual(cfg_port._keep_redacted(new, self.STORED),
                          {0: dict(GPIO, parm_T3=177, pin_code='4711'), 1: dict(GPIO, parm_T3=9)})
+
+    def test_cfg_set_nested_telnet_mark_kept(self):
+        stored = {1: {'parm_telnet': {'sysop_pw': 'geheim', 'max_per_ip': 3, 'bind_host': '192.0.2.9'}}}
+        new = {1: {'parm_telnet': {'sysop_pw': R, 'max_per_ip': 5, 'bind_host': R}}}
+        self.assertEqual(cfg_port._keep_redacted(new, stored),
+                         {1: {'parm_telnet': {'sysop_pw': 'geheim', 'max_per_ip': 5, 'bind_host': '192.0.2.9'}}})
+        with self.assertRaises(cfg_port.PatchError):
+            cfg_port.apply_patch(stored, {'1.parm_telnet': {'sysop_pw': R, 'max_per_ip': 5}})
 
     def test_cfg_set_mark_without_a_stored_value_refused(self):
         with self.assertRaises(cfg_port.RedactedLeft):
