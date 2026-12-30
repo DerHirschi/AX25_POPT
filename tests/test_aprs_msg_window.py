@@ -13,7 +13,7 @@ from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 
 
 # APRS-95 (R82): realistic times - Windows raises OSError 22 on .timestamp() of a datetime of 1970
-T0 = 1798761600                         # 2027-01-01 00:00 UTC; the messages are T0 + seconds
+T0 = 1767225600                         # 2026-01-01 00:00 UTC, in the past (read marks use now); T0 + seconds
 
 
 def _m(frm, to, text, ts, **kw):
