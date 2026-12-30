@@ -245,6 +245,11 @@ def check_section(core, top_key: str, value, cfg=None):
         hit = _block_own_calls(value, cfg)
         if hit:
             return f"block_list: own station calls cannot be blocked remotely ({', '.join(hit)})"
+    if top_key == 'pipe_cfgs':
+        from core.pipe.paths import area_refusal
+        reason = area_refusal(value)
+        if reason:
+            return f'pipe_cfgs: {reason}'
     if top_key == 'mh_cfg':
         mh = _service(core, 'get_MH')
         if mh is not None and hasattr(mh, 'set_alarm_cfg'):

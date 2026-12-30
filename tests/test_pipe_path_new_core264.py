@@ -294,6 +294,102 @@ class ImportTest(_Dirs):
             os.chdir(here)
 
 
+class ImportLocalTest(_Dirs):
+    """ CORE-266: PoPT.py --import-cfg FILE --local at the terminal, 'yes' to every question (the run of
+    DEV-Testwache): a TX/RX path against the rule stays local all the same """
+
+    class _Tty(__import__('io').StringIO):
+        def isatty(self):
+            return True
+
+    def run_import(self, pipes, answers=('yes',) * 5):
+        from cfg import cfg_transfer as T
+        from core import console_cfg as C
+        self.cfg = Main_CFG()
+        doc = T.build_export(self.cfg, sections=['pipes'])
+        doc['sections']['pipes']['pipe_cfgs'] = pipes
+        file = os.path.join(self.out, 'popt_export.json')
+        T.save_export(file, doc)
+        answers, lines = list(answers), []
+        with mock.patch.object(C, '_audit_fnc', return_value=lambda *a, **k: True):
+            rc = C.import_cfg(self.cfg, file, local=True, ask=lambda q: answers.pop(0), out=lines.append,
+                              stdin=self._Tty())
+        self.cfg.flush_saves(timeout=5)
+        return rc, '\n'.join(lines), self.cfg.get_CFG_by_key('pipe_cfgs')
+
+    def test_outside_path_refused_after_yes(self):
+        rc, text, pipes = self.run_import({KEY: pipe(tx=self.outside_file, rx=os.path.join(self.out, 'rx.txt'))})
+        self.assertEqual(rc, 0, text)
+        self.assertIn(f'Pipe {KEY}: TX/RX file outside data/pipe/<id>/ - refused', text)
+        self.assertEqual((pipes[KEY]['pipe_parm_pipe_tx'], pipes[KEY]['pipe_parm_pipe_rx']), ('', ''))
+        self.assertEqual(P.check_area(pipes), [])
+
+    def test_folder_symlink_refused_after_yes(self):
+        os.symlink(self.out, os.path.join(self.pipe_dir(), 'link'))
+        absolute = os.path.abspath(os.path.join('data', 'pipe', KEY, 'link', 'tx.txt'))
+        for value in ('link/tx.txt', absolute):
+            with self.subTest(value):
+                rc, text, pipes = self.run_import({KEY: pipe(tx=value)})
+                self.assertEqual(rc, 0, text)
+                self.assertEqual(pipes[KEY]['pipe_parm_pipe_tx'], '')
+
+    def test_existing_old_path_stays_and_inside_path_taken(self):
+        # counter-check: a path in the pipe folder is taken after 'yes'
+        rc, text, pipes = self.run_import({KEY: pipe(tx='in/tx.txt', rx='rx.txt')})
+        self.assertEqual((rc, pipes[KEY]['pipe_parm_pipe_tx'], pipes[KEY]['pipe_parm_pipe_rx']),
+                         (0, 'in/tx.txt', 'rx.txt'), text)
+        self.assertNotIn('refused', text)
+
+    def test_tcp_pipe_with_outside_path_not_asked(self):
+        rc, text, pipes = self.run_import({KEY: pipe(tx=self.outside_file, backend='tcp-server',
+                                                      pipe_parm_Proto=True)}, answers=('yes',))
+        self.assertEqual(rc, 0, text)
+        self.assertNotIn('ASKED SEPARATELY', text)                # refused: no question of its own
+        self.assertEqual(pipes[KEY]['pipe_parm_pipe_tx'], '')
+        self.assertNotEqual(pipes[KEY]['pipe_parm_backend'], 'tcp-server')     # all local fields stay
+
+
+class OtherWaysTest(_Dirs):
+    """ CORE-266: the other ways that store pipe_cfgs as a whole - --set-cfg, PRP SET_CONFIG (check_section) and
+    Main_CFG.set_CFG_by_key (what both and the import end in) """
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = Main_CFG()
+        self.cfg._config['pipe_cfgs'][KEY] = pipe(tx='tx.txt')
+
+    def test_set_cfg_by_key(self):
+        bad = {KEY: pipe(tx=self.outside_file)}
+        with self.assertRaises(ValueError) as ctx:
+            self.cfg.set_CFG_by_key('pipe_cfgs', bad)
+        self.assertNotIn(self.out, str(ctx.exception))
+        self.assertEqual(self.cfg.get_pipe_CFG()[KEY]['pipe_parm_pipe_tx'], 'tx.txt')
+        self.cfg.set_CFG_by_key('pipe_cfgs', {KEY: pipe(tx='other.txt')})          # counter-check
+        self.assertEqual(self.cfg.get_pipe_CFG()[KEY]['pipe_parm_pipe_tx'], 'other.txt')
+        self.cfg.set_CFG_by_key('other_key', {'pipe_parm_pipe_tx': self.outside_file})   # other keys: no rule
+
+    def test_console_set_cfg(self):
+        # --set-cfg refused the local file fields before (set_refused); stays so, the area rule is a second wall
+        from core import console_cfg as C
+        lines = []
+        with mock.patch.object(C, '_audit_fnc', return_value=lambda *a, **k: True):
+            rc = C.set_cfg(self.cfg, f'pipe_cfgs.{KEY}.pipe_parm_pipe_tx', self.outside_file, out=lines.append)
+        self.assertNotEqual(rc, 0, lines)
+        self.assertEqual(self.cfg.get_pipe_CFG()[KEY]['pipe_parm_pipe_tx'], 'tx.txt')
+        os.symlink(self.out, os.path.join(self.pipe_dir(), 'link'))
+        with mock.patch.object(C, '_audit_fnc', return_value=lambda *a, **k: True):
+            rc = C.set_cfg(self.cfg, f'pipe_cfgs.{KEY}.pipe_parm_pipe_tx', 'link/tx.txt', out=lines.append)
+        self.assertNotEqual(rc, 0, lines)
+        self.assertEqual(self.cfg.get_pipe_CFG()[KEY]['pipe_parm_pipe_tx'], 'tx.txt')
+
+    def test_prp_check_section(self):
+        from prp.prp_admin import cfg_apply
+        reason = cfg_apply.check_section(None, 'pipe_cfgs', {KEY: pipe(rx=os.path.join(self.out, 'rx.txt'))})
+        self.assertIn('pipe_parm_pipe_rx', reason or '')
+        self.assertNotIn(self.out, reason)
+        self.assertIsNone(cfg_apply.check_section(None, 'pipe_cfgs', {KEY: pipe(rx='rx.txt')}))
+
+
 class OldPathSendTest(_Dirs):
     """ a path stored at the start: used with the WARNING; sending takes the TX file over (rename to .popt-tx) and
     deletes the work file when sent - doc/protokolle/pipe.md 3.5 (the handbook says nothing more) """

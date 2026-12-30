@@ -176,7 +176,10 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
   that stores a pipe refuses a new path outside the folder, the path resolved with its symlinks first:
   `cfg.set` / `cfg.patch` / `cfg.set_many` (also from the remote GUI), `PipeManager.save`, `pipe.attach`,
   `Main_CFG.set_pipe_CFG` and the station dialog (text `ptab_pipe_err_path`); this holds for every back end
-  (a path beside a tcp or serial back end too). `--import-cfg` brings no TX/RX path (they stay local). The
+  (a path beside a tcp or serial back end too). `--import-cfg` brings no TX/RX path (they stay local); with
+  `--local` a path against the rule stays local too, even after "yes", and the console names the pipe
+  (CORE-266). `Main_CFG.set_CFG_by_key('pipe_cfgs', …)` (`--set-cfg`, PRP `SET_CONFIG`, the import) and the
+  PRP check before storing refuse such an area as well. The
   same old path may be written again unchanged; any other outside path is new. Files are
   opened with `O_NOFOLLOW` where the system has it. Write errors set state `error`; the back end retries at the next
   poll or write. The RX file grows to at most `pipe_parm_rx_max_kib` (default 10 MiB). When it is full: state

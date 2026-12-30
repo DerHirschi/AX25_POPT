@@ -312,9 +312,11 @@ class PipesLocal(_Base):
         self.assertEqual(key, 'MD1ABC-3')
         self.assertIn('takes connects to MD1ABC-3 on port 0 into backend tcp-server', text)
         self.assertIn('opens a TCP port to the network: {}:{}'.format(TEST_IP, TEST_PORT), text)
-        self.assertEqual([w for w in preview['warnings'] if 'MD1ABC-4' in w],
-                         ['Pipe MD1ABC-4: pipe_parm_pipe_tx {} folder missing or not writable'.format(
-                             os.path.join(tmp, 'no', 'tx.txt'))])
+        # CORE-266: paths outside data/pipe/<id>/ are refused (the console says so), no folder warning for them
+        self.assertEqual([w for w in preview['warnings'] if 'MD1ABC-4' in w], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = self.pipe_doc(tmp)
+            self.assertEqual(C._pipes_path_refused(doc, ['pipes']), {'MD1ABC-4'})
 
     def test_refused_pipe_keeps_local_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -322,7 +324,8 @@ class PipesLocal(_Base):
             pipes = self.cfg.get_CFG_by_key('pipe_cfgs')
             self.assertIs(pipes['MD1ABC-3']['pipe_parm_Proto'], False)       # new pipe from a file: UI pipe
             self.assertNotEqual(pipes['MD1ABC-3']['pipe_parm_backend'], 'tcp-server')
-            self.assertEqual(pipes['MD1ABC-4']['pipe_parm_pipe_rx'], os.path.join(tmp, 'rx.txt'))
+            # CORE-266: a path outside data/pipe/<id>/ from the file is refused with --local too
+            self.assertEqual(pipes['MD1ABC-4']['pipe_parm_pipe_rx'], '')
 
     def test_console_asks_per_pipe_audit_without_addresses(self):
         audit = []

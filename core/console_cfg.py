@@ -59,6 +59,14 @@ def _audit_fnc():
     return audit_offline
 
 
+def _pipes_path_refused(doc, use) -> set:
+    """ CORE-266 (E13.88): keys of the pipes of the file whose TX/RX path breaks the path rule (cfg_transfer, the
+    same rule as every other way that stores a pipe) """
+    from cfg.cfg_transfer import _pipes_against_path_rule
+    pipes = ((doc.get('sections') or {}).get('pipes') or {}).get('pipe_cfgs') if 'pipes' in use else None
+    return _pipes_against_path_rule(pipes) if isinstance(pipes, dict) else set()
+
+
 def _audit_local(user: str, sections: list, local: int, remote_cmds: bool, backup: bool, pipes='', fields=(),
                  warn=()) -> bool:
     """ one audit line for a console import with local fields; never raises, never a value (pipes: only
@@ -215,7 +223,11 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
             if any(info.get('remote_cmd_changes') for info in preview.values()):
                 out("Remote commands from the file (PRP RUN_COMMAND, asked separately):")
                 n_cmds = _show_local(preview, 'remote_cmd_changes', out)
-            pipes_asked = [q for info in preview.values() for q in info.get('pipe_questions') or ()]
+            pipes_refused = _pipes_path_refused(doc, use)       # CORE-266: never taken, not asked
+            for key in sorted(pipes_refused):
+                out(f"Pipe {str(key)[:64]}: TX/RX file outside data/pipe/<id>/ - refused, the local values stay.")
+            pipes_asked = [q for info in preview.values() for q in info.get('pipe_questions') or ()
+                           if q[0] not in pipes_refused]
             for _key, text in pipes_asked:
                 out(f"ASKED SEPARATELY: {text}")
         if dry_run:

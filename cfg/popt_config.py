@@ -1186,6 +1186,11 @@ class Main_CFG:
 
     @_locked
     def set_CFG_by_key(self, cfg_key: str, data):
+        if cfg_key == 'pipe_cfgs':      # CORE-266: --set-cfg, PRP SET_CONFIG, an import - the pipe path rule
+            from core.pipe.paths import area_refusal
+            reason = area_refusal(data)
+            if reason:
+                raise ValueError(f'pipe_cfgs not stored: {reason}')
         self._config[cfg_key] = data
 
     ####################

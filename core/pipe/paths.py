@@ -127,3 +127,18 @@ def check_area(pipe_cfgs, data_path: str = CFG_data_path) -> list:
     for key, cfg in dict(pipe_cfgs or {}).items() if isinstance(pipe_cfgs, dict) else ():
         out += [(str(key), field, reason) for field, reason in check_cfg(cfg, key, data_path)]
     return out
+
+
+def area_refusal(pipe_cfgs, data_path: str = CFG_data_path) -> str:
+    """ '' or why a whole pipe_cfgs value cannot be stored (CORE-264/266: cfg.set/patch/set_many, --set-cfg, PRP
+    SET_CONFIG, Main_CFG.set_CFG_by_key). The pipe key, the field and the reason, never the path. A rule that
+    cannot run refuses (fail closed). Never raises """
+    try:
+        bad = check_area(pipe_cfgs, data_path)
+    except Exception as ex:     # noqa: BLE001  the rule could not run: nothing is stored
+        return f'pipe paths not checked ({type(ex).__name__})'
+    if not bad:
+        return ''
+    key, field, reason = bad[0]
+    more = f' (+{len(bad) - 1})' if len(bad) > 1 else ''
+    return f'pipe {key[:64]} {field}: {reason}{more}'

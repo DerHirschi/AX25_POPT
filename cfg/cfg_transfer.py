@@ -1236,6 +1236,23 @@ def _local_entry_id(key, item):
     return None
 
 
+def _pipes_against_path_rule(pipe_cfgs) -> set:
+    """ CORE-266 (E13.88): the keys of the pipes whose TX/RX path from the file breaks the path rule
+    (core/pipe/paths.check_area: a new path outside data/pipe/<id>/, '..', a symlink out ...). With --local their
+    local fields stay local as after a "no", even after "yes". A rule that cannot run: every pipe (fail closed).
+    Logged with the keys only, never a path """
+    try:
+        from core.pipe.paths import check_area
+        bad = {key for key, _field, _reason in check_area(pipe_cfgs)}
+    except Exception as ex:     # noqa: BLE001  fail closed: no pipe path from the file
+        logger.warning(f'Config import: pipe paths not checked ({type(ex).__name__}), they stay local')
+        return set(pipe_cfgs)
+    if bad:
+        logger.warning(f"Config import: pipe path outside data/pipe/<id>/ refused, the local fields stay: "
+                       f"{', '.join(sorted(str(k)[:64] for k in bad))}")
+    return bad
+
+
 def _keep_local_fields(key, old, new, fields, defaults, kept, path):
     """
     Sets the LOCAL_FIELDS (fields) in new back to their value in old, at any depth; dict entries pair
@@ -1753,6 +1770,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         _shell_limits_only_lowered(old.get('prp_cfg'), new['prp_cfg'], kept if kept is not None else [])
     if not local and 'gpio_cfg' in new and 'gpio_cfg' in payload:
         _gpio_import_never_opens(old.get('gpio_cfg'), new['gpio_cfg'], kept if kept is not None else [])
+    if local and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
+        pipes_refused = set(pipes_refused) | _pipes_against_path_rule(new['pipe_cfgs'])
     if local and pipes_refused and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
         refused_pipes = {k: v for k, v in new['pipe_cfgs'].items() if k in pipes_refused}
         _keep_local_fields('pipe_cfgs', old.get('pipe_cfgs'), refused_pipes, LOCAL_FIELDS['pipe_cfgs'],

@@ -310,16 +310,8 @@ def _check_paths(area, value) -> str:
     the pipe key, the field and the reason, never the path. Errors: refused (fail closed) """
     if area != 'pipe_cfgs':
         return ''
-    try:
-        from core.pipe.paths import check_area
-        bad = check_area(value)
-    except Exception as ex:     # noqa: BLE001  the rule could not run: nothing is written
-        return f'pipe paths not checked ({type(ex).__name__})'
-    if not bad:
-        return ''
-    key, field, reason = bad[0]
-    more = f' (+{len(bad) - 1})' if len(bad) > 1 else ''
-    return f'pipe {key[:64]} {field}: {reason}{more}'
+    from core.pipe.paths import area_refusal
+    return area_refusal(value)
 
 
 def _check_records(cfg, area, value) -> str:
