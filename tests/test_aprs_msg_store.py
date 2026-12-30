@@ -126,7 +126,7 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(bln_alarm_params(cfg), (True, 300, False))
         self.assertEqual(bln_groups(cfg), frozenset())
         self.assertEqual(bln_alarm_params({'aprs_bln_alarm': 'x', 'aprs_bln_realarm_min': -2}), (True, 0, False))
-        self.assertEqual(store_limits(cfg), (90, 5000, 7))
+        self.assertEqual(store_limits(cfg), (7, 5000, 7))       # C2: messages of others 7 days
         self.assertEqual(retry_params(cfg), (30, 480, 6))
         self.assertEqual(msg_default_path(0, cfg), ['WIDE1-1', 'WIDE2-1'])
 

@@ -16,8 +16,13 @@ from datetime import datetime, timedelta
 
 BULLETIN_FORMATS = ('bulletin', 'announcement', 'group-bulletin')
 
-MSG_KEEP_DAYS_DEFAULT = 90
+# C2 (LUECKEN_AUDIT_GESAMT, user decision N8/9): messages of others heard on the air or APRS-IS 7 days, own ones
+# (from or to an own call) 1 year - before R83 all 90 days, the own ones were lost with them. The count limit
+# (aprs_msg_max) holds the messages of others; own ones only up to OWN_MSG_MAX
+MSG_KEEP_DAYS_DEFAULT = 7
+MSG_KEEP_DAYS_OWN_DEFAULT = 365
 MSG_MAX_DEFAULT = 5000
+OWN_MSG_MAX = 5000
 BLN_KEEP_DAYS_DEFAULT = 7
 BLN_ALARM_DEFAULT = True
 BLN_ALARM_IS_DEFAULT = False      # lines heard over APRS-IS alarm only if switched on (a wide filter floods)
@@ -59,6 +64,31 @@ def store_limits(aprs_cfg=None):
     return (_cfg_int(aprs_cfg, 'aprs_msg_keep_days', MSG_KEEP_DAYS_DEFAULT),
             _cfg_int(aprs_cfg, 'aprs_msg_max', MSG_MAX_DEFAULT),
             _cfg_int(aprs_cfg, 'aprs_bln_keep_days', BLN_KEEP_DAYS_DEFAULT))
+
+
+def own_keep_days(aprs_cfg=None) -> int:
+    """ C2: days own messages (from or to an own call) are kept; 0 = no limit """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    return _cfg_int(aprs_cfg, 'aprs_msg_keep_days_own', MSG_KEEP_DAYS_OWN_DEFAULT)
+
+
+def is_own_message(pack: dict, own_calls) -> bool:
+    """ C2: the message is from or to one of the own calls """
+    return pack.get('from', '') in own_calls or pack.get('addresse', '') in own_calls
+
+
+def prune_messages(items: list, keep_days: int, max_count: int, own_days: int, own_calls,
+                   now: datetime = None) -> list:
+    """ C2: prune() with two limits - own messages own_days (at most OWN_MSG_MAX), the others keep_days and
+        max_count; the order of the list stays """
+    own_calls = frozenset(own_calls or ())
+    own = [p for p in items if is_own_message(p, own_calls)]
+    kept = {id(p) for p in prune(own, own_days, OWN_MSG_MAX, now)}
+    kept.update(id(p) for p in prune([p for p in items if not is_own_message(p, own_calls)],
+                                    keep_days, max_count, now))
+    return [p for p in items if id(p) in kept]
 
 
 def retry_params(aprs_cfg=None):

@@ -554,7 +554,9 @@ def getNew_APRS_ais_cfg():
         'aprs_wx_keep_days': 365,
         # APRS messages / bulletins (runtime aprs_msg_pool, PRIO 32 Q6): messages n days after they were
         # heard and at most n messages, bulletins n days after they were last heard; 0 = no limit
-        'aprs_msg_keep_days': 90,
+        # C2: messages of others 7 days, own ones (from or to an own call) 1 year
+        'aprs_msg_keep_days': 7,
+        'aprs_msg_keep_days_own': 365,
         'aprs_msg_max': 5000,
         'aprs_bln_keep_days': 7,
         # bulletin board (R42 §5.1): alarm for new/replaced lines, re-sounded every n min until read (0 = once);

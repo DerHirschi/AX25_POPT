@@ -14,9 +14,9 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_msg_store import (BLN_KEEP_DAYS_DEFAULT, MSG_KEEP_DAYS_DEFAULT, MSG_MAX_DEFAULT,
-                                     RETRY_CAP_DEFAULT, RETRY_FIRST_DEFAULT, RETRY_MAX_DEFAULT,
-                                     retry_params, store_limits)
+from ax25aprs.aprs_msg_store import (BLN_KEEP_DAYS_DEFAULT, MSG_KEEP_DAYS_DEFAULT, MSG_KEEP_DAYS_OWN_DEFAULT,
+                                     MSG_MAX_DEFAULT, RETRY_CAP_DEFAULT, RETRY_FIRST_DEFAULT, RETRY_MAX_DEFAULT,
+                                     own_keep_days, retry_params, store_limits)
 from ax25aprs.aprs_tracer_model import (DAYS_RANGE, RUNS_RANGE, TRACER_DAYS, TRACER_RUNS_MAX, TRACER_WAYS_MAX,
                                         WAYS_RANGE, tracer_limits)
 from cfg.logger_config import logger
@@ -38,6 +38,7 @@ RETRY_FIELDS = (
     ('aprs_msg_retry_max', 'aprs_st_retry_max', RETRY_MAX_RANGE, RETRY_MAX_DEFAULT, 1),
 )
 KEEP_FIELDS = (
+    ('aprs_msg_keep_days_own', 'aprs_st_msg_days_own', MSG_KEEP_DAYS_RANGE, MSG_KEEP_DAYS_OWN_DEFAULT, 1),   # C2
     ('aprs_msg_keep_days', 'aprs_st_msg_days', MSG_KEEP_DAYS_RANGE, MSG_KEEP_DAYS_DEFAULT, 1),
     ('aprs_msg_max', 'aprs_st_msg_max', MSG_MAX_RANGE, MSG_MAX_DEFAULT, 100),
     ('aprs_bln_keep_days', 'aprs_st_bln_days', BLN_KEEP_DAYS_RANGE, BLN_KEEP_DAYS_DEFAULT, 1),
@@ -57,6 +58,7 @@ def used_values(aprs_cfg: dict) -> dict:
     runs, tr_days, ways = tracer_limits(aprs_cfg)
     return {'aprs_msg_retry_first': first, 'aprs_msg_retry_cap': cap, 'aprs_msg_retry_max': tries,
             'aprs_msg_keep_days': days, 'aprs_msg_max': max_n, 'aprs_bln_keep_days': bln,
+            'aprs_msg_keep_days_own': own_keep_days(aprs_cfg),
             'be_tracer_runs_max': runs, 'be_tracer_keep_days': tr_days, 'be_tracer_ways_max': ways}
 
 

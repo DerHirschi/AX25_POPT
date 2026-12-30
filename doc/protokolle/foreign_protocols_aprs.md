@@ -401,6 +401,11 @@ S2 facade (`to_wire`, `from_wire`).
 Runtime store: tracer, messages and telemetry definitions every `APRS_RUNTIME_SYNC_INTERVAL` = 300 s; retention
 run for node and IGate tables every `APRS_RUNTIME_PURGE_INTERVAL` = 3600 s.
 
+Messages (C2, R83): own ones (from or to an own call, `get_stat_CFG_keys`) are kept `aprs_msg_keep_days_own`
+(factory 365 days, at most `OWN_MSG_MAX` 5000), those of others `aprs_msg_keep_days` (factory 7 days, before R83
+90) and at most `aprs_msg_max`; the count limit never drops an own message (`aprs_msg_store.prune_messages`).
+Both in Settings > APRS > Retention; a stored value stays.
+
 ## 5. Errors, edge cases, limits
 
 | Constant / key | Value | Meaning |
