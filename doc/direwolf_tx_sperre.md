@@ -9,7 +9,7 @@ davon nur, dass die Antwort etwas später kommt: T1 läuft nicht ab, solange PoP
 
 ## Wo man sie einstellt
 
-Einstellungen › Port, ein Port mit Dire Wolf von PoPT, Reiter „Status“, Knopf **„TX-Sperre …“**. Der Dialog gilt
+Einstellungen › Port, ein Port mit Dire Wolf von PoPT, Unterreiter „Zustand und Log“, Knopf **„TX-Sperre …“**. Der Dialog gilt
 für alle Dire-Wolf-Ports zusammen, nicht nur für den Port, auf dem man ihn öffnet.
 
 - Links stehen die Regeln. Mit „Neu“ und „Löschen“ fügt man welche hinzu oder entfernt sie (höchstens 16).
@@ -29,8 +29,8 @@ Unten steht der Zustand als Text, etwa „Sperre an: 1 Regel(n)“, dazu je Port
 
 ## Woher PoPT weiß, dass ein Port sendet oder empfängt
 
-- **Senden:** Die Zeilen „PTT on/off“, die Dire Wolf mit `-d o` schreibt (Schalter „Sendebestätigung“ der
-  Instanz). Dazu zählt der Moment, in dem PoPT einen Frame an Dire Wolf gibt, auch bevor die PTT-Zeile kommt.
+- **Senden:** Die Zeilen „PTT n = 0/1“, die Dire Wolf mit `-d o` schreibt (Haken „Dire Wolf meldet PTT (-d o)“
+  der Instanz). Dazu zählt der Moment, in dem PoPT einen Frame an Dire Wolf gibt, auch bevor die PTT-Zeile kommt.
 - **Empfang:** Die Zeilen „DCD n = 0/1“ von Dire Wolf oder die DCD-Leitung an einem GPIO-Eingang (siehe
   `doc/direwolf_dcd_gpio.md`).
 - Kommt von einem Port nichts mehr, weil seine Instanz gestoppt wurde, sperrt er auch nichts mehr. Ein gestoppter
