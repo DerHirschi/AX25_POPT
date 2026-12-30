@@ -744,6 +744,24 @@ The AX.25 response bit on these UI frames is PoPT's default for every UI frame i
 
 Tests: `tests/test_routing_nplus_no_l3rtt_prp143.py` (the course of the capture with made-up calls).
 
+Live L2 of a neighbour without an echo (PRP-145, R82): the TestBBS check of the above still showed a DISC exactly
+180 s after the link set-up, right after the line "link reset deferred: L2 still makes progress", until the first
+NODES of LinBPQ arrived (with a NODES interval of 30-60 min a DISC/SABM every 3 min until then). On the quiet link
+the only L2 progress (NR-F4: V(A) or V(R) moved) was the acknowledgement of our first L3RTT frame; at the timeout it
+was just under 180 s old (deferred), one second later older (reset, without a line of its own). LinBPQ answered our
+polls all the time. Now:
+
+- Until the neighbour's first echo on this link (`rtt_echoes` 0) every frame of it on the link counts as live L2
+  (`rx_frame_count` of the L2 connection, poll answers included). The deferral then holds up to `L3_RTT_DEFER_MAX`.
+- A neighbour that has echoed on this link keeps the strict NR-F4 rule; for it nothing changes.
+- A reset after a logged deferral logs "deferral ends: no L2 progress ..., link reset" (stat
+  `l3rtt_deferred_reset`), so the log and the DISC agree.
+
+Open, for the coordination to decide: whether such a neighbour should also work as N- without a NODES of its own
+(today the fallback above needs one within `OBC_BRO`).
+
+Tests: `tests/test_routing_l3rtt_poll_alive_prp145.py`.
+
 ### 3.24 Switch "broadcast to NODES" per neighbour (K1, R82; visible to the neighbour)
 
 Seen in the interop test R82: PoPT sends the NODES broadcasts of a N- neighbour as UI frames addressed to the

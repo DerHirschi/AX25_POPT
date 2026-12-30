@@ -281,6 +281,11 @@ class NetRomL3:
                         self.e.stat('l3rtt_defer_max_reset')
                         logger.warning(f'NetRom L3: {peer.call} no L3RTT echo for {age // 100} s although L2 makes '
                                        f'progress (L3 of the neighbour gone?), link reset')
+                    elif getattr(peer, 'rtt_deferred', False):
+                        # PRP-145: the reset after a logged deferral has a line of its own (log and DISC agree)
+                        self.e.stat('l3rtt_deferred_reset')
+                        logger.info(f'NetRom L3: {peer.call} L3RTT echo overdue ({age // 100} s), deferral ends: '
+                                    f'no L2 progress for {L3_RTT_TIMEOUT} s, link reset')
                     peer.last_error = 'L3RTT timeout'
                     peer.stats['timeouts'] += 1
                     self.db.log_change('rtt', f'{peer.call}: L3RTT timeout -> link reset')
@@ -339,6 +344,15 @@ class NetRomL3:
         mark = self._l2_mark(peer)
         old = getattr(peer, 'rtt_l2_mark', None)
         peer.rtt_l2_mark = mark
+        if mark is not None and not getattr(peer, 'rtt_echoes', 0):
+            # PRP-145: a neighbour that never echoed on this link (LinBPQ without INP3) shows its live L2 on a quiet
+            # link only by its answers to our polls: until its first echo every frame of it counts (rx_frame_count).
+            # Before, the progress of the link set-up was ~179 s old at the timeout: 'deferred', reset 1 s later
+            rx = int(getattr(mark[0], 'rx_frame_count', 0) or 0)
+            old_rx = getattr(peer, 'rtt_l2_rx', None)
+            peer.rtt_l2_rx = (mark[0], rx)
+            if old_rx is not None and old_rx[0] is mark[0] and old_rx[1] != rx:
+                peer.rtt_l2_progress = tic
         if mark is None or old is None:
             return
         if mark[0] is not old[0]:
