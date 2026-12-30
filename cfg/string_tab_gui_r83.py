@@ -53,10 +53,10 @@ _FULL_P184_WRAP = {
 
 # PRIO 184 (rest d): date format of the GUI - Settings > General > Location & units
 _FULL_P184_DATE = {
-    'cfg_gen_date_fmt': ('Datumsformat', 'Date format', 'Datumnotatie', 'Format de date', 'Formát data',
+    'gui_date_fmt': ('Datumsformat', 'Date format', 'Datumnotatie', 'Format de date', 'Formát data',
                          'Format daty', 'Formato de data', 'Formato data', 'Формат даты', 'Формат дати',
                          'Formato de fecha'),
-    'cfg_gen_date_fmt_tip': (
+    'gui_date_fmt_tip': (
         'Nur für die Anzeige in der GUI. CLI, Texte an Partner, Baken und Logs bleiben deutsch.',
         'For what the GUI shows only. CLI, texts to partners, beacons and logs stay German.',
         'Alleen voor wat de GUI toont. CLI, teksten aan partners, bakens en logs blijven Duits.',

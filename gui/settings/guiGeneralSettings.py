@@ -175,7 +175,7 @@ class GeneralSettings(SettingsTab):
                      state='readonly', width=max(len(t) for t in self._wind_texts) + 1).grid(
             row=1, column=1, sticky='w', pady=2)
         # PRIO 184 (rest d): date format of the GUI, each choice shown as an example date
-        self._label(frame, 2, 'cfg_gen_date_fmt')
+        self._label(frame, 2, 'gui_date_fmt')
         from fnc import date_fmt
         sample = datetime.date(2026, 12, 31)
         self._date_texts = [date_fmt.strftime_in(name, '%d.%m.%y', sample) + f' ({name.upper()})' for name in DATE_FMTS]
@@ -183,7 +183,7 @@ class GeneralSettings(SettingsTab):
         box = ttk.Combobox(frame, textvariable=self._var('date_text', date_text), values=self._date_texts,
                            state='readonly', width=max(len(t) for t in self._date_texts) + 1)
         box.grid(row=2, column=1, sticky='w', pady=2)
-        Tooltip(box, self._get('cfg_gen_date_fmt_tip'))
+        Tooltip(box, self._get('gui_date_fmt_tip'))
         self._hint(frame, 3, 'cfg_gen_units_hint')
 
     def _build_display(self, parent, form):
