@@ -838,6 +838,52 @@ by the connection, not by the channel number alone:
 - `sysmsg` (`*** Disconnected ...`) and `livepath` with `reset` carry `uid` and `gen` of the connection that
   ended: the event can come after the channel holds the next connection (the core logs a WARNING then).
 
+### 6.6b Histories in the core (A12 / PRIO 169, R83, `core/ui_port/history.py`)
+
+User decision 30.12. (KOORDINATION>CORE-267): every GUI, the local one as the remote one, starts empty and takes
+the QSO of each channel, the monitor and the pre-write text from the core it is connected to; both show the same.
+
+- Both streams are on from the core's start (not from the first read): the rings hold what came before any window.
+- Every QSO entry carries `call` (the other station), `my_call` (the own one: the QSO colours) and `enc` (its text
+  encoding, `''` = UTF-8), live and restored alike; an ended connection's lines look as they did live.
+- `qso.history_index()` -> `[{ch_id, uid, gen, call, my_call, enc, last, dropped}]`: every ended QSO in the rings
+  (not the connection on its channel now), also on channels without a connection. `last`: UTC epoch seconds of its
+  last entry; `dropped`: what the ring of the channel lost (per channel). From the net only admin (F2), refused
+  below; `qso` gives a net client below admin only the connection there now (PRIO 108).
+- Audit: the first read of an ended QSO by a net login (`qso.history_index`, or `qso` with entries of an ended
+  connection) writes one line `gui history_read` (`by`, `login`, channels, count; no content) - once per login.
+- Net answers of `qso` mask host names and addresses in the text lines (SYS, PRP) with `leaks.mask_addresses`;
+  plain only for an admin on a safe transport (`secret_gate.standing`: TLS or loopback). The QSO bytes stay.
+- `pre.get(ch_id)` -> `{text, sent, rev, by}`; `pre.set(ch_id, text, base_rev=0, sent=0)` -> `{rev, overwrote}`
+  (a command with result). The last writer wins; `overwrote`: `base_rev` was not the current rev. `sent`: the
+  characters at the start that went out already (outside 0..len(text): len(text)). `text` at most
+  `PARAM_MAX_PRE_LEN` characters, no control character but line end and tab (refused otherwise). An unchanged
+  text and `sent` give no new rev. Event `pre_changed {ch_id, rev, by, sent}` (role operator, net_chan gate, not
+  coalesced); `by`: the facade's client id of the writer, `'local'` for the local GUI, never a token. Channel 0 is
+  not shared (refused), channels 1..999. Rights: local and net admin; a net operator only on his channels
+  (net_chan), and he gets the text only while the connection it was written with (uid, gen) is still there -
+  else `text ''` (the rev stays): never the draft of an ended connection. From the net at most 60 `pre.set` per
+  minute and account (its own bucket, `chan.send` keeps its budget; refused: "pre.set: too many changes").
+  Audit: never the text (`AUDIT_REDACT`, its length only); its own line `gui pre_set` (channel, length,
+  `repeated`) at most once per login, channel and minute instead of one line per command.
+- Files `data/history/` (folder 0700, files 0600, `O_NOFOLLOW`): `qso.jsonl` (one journal, a line
+  `{"v": 1, "ch", "seq", "e": entry}`), `mon.jsonl` (the last 500 frames, only at a clean stop, `axip` removed),
+  `pre.json`. The entries are masked before they reach the ring (`core/qso_secret.py`), so the files hold no
+  password line in clear. Never in `cfg.export` / GET_CONFIG or a backup (not config).
+- Writes (PRIO 164): a checkpoint every 15 min only when something changed, the new entries appended in one write
+  without fsync; `pre.json` whole (temp + fsync + rename) when a text changed; the journal is written anew from the
+  rings (temp + fsync + rename) only when it holds more than twice the lines the rings hold and at least 1 MiB. A
+  clean stop (also a restart from the menu, PRP or the service) is a last checkpoint plus the monitor;
+  `close_popt(save=False)` writes nothing. Measured on Pi 2 (one simulated hour): idle 0 bytes; 3 QSOs with a
+  60-byte line every 20 s 0.15 MB/h; 10 QSOs with a 120-byte line every 5 s 2.85 MB/h.
+- Loading is foreign input: at most 32 MiB (the end of a larger file), lines up to 64 KiB, a schema per line,
+  a broken or half last line skipped and counted (the log names the count, never content); per channel at most
+  2000 entries and 1 MiB, 16 MiB together; entries come back with `restored: true` and their old `seq` (a delta
+  read of before the restart stays valid, nothing twice); `conn_gen` numbers go on above the restored ones. A
+  journal that could not be loaded at all becomes `qso.jsonl.bad` (old and new seq never mix). A failed audit
+  write of `history_read` is tried again at the next read.
+- Release note: the QSO text a GUI kept itself (`gui_channel_vars`) is not taken over once at the change.
+
 ### 6.7 The client: `NetClient` (R71, `core/ui_port/net/client.py`, GUI>WEB-11 / WEB>GUI-9)
 
 ```

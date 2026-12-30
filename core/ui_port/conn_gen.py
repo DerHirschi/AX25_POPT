@@ -17,6 +17,15 @@ _numbers = itertools.count(1)
 _lock = threading.Lock()
 
 
+def raise_floor(least: int):
+    """ A12 (history): the next numbers are above 'least' - the QSO entries restored from the last run carry the
+    numbers of that process; a new connection must not get one of them """
+    global _numbers
+    with _lock:
+        nxt = next(_numbers)
+        _numbers = itertools.count(max(nxt, int(least) + 1))
+
+
 def gen(conn) -> int:
     if conn is None:
         return 0

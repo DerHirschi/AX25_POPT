@@ -54,6 +54,23 @@ class SeqRing:
             self._buf.clear()
             self._cleared_to = self._seq
 
+    def pairs_since(self, since: int) -> list:
+        """ A12 (history): [(seq, item)] after 'since', in order (the journal of the QSO history) """
+        with self._lock:
+            return [(seq, item) for seq, item in self._buf if seq > since]
+
+    def restore(self, pairs, seq: int = 0):
+        """ A12: the ring as it was before a restart - [(seq, item)] in order, the sequence number goes on from
+        max(seq, the last of them): a reader's 'since' of before the restart stays valid. Only on an empty ring """
+        with self._lock:
+            if self._buf or self._seq:
+                raise RuntimeError('restore on a ring in use')
+            for got, item in pairs:
+                self._buf.append((int(got), item))
+            self._seq = max([int(seq)] + [s for s, _i in self._buf])
+            first = self._buf[0][0] if self._buf else self._seq + 1
+            self._cleared_to = first - 1        # what came before the kept ones is not 'dropped' again
+
     def read(self, since: int, limit: int = READ_MAX) -> dict:
         with self._lock:
             if since < 0 or since > self._seq:

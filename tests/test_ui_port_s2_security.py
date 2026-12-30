@@ -49,6 +49,7 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
                'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
+               'qso.history_index',                        # A12 (PRIO 169): admin only
                'converse.user_store',                      # SECURITY>CORE-116: admin
                'ext.carrier',                              # KOORDINATION R83 N3: admin
                'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',  # SECURITY>CORE-118

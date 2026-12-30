@@ -36,6 +36,7 @@ from core.ui_port import cfg_port
 from core.ui_port.clients import ClientRegistry
 from core.ui_port.queries import Snapshots
 from core.ui_port.streams import ui_round as ui_streams_round
+from core.ui_port import history as ui_history
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -233,6 +234,8 @@ class PoPTCore(object):
         from core import block_notify
         self._block_notify_detach = block_notify.attach(POPT_CFG)     # CORE-105: blocked -> mail sessions end
         ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
+        # A12 / PRIO 169: QSO and monitor streams on from the start, the last run's history back (data/history)
+        ui_history.start(self)
         from core import cmdlog_ui_port
         self._cmdlog_detach = cmdlog_ui_port.attach(self.ui_events)    # PRIO 184 (rest c): the command log window
         from core import text_variant_ui_port
@@ -692,6 +695,8 @@ class PoPTCore(object):
         # before 'save' and 'database'
         # P99: the last part records of the receive quality before the peer_params writer ends
         step('receive quality', stop_rx_quality)
+        # A12: after the ports - the end lines of the links that ended at the exit are in the history too
+        step('ui history', ui_history.stop, self, save=save)
         if self._peer_params_writer is not None:
             step('peer_params writer', stop_peer_params_writer, timeout=EXIT_FLUSH_S + 1.0, flush_s=EXIT_FLUSH_S)
         step('peer_params store', close_peer_params, self._peer_params)
@@ -1478,6 +1483,7 @@ class PoPTCore(object):
         parts['events'], mark = clock() - mark, clock()
         if self.ui_streams is not None:
             ui_streams_round(self)                  # S2: QSO buffers into the streams, qso_new / mon_new
+            ui_history.tick(self)                   # A12: a checkpoint every 15 min, only when something changed
         parts['streams'], mark = clock() - mark, clock()
         if self.ui_snapshots is not None:
             self.ui_snapshots.refresh()

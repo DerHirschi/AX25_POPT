@@ -127,3 +127,11 @@ System-Schema. Kommt an der Station eine Fern-GUI dazu oder geht eine, steht
 eine Zeile im Monitor. Die Fern-GUI zeigt das Symbol auch (sie zählt sich mit),
 rechts daneben ihre Anmeldung „⇄ Rufzeichen Rolle“: rot = getrennt; ein Klick
 verbindet mit einer anderen Station oder nach der Trennung neu.
+Verläufe: Der Kern hält den QSO-Text jedes Kanals, den Monitor und den
+Vorschreibtext. Jede GUI, die lokale wie die Fern-GUI, beginnt leer und holt
+alles vom Kern; beide zeigen dasselbe. Der Kern sichert die Verläufe in
+data/history/ (nur für den Besitzer lesbar, alle 15 Minuten und beim Beenden,
+nur wenn sich etwas geändert hat), so überstehen sie einen Neustart.
+Passwortzeilen stehen dort nur als ***. Beendete Verbindungen sieht über das
+Netz nur ein admin (jede Anmeldung einmal im Audit), ein operator nur seine
+laufenden. Den Vorschreibtext teilen alle GUIs eines Kanals.
