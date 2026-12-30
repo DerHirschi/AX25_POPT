@@ -18,12 +18,12 @@ local and remote. The same switch as the CLI command TEXT VAR <name>|AUTO.
                        automation, the AFK) - the menu button follows it
 
 PRIO 184 (rest b2, idea.txt line 55): AFK by itself.
-    sysop.active       command, operator, also from the network (a remote GUI as operator or admin counts, user
+    text.sysop_active       command, operator, also from the network (a remote GUI as operator or admin counts, user
                        answer 2 of the sketch): the sysop pressed a key or used the mouse in a PoPT window. The GUI
                        sends it at most once a minute. The next one after an AFK sets the variant back to auto
     afk_tick()         the core tasker (30 s, core_tasker._30sec_task): a station with afk_variant gets it active
-                       when no sysop.active came for afk_min minutes - only when no variant is active (one set by
-                       hand, DX mode or automation is never overwritten) and only after a first sysop.active since
+                       when no text.sysop_active came for afk_min minutes - only when no variant is active (one set by
+                       hand, DX mode or automation is never overwritten) and only after a first text.sysop_active since
                        this start (no GUI, headless: no AFK). The AFK ends only a variant it set itself.
 
 Tk-free, Python >= 3.8.
@@ -38,7 +38,7 @@ from core.ui_port.queries import query
 _events = [None]
 STATIONS_MAX = 20           # own stations in the answer's 'all'
 _afk_lock = threading.Lock()
-_afk = {'last': None, 'errors': 0.0}        # monotonic time of the last sysop.active (None: none since the start)
+_afk = {'last': None, 'errors': 0.0}        # monotonic time of the last text.sysop_active (None: none since the start)
 AFK_ERROR_S = 600.0
 
 
@@ -131,7 +131,7 @@ def _end_afk() -> list:
     return ended
 
 
-@command('sysop.active', role='operator', local_only=False, args={}, with_client=True)
+@command('text.sysop_active', role='operator', local_only=False, args={}, with_client=True)
 def _sysop_active(core, client):
     """ the sysop is at a PoPT window (key or mouse); ends an AFK variant """
     with _afk_lock:

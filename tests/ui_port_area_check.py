@@ -37,7 +37,7 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     'newconn.lists', 'newconn.favs_store', 'newconn.history_add', 'newconn.history_del', 'newconn.history_clear',
     # PRIO 184 rest b (DEV-GUI, sketch answer 2): text variant of the own stations, operator - release by
     # DEV-Security asked before the pick (as in test_ui_port_failclosed_r66 NET_NAMES)
-    'text.variants', 'text.variant_set',
+    'text.variants', 'text.variant_set', 'text.sysop_active',
 ))
 
 

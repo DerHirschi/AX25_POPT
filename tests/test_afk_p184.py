@@ -1,4 +1,4 @@
-"""PRIO 184 (rest b2): AFK by itself - the station values afk_variant / afk_min (cfg/station_text_cfg), sysop.active
+"""PRIO 184 (rest b2): AFK by itself - the station values afk_variant / afk_min (cfg/station_text_cfg), text.sysop_active
 and the AFK check of the core tasker (core/ui_port/text_variant_port, agreed with DEV-Core CORE>GUI-61), the GUI's
 reporter of keys and mouse (gui/guiMain/sysop_active) and the field in Settings > Station > Texts
 (gui/settings/station_text_model). Invented calls MD<n>xxx only; the station config is a stand-in."""
@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
 
     def active(self, at):
         with mock.patch.object(tv.time, 'monotonic', lambda: at):
-            COMMANDS['sysop.active'].call(None, 'test', {})
+            COMMANDS['text.sysop_active'].call(None, 'test', {})
 
     def state(self, call='MD1ABC'):
         return st.get_active_variant(call), st.get_active_origin(call)
@@ -97,7 +97,7 @@ class TestAfk(Base):
             self.assertEqual(tv.afk_tick(now=1e6), [])
 
     def test_registered_and_in_the_core_tasker(self):
-        cmd = COMMANDS['sysop.active']
+        cmd = COMMANDS['text.sysop_active']
         self.assertEqual((cmd.role, cmd.local_only), ('operator', False))
         from core.core_tasker import PoPTCoreTasker as CoreTasker
         self.assertIn('self._afk_task', inspect.getsource(CoreTasker._30sec_task))
@@ -116,7 +116,7 @@ class TestReporter(unittest.TestCase):
             for t in (100.0, 110.0, 159.0, 160.0, 161.0, 300.0):
                 now[0] = t
                 rep.on_input()
-        self.assertEqual(sent, ['sysop.active'] * 3)
+        self.assertEqual(sent, ['text.sysop_active'] * 3)
         self.assertEqual(rep.sent, 3)
 
     def test_never_raises(self):
@@ -127,7 +127,7 @@ class TestReporter(unittest.TestCase):
     def test_fire_and_forget_and_bindings(self):
         from gui.guiMain import sysop_active as sa
         from gui.guiMain.ui_access import FIRE_AND_FORGET
-        self.assertIn('sysop.active', FIRE_AND_FORGET)
+        self.assertIn('text.sysop_active', FIRE_AND_FORGET)
         bound = []
         win = SimpleNamespace(bind_all=lambda seq, fnc, add='': bound.append((seq, add)))
         sa.attach(SimpleNamespace(main_win=win))

@@ -60,7 +60,7 @@ NET_NAMES = frozenset((
     'text.variants', 'text.variant_set',
     # PRIO 184 rest b2 (sketch answer 2: a remote operator or admin counts as there; Security release asked): no
     # arguments, ends an AFK text variant
-    'sysop.active',
+    'text.sysop_active',
 ))
 LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
@@ -74,7 +74,7 @@ NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_r
              'stat.qso_colors': 'viewer', 'text.variants': 'operator', 'text.variant_set': 'operator',
              'ext.txlock': 'admin', 'ext.txlock_set': 'admin',     # KOORDINATION DW-150 (R83 N2)
              **{n: 'operator' for n in NET_NAMES if n.startswith('newconn.')},
-             'sysop.active': 'operator'}    # R83 user bug (KOORDINATION)
+             'text.sysop_active': 'operator'}
 
 
 def _load_registry():

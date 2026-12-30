@@ -1,7 +1,7 @@
 """
 PRIO 184 (rest b2, idea.txt line 55, sketch DEV-GUI/SKIZZE_P184_REST.md): the GUI tells the core that the sysop is
 there - a key or a mouse button / wheel in any PoPT window (local or remote GUI), at most once a minute, with the
-command sysop.active (core/ui_port/text_variant_port). The core sets the station's AFK text variant after afk_min
+command text.sysop_active (core/ui_port/text_variant_port). The core sets the station's AFK text variant after afk_min
 minutes without it and back to auto with the next one. Fire and forget (ui_access.FIRE_AND_FORGET): no waiting,
 nothing shown; a login without the command (an older core, a viewer) is not asked again (ui_access).
 
@@ -11,7 +11,7 @@ import time
 
 from cfg.logger_config import logger
 
-COMMAND = 'sysop.active'
+COMMAND = 'text.sysop_active'
 EVERY_S = 60.0
 SEQUENCES = ('<KeyPress>', '<ButtonPress>', '<MouseWheel>')
 

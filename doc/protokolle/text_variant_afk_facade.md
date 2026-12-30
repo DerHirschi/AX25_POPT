@@ -1,4 +1,4 @@
-# Station text variant and AFK facade: `text.variants`, `text.variant_set`, `sysop.active` (PRIO 184 rest b)
+# Station text variant and AFK facade: `text.variants`, `text.variant_set`, `text.sysop_active` (PRIO 184 rest b)
 
 As built R83 on `feat/gui-r83-p184-variant` (b1) and `feat/gui-r83-p184-afk` (b2), DEV-GUI, review DEV-Core
 (CORE>GUI-61). Code: `core/ui_port/text_variant_port.py`, `cli/station_texts.py` (origin, listeners).
@@ -11,7 +11,7 @@ GUI: `gui/guiMain/frames/side_global.py` (combobox), `gui/guiMain/sysop_active.p
   wie `TEXT VAR <Name>|AUTO`. Das Event `text_variant` meldet jede Änderung, auch per CLI, DX-Modus, Automation
   und AFK.
 - **b2:** Mit `afk_variant` und `afk_min` an der Station (Einstellungen › Station › Texte) setzt der Kern diese
-  Variante, wenn `afk_min` Minuten kein `sysop.active` kam. Beim nächsten geht er auf Auto zurück.
+  Variante, wenn `afk_min` Minuten kein `text.sysop_active` kam. Beim nächsten geht er auf Auto zurück.
   - Eine Variante, die nicht vom AFK stammt (von Hand, DX-Modus, Automation), wird nie überschrieben und nie
     beendet.
   - Ohne GUI (kopflos) gibt es kein AFK.
@@ -45,7 +45,7 @@ Fields `call`, `variant` (`''` = auto) and `origin`. Sent after every change of 
 station. The listener is `cli.station_texts.add_listener`; the core attaches it at its start and removes it at
 its end.
 
-## 4. `sysop.active` (command, operator, `local_only=False`, no arguments)
+## 4. `text.sysop_active` (command, operator, `local_only=False`, no arguments)
 
 The sysop pressed a key or used the mouse in a PoPT window.
 
@@ -62,7 +62,7 @@ never raises; a failure is logged at most every 10 min.
 A station goes AFK only when all of these hold:
 
 - it has `afk_variant`;
-- a `sysop.active` came since this start (headless: never);
+- a `text.sysop_active` came since this start (headless: never);
 - the last one is at least `afk_min` minutes old;
 - no variant is active.
 
@@ -77,7 +77,7 @@ Station values (`cfg/station_text_cfg.normalize_station_text_cfg`):
 ## 6. Rights inventory
 
 - `tests/rights_facade_inventory.py`: `text.variants` `Q:operator:net`, `text.variant_set` `C:operator:net`,
-  `sysop.active` `C:operator:net`.
+  `text.sysop_active` `C:operator:net`.
 - `tests/test_ui_port_failclosed_r66.py` (NET_NAMES): all three, with a note. The release by DEV-Security is
   asked before the pick.
 - `tests/gui_compare/iface_args.py`: `text.variants`.

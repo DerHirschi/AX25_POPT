@@ -890,7 +890,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.apply_text_wrap()      # PRIO 184 (rest a): the line wrap switches of this GUI
         self.apply_date_fmt()       # PRIO 184 (rest d): the date format of the GUI
         from gui.guiMain import sysop_active
-        self.sysop_active = sysop_active.attach(self)   # PRIO 184 (rest b2): key/mouse -> sysop.active (AFK)
+        self.sysop_active = sysop_active.attach(self)   # PRIO 184 (rest b2): key/mouse -> text.sysop_active (AFK)
 
         self._mon_pw.add(self.monFrame, weight=1)
         self._mon_pw.add(self.mon_tree_frame, weight=0)
