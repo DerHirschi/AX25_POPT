@@ -77,6 +77,24 @@ class NetxMask(_Tab):
         self.assertFalse(dlg._chk_netx.instate(['disabled']))
         self.assertEqual(dlg._cap_text.get(), '')
 
+    def test_busy_while_asked(self):
+        """ P176: busy() is True until bbs.netx_state answered (also with an error), never without a link """
+        req = Request()
+        self.tab._link = mock.Mock(query_then=mock.Mock(return_value=req))
+        dlg = self.open()
+        self.assertTrue(dlg.busy())
+        req.finish(True, '', state())
+        for _ in range(50):
+            dlg.update()
+            if not dlg.busy():
+                break
+            dlg.after(20)
+        self.assertFalse(dlg.busy())
+        self.assertEqual(dlg._cap_text.get(), dlg._tr('bbs_netx_no_sid'))
+        dlg.close()
+        self.tab._link = None
+        self.assertFalse(self.open().busy())                 # counter test: nothing asked, never busy
+
     def test_no_answer_nothing_shown(self):
         req = Request()
         req.finish(False, 'no core')

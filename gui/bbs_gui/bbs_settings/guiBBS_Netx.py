@@ -46,6 +46,7 @@ class BBSNetxDialog(tk.Toplevel):
         self._netx_iv = tk.StringVar(self, value=tr('bbs_netx_' + form['netx_interval']))
         self._note = tk.StringVar(self, value='')
         self._cap = None                # netx_model.capability: None until bbs.netx_state answered
+        self._cap_pending = False       # the question is on its way (busy: the remote answer comes a round later)
         self._cap_text = tk.StringVar(self, value='')
         self._build()
         self._mode_changed()
@@ -151,11 +152,13 @@ class BBSNetxDialog(tk.Toplevel):
         link = getattr(self._tab, '_link', None)
         if link is None or not hasattr(link, 'query_then'):
             return
+        self._cap_pending = True
         when_done(self, link.query_then('bbs.netx_state'),
                   lambda res: self.show_capability(res[1] if res and res[0] == 'ok' else None))
 
     def show_capability(self, state):
         """ the answer of bbs.netx_state: shut the group / show the note (the stored values stay as they are) """
+        self._cap_pending = False
         try:
             if not self.winfo_exists():
                 return
@@ -164,6 +167,10 @@ class BBSNetxDialog(tk.Toplevel):
         self._cap = nm.capability(state, self._call)
         self._cap_text.set(self._tr(nm.CAP_HINT[self._cap]) if self._cap in nm.CAP_HINT else '')
         self._netx_changed()
+
+    def busy(self) -> bool:
+        """ PRIO 176 (pattern of GUI-300 / PRP-136): True while the capability of the partner is asked """
+        return bool(self._cap_pending)
 
     # ------------------------------------------------------------------ form
     def _gap_value(self):
