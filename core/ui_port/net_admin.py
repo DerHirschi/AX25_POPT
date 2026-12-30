@@ -2206,6 +2206,17 @@ _remote_system_said = collections.OrderedDict()     # login ids that got their f
 SAID_MAX = 1024
 
 
+RULE_ON_CMDS = ('automation.rules_add', 'automation.rules_update', 'automation.rules_switch_on')
+
+
+def rule_switched_on(name, args) -> bool:
+    """ D13.17: the command leaves a rule switched on (add/update with enabled True, switch_on) """
+    if name == 'automation.rules_switch_on':
+        return True
+    rule = args.get('rule') if isinstance(args, dict) else None
+    return name in RULE_ON_CMDS and isinstance(rule, dict) and rule.get('enabled', False) is True
+
+
 class _Plan(tuple):
     """ (kind, text) of plan_notice, with the keys for the audit line (decided before the job runs) """
     def __new__(cls, kind, text, keys=()):
@@ -2252,6 +2263,12 @@ def plan_notice(entry, args, rec):
         if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
                                                                      getattr(rec, 'peer', '')):
             kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned
+        if not kind and rule_switched_on(name, dict(args or {})):
+            # D13.17 (user line N172: warning + audit, no lock): a rule comes on from the net at once
+            kind = 'remote_rule_on'
+            rule = (args or {}).get('rule')
+            target = safe_text(str((args or {}).get('rule_id') or (rule.get('id') if isinstance(rule, dict) else '')
+                                   or 'new'), 40)
         if not kind:
             return None
         what = f' ({target})' if target else ''

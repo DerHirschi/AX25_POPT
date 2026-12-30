@@ -50,6 +50,17 @@ RULE_ID_MAX = 64
 RULE_MAX_BYTES = 16 * 1024
 RULE_MAX_DEPTH = 8
 WHO = 'GUI'                 # schedule/rule_view.WHO: the audit name of the editor's writes
+
+
+def _who() -> str:
+    """ D13.17: a remote admin by name in the rule audit ('MD1ABC (admin)', core.ui_port.actor); the local
+        editor 'GUI' as before - audit text only, never for rights """
+    try:
+        from core.ui_port import actor
+        who = actor.current()
+        return who if who and who != 'local' else WHO
+    except Exception:       # noqa: BLE001 - the audit never stops the change
+        return WHO
 LANGS = ('de', 'en')
 TEMPLATE_TRIGGERS = ('time',)    # the tab starts a new rule from the time trigger (schedule/rule_view.template)
 
@@ -185,7 +196,7 @@ def _answer(res):
 def _rules_add(core, rule):
     """ a new rule (rule_api checks schema, ports and brake as before) -> {ok, reason, rule_id} """
     _check_rule(rule)
-    return _answer(_rule_api(core)[1].add(rule, WHO))
+    return _answer(_rule_api(core)[1].add(rule, _who()))
 
 
 def _need_expect(expect):
@@ -201,7 +212,7 @@ def _rules_update(core, rule_id, rule, expect):
     _check_id(rule_id)
     _check_rule(rule)
     _need_expect(expect)
-    return _answer(_rule_api(core)[1].update(rule_id, rule, WHO, expect=expect))
+    return _answer(_rule_api(core)[1].update(rule_id, rule, _who(), expect=expect))
 
 
 @command('automation.rules_delete', role='admin', local_only=True, args={'rule_id': str, 'expect': str},
@@ -210,7 +221,7 @@ def _rules_delete(core, rule_id, expect):
     """ delete a rule: only the version the editor showed (expect, as update) -> {ok, reason, rule_id} """
     _check_id(rule_id)
     _need_expect(expect)
-    return _answer(_rule_api(core)[1].delete(rule_id, WHO, expect=expect))
+    return _answer(_rule_api(core)[1].delete(rule_id, _who(), expect=expect))
 
 
 @command('automation.rules_switch_on', role='admin', local_only=True,
@@ -221,7 +232,7 @@ def _rules_switch_on(core, rule_id, confirmed, expect):
     _check_id(rule_id)
     if not expect:
         raise ValueError('expect: the fingerprint of the rule the editor showed')
-    return _answer(_rule_api(core)[1].switch_on(rule_id, WHO, confirmed=bool(confirmed), expect=expect))
+    return _answer(_rule_api(core)[1].switch_on(rule_id, _who(), confirmed=bool(confirmed), expect=expect))
 
 
 @command('automation.rules_switch_off', role='admin', local_only=True,
@@ -232,13 +243,13 @@ def _rules_switch_off(core, rule_id, expect):
     _check_id(rule_id)
     mod, api = _rule_api(core)
     before = api.get_rule(rule_id)
-    res = _answer(api.switch_off(rule_id, WHO))
+    res = _answer(api.switch_off(rule_id, _who()))
     if res['ok'] and expect and before is not None and mod.fingerprint(before) != expect:
         res['reason'] = 'changed meanwhile, switched off anyway'
     if res['ok']:
         try:
             from core.security import get_security
-            get_security().audit('automation', 'rule_off', rule=rule_id, by=WHO)
+            get_security().audit('automation', 'rule_off', rule=rule_id, by=_who())
         except Exception as ex:     # noqa: a failing audit is logged, the rule stays off
             from cfg.logger_config import logger
             logger.error(f'automation.rules_switch_off: audit: {ex!r}')
