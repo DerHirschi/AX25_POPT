@@ -153,7 +153,7 @@ class NetworkTab(ttk.Frame):
         self._view.bind()
         self._canvas.tag_bind('node', '<Button-1>', self._canvas_click)
         self._node_menu = ObjectMenu(self._canvas, lambda _item: self._canvas_entries(),
-                                     lambda k: s(k) if k.startswith(('rt_', 'rm_', 'sm_')) else k, tag='node')
+                                     lambda k: s(k) if k.startswith(('rt_', 'rm_', 'sm_', 'cm_')) else k, tag='node')
         self._map_f = ttk.Frame(self._views)
         self._map_hint = ttk.Label(self._map_f, text='', wraplength=600, justify=tk.LEFT)
         self._map_hint.pack(side=tk.BOTTOM, fill=tk.X, padx=4, pady=2)

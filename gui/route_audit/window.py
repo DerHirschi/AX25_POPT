@@ -201,8 +201,8 @@ class RouteAuditWindow(PoPTToplevel):
                 ('quality', s('ra_c_quality') + ' %', 70, tk.E), ('hops', s('ra_c_hops'), 50, tk.E)]
         self._table = SortableTree(self._routes_box, cols, height=12, translate=False)
         self._table.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._table.row_menu([('action', 'rm_show_lagebild', self._show_in_lagebild, self._lagebild_ok),
-                              ('copy_rows', 'rm_copy_rows')])
+        self._table.row_menu([('action', 'rm_show_lagebild', self._show_in_lagebild, self._lagebild_ok), ('sep',)] +
+                             self._call_entries(self._table, 'target') + [('sep',), ('copy_rows', 'rm_copy_rows')])
         self._table.tree.bind('<<TreeviewSelect>>', self._route_selected, add='+')
         self._chain = ttk.Frame(self._routes_box)
         self._chain.pack(fill=tk.X, pady=4)
@@ -299,6 +299,12 @@ class RouteAuditWindow(PoPTToplevel):
         self._nav.selection_set(OVERVIEW)
 
     # ================================================================ events of the controls
+    def _call_entries(self, table, column: str) -> list:
+        """ PRIO 149 stage 2: connect (New connection prefilled, nothing sent) and the user DB at the row's call;
+        the route is this window itself """
+        from gui.gui_classes import call_menu
+        return call_menu.tree_entries(self, lambda iid: table.tree.set(iid, column), column, ('connect', 'userdb'))
+
     def _call(self, fnc, *args):
         try:
             fnc(*args)

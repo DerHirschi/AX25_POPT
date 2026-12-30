@@ -14,6 +14,7 @@ from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag,
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.link_dialog import LinkDialog
 from gui.routing import locks_model
+from gui.routing.node_menu import table_calls
 from gui.routing import share_model
 from gui.routing import stab_model
 from gui.routing import linkprobe_model as lpm
@@ -95,8 +96,10 @@ class LinksTab(ttk.Frame):
         # RM4: only what has a dialog / question (take auto link, quality); disconnect, on/off and measure stay
         # buttons (no question there)
         self.table.row_menu([('action', 'rt_btn_take_auto', lambda _iid: self._take_auto()),
-                             ('action', 'rt_btn_quality', lambda _iid: self._set_quality()), ('sep',),
-                             ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy_rows', 'rm_copy_rows')])
+                             ('action', 'rt_btn_quality', lambda _iid: self._set_quality()), ('sep',)] +
+                            table_calls(window, self.table, 'call', 'port') +          # PRIO 149 stage 2
+                            [('sep',), ('copy', 'rm_copy_call', 'call', call_from_shown),
+                             ('copy_rows', 'rm_copy_rows')])
         self._snap = {}
 
     def select_item(self, iid: str):

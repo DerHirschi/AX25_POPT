@@ -280,7 +280,7 @@ class SortableTree(ttk.Frame):
         get = self._getTabStr
 
         def tr(key):
-            return get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key
+            return get(key) if key.startswith(('rt_', 'rm_', 'sm_', 'cm_')) else key     # cm_: PRIO 149 call menu
 
         def wrap(ent):
             if ent[0] == 'cascade':                 # PRIO 165: its actions act on the row like the others

@@ -69,6 +69,11 @@ def _port(value) -> int:
     return int(text) if text.isdigit() else -1
 
 
+def port_of_cell(value) -> int:
+    """ a table's port cell as shown -> the port, -1 when it names none (PRIO 149 stage 2: the NET/ROM tables) """
+    return _port(value)
+
+
 # ------------------------------------------------------------------ the actions
 def connect_to(owner, call: str, port: int = -1) -> bool:
     """ New connection prefilled - nothing sent """

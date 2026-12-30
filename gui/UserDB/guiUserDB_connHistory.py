@@ -5,6 +5,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import format_number, get_strTab
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu
 import fnc.date_fmt as date_fmt  # PRIO 184 (rest d): the date format of the GUI
 
@@ -71,8 +72,10 @@ class GuiUserDbConnHistory(ttk.Frame):
         self._conn_his_tab.column("rx_pack_n", anchor='w', stretch=tk.NO, width=50)
         self._conn_his_tab.column("time", anchor='w', stretch=tk.NO, width=130)
         self._conn_his_tab.pack(side='left', fill='both', expand=True)
-        # RM1 right-click menu (copy only; the entry is already open in this window)
+        # RM1 right-click menu (the entry is already open in this window); PRIO 149 stage 2: connect (New
+        # connection prefilled, nothing sent) and the route audit at the call
         self._row_menu = RowMenu(self._conn_his_tab, (
+            *call_menu.call_entries(self._popt_root, 'call', ('connect', 'route'), port_column='port'), ('sep',),
             ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_via', 'via'), ('copy_rows', 'rm_copy_rows'),
         ), self._getTabStr)
 

@@ -2,10 +2,15 @@
 table menu (RowMenu, with copy cell / row(s)), the schema the object menu (ObjectMenu, also macOS buttons).
 Entries: check the route (one NRR), follow it in the route trace, connect to it (L4) from an own call (these
 three were there before; PRIO 165: a submenu of the own calls, the last chosen or the sysop call first), only
-this node in the frame monitor, station monitor, copy the call. Opening the menu does not change the selection."""
+this node in the frame monitor, station monitor, copy the call. Opening the menu does not change the selection.
+PRIO 149 stage 2: the call menu (gui/gui_classes/call_menu.py) adds 'connect' (New connection prefilled, nothing
+sent) and 'user DB' to both."""
 from collections.abc import Mapping
 
+from gui.gui_classes import call_menu
 from gui.gui_classes.row_menu_model import call_from_shown
+
+CALL_ACTIONS = ('connect', 'userdb')     # PRIO 149 stage 2: the route of a NET/ROM node is this window itself
 
 
 def _lagebild(window, call):
@@ -94,8 +99,16 @@ def row_entries(window, s, column: str = 'call', routable=None) -> list:
              ('action', 'rt_btn_trace', lambda call: window.show('network', 'trace', select=call), routable)] + l4 +
             [('sep',), ('action', 'rt_rm_monitor_node', lambda call: window.monitor_node(call)),
              ('action', 'sm_menu', lambda call: window.station_monitor(call)),
-             ('action', 'rm_show_lagebild', lambda call: _lagebild(window, call), _lagebild_ok),
-             ('sep',), ('copy', 'rm_copy_call', column, call_from_shown)])
+             ('action', 'rm_show_lagebild', lambda call: _lagebild(window, call), _lagebild_ok), ('sep',)] +
+            call_menu.tree_entries(window, lambda call: call, column, CALL_ACTIONS) +
+            [('sep',), ('copy', 'rm_copy_call', column, call_from_shown)])
+
+
+def table_calls(window, table, column: str = 'call', port_column: str = '', actions=CALL_ACTIONS) -> list:
+    """ PRIO 149 stage 2: the call menu on a SortableTree of the NET/ROM GUI - connect (New connection prefilled,
+    nothing sent) and the user DB at the call of the row (column), the port of the row when it has one """
+    port_of = (lambda iid: call_menu.port_of_cell(table.tree.set(iid, port_column))) if port_column else None
+    return call_menu.tree_entries(window, lambda iid: table.tree.set(iid, column), column, actions, port_of)
 
 
 def object_entries(window, call: str) -> list:
@@ -115,4 +128,4 @@ def object_entries(window, call: str) -> list:
             ('sep',), ('action', 'rt_rm_monitor_node', lambda: window.monitor_node(call)),
             ('action', 'sm_menu', lambda: window.station_monitor(call)),
             ('action', 'rm_show_lagebild', (lambda: _lagebild(window, call)) if _lagebild_ok() else None),
-            ('sep',), ('copy', 'rm_copy_call', call)]
+            ('sep',)] + call_menu.call_items(window, call, CALL_ACTIONS) + [('sep',), ('copy', 'rm_copy_call', call)]

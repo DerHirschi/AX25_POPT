@@ -17,6 +17,7 @@ from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
 from gui.guiMH.station_alarm_fields import StationAlarmFields
 from cfg.units import distance_unit, to_display_distance
+from gui.gui_classes import call_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, remote_gpio_entry, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.netmap.frames import LagebildFrame
@@ -713,6 +714,9 @@ class MHWin(PoPTToplevel):
             return ('action', 'rm_show_lagebild', lambda call: show_in_lagebild(self._root_win, call), column,
                     lambda _values: lagebild_available())
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
+        # PRIO 149 stage 2: connect (New connection prefilled, nothing sent) and the route audit at the call
+        calls = lambda column, port='', actions=('connect', 'route'): call_menu.call_entries(
+            self._root_win, column, actions, port_column=port)
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
         if not dama_diag_shown():
@@ -724,21 +728,23 @@ class MHWin(PoPTToplevel):
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
-                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
-                lagebild('mh_call'), remote_gpio_entry(self._root_win, 'mh_call'), dama_diag), self._getTabStr),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), *calls('mh_call', 'mh_port'), userdb + ('mh_call',),
+                stmon('mh_call'), lagebild('mh_call'), remote_gpio_entry(self._root_win, 'mh_call'), dama_diag),
+                self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call'),
+                *calls('mh_call', 'mh_port'), userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call'),
                 remote_gpio_entry(self._root_win, 'mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
-                ('sep',), userdb + ('call',), stmon('call'), lagebild('call')), self._getTabStr),
+                ('sep',), *calls('call', 'port'), userdb + ('call',), stmon('call'), lagebild('call')),
+                self._getTabStr),
             RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
                 ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('call',), stmon('call')), self._getTabStr),
+                *calls('call', actions=('route',)), userdb + ('call',), stmon('call')), self._getTabStr),
         ]
         #################################
         self._init_menubar()

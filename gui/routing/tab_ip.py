@@ -11,6 +11,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.ip.ip_codec import ip2int
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, LogText, fmt_clock, fmt_bytes
+from gui.routing.node_menu import table_calls
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.guiMain.ui_access import mirror_of
 
@@ -64,8 +65,10 @@ class ArpPage(_IpPage):
         self.table = SortableTree(self, ARP_COLUMNS, height=16)
         self.table.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.on_ping = None             # set by IpTabs: ping(ip text)
-        self.table.row_menu([('action', 'rt_btn_ping', self._ping), ('sep',), ('copy', 'rt_copy_ip', 'ip'),
-                             ('copy', 'rm_copy_call', 'call'), ('copy_rows', 'rm_copy_rows')])
+        self.table.row_menu([('action', 'rt_btn_ping', self._ping), ('sep',)] +
+                            table_calls(window, self.table) +                           # PRIO 149 stage 2
+                            [('sep',), ('copy', 'rt_copy_ip', 'ip'), ('copy', 'rm_copy_call', 'call'),
+                             ('copy_rows', 'rm_copy_rows')])
 
     def _ping(self, iid: str):
         if self.on_ping is not None:
@@ -85,7 +88,8 @@ class AnnouncementsPage(_IpPage):
         ttk.Label(self, text=self._getTabStr('rt_hint_announcements'), wraplength=900,
                   justify=tk.LEFT).pack(anchor='w', padx=4, pady=4)
         self.table = SortableTree(self, ANN_COLUMNS, height=14)
-        self.table.row_menu([('copy', 'rm_copy_call', 'call', call_from_shown), ('copy', 'rt_copy_ip', 'ip'),
+        self.table.row_menu(table_calls(window, self.table) + [('sep',),                # PRIO 149 stage 2
+                             ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy', 'rt_copy_ip', 'ip'),
                              ('copy_rows', 'rm_copy_rows')])
         self.table.pack(fill=tk.BOTH, expand=True, padx=4)
 

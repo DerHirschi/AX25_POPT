@@ -6,8 +6,10 @@ gui/gui_classes/call_menu.py.
 (2) "Route anzeigen": the route audit with the call as search filter of a provider's routes.
 (3) "In User-DB öffnen": the shared open_userdb, the same entry the tables had (never twice in one menu).
 Inventory: every call table of the list below has its actions; tables of other teams' windows wait in PENDING
-until they are hooked on their picked state (DEV-GUI: NET/ROM GUI and route audit, DEV-Core: MH window,
-DEV-Plan-Wizard: New connection). Calls MD<n>xxx.
+until they are hooked on their picked state. Stage 2 (A17, R83, KOORDINATION): MH window (MH, DX alarm, connect
+history, beacon tracer), NET/ROM GUI (destinations list and schema, neighbours, L3 heard, heard, refused, links,
+IP), route audit, user DB (overview, connect history), monitor list; New connection waits (GUI-2's AXIP fix).
+Calls MD<n>xxx.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
@@ -196,15 +198,30 @@ INVENTORY = (
     ('gui/guiMain/frames/guiMain_TabbedSideFrame.py', "call_menu.call_entries(\n            self._root_class, 'mh_call', "
                                                        "('connect', 'route')", ('connect', 'route')),
     ('gui/plots/statistic/window.py', "call_menu.KEYS['userdb']", ('userdb',)),
+    # stage 2 (A17)
+    ('gui/guiMH/guiMH.py', "*calls('mh_call', 'mh_port')", ('connect', 'route')),
+    ('gui/guiMH/guiMH.py', "*calls('call', 'port')", ('connect', 'route')),
+    ('gui/guiMH/guiMH.py', "*calls('call', actions=('route',))", ('route',)),
+    ('gui/routing/node_menu.py', "call_menu.tree_entries(window, lambda call: call, column, CALL_ACTIONS)",
+     ('connect', 'userdb')),
+    ('gui/routing/node_menu.py', "call_menu.call_items(window, call, CALL_ACTIONS)", ('connect', 'userdb')),
+    ('gui/routing/tab_nodes.py', "table_calls(window, self.nodes, 'node', 'port')", ('connect', 'userdb')),
+    ('gui/routing/tab_heard.py', "self._calls(window, self.l3mh)", ('connect', 'userdb')),
+    ('gui/routing/tab_heard.py', "self._calls(window, self.heard)", ('connect', 'userdb')),
+    ('gui/routing/tab_heard.py', "self._calls(window, self.refused)", ('connect', 'userdb')),
+    ('gui/routing/tab_links.py', "table_calls(window, self.table, 'call', 'port')", ('connect', 'userdb')),
+    ('gui/routing/tab_ip.py', "table_calls(window, self.table) +", ('connect', 'userdb')),
+    ('gui/route_audit/window.py', "self._call_entries(self._table, 'target')", ('connect', 'userdb')),
+    ('gui/UserDB/guiUserDBoverview.py', "call_menu.call_entries(self._root_win, 'uDB_call', ('connect', 'route'))",
+     ('connect', 'route')),
+    ('gui/UserDB/guiUserDB_connHistory.py', "call_menu.call_entries(self._popt_root, 'call', ('connect', 'route')",
+     ('connect', 'route')),
+    ('gui/guiMain/frames/guiMain_MonTreeFrame.py',
+     "call_menu.call_entries(self._gui_root, 'from', ('connect', 'route'))", ('connect', 'route')),
 )
 # waiting for their owners' picked state (coordinated by post; move a line to INVENTORY when hooked)
 PENDING = (
-    ('gui/guiMH/guiMH.py', 'DEV-Core', ('connect', 'route')),                       # MH window: MH, alarm list
-    ('gui/routing/tab_network.py', 'DEV-GUI', ('connect', 'userdb')),             # destinations (list, schema)
-    ('gui/routing/tab_nodes.py', 'DEV-GUI', ('connect', 'userdb')),               # neighbours
-    ('gui/routing/tab_heard.py', 'DEV-GUI', ('connect', 'userdb')),               # L3 heard
-    ('gui/route_audit/window.py', 'DEV-GUI', ('userdb',)),
-    ('gui/guiNewConnWin.py', 'DEV-Plan-Wizard', ('route', 'userdb')),             # favourites / history
+    ('gui/guiNewConnWin.py', 'DEV-GUI', ('route', 'userdb')),       # favourites / history: after GUI-2's AXIP fix
 )
 
 
@@ -219,6 +236,53 @@ class TestInventory(unittest.TestCase):
         for path, _owner, actions in PENDING:
             self.assertTrue(os.path.exists(os.path.join(ROOT, path)), path)
             self.assertTrue(set(actions) <= set(cm.ACTIONS))
+
+
+class TestStage2Entries(unittest.TestCase):
+    """ the NET/ROM GUI's row form: the call and the port of the row reach New connection, user DB the call """
+
+    def table(self, rows):
+        return NS(tree=NS(set=lambda iid, col: rows[iid][col]))
+
+    def test_table_calls_connect_with_port_and_userdb(self):
+        from gui.routing import node_menu
+        m = Manager()
+        win = main(m)
+        entries = node_menu.table_calls(win, self.table({'r1': {'call': 'MD2ABC-7', 'port': '3'}}), 'call', 'port')
+        keys = [e[1] for e in entries]
+        self.assertEqual(keys, ['cm_connect', 'rm_open_userdb'])
+        with local(), mock.patch('gui.netmap.open.connect_dialog', lambda w, call, port: m.calls.append(
+                ('connect', call, port)) or True):
+            entries[0][2]('r1')
+        entries[1][2]('r1')
+        self.assertEqual(m.calls, [('connect', 'MD2ABC-7', 3), ('userdb', 'MD2ABC-7')])
+
+    def test_alias_and_empty_rows(self):
+        from gui.routing import node_menu
+        entries = node_menu.table_calls(main(Manager()), self.table({}), 'node')
+        with local():
+            self.assertTrue(entries[0][3]({'node': 'DBX:MD3NOD-2'}))
+            self.assertFalse(entries[0][3]({'node': ''}))
+        with remote('viewer')[0], remote('viewer')[1]:
+            self.assertFalse(entries[0][3]({'node': 'MD3NOD'}))             # a remote viewer: greyed
+
+    def test_destination_menus_have_both(self):
+        from gui.routing import node_menu
+        win = NS(toplevel_manager=Manager(), check_route=lambda c: None, show=lambda *a, **k: None,
+                 monitor_node=lambda c: None, station_monitor=lambda c: None)
+        with mock.patch.object(node_menu, 'l4_row_entries', lambda *a, **k: []), \
+                mock.patch.object(node_menu, 'l4_choice', lambda w: ((), {})):
+            rows = [e[1] for e in node_menu.row_entries(win, tr) if len(e) > 1]
+            objs = [e[1] for e in node_menu.object_entries(win, 'MD3NOD') if len(e) > 1]
+        for keys in (rows, objs):
+            self.assertIn('cm_connect', keys)
+            self.assertEqual(keys.count('rm_open_userdb'), 1)
+
+    def test_routing_menus_translate_cm(self):
+        import inspect
+        from gui.routing import common, tab_network
+        self.assertIn("'cm_'", inspect.getsource(common.SortableTree.row_menu))
+        self.assertIn("'cm_')", inspect.getsource(tab_network))
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb-run)')
