@@ -449,6 +449,17 @@ class BBSSettingsMain(tk.Toplevel):
         """ event bbs_changed (TkUiCollector routes it here): the kept partner states are renewed (S3.4b point 4) """
         self._bbs_link.on_bbs_changed(what)
 
+    def busy(self) -> bool:
+        """ KOORDINATION>BBS-271 (PRIO 176, pattern of GUI-300 / PRP-136): a question of the window or of a tab is
+            still out (the mail server state, the passive counters ...) - the comparison (gui_compare/drive) takes
+            the window only after its answers; over a slow remote line they come a round later """
+        try:
+            if self._bbs_link.waiting():
+                return True
+            return any(callable(getattr(tab, 'busy', None)) and tab.busy() for tab in self._tab_list.values())
+        except Exception:           # noqa: BLE001 - never break the comparison or the window
+            return False
+
     def destroy_win(self):
         self._bbs_link.close()
         if hasattr(self.add_win, 'destroy'):

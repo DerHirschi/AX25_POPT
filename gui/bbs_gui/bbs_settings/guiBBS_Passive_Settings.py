@@ -47,6 +47,7 @@ class BBSPassiveFwdSettings(ttk.Frame):
         """ Wartestelle #8 (R68): the counters over query_async - the tab is built without waiting a round for
             them; the old way (wait) only without query_async """
         def done(ok, _error='', value=None):
+            self._stats_pending = False
             if ok and isinstance(value, dict):
                 self.show_stats(value)
                 if getattr(self, '_stats_again', None) is not None:
@@ -57,8 +58,14 @@ class BBSPassiveFwdSettings(ttk.Frame):
                 self._stats_again = AskAgain()
             after_again(self, self._stats_again, self.load_stats)
         from gui.bbs_gui.bbs_settings.bbs_link import async_ok
+        self._stats_pending = True
         if not (async_ok(self._root_win) and ui_access.core_query_async(self._root_win, 'bbs.passive_stats', done)):
+            self._stats_pending = False
             self.show_stats(self.passive_stats())
+
+    def busy(self) -> bool:
+        """ BBS-271 (PRIO 176): the counters are asked (bbs.passive_stats out) """
+        return bool(getattr(self, '_stats_pending', False))
 
     def show_stats(self, stats: dict):
         taken = sum(v for k, v in stats.items() if k.startswith('rx_'))
