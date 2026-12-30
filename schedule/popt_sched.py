@@ -81,11 +81,17 @@ class PoPTSchedule:
             return False
         ts = float(ts)
         target_sec = self._target_second(self.conf.get('move', 0))      # the same second of the minute as
-        sec = datetime.fromtimestamp(ts).second                          # _calc_next_run (no 1.5 s apart)
-        if sec < target_sec:
-            ts += target_sec - sec
-        self._next_run = ts
+        self._next_run = self._at_second(ts, target_sec)                # _calc_next_run (no 1.5 s apart)
         return True
+
+    @staticmethod
+    def _at_second(ts: float, target_sec: int) -> float:
+        """ the first time >= ts at target_sec of a minute. E13.05: only a second before target_sec was moved -
+            after it the offset was lost (offset 0 and 30 sent in the same second) """
+        sec = datetime.fromtimestamp(ts).second
+        if sec <= target_sec:
+            return ts + (target_sec - sec)
+        return ts + (60 - sec + target_sec)
 
     def manual_trigger(self):
         self._last_trigger = self._now()
@@ -170,11 +176,10 @@ class PoPTSchedule:
             if not self._rep_min_en:
                 self._next_run = float('inf')
                 return
-            base = now_t + (rep_min * 60)
-            base_dt = datetime.fromtimestamp(base)
-            if base_dt.second < target_sec:
-                base += target_sec - base_dt.second
-            self._next_run = base
+            # E13.05: from the planned run (at target_sec), not from 'now' - a round a second late kept the
+            # offset only by luck; the first run and a run a whole interval late count from now
+            start = self._last_trigger if 0.0 < self._last_trigger <= now_t else now_t
+            self._next_run = self._at_second(start + rep_min * 60, target_sec)
             return
 
         if self._last_trigger > 0.0:
