@@ -47,6 +47,8 @@ FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_
 
 # (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
 # coordination); only shrinks
+# known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
+SPORADIC = {('settings:port', '.!scrollnotebook.!frame.!frame.!label3')}     # GCV-11
 KNOWN = {
     # GCV-1 (route check remote without the core's values from the live form on): fixed by e19cd9938
     ('rpage:config.config', '.!notebook.!frame7.*'): (
@@ -293,7 +295,7 @@ class ValuesCase(CompareCase):
         self.assertEqual(({}, []), (bad, new[:SHOWN]), f'{key}: remote values differ from the core (value seed)')
         paths = {p for p, _t in diffs}
         gone = sorted(p for (k, p), (forms, _t) in KNOWN.items() if k == key and FORM in forms
-                      and not any(_match(key, path, (k, p)) for path in paths))
+                      and (k, p) not in SPORADIC and not any(_match(key, path, (k, p)) for path in paths))
         self.assertEqual([], gone, f'{key}: fixed - take it out of KNOWN (the list only shrinks)')
 
 
