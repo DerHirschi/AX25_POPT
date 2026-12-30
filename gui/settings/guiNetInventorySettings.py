@@ -28,10 +28,20 @@ WATCH_MS = (300, 1500, 5000)    # state shown again after a reload (the core sta
 WRAP = 520
 WRAP_2 = 440             # help text in a tab with two columns
 COLUMN_MAX = 3          # fields in one column; more: two columns (retention 8, load 4: KOORDINATION>USERDB-134)
-WRAP_WIDE = 990         # page hint and error lines: the page is 1036 px wide in the 1064 px room, less padding
-                        # and the wider DejaVu fonts of vps (USERDB-138: 1030 stood out 18 px, RU +10 %)
+WRAP_WIDE = 990         # page hint and error lines at first; then they wrap at the width they get (follow_width):
+                        # a fixed 1030 stood 18 px out on vps (DejaVu, RU +10 %), 990 made FR one line taller in
+                        # awdark/awlight (USERDB-138)
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
+
+
+def follow_width(label):
+    """ USERDB-138: the label wraps at the width the grid gives it (never wider, never a line more than needed) """
+    def configure(event):
+        width = max(200, int(event.width) - 4)
+        if abs(int(str(label.cget('wraplength')) or 0) - width) > 2:
+            label.configure(wraplength=width)
+    label.bind('<Configure>', configure, add='+')
 
 class NetInventorySettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
@@ -46,8 +56,10 @@ class NetInventorySettings(SettingsTab):
                         command=self._update_state).grid(row=0, column=0, sticky='w')
         self._state = ttk.Label(self, anchor='w')
         self._state.grid(row=1, column=0, sticky='w', pady=(2, 4))
-        ttk.Label(self, text=self._get('ni_hint'), wraplength=WRAP_WIDE, justify='left',
-                  foreground=state_color(self, 'off')).grid(row=2, column=0, sticky='w', pady=(0, 6))
+        hint = ttk.Label(self, text=self._get('ni_hint'), wraplength=WRAP_WIDE, justify='left',
+                         foreground=state_color(self, 'off'))
+        hint.grid(row=2, column=0, sticky='we', pady=(0, 6))
+        follow_width(hint)
         nb = ttk.Notebook(self)
         nb.grid(row=3, column=0, sticky='nsew')
         nb.add(self._build_sources(nb), text=f" {self._get('ni_sources')} ")
@@ -55,6 +67,7 @@ class NetInventorySettings(SettingsTab):
             nb.add(self._build_numbers(nb, tab_key, keys), text=f' {self._get(tab_key)} ')
         error_label = ttk.Label(self, wraplength=WRAP_WIDE, justify='left')
         error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
+        follow_width(error_label)
         self.set_error_label(error_label)
         self._update_state()
 
