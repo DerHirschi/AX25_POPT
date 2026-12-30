@@ -54,8 +54,8 @@ class CmdLogWindow(PoPTToplevel):
         res.bind('<<ComboboxSelected>>', lambda _e: self._reload())
         ttk.Label(bar, text=s('cl_text')).pack(side=tk.LEFT)
         self._text_var = tk.StringVar(bar)
-        text = ttk.Entry(bar, textvariable=self._text_var, width=14)
-        text.pack(side=tk.LEFT, padx=(2, 8))
+        text = ttk.Entry(bar, textvariable=self._text_var, width=8)     # grows with the window (fit: es +10 %)
+        text.pack(side=tk.LEFT, padx=(2, 8), fill=tk.X, expand=True)
         text.bind('<Return>', lambda _e: self._reload())
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT)
 
@@ -81,8 +81,10 @@ class CmdLogWindow(PoPTToplevel):
         foot.pack(fill=tk.X, pady=(4, 0))
         self._older = ttk.Button(foot, text=s('cl_older'), command=self._load_older, state='disabled')
         self._older.pack(side=tk.RIGHT)
-        self._status = ttk.Label(foot, text='', anchor=tk.W)
+        self._status = ttk.Label(foot, text='', anchor=tk.W, justify=tk.LEFT)
         self._status.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # rows, more, gap and error in one line are wider than the window in some languages: wrap at its width
+        self._status.bind('<Configure>', lambda e: e.widget.configure(wraplength=max(e.width - 4, 100)))
 
     # ================================================================ filter
     def _filter(self) -> model.Filter:
