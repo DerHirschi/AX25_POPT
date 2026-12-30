@@ -3,11 +3,11 @@ One headless PoPT instance for tests/test_ax25_disc_two_instances_tw.py (DEV-Tes
 (JSON lines). The code comes from the source tree given as first argument; all data lives in the cwd (a temporary
 folder of the test). AXIP on 127.0.0.1 only, invented MD calls.
 
-  python3 two_instance_agent.py SRC setup CALL UDP PEER=UDP [...] [--lplus=JSON]
+  python3 tests/tools/two_instance_agent.py SRC setup CALL UDP PEER=UDP [...] [--lplus=JSON]
       fresh data/: station CALL (NODE CLI), one AXIP port 127.0.0.1:UDP, the peers' AXIP addresses in the user DB;
       --lplus={"peer": CALL, "ip": "127.0.0.1", "port": UDP}: routing on, node call = CALL, one link of type L+ to
       the peer (the L+ test connect, core/routing/local_measure.py)
-  python3 two_instance_agent.py SRC run
+  python3 tests/tools/two_instance_agent.py SRC run
       {"op": "connect", "dest": C, "own": C, "axip": [ip, udp]} -> {"uid"} | {"err"}
       {"op": "conns"}                    -> {"conns": [{uid, own, dest, state}]}
       {"op": "disc", "uid": u, "times": 1|2, "data": n, "wait4": bool} -> {"states": [...]}

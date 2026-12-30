@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, os.getcwd())
 PHASE, AXIP, LISTEN = sys.argv[1], sys.argv[2], int(sys.argv[3])
 sys.argv = [sys.argv[0], PHASE, AXIP, str(LISTEN)]
-from tests import wizard_e2e_run as e2e     # noqa: E402  (after sys.argv: it reads its ports from there)
+import wizard_e2e_run as e2e               # noqa: E402  (tests/tools, next to this file; after sys.argv: it reads its ports from there)
 
 OUT = {}
 

@@ -449,7 +449,7 @@ class TestEndToEnd(unittest.TestCase):
         listen = str(_free(axip + 1))
         cls.out = {}
         for phase in 'AB':
-            res = subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'aprs_r69_e2e_run.py'), phase,
+            res = subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'tools', 'aprs_r69_e2e_run.py'), phase,
                                   str(axip), listen],
                                  cwd=cls._tmp.name, env=env, capture_output=True, text=True, timeout=200)
             line = [ln for ln in res.stdout.splitlines() if ln.startswith('RESULT ')]

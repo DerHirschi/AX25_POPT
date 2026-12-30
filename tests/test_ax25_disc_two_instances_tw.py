@@ -21,7 +21,7 @@ import time
 import unittest
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AGENT = os.path.join(SRC, 'tests', 'two_instance_agent.py')
+AGENT = os.path.join(SRC, 'tests', 'tools', 'two_instance_agent.py')
 A, B = 'MD1TWA', 'MD2TWB'
 
 
