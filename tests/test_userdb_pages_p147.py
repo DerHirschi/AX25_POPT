@@ -4,6 +4,7 @@ userdb.overview / calls refuse more than one page, map_points cuts its points. T
 and over the line. x1/x10/x20/x50 of 1500 entries in live form; invented calls MD<n>xxx only.
 """
 import cli  # noqa: F401  (import order)
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta
@@ -180,11 +181,30 @@ class OverTheLine(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(got and got[0][0], got)
         return c
 
+    def off_main(self, fn, *args, **kwargs):
+        """ USERDB-140 (win VM 4 of 5 red: 'transfer broken: too many requests'): the parts of a large page cost the
+            client's rate (PRIO 168 SOLL 1); only off the GUI thread does the client wait retry_s on a 429 - the
+            remote GUI asks from its job thread, so the test does too (the brake stays real) """
+        out = {}
+
+        def run():
+            try:
+                out['value'] = fn(*args, **kwargs)
+            except BaseException as ex:     # noqa: BLE001 - raised again in the test thread
+                out['error'] = ex
+        worker = threading.Thread(target=run, name='p147-query', daemon=True)
+        worker.start()
+        worker.join(60)
+        self.assertFalse(worker.is_alive(), 'query hangs')
+        if 'error' in out:
+            raise out['error']
+        return out['value']
+
     def test_x10_overview_in_pages(self):
         c = self.client()
         rows, start, pages = [], 0, 0
         while True:
-            got = c.query('userdb.overview_page', sort='call', start=start)
+            got = self.off_main(c.query, 'userdb.overview_page', sort='call', start=start)
             rows += got['rows']
             pages += 1
             if got['next'] == -1:
@@ -197,7 +217,7 @@ class OverTheLine(TmpDataDirMixin, unittest.TestCase):
         with self.assertRaises(Exception):
             c.query('userdb.overview', sort='call')         # refused cleanly, the line stays
         self.assertEqual(c.state, 'connected')
-        got = c.query('userdb.map_points', limit=up.MAP_LIMIT_MAX)
+        got = self.off_main(c.query, 'userdb.map_points', limit=up.MAP_LIMIT_MAX)
         self.assertGreater(len(got['points']), 0)
         self.assertEqual(c.state, 'connected')
 
