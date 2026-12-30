@@ -412,9 +412,13 @@ def apply_type_defaults(cfg: dict, choice: str) -> dict:
     for values in PORT_TYPE_DEFAULTS.values():
         for key in values:
             cfg[key] = base.get(key)
-    typ = direwolf_model.BASE_TYPE if kind_of(choice) == direwolf_model.KIND else choice
-    cfg.update(port_type_defaults(typ))
+    cfg.update(port_type_defaults(defaults_type(choice)))
     return cfg
+
+
+def defaults_type(choice: str) -> str:
+    """ the port type whose factory values (PORT_TYPE_DEFAULTS) a type choice takes: Dire Wolf those of KISS TCP """
+    return direwolf_model.BASE_TYPE if kind_of(choice) == direwolf_model.KIND else str(choice or '')
 
 
 def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
@@ -782,12 +786,7 @@ def keys_of_groups(groups) -> set:
     admin form refuses changes of these keys when their group is not shown remotely (local device matters
     such as the TNC probe). """
     keys = set()
-    for _field, key, group in device_model._BOOL_FIELDS:
-        if group in groups:
-            keys.add(key)
-    for _field, key, group in device_model._INT_FIELDS:
-        if group in groups:
-            keys.add(key)
+    keys |= device_model.group_keys(groups)
     if agw_model.GROUP in groups:
         keys |= set(agw_model.DEFAULTS)
     return keys

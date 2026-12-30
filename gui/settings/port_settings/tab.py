@@ -85,6 +85,7 @@ EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 else
 # at +10 % the three columns needed 940 px of the 936 the tab has (1280x720), two were 151 px too high; the values
 # there have at most 6 characters (86400, 3600.5: protocol_model.range_of)
 EXPERT_ENTRY_WIDTH = 6
+TYPE_HINT_WRAP = 520    # B25: the type change hint beside its button in the connection group
 def short_label(text: str) -> str:
     """ 'Baud (for timers):' -> 'Baud:' (the bracket part goes to a tooltip); the label's own ':' / ' :' stays """
     head, sep, _rest = str(text).partition(' (')
@@ -458,7 +459,71 @@ class PortSetTab:
             self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if groups & {link_model.GROUP_AXIP, link_model.GROUP_KERNEL}:
             self._build_link(frame, groups).grid(row=6, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if device_model.GROUP_FORMAT in groups:
+            self._build_serial_format(frame).grid(row=7, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if getattr(self, '_type_hint', None):
+            self._build_type_hint(frame).grid(row=8, column=0, columnspan=4, sticky='w', pady=(6, 0))
         return frame
+
+    def _build_serial_format(self, parent):
+        """ B25 (DEV-AX25 AX25>GUI-2-12): line format, RTS/CTS and write timeout of a serial TNC in one line
+        (values: device_model; factory 8 N 1, no RTS/CTS, write timeout 0 = from the baud rate) """
+        form = self._device_form()
+        row = ttk.Frame(parent)
+        tip = self._get('pset_serial_format_tip')
+        col = 0
+        for field, _key, _group, choices in device_model.CHOICE_FIELDS:
+            label = ttk.Label(row, text=self._get(device_model.FIELD_LABELS[field]))
+            label.grid(row=0, column=col, sticky='w', padx=(0, 4))
+            box = ttk.Combobox(row, textvariable=self._var(field, tk.StringVar, form[field]), state='readonly',
+                               width=_text_chars(choices), values=list(choices))
+            box.grid(row=0, column=col + 1, sticky='w', padx=(0, 12))
+            box.bind('<<ComboboxSelected>>', self.set_need_reinit)
+            for widget in (label, box):
+                Tooltip(widget, tip)
+            col += 2
+        box = ttk.Checkbutton(row, text='RTS/CTS', command=self.set_need_reinit,
+                              variable=self._var('serial_rtscts', tk.BooleanVar, form['serial_rtscts']))
+        box.grid(row=0, column=col, sticky='w', padx=(0, 12))
+        Tooltip(box, self._get('pset_serial_rtscts_tip'))
+        self._device_entry(row, 'serial_write_timeout', 0, col + 1, width=4)
+        return row
+
+    def _device_entry(self, row, field: str, r: int, c: int, width: int = 5, gap: int = 0, pady=0):
+        """ B25: label + entry of a whole number of device_model (tooltip '<label key>_tip') """
+        form = self._device_form()
+        key = device_model.FIELD_LABELS[field]
+        label = ttk.Label(row, text=self._get(key))
+        label.grid(row=r, column=c, sticky='w', padx=(gap, 6), pady=pady)
+        entry = ttk.Entry(row, width=width, textvariable=self._var(field, tk.StringVar, form[field]))
+        entry.grid(row=r, column=c + 1, sticky='w', pady=pady)
+        entry.bind('<KeyRelease>', self.set_need_reinit)
+        for widget in (label, entry):
+            Tooltip(widget, self._get(key + '_tip'))
+        return entry
+
+    def _build_type_hint(self, parent):
+        """ B25 (DEV-AX25: suggest, never overwrite): a saved port changed its type and its channel access values
+        differ from the factory values of the new type - a hint line with a button that takes them """
+        hint = self._type_hint
+        row = ttk.Frame(parent)
+        names = {'parm_kiss_TXD': 'TXD', 'parm_kiss_Pers': 'Pers', 'parm_kiss_Slot': 'Slot', 'parm_kiss_Tail': 'Tail'}
+        want = ' '.join(f'{names[k]} {v}' for k, v in hint['values'].items())
+        have = ' '.join(f"{names[k]} {self.port_setting.get(k, '-')}" for k in hint['values'])
+        ttk.Label(row, text=self._get('pset_type_access_hint').format(hint['type'], want, have),
+                  wraplength=TYPE_HINT_WRAP, justify='left').grid(row=0, column=0, sticky='w', padx=(0, 8))
+        ttk.Button(row, text=self._get('pset_type_access_apply'), command=self._take_type_values
+                   ).grid(row=0, column=1, sticky='w')
+        return row
+
+    def _take_type_values(self):
+        hint = getattr(self, '_type_hint', None)
+        if not hint:
+            return
+        self.port_setting.update(hint['values'])
+        self._type_hint = None
+        self.set_need_reinit()
+        self._build_body()
 
     def _link_form(self) -> dict:
         return self._form.setdefault('link', link_model.form_of(self.port_setting))
@@ -557,6 +622,11 @@ class PortSetTab:
             entry.grid(row=1, column=2, sticky='w', pady=(2, 0))
             entry.bind('<KeyRelease>', self.set_need_reinit)
             Tooltip(entry, self._get('t2e_tcp_connect_tip'))
+        if device_model.GROUP_TCP_SEND in groups:       # B25: beside the connect timeout, no line of its own
+            self._device_entry(row, 'tcp_send', 1, 3, gap=18, pady=(2, 0))
+        if device_model.GROUP_KISS_WAIT in groups:      # B25: KISS serial, both waits in the second line
+            self._device_entry(row, 'kiss_banner_wait', 1, 1, width=6, pady=(2, 0))
+            self._device_entry(row, 'kiss_close_wait', 1, 3, width=6, gap=18, pady=(2, 0))
         return row
 
     def _build_tnc_probe(self, parent):
@@ -1441,7 +1511,10 @@ class PortSetTab:
                      'tnc_store_ok'):
             if name in self._vars:
                 device[name] = bool(self._vars[name].get())
-        for name in ('dev_backoff', 'tcp_connect'):
+        if 'serial_rtscts' in self._vars:
+            device['serial_rtscts'] = bool(self._vars['serial_rtscts'].get())
+        for name in ('dev_backoff', 'tcp_connect', 'serial_write_timeout', 'kiss_banner_wait', 'kiss_close_wait',
+                     'tcp_send', 'serial_bytesize', 'serial_parity', 'serial_stopbits'):
             if name in self._vars:
                 device[name] = self._vars[name].get()
         link = self._link_form()
@@ -1471,6 +1544,12 @@ class PortSetTab:
         self._sync_form()
         if self._is_new and not self._remote:
             self._type_defaults()
+        elif not self._remote:
+            # B25: a saved port keeps its channel access values; differ they from the new type's: offered only
+            choice = self._form.get('choice', '')
+            values = device_model.type_change_hint(model.defaults_type(self.port_setting.get('parm_PortTyp', '')),
+                                                   model.defaults_type(choice), self.port_setting)
+            self._type_hint = dict(type=choice, values=values) if values else None
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:

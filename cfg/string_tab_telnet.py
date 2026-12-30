@@ -186,6 +186,46 @@ _DE_EN = {
                        'Port {}: restarts'),
     'pset_eff_disco': ('– {} Verbindung(en) getrennt',
                      '– {} connection(s) disconnected'),
+    # ------------------------------------------------------------ B25 (R82, DEV-AX25 AX25>GUI-2-12): device keys
+    'pset_serial_bytesize': ('Datenbits:', 'Data bits:'),
+    'pset_serial_parity': ('Parität:', 'Parity:'),
+    'pset_serial_stopbits': ('Stoppbits:', 'Stop bits:'),
+    'pset_serial_write_timeout': ('Schreib-Timeout (s):', 'Write timeout (s):'),
+    'pset_kiss_banner_wait': ('TNC-Meldung abwarten (ms):', 'Wait for TNC banner (ms):'),
+    'pset_kiss_close_wait': ('Warten beim Schließen (ms):', 'Wait at close (ms):'),
+    'pset_tcp_send': ('Sende-Timeout (ms):', 'Send timeout (ms):'),
+    'pset_err_choice': ('nur {}', 'only {}'),
+    'pset_serial_format_tip': (
+        'Zeichenformat der seriellen Leitung. Ab Werk 8 N 1. Nur ändern, wenn der TNC ein anderes Format verlangt. '
+        'Jede Änderung startet den Port neu.',
+        'Character format of the serial line. Default 8 N 1. Change only if the TNC needs another format. '
+        'Every change restarts the port.'),
+    'pset_serial_rtscts_tip': (
+        'Hardware-Flusskontrolle RTS/CTS. Ab Werk aus (wie bisher). Jede Änderung startet den Port neu.',
+        'Hardware flow control RTS/CTS. Off by default (as before). Every change restarts the port.'),
+    'pset_serial_write_timeout_tip': (
+        'So lange darf ein Schreiben zum TNC hängen, dann gilt das Gerät als weg. 0 (ab Werk): aus der Baudrate '
+        'berechnet, mindestens 3 s. 0 bis 120.',
+        'How long a write to the TNC may block before the device counts as lost. 0 (default): computed from the '
+        'baud rate, at least 3 s. 0 to 120.'),
+    'pset_kiss_banner_wait_tip': (
+        'Nur KISS seriell: so lange wartet PoPT nach dem Öffnen auf die Meldung des TNC. Ab Werk 1000 ms, '
+        '0 bis 10000.',
+        'KISS serial only: how long PoPT waits for the TNC banner after the open. Default 1000 ms, 0 to 10000.'),
+    'pset_kiss_close_wait_tip': (
+        'Nur KISS seriell: Wartezeit um den KISS-Endebefehl beim Schließen (halb davor, halb danach). Ab Werk '
+        '2000 ms, 0 bis 10000.',
+        'KISS serial only: wait around the KISS end command at close (half before, half after). Default 2000 ms, '
+        '0 to 10000.'),
+    'pset_tcp_send_tip': (
+        'Nur KISS-TCP: so lange darf ein Senden zum Server hängen, dann gilt die Verbindung als weg. Ab Werk '
+        '200 ms (wie bisher), 50 bis 30000.',
+        'KISS TCP only: how long a send to the server may block before the link counts as lost. Default 200 ms '
+        '(as before), 50 to 30000.'),
+    'pset_type_access_hint': (
+        'Typ {}: Werkswerte für den Kanalzugriff {}. Dieser Port behält seine Werte {}.',
+        'Type {}: factory channel access values {}. This port keeps its values {}.'),
+    'pset_type_access_apply': ('Werkswerte übernehmen', 'Use factory values'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ES
@@ -570,6 +610,144 @@ _TR_TELNET = {
         '– отключено соединений: {}',
         '– від’єднано з’єднань: {}',
         '– {} conexión(es) cortada(s)'),
+    # B25 (R82): device keys of the port settings
+    'pset_serial_bytesize': ('Databits:', 'Bits de données :', 'Datové bity:', 'Bity danych:', 'Bits de dados:',
+                             'Bit di dati:', 'Биты данных:', 'Біти даних:', 'Bits de datos:'),
+    'pset_serial_parity': ('Pariteit:', 'Parité :', 'Parita:', 'Parzystość:', 'Paridade:', 'Parità:', 'Чётность:',
+                           'Парність:', 'Paridad:'),
+    'pset_serial_stopbits': ('Stopbits:', 'Bits d’arrêt :', 'Stop bity:', 'Bity stopu:', 'Bits de paragem:',
+                             'Bit di stop:', 'Стоп-биты:', 'Стоп-біти:', 'Bits de parada:'),
+    'pset_serial_write_timeout': ('Schrijf-timeout (s):', 'Timeout d’écriture (s) :', 'Timeout zápisu (s):',
+                                  'Timeout zapisu (s):', 'Timeout de escrita (s):', 'Timeout di scrittura (s):',
+                                  'Таймаут записи (с):', 'Таймаут запису (с):', 'Timeout de escritura (s):'),
+    'pset_kiss_banner_wait': ('Wachten op TNC-melding (ms):', 'Attente bannière TNC (ms) :',
+                              'Čekat na hlášení TNC (ms):', 'Czekaj na baner TNC (ms):', 'Esperar banner do TNC (ms):',
+                              'Attesa banner TNC (ms):', 'Ждать баннер TNC (мс):', 'Чекати банер TNC (мс):',
+                              'Esperar banner del TNC (ms):'),
+    'pset_kiss_close_wait': ('Wachten bij sluiten (ms):', 'Attente à la fermeture (ms) :', 'Čekat při zavření (ms):',
+                             'Czekaj przy zamknięciu (ms):', 'Esperar ao fechar (ms):', 'Attesa alla chiusura (ms):',
+                             'Ждать при закрытии (мс):', 'Чекати при закритті (мс):', 'Esperar al cerrar (ms):'),
+    'pset_tcp_send': ('Verzend-timeout (ms):', 'Timeout d’envoi (ms) :', 'Timeout odeslání (ms):',
+                      'Timeout wysyłania (ms):', 'Timeout de envio (ms):', 'Timeout di invio (ms):',
+                      'Таймаут отправки (мс):', 'Таймаут надсилання (мс):', 'Timeout de envío (ms):'),
+    'pset_err_choice': ('alleen {}', 'seulement {}', 'jen {}', 'tylko {}', 'apenas {}', 'solo {}', 'только {}',
+                        'лише {}', 'solo {}'),
+    'pset_serial_format_tip': (
+        'Tekenformaat van de seriële lijn. Standaard 8 N 1. Alleen wijzigen als de TNC een ander formaat vraagt. '
+        'Elke wijziging herstart de poort.',
+        'Format des caractères de la ligne série. Par défaut 8 N 1. À modifier seulement si le TNC exige un autre '
+        'format. Chaque modification redémarre le port.',
+        'Formát znaků sériové linky. Výchozí 8 N 1. Měňte jen tehdy, když TNC vyžaduje jiný formát. Každá změna '
+        'port restartuje.',
+        'Format znaków linii szeregowej. Domyślnie 8 N 1. Zmieniaj tylko, gdy TNC wymaga innego formatu. Każda '
+        'zmiana restartuje port.',
+        'Formato de caracteres da linha série. Predefinido 8 N 1. Alterar só se o TNC exigir outro formato. Cada '
+        'alteração reinicia a porta.',
+        'Formato dei caratteri della linea seriale. Predefinito 8 N 1. Cambiare solo se il TNC richiede un altro '
+        'formato. Ogni modifica riavvia la porta.',
+        'Формат символов последовательной линии. По умолчанию 8 N 1. Менять только, если TNC требует другой '
+        'формат. Каждое изменение перезапускает порт.',
+        'Формат символів послідовної лінії. Типово 8 N 1. Змінюйте лише, якщо TNC вимагає інший формат. Кожна '
+        'зміна перезапускає порт.',
+        'Formato de caracteres de la línea serie. Por defecto 8 N 1. Cambiar solo si el TNC exige otro formato. '
+        'Cada cambio reinicia el puerto.'),
+    'pset_serial_rtscts_tip': (
+        'Hardware-flowcontrol RTS/CTS. Standaard uit (zoals voorheen). Elke wijziging herstart de poort.',
+        'Contrôle de flux matériel RTS/CTS. Désactivé par défaut (comme avant). Chaque modification redémarre le port.',
+        'Hardwarové řízení toku RTS/CTS. Výchozí vypnuto (jako dosud). Každá změna port restartuje.',
+        'Sprzętowa kontrola przepływu RTS/CTS. Domyślnie wyłączona (jak dotąd). Każda zmiana restartuje port.',
+        'Controlo de fluxo por hardware RTS/CTS. Desligado por predefinição (como antes). Cada alteração reinicia '
+        'a porta.',
+        'Controllo di flusso hardware RTS/CTS. Disattivato per impostazione predefinita (come prima). Ogni modifica '
+        'riavvia la porta.',
+        'Аппаратное управление потоком RTS/CTS. По умолчанию выключено (как раньше). Каждое изменение '
+        'перезапускает порт.',
+        'Апаратне керування потоком RTS/CTS. Типово вимкнено (як раніше). Кожна зміна перезапускає порт.',
+        'Control de flujo por hardware RTS/CTS. Desactivado por defecto (como antes). Cada cambio reinicia el puerto.'),
+    'pset_serial_write_timeout_tip': (
+        'Zo lang mag schrijven naar de TNC blokkeren, daarna geldt het apparaat als weg. 0 (standaard): berekend '
+        'uit de baudrate, minstens 3 s. 0 tot 120.',
+        'Durée pendant laquelle une écriture vers le TNC peut bloquer avant que l’appareil soit considéré comme '
+        'perdu. 0 (par défaut) : calculé d’après le débit, au moins 3 s. 0 à 120.',
+        'Jak dlouho smí zápis do TNC viset, než se zařízení považuje za ztracené. 0 (výchozí): vypočteno z '
+        'přenosové rychlosti, nejméně 3 s. 0 až 120.',
+        'Jak długo zapis do TNC może się blokować, zanim urządzenie uznane zostanie za utracone. 0 (domyślnie): '
+        'obliczone z prędkości, co najmniej 3 s. 0 do 120.',
+        'Quanto tempo uma escrita para o TNC pode bloquear antes de o dispositivo contar como perdido. 0 '
+        '(predefinido): calculado a partir do baud rate, pelo menos 3 s. 0 a 120.',
+        'Per quanto una scrittura verso il TNC può bloccarsi prima che il dispositivo sia considerato perso. 0 '
+        '(predefinito): calcolato dal baud rate, almeno 3 s. Da 0 a 120.',
+        'Сколько запись в TNC может зависать, прежде чем устройство считается потерянным. 0 (по умолчанию): '
+        'вычисляется по скорости, не менее 3 с. От 0 до 120.',
+        'Скільки запис до TNC може зависати, перш ніж пристрій вважається втраченим. 0 (типово): обчислюється за '
+        'швидкістю, щонайменше 3 с. Від 0 до 120.',
+        'Cuánto puede bloquearse una escritura al TNC antes de que el dispositivo se dé por perdido. 0 (por '
+        'defecto): calculado a partir del baud rate, al menos 3 s. De 0 a 120.'),
+    'pset_kiss_banner_wait_tip': (
+        'Alleen KISS serieel: zo lang wacht PoPT na het openen op de melding van de TNC. Standaard 1000 ms, '
+        '0 tot 10000.',
+        'KISS série seulement : durée d’attente de la bannière du TNC après l’ouverture. Par défaut 1000 ms, '
+        '0 à 10000.',
+        'Jen sériový KISS: jak dlouho PoPT po otevření čeká na hlášení TNC. Výchozí 1000 ms, 0 až 10000.',
+        'Tylko KISS szeregowy: jak długo PoPT po otwarciu czeka na baner TNC. Domyślnie 1000 ms, 0 do 10000.',
+        'Só KISS série: quanto tempo o PoPT espera pelo banner do TNC após abrir. Predefinido 1000 ms, 0 a 10000.',
+        'Solo KISS seriale: quanto PoPT attende il banner del TNC dopo l’apertura. Predefinito 1000 ms, da 0 a '
+        '10000.',
+        'Только последовательный KISS: сколько PoPT ждёт баннер TNC после открытия. По умолчанию 1000 мс, '
+        'от 0 до 10000.',
+        'Лише послідовний KISS: скільки PoPT чекає на банер TNC після відкриття. Типово 1000 мс, від 0 до 10000.',
+        'Solo KISS serie: cuánto espera PoPT el banner del TNC tras abrir. Por defecto 1000 ms, de 0 a 10000.'),
+    'pset_kiss_close_wait_tip': (
+        'Alleen KISS serieel: wachttijd rond het KISS-eindcommando bij het sluiten (half ervoor, half erna). '
+        'Standaard 2000 ms, 0 tot 10000.',
+        'KISS série seulement : attente autour de la commande de fin KISS à la fermeture (moitié avant, moitié '
+        'après). Par défaut 2000 ms, 0 à 10000.',
+        'Jen sériový KISS: čekání kolem příkazu ukončení KISS při zavření (půl před, půl po). Výchozí 2000 ms, '
+        '0 až 10000.',
+        'Tylko KISS szeregowy: czekanie wokół polecenia końca KISS przy zamknięciu (połowa przed, połowa po). '
+        'Domyślnie 2000 ms, 0 do 10000.',
+        'Só KISS série: espera em torno do comando de fim KISS ao fechar (metade antes, metade depois). '
+        'Predefinido 2000 ms, 0 a 10000.',
+        'Solo KISS seriale: attesa attorno al comando di fine KISS alla chiusura (metà prima, metà dopo). '
+        'Predefinito 2000 ms, da 0 a 10000.',
+        'Только последовательный KISS: ожидание вокруг команды завершения KISS при закрытии (половина до, '
+        'половина после). По умолчанию 2000 мс, от 0 до 10000.',
+        'Лише послідовний KISS: очікування навколо команди завершення KISS при закритті (половина до, половина '
+        'після). Типово 2000 мс, від 0 до 10000.',
+        'Solo KISS serie: espera alrededor del comando de fin KISS al cerrar (mitad antes, mitad después). Por '
+        'defecto 2000 ms, de 0 a 10000.'),
+    'pset_tcp_send_tip': (
+        'Alleen KISS TCP: zo lang mag verzenden naar de server blokkeren, daarna geldt de verbinding als weg. '
+        'Standaard 200 ms (zoals voorheen), 50 tot 30000.',
+        'KISS TCP seulement : durée pendant laquelle un envoi vers le serveur peut bloquer avant que la liaison '
+        'soit considérée comme perdue. Par défaut 200 ms (comme avant), 50 à 30000.',
+        'Jen KISS TCP: jak dlouho smí odeslání na server viset, než se spojení považuje za ztracené. Výchozí '
+        '200 ms (jako dosud), 50 až 30000.',
+        'Tylko KISS TCP: jak długo wysyłanie do serwera może się blokować, zanim połączenie uznane zostanie za '
+        'utracone. Domyślnie 200 ms (jak dotąd), 50 do 30000.',
+        'Só KISS TCP: quanto tempo um envio para o servidor pode bloquear antes de a ligação contar como perdida. '
+        'Predefinido 200 ms (como antes), 50 a 30000.',
+        'Solo KISS TCP: per quanto un invio al server può bloccarsi prima che il collegamento sia considerato '
+        'perso. Predefinito 200 ms (come prima), da 50 a 30000.',
+        'Только KISS TCP: сколько отправка на сервер может зависать, прежде чем связь считается потерянной. '
+        'По умолчанию 200 мс (как раньше), от 50 до 30000.',
+        'Лише KISS TCP: скільки надсилання на сервер може зависати, перш ніж зв’язок вважається втраченим. '
+        'Типово 200 мс (як раніше), від 50 до 30000.',
+        'Solo KISS TCP: cuánto puede bloquearse un envío al servidor antes de que el enlace se dé por perdido. '
+        'Por defecto 200 ms (como antes), de 50 a 30000.'),
+    'pset_type_access_hint': (
+        'Type {}: fabriekswaarden voor de kanaaltoegang {}. Deze poort houdt zijn waarden {}.',
+        'Type {} : valeurs d’usine de l’accès au canal {}. Ce port garde ses valeurs {}.',
+        'Typ {}: tovární hodnoty přístupu ke kanálu {}. Tento port si ponechá své hodnoty {}.',
+        'Typ {}: fabryczne wartości dostępu do kanału {}. Ten port zachowuje swoje wartości {}.',
+        'Tipo {}: valores de fábrica do acesso ao canal {}. Esta porta mantém os seus valores {}.',
+        'Tipo {}: valori di fabbrica dell’accesso al canale {}. Questa porta mantiene i suoi valori {}.',
+        'Тип {}: заводские значения доступа к каналу {}. Этот порт сохраняет свои значения {}.',
+        'Тип {}: заводські значення доступу до каналу {}. Цей порт зберігає свої значення {}.',
+        'Tipo {}: valores de fábrica del acceso al canal {}. Este puerto conserva sus valores {}.'),
+    'pset_type_access_apply': ('Fabriekswaarden overnemen', 'Reprendre les valeurs d’usine', 'Převzít tovární hodnoty',
+                               'Przejmij wartości fabryczne', 'Usar valores de fábrica', 'Usa valori di fabbrica',
+                               'Взять заводские значения', 'Взяти заводські значення', 'Usar valores de fábrica'),
 }
 
 
