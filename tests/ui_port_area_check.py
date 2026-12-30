@@ -38,6 +38,8 @@ NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3
     # PRIO 184 rest b (DEV-GUI, sketch answer 2): text variant of the own stations, operator - release by
     # DEV-Security asked before the pick (as in test_ui_port_failclosed_r66 NET_NAMES)
     'text.variants', 'text.variant_set', 'text.sysop_active',
+    # KOORDINATION>BBS-588 (P120 diagnostics, admin; rx read / delete audited by file name; Security reads it in R84)
+    'bbs.hold_log', 'bbs.rx_errors', 'bbs.rx_error_read', 'bbs.rx_error_delete', 'bbs.fwdneg_log',
 ))
 
 

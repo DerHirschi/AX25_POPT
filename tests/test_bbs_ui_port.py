@@ -64,6 +64,14 @@ class FakeBbs:
         return dict(running=[dict(call='MD2BBS', side='A', state='OFFER', seconds=3)],
                     results=[dict(call='MD3BBS', side='B', result='NO auth', time=1.8e9)], auth_tries={'MD3BBS': 2})
 
+    def get_hold_log(self, offset=0, limit=100):        # P120: bbs.hold_log (a page of the hold log)
+        return {'rows': [{'ts': 1.8e9, 'bid': '1_MD2BBS', 'msgid': 1, 'action': 'hold', 'reason': 'rule',
+                          'reason_key': 'rule', 'reason_arg': '', 'reason_text': '', 'by_call': '', 'via': ''}],
+                'offset': offset, 'next': None}
+
+    def get_fwdneg_log(self, since_seq=0):              # P120: bbs.fwdneg_log (step lines, never a code)
+        return {'steps': [{'seq': 1, 'ts': 1.8e9, 'call': 'MD2BBS', 'side': 'A', 'text': 'OFFER'}], 'last_seq': 1}
+
     def housekeeping_status(self):                      # A7: bbs.hk_status (numbers and settings only)
         return dict(cfg={'hk_on': False, 'hk_dry_run': True}, rules=0, last_run='', last_result={}, confirmed=0)
 
@@ -127,6 +135,11 @@ class TestBbsUiPortContract(AreaContract, unittest.TestCase):
         world = World(self)
         world.feed(name='logbook.adi')
         world.inbox._index[-1]['unpacked'] = ['logbook_zip/a.adi']
+        # P120 bbs.rx_error_read: one sample name serves every query - the store answers for it here
+        read = mock.patch('bbs.bbs_rx_error_store.read_rx_error',
+                          return_value={'name': 'logbook.adi', 'size': 4, 'text': 'text', 'cut': False})
+        read.start()
+        self.addCleanup(read.stop)
         return world.core
 
     def test_file_fields(self):

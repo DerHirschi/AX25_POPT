@@ -65,6 +65,10 @@ QUERY_ARGS = {
     'bbs.fwdneg_drafts': {},
     'bbs.fwdneg_status': {},
     'bbs.hk_status': {},                    # A7 housekeeping: settings and last run numbers
+    'bbs.hold_log': {},                     # P120 diagnostics: a page of the hold log
+    'bbs.rx_errors': {},                    # P120: the kept receive errors, names and heads only
+    'bbs.rx_error_read': SKIP('a file name of bbs.rx_errors only, none in the compare world (audited read)'),
+    'bbs.fwdneg_log': {},                   # P120: FWDNEG step lines
     'bbs.import_state': {},
     'bbs.mailsrv_cfg': {},
     'bbs.mailsrv_state': {},
