@@ -23,6 +23,7 @@ import aprslib
 from aprslib.exceptions import ConnectionDrop, LoginError
 from aprslib import ParseError, UnknownFormat  # noqa: F401  (re-exported for callers)
 from aprslib.parsing import _unicode_packet, parse_header  # noqa: F401  (_unicode_packet: used by aprs_dec)
+from ax25aprs import aprs_parse_safe
 
 # APRS 1.0.1 data type identifiers (ch. 5) that aprslib parses or rejects by name, without the unused ones;
 # '<' and 'T' are handled here (see parse()).
@@ -55,7 +56,7 @@ def _without_type(text, head, body):
     """ aprslib's reading of the body as one without a data type identifier: (result or None, UnknownFormat
     or None). ParseError is raised like aprslib does. """
     try:
-        parsed = aprslib.parse(f'{head}:{_NO_TYPE}{body[1:]}')
+        parsed = aprs_parse_safe.parse(f'{head}:{_NO_TYPE}{body[1:]}')
     except UnknownFormat as ex:
         return None, _for(ex, text)
     except ParseError as ex:
@@ -69,7 +70,7 @@ def _without_type(text, head, body):
 def _capabilities(text, head, body):
     """ '<' other than IGate status: 'beacon' to a beacon destination, else UnknownFormat (aprslib's own) """
     try:
-        aprslib.parse(f'{head}:{_BEACON_PROBE}')
+        aprs_parse_safe.parse(f'{head}:{_BEACON_PROBE}')
     except UnknownFormat as ex:
         return None, _for(ex, text)
     return dict(parse_header(head), raw=text, format='beacon', text=body), None
@@ -78,7 +79,7 @@ def _capabilities(text, head, body):
 def parse(packet):
     """ aprslib.parse() with PoPT's additions (module docstring). Raises like aprslib.parse(). """
     try:
-        parsed, error = aprslib.parse(packet), None      # ParseError (header, empty body): raised as is
+        parsed, error = aprs_parse_safe.parse(packet), None      # ParseError (header, empty body): raised as is
     except UnknownFormat as ex:
         parsed, error = None, ex
     text, head, body = _split(packet)

@@ -5,6 +5,8 @@ the standard library, aprslib and the APRS constant modules.
 """
 import aprslib
 
+from ax25aprs import aprs_parse_safe
+
 from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from ax25aprs.aprs_limits_constant import APRS_NODE_KEEP_DAYS_DEFAULT, APRS_NODE_MAX_DEFAULT, \
     NODE_KEEP_DAYS_RANGE, NODE_MAX_RANGE, WX_KEEP_DAYS_DEFAULT
@@ -13,7 +15,7 @@ from ax25aprs.aprs_limits_constant import APRS_NODE_KEEP_DAYS_DEFAULT, APRS_NODE
 def parse_aprs_fm_aprsframe(aprs_frame):
     """ aprslib.parse(); {} if aprslib cannot read it """
     try:
-        return aprslib.parse(aprs_frame)
+        return aprs_parse_safe.parse(aprs_frame)
     except aprslib.UnknownFormat:
         return {}
     except aprslib.ParseError:
