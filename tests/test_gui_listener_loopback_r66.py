@@ -350,6 +350,21 @@ class TestUnauthLimits(Env):
         self.assertTrue(self.refused(fourth))
         first.close()
 
+    def test_ended_login_connection_takes_no_place(self):
+        """ E11.23b: a relogin replaces the old login; its connection stays open until the deadline, but it had a
+            login - it takes no place "without a login", the next connection of the address goes on at once """
+        with unittest.mock.patch('web.gui_listener.is_loopback', return_value=False):
+            old = self.conn()
+            self.ok_login(old)
+            new = self.conn()
+            self.ok_login(new)                          # 'replaced': the old connection is unbound, still open
+            third = self.raw()
+            third.settimeout(1.0)
+            self.assertFalse(self.refused(third))
+            fourth = self.raw()                         # counter-check: a second one without a login is refused
+            fourth.settimeout(1.5)
+            self.assertTrue(self.refused(fourth))
+
     def test_known_address_forgotten_after_24h(self):
         self.listener._note_login('192.0.2.7')
         self.assertTrue(self.listener.known_ip('192.0.2.7'))
