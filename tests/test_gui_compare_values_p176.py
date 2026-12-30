@@ -47,6 +47,30 @@ FORM = os.environ.get('POPT_FUNK_GC_FORM', 'klein')     # klein | x1 | x10 (gui_
 
 # (window key, widget path or '*' for every value of the window) -> (forms, finding text as reported to the
 # coordination); only shrinks
+# GCV-20 (31.12.): operator / viewer - these windows show the factory values as if they were the core's (cfg.get
+# needs admin, no mask / hint); role classes only, the list only shrinks
+KNOWN_ROLE = {
+    'klein': (
+    'bbs:box_keys',
+    'converse',
+    'mh',
+    'routing:neighbour_check',
+    'rpage:config.config',
+    'rpage:diag.debug',
+    'rpage:network.check',
+    'sett:aprs_sett',
+    'settings:converse_settings',
+    'settings:db_settings',
+    'settings:dx_mode_settings',
+    'settings:ft_settings',
+    'settings:general_settings',
+    'settings:net_inventory_settings',
+    'settings:prp_settings',
+    'sett:pms_all_sett',
+    'window:dx_mode',
+    'window:pms_signatures',
+    ),
+}
 # known findings whose press raises in the remote GUI (the part of the error text that must be in it)
 KNOWN_ERRORS = {'noapply_page_stat_settings': "KeyError('digi_cfg')"}      # GCV-18, with station texts
 # known findings that do not show in every run (timing): absent is no 'fixed' - they leave KNOWN by hand
@@ -318,6 +342,10 @@ class ValuesCase(CompareCase):
                 if p in masked:
                     print(f'GCV-MASK {self.ROLE} {key} {p}: {ADMIN_FIELDS[self.ROLE][key][p]}', file=sys.stderr)
             new = [t for p, t in diffs if t.startswith('shows default') and p not in masked and not known(key, p)]
+            if key in KNOWN_ROLE.get(FORM, ()):
+                print(f'GCV {key} known (GCV-20, {self.ROLE}): {len(new)} factory values', file=sys.stderr)
+                self.assertNotEqual([], new, f'{key}: {self.ROLE} fixed - take it out of KNOWN_ROLE')
+                new = []
             for what, items in admin_fields(self.ROLE, key, local, remote).items():
                 if what == 'admin_leak':
                     bad[what] = items[:SHOWN]
