@@ -13,7 +13,9 @@ decoder (gui/gui_classes/ansi_model, which reads text), it never touches them.
     announce_peer_ansi(conn, events)     once per link: event peer_ansi when the peer has A or user DB 'yes'
 
 With utf8=True (the station's user DB Encoding is UTF-8) the C1 controls as UTF-8 (C2 80..C2 9F) go too
-(SECURITY>CORE-184 KANN); in another encoding those bytes are characters and stay.
+(SECURITY>CORE-184 KANN); in another encoding those bytes are characters and stay. BB-03: the check holds after
+every state (a byte ending a broken sequence is text from the normal state), and a C2 without a continuation byte
+goes (invalid UTF-8) - every C2 that goes out is followed by A0..BF, the output never has C2 80..9F.
 Removed: CSI  ESC [ params intermediates final,  OSC  ESC ] ... BEL or ESC \\,  DCS/SOS/PM/APC  ESC P|X|^|_ ... ESC \\,
 the other escapes ESC intermediates final, and a single ESC. A CSI or two-byte escape broken by another byte (CR,
 LF, a letter outside the grammar) ends there: the ESC part goes, the byte stays. Kept: every other byte (BEL, CR,
@@ -48,14 +50,11 @@ class AnsiStrip:
         for b in bytes(data):
             took, drop = self._step(b, out)
             dropped = dropped or drop
-            if not took:        # the byte ended a broken sequence: it is text again
-                dropped = True
+            if not took:        # the byte ended a broken sequence: it is text again - from the normal state, so
+                dropped = True  # an ESC begins anew and the C1 check (C2 80..9F) holds for it too (BB-03)
                 self._state = _NORMAL
                 self._held = 0
-                if b == ESC:
-                    self._begin()
-                else:
-                    out.append(b)
+                self._step(b, out)
         self.removed = dropped or self._state not in (_NORMAL, _C2)
         return bytes(out)
 
@@ -85,8 +84,14 @@ class AnsiStrip:
             self._state, self._held = _NORMAL, 0
             if 0x80 <= b <= 0x9F:
                 return True, True                       # a C1 control in UTF-8: both bytes go
-            out.append(0xC2)                            # another character (U+00A0..): as it was
-            return self._step(b, out)
+            if 0xA0 <= b <= 0xBF:
+                out.append(0xC2)                        # another character (U+00A0..U+00BF): as it was
+                out.append(b)
+                return True, False
+            # BB-03: no continuation byte - C2 alone is no character (invalid UTF-8) and goes; otherwise a removed
+            # sequence after it (C2 ESC 85) would join C2 with the byte that ends it into a C1 control
+            took, _drop = self._step(b, out)
+            return took, True
         self._held += 1
         if self._held > PENDING_MAX:
             return False, True                          # too long: dropped, this byte is text again
