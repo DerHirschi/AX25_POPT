@@ -11,7 +11,7 @@ Schema:
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
                        constatus, no_export_via, no_transit_with, export_self_only, transit_self_only,
-                       rx_gate, rx_timeout_min} ],
+                       rx_gate, rx_timeout_min, bcast_nodes} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
         auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min, ctext_hold: {port_id: s}}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
@@ -416,7 +416,11 @@ def normalize_check_cfg(check) -> dict:
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
                 axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[],
-                export_self_only=False, transit_self_only=False, rx_gate='', rx_timeout_min=RX_TIMEOUT_DEFAULT)
+                export_self_only=False, transit_self_only=False, rx_gate='', rx_timeout_min=RX_TIMEOUT_DEFAULT,
+                bcast_nodes=False)
+
+
+BCAST_NODES_TYPES = ('N-', 'N')      # K1: link types whose switch 'broadcast to NODES' counts
 
 
 def _norm_call(value) -> str:
@@ -479,6 +483,9 @@ def normalize_link(entry: dict) -> dict | None:
     low, high = RX_TIMEOUT_RANGE
     link['rx_timeout_min'] = max(low, min(high, _int(entry.get('rx_timeout_min', RX_TIMEOUT_DEFAULT),
                                                      RX_TIMEOUT_DEFAULT)))
+    # K1 (interop R82, Linux netromd): NODES broadcasts to this N- / N neighbour go to 'NODES' instead of its
+    # call; factory False = unchanged. Other types keep False (no NODES UI to them)
+    link['bcast_nodes'] = bool(entry.get('bcast_nodes', False)) and link['typ'] in BCAST_NODES_TYPES
     return link
 
 

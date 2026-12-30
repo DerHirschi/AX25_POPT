@@ -744,6 +744,29 @@ The AX.25 response bit on these UI frames is PoPT's default for every UI frame i
 
 Tests: `tests/test_routing_nplus_no_l3rtt_prp143.py` (the course of the capture with made-up calls).
 
+### 3.24 Switch "broadcast to NODES" per neighbour (K1, R82; visible to the neighbour)
+
+Seen in the interop test R82: PoPT sends the NODES broadcasts of a N- neighbour as UI frames addressed to the
+neighbour's call (minute broadcast `_send_bake`, and the immediate answer to its first broadcast in
+`rx_ui_broadcast`). LinBPQ and (X)NET take that; Linux netromd evaluates only frames to `NODES` and never learnt
+PoPT (`/proc/net/nr_nodes` empty, reach "no answer to us").
+
+The factory behaviour stays as it is (no change against the live network). Which address TNN uses is to be shown
+by captures (asked of DEV-TestBBS). New, per link: `links[].bcast_nodes` (dialog "Edit link", checkbox
+"Broadcast to NODES" beside "Hidden", with an info symbol; only active for type N- and N; factory off):
+
+- On: the minute broadcast and the immediate answer to this neighbour go to `NODES` instead of its call. AXIP: per
+  neighbour with its own address, destination `NODES`. KISS and other ports: still one broadcast per port; it goes
+  to `NODES` once a N- neighbour on the port has the switch (one frame reaches every neighbour there).
+- Other link types store no switch (`normalize_link` drops it), so nothing changes for N+, I, L or F links.
+- The field goes with the link entry over the existing ways (local dialog, `routing.link_put` of the remote GUI,
+  admin `link_update`); no new setting outside the link entry.
+
+Not part of this section: when the first broadcast after a start or a port rebuild comes (today after the
+`broadcast` interval). That follows the captures.
+
+Tests: `tests/test_routing_bcast_nodes_k1.py`.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -817,6 +840,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
 | – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
 | `POPT127` | R42 | 2.1: L3RTT `ident` random per neighbour instead of a memory address | TNN, XRouter, BPQ: echo the frame unchanged, nothing changes |
+| `POPT127` | R82 | 3.24: switch per N- / N link: NODES broadcasts to `NODES` instead of the neighbour's call (K1, factory off) | Linux netromd: learns PoPT with the switch on; others unchanged |
 | `POPT127` | R82 | 3.22: N+ link without L3RTT echo but with classic NODES UI works as N- (no reset every 180 s) | BPQ without INP3: now learns us; TNN, XRouter: echo, unchanged |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the

@@ -523,7 +523,8 @@ class NetRomL3:
                 if peer.typ == THENET:
                     if not peer.obscnt:
                         # answer at once so that the link becomes usable (bcast to CALL)
-                        self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias), to_peer=True)
+                        self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias),
+                                             to_peer=not getattr(peer, 'bcast_nodes', False))   # K1 switch
                     peer.obscnt = OBC_BRO
             if peer.typ == THENET and peer.quality < 1:
                 # ROUTES <call> QUAL= of the config, else Min-Quality (TNN worqua)
@@ -767,9 +768,14 @@ class NetRomL3:
                 for peer in peers:
                     self._send_bake(peer, with_nodes=bool(peer.obscnt))
             else:
-                self._send_bake(peers[0], with_nodes=True)
+                # K1: one bake per port - to 'NODES' once a N- neighbour on it has the switch (it reaches all)
+                to_nodes = [p for p in peers if getattr(p, 'bcast_nodes', False)]
+                self._send_bake((to_nodes or peers)[0], with_nodes=True, to_nodes=bool(to_nodes))
 
-    def _send_bake(self, peer, with_nodes: bool):
+    def _send_bake(self, peer, with_nodes: bool, to_nodes=None):
+        """ to_nodes (K1): to 'NODES' instead of the neighbour's call; None: the neighbour's switch """
+        if to_nodes is None:
+            to_nodes = bool(getattr(peer, 'bcast_nodes', False))
         frames, buf = [], bytearray(codec.encode_nodes_header(self.e.alias))
         if with_nodes:
             for node, best, quality in self._bake_entries():
@@ -784,7 +790,7 @@ class NetRomL3:
                 buf += codec.encode_nodes_entry(node.call, node.alias, best.call, qual)
         frames.append(bytes(buf))
         for frame in frames:
-            self.e.send_nodes_ui(peer, frame, to_peer=True)
+            self.e.send_nodes_ui(peer, frame, to_peer=not to_nodes)
 
     def _bake_entries(self):
         """AddLocal() + AddNodes(): local stations and destinations whose best route

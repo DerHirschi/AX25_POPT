@@ -1,6 +1,7 @@
 """Dialog 'New link' / 'Edit link' (TNN: LINKS + TYP [P] Port ALIAS:CALL Digis), plus the PoPT
 fields export filter (no_export_via), transit lock (no_transit_with), "neighbour itself only" for
-reports and transit (export_self_only / transit_self_only) and N- on demand (constatus)."""
+reports and transit (export_self_only / transit_self_only), N- on demand (constatus) and broadcast to NODES
+(bcast_nodes, K1)."""
 from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -8,10 +9,10 @@ from tkinter import ttk, messagebox
 from ax25.ax25_netrom.codec import is_valid_call, norm_call
 from cfg.popt_config import POPT_CFG
 from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES, RX_GATE_TYPES, \
-    RX_TIMEOUT_RANGE, RX_TIMEOUT_DEFAULT
+    RX_TIMEOUT_RANGE, RX_TIMEOUT_DEFAULT, BCAST_NODES_TYPES
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_info import info_icon
-from gui.routing.common import param_tip
+from gui.routing.common import param_tip, param_tip_text
 from gui.routing.param_tips import link_key
 
 TYPE_CHOICES = [
@@ -139,9 +140,19 @@ class LinkDialog(tk.Toplevel):
         info_icon(self._axip_frame, s('rt_hint_axip_empty')).grid(row=0, column=4, padx=2)    # GUI-2: fit 1280x720
         row += 1
         self._hidden = tk.BooleanVar(self, value=data['hidden'])
-        hidden = ttk.Checkbutton(frm, text=s('rt_chk_hidden'), variable=self._hidden)
-        hidden.grid(row=row, column=0, columnspan=4, sticky='w')
+        # K1 (interop R82): 'broadcast to NODES' in the row of 'hidden' - no row of its own (the dialog has no
+        # height left at 1280x720, see rx_gate below)
+        flags = ttk.Frame(frm)
+        flags.grid(row=row, column=0, columnspan=4, sticky='w')
+        hidden = ttk.Checkbutton(flags, text=s('rt_chk_hidden'), variable=self._hidden)
+        hidden.grid(row=0, column=0, sticky='w')
         tip('hidden', hidden)
+        self._bcast_nodes = tk.BooleanVar(self, value=bool(data.get('bcast_nodes', False)))
+        self._bcast_nodes_cb = ttk.Checkbutton(flags, text=s('rt_chk_bcast_nodes'), variable=self._bcast_nodes)
+        self._bcast_nodes_cb.grid(row=0, column=1, sticky='w', padx=(12, 0))
+        tip('bcast_nodes', self._bcast_nodes_cb)
+        icon = info_icon(flags, lambda: param_tip_text(link_key('bcast_nodes'), POPT_CFG.get_guiCFG_language()))
+        icon.grid(row=0, column=2, sticky='w', padx=2)
         row += 1
         self._constatus = tk.BooleanVar(self, value=data.get('constatus', True))
         self._constatus_cb = ttk.Checkbutton(frm, text=s('rt_chk_constatus'), variable=self._constatus)
@@ -252,6 +263,7 @@ class LinkDialog(tk.Toplevel):
         self._axip_ip_entry.configure(state=state)
         self._axip_port_entry.configure(state=state)
         self._constatus_cb.state(['!disabled'] if self._selected_type() == 'N-' else ['disabled'])
+        self._bcast_nodes_cb.state(['!disabled'] if self._selected_type() in BCAST_NODES_TYPES else ['disabled'])
         # both switches have no effect on local stations (L/L+): locked there (config_check warns)
         local = ['disabled'] if self._selected_type() in LOCAL_LINK_TYPES else ['!disabled']
         self._export_self_cb.state(local)
@@ -309,7 +321,7 @@ class LinkDialog(tk.Toplevel):
             call=call, alias=alias, typ=self._selected_type(), port_id=port_id,
             digis=digis, hidden=self._hidden.get(), enabled=self._enabled.get(),
             axip_ip=self._axip_ip.get().strip() if is_axip else '', axip_port=axip_port, info=self._info.get(),
-            constatus=self._constatus.get(),
+            constatus=self._constatus.get(), bcast_nodes=bool(self._bcast_nodes.get()),
             no_export_via=[self._export_calls[i] for i in self._export.curselection()],
             no_transit_with=[self._transit_calls[i] for i in self._transit.curselection()],
             export_self_only=bool(self._export_self.get()),

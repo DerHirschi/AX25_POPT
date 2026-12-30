@@ -85,6 +85,7 @@ class Peer:
         self.no_transit_with = frozenset(norm_call(c) for c in cfg.get('no_transit_with', []) or [])
         self.export_self_only = bool(cfg.get('export_self_only', False))
         self.transit_self_only = bool(cfg.get('transit_self_only', False))
+        self.bcast_nodes = bool(cfg.get('bcast_nodes', False))    # K1: NODES UI to 'NODES', not to the call
         self.rx_gate = str(cfg.get('rx_gate', '') or '')            # PRIO 112 3.5: '' / ui / any
         self.rx_timeout_min = int(cfg.get('rx_timeout_min', 60) or 60)
         # runtime
@@ -230,7 +231,7 @@ class Peer:
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
             export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,
-            rx_gate=self.rx_gate, rx_timeout_min=self.rx_timeout_min, heard_t=self.heard_t,
+            bcast_nodes=self.bcast_nodes, rx_gate=self.rx_gate, rx_timeout_min=self.rx_timeout_min, heard_t=self.heard_t,
             rx_waiting=bool(self.rx_gate) and self.rtt_time <= 0 and not self.rttstart
             and self.heard_t <= self.rx_meas_t,
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,

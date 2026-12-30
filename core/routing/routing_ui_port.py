@@ -587,7 +587,7 @@ def _link_set(core, call, port_id, values):
 
 LINK_KEYS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
              'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only',
-             'rx_gate', 'rx_timeout_min')
+             'rx_gate', 'rx_timeout_min', 'bcast_nodes')
 
 
 @command('routing.link_put', role='admin', slow=True, result=True, key='', local_only=True,
@@ -634,7 +634,7 @@ def _link_put(core, link, orig):
     return str(_admin_run(_admin(core).link_put, clean, orig))
 
 
-LINK_BOOLS = ('hidden', 'enabled', 'constatus', 'export_self_only', 'transit_self_only')
+LINK_BOOLS = ('hidden', 'enabled', 'constatus', 'export_self_only', 'transit_self_only', 'bcast_nodes')
 HOST_MAX = 253
 
 
