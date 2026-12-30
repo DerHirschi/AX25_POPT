@@ -44,6 +44,9 @@ MAX_PAGES = 20
 START_PER_ROUND = 3     # channels whose read starts in one round (async); the others the next round
 MON = 'mon'             # the key of the monitor stream
 HIST = 'qso.history_index'
+# the own call (colour tag TX-/RX-<call>) and the encoding of a QSO entry's connection (KOORDINATION, user: fetched
+# entries in the colours of the live ones); the core puts them into each entry and into history_index (CORE>GUI)
+F_MY_CALL, F_ENC = 'my_call', 'enc'
 H_NONE, H_ASKING, H_DONE = '', 'asking', 'done'
 
 
@@ -282,6 +285,9 @@ class StreamReader:
                 one = {'uid': str(item.get('uid', '') or ''), 'gen': item.get('gen'),
                        'call': str(item.get('call', '') or ''), 'last': float(item.get('last') or 0),
                        'dropped': max(0, int(item.get('dropped') or 0))}
+                for field in (F_MY_CALL, F_ENC):
+                    if isinstance(item.get(field), str):
+                        one[field] = item[field]
             except (KeyError, TypeError, ValueError, AttributeError) as ex:
                 log_throttled(logger, logging.WARNING, 'ui_stream_hist_item',
                               f"GUI: QSO history: entry skipped: {ex!r}")
@@ -358,6 +364,9 @@ def with_history(entries: list, ended, text) -> list:
         for n, entry in enumerate(entries):
             if entry.get('uid') == uid and (gen is None or entry.get('gen', gen) == gen):
                 last = n
+                for field in (F_MY_CALL, F_ENC):        # the colours of the live entries: the core's index knows
+                    if field in one and field not in entry:     # the station of the ended connection
+                        entries[n] = entry = dict(entry, **{field: one[field]})
         if last is None:
             continue                    # nothing of it left in the ring
         stamp = time.strftime('%H:%M', time.localtime(one['last'])) if one['last'] else '--:--'

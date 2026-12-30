@@ -40,6 +40,18 @@ class ConnView:
         self.user_db_ent = None
         self.is_incoming_conn = True        # unknown: the box mail observer leaves it out (fail closed)
 
+    def fill_entry(self, entry):
+        """ A12 / PRIO 169: an entry that carries its station (a fetched one of an ended connection, gone from
+        the snapshots) - own call and encoding from the entry, as the live rows would have given them """
+        from gui.guiMain.ui_streams_tk import F_ENC, F_MY_CALL
+        call = entry.get(F_MY_CALL)
+        if isinstance(call, str) and call:
+            self.my_call_str = call
+            self.my_call = call.split('-')[0]
+        enc = entry.get(F_ENC)
+        if isinstance(enc, str):
+            self.user_db_ent = SimpleNamespace(Encoding=enc) if enc else None
+
     def fill(self, row, state):
         """ row: snapshot channels, state: snapshot channel_states, both of this connection (uid); None: the
         connection is gone or the channel has a new one - keep the last """
@@ -329,10 +341,12 @@ class QsoFrame(ttk.Frame):
             else:
                 data = str(entry.get('text', ''))
             tag = {'PRP_TX': TAG_QSO_PRP_STATUS_TX, 'PRP_RX': TAG_QSO_PRP_STATUS_RX}.get(kind, kind)
-            items.append((tag, data, str(entry.get('uid', '')), entry.get('time')))
-        for tag, data, uid, stamp in items:
+            items.append((tag, data, str(entry.get('uid', '')), entry.get('time'), entry))
+        for tag, data, uid, stamp, entry in items:
             self._new_conn_clears(ch_id, uid)
-            self._spool_one(self.conn_view(ch_id, uid), ch_id, (tag, data), stamp)
+            view = self.conn_view(ch_id, uid)
+            view.fill_entry(entry)          # A12: an entry with its station wins (the snapshots forget ended ones)
+            self._spool_one(view, ch_id, (tag, data), stamp)
 
     def _new_conn_clears(self, ch_id: int, uid: str):
         """ PRIO 108 d (G2): the remote GUI's operator sees only the QSO of its own connection - a new connection

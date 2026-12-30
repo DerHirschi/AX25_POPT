@@ -122,6 +122,26 @@ class TestHistory(_Base):
                 handed.append(len(got[3]))
         self.assertEqual(handed, [8])                               # 7 entries and the line, in one hand-out
 
+    def test_live_entries_while_loading_come_once_in_order(self):
+        """ KOORDINATION (user): no doubles at the border between fetching and live """
+        self.st.rings[3] = [_e(3, 'old', n) for n in range(1, 6)]
+        self.ended(3, 'old', 'MD4ABC')
+        self.reader.qso_entries()
+        self.world.settle()
+        self.reader.qso_entries()                                   # the first page is on its way
+        self.st.rings[3].append(_e(3, 'new', 6, gen=2))              # a new connection says something meanwhile
+        self.col.qso_pending.add(3)                                 # its qso_new
+        got = self.rounds()
+        self.st.rings[3].append(_e(3, 'new', 7, gen=2))
+        self.col.qso_pending.add(3)
+        more = self.rounds()
+        raws = [e['raw'] for e in got[3] + more.get(3, []) if e['dir'] != 'SYS']
+        self.assertEqual(raws, ['0301', '0302', '0303', '0304', '0305', '0306', '0307'])
+        texts = [e.get('text', '').split('|')[0] for e in got[3]]
+        self.assertEqual(texts.count('qso_hist_sep'), 1)
+        sep = texts.index('qso_hist_sep')
+        self.assertEqual([e.get('raw') for e in got[3][sep - 1:sep + 2]], ['0305', None, '0306'])
+
     def test_dropped_line_before_the_first(self):
         self.st.rings[5] = [_e(5, 'u1', n) for n in (1, 2)]
         self.ended(5, 'u1', 'MD5ABC', dropped=312)
@@ -239,6 +259,51 @@ class TestWithHistory(unittest.TestCase):
         self.assertEqual(got, entries)
         self.assertEqual(us.with_history([], [{'uid': 'a', 'gen': 1, 'call': '', 'last': 0, 'dropped': 5}],
                                          self.text), [])
+
+
+class TestColours(unittest.TestCase):
+    """ KOORDINATION (user, screenshot 2.127.101): a fetched entry of an ended connection is drawn in the colours
+    of the live one - its own call (tag TX-/RX-<call>) and encoding from the entry or the history index, not NOCALL
+    and UTF-8 because the snapshots forgot the connection """
+
+    def test_index_gives_the_station_to_its_entries(self):
+        entries = [_e(1, 'a', 1), dict(_e(1, 'a', 2), my_call='MD9XYZ-2'), _e(1, 'b', 3, gen=2)]
+        ended = [{'uid': 'a', 'gen': 1, 'call': 'MD1AAA', 'last': LAST, 'dropped': 0, 'my_call': 'MD5OWN-1',
+                  'enc': 'CP437'}]
+        first = entries[0]
+        got = us.with_history(list(entries), ended, lambda key, *a: key)
+        self.assertEqual((got[0]['my_call'], got[0]['enc']), ('MD5OWN-1', 'CP437'))
+        self.assertEqual(got[1]['my_call'], 'MD9XYZ-2')                  # the entry's own field wins
+        self.assertNotIn('my_call', got[3])                               # another connection: untouched
+        self.assertNotIn('my_call', first)                                # the core's dicts are not changed
+
+    def test_index_fields_are_read(self):
+        reader = us.StreamReader(SimpleNamespace(channel_index=0))
+        reader._history_came(True, '', [{'ch_id': 2, 'uid': 'a', 'gen': 1, 'call': 'MD1AAA', 'last': LAST,
+                                         'dropped': 0, 'my_call': 'MD5OWN', 'enc': ''}])
+        self.assertEqual((reader._hist[2][0]['my_call'], reader._hist[2][0]['enc']), ('MD5OWN', ''))
+
+    def test_window_takes_the_station_of_the_entry(self):
+        from gui.guiMain.frames.guiMain_QsoFrame import ConnView, QsoFrame
+        views = {}
+        spooled = []
+        fake = SimpleNamespace(_new_conn_clears=lambda ch, uid: None,
+                               conn_view=lambda ch, uid: views.setdefault(uid, ConnView(ch, uid)),
+                               _spool_one=lambda view, ch, data, stamp: spooled.append(
+                                   (view.my_call_str, view.my_call,
+                                    getattr(view.user_db_ent, 'Encoding', None), data[0])))
+        QsoFrame.spool_entries(fake, 4, [dict(_e(4, 'a', 1), my_call='MD5OWN-1', enc='CP437'),
+                                         {'dir': 'TX', 'uid': 'b', 'raw': '41'}])
+        self.assertEqual(spooled, [('MD5OWN-1', 'MD5OWN', 'CP437', 'RX'), ('', '', None, 'TX')])
+
+    def test_utf8_empty_encoding(self):
+        from gui.guiMain.frames.guiMain_QsoFrame import ConnView
+        view = ConnView(1, 'a')
+        view.fill_entry({'enc': 'CP437'})
+        view.fill_entry({'enc': ''})
+        self.assertIsNone(view.user_db_ent)
+        view.fill_entry({'my_call': 5, 'enc': None})                      # not text: left as it was
+        self.assertEqual(view.my_call_str, '')
 
 
 class TestSysLineTime(unittest.TestCase):
