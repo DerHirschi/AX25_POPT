@@ -149,6 +149,23 @@ class APRSMessageWindow(tk.Toplevel):
             self._map_var.set(True)
             self._toggle_map()
         self.update_idletasks()
+        if self._pw.winfo_width() <= 1:
+            # R83 (TESTWACHE Win desktop): Windows maps the window later - the panes have no width yet and every
+            # sash went to 0; the division waits for the first real size of the panes
+            self._sash_wait = layout
+            self._pw.bind('<Configure>', self._on_first_size, '+')
+            return
+        self._place_sashes(layout)
+
+    def _on_first_size(self, _event=None):
+        layout, self._sash_wait = getattr(self, '_sash_wait', None), None
+        if layout is not None and self._pw.winfo_width() > 1:
+            self.update_idletasks()     # the side pane's height too
+            self._place_sashes(layout)
+        elif layout is not None:
+            self._sash_wait = layout
+
+    def _place_sashes(self, layout: dict):
         lo, hi = SASH_RANGE
         try:
             main = [min(max(float(r), lo), hi) for r in list(layout.get('main') or [])[:2]]
