@@ -38,7 +38,9 @@ ERROR_LINES = 3             # errors shown at once below the tabs (the page must
 def follow_width(label):
     """ USERDB-138: the label wraps at the width the grid gives it (never wider, never a line more than needed) """
     def configure(event):
-        width = max(200, int(event.width) - 4)
+        width = int(event.width) - 4
+        if width < 200:
+            return                      # not laid out yet (Windows sends 1 px first): keep the wrap it has
         if abs(int(str(label.cget('wraplength')) or 0) - width) > 2:
             label.configure(wraplength=width)
     label.bind('<Configure>', configure, add='+')

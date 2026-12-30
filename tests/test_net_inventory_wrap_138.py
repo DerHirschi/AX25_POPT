@@ -28,6 +28,8 @@ class TestFollowWidth(unittest.TestCase):
         follow_width(label)
         for _ in range(3):
             self.root.update()
+        if not frame.winfo_ismapped():
+            self.skipTest('the display maps no window (win VM with a locked desktop): no width to follow')
         return label
 
     def test_narrow_never_out(self):
@@ -36,8 +38,8 @@ class TestFollowWidth(unittest.TestCase):
         self.assertLessEqual(label.winfo_reqwidth(), 600)
 
     def test_wide_uses_the_room(self):
-        label = self.label_in(1200)
-        self.assertGreater(int(str(label.cget('wraplength'))), 1100)
+        label = self.label_in(900)          # under the 1030 of before and within small test screens (win VM)
+        self.assertGreater(int(str(label.cget('wraplength'))), 850)
 
 
 if __name__ == '__main__':
