@@ -76,8 +76,10 @@ class TestSecCli(SecCliEnv):
         node.rights_manager.is_cli_right.return_value = True
         node._connection.fixed_rights_level = 'telnet_guest'
         self.assertIn('Sysop login', self.run_sec(node))
-        node._BaycomAuth_srv._is_auth = True                            # SYS login proves him
-        self.assertIn('PoPT Security', self.run_sec(node))
+        # level-true fake: a fixed level (telnet guest) is never the sysop (rights_manager.sys_login_sysop)
+        node.rights_manager.sys_login_sysop.side_effect = lambda call, level='': not level
+        node._BaycomAuth_srv._is_auth = True                            # E12.08: SYS does not lift the guest
+        self.assertIn('Sysop login', self.run_sec(node))
 
     def test_overview_frame_ascii_and_width(self):
         self.eng.register_service('axip', proto='udp', port_id=1, local=('0.0.0.0', 10093))

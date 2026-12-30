@@ -4499,12 +4499,11 @@
    "ALIAS",
    "SYS",
    "LOGOUT",
-   "SEC",
    "MONITOR",
    "BEACON",
    "MAP"
   ],
-  "help": "\r=== Help ===\r-- General --\r //?         //BELL      //BYE       //COMP      //ECHO      //HELP\r //QUIT\r-- Node / connect --\r //ALIAS     //BEACON    //C!        //CH        //CONNECT   //CONV\r //LCSTATUS  //MONITOR   //PORT      //USER\r-- MH / heard --\r //AXIP      //DXLIST    //LMH       //MH        //PATH\r-- Statistics --\r //BWSTAT    //CHIST     //CSTAT     //PSTAT     //RTT\r-- Info --\r //FS        //INFO      //LINFO     //MAP       //NEWS      //POPT\r //VERSION\r-- User data --\r //EMAIL     //LOC       //NAME      //PRMAIL    //QTH       //UDB\r //WEB       //ZIP\r-- APRS --\r //ATR       //WX\r-- CLI settings --\r //ENCODER   //LANG      //UMLAUT\r-- Games --\r //GAME      //POKER\r-- Sysop --\r //LOGOUT    //SEC       //SYS\r //HELP <cmd> = details, //HELP ALL = all with text, //HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r //?         //BELL      //BYE       //COMP      //ECHO      //HELP\r //QUIT\r-- Node / connect --\r //ALIAS     //BEACON    //C!        //CH        //CONNECT   //CONV\r //LCSTATUS  //MONITOR   //PORT      //USER\r-- MH / heard --\r //AXIP      //DXLIST    //LMH       //MH        //PATH\r-- Statistics --\r //BWSTAT    //CHIST     //CSTAT     //PSTAT     //RTT\r-- Info --\r //FS        //INFO      //LINFO     //MAP       //NEWS      //POPT\r //VERSION\r-- User data --\r //EMAIL     //LOC       //NAME      //PRMAIL    //QTH       //UDB\r //WEB       //ZIP\r-- APRS --\r //ATR       //WX\r-- CLI settings --\r //ENCODER   //LANG      //UMLAUT\r-- Games --\r //GAME      //POKER\r-- Sysop --\r //LOGOUT    //SYS\r //HELP <cmd> = details, //HELP ALL = all with text, //HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -5122,8 +5121,8 @@
    "SCHE": "\r # The system does not know this command !\r",
    "SCHED": "\r # The system does not know this command !\r",
    "SCHEDX": "\r # The system does not know this command !\r",
-   "SE": "SEC",
-   "SEC": "SEC",
+   "SE": "\r # The system does not know this command !\r",
+   "SEC": "\r # The system does not know this command !\r",
    "SECX": "\r # The system does not know this command !\r",
    "SI": "SI",
    "SIX": "\r # The system does not know this command !\r",
@@ -5167,7 +5166,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ALIAS ATR AXIP BEACON BELL BWSTAT BYE C! CH CHIST COMP \r # CONNECT CONV CSTAT DXLIST ECHO EMAIL ENCODER FS GAME HELP \r # INFO LANG LCSTATUS LINFO LMH LOC LOGOUT MAP MH MONITOR \r # NAME NEWS PATH POKER POPT PORT PRMAIL PSTAT QTH QUIT RTT \r # SEC SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ALIAS ATR AXIP BEACON BELL BWSTAT BYE C! CH CHIST COMP \r # CONNECT CONV CSTAT DXLIST ECHO EMAIL ENCODER FS GAME HELP \r # INFO LANG LCSTATUS LINFO LMH LOC LOGOUT MAP MH MONITOR \r # NAME NEWS PATH POKER POPT PORT PRMAIL PSTAT QTH QUIT RTT \r # SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
