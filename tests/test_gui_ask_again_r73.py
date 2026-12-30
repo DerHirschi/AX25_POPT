@@ -97,6 +97,8 @@ INVENTORY = {
     'gui/prp/guiPRP_control.py': (TICK, 'the channel rows asked on each refresh'),
     'gui/prp/admin/station_proxy.py': (TICK, 'prp.mon_text (PRIO 167): one at a time, a failed or timed-out one '
                                              'ends the ticket, the next tasker round asks again from the same seq'),
+    'gui/route_audit/window.py': (USER, 'A16 chain panel: net.route per chosen station, net.station on "check"; '
+                                       'a failure says so in the panel note, the next choice / check asks'),
     'gui/routing/linkprobe_win.py': (AGAIN, 'linkprobe.* lists and ports (PRIO 112), every READ_EVERY_MS too'),
     'gui/routing/tab_network.py': (TICK, 'userdb.locations (PRIO 167): refused / failed / timed out - unknown '
                                          'until POSITION_TTL, then asked again with the next draw'),
