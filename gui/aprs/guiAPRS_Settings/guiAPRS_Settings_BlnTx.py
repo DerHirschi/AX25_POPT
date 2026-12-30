@@ -66,6 +66,9 @@ def _left(seconds) -> str:
     return f'{seconds // 3600}:{seconds % 3600 // 60:02d}' if seconds > 0 else '-'
 
 
+TEXT_ENTRY_WIDTH = 56          # characters of the text field (was 60)
+
+
 class APRSblnTxSettings(ttk.Frame):
     def __init__(self, tabctl, root_win):
         ttk.Frame.__init__(self, tabctl)
@@ -132,8 +135,10 @@ class APRSblnTxSettings(ttk.Frame):
         ttk.Label(edit, text=self._s('bt_id')).grid(row=0, column=0, sticky='w')
         ttk.Entry(edit, textvariable=self.id_var, width=9).grid(row=0, column=1, sticky='w', padx=(2, 8))
         ttk.Label(edit, text=self._s('bt_text')).grid(row=0, column=2, sticky='w')
-        ttk.Entry(edit, textvariable=self.text_var, width=60).grid(row=0, column=3, columnspan=5, sticky='w',
-                                                                   padx=(2, 4))
+        # R82 (vps fit, awdark NL +10 %: the row 7 px too wide): TEXT_ENTRY_WIDTH, the field scrolls; the counter
+        # beside it shows the length
+        ttk.Entry(edit, textvariable=self.text_var, width=TEXT_ENTRY_WIDTH).grid(row=0, column=3, columnspan=5,
+                                                                                 sticky='w', padx=(2, 4))
         ttk.Label(edit, textvariable=self.count_var, width=6).grid(row=0, column=8, sticky='w')
         ttk.Label(edit, text=self._s('bt_interval')).grid(row=1, column=0, sticky='w', pady=(1, 0))
         ttk.Entry(edit, textvariable=self.int_var, width=5).grid(row=1, column=1, sticky='w', padx=(2, 4))
