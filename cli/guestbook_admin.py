@@ -7,7 +7,7 @@ each with ONE audit line per change.
     delete_entries(db, ids, way, by) -> (deleted ids, missing ids)
     pin_entries(db, ids, on, way, by) -> (done ids, missing ids, full)
                                               full: GB_PIN_MAX entries are kept already (nothing more pinned)
-    add_entry(db, call, text, way, by, keep, pinned) -> (nr or None, reason)
+    add_entry(db, call, text, way, by, keep, pinned) -> (nr or None, reason: '' / call / text / full / db)
                                               call: one of own_calls(); text through the SHOUT filter
                                               (clean_text, 1..GB_TEXT_MAX); no flood limit for the sysop
     own_calls() -> ['MD2ABC', ...]            the base calls of the stations set up (SHOUT writes the base call)
@@ -15,6 +15,9 @@ each with ONE audit line per change.
 The audit line has the action of the CLI (cli_cmd_guestbook GUEST DEL / PIN / UNPIN: gb_delete, gb_pin,
 gb_unpin; gb_add here) with by (who), way ('gui' local, 'net' remote GUI), count and calls - never a text.
 Nothing changed: no line. The CLI writes its own line per command (call, nr): one line per change either way.
+Two forms under the same action names (SECURITY>GUI-2-32): the CLI line has call = the sysop's base call and nr =
+the entry; this module's line has by = the actor and calls = the authors of the entries changed - filter on
+'by' / 'calls' here, on 'call' / 'nr' for GUEST DEL / PIN / UNPIN.
 Tk-free, standard library and core only (Python >= 3.8).
 """
 import logging
@@ -99,13 +102,19 @@ def add_entry(db, call: str, text: str, way: str, by: str, keep: int, pinned: bo
     text = clean_text(text)
     if not text or len(text) > GB_TEXT_MAX:
         return None, 'text'
+    if pinned:
+        # CORE>GUI-2-15: ask the database first - no pins: 'db'; GB_PIN_MAX kept already: 'full'
+        if not callable(getattr(db, 'gb_pin', None)) or not callable(getattr(db, 'gb_pinned_total', None)):
+            return None, 'db'
+        if int(db.gb_pinned_total() or 0) >= pin_max():
+            return None, 'full'
     try:
         extra = {'pinned': True} if pinned else {}          # a database without pins: gb_add has no pinned
         nr = db.gb_add(call, text, datetime.now().replace(microsecond=0), int(keep), **extra)
-    except ValueError:                                      # GB_PIN_MAX kept already / a table without pins
-        return None, 'full'
-    except TypeError:                                       # pinned asked of a database without pins
-        return None, 'db'
+    except ValueError as ex:                                # e.g. filled up between the check and the write
+        log_throttled(logger, logging.WARNING, ('guestbook_add',), f'Guestbook: entry not written: {ex!r}')
+        full = pinned and int(db.gb_pinned_total() or 0) >= pin_max()
+        return None, 'full' if full else 'db'
     if not nr:
         return None, 'db'
     audit('gb_add', way, by, [call])

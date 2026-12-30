@@ -281,6 +281,19 @@ class TestAdd(_PinBase):
             self.add(text='x' * 5000)
         self.assertEqual(len(self.lines('gb_add')), 1)
 
+    def test_full_and_db_apart(self):
+        # CORE>GUI-2-15: 'full' only when 50 are kept; another ValueError of gb_add is 'db'; no pins: 'db'
+        with mock.patch.object(self.db, 'gb_add', side_effect=ValueError('other')):
+            self.assertEqual(self.add(pinned=True), {'nr': None, 'reason': 'db'})
+            self.assertEqual(self.add(), {'nr': None, 'reason': 'db'})
+        plain = filled(1)                                   # a database without pins
+        self.core.get_database = lambda: plain
+        self.assertEqual(self.add(pinned=True), {'nr': None, 'reason': 'db'})
+        self.assertTrue(self.add()['nr'])
+        with self.assertRaises(TypeError):                  # a real program error is not hidden
+            with mock.patch.object(plain, 'gb_add', side_effect=TypeError('bug')):
+                self.add()
+
     def test_kept_at_once_and_full(self):
         res = self.add(pinned=True)
         self.assertTrue(res['nr'])
