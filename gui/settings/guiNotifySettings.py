@@ -29,6 +29,10 @@ WRAP = 760
 STATUS_POLL_MS = 1000           # after the test button: ask notify.status this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
 NOTE_HEIGHT = 3
+# R83 (KOORDINATION, GUI-2): the gap around a target column's head (was 8): with two blocks of 5 targets each the
+# events page was up to 58 px too wide at 1280 with +10 % fonts (IT 7, UA 58, ESP 23) - 4 px keep the checkboxes
+# under their heads apart and give 80 px back
+HEAD_PADX = 4
 TABLE_SPLIT = 12                # B-0572: this many event rows or more: the table goes into two blocks side by side
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
@@ -111,7 +115,7 @@ class NotifySettings(SettingsTab):
         frame.grid(row=0, column=0, sticky='nw')
         ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=0, sticky='w')
         for col, name in enumerate(self._targets, start=1):
-            ttk.Label(frame, text=self._title(name)).grid(row=0, column=col, padx=8)
+            ttk.Label(frame, text=self._title(name)).grid(row=0, column=col, padx=HEAD_PADX)
         rows = [('enabled', self._get('notify_row_enabled'), nm.help_text('notify.targets.*.enabled', lang)),
                 ('details', self._get('notify_row_details'), nm.help_text('notify.targets.*.details', lang))]
         for row, (key, text, help_txt) in enumerate(rows, start=1):
@@ -134,7 +138,7 @@ class NotifySettings(SettingsTab):
             frame.columnconfigure(width, minsize=24)            # gap between the two blocks
             ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=base, sticky='w')
             for col, name in enumerate(self._targets, start=1):
-                ttk.Label(frame, text=self._title(name)).grid(row=0, column=base + col, padx=8)
+                ttk.Label(frame, text=self._title(name)).grid(row=0, column=base + col, padx=HEAD_PADX)
         for n, cat in enumerate(cats):
             row, base = (4 + n, 0) if n < first else (1 + n - first, width + 1)
             lbl = ttk.Label(frame, text=nm.category_label(cat, lang))

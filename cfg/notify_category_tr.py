@@ -179,7 +179,7 @@ CATEGORY_TR = {
         ('Eigen roepnaam: controleren (SSID)', 'Propre indicatif : vérifier (SSID)', 'Vlastní značka: ověřit (SSID)',
          'Własny znak: sprawdzić (SSID)', 'Próprio indicativo: verificar (SSID)',
          'Proprio nominativo: verificare (SSID)', 'Свой позывной: проверить (SSID)',
-         'Власний позивний: перевірити (SSID)', 'Indicativo propio: comprobar (SSID)'),
+         'Свій позивний: перевірити (SSID)', 'Indicativo propio: comprobar (SSID)'),
         ('De eigen basisroepnaam is te horen met een vreemde SSID. De melding in het Security Center komt hoe '
          'dan ook altijd, zodra onder Beveiliging > Regels > Systeem de meldingen aan staan.',
          'Le propre indicatif de base est entendu avec un SSID étranger. L\'entrée dans le Security Center '
@@ -203,7 +203,7 @@ CATEGORY_TR = {
     'ft_upload': (
         ('Upload wacht (bestandsgebied)', 'Dépôt en attente (zone de fichiers)', 'Upload čeká (oblast souborů)',
          'Upload czeka (obszar plików)', 'Upload à espera (área de ficheiros)', 'Upload in attesa (area file)',
-         'Загрузка ждёт (файловая область)', 'Завантаження чекає (файлова область)',
+         'Загрузка ждёт (файловая область)', 'Завантаження чекає (файли)',
          'Subida en espera (área de archivos)'),
         ('Een station heeft een bestand naar het bestandsgebied geüpload; het wacht in de quarantaine op '
          'vrijgave (FS RELEASE). Roepnaam en bestandsnaam alleen met details. Standaard aan.',
