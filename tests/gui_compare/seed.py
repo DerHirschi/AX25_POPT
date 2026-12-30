@@ -63,6 +63,16 @@ def seed_cfg():
     pc.update(parm_PortNr=0, parm_PortName='GCLOOP', parm_PortTyp='AXIP',
               parm_PortParm=('127.0.0.1', free_udp_port()), parm_StationCalls=[STATION], parm_TXD=50)
     assert POPT_CFG.set_port_CFG_fm_id(0, pc)
+    if os.environ.get('POPT_FUNK_GC_PORT') == 'kisstcp':
+        # KOORDINATION 31.12. (GCV-13): a KISSTCP port 1 at 127.0.0.1:10097 (no peer needed), baud 9600 and KISS
+        # timing off the type defaults - does an unchanged OK change fields that matter on a radio port
+        from cfg.default_config import port_type_defaults
+        kp = getNew_port_cfg()
+        kp.update(port_type_defaults('KISSTCP'))
+        kp.update(parm_PortNr=1, parm_PortName='GCKT', parm_PortTyp='KISSTCP', parm_PortParm=('127.0.0.1', 10097),
+                  parm_StationCalls=[STATION], parm_baud=9600, parm_TXD=250, parm_kiss_TXD=35, parm_kiss_Pers=127,
+                  parm_kiss_Slot=20, parm_kiss_Tail=12)
+        assert POPT_CFG.set_port_CFG_fm_id(1, kp)
     conv = getNew_converse_cfg()
     conv.update(hostname='gctest', host_links=CONVERSE_LINKS, admins=['MD2AAA'])
     POPT_CFG.set_converse_cfg(conv)
