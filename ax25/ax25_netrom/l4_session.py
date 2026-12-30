@@ -1,5 +1,6 @@
 import itertools
 import time
+import threading
 from datetime import datetime
 
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -181,6 +182,9 @@ class NetRomL4Session:
         self.is_link = False
         self.downlink = False                     # True: L4 circuit to an external local (L/L+) station
         self.cli_uplink = False                   # True: started by 'C <node>' in the node CLI of the linked user
+        self.connected_said = False               # on_netrom_connected ran ('*** Connected to' is out)
+        self._pre_connect_rx = bytearray()        # rx_to_link before that (worker thread): after the line
+        self._pre_connect_lock = threading.Lock()
         self.dest_alias = ''
         self.via_call = ''
         self.is_link_remote = False
@@ -540,6 +544,14 @@ class NetRomL4Session:
         if (not data or not self.is_link or self.LINK_Connection is None or self.bbs_connection is not None
                 or self.ft_obj is not None or self._disconnected):
             return False
+        if getattr(self, 'cli_uplink', False) and not getattr(self, 'connected_said', True):
+            # live (v.100, KOORDINATION): the peer's greeting right after CONNECT ACK reached the user before
+            # '*** Connected to' - the 'connected' event waits in the core queue, these bytes went into the
+            # user's buffer at once. Until it ran they wait here; on_netrom_connected hands them on after the line
+            with self._pre_connect_lock:
+                if not self.connected_said:
+                    self._pre_connect_rx.extend(data)
+                    return True
         self.LINK_rx_buff.buffer_write(bytes(data))
         return True
 
@@ -758,6 +770,19 @@ class NetRomL4Session:
             if getattr(user, 'cli', None) is not None or callable(getattr(user, 'request_cli_state', None)):
                 self._request_cli_state(user, 5)
             self.send_to_link(f'\r*** Connected to {self._dest_str()}\r'.encode('ASCII', 'ignore'))
+        NetRomL4Session._release_pre_connect(self)      # through the class: stand-ins of tests have no method
+
+    def _release_pre_connect(self):
+        """ the peer's bytes rx_to_link held before '*** Connected to' (worker): now, behind the line """
+        lock = getattr(self, '_pre_connect_lock', None)
+        if lock is None:                    # sessions built without __init__ (tests)
+            self.connected_said = True
+            return
+        with lock:
+            self.connected_said = True
+            held, self._pre_connect_rx = bytes(self._pre_connect_rx), bytearray()
+        if held and self.is_link and self.LINK_Connection is not None:
+            self.LINK_rx_buff.buffer_write(held)
 
     def _node_str(self, user) -> str:
         engine = self._get_engine()
