@@ -65,6 +65,8 @@ class WizardWindow:
         if self._own_root:
             xft_guard()             # R53: old libXft and colour emoji
             self.win = tk.Tk()
+            if self._stop_request is not None and hasattr(self._stop_request, 'install_signals'):
+                self._stop_request.install_signals()        # R83 Mac-C: aqua's Tk took the signals over
         else:
             self.win = tk.Toplevel(master)
         try:

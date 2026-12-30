@@ -111,6 +111,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ###########################################
         xft_guard()                 # R53: old libXft and colour emoji (no-op when PoPT.main did it)
         self.main_win   = tk.Tk()
+        # R83 Mac-C: Tk on aqua took SIGINT/SIGTERM over just now (Tcl_Exit, abort) - PoPT's handlers again
+        if self._stop_request is not None and hasattr(self._stop_request, 'install_signals'):
+            self._stop_request.install_signals()
         self.main_win.report_callback_exception = tk_report_callback_exception
         # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)
         from gui.gui_classes import guiCL_text_menu
