@@ -203,6 +203,29 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual(ret['status'], 'error', key)
             self.assertEqual(self.cfg.get_CFG_by_key(key.split('.')[0]), before, key)
 
+    def test_every_runtime_section_is_refused(self):
+        """ KOORDINATION R83: PRP SET_CONFIG refuses each section of the shared table cfg/schema RUNTIME_SECTIONS
+            (txlock_cfg, cfg_steps_done, popt_ver among them), the whole section and a path in it; nothing is
+            stored. Counter-check: a normal section of the same request goes through """
+        from cfg.schema import RUNTIME_SECTIONS
+        self.assertIs(cfg_apply.RUNTIME_KEYS, RUNTIME_SECTIONS)
+        self.assertTrue({'txlock_cfg', 'cfg_steps_done', 'popt_ver'} <= RUNTIME_SECTIONS)
+        for key in sorted(RUNTIME_SECTIONS):
+            self.assertTrue(cfg_apply.refused_reason(key), key)
+            for path, value in ((key, {}), (key + '.rules', [])):
+                before = self.cfg.get_CFG_by_key(key)
+                ret = self._set(path, value)
+                self.assertEqual(ret['status'], 'error', path)
+                self.assertEqual(self.cfg.get_CFG_by_key(key), before, path)
+        rules = [{'ports': [1, 2], 'on': True}]
+        ret = self._set('txlock_cfg', {'rules': rules})
+        self.assertEqual(ret['status'], 'error')
+        self.assertIn('runtime data', json.dumps(ret))
+        self.assertNotEqual(self.cfg.get_CFG_by_key('txlock_cfg'), {'rules': rules})
+        self.assertIsNone(cfg_apply.refused_reason('digi_cfg'))
+        ret = self._set('digi_cfg', {'MD1XXX': {'digi_enabled': True}})
+        self.assertEqual((ret['status'], ret['apply']), ('ok', 'live'))
+
     def test_wrong_section_type_is_refused(self):
         ret = self._set('beacon_tasks', {'x': 1})
         self.assertEqual(ret['status'], 'error')

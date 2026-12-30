@@ -16,6 +16,7 @@ import threading
 from collections import OrderedDict
 
 from cfg.logger_config import PRP_ADMIN_LOG
+from cfg.schema import RUNTIME_SECTIONS
 
 logger = PRP_ADMIN_LOG
 
@@ -24,10 +25,12 @@ APPLY_NEW_CONN  = 'new_connections'   # used by new connections, open ones keep 
 APPLY_RESTART   = 'restart'           # stored, effective after a PoPT restart
 APPLY_GUI       = 'gui_restart'       # stored, the GUI shows it after its restart
 
-# Not writable remotely: state of the program and runtime data (written back by the program itself)
-STATE_KEYS   = frozenset({'first_setup', 'cfg_schema', 'cli_rights'})
-RUNTIME_KEYS = frozenset({'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab', 'gui_channel_vars',
-                          'gui_pacman', 'netplan', 'conn_history', 'net_live_edges'})
+# Not writable remotely: state of the program and runtime data (written back by the program itself).
+# RUNTIME_KEYS is the one table of import, PRP and web, cfg/schema RUNTIME_SECTIONS (CONFIG>PRP-12; since R83
+# KOORDINATION no own list here: it lacked cfg_steps_done, popt_ver and txlock_cfg). STATE_KEYS: the ones of them
+# that are program state, only for the refusal text.
+STATE_KEYS   = frozenset({'first_setup', 'cfg_schema', 'cli_rights', 'cfg_steps_done', 'popt_ver'})
+RUNTIME_KEYS = RUNTIME_SECTIONS
 # Runtime sub keys inside config sections: always the local values (as in the config import)
 RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
