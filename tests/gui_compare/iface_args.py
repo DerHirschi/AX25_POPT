@@ -179,6 +179,7 @@ QUERY_ARGS = {
     'net.station': {'call': 'MD2AAA'},
     'net.version': {},
     'netinv.running': {},
+    'newconn.lists': {},     # R83 user bug (KOORDINATION GUI-2-337): the connect dialog's lists, operator
     'netrep.get': {'call': 'MD2RPT', 'kind': 'status_m', 'period': '2026-12'},     # BBS>TESTWACHE-28
     'netrep.list': {'offset': 0, 'limit': 50},     # BBS>TESTWACHE-28
     'notify.report_preview': {},
