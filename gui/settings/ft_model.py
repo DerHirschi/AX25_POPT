@@ -46,6 +46,7 @@ COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25
 GROUPS = {
     'ft_grp_rx': (
         ('rx_enabled', 'bool', None),
+        ('rx_resume', 'bool', None),          # SAME_ROW: beside 'rx_enabled' (Mac fit R82 A4)
         ('rx_policy', 'choice', RX_POLICIES),
         ('rx_policy_headless', 'choice', RX_POLICIES_HEADLESS),
         ('rx_ask_timeout_s', 'int', 'ft_unit_s'),
@@ -58,7 +59,7 @@ GROUPS = {
         ('rx_min_free_mb', 'int', 'ft_unit_mib'),
         ('rx_part_keep_days', 'int', 'ft_unit_days'),
         ('rx_part_max', 'int', None),
-        ('rx_resume', 'bool', None),
+        ('didadit_resume_back', 'int', 'ft_unit_b'),
     ),
     'ft_grp_tx': (
         ('activity_timeout_s', 'int', 'ft_unit_s'),
@@ -68,9 +69,6 @@ GROUPS = {
         ('didadit_timeout_ip_s', 'int', 'ft_unit_s'),
         ('didadit_blocksize', 'int', None),
         ('didadit_blocksize_ip', 'int', None),
-        # Mac fit R82 A4: with the DIDADIT fields here (cfg/schema/ft.py 'ft.proto'), not on 'Receive', which was
-        # 19 px too tall on the Mac (aqua, +10 %)
-        ('didadit_resume_back', 'int', 'ft_unit_b'),
         ('didadit_compress', 'bool', None),
         ('comp_allow_peer', 'bool', None),
         ('comp_family', 'choice', COMP_FAMILIES),
@@ -109,6 +107,12 @@ GROUPS = {
         ('ftp_total_kb_per_hour', 'int', 'ft_unit_kib'),
     ),
 }
+# switch -> the switch before it, beside which it stands (one row frame), not in a row of its own: 'Receive' was 19 px too
+# tall on the Mac (aqua, +10 %, R82 A4)
+SAME_ROW = {'rx_resume': 'rx_enabled'}
+# int fields in a row frame over all columns (label, spin box, unit): their long label does not widen the label
+# column, which left the call lists too little room on 'Receive' (vps PL 41 px, R82 A4)
+FULL_ROW = frozenset(('didadit_resume_back',))
 # F1: a switch that asks before it goes on (the text key of the warning)
 WARN_ON = {'ftp_plain_enabled': 'ft_warn_ftp_plain'}
 NOPORT_ERR = {'pb_req_enabled': 'ft_err_pb_req_noport', 'pb_tx_enabled': 'ft_err_pb_tx_noport'}     # a 'ports' switch on without a port
