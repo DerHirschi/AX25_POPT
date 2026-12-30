@@ -161,7 +161,7 @@ class TestUnits(unittest.TestCase):
     def test_parse_spec_mesh(self):
         """ Lückenprüfung Meshtastic L2: mesh ports without GUI """
         from core.console_port import parse_spec, PortSpecError
-        self.assertEqual(parse_spec('meshtastic,192.0.2.30,4403'), ('MESHTASTIC', '192.0.2.30', 4403, 'MESHTASTIC'))
+        self.assertEqual(parse_spec('meshtastic,192.0.2.30,4403'), ('MESHTASTIC', '192.0.2.30', 4403, 'MESH'))  # N20
         self.assertEqual(parse_spec('MESHCORE,/dev/ttyACM0,0,Core'), ('MESHCORE', '/dev/ttyACM0', 0, 'Core'))
         for bad in ('MESHTASTIC,,4403', 'MESHTASTIC,192.0.2.30,70000', 'MESHCORE,h,-1'):
             with self.assertRaises(PortSpecError, msg=bad):

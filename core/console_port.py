@@ -74,7 +74,18 @@ TNC2EMU_HELP = ('TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEVICE[:BAUD[:F
                 '[,NAME[,CALL[+CALL]]]')
 CONN_HELP = 'tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD[:FORMAT[:rtscts]]]'
 TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the GUI form default is 0.0.0.0
-TELNET_NAME = 'Telnet'
+TELNET_NAME = 'TEL'            # N20: a short name (the port dialog: "short name (max. 4)"); was 'Telnet'
+# N20 (LUECKEN_AUDIT_GESAMT): --add-port without a name took the type word as the port's short name - up to 10
+# characters (MESHTASTIC, AX25KERNEL), the port dialog says at most 4. A name given on purpose stays as it is
+SHORT_NAME_MAX = 4
+SHORT_NAMES = {'AXIP': 'AXIP', 'KISSTCP': 'KISS', 'KISSSER': 'KISS', '6PACK': '6PAK', 'TELNET': TELNET_NAME,
+               'MESHTASTIC': 'MESH', 'MESHCORE': 'MCOR', 'TNC2-EMU': 'TNC2'}
+
+
+def short_name(word: str) -> str:
+    """ N20: the default short name of a port type (or of an interface name): at most SHORT_NAME_MAX characters """
+    word = str(word or '')
+    return SHORT_NAMES.get(word.upper(), word[:SHORT_NAME_MAX])
 TELNET_BAUD = 115200            # like the port wizard
 KERNEL = 'AX25KERNEL'
 KERNEL_HELP = 'AX25KERNEL,INTERFACE[,NAME]'
@@ -135,7 +146,7 @@ def parse_kernel(parts) -> tuple:
         raise PortSpecError(f'expected {KERNEL_HELP}')
     if not _IFNAME.match(parts[1]):
         raise PortSpecError(f"interface '{parts[1]}' is no interface name (e.g. ax0)")
-    name = parts[2] if len(parts) > 2 and parts[2] else parts[1]
+    name = parts[2] if len(parts) > 2 and parts[2] else short_name(parts[1])
     return KERNEL, parts[1], 0, name
 
 
@@ -188,7 +199,7 @@ def parse_spec(spec: str):
         raise PortSpecError('TCP port must be 0..65535')
     if typ in ('KISSSER', '6PACK') and param2 <= 0:
         raise PortSpecError('serial baud must be > 0')
-    name = parts[3] if len(parts) > 3 and parts[3] else typ
+    name = parts[3] if len(parts) > 3 and parts[3] else short_name(typ)
     return typ, param1, param2, name
 
 
@@ -489,7 +500,7 @@ def ask_tnc2emu(_ask, cfg, out=print) -> str:
     default = {'tcp': str(setup.free_tcp_port(cfg.get_port_CFGs())), 'pty': '', 'serial': '/dev/ttyUSB1:9600'}
     address = _ask({'tcp': 'TCP port', 'pty': 'PTY link (empty: none)',
                     'serial': 'Serial device[:baud[:format[:rtscts]]]'}.get(kind, 'Address'), default.get(kind, ''))
-    name = _ask('Port name', 'TNC2-EMU')
+    name = _ask('Port name', short_name(TNC2EMU))
     calls = _ask('Client call(s), CALL[+CALL]', 'TNC2' if radio.lower() == 'intern' else '')
     return ','.join((TNC2EMU, radio, f'{kind}:{address}', name, calls))
 
@@ -508,14 +519,14 @@ def ask_spec(input_fnc=input, out=print, cfg=None) -> str:
         return ask_tnc2emu(_ask, cfg, out=out)
     if typ == KERNEL:
         interface = _ask('Interface (kissattach/axports)', 'ax0')
-        return ','.join((KERNEL, interface, _ask('Port name', interface)))
+        return ','.join((KERNEL, interface, _ask('Port name', short_name(interface))))
     if typ not in PORT_TYPES:
         out(f"Unknown port type '{typ}'")
         return ''
     q1, d1, q2, d2 = PORT_TYPES[typ]
     p1 = _ask(q1, d1)
     p2 = _ask(q2, d2)
-    name = _ask('Port name', typ)
+    name = _ask('Port name', short_name(typ))
     return ','.join((typ, p1, p2, name))
 
 
