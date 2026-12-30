@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tkinter as tk
 import unittest
 
@@ -95,6 +96,52 @@ class TestGuard(unittest.TestCase):
             text = fh.read()
         self.assertIn('del win\n', text)
         self.assertLess(text.index('del win\n'), text.index('_drop_tk_rests()\n        logger.info("PoPT: GUI closed'))
+
+
+@unittest.skipUnless(display_ok(), 'needs a display (xvfb)')
+class TestNoMainLoop(unittest.TestCase):
+    """ DEV-Core's reproduction (CORE>GUI-57/58): Tk without a running main loop, Tk variables freed in another
+    thread - by the GC (each in a cycle) and by reference counting. Without the guard 1.0 s per variable """
+    N = 20
+
+    def setUp(self):
+        from gui.guiMain import tk_del_guard
+        self.root = tk.Tk()
+        self.root.withdraw()
+        tk_del_guard.install(self.root.tk)
+        self.addCleanup(self.root.destroy)
+        self.addCleanup(tk_del_guard.stop)
+
+    def other_thread(self, fnc) -> float:
+        out = {}
+
+        def run():
+            t0 = time.perf_counter()
+            fnc()
+            out['s'] = time.perf_counter() - t0
+        th = threading.Thread(target=run, name='core-z')
+        th.start()
+        th.join(60)
+        return out.get('s', 99.0)
+
+    def test_gc_in_another_thread(self):
+        holder = []
+        for _ in range(self.N):
+            c = {'v': tk.StringVar(self.root, value='x')}
+            c['self'] = c
+            holder.append(c)
+        del holder, c
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            self.assertLess(self.other_thread(gc.collect), 0.5)
+        finally:
+            if was:
+                gc.enable()
+
+    def test_last_reference_in_another_thread(self):
+        box = [tk.StringVar(self.root, value='x') for _ in range(self.N)]
+        self.assertLess(self.other_thread(box.clear), 0.5)
 
 
 @unittest.skipUnless(display_ok(), 'needs a display (xvfb)')
