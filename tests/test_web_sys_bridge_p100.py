@@ -318,9 +318,12 @@ class TestViews(Env):
         for view in VIEWS:
             for name in view.queries:
                 self.assertIn(name, FORMATS, name)
-                self.assertIn(name, queries.QUERIES, name)
-                q = queries.QUERIES[name]
-                required = [a for a, t in (q.args or {}).items() if not isinstance(t, tuple)]
+                # W2-5: an alias view (sys_views.ALIASES) is a facade query with the bridge's fixed arguments
+                real, fixed, cursor = sys_views.ALIASES.get(name, (name, {}, ()))
+                self.assertIn(real, queries.QUERIES, name)
+                q = queries.QUERIES[real]
+                required = [a for a, t in (q.args or {}).items() if not isinstance(t, tuple)
+                            and a not in fixed and not (fixed.get('kind') and a == 'since')]
                 self.assertEqual(required, [], name)        # W1: a view asks without arguments of its own
         for name in sys_views.PAGED:
             self.assertEqual({'offset', 'limit'} & set(queries.QUERIES[name].args), {'offset', 'limit'}, name)
@@ -429,7 +432,8 @@ class TestInflated(unittest.TestCase):
     BASE = {'mh.list': 1000, 'mh.paths': 1000, 'userdb.overview': 3000, 'bbs.fwd_queue': 2000, 'net.live_edges': 500,
             'security.lines': 60, 'channels': 40, 'bbs.partner_states': 80, 'bbs.state': 80, 'web.status': 3,
             'automation.rules_list': 100, 'sched.plan': 100, 'prp.stations': 50, 'stats.providers': 30,
-            'mh_recent': 20, 'ft.rows': 50, 'ports': 40, 'connections': 200}
+            'mh_recent': 20, 'ft.rows': 50, 'ports': 40, 'connections': 200,
+            'sec.audit': 500, 'sec.events': 500}     # W2-5: one archive page of the core (its byte budget)
 
     @staticmethod
     def value(name, n):
@@ -449,6 +453,8 @@ class TestInflated(unittest.TestCase):
             return {'lines': [row] * n}
         if name in ('automation.rules_list',):
             return {'rules': [row] * n}
+        if name in ('sec.audit', 'sec.events'):         # W2-5: security.archive, a page with the core's cursor
+            return {'rows': [dict(row, t=1798400000.0, ip='198.51.100.9')] * n, 'more': True, 'until': 1.0, 'skip': 0}
         if name in ('sched.plan',):
             return {'entries': [row] * n}
         if name in ('bbs.state',):

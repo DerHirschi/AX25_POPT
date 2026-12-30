@@ -245,7 +245,7 @@ class SysBridge:
         body = req.json()
         if not isinstance(body, dict) or any(key not in QUERY_BODY for key in body):
             return json_response({'error': 400, 'key': 'body'}, 400)      # W1: no reveal, nothing else
-        from web.sys_views import FORMATS, PAGE_ROWS, PAGED, render
+        from web.sys_views import ALIASES, FORMATS, PAGE_ROWS, PAGED, render
         name, offset, args = body.get('name'), body.get('offset', 0), body.get('args') or {}
         if not isinstance(name, str) or name not in FORMATS:
             return json_response({'error': 404, 'key': 'view'}, 404)
@@ -253,9 +253,15 @@ class SysBridge:
             return json_response({'error': 400, 'key': 'offset'}, 400)
         if not isinstance(args, dict):
             return json_response({'error': 400, 'key': 'args'}, 400)
+        real = name
+        if name in ALIASES:         # W2-5: the page sends only the cursor of the core; the rest is the bridge's
+            args = _alias_args(name, args)
+            if args is None:
+                return json_response({'error': 400, 'key': 'args'}, 400)
+            real = ALIASES[name][0]
         if PAGED.get(name):         # the query pages itself: only this page crosses the facade
             args = dict(args, offset=offset, limit=PAGE_ROWS)
-        status, answer = self.api.request('query', entry['token'], {'name': name, 'args': args}, entry['ctl'], req.ip)
+        status, answer = self.api.request('query', entry['token'], {'name': real, 'args': args}, entry['ctl'], req.ip)
         if status == 200 and isinstance(answer, dict):
             if 'value' in answer:
                 value = answer.pop('value')
@@ -267,7 +273,7 @@ class SysBridge:
                     jobs = entry['jobs']
                     while len(jobs) >= JOBS_MAX:
                         jobs.pop(next(iter(jobs)))
-                    jobs[str(answer['job_id'])] = (offset, allowed)
+                    jobs[str(answer['job_id'])] = (offset, allowed, name)
         return self._answer(status, answer, name)
 
     # ------------------------------------------------------------------ W2-3 row actions
@@ -546,8 +552,8 @@ class SysBridge:
         result = fields.pop('result')
         with self._lock:
             job = entry['jobs'].pop(str(fields.get('id')), 0)
-        offset, allowed = job if isinstance(job, tuple) else (job, frozenset())
-        name = str(fields.get('name', ''))
+        offset, allowed, name = job if isinstance(job, tuple) else (job, frozenset(), None)
+        name = name if isinstance(name, str) else str(fields.get('name', ''))     # W2-5: the view of an alias
         view = self._with_acts(render(name, result, offset), name, result, offset, allowed)
         if view is not None:
             fields['view'] = view
@@ -631,6 +637,29 @@ class SysBridge:
                           f'at most {ANSWER_MAX}) - not sent, the page shows it')
             return json_response({'error': 'too_large', 'name': safe_text(str(name), 64), 'size': size}, 413)
         return json_response(answer, status)
+
+
+ALIAS_SINCE_DAYS = 30           # W2-5: how far back an archive view reads (the core caps it)
+
+
+def _alias_args(name: str, args: dict):
+    """ the facade args of an alias view: its fixed args, 'since', and of the page only the cursor keys with
+    their types (until: a number, skip: an int >= 0); anything else: None (400) """
+    import time
+    from web.sys_views import ALIASES
+    _real, fixed, cursor = ALIASES[name]
+    out = dict(fixed)
+    for key, value in args.items():
+        if key not in cursor:
+            return None
+        if key == 'until' and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            return None
+        if key == 'skip' and (type(value) is not int or value < 0):
+            return None
+        out[key] = float(value) if key == 'until' else value
+    if fixed.get('kind') in ('audit', 'events'):
+        out['since'] = time.time() - ALIAS_SINCE_DAYS * 86400.0
+    return out
 
 
 def _target_text(value) -> str:

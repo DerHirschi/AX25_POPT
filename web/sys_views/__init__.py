@@ -23,6 +23,10 @@ System-Web W1 (PRIO 100, berichte/SKIZZE_SYSWEB_P100.md §3, §4): views - what 
   [column] for a list of one, '?column' optional, ('=', value) a fixed value). The page gets per row its key, its fingerprint
   (row_fp of the raw row) and the actions; the bridge reads the row again before the command (row_target): a row
   that is not there any more is refused, a changed one is 409. A redacted row (row_redacted) has no action.
+- W2-5 logs and audit: alias(view_query, real_query, fixed args, cursor keys) - one facade query shown as several
+  views (security.archive kind audit / events). The page may send only the cursor keys (the core's next page);
+  the fixed args and 'since' are the bridge's. Every row of such a view goes through mask_row and every cell
+  through mask_addresses (no address in plain, also where the facade answered plain).
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -278,6 +282,41 @@ def row_target(query, value, offset, act_id, key, fp):
     return act, act.args_of(found[0]), None
 
 
+ALIASES = {}        # view query name -> (real query, fixed args, cursor keys)
+
+
+def alias(name, real, args, cursor=()):
+    if name in ALIASES:
+        raise ValueError(f'{name}: second alias')
+    ALIASES[name] = (real, dict(args), tuple(cursor))
+
+
+def real_query(name: str) -> str:
+    return ALIASES[name][0] if name in ALIASES else name
+
+
+def mask_addresses(text: str) -> str:
+    """ every IPv4 / IPv6 address and host name of a text as the security system's token ('***#...');
+    any error: '***' (fail closed) """
+    try:
+        from core.security.net_mask import mask_text
+        out = mask_text(text)
+        return out if isinstance(out, str) else '***'
+    except Exception:       # noqa: BLE001 - fail closed: nothing of the text
+        return '***'
+
+
+def mask_row(row):
+    """ a row of an archive view through the security system's mask (addresses, and host names under its address
+    keys such as peer, src, target); any error: None (the row is shown as '***') """
+    try:
+        from core.security.net_mask import mask
+        out = mask(row)
+        return out if isinstance(out, dict) else None
+    except Exception:       # noqa: BLE001 - fail closed
+        return None
+
+
 def fmt(name):
     def put(fnc):
         if name in FORMATS:
@@ -308,7 +347,7 @@ def render_with(fnc, value, offset: int = 0):
 def views_for(role: str, names) -> list:
     names = set(names or ())
     return [{'name': v.name, 'title': v.title, 'group': v.group, 'queries': list(v.queries)}
-            for v in VIEWS if v.queries and all(q in names for q in v.queries)]
+            for v in VIEWS if v.queries and all(real_query(q) in names for q in v.queries)]
 
 
 def add(name, title, group, queries):

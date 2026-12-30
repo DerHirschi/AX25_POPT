@@ -635,6 +635,7 @@
   let uiViews = [];               // GET /api/ui/views: [{name, title, group, queries}]
   let uiName = '';
   let uiOffset = {};              // query name -> first row of the page shown
+  let uiCursor = {};              // W2-5: query name -> the core's cursor of an archive view (older pages)
   let uiJobs = {};                // job id -> query name: a slow query, its rows come with job_done
   let uiSeq = 0;
   let uiVersions = {};
@@ -654,7 +655,7 @@
       b.type = 'button';
       b.appendChild(el('span', '▤', 'i'));
       b.appendChild(document.createTextNode(v.title));
-      b.addEventListener('click', function () { uiName = v.name; uiOffset = {}; show('ui'); });
+      b.addEventListener('click', function () { uiName = v.name; uiOffset = {}; uiCursor = {}; show('ui'); });
       nav.appendChild(b);
     });
     nav.hidden = !uiViews.length;
@@ -710,6 +711,20 @@
       next.type = 'button';
       next.addEventListener('click', function () { uiOffset[name] = t.offset + t.rows.length; loadUi(); });
       foot.appendChild(next);
+    }
+    if (t.cursor && typeof t.cursor === 'object') {       // W2-5: older entries - the core's next page
+      const older = el('button', 'ältere', 'link');
+      older.type = 'button';
+      older.addEventListener('click', function () {
+        uiCursor[name] = { until: t.cursor.until, skip: t.cursor.skip }; uiOffset[name] = 0; loadUi();
+      });
+      foot.appendChild(older);
+    }
+    if (uiCursor[name]) {
+      const newest = el('button', 'neueste', 'link');
+      newest.type = 'button';
+      newest.addEventListener('click', function () { delete uiCursor[name]; uiOffset[name] = 0; loadUi(); });
+      foot.appendChild(newest);
     }
     card.appendChild(foot);
   }
@@ -792,7 +807,9 @@
       if (view.queries.indexOf(c.getAttribute('data-q')) < 0) { $('ui-tables').removeChild(c); }
     });
     Promise.all(view.queries.map(function (q) {
-      return api('POST', '/api/ui/query', { name: q, offset: uiOffset[q] || 0 }, poll === true);
+      const body = { name: q, offset: uiOffset[q] || 0 };
+      if (uiCursor[q]) { body.args = uiCursor[q]; }
+      return api('POST', '/api/ui/query', body, poll === true);
     })).then(function (res) {
       uiBusy = false;
       for (let i = 0; i < res.length; i += 1) { if (!uiAnswer(view.queries[i], res[i])) { return; } }
