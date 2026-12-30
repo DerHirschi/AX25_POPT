@@ -42,6 +42,7 @@ WRITER_AREAS = {
     'set_web_listener':         ('web',),
     'set_notify_cfg':           ('notify',),
     'set_mqtt_cfg':             ('mqtt_cfg',),
+    'set_plot_export_cfg':      ('plot_export_cfg',),
     'set_cli_alias_cfg':        ('cli_alias',),
     'set_rx_echo_links':        ('rx_echo_cfg',),
     'set_rx_echo_cfg':          ('rx_echo_cfg',),

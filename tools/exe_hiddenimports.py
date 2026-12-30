@@ -69,7 +69,9 @@ DATAS = (
 PAHO_MODULES = ('paho', 'paho.mqtt', 'paho.mqtt.client', 'paho.mqtt.enums', 'paho.mqtt.matcher',
                 'paho.mqtt.packettypes', 'paho.mqtt.properties', 'paho.mqtt.publish', 'paho.mqtt.reasoncodes',
                 'paho.mqtt.subscribe', 'paho.mqtt.subscribeoptions')
-EXTRA_HIDDEN = PAHO_MODULES
+# PRIO 184 rest e (DEV-Core CORE>GUI-62): the plot export draws with Agg, imported only inside core/plot_export
+MPL_AGG_MODULES = ('matplotlib.backends.backend_agg',)
+EXTRA_HIDDEN = PAHO_MODULES + MPL_AGG_MODULES
 
 _MOD_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\Z')
 

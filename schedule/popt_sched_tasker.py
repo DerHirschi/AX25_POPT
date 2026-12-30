@@ -5,7 +5,7 @@ from time import monotonic as _monotonic          # the real one also when tests
 
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID
 from ax25aprs.aprs_port_id import beacon_ports
-from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_APRS_BEACON
+from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_APRS_BEACON, TASK_TYP_PLOT
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -16,7 +16,8 @@ from schedule import plan_ids
 from schedule.plan_history_file import HistoryFile
 from schedule.plan_observe import ObserveProvider, nightjob_status, source_status
 from schedule.plan_rules import CalendarRule
-from schedule.planner import (TRIGGER_CATCHUP, Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED,
+from schedule.planner import (TRIGGER_CATCHUP, Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, KIND_PLOT, OK,
+                              SKIPPED,
                               ERROR, REASON_WINDOW)
 from schedule.popt_sched import PoPTSchedule
 from schedule.tasks.BeaconTask import BeaconTask, resolve_beacon_file
@@ -49,7 +50,9 @@ def _automail_fields(conf: dict) -> dict:
     return out
 
 
-_KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
+_KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD,
+          TASK_TYP_MAIL: KIND_MAIL, TASK_TYP_PLOT: KIND_PLOT}
+PLOT_SKIPS = ('plot_busy', 'no_data')       # PRIO 184 rest e: a plot run that drew nothing, not an error
 
 
 APRS_FIRST_BEACON_S = 60        # N178/1: the first APRS beacon about a minute after the program start
@@ -96,7 +99,10 @@ class PoPTSchedule_Tasker:
             TASK_TYP_BEACON:        self._start_BeaconTask,
             TASK_TYP_MAIL:          self._start_SchedMail_Task,
             TASK_TYP_APRS_BEACON:   self._start_aprs_BeaconTask,
+            TASK_TYP_PLOT:          self._start_plot_task,
         }
+        self._plot_worker       = None    # PRIO 184 rest e: core/plot_export.PlotWorker, made on the first run
+        self._plot_detach       = None
         # S-01: the queue is changed from other threads (settings in the GUI, PRP admin, wizard,
         # APRS reinit) while the core tasker runs it. Every change and every read goes through
         # this lock; the tasks themselves run on a copy, outside the lock.
@@ -118,6 +124,8 @@ class PoPTSchedule_Tasker:
             self.planner.register(prov)
         self._init_beacon_tasks()
         self._init_aprs_beacon_tasks(at_start=True)
+        self.init_plot_tasks()
+        self._plot_detach = self._listen_plot_cfg()
 
     def _observe_sources(self):
         """ S3: jobs with their own time logic, shown in the planner (schedule/plan_observe.py) """
@@ -198,6 +206,8 @@ class PoPTSchedule_Tasker:
             # R69 (live report): an APRS beacon has be_from / be_ports, not own_call / port_id - was 'port ?'
             ports = beacon_ports(conf.get('be_ports')) or ['-']
             return f"{TASK_TYP_APRS_BEACON} {conf.get('be_from', '')} port {','.join(str(p) for p in ports)}"
+        if conf.get('task_typ') == TASK_TYP_PLOT:
+            return f"{TASK_TYP_PLOT} {conf.get('name', '')} ({conf.get('kind', '')}, {conf.get('period', '')})"
         if conf.get('task_typ') == TASK_TYP_MAIL:
             # PRIO 123: an AutoMail has no port - sender > receiver (type) and the subject, was 'port ?'
             mc = _automail_fields(conf)
@@ -209,6 +219,8 @@ class PoPTSchedule_Tasker:
     def _task_target(typ, conf: dict) -> str:
         if typ == TASK_TYP_MAIL:
             return _automail_fields(conf)['receiver']
+        if typ == TASK_TYP_PLOT:
+            return str(conf.get('fmt', ''))
         return str(conf.get('dest_call', '') or conf.get('be_from', '') or '')
 
     #################################
@@ -224,6 +236,7 @@ class PoPTSchedule_Tasker:
         self._sync_planner()
         now = time.time()
         self.planner.tick(now)
+        self._plot_results()
         for prov in self._observe:          # S3: after the tick (owner thread bound), each on its own
             try:
                 prov.poll(self.planner, now)
@@ -268,6 +281,8 @@ class PoPTSchedule_Tasker:
             return plan_ids.fwd_eid(conf.get('dest_call', ''))
         if typ == TASK_TYP_MAIL:
             return plan_ids.automail_eids([conf])[0]
+        if typ == TASK_TYP_PLOT:
+            return plan_ids.plot_eid(conf.get('name', ''))
         return f'task:{typ}'
 
     def _make_action(self, task):
@@ -314,6 +329,8 @@ class PoPTSchedule_Tasker:
         return OK, ''
 
     def _manual_result(self, typ, res, gate_reason):
+        if typ == TASK_TYP_PLOT:
+            return (SKIPPED, res) if res else (OK, '')
         if res in BEACON_SKIPS:
             return SKIPPED, res
         if gate_reason != 'gate':
@@ -337,7 +354,7 @@ class PoPTSchedule_Tasker:
             check()             # live probe R43: a jump back moved _next_run inside is_schedule(): a false 'ok'
         before = getattr(sched, '_next_run', None)
         res = task_fnc(conf, sched)
-        if res in BEACON_SKIPS:
+        if res in BEACON_SKIPS or (typ == TASK_TYP_PLOT and res in PLOT_SKIPS):
             return SKIPPED, res
         after = getattr(sched, '_next_run', None)
         if not isinstance(before, (int, float)):
@@ -578,6 +595,60 @@ class PoPTSchedule_Tasker:
             conf = dict(conf, be_ports=ports)
         beacon = APRSbeaconTask(self._port_handler, conf)
         beacon.send_it()
+
+    ####################################
+    # PRIO 184 rest e: timed plot export (cfg/plot_export_cfg.py, core/plot_export.py, DEV-Core CORE>GUI-62)
+    def init_plot_tasks(self):
+        getter = getattr(POPT_CFG, 'get_plot_export_cfg', None)
+        for task in (getter() if callable(getter) else {}).get('tasks', []):
+            if task.get('on'):
+                self.insert_scheduler_Task(task['scheduler_cfg'], dict(task))
+
+    def reinit_plot_tasks(self):
+        self._replace_tasks_by_typ(TASK_TYP_PLOT, self.init_plot_tasks)
+
+    def _listen_plot_cfg(self):
+        add = getattr(POPT_CFG, 'add_change_listener', None)
+        if not callable(add):
+            return None
+
+        def listener(area, _version):
+            if area == 'plot_export_cfg':
+                self.reinit_plot_tasks()
+        add(listener)
+        return lambda: POPT_CFG.remove_change_listener(listener)
+
+    def _start_plot_task(self, conf, sched_conf=None):
+        """ collects the data here (the scheduler round, core thread) and hands the drawing to the worker;
+        -> '' started, 'plot_busy' / 'no_data' skipped, None nothing due """
+        if sched_conf is not None and not sched_conf.is_schedule():
+            return None
+        from core import plot_export
+        if self._plot_worker is None:
+            self._plot_worker = plot_export.PlotWorker()
+        if self._plot_worker.busy():
+            return plot_export.REASON_BUSY
+        data = plot_export.collect(self._port_handler, conf)
+        if data.get('empty'):
+            return plot_export.REASON_NO_DATA
+        job = {'task': dict(conf), 'data': data, 'eid': plan_ids.plot_eid(conf.get('name', ''))}
+        return '' if self._plot_worker.submit(job) else plot_export.REASON_BUSY
+
+    def _plot_results(self):
+        """ a failed draw of the worker into the planner's history (the run itself was recorded at its start) """
+        if self._plot_worker is None:
+            return
+        for eid, ok, reason, _path in self._plot_worker.take_results():
+            if not ok:
+                self.planner.report(eid, ERROR, reason)
+
+    def stop_plot_export(self, timeout: float = 10.0) -> bool:
+        """ the core's stop: the listener off, a running draw may end (CORE>GUI-62: joined, not only daemon) """
+        detach, self._plot_detach = self._plot_detach, None
+        if callable(detach):
+            detach()
+        worker = self._plot_worker
+        return worker.stop(timeout) if worker is not None else True
 
     ####################################
     # BBS/PMS Scheduled-Mail Tasker

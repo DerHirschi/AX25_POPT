@@ -12,14 +12,15 @@ from typing import Callable, List, Optional
 
 from schedule.planner_const import ERROR, MODE_RUN, OK, SKIPPED
 
-KINDS = ('BEACON', 'APRS-BEACON', 'FWD', 'MAIL', 'RULE', 'JOB', 'MAIL-BEACON', 'CMD')
+KINDS = ('BEACON', 'APRS-BEACON', 'FWD', 'MAIL', 'RULE', 'JOB', 'MAIL-BEACON', 'CMD', 'PLOT')
 RESULTS = (OK, SKIPPED, ERROR)
 # reason codes with a text (pl_rs_<code>); others are shown as they are
 REASONS = ('window', 'suspended', 'paused', 'bad_file', 'disabled', 'beacon_switch_off', 'nocall', 'no_dest',
            'no_ports', 'max_conn', 'fwd_running', 'conn_not_started', 'no_bbs', 'empty_mail', 'store', 'dx_mode',
            'send_brake', 'not_sent', 'gate', 'backoff',
            'exception', 'observe_only', 'unknown_entry', 'not_running', 'cmd_disabled', 'remote_forbidden',
-           'queued', 'no_executor', 'port_down')
+           'queued', 'no_executor', 'port_down',
+           'no_matplotlib', 'plot_busy', 'no_data', 'write', 'draw')      # PRIO 184 rest e (core/plot_export)
 SUSPEND_CHOICES = ('1h', 'tomorrow', 'inf')
 UP_COLUMNS = ('time', 'in', 'kind', 'title', 'target', 'rule', 'state')
 HIST_COLUMNS = ('time', 'kind', 'title', 'result', 'reason')

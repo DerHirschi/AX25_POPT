@@ -485,6 +485,7 @@ TASK_TYP_FWD            = 'FWD'
 TASK_TYP_BEACON         = 'BEACON'
 TASK_TYP_APRS_BEACON    = 'APRS-BEACON'
 TASK_TYP_MAIL           = 'AUTOMAIL'
+TASK_TYP_PLOT           = 'PLOT'           # PRIO 184 rest e: timed plot export (cfg/plot_export_cfg.py)
 #######################################################
 # Local Converse Mode
 LO_CONV_DEF_CH_NAME = 'Default'

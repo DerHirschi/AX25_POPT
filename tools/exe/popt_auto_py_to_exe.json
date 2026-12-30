@@ -395,6 +395,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.plot_export_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.pms_compose_cfg"
     },
     {
@@ -1464,6 +1468,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "gui.settings.guiGeneralSettings"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "matplotlib.backends.backend_agg"
     },
     {
       "optionDest": "hiddenimports",

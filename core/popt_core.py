@@ -621,6 +621,9 @@ class PoPTCore(object):
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
         if self._core_tasker is not None:
             step('core tasker', self._core_tasker.stop, timeout=5)
+        sched = getattr(self, '_scheduled_tasker', None)
+        if hasattr(sched, 'stop_plot_export'):
+            step('plot export', sched.stop_plot_export, timeout=10.0)     # PRIO 184 rest e: a draw may end
         # PRIO 164 S3: one last block; from now on the sources write on their own (save paths below)
         if self._stat_batch is not None:
             step('statistics batch', stop_stat_batch, timeout=3.0)
